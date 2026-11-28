@@ -52,11 +52,11 @@ def build_review_brief(
         phase_head=phase_head,
         phase=phase,
     )
-    protected = protected_paths.changed_protected_paths(
-        work, phase_head=phase_head, phase_diff=phase_diff
-    )
+    protected = protected_paths.changed_protected_paths(work, base=base, phase_head=phase_head)
     if protected:
-        brief = f"{brief.rstrip()}\n\n{protected_paths.protected_paths_section(protected)}"
+        declared = protected_paths.declared_paths(_phase_body(project, phase))
+        section = protected_paths.protected_paths_section(protected, declared)
+        brief = f"{brief.rstrip()}\n\n{section}"
     if phase is None:
         return brief
     architecture = architecture_review(project.records(), work, phase, base, phase_head)
@@ -67,6 +67,12 @@ def build_review_brief(
         return brief
     repeat = _repeat_sections(work, prior, phase_head=phase_head)
     return f"{brief.rstrip()}\n\n{repeat}"
+
+
+def _phase_body(project: Project, phase: str | None) -> str:
+    if phase is None:
+        return ""
+    return str(project.resolve("score:phase", phase).get("body") or "")
 
 
 def _repeat_sections(work: Path, prior: Record, *, phase_head: str) -> str:

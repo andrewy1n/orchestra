@@ -19,8 +19,9 @@ Reviewer writes no store records. Parent creates them.
    `consequence` (and `escape` for `missing-test`); otherwise it is
    advisory. A `PASS` may list advisory findings. A `judgment` finding
    always blocks. When the brief has a `## Protected paths changed`
-   section, expect one `judgment` finding per listed path; each gets
-   `needs: human`.
+   section, expect one `judgment` finding per path under `Needs human
+   (undeclared)`, each with `needs: human`, and none for paths under
+   `Expected (declared)`.
 3. Create `tuner:check-run` (`method: review`,
    `evidence_kind: review`, `revision` = phase head; `PASS`→`pass`,
    `NEEDS_WORK`→`fail`) and one `tuner:finding` per finding.
