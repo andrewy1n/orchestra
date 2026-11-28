@@ -9,7 +9,7 @@ from orchestra.canon import record_payload
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
-from orchestra.conductor.verification.review import repeat_review, reviewer
+from orchestra.conductor.verification.review import protected_paths, repeat_review, reviewer
 from orchestra.tools import Git
 
 ArchitectureReview = Callable[[Sequence[Record], Path, str, str, str], str]
@@ -52,6 +52,9 @@ def build_review_brief(
         phase_head=phase_head,
         phase=phase,
     )
+    protected = protected_paths.changed_protected_paths(work, base=base, phase_head=phase_head)
+    if protected:
+        brief = f"{brief.rstrip()}\n\n{protected_paths.protected_paths_section(protected)}"
     if phase is None:
         return brief
     architecture = architecture_review(project.records(), work, phase, base, phase_head)
