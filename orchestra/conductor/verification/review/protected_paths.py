@@ -9,6 +9,15 @@ from orchestra.conductor.verification.review.path_match import is_protected, loa
 from orchestra.tools import Git
 
 PROTECTED_PATHS_FILE = ".claude/gate-protected-paths.txt"
+GUARD_OWNED_PATHS = frozenset(
+    {
+        PROTECTED_PATHS_FILE,
+        ".claude/hooks/gate_file_guard.py",
+        ".claude/settings.json",
+        "orchestra/conductor/verification/review/path_match.py",
+    }
+)
+_WILDCARDS = "*?"
 
 
 def _patterns(work: Path, base: str) -> list[str]:
@@ -36,8 +45,19 @@ def declared_paths(phase_body: str) -> list[str]:
     return [] if match is None else load_patterns(match.group(1))
 
 
+def _is_broad(declaration: str) -> bool:
+    segments = declaration.split("/")
+    if any(char in segments[0] for char in _WILDCARDS):
+        return True
+    return len(segments) == 2 and segments[1] in {"*", "**"}
+
+
 def protected_paths_section(paths: list[str], declared: list[str]) -> str:
-    expected = [path for path in paths if is_protected(path, declared)]
+    ignored = [item for item in declared if _is_broad(item)]
+    narrow = [item for item in declared if not _is_broad(item)]
+    expected = [
+        path for path in paths if path not in GUARD_OWNED_PATHS and is_protected(path, narrow)
+    ]
     undeclared = [path for path in paths if path not in expected]
     lines = ["## Protected paths changed", "", "### Expected (declared)", ""]
     lines += [f"- {path}" for path in expected] or ["(none)"]
@@ -50,4 +70,8 @@ def protected_paths_section(paths: list[str], declared: list[str]) -> str:
             "Report one `judgment` finding per undeclared path above. The parent writes "
             "`needs: human` for each.",
         ]
+    if ignored:
+        lines += ["", "### Ignored declarations", ""]
+        lines += [f"- `{item}`" for item in ignored]
+        lines += ["", "These declarations are too broad. They cover no path."]
     return "\n".join(lines) + "\n"

@@ -14,7 +14,18 @@ SECTION = "## Protected paths changed"
 EXPECTED = "Expected (declared)"
 NEEDS_HUMAN = "Needs human (undeclared)"
 LIST_PATH = ".claude/gate-protected-paths.txt"
-PROTECTED_LIST = "# protected\n.claude/hooks/**\nconfig/*.toml\n"
+IGNORED = "### Ignored declarations"
+MATCHER_PATH = "orchestra/conductor/verification/review/path_match.py"
+GUARD_PATHS = (
+    LIST_PATH,
+    ".claude/hooks/gate_file_guard.py",
+    ".claude/settings.json",
+    MATCHER_PATH,
+)
+PROTECTED_LIST = (
+    "# protected\n.claude/hooks/**\nconfig/*.toml\ntests/golden/**\n"
+    f".claude/settings.json\n{MATCHER_PATH}\n"
+)
 
 
 @pytest.fixture
@@ -245,3 +256,70 @@ def test_brief_lists_nul_separated_names_with_non_ascii_and_space(
     section = _brief(root, base, head).split(SECTION, 1)[1]
     assert "- .semgrep/rülé.yml" in section
     assert "- config/my app.toml" in section
+
+
+@pytest.mark.parametrize("guard_path", GUARD_PATHS)
+def test_guard_files_never_declarable(phase_repo: tuple[Path, str], guard_path: str) -> None:
+    root, base = phase_repo
+    _declare(root, guard_path)
+    head = _commit(root, {guard_path: "changed\n"})
+    expected, needs_human = _split(_brief(root, base, head))
+    assert f"- {guard_path}" in needs_human
+    assert guard_path not in expected
+    assert "judgment" in needs_human
+    assert "needs: human" in needs_human
+
+
+@pytest.mark.parametrize("declaration", ["**", "*", ".claude/**", "tests/**"])
+def test_broad_declaration_ignored(phase_repo: tuple[Path, str], declaration: str) -> None:
+    root, base = phase_repo
+    _declare(root, declaration)
+    head = _commit(
+        root,
+        {
+            ".claude/hooks/gate.sh": "x\n",
+            "config/app.toml": "x\n",
+            "tests/golden/a.txt": "x\n",
+        },
+    )
+    brief = _brief(root, base, head)
+    expected, needs_human = _split(brief)
+    for path in (".claude/hooks/gate.sh", "config/app.toml", "tests/golden/a.txt"):
+        assert f"- {path}" in needs_human
+    assert "- " not in expected.replace("(none)", "")
+    assert IGNORED in brief
+    assert declaration in brief.split(IGNORED, 1)[1]
+
+
+def test_broad_declaration_ignored_names_each_ignored_declaration(
+    phase_repo: tuple[Path, str],
+) -> None:
+    root, base = phase_repo
+    _declare(root, "**", "*", ".claude/**", "tests/**")
+    head = _commit(root, {"config/app.toml": "x\n"})
+    brief = _brief(root, base, head)
+    assert IGNORED in brief
+    ignored = brief.split(IGNORED, 1)[1]
+    for declaration in ("**", "*", ".claude/**", "tests/**"):
+        assert f"- `{declaration}`" in ignored
+
+
+def test_broad_declaration_ignored_keeps_narrow_declaration_expected(
+    phase_repo: tuple[Path, str],
+) -> None:
+    root, base = phase_repo
+    _declare(root, "**", "config/app.toml")
+    head = _commit(root, {"config/app.toml": "x\n", ".claude/hooks/gate.sh": "x\n"})
+    expected, needs_human = _split(_brief(root, base, head))
+    assert "- config/app.toml" in expected
+    assert "- .claude/hooks/gate.sh" in needs_human
+    assert "config/app.toml" not in needs_human
+
+
+def test_broad_declaration_ignored_omits_part_when_all_declarations_are_narrow(
+    phase_repo: tuple[Path, str],
+) -> None:
+    root, base = phase_repo
+    _declare(root, "config/app.toml")
+    head = _commit(root, {"config/app.toml": "x\n"})
+    assert IGNORED not in _brief(root, base, head)
