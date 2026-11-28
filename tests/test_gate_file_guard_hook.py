@@ -25,6 +25,17 @@ def run_hook(payload: dict[str, object]) -> subprocess.CompletedProcess[str]:
     )
 
 
+def run_raw(stdin: str, hook: Path = HOOK) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(hook)],
+        input=stdin,
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
 def decision(payload: dict[str, object]) -> dict[str, str] | None:
     result = run_hook(payload)
     assert result.returncode == 0, result.stderr
@@ -37,12 +48,15 @@ def file_tool(tool: str, path: str) -> dict[str, object]:
     return {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {"file_path": path}}
 
 
-def bash(command: str) -> dict[str, object]:
-    return {
+def bash(command: str, cwd: Path | str | None = REPO_ROOT) -> dict[str, object]:
+    payload: dict[str, object] = {
         "hook_event_name": "PreToolUse",
         "tool_name": "Bash",
         "tool_input": {"command": command},
     }
+    if cwd is not None:
+        payload["cwd"] = str(cwd)
+    return payload
 
 
 def is_denied(payload: dict[str, object]) -> bool:
@@ -171,17 +185,12 @@ def test_list_file_protected_against_bash() -> None:
     assert is_denied(bash("echo x > .claude/gate-protected-paths.txt"))
 
 
-def test_stdin_entry_point_allows_empty_input() -> None:
-    result = subprocess.run(
-        [sys.executable, str(HOOK)],
-        input="",
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+def test_stdin_entry_point_fails_closed_on_empty_input() -> None:
+    result = run_raw("")
     assert result.returncode == 0
-    assert result.stdout.strip() == ""
+    out = json.loads(result.stdout)["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny"
+    assert "empty" in out["permissionDecisionReason"].lower()
 
 
 def test_stdin_entry_point_emits_json_on_deny() -> None:
@@ -189,3 +198,116 @@ def test_stdin_entry_point_emits_json_on_deny() -> None:
     assert result.returncode == 0
     out = json.loads(result.stdout)["hookSpecificOutput"]
     assert out["permissionDecision"] == "deny"
+
+
+def denial_reason(result: subprocess.CompletedProcess[str]) -> str:
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny"
+    return out["permissionDecisionReason"].lower()
+
+
+@pytest.mark.parametrize(
+    ("stdin", "named"),
+    [
+        ("{not json", "json"),
+        ("[1, 2]", "object"),
+        ('"text"', "object"),
+        (json.dumps(bash("echo 'unbalanced")), "quotation"),
+    ],
+)
+def test_fails_closed_on_bad_input(stdin: str, named: str) -> None:
+    assert named in denial_reason(run_raw(stdin))
+
+
+@pytest.fixture
+def sandbox_hook(tmp_path: Path) -> Path:
+    hook = tmp_path / ".claude" / "hooks" / "gate_file_guard.py"
+    matcher = tmp_path / "orchestra" / "conductor" / "verification" / "review" / "path_match.py"
+    hook.parent.mkdir(parents=True)
+    matcher.parent.mkdir(parents=True)
+    hook.write_text(HOOK.read_text())
+    matcher.write_text(
+        (
+            REPO_ROOT / "orchestra" / "conductor" / "verification" / "review" / "path_match.py"
+        ).read_text()
+    )
+    return hook
+
+
+def test_fails_closed_on_missing_list_file(sandbox_hook: Path) -> None:
+    reason = denial_reason(run_raw(json.dumps(file_tool("Edit", "x.py")), sandbox_hook))
+    assert "gate-protected-paths.txt" in reason
+
+
+def test_fails_closed_on_unreadable_list_file(sandbox_hook: Path) -> None:
+    (sandbox_hook.parents[1] / "gate-protected-paths.txt").mkdir()
+    reason = denial_reason(run_raw(json.dumps(file_tool("Edit", "x.py")), sandbox_hook))
+    assert "gate-protected-paths.txt" in reason
+
+
+@pytest.mark.parametrize(
+    ("cwd", "command"),
+    [
+        (".claude", "echo x > gate-protected-paths.txt"),
+        (".claude", "echo x >> settings.json"),
+        (".", "cd .semgrep && rm x.yml"),
+        (".", "cd tests; > test_semgrep_rules.py"),
+        (".", "cd .claude && cd hooks && echo x > gate_file_guard.py"),
+        ("tests", "echo x > test_semgrep_rules.py"),
+    ],
+)
+def test_payload_cwd_resolves_relative_paths(cwd: str, command: str) -> None:
+    assert is_denied(bash(command, REPO_ROOT / cwd))
+
+
+def test_payload_cwd_relative_unprotected_allowed() -> None:
+    assert decision(bash("echo x > gate-protected-paths.txt", REPO_ROOT / "orchestra")) is None
+
+
+def test_payload_cwd_missing_denies_bash() -> None:
+    assert "cwd" in denial_reason(run_raw(json.dumps(bash("echo x > /tmp/out.txt", None))))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "rm .semgrep/blocking/x.yml",
+        "rm -f tests/test_semgrep_rules.py",
+        "rm -rf .semgrep",
+        "git rm .semgrep/blocking/x.yml",
+        "git rm -f tests/test_semgrep_rules.py",
+        "git checkout main -- .semgrep",
+        "git checkout -- tests/test_semgrep_rules.py",
+        "git restore tests/test_semgrep_rules.py",
+        "git restore --staged --worktree .semgrep/blocking/x.yml",
+        "mv tests/test_semgrep_rules.py /tmp/",
+        "mv /tmp/a tests/test_semgrep_rules.py",
+        "mv .semgrep/blocking/x.yml .semgrep/blocking/y.yml /tmp/",
+        "mv /tmp/a .semgrep/blocking/x.yml /tmp/dir",
+        "cp /tmp/a /tmp/b .semgrep/blocking",
+        "cp -r /tmp/rules .semgrep",
+        "echo x &> tests/test_semgrep_rules.py",
+        "echo x >| tests/test_semgrep_rules.py",
+        "rm -r .claude/hooks",
+        "rm -r tests",
+    ],
+)
+def test_delete_and_move_forms_refused(command: str) -> None:
+    assert is_denied(bash(command))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat tests/test_semgrep_rules.py",
+        "grep -r foo .semgrep",
+        "git checkout main",
+        "git restore orchestra/cli.py",
+        "rm /tmp/out.txt",
+        "mv /tmp/a /tmp/b",
+        "cp tests/test_semgrep_rules.py /tmp/copy",
+    ],
+)
+def test_delete_and_move_forms_reads_allowed(command: str) -> None:
+    assert decision(bash(command)) is None
