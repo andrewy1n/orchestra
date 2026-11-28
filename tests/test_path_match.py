@@ -78,8 +78,14 @@ def hook_denies(root: Path, path: str) -> bool:
 
 
 def review_flags(root: Path, path: str) -> bool:
-    diff = f"diff --git a/{path} b/{path}\n"
-    return changed_protected_paths(root, phase_head=Git(root).head(), phase_diff=diff) == [path]
+    git = Git(root)
+    base = git.head()
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("x\n")
+    git.text("add", path)
+    git.text("commit", "-qm", "Change path")
+    return changed_protected_paths(root, base=base, phase_head=git.head()) == [path]
 
 
 @pytest.mark.parametrize("path", PATHS)

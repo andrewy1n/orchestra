@@ -11,6 +11,9 @@ from orchestra.conductor.verification.review.review_brief import build_review_br
 from orchestra.tools import Git
 
 SECTION = "## Protected paths changed"
+EXPECTED = "Expected (declared)"
+NEEDS_HUMAN = "Needs human (undeclared)"
+LIST_PATH = ".claude/gate-protected-paths.txt"
 PROTECTED_LIST = "# protected\n.claude/hooks/**\nconfig/*.toml\n"
 
 
@@ -39,6 +42,24 @@ def _commit(root: Path, files: dict[str, str]) -> str:
     git.text("add", *files)
     git.text("commit", "-qm", "Change files")
     return git.head()
+
+
+def _declare(project_root: Path, *paths: str) -> None:
+    project = open_store(project_root)
+    phase = project.resolve("score:phase", "stripe")
+    body = (
+        f"{str(phase.get('body', '')).rstrip()}\n\n## Protected paths\n\n" + "\n".join(paths) + "\n"
+    )
+    project.update(phase["id"], body=body)
+
+
+def _split(brief: str) -> tuple[str, str]:
+    assert SECTION in brief
+    section = brief.split(SECTION, 1)[1]
+    assert EXPECTED in section
+    assert NEEDS_HUMAN in section
+    expected, needs_human = section.split(NEEDS_HUMAN, 1)
+    return expected.split(EXPECTED, 1)[1], needs_human
 
 
 def _brief(project_root: Path, base: str, head: str) -> str:
@@ -73,8 +94,12 @@ def test_brief_lists_changed_protected_paths(phase_repo: tuple[Path, str]) -> No
         assert f"- {listed}" in section
     assert "config/sub/app.toml" not in section
     assert "src/app.py" not in section
-    assert "judgment" in section
-    assert "needs: human" in section
+    expected, needs_human = _split(brief)
+    assert "- .claude/hooks/gate.sh" in needs_human
+    assert "- config/app.toml" in needs_human
+    assert "judgment" in needs_human
+    assert "needs: human" in needs_human
+    assert "- " not in expected.replace("(none)", "")
 
 
 def test_brief_lists_changed_protected_paths_omits_section_when_none_match(
@@ -97,7 +122,8 @@ def test_review_brief_cli_lists_changed_protected_paths(
     )
     assert result.code == 0, result.err
     assert SECTION in result.out
-    assert "- .claude/hooks/gate.sh" in result.out.split(SECTION, 1)[1]
+    assert NEEDS_HUMAN in result.out
+    assert "- .claude/hooks/gate.sh" in result.out.split(NEEDS_HUMAN, 1)[1]
     assert "judgment" in result.out
 
 
@@ -113,3 +139,98 @@ def test_review_brief_cli_omits_section_when_none_match(
     )
     assert result.code == 0, result.err
     assert SECTION not in result.out
+
+
+def test_declared_path_is_expected_and_undeclared_needs_human(
+    phase_repo: tuple[Path, str],
+) -> None:
+    root, base = phase_repo
+    _declare(root, ".claude/hooks/gate.sh")
+    head = _commit(root, {".claude/hooks/gate.sh": "x\n", "config/app.toml": "x\n"})
+    expected, needs_human = _split(_brief(root, base, head))
+    assert "- .claude/hooks/gate.sh" in expected
+    assert ".claude/hooks/gate.sh" not in needs_human
+    assert "- config/app.toml" in needs_human
+    assert "config/app.toml" not in expected
+    assert "judgment" in needs_human
+
+
+def test_declared_path_is_expected_by_glob(phase_repo: tuple[Path, str]) -> None:
+    root, base = phase_repo
+    _declare(root, ".claude/hooks/**")
+    head = _commit(root, {".claude/hooks/nested/deep.sh": "x\n"})
+    expected, needs_human = _split(_brief(root, base, head))
+    assert "- .claude/hooks/nested/deep.sh" in expected
+    assert ".claude/hooks/nested/deep.sh" not in needs_human
+
+
+def test_declared_path_is_expected_leaves_no_instruction_when_all_declared(
+    phase_repo: tuple[Path, str],
+) -> None:
+    root, base = phase_repo
+    _declare(root, "config/app.toml")
+    head = _commit(root, {"config/app.toml": "x\n"})
+    expected, needs_human = _split(_brief(root, base, head))
+    assert "- config/app.toml" in expected
+    assert "needs: human" not in needs_human
+    assert "- config/app.toml" not in needs_human
+
+
+def test_list_deleted_in_phase_still_lists_edited_protected_file(
+    phase_repo: tuple[Path, str],
+) -> None:
+    root, base = phase_repo
+    (root / LIST_PATH).unlink()
+    (root / ".claude" / "hooks").mkdir()
+    (root / ".claude" / "hooks" / "gate.sh").write_text("x\n")
+    git = Git(root)
+    git.text("add", "-A", ".claude")
+    git.text("commit", "-qm", "Delete list and edit hook")
+    _, needs_human = _split(_brief(root, base, git.head()))
+    assert "- .claude/hooks/gate.sh" in needs_human
+    assert f"- {LIST_PATH}" in needs_human
+
+
+def test_list_deleted_in_phase_trimmed_variant_still_lists_edited_protected_file(
+    phase_repo: tuple[Path, str],
+) -> None:
+    root, base = phase_repo
+    head = _commit(
+        root,
+        {LIST_PATH: "# protected\nconfig/*.toml\n", ".claude/hooks/gate.sh": "x\n"},
+    )
+    _, needs_human = _split(_brief(root, base, head))
+    assert "- .claude/hooks/gate.sh" in needs_human
+    assert f"- {LIST_PATH}" in needs_human
+
+
+def test_list_unchanged_in_phase_is_not_flagged(phase_repo: tuple[Path, str]) -> None:
+    root, base = phase_repo
+    head = _commit(root, {".claude/hooks/gate.sh": "x\n"})
+    assert f"- {LIST_PATH}" not in _brief(root, base, head)
+
+
+def test_failed_diff_raises_for_unknown_base(phase_repo: tuple[Path, str]) -> None:
+    root, _ = phase_repo
+    head = _commit(root, {".claude/hooks/gate.sh": "x\n"})
+    with pytest.raises(RuntimeError):
+        _brief(root, "0" * 40, head)
+
+
+def test_failed_diff_raises_for_unknown_head(phase_repo: tuple[Path, str]) -> None:
+    root, base = phase_repo
+    _commit(root, {".claude/hooks/gate.sh": "x\n"})
+    with pytest.raises(RuntimeError):
+        _brief(root, base, "1" * 40)
+
+
+def test_failed_diff_raises_lists_rename_out_of_protected_path(
+    phase_repo: tuple[Path, str],
+) -> None:
+    root, _ = phase_repo
+    base = _commit(root, {"config/app.toml": "same content\n" * 20})
+    git = Git(root)
+    git.text("mv", "config/app.toml", "src_app.toml")
+    git.text("commit", "-qm", "Rename out")
+    _, needs_human = _split(_brief(root, base, git.head()))
+    assert "- config/app.toml" in needs_human
