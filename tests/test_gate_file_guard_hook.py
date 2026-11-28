@@ -45,7 +45,8 @@ def decision(payload: dict[str, object]) -> dict[str, str] | None:
 
 
 def file_tool(tool: str, path: str) -> dict[str, object]:
-    return {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {"file_path": path}}
+    key = "notebook_path" if tool == "NotebookEdit" else "file_path"
+    return {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {key: path}}
 
 
 def bash(command: str, cwd: Path | str | None = REPO_ROOT) -> dict[str, object]:
@@ -352,3 +353,23 @@ def test_strict_bash_refused(command: str) -> None:
 )
 def test_strict_bash_allowed(command: str) -> None:
     assert decision(bash(command)) is None
+
+
+MATCHER = "orchestra/conductor/verification/review/path_match.py"
+
+
+@pytest.mark.parametrize("tool", ["Edit", "Write", "MultiEdit"])
+def test_matcher_file_protected(tool: str) -> None:
+    assert is_denied(file_tool(tool, MATCHER))
+
+
+def test_matcher_file_protected_against_bash() -> None:
+    assert is_denied(bash(f"echo x > {MATCHER}"))
+
+
+def test_notebook_path_checked() -> None:
+    payload = {
+        "tool_name": "NotebookEdit",
+        "tool_input": {"notebook_path": PROTECTED},
+    }
+    assert is_denied(payload)

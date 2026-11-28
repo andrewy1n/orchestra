@@ -130,7 +130,7 @@ def refused_paths(payload: dict[str, object], globs: list[str], matcher: ModuleT
     if not isinstance(tool_input, dict):
         return []
     if tool in FILE_TOOLS:
-        path = tool_input.get("file_path")
+        path = tool_input.get("notebook_path" if tool == "NotebookEdit" else "file_path")
         if not isinstance(path, str):
             return []
         return [path] if matcher.is_protected(relative(path, ROOT), globs) else []
