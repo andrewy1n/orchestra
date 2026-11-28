@@ -30,3 +30,4 @@ tests/tuner/fixtures/verdict-repo/.git/
 
 .claude/drafts/
 .claude/worktrees/
+.claude/settings.local.json
