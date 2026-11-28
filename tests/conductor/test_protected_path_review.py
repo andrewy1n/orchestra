@@ -323,3 +323,21 @@ def test_broad_declaration_ignored_omits_part_when_all_declarations_are_narrow(
     _declare(root, "config/app.toml")
     head = _commit(root, {"config/app.toml": "x\n"})
     assert IGNORED not in _brief(root, base, head)
+
+
+@pytest.mark.parametrize(
+    "declaration", [".claude/**/*", "tests/**/*", "tests/*/**", "tests/*/*", "**/*"]
+)
+def test_equivalent_whole_directory_declaration_ignored(
+    phase_repo: tuple[Path, str], declaration: str
+) -> None:
+    root, base = phase_repo
+    _declare(root, declaration)
+    head = _commit(root, {".claude/hooks/gate.sh": "x\n", "tests/golden/a.txt": "x\n"})
+    brief = _brief(root, base, head)
+    expected, needs_human = _split(brief)
+    for path in (".claude/hooks/gate.sh", "tests/golden/a.txt"):
+        assert f"- {path}" in needs_human
+    assert "- " not in expected.replace("(none)", "")
+    assert IGNORED in brief
+    assert f"- `{declaration}`" in brief.split(IGNORED, 1)[1]

@@ -49,7 +49,9 @@ def _is_broad(declaration: str) -> bool:
     segments = declaration.split("/")
     if any(char in segments[0] for char in _WILDCARDS):
         return True
-    return len(segments) == 2 and segments[1] in {"*", "**"}
+    if len(segments) == 2:
+        return segments[1] in {"*", "**"}
+    return "**" in segments[:-1] or any(char in segments[1] for char in _WILDCARDS)
 
 
 def protected_paths_section(paths: list[str], declared: list[str]) -> str:
