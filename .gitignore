@@ -27,3 +27,6 @@ tests/tuner/fixtures/verdict-repo/.git/
 # Eval campaign output.
 /campaigns/
 /evals/seeded_defects/campaigns/
+
+.claude/drafts/
+.claude/worktrees/
