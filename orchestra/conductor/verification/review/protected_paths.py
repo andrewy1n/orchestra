@@ -40,14 +40,14 @@ def _patterns(work: Path, phase_head: str) -> list[re.Pattern[str]]:
     return [_glob_regex(glob) for glob in globs if glob and not glob.startswith("#")]
 
 
-def changed_protected_paths(work: Path, *, base: str, phase_head: str) -> list[str]:
+def changed_protected_paths(work: Path, *, phase_head: str, phase_diff: str) -> list[str]:
     patterns = _patterns(work, phase_head)
-    result = Git(work).run("diff", "--name-only", "--no-renames", f"{base}..{phase_head}")
-    if result.returncode != 0:
-        raise RuntimeError(
-            f"cannot list changed files {base}..{phase_head}: {result.stderr.strip()}"
-        )
-    changed = [line for line in result.stdout.splitlines() if line]
+    if not patterns:
+        return []
+    changed = [
+        match.group(1)
+        for match in re.finditer(r"^diff --git a/.+? b/(.+)$", phase_diff, re.MULTILINE)
+    ]
     return [path for path in changed if any(p.fullmatch(path) for p in patterns)]
 
 

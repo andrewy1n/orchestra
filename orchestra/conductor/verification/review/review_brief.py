@@ -52,7 +52,9 @@ def build_review_brief(
         phase_head=phase_head,
         phase=phase,
     )
-    protected = protected_paths.changed_protected_paths(work, base=base, phase_head=phase_head)
+    protected = protected_paths.changed_protected_paths(
+        work, phase_head=phase_head, phase_diff=phase_diff
+    )
     if protected:
         brief = f"{brief.rstrip()}\n\n{protected_paths.protected_paths_section(protected)}"
     if phase is None:
