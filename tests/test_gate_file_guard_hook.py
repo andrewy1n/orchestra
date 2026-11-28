@@ -141,7 +141,7 @@ def test_bash_write_forms_unprotected_allowed() -> None:
         ),
         (bash(f"cat {PROTECTED}"), bash(f"echo x > {PROTECTED}")),
         (bash(f"grep foo {PROTECTED}"), bash(f"sed -i 's/a/b/' {PROTECTED}")),
-        (bash(f"cp {PROTECTED} /tmp/copy"), bash(f"cp /tmp/copy {PROTECTED}")),
+        (bash(f"git diff {PROTECTED}"), bash(f"cp /tmp/copy {PROTECTED}")),
         (bash(f"sed -n 1,5p {PROTECTED}"), bash(f"echo x | tee {PROTECTED}")),
     ],
 )
@@ -306,8 +306,49 @@ def test_delete_and_move_forms_refused(command: str) -> None:
         "git restore orchestra/cli.py",
         "rm /tmp/out.txt",
         "mv /tmp/a /tmp/b",
-        "cp tests/test_semgrep_rules.py /tmp/copy",
     ],
 )
 def test_delete_and_move_forms_reads_allowed(command: str) -> None:
+    assert decision(bash(command)) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "true\nrm .semgrep/x.yml",
+        "if true; then rm .semgrep/x; fi",
+        "echo x |& tee tests/test_semgrep_rules.py",
+        "cp -t .semgrep /tmp/a",
+        "cp --target-directory=.semgrep /tmp/a",
+        "git mv tests/test_semgrep_rules.py x",
+        "git checkout HEAD~1 tests/test_semgrep_rules.py",
+        "rm tests/test_semgrep_*",
+        "rm tests/*",
+        "truncate -s0 tests/test_semgrep_rules.py",
+        'bash -c "rm .semgrep/x"',
+        "cp tests/test_semgrep_rules.py /tmp/x",
+        "cat tests/test_semgrep_rules.py > tests/test_semgrep_rules.py",
+        f"grep foo {PROTECTED} >> {PROTECTED}",
+    ],
+)
+def test_strict_bash_refused(command: str) -> None:
+    assert is_denied(bash(command))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat tests/test_semgrep_rules.py",
+        "grep -r foo .semgrep",
+        "rg foo .semgrep",
+        "sed -n 1,5p tests/test_semgrep_rules.py",
+        "git diff tests/test_semgrep_rules.py",
+        "git log -- .semgrep",
+        "git show HEAD:tests/test_semgrep_rules.py",
+        "cat tests/test_semgrep_rules.py | grep foo | head -n 3",
+        "ls /tmp",
+        "rm /tmp/x",
+    ],
+)
+def test_strict_bash_allowed(command: str) -> None:
     assert decision(bash(command)) is None

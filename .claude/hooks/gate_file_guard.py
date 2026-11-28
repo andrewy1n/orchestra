@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import fnmatch
 import importlib.util
+import itertools
 import json
 import os
+import re
 import shlex
 import sys
 from pathlib import Path
@@ -12,8 +15,16 @@ ROOT = Path(__file__).resolve().parents[2]
 LIST_FILE = ROOT / ".claude" / "gate-protected-paths.txt"
 MATCHER_FILE = ROOT / "orchestra" / "conductor" / "verification" / "review" / "path_match.py"
 FILE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
-REDIRECTS = frozenset({">", ">>", "&>", "&>>", ">|"})
-OPERATORS = frozenset({"|", "||", "&", "&&", ";", ";;", "(", ")"})
+OPERATORS = frozenset({"|", "|&", "||", "&", "&&", ";", ";;", "(", ")"})
+KEYWORDS = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "{"})
+PUNCTUATION = frozenset("<>&|;()")
+READ_ONLY = frozenset(
+    {"cat", "grep", "egrep", "fgrep", "rg", "ls", "head", "tail", "wc", "diff", "stat", "file"}
+)
+GIT_READ = frozenset({"diff", "log", "show", "status", "blame", "ls-files"})
+FIND_WRITE = frozenset(
+    {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"}
+)
 
 
 def load_matcher() -> ModuleType:
@@ -39,6 +50,8 @@ def holds_protected(rel: str, globs: list[str]) -> bool:
 def tokens(command: str) -> list[str]:
     lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
+    lexer.whitespace = " \t\r"
+    lexer.commenters = ""
     return list(lexer)
 
 
@@ -47,67 +60,67 @@ def segments(words: list[str]) -> list[list[str]]:
     for word in words:
         if word in OPERATORS:
             result.append([])
-        else:
-            result[-1].append(word)
+            continue
+        for index, part in enumerate(word.split("\n")):
+            if index:
+                result.append([])
+            if part:
+                result[-1].append(part)
+    for segment in result:
+        while segment and segment[0] in KEYWORDS:
+            segment.pop(0)
     return result
 
 
-def split_redirects(segment: list[str]) -> tuple[list[str], list[str]]:
-    targets: list[str] = []
-    words: list[str] = []
-    redirected = False
-    for word in segment:
-        if word in REDIRECTS:
-            redirected = True
-        elif redirected:
-            targets.append(word)
-            redirected = False
-        else:
-            words.append(word)
-    return words, targets
+def read_only(segment: list[str]) -> bool:
+    if not segment:
+        return True
+    command, args = Path(segment[0]).name, segment[1:]
+    if command in READ_ONLY:
+        return True
+    if command == "sed":
+        in_place = any(a.startswith("--in-place") or re.fullmatch(r"-[^-]*i.*", a) for a in args)
+        return "-n" in args and not in_place
+    if command == "find":
+        return FIND_WRITE.isdisjoint(args)
+    if command == "git":
+        return (
+            bool(args) and args[0] in GIT_READ and not any(a.startswith("--output") for a in args)
+        )
+    return False
 
 
-def segment_targets(segment: list[str]) -> tuple[list[str], list[str]]:
-    words, targets = split_redirects(segment)
-    trees: list[str] = []
-    while words and "=" in words[0] and not words[0].startswith("-"):
-        words = words[1:]
-    if not words:
-        return targets, trees
-    command, args = Path(words[0]).name, words[1:]
-    operands = [a for a in args if not a.startswith("-")]
-    if command == "tee":
-        targets += operands
-    elif command == "rm" or command == "mv":
-        trees += operands
-    elif command == "cp" and len(operands) >= 2:
-        trees.append(operands[-1])
-    elif command == "git" and operands:
-        sub, rest = operands[0], operands[1:]
-        if sub in {"rm", "restore"}:
-            trees += rest
-        elif sub == "checkout" and "--" in args:
-            trees += args[args.index("--") + 1 :]
-    elif command == "sed" and any(
-        a == "--in-place" or a.startswith(("-i", "--in-place=")) for a in args
-    ):
-        targets += operands[1:]
-    return targets, trees
+def is_redirect(word: str) -> bool:
+    return ">" in word and set(word) <= PUNCTUATION
+
+
+def candidates(word: str) -> list[str]:
+    return [word, *filter(None, re.split(r"[\s;&|()<>'\"=,]+", word))]
+
+
+def names_protected(word: str, cwd: Path, globs: list[str], matcher: ModuleType) -> bool:
+    rel = relative(word, cwd)
+    if matcher.is_protected(rel, globs) or holds_protected(rel, globs):
+        return True
+    return any(c in rel for c in "*?[") and any(fnmatch.fnmatchcase(g, rel) for g in globs)
 
 
 def refused_bash_paths(command: str, cwd: Path, globs: list[str], matcher: ModuleType) -> list[str]:
     refused: list[str] = []
     for segment in segments(tokens(command)):
-        words, _ = split_redirects(segment)
-        if words[:1] == ["cd"]:
-            cwd = Path(os.path.normpath(cwd / (words[1] if len(words) > 1 else Path.home())))
+        if segment[:1] == ["cd"]:
+            cwd = Path(os.path.normpath(cwd / (segment[1] if len(segment) > 1 else Path.home())))
             continue
-        targets, trees = segment_targets(segment)
-        refused += [t for t in targets if matcher.is_protected(relative(t, cwd), globs)]
-        for tree in trees:
-            rel = relative(tree, cwd)
-            if matcher.is_protected(rel, globs) or holds_protected(rel, globs):
-                refused.append(tree)
+        if read_only(segment):
+            checked = [w for prev, w in itertools.pairwise(segment) if is_redirect(prev)]
+        else:
+            checked = segment
+        refused += [
+            c
+            for word in checked
+            for c in candidates(word)
+            if names_protected(c, cwd, globs, matcher)
+        ]
     return refused
 
 
