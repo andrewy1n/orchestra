@@ -5,39 +5,15 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from orchestra.conductor.verification.review.path_match import is_protected, load_patterns
 from orchestra.tools import Git
 
 PROTECTED_PATHS_FILE = ".claude/gate-protected-paths.txt"
 
 
-def _glob_regex(glob: str) -> re.Pattern[str]:
-    parts: list[str] = []
-    index = 0
-    while index < len(glob):
-        if glob.startswith("**/", index):
-            parts.append("(?:.*/)?")
-            index += 3
-        elif glob.startswith("**", index):
-            parts.append(".*")
-            index += 2
-        elif glob[index] == "*":
-            parts.append("[^/]*")
-            index += 1
-        elif glob[index] == "?":
-            parts.append("[^/]")
-            index += 1
-        else:
-            parts.append(re.escape(glob[index]))
-            index += 1
-    return re.compile("".join(parts))
-
-
-def _patterns(work: Path, phase_head: str) -> list[re.Pattern[str]]:
+def _patterns(work: Path, phase_head: str) -> list[str]:
     raw = Git(work).show_bytes(phase_head, PROTECTED_PATHS_FILE)
-    if raw is None:
-        return []
-    globs = (line.strip() for line in raw.decode().splitlines())
-    return [_glob_regex(glob) for glob in globs if glob and not glob.startswith("#")]
+    return [] if raw is None else load_patterns(raw.decode())
 
 
 def changed_protected_paths(work: Path, *, phase_head: str, phase_diff: str) -> list[str]:
@@ -48,7 +24,7 @@ def changed_protected_paths(work: Path, *, phase_head: str, phase_diff: str) -> 
         match.group(1)
         for match in re.finditer(r"^diff --git a/.+? b/(.+)$", phase_diff, re.MULTILINE)
     ]
-    return [path for path in changed if any(p.fullmatch(path) for p in patterns)]
+    return [path for path in changed if is_protected(path, patterns)]
 
 
 def protected_paths_section(paths: list[str]) -> str:

@@ -1,23 +1,35 @@
 from __future__ import annotations
 
-import fnmatch
+import importlib.util
 import itertools
 import json
 import os
 import shlex
 import sys
 from pathlib import Path
+from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[2]
 LIST_FILE = ROOT / ".claude" / "gate-protected-paths.txt"
+MATCHER_FILE = ROOT / "orchestra" / "conductor" / "verification" / "review" / "path_match.py"
 FILE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 REDIRECTS = frozenset({">", ">>"})
 OPERATORS = frozenset({"|", "||", "&", "&&", ";", ";;", "(", ")"})
 
 
+def load_matcher() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("path_match", MATCHER_FILE)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+MATCHER = load_matcher()
+
+
 def patterns() -> list[str]:
-    lines = LIST_FILE.read_text().splitlines()
-    return [s for s in (line.strip() for line in lines) if s and not s.startswith("#")]
+    return MATCHER.load_patterns(LIST_FILE.read_text())
 
 
 def relative(path: str) -> str:
@@ -30,7 +42,7 @@ def relative(path: str) -> str:
 
 def is_protected(path: str, globs: list[str]) -> bool:
     rel = relative(path)
-    return any(fnmatch.fnmatchcase(rel, glob) for glob in globs)
+    return MATCHER.is_protected(rel, globs)
 
 
 def tokens(command: str) -> list[str]:
