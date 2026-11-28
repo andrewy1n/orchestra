@@ -11,7 +11,7 @@ import pytest
 from orchestra.conductor.verification.review.protected_paths import changed_protected_paths
 from orchestra.tools import Git
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 HOOK_REL = Path(".claude/hooks/gate_file_guard.py")
 MATCHER_REL = Path("orchestra/conductor/verification/review/path_match.py")
 LIST_REL = ".claude/gate-protected-paths.txt"

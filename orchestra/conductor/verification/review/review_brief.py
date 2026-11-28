@@ -10,6 +10,7 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.review import protected_paths, repeat_review, reviewer
+from orchestra.score.lookups import current_phase
 from orchestra.tools import Git
 
 ArchitectureReview = Callable[[Sequence[Record], Path, str, str, str], str]
@@ -72,7 +73,8 @@ def build_review_brief(
 def _phase_body(project: Project, phase: str | None) -> str:
     if phase is None:
         return ""
-    return str(project.resolve("score:phase", phase).get("body") or "")
+    record = current_phase(phase, project.records())
+    return str(record.get("body") or "") if record is not None else ""
 
 
 def _repeat_sections(work: Path, prior: Record, *, phase_head: str) -> str:
