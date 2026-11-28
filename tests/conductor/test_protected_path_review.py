@@ -234,3 +234,14 @@ def test_failed_diff_raises_lists_rename_out_of_protected_path(
     git.text("commit", "-qm", "Rename out")
     _, needs_human = _split(_brief(root, base, git.head()))
     assert "- config/app.toml" in needs_human
+
+
+def test_brief_lists_nul_separated_names_with_non_ascii_and_space(
+    phase_repo: tuple[Path, str],
+) -> None:
+    root, _ = phase_repo
+    base = _commit(root, {LIST_PATH: f"{PROTECTED_LIST}.semgrep/**\n"})
+    head = _commit(root, {".semgrep/rülé.yml": "x\n", "config/my app.toml": "x\n"})
+    section = _brief(root, base, head).split(SECTION, 1)[1]
+    assert "- .semgrep/rülé.yml" in section
+    assert "- config/my app.toml" in section

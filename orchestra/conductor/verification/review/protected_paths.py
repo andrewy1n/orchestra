@@ -17,7 +17,7 @@ def _patterns(work: Path, base: str) -> list[str]:
 
 
 def changed_protected_paths(work: Path, *, base: str, phase_head: str) -> list[str]:
-    result = Git(work).run("diff", "--name-only", "--no-renames", f"{base}..{phase_head}")
+    result = Git(work).run("diff", "--name-only", "--no-renames", "-z", f"{base}..{phase_head}")
     if result.returncode != 0:
         raise RuntimeError(
             f"cannot list changed paths {base}..{phase_head}: {result.stderr.strip()}"
@@ -25,7 +25,7 @@ def changed_protected_paths(work: Path, *, base: str, phase_head: str) -> list[s
     patterns = _patterns(work, base)
     if not patterns:
         return []
-    changed = [line for line in result.stdout.splitlines() if line]
+    changed = [line for line in result.stdout.split("\0") if line]
     return [
         path for path in changed if path == PROTECTED_PATHS_FILE or is_protected(path, patterns)
     ]
