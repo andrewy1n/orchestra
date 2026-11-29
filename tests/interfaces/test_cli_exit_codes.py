@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from interfaces.interfaces_support import invoke
+from orchestra.canon.project import open_store
 
 NO_STORE = "No artifact store for"
 STORE_NOT_READY = "store_not_ready"
@@ -18,6 +23,86 @@ EVIDENCE = json.dumps(
     {"subject": "a", "kind": "deliver", "result": "pass", "verdict": "pass", "evidence": "ran"}
 )
 START = ("suite", "start", "--phase", "p1")
+START_SKIPPED = ("exit", "4", *START)
+SUITE_RUN = ("--phase", "p1", "--allow-dirty")
+SUITE_CONFIG = (
+    "orchestra.toml",
+    '[verify.stages]\ntask = ["unit"]\nphase = ["unit"]\n\n[verify.unit]\n'
+    'runner = ["true", "{tests}", "{report}"]\n\n[suite]\nmode = "full"\n'
+    'command = "true"\ngate = "advisory"\n',
+)
+SUITE_FINISHED = (
+    ("suite", "start", *SUITE_RUN),
+    ("retry", "suite", "collect", *SUITE_RUN),
+)
+FAKE_GH = (
+    "bin/gh",
+    '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "gh version 2.60.0"; exit 0; fi\n'
+    'echo "{\\"state\\":\\"MERGED\\",\\"headRefOid\\":\\"$(git rev-parse phase/p1)\\"}"\n',
+)
+FAKE_GH_LAND = (
+    "bin/gh",
+    """#!/bin/sh
+HEAD=$(git rev-parse HEAD)
+case "$*" in
+  "--version") echo "gh version 2.60.0";;
+  "pr list"*) echo '[]';;
+  "pr create"*) echo "https://github.com/o/r/pull/7";;
+  "pr view https"*) echo '{"number":7,"url":"https://github.com/o/r/pull/7"}';;
+  "pr view 7 --json headRefOid") echo "{\\"headRefOid\\":\\"$HEAD\\"}";;
+  "pr checks"*) echo '[{"name":"CI","state":"SUCCESS","bucket":"pass"}]';;
+  *graphql*) echo "{\\"data\\":{\\"repository\\":{\\"pullRequest\\":{\\"state\\":\\"OPEN\\",\\"headRefOid\\":\\"$HEAD\\",\\"baseRefName\\":\\"main\\",\\"potentialMergeCommit\\":null,\\"baseRef\\":{\\"branchProtectionRule\\":{\\"requiresStatusChecks\\":true,\\"requiredStatusChecks\\":[{\\"context\\":\\"CI\\",\\"app\\":null}]}}}}}}";;
+  *check-runs*) echo "[{\\"check_runs\\":[{\\"name\\":\\"CI\\",\\"head_sha\\":\\"$HEAD\\",\\"status\\":\\"completed\\",\\"conclusion\\":\\"success\\",\\"app\\":{\\"id\\":1},\\"html_url\\":\\"https://github.com/o/r/runs/1\\"}]}]";;
+  *status*) echo '[{"statuses":[]}]';;
+  *rules*) echo '[[]]';;
+  *) echo "unexpected gh $*" >&2; exit 1;;
+esac
+""",
+)
+FAKE_GH_ENV = (("PATH", "{root}/bin:{path}"),)
+LANDING = (
+    "canon",
+    "create",
+    "--type",
+    "conductor:landing",
+    "--subject",
+    "p1",
+    "--payload",
+    json.dumps(
+        {
+            "phase": "p1",
+            "effort": "alpha",
+            "number": 7,
+            "url": "https://github.com/o/r/pull/7",
+            "head_sha": "a" * 40,
+            "result": "success",
+        }
+    ),
+)
+OBSERVATION = (
+    "canon",
+    "create",
+    "--type",
+    "tuner:evidence-observation",
+    "--subject",
+    "obs",
+    "--payload",
+    json.dumps(
+        {"technique": "t", "base_rev": "b", "head_rev": "h", "result": "pass", "claim_ids": ["C"]}
+    ),
+)
+BIND = (
+    "verify",
+    "bind",
+    "--observation",
+    "{id:tuner:evidence-observation:obs}",
+    "--claim",
+    "C",
+    "--base",
+    "b",
+    "--head",
+    "h",
+)
 
 Out = str | tuple[str, ...] | None
 
@@ -34,6 +119,7 @@ class Case:
     before: tuple[tuple[str, ...], ...]
     files: tuple[tuple[str, str], ...]
     stdin: str
+    env: tuple[tuple[str, str], ...]
 
 
 def orchestra(
@@ -46,8 +132,9 @@ def orchestra(
     before: tuple[tuple[str, ...], ...] = (),
     files: tuple[tuple[str, str], ...] = (),
     stdin: str = "",
+    env: tuple[tuple[str, str], ...] = (),
 ) -> Case:
-    return Case(name, "orchestra", argv, world, code, out, err, before, files, stdin)
+    return Case(name, "orchestra", argv, world, code, out, err, before, files, stdin, env)
 
 
 def canon(
@@ -60,8 +147,9 @@ def canon(
     before: tuple[tuple[str, ...], ...] = (),
     files: tuple[tuple[str, str], ...] = (),
     stdin: str = "",
+    env: tuple[tuple[str, str], ...] = (),
 ) -> Case:
-    return Case(name, "canon", argv, world, code, out, err, before, files, stdin)
+    return Case(name, "canon", argv, world, code, out, err, before, files, stdin, env)
 
 
 CONDUCTOR_SUITE_GATE = [
@@ -70,7 +158,15 @@ CONDUCTOR_SUITE_GATE = [
     orchestra("suite_start_skipped", "fresh", 4, *START, out=()),
     orchestra("suite_start_no_config", "bare", 2, *START, err=NO_CONFIG),
     orchestra(
-        "suite_poll_success", "fresh", 4, "suite", "poll", "--phase", "p1", before=(START,), out=()
+        "suite_poll_success",
+        "fresh",
+        4,
+        "suite",
+        "poll",
+        "--phase",
+        "p1",
+        before=(START_SKIPPED,),
+        out=(),
     ),
     orchestra(
         "suite_poll_no_run", "fresh", 2, "suite", "poll", "--phase", "p1", err="no suite run found"
@@ -84,7 +180,7 @@ CONDUCTOR_SUITE_GATE = [
         "collect",
         "--phase",
         "p1",
-        before=(START,),
+        before=(START_SKIPPED,),
         out=(),
     ),
     orchestra(
@@ -107,7 +203,7 @@ CONDUCTOR_SUITE_GATE = [
         "p1",
         "--run-id",
         "x",
-        before=(START,),
+        before=(START_SKIPPED,),
         out=(),
     ),
     orchestra(
@@ -132,7 +228,7 @@ CONDUCTOR_SUITE_GATE = [
         "p1",
         "--effort",
         "alpha",
-        before=(START,),
+        before=(START_SKIPPED,),
         err="suite skipped",
     ),
     orchestra(
@@ -1043,6 +1139,345 @@ TUNER_CANON_STAGE = [
     canon("import_missing_source", "shared", 2, "import", err=ARGS_REQUIRED),
 ]
 
+
+def _commit_in(tree: str, name: str) -> tuple[tuple[str, ...], ...]:
+    return (
+        ("git", "-C", "{root}/.worktrees/" + tree, "add", "-A"),
+        ("git", "-C", "{root}/.worktrees/" + tree, "commit", "-qm", name),
+    )
+
+
+CONFLICT = (
+    *_commit_in("p1", "phase side"),
+    *_commit_in("p1--a", "task side"),
+)
+
+COMMAND_WRITES_SUCCESS = [
+    orchestra(
+        "wave_resolve_success",
+        "wave",
+        0,
+        "wave",
+        "resolve",
+        "p1",
+        "a",
+        files=(
+            (".worktrees/p1/x.txt", "phase\n"),
+            (".worktrees/p1--a/x.txt", "task\n"),
+            ("evidence.json", EVIDENCE),
+        ),
+        before=(
+            *CONFLICT,
+            ("task", "land", "a", "--evidence", "{root}/evidence.json", "--json"),
+            ("exit", "1", "wave", "end", "p1"),
+            ("write", "{root}/.worktrees/p1/x.txt", "merged\n"),
+            ("git", "-C", "{root}/.worktrees/p1", "add", "x.txt"),
+        ),
+        out="resolved a: merge commit ",
+    ),
+    orchestra(
+        "wave_end_conflict_blocks",
+        "wave",
+        1,
+        "wave",
+        "end",
+        "p1",
+        files=(
+            (".worktrees/p1/x.txt", "phase\n"),
+            (".worktrees/p1--a/x.txt", "task\n"),
+            ("evidence.json", EVIDENCE),
+        ),
+        before=(
+            *CONFLICT,
+            ("task", "land", "a", "--evidence", "{root}/evidence.json", "--json"),
+        ),
+        out="conflict merging a; question rec-",
+    ),
+    orchestra(
+        "land_success",
+        "landing",
+        0,
+        "land",
+        "--phase",
+        "p1",
+        "--cwd",
+        "{root}/.worktrees/p1",
+        "--store",
+        "{root}",
+        files=(FAKE_GH_LAND,),
+        env=FAKE_GH_ENV,
+        out=("ok", "op", "pull_request", "checks", "statuses", "result"),
+    ),
+    orchestra(
+        "wave_start_conflict_blocks",
+        "fresh",
+        2,
+        "wave",
+        "start",
+        "p1",
+        before=(
+            ("git", "-C", "{root}", "branch", "task/p1/a", "phase/p1"),
+            (
+                "git",
+                "-C",
+                "{root}",
+                "worktree",
+                "add",
+                "-q",
+                "{root}/.worktrees/p1--a",
+                "task/p1/a",
+            ),
+            ("write", "{root}/.worktrees/p1/x.txt", "phase\n"),
+            ("write", "{root}/.worktrees/p1--a/x.txt", "task\n"),
+            *CONFLICT,
+        ),
+        err="conflicts",
+    ),
+    orchestra(
+        "merge_evidence_success",
+        "landing",
+        0,
+        "merge-evidence",
+        "--phase",
+        "p1",
+        "--cwd",
+        "{root}/.worktrees/p1",
+        "--store",
+        "{root}",
+        files=(FAKE_GH_LAND,),
+        env=FAKE_GH_ENV,
+        before=(("land", "--phase", "p1", "--cwd", "{root}/.worktrees/p1", "--store", "{root}"),),
+        out=(
+            "phase",
+            "provider",
+            "pull_request",
+            "head",
+            "phase_verification",
+            "proof_packet",
+            "required_checks",
+            "checks",
+            "recommendation",
+            "blockers",
+            "observation",
+        ),
+    ),
+    orchestra(
+        "verify_verdict_missing_claim_records",
+        "fresh",
+        1,
+        "verify",
+        "verdict",
+        "--at",
+        "HEAD",
+        "--base",
+        "HEAD",
+        "X",
+        files=(
+            SUITE_CONFIG,
+            (".tuner/manifest.json", '{"claims": []}'),
+            (".tuner/allowed_signers", ""),
+        ),
+        before=(
+            ("git", "-C", "{root}", "add", "orchestra.toml", ".tuner"),
+            ("git", "-C", "{root}", "commit", "-qm", "manifest"),
+        ),
+        out='{"result":"fail"',
+    ),
+    orchestra(
+        "suite_start_success",
+        "fresh",
+        0,
+        "suite",
+        "start",
+        *SUITE_RUN,
+        files=(SUITE_CONFIG,),
+        out=(),
+    ),
+    orchestra(
+        "suite_record_success",
+        "fresh",
+        0,
+        "suite",
+        "record",
+        *SUITE_RUN,
+        "--effort",
+        "alpha",
+        files=(SUITE_CONFIG,),
+        before=SUITE_FINISHED,
+        out=("ok", "op", "record"),
+    ),
+    orchestra(
+        "check_success",
+        "fresh",
+        0,
+        "check",
+        "--acceptance",
+        "{id:score:acceptance:a}",
+        "--allow-dirty",
+        out=(),
+        err="check-run rec-",
+    ),
+    orchestra(
+        "effort_autonomy_change_success",
+        "fresh",
+        0,
+        "effort",
+        "autonomy",
+        "alpha",
+        "auto-plan",
+        out="alpha: autonomy auto-plan",
+    ),
+    orchestra(
+        "place_success",
+        "fresh",
+        0,
+        "place",
+        "alpha",
+        "zone",
+        before=(
+            (
+                "canon",
+                "create",
+                "--type",
+                "composer:area",
+                "--subject",
+                "zone",
+                "--payload",
+                '{"title": "Zone"}',
+                "--body",
+                "## Scope\n\nAll.",
+            ),
+        ),
+        out="alpha\n",
+    ),
+    orchestra(
+        "task_redispatch_success",
+        "wave",
+        0,
+        "task",
+        "redispatch",
+        "a",
+        "--expected-revision",
+        "{revision:score:work-item:a}",
+        out="redispatched a",
+    ),
+    orchestra(
+        "workflow_start_success",
+        "fresh",
+        0,
+        "workflow",
+        "start",
+        "alpha",
+        "p1",
+        "spec",
+        "--snapshot-token",
+        "{token}",
+        out="started alpha-single-step-",
+    ),
+    orchestra(
+        "workflow_review_success",
+        "fresh",
+        0,
+        "workflow",
+        "review",
+        "p1",
+        "spec",
+        "--artifact",
+        "{id:score:specification:p1}",
+        "--authority",
+        "user-approval",
+        "--basis",
+        "b",
+        out="p1-spec-",
+    ),
+    orchestra(
+        "workflow_amend_check_success",
+        "wave",
+        0,
+        "workflow",
+        "amend-check",
+        "{id:score:acceptance:a}",
+        "--expected-revision",
+        "{revision:score:acceptance:a}",
+        "--basis",
+        "b",
+        "--equivalent-command",
+        "true && true",
+        before=(("effort", "autonomy", "alpha", "auto-plan"),),
+        out="rec-",
+    ),
+    orchestra(
+        "close_phase_success",
+        "fresh",
+        0,
+        "close",
+        "--phase",
+        "p1",
+        files=(FAKE_GH,),
+        env=FAKE_GH_ENV,
+        before=(LANDING,),
+        out=("ok", "op", "phase", "pull_request", "ready", "refusals", "actions", "message"),
+    ),
+    orchestra(
+        "close_all_landed_success",
+        "fresh",
+        0,
+        "close",
+        "--all",
+        files=(FAKE_GH,),
+        env=FAKE_GH_ENV,
+        before=(LANDING,),
+        out=("ok", "op", "phases", "errors"),
+    ),
+    orchestra(
+        "hook_start_closes_landed_phase",
+        "fresh",
+        0,
+        "hook-start",
+        files=(FAKE_GH,),
+        env=FAKE_GH_ENV,
+        before=(LANDING,),
+        stdin="{}",
+        out=(),
+    ),
+    orchestra(
+        "verify_audit_records_observation",
+        "fresh",
+        0,
+        "verify",
+        "audit",
+        "--base",
+        "HEAD",
+        "--head",
+        "HEAD",
+        files=(SUITE_CONFIG, (".tuner/manifest.json", '{"claims": []}')),
+        before=(
+            ("git", "-C", "{root}", "add", "orchestra.toml", ".tuner"),
+            ("git", "-C", "{root}", "commit", "-qm", "manifest"),
+        ),
+        out=(),
+    ),
+    orchestra(
+        "verify_bind_success",
+        "fresh",
+        0,
+        *BIND,
+        before=(OBSERVATION,),
+        out=(),
+    ),
+    orchestra(
+        "verify_unbind_success",
+        "fresh",
+        0,
+        "verify",
+        "unbind",
+        "--id",
+        "{id:tuner:evidence-binding:bind:{id:tuner:evidence-observation:obs}:C}",
+        before=(OBSERVATION, BIND),
+        out=(),
+    ),
+]
+
 GROUPS: dict[str, list[Case]] = {
     "conductor_suite_gate": CONDUCTOR_SUITE_GATE,
     "conductor_wave_task": CONDUCTOR_WAVE_TASK,
@@ -1051,18 +1486,43 @@ GROUPS: dict[str, list[Case]] = {
     "views": VIEWS,
     "light_components": LIGHT_COMPONENTS,
     "tuner_canon_stage": TUNER_CANON_STAGE,
+    "command_writes": COMMAND_WRITES_SUCCESS,
 }
 
 
 @pytest.fixture
 def worlds(
-    shared_world: Path, fresh_world: Path, wave_world: Path, bare_dir: Path
+    shared_world: Path,
+    fresh_world: Path,
+    wave_world: Path,
+    landing_world: Path,
+    bare_dir: Path,
 ) -> dict[str, Path]:
-    return {"shared": shared_world, "fresh": fresh_world, "wave": wave_world, "bare": bare_dir}
+    return {
+        "shared": shared_world,
+        "fresh": fresh_world,
+        "wave": wave_world,
+        "landing": landing_world,
+        "bare": bare_dir,
+    }
 
 
-def _format(text: str, root: Path) -> str:
-    return text.replace("{root}", str(root))
+PLACEHOLDER = re.compile(r"\{(id|revision):([^:{}]+:[^:{}]+):([^{}]+)\}|\{token\}")
+
+
+def _fill(match: re.Match[str], root: Path) -> str:
+    project = open_store(root)
+    if match.group(1) is None:
+        return project.change_token()
+    record = project.resolve(match.group(2), match.group(3))
+    return record["id"] if match.group(1) == "id" else record["revision"]
+
+
+def format_text(text: str, root: Path) -> str:
+    text = text.replace("{root}", str(root))
+    while (filled := PLACEHOLDER.sub(lambda match: _fill(match, root), text)) != text:
+        text = filled
+    return text
 
 
 def _params() -> list[object]:
@@ -1073,15 +1533,52 @@ def _params() -> list[object]:
     ]
 
 
-@pytest.mark.parametrize("case", _params())
-def test_verb_exit_code_and_shape(case: Case, worlds: dict[str, Path]) -> None:
-    root = worlds[case.world]
+def prepare(case: Case, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for relative, text in case.files:
-        (root / relative).write_text(text, encoding="utf-8")
+        target = root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+        if relative.startswith("bin/"):
+            target.chmod(0o755)
+    for name, value in case.env:
+        monkeypatch.setenv(name, format_text(value, root).replace("{path}", os.environ["PATH"]))
     for step in case.before:
-        invoke(case.tool, [_format(part, root) for part in step], root)
+        if step[0] == "write":
+            Path(format_text(step[1], root)).write_text(step[2], encoding="utf-8")
+            continue
+        if step[0] == "git":
+            subprocess.run(
+                ["git", *(format_text(part, root) for part in step[1:])],
+                check=True,
+                capture_output=True,
+            )
+            continue
+        expected = 0
+        if step[0] == "exit":
+            expected, step = int(step[1]), step[2:]
+        retry = step[0] == "retry"
+        tool, argv = ("canon", step[1:]) if step[0] == "canon" else (case.tool, step[retry:])
+        argv = [format_text(part, root) for part in argv]
+        done = invoke(tool, argv, root)
+        for _ in range(99 if retry else 0):
+            if done.code == expected:
+                break
+            time.sleep(0.1)
+            done = invoke(tool, argv, root)
+        assert done.code == expected, (case.name, step, done.out, done.err)
+
+
+@pytest.mark.parametrize("case", _params())
+def test_verb_exit_code_and_shape(
+    case: Case, worlds: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = worlds[case.world]
+    prepare(case, root, monkeypatch)
     result = invoke(
-        case.tool, [_format(part, root) for part in case.argv], root, _format(case.stdin, root)
+        case.tool,
+        [format_text(part, root) for part in case.argv],
+        root,
+        format_text(case.stdin, root),
     )
     assert result.code == case.code, (result.out, result.err)
     if case.out is None:
@@ -1092,7 +1589,7 @@ def test_verb_exit_code_and_shape(case: Case, worlds: dict[str, Path]) -> None:
         else:
             assert isinstance(json.loads(result.out), dict)
     else:
-        assert result.out.startswith(_format(case.out, root)), result.out
+        assert result.out.startswith(format_text(case.out, root)), result.out
     if case.err:
         assert case.err in result.err, result.err
     else:

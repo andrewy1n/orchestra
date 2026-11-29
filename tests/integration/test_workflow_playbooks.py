@@ -167,7 +167,7 @@ def _review(world: World, phase: str, step: str) -> None:
     )
 
 
-def test_phase_playbook_resumes_from_records_and_advances_after_integration(world: World) -> None:
+def test_phase_playbook_resumes_from_records_and_advances_after_each_review(world: World) -> None:
     preview = world.invoke("workflow", "preview", EFFORT, "phase-one", "phase", "--json")
     run = _object(
         world.invoke(
@@ -207,67 +207,16 @@ def test_phase_playbook_resumes_from_records_and_advances_after_integration(worl
     )
     _review(world, "phase-one", "tasks")
 
-    task = _object(
-        json.loads(
-            world.ok(
-                "canon",
-                "list",
-                "--type",
-                "score:work-item",
-                "--subject",
-                "task-one",
-                "--exact-subject",
-                "--full",
-            )
-        )["records"][0]
-    )
-    world.ok(
-        "canon",
-        "update",
-        "--type",
-        "score:work-item",
-        "--id",
-        _string(task, "id"),
-        "--transition",
-        "in_progress",
-    )
-    world.ok(
-        "canon",
-        "update",
-        "--type",
-        "score:work-item",
-        "--id",
-        _string(task, "id"),
-        "--transition",
-        "done",
-    )
-    world.create(
-        "conductor:execution-report",
-        "task-one",
-        {
-            "work_item": "task-one",
-            "result": "pass",
-            "verdict": "pass",
-            "revision": "deadbeef",
-            "effort": EFFORT,
-        },
-    )
-    world.create(
-        "conductor:integration-report",
-        "phase-one-integration",
-        {"phase": "phase-one", "effort": EFFORT, "result": "pass", "revision": "deadbeef"},
-        "## Interfaces\n\nReviewed.\n\n## Assumptions\n\nReviewed.\n\n## Invariants\n\nReviewed.\n\n## Conflicts\n\nNone.",
-    )
-    status = world.invoke("workflow", "status", _string(run, "subject"), "--json")
-    assert status["status"] == "incomplete"
-    assert _string(_first_action(status), "step") == "verify"
     assert (
         _string(
             _first_action(world.invoke("workflow", "next", _string(run, "subject"), "--json")),
             "step",
         )
-        == "verify"
+        == "execute"
     )
+    status = world.invoke("workflow", "status", _string(run, "subject"), "--json")
+    assert status["status"] == "incomplete"
+    assert _string(_first_action(status), "step") == "execute"
 
 
 def test_deliver_playbook_keeps_external_prerequisite_out_of_scope(world: World) -> None:

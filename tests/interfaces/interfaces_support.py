@@ -17,6 +17,7 @@ from types import ModuleType
 from canon_support import create, make_project, seed_effort
 
 from orchestra.canon.cli import main as canon_main
+from orchestra.canon.project import open_store
 from orchestra.cli import main as orchestra_main
 
 
@@ -135,6 +136,72 @@ def build_world(root: Path, *, wave_started: bool = False) -> Path:
     if wave_started:
         started = invoke("orchestra", ["wave", "start", PHASE], root)
         assert started.code == 0, started.err
+    return root
+
+
+LAND_POLICY = (
+    '[verify.stages]\ntask = ["unit"]\nphase = ["unit"]\n\n[verify.unit]\n'
+    'runner = ["true", "{tests}", "{report}"]\n\n[suite]\nmode = "full"\ncommand = "true"\n'
+    'gate = "advisory"\n\n[land]\nadapter = "github-pr"\nmerge = "human"\n\n'
+    '[merge_evidence]\nadapter = "github-actions"\n'
+)
+PROOF_PACKET = "## Look\nl\n\n## Machine\nm\n\n## Attention\nnone\n\n## Diff\n1 file changed\n"
+
+
+def build_landing_world(root: Path) -> Path:
+    build_world(root)
+    project = open_store(root)
+    tree = root / ".worktrees" / PHASE
+    origin = root.parent / f"{root.name}-origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+    _git(root, "remote", "add", "origin", str(origin))
+    (tree / "orchestra.toml").write_text(LAND_POLICY)
+    _git(tree, "add", "orchestra.toml")
+    _git(tree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "policy")
+    head = _git(tree, "rev-parse", "HEAD")
+    verify = create(
+        project,
+        "score:work-item",
+        f"verify-{PHASE}",
+        {
+            "title": "verify",
+            "phase": PHASE,
+            "kind": "deliver",
+            "assignee": "agent",
+            "effort": EFFORT,
+            "depends_on": [TASK],
+            "requirements": ["R1"],
+        },
+        "## Description\n\nd",
+    )
+    for state in ("in_progress", "done"):
+        verify = project.update(verify["id"], record_type="score:work-item", transition=state)
+    acceptance = project.resolve("score:acceptance", TASK)
+    for criterion, subject, method, extra in (
+        (acceptance["id"], TASK, "check", {"runner": "orchestra"}),
+        (f"{PHASE}-review", f"{PHASE}-review", "review", {"evidence_kind": "review"}),
+    ):
+        create(
+            project,
+            "tuner:check-run",
+            subject,
+            {
+                "criterion_id": criterion,
+                "revision": head,
+                "result": "pass",
+                "effort": EFFORT,
+                "method": method,
+                "signed_by": "",
+                **extra,
+            },
+        )
+    create(
+        project,
+        "conductor:proof-packet",
+        PHASE,
+        {"phase": PHASE, "effort": EFFORT, "revision": head, "base": "main", "kind": "claims"},
+        PROOF_PACKET,
+    )
     return root
 
 

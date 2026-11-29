@@ -9,3 +9,5 @@ tests/test_semgrep_rules.py
 .claude/settings.json
 orchestra/conductor/verification/review/path_match.py
 .githooks/pre-commit
+orchestra/conductor/phases/progress/gate_inputs.py
+orchestra/conductor/briefs/command_writes.py
