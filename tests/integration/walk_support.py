@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -9,6 +10,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from conftest import CANON_CMD, SCHEMAS
+
+from orchestra.conductor.briefs.producers import (
+    BriefCommand,
+    brief_commands,
+    command_producers,
+    extract_commands,
+)
+
+WORD = re.compile(r"[a-z][a-z-]*")
+SKILLS = Path(__file__).parents[2] / "skills"
+SKILL_STEPS = frozenset({"init", "run"})
 
 GITIGNORE = """.write.lock
 /.canon/log/
@@ -65,6 +77,48 @@ def _git(root: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True)
 
 
+class UnnamedCommand(AssertionError):
+    pass
+
+
+def _words(argv: tuple[str, ...]) -> tuple[str, ...]:
+    words: list[str] = []
+    for token in argv[1:]:
+        if not WORD.fullmatch(token):
+            break
+        words.append(token)
+    return tuple(words)
+
+
+def _type(argv: tuple[str, ...]) -> str | None:
+    for index, token in enumerate(argv):
+        if token == "--type" and index + 1 < len(argv):
+            return argv[index + 1]
+    return None
+
+
+def step_commands(step: str) -> tuple[BriefCommand, ...]:
+    if step in SKILL_STEPS:
+        text = (SKILLS / step / "SKILL.md").read_text(encoding="utf-8")
+        return extract_commands(text, step).commands
+    return brief_commands(step)
+
+
+def named_by_brief(step: str, argv: tuple[str, ...]) -> bool:
+    for command in step_commands(step):
+        named = command.argv
+        if named[0] != argv[0]:
+            continue
+        words = _words(named)
+        if not words:
+            continue
+        if _words(argv)[: len(words)] != words:
+            continue
+        if _type(named) in (None, _type(argv)):
+            return True
+    return False
+
+
 @dataclass
 class World:
     root: Path
@@ -72,6 +126,7 @@ class World:
     store: Path
     shim_dir: Path
     home: Path
+    step: str | None = None
 
     @property
     def env(self) -> dict[str, str]:
@@ -83,6 +138,20 @@ class World:
         return env
 
     def run(self, *argv: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+        if (
+            self.step is not None
+            and argv[0] in ("orchestra", "canon")
+            and not named_by_brief(self.step, argv)
+        ):
+            raise UnnamedCommand(f"{self.step} brief names no `{' '.join(argv)}`")
+        return self._execute(*argv, cwd=cwd)
+
+    def read(self, *argv: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+        if argv[0] in ("orchestra", "canon") and command_producers(argv):
+            raise UnnamedCommand(f"`{' '.join(argv)}` writes records and is not a read")
+        return self._execute(*argv, cwd=cwd)
+
+    def _execute(self, *argv: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
         command = {"orchestra": ORCHESTRA_CMD, "canon": CANON_CMD}.get(argv[0])
         full = [*command, *argv[1:]] if command else list(argv)
         return subprocess.run(
@@ -90,7 +159,7 @@ class World:
         )
 
     def next_step(self, run: str) -> dict[str, object]:
-        result = self.run(
+        result = self.read(
             "orchestra", "workflow", "next", run, "--json", "--store", str(self.store)
         )
         assert result.returncode == 0, result.stdout + result.stderr

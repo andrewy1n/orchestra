@@ -1,18 +1,14 @@
 from __future__ import annotations
 
 import json
-import re
-from pathlib import Path
 
 import pytest
 
-from orchestra.conductor.briefs.producers import BriefCommand, brief_commands, extract_commands
 from tests.integration.walk_support import World, build_world
 
 EFFORT = "walk-effort"
 PHASE = "walk-phase"
 STEPS = ("spec", "design", "tasks", "execute", "verify", "land")
-WORD = re.compile(r"[a-z][a-z-]*")
 
 PHASE_BODY = """## Problem
 
@@ -78,65 +74,33 @@ none
 """
 
 
-def _words(argv: tuple[str, ...]) -> tuple[str, ...]:
-    words: list[str] = []
-    for token in argv[1:]:
-        if not WORD.fullmatch(token):
-            break
-        words.append(token)
-    return tuple(words)
-
-
-def _type(argv: tuple[str, ...]) -> str | None:
-    for index, token in enumerate(argv):
-        if token == "--type" and index + 1 < len(argv):
-            return argv[index + 1]
-    return None
-
-
-INIT_SKILL = Path(__file__).parents[2] / "skills" / "init" / "SKILL.md"
-
-
-def _step_commands(step: str) -> tuple[BriefCommand, ...]:
-    if step == "init":
-        return extract_commands(INIT_SKILL.read_text(encoding="utf-8"), "init").commands
-    return brief_commands(step)
-
-
-def _named_by_brief(step: str, argv: tuple[str, ...]) -> bool:
-    for command in _step_commands(step):
-        named = command.argv
-        if named[0] != argv[0]:
-            continue
-        words = _words(named)
-        if not words:
-            continue
-        if _words(argv)[: len(words)] != words:
-            continue
-        if _type(named) in (None, _type(argv)):
-            return True
-    return False
-
-
 class Walk:
     def __init__(self, world: World) -> None:
         self.world = world
-        self.step = "init"
+        self.world.step = "init"
         self.run_subject = ""
 
+    @property
+    def step(self) -> str:
+        assert self.world.step is not None
+        return self.world.step
+
+    @step.setter
+    def step(self, value: str) -> None:
+        self.world.step = value
+
     def command(self, *argv: str) -> str:
-        assert _named_by_brief(self.step, argv), f"{self.step} brief names no `{' '.join(argv)}`"
         result = self.world.run(*argv)
         assert result.returncode == 0, f"{' '.join(argv)}\n{result.stdout}{result.stderr}"
         return result.stdout
 
     def run_unchecked(self, *argv: str) -> str:
-        result = self.world.run(*argv)
+        result = self.world.read(*argv)
         assert result.returncode == 0, f"{' '.join(argv)}\n{result.stdout}{result.stderr}"
         return result.stdout
 
     def record(self, record_type: str, subject: str) -> dict[str, object]:
-        result = self.world.run(
+        result = self.world.read(
             "canon", "list", "--type", record_type, "--subject", subject, "--exact-subject",
             "--full",
         )  # fmt: skip
@@ -188,6 +152,7 @@ def _seed_phase_from_init_skill(
 
 
 def _start(walk: Walk, operation: str = "phase") -> None:
+    walk.step = "run"
     preview = json.loads(
         walk.world.run(
             "orchestra", "workflow", "preview", EFFORT, PHASE, operation, "--json"
