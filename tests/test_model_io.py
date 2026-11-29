@@ -151,3 +151,31 @@ def test_store_resolve_with_arguments_is_not_path_resolve(tmp_path: Path):
         tmp_path, "score/pure.py", "def f(project):\n    return project.resolve('score:run', 's')\n"
     )
     assert io_violations(tmp_path, {"score": MODEL}) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "call"),
+    [
+        ("Path('x').exists()", "exists"),
+        ("Path('x').is_file()", "is_file"),
+        ("Path('x').stat()", "stat"),
+    ],
+)
+def test_bypass_path_probe_in_a_non_operation_package_is_reported(
+    tmp_path: Path, source: str, call: str
+):
+    _write(
+        tmp_path,
+        "conductor/phases/workflow/probe.py",
+        f"from pathlib import Path\nvalue = {source}\n",
+    )
+    found = io_violations(tmp_path, {"conductor/phases/workflow": MODEL})
+    assert found == [f"conductor/phases/workflow/probe.py:2: calls .{call}()"]
+
+
+def test_bypass_unparsable_file_in_a_model_package_fails_the_scan(tmp_path: Path):
+    from tests.guard_scan import GuardScanError
+
+    _write(tmp_path, "score/broken.py", "def (:\n")
+    with pytest.raises(GuardScanError):
+        io_violations(tmp_path, {"score": MODEL})

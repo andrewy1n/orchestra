@@ -3,6 +3,10 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
+from tests.guard_scan import scan_python
+
 ROOT = Path(__file__).resolve().parents[1]
 GIT_CLIENT = ROOT / "orchestra" / "tools" / "git.py"
 
@@ -78,26 +82,32 @@ def test_wave_and_close_use_primary_checkout() -> None:
     assert "primary_checkout" in _called_attributes(ROOT / "orchestra" / "stage" / "hooks.py")
 
 
-GIT_SUBCOMMANDS = frozenset({"rev-parse", "merge-base"})
+GIT_LITERALS = frozenset({"rev-parse", "merge-base", "--show-toplevel"})
 
 
-def _subcommand_calls(path: Path) -> list[int]:
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+def _is_git_literal(node: ast.expr) -> bool:
+    if isinstance(node, ast.Constant):
+        return node.value in GIT_LITERALS
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return any(_is_git_literal(element) for element in node.elts)
+    return False
+
+
+def _subcommand_calls(tree: ast.Module) -> list[int]:
     return [
         node.lineno
         for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and any(isinstance(arg, ast.Constant) and arg.value in GIT_SUBCOMMANDS for arg in node.args)
+        if isinstance(node, ast.Call) and any(_is_git_literal(arg) for arg in node.args)
     ]
 
 
 def _structural_offenders(root: Path) -> list[str]:
     offenders = []
-    for base in (root / "orchestra", root / "dashboard" / "backend"):
-        for path in sorted(base.rglob("*.py")):
-            if path == root / "orchestra" / "tools" / "git.py":
-                continue
-            offenders.extend(f"{path.relative_to(root)}:{line}" for line in _subcommand_calls(path))
+    folders = [f for f in ("orchestra", "dashboard/backend") if (root / f).is_dir()]
+    for rel, tree in scan_python(root, folders):
+        if rel == Path("orchestra/tools/git.py"):
+            continue
+        offenders.extend(f"{rel}:{line}" for line in _subcommand_calls(tree))
     return offenders
 
 
@@ -110,3 +120,19 @@ def test_structural_check_fails_on_seeded_call(tmp_path: Path) -> None:
 
 def test_structural_check_passes_on_tree() -> None:
     assert _structural_offenders(ROOT) == []
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        'subprocess.run(["git", "rev-parse", "HEAD"])',
+        'subprocess.run(["git", "merge-base", "main", "HEAD"])',
+        'subprocess.run(["git", "rev-parse", "--show-toplevel"])',
+        'subprocess.check_output(("git", "rev-parse", "HEAD"))',
+    ],
+)
+def test_bypass_git_command_in_a_list_literal_is_flagged(tmp_path: Path, call: str) -> None:
+    seeded = tmp_path / "orchestra" / "seeded.py"
+    seeded.parent.mkdir(parents=True)
+    seeded.write_text(f"import subprocess\n{call}\n", encoding="utf-8")
+    assert _structural_offenders(tmp_path) == ["orchestra/seeded.py:2"]

@@ -2,6 +2,8 @@ import ast
 import re
 from pathlib import Path
 
+from tests.guard_scan import GuardScanError
+
 REPO = Path(__file__).resolve().parent.parent
 TESTS = REPO / "tests"
 
@@ -10,8 +12,29 @@ ROOTS = {
     "orchestra.conductor": "conductor",
     "orchestra.composer": "composer",
     "orchestra.stage": "stage",
+    "orchestra.canon": "canon",
+    "orchestra.metrics": "metrics",
+    "orchestra.sessions": "sessions",
+    "orchestra.tools": "tools",
+    "orchestra.tuner": "tuner",
+    "orchestra.views": "views",
+    "dashboard": "dashboard",
+    "evals": "evals",
     "installer": "installer",
 }
+
+
+PLACED = frozenset({"score", "conductor", "composer", "stage", "installer"})
+
+
+def uncovered_component_folders(roots: dict[str, str], repo: Path) -> list[str]:
+    folders = {
+        path.parent.relative_to(repo).as_posix()
+        for path in (*repo.glob("orchestra/*/__init__.py"), *repo.glob("*/__init__.py"))
+        if path.parent.name not in {"orchestra", "tests"}
+    }
+    covered = {root.replace(".", "/") for root in roots}
+    return sorted(folders - covered)
 
 
 def _root_of(name: str) -> str | None:
@@ -21,9 +44,16 @@ def _root_of(name: str) -> str | None:
     return None
 
 
+def _parse(path: Path) -> ast.Module:
+    try:
+        return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    except SyntaxError as error:
+        raise GuardScanError(f"{path}:{error.lineno}: {error.msg}") from error
+
+
 def _imported_roots(path: Path) -> set[str]:
     found: set[str] = set()
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+    for node in ast.walk(_parse(path)):
         if isinstance(node, ast.Import):
             names = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
@@ -34,7 +64,7 @@ def _imported_roots(path: Path) -> set[str]:
             continue
         for name in names:
             root = _root_of(name)
-            if root:
+            if root in PLACED:
                 found.add(root)
     return found
 
@@ -48,6 +78,18 @@ def _rel(path: Path) -> str:
 
 
 CROSS_COMPONENT = {"test_architecture_view.py", "test_architecture_two_areas.py"}
+
+
+def stale_cross_component(exempt: set[str], tests_dir: Path) -> list[str]:
+    return sorted(
+        name
+        for name in exempt
+        if (tests_dir / name).is_file() and len(_imported_roots(tests_dir / name)) < 2
+    )
+
+
+def test_cross_component_exemptions_import_two_roots():
+    assert stale_cross_component(CROSS_COMPONENT, TESTS) == []
 
 
 def test_cross_component_exemptions_exist():
@@ -170,3 +212,45 @@ def test_ci_runs_readme_commands():
         if token.startswith("--ignore")
     }
     assert ignores == {"--ignore=tests/canon", "--ignore=tests/tuner"}
+
+
+def test_bypass_roots_missing_a_component_folder_on_disk_is_reported(tmp_path: Path):
+    from tests.test_component_layout import uncovered_component_folders
+
+    for folder in ("orchestra/score", "orchestra/conductor", "installer"):
+        (tmp_path / folder).mkdir(parents=True)
+        (tmp_path / folder / "__init__.py").write_text("")
+    roots = {"orchestra.score": "score", "installer": "installer"}
+    assert uncovered_component_folders(roots, tmp_path) == ["orchestra/conductor"]
+
+
+def test_bypass_roots_covering_every_component_folder_report_nothing(tmp_path: Path):
+    from tests.test_component_layout import uncovered_component_folders
+
+    for folder in ("orchestra/score", "installer"):
+        (tmp_path / folder).mkdir(parents=True)
+        (tmp_path / folder / "__init__.py").write_text("")
+    roots = {"orchestra.score": "score", "installer": "installer"}
+    assert uncovered_component_folders(roots, tmp_path) == []
+
+
+def test_bypass_roots_cover_every_component_folder_in_the_repository():
+    from tests.test_component_layout import uncovered_component_folders
+
+    assert uncovered_component_folders(ROOTS, REPO) == []
+
+
+def test_bypass_cross_component_exemption_importing_one_root_is_stale(tmp_path: Path):
+    from tests.test_component_layout import stale_cross_component
+
+    (tmp_path / "test_single.py").write_text("import orchestra.score\n")
+    (tmp_path / "test_multi.py").write_text("import orchestra.score\nimport installer\n")
+    assert stale_cross_component({"test_single.py", "test_multi.py"}, tmp_path) == [
+        "test_single.py"
+    ]
+
+
+def test_bypass_cross_component_exemptions_in_the_repository_import_two_roots():
+    from tests.test_component_layout import stale_cross_component
+
+    assert stale_cross_component(CROSS_COMPONENT, TESTS) == []

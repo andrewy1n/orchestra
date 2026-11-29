@@ -72,12 +72,6 @@ def test_names_that_are_still_packages_are_not_treated_as_moved():
     assert "verification" not in MOVED["conductor"]
 
 
-def test_old_path_scan_fails_a_file_that_does_not_parse_with_its_path(tmp_path):
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "tests" / "broken.py").write_text("def (:\n")
-    assert old_path_imports(tmp_path, {"score": ["phase"]}) == ["tests/broken.py:1: does not parse"]
-
-
 def test_old_path_scan_flags_a_re_export_and_an_old_import_in_a_seeded_tree(tmp_path):
     (tmp_path / "orchestra" / "score").mkdir(parents=True)
     (tmp_path / "orchestra" / "score" / "phase.py").write_text(
@@ -117,3 +111,47 @@ def test_composer_flat_holds_only_its_modules():
         "records",
         "schemas",
     }
+
+
+def _scan_roots_tree(root, files):
+    from tests.guard_scan import DEFAULT_ROOTS
+
+    for folder in DEFAULT_ROOTS:
+        (root / folder).mkdir(parents=True, exist_ok=True)
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+
+def test_bypass_unparsable_file_fails_the_scan_instead_of_being_reported_or_skipped(tmp_path):
+    import pytest
+
+    from tests.guard_scan import GuardScanError
+
+    _scan_roots_tree(tmp_path, {"scripts/broken.py": "def (:\n"})
+    with pytest.raises(GuardScanError):
+        old_path_imports(tmp_path, {"score": ["phase"]})
+
+
+def test_bypass_old_import_under_github_is_caught_in_a_python_file(tmp_path):
+    _scan_roots_tree(tmp_path, {".github/scripts/check.py": "import orchestra.score.phase\n"})
+    assert old_path_imports(tmp_path, {"score": ["phase"]}) == [
+        ".github/scripts/check.py:1: orchestra.score.phase"
+    ]
+
+
+def test_bypass_old_import_under_github_is_caught_in_a_markdown_file(tmp_path):
+    _scan_roots_tree(
+        tmp_path, {".github/docs/usage.md": "```\nfrom orchestra.score import phase\n```\n"}
+    )
+    assert old_path_imports(tmp_path, {"score": ["phase"]}) == [
+        ".github/docs/usage.md:2: orchestra.score.phase"
+    ]
+
+
+def test_bypass_scan_directories_cover_every_default_root():
+    from tests import layout_support
+    from tests.guard_scan import DEFAULT_ROOTS
+
+    assert set(DEFAULT_ROOTS) <= set(layout_support.SCAN_DIRS)
