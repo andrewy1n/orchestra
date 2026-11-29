@@ -622,10 +622,11 @@ Check import boundaries with:
 uv run lint-imports --no-cache
 ```
 
-The contracts in `pyproject.toml` keep dependencies pointing from the CLI and
-session hooks down through the read models to canon and tools. A failing
-contract exits non-zero. [tests/test_boundaries.py](tests/test_boundaries.py)
-covers that direction for the orchestra packages it scans.
+The contracts in `pyproject.toml` are the boundary. They keep dependencies
+pointing from the CLI and session hooks down through the read models to canon
+and tools. A failing contract exits non-zero.
+[tests/test_boundaries.py](tests/test_boundaries.py) runs the same command on
+this tree and on a planted upward import.
 
 Run the full suite as three pytest processes:
 

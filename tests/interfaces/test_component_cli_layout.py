@@ -13,7 +13,6 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
-from test_boundaries import COMPONENTS
 
 import orchestra.cli as root_cli
 from orchestra.conductor.cli import ArchitectureChanges
@@ -497,11 +496,8 @@ def test_every_component_package_directory_is_listed_in_pyproject_packages() -> 
     assert on_disk - listed == set()
 
 
-def test_every_component_in_the_boundary_list_that_owns_verbs_has_a_cli_module() -> None:
-    owns_no_verbs = {"tools"}
-    for component in COMPONENTS:
-        if component in owns_no_verbs:
-            continue
+def test_every_cli_component_has_a_cli_module() -> None:
+    for component in CLI_COMPONENTS:
         assert importlib.util.find_spec(f"orchestra.{component}.cli") is not None, component
 
 

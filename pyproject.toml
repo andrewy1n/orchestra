@@ -92,7 +92,10 @@ dev = [
     "basedpyright==1.40.2",
     "tomli>=2",
     # 2.15 is the newest import-linter that still runs on Python 3.10.
+    # grimp 3.18 is the newest release that still runs on 3.10. Pin it so a
+    # 3.11 checkout does not resolve grimp 3.20 and build a different graph.
     "import-linter==2.15",
+    "grimp==3.18",
 ]
 
 [project.entry-points."canon.schemas"]
@@ -212,7 +215,7 @@ allow_indirect_imports = false
 as_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Dashboard does not import the CLI, session hooks, sessions, or metrics"
+name = "Dashboard does not import the CLI, session hooks, sessions, metrics, or the status command"
 type = "forbidden"
 source_modules = ["dashboard"]
 forbidden_modules = [
@@ -220,6 +223,9 @@ forbidden_modules = [
     "orchestra.stage",
     "orchestra.sessions",
     "orchestra.metrics",
+    # views.status is the one orchestra module that imports the dashboard.
+    # Keeping the dashboard off that module leaves the edge one-way.
+    "orchestra.views.status",
 ]
 allow_indirect_imports = false
 as_packages = true

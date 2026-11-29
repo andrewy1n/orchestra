@@ -1,8 +1,8 @@
 # AGENTS.md
 
 Orchestra runs product planning through verified code. See the [component map](README.md#components)
-and [import boundaries](tests/test_boundaries.py) before moving code across packages.
-`uv run lint-imports --no-cache` checks the contracts in [pyproject.toml](pyproject.toml).
+and the import contracts in [pyproject.toml](pyproject.toml) before moving code across packages.
+`uv run lint-imports --no-cache` checks those contracts.
 
 Update the relevant `AGENTS.md` in the same change when an instruction becomes inaccurate.
 Keep each rule at the narrowest scope where it applies, and link to its source when it already lives elsewhere.

@@ -1,26 +1,19 @@
+"""Tools is listed as a setuptools package.
+
+Its place at the bottom of the import graph is the layers contract in pyproject.toml.
+"""
+
 from __future__ import annotations
 
 import sys
 from pathlib import Path
-
-from test_boundaries import PACKAGE, REPO_ROOT, boundary_violations
 
 if sys.version_info >= (3, 11):
     import tomllib
 else:
     import tomli as tomllib
 
-
-def test_tools_imports_no_component(tmp_path: Path) -> None:
-    real = [v for v in boundary_violations(PACKAGE) if v.startswith("orchestra/tools/")]
-    assert real == []
-
-    tools = tmp_path / "orchestra" / "tools"
-    tools.mkdir(parents=True)
-    (tools / "leak.py").write_text("from orchestra.canon import store\n", encoding="utf-8")
-    assert boundary_violations(tmp_path / "orchestra") == [
-        "orchestra/tools/leak.py:1: tools imports orchestra.canon",
-    ]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_pyproject_lists_tools_package() -> None:
