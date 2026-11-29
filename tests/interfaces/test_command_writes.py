@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import argparse
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import pytest
 
 from interfaces.interfaces_support import build_landing_world, build_world, invoke
-from interfaces.test_cli_exit_codes import GROUPS, Case, format_text, prepare
+from interfaces.test_cli_exit_codes import GROUPS, Case, format_text, orchestra, prepare
 from orchestra.canon.project import open_store
 from orchestra.cli import _build_parser
-from orchestra.conductor.briefs.command_writes import COMMAND_WRITES
+from orchestra.conductor.briefs.command_writes import (
+    COMMAND_WRITES,
+    READ_ONLY,
+    WRITES_ANY_RECORD_TYPE,
+    WRITES_ONLY_ON_APPLY_AGAINST_LEGACY_EVIDENCE,
+)
 
 Snapshot = dict[str, tuple[str, str]]
 
@@ -115,3 +121,84 @@ def test_undeclared_write_fails(tmp_path_factory: pytest.TempPathFactory) -> Non
     assert omitted in COMMAND_WRITES.get(path, ()), f"{path} does not declare {omitted}"
     seeded = {path: tuple(kind for kind in COMMAND_WRITES[path] if kind != omitted)}
     assert _problems(seeded, observed) == [f"{path}: writes {omitted} but does not declare it"]
+
+
+def _leaf_paths(parser: argparse.ArgumentParser, prefix: tuple[str, ...] = ()) -> Iterator[str]:
+    groups = [
+        action for action in parser._actions if isinstance(action, argparse._SubParsersAction)
+    ]
+    if not groups:
+        yield " ".join(prefix)
+        return
+    for group in groups:
+        for name, child in group.choices.items():
+            yield from _leaf_paths(child, (*prefix, name))
+
+
+def test_every_command_is_declared_or_read_only() -> None:
+    leaves = set(_leaf_paths(_build_parser()))
+    declared = set(COMMAND_WRITES)
+    groups = [
+        declared,
+        READ_ONLY,
+        WRITES_ANY_RECORD_TYPE,
+        WRITES_ONLY_ON_APPLY_AGAINST_LEGACY_EVIDENCE,
+    ]
+    both = sorted(
+        {
+            path
+            for i, group in enumerate(groups)
+            for other in groups[i + 1 :]
+            for path in group & other
+        }
+    )
+    covered = (
+        declared | READ_ONLY | WRITES_ANY_RECORD_TYPE | WRITES_ONLY_ON_APPLY_AGAINST_LEGACY_EVIDENCE
+    )
+    uncovered = sorted(leaves - covered)
+    unknown = sorted(covered - leaves)
+    assert {"both": both, "uncovered": uncovered, "unknown": unknown} == {
+        "both": [],
+        "uncovered": [],
+        "unknown": [],
+    }
+
+
+def test_failed_setup_step_fails_the_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    failing = ("suite", "poll", "--phase", "p1")
+    before = orchestra("seeded_before", "bare", 0, "suite", "poll", before=(failing,))
+    with pytest.raises(AssertionError):
+        prepare(before, tmp_path, monkeypatch)
+    retried = orchestra("seeded_retry", "bare", 0, "suite", "poll", before=(("retry", *failing),))
+    with pytest.raises(AssertionError):
+        prepare(retried, tmp_path, monkeypatch)
+
+
+def test_read_only_commands_write_no_records_in_any_case(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    observed = _observe(_cases(), tmp_path_factory)
+    assert sorted(set(observed) & READ_ONLY) == []
+
+
+STATICALLY_READ_ONLY_WITHOUT_A_CASE = frozenset(
+    {
+        "declared-paths",
+        "task resume",
+        "verify attest emit",
+        "verify claim add",
+        "verify lint new-skips",
+    }
+)
+
+
+def test_read_only_commands_without_a_case_are_the_statically_read_only_ones() -> None:
+    leaves = set(_leaf_paths(_build_parser()))
+    exercised = {
+        leaf
+        for case in _cases()
+        for leaf in leaves
+        if list(case.argv[: len(leaf.split())]) == leaf.split()
+    }
+    assert READ_ONLY - exercised == STATICALLY_READ_ONLY_WITHOUT_A_CASE

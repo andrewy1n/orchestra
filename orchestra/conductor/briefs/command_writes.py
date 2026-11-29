@@ -1,9 +1,61 @@
 from __future__ import annotations
 
+READ_ONLY: frozenset[str] = frozenset(
+    {
+        "analyze",
+        "brief",
+        "close-batch",
+        "declared-paths",
+        "gate",
+        "handoff",
+        "hook-stop",
+        "install",
+        "metrics compare",
+        "metrics phases",
+        "metrics repairs",
+        "plugins list",
+        "review-brief",
+        "sessions aggregate",
+        "sessions report",
+        "status",
+        "store ensure",
+        "store path",
+        "store scan",
+        "suite cancel",
+        "suite collect",
+        "suite policy",
+        "suite poll",
+        "suite start",
+        "task resume",
+        "verify assertion-red",
+        "verify attest emit",
+        "verify attest verify",
+        "verify claim add",
+        "verify freeze",
+        "verify lint claims",
+        "verify lint new-skips",
+        "verify lint no-assert",
+        "verify plugins",
+        "verify recheck",
+        "verify runner-template",
+        "verify trail",
+        "view",
+        "workflow brief",
+        "workflow next",
+        "workflow preview",
+        "workflow status",
+    }
+)
+
+WRITES_ANY_RECORD_TYPE: frozenset[str] = frozenset({"store run"})
+
+WRITES_ONLY_ON_APPLY_AGAINST_LEGACY_EVIDENCE: frozenset[str] = frozenset({"store recover-evidence"})
+
 COMMAND_WRITES: dict[str, tuple[str, ...]] = {
     "check": ("tuner:check-run",),
     "close": ("score:phase", "score:position"),
     "effort autonomy": ("score:effort",),
+    "hook-start": ("score:phase", "score:position"),
     "idea": ("composer:idea",),
     "land": ("conductor:landing",),
     "merge-evidence": ("conductor:ci-observation",),
@@ -11,6 +63,7 @@ COMMAND_WRITES: dict[str, tuple[str, ...]] = {
     "suite record": ("tuner:check-run",),
     "task land": ("conductor:execution-report", "score:work-item", "tuner:check-run"),
     "task redispatch": ("score:work-item",),
+    "verify audit": ("tuner:evidence-observation",),
     "verify bind": ("tuner:evidence-binding",),
     "verify unbind": ("tuner:evidence-binding",),
     "verify verdict": ("tuner:evidence-observation",),

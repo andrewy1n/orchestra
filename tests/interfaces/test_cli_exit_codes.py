@@ -23,6 +23,7 @@ EVIDENCE = json.dumps(
     {"subject": "a", "kind": "deliver", "result": "pass", "verdict": "pass", "evidence": "ran"}
 )
 START = ("suite", "start", "--phase", "p1")
+START_SKIPPED = ("exit", "4", *START)
 SUITE_RUN = ("--phase", "p1", "--allow-dirty")
 SUITE_CONFIG = (
     "orchestra.toml",
@@ -157,7 +158,15 @@ CONDUCTOR_SUITE_GATE = [
     orchestra("suite_start_skipped", "fresh", 4, *START, out=()),
     orchestra("suite_start_no_config", "bare", 2, *START, err=NO_CONFIG),
     orchestra(
-        "suite_poll_success", "fresh", 4, "suite", "poll", "--phase", "p1", before=(START,), out=()
+        "suite_poll_success",
+        "fresh",
+        4,
+        "suite",
+        "poll",
+        "--phase",
+        "p1",
+        before=(START_SKIPPED,),
+        out=(),
     ),
     orchestra(
         "suite_poll_no_run", "fresh", 2, "suite", "poll", "--phase", "p1", err="no suite run found"
@@ -171,7 +180,7 @@ CONDUCTOR_SUITE_GATE = [
         "collect",
         "--phase",
         "p1",
-        before=(START,),
+        before=(START_SKIPPED,),
         out=(),
     ),
     orchestra(
@@ -194,7 +203,7 @@ CONDUCTOR_SUITE_GATE = [
         "p1",
         "--run-id",
         "x",
-        before=(START,),
+        before=(START_SKIPPED,),
         out=(),
     ),
     orchestra(
@@ -219,7 +228,7 @@ CONDUCTOR_SUITE_GATE = [
         "p1",
         "--effort",
         "alpha",
-        before=(START,),
+        before=(START_SKIPPED,),
         err="suite skipped",
     ),
     orchestra(
@@ -1160,7 +1169,7 @@ COMMAND_WRITES_SUCCESS = [
         before=(
             *CONFLICT,
             ("task", "land", "a", "--evidence", "{root}/evidence.json", "--json"),
-            ("wave", "end", "p1"),
+            ("exit", "1", "wave", "end", "p1"),
             ("write", "{root}/.worktrees/p1/x.txt", "merged\n"),
             ("git", "-C", "{root}/.worktrees/p1", "add", "x.txt"),
         ),
@@ -1421,6 +1430,34 @@ COMMAND_WRITES_SUCCESS = [
         out=("ok", "op", "phases", "errors"),
     ),
     orchestra(
+        "hook_start_closes_landed_phase",
+        "fresh",
+        0,
+        "hook-start",
+        files=(FAKE_GH,),
+        env=FAKE_GH_ENV,
+        before=(LANDING,),
+        stdin="{}",
+        out=(),
+    ),
+    orchestra(
+        "verify_audit_records_observation",
+        "fresh",
+        0,
+        "verify",
+        "audit",
+        "--base",
+        "HEAD",
+        "--head",
+        "HEAD",
+        files=(SUITE_CONFIG, (".tuner/manifest.json", '{"claims": []}')),
+        before=(
+            ("git", "-C", "{root}", "add", "orchestra.toml", ".tuner"),
+            ("git", "-C", "{root}", "commit", "-qm", "manifest"),
+        ),
+        out=(),
+    ),
+    orchestra(
         "verify_bind_success",
         "fresh",
         0,
@@ -1516,13 +1553,19 @@ def prepare(case: Case, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                 capture_output=True,
             )
             continue
+        expected = 0
+        if step[0] == "exit":
+            expected, step = int(step[1]), step[2:]
         retry = step[0] == "retry"
         tool, argv = ("canon", step[1:]) if step[0] == "canon" else (case.tool, step[retry:])
-        for _ in range(100 if retry else 1):
-            done = invoke(tool, [format_text(part, root) for part in argv], root)
-            if not retry or done.code == 0:
+        argv = [format_text(part, root) for part in argv]
+        done = invoke(tool, argv, root)
+        for _ in range(99 if retry else 0):
+            if done.code == expected:
                 break
             time.sleep(0.1)
+            done = invoke(tool, argv, root)
+        assert done.code == expected, (case.name, step, done.out, done.err)
 
 
 @pytest.mark.parametrize("case", _params())
