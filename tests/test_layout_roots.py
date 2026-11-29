@@ -8,6 +8,7 @@ def _entries(component: str) -> set[str]:
 
 def test_score_root_holds_only_its_cli_lookups_and_the_model_packages():
     assert _entries("score") == {
+        "AGENTS.md",
         "__init__.py",
         "cli.py",
         "lookups.py",
