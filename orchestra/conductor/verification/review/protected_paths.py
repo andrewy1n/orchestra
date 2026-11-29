@@ -15,6 +15,7 @@ GUARD_OWNED_PATHS = frozenset(
         ".claude/hooks/gate_file_guard.py",
         ".claude/settings.json",
         "orchestra/conductor/verification/review/path_match.py",
+        ".githooks/pre-commit",
     }
 )
 _WILDCARDS = "*?"
@@ -45,7 +46,7 @@ def declared_paths(phase_body: str) -> list[str]:
     return [] if match is None else load_patterns(match.group(1))
 
 
-def _is_broad(declaration: str) -> bool:
+def is_broad(declaration: str) -> bool:
     segments = declaration.split("/")
     if any(char in segments[0] for char in _WILDCARDS):
         return True
@@ -56,9 +57,17 @@ def _is_broad(declaration: str) -> bool:
     return "**" in segments[:-1] or any(char in segments[1] for char in _WILDCARDS)
 
 
+def effective_declared_paths(phase_body: str) -> list[str]:
+    return [
+        item
+        for item in declared_paths(phase_body)
+        if not is_broad(item) and item not in GUARD_OWNED_PATHS
+    ]
+
+
 def protected_paths_section(paths: list[str], declared: list[str]) -> str:
-    ignored = [item for item in declared if _is_broad(item)]
-    narrow = [item for item in declared if not _is_broad(item)]
+    ignored = [item for item in declared if is_broad(item)]
+    narrow = [item for item in declared if not is_broad(item)]
     expected = [
         path for path in paths if path not in GUARD_OWNED_PATHS and is_protected(path, narrow)
     ]

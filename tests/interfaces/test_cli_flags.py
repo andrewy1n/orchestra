@@ -120,6 +120,7 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "task land": ("--cwd", "--evidence", "--json", "--schema", "--store"),
     "analyze": ("--cwd", "--json", "--stage", "--store"),
     "gate": ("--cwd", "--json", "--store"),
+    "declared-paths": ("--cwd", "--store"),
     "suite": (),
     "suite policy": ("--cwd",),
     "suite start": (

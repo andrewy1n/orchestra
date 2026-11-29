@@ -8,3 +8,4 @@ tests/test_semgrep_rules.py
 .claude/hooks/gate_file_guard.py
 .claude/settings.json
 orchestra/conductor/verification/review/path_match.py
+.githooks/pre-commit

@@ -8,10 +8,49 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-HOOK = REPO_ROOT / ".claude" / "hooks" / "gate_file_guard.py"
+SOURCE_HOOK = REPO_ROOT / ".claude" / "hooks" / "gate_file_guard.py"
+HOOK = SOURCE_HOOK
 LIST_FILE = REPO_ROOT / ".claude" / "gate-protected-paths.txt"
 
 PROTECTED = "tests/foreign_payload_allowlist.txt"
+
+
+MATCHER_REL = "orchestra/conductor/verification/review/path_match.py"
+INSTALL_MESSAGE = (
+    "The gate-file pre-commit hook is not installed. "
+    "Ask the user to run once: git config core.hooksPath .githooks, then retry."
+)
+
+
+def git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=True)
+
+
+def build_repo(root: Path, hooks_path: str | None) -> Path:
+    root.mkdir(parents=True)
+    git(root, "init", "-q")
+    if hooks_path is not None:
+        git(root, "config", "core.hooksPath", hooks_path)
+    for rel in (
+        ".claude/hooks/gate_file_guard.py",
+        ".claude/gate-protected-paths.txt",
+        MATCHER_REL,
+        ".githooks/pre-commit",
+    ):
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text((REPO_ROOT / rel).read_text())
+    return root / ".claude" / "hooks" / "gate_file_guard.py"
+
+
+@pytest.fixture(autouse=True)
+def installed_repo(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    hook = build_repo(tmp_path_factory.mktemp("installed") / "repo", ".githooks")
+    monkeypatch.setattr(sys.modules[__name__], "HOOK", hook)
+    monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", hook.parents[2])
+    return hook
 
 
 def run_hook(payload: dict[str, object]) -> subprocess.CompletedProcess[str]:
@@ -25,9 +64,9 @@ def run_hook(payload: dict[str, object]) -> subprocess.CompletedProcess[str]:
     )
 
 
-def run_raw(stdin: str, hook: Path = HOOK) -> subprocess.CompletedProcess[str]:
+def run_raw(stdin: str, hook: Path | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(hook)],
+        [sys.executable, str(hook or HOOK)],
         input=stdin,
         cwd=REPO_ROOT,
         capture_output=True,
@@ -47,17 +86,6 @@ def decision(payload: dict[str, object]) -> dict[str, str] | None:
 def file_tool(tool: str, path: str) -> dict[str, object]:
     key = "notebook_path" if tool == "NotebookEdit" else "file_path"
     return {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {key: path}}
-
-
-def bash(command: str, cwd: Path | str | None = REPO_ROOT) -> dict[str, object]:
-    payload: dict[str, object] = {
-        "hook_event_name": "PreToolUse",
-        "tool_name": "Bash",
-        "tool_input": {"command": command},
-    }
-    if cwd is not None:
-        payload["cwd"] = str(cwd)
-    return payload
 
 
 def is_denied(payload: dict[str, object]) -> bool:
@@ -102,33 +130,6 @@ def test_refusal_asks_user() -> None:
 
 
 @pytest.mark.parametrize(
-    "command",
-    [
-        f"echo x > {PROTECTED}",
-        f"echo x >> {PROTECTED}",
-        f"sed -i 's/a/b/' {PROTECTED}",
-        f"echo x | tee {PROTECTED}",
-        f"echo x | tee -a {PROTECTED}",
-        f"cp /tmp/new {PROTECTED}",
-        f"mv /tmp/new {PROTECTED}",
-        f"cd . && echo x > {PROTECTED}",
-    ],
-)
-def test_bash_write_forms_refused(command: str) -> None:
-    assert is_denied(bash(command))
-
-
-def test_bash_write_forms_refused_names_path() -> None:
-    out = decision(bash(f"cp /tmp/new {PROTECTED}"))
-    assert out is not None
-    assert PROTECTED in out["permissionDecisionReason"]
-
-
-def test_bash_write_forms_unprotected_allowed() -> None:
-    assert decision(bash("echo x > /tmp/out.txt")) is None
-
-
-@pytest.mark.parametrize(
     ("read", "write"),
     [
         (file_tool("Read", PROTECTED), file_tool("Write", PROTECTED)),
@@ -140,10 +141,6 @@ def test_bash_write_forms_unprotected_allowed() -> None:
             },
             file_tool("Edit", PROTECTED),
         ),
-        (bash(f"cat {PROTECTED}"), bash(f"echo x > {PROTECTED}")),
-        (bash(f"grep foo {PROTECTED}"), bash(f"sed -i 's/a/b/' {PROTECTED}")),
-        (bash(f"git diff {PROTECTED}"), bash(f"cp /tmp/copy {PROTECTED}")),
-        (bash(f"sed -n 1,5p {PROTECTED}"), bash(f"echo x | tee {PROTECTED}")),
     ],
 )
 def test_reads_allowed(read: dict[str, object], write: dict[str, object]) -> None:
@@ -182,10 +179,6 @@ def test_list_file_protected_hook_and_settings() -> None:
     assert is_denied(file_tool("Edit", ".claude/settings.json"))
 
 
-def test_list_file_protected_against_bash() -> None:
-    assert is_denied(bash("echo x > .claude/gate-protected-paths.txt"))
-
-
 def test_stdin_entry_point_fails_closed_on_empty_input() -> None:
     result = run_raw("")
     assert result.returncode == 0
@@ -214,7 +207,6 @@ def denial_reason(result: subprocess.CompletedProcess[str]) -> str:
         ("{not json", "json"),
         ("[1, 2]", "object"),
         ('"text"', "object"),
-        (json.dumps(bash("echo 'unbalanced")), "quotation"),
     ],
 )
 def test_fails_closed_on_bad_input(stdin: str, named: str) -> None:
@@ -227,12 +219,12 @@ def sandbox_hook(tmp_path: Path) -> Path:
     matcher = tmp_path / "orchestra" / "conductor" / "verification" / "review" / "path_match.py"
     hook.parent.mkdir(parents=True)
     matcher.parent.mkdir(parents=True)
-    hook.write_text(HOOK.read_text())
-    matcher.write_text(
-        (
-            REPO_ROOT / "orchestra" / "conductor" / "verification" / "review" / "path_match.py"
-        ).read_text()
-    )
+    hook.write_text(SOURCE_HOOK.read_text())
+    matcher.write_text((SOURCE_HOOK.parents[2] / MATCHER_REL).read_text())
+    (tmp_path / ".githooks").mkdir()
+    (tmp_path / ".githooks" / "pre-commit").write_text("#!/bin/sh\n")
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "config", "core.hooksPath", ".githooks")
     return hook
 
 
@@ -247,114 +239,6 @@ def test_fails_closed_on_unreadable_list_file(sandbox_hook: Path) -> None:
     assert "gate-protected-paths.txt" in reason
 
 
-@pytest.mark.parametrize(
-    ("cwd", "command"),
-    [
-        (".claude", "echo x > gate-protected-paths.txt"),
-        (".claude", "echo x >> settings.json"),
-        (".", "cd .semgrep && rm x.yml"),
-        (".", "cd tests; > test_semgrep_rules.py"),
-        (".", "cd .claude && cd hooks && echo x > gate_file_guard.py"),
-        ("tests", "echo x > test_semgrep_rules.py"),
-    ],
-)
-def test_payload_cwd_resolves_relative_paths(cwd: str, command: str) -> None:
-    assert is_denied(bash(command, REPO_ROOT / cwd))
-
-
-def test_payload_cwd_relative_unprotected_allowed() -> None:
-    assert decision(bash("echo x > gate-protected-paths.txt", REPO_ROOT / "orchestra")) is None
-
-
-def test_payload_cwd_missing_denies_bash() -> None:
-    assert "cwd" in denial_reason(run_raw(json.dumps(bash("echo x > /tmp/out.txt", None))))
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "rm .semgrep/blocking/x.yml",
-        "rm -f tests/test_semgrep_rules.py",
-        "rm -rf .semgrep",
-        "git rm .semgrep/blocking/x.yml",
-        "git rm -f tests/test_semgrep_rules.py",
-        "git checkout main -- .semgrep",
-        "git checkout -- tests/test_semgrep_rules.py",
-        "git restore tests/test_semgrep_rules.py",
-        "git restore --staged --worktree .semgrep/blocking/x.yml",
-        "mv tests/test_semgrep_rules.py /tmp/",
-        "mv /tmp/a tests/test_semgrep_rules.py",
-        "mv .semgrep/blocking/x.yml .semgrep/blocking/y.yml /tmp/",
-        "mv /tmp/a .semgrep/blocking/x.yml /tmp/dir",
-        "cp /tmp/a /tmp/b .semgrep/blocking",
-        "cp -r /tmp/rules .semgrep",
-        "echo x &> tests/test_semgrep_rules.py",
-        "echo x >| tests/test_semgrep_rules.py",
-        "rm -r .claude/hooks",
-        "rm -r tests",
-    ],
-)
-def test_delete_and_move_forms_refused(command: str) -> None:
-    assert is_denied(bash(command))
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "cat tests/test_semgrep_rules.py",
-        "grep -r foo .semgrep",
-        "git checkout main",
-        "git restore orchestra/cli.py",
-        "rm /tmp/out.txt",
-        "mv /tmp/a /tmp/b",
-    ],
-)
-def test_delete_and_move_forms_reads_allowed(command: str) -> None:
-    assert decision(bash(command)) is None
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "true\nrm .semgrep/x.yml",
-        "if true; then rm .semgrep/x; fi",
-        "echo x |& tee tests/test_semgrep_rules.py",
-        "cp -t .semgrep /tmp/a",
-        "cp --target-directory=.semgrep /tmp/a",
-        "git mv tests/test_semgrep_rules.py x",
-        "git checkout HEAD~1 tests/test_semgrep_rules.py",
-        "rm tests/test_semgrep_*",
-        "rm tests/*",
-        "truncate -s0 tests/test_semgrep_rules.py",
-        'bash -c "rm .semgrep/x"',
-        "cp tests/test_semgrep_rules.py /tmp/x",
-        "cat tests/test_semgrep_rules.py > tests/test_semgrep_rules.py",
-        f"grep foo {PROTECTED} >> {PROTECTED}",
-    ],
-)
-def test_strict_bash_refused(command: str) -> None:
-    assert is_denied(bash(command))
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "cat tests/test_semgrep_rules.py",
-        "grep -r foo .semgrep",
-        "rg foo .semgrep",
-        "sed -n 1,5p tests/test_semgrep_rules.py",
-        "git diff tests/test_semgrep_rules.py",
-        "git log -- .semgrep",
-        "git show HEAD:tests/test_semgrep_rules.py",
-        "cat tests/test_semgrep_rules.py | grep foo | head -n 3",
-        "ls /tmp",
-        "rm /tmp/x",
-    ],
-)
-def test_strict_bash_allowed(command: str) -> None:
-    assert decision(bash(command)) is None
-
-
 MATCHER = "orchestra/conductor/verification/review/path_match.py"
 
 
@@ -363,13 +247,109 @@ def test_matcher_file_protected(tool: str) -> None:
     assert is_denied(file_tool(tool, MATCHER))
 
 
-def test_matcher_file_protected_against_bash() -> None:
-    assert is_denied(bash(f"echo x > {MATCHER}"))
-
-
 def test_notebook_path_checked() -> None:
     payload = {
         "tool_name": "NotebookEdit",
         "tool_input": {"notebook_path": PROTECTED},
     }
     assert is_denied(payload)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -c core.hooksPath=/dev/null commit -m x",
+        "git config core.hooksPath /dev/null",
+        "GATE_FILES_APPROVED=1 git commit -m x",
+        "export GATE_FILES_APPROVED=1",
+        "git commit --no-verify -m x",
+        "git commit -n -m x",
+        "git commit -an -m x",
+        "git commit -m x -n",
+        "git push --no-verify",
+        "git -c core.hookspath=/dev/null commit -m x",
+        "git config CORE.HOOKSPATH /dev/null",
+    ],
+)
+def test_bash_gate_bypass_denied(command: str) -> None:
+    out = decision({"tool_name": "Bash", "tool_input": {"command": command}})
+    assert out is not None
+    assert out["permissionDecision"] == "deny"
+    reason = out["permissionDecisionReason"]
+    assert "gate-file check" in reason
+    assert "user must approve" in reason
+    assert "GATE_FILES_APPROVED" not in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "ls",
+        "git commit -m x",
+        "git commit -m 'add new thing'",
+        "git add .",
+        "orchestra workflow status x",
+        f"echo x > {PROTECTED}",
+        "",
+    ],
+)
+def test_ordinary_bash_allowed(command: str) -> None:
+    assert decision({"tool_name": "Bash", "tool_input": {"command": command}}) is None
+
+
+def hook_decision(hook: Path, payload: dict[str, object]) -> dict[str, str] | None:
+    result = subprocess.run(
+        [sys.executable, str(hook)],
+        input=json.dumps(payload),
+        cwd=hook.parents[2],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)["hookSpecificOutput"] if result.stdout.strip() else None
+
+
+@pytest.mark.parametrize("hooks_path", [None, "other-hooks"])
+@pytest.mark.parametrize("tool", ["Edit", "Write", "MultiEdit", "NotebookEdit"])
+def test_uninstalled_hook_denies_file_tools(
+    tmp_path: Path, hooks_path: str | None, tool: str
+) -> None:
+    hook = build_repo(tmp_path / "repo", hooks_path)
+    out = hook_decision(hook, file_tool(tool, "orchestra/cli.py"))
+    assert out is not None
+    assert out["permissionDecision"] == "deny"
+    assert out["permissionDecisionReason"] == INSTALL_MESSAGE
+
+
+def test_installed_hook_allows_unprotected_path(tmp_path: Path) -> None:
+    hook = build_repo(tmp_path / "repo", ".githooks")
+    assert hook_decision(hook, file_tool("Edit", "orchestra/cli.py")) is None
+
+
+def test_uninstalled_hook_does_not_affect_bash(tmp_path: Path) -> None:
+    hook = build_repo(tmp_path / "repo", None)
+    assert hook_decision(hook, {"tool_name": "Bash", "tool_input": {"command": "ls"}}) is None
+
+
+def test_missing_pre_commit_file_fails_closed(sandbox_hook: Path) -> None:
+    (sandbox_hook.parents[1] / "gate-protected-paths.txt").write_text("x.txt\n")
+    (sandbox_hook.parents[2] / ".githooks" / "pre-commit").unlink()
+    reason = denial_reason(run_raw(json.dumps(file_tool("Edit", "y.py")), sandbox_hook))
+    assert ".githooks/pre-commit" in reason
+    assert "missing" in reason
+
+
+def test_uninstalled_check_fails_closed_without_git(tmp_path: Path) -> None:
+    hook = build_repo(tmp_path / "repo", ".githooks")
+    result = subprocess.run(
+        [sys.executable, str(hook)],
+        input=json.dumps(file_tool("Edit", "orchestra/cli.py")),
+        cwd=hook.parents[2],
+        env={"PATH": str(tmp_path / "empty")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    out = json.loads(result.stdout)["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny"
