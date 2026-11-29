@@ -39,6 +39,25 @@ FAKE_GH = (
     '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "gh version 2.60.0"; exit 0; fi\n'
     'echo "{\\"state\\":\\"MERGED\\",\\"headRefOid\\":\\"$(git rev-parse phase/p1)\\"}"\n',
 )
+FAKE_GH_LAND = (
+    "bin/gh",
+    """#!/bin/sh
+HEAD=$(git rev-parse HEAD)
+case "$*" in
+  "--version") echo "gh version 2.60.0";;
+  "pr list"*) echo '[]';;
+  "pr create"*) echo "https://github.com/o/r/pull/7";;
+  "pr view https"*) echo '{"number":7,"url":"https://github.com/o/r/pull/7"}';;
+  "pr view 7 --json headRefOid") echo "{\\"headRefOid\\":\\"$HEAD\\"}";;
+  "pr checks"*) echo '[{"name":"CI","state":"SUCCESS","bucket":"pass"}]';;
+  *graphql*) echo "{\\"data\\":{\\"repository\\":{\\"pullRequest\\":{\\"state\\":\\"OPEN\\",\\"headRefOid\\":\\"$HEAD\\",\\"baseRefName\\":\\"main\\",\\"potentialMergeCommit\\":null,\\"baseRef\\":{\\"branchProtectionRule\\":{\\"requiresStatusChecks\\":true,\\"requiredStatusChecks\\":[{\\"context\\":\\"CI\\",\\"app\\":null}]}}}}}}";;
+  *check-runs*) echo "[{\\"check_runs\\":[{\\"name\\":\\"CI\\",\\"head_sha\\":\\"$HEAD\\",\\"status\\":\\"completed\\",\\"conclusion\\":\\"success\\",\\"app\\":{\\"id\\":1},\\"html_url\\":\\"https://github.com/o/r/runs/1\\"}]}]";;
+  *status*) echo '[{"statuses":[]}]';;
+  *rules*) echo '[[]]';;
+  *) echo "unexpected gh $*" >&2; exit 1;;
+esac
+""",
+)
 FAKE_GH_ENV = (("PATH", "{root}/bin:{path}"),)
 LANDING = (
     "canon",
@@ -1166,6 +1185,96 @@ COMMAND_WRITES_SUCCESS = [
         out="conflict merging a; question rec-",
     ),
     orchestra(
+        "land_success",
+        "landing",
+        0,
+        "land",
+        "--phase",
+        "p1",
+        "--cwd",
+        "{root}/.worktrees/p1",
+        "--store",
+        "{root}",
+        files=(FAKE_GH_LAND,),
+        env=FAKE_GH_ENV,
+        out=("ok", "op", "pull_request", "checks", "statuses", "result"),
+    ),
+    orchestra(
+        "wave_start_conflict_blocks",
+        "fresh",
+        2,
+        "wave",
+        "start",
+        "p1",
+        before=(
+            ("git", "-C", "{root}", "branch", "task/p1/a", "phase/p1"),
+            (
+                "git",
+                "-C",
+                "{root}",
+                "worktree",
+                "add",
+                "-q",
+                "{root}/.worktrees/p1--a",
+                "task/p1/a",
+            ),
+            ("write", "{root}/.worktrees/p1/x.txt", "phase\n"),
+            ("write", "{root}/.worktrees/p1--a/x.txt", "task\n"),
+            *CONFLICT,
+        ),
+        err="conflicts",
+    ),
+    orchestra(
+        "merge_evidence_success",
+        "landing",
+        0,
+        "merge-evidence",
+        "--phase",
+        "p1",
+        "--cwd",
+        "{root}/.worktrees/p1",
+        "--store",
+        "{root}",
+        files=(FAKE_GH_LAND,),
+        env=FAKE_GH_ENV,
+        before=(("land", "--phase", "p1", "--cwd", "{root}/.worktrees/p1", "--store", "{root}"),),
+        out=(
+            "phase",
+            "provider",
+            "pull_request",
+            "head",
+            "phase_verification",
+            "proof_packet",
+            "required_checks",
+            "checks",
+            "recommendation",
+            "blockers",
+            "observation",
+        ),
+    ),
+    orchestra(
+        "verify_verdict_missing_claim_records",
+        "fresh",
+        1,
+        "verify",
+        "verdict",
+        "--at",
+        "HEAD",
+        "--base",
+        "HEAD",
+        "X",
+        files=(
+            SUITE_CONFIG,
+            (".tuner/manifest.json", '{"claims": []}'),
+            (".tuner/allowed_signers", ""),
+        ),
+        before=(
+            ("git", "-C", "{root}", "add", "orchestra.toml", ".tuner"),
+            ("git", "-C", "{root}", "commit", "-qm", "manifest"),
+        ),
+        out='{"result":"fail"',
+    ),
+    orchestra(
         "suite_start_success",
         "fresh",
         0,
@@ -1346,9 +1455,19 @@ GROUPS: dict[str, list[Case]] = {
 
 @pytest.fixture
 def worlds(
-    shared_world: Path, fresh_world: Path, wave_world: Path, bare_dir: Path
+    shared_world: Path,
+    fresh_world: Path,
+    wave_world: Path,
+    landing_world: Path,
+    bare_dir: Path,
 ) -> dict[str, Path]:
-    return {"shared": shared_world, "fresh": fresh_world, "wave": wave_world, "bare": bare_dir}
+    return {
+        "shared": shared_world,
+        "fresh": fresh_world,
+        "wave": wave_world,
+        "landing": landing_world,
+        "bare": bare_dir,
+    }
 
 
 PLACEHOLDER = re.compile(r"\{(id|revision):([^:{}]+:[^:{}]+):([^{}]+)\}|\{token\}")

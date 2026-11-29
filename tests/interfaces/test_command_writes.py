@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from interfaces.interfaces_support import build_world, invoke
+from interfaces.interfaces_support import build_landing_world, build_world, invoke
 from interfaces.test_cli_exit_codes import GROUPS, Case, format_text, prepare
 from orchestra.canon.project import open_store
 from orchestra.cli import _build_parser
@@ -66,6 +66,8 @@ class Worlds:
             if self._shared is None:
                 self._shared = build_world(self._factory.mktemp("shared"))
             return self._shared
+        if world == "landing":
+            return build_landing_world(self._factory.mktemp(world))
         return build_world(self._factory.mktemp(world), wave_started=world == "wave")
 
 
