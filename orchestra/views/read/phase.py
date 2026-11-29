@@ -348,9 +348,7 @@ def requirement_view(
 ) -> RequirementView:
     """Status, next step, text, and decisions for one requirement."""
     pool = _live_pool([spec] if spec is not None else [], acceptances, checks, assessments)
-    status, nxt, _ = _assessment_view(
-        written, requirement_status(pool, phase).get(requirement)
-    )
+    status, nxt, _ = _assessment_view(written, requirement_status(pool, phase).get(requirement))
     return RequirementView(
         _texts_for(phases, spec, phase).get(requirement, ""),
         status,
