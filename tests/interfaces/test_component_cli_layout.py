@@ -496,9 +496,14 @@ def test_every_component_package_directory_is_listed_in_pyproject_packages() -> 
     assert on_disk - listed == set()
 
 
-def test_every_cli_component_has_a_cli_module() -> None:
-    for component in CLI_COMPONENTS:
-        assert importlib.util.find_spec(f"orchestra.{component}.cli") is not None, component
+def test_cli_components_match_the_orchestra_packages_except_tools() -> None:
+    # tools has no CLI. dashboard and installer live outside orchestra.
+    packages = {
+        path.name
+        for path in (REPO_ROOT / "orchestra").iterdir()
+        if path.is_dir() and (path / "__init__.py").is_file()
+    }
+    assert packages - {"tools"} == set(CLI_COMPONENTS)
 
 
 CLI_MODULE_FILES = (
