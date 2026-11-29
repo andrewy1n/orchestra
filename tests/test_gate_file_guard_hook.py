@@ -373,3 +373,38 @@ def test_notebook_path_checked() -> None:
         "tool_input": {"notebook_path": PROTECTED},
     }
     assert is_denied(payload)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "orchestra workflow status some-run",
+        "canon validate",
+        "uv run pytest tests/test_gate_file_guard_hook.py -q",
+        "uv run pytest tests",
+        "pytest tests -q",
+        "python3 -m pytest tests",
+        "uv run basedpyright",
+        "uvx ruff@0.13.1 check .",
+        "uvx ruff@0.13.1 format --check .",
+        "git add .",
+        "git commit -m x",
+    ],
+)
+def test_program_names_allowed(command: str) -> None:
+    assert decision(bash(command)) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "orchestra check --acceptance a > .semgrep/blocking/x.yml",
+        "uvx ruff@0.13.1 check --fix .",
+        "uvx ruff@0.13.1 format .",
+        "git add . && rm .semgrep/blocking/x.yml",
+        "git checkout main -- .semgrep",
+        "uv run python -c \"open('.semgrep/x', 'w')\"",
+    ],
+)
+def test_program_names_allowed_still_refuses_writes(command: str) -> None:
+    assert is_denied(bash(command))

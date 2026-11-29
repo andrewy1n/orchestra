@@ -21,7 +21,9 @@ PUNCTUATION = frozenset("<>&|;()")
 READ_ONLY = frozenset(
     {"cat", "grep", "egrep", "fgrep", "rg", "ls", "head", "tail", "wc", "diff", "stat", "file"}
 )
-GIT_READ = frozenset({"diff", "log", "show", "status", "blame", "ls-files"})
+TOOLS = frozenset({"orchestra", "canon", "pytest", "basedpyright"})
+GIT_READ = frozenset({"diff", "log", "show", "status", "blame", "ls-files", "add", "commit"})
+RUFF_WRITE = frozenset({"--fix", "--unsafe-fixes", "--fix-only"})
 FIND_WRITE = frozenset(
     {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"}
 )
@@ -76,8 +78,19 @@ def read_only(segment: list[str]) -> bool:
     if not segment:
         return True
     command, args = Path(segment[0]).name, segment[1:]
-    if command in READ_ONLY:
+    if command in READ_ONLY or command in TOOLS:
         return True
+    if command == "uv" and args[:1] == ["run"]:
+        rest = list(itertools.dropwhile(lambda a: a.startswith("-"), args[1:]))
+        return read_only(rest)
+    if command == "uvx" and args:
+        return read_only([args[0].split("@")[0], *args[1:]])
+    if command in {"python", "python3"}:
+        return args[:2] == ["-m", "pytest"]
+    if command == "ruff":
+        if args[:1] == ["check"]:
+            return RUFF_WRITE.isdisjoint(args)
+        return args[:1] == ["format"] and ("--check" in args or "--diff" in args)
     if command == "sed":
         in_place = any(a.startswith("--in-place") or re.fullmatch(r"-[^-]*i.*", a) for a in args)
         return "-n" in args and not in_place
