@@ -8,10 +8,49 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-HOOK = REPO_ROOT / ".claude" / "hooks" / "gate_file_guard.py"
+SOURCE_HOOK = REPO_ROOT / ".claude" / "hooks" / "gate_file_guard.py"
+HOOK = SOURCE_HOOK
 LIST_FILE = REPO_ROOT / ".claude" / "gate-protected-paths.txt"
 
 PROTECTED = "tests/foreign_payload_allowlist.txt"
+
+
+MATCHER_REL = "orchestra/conductor/verification/review/path_match.py"
+INSTALL_MESSAGE = (
+    "The gate-file pre-commit hook is not installed. "
+    "Ask the user to run once: git config core.hooksPath .githooks, then retry."
+)
+
+
+def git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=True)
+
+
+def build_repo(root: Path, hooks_path: str | None) -> Path:
+    root.mkdir(parents=True)
+    git(root, "init", "-q")
+    if hooks_path is not None:
+        git(root, "config", "core.hooksPath", hooks_path)
+    for rel in (
+        ".claude/hooks/gate_file_guard.py",
+        ".claude/gate-protected-paths.txt",
+        MATCHER_REL,
+        ".githooks/pre-commit",
+    ):
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text((REPO_ROOT / rel).read_text())
+    return root / ".claude" / "hooks" / "gate_file_guard.py"
+
+
+@pytest.fixture(autouse=True)
+def installed_repo(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    hook = build_repo(tmp_path_factory.mktemp("installed") / "repo", ".githooks")
+    monkeypatch.setattr(sys.modules[__name__], "HOOK", hook)
+    monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", hook.parents[2])
+    return hook
 
 
 def run_hook(payload: dict[str, object]) -> subprocess.CompletedProcess[str]:
@@ -25,9 +64,9 @@ def run_hook(payload: dict[str, object]) -> subprocess.CompletedProcess[str]:
     )
 
 
-def run_raw(stdin: str, hook: Path = HOOK) -> subprocess.CompletedProcess[str]:
+def run_raw(stdin: str, hook: Path | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(hook)],
+        [sys.executable, str(hook or HOOK)],
         input=stdin,
         cwd=REPO_ROOT,
         capture_output=True,
@@ -180,12 +219,8 @@ def sandbox_hook(tmp_path: Path) -> Path:
     matcher = tmp_path / "orchestra" / "conductor" / "verification" / "review" / "path_match.py"
     hook.parent.mkdir(parents=True)
     matcher.parent.mkdir(parents=True)
-    hook.write_text(HOOK.read_text())
-    matcher.write_text(
-        (
-            REPO_ROOT / "orchestra" / "conductor" / "verification" / "review" / "path_match.py"
-        ).read_text()
-    )
+    hook.write_text(SOURCE_HOOK.read_text())
+    matcher.write_text((SOURCE_HOOK.parents[2] / MATCHER_REL).read_text())
     return hook
 
 
@@ -219,15 +254,93 @@ def test_notebook_path_checked() -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        f"echo x > {PROTECTED}",
-        f"rm {PROTECTED}",
+        "git -c core.hooksPath=/dev/null commit -m x",
+        "git config core.hooksPath /dev/null",
+        "GATE_FILES_APPROVED=1 git commit -m x",
+        "export GATE_FILES_APPROVED=1",
+        "git commit --no-verify -m x",
+        "git commit -n -m x",
+        "git commit -an -m x",
+        "git commit -m x -n",
+        "git push --no-verify",
+    ],
+)
+def test_bash_gate_bypass_denied(command: str) -> None:
+    out = decision({"tool_name": "Bash", "tool_input": {"command": command}})
+    assert out is not None
+    assert out["permissionDecision"] == "deny"
+    reason = out["permissionDecisionReason"]
+    assert "gate-file check" in reason
+    assert "user must approve" in reason
+    assert "GATE_FILES_APPROVED" not in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "ls",
         "git commit -m x",
-        "echo 'unbalanced",
+        "git commit -m 'add new thing'",
+        "git add .",
+        "orchestra workflow status x",
+        f"echo x > {PROTECTED}",
         "",
     ],
 )
-def test_bash_payload_allowed_with_no_output(command: str) -> None:
-    payload = {"tool_name": "Bash", "tool_input": {"command": command}}
-    result = run_hook(payload)
-    assert result.returncode == 0
-    assert result.stdout == ""
+def test_ordinary_bash_allowed(command: str) -> None:
+    assert decision({"tool_name": "Bash", "tool_input": {"command": command}}) is None
+
+
+def hook_decision(hook: Path, payload: dict[str, object]) -> dict[str, str] | None:
+    result = subprocess.run(
+        [sys.executable, str(hook)],
+        input=json.dumps(payload),
+        cwd=hook.parents[2],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)["hookSpecificOutput"] if result.stdout.strip() else None
+
+
+@pytest.mark.parametrize("hooks_path", [None, "other-hooks"])
+@pytest.mark.parametrize("tool", ["Edit", "Write", "MultiEdit", "NotebookEdit"])
+def test_uninstalled_hook_denies_file_tools(
+    tmp_path: Path, hooks_path: str | None, tool: str
+) -> None:
+    hook = build_repo(tmp_path / "repo", hooks_path)
+    out = hook_decision(hook, file_tool(tool, "orchestra/cli.py"))
+    assert out is not None
+    assert out["permissionDecision"] == "deny"
+    assert out["permissionDecisionReason"] == INSTALL_MESSAGE
+
+
+def test_installed_hook_allows_unprotected_path(tmp_path: Path) -> None:
+    hook = build_repo(tmp_path / "repo", ".githooks")
+    assert hook_decision(hook, file_tool("Edit", "orchestra/cli.py")) is None
+
+
+def test_uninstalled_hook_does_not_affect_bash(tmp_path: Path) -> None:
+    hook = build_repo(tmp_path / "repo", None)
+    assert hook_decision(hook, {"tool_name": "Bash", "tool_input": {"command": "ls"}}) is None
+
+
+def test_missing_pre_commit_file_skips_install_check(sandbox_hook: Path) -> None:
+    (sandbox_hook.parents[1] / "gate-protected-paths.txt").write_text("x.txt\n")
+    assert hook_decision(sandbox_hook, file_tool("Edit", "y.py")) is None
+
+
+def test_uninstalled_check_fails_closed_without_git(tmp_path: Path) -> None:
+    hook = build_repo(tmp_path / "repo", ".githooks")
+    result = subprocess.run(
+        [sys.executable, str(hook)],
+        input=json.dumps(file_tool("Edit", "orchestra/cli.py")),
+        cwd=hook.parents[2],
+        env={"PATH": str(tmp_path / "empty")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    out = json.loads(result.stdout)["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny"

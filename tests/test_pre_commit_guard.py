@@ -21,10 +21,7 @@ GUARD_PATHS = [
     ".githooks/pre-commit",
 ]
 LIST_TEXT = "\n".join(["config/*.toml", "docs/**", *GUARD_PATHS]) + "\n"
-APPROVAL_MESSAGE = (
-    "Protected gate file. Ask the user to approve this change. "
-    "The user sets GATE_FILES_APPROVED=1 for the commit."
-)
+APPROVAL_MESSAGE = "Protected gate file. Ask the user to approve this change."
 
 
 def git(root: Path, *args: str) -> str:
@@ -109,6 +106,7 @@ def test_staged_protected_file_refused_and_named(repo: Path, bare_path: Path) ->
     assert result.returncode == 1
     assert PROTECTED in result.stderr
     assert APPROVAL_MESSAGE in result.stderr
+    assert "GATE_FILES_APPROVED" not in result.stderr
 
 
 def test_staged_unprotected_file_allowed(repo: Path, bare_path: Path) -> None:
@@ -166,7 +164,38 @@ def test_missing_orchestra_refused(repo: Path, bare_path: Path) -> None:
     stage(repo, PROTECTED)
     result = commit(repo, bare_path)
     assert result.returncode == 1
-    assert PROTECTED in result.stderr
+    assert "pre-commit guard failed closed: orchestra is not on PATH" in result.stderr
+
+
+def failing_orchestra(bin_dir: Path, message: str) -> None:
+    exe = bin_dir / "orchestra"
+    exe.write_text(f"#!/bin/sh\necho '{message}' >&2\nexit 2\n")
+    exe.chmod(0o755)
+
+
+def test_orchestra_nonzero_exit_fails_closed_with_stderr(repo: Path, bare_path: Path) -> None:
+    git(repo, "switch", "-c", "task/x/t")
+    failing_orchestra(bare_path, "boom happened")
+    stage(repo, PROTECTED)
+    result = commit(repo, bare_path)
+    assert result.returncode == 1
+    assert "pre-commit guard failed closed: boom happened" in result.stderr
+
+
+def test_unknown_phase_slug_fails_closed(repo: Path, bare_path: Path) -> None:
+    git(repo, "switch", "-c", "phase/nope")
+    failing_orchestra(bare_path, "unknown phase: nope")
+    stage(repo, PROTECTED)
+    result = commit(repo, bare_path)
+    assert result.returncode == 1
+    assert "pre-commit guard failed closed: unknown phase: nope" in result.stderr
+
+
+def test_unprotected_commit_never_calls_orchestra(repo: Path, bare_path: Path) -> None:
+    git(repo, "switch", "-c", "phase/x")
+    failing_orchestra(bare_path, "boom")
+    stage(repo, "src/app.py")
+    assert commit(repo, bare_path).returncode == 0
 
 
 def test_non_phase_branch_refused(repo: Path, bare_path: Path) -> None:

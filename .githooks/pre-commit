@@ -19,10 +19,11 @@ GUARD_OWNED = frozenset(
     }
 )
 BRANCH = re.compile(r"(?:phase/(?P<phase>[^/]+)|task/(?P<task>[^/]+)/[^/]+)")
-APPROVAL = (
-    "Protected gate file. Ask the user to approve this change. "
-    "The user sets GATE_FILES_APPROVED=1 for the commit."
-)
+APPROVAL = "Protected gate file. Ask the user to approve this change."
+
+
+class GuardError(Exception):
+    pass
 
 
 def git(*args: str) -> subprocess.CompletedProcess[bytes]:
@@ -62,10 +63,12 @@ def declared(branch: str) -> list[str]:
             text=True,
             check=False,
         )
-    except OSError:
-        return []
+    except FileNotFoundError:
+        raise GuardError("orchestra is not on PATH") from None
+    except OSError as error:
+        raise GuardError(str(error)) from error
     if result.returncode != 0:
-        return []
+        raise GuardError(result.stderr.strip() or f"orchestra exited {result.returncode}")
     return [line.strip() for line in result.stdout.splitlines() if line.strip()]
 
 
@@ -101,6 +104,9 @@ def main() -> int:
         return 0
     try:
         refused = check()
+    except GuardError as error:
+        print(f"pre-commit guard failed closed: {error}", file=sys.stderr)
+        return 1
     except Exception as error:
         print(f"pre-commit guard failed closed: {type(error).__name__}: {error}", file=sys.stderr)
         return 1

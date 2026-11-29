@@ -3,6 +3,8 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -10,6 +12,10 @@ from types import ModuleType
 ROOT = Path(__file__).resolve().parents[2]
 LIST_FILE = ROOT / ".claude" / "gate-protected-paths.txt"
 MATCHER_FILE = ROOT / "orchestra" / "conductor" / "verification" / "review" / "path_match.py"
+PRE_COMMIT = ROOT / ".githooks" / "pre-commit"
+BYPASS = re.compile(
+    r"GATE_FILES_APPROVED|--no-verify|core\.hooksPath|git\s+commit\b[^|;&\n]*\s-[A-Za-z]*n"
+)
 FILE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 
 
@@ -54,6 +60,18 @@ def deny(reason: str) -> None:
     )
 
 
+def hook_installed() -> bool:
+    if not PRE_COMMIT.exists():
+        return True
+    result = subprocess.run(
+        ["git", "-C", str(ROOT), "config", "--get", "core.hooksPath"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.stdout.strip() == ".githooks"
+
+
 def check() -> None:
     text = sys.stdin.read()
     if not text.strip():
@@ -62,6 +80,18 @@ def check() -> None:
     if not isinstance(payload, dict):
         raise TypeError("payload is not a JSON object")
     if payload.get("tool_name") == "Bash":
+        tool_input = payload.get("tool_input")
+        command = tool_input.get("command") if isinstance(tool_input, dict) else None
+        if isinstance(command, str) and BYPASS.search(command):
+            deny(
+                "This command skips or self-approves the gate-file check. The user must approve it."
+            )
+        return
+    if payload.get("tool_name") in FILE_TOOLS and not hook_installed():
+        deny(
+            "The gate-file pre-commit hook is not installed. "
+            "Ask the user to run once: git config core.hooksPath .githooks, then retry."
+        )
         return
     matcher = load_matcher()
     globs = matcher.load_patterns(LIST_FILE.read_text())
