@@ -63,7 +63,11 @@ def _apply_calls(scope: ast.AST) -> list[ast.Call]:
 
 
 def _direct_writes(path: Path) -> Iterator[tuple[int, str, str]]:
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return _direct_writes_in(path.read_text(encoding="utf-8"))
+
+
+def _direct_writes_in(source: str) -> Iterator[tuple[int, str, str]]:
+    tree = ast.parse(source)
     parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
 
     def enclosing(node: ast.AST) -> list[ast.AST]:
@@ -129,3 +133,31 @@ def test_no_direct_gate_input_writes():
         for line, verb, record_type in _direct_writes(path)
     ]
     assert not found, "direct gate-input writes outside the brief path:\n" + "\n".join(found)
+
+
+def test_audit_flags_seeded_direct_write():
+    gate_type = sorted(GATE_TYPES)[0]
+    direct_create = f"""
+def test_case(world):
+    world.run("canon", "create", "--type", "{gate_type}", "--subject", "s")
+"""
+    batch_apply = f"""
+def test_case(world):
+    batch = [{{"op": "create", "type": "{gate_type}"}}]
+    world.run("canon", "apply", batch)
+"""
+    through_command = f"""
+def test_case(world):
+    world.command("canon", "create", "--type", "{gate_type}", "--subject", "s")
+"""
+    in_fixture = f"""
+import pytest
+
+@pytest.fixture
+def seeded(world):
+    world.run("canon", "create", "--type", "{gate_type}", "--subject", "s")
+"""
+    assert [w[1:] for w in _direct_writes_in(direct_create)] == [("create", gate_type)]
+    assert [w[1:] for w in _direct_writes_in(batch_apply)] == [("apply create", gate_type)]
+    assert list(_direct_writes_in(through_command)) == []
+    assert list(_direct_writes_in(in_fixture)) == []
