@@ -221,6 +221,10 @@ def sandbox_hook(tmp_path: Path) -> Path:
     matcher.parent.mkdir(parents=True)
     hook.write_text(SOURCE_HOOK.read_text())
     matcher.write_text((SOURCE_HOOK.parents[2] / MATCHER_REL).read_text())
+    (tmp_path / ".githooks").mkdir()
+    (tmp_path / ".githooks" / "pre-commit").write_text("#!/bin/sh\n")
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "config", "core.hooksPath", ".githooks")
     return hook
 
 
@@ -263,6 +267,8 @@ def test_notebook_path_checked() -> None:
         "git commit -an -m x",
         "git commit -m x -n",
         "git push --no-verify",
+        "git -c core.hookspath=/dev/null commit -m x",
+        "git config CORE.HOOKSPATH /dev/null",
     ],
 )
 def test_bash_gate_bypass_denied(command: str) -> None:
@@ -326,9 +332,12 @@ def test_uninstalled_hook_does_not_affect_bash(tmp_path: Path) -> None:
     assert hook_decision(hook, {"tool_name": "Bash", "tool_input": {"command": "ls"}}) is None
 
 
-def test_missing_pre_commit_file_skips_install_check(sandbox_hook: Path) -> None:
+def test_missing_pre_commit_file_fails_closed(sandbox_hook: Path) -> None:
     (sandbox_hook.parents[1] / "gate-protected-paths.txt").write_text("x.txt\n")
-    assert hook_decision(sandbox_hook, file_tool("Edit", "y.py")) is None
+    (sandbox_hook.parents[2] / ".githooks" / "pre-commit").unlink()
+    reason = denial_reason(run_raw(json.dumps(file_tool("Edit", "y.py")), sandbox_hook))
+    assert ".githooks/pre-commit" in reason
+    assert "missing" in reason
 
 
 def test_uninstalled_check_fails_closed_without_git(tmp_path: Path) -> None:

@@ -14,7 +14,7 @@ LIST_FILE = ROOT / ".claude" / "gate-protected-paths.txt"
 MATCHER_FILE = ROOT / "orchestra" / "conductor" / "verification" / "review" / "path_match.py"
 PRE_COMMIT = ROOT / ".githooks" / "pre-commit"
 BYPASS = re.compile(
-    r"GATE_FILES_APPROVED|--no-verify|core\.hooksPath|git\s+commit\b[^|;&\n]*\s-[A-Za-z]*n"
+    r"GATE_FILES_APPROVED|--no-verify|(?i:core\.hookspath)|git\s+commit\b[^|;&\n]*\s-[A-Za-z]*n"
 )
 FILE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 
@@ -62,7 +62,7 @@ def deny(reason: str) -> None:
 
 def hook_installed() -> bool:
     if not PRE_COMMIT.exists():
-        return True
+        raise FileNotFoundError(f"{PRE_COMMIT.relative_to(ROOT)} is missing")
     result = subprocess.run(
         ["git", "-C", str(ROOT), "config", "--get", "core.hooksPath"],
         capture_output=True,
