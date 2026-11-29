@@ -86,7 +86,7 @@ class MilestoneRow:
     id: str = ""
 
 
-def texts_for(phases: list[Record], spec: Record | None, phase: str) -> dict[str, str]:
+def _texts_for(phases: list[Record], spec: Record | None, phase: str) -> dict[str, str]:
     return dict(phase_requirements([*phases, *([spec] if spec is not None else [])], phase))
 
 
@@ -124,7 +124,7 @@ def _choice_text(record: Record) -> str:
     return choice if isinstance(choice, str) else ""
 
 
-def choices(subjects: list[str], decisions: list[Record]) -> tuple[DecisionChoice, ...]:
+def _choices(subjects: list[str], decisions: list[Record]) -> tuple[DecisionChoice, ...]:
     by_subject: dict[str, Record] = {}
     for record in sorted(live_records(decisions), key=recorded_at):
         by_subject[record["subject"]] = record
@@ -310,7 +310,7 @@ class PhaseEvidence:
     stage_reason: str = ""
 
 
-def assessment_view(
+def _assessment_view(
     written: Record | None, derived: RequirementStatus | None
 ) -> tuple[str, str, str]:
     status = derived.status if derived is not None else UNVERIFIED
@@ -321,8 +321,38 @@ def assessment_view(
     return status, nxt, facts.confidence
 
 
-def live_pool(*groups: list[Record]) -> list[Record]:
+def _live_pool(*groups: list[Record]) -> list[Record]:
     return [record for group in groups for record in live_records(group)]
+
+
+@dataclass(frozen=True)
+class RequirementView:
+    text: str
+    status: str
+    next: str
+    confidence: str
+    decisions: tuple[DecisionChoice, ...]
+
+
+def requirement_view(
+    phase: str,
+    requirement: str,
+    spec: Record | None,
+    phases: list[Record],
+    written: Record | None,
+    derived: RequirementStatus | None,
+    decision_subjects: list[str],
+    decisions: list[Record],
+) -> RequirementView:
+    """Status, next step, confidence, text, and decisions for one requirement."""
+    status, nxt, confidence = _assessment_view(written, derived)
+    return RequirementView(
+        _texts_for(phases, spec, phase).get(requirement, ""),
+        status,
+        nxt,
+        confidence,
+        _choices(decision_subjects, decisions),
+    )
 
 
 def phase_evidence(
@@ -346,7 +376,7 @@ def phase_evidence(
     if spec is None:
         return None
     spec_ids = spec_requirements(spec)
-    texts = texts_for(phases or [], spec, phase)
+    texts = _texts_for(phases or [], spec, phase)
     latest = latest_assessments(assessments, phase)
     acceptances_by_phase, checks_by_phase = evidence_records_by_phase(acceptances, checks)
     acceptances = acceptances_by_phase.get(phase, [])
@@ -375,11 +405,13 @@ def phase_evidence(
         if facts.requirement:
             checks_by_requirement.setdefault(facts.requirement, []).append(record)
     traced_tasks = tasks_by_requirement(tasks, phase)
-    pool = live_pool([spec], acceptances, checks, assessments)
+    pool = _live_pool([spec], acceptances, checks, assessments)
     derived = requirement_status(pool, phase)
     rows: list[RequirementRow] = []
     for requirement in spec_ids:
-        status, nxt, confidence = assessment_view(latest.get(requirement), derived.get(requirement))
+        status, nxt, confidence = _assessment_view(
+            latest.get(requirement), derived.get(requirement)
+        )
         traced = traced_tasks.get(requirement, [])
         matched: list[Record] = []
         for acceptance_id, names in requirements_by_acceptance.items():
@@ -422,7 +454,7 @@ def phase_evidence(
         (progress.current or "") if progress is not None else "",
         integration,
         release_ready,
-        choices(subjects, decisions),
+        _choices(subjects, decisions),
         body_section_ci(spec.get("body") or "", "Non-goals"),
         release_state=release_state_text,
         stage_reason=progress.reason if progress is not None else "",

@@ -20,7 +20,8 @@ def _configure(status: argparse.ArgumentParser) -> None:
 
 
 def _status(args: argparse.Namespace) -> int:
-    from orchestra.views.read import ModelError, change_token, landing_facts, load_snapshot
+    from orchestra.views.read.snapshot import landing_facts, load_snapshot
+    from orchestra.views.read.store import ModelError, change_token
 
     start = Path(args.directory) if args.directory else Path.cwd()
     target = open_for_command(start, Access.READ)

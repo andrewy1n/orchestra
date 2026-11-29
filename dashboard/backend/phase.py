@@ -47,18 +47,16 @@ from orchestra.views.read.phase import (
     LIVE_PHASE_STATES,
     DecisionChoice,
     PhaseEvidence,
-    assessment_view,
-    choices,
     current_phase_models,
     light_specification,
-    live_pool,
     phase_evidence,
     phase_rows,
-    texts_for,
+    requirement_view,
 )
 from orchestra.views.read.records import (
     INACTIVE_STATES,
     list_records,
+    live_records,
     newest_record,
     recorded_at,
     records_by_effort,
@@ -421,7 +419,7 @@ def load_requirement_detail(
     spec = light_specification(phase, effort, listed(PHASE_TYPE)) or newest_record(
         records_for_phase(specs, phase, effort)
     )
-    text = texts_for(listed(PHASE_TYPE), spec, phase).get(requirement, "")
+    text_phases = listed(PHASE_TYPE)
     traced = [
         task
         for task in tasks_by_requirement(listed(WORK_ITEM_TYPE), phase).get(requirement, [])
@@ -441,21 +439,34 @@ def load_requirement_detail(
     acceptances.sort(key=recorded_at)
     check_records = listed(CHECK_RUN_TYPE)
     check_map = latest_checks(check_records)
-    pool = live_pool(
-        [spec] if spec is not None else [],
-        records_for_phase(listed(ACCEPTANCE_TYPE), phase, effort),
-        check_records,
-        active,
+    pool = [
+        record
+        for group in (
+            [spec] if spec is not None else [],
+            records_for_phase(listed(ACCEPTANCE_TYPE), phase, effort),
+            check_records,
+            active,
+        )
+        for record in live_records(group)
+    ]
+    shown = requirement_view(
+        phase,
+        requirement,
+        spec,
+        text_phases,
+        latest,
+        requirement_status(pool, phase).get(requirement),
+        subjects,
+        listed(DECISION_TYPE),
     )
-    status, nxt, _ = assessment_view(latest, requirement_status(pool, phase).get(requirement))
     assignments = listed(ASSIGNMENT)
     return RequirementDetail(
         phase,
         requirement,
-        text,
-        status,
-        nxt,
-        choices(subjects, listed(DECISION_TYPE)),
+        shown.text,
+        shown.status,
+        shown.next,
+        shown.decisions,
         tuple(
             row
             for row in task_rows(
