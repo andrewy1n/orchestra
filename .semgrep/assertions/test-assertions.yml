@@ -1,0 +1,49 @@
+rules:
+  - id: orchestra.loose-raises-tuple
+    languages: [python]
+    severity: ERROR
+    message: Assert one exception type per pytest.raises. Split a tuple into separate tests, or name the one type the code raises.
+    metadata:
+      category: correctness
+    pattern-either:
+      - pattern: pytest.raises(($A, $B, ...), ...)
+      - pattern: pytest.raises(exception=($A, $B, ...), ...)
+  - id: orchestra.loose-exit-code
+    languages: [python]
+    severity: ERROR
+    message: Assert one exact exit code. Use `assert $X.returncode == CODE` and split cases that expect different codes into separate tests.
+    metadata:
+      category: correctness
+    pattern-either:
+      - pattern: assert $X.returncode in ($A, $B, ...), ...
+      - pattern: assert $X.returncode in [$A, $B, ...], ...
+      - pattern: assert $X.returncode in {$A, $B, ...}, ...
+      - pattern: assert $X.returncode == $A or $X.returncode == $B, ...
+      - pattern: assert $X.returncode == $A or $X.returncode == $B or ..., ...
+      - pattern: assert $X.exit_code in ($A, $B, ...), ...
+      - pattern: assert $X.exit_code in [$A, $B, ...], ...
+      - pattern: assert $X.exit_code in {$A, $B, ...}, ...
+      - pattern: assert $X.exit_code == $A or $X.exit_code == $B, ...
+  - id: orchestra.getsource-in-test
+    languages: [python]
+    severity: ERROR
+    message: Do not assert on source text. Call the code and assert on its observable behavior instead of using inspect.getsource.
+    metadata:
+      category: correctness
+    pattern-either:
+      - pattern: inspect.getsource(...)
+      - pattern: inspect.getsourcelines(...)
+      - pattern: getsource(...)
+      - pattern: getsourcelines(...)
+  - id: orchestra.elapsed-time-assertion
+    languages: [python]
+    severity: ERROR
+    message: Do not assert on elapsed wall-clock time. Assert on behavior, or inject a fake clock.
+    metadata:
+      category: correctness
+    pattern-either:
+      - patterns:
+          - pattern: assert $EXPR, ...
+          - metavariable-regex:
+              metavariable: $EXPR
+              regex: (?s).*(\b(elapsed|duration)\w*\b|time\.(perf_counter|monotonic|time)\(\)\s*-).*
