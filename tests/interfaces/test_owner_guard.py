@@ -227,7 +227,7 @@ def test_views_render_allowlist_only_names_current_raw_readers() -> None:
     assert stale == []
 
 
-DASHBOARD_BACKEND = REPO_ROOT / "dashboard" / "backend"
+READ_MODEL = REPO_ROOT / "orchestra" / "views" / "read"
 
 DASHBOARD_TASK_DECIDERS: dict[str, tuple[str, ...]] = {
     "task.py": (
@@ -266,7 +266,7 @@ _DASHBOARD_TASK_DECIDER_IDS = sorted(
     ids=[f"dashboard_task-{module}-{name}" for module, name in _DASHBOARD_TASK_DECIDER_IDS],
 )
 def test_dashboard_task_decider_does_not_read_raw_payload(module: str, name: str) -> None:
-    found = raw_payload_readers(DASHBOARD_BACKEND / module, (name,))
+    found = raw_payload_readers(READ_MODEL / module, (name,))
     assert name in found
     if (module, name) in DASHBOARD_TASK_ALLOWLIST:
         return
@@ -275,14 +275,14 @@ def test_dashboard_task_decider_does_not_read_raw_payload(module: str, name: str
 
 @pytest.mark.parametrize("module", sorted(DASHBOARD_TASK_MERGED))
 def test_dashboard_task_merged_helpers_are_gone(module: str) -> None:
-    assert raw_payload_readers(DASHBOARD_BACKEND / module, DASHBOARD_TASK_MERGED[module]) == {}
+    assert raw_payload_readers(READ_MODEL / module, DASHBOARD_TASK_MERGED[module]) == {}
 
 
 def test_dashboard_task_allowlist_only_names_current_raw_readers() -> None:
     stale = [
         key
         for key in sorted(DASHBOARD_TASK_ALLOWLIST)
-        if not raw_payload_readers(DASHBOARD_BACKEND / key[0], (key[1],)).get(key[1])
+        if not raw_payload_readers(READ_MODEL / key[0], (key[1],)).get(key[1])
     ]
     assert stale == []
 
@@ -320,7 +320,7 @@ _DASHBOARD_PHASE_ROWS_DECIDER_IDS = sorted(
     ],
 )
 def test_dashboard_phase_rows_decider_exists(module: str, name: str) -> None:
-    assert name in raw_payload_readers(DASHBOARD_BACKEND / module, (name,))
+    assert name in raw_payload_readers(READ_MODEL / module, (name,))
 
 
 @pytest.mark.parametrize(
@@ -332,7 +332,7 @@ def test_dashboard_phase_rows_decider_exists(module: str, name: str) -> None:
     ],
 )
 def test_dashboard_phase_rows_decider_does_not_read_raw_payload(module: str, name: str) -> None:
-    found = raw_payload_readers(DASHBOARD_BACKEND / module, (name,))
+    found = raw_payload_readers(READ_MODEL / module, (name,))
     assert name in found
     if (module, name) in DASHBOARD_PHASE_ROWS_ALLOWLIST:
         return
@@ -341,7 +341,7 @@ def test_dashboard_phase_rows_decider_does_not_read_raw_payload(module: str, nam
 
 @pytest.mark.parametrize("module", sorted(DASHBOARD_PHASE_ROWS_MERGED))
 def test_dashboard_phase_rows_merged_helpers_are_gone(module: str) -> None:
-    found = raw_payload_readers(DASHBOARD_BACKEND / module, DASHBOARD_PHASE_ROWS_MERGED[module])
+    found = raw_payload_readers(READ_MODEL / module, DASHBOARD_PHASE_ROWS_MERGED[module])
     assert found == {}
 
 
@@ -349,7 +349,7 @@ def test_dashboard_phase_rows_allowlist_only_names_current_raw_readers() -> None
     stale = [
         key
         for key in sorted(DASHBOARD_PHASE_ROWS_ALLOWLIST)
-        if not raw_payload_readers(DASHBOARD_BACKEND / key[0], (key[1],)).get(key[1])
+        if not raw_payload_readers(READ_MODEL / key[0], (key[1],)).get(key[1])
     ]
     assert stale == []
 
@@ -387,7 +387,7 @@ _DASHBOARD_PHASE_EVIDENCE_DECIDER_IDS = sorted(
     ],
 )
 def test_dashboard_phase_evidence_decider_exists(module: str, name: str) -> None:
-    assert name in raw_payload_readers(DASHBOARD_BACKEND / module, (name,))
+    assert name in raw_payload_readers(READ_MODEL / module, (name,))
 
 
 @pytest.mark.parametrize(
@@ -399,7 +399,7 @@ def test_dashboard_phase_evidence_decider_exists(module: str, name: str) -> None
     ],
 )
 def test_dashboard_phase_evidence_decider_does_not_read_raw_payload(module: str, name: str) -> None:
-    found = raw_payload_readers(DASHBOARD_BACKEND / module, (name,))
+    found = raw_payload_readers(READ_MODEL / module, (name,))
     assert name in found
     if (module, name) in DASHBOARD_PHASE_EVIDENCE_ALLOWLIST:
         return
@@ -408,7 +408,7 @@ def test_dashboard_phase_evidence_decider_does_not_read_raw_payload(module: str,
 
 @pytest.mark.parametrize("module", sorted(DASHBOARD_PHASE_EVIDENCE_MERGED))
 def test_dashboard_phase_evidence_merged_helpers_are_gone(module: str) -> None:
-    found = raw_payload_readers(DASHBOARD_BACKEND / module, DASHBOARD_PHASE_EVIDENCE_MERGED[module])
+    found = raw_payload_readers(READ_MODEL / module, DASHBOARD_PHASE_EVIDENCE_MERGED[module])
     assert found == {}
 
 
@@ -416,7 +416,7 @@ def test_dashboard_phase_evidence_allowlist_only_names_current_raw_readers() -> 
     stale = [
         key
         for key in sorted(DASHBOARD_PHASE_EVIDENCE_ALLOWLIST)
-        if not raw_payload_readers(DASHBOARD_BACKEND / key[0], (key[1],)).get(key[1])
+        if not raw_payload_readers(READ_MODEL / key[0], (key[1],)).get(key[1])
     ]
     assert stale == []
 
@@ -465,7 +465,7 @@ _DASHBOARD_SNAPSHOT_DECIDER_IDS = sorted(
     ids=[f"dashboard_snapshot-{module}-{name}" for module, name in _DASHBOARD_SNAPSHOT_DECIDER_IDS],
 )
 def test_dashboard_snapshot_decider_exists(module: str, name: str) -> None:
-    assert name in raw_payload_readers(DASHBOARD_BACKEND / module, (name,))
+    assert name in raw_payload_readers(READ_MODEL / module, (name,))
 
 
 @pytest.mark.parametrize(
@@ -474,7 +474,7 @@ def test_dashboard_snapshot_decider_exists(module: str, name: str) -> None:
     ids=[f"dashboard_snapshot-{module}-{name}" for module, name in _DASHBOARD_SNAPSHOT_DECIDER_IDS],
 )
 def test_dashboard_snapshot_decider_does_not_read_raw_payload(module: str, name: str) -> None:
-    found = raw_payload_readers(DASHBOARD_BACKEND / module, (name,))
+    found = raw_payload_readers(READ_MODEL / module, (name,))
     assert name in found
     if (module, name) in DASHBOARD_SNAPSHOT_ALLOWLIST:
         return
@@ -483,7 +483,7 @@ def test_dashboard_snapshot_decider_does_not_read_raw_payload(module: str, name:
 
 @pytest.mark.parametrize("module", sorted(DASHBOARD_SNAPSHOT_MERGED))
 def test_dashboard_snapshot_merged_helpers_are_gone(module: str) -> None:
-    found = raw_payload_readers(DASHBOARD_BACKEND / module, DASHBOARD_SNAPSHOT_MERGED[module])
+    found = raw_payload_readers(READ_MODEL / module, DASHBOARD_SNAPSHOT_MERGED[module])
     assert found == {}
 
 
@@ -491,7 +491,7 @@ def test_dashboard_snapshot_allowlist_only_names_current_raw_readers() -> None:
     stale = [
         key
         for key in sorted(DASHBOARD_SNAPSHOT_ALLOWLIST)
-        if not raw_payload_readers(DASHBOARD_BACKEND / key[0], (key[1],)).get(key[1])
+        if not raw_payload_readers(READ_MODEL / key[0], (key[1],)).get(key[1])
     ]
     assert stale == []
 
@@ -501,6 +501,7 @@ INTERFACE_GLOBS = (
     "orchestra/*/cli*.py",
     "orchestra/conductor/cli/*.py",
     "orchestra/views/*.py",
+    "orchestra/views/read/*.py",
     "orchestra/stage/*.py",
     "dashboard/backend/**/*.py",
 )
@@ -510,7 +511,7 @@ RECORD_TYPE_LITERAL = re.compile(
 
 RAW_PAYLOAD_ALLOWLIST: dict[tuple[str, str], str] = {
     (
-        "dashboard/backend/snapshot.py",
+        "orchestra/views/read/snapshot.py",
         name,
     ): "check-stamp code stays until check-ownership owns it"
     for name in (
@@ -583,7 +584,7 @@ def test_raw_payload_scan_covers_every_interface_group() -> None:
         "orchestra/conductor/cli/check.py",
         "orchestra/views/render.py",
         "orchestra/stage/hooks.py",
-        "dashboard/backend/snapshot.py",
+        "orchestra/views/read/snapshot.py",
         "dashboard/backend/server/service.py",
     ):
         assert expected in relative

@@ -6,8 +6,8 @@ import pytest
 from conftest import git
 
 from dashboard.backend.approval import evidence_panels
-from dashboard.backend.snapshot import NeedsYouItem
 from orchestra.canon.project import open_store
+from orchestra.views.read.snapshot import NeedsYouItem
 
 
 @pytest.mark.parametrize(

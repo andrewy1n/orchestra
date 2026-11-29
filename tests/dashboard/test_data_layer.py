@@ -66,10 +66,15 @@ def schema_names() -> list[str]:
 
 
 def test_r1_only_store_py_calls_project_list_or_get():
-    store = BACKEND / "store.py"
-    assert store.is_file(), "missing dashboard/backend/store.py"
+    store = REPO_ROOT / "orchestra" / "views" / "read" / "store.py"
+    assert store.is_file(), "missing orchestra/views/read/store.py"
+    assert not (BACKEND / "store.py").exists()
     offenders = []
-    for path in dashboard_python_files():
+    read_model = store.parent
+    scanned = dashboard_python_files() + [
+        path for path in sorted(read_model.rglob("*.py")) if "__pycache__" not in path.parts
+    ]
+    for path in scanned:
         if path == store:
             continue
         for node in ast.walk(parse(path)):
@@ -112,9 +117,18 @@ def test_r4_model_py_does_not_exist():
 
 
 def test_r5_each_loader_lives_in_its_own_module():
-    modules = {name: BACKEND / f"{name}.py" for name in ("snapshot", "task", "phase", "journal")}
+    read = REPO_ROOT / "orchestra" / "views" / "read"
+    modules = {
+        "snapshot": read / "snapshot.py",
+        "task": read / "task.py",
+        "journal": read / "journal.py",
+        "phase": BACKEND / "phase.py",
+    }
     missing = [relative(path) for path in modules.values() if not path.is_file()]
     assert not missing, f"missing loader modules: {missing}"
+    moved = ("store", "records", "landing", "stages", "task", "journal", "snapshot")
+    leftovers = [name for name in moved if (BACKEND / f"{name}.py").exists()]
+    assert not leftovers, f"dashboard still has moved read modules: {leftovers}"
 
     functions = {name: defined_functions(path) for name, path in modules.items()}
     assert "load_snapshot" in functions["snapshot"], "snapshot.py defines no load_snapshot"

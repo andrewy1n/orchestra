@@ -33,7 +33,9 @@ flowchart TD
     Git["tools/git.py · Git state"] --> Facts
     Facts --> Progress["conductor/phases/progress/phase_progress.py · assess() returns PhaseProgress"]
     Progress --> Workflow["conductor/phases/workflow/workflow.py · next action"]
-    Progress --> Dashboard["dashboard/backend/stages.py · displayed progress"]
+    Progress --> Read["views/read/stages.py · phase progress cache"]
+    Read --> Status["views/status.py · effort counts"]
+    Read --> Dashboard["dashboard · displayed progress"]
     Progress --> Handoff["stage/hooks.py · session context"]
 ```
 
@@ -70,6 +72,7 @@ and lifecycles. Canon validates writes against the store's schema snapshots.
 ### Interfaces and external commands
 
 - **CLI and skills.** [`orchestra/cli.py`](orchestra/cli.py) composes the package commands. [`tools/command_kit.py`](orchestra/tools/command_kit.py) defines command registration, dispatch, and CLI errors. [`conductor/cli/workflow_commands.py`](orchestra/conductor/cli/workflow_commands.py) maps `workflow` commands to Conductor functions. Skills use the briefs those functions render.
-- **Terminal and sessions.** [`views/render.py`](orchestra/views/render.py) formats record views. [`stage/hooks.py`](orchestra/stage/hooks.py) assembles session context with [`stage/handoff.py`](orchestra/stage/handoff.py).
-- **Dashboard.** [`server/app.py`](dashboard/backend/server/app.py) defines the HTTP routes. [`server/service.py`](dashboard/backend/server/service.py) assembles responses and manages the cache. [`stages.py`](dashboard/backend/stages.py) reads shared phase progress, and [`phase.py`](dashboard/backend/phase.py) builds phase details for the UI.
+- **Terminal and sessions.** [`views/render.py`](orchestra/views/render.py) formats record views. [`views/status.py`](orchestra/views/status.py) prints effort counts from the shared snapshot. [`stage/hooks.py`](orchestra/stage/hooks.py) assembles session context with [`stage/handoff.py`](orchestra/stage/handoff.py).
+- **Shared snapshot.** [`views/read/`](orchestra/views/read/) is the snapshot `orchestra status` and the dashboard both read. [`snapshot.py`](orchestra/views/read/snapshot.py) assembles it, [`stages.py`](orchestra/views/read/stages.py) caches phase progress, and [`phase.py`](orchestra/views/read/phase.py) builds the phase rows.
+- **Dashboard.** [`server/app.py`](dashboard/backend/server/app.py) defines the HTTP routes. [`server/service.py`](dashboard/backend/server/service.py) assembles responses from that snapshot and manages the cache. [`phase.py`](dashboard/backend/phase.py) builds phase, decision, and requirement pages, and [`gates.py`](dashboard/backend/gates.py) names the Needs you actions.
 - **External commands.** [`tools/cli_tool.py`](orchestra/tools/cli_tool.py) provides the process runner. [`tools/git.py`](orchestra/tools/git.py) wraps Git and exposes branch state used by progress and close.

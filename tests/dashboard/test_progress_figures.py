@@ -14,19 +14,19 @@ from conftest import REPO_ROOT, SCHEMA_FILES, build_store, run_cli
 
 sys.path.insert(0, str(REPO_ROOT))
 from dashboard.backend import phase as phase_mod
-from dashboard.backend import snapshot as snapshot_mod
-from dashboard.backend.phase import (
+from dashboard.backend.progress import Stage, build_progress
+from orchestra.canon.project import open_store
+from orchestra.conductor.phases.progress.phase_progress import STAGES, PhaseProgress, StageState
+from orchestra.conductor.phases.progress.phase_progress import Stage as StageId
+from orchestra.views.read import snapshot as snapshot_mod
+from orchestra.views.read.phase import (
     IntegrationView,
     PhaseEvidence,
     PhaseRow,
     RequirementRow,
 )
-from dashboard.backend.progress import Stage, build_progress
-from dashboard.backend.snapshot import NeedsYouItem
-from dashboard.backend.task import TaskRow
-from orchestra.canon.project import open_store
-from orchestra.conductor.phases.progress.phase_progress import STAGES, PhaseProgress, StageState
-from orchestra.conductor.phases.progress.phase_progress import Stage as StageId
+from orchestra.views.read.snapshot import NeedsYouItem
+from orchestra.views.read.task import TaskRow
 
 PHASE = "p-one"
 EFFORT = "alpha"

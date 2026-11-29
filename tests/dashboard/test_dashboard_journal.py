@@ -1,4 +1,4 @@
-"""Tests for dashboard.backend.journal model loaders and Agent work."""
+"""Tests for orchestra.views.read.journal model loaders and Agent work."""
 
 from __future__ import annotations
 
@@ -10,13 +10,13 @@ import pytest
 from conftest import REPO_ROOT, stamped_store
 
 sys.path.insert(0, str(REPO_ROOT))
-from dashboard.backend import (
+from orchestra.canon.project import open_store
+from orchestra.views.read import (
     journal,
     records,
 )
-from dashboard.backend import store as backend_store
-from dashboard.backend import task as task_mod
-from orchestra.canon.project import open_store
+from orchestra.views.read import store as backend_store
+from orchestra.views.read import task as task_mod
 
 
 def _goal(cli, defs, effort: str, kind: str = "deliver") -> None:

@@ -12,14 +12,14 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(REPO_ROOT))
 from dashboard.backend.hub import WORK_NEXT_LIMIT, HubItem, build_hub
-from dashboard.backend.phase import PhaseEvidence, PhaseRow
 from dashboard.backend.progress import Progress
 from dashboard.backend.server.app import create_app
-from dashboard.backend.snapshot import BacklogItem, EffortView, NeedsYouItem, Snapshot
-from dashboard.backend.task import TaskRow
 from orchestra.canon.project import open_store
 from orchestra.conductor.phases.progress.phase_progress import STAGES, PhaseProgress, StageState
 from orchestra.conductor.phases.progress.phase_progress import Stage as StageId
+from orchestra.views.read.phase import PhaseEvidence, PhaseRow
+from orchestra.views.read.snapshot import BacklogItem, EffortView, NeedsYouItem, Snapshot
+from orchestra.views.read.task import TaskRow
 
 NOW = datetime(2026, 1, 10, 12, 0, tzinfo=timezone.utc)
 

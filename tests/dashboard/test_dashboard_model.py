@@ -18,14 +18,15 @@ from conftest import REPO_ROOT, build_store, run_cli, stamped_store
 sys.path.insert(0, str(REPO_ROOT))
 from dashboard.backend import approval as approval_mod
 from dashboard.backend import phase as phase_mod
-from dashboard.backend import records
-from dashboard.backend import snapshot as snapshot_mod
-from dashboard.backend import store as backend_store
-from dashboard.backend import task as task_mod
 from orchestra.canon.cli import main as canon_main
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.views.read import records
+from orchestra.views.read import snapshot as snapshot_mod
+from orchestra.views.read import store as backend_store
+from orchestra.views.read import task as task_mod
+from orchestra.views.read.phase import PhaseRow, sitting_phrase
 
 
 def _goal(cli, defs, effort: str, kind: str = "deliver") -> None:
@@ -1209,10 +1210,8 @@ def test_phase_detail_for_an_unknown_phase_raises(store, cli, defs):
         phase_mod.load_phase_detail(_target(store), "alpha", "nope")
 
 
-def _phase_row(state: str) -> phase_mod.PhaseRow:
-    return phase_mod.PhaseRow(
-        subject=f"p-{state}", title="", ordinal=1, state=state, done=0, total=0
-    )
+def _phase_row(state: str) -> PhaseRow:
+    return PhaseRow(subject=f"p-{state}", title="", ordinal=1, state=state, done=0, total=0)
 
 
 def _task_row(status: str) -> task_mod.TaskRow:
@@ -2448,13 +2447,11 @@ def test_evidence_release_ready_returns_each_rule(store, cli, defs):
 
 
 def test_estimate_view_sitting_phrase():
-    assert phase_mod.sitting_phrase("Size: more than one sitting") == "more than one"
-    assert phase_mod.sitting_phrase("Size: more than one sitting.") == "more than one"
-    assert phase_mod.sitting_phrase("## Approach\n\nSize: one sitting\n") == "one sitting"
-    assert (
-        phase_mod.sitting_phrase("Size: one sitting\nSize: more than one sitting") == "one sitting"
-    )
-    assert phase_mod.sitting_phrase("## Problem\n\nNo size line here.\n") == ""
+    assert sitting_phrase("Size: more than one sitting") == "more than one"
+    assert sitting_phrase("Size: more than one sitting.") == "more than one"
+    assert sitting_phrase("## Approach\n\nSize: one sitting\n") == "one sitting"
+    assert sitting_phrase("Size: one sitting\nSize: more than one sitting") == "one sitting"
+    assert sitting_phrase("## Problem\n\nNo size line here.\n") == ""
 
 
 def _estimate_record(subject: str, **payload: JsonValue) -> Record:
@@ -2592,7 +2589,7 @@ def _gates_phase(
     state: str,
     *,
     decisions: tuple[phase_mod.DecisionChoice, ...] | None = None,
-) -> phase_mod.PhaseRow:
+) -> PhaseRow:
     evidence = None
     if decisions is not None:
         evidence = phase_mod.PhaseEvidence(
@@ -2605,7 +2602,7 @@ def _gates_phase(
             decisions=decisions,
             non_goals="",
         )
-    return phase_mod.PhaseRow(subject, title, ordinal, state, 0, 0, evidence=evidence)
+    return PhaseRow(subject, title, ordinal, state, 0, 0, evidence=evidence)
 
 
 def _gates_task(
@@ -2633,7 +2630,7 @@ def _gates_task(
 def _gates_view(
     effort: str = "dashboard",
     *,
-    phases: list[phase_mod.PhaseRow] | None = None,
+    phases: list[PhaseRow] | None = None,
     tasks: list[task_mod.TaskRow] | None = None,
     needs_you: list[snapshot_mod.NeedsYouItem] | None = None,
 ) -> snapshot_mod.EffortView:
@@ -2763,8 +2760,8 @@ def test_gates_next_step_other_blocking():
 
 
 def test_gates_next_step_merge_unmerged_done_phase():
-    from dashboard.backend.landing import Landing
     from orchestra.tools import Unmerged
+    from orchestra.views.read.landing import Landing
 
     view = _gates_view(
         phases=[
@@ -2969,7 +2966,7 @@ def test_gates_phase_body_and_last_record_at_on_running_task(store, cli, defs):
 
 
 def test_journal_kind_repair_and_evaluate_carry_journal_open(store, cli, defs):
-    from dashboard.backend import journal as journal_mod
+    from orchestra.views.read import journal as journal_mod
 
     for effort, kind in (("repair-e", "repair"), ("eval-e", "evaluate")):
         _goal(cli, defs, effort, kind=kind)
@@ -3007,7 +3004,7 @@ def test_journal_kind_repair_and_evaluate_carry_journal_open(store, cli, defs):
 
 
 def test_journal_kind_deliver_and_incidental_skip_journal_open(store, cli, defs, monkeypatch):
-    from dashboard.backend import journal as journal_mod
+    from orchestra.views.read import journal as journal_mod
 
     for effort, kind in (("deliver-e", "deliver"), ("incidental-e", "incidental")):
         _goal(cli, defs, effort, kind=kind)

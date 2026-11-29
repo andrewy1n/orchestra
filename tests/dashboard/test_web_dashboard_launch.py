@@ -26,8 +26,8 @@ import pytest
 from conftest import REPO_ROOT
 
 sys.path.insert(0, str(REPO_ROOT))
-from dashboard.backend import snapshot as snapshot_mod
 from orchestra.canon.project import open_store
+from orchestra.views.read import snapshot as snapshot_mod
 
 SCRIPT = REPO_ROOT / "dashboard" / "bin" / "web"
 DIST_INDEX = REPO_ROOT / "dashboard" / "frontend" / "dist" / "index.html"
@@ -245,7 +245,7 @@ def _snapshot(target):
         loaded = snapshot_mod.load_snapshot(target)
     except ImportError:
         loaded = None
-    assert loaded is not None, "dashboard.backend.snapshot.load_snapshot is not importable"
+    assert loaded is not None, "orchestra.views.read.snapshot.load_snapshot is not importable"
     return loaded
 
 

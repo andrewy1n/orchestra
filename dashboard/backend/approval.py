@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from dashboard.backend import store
 from dashboard.backend.dismiss import (
     ACTION_ACCEPT,
     ACTION_APPROVE,
@@ -15,7 +14,6 @@ from dashboard.backend.dismiss import (
     is_dismissible,
 )
 from dashboard.backend.gates import PLAN_REVIEW_PREFIX, plan_review_slug
-from dashboard.backend.snapshot import EffortView, NeedsYouItem
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence.revision import revision_matches
@@ -25,6 +23,8 @@ from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
 from orchestra.tuner.evidence.evidence_facts import finding_basis
 from orchestra.tuner.evidence.record_facts import check_run_facts, finding_facts
+from orchestra.views.read import store
+from orchestra.views.read.snapshot import EffortView, NeedsYouItem
 
 NOTE_REQUIRED_ACTIONS = frozenset({ACTION_REJECT, ACTION_ACCEPT})
 

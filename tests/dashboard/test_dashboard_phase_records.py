@@ -6,11 +6,12 @@ import pytest
 from canon_support import create, make_project
 from phase_record_support import supersede_late
 
-from dashboard.backend.phase import light_specification, load_phase_detail
-from dashboard.backend.snapshot import PhaseRow, load_snapshot
+from dashboard.backend.phase import load_phase_detail
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.metrics.phases import build_phase_rows
+from orchestra.views.read.phase import light_specification
+from orchestra.views.read.snapshot import PhaseRow, load_snapshot
 from orchestra.views.render import VIEWS, render_view
 
 EFFORT = "workflow"

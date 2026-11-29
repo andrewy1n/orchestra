@@ -6,8 +6,8 @@ import pytest
 
 from dashboard.backend import approval
 from dashboard.backend.approval import evidence_panels
-from dashboard.backend.snapshot import NeedsYouItem
 from orchestra.canon.project import open_store
+from orchestra.views.read.snapshot import NeedsYouItem
 
 
 def test_canon_revision_is_not_labeled_as_a_git_revision(

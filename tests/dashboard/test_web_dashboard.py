@@ -23,9 +23,9 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(REPO_ROOT))
 from dashboard.backend import backlog as backlog_module
 from dashboard.backend import dismiss as dismiss_module
-from dashboard.backend import snapshot as snapshot_mod
 from dashboard.backend.server.app import create_app
 from orchestra.canon.project import open_store
+from orchestra.views.read import snapshot as snapshot_mod
 
 
 def _phase(cli, defs, effort: str, subject: str, ordinal: int, *states: str) -> dict:
@@ -167,7 +167,7 @@ def _snapshot(target) -> snapshot_mod.Snapshot:
         loaded = snapshot_mod.load_snapshot(target)
     except ImportError:
         loaded = None
-    assert loaded is not None, "dashboard.backend.snapshot.load_snapshot is not importable"
+    assert loaded is not None, "orchestra.views.read.snapshot.load_snapshot is not importable"
     return loaded
 
 

@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import datetime
 
-from dashboard.backend import records, store
-from dashboard.backend.task import assigned_to
+import orchestra.views.read.records as records
+import orchestra.views.read.store as store
 from orchestra.canon.payload_view import payload_items
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_section_ci
@@ -36,6 +36,7 @@ from orchestra.score.workflow.workflow_blockers import (
 )
 from orchestra.tuner.evidence.evidence_facts import OBSERVATION_TYPE
 from orchestra.tuner.evidence.record_facts import FindingFacts, finding_facts, observation_text
+from orchestra.views.read.task import assigned_to
 
 JOURNAL_TYPES = (
     FAILED_ATTEMPT_TYPE,

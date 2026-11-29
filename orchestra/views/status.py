@@ -20,9 +20,7 @@ def _configure(status: argparse.ArgumentParser) -> None:
 
 
 def _status(args: argparse.Namespace) -> int:
-    from dashboard.backend.gates import landing_facts
-    from dashboard.backend.snapshot import load_snapshot
-    from dashboard.backend.store import ModelError, change_token
+    from orchestra.views.read import ModelError, change_token, landing_facts, load_snapshot
 
     start = Path(args.directory) if args.directory else Path.cwd()
     target = open_for_command(start, Access.READ)

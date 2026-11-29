@@ -1,4 +1,4 @@
-"""Dashboard snapshot built from canon records, one list per record type."""
+"""Snapshot built from canon records, shared by `orchestra status` and the dashboard."""
 
 from __future__ import annotations
 
@@ -6,39 +6,9 @@ from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
-from dashboard.backend import store
-from dashboard.backend.journal import JournalItem, load_journal
-from dashboard.backend.journal import ordered as journal_ordered
-from dashboard.backend.phase import (
-    LIVE_PHASE_STATES,
-    MilestoneRow,
-    PhaseEvidence,
-    PhaseRow,
-    attach_milestones,
-    current_phase_models,
-    evidence_records_by_phase,
-    phase_evidence,
-)
-from dashboard.backend.phase import (
-    milestone_rows as build_milestone_rows,
-)
-from dashboard.backend.phase import (
-    phase_rows as build_phase_rows,
-)
-from dashboard.backend.records import (
-    list_records,
-    live_records,
-    recorded_at,
-    records_by_effort,
-)
-from dashboard.backend.stages import load_phase_progress
-from dashboard.backend.store import change_token
-from dashboard.backend.task import (
-    TaskRow,
-    configured_executor_settings,
-    task_rows,
-)
+import orchestra.views.read.store as store
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.composer.records import IDEA, PLACEMENT, current_placements, open_ideas
@@ -79,6 +49,38 @@ from orchestra.score.planning.effort import EFFORT, current_efforts
 from orchestra.score.planning.phase import structured_phases
 from orchestra.score.planning.requirements import SPECIFICATION
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE
+from orchestra.views.read.journal import JournalItem, load_journal
+from orchestra.views.read.journal import ordered as journal_ordered
+from orchestra.views.read.landing import phase_landing
+from orchestra.views.read.phase import (
+    LIVE_PHASE_STATES,
+    MilestoneRow,
+    PhaseEvidence,
+    PhaseRow,
+    attach_milestones,
+    current_phase_models,
+    evidence_records_by_phase,
+    phase_evidence,
+)
+from orchestra.views.read.phase import (
+    milestone_rows as build_milestone_rows,
+)
+from orchestra.views.read.phase import (
+    phase_rows as build_phase_rows,
+)
+from orchestra.views.read.records import (
+    list_records,
+    live_records,
+    recorded_at,
+    records_by_effort,
+)
+from orchestra.views.read.stages import load_phase_progress
+from orchestra.views.read.store import change_token
+from orchestra.views.read.task import (
+    TaskRow,
+    configured_executor_settings,
+    task_rows,
+)
 
 RECENT = timedelta(hours=24)
 NEEDS_ORDER = (
@@ -467,6 +469,17 @@ def _activity(
         ]
         for effort, items in entries.items()
     }
+
+
+def landing_facts(view: EffortView, root: Path) -> dict[str, LandingFact]:
+    """Landing facts for the phases in one effort view."""
+    facts: dict[str, LandingFact] = {}
+    for phase in view.phases:
+        state = phase_landing(root, phase.body, phase.subject)
+        if state is None:
+            continue
+        facts[phase.subject] = LandingFact(state.exists, state.merged, state.branch, state.ahead)
+    return facts
 
 
 def load_snapshot(

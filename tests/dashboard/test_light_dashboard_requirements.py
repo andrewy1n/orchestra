@@ -5,8 +5,9 @@ from pathlib import Path
 
 from canon_support import create, make_project
 
-from dashboard.backend.phase import PhaseEvidence, load_requirement_detail, phase_evidence
+from dashboard.backend.phase import load_requirement_detail
 from orchestra.canon.types import JsonObject, Record
+from orchestra.views.read.phase import PhaseEvidence, phase_evidence
 
 _CLOCK = itertools.count()
 _BODY = "## Requirements\n\nR1: First behavior.\nR2: Second behavior.\n"

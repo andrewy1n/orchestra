@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from dashboard.backend.snapshot import BacklogItem
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonValue
 from orchestra.composer.records import IDEA as BACKLOG_TYPE
+from orchestra.views.read.snapshot import BacklogItem
 
 
 class BacklogError(Exception):

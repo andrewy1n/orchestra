@@ -13,10 +13,10 @@ from dashboard.backend.hub import build_hub
 from dashboard.backend.progress import build_progress
 from dashboard.backend.server import service
 from dashboard.backend.server.app import create_app
-from dashboard.backend.snapshot import load_snapshot, load_work_snapshot
 from orchestra.canon.project import Project
 from orchestra.canon.sqlite_backend import SqliteBackend
 from orchestra.canon.types import JsonObject, Record
+from orchestra.views.read.snapshot import load_snapshot, load_work_snapshot
 
 NOW = datetime(2026, 11, 11, 12, tzinfo=timezone.utc)
 BODY = (
