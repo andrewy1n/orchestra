@@ -24,7 +24,7 @@ GUARD_PATHS = (
 )
 PROTECTED_LIST = (
     "# protected\n.claude/hooks/**\nconfig/*.toml\ntests/golden/**\n"
-    f".claude/settings.json\n{MATCHER_PATH}\n"
+    f".claude/settings.json\n{MATCHER_PATH}\nMakefile\n"
 )
 
 
@@ -341,3 +341,12 @@ def test_equivalent_whole_directory_declaration_ignored(
     assert "- " not in expected.replace("(none)", "")
     assert IGNORED in brief
     assert f"- `{declaration}`" in brief.split(IGNORED, 1)[1]
+
+
+def test_single_segment_declaration_stays_narrow(phase_repo: tuple[Path, str]) -> None:
+    root, base = phase_repo
+    _declare(root, "Makefile")
+    head = _commit(root, {"Makefile": "x\n", "config/app.toml": "x\n"})
+    expected, needs_human = _split(_brief(root, base, head))
+    assert "- Makefile" in expected
+    assert "- config/app.toml" in needs_human
