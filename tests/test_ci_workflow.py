@@ -302,6 +302,17 @@ def test_checks_runs_ruff_lint_and_format_with_same_pinned_version() -> None:
     assert lint_match.group() == format_match.group()
 
 
+def test_checks_runs_import_linter_as_a_blocking_step() -> None:
+    steps = job("checks")["steps"]
+    step = next(
+        item
+        for item in steps
+        if isinstance(item, dict) and item.get("name") == "Check import boundaries"
+    )
+    assert step.get("run") == "uv run lint-imports --no-cache"
+    assert step.get("continue-on-error") is not True
+
+
 def test_ruff_checks_are_blocking_steps() -> None:
     steps = job("checks")["steps"]
     commands = [

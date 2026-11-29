@@ -91,6 +91,8 @@ dev = [
     "wheel",
     "basedpyright==1.40.2",
     "tomli>=2",
+    # 2.15 is the newest import-linter that still runs on Python 3.10.
+    "import-linter==2.15",
 ]
 
 [project.entry-points."canon.schemas"]
@@ -140,3 +142,84 @@ strict = ["orchestra", "dashboard", "installer"]
 reportIgnoreCommentWithoutRule = "error"
 reportExplicitAny = "error"
 reportUnnecessaryTypeIgnoreComment = "error"
+
+# High to low inside orchestra. A colon means those siblings may import each
+# other. A pipe means they may not. Every direct child of orchestra is listed,
+# so a new package fails until it is placed. Plugin modules stay in the package
+# that owns the scope (composer, tuner, or conductor) and follow that package.
+# stage is the session hooks and the install bridge: it may call the read
+# models and the packages below them, and it may not call the CLI.
+[tool.importlinter]
+root_packages = ["orchestra", "dashboard", "installer"]
+include_external_packages = false
+
+[[tool.importlinter.contracts]]
+name = "Orchestra package layers"
+type = "layers"
+containers = ["orchestra"]
+exhaustive = true
+layers = [
+    "cli",
+    "stage",
+    "views | sessions | metrics",
+    "conductor | composer",
+    "score | tuner",
+    "canon",
+    "tools",
+]
+
+[[tool.importlinter.contracts]]
+name = "Composer does not import tuner"
+type = "forbidden"
+source_modules = ["orchestra.composer"]
+forbidden_modules = ["orchestra.tuner"]
+allow_indirect_imports = false
+as_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Only the status command imports the dashboard"
+type = "forbidden"
+source_modules = ["orchestra"]
+forbidden_modules = ["dashboard"]
+allow_indirect_imports = false
+as_packages = true
+ignore_imports = [
+    # views/status.py. The terminal status command reuses the dashboard snapshot.
+    "orchestra.views.status -> dashboard.backend.gates",
+    "orchestra.views.status -> dashboard.backend.snapshot",
+    "orchestra.views.status -> dashboard.backend.store",
+]
+
+[[tool.importlinter.contracts]]
+name = "Only the stage install bridge imports installer"
+type = "forbidden"
+source_modules = ["orchestra", "dashboard"]
+forbidden_modules = ["installer"]
+allow_indirect_imports = false
+as_packages = true
+ignore_imports = [
+    # stage/install.py. Lazy bridge so a packaged CLI without installer/ still runs.
+    "orchestra.stage.install -> installer.model",
+    "orchestra.stage.install -> installer.runner",
+]
+
+[[tool.importlinter.contracts]]
+name = "Installer does not import orchestra or the dashboard"
+type = "forbidden"
+source_modules = ["installer"]
+forbidden_modules = ["orchestra", "dashboard"]
+allow_indirect_imports = false
+as_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Dashboard does not import the CLI, session hooks, sessions, or metrics"
+type = "forbidden"
+source_modules = ["dashboard"]
+forbidden_modules = [
+    "orchestra.cli",
+    "orchestra.stage",
+    "orchestra.sessions",
+    "orchestra.metrics",
+]
+allow_indirect_imports = false
+as_packages = true

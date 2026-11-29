@@ -2,6 +2,7 @@
 
 Orchestra runs product planning through verified code. See the [component map](README.md#components)
 and [import boundaries](tests/test_boundaries.py) before moving code across packages.
+`uv run lint-imports --no-cache` checks the contracts in [pyproject.toml](pyproject.toml).
 
 Update the relevant `AGENTS.md` in the same change when an instruction becomes inaccurate.
 Keep each rule at the narrowest scope where it applies, and link to its source when it already lives elsewhere.
@@ -37,6 +38,7 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
 - Before you close a task, run `uv run basedpyright`, Ruff check
   (`uvx ruff@0.13.1 check .`), and Ruff format check (`uvx ruff@0.13.1 format --check .`).
   Apply formatting with `uvx ruff@0.13.1 format .`.
+  Run `uv run lint-imports --no-cache` when an import crosses packages.
 - After an automated fix, bulk replace, or rename, review `git diff --stat` and
   removed lines. Search the affected code and entry points for retired names and run affected tests.
 - See [Testing](README.md#testing) for the phase suite and brief and reviewer checks.

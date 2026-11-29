@@ -5,6 +5,9 @@ evidence, Score and Tuner give those records meaning, and Conductor uses them wi
 Git state to decide what can happen next. The CLI, session handoff, and dashboard
 use those decisions through their own interfaces. See [Design](DESIGN.md) for the
 trade-offs and the [boundary tests](tests/test_boundaries.py) for allowed imports.
+`uv run lint-imports --no-cache` checks the contracts in `pyproject.toml`.
+Those contracts keep the boundary-test direction and add the dashboard,
+sessions, metrics, and installer edges.
 
 ## Main workflow components
 
