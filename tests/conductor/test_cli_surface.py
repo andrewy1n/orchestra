@@ -94,7 +94,20 @@ def test_top_level_help_names_the_runtime_surface(capsys):
         assert name in text
 
 
+def _repo_with_phase_commit(root: Path) -> str:
+    git(root, "init", "-q", "-b", "main")
+    git(root, "config", "user.email", "test@example.com")
+    git(root, "config", "user.name", "test")
+    git(root, "commit", "--allow-empty", "-qm", "base")
+    git(root, "switch", "-qc", "phase")
+    (root / "reviewed.txt").write_text("reviewed line\n")
+    git(root, "add", "reviewed.txt")
+    git(root, "commit", "-qm", "phase")
+    return git(root, "rev-parse", "HEAD").stdout.strip()
+
+
 def test_review_brief_smoke(tmp_path, monkeypatch, capsys):
+    head = _repo_with_phase_commit(tmp_path)
     records = [
         {
             "record_type": "score:work-item",
@@ -133,10 +146,6 @@ def test_review_brief_smoke(tmp_path, monkeypatch, capsys):
             return _Project()
 
     monkeypatch.setattr(Workspace, "resolve", lambda *_args, **_kwargs: _Location())
-    monkeypatch.setattr(
-        "orchestra.conductor.verification.review.reviewer.git_phase_diff",
-        lambda *a, **k: "+reviewed line",
-    )
 
     code, out, err = run(
         [
@@ -146,7 +155,7 @@ def test_review_brief_smoke(tmp_path, monkeypatch, capsys):
             "--base",
             "main",
             "--phase-head",
-            "abc1234",
+            head,
         ],
         capsys,
     )
@@ -155,12 +164,13 @@ def test_review_brief_smoke(tmp_path, monkeypatch, capsys):
     assert "Tabs render both filters." in out
     assert "Name commands, not modules." in out
     assert "+reviewed line" in out
-    assert "main..abc1234" in out
+    assert f"main..{head}" in out
     assert "SECRET_BUILDER_NOTES" not in out
     assert calls
 
 
 def test_review_brief_reads_only_stored_record_kinds(tmp_path, monkeypatch, capsys):
+    head = _repo_with_phase_commit(tmp_path)
     calls: list[str] = []
 
     class _Project:
@@ -181,7 +191,7 @@ def test_review_brief_reads_only_stored_record_kinds(tmp_path, monkeypatch, caps
             "--base",
             "main",
             "--phase-head",
-            "abc1234",
+            head,
         ],
         capsys,
     )

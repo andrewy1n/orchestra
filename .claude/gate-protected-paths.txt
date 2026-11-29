@@ -1,0 +1,10 @@
+# Repo-relative glob patterns. Agents may not write these paths.
+.semgrep/**
+tests/foreign_payload_allowlist.txt
+tests/test_subprocess_rule.py
+tests/test_*_guard.py
+tests/test_semgrep_rules.py
+.claude/gate-protected-paths.txt
+.claude/hooks/gate_file_guard.py
+.claude/settings.json
+orchestra/conductor/verification/review/path_match.py
