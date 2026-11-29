@@ -7,7 +7,6 @@ import sys
 from pathlib import Path
 
 import pytest
-from test_boundaries import boundary_violations
 from test_cli_packaging import cli_env, install_cli
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -462,22 +461,3 @@ def test_installed_prefix_ships_composer_json(installed_prefix, tmp_path: Path):
     composer_json = Path(proc.stdout.strip())
     assert str(composer_json).startswith(str(installed_prefix["prefix"]))
     assert composer_json.is_file()
-
-
-def test_boundary_rejects_composer_importing_conductor(tmp_path: Path):
-    composer = tmp_path / "orchestra" / "composer"
-    composer.mkdir(parents=True)
-    (composer / "leak.py").write_text("from orchestra.conductor import suite\n", encoding="utf-8")
-    assert boundary_violations(tmp_path / "orchestra") == [
-        "orchestra/composer/leak.py:1: composer imports orchestra.conductor",
-    ]
-
-
-def test_boundary_accepts_composer_importing_canon_and_score(tmp_path: Path):
-    composer = tmp_path / "orchestra" / "composer"
-    composer.mkdir(parents=True)
-    (composer / "ok.py").write_text(
-        "from orchestra.canon import store\nfrom orchestra.score import schemas\n",
-        encoding="utf-8",
-    )
-    assert boundary_violations(tmp_path / "orchestra") == []

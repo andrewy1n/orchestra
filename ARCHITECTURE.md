@@ -4,7 +4,8 @@ Agent skills carry out work and record what happened. Canon stores the plan and
 evidence, Score and Tuner give those records meaning, and Conductor uses them with
 Git state to decide what can happen next. The CLI, session handoff, and dashboard
 use those decisions through their own interfaces. See [Design](DESIGN.md) for the
-trade-offs and the [boundary tests](tests/test_boundaries.py) for allowed imports.
+trade-offs. The import contracts in `pyproject.toml` are the allowed directions.
+`uv run lint-imports --no-cache` checks them.
 
 ## Main workflow components
 

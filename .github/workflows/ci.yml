@@ -55,6 +55,8 @@ jobs:
           python3 scripts/check_lint_config.py --base "$base"
       - run: uvx ruff@0.13.1 check .
       - run: uvx ruff@0.13.1 format --check .
+      - name: Check import boundaries
+        run: uv run lint-imports --no-cache
 
   semgrep:
     runs-on: ubuntu-24.04

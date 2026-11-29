@@ -1,128 +1,69 @@
-"""Components import only the components below them."""
+"""Exercise the import-linter contracts in pyproject.toml.
+
+The contracts are the boundary. This file does not keep a second allowed-import
+table. It checks that lint-imports keeps the real tree and rejects a planted
+upward import and a planted dashboard import of the status command.
+"""
 
 from __future__ import annotations
 
-import ast
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = REPO_ROOT / "orchestra"
-COMPONENTS = ("tools", "canon", "score", "composer", "conductor", "tuner", "views", "stage")
-ALLOWED = {
-    "tools": {"tools"},
-    "canon": {"tools", "canon"},
-    "score": {"tools", "canon", "score"},
-    "composer": {"tools", "canon", "score", "composer"},
-    "tuner": {"tools", "canon", "tuner"},
-    "conductor": {"tools", "canon", "score", "tuner", "conductor"},
-    "views": {"tools", "canon", "score", "composer", "tuner", "conductor", "views"},
-    "stage": {
-        "tools",
-        "canon",
-        "score",
-        "composer",
-        "tuner",
-        "conductor",
-        "views",
-        "stage",
-        "top",
-    },
-}
-TOP_MODULES_STAGE_MAY_NOT_IMPORT = {"orchestra.cli"}
+ROOT_PACKAGES = ("orchestra", "dashboard", "installer")
+_COPY_IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "node_modules", ".pytest_cache")
 
 
-def _component(module: str) -> str:
-    parts = module.split(".")
-    if len(parts) > 1 and parts[1] in COMPONENTS:
-        return parts[1]
-    return "top"
+def _copy_packages(destination: Path) -> None:
+    for name in ROOT_PACKAGES:
+        shutil.copytree(REPO_ROOT / name, destination / name, ignore=_COPY_IGNORE, symlinks=True)
+    shutil.copy(REPO_ROOT / "pyproject.toml", destination / "pyproject.toml")
 
 
-def _imports(path: Path) -> list[tuple[int, str]]:
-    found = []
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path))):
-        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            if node.module == "orchestra":
-                found.extend((node.lineno, f"orchestra.{alias.name}") for alias in node.names)
-            elif node.module.startswith("orchestra."):
-                found.append((node.lineno, node.module))
-        elif isinstance(node, ast.Import):
-            found.extend(
-                (node.lineno, alias.name)
-                for alias in node.names
-                if alias.name.startswith("orchestra.")
-            )
-    return found
+def _lint(root: Path) -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(root)
+    binary = Path(sys.executable).with_name("lint-imports")
+    return subprocess.run(
+        [str(binary), "--no-cache"],
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
 
-def boundary_violations(package: Path) -> list[str]:
-    violations = []
-    for path in sorted(package.rglob("*.py")):
-        rel = path.relative_to(package.parent)
-        owner = _component(".".join(rel.with_suffix("").parts))
-        if owner == "top":
-            continue
-        for lineno, module in _imports(path):
-            target = _component(module)
-            if target not in ALLOWED[owner]:
-                violations.append(f"{rel}:{lineno}: {owner} imports {module}")
-            elif owner == "stage" and module in TOP_MODULES_STAGE_MAY_NOT_IMPORT:
-                violations.append(f"{rel}:{lineno}: stage imports {module}")
-    return violations
+def test_lint_imports_keeps_the_tree() -> None:
+    result = _lint(REPO_ROOT)
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_components_import_only_downward():
-    assert boundary_violations(PACKAGE) == []
+def test_lint_imports_rejects_an_upward_import(tmp_path: Path) -> None:
+    _copy_packages(tmp_path)
+    leak = tmp_path / "orchestra" / "canon" / "leak_probe.py"
+    leak.write_text(
+        "from orchestra.conductor.phases.workflow import workflow\n",
+        encoding="utf-8",
+    )
+    result = _lint(tmp_path)
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert "Orchestra package layers BROKEN" in output
+    assert "orchestra.canon.leak_probe -> orchestra.conductor.phases.workflow.workflow" in output
 
 
-def test_scan_rejects_an_upward_import(tmp_path: Path):
-    canon = tmp_path / "orchestra" / "canon"
-    canon.mkdir(parents=True)
-    (canon / "leak.py").write_text("from orchestra.conductor import suite\n", encoding="utf-8")
-    stage = tmp_path / "orchestra" / "stage"
-    stage.mkdir()
-    (stage / "leak.py").write_text("from orchestra import cli\n", encoding="utf-8")
-    assert boundary_violations(tmp_path / "orchestra") == [
-        "orchestra/canon/leak.py:1: canon imports orchestra.conductor",
-        "orchestra/stage/leak.py:1: stage imports orchestra.cli",
-    ]
-
-
-def test_every_component_may_import_tools(tmp_path: Path):
-    for component in COMPONENTS:
-        if component == "tools":
-            continue
-        directory = tmp_path / "orchestra" / component
-        directory.mkdir(parents=True)
-        (directory / "uses_tools.py").write_text(
-            "from orchestra.tools import cli_tool\n", encoding="utf-8"
-        )
-    assert boundary_violations(tmp_path / "orchestra") == []
-
-
-def test_stage_may_import_views(tmp_path: Path):
-    stage = tmp_path / "orchestra" / "stage"
-    stage.mkdir(parents=True)
-    (stage / "uses_views.py").write_text("from orchestra.views import render\n", encoding="utf-8")
-    assert boundary_violations(tmp_path / "orchestra") == []
-
-
-def test_views_may_not_import_stage(tmp_path: Path):
-    views = tmp_path / "orchestra" / "views"
-    views.mkdir(parents=True)
-    (views / "leak.py").write_text("from orchestra.stage import hooks\n", encoding="utf-8")
-    assert boundary_violations(tmp_path / "orchestra") == [
-        "orchestra/views/leak.py:1: views imports orchestra.stage"
-    ]
-
-
-def test_pyproject_packages_include_views():
-    with (REPO_ROOT / "pyproject.toml").open("rb") as stream:
-        packages = tomllib.load(stream)["tool"]["setuptools"]["packages"]
-    assert "orchestra.views" in packages
+def test_lint_imports_rejects_dashboard_importing_the_status_command(tmp_path: Path) -> None:
+    _copy_packages(tmp_path)
+    leak = tmp_path / "dashboard" / "backend" / "leak_probe.py"
+    leak.write_text("import orchestra.views.status\n", encoding="utf-8")
+    result = _lint(tmp_path)
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert "Dashboard does not import" in output
+    assert "BROKEN" in output
+    assert "dashboard.backend.leak_probe -> orchestra.views.status" in output

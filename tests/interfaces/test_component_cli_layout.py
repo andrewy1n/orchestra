@@ -13,7 +13,6 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
-from test_boundaries import COMPONENTS
 
 import orchestra.cli as root_cli
 from orchestra.conductor.cli import ArchitectureChanges
@@ -497,12 +496,14 @@ def test_every_component_package_directory_is_listed_in_pyproject_packages() -> 
     assert on_disk - listed == set()
 
 
-def test_every_component_in_the_boundary_list_that_owns_verbs_has_a_cli_module() -> None:
-    owns_no_verbs = {"tools"}
-    for component in COMPONENTS:
-        if component in owns_no_verbs:
-            continue
-        assert importlib.util.find_spec(f"orchestra.{component}.cli") is not None, component
+def test_cli_components_match_the_orchestra_packages_except_tools() -> None:
+    # tools has no CLI. dashboard and installer live outside orchestra.
+    packages = {
+        path.name
+        for path in (REPO_ROOT / "orchestra").iterdir()
+        if path.is_dir() and (path / "__init__.py").is_file()
+    }
+    assert packages - {"tools"} == set(CLI_COMPONENTS)
 
 
 CLI_MODULE_FILES = (

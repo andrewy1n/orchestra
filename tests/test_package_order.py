@@ -3,7 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from tests.package_order_support import CONDUCTOR_ORDER, package_order_violations
-from tests.test_boundaries import PACKAGE
+
+PACKAGE = Path(__file__).resolve().parents[1] / "orchestra"
 
 
 def _write(root: Path, rel: str, source: str) -> None:

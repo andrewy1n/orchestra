@@ -616,6 +616,18 @@ uvx ruff@0.13.1 format --check .
 
 Use `uvx ruff@0.13.1 format .` to format Python files.
 
+Check import boundaries with:
+
+```bash
+uv run lint-imports --no-cache
+```
+
+The contracts in `pyproject.toml` are the boundary. They keep dependencies
+pointing from the CLI and session hooks down through the read models to canon
+and tools. A failing contract exits non-zero.
+[tests/test_boundaries.py](tests/test_boundaries.py) runs the same command on
+this tree and on a planted upward import.
+
 Run the full suite as three pytest processes:
 
 ```bash
