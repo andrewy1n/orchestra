@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+import dataclasses
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ from test_workflow_phase_progress import BODY, EFFORT, _project, _review
 
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
-from orchestra.conductor.phases.progress.gate_inputs import GATE_INPUTS
+from orchestra.conductor.phases.progress.gate_inputs import GATE_INPUTS, GateInput
 from orchestra.conductor.phases.progress.phase_progress import (
     PhaseFacts,
     execution_readiness,
@@ -26,6 +27,8 @@ ITEMS = ("impl-a", "impl-b", f"verify-{SLUG}")
 UNAVAILABLE = "unavailable"
 
 Observe = Callable[[PhaseFacts], object]
+
+NON_GATE_FIELDS = frozenset({"phase", "lifecycle", "has_landing"})
 
 
 def _holds(facts: PhaseFacts) -> bool:
@@ -59,6 +62,10 @@ OBSERVERS: dict[str, Observe] = {
         (item.subject, item.lifecycle_state) for item in facts.prerequisites
     ),
 }
+
+
+def declared_types(fact: str, table: Mapping[str, GateInput]) -> frozenset[str]:
+    return table[fact].record_types
 
 
 def _landing_body(repo: Path) -> str:
@@ -244,7 +251,7 @@ def test_declared_inputs_knock_out(tmp_path: Path, fact: str) -> None:
     observe = OBSERVERS[fact]
     baseline = _observe(project, records, observe)
     assert baseline not in (False, (), UNAVAILABLE), f"{fact} is not ready in the seeded store"
-    declared = GATE_INPUTS[fact].record_types if fact in GATE_INPUTS else frozenset()
+    declared = declared_types(fact, GATE_INPUTS)
     present = {record["record_type"] for record in records}
 
     assert declared <= present, f"{fact} declares types absent from the store"
@@ -254,3 +261,16 @@ def test_declared_inputs_knock_out(tmp_path: Path, fact: str) -> None:
             assert outcome != baseline, f"{fact} stays ready without declared {record_type}"
         else:
             assert outcome == baseline, f"{fact} changes without undeclared {record_type}"
+
+
+def test_observers_gate_inputs_and_phase_facts_agree() -> None:
+    gate_fields = {f.name for f in dataclasses.fields(PhaseFacts)} - NON_GATE_FIELDS
+
+    assert set(OBSERVERS) == set(GATE_INPUTS)
+    assert set(OBSERVERS) == gate_fields
+    assert set(GATE_INPUTS) == gate_fields
+
+
+def test_missing_gate_input_key_is_an_error() -> None:
+    with pytest.raises(KeyError):
+        declared_types("not-a-gate-fact", GATE_INPUTS)
