@@ -10,6 +10,14 @@ from pathlib import Path
 
 from conftest import CANON_CMD, SCHEMAS
 
+GITIGNORE = """.write.lock
+/.canon/log/
+/.canon/records/
+/.canon/history/
+.worktrees/
+.suite/
+"""
+
 PULL_REQUEST_URL = "https://github.com/o/r/pull/7"
 ORCHESTRA_CMD = [
     sys.executable,
@@ -17,7 +25,14 @@ ORCHESTRA_CMD = [
     "import sys; from orchestra.cli import main; sys.exit(main())",
 ]
 
-POLICY = """[land]
+POLICY = """[verify.stages]
+task = ["unit"]
+phase = ["unit"]
+
+[verify.unit]
+runner = ["uv", "run", "pytest", "{tests}", "--junitxml={report}"]
+
+[land]
 adapter = "github-pr"
 merge = "human"
 
@@ -116,6 +131,7 @@ def build_world() -> World:
     _git(repo, "remote", "add", "origin", str(origin))
     world = World(root=root, repo=repo, store=repo, shim_dir=shim_dir, home=home)
     (repo / "orchestra.toml").write_text(POLICY, encoding="utf-8")
+    (repo / ".gitignore").write_text(GITIGNORE, encoding="utf-8")
     init = world.run("canon", "--root", str(repo), "init", "--schemas", SCHEMAS)
     assert init.returncode == 0, init.stdout + init.stderr
     _git(repo, "add", "-A")
