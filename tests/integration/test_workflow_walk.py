@@ -31,6 +31,10 @@ Add one module.
 Branch `phase/walk-phase`, worktree `.worktrees/walk-phase`, base `main`.
 """
 
+LIGHT_PHASE_BODY = PHASE_BODY.replace(
+    "## Approach", "## Requirements\n\nR1: The module returns one.\n\n## Approach"
+)
+
 BRIEF_BODY = """## Problem
 
 p
@@ -156,7 +160,9 @@ class Walk:
         return str(actions[0]["step"]) if actions else "none"
 
 
-def _seed_phase_from_init_skill(walk: Walk) -> None:
+def _seed_phase_from_init_skill(
+    walk: Walk, weight: str = "full", phase_body: str = PHASE_BODY
+) -> None:
     walk.step = "init"
     walk.command(
         "canon", "create", "--type", "score:effort", "--subject", EFFORT,
@@ -169,8 +175,8 @@ def _seed_phase_from_init_skill(walk: Walk) -> None:
     )  # fmt: skip
     walk.command(
         "canon", "create", "--type", "score:phase", "--subject", PHASE,
-        "--payload", json.dumps({"title": "Walk", "ordinal": 1, "effort": EFFORT, "weight": "full"}),
-        "--body-file", walk.write_file("phase.md", PHASE_BODY),
+        "--payload", json.dumps({"title": "Walk", "ordinal": 1, "effort": EFFORT, "weight": weight}),
+        "--body-file", walk.write_file("phase.md", phase_body),
     )  # fmt: skip
     walk.command(
         "canon", "create", "--type", "score:position", "--subject", EFFORT,
@@ -181,12 +187,14 @@ def _seed_phase_from_init_skill(walk: Walk) -> None:
     walk.command("canon", "validate")
 
 
-def _start(walk: Walk) -> None:
+def _start(walk: Walk, operation: str = "phase") -> None:
     preview = json.loads(
-        walk.world.run("orchestra", "workflow", "preview", EFFORT, PHASE, "phase", "--json").stdout
+        walk.world.run(
+            "orchestra", "workflow", "preview", EFFORT, PHASE, operation, "--json"
+        ).stdout
     )
     started = walk.world.run(
-        "orchestra", "workflow", "start", EFFORT, PHASE, "phase",
+        "orchestra", "workflow", "start", EFFORT, PHASE, operation,
         "--snapshot-token", preview["snapshot_token"], "--json",
     )  # fmt: skip
     assert started.returncode == 0, started.stdout + started.stderr
@@ -298,14 +306,15 @@ def _design(walk: Walk) -> None:
 def _tasks(walk: Walk) -> None:
     walk.step = "tasks"
     walk.command("orchestra", "effort", "autonomy", EFFORT, "auto-plan")
+    light = walk.record("score:phase", PHASE)["payload"]["weight"] == "light"  # type: ignore[index]
+    decisions = [] if light else ["walk-module-layout"]
     task_payload = {
         "title": "Walk module", "phase": PHASE, "kind": "deliver", "assignee": "",
         "effort": EFFORT, "size": "XS", "estimate_minutes": 2, "requirements": ["R1"],
-        "decisions": ["walk-module-layout"],
+        "decisions": decisions,
     }  # fmt: skip
     verify_payload = {
         **task_payload, "title": "Verify walk", "depends_on": ["walk-code"],
-        "decisions": ["walk-module-layout"],
     }  # fmt: skip
     acceptance = {
         "method": "check", "oracle_policy": "none", "phase": PHASE, "effort": EFFORT,
@@ -518,6 +527,29 @@ def walk() -> Walk:
     return result
 
 
+@pytest.fixture
+def light_walk() -> Walk:
+    result = Walk(build_world())
+    _seed_phase_from_init_skill(result, "light", LIGHT_PHASE_BODY)
+    _start(result)
+    return result
+
+
+def _review_light_upstream(walk: Walk) -> None:
+    for step in ("spec", "design"):
+        assert walk.next_action_step() == step
+        walk.step = step
+        walk.command("orchestra", "workflow", "brief", PHASE, step)
+        phase = walk.record("score:phase", PHASE)
+        walk.command(
+            "orchestra", "workflow", "review", PHASE, step, "--artifact", str(phase["id"]),
+            "--authority", "user-approval", "--basis", f"Approved the walk {step}.",
+        )  # fmt: skip
+        walk.command("orchestra", "analyze", PHASE, "--stage", step)
+    assert walk.next_action_step() == "tasks"
+    _start(walk, "deliver")
+
+
 FOLLOWING = dict(zip(STEPS, (*STEPS[1:], "none"), strict=True))
 
 
@@ -529,6 +561,23 @@ def test_full_phase_walks_spec_to_closed(walk: Walk) -> None:
     _merge_and_close(walk)
 
     assert walk.record("score:phase", PHASE)["lifecycle_state"] == "done"
+
+
+def test_light_phase_walks_tasks_to_closed(light_walk: Walk) -> None:
+    _review_light_upstream(light_walk)
+    for step in STEPS[2:]:
+        assert light_walk.next_action_step() == step
+        SETUPS[step](light_walk)
+        assert light_walk.next_action_step() == FOLLOWING[step]
+    _merge_and_close(light_walk)
+
+    assert light_walk.record("score:phase", PHASE)["lifecycle_state"] == "done"
+
+
+def test_light_phase_review_commands_record_spec_and_design(light_walk: Walk) -> None:
+    _review_light_upstream(light_walk)
+
+    assert light_walk.next_action_step() == "tasks"
 
 
 def test_next_returns_step_before_its_commands(walk: Walk) -> None:
