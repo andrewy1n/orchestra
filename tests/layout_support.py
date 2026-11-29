@@ -3,6 +3,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from tests.guard_scan import DEFAULT_ROOTS, scan_python
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -30,7 +32,8 @@ def layout_problems(component: str, packages: dict[str, list[str]]) -> list[str]
     return problems
 
 
-SCAN_DIRS = ("orchestra", "tests", "dashboard", "installer", "scripts", "evals", "docs")
+EXTRA_SCAN_DIRS = ("tests", "docs")
+SCAN_DIRS = (*DEFAULT_ROOTS, *EXTRA_SCAN_DIRS)
 SKIPPED_PARTS = {".worktrees", "__pycache__", "node_modules", ".venv"}
 GUARD_TEST = "tests/test_layout_guards.py"
 
@@ -57,29 +60,28 @@ def old_path_leftovers(root: Path, moved: dict[str, list[str]]) -> list[str]:
     return sorted(found)
 
 
-def _scan_files(root: Path) -> list[Path]:
+def _skipped(relative: Path) -> bool:
+    return bool(SKIPPED_PARTS & set(relative.parts)) or relative.as_posix() == GUARD_TEST
+
+
+def _markdown_files(root: Path) -> list[Path]:
     files: list[Path] = []
     for directory in SCAN_DIRS:
         base = root / directory
         if not base.is_dir():
             continue
-        for path in base.rglob("*"):
-            relative = path.relative_to(root)
-            if path.suffix not in {".py", ".md"} or not path.is_file():
-                continue
-            if SKIPPED_PARTS & set(relative.parts) or relative.parts[:2] == (
-                ".claude",
-                "worktrees",
-            ):
-                continue
-            if relative.as_posix() == GUARD_TEST:
-                continue
-            files.append(path)
+        for path in base.rglob("*.md"):
+            if path.is_file() and not _skipped(path.relative_to(root)):
+                files.append(path)
     return files
 
 
-def _py_imports(source: str) -> list[tuple[int, str]]:
-    tree = ast.parse(source)
+def _python_trees(root: Path) -> list[tuple[Path, ast.Module]]:
+    folders = [d for d in SCAN_DIRS if (root / d).is_dir()]
+    return [(rel, tree) for rel, tree in scan_python(root, folders) if not _skipped(rel)]
+
+
+def _py_imports(tree: ast.Module) -> list[tuple[int, str]]:
     found: list[tuple[int, str]] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -115,18 +117,16 @@ def _md_imports(source: str) -> list[tuple[int, str]]:
 
 def old_path_imports(root: Path, moved: dict[str, list[str]]) -> list[str]:
     old = {f"orchestra.{component}.{name}" for component, names in moved.items() for name in names}
+    sources = [(rel, _py_imports(tree)) for rel, tree in _python_trees(root)]
+    for path in _markdown_files(root):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        sources.append((path.relative_to(root), _md_imports(text)))
     hits: list[str] = []
-    for path in _scan_files(root):
-        source = path.read_text(encoding="utf-8", errors="replace")
-        try:
-            imports = _py_imports(source) if path.suffix == ".py" else _md_imports(source)
-        except SyntaxError as error:
-            hits.append(f"{path.relative_to(root).as_posix()}:{error.lineno or 1}: does not parse")
-            continue
+    for rel, imports in sources:
         for number, dotted in imports:
             for target in old:
                 if dotted == target or dotted.startswith(target + "."):
-                    hits.append(f"{path.relative_to(root).as_posix()}:{number}: {target}")
+                    hits.append(f"{rel.as_posix()}:{number}: {target}")
                     break
     return sorted(set(hits))
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from tests.guard_scan import scan_python
+
 PACKAGE = Path(__file__).resolve().parents[1] / "orchestra"
 COMPONENTS = ("score", "composer", "tuner", "conductor")
 OPERATION = "operation"
@@ -134,13 +136,14 @@ def _violations(tree: ast.AST) -> list[tuple[int, str]]:
 
 
 def io_violations(root: Path, declarations: dict[str, str]) -> list[str]:
+    folders = sorted(
+        {key.split("/")[0] for key in declarations if (root / key.split("/")[0]).is_dir()}
+    )
     found = []
-    for path in sorted(root.rglob("*.py")):
-        package = path.parent.relative_to(root).as_posix()
-        rel = path.relative_to(root).as_posix()
-        kind = declarations.get(rel, declarations.get(package))
+    for rel, tree in scan_python(root, folders):
+        package = rel.parent.as_posix()
+        kind = declarations.get(rel.as_posix(), declarations.get(package))
         if kind is None or kind == OPERATION:
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        found.extend(f"{rel}:{line}: {what}" for line, what in _violations(tree))
+        found.extend(f"{rel.as_posix()}:{line}: {what}" for line, what in _violations(tree))
     return found

@@ -5,6 +5,8 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
+from tests.guard_scan import GuardScanError, load_entries, scan_python, unmatched_entries
+
 COMPONENTS = ("score", "composer", "conductor", "tuner")
 
 
@@ -50,8 +52,14 @@ def _literal_keys(tree: ast.AST):
 def foreign_reads(
     source: str, component: str, module: str, owners: dict[str, set[str]]
 ) -> set[str]:
+    return _tree_reads(ast.parse(source), component, module, owners)
+
+
+def _tree_reads(
+    tree: ast.AST, component: str, module: str, owners: dict[str, set[str]]
+) -> set[str]:
     found: set[str] = set()
-    for key in _literal_keys(ast.parse(source)):
+    for key in _literal_keys(tree):
         key_owners = owners.get(key)
         if key_owners and len(key_owners) == 1 and component not in key_owners:
             found.add(f"{module} {key}")
@@ -59,15 +67,34 @@ def foreign_reads(
 
 
 def scan_package(package: Path, owners: dict[str, set[str]]) -> set[str]:
+    folders = [f"{package.name}/{c}" for c in COMPONENTS if (package / c).is_dir()]
     found: set[str] = set()
-    for component in COMPONENTS:
-        for path in sorted((package / component).rglob("*.py")):
-            parts = path.relative_to(package.parent).with_suffix("").parts
-            if parts[-1] == "__init__":
-                parts = parts[:-1]
-            found |= foreign_reads(path.read_text(), component, ".".join(parts), owners)
+    for rel, tree in scan_python(package.parent, folders):
+        parts = rel.with_suffix("").parts
+        if parts[-1] == "__init__":
+            parts = parts[:-1]
+        found |= _tree_reads(tree, rel.parts[1], ".".join(parts), owners)
     return found
 
 
+class MissingAllowlistError(GuardScanError, FileNotFoundError):
+    pass
+
+
 def load_allowlist(path: Path) -> list[str]:
-    return [line for line in path.read_text().splitlines() if line]
+    if not path.is_file():
+        raise MissingAllowlistError(f"{path}: allowlist is missing")
+    return load_entries(path)
+
+
+def allowlist_problems(package: Path, owners: dict[str, set[str]], allowlist: Path) -> list[str]:
+    entries = load_allowlist(allowlist)
+    found = scan_package(package, owners)
+    problems = [
+        f"foreign payload read not in the allowlist: {site}"
+        for site in sorted(found - set(entries))
+    ]
+    problems.extend(
+        f"stale allowlist entry, remove it: {entry}" for entry in unmatched_entries(entries, found)
+    )
+    return problems
