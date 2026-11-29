@@ -10,7 +10,6 @@ from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import PROOF_PACKET, proof_packet
 from orchestra.conductor.phases.progress.assessment_facts import assessment_facts
 from orchestra.conductor.tasks.assignment import ASSIGNMENT
-from orchestra.conductor.verification.requirements import requirement_status
 from orchestra.conductor.workspace_types import (
     ASSESSMENT_TYPE,
     INTEGRATION_REPORT_TYPE,
@@ -56,7 +55,6 @@ from orchestra.views.read.phase import (
 from orchestra.views.read.records import (
     INACTIVE_STATES,
     list_records,
-    live_records,
     newest_record,
     recorded_at,
     records_by_effort,
@@ -439,25 +437,17 @@ def load_requirement_detail(
     acceptances.sort(key=recorded_at)
     check_records = listed(CHECK_RUN_TYPE)
     check_map = latest_checks(check_records)
-    pool = [
-        record
-        for group in (
-            [spec] if spec is not None else [],
-            records_for_phase(listed(ACCEPTANCE_TYPE), phase, effort),
-            check_records,
-            active,
-        )
-        for record in live_records(group)
-    ]
     shown = requirement_view(
         phase,
         requirement,
-        spec,
-        text_phases,
-        latest,
-        requirement_status(pool, phase).get(requirement),
-        subjects,
-        listed(DECISION_TYPE),
+        spec=spec,
+        phases=text_phases,
+        written=latest,
+        acceptances=records_for_phase(listed(ACCEPTANCE_TYPE), phase, effort),
+        checks=check_records,
+        assessments=active,
+        decision_subjects=subjects,
+        decisions=listed(DECISION_TYPE),
     )
     assignments = listed(ASSIGNMENT)
     return RequirementDetail(

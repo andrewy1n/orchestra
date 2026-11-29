@@ -330,27 +330,31 @@ class RequirementView:
     text: str
     status: str
     next: str
-    confidence: str
     decisions: tuple[DecisionChoice, ...]
 
 
 def requirement_view(
     phase: str,
     requirement: str,
+    *,
     spec: Record | None,
     phases: list[Record],
     written: Record | None,
-    derived: RequirementStatus | None,
+    acceptances: list[Record],
+    checks: list[Record],
+    assessments: list[Record],
     decision_subjects: list[str],
     decisions: list[Record],
 ) -> RequirementView:
-    """Status, next step, confidence, text, and decisions for one requirement."""
-    status, nxt, confidence = _assessment_view(written, derived)
+    """Status, next step, text, and decisions for one requirement."""
+    pool = _live_pool([spec] if spec is not None else [], acceptances, checks, assessments)
+    status, nxt, _ = _assessment_view(
+        written, requirement_status(pool, phase).get(requirement)
+    )
     return RequirementView(
         _texts_for(phases, spec, phase).get(requirement, ""),
         status,
         nxt,
-        confidence,
         _choices(decision_subjects, decisions),
     )
 
