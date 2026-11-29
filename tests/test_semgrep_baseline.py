@@ -113,16 +113,18 @@ def test_missing_baseline_fails(tmp_path: Path) -> None:
 
 
 def test_missing_baseline_fails_load(tmp_path: Path) -> None:
-    load = _script().load_baseline
-    with pytest.raises(Exception):
+    script = _script()
+    load = script.load_baseline
+    with pytest.raises(script.BaselineError):
         load(tmp_path / "absent.json")
 
 
 def test_invalid_baseline_fails_load(tmp_path: Path) -> None:
     path = tmp_path / "baseline.json"
     path.write_text("not json", encoding="utf-8")
-    load = _script().load_baseline
-    with pytest.raises(Exception):
+    script = _script()
+    load = script.load_baseline
+    with pytest.raises(script.BaselineError):
         load(path)
 
 
