@@ -49,17 +49,6 @@ def file_tool(tool: str, path: str) -> dict[str, object]:
     return {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {key: path}}
 
 
-def bash(command: str, cwd: Path | str | None = REPO_ROOT) -> dict[str, object]:
-    payload: dict[str, object] = {
-        "hook_event_name": "PreToolUse",
-        "tool_name": "Bash",
-        "tool_input": {"command": command},
-    }
-    if cwd is not None:
-        payload["cwd"] = str(cwd)
-    return payload
-
-
 def is_denied(payload: dict[str, object]) -> bool:
     out = decision(payload)
     return out is not None and out["permissionDecision"] == "deny"
@@ -102,33 +91,6 @@ def test_refusal_asks_user() -> None:
 
 
 @pytest.mark.parametrize(
-    "command",
-    [
-        f"echo x > {PROTECTED}",
-        f"echo x >> {PROTECTED}",
-        f"sed -i 's/a/b/' {PROTECTED}",
-        f"echo x | tee {PROTECTED}",
-        f"echo x | tee -a {PROTECTED}",
-        f"cp /tmp/new {PROTECTED}",
-        f"mv /tmp/new {PROTECTED}",
-        f"cd . && echo x > {PROTECTED}",
-    ],
-)
-def test_bash_write_forms_refused(command: str) -> None:
-    assert is_denied(bash(command))
-
-
-def test_bash_write_forms_refused_names_path() -> None:
-    out = decision(bash(f"cp /tmp/new {PROTECTED}"))
-    assert out is not None
-    assert PROTECTED in out["permissionDecisionReason"]
-
-
-def test_bash_write_forms_unprotected_allowed() -> None:
-    assert decision(bash("echo x > /tmp/out.txt")) is None
-
-
-@pytest.mark.parametrize(
     ("read", "write"),
     [
         (file_tool("Read", PROTECTED), file_tool("Write", PROTECTED)),
@@ -140,10 +102,6 @@ def test_bash_write_forms_unprotected_allowed() -> None:
             },
             file_tool("Edit", PROTECTED),
         ),
-        (bash(f"cat {PROTECTED}"), bash(f"echo x > {PROTECTED}")),
-        (bash(f"grep foo {PROTECTED}"), bash(f"sed -i 's/a/b/' {PROTECTED}")),
-        (bash(f"git diff {PROTECTED}"), bash(f"cp /tmp/copy {PROTECTED}")),
-        (bash(f"sed -n 1,5p {PROTECTED}"), bash(f"echo x | tee {PROTECTED}")),
     ],
 )
 def test_reads_allowed(read: dict[str, object], write: dict[str, object]) -> None:
@@ -182,10 +140,6 @@ def test_list_file_protected_hook_and_settings() -> None:
     assert is_denied(file_tool("Edit", ".claude/settings.json"))
 
 
-def test_list_file_protected_against_bash() -> None:
-    assert is_denied(bash("echo x > .claude/gate-protected-paths.txt"))
-
-
 def test_stdin_entry_point_fails_closed_on_empty_input() -> None:
     result = run_raw("")
     assert result.returncode == 0
@@ -214,7 +168,6 @@ def denial_reason(result: subprocess.CompletedProcess[str]) -> str:
         ("{not json", "json"),
         ("[1, 2]", "object"),
         ('"text"', "object"),
-        (json.dumps(bash("echo 'unbalanced")), "quotation"),
     ],
 )
 def test_fails_closed_on_bad_input(stdin: str, named: str) -> None:
@@ -247,124 +200,12 @@ def test_fails_closed_on_unreadable_list_file(sandbox_hook: Path) -> None:
     assert "gate-protected-paths.txt" in reason
 
 
-@pytest.mark.parametrize(
-    ("cwd", "command"),
-    [
-        (".claude", "echo x > gate-protected-paths.txt"),
-        (".claude", "echo x >> settings.json"),
-        (".", "cd .semgrep && rm x.yml"),
-        (".", "cd tests; > test_semgrep_rules.py"),
-        (".", "cd .claude && cd hooks && echo x > gate_file_guard.py"),
-        ("tests", "echo x > test_semgrep_rules.py"),
-    ],
-)
-def test_payload_cwd_resolves_relative_paths(cwd: str, command: str) -> None:
-    assert is_denied(bash(command, REPO_ROOT / cwd))
-
-
-def test_payload_cwd_relative_unprotected_allowed() -> None:
-    assert decision(bash("echo x > gate-protected-paths.txt", REPO_ROOT / "orchestra")) is None
-
-
-def test_payload_cwd_missing_denies_bash() -> None:
-    assert "cwd" in denial_reason(run_raw(json.dumps(bash("echo x > /tmp/out.txt", None))))
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "rm .semgrep/blocking/x.yml",
-        "rm -f tests/test_semgrep_rules.py",
-        "rm -rf .semgrep",
-        "git rm .semgrep/blocking/x.yml",
-        "git rm -f tests/test_semgrep_rules.py",
-        "git checkout main -- .semgrep",
-        "git checkout -- tests/test_semgrep_rules.py",
-        "git restore tests/test_semgrep_rules.py",
-        "git restore --staged --worktree .semgrep/blocking/x.yml",
-        "mv tests/test_semgrep_rules.py /tmp/",
-        "mv /tmp/a tests/test_semgrep_rules.py",
-        "mv .semgrep/blocking/x.yml .semgrep/blocking/y.yml /tmp/",
-        "mv /tmp/a .semgrep/blocking/x.yml /tmp/dir",
-        "cp /tmp/a /tmp/b .semgrep/blocking",
-        "cp -r /tmp/rules .semgrep",
-        "echo x &> tests/test_semgrep_rules.py",
-        "echo x >| tests/test_semgrep_rules.py",
-        "rm -r .claude/hooks",
-        "rm -r tests",
-    ],
-)
-def test_delete_and_move_forms_refused(command: str) -> None:
-    assert is_denied(bash(command))
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "cat tests/test_semgrep_rules.py",
-        "grep -r foo .semgrep",
-        "git checkout main",
-        "git restore orchestra/cli.py",
-        "rm /tmp/out.txt",
-        "mv /tmp/a /tmp/b",
-    ],
-)
-def test_delete_and_move_forms_reads_allowed(command: str) -> None:
-    assert decision(bash(command)) is None
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "true\nrm .semgrep/x.yml",
-        "if true; then rm .semgrep/x; fi",
-        "echo x |& tee tests/test_semgrep_rules.py",
-        "cp -t .semgrep /tmp/a",
-        "cp --target-directory=.semgrep /tmp/a",
-        "git mv tests/test_semgrep_rules.py x",
-        "git checkout HEAD~1 tests/test_semgrep_rules.py",
-        "rm tests/test_semgrep_*",
-        "rm tests/*",
-        "truncate -s0 tests/test_semgrep_rules.py",
-        'bash -c "rm .semgrep/x"',
-        "cp tests/test_semgrep_rules.py /tmp/x",
-        "cat tests/test_semgrep_rules.py > tests/test_semgrep_rules.py",
-        f"grep foo {PROTECTED} >> {PROTECTED}",
-    ],
-)
-def test_strict_bash_refused(command: str) -> None:
-    assert is_denied(bash(command))
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "cat tests/test_semgrep_rules.py",
-        "grep -r foo .semgrep",
-        "rg foo .semgrep",
-        "sed -n 1,5p tests/test_semgrep_rules.py",
-        "git diff tests/test_semgrep_rules.py",
-        "git log -- .semgrep",
-        "git show HEAD:tests/test_semgrep_rules.py",
-        "cat tests/test_semgrep_rules.py | grep foo | head -n 3",
-        "ls /tmp",
-        "rm /tmp/x",
-    ],
-)
-def test_strict_bash_allowed(command: str) -> None:
-    assert decision(bash(command)) is None
-
-
 MATCHER = "orchestra/conductor/verification/review/path_match.py"
 
 
 @pytest.mark.parametrize("tool", ["Edit", "Write", "MultiEdit"])
 def test_matcher_file_protected(tool: str) -> None:
     assert is_denied(file_tool(tool, MATCHER))
-
-
-def test_matcher_file_protected_against_bash() -> None:
-    assert is_denied(bash(f"echo x > {MATCHER}"))
 
 
 def test_notebook_path_checked() -> None:
@@ -378,33 +219,15 @@ def test_notebook_path_checked() -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        "orchestra workflow status some-run",
-        "canon validate",
-        "uv run pytest tests/test_gate_file_guard_hook.py -q",
-        "uv run pytest tests",
-        "pytest tests -q",
-        "python3 -m pytest tests",
-        "uv run basedpyright",
-        "uvx ruff@0.13.1 check .",
-        "uvx ruff@0.13.1 format --check .",
-        "git add .",
+        f"echo x > {PROTECTED}",
+        f"rm {PROTECTED}",
         "git commit -m x",
+        "echo 'unbalanced",
+        "",
     ],
 )
-def test_program_names_allowed(command: str) -> None:
-    assert decision(bash(command)) is None
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "orchestra check --acceptance a > .semgrep/blocking/x.yml",
-        "uvx ruff@0.13.1 check --fix .",
-        "uvx ruff@0.13.1 format .",
-        "git add . && rm .semgrep/blocking/x.yml",
-        "git checkout main -- .semgrep",
-        "uv run python -c \"open('.semgrep/x', 'w')\"",
-    ],
-)
-def test_program_names_allowed_still_refuses_writes(command: str) -> None:
-    assert is_denied(bash(command))
+def test_bash_payload_allowed_with_no_output(command: str) -> None:
+    payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+    result = run_hook(payload)
+    assert result.returncode == 0
+    assert result.stdout == ""

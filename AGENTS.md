@@ -49,3 +49,5 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
 - Push a branch and open a PR. Never push to protected `main`.
 - Wait for all CI checks to pass and obtain human approval before a squash merge
   with `gh pr merge --squash` to keep `main` linear. This applies to admins too.
+- After you clone, run `git config core.hooksPath .githooks` to enable the pre-commit hook.
+- The pre-commit hook refuses protected gate files unless a phase declares them under `## Protected paths`.

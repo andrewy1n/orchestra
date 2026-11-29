@@ -13,11 +13,13 @@ from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
 from orchestra.conductor.landing import gate
 from orchestra.conductor.phases.progress.phase_analysis import analyze_in_store
+from orchestra.conductor.verification.review.protected_paths import effective_declared_paths
 from orchestra.conductor.verification.review.review_brief import (
     ArchitectureReview,
     build_review_brief,
 )
 from orchestra.conductor.verification.suite.suite import suite_refusal
+from orchestra.score.lookups import current_phase
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 
 _STORE_HELP = (
@@ -143,6 +145,29 @@ def _gate(args: argparse.Namespace) -> int:
     return 1 if missing else 0
 
 
+def _configure_declared_paths(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("phase", help="Phase slug")
+    parser.add_argument(
+        "--cwd",
+        default=None,
+        help="Directory the store is resolved from (default: process cwd)",
+    )
+    parser.add_argument("--store", default=None, metavar="DIR", help=_STORE_HELP)
+
+
+def _declared_paths(args: argparse.Namespace) -> int:
+    project = open_project(args, work_dir(args), Access.READ)
+    try:
+        record = current_phase(args.phase, project.records())
+    except (OSError, StoreBindingError, StoreError) as exc:
+        raise CommandError(f"{args.phase}: {exc}") from exc
+    if record is None:
+        raise CommandError(f"phase {args.phase!r} not found")
+    for pattern in effective_declared_paths(str(record.get("body") or "")):
+        print(pattern)
+    return 0
+
+
 def _review_brief(args: argparse.Namespace, architecture_review: ArchitectureReview) -> int:
     work = work_dir(args)
     project = open_project(args, work, Access.READ)
@@ -172,6 +197,12 @@ def _review_brief(args: argparse.Namespace, architecture_review: ArchitectureRev
 
 def commands(architecture_review: ArchitectureReview) -> list[Command]:
     return [
+        Command(
+            "declared-paths",
+            "Print the protected-path patterns a phase declares, one per line",
+            configure=_configure_declared_paths,
+            handle=_declared_paths,
+        ),
         Command(
             "review-brief",
             "Build the phase-end reviewer brief from allowed store records "
