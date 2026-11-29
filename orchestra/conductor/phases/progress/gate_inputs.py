@@ -10,6 +10,7 @@ from orchestra.conductor.phases.progress.phase_progress import Stage
 class GateInput:
     stage: Stage
     record_types: frozenset[str]
+    substage: str | None = None
 
 
 GATE_INPUTS: Mapping[str, GateInput] = {
@@ -25,9 +26,11 @@ GATE_INPUTS: Mapping[str, GateInput] = {
         frozenset({"score:phase", "score:work-item", "conductor:execution-report"}),
     ),
     "acceptances": GateInput(
-        "verify", frozenset({"score:phase", "score:acceptance", "tuner:check-run"})
+        "verify", frozenset({"score:phase", "score:acceptance", "tuner:check-run"}), "analyze"
     ),
-    "integration": GateInput("verify", frozenset({"score:phase", "conductor:integration-report"})),
+    "integration": GateInput(
+        "verify", frozenset({"score:phase", "conductor:integration-report"}), "reviewer"
+    ),
     "verify": GateInput(
         "verify",
         frozenset(
@@ -41,9 +44,12 @@ GATE_INPUTS: Mapping[str, GateInput] = {
                 "tuner:check-run",
             }
         ),
+        "proof",
     ),
     "landing": GateInput(
-        "land", frozenset({"score:phase", "conductor:landing", "conductor:proof-packet"})
+        "land",
+        frozenset({"score:phase", "conductor:landing", "conductor:proof-packet"}),
+        "land",
     ),
     "branch": GateInput(
         "close",
