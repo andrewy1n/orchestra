@@ -87,6 +87,8 @@ def extract_commands(text: str, section: str) -> Extraction:
         for argv in _segments(tokens):
             if argv[0] in ("canon", "orchestra"):
                 commands.append(BriefCommand(argv, section, number))
+                if _untyped_canon_write(argv):
+                    skipped += 1
 
     index = 0
     while index < len(lines):
@@ -112,18 +114,22 @@ def _all_sections_context(step: str) -> BriefContext:
     )
 
 
+def _extract_section(step: str, section: Section, source: Path | None) -> Extraction:
+    text = render_brief(
+        _all_sections_context(step), table={step: (Section(section.name),)}, source=source
+    )
+    return extract_commands(text, section.name)
+
+
 def _extract_step(
     step: str,
     table: Mapping[str, tuple[Section, ...]] | None,
     source: Path | None,
 ) -> Extraction:
-    sections = (STEP_TABLE if table is None else table).get(step, ())
-    ctx = _all_sections_context(step)
     commands: list[BriefCommand] = []
     skipped = 0
-    for section in sections:
-        text = render_brief(ctx, table={step: (Section(section.name),)}, source=source)
-        found = extract_commands(text, section.name)
+    for section in (STEP_TABLE if table is None else table).get(step, ()):
+        found = _extract_section(step, section, source)
         commands.extend(found.commands)
         skipped += found.skipped
     return Extraction(tuple(commands), skipped)
@@ -158,6 +164,15 @@ def _canon_types(argv: tuple[str, ...]) -> frozenset[str]:
     return frozenset()
 
 
+def _untyped_canon_write(argv: tuple[str, ...]) -> bool:
+    return (
+        argv[0] == "canon"
+        and len(argv) > 2
+        and argv[1] in CANON_WRITE_VERBS
+        and not _canon_types(argv)
+    )
+
+
 def _orchestra_writes(argv: tuple[str, ...]) -> frozenset[str]:
     words: list[str] = []
     for token in argv[1:]:
@@ -179,13 +194,37 @@ def command_producers(argv: tuple[str, ...]) -> frozenset[str]:
     return frozenset()
 
 
+StageProducers = tuple[tuple[str | None, frozenset[str]], ...]
+
+
+def stage_producers(
+    step: str,
+    *,
+    adapter: str = "github-pr",
+    table: Mapping[str, tuple[Section, ...]] | None = None,
+    source: Path | None = None,
+) -> StageProducers:
+    ctx = BriefContext(
+        step=step, phase="{phase}", effort="{effort}", stage=None, adapter=adapter, weight="*"
+    )
+    by_stage: dict[str | None, frozenset[str]] = {}
+    for section in (STEP_TABLE if table is None else table).get(step, ()):
+        produced = by_stage.get(section.stage, frozenset())
+        if section.when is None or section.when(ctx):
+            for command in _extract_section(step, section, source).commands:
+                produced |= command_producers(command.argv)
+        by_stage[section.stage] = produced
+    return tuple(by_stage.items())
+
+
 def step_producers(
     step: str,
     *,
+    adapter: str = "github-pr",
     table: Mapping[str, tuple[Section, ...]] | None = None,
     source: Path | None = None,
 ) -> frozenset[str]:
     produced: frozenset[str] = frozenset()
-    for command in brief_commands(step, table=table, source=source):
-        produced |= command_producers(command.argv)
+    for _, types in stage_producers(step, adapter=adapter, table=table, source=source):
+        produced |= types
     return produced
