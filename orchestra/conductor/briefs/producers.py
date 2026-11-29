@@ -173,12 +173,17 @@ def _untyped_canon_write(argv: tuple[str, ...]) -> bool:
     )
 
 
-def _orchestra_writes(argv: tuple[str, ...]) -> frozenset[str]:
+def command_words(argv: tuple[str, ...]) -> tuple[str, ...]:
     words: list[str] = []
     for token in argv[1:]:
         if not _WORD.fullmatch(token):
             break
         words.append(token)
+    return tuple(words)
+
+
+def _orchestra_writes(argv: tuple[str, ...]) -> frozenset[str]:
+    words = command_words(argv)
     for length in range(len(words), 0, -1):
         writes = COMMAND_WRITES.get(" ".join(words[:length]))
         if writes is not None:

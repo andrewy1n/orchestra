@@ -5,16 +5,17 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from conftest import CANON_CMD, SCHEMAS
 
 from orchestra.conductor.briefs.producers import (
+    CANON_WRITE_VERBS,
     BriefCommand,
     brief_commands,
     command_producers,
+    command_words,
     extract_commands,
 )
 
@@ -81,15 +82,6 @@ class UnnamedCommand(AssertionError):
     pass
 
 
-def _words(argv: tuple[str, ...]) -> tuple[str, ...]:
-    words: list[str] = []
-    for token in argv[1:]:
-        if not WORD.fullmatch(token):
-            break
-        words.append(token)
-    return tuple(words)
-
-
 def _type(argv: tuple[str, ...]) -> str | None:
     for index, token in enumerate(argv):
         if token == "--type" and index + 1 < len(argv):
@@ -105,16 +97,23 @@ def step_commands(step: str) -> tuple[BriefCommand, ...]:
 
 
 def named_by_brief(step: str, argv: tuple[str, ...]) -> bool:
+    words = command_words(argv)
     for command in step_commands(step):
         named = command.argv
-        if named[0] != argv[0]:
+        path = command_words(named)
+        if named[0] != argv[0] or not path or words[: len(path)] != path:
             continue
-        words = _words(named)
-        if not words:
+        after = named[1 + len(path) :]
+        positionals = next(
+            (i for i, token in enumerate(after) if token.startswith("-")), len(after)
+        )
+        if len(words) - len(path) > positionals:
             continue
-        if _words(argv)[: len(words)] != words:
-            continue
-        if _type(named) in (None, _type(argv)):
+        named_type = _type(named)
+        if argv[0] == "canon" and words[0] in CANON_WRITE_VERBS:
+            if named_type == _type(argv):
+                return True
+        elif named_type in (None, _type(argv)):
             return True
     return False
 
@@ -181,8 +180,7 @@ class World:
         return sorted(path.name for path in self.shim_dir.iterdir())
 
 
-def build_world() -> World:
-    root = Path(tempfile.mkdtemp(prefix="walk-"))
+def build_world(root: Path) -> World:
     shim_dir = root / "bin"
     shim_dir.mkdir()
     gh = shim_dir / "gh"

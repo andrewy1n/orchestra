@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.conductor.briefs.producers import CANON_WRITE_VERBS, brief_commands
+from orchestra.conductor.briefs.producers import CANON_WRITE_VERBS, BriefCommand, brief_commands
 from orchestra.conductor.phases.progress.gate_inputs import GATE_INPUTS
+from tests.integration import walk_support
 from tests.integration.walk_support import UnnamedCommand, build_world
 
 HERE = Path(__file__).parent
@@ -109,8 +110,8 @@ def _direct_writes_in(source: str) -> Iterator[tuple[int, str, str]]:
             yield node.lineno, rest[0], rest[position]
 
 
-def test_walk_commands_named_by_brief():
-    world = build_world()
+def test_walk_commands_named_by_brief(tmp_path: Path):
+    world = build_world(tmp_path)
     world.step = "spec"
     named = [command.argv for command in brief_commands("spec")]
     assert ("canon", "validate") in named
@@ -124,6 +125,30 @@ def test_walk_commands_named_by_brief():
     with pytest.raises(UnnamedCommand):
         world.run("orchestra", "wave", "start", "seeded-phase")
     assert world.run("canon", "validate").returncode == 0
+
+
+def _seed(monkeypatch: pytest.MonkeyPatch, *commands: tuple[str, ...]) -> None:
+    seeded = tuple(BriefCommand(argv, "seeded", 1) for argv in commands)
+    monkeypatch.setattr(walk_support, "step_commands", lambda step: seeded)
+
+
+@pytest.mark.parametrize("verb", ["create", "update", "supersede"])
+def test_named_by_brief_is_exact_for_untyped_canon_writes(
+    monkeypatch: pytest.MonkeyPatch, verb: str
+) -> None:
+    _seed(monkeypatch, ("canon", verb))
+    assert not walk_support.named_by_brief("seeded", ("canon", verb, "--type", "score:goal"))
+    assert not walk_support.named_by_brief("seeded", ("canon", verb, "--type", "conductor:x"))
+
+
+def test_named_by_brief_is_exact_for_orchestra_command_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _seed(monkeypatch, ("orchestra", "task", "land"))
+    assert walk_support.named_by_brief("seeded", ("orchestra", "task", "land"))
+    assert not walk_support.named_by_brief("seeded", ("orchestra", "task", "redispatch"))
+    _seed(monkeypatch, ("orchestra", "task"))
+    assert not walk_support.named_by_brief("seeded", ("orchestra", "task", "land"))
 
 
 def test_no_direct_gate_input_writes():

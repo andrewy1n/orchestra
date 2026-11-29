@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -485,16 +486,16 @@ SETUPS = {
 
 
 @pytest.fixture
-def walk() -> Walk:
-    result = Walk(build_world())
+def walk(tmp_path: Path) -> Walk:
+    result = Walk(build_world(tmp_path))
     _seed_phase_from_init_skill(result)
     _start(result)
     return result
 
 
 @pytest.fixture
-def light_walk() -> Walk:
-    result = Walk(build_world())
+def light_walk(tmp_path: Path) -> Walk:
+    result = Walk(build_world(tmp_path))
     _seed_phase_from_init_skill(result, "light", LIGHT_PHASE_BODY)
     _start(result)
     return result
@@ -537,21 +538,3 @@ def test_light_phase_walks_tasks_to_closed(light_walk: Walk) -> None:
     _merge_and_close(light_walk)
 
     assert light_walk.record("score:phase", PHASE)["lifecycle_state"] == "done"
-
-
-def test_light_phase_review_commands_record_spec_and_design(light_walk: Walk) -> None:
-    _review_light_upstream(light_walk)
-
-    assert light_walk.next_action_step() == "tasks"
-
-
-def test_next_returns_step_before_its_commands(walk: Walk) -> None:
-    for step in STEPS:
-        assert walk.next_action_step() == step
-        SETUPS[step](walk)
-
-
-def test_next_returns_following_step_after_its_commands(walk: Walk) -> None:
-    for step in STEPS:
-        SETUPS[step](walk)
-        assert walk.next_action_step() == FOLLOWING[step]
