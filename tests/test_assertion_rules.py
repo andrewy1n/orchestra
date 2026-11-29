@@ -45,9 +45,7 @@ def test_loose_exit_code_does_not_fire_on_single_code(tmp_path: Path) -> None:
 
 def test_getsource_in_test_fires_on_assert_and_not_without_it(tmp_path: Path) -> None:
     seeded = (
-        "import inspect\n\n\n"
-        "def test_x(mod) -> None:\n"
-        '    assert "foo" in inspect.getsource(mod)\n'
+        'import inspect\n\n\ndef test_x(mod) -> None:\n    assert "foo" in inspect.getsource(mod)\n'
     )
     clean = "def test_x(mod) -> None:\n    assert mod.foo() == 1\n"
     assert fires("orchestra.getsource-in-test", seeded, tmp_path)
