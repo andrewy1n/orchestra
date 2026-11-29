@@ -10,12 +10,9 @@ from canon_support import make_project
 from fastapi.testclient import TestClient
 
 from dashboard.backend import phase as phase_mod
-from dashboard.backend import snapshot as snapshot_mod
 from dashboard.backend.hub import build_hub
-from dashboard.backend.phase import PhaseEvidence
 from dashboard.backend.server import schemas, service
 from dashboard.backend.server.app import create_app
-from dashboard.backend.task import TaskRow
 from orchestra.canon import project as project_mod
 from orchestra.canon import record as record_mod
 from orchestra.canon.errors import StoreError
@@ -23,6 +20,9 @@ from orchestra.canon.project import Project
 from orchestra.canon.project_config import DEFAULT_EXECUTOR_SETTINGS, ExecutorSettings
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.progress.phase_progress import PhaseProgress
+from orchestra.views.read import snapshot as snapshot_mod
+from orchestra.views.read.phase import PhaseEvidence
+from orchestra.views.read.task import TaskRow
 
 NOW = datetime(2026, 11, 11, 12, tzinfo=timezone.utc)
 

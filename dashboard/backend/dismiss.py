@@ -5,8 +5,6 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
-from dashboard.backend import store
-from dashboard.backend.snapshot import NeedsYouItem
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonValue
@@ -22,6 +20,8 @@ from orchestra.tuner.evidence.evidence_facts import (
     finding_accept_operation,
     plan_rejection_operation,
 )
+from orchestra.views.read import store
+from orchestra.views.read.snapshot import NeedsYouItem
 
 HUMAN_DISMISSIBLE = frozenset(CLEARS)
 

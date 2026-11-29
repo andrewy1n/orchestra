@@ -5,15 +5,15 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from dashboard.backend.phase import PhaseRow
-from dashboard.backend.snapshot import NeedsYouItem
-from dashboard.backend.task import TaskRow, run_fact_int
 from orchestra.conductor.phases.progress.phase_progress import (
     STAGES,
     unavailable_progress,
     visible_stages,
 )
 from orchestra.conductor.verification.requirements import is_verified
+from orchestra.views.read.phase import PhaseRow
+from orchestra.views.read.snapshot import NeedsYouItem
+from orchestra.views.read.task import TaskRow, run_fact_int
 
 BLOCKER_LIMIT = 2
 DEFAULT_FIX_TASK_LIMIT = 3

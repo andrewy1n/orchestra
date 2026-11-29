@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from dashboard.backend.records import list_records, live_records, recorded_at
 from orchestra.canon.project import Project
 from orchestra.composer.records import (
     AREA,
@@ -15,6 +14,7 @@ from orchestra.composer.records import (
     read_area,
     read_idea,
 )
+from orchestra.views.read.records import list_records, live_records, recorded_at
 
 SHOWN_STATUSES = ("open", "promoted")
 

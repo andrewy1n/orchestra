@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from dashboard.backend.records import list_records, live_records
 from orchestra.canon.project import Project
 from orchestra.composer.records import (
     PRODUCT,
@@ -13,6 +12,7 @@ from orchestra.composer.records import (
     current_product,
     current_product_items,
 )
+from orchestra.views.read.records import list_records, live_records
 
 
 @dataclass(frozen=True)

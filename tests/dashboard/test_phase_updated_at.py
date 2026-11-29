@@ -6,11 +6,11 @@ from datetime import datetime, timedelta, timezone
 from conftest import REPO_ROOT
 
 sys.path.insert(0, str(REPO_ROOT))
-from dashboard.backend.phase import PhaseRow
-from dashboard.backend.snapshot import _max_check_stamp_by_phase, _phase_updated_at
-from dashboard.backend.task import belongs
 from orchestra.canon import record_payload
 from orchestra.canon.types import JsonObject, Record
+from orchestra.views.read.phase import PhaseRow
+from orchestra.views.read.snapshot import _max_check_stamp_by_phase, _phase_updated_at
+from orchestra.views.read.task import belongs
 
 PHASE = "build"
 

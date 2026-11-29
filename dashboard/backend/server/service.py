@@ -9,6 +9,8 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from typing import TypeVar
 
+import orchestra.views.read.journal as journal
+import orchestra.views.read.store as store
 from dashboard.backend import (
     approval,
     architecture,
@@ -16,33 +18,31 @@ from dashboard.backend import (
     backlog,
     dismiss,
     hub,
-    journal,
     product,
-    store,
 )
-from dashboard.backend.gates import landing_facts
 from dashboard.backend.phase import (
-    PhaseRow,
     load_decision_log,
     load_phase_detail,
     load_requirement_detail,
     tabs_for,
 )
 from dashboard.backend.server import schemas
-from dashboard.backend.snapshot import (
+from orchestra.canon.project import Project
+from orchestra.composer.architecture import Scope
+from orchestra.conductor.verification.requirements import is_verified
+from orchestra.views.read.phase import PhaseRow
+from orchestra.views.read.snapshot import (
     BacklogItem,
     EffortView,
     NeedsYouItem,
     Snapshot,
+    landing_facts,
     load_snapshot,
     load_work_snapshot,
     with_landing,
 )
-from dashboard.backend.stages import refs_fingerprint
-from dashboard.backend.task import load_task_detail
-from orchestra.canon.project import Project
-from orchestra.composer.architecture import Scope
-from orchestra.conductor.verification.requirements import is_verified
+from orchestra.views.read.stages import refs_fingerprint
+from orchestra.views.read.task import load_task_detail
 
 CachedResponse = (
     schemas.AreasResponse
@@ -118,7 +118,7 @@ def needs_payload(item: NeedsYouItem) -> schemas.NeedsYouItem:
 
 
 class Cache:
-    """Snapshot and detail cache keyed by ``dashboard.backend.store.change_token``."""
+    """Snapshot and detail cache keyed by ``orchestra.views.read.store.change_token``."""
 
     def __init__(self, target: Project) -> None:
         self.target = replace(target, read_only=True)

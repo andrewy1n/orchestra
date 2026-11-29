@@ -13,14 +13,14 @@ from pathlib import Path
 import pytest
 from conftest import REPO_ROOT, git, make_git_repo
 
-from dashboard.backend import snapshot as snapshot_mod
 from dashboard.backend.phase import load_phase_detail
-from dashboard.backend.snapshot import EffortView
-from dashboard.backend.store import list_records
 from orchestra.canon.project import open_store
 from orchestra.canon.types import Record
 from orchestra.conductor.phases.progress.phase_progress import phase_counts as phase_progress
 from orchestra.conductor.verification.requirements import release_ready, requirement_status
+from orchestra.views.read import snapshot as snapshot_mod
+from orchestra.views.read.snapshot import EffortView
+from orchestra.views.read.store import list_records
 
 PHASE = "dr-phase"
 EFFORT = "dr-effort"

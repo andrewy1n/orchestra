@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from dashboard.backend.progress import Progress, build_progress
-from dashboard.backend.snapshot import Snapshot
+from orchestra.views.read.snapshot import Snapshot
 
 WORK_NEXT_LIMIT = 5
 _EPOCH = datetime.min.replace(tzinfo=timezone.utc)
