@@ -27,6 +27,9 @@ SEMGREP_COMMANDS = [
     "--config .semgrep/advisory .semgrep/tests/advisory",
     "semgrep scan --metrics=off --disable-version-check --strict --test "
     "--config .semgrep/vendor .semgrep/tests/vendor",
+    "semgrep scan --metrics=off --disable-version-check --strict --test "
+    "--config .semgrep/assertions .semgrep/tests/assertions",
+    "python3 scripts/check_semgrep_baseline.py",
     "semgrep scan --metrics=off --disable-version-check --error --strict "
     "--config .semgrep/blocking --config .semgrep/vendor/secrets.yml",
     SEMGREP_ADVISORY_SCRIPT,
