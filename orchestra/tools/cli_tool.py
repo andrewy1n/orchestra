@@ -96,6 +96,9 @@ class ProcessHandle:
             raise ToolError(f"cannot signal process group: {error}", [], None, "") from error
 
 
+RunTimeout = subprocess.TimeoutExpired
+
+
 @overload
 def run_subprocess(
     argv: Sequence[str],
