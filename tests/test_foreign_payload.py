@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.foreign_payload_support import (
+    COMPONENTS,
     foreign_reads,
     load_allowlist,
     owner_map,
@@ -76,6 +77,8 @@ def test_missing_allowlist_raises(tmp_path: Path):
 
 def _seed_package(tmp_path: Path, rel: str, source: str) -> Path:
     package = tmp_path / "orchestra"
+    for component in COMPONENTS:
+        (package / component).mkdir(parents=True, exist_ok=True)
     path = package / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source)
@@ -115,5 +118,14 @@ def test_bypass_unparsable_module_fails_the_package_scan(tmp_path: Path):
     from tests.guard_scan import GuardScanError
 
     package = _seed_package(tmp_path, "tuner/broken.py", "def (:\n")
+    with pytest.raises(GuardScanError):
+        scan_package(package, {"verify_command": {"score"}})
+
+
+def test_scan_package_missing_root_and_skipped_parts_fails_on_missing_component(tmp_path: Path):
+    from tests.guard_scan import GuardScanError
+
+    package = tmp_path / "orchestra"
+    (package / "tuner").mkdir(parents=True)
     with pytest.raises(GuardScanError):
         scan_package(package, {"verify_command": {"score"}})

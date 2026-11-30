@@ -67,7 +67,7 @@ def _tree_reads(
 
 
 def scan_package(package: Path, owners: dict[str, set[str]]) -> set[str]:
-    folders = [f"{package.name}/{c}" for c in COMPONENTS if (package / c).is_dir()]
+    folders = [f"{package.name}/{c}" for c in COMPONENTS]
     found: set[str] = set()
     for rel, tree in scan_python(package.parent, folders):
         parts = rel.with_suffix("").parts

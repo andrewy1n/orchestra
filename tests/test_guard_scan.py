@@ -110,3 +110,24 @@ def test_default_roots_cover_production_folders_explain_each_omission():
 
     assert isinstance(NOT_SCANNED, dict)
     assert all(isinstance(reason, str) and reason.strip() for reason in NOT_SCANNED.values())
+
+
+@pytest.mark.parametrize("skipped", ["node_modules", ".venv", ".worktrees"])
+def test_scan_python_missing_root_and_skipped_parts_ignore_unparsable_skipped_folder(
+    tmp_path, skipped
+):
+    from tests.guard_scan import scan_python
+
+    (tmp_path / "pkg" / skipped).mkdir(parents=True)
+    (tmp_path / "pkg" / "ok.py").write_text("x = 1\n")
+    (tmp_path / "pkg" / skipped / "broken.py").write_text("def (:\n")
+    found = list(scan_python(tmp_path, ("pkg",)))
+    assert [str(path) for path, _ in found] == ["pkg/ok.py"]
+
+
+def test_scan_python_missing_root_and_skipped_parts_raise_on_missing_root(tmp_path):
+    from tests.guard_scan import GuardScanError, scan_python
+
+    (tmp_path / "pkg").mkdir()
+    with pytest.raises(GuardScanError):
+        list(scan_python(tmp_path, ("pkg", "absent")))

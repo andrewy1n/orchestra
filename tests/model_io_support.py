@@ -136,9 +136,7 @@ def _violations(tree: ast.AST) -> list[tuple[int, str]]:
 
 
 def io_violations(root: Path, declarations: dict[str, str]) -> list[str]:
-    folders = sorted(
-        {key.split("/")[0] for key in declarations if (root / key.split("/")[0]).is_dir()}
-    )
+    folders = sorted({key.split("/")[0] for key in declarations})
     found = []
     for rel, tree in scan_python(root, folders):
         package = rel.parent.as_posix()

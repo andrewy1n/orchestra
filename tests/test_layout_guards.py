@@ -72,15 +72,27 @@ def test_names_that_are_still_packages_are_not_treated_as_moved():
     assert "verification" not in MOVED["conductor"]
 
 
+def _scan_roots_tree(root, files):
+    from tests.layout_support import SCAN_DIRS
+
+    for folder in SCAN_DIRS:
+        (root / folder).mkdir(parents=True, exist_ok=True)
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+
 def test_old_path_scan_flags_a_re_export_and_an_old_import_in_a_seeded_tree(tmp_path):
-    (tmp_path / "orchestra" / "score").mkdir(parents=True)
-    (tmp_path / "orchestra" / "score" / "phase.py").write_text(
-        "from orchestra.score.planning.phase import *\n"
+    _scan_roots_tree(
+        tmp_path,
+        {
+            "orchestra/score/phase.py": "from orchestra.score.planning.phase import *\n",
+            "tests/test_a.py": "import orchestra.score.phase\n",
+            "tests/test_b.py": "from orchestra.score import phase, acceptance\n",
+            "tests/test_c.py": "from orchestra.score.planning import phase\n",
+        },
     )
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "tests" / "test_a.py").write_text("import orchestra.score.phase\n")
-    (tmp_path / "tests" / "test_b.py").write_text("from orchestra.score import phase, acceptance\n")
-    (tmp_path / "tests" / "test_c.py").write_text("from orchestra.score.planning import phase\n")
     moved = {"score": ["phase"]}
     assert old_path_leftovers(tmp_path, moved) == ["orchestra/score/phase.py"]
     assert old_path_imports(tmp_path, moved) == [
@@ -90,9 +102,9 @@ def test_old_path_scan_flags_a_re_export_and_an_old_import_in_a_seeded_tree(tmp_
 
 
 def test_old_path_scan_skips_worktree_directories(tmp_path):
-    hidden = tmp_path / ".worktrees" / "other" / "tests"
-    hidden.mkdir(parents=True)
-    (hidden / "test_a.py").write_text("import orchestra.score.phase\n")
+    _scan_roots_tree(
+        tmp_path, {".worktrees/other/tests/test_a.py": "import orchestra.score.phase\n"}
+    )
     assert old_path_imports(tmp_path, {"score": ["phase"]}) == []
 
 
@@ -111,17 +123,6 @@ def test_composer_flat_holds_only_its_modules():
         "records",
         "schemas",
     }
-
-
-def _scan_roots_tree(root, files):
-    from tests.guard_scan import DEFAULT_ROOTS
-
-    for folder in DEFAULT_ROOTS:
-        (root / folder).mkdir(parents=True, exist_ok=True)
-    for rel, text in files.items():
-        path = root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
 
 
 def test_bypass_unparsable_file_fails_the_scan_instead_of_being_reported_or_skipped(tmp_path):
@@ -155,3 +156,28 @@ def test_bypass_scan_directories_cover_every_default_root():
     from tests.guard_scan import DEFAULT_ROOTS
 
     assert set(DEFAULT_ROOTS) <= set(layout_support.SCAN_DIRS)
+
+
+def test_old_path_imports_missing_root_and_skipped_parts_fail_on_missing_default_root(tmp_path):
+    import shutil
+
+    import pytest
+
+    from tests.guard_scan import GuardScanError
+
+    _scan_roots_tree(tmp_path, {})
+    shutil.rmtree(tmp_path / "installer")
+    with pytest.raises(GuardScanError):
+        old_path_imports(tmp_path, {"score": ["phase"]})
+
+
+def test_markdown_scan_missing_root_and_skipped_parts_fails_on_missing_root(tmp_path):
+    import pytest
+
+    from tests.guard_scan import GuardScanError
+    from tests.layout_support import _markdown_files
+
+    _scan_roots_tree(tmp_path, {})
+    (tmp_path / "docs").rmdir()
+    with pytest.raises(GuardScanError):
+        _markdown_files(tmp_path)
