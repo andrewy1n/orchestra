@@ -16,6 +16,10 @@ DEFAULT_ROOTS: tuple[str, ...] = (
     "scripts",
 )
 
+SKIPPED_PARTS: frozenset[str] = frozenset(
+    {".git", ".venv", ".worktrees", "node_modules", "__pycache__", ".claude"}
+)
+
 NOT_SCANNED: dict[str, str] = {
     "examples": "sample plugin package for third parties; not shipped as production code",
 }
@@ -30,6 +34,8 @@ def scan_python(
             raise GuardScanError(f"scan root is not a directory: {folder}")
         for path in sorted(base.rglob("*.py")):
             relative = path.relative_to(root)
+            if SKIPPED_PARTS.intersection(relative.parts):
+                continue
             try:
                 source = path.read_text(encoding="utf-8")
                 tree = ast.parse(source, filename=str(relative))

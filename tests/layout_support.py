@@ -3,7 +3,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from tests.guard_scan import DEFAULT_ROOTS, scan_python
+from tests.guard_scan import DEFAULT_ROOTS, SKIPPED_PARTS, GuardScanError, scan_python
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -34,7 +34,6 @@ def layout_problems(component: str, packages: dict[str, list[str]]) -> list[str]
 
 EXTRA_SCAN_DIRS = ("tests", "docs")
 SCAN_DIRS = (*DEFAULT_ROOTS, *EXTRA_SCAN_DIRS)
-SKIPPED_PARTS = {".worktrees", "__pycache__", "node_modules", ".venv"}
 GUARD_TEST = "tests/test_layout_guards.py"
 
 
@@ -69,7 +68,7 @@ def _markdown_files(root: Path) -> list[Path]:
     for directory in SCAN_DIRS:
         base = root / directory
         if not base.is_dir():
-            continue
+            raise GuardScanError(f"scan root is not a directory: {directory}")
         for path in base.rglob("*.md"):
             if path.is_file() and not _skipped(path.relative_to(root)):
                 files.append(path)
@@ -77,8 +76,7 @@ def _markdown_files(root: Path) -> list[Path]:
 
 
 def _python_trees(root: Path) -> list[tuple[Path, ast.Module]]:
-    folders = [d for d in SCAN_DIRS if (root / d).is_dir()]
-    return [(rel, tree) for rel, tree in scan_python(root, folders) if not _skipped(rel)]
+    return [(rel, tree) for rel, tree in scan_python(root, SCAN_DIRS) if not _skipped(rel)]
 
 
 def _py_imports(tree: ast.Module) -> list[tuple[int, str]]:

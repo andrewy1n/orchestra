@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.model_io_support import PACKAGE, io_violations, undeclared_packages
+from tests.model_io_support import COMPONENTS, PACKAGE, io_violations, undeclared_packages
 
 MODEL = "model"
 OPERATION = "operation"
@@ -49,6 +49,8 @@ DECLARATIONS = {
 
 
 def _write(root: Path, rel: str, text: str) -> None:
+    for component in COMPONENTS:
+        (root / component).mkdir(parents=True, exist_ok=True)
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
@@ -179,3 +181,11 @@ def test_bypass_unparsable_file_in_a_model_package_fails_the_scan(tmp_path: Path
     _write(tmp_path, "score/broken.py", "def (:\n")
     with pytest.raises(GuardScanError):
         io_violations(tmp_path, {"score": MODEL})
+
+
+def test_io_violations_missing_root_and_skipped_parts_fail_on_missing_component(tmp_path: Path):
+    from tests.guard_scan import GuardScanError
+
+    (tmp_path / "score").mkdir()
+    with pytest.raises(GuardScanError):
+        io_violations(tmp_path, {"score": MODEL, "composer": MODEL})

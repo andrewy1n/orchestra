@@ -103,8 +103,7 @@ def _subcommand_calls(tree: ast.Module) -> list[int]:
 
 def _structural_offenders(root: Path) -> list[str]:
     offenders = []
-    folders = [f for f in ("orchestra", "dashboard/backend") if (root / f).is_dir()]
-    for rel, tree in scan_python(root, folders):
+    for rel, tree in scan_python(root, ("orchestra", "dashboard/backend")):
         if rel == Path("orchestra/tools/git.py"):
             continue
         offenders.extend(f"{rel}:{line}" for line in _subcommand_calls(tree))
@@ -114,6 +113,7 @@ def _structural_offenders(root: Path) -> list[str]:
 def test_structural_check_fails_on_seeded_call(tmp_path: Path) -> None:
     seeded = tmp_path / "orchestra" / "seeded.py"
     seeded.parent.mkdir(parents=True)
+    (tmp_path / "dashboard" / "backend").mkdir(parents=True)
     seeded.write_text('git.run("rev-parse", "HEAD")\n', encoding="utf-8")
     assert _structural_offenders(tmp_path) == ["orchestra/seeded.py:1"]
 
@@ -134,5 +134,16 @@ def test_structural_check_passes_on_tree() -> None:
 def test_bypass_git_command_in_a_list_literal_is_flagged(tmp_path: Path, call: str) -> None:
     seeded = tmp_path / "orchestra" / "seeded.py"
     seeded.parent.mkdir(parents=True)
+    (tmp_path / "dashboard" / "backend").mkdir(parents=True)
     seeded.write_text(f"import subprocess\n{call}\n", encoding="utf-8")
     assert _structural_offenders(tmp_path) == ["orchestra/seeded.py:2"]
+
+
+def test_structural_check_missing_root_and_skipped_parts_fails_on_missing_backend(
+    tmp_path: Path,
+) -> None:
+    from tests.guard_scan import GuardScanError
+
+    (tmp_path / "orchestra").mkdir()
+    with pytest.raises(GuardScanError):
+        _structural_offenders(tmp_path)
