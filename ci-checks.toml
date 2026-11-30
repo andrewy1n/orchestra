@@ -1,0 +1,89 @@
+python = "3.10"
+
+[[check]]
+name = "installer-agents"
+command = "python3 -m installer.agents --check"
+
+[[check]]
+name = "plugin-names"
+command = "python3 scripts/check_orchestra_plugin_names.py"
+
+[[check]]
+name = "canon-schema-snapshots"
+command = "uv run python scripts/check_canon_schema_snapshots.py"
+
+[[check]]
+name = "ruff-check"
+command = "uvx ruff@0.13.1 check ."
+
+[[check]]
+name = "ruff-format"
+command = "uvx ruff@0.13.1 format --check ."
+
+[[check]]
+name = "import-boundaries"
+command = "uv run lint-imports --no-cache"
+
+[[check]]
+name = "semgrep-test-blocking"
+command = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --test --config .semgrep/blocking .semgrep/tests/blocking"
+
+[[check]]
+name = "semgrep-test-advisory"
+command = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --test --config .semgrep/advisory .semgrep/tests/advisory"
+
+[[check]]
+name = "semgrep-test-secrets"
+command = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --test --config .semgrep/vendor .semgrep/tests/vendor"
+
+[[check]]
+name = "semgrep-test-assertions"
+command = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --test --config .semgrep/assertions .semgrep/tests/assertions"
+
+[[check]]
+name = "semgrep-assertion-baseline"
+command = "uv run python scripts/check_semgrep_baseline.py"
+
+[[check]]
+name = "semgrep-scan"
+command = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --error --strict --config .semgrep/blocking --config .semgrep/vendor/secrets.yml"
+
+[[check]]
+name = "test-canon"
+command = "uv run pytest -q -p no:cacheprovider -n auto --confcutdir=tests/canon tests/canon"
+
+[[check]]
+name = "test-tuner"
+command = "uv run pytest -q -p no:cacheprovider -n auto --confcutdir=tests/tuner tests/tuner"
+
+[[check]]
+name = "test-orchestra"
+command = "uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests --ignore=tests/canon --ignore=tests/tuner"
+
+[[check]]
+name = "types"
+command = "uv run basedpyright"
+
+[[check]]
+name = "frontend-lint"
+command = "npm run lint"
+cwd = "dashboard/frontend"
+
+[[check]]
+name = "frontend-check"
+command = "npm run check"
+cwd = "dashboard/frontend"
+
+[[check]]
+name = "frontend-test"
+command = "npm test"
+cwd = "dashboard/frontend"
+
+[[check]]
+name = "frontend-build"
+command = "npm run build"
+cwd = "dashboard/frontend"
+
+[[check]]
+name = "wheel-smoke"
+command = "python3 scripts/wheel_smoke.py"

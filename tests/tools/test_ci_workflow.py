@@ -10,7 +10,10 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 CI = WORKFLOWS / "ci.yml"
 TEST_JOBS = ("test-canon", "test-tuner", "test-orchestra")
-SEMGREP_ADVISORY_SCRIPT = r"""semgrep scan --metrics=off --disable-version-check --strict --config .semgrep/advisory \
+SEMGREP = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check"
+SEMGREP_ADVISORY_SCRIPT = (
+    SEMGREP
+    + r""" --strict --config .semgrep/advisory \
   --text --output "$RUNNER_TEMP/semgrep-advisory.txt"
 {
   printf '### Broad exception review\n\n'
@@ -20,18 +23,14 @@ SEMGREP_ADVISORY_SCRIPT = r"""semgrep scan --metrics=off --disable-version-check
   printf '\n```\n'
 } >> "$GITHUB_STEP_SUMMARY"
 """
+)
 SEMGREP_COMMANDS = [
-    "semgrep scan --metrics=off --disable-version-check --strict --test "
-    "--config .semgrep/blocking .semgrep/tests/blocking",
-    "semgrep scan --metrics=off --disable-version-check --strict --test "
-    "--config .semgrep/advisory .semgrep/tests/advisory",
-    "semgrep scan --metrics=off --disable-version-check --strict --test "
-    "--config .semgrep/vendor .semgrep/tests/vendor",
-    "semgrep scan --metrics=off --disable-version-check --strict --test "
-    "--config .semgrep/assertions .semgrep/tests/assertions",
-    "python3 scripts/check_semgrep_baseline.py",
-    "semgrep scan --metrics=off --disable-version-check --error --strict "
-    "--config .semgrep/blocking --config .semgrep/vendor/secrets.yml",
+    f"{SEMGREP} --strict --test --config .semgrep/blocking .semgrep/tests/blocking",
+    f"{SEMGREP} --strict --test --config .semgrep/advisory .semgrep/tests/advisory",
+    f"{SEMGREP} --strict --test --config .semgrep/vendor .semgrep/tests/vendor",
+    f"{SEMGREP} --strict --test --config .semgrep/assertions .semgrep/tests/assertions",
+    "uv run python scripts/check_semgrep_baseline.py",
+    f"{SEMGREP} --error --strict --config .semgrep/blocking --config .semgrep/vendor/secrets.yml",
     SEMGREP_ADVISORY_SCRIPT,
 ]
 
@@ -94,18 +93,17 @@ def setup_uv_steps(name):
 
 def runs_pinned_semgrep_job(name: str) -> bool:
     spec = job(name)
-    container = spec.get("container")
-    if not isinstance(container, dict):
+    if "container" in spec:
         return False
-    image = container.get("image")
-    if not isinstance(image, str):
-        return False
-    if re.fullmatch(r"semgrep/semgrep:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}", image) is None:
+    steps = spec.get("steps", [])
+    setup = [s for s in steps if str(s.get("uses", "")).startswith("astral-sh/setup-uv@")]
+    if (
+        len(setup) != 1
+        or re.fullmatch(r"astral-sh/setup-uv@[0-9a-f]{40}", setup[0]["uses"]) is None
+    ):
         return False
     commands = [
-        " ".join(step["run"].replace("\\\n", " ").split())
-        for step in spec.get("steps", [])
-        if "run" in step
+        " ".join(step["run"].replace("\\\n", " ").split()) for step in steps if "run" in step
     ]
     expected = [" ".join(command.replace("\\\n", " ").split()) for command in SEMGREP_COMMANDS]
     return commands == expected
@@ -139,7 +137,7 @@ def test_advisory_step_publishes_findings_and_preserves_scan_failures(
     tmp_path: Path, exit_code: int
 ) -> None:
     script = _step_run(job("semgrep")["steps"], "name", "Review broad exception handlers")
-    executable = tmp_path / "semgrep"
+    executable = tmp_path / "uvx"
     executable.write_text(
         "#!/bin/sh\n"
         'for argument do report="$argument"; done\n'
@@ -264,7 +262,7 @@ def test_r8_every_job_runs_python_3_10():
     found = jobs()
     assert found
     for name in found:
-        if not setup_uv_steps(name) and (runs_only_npm(name) or runs_pinned_semgrep_job(name)):
+        if not setup_uv_steps(name) and runs_only_npm(name):
             continue
         versions = [
             str(step.get("with", {}).get("python-version")) for step in setup_uv_steps(name)

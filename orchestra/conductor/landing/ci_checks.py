@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TypeGuard
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
+
+
+class CheckListError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    command: str
+    cwd: str = ""
+
+
+@dataclass(frozen=True)
+class CheckList:
+    python: str
+    checks: tuple[Check, ...]
+
+
+def _is_list(value: object) -> TypeGuard[list[object]]:
+    return isinstance(value, list)
+
+
+def _is_table(value: object) -> TypeGuard[dict[str, object]]:
+    return isinstance(value, dict)
+
+
+def load_checks(path: Path) -> CheckList:
+    try:
+        data: dict[str, object] = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise CheckListError(f"{path}: {error}") from error
+    python = data.get("python")
+    if not isinstance(python, str) or not python.strip():
+        raise CheckListError(f"{path}: missing python")
+    raw = data.get("check")
+    if not _is_list(raw) or not raw:
+        raise CheckListError(f"{path}: no checks")
+    checks: list[Check] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not _is_table(item):
+            raise CheckListError(f"{path}: check is not a table")
+        name = item.get("name")
+        command = item.get("command")
+        cwd = item.get("cwd", "")
+        if not isinstance(name, str) or not name.strip():
+            raise CheckListError(f"{path}: check without a name")
+        if name in seen:
+            raise CheckListError(f"{path}: duplicate check {name}")
+        if not isinstance(command, str) or not command.strip():
+            raise CheckListError(f"{path}: check {name} has an empty command")
+        if not isinstance(cwd, str):
+            raise CheckListError(f"{path}: check {name} has a cwd that is not text")
+        seen.add(name)
+        checks.append(Check(name=name, command=command.strip(), cwd=cwd.strip()))
+    return CheckList(python=python, checks=tuple(checks))
