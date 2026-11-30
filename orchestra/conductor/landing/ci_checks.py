@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeGuard
+from typing import Protocol, TypeGuard
+
+from orchestra.tools import run_subprocess
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -71,24 +72,30 @@ def load_checks(path: Path) -> CheckList:
     return CheckList(python=python, checks=tuple(checks))
 
 
-CheckRunner = Callable[..., "subprocess.CompletedProcess[str]"]
+class CheckResult(Protocol):
+    @property
+    def returncode(self) -> int: ...
 
 
-def _shell_runner(
-    command: str, *, cwd: Path, env: Mapping[str, str]
-) -> subprocess.CompletedProcess[str]:
-    sys.stdout.flush()
-    sys.stderr.flush()
-    return subprocess.run(
-        command,
-        shell=True,
+CheckRunner = Callable[..., CheckResult]
+
+
+def _shell_runner(command: str, *, cwd: Path, env: Mapping[str, str]) -> CheckResult:
+    result = run_subprocess(
+        ["sh", "-c", command],
         cwd=cwd,
-        env=dict(env),
-        stdout=sys.stdout,
-        stderr=sys.stderr,
+        input=None,
+        timeout=None,
+        capture_output=True,
         text=True,
         check=False,
+        env=env,
     )
+    sys.stdout.write(result.stdout)
+    sys.stderr.write(result.stderr)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    return result
 
 
 def run_checks(root: Path, checks: CheckList, *, runner: CheckRunner | None = None) -> list[str]:

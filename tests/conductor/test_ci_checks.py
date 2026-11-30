@@ -6,7 +6,7 @@ import yaml
 from orchestra.conductor.landing.ci_checks import CheckList, CheckListError, load_checks
 from tests.ci_agreement import CI_ONLY_STEPS, problems
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 CHECK_LIST = ROOT / "ci-checks.toml"
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 
