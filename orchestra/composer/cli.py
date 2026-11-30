@@ -20,6 +20,12 @@ def _configure_idea(idea: argparse.ArgumentParser) -> None:
     idea.add_argument("--effort", default=None, help="score:effort subject slug")
     idea.add_argument("--source", default=None, help="Idea source text")
     idea.add_argument(
+        "--kind",
+        choices=("deliver", "repair", "evaluate"),
+        default="deliver",
+        help="Kind of work the idea asks for",
+    )
+    idea.add_argument(
         "--body-file",
         default=None,
         help="Append this file's text to the idea body below the title",
@@ -46,6 +52,7 @@ def _idea(args: argparse.Namespace) -> int:
             area=args.area,
             effort=args.effort,
             source=args.source,
+            kind=args.kind,
             body=extra_body,
         )
     except (IdeaError, StoreBindingError, StoreError) as exc:

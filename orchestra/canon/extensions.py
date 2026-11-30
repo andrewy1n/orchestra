@@ -13,13 +13,18 @@ from typing import Literal, TypeGuard
 from orchestra.canon.types import JsonObject, JsonValue
 
 PluginScope = Literal[
-    "composer.ideas", "tuner.verify", "conductor.land", "conductor.merge_evidence"
+    "composer.ideas",
+    "tuner.verify",
+    "conductor.land",
+    "conductor.merge_evidence",
+    "canon.rules",
 ]
 PLUGIN_GROUPS: Mapping[PluginScope, str] = {
     "composer.ideas": "orchestra.composer.ideas",
     "tuner.verify": "orchestra.tuner.verify",
     "conductor.land": "orchestra.conductor.land",
     "conductor.merge_evidence": "orchestra.conductor.merge_evidence",
+    "canon.rules": "orchestra.canon.rules",
 }
 PLUGIN_API_VERSION = "2"
 PLUGIN_API_GROUP = "orchestra.plugin_api"
