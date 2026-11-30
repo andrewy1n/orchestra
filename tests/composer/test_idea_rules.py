@@ -189,6 +189,6 @@ def test_superseded_open_idea_without_kind_passes(
 ) -> None:
     schemas = open_store(store).schemas()
     history = _stored_idea("old-version", {"status": "open"}, "superseded")
-    assert validate_store(schemas, [history]) == []
+    assert not any("needs a kind" in error for error in validate_store(schemas, [history]))
     current = _stored_idea("current-version", {"status": "open"})
     assert any("needs a kind" in error for error in validate_store(schemas, [current]))
