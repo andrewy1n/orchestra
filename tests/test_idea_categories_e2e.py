@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -8,8 +9,13 @@ from pathlib import Path
 
 from conftest import REPO_ROOT
 
-sys.path.insert(0, str(Path(__file__).parent / "composer"))
-from test_idea_rules import _create_idea, idea_rules_env  # noqa: F401
+_RULES_PATH = Path(__file__).parent / "composer" / "test_idea_rules.py"
+_SPEC = importlib.util.spec_from_file_location("composer_idea_rules_tests", _RULES_PATH)
+assert _SPEC is not None and _SPEC.loader is not None
+_RULES = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_RULES)
+_create_idea = _RULES._create_idea
+idea_rules_env = _RULES.idea_rules_env
 
 
 def _orchestra(store: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -43,7 +49,7 @@ def test_captured_idea_is_listed_by_kind_in_the_roadmap(store):
     assert "flaky-test" not in hidden.stdout
 
 
-def test_raw_create_of_an_open_idea_without_a_kind_is_rejected(store, idea_rules_env):  # noqa: F811
+def test_raw_create_of_an_open_idea_without_a_kind_is_rejected(store, idea_rules_env):
     result = _create_idea(store, idea_rules_env, "raw-idea", {"status": "open"})
     assert result.returncode != 0
     assert "needs a kind" in result.stdout + result.stderr
