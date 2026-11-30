@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,7 +17,7 @@ NAME = re.compile(r"^[a-z][a-z0-9-]*$")
 QUALIFIED = re.compile(r"^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$")
 FIELD_NAME = re.compile(r"^[a-z_][a-z0-9_]*$")
 SEMVER = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
-MODULE_KEYS = {"namespace", "version", "types", "migrations"}
+MODULE_KEYS = {"namespace", "version", "types", "migrations", "enums"}
 TYPE_KEYS = {"purpose", "lifecycle", "fields", "sections", "supersede_only"}
 SCALARS = ("string", "integer", "number", "boolean")
 MIGRATION_KEYS = {"from", "to", "rename_type", "rename_field", "map_enum", "drop_field"}
@@ -46,13 +47,35 @@ def major(version: str) -> int:
 
 
 def _form_kind(form: JsonObject, where: str) -> str:
-    kinds = [key for key in ("type", "enum", "ref", "list") if key in form]
+    kinds = [key for key in ("type", "enum", "enum_ref", "ref", "list") if key in form]
     if len(kinds) != 1:
-        raise SchemaError(f"{where}: a field needs exactly one of type, enum, ref, list")
+        raise SchemaError(f"{where}: a field needs exactly one of type, enum, enum_ref, ref, list")
     return kinds[0]
 
 
-def check_form(form: JsonValue, where: str, *, top: bool) -> None:
+def check_enums(enums: JsonValue, where: str) -> dict[str, list[str]]:
+    enum_map = get_object({"enums": enums}, "enums")
+    if enum_map is None:
+        raise SchemaError(f"{where}: enums must be an object")
+    checked: dict[str, list[str]] = {}
+    for name in enum_map:
+        values = get_list(enum_map, name)
+        if not NAME.match(name):
+            raise SchemaError(f"{where}: enum name {name!r} must be a lowercase slug")
+        if (
+            values is None
+            or not values
+            or not all(isinstance(item, str) and item for item in values)
+            or len(set(values)) != len(values)
+        ):
+            raise SchemaError(
+                f"{where}: enum {name!r} must be a non-empty list of distinct strings"
+            )
+        checked[name] = [item for item in values if isinstance(item, str)]
+    return checked
+
+
+def check_form(form: JsonValue, where: str, *, top: bool, enums: Collection[str] = ()) -> None:
     form_object = get_object({"form": form}, "form")
     if form_object is None:
         raise SchemaError(f"{where}: a field must be an object")
@@ -82,12 +105,15 @@ def check_form(form: JsonValue, where: str, *, top: bool) -> None:
             or len(set(enum_values)) != len(enum_values)
         ):
             raise SchemaError(f"{where}: enum must be a non-empty list of distinct strings")
+    elif kind == "enum_ref":
+        if value not in enums:
+            raise SchemaError(f"{where}: enum_ref {value!r} is not declared in enums")
     elif kind == "ref":
         targets = get_list({"value": value}, "value") or [value]
         if not targets or not all(isinstance(t, str) and QUALIFIED.match(t) for t in targets):
             raise SchemaError(f"{where}: ref must be '<ns>:<type>' or a list of them")
     else:
-        check_form(value, f"{where}[]", top=False)
+        check_form(value, f"{where}[]", top=False, enums=enums)
 
 
 def check_migrations(migrations: JsonValue, where: str) -> list[JsonObject]:
@@ -180,6 +206,7 @@ def validate_module(data: JsonValue, source: str = "module") -> JsonObject:
     types = get_object(module, "types")
     if types is None:
         raise SchemaError(f"{source}: types must be an object")
+    enums = check_enums(module.get("enums", {}), f"{source}: enums")
     for name in types:
         where = f"{source}: {namespace}:{name}"
         if not isinstance(name, str) or not NAME.match(name):  # pyright: ignore[reportUnnecessaryIsInstance]  # Direct callers may supply non-JSON mapping keys.
@@ -209,7 +236,7 @@ def validate_module(data: JsonValue, source: str = "module") -> JsonObject:
                 raise SchemaError(f"{where}: field name {field!r} is invalid")
             if field == DEPENDS_ON and lifecycle_name == "staged":
                 raise SchemaError(f"{where}: depends_on is built in for staged types")
-            check_form(form, f"{where}.{field}", top=True)
+            check_form(form, f"{where}.{field}", top=True, enums=enums)
         sections = get_list(type_spec, "sections")
         if "sections" in type_spec and (
             sections is None or not all(isinstance(s, str) and s for s in sections)

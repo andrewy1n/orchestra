@@ -49,7 +49,17 @@ def _scalar_ok(kind: JsonValue, value: JsonValue) -> bool:
     return isinstance(value, bool)
 
 
-def _describe(form: JsonObject) -> str:
+def _enum_values(schemas: SchemaSet, namespace: str, name: JsonValue) -> JsonValue:
+    module = schemas.modules.get(namespace, {})
+    declared = module.get("enums")
+    if isinstance(declared, dict) and isinstance(name, str):
+        return declared.get(name)
+    return None
+
+
+def _describe(form: JsonObject, enum_values: JsonValue = None) -> str:
+    if "enum_ref" in form:
+        return f"one of {enum_values}"
     if "type" in form:
         return form["type"]  # pyright: ignore[reportReturnType]  # Schema forms are validated before value checks.
     if "enum" in form:
@@ -86,8 +96,15 @@ def value_errors(
     path: str,
     *,
     optional: bool = False,
+    namespace: str = "",
 ) -> list[str]:
-    if "type" in form:
+    enum_values = _enum_values(schemas, namespace, form["enum_ref"]) if "enum_ref" in form else None
+    if "enum_ref" in form:
+        if isinstance(enum_values, list) and (
+            isinstance(value, str) and (value in enum_values or (value == "" and optional))
+        ):
+            return []
+    elif "type" in form:
         if _scalar_ok(form["type"], value):
             return []
     elif "enum" in form:
@@ -106,10 +123,17 @@ def value_errors(
             errors: list[str] = []
             for position, item in enumerate(value):
                 errors.extend(
-                    value_errors(schemas, index, form["list"], item, f"{path}[{position}]")  # pyright: ignore[reportArgumentType]  # Schema forms are validated before value checks.
+                    value_errors(
+                        schemas,
+                        index,
+                        form["list"],  # pyright: ignore[reportArgumentType]  # Schema forms are validated before value checks.
+                        item,
+                        f"{path}[{position}]",
+                        namespace=namespace,
+                    )
                 )
             return errors
-    return [f"{path}: expected {_describe(form)}, got {value!r}"]
+    return [f"{path}: expected {_describe(form, enum_values)}, got {value!r}"]
 
 
 def payload_errors(
@@ -139,6 +163,7 @@ def payload_errors(
                 payload[field],
                 repr(field),
                 optional=bool(form.get("optional")),
+                namespace=type_def.namespace,
             )
         )
     return errors
