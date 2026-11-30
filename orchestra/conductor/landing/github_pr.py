@@ -45,6 +45,19 @@ class GitHubClient(Protocol):
     def checks(self, number: int) -> tuple[GitHubCheck, ...]: ...
 
 
+class DirtyTreeError(GitHubPRError):
+    pass
+
+
+def require_clean_tree(root: Path) -> None:
+    try:
+        dirty = Git(root).status_porcelain()
+    except ToolError as error:
+        raise GitHubPRError(git_error_message(error)) from error
+    if dirty:
+        raise DirtyTreeError("the phase branch must be clean before opening a pull request")
+
+
 def open_pull_request(
     root: Path | str,
     proof_packet: str,
@@ -75,11 +88,9 @@ def open_pull_request(
     try:
         branch = git.current_branch()
         head_sha = git.head()
-        dirty = git.status_porcelain()
     except ToolError as error:
         raise GitHubPRError(git_error_message(error)) from error
-    if dirty:
-        raise GitHubPRError("the phase branch must be clean before opening a pull request")
+    require_clean_tree(project_root)
 
     pr_title = title or f"{branch}: phase proof"
     sleep_fn = sleep if sleep is not None else time.sleep

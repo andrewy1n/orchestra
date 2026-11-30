@@ -213,9 +213,14 @@ def _parse_land_config(value: object) -> JsonObject:
 def _parse_land_checks(value: object) -> str:
     if value is None:
         return ""
-    checks = _table(value, "land").get("checks", "")
+    table = _table(value, "land")
+    if "checks" not in table:
+        return ""
+    checks = table["checks"]
     if not isinstance(checks, str):
         raise ProjectConfigError("land.checks must be a path")
+    if not checks.strip():
+        raise ProjectConfigError("land.checks must not be empty; remove the key to opt out")
     return checks.strip()
 
 

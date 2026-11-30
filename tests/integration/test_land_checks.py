@@ -59,6 +59,15 @@ name = "other-good-check"
 command = "true"
 """
 
+MARKER_NAME = "check-ran.marker"
+
+MARKER_CHECK = f"""python = "3.10"
+
+[[check]]
+name = "marker-check"
+command = "touch {MARKER_NAME}"
+"""
+
 
 def _git(root: Path, *args: str) -> str:
     done = subprocess.run(
@@ -214,4 +223,28 @@ def test_invalid_check_list_fails_land_before_push(
 
     assert result.returncode != 0, result.stdout + result.stderr
     assert "no checks" in result.stdout + result.stderr
+    assert BRANCH not in land_world.remote_branches()
+
+
+def test_dirty_tree_stops_before_any_check(tmp_path_factory: pytest.TempPathFactory) -> None:
+    land_world = _world(tmp_path_factory, "ci-checks.toml", MARKER_CHECK)
+    (land_world.tree / "uncommitted.txt").write_text("dirty\n", encoding="utf-8")
+
+    result = land_world.land()
+
+    assert not (land_world.tree / MARKER_NAME).exists(), result.stdout + result.stderr
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert BRANCH not in land_world.remote_branches()
+
+
+@pytest.mark.parametrize("empty_value", ["", "   "], ids=["empty", "whitespace"])
+def test_empty_checks_value_is_rejected(
+    tmp_path_factory: pytest.TempPathFactory, empty_value: str
+) -> None:
+    land_world = _world(tmp_path_factory, empty_value, None)
+
+    result = land_world.land()
+
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "checks" in result.stdout + result.stderr
     assert BRANCH not in land_world.remote_branches()

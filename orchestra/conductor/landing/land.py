@@ -14,7 +14,13 @@ from orchestra.canon.types import JsonObject
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing import gate
 from orchestra.conductor.landing.ci_checks import CheckListError, load_checks, run_checks
-from orchestra.conductor.landing.github_pr import GitHubClient, GitHubPRError, open_pull_request
+from orchestra.conductor.landing.github_pr import (
+    DirtyTreeError,
+    GitHubClient,
+    GitHubPRError,
+    open_pull_request,
+    require_clean_tree,
+)
 from orchestra.conductor.landing.landing import (
     LANDING,
     describe_phase,
@@ -80,6 +86,13 @@ class GitHubPRAdapter:
     def run(self, request: LandRequest) -> LandingResult:
         if request.client is None:
             raise GitHubPRError("the github-pr adapter needs a gh client")
+        try:
+            require_clean_tree(request.root)
+        except DirtyTreeError as error:
+            print(error, file=sys.stderr)
+            return LandingResult(
+                "fail", 0, "", "", (LandingCheck("clean work tree", "completed", "failure"),), ()
+            )
         failed = _run_land_checks(request.root)
         if failed:
             return LandingResult(
