@@ -93,12 +93,23 @@ def _is_git_literal(node: ast.expr) -> bool:
     return False
 
 
+def _is_git_argv(node: ast.List | ast.Tuple) -> bool:
+    constants = [e.value for e in node.elts if isinstance(e, ast.Constant)]
+    return "git" in constants and any(value in GIT_LITERALS for value in constants)
+
+
 def _subcommand_calls(tree: ast.Module) -> list[int]:
-    return [
+    lines = {
         node.lineno
         for node in ast.walk(tree)
         if isinstance(node, ast.Call) and any(_is_git_literal(arg) for arg in node.args)
-    ]
+    }
+    lines.update(
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.List, ast.Tuple)) and _is_git_argv(node)
+    )
+    return sorted(lines)
 
 
 def _structural_offenders(root: Path) -> list[str]:
@@ -147,3 +158,36 @@ def test_structural_check_missing_root_and_skipped_parts_fails_on_missing_backen
     (tmp_path / "orchestra").mkdir()
     with pytest.raises(GuardScanError):
         _structural_offenders(tmp_path)
+
+
+def _seed_and_scan(tmp_path: Path, body: str) -> list[str]:
+    seeded = tmp_path / "orchestra" / "seeded.py"
+    seeded.parent.mkdir(parents=True)
+    (tmp_path / "dashboard" / "backend").mkdir(parents=True)
+    seeded.write_text(body, encoding="utf-8")
+    return _structural_offenders(tmp_path)
+
+
+def test_bypass_list_argv_assigned_before_the_call_is_flagged_prebuilt_argv_and_placed_roots(
+    tmp_path: Path,
+) -> None:
+    offenders = _seed_and_scan(
+        tmp_path, 'cmd = ["git", "rev-parse", "HEAD"]\nsubprocess.run(cmd)\n'
+    )
+    assert offenders == ["orchestra/seeded.py:1"]
+
+
+def test_bypass_tuple_argv_assigned_before_the_call_is_flagged_prebuilt_argv_and_placed_roots(
+    tmp_path: Path,
+) -> None:
+    offenders = _seed_and_scan(
+        tmp_path, 'cmd = ("git", "merge-base", "a", "b")\nsubprocess.run(cmd)\n'
+    )
+    assert offenders == ["orchestra/seeded.py:1"]
+
+
+@pytest.mark.parametrize("literal", ['["ls", "-l"]', '["git", "status"]'])
+def test_list_without_git_and_a_git_subcommand_passes_prebuilt_argv_and_placed_roots(
+    tmp_path: Path, literal: str
+) -> None:
+    assert _seed_and_scan(tmp_path, f"cmd = {literal}\nsubprocess.run(cmd)\n") == []

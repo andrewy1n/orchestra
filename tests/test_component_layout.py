@@ -24,7 +24,17 @@ ROOTS = {
 }
 
 
-PLACED = frozenset({"score", "conductor", "composer", "stage", "installer"})
+PLACED = frozenset({"score", "conductor", "composer", "stage", "installer", "dashboard"})
+
+NOT_PLACED: dict[str, str] = {
+    "canon": "tests for this root live in several folders",
+    "tuner": "tests for this root live in several folders",
+    "tools": "tests for this root live in several folders",
+    "metrics": "tests for this root live in several folders",
+    "sessions": "tests for this root live in several folders",
+    "views": "tests for this root live in several folders",
+    "evals": "tests for this root live in several folders",
+}
 
 
 def uncovered_component_folders(roots: dict[str, str], repo: Path) -> list[str]:
@@ -51,7 +61,7 @@ def _parse(path: Path) -> ast.Module:
         raise GuardScanError(f"{path}:{error.lineno}: {error.msg}") from error
 
 
-def _imported_roots(path: Path) -> set[str]:
+def _imported_roots(path: Path, accepted: frozenset[str] = PLACED - {"dashboard"}) -> set[str]:
     found: set[str] = set()
     for node in ast.walk(_parse(path)):
         if isinstance(node, ast.Import):
@@ -64,9 +74,17 @@ def _imported_roots(path: Path) -> set[str]:
             continue
         for name in names:
             root = _root_of(name)
-            if root in PLACED:
+            if root in accepted:
                 found.add(root)
     return found
+
+
+def misplaced_modules(repo: Path) -> list[str]:
+    return [
+        path.relative_to(repo).as_posix()
+        for path in sorted((repo / "tests").glob("test_*.py"))
+        if (found := _imported_roots(path, PLACED)) and len(found) == 1 and "stage" not in found
+    ]
 
 
 def _modules() -> list[Path]:
@@ -248,3 +266,38 @@ def test_bypass_cross_component_exemption_importing_one_root_is_stale(tmp_path: 
     assert stale_cross_component({"test_single.py", "test_multi.py"}, tmp_path) == [
         "test_single.py"
     ]
+
+
+def test_not_placed_reasons_are_non_empty_prebuilt_argv_and_placed_roots():
+    from tests.test_component_layout import NOT_PLACED
+
+    assert all(reason.strip() for reason in NOT_PLACED.values())
+
+
+def test_every_root_is_placed_or_not_placed_prebuilt_argv_and_placed_roots():
+    from tests.test_component_layout import NOT_PLACED
+
+    unaccounted = sorted(set(ROOTS.values()) - PLACED - set(NOT_PLACED))
+    assert unaccounted == []
+
+
+def test_not_placed_has_no_stale_roots_prebuilt_argv_and_placed_roots():
+    from tests.test_component_layout import NOT_PLACED
+
+    assert sorted(set(NOT_PLACED) - set(ROOTS.values())) == []
+
+
+def test_module_importing_only_a_folder_root_outside_it_is_misplaced_prebuilt_argv_and_placed_roots(
+    tmp_path: Path,
+):
+    from tests.test_component_layout import misplaced_modules
+
+    (tmp_path / "tests" / "dashboard").mkdir(parents=True)
+    (tmp_path / "tests" / "test_x.py").write_text("import dashboard\n")
+    assert misplaced_modules(tmp_path) == ["tests/test_x.py"]
+
+
+def test_repository_has_no_misplaced_modules_prebuilt_argv_and_placed_roots():
+    from tests.test_component_layout import misplaced_modules
+
+    assert misplaced_modules(REPO) == []
