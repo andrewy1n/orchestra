@@ -1,8 +1,9 @@
 import ast
 import re
+from functools import cache
 from pathlib import Path
 
-from tests.guard_scan import GuardScanError
+from tests.guard_scan import GuardScanError, scan_python
 
 REPO = Path(__file__).resolve().parent.parent
 TESTS = REPO / "tests"
@@ -54,16 +55,21 @@ def _root_of(name: str) -> str | None:
     return None
 
 
-def _parse(path: Path) -> ast.Module:
+@cache
+def _trees(directory: Path) -> dict[Path, ast.Module]:
+    return dict(scan_python(directory, (".",)))
+
+
+def _tree(path: Path) -> ast.Module:
     try:
-        return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    except SyntaxError as error:
-        raise GuardScanError(f"{path}:{error.lineno}: {error.msg}") from error
+        return _trees(path.parent)[Path(path.name)]
+    except KeyError as error:
+        raise GuardScanError(f"{path}: not scanned") from error
 
 
 def _imported_roots(path: Path, accepted: frozenset[str] = PLACED - {"dashboard"}) -> set[str]:
     found: set[str] = set()
-    for node in ast.walk(_parse(path)):
+    for node in ast.walk(_tree(path)):
         if isinstance(node, ast.Import):
             names = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
@@ -301,3 +307,14 @@ def test_repository_has_no_misplaced_modules_prebuilt_argv_and_placed_roots():
     from tests.test_component_layout import misplaced_modules
 
     assert misplaced_modules(REPO) == []
+
+
+def test_undecodable_module_raises_guard_scan_error_through_calls_scan_python(tmp_path: Path):
+    import pytest
+
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_bad.py").write_bytes(b"\xff\xfe")
+    with pytest.raises(GuardScanError):
+        misplaced_modules(tmp_path)
+    with pytest.raises(GuardScanError):
+        _imported_roots(tmp_path / "tests" / "test_bad.py")
