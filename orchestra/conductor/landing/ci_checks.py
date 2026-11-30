@@ -9,11 +9,6 @@ from typing import Protocol, TypeGuard
 
 from orchestra.tools import run_subprocess
 
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
-
 
 class CheckListError(ValueError):
     pass
@@ -41,6 +36,11 @@ def _is_table(value: object) -> TypeGuard[dict[str, object]]:
 
 
 def load_checks(path: Path) -> CheckList:
+    if sys.version_info >= (3, 11):
+        import tomllib
+    else:
+        import tomli as tomllib
+
     try:
         data: dict[str, object] = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as error:
