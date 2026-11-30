@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from dashboard.backend.server import service
-from dashboard.backend.snapshot import Snapshot
 from orchestra.canon.project import Project, open_store
+from orchestra.views.read.snapshot import Snapshot
 
 
 class ScheduledLock:

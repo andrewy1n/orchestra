@@ -4,8 +4,7 @@ import threading
 from collections.abc import Sequence
 from pathlib import Path
 
-from dashboard.backend import store
-from dashboard.backend.landing import rev_parse_token
+import orchestra.views.read.store as store
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
@@ -21,6 +20,7 @@ from orchestra.conductor.phases.progress.phase_progress import (
 from orchestra.score.lookups import current_phases, prepare_records
 from orchestra.score.planning.phase import read_phase
 from orchestra.tools import ToolError
+from orchestra.views.read.landing import rev_parse_token
 
 _OPEN_STATES = ("planned", "in_progress")
 _cache_lock = threading.Lock()

@@ -5,14 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import datetime
 
-from dashboard.backend import store
-from dashboard.backend.records import (
-    INACTIVE_STATES,
-    derived_values,
-    list_records,
-    recorded_at,
-)
-from dashboard.backend.store import ModelError
+import orchestra.views.read.store as store
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
     DEFAULT_EXECUTOR_SETTINGS,
@@ -55,6 +48,13 @@ from orchestra.score.planning.effort import record_effort
 from orchestra.score.planning.executor import task_executor
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
 from orchestra.tuner.evidence.record_facts import check_run_facts
+from orchestra.views.read.records import (
+    INACTIVE_STATES,
+    derived_values,
+    list_records,
+    recorded_at,
+)
+from orchestra.views.read.store import ModelError
 
 TASK_ORDER = ("running", "ready", "waiting", "done", "withdrawn")
 DEFAULT_RETRY_MAX_REDISPATCHES = 2

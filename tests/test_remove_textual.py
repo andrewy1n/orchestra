@@ -109,19 +109,20 @@ def test_r6_no_module_sits_directly_under_dashboard():
 
 def test_r7_survivors_live_under_backend_and_server_under_backend_server():
     expected = (
-        "records",
-        "task",
         "phase",
-        "snapshot",
-        "journal",
         "gates",
-        "landing",
         "approval",
         "backlog",
         "dismiss",
     )
     missing = [name for name in expected if not (BACKEND / f"{name}.py").is_file()]
     assert missing == []
+    read = REPO_ROOT / "orchestra" / "views" / "read"
+    shared = ("records", "task", "snapshot", "journal", "landing")
+    missing_shared = [name for name in shared if not (read / f"{name}.py").is_file()]
+    assert missing_shared == []
+    leftover = [name for name in shared if (BACKEND / f"{name}.py").is_file()]
+    assert leftover == []
     server = BACKEND / "server"
     missing_server = [
         name for name in ("app.py", "service.py", "__main__.py") if not (server / name).is_file()

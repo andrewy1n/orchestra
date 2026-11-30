@@ -9,8 +9,8 @@ from pathlib import Path
 
 from canon_support import REPO, create, make_project
 
-from dashboard.backend.snapshot import load_snapshot
 from orchestra.canon.project import Project
+from orchestra.views.read.snapshot import load_snapshot
 
 PHASE_BODY = "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne"
 

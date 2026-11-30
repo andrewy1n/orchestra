@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Protocol
 
-from dashboard.backend.landing import Landing, phase_landing
-from dashboard.backend.phase import PhaseRow
-from dashboard.backend.snapshot import EffortView, NeedsYouItem
-from dashboard.backend.task import TaskRow
-from orchestra.conductor.phases.progress.attention import LandingFact
+from orchestra.views.read.landing import Landing
+from orchestra.views.read.phase import PhaseRow
+from orchestra.views.read.snapshot import EffortView, NeedsYouItem
+from orchestra.views.read.task import TaskRow
 
 PLAN_REVIEW_PREFIX = "plan-review:"
 
@@ -198,20 +196,3 @@ def is_quiet(task: TaskRow, now: datetime) -> bool:
     else:
         limit = timedelta(minutes=60)
     return (now - last) > limit
-
-
-def landing_for_view(root: Path, view: EffortView) -> dict[str, Landing]:
-    """Compute phase_landing for each phase (same path the app and status use)."""
-    landing: dict[str, Landing] = {}
-    for phase in view.phases:
-        state = phase_landing(root, phase.body, phase.subject)
-        if state is not None:
-            landing[phase.subject] = state
-    return landing
-
-
-def landing_facts(view: EffortView, root: Path) -> dict[str, LandingFact]:
-    return {
-        phase: LandingFact(state.exists, state.merged, state.branch, state.ahead)
-        for phase, state in landing_for_view(root, view).items()
-    }

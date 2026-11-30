@@ -5,7 +5,6 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
-from dashboard.backend.phase import PhaseEvidence, PhaseRow
 from orchestra.canon.types import Record
 from orchestra.conductor.phases.progress.phase_progress import (
     AcceptanceHold,
@@ -20,6 +19,7 @@ from orchestra.conductor.phases.progress.phase_progress import (
 )
 from orchestra.score.planning.phase import Phase, read_phase
 from orchestra.tools import Unmerged, branch_state
+from orchestra.views.read.phase import PhaseEvidence, PhaseRow
 
 Scenario = Literal["fresh", "gated", "verifying", "landed", "unmerged"]
 

@@ -10,8 +10,8 @@ from pathlib import Path
 from conftest import REPO_ROOT, git, make_git_repo
 
 sys.path.insert(0, str(REPO_ROOT))
-from dashboard.backend.landing import phase_landing
 from orchestra.tools import Absent, Merged, ReadFailed, Unmerged
+from orchestra.views.read.landing import phase_landing
 
 LANDING_BODY = """\
 ## Approach

@@ -11,13 +11,13 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import TypeAdapter
 
-from dashboard.backend import store
 from dashboard.backend.server import schemas
 from dashboard.backend.server.service import Reader, WriteError
 from orchestra.canon.errors import RecordShapeError as CanonShapeError
 from orchestra.canon.project import Project
 from orchestra.composer.architecture import SCOPE_KINDS, Scope, UnknownScopeError
 from orchestra.tuner.evidence.record_facts import RecordShapeError
+from orchestra.views.read import store
 
 DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
 MISSING_BUILD = (

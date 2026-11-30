@@ -16,10 +16,10 @@ from dashboard_progress_support import (
 from test_review_stage import EFFORT, _project_with_phases
 
 sys.path.insert(0, str(REPO_ROOT))
-from dashboard.backend import stages
 from dashboard.backend.progress import build_progress
 from dashboard.backend.server import service
 from orchestra.conductor.phases.progress.phase_progress import StageState, visible_stages
+from orchestra.views.read import stages
 
 FULL_IDS = ["spec", "design", "tasks", "execute", "verify", "land", "close"]
 LIGHT_IDS = FULL_IDS[2:]

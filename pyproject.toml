@@ -58,6 +58,7 @@ packages = [
     "orchestra.tuner.schemas",
     "orchestra.stage",
     "orchestra.views",
+    "orchestra.views.read",
     "orchestra.sessions",
     "dashboard",
     "dashboard.backend",
@@ -180,18 +181,12 @@ allow_indirect_imports = false
 as_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Only the status command imports the dashboard"
+name = "Orchestra does not import the dashboard"
 type = "forbidden"
 source_modules = ["orchestra"]
 forbidden_modules = ["dashboard"]
 allow_indirect_imports = false
 as_packages = true
-ignore_imports = [
-    # views/status.py. The terminal status command reuses the dashboard snapshot.
-    "orchestra.views.status -> dashboard.backend.gates",
-    "orchestra.views.status -> dashboard.backend.snapshot",
-    "orchestra.views.status -> dashboard.backend.store",
-]
 
 [[tool.importlinter.contracts]]
 name = "Only the stage install bridge imports installer"
@@ -223,8 +218,7 @@ forbidden_modules = [
     "orchestra.stage",
     "orchestra.sessions",
     "orchestra.metrics",
-    # views.status is the one orchestra module that imports the dashboard.
-    # Keeping the dashboard off that module leaves the edge one-way.
+    # status is the CLI command. The snapshot it reads lives in views.read.
     "orchestra.views.status",
 ]
 allow_indirect_imports = false

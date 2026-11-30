@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dashboard.backend import phase as phase_mod
-from dashboard.backend import snapshot as snapshot_mod
+from orchestra.views.read import snapshot as snapshot_mod
 
 
 def test_proof_not_a_needs_you_kind():

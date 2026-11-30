@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime, timezone
 
-from dashboard.backend import store
+import orchestra.views.read.store as store
 from orchestra.canon.project import Project
 from orchestra.canon.types import DerivedValues, Record
 from orchestra.score.lookups import latest_record

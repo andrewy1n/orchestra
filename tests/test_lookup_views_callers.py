@@ -4,7 +4,6 @@ from pathlib import Path
 
 from canon_support import create, make_project
 
-from dashboard.backend.journal import _phase_for_task
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.cli.workflow_commands import (
@@ -15,6 +14,7 @@ from orchestra.conductor.phases.workflow.workflow import RunPreview
 from orchestra.metrics.ops import tasks_of
 from orchestra.metrics.phases import build_phase_rows
 from orchestra.score.facts.work_item_facts import owning_task_id
+from orchestra.views.read.journal import _phase_for_task
 
 
 def _project(tmp_path: Path) -> Project:

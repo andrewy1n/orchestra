@@ -13,8 +13,8 @@ from orchestra.canon.types import JsonObject
 from orchestra.metrics.phases import build_phase_rows
 
 sys.path.insert(0, str(REPO_ROOT))
-from dashboard.backend.landing import landing_branch, phase_landing
 from dashboard.backend.phase import load_phase_detail
+from orchestra.views.read.landing import landing_branch, phase_landing
 
 EFFORT = "alpha"
 PHASE = "p1"

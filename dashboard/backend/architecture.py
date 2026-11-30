@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dashboard.backend import store
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject
 from orchestra.composer.architecture import Scope
 from orchestra.tools.git import Git
 from orchestra.views.architecture import architecture_view
+from orchestra.views.read import store
 
 
 def load_architecture(
