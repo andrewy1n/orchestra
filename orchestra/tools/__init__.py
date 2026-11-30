@@ -1,6 +1,13 @@
 from __future__ import annotations
 
-from orchestra.tools.cli_tool import CliTool, JsonValue, ProcessHandle, RunFn, run_subprocess
+from orchestra.tools.cli_tool import (
+    CliTool,
+    JsonValue,
+    ProcessHandle,
+    RunFn,
+    RunTimeout,
+    run_subprocess,
+)
 from orchestra.tools.errors import ToolError, ToolNotFoundError, ToolTimeoutError, ToolVersionError
 from orchestra.tools.git import (
     Absent,
@@ -27,6 +34,7 @@ __all__ = [
     "ProcessHandle",
     "ReadFailed",
     "RunFn",
+    "RunTimeout",
     "ToolError",
     "ToolNotFoundError",
     "ToolTimeoutError",

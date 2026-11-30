@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -11,7 +13,14 @@ from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.canon.types import JsonObject
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing import gate
-from orchestra.conductor.landing.github_pr import GitHubClient, GitHubPRError, open_pull_request
+from orchestra.conductor.landing.ci_checks import CheckListError, load_checks, run_checks
+from orchestra.conductor.landing.github_pr import (
+    DirtyTreeError,
+    GitHubClient,
+    GitHubPRError,
+    open_pull_request,
+    require_clean_tree,
+)
 from orchestra.conductor.landing.landing import (
     LANDING,
     describe_phase,
@@ -77,6 +86,23 @@ class GitHubPRAdapter:
     def run(self, request: LandRequest) -> LandingResult:
         if request.client is None:
             raise GitHubPRError("the github-pr adapter needs a gh client")
+        try:
+            require_clean_tree(request.root)
+        except DirtyTreeError as error:
+            print(error, file=sys.stderr)
+            return LandingResult(
+                "fail", 0, "", "", (LandingCheck("clean work tree", "completed", "failure"),), ()
+            )
+        failed = _run_land_checks(request.root)
+        if failed:
+            return LandingResult(
+                "fail",
+                0,
+                "",
+                "",
+                tuple(LandingCheck(name, "completed", "failure") for name in failed),
+                (),
+            )
         result = open_pull_request(
             request.root,
             request.proof_packet,
@@ -98,6 +124,18 @@ class GitHubPRAdapter:
             ),
             statuses=result.statuses,
         )
+
+
+def _run_land_checks(root: Path) -> list[str]:
+    configured = load_project_config(root).land_checks
+    if not configured:
+        return []
+    try:
+        checks = load_checks(root / configured)
+    except CheckListError as error:
+        raise GitHubPRError(str(error)) from error
+    with contextlib.redirect_stdout(sys.stderr):
+        return run_checks(root, checks)
 
 
 def dispatch_land(
