@@ -122,7 +122,7 @@ def test_bypass_unparsable_module_fails_the_package_scan(tmp_path: Path):
         scan_package(package, {"verify_command": {"score"}})
 
 
-def test_scan_package_missing_root_and_skipped_parts_fails_on_missing_component(tmp_path: Path):
+def test_scan_package_fails_on_missing_component(tmp_path: Path):
     from tests.guard_scan import GuardScanError
 
     package = tmp_path / "orchestra"

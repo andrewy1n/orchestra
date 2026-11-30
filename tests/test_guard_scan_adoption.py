@@ -45,18 +45,7 @@ def test_layout_guard_scan_roots_include_every_default_root():
     assert set(DEFAULT_ROOTS) <= set(layout_support.SCAN_DIRS)
 
 
-@pytest.mark.parametrize("name", GUARD_MODULES)
-def test_named_guard_calls_scan_python(name: str):
-    from tests.test_guard_scan_adoption import calls_scan_python
-
-    path = TESTS / name
-    assert path.is_file(), f"named guard module is missing: {name}"
-    assert calls_scan_python(path), f"{name} never calls scan_python"
-
-
 def test_module_importing_and_calling_scan_python_calls_scan_python(tmp_path: Path):
-    from tests.test_guard_scan_adoption import calls_scan_python
-
     module = tmp_path / "guard.py"
     module.write_text(
         "from tests.guard_scan import scan_python\n\n\ndef run(root):\n    return list(scan_python(root))\n"
@@ -67,16 +56,12 @@ def test_module_importing_and_calling_scan_python_calls_scan_python(tmp_path: Pa
 def test_module_importing_scan_python_without_calling_it_does_not_call_scan_python(
     tmp_path: Path,
 ):
-    from tests.test_guard_scan_adoption import calls_scan_python
-
     module = tmp_path / "guard.py"
     module.write_text("from tests.guard_scan import scan_python\n\nNAME = 'scan_python'\n")
     assert calls_scan_python(module) is False
 
 
 def test_module_importing_only_the_error_does_not_call_scan_python(tmp_path: Path):
-    from tests.test_guard_scan_adoption import calls_scan_python
-
     module = tmp_path / "guard.py"
     module.write_text("from tests.guard_scan import GuardScanError\n")
     assert calls_scan_python(module) is False

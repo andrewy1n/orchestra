@@ -150,7 +150,7 @@ def test_bypass_git_command_in_a_list_literal_is_flagged(tmp_path: Path, call: s
     assert _structural_offenders(tmp_path) == ["orchestra/seeded.py:2"]
 
 
-def test_structural_check_missing_root_and_skipped_parts_fails_on_missing_backend(
+def test_structural_check_fails_on_missing_backend(
     tmp_path: Path,
 ) -> None:
     from tests.guard_scan import GuardScanError
@@ -168,7 +168,7 @@ def _seed_and_scan(tmp_path: Path, body: str) -> list[str]:
     return _structural_offenders(tmp_path)
 
 
-def test_bypass_list_argv_assigned_before_the_call_is_flagged_prebuilt_argv_and_placed_roots(
+def test_bypass_list_argv_assigned_before_the_call_is_flagged(
     tmp_path: Path,
 ) -> None:
     offenders = _seed_and_scan(
@@ -177,7 +177,7 @@ def test_bypass_list_argv_assigned_before_the_call_is_flagged_prebuilt_argv_and_
     assert offenders == ["orchestra/seeded.py:1"]
 
 
-def test_bypass_tuple_argv_assigned_before_the_call_is_flagged_prebuilt_argv_and_placed_roots(
+def test_bypass_tuple_argv_assigned_before_the_call_is_flagged(
     tmp_path: Path,
 ) -> None:
     offenders = _seed_and_scan(
@@ -187,7 +187,5 @@ def test_bypass_tuple_argv_assigned_before_the_call_is_flagged_prebuilt_argv_and
 
 
 @pytest.mark.parametrize("literal", ['["ls", "-l"]', '["git", "status"]'])
-def test_list_without_git_and_a_git_subcommand_passes_prebuilt_argv_and_placed_roots(
-    tmp_path: Path, literal: str
-) -> None:
+def test_list_without_git_and_a_git_subcommand_passes(tmp_path: Path, literal: str) -> None:
     assert _seed_and_scan(tmp_path, f"cmd = {literal}\nsubprocess.run(cmd)\n") == []

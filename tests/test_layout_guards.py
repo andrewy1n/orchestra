@@ -151,7 +151,7 @@ def test_bypass_old_import_under_github_is_caught_in_a_markdown_file(tmp_path):
     ]
 
 
-def test_old_path_imports_missing_root_and_skipped_parts_fail_on_missing_default_root(tmp_path):
+def test_old_path_imports_fail_on_missing_default_root(tmp_path):
     import shutil
 
     import pytest
@@ -164,7 +164,7 @@ def test_old_path_imports_missing_root_and_skipped_parts_fail_on_missing_default
         old_path_imports(tmp_path, {"score": ["phase"]})
 
 
-def test_markdown_scan_missing_root_and_skipped_parts_fails_on_missing_root(tmp_path):
+def test_markdown_scan_fails_on_missing_root(tmp_path):
     import pytest
 
     from tests.guard_scan import GuardScanError

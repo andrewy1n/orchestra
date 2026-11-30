@@ -322,20 +322,20 @@ def test_bypass_cross_component_exemption_importing_one_root_is_stale(tmp_path: 
     ]
 
 
-def test_not_placed_reasons_are_non_empty_prebuilt_argv_and_placed_roots():
+def test_not_placed_reasons_are_non_empty():
     from tests.test_component_layout import NOT_PLACED
 
     assert all(reason.strip() for reason in NOT_PLACED.values())
 
 
-def test_every_root_is_placed_or_not_placed_prebuilt_argv_and_placed_roots():
+def test_every_root_is_placed_or_not_placed():
     from tests.test_component_layout import NOT_PLACED
 
     unaccounted = sorted(set(ROOTS.values()) - PLACED - set(NOT_PLACED))
     assert unaccounted == []
 
 
-def test_not_placed_has_no_stale_roots_prebuilt_argv_and_placed_roots():
+def test_not_placed_has_no_stale_roots():
     from tests.test_component_layout import NOT_PLACED
 
     assert sorted(set(NOT_PLACED) - set(ROOTS.values())) == []
