@@ -219,11 +219,17 @@ def test_r17_cli_exits_five_when_the_gate_fails(
 
 def test_r17_an_adapter_error_writes_no_record(phase: Phase) -> None:
     use_adapter(phase, "github-pr")
+    policy = phase.repo / "orchestra.toml"
+    policy.write_text(
+        policy.read_text(encoding="utf-8").replace("[land]\n", '[land]\nchecks = "missing.toml"\n'),
+        encoding="utf-8",
+    )
+    git(phase.repo, "add", "orchestra.toml")
+    git(phase.repo, "commit", "-qm", "checks path")
     _review_repo_head(phase)
     _packet(phase)
-    (phase.repo / "dirty.txt").write_text("x", encoding="utf-8")
 
-    with pytest.raises(GitHubPRError, match="clean"):
+    with pytest.raises(GitHubPRError, match="missing\\.toml"):
         land_through(phase, FakeGh())
 
     assert _landing_records(phase) == []
