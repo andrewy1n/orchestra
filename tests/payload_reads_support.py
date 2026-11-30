@@ -1,8 +1,9 @@
 import ast
-from collections.abc import Collection
+import json
+from collections.abc import Collection, Mapping
 from pathlib import Path
 
-from tests.guard_scan import scan_python
+from tests.guard_scan import GuardScanError, scan_python
 
 RECORD_PAYLOAD = "record_payload"
 PAYLOAD = "payload"
@@ -61,3 +62,37 @@ def count_reads(root: Path, readers: Collection[str]) -> dict[str, int]:
         if count >= 1:
             counts[key] = count
     return counts
+
+
+def load_baseline(path: Path) -> dict[str, int]:
+    try:
+        data: object = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as error:
+        raise GuardScanError(f"cannot read baseline {path}: {error}") from error
+    except json.JSONDecodeError as error:
+        raise GuardScanError(f"invalid JSON in baseline {path}: {error}") from error
+    if not isinstance(data, dict):
+        raise GuardScanError(f"baseline {path} must be a JSON object")
+    baseline: dict[str, int] = {}
+    for key, value in data.items():
+        if not isinstance(key, str):
+            raise GuardScanError(f"baseline {path} has a non-string key")
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise GuardScanError(f"baseline {path} entry {key} must be a positive integer")
+        baseline[key] = value
+    return baseline
+
+
+def ratchet_failures(counts: Mapping[str, int], baseline: Mapping[str, int]) -> list[str]:
+    failures: list[str] = []
+    for path, count in counts.items():
+        allowed = baseline.get(path, 0)
+        message = f"{path} has {count} direct payload reads, baseline {allowed}"
+        if count > allowed:
+            failures.append(message)
+        elif count < allowed:
+            failures.append(f"{message}: lower the baseline to {count}")
+    failures.extend(
+        f"stale baseline entry {path}: remove it" for path in baseline if path not in counts
+    )
+    return sorted(failures)

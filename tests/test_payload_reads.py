@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from tests.guard_scan import GuardScanError
-from tests.payload_reads_support import count_reads, direct_reads
+from tests.payload_reads_support import count_reads, direct_reads, load_baseline, ratchet_failures
 
 
 def reads_in(source: str) -> int:
@@ -65,3 +65,54 @@ def test_unparsable_file_fails_the_scan(tmp_path: Path) -> None:
     write_module(tmp_path, "orchestra/broken.py", "def (:\n")
     with pytest.raises(GuardScanError, match=r"orchestra/broken\.py"):
         count_reads(tmp_path, set())
+
+
+def test_file_above_baseline_fails() -> None:
+    assert ratchet_failures({"src/a.py": 3}, {"src/a.py": 2}) == [
+        "src/a.py has 3 direct payload reads, baseline 2"
+    ]
+
+
+def test_new_file_with_reads_fails() -> None:
+    assert ratchet_failures({"src/new.py": 1}, {}) == [
+        "src/new.py has 1 direct payload reads, baseline 0"
+    ]
+
+
+def test_file_below_baseline_says_lower_the_baseline() -> None:
+    assert ratchet_failures({"src/a.py": 1}, {"src/a.py": 4}) == [
+        "src/a.py has 1 direct payload reads, baseline 4: lower the baseline to 1"
+    ]
+
+
+def test_stale_baseline_entry_fails() -> None:
+    assert ratchet_failures({}, {"src/gone.py": 2}) == [
+        "stale baseline entry src/gone.py: remove it"
+    ]
+
+
+def test_matching_counts_pass() -> None:
+    assert ratchet_failures({"src/a.py": 2, "src/b.py": 5}, {"src/a.py": 2, "src/b.py": 5}) == []
+
+
+def test_missing_baseline_file_fails(tmp_path: Path) -> None:
+    with pytest.raises(GuardScanError, match=r"baseline.json"):
+        load_baseline(tmp_path / "baseline.json")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["{not json", '["src/a.py"]', '{"src/a.py": "2"}', '{"src/a.py": 0}', '{"src/a.py": true}'],
+    ids=["invalid-json", "list", "string-count", "zero-count", "true-count"],
+)
+def test_malformed_baseline_fails(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "baseline.json"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(GuardScanError, match=r"baseline.json"):
+        load_baseline(path)
+
+
+def test_valid_baseline_loads(tmp_path: Path) -> None:
+    path = tmp_path / "baseline.json"
+    path.write_text('{"src/a.py": 2}', encoding="utf-8")
+    assert load_baseline(path) == {"src/a.py": 2}
