@@ -30,8 +30,11 @@ def load_workflows(directory: Path) -> dict[str, str]:
     return {path.name: path.read_text(encoding="utf-8") for path in paths}
 
 
+SEMGREP_SCAN = re.compile(r"\bsemgrep(?:@\S+)? scan\b")
+
+
 def _is_semgrep_scan_without_error(run: object) -> bool:
-    if not isinstance(run, str) or "semgrep scan" not in run:
+    if not isinstance(run, str) or not SEMGREP_SCAN.search(run):
         return False
     return "--test" not in run and "--error" not in run
 

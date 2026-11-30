@@ -71,6 +71,16 @@ jobs:
         run: semgrep scan --metrics=off --test --config .semgrep/blocking .semgrep/tests
 """
 
+SEMGREP_UVX_NO_ERROR = """\
+on: push
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scan
+        run: uvx semgrep@1.186.0 scan --config x
+"""
+
 FAILURE_NO_OUTCOME = """\
 on: push
 jobs:
@@ -151,6 +161,12 @@ def test_continue_on_error_false_passes() -> None:
 
 def test_semgrep_without_error_flag_fails() -> None:
     found = run("scan.yml", SEMGREP_NO_ERROR)
+    assert len(found) == 1
+    assert "R8" in found[0]
+
+
+def test_semgrep_without_error_flag_fails_for_uvx_form() -> None:
+    found = run("scan.yml", SEMGREP_UVX_NO_ERROR)
     assert len(found) == 1
     assert "R8" in found[0]
 

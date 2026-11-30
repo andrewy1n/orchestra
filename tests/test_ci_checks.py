@@ -4,6 +4,7 @@ import pytest
 import yaml
 
 from orchestra.conductor.landing.ci_checks import CheckList, CheckListError, load_checks
+from tests.ci_agreement import CI_ONLY_STEPS, problems
 
 ROOT = Path(__file__).resolve().parent.parent
 CHECK_LIST = ROOT / "ci-checks.toml"
@@ -107,3 +108,59 @@ def test_ci_runs_every_check_list_command_covers_semgrep_extras() -> None:
     commands = [c.command for c in load_checks(CHECK_LIST).checks]
     assert any("semgrep" in c and ".semgrep/assertions" in c for c in commands)
     assert any("scripts/check_semgrep_baseline.py" in c for c in commands)
+
+
+SEEDED_LIST = """
+python = "3.10"
+
+[[check]]
+name = "types"
+command = "uv run basedpyright"
+"""
+
+SEEDED_WORKFLOW = """
+jobs:
+  types:
+    steps:
+      - uses: astral-sh/setup-uv@v1
+        with:
+          python-version: "3.10"
+      - run: uv run basedpyright
+"""
+
+SEEDED_WITH_EXTRA_RUN = SEEDED_WORKFLOW + "      - run: make deploy\n"
+
+SEEDED_WITH_OLD_PYTHON = SEEDED_WORKFLOW.replace('"3.10"', '"3.9"')
+
+
+def seeded_list(tmp_path: Path) -> CheckList:
+    return load_checks(write(tmp_path, SEEDED_LIST))
+
+
+def test_ci_check_missing_from_list_fails_for_unlisted_run_line(tmp_path: Path) -> None:
+    found = problems(SEEDED_WITH_EXTRA_RUN, seeded_list(tmp_path), {})
+    assert any("make deploy" in item for item in found)
+
+
+def test_ci_check_missing_from_list_fails_passes_when_line_is_exempt(tmp_path: Path) -> None:
+    exempt = {"make deploy": "deploy step outside the check list"}
+    assert problems(SEEDED_WITH_EXTRA_RUN, seeded_list(tmp_path), exempt) == []
+
+
+def test_ci_check_missing_from_list_fails_passes_when_workflow_matches_list(tmp_path: Path) -> None:
+    assert problems(SEEDED_WORKFLOW, seeded_list(tmp_path), {}) == []
+
+
+def test_ci_check_missing_from_list_fails_for_stale_ci_only_entry(tmp_path: Path) -> None:
+    stale = {"make gone": "step removed from the workflow"}
+    found = problems(SEEDED_WORKFLOW, seeded_list(tmp_path), stale)
+    assert any("make gone" in item for item in found)
+
+
+def test_ci_check_missing_from_list_fails_for_python_version_mismatch(tmp_path: Path) -> None:
+    found = problems(SEEDED_WITH_OLD_PYTHON, seeded_list(tmp_path), {})
+    assert any("3.9" in item for item in found)
+
+
+def test_ci_check_missing_from_list_fails_real_ci_agrees_with_check_list() -> None:
+    assert problems(CI.read_text(), load_checks(CHECK_LIST), CI_ONLY_STEPS) == []
