@@ -5,6 +5,8 @@
         {
           "area": "billing",
           "effort": "",
+          "kind": "deliver",
+          "labels": [],
           "phase": "",
           "status": "open",
           "subject": "refund-flow",
@@ -13,6 +15,8 @@
         {
           "area": "billing",
           "effort": "alpha",
+          "kind": "deliver",
+          "labels": [],
           "phase": "",
           "status": "open",
           "subject": "both-ways",
@@ -21,6 +25,8 @@
         {
           "area": "billing",
           "effort": "",
+          "kind": "",
+          "labels": [],
           "phase": "",
           "status": "promoted",
           "subject": "already-built",
@@ -29,6 +35,8 @@
         {
           "area": "billing",
           "effort": "",
+          "kind": "deliver",
+          "labels": [],
           "phase": "",
           "status": "promoted",
           "subject": "moved-on",
@@ -45,6 +53,8 @@
         {
           "area": "search",
           "effort": "",
+          "kind": "deliver",
+          "labels": [],
           "phase": "",
           "status": "open",
           "subject": "typo-tolerance",

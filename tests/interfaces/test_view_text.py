@@ -105,13 +105,13 @@ _No goals._
 - **dashboard**: Dashboard {ID}
 
 ### Idea
-- **dark-mode**: open {ID}
+- **dark-mode**: open; deliver {ID}
 - **shipped-thing**: promoted; alpha {ID}
 
 ## untriaged
 
 ### Idea
-- **loose-end**: open {ID}
+- **loose-end**: open; deliver {ID}
 
 """
 

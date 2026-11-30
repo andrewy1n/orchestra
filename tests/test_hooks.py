@@ -332,7 +332,12 @@ def fill_effort(project, slug, tasks=4):
             "kind": "demo",
         },
     )
-    create(project, "composer:idea", f"{slug}-later-idea", {"effort": slug, "status": "open"})
+    create(
+        project,
+        "composer:idea",
+        f"{slug}-later-idea",
+        {"effort": slug, "status": "open", "kind": "deliver"},
+    )
     return [*subjects, f"{slug}-needs-human", f"{slug}-manual-check"]
 
 

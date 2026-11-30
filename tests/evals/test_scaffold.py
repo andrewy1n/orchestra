@@ -68,7 +68,7 @@ def env(tmp_path: Path) -> Env:
     store = build_store()
     project = open_store(store)
     project.create(
-        record_type="score:effort", subject="e", payload={"goal": "g", "kind": "k"}, body=None
+        record_type="score:effort", subject="e", payload={"goal": "g", "kind": "deliver"}, body=None
     )
     project.create(
         record_type="score:phase",

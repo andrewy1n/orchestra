@@ -96,7 +96,7 @@ def project(tmp_path: Path) -> Project:
             "signed_by": "",
         },
     )
-    _create(project, "composer:idea", "idea", {"effort": "e", "status": "open"})
+    _create(project, "composer:idea", "idea", {"effort": "e", "status": "open", "kind": "deliver"})
     _create(
         project,
         "score:continuity-question",

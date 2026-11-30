@@ -112,6 +112,7 @@ def test_composer_flat_holds_only_its_modules():
         "cli",
         "idea",
         "idea_facts",
+        "idea_rules",
         "idea_source",
         "placement",
         "records",

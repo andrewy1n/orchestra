@@ -111,7 +111,7 @@ def test_store_record_count_unchanged(
 ) -> None:
     project = open_store(build_store())
     project.create(
-        record_type="score:effort", subject="e", payload={"goal": "g", "kind": "k"}, body=None
+        record_type="score:effort", subject="e", payload={"goal": "g", "kind": "deliver"}, body=None
     )
     before = len(project.records())
     one, two = tmp_path / "one", tmp_path / "two"

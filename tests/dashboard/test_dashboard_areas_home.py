@@ -37,7 +37,9 @@ def _area(cli, subject: str) -> dict:
 
 
 def _idea(cli, subject: str, **payload: str) -> dict:
-    return _create(cli, "composer:idea", subject, payload, f"text of {subject}\n")
+    return _create(
+        cli, "composer:idea", subject, {"kind": "deliver", **payload}, f"text of {subject}\n"
+    )
 
 
 def _areas(store: Path) -> dict[str, list[str]]:

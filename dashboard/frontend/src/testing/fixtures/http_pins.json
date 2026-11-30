@@ -14,6 +14,8 @@
 					{
 						"area": "billing",
 						"effort": "alpha",
+						"kind": "deliver",
+						"labels": [],
 						"phase": "p-one",
 						"status": "open",
 						"subject": "park-me",

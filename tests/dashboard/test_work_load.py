@@ -70,11 +70,21 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
     monkeypatch.setattr(service, "datetime", Clock)
     project = make_project(tmp_path)
     _create(project, "score:effort", "dormant", {"goal": "Sleep", "kind": "deliver"})
-    _create(project, "composer:idea", "dormant-idea", {"effort": "dormant", "status": "open"})
+    _create(
+        project,
+        "composer:idea",
+        "dormant-idea",
+        {"effort": "dormant", "status": "open", "kind": "deliver"},
+    )
     moment = NOW - timedelta(hours=1)
     for effort in ("alpha", "finished", "pending", "empty", "withdrawn"):
         _create(project, "score:effort", effort, {"goal": effort, "kind": "repair"})
-        _create(project, "composer:idea", f"{effort}-idea", {"effort": effort, "status": "open"})
+        _create(
+            project,
+            "composer:idea",
+            f"{effort}-idea",
+            {"effort": effort, "status": "open", "kind": "deliver"},
+        )
     _phase(project, "alpha", "active")
     _phase(project, "alpha", "past", done=True)
     _phase(project, "finished", "finished-phase", done=True)
@@ -136,7 +146,12 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
     _create(
         project, "score:effort", "closed", {"goal": "Closed", "kind": "deliver", "status": "closed"}
     )
-    _create(project, "composer:idea", "closed-idea", {"effort": "closed", "status": "open"})
+    _create(
+        project,
+        "composer:idea",
+        "closed-idea",
+        {"effort": "closed", "status": "open", "kind": "deliver"},
+    )
     return project
 
 
@@ -311,7 +326,12 @@ def test_work_cache_renders_recency_at_the_current_request_time(
 def test_work_cache_refreshes_after_a_store_write(project: Project) -> None:
     reader = service.Reader(project)
     first = reader.hub()
-    added = _create(project, "composer:idea", "new-idea", {"effort": "alpha", "status": "open"})
+    added = _create(
+        project,
+        "composer:idea",
+        "new-idea",
+        {"effort": "alpha", "status": "open", "kind": "deliver"},
+    )
     second = reader.hub()
     assert added["id"] not in {item.subject for item in first.open_ideas}
     assert added["id"] in {item.subject for item in second.open_ideas}

@@ -132,7 +132,7 @@ def seed_phase(
             {
                 "title": f"item {rid}",
                 "phase": slug,
-                "kind": "code",
+                "kind": "deliver",
                 "assignee": "agent",
                 "effort": EFFORT,
                 "requirements": [rid],
