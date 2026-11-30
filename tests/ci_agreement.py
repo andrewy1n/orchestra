@@ -41,7 +41,6 @@ SEMGREP_SUMMARY = """uvx semgrep@1.186.0 scan --metrics=off --disable-version-ch
 
 CI_ONLY_STEPS: dict[str, str] = {
     "uv sync --locked --group dev": "installs dependencies for a job",
-    "npm ci": "installs frontend dependencies for a job",
     "npx playwright install --with-deps chromium": "installs the browser for the end-to-end job",
     "npm run e2e": "browser end-to-end job runs only in CI",
     LINT_CONFIG_BASE: "finds the comparison base for the lint-config check from the CI event",

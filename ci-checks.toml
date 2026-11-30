@@ -2,11 +2,11 @@ python = "3.10"
 
 [[check]]
 name = "installer-agents"
-command = "python3 -m installer.agents --check"
+command = "uv run python -m installer.agents --check"
 
 [[check]]
 name = "plugin-names"
-command = "python3 scripts/check_orchestra_plugin_names.py"
+command = "uv run python scripts/check_orchestra_plugin_names.py"
 
 [[check]]
 name = "canon-schema-snapshots"
@@ -57,12 +57,9 @@ name = "test-tuner"
 command = "uv run pytest -q -p no:cacheprovider -n auto --confcutdir=tests/tuner tests/tuner"
 
 [[check]]
-name = "test-orchestra"
-command = "uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests --ignore=tests/canon --ignore=tests/tuner"
-
-[[check]]
-name = "types"
-command = "uv run basedpyright"
+name = "frontend-install"
+command = "npm ci"
+cwd = "dashboard/frontend"
 
 [[check]]
 name = "frontend-lint"
@@ -85,5 +82,13 @@ command = "npm run build"
 cwd = "dashboard/frontend"
 
 [[check]]
+name = "test-orchestra"
+command = "uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests --ignore=tests/canon --ignore=tests/tuner"
+
+[[check]]
+name = "types"
+command = "uv run basedpyright"
+
+[[check]]
 name = "wheel-smoke"
-command = "python3 scripts/wheel_smoke.py"
+command = "uv run python scripts/wheel_smoke.py"

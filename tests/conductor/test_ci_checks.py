@@ -164,3 +164,35 @@ def test_ci_check_missing_from_list_fails_for_python_version_mismatch(tmp_path: 
 
 def test_ci_check_missing_from_list_fails_real_ci_agrees_with_check_list() -> None:
     assert problems(CI.read_text(), load_checks(CHECK_LIST), CI_ONLY_STEPS) == []
+
+
+def check_names() -> list[str]:
+    return [c.name for c in load_checks(CHECK_LIST).checks]
+
+
+def test_frontend_install_precedes_frontend_checks() -> None:
+    checks = load_checks(CHECK_LIST).checks
+    installs = [
+        i for i, c in enumerate(checks) if c.command == "npm ci" and c.cwd == "dashboard/frontend"
+    ]
+    assert installs, "no `npm ci` check in dashboard/frontend"
+    frontend = [i for i, c in enumerate(checks) if c.name.startswith("frontend-")]
+    assert frontend
+    late = [checks[i].name for i in frontend if i < installs[0] and i != installs[0]]
+    assert not late, f"frontend checks before the install: {late}"
+
+
+def test_test_orchestra_runs_after_frontend_build() -> None:
+    names = check_names()
+    assert "frontend-install" in names, "frontend-install check is missing"
+    assert names.index("frontend-install") < names.index("frontend-build")
+    assert names.index("frontend-build") < names.index("test-orchestra")
+
+
+def test_python_checks_run_through_uv() -> None:
+    bare = [
+        c.command
+        for c in load_checks(CHECK_LIST).checks
+        if c.command.startswith(("python3 ", "python "))
+    ]
+    assert not bare, f"commands bypass uv: {bare}"

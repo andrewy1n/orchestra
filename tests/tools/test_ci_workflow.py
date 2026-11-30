@@ -272,7 +272,7 @@ def test_r8_every_job_runs_python_3_10():
 
 
 def test_r9_checks_runs_reviewer_generation_check():
-    assert any("python3 -m installer.agents --check" in line for line in run_lines("checks"))
+    assert any("uv run python -m installer.agents --check" in line for line in run_lines("checks"))
 
 
 def test_r10_checks_runs_plugin_name_check():
@@ -470,7 +470,7 @@ def test_wheel_smoke_r3_wheel_steps_do_not_continue_on_error():
 
 
 def test_wheel_smoke_r4_wheel_job_runs_script():
-    assert "python3 scripts/wheel_smoke.py" in run_lines("wheel")
+    assert "uv run python scripts/wheel_smoke.py" in run_lines("wheel")
 
 
 WEB_DIR = "dashboard/frontend"
