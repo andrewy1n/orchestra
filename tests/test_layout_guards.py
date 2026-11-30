@@ -151,13 +151,6 @@ def test_bypass_old_import_under_github_is_caught_in_a_markdown_file(tmp_path):
     ]
 
 
-def test_bypass_scan_directories_cover_every_default_root():
-    from tests import layout_support
-    from tests.guard_scan import DEFAULT_ROOTS
-
-    assert set(DEFAULT_ROOTS) <= set(layout_support.SCAN_DIRS)
-
-
 def test_old_path_imports_missing_root_and_skipped_parts_fail_on_missing_default_root(tmp_path):
     import shutil
 

@@ -61,3 +61,7 @@ def load_entries(path: Path) -> list[str]:
 def unmatched_entries(entries: Iterable[str], sites: Iterable[str]) -> list[str]:
     found = set(sites)
     return [entry for entry in entries if entry not in found]
+
+
+def stale_not_scanned(not_scanned: Iterable[str], tracked_folders: Iterable[str]) -> list[str]:
+    return unmatched_entries(not_scanned, tracked_folders)

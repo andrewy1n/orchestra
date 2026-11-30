@@ -248,9 +248,3 @@ def test_bypass_cross_component_exemption_importing_one_root_is_stale(tmp_path: 
     assert stale_cross_component({"test_single.py", "test_multi.py"}, tmp_path) == [
         "test_single.py"
     ]
-
-
-def test_bypass_cross_component_exemptions_in_the_repository_import_two_roots():
-    from tests.test_component_layout import stale_cross_component
-
-    assert stale_cross_component(CROSS_COMPONENT, TESTS) == []

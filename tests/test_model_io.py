@@ -29,7 +29,6 @@ DECLARATIONS = {
     "tuner/schemas": MODEL,
     "conductor": MODEL,
     "conductor/briefs": OPERATION,
-    "conductor/briefs/sections": MODEL,
     "conductor/cli": OPERATION,
     "conductor/landing": OPERATION,
     "conductor/phases": MODEL,
@@ -189,3 +188,16 @@ def test_io_violations_missing_root_and_skipped_parts_fail_on_missing_component(
     (tmp_path / "score").mkdir()
     with pytest.raises(GuardScanError):
         io_violations(tmp_path, {"score": MODEL, "composer": MODEL})
+
+
+def test_stale_not_scanned_or_declaration_missing_package_is_reported(tmp_path: Path):
+    _write(tmp_path, "score/ok.py", "x = 1\n")
+    result = io_violations(tmp_path, {"score": MODEL, "score/gone": MODEL})
+    assert "stale declaration: score/gone" in result
+
+
+def test_stale_not_scanned_or_declaration_matching_declarations_report_nothing(tmp_path: Path):
+    _write(tmp_path, "score/ok.py", "x = 1\n")
+    _write(tmp_path, "score/cli.py", "x = 1\n")
+    result = io_violations(tmp_path, {"score": MODEL, "score/cli.py": OPERATION})
+    assert result == []

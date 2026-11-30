@@ -131,3 +131,22 @@ def test_scan_python_missing_root_and_skipped_parts_raise_on_missing_root(tmp_pa
     (tmp_path / "pkg").mkdir()
     with pytest.raises(GuardScanError):
         list(scan_python(tmp_path, ("pkg", "absent")))
+
+
+def test_stale_not_scanned_or_declaration_every_key_is_a_tracked_top_level_folder():
+    from tests.guard_scan import NOT_SCANNED, stale_not_scanned
+
+    listing = subprocess.run(
+        ["git", "ls-files"], cwd=ROOT, check=True, capture_output=True, text=True
+    ).stdout.splitlines()
+    tracked = {line.split("/")[0] for line in listing if "/" in line}
+    assert stale_not_scanned(NOT_SCANNED, tracked) == []
+
+
+def test_stale_not_scanned_or_declaration_seeded_missing_folder_is_returned():
+    from tests.guard_scan import stale_not_scanned
+
+    result = stale_not_scanned(
+        {"examples": "sample", "gone_folder": "removed"}, {"examples", "orchestra"}
+    )
+    assert result == ["gone_folder"]

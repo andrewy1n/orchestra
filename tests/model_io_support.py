@@ -3,7 +3,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from tests.guard_scan import scan_python
+from tests.guard_scan import scan_python, unmatched_entries
 
 PACKAGE = Path(__file__).resolve().parents[1] / "orchestra"
 COMPONENTS = ("score", "composer", "tuner", "conductor")
@@ -138,10 +138,13 @@ def _violations(tree: ast.AST) -> list[tuple[int, str]]:
 def io_violations(root: Path, declarations: dict[str, str]) -> list[str]:
     folders = sorted({key.split("/")[0] for key in declarations})
     found = []
+    sites: set[str] = set()
     for rel, tree in scan_python(root, folders):
         package = rel.parent.as_posix()
+        sites.update((rel.as_posix(), package))
         kind = declarations.get(rel.as_posix(), declarations.get(package))
         if kind is None or kind == OPERATION:
             continue
         found.extend(f"{rel.as_posix()}:{line}: {what}" for line, what in _violations(tree))
+    found.extend(f"stale declaration: {key}" for key in unmatched_entries(declarations, sites))
     return found
