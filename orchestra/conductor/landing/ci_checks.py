@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeGuard
@@ -66,3 +69,35 @@ def load_checks(path: Path) -> CheckList:
         seen.add(name)
         checks.append(Check(name=name, command=command.strip(), cwd=cwd.strip()))
     return CheckList(python=python, checks=tuple(checks))
+
+
+CheckRunner = Callable[..., "subprocess.CompletedProcess[str]"]
+
+
+def _shell_runner(
+    command: str, *, cwd: Path, env: Mapping[str, str]
+) -> subprocess.CompletedProcess[str]:
+    sys.stdout.flush()
+    sys.stderr.flush()
+    return subprocess.run(
+        command,
+        shell=True,
+        cwd=cwd,
+        env=dict(env),
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+        text=True,
+        check=False,
+    )
+
+
+def run_checks(root: Path, checks: CheckList, *, runner: CheckRunner | None = None) -> list[str]:
+    run = runner if runner is not None else _shell_runner
+    env = {**os.environ, "UV_PYTHON": checks.python}
+    print(f"ci python {checks.python}", flush=True)
+    failures: list[str] = []
+    for check in checks.checks:
+        cwd = root / check.cwd if check.cwd else root
+        if run(check.command, cwd=cwd, env=env).returncode != 0:
+            failures.append(check.name)
+    return failures

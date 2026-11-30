@@ -60,6 +60,7 @@ class ProjectConfig:
     merge_policy: str
     verify_config: Mapping[str, JsonObject]
     land_config: JsonObject
+    land_checks: str
     replay_technique: str
     small_wave_budget_minutes: int
     merge_evidence_adapter: str | None = None
@@ -133,6 +134,7 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         merge_policy=_parse_merge_policy(land_value),
         verify_config=_parse_verify_config(verify),
         land_config=_parse_land_config(land_value),
+        land_checks=_parse_land_checks(land_value),
         replay_technique=_parse_replay_technique(verify.get("replay")),
         small_wave_budget_minutes=small_wave_budget_minutes,
         merge_evidence_adapter=evidence_adapter,
@@ -206,6 +208,15 @@ def _parse_land_config(value: object) -> JsonObject:
     raw = _table(value, "land")
     config = raw.get("config", {})
     return _json_object(config, "land.config")
+
+
+def _parse_land_checks(value: object) -> str:
+    if value is None:
+        return ""
+    checks = _table(value, "land").get("checks", "")
+    if not isinstance(checks, str):
+        raise ProjectConfigError("land.checks must be a path")
+    return checks.strip()
 
 
 def _json_object(value: object, label: str) -> JsonObject:
