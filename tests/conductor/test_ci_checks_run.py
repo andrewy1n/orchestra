@@ -2,12 +2,19 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
 
-from orchestra.conductor.landing.ci_checks import Check, CheckList, run_checks
+from orchestra.conductor.landing.ci_checks import (
+    Check,
+    CheckList,
+    CheckListError,
+    load_checks,
+    run_checks,
+)
 
 PYTHON = "3.10"
 
@@ -128,3 +135,45 @@ def test_run_checks_ci_python_minor_reaches_the_command_environment(
     run_checks(tmp_path, _checks(Check("env", 'echo "uv=$UV_PYTHON"')))
 
     assert "uv=3.10" in capfd.readouterr().out.splitlines()
+
+
+def test_timeout_fails_naming_the_check(tmp_path: Path, capfd: pytest.CaptureFixture[str]) -> None:
+    checks = _checks(
+        Check("slow-check", "sleep 5", timeout=1),
+        Check("after", "echo after-ran"),
+    )
+
+    failures = run_checks(tmp_path, checks)
+
+    captured = capfd.readouterr()
+    output = captured.out + captured.err
+    assert failures == ["slow-check"]
+    assert "slow-check" in output
+    assert "1" in output
+    assert "timed out" in output.lower() or "timeout" in output.lower()
+    assert "after-ran" in output
+
+
+@pytest.mark.parametrize("value", ["0", "-5", '"10"', "1.5", "true"])
+def test_timeout_must_be_a_positive_integer_in_the_list(tmp_path: Path, value: str) -> None:
+    path = tmp_path / "ci-checks.toml"
+    path.write_text(
+        f'python = "3.10"\n[[check]]\nname = "a"\ncommand = "true"\ntimeout = {value}\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(CheckListError, match="timeout"):
+        load_checks(path)
+
+
+def test_missing_toml_parser_names_the_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "ci-checks.toml"
+    path.write_text('python = "3.10"\n', encoding="utf-8")
+    monkeypatch.setattr(sys, "version_info", (3, 10, 0, "final", 0))
+    monkeypatch.setitem(sys.modules, "tomli", None)
+    monkeypatch.setitem(sys.modules, "tomllib", None)
+
+    with pytest.raises(CheckListError, match="tomli"):
+        load_checks(path)
