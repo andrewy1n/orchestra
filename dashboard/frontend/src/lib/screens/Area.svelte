@@ -8,7 +8,18 @@
   import EffortRow from "./EffortRow.svelte";
 
   const area = $derived(areas.current);
-  const open = $derived(area?.ideas.filter((idea) => idea.status === "open") ?? []);
+  let kindFilter = $state("");
+  let labelFilter = $state("");
+  const openIdeas = $derived(area?.ideas.filter((idea) => idea.status === "open") ?? []);
+  const kinds = $derived([...new Set(openIdeas.map((idea) => idea.kind).filter(Boolean))].sort());
+  const labels = $derived([...new Set(openIdeas.flatMap((idea) => idea.labels))].sort());
+  const open = $derived(
+    openIdeas.filter(
+      (idea) =>
+        (!kindFilter || idea.kind === kindFilter) &&
+        (!labelFilter || idea.labels.includes(labelFilter)),
+    ),
+  );
   const started = $derived(area ? startedIdeas(area) : []);
   const efforts = $derived(
     (polling.snapshot?.efforts ?? []).filter((view) => view.area === area?.subject),
@@ -75,12 +86,25 @@
     {/if}
 
     <h2 class="ptitle">Ideas <span class="count">{open.length}</span></h2>
+    {#if kinds.length > 0 || labels.length > 0}
+      <div class="idea-filters" data-idea-filters>
+        <select aria-label="Filter by kind" data-filter-kind bind:value={kindFilter}>
+          <option value="">All kinds</option>
+          {#each kinds as kind (kind)}<option value={kind}>{kind}</option>{/each}
+        </select>
+        <select aria-label="Filter by label" data-filter-label bind:value={labelFilter}>
+          <option value="">All labels</option>
+          {#each labels as label (label)}<option value={label}>{label}</option>{/each}
+        </select>
+      </div>
+    {/if}
     {#if open.length === 0}
       <p class="empty-note">No open ideas.</p>
     {:else}
       <div class="area-ideas" data-area-open>
         {#each open as idea (idea.subject)}
           <div class="lrow" data-idea={idea.subject}>
+            {#if idea.kind}<span class="kind-badge" data-idea-kind>{idea.kind}</span>{/if}
             <span class="text">{idea.text || idea.subject}</span>
             <span class="meta">{idea.subject}</span>
           </div>

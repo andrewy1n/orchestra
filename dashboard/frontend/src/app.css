@@ -488,6 +488,22 @@ body {
 	font-variant-numeric: tabular-nums;
 }
 
+.kind-badge {
+	padding: 0 6px;
+	border: 1px solid var(--border);
+	border-radius: 4px;
+	font-size: var(--text-xs);
+	color: var(--text-muted);
+}
+
+.area-card-kinds,
+.idea-filters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	align-items: center;
+}
+
 .journal-list {
 	display: flex;
 	flex-direction: column;

@@ -58,6 +58,8 @@ const billing = {
 			area: "billing",
 			effort: "dashboard",
 			phase: "areas-and-ideas",
+			kind: "deliver",
+			labels: [],
 		},
 		{
 			subject: "refund-flow",
@@ -66,6 +68,8 @@ const billing = {
 			area: "billing",
 			effort: "",
 			phase: "",
+			kind: "deliver",
+			labels: [],
 		},
 		{
 			subject: "moved-effort",
@@ -74,6 +78,8 @@ const billing = {
 			area: "billing",
 			effort: "web",
 			phase: "",
+			kind: "deliver",
+			labels: [],
 		},
 		{
 			subject: "invoice-pdf",
@@ -82,9 +88,64 @@ const billing = {
 			area: "billing",
 			effort: "",
 			phase: "",
+			kind: "deliver",
+			labels: [],
 		},
 	],
 };
+
+const tagged = {
+	subject: "tagged",
+	title: "Tagged",
+	scope: "Kinds and labels.",
+	open_count: 3,
+	ideas: [
+		{
+			subject: "fix-crash",
+			text: "Fix crash",
+			status: "open",
+			area: "tagged",
+			effort: "",
+			phase: "",
+			kind: "repair",
+			labels: ["docs", "performance"],
+		},
+		{
+			subject: "new-export",
+			text: "New export",
+			status: "open",
+			area: "tagged",
+			effort: "",
+			phase: "",
+			kind: "deliver",
+			labels: ["performance"],
+		},
+		{
+			subject: "no-kind",
+			text: "No kind",
+			status: "open",
+			area: "tagged",
+			effort: "",
+			phase: "",
+			kind: "",
+			labels: [],
+		},
+	],
+};
+
+function visibleIdeas(): string[] {
+	return [...document.querySelectorAll("[data-area-open] [data-idea]")].map(
+		(node) => node.getAttribute("data-idea") ?? "",
+	);
+}
+
+function choose(selector: string, value: string) {
+	const select = document.querySelector<HTMLSelectElement>(selector);
+	expect(select).not.toBeNull();
+	select!.value = value;
+	select!.dispatchEvent(new Event("change", { bubbles: true }));
+	flushSync();
+}
 
 function json(body: unknown): Response {
 	return new Response(JSON.stringify(body), {
@@ -162,5 +223,31 @@ describe("areas", () => {
 		expect(document.querySelector("[data-area-screen]")?.textContent).toContain(
 			"Invoices and",
 		);
+	});
+
+	it("R18 each open idea shows its kind as a badge", async () => {
+		await mountApp([tagged], areaHref("tagged"));
+		const badge = (subject: string) =>
+			document.querySelector(`[data-idea="${subject}"] [data-idea-kind]`);
+		expect(badge("fix-crash")?.textContent?.trim()).toBe("repair");
+		expect(badge("new-export")?.textContent?.trim()).toBe("deliver");
+		expect(badge("no-kind")).toBeNull();
+	});
+
+	it("R19 the kind filter narrows the ideas to one kind", async () => {
+		await mountApp([tagged], areaHref("tagged"));
+		expect(visibleIdeas()).toEqual(["fix-crash", "new-export", "no-kind"]);
+		choose("[data-filter-kind]", "repair");
+		expect(visibleIdeas()).toEqual(["fix-crash"]);
+		choose("[data-filter-kind]", "");
+		expect(visibleIdeas()).toHaveLength(3);
+	});
+
+	it("R19 the label filter narrows the ideas to one label and combines with kind", async () => {
+		await mountApp([tagged], areaHref("tagged"));
+		choose("[data-filter-label]", "performance");
+		expect(visibleIdeas()).toEqual(["fix-crash", "new-export"]);
+		choose("[data-filter-kind]", "deliver");
+		expect(visibleIdeas()).toEqual(["new-export"]);
 	});
 });

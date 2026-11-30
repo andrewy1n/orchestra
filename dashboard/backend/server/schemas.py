@@ -128,6 +128,8 @@ class AreaIdea(Model):
     area: str
     effort: str
     phase: str
+    kind: str
+    labels: list[str]
 
 
 class AreaView(Model):

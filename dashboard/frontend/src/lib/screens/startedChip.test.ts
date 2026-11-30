@@ -49,7 +49,16 @@ const snapshot = {
 } as Snapshot;
 
 function idea(subject: string, text: string, status: string, effort: string) {
-	return { subject, text, status, area: "billing", effort, phase: "" };
+	return {
+		subject,
+		text,
+		status,
+		area: "billing",
+		effort,
+		phase: "",
+		kind: "deliver",
+		labels: [],
+	};
 }
 
 const billing = {
