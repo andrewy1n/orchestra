@@ -155,7 +155,7 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "store recover-evidence": ("--apply", "--cwd"),
     "store run": ("--cwd",),
     "store ensure": ("--cwd", "--json"),
-    "idea": ("--area", "--body-file", "--effort", "--source"),
+    "idea": ("--area", "--body-file", "--effort", "--kind", "--label", "--source"),
     "place": (),
     "verify plugins": ("--cwd", "--key", "--review-output", "--revision", "--stage", "--test"),
 }

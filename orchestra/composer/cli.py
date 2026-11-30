@@ -22,8 +22,15 @@ def _configure_idea(idea: argparse.ArgumentParser) -> None:
     idea.add_argument(
         "--kind",
         choices=("deliver", "repair", "evaluate"),
-        default="deliver",
+        required=True,
         help="Kind of work the idea asks for",
+    )
+    idea.add_argument(
+        "--label",
+        action="append",
+        choices=("performance", "flake", "refactor", "tooling", "security", "docs"),
+        default=[],
+        help="Idea label; repeat for several",
     )
     idea.add_argument(
         "--body-file",
@@ -53,6 +60,7 @@ def _idea(args: argparse.Namespace) -> int:
             effort=args.effort,
             source=args.source,
             kind=args.kind,
+            labels=args.label,
             body=extra_body,
         )
     except (IdeaError, StoreBindingError, StoreError) as exc:
