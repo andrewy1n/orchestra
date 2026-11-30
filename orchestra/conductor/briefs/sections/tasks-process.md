@@ -37,6 +37,9 @@ orchestra analyze {phase} --stage plan
    Refuse plan review if this command exits 1. Fix each finding. Follow the phase
    autonomy and plan review gate. Do not start execution here.
 
+When the phase comes from a promoted idea that has a `kind`, use that kind as
+the default work-item `kind`. The effort `kind` is not changed.
+
 For `next: plan`, add only tasks that cover the missing requirements. Review
 the delta through the plan review gate.
 
