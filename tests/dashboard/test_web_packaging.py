@@ -24,7 +24,7 @@ CI = ROOT / ".github" / "workflows" / "ci.yml"
 SMOKE = ROOT / "scripts" / "wheel_smoke.py"
 FRONTEND = ROOT / "dashboard" / "frontend"
 FRONTEND_REL = "dashboard/frontend"
-SMOKE_LINE = "python3 scripts/wheel_smoke.py"
+SMOKE_LINE = "uv run python scripts/wheel_smoke.py"
 EXCLUDED_PARTS = {".git", "node_modules", ".venv", "dist", "__pycache__", ".worktrees", ".canon"}
 INDEX_MARKER = "web-packaging-marker-7f3a"
 
