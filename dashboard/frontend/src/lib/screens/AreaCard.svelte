@@ -6,6 +6,11 @@
 
   let { area, efforts }: { area: AreaView; efforts: EffortView[] } = $props();
   const rollup = $derived(areaRollup(efforts, area));
+  const kinds = $derived([
+    ...new Set(
+      area.ideas.filter((idea) => idea.status === "open" && idea.kind).map((idea) => idea.kind),
+    ),
+  ]);
 </script>
 
 <a class="area-card" data-area-card={area.subject} href={areaHref(area.subject)}>
@@ -19,4 +24,9 @@
       >{rollup.openIdeas} open {rollup.openIdeas === 1 ? "idea" : "ideas"}</span
     >
   </p>
+  {#if kinds.length > 0}
+    <p class="area-card-kinds" data-card-kinds>
+      {#each kinds as kind (kind)}<span class="kind-badge" data-card-kind={kind}>{kind}</span>{/each}
+    </p>
+  {/if}
 </a>

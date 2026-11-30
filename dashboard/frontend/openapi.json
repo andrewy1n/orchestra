@@ -391,6 +391,17 @@
             "title": "Effort",
             "type": "string"
           },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
           "phase": {
             "title": "Phase",
             "type": "string"
@@ -414,7 +425,9 @@
           "status",
           "area",
           "effort",
-          "phase"
+          "phase",
+          "kind",
+          "labels"
         ],
         "title": "AreaIdea",
         "type": "object"

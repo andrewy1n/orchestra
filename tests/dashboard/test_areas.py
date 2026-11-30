@@ -72,7 +72,7 @@ def _idea(cli, subject: str, status: str = "open", text: str | None = None, **re
         cli,
         "composer:idea",
         subject,
-        {"status": status, **refs},
+        {"status": status, "kind": "deliver", **refs},
         f"{text or 'text of ' + subject}\n",
     )
 
@@ -165,6 +165,23 @@ def test_r5_each_idea_carries_its_area_and_its_effort(store, cli):
     assert "phase" in linked
     assert ideas["area-only"]["area"] == "billing"
     assert not ideas["area-only"]["effort"]
+
+
+def test_r18_each_idea_carries_its_kind_and_labels(store, cli):
+    _area(cli, "billing", "Billing", "Invoices.")
+    _create(
+        cli,
+        "composer:idea",
+        "tagged",
+        {"status": "open", "area": "billing", "kind": "repair", "labels": ["docs", "tooling"]},
+        "Tagged idea\n",
+    )
+    _idea(cli, "plain", area="billing")
+    ideas = _by_subject(_areas(store)[0]["ideas"])
+    assert ideas["tagged"]["kind"] == "repair"
+    assert ideas["tagged"]["labels"] == ["docs", "tooling"]
+    assert ideas["plain"]["kind"] == "deliver"
+    assert ideas["plain"]["labels"] == []
 
 
 def test_r11_a_store_without_areas_returns_an_empty_list(store, cli):

@@ -87,6 +87,8 @@ const billing = {
 			area: "billing",
 			effort: "",
 			phase: "",
+			kind: "deliver",
+			labels: [],
 		},
 		{
 			subject: "moved-idea",
@@ -95,6 +97,8 @@ const billing = {
 			area: "billing",
 			effort: "invoices",
 			phase: "",
+			kind: "deliver",
+			labels: [],
 		},
 	],
 };
