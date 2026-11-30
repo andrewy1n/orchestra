@@ -14,6 +14,7 @@ gate = "advisory"
 [land]
 adapter = "github-pr"
 merge = "human"
+checks = "ci-checks.toml"
 
 [merge_evidence]
 adapter = "github-actions"
