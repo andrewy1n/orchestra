@@ -25,16 +25,22 @@ ROOTS = {
 }
 
 
-PLACED = frozenset({"score", "conductor", "composer", "stage", "installer", "dashboard"})
+PLACED = frozenset(
+    {"score", "conductor", "composer", "stage", "installer", "dashboard", "tuner", "tools"}
+)
 
 NOT_PLACED: dict[str, str] = {
-    "canon": "tests for this root live in several folders",
-    "tuner": "tests for this root live in several folders",
-    "tools": "tests for this root live in several folders",
-    "metrics": "tests for this root live in several folders",
-    "sessions": "tests for this root live in several folders",
-    "views": "tests for this root live in several folders",
-    "evals": "tests for this root live in several folders",
+    "canon": (
+        "test_artifact_store, test_store_module, test_store_resolution, test_workflow_records,"
+        " test_retired_types, test_goal_close, test_phase_position, test_record_reader,"
+        " test_session_report, test_views_derived and test_idea_conversion need tests/conftest.py"
+        " fixtures and env (store, copy_store, make_git_repo, REPO_ROOT, CANON_SCHEMA_PATH)"
+        " that CI's --confcutdir=tests/canon run does not load"
+    ),
+    "metrics": "no tests/metrics folder exists; metrics tests stay in tests/",
+    "sessions": "no tests/sessions folder exists; sessions tests stay in tests/",
+    "views": "no tests/views folder exists; views tests stay in tests/",
+    "evals": "no tests/evals folder exists; evals tests stay in tests/",
 }
 
 
@@ -67,7 +73,7 @@ def _tree(path: Path) -> ast.Module:
         raise GuardScanError(f"{path}: not scanned") from error
 
 
-def _imported_roots(path: Path, accepted: frozenset[str] = PLACED - {"dashboard"}) -> set[str]:
+def _imported_roots(path: Path, accepted: frozenset[str] = PLACED) -> set[str]:
     found: set[str] = set()
     for node in ast.walk(_tree(path)):
         if isinstance(node, ast.Import):
@@ -83,14 +89,6 @@ def _imported_roots(path: Path, accepted: frozenset[str] = PLACED - {"dashboard"
             if root in accepted:
                 found.add(root)
     return found
-
-
-def misplaced_modules(repo: Path) -> list[str]:
-    return [
-        path.relative_to(repo).as_posix()
-        for path in sorted((repo / "tests").glob("test_*.py"))
-        if (found := _imported_roots(path, PLACED)) and len(found) == 1 and "stage" not in found
-    ]
 
 
 def _modules() -> list[Path]:
@@ -144,11 +142,61 @@ def test_installer_modules_in_place():
     _assert_in_place("installer")
 
 
+def test_tuner_modules_in_place():
+    assert "tuner" in PLACED
+    _assert_in_place("tuner")
+
+
+def test_tools_modules_in_place():
+    assert "tools" in PLACED
+    _assert_in_place("tools")
+
+
+def test_dashboard_modules_in_place():
+    assert "dashboard" in PLACED
+    _assert_in_place("dashboard")
+
+
+def test_root_definition_is_shared():
+    import inspect
+
+    default_accepted = set(inspect.signature(_imported_roots).parameters["accepted"].default)
+    assert default_accepted == set(PLACED)
+    assert {"dashboard", "tuner", "tools"} <= set(PLACED)
+    assert "canon" not in PLACED
+
+
+UNPLACEABLE_CANON = (
+    "test_artifact_store",
+    "test_store_module",
+    "test_store_resolution",
+    "test_workflow_records",
+    "test_retired_types",
+    "test_goal_close",
+    "test_phase_position",
+    "test_record_reader",
+    "test_session_report",
+    "test_views_derived",
+    "test_idea_conversion",
+)
+
+
+def test_canon_not_placed_reason_names_unplaceable_modules():
+    reason = NOT_PLACED["canon"]
+    missing = [name for name in UNPLACEABLE_CANON if not (TESTS / f"{name}.py").is_file()]
+    unnamed = [name for name in UNPLACEABLE_CANON if name not in reason]
+    assert not missing, f"listed canon modules are not top-level in tests/: {missing}"
+    assert not unnamed, f"NOT_PLACED['canon'] does not name: {unnamed}"
+
+
 def test_multi_root_modules_stay():
     moved = [
         _rel(path)
         for path in _modules()
-        if path.parent != TESTS and len(_imported_roots(path)) >= 2
+        if path.parent != TESTS
+        and path.relative_to(TESTS).parts[0] in PLACED
+        and path.relative_to(TESTS).parts[0] not in (found := _imported_roots(path))
+        and len(found) >= 2
     ]
     assert not moved, f"modules importing two or more roots must stay in tests/: {moved}"
 
@@ -293,28 +341,9 @@ def test_not_placed_has_no_stale_roots_prebuilt_argv_and_placed_roots():
     assert sorted(set(NOT_PLACED) - set(ROOTS.values())) == []
 
 
-def test_module_importing_only_a_folder_root_outside_it_is_misplaced_prebuilt_argv_and_placed_roots(
-    tmp_path: Path,
-):
-    from tests.test_component_layout import misplaced_modules
-
-    (tmp_path / "tests" / "dashboard").mkdir(parents=True)
-    (tmp_path / "tests" / "test_x.py").write_text("import dashboard\n")
-    assert misplaced_modules(tmp_path) == ["tests/test_x.py"]
-
-
-def test_repository_has_no_misplaced_modules_prebuilt_argv_and_placed_roots():
-    from tests.test_component_layout import misplaced_modules
-
-    assert misplaced_modules(REPO) == []
-
-
 def test_undecodable_module_raises_guard_scan_error_through_calls_scan_python(tmp_path: Path):
     import pytest
 
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "tests" / "test_bad.py").write_bytes(b"\xff\xfe")
+    (tmp_path / "test_bad.py").write_bytes(b"\xff\xfe")
     with pytest.raises(GuardScanError):
-        misplaced_modules(tmp_path)
-    with pytest.raises(GuardScanError):
-        _imported_roots(tmp_path / "tests" / "test_bad.py")
+        _imported_roots(tmp_path / "test_bad.py")

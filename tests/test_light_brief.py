@@ -6,9 +6,9 @@ import sys
 from pathlib import Path
 
 from canon_support import REPO, create, make_project
-from test_brief_quotes import _orientation, _record, _work_item
 
 from orchestra.views import render as views
+from tests.canon.test_brief_quotes import _orientation, _record, _work_item
 
 LIGHT_BODY = "## Requirements\n\nR1: Light wording of the first requirement.\nR2: Second.\n"
 

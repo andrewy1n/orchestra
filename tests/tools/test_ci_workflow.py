@@ -6,7 +6,7 @@ import pytest
 
 from orchestra.tools import CliTool
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 CI = WORKFLOWS / "ci.yml"
 TEST_JOBS = ("test-canon", "test-tuner", "test-orchestra")

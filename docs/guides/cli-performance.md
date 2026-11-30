@@ -87,7 +87,7 @@ This suite changes no production behavior and adds no blocking CI timing gate.
 Run the regression checks:
 
 ```sh
-uv run pytest -q tests/test_cli_performance.py
+uv run pytest -q tests/tools/test_cli_performance.py
 ```
 
 Tests cover fixture validity, command output, report comparison, store isolation,
