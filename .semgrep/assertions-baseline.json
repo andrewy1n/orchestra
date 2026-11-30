@@ -1,24 +1,9 @@
 {
   "tests/canon/test_db_backend_contract.py::semgrep.assertions.orchestra.loose-raises-tuple": 1,
-  "tests/conductor/test_check.py::semgrep.assertions.orchestra.elapsed-time-assertion": 3,
-  "tests/conductor/test_execution_cost_landing.py::semgrep.assertions.orchestra.elapsed-time-assertion": 5,
-  "tests/conductor/test_execution_cost_reuse.py::semgrep.assertions.orchestra.elapsed-time-assertion": 2,
-  "tests/conductor/test_execution_cost_review_fixes.py::semgrep.assertions.orchestra.elapsed-time-assertion": 2,
   "tests/conductor/test_node_id_spaces.py::semgrep.assertions.orchestra.elapsed-time-assertion": 1,
-  "tests/conductor/test_suite_process_runner.py::semgrep.assertions.orchestra.elapsed-time-assertion": 1,
-  "tests/conductor/test_tiered_verification.py::semgrep.assertions.orchestra.elapsed-time-assertion": 1,
   "tests/conductor/test_wave_runner_strict_item.py::semgrep.assertions.orchestra.loose-exit-code": 1,
-  "tests/dashboard/test_dashboard_executor_predictions.py::semgrep.assertions.orchestra.elapsed-time-assertion": 1,
-  "tests/dashboard/test_dashboard_model.py::semgrep.assertions.orchestra.elapsed-time-assertion": 2,
   "tests/integration/test_close_decision_cli.py::semgrep.assertions.orchestra.loose-exit-code": 1,
-  "tests/integration/test_execution_cost_cli.py::semgrep.assertions.orchestra.elapsed-time-assertion": 3,
   "tests/integration/test_metrics_cli.py::semgrep.assertions.orchestra.loose-exit-code": 1,
   "tests/integration/test_requirement_status_agreement.py::semgrep.assertions.orchestra.loose-exit-code": 1,
-  "tests/interfaces/test_workspace_semantics.py::semgrep.assertions.orchestra.loose-raises-tuple": 5,
-  "tests/test_assertion_rules.py::semgrep.assertions.orchestra.elapsed-time-assertion": 2,
-  "tests/test_ci_workflow.py::semgrep.assertions.orchestra.elapsed-time-assertion": 1,
-  "tests/test_metrics_compare.py::semgrep.assertions.orchestra.elapsed-time-assertion": 2,
-  "tests/test_metrics_phases.py::semgrep.assertions.orchestra.elapsed-time-assertion": 6,
-  "tests/test_retry_loop.py::semgrep.assertions.orchestra.elapsed-time-assertion": 1,
-  "tests/test_session_fields.py::semgrep.assertions.orchestra.elapsed-time-assertion": 1
+  "tests/interfaces/test_workspace_semantics.py::semgrep.assertions.orchestra.loose-raises-tuple": 5
 }

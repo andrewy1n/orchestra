@@ -52,7 +52,7 @@ def getsource_cases(mod: object) -> None:
     assert inspect.signature(mod).parameters
 
 
-def elapsed_cases() -> None:
+def elapsed_cases(row: object, result: object, report: dict) -> None:
     start = time.perf_counter()
     elapsed = time.perf_counter() - start
     # ruleid: orchestra.elapsed-time-assertion
@@ -61,9 +61,21 @@ def elapsed_cases() -> None:
     assert time.monotonic() - start < 1
     # ruleid: orchestra.elapsed-time-assertion
     assert time.time() - start <= 2
-    duration = 3
+    duration = time.monotonic() - start
     # ruleid: orchestra.elapsed-time-assertion
     assert duration < 5
+    # ruleid: orchestra.elapsed-time-assertion
+    assert 5 > duration  # noqa: SIM300
+    # ruleid: orchestra.elapsed-time-assertion
+    assert 1 > time.perf_counter() - start  # noqa: SIM300
+    # ok: orchestra.elapsed-time-assertion
+    assert row.elapsed_seconds == 6 * 3600
+    # ok: orchestra.elapsed-time-assertion
+    assert result.duration_ms == 5
+    # ok: orchestra.elapsed-time-assertion
+    assert report["duration"] == 3
+    # ok: orchestra.elapsed-time-assertion
+    assert time.perf_counter() - start == 0
     # ok: orchestra.elapsed-time-assertion
     total = 1 + 1
     # ok: orchestra.elapsed-time-assertion

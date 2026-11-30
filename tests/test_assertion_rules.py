@@ -67,3 +67,29 @@ def test_elapsed_time_assertion_fires_on_clock_difference(clock: str, tmp_path: 
 def test_elapsed_time_assertion_does_not_fire_without_timing(tmp_path: Path) -> None:
     clean = "def test_x() -> None:\n    total = 1 + 1\n    assert total == 2\n"
     assert not fires("orchestra.elapsed-time-assertion", clean, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "assertion",
+    [
+        "assert row.elapsed_seconds == 6 * 3600",
+        "assert result.duration_ms == 5",
+        'assert report["duration"] == 3',
+    ],
+)
+def test_elapsed_time_field_checks_do_not_fire(assertion: str, tmp_path: Path) -> None:
+    clean = f"def test_x(row, result, report) -> None:\n    {assertion}\n"
+    assert not fires("orchestra.elapsed-time-assertion", clean, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    start = time.perf_counter()\n    assert time.perf_counter() - start < 0.5\n",
+        "    start = time.monotonic()\n    elapsed = time.monotonic() - start\n    assert elapsed < 0.5\n",
+        "    t0 = time.time()\n    assert time.time() - t0 <= 1\n",
+    ],
+)
+def test_elapsed_time_clock_difference_still_fires(body: str, tmp_path: Path) -> None:
+    seeded = f"import time\n\n\ndef test_x() -> None:\n{body}"
+    assert fires("orchestra.elapsed-time-assertion", seeded, tmp_path)
