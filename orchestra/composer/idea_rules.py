@@ -10,7 +10,7 @@ from orchestra.composer.records import IDEA
 def idea_rules(
     record: Record | JsonObject, resolve_subject: Callable[[str, str], Record | None]
 ) -> Sequence[str]:
-    if record.get("record_type") != IDEA:
+    if record.get("record_type") != IDEA or record.get("lifecycle_state") == "superseded":
         return []
     payload = record_payload(record)
     kind = payload.get("kind")

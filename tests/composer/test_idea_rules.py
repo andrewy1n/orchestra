@@ -182,3 +182,13 @@ def test_raising_rule_plugin_is_a_validation_error(store: Path, tmp_path: Path) 
     assert validated.returncode != 0, _output(validated)
     assert "test.boom" in _output(validated)
     assert "Traceback" not in _output(validated)
+
+
+def test_superseded_open_idea_without_kind_passes(
+    store: Path, idea_rules_env: dict[str, str]
+) -> None:
+    schemas = open_store(store).schemas()
+    history = _stored_idea("old-version", {"status": "open"}, "superseded")
+    assert validate_store(schemas, [history]) == []
+    current = _stored_idea("current-version", {"status": "open"})
+    assert any("needs a kind" in error for error in validate_store(schemas, [current]))
