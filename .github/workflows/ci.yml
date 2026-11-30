@@ -81,6 +81,14 @@ jobs:
         env:
           SEMGREP_SEND_METRICS: "off"
         run: semgrep scan --metrics=off --disable-version-check --strict --test --config .semgrep/vendor .semgrep/tests/vendor
+      - name: Test assertion rules
+        env:
+          SEMGREP_SEND_METRICS: "off"
+        run: semgrep scan --metrics=off --disable-version-check --strict --test --config .semgrep/assertions .semgrep/tests/assertions
+      - name: Check assertion baseline
+        env:
+          SEMGREP_SEND_METRICS: "off"
+        run: python3 scripts/check_semgrep_baseline.py
       - name: Scan blocking rules
         env:
           SEMGREP_SEND_METRICS: "off"

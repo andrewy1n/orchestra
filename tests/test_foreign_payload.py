@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.foreign_payload_support import (
+    COMPONENTS,
     foreign_reads,
     load_allowlist,
     owner_map,
@@ -72,3 +73,59 @@ def test_indirect_reads_are_not_followed():
 def test_missing_allowlist_raises(tmp_path: Path):
     with pytest.raises(FileNotFoundError):
         load_allowlist(tmp_path / "absent.txt")
+
+
+def _seed_package(tmp_path: Path, rel: str, source: str) -> Path:
+    package = tmp_path / "orchestra"
+    for component in COMPONENTS:
+        (package / component).mkdir(parents=True, exist_ok=True)
+    path = package / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source)
+    return package
+
+
+def test_bypass_missing_allowlist_raises_a_scan_error(tmp_path: Path):
+    from tests.guard_scan import GuardScanError
+
+    with pytest.raises(GuardScanError):
+        load_allowlist(tmp_path / "absent.txt")
+
+
+def test_bypass_stale_allowlist_entry_is_reported(tmp_path: Path):
+    from tests.foreign_payload_support import allowlist_problems
+
+    package = _seed_package(tmp_path, "tuner/ok.py", "def run(payload):\n    return 1\n")
+    allowlist = tmp_path / "allow.txt"
+    allowlist.write_text("orchestra.tuner.gone verify_command\n")
+    problems = allowlist_problems(package, {"verify_command": {"score"}}, allowlist)
+    assert any("orchestra.tuner.gone verify_command" in problem for problem in problems)
+
+
+def test_bypass_unlisted_foreign_read_is_reported(tmp_path: Path):
+    from tests.foreign_payload_support import allowlist_problems
+
+    package = _seed_package(
+        tmp_path, "tuner/leak.py", "def run(payload):\n    return payload['verify_command']\n"
+    )
+    allowlist = tmp_path / "allow.txt"
+    allowlist.write_text("")
+    problems = allowlist_problems(package, {"verify_command": {"score"}}, allowlist)
+    assert any("orchestra.tuner.leak verify_command" in problem for problem in problems)
+
+
+def test_bypass_unparsable_module_fails_the_package_scan(tmp_path: Path):
+    from tests.guard_scan import GuardScanError
+
+    package = _seed_package(tmp_path, "tuner/broken.py", "def (:\n")
+    with pytest.raises(GuardScanError):
+        scan_package(package, {"verify_command": {"score"}})
+
+
+def test_scan_package_fails_on_missing_component(tmp_path: Path):
+    from tests.guard_scan import GuardScanError
+
+    package = tmp_path / "orchestra"
+    (package / "tuner").mkdir(parents=True)
+    with pytest.raises(GuardScanError):
+        scan_package(package, {"verify_command": {"score"}})

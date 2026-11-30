@@ -10,7 +10,7 @@ from orchestra.canon.metadata import MetadataFiles
 from orchestra.canon.modules import PATH_ENV, discover
 from orchestra.tools import CliTool, ToolError
 
-_ROOT = Path(__file__).resolve().parents[1]
+_ROOT = Path(__file__).resolve().parents[2]
 _SCRIPT = _ROOT / "scripts" / "check_canon_schema_snapshots.py"
 _NAMESPACE = "composer"
 
