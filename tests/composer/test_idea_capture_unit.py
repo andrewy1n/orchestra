@@ -16,7 +16,7 @@ def _ideas(project):
 def test_capture_writes_an_open_idea_with_the_title_first_in_the_body(project):
     record = capture(project, "Add a Roadmap", body="More detail.")
     assert record["subject"] == "add-a-roadmap"
-    assert record["payload"] == {"status": "open"}
+    assert record["payload"] == {"status": "open", "kind": "deliver"}
     body = record.get("body")
     assert body is not None
     assert body.splitlines()[0] == "# Add a Roadmap"
@@ -33,7 +33,12 @@ def test_capture_refuses_a_duplicate_subject_and_writes_nothing_more(project):
 def test_capture_stores_area_and_source(project):
     create(project, "composer:area", "dash", {"title": "Dashboard"}, "## Scope\n\nx")
     record = capture(project, "Placed", area="dash", source="chat")
-    assert record["payload"] == {"status": "open", "area": "dash", "source": "chat"}
+    assert record["payload"] == {
+        "status": "open",
+        "kind": "deliver",
+        "area": "dash",
+        "source": "chat",
+    }
 
 
 def test_capture_wraps_an_unknown_area_in_idea_error_and_writes_nothing(project):

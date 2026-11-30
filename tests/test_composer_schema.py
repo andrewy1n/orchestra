@@ -231,7 +231,7 @@ def test_idea_status_only(tmp_path: Path):
         "--subject",
         "idea-1",
         "--payload",
-        json.dumps({"status": "open"}),
+        json.dumps({"status": "open", "kind": "deliver"}),
     )
     assert idea.returncode == 0, _output(idea)
 
@@ -247,7 +247,7 @@ def test_idea_bad_status(tmp_path: Path):
         "--subject",
         "idea-good-status",
         "--payload",
-        json.dumps({"status": "open"}),
+        json.dumps({"status": "open", "kind": "deliver"}),
     )
     assert valid.returncode == 0, _output(valid)
     invalid = _run_canon(
@@ -278,7 +278,7 @@ def test_idea_bad_area(tmp_path: Path):
         "--subject",
         "idea-area-good",
         "--payload",
-        json.dumps({"status": "open", "area": "area-a"}),
+        json.dumps({"status": "open", "kind": "deliver", "area": "area-a"}),
     )
     assert valid.returncode == 0, _output(valid)
     invalid = _run_canon(
@@ -290,7 +290,7 @@ def test_idea_bad_area(tmp_path: Path):
         "--subject",
         "idea-area-bad",
         "--payload",
-        json.dumps({"status": "open", "area": "area-missing"}),
+        json.dumps({"status": "open", "kind": "deliver", "area": "area-missing"}),
     )
     assert invalid.returncode != 0
     assert "area" in _output(invalid).lower()
@@ -309,7 +309,7 @@ def test_idea_bad_effort(tmp_path: Path):
         "--subject",
         "idea-effort-good",
         "--payload",
-        json.dumps({"status": "open", "effort": "effort-a"}),
+        json.dumps({"status": "open", "kind": "deliver", "effort": "effort-a"}),
     )
     assert valid.returncode == 0, _output(valid)
     invalid = _run_canon(
@@ -321,7 +321,7 @@ def test_idea_bad_effort(tmp_path: Path):
         "--subject",
         "idea-effort-bad",
         "--payload",
-        json.dumps({"status": "open", "effort": "effort-missing"}),
+        json.dumps({"status": "open", "kind": "deliver", "effort": "effort-missing"}),
     )
     assert invalid.returncode != 0
     assert "effort" in _output(invalid).lower()
@@ -342,7 +342,7 @@ def test_idea_bad_phase(tmp_path: Path):
         "--subject",
         "idea-phase-good",
         "--payload",
-        json.dumps({"status": "open", "phase": "phase-a"}),
+        json.dumps({"status": "open", "kind": "deliver", "phase": "phase-a"}),
     )
     assert valid.returncode == 0, _output(valid)
     invalid = _run_canon(
@@ -354,7 +354,7 @@ def test_idea_bad_phase(tmp_path: Path):
         "--subject",
         "idea-phase-bad",
         "--payload",
-        json.dumps({"status": "open", "phase": "phase-missing"}),
+        json.dumps({"status": "open", "kind": "deliver", "phase": "phase-missing"}),
     )
     assert invalid.returncode != 0
     assert "phase" in _output(invalid).lower()
@@ -371,7 +371,7 @@ def test_idea_supersede(tmp_path: Path):
         "--subject",
         "idea-supersede",
         "--payload",
-        json.dumps({"status": "open"}),
+        json.dumps({"status": "open", "kind": "deliver"}),
     )
     assert created.returncode == 0, _output(created)
     updated = _run_canon(
@@ -408,7 +408,7 @@ def test_init_with_composer_and_create(tmp_path: Path):
         "--subject",
         "idea-init",
         "--payload",
-        json.dumps({"status": "open", "area": "area-init"}),
+        json.dumps({"status": "open", "kind": "deliver", "area": "area-init"}),
     )
     assert idea.returncode == 0, _output(idea)
 

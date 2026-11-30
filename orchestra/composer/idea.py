@@ -33,6 +33,7 @@ def capture(
     area: str | None = None,
     effort: str | None = None,
     source: str | None = None,
+    kind: str = "deliver",
     body: str | None = None,
 ) -> Record:
     slug = slugify(title)
@@ -46,7 +47,7 @@ def capture(
     parts = [f"# {title}"]
     if body:
         parts.extend(["", body])
-    payload: JsonObject = {"status": "open"}
+    payload: JsonObject = {"status": "open", "kind": kind}
     if area is not None:
         payload["area"] = area
     if effort is not None:
