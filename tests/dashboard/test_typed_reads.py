@@ -7,10 +7,13 @@ import pytest
 from dashboard_seed_support import seed_project
 from fastapi.testclient import TestClient
 
-from dashboard.backend import records, store
 from dashboard.backend.server.app import create_app
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
+from orchestra.views.read import (
+    records,
+    store,
+)
 
 
 @pytest.fixture()

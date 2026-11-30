@@ -8,12 +8,12 @@ import pytest
 from dashboard_seed_support import seed_project
 from fastapi.testclient import TestClient
 
-from dashboard.backend import store
 from dashboard.backend.server import service
 from dashboard.backend.server.app import create_app
-from dashboard.backend.snapshot import Snapshot
 from orchestra.canon.project import Project
 from orchestra.conductor.phases.progress.attention import LandingFact
+from orchestra.views.read import store
+from orchestra.views.read.snapshot import Snapshot
 
 
 @dataclass

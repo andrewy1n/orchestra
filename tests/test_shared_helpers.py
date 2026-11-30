@@ -13,7 +13,7 @@ from typing import TypeGuard
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 SAMPLE_OUTPUT = "FAILED tests/test_mod.py::test_name\n"
 
 
@@ -306,7 +306,7 @@ def test_r5_git_only_in_git_client() -> None:
 
 def test_r6_landing_none_on_git_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """R6: dashboard.landing.rev_parse_token returns None when the git command fails."""
-    from dashboard.backend.landing import rev_parse_token
+    from orchestra.views.read.landing import rev_parse_token
 
     root = _fails_git(monkeypatch, tmp_path)
     assert rev_parse_token(root, "HEAD") is None
@@ -407,8 +407,8 @@ def test_r16_close_batch_omits_getter() -> None:
 
 
 def test_r17_model_omits_getter() -> None:
-    """R17: dashboard.model does not define a record-payload getter."""
-    assert _record_payload_getters(ROOT / "dashboard" / "backend" / "records.py") == []
+    """R17: the shared read model does not define a record-payload getter."""
+    assert _record_payload_getters(ROOT / "orchestra" / "views" / "read" / "records.py") == []
 
 
 def test_r18_approval_omits_getter() -> None:
@@ -437,8 +437,8 @@ def test_r21_close_batch_calls_payload() -> None:
 
 
 def test_r22_model_reads_payload_only_through_owners() -> None:
-    """R22: dashboard.model reads payloads only through the owners."""
-    assert not _reads_payload_directly(ROOT / "dashboard" / "backend" / "journal.py")
+    """R22: the shared journal read payloads only through the owners."""
+    assert not _reads_payload_directly(ROOT / "orchestra" / "views" / "read" / "journal.py")
 
 
 def test_r23_approval_reads_payload_only_through_owners() -> None:

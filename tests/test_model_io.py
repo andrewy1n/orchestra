@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.model_io_support import PACKAGE, io_violations, undeclared_packages
+from tests.model_io_support import COMPONENTS, PACKAGE, io_violations, undeclared_packages
 
 MODEL = "model"
 OPERATION = "operation"
@@ -29,7 +29,6 @@ DECLARATIONS = {
     "tuner/schemas": MODEL,
     "conductor": MODEL,
     "conductor/briefs": OPERATION,
-    "conductor/briefs/sections": MODEL,
     "conductor/cli": OPERATION,
     "conductor/landing": OPERATION,
     "conductor/phases": MODEL,
@@ -49,6 +48,8 @@ DECLARATIONS = {
 
 
 def _write(root: Path, rel: str, text: str) -> None:
+    for component in COMPONENTS:
+        (root / component).mkdir(parents=True, exist_ok=True)
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
@@ -151,3 +152,52 @@ def test_store_resolve_with_arguments_is_not_path_resolve(tmp_path: Path):
         tmp_path, "score/pure.py", "def f(project):\n    return project.resolve('score:run', 's')\n"
     )
     assert io_violations(tmp_path, {"score": MODEL}) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "call"),
+    [
+        ("Path('x').exists()", "exists"),
+        ("Path('x').is_file()", "is_file"),
+        ("Path('x').stat()", "stat"),
+    ],
+)
+def test_bypass_path_probe_in_a_non_operation_package_is_reported(
+    tmp_path: Path, source: str, call: str
+):
+    _write(
+        tmp_path,
+        "conductor/phases/workflow/probe.py",
+        f"from pathlib import Path\nvalue = {source}\n",
+    )
+    found = io_violations(tmp_path, {"conductor/phases/workflow": MODEL})
+    assert found == [f"conductor/phases/workflow/probe.py:2: calls .{call}()"]
+
+
+def test_bypass_unparsable_file_in_a_model_package_fails_the_scan(tmp_path: Path):
+    from tests.guard_scan import GuardScanError
+
+    _write(tmp_path, "score/broken.py", "def (:\n")
+    with pytest.raises(GuardScanError):
+        io_violations(tmp_path, {"score": MODEL})
+
+
+def test_io_violations_fail_on_missing_component(tmp_path: Path):
+    from tests.guard_scan import GuardScanError
+
+    (tmp_path / "score").mkdir()
+    with pytest.raises(GuardScanError):
+        io_violations(tmp_path, {"score": MODEL, "composer": MODEL})
+
+
+def test_stale_model_io_declaration_missing_package_is_reported(tmp_path: Path):
+    _write(tmp_path, "score/ok.py", "x = 1\n")
+    result = io_violations(tmp_path, {"score": MODEL, "score/gone": MODEL})
+    assert "stale declaration: score/gone" in result
+
+
+def test_matching_model_io_declarations_report_nothing(tmp_path: Path):
+    _write(tmp_path, "score/ok.py", "x = 1\n")
+    _write(tmp_path, "score/cli.py", "x = 1\n")
+    result = io_violations(tmp_path, {"score": MODEL, "score/cli.py": OPERATION})
+    assert result == []

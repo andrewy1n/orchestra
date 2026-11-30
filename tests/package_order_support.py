@@ -3,6 +3,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from tests.guard_scan import scan_python
+
 CONDUCTOR_ORDER: tuple[frozenset[str], ...] = (
     frozenset({"verification/evidence"}),
     frozenset({"verification"}),
@@ -30,9 +32,9 @@ def _package(parts: tuple[str, ...]) -> str | None:
     return None
 
 
-def _dotted_imports(path: Path) -> list[tuple[int, str]]:
+def _dotted_imports(tree: ast.Module) -> list[tuple[int, str]]:
     found = []
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path))):
+    for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             if node.level:
                 found.append((node.lineno, RELATIVE))
@@ -45,12 +47,11 @@ def _dotted_imports(path: Path) -> list[tuple[int, str]]:
 
 def package_order_violations(package: Path) -> list[str]:
     violations = set()
-    for path in sorted(package.rglob("*.py")):
-        rel = path.relative_to(package.parent)
+    for rel, tree in scan_python(package.parent, (package.name,)):
         if rel.parts[:2] != CONDUCTOR_ROOT:
             continue
         owner = _package(rel.with_suffix("").parts)
-        for lineno, dotted in _dotted_imports(path):
+        for lineno, dotted in _dotted_imports(tree):
             if dotted == RELATIVE:
                 violations.add(f"{rel}:{lineno}: relative import")
                 continue

@@ -5,7 +5,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from test_ci_workflow import ROOT, WEB_DIR
+
+from tests.tools.test_ci_workflow import ROOT, WEB_DIR
 
 UI = ROOT / WEB_DIR
 NPM = shutil.which("npm")

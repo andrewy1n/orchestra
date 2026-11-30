@@ -8,6 +8,7 @@ SURFACE = (
     ROOT / "orchestra" / "canon" / "store_commands.py",
     ROOT / "dashboard" / "frontend" / "e2e" / "serve.py",
     *sorted((ROOT / "dashboard" / "backend").rglob("*.py")),
+    *sorted((ROOT / "orchestra" / "views" / "read").rglob("*.py")),
 )
 
 

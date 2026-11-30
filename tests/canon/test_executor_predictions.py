@@ -24,7 +24,7 @@ def _task(project: Project, subject: str, **extra: object):
 
 
 def _config(project: Project, budget: int = 15, lone: int | None = None) -> None:
-    source = Path(__file__).resolve().parents[1] / "orchestra.toml"
+    source = Path(__file__).resolve().parents[2] / "orchestra.toml"
     text = source.read_text(encoding="utf-8")
     lone_line = "" if lone is None else f"lone_task_inline_minutes = {lone}\n"
     project.project_root.joinpath("orchestra.toml").write_text(

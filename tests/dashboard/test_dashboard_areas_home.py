@@ -11,10 +11,10 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
 from dashboard.backend import areas as areas_mod
-from dashboard.backend import records as records_mod
-from dashboard.backend import snapshot as snapshot_mod
 from dashboard.backend.server.app import create_app
 from orchestra.canon.project import open_store
+from orchestra.views.read import records as records_mod
+from orchestra.views.read import snapshot as snapshot_mod
 
 
 def _create(cli, record_type: str, subject: str, payload: dict, body: str | None = None) -> dict:

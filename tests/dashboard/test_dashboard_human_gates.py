@@ -7,14 +7,18 @@ from pathlib import Path
 import pytest
 from canon_support import make_project
 
-from dashboard.backend import dismiss, journal, store
+from dashboard.backend import dismiss
 from dashboard.backend.server import service
-from dashboard.backend.snapshot import NEEDS_ORDER, NeedsYouItem
 from orchestra.canon import project as project_mod
 from orchestra.canon import record as record_mod
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.score.workflow.workflow_blockers import human_gates
+from orchestra.views.read import (
+    journal,
+    store,
+)
+from orchestra.views.read.snapshot import NEEDS_ORDER, NeedsYouItem
 
 NOW = datetime(2026, 11, 11, 12, tzinfo=timezone.utc)
 EFFORT = "alpha"

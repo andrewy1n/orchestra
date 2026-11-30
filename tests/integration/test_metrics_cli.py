@@ -12,9 +12,9 @@ from pathlib import Path
 import pytest
 from canon_support import create, make_project
 from conftest import REPO_ROOT
-from test_metrics_phases import Clock, _check_run, _landing, _phase, _specification
 
 from orchestra.canon.project import Project
+from tests.canon.test_metrics_phases import Clock, _check_run, _landing, _phase, _specification
 
 ROW_FIELDS = {
     "effort",

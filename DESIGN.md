@@ -12,8 +12,8 @@ resume from recorded outcomes, and the dashboard can explain why a phase is wait
 even if Git changes between agent sessions. [Run records](orchestra/conductor/phases/workflow/workflow.py) · [Progress assessment](orchestra/conductor/phases/progress/phase_progress.py)
 
 **Trade-off.** A progress read can require both Canon and Git lookups. A cache tied
-only to the store can miss a branch or base ref change. The dashboard keys its
-progress cache on the Canon token and the relevant Git refs. [Dashboard cache](dashboard/backend/stages.py)
+only to the store can miss a branch or base ref change. The shared snapshot keys its
+progress cache on the Canon token and the relevant Git refs. [Progress cache](orchestra/views/read/stages.py)
 
 ## Bind approvals and evidence to the inputs they cover
 

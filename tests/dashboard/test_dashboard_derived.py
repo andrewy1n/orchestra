@@ -14,11 +14,11 @@ import pytest
 from conftest import REPO_ROOT, SCHEMA_FILES, build_store, run_cli
 
 sys.path.insert(0, str(REPO_ROOT))
-from dashboard.backend import journal as journal_mod
 from dashboard.backend import phase as phase_mod
-from dashboard.backend import snapshot as snapshot_mod
-from dashboard.backend import task as task_mod
 from orchestra.canon.project import open_store
+from orchestra.views.read import journal as journal_mod
+from orchestra.views.read import snapshot as snapshot_mod
+from orchestra.views.read import task as task_mod
 
 EFFORT = "alpha"
 PHASE = "p-one"

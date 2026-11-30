@@ -8,12 +8,13 @@ import pytest
 from canon_support import make_project
 
 from dashboard.backend import phase as phase_mod
-from dashboard.backend.snapshot import load_snapshot
 from orchestra.canon import record as record_mod
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.verification import requirements
 from orchestra.conductor.verification.requirements import RequirementStatus
+from orchestra.views.read import phase as snapshot_phase
+from orchestra.views.read.snapshot import load_snapshot
 
 
 def _create(
@@ -122,7 +123,7 @@ def test_evidence_derivation_scans_only_the_requested_phase(
         seen.append((phase, records))
         return original(records, phase, head)
 
-    monkeypatch.setattr(phase_mod, "requirement_status", observe)
+    monkeypatch.setattr(snapshot_phase, "requirement_status", observe)
     monkeypatch.setattr(requirements, "requirement_status", observe)
     if reader == "snapshot":
         load_snapshot(project)
@@ -154,7 +155,7 @@ def test_evidence_derives_requirement_status_once_per_phase(
         calls[phase] += 1
         return original(records, phase, head)
 
-    monkeypatch.setattr(phase_mod, "requirement_status", observe)
+    monkeypatch.setattr(snapshot_phase, "requirement_status", observe)
     monkeypatch.setattr(requirements, "requirement_status", observe)
     if reader == "snapshot":
         load_snapshot(project)

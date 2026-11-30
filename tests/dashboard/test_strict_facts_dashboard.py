@@ -7,14 +7,14 @@ import pytest
 from dashboard_seed_support import seed_project
 from fastapi.testclient import TestClient
 
-from dashboard.backend import store
 from dashboard.backend.approval import evidence_panels
 from dashboard.backend.server.app import create_app
-from dashboard.backend.snapshot import NeedsYouItem
-from dashboard.backend.task import load_task_detail
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.tuner.evidence.record_facts import RecordShapeError
+from orchestra.views.read import store
+from orchestra.views.read.snapshot import NeedsYouItem
+from orchestra.views.read.task import load_task_detail
 
 BAD_ID = "<cr:malformed>"
 

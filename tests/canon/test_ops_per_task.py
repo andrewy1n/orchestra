@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 import time
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from canon_support import REPO, create, make_project
 
 from orchestra.canon.project import Project

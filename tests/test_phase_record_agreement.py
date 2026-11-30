@@ -11,7 +11,6 @@ from canon_support import create, make_project
 
 from dashboard.backend import phase as dashboard_phase
 from dashboard.backend.phase import load_phase_detail
-from dashboard.backend.snapshot import load_snapshot
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.workspace import Workspace
@@ -36,6 +35,8 @@ from orchestra.score.planning.phase import Phase, current_phase_model, read_phas
 from orchestra.score.workflow import workflow_selection
 from orchestra.tools.github import GitHubCheck
 from orchestra.views import render as views
+from orchestra.views.read import phase as snapshot_phase
+from orchestra.views.read.snapshot import load_snapshot
 
 EFFORT = "ef"
 PHASE = "feature"
@@ -384,9 +385,10 @@ def _install(monkeypatch: pytest.MonkeyPatch, picks: Picks) -> None:
         land,
         metrics_phases,
         dashboard_phase,
+        snapshot_phase,
     ):
         monkeypatch.setattr(module, "current_phase_model", current)
-    for module in (wave, dashboard_phase, workflow_selection, phase_progress):
+    for module in (wave, snapshot_phase, workflow_selection, phase_progress):
         monkeypatch.setattr(module, "read_phase", read)
     for module in (gate, close, wave, phase_progress):
         monkeypatch.setattr(module, "phase_place", place)

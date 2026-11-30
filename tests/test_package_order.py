@@ -106,3 +106,39 @@ def test_scan_rejects_a_relative_import_under_the_conductor(tmp_path: Path):
         "orchestra/conductor/landing/a.py:1: relative import",
         "orchestra/conductor/tasks/c.py:1: relative import",
     ]
+
+
+def test_bypass_unparsable_file_fails_the_scan(tmp_path: Path):
+    import pytest
+
+    from tests.guard_scan import GuardScanError
+
+    _write(tmp_path, "landing/broken.py", "def (:\n")
+    with pytest.raises(GuardScanError):
+        package_order_violations(tmp_path / "orchestra")
+
+
+def test_bypass_upward_import_hidden_among_imported_names_is_flagged(tmp_path: Path):
+    _write(
+        tmp_path,
+        "verification/evidence/leak.py",
+        "from orchestra.conductor import model_types, landing\n",
+    )
+    assert package_order_violations(tmp_path / "orchestra") == [
+        "orchestra/conductor/verification/evidence/leak.py:1: "
+        "verification/evidence imports orchestra.conductor.landing"
+    ]
+
+
+def test_bypass_upward_import_of_a_name_from_a_lower_module_with_two_names_is_flagged(
+    tmp_path: Path,
+):
+    _write(
+        tmp_path,
+        "verification/evidence/leak.py",
+        "from orchestra.conductor.landing import x, y\n",
+    )
+    assert package_order_violations(tmp_path / "orchestra") == [
+        "orchestra/conductor/verification/evidence/leak.py:1: "
+        "verification/evidence imports orchestra.conductor.landing"
+    ]
