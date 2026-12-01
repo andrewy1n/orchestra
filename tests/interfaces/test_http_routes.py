@@ -187,7 +187,6 @@ def _seed(root: Path) -> None:
             "kind": "deliver",
             "source": "chat",
             "phase": "p-one",
-            "area": "billing",
         },
         "Park this idea.\n",
     )
@@ -1126,7 +1125,14 @@ def _seed_backlog_items(root: Path) -> None:
             root,
             "composer:idea",
             subject,
-            {"effort": effort, "status": status, "kind": "deliver", "source": "chat", "phase": ""},
+            {
+                "effort": effort,
+                "status": status,
+                "kind": "deliver",
+                "source": "chat",
+                "phase": "",
+                **({"dismissed_reason": "unrecorded"} if status == "dismissed" else {}),
+            },
             f"Text of {subject}.\n",
         )
 

@@ -79,7 +79,7 @@ def test_r9_dashboard_backlog_panel_lists_open_ideas_grouped_by_effort(store, cl
         "--expected-revision",
         "@current",
         "--payload",
-        json.dumps({"effort": "alpha", "status": "dismissed"}),
+        json.dumps({"effort": "alpha", "status": "dismissed", "dismissed_reason": "unrecorded"}),
     )
 
     snapshot = snapshot_mod.load_snapshot(_target(store))

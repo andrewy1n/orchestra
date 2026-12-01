@@ -42,6 +42,8 @@ def _successor_payload(
     item: BacklogItem, status: str, *, phase: str | None = None
 ) -> dict[str, JsonValue]:
     payload: dict[str, JsonValue] = {"effort": item.effort, "status": status}
+    if status == "dismissed":
+        payload["dismissed_reason"] = "unrecorded"
     if item.source:
         payload["source"] = item.source
     chosen = phase if phase is not None else item.phase

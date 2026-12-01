@@ -78,6 +78,8 @@ def _create_idea(
     effort: str | None = None,
 ) -> dict:
     payload: dict[str, str] = {"status": status, "kind": "deliver"}
+    if status == "dismissed":
+        payload["dismissed_reason"] = "unrecorded"
     if area is not None:
         payload["area"] = area
     if effort is not None:

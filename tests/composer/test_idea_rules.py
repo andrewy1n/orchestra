@@ -123,7 +123,15 @@ def test_promoted_and_dismissed_idea_without_kind_pass(
     store: Path, idea_rules_env: dict[str, str]
 ) -> None:
     for subject, status in (("was-promoted", "promoted"), ("was-dismissed", "dismissed")):
-        created = _create_idea(store, idea_rules_env, subject, {"status": status})
+        created = _create_idea(
+            store,
+            idea_rules_env,
+            subject,
+            {
+                "status": status,
+                **({"dismissed_reason": "unrecorded"} if status == "dismissed" else {}),
+            },
+        )
         assert created.returncode == 0, _output(created)
     validated = _canon(store, idea_rules_env, "validate")
     assert validated.returncode == 0, _output(validated)
@@ -176,7 +184,9 @@ def test_raising_rule_plugin_is_a_validation_error(store: Path, tmp_path: Path) 
     )
     plugins = _plugin_dist(tmp_path / "boom-dist", "boom_rule_test", "test.boom", "boom_rule:rule")
     env = _env(plugins, module_dir)
-    created = _create_idea(store, _env(), "any-idea", {"status": "dismissed"})
+    created = _create_idea(
+        store, _env(), "any-idea", {"status": "dismissed", "dismissed_reason": "unrecorded"}
+    )
     assert created.returncode == 0, _output(created)
     validated = _canon(store, env, "validate")
     assert validated.returncode != 0, _output(validated)

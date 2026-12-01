@@ -68,11 +68,12 @@ def _area(cli, subject: str, title: str, scope: str) -> dict:
 
 
 def _idea(cli, subject: str, status: str = "open", text: str | None = None, **refs: str) -> dict:
+    reason = {"dismissed_reason": "unrecorded"} if status == "dismissed" else {}
     return _create(
         cli,
         "composer:idea",
         subject,
-        {"status": status, "kind": "deliver", **refs},
+        {"status": status, "kind": "deliver", **reason, **refs},
         f"{text or 'text of ' + subject}\n",
     )
 
@@ -127,7 +128,9 @@ def test_r3_ideas_are_open_or_promoted_and_never_dismissed_or_superseded(store, 
     moved = _idea(cli, "moved-on", area="billing")
     _supersede(cli, moved, {"status": "promoted", "area": "billing"})
     closed = _idea(cli, "closed-later", area="billing")
-    _supersede(cli, closed, {"status": "dismissed", "area": "billing"})
+    _supersede(
+        cli, closed, {"status": "dismissed", "dismissed_reason": "unrecorded", "area": "billing"}
+    )
     ideas = _by_subject(_areas(store)[0]["ideas"])
     assert sorted(ideas) == ["already-promoted", "moved-on", "still-open"]
     assert ideas["still-open"]["status"] == "open"
@@ -137,28 +140,27 @@ def test_r3_ideas_are_open_or_promoted_and_never_dismissed_or_superseded(store, 
     assert len(listed) == len(set(listed))
 
 
-def test_r4_an_idea_with_effort_and_area_shows_in_both_views(store, cli):
+def test_r4_an_idea_with_an_effort_shows_in_the_effort_backlog(store, cli):
     _effort(cli, "alpha")
     _area(cli, "billing", "Billing", "Invoices.")
-    _idea(cli, "both-ways", area="billing", effort="alpha")
+    _idea(cli, "by-effort", effort="alpha")
     client = _client(store)
     snapshot = client.get("/api/snapshot")
     assert snapshot.status_code == 200, snapshot.text
     efforts = {view["effort"]: view for view in snapshot.json()["efforts"]}
-    assert [item["subject"] for item in efforts["alpha"]["backlog"]] == ["both-ways"]
+    assert [item["subject"] for item in efforts["alpha"]["backlog"]] == ["by-effort"]
     areas = _by_subject(_areas(store))
-    assert [idea["subject"] for idea in areas["billing"]["ideas"]] == ["both-ways"]
+    assert areas["billing"]["ideas"] == []
 
 
 def test_r5_each_idea_carries_its_area_and_its_effort(store, cli):
-    _effort(cli, "alpha")
     _area(cli, "billing", "Billing", "Invoices.")
-    _idea(cli, "linked", text="Let customers download receipts.", area="billing", effort="alpha")
+    _idea(cli, "linked", text="Let customers download receipts.", area="billing")
     _idea(cli, "area-only", area="billing")
     ideas = _by_subject(_areas(store)[0]["ideas"])
     linked = ideas["linked"]
     assert linked["area"] == "billing"
-    assert linked["effort"] == "alpha"
+    assert not linked["effort"]
     assert linked["subject"] == "linked"
     assert linked["text"] == "Let customers download receipts."
     assert linked["status"] == "open"
