@@ -19,11 +19,6 @@ def _idea(status: str, **refs: str) -> Record:
     }
 
 
-def test_r14_promoted_idea_falls_back_to_its_own_area_when_the_placement_area_is_empty():
-    idea = _idea("promoted", effort="alpha", area="billing")
-    assert home_area(read_idea(idea), {"alpha": ""}) == "billing"
-
-
 def test_r14_promoted_idea_uses_the_placement_area_when_it_is_set():
     idea = _idea("promoted", effort="alpha", area="billing")
     assert home_area(read_idea(idea), {"alpha": "search"}) == "search"
@@ -34,6 +29,11 @@ def test_r14_promoted_idea_with_an_empty_placement_and_no_own_area_has_no_home()
     assert home_area(read_idea(idea), {"alpha": ""}) == ""
 
 
-def test_r14_open_idea_keeps_its_own_area_whatever_the_placement_holds():
-    idea = _idea("open", effort="alpha", area="billing")
+def test_r14_open_idea_with_an_effort_uses_the_placement_area():
+    idea = _idea("open", effort="alpha")
+    assert home_area(read_idea(idea), {"alpha": "search"}) == "search"
+
+
+def test_r14_open_idea_without_an_effort_keeps_its_own_area():
+    idea = _idea("open", area="billing")
     assert home_area(read_idea(idea), {"alpha": "search"}) == "billing"

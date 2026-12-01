@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from orchestra.canon.field_values import field_value, integer_field, named_fields
+from orchestra.canon.field_values import field_value, integer_field, named_fields, with_fields
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
     DEFAULT_EXECUTOR_SETTINGS,
@@ -26,8 +26,11 @@ from orchestra.composer.idea_facts import (
 from orchestra.composer.records import (
     IDEA,
     ProductItem,
+    current_placements,
     current_product,
     current_product_items,
+    home_area,
+    idea_state,
     read_idea,
 )
 from orchestra.conductor.landing.landing import PROOF_PACKET, phase_place, place_of_body
@@ -283,7 +286,7 @@ ROADMAP = View(
         Role(
             "idea",
             IDEA_TYPE,
-            ("status", "kind", "labels", "effort", "source"),
+            ("status", "state", "kind", "labels", "effort", "source"),
             _all(_state("active"), is_roadmap_idea),
         ),
     ),
@@ -293,6 +296,24 @@ ROADMAP = View(
 )
 
 VIEWS = {v.name: v for v in (HANDOFF, PLAN, VERIFICATION, STATUS, ROADMAP)}
+
+
+def derive_roadmap_ideas(records: list[Record]) -> list[Record]:
+    placements = current_placements(records)
+    phases = current_phases(records)
+    derived: list[Record] = []
+    for record in records:
+        if record["record_type"] != IDEA or not is_roadmap_idea(record):
+            derived.append(record)
+            continue
+        idea = read_idea(record)
+        phase = phases.get(idea.phase)
+        state = idea_state(idea, phase["lifecycle_state"] if phase is not None else None)
+        fields: dict[str, JsonValue] = {"area": home_area(idea, placements)}
+        if idea.status == "promoted":
+            fields["state"] = state
+        derived.append(with_fields(record, **fields))
+    return derived
 
 
 def filter_ideas(records: list[Record], kind: str | None, label: str | None) -> list[Record]:
@@ -741,6 +762,8 @@ def render_view(
     head_of: HeadOf | None = None,
 ) -> str:
     settings = DEFAULT_EXECUTOR_SETTINGS
+    if view.name == "roadmap":
+        records = derive_roadmap_ideas(records)
     if view.name == "plan":
         settings = executor_settings_at(root or Path.cwd())
     requirement_index = (
