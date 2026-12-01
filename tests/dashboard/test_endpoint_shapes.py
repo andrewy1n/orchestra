@@ -463,9 +463,21 @@ def _seed_alpha(cli, defs) -> dict[str, str]:
         defs,
         "composer:idea",
         "park-me",
-        {"effort": "alpha", "status": "open", "source": "chat", "phase": "p-work"},
+        {
+            "effort": "alpha",
+            "status": "open",
+            "kind": "deliver",
+            "source": "chat",
+            "phase": "p-work",
+        },
     )
-    _create(cli, defs, "composer:idea", "park-too", {"effort": "alpha", "status": "open"})
+    _create(
+        cli,
+        defs,
+        "composer:idea",
+        "park-too",
+        {"effort": "alpha", "status": "open", "kind": "deliver"},
+    )
     ids["assignment"] = assignment["id"]
     ids["acceptance"] = acceptance["id"]
     return ids
@@ -498,7 +510,7 @@ def _seed_areas(cli, defs) -> None:
         defs,
         "composer:idea",
         "refund-flow",
-        {"status": "open", "area": "billing"},
+        {"status": "open", "kind": "deliver", "area": "billing"},
         idea("Let customers request refunds."),
     )
     _create(
@@ -506,7 +518,13 @@ def _seed_areas(cli, defs) -> None:
         defs,
         "composer:idea",
         "both-ways",
-        {"status": "open", "area": "billing", "effort": "alpha", "source": "chat"},
+        {
+            "status": "open",
+            "kind": "deliver",
+            "area": "billing",
+            "effort": "alpha",
+            "source": "chat",
+        },
         idea("Show receipts in the backlog and the area."),
     )
     _create(
@@ -530,7 +548,7 @@ def _seed_areas(cli, defs) -> None:
         defs,
         "composer:idea",
         "moved-on",
-        {"status": "open", "area": "billing"},
+        {"status": "open", "kind": "deliver", "area": "billing"},
         idea("Retry failed charges."),
     )
     result = cli(
@@ -550,11 +568,16 @@ def _seed_areas(cli, defs) -> None:
         defs,
         "composer:idea",
         "typo-tolerance",
-        {"status": "open", "area": "search"},
+        {"status": "open", "kind": "deliver", "area": "search"},
         idea("Forgive typos in queries."),
     )
     _create(
-        cli, defs, "composer:idea", "unfiled", {"status": "open"}, idea("Idea without an area.")
+        cli,
+        defs,
+        "composer:idea",
+        "unfiled",
+        {"status": "open", "kind": "deliver"},
+        idea("Idea without an area."),
     )
 
 

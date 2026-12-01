@@ -79,7 +79,7 @@ def _idea(cli: Cli, effort: str, subject: str) -> None:
         cli,
         "composer:idea",
         subject,
-        {"effort": effort, "status": "open", "source": "chat"},
+        {"effort": effort, "status": "open", "kind": "deliver", "source": "chat"},
     )
 
 

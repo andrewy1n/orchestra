@@ -134,9 +134,14 @@ def test_handoff_lists_latest_proof_and_open_backlog(project):
         "p1",
         {"phase": "p1", "effort": "alpha", "revision": "abc123", "base": "main", "kind": "demo"},
     )
-    create(project, "composer:idea", "later-idea", {"effort": "alpha", "status": "open"})
+    create(
+        project,
+        "composer:idea",
+        "later-idea",
+        {"effort": "alpha", "status": "open", "kind": "deliver"},
+    )
     create(project, "composer:idea", "done-idea", {"effort": "alpha", "status": "dismissed"})
-    create(project, "composer:idea", "unplaced-idea", {"status": "open"})
+    create(project, "composer:idea", "unplaced-idea", {"status": "open", "kind": "deliver"})
     text = render(project, "handoff")
     assert "### Latest Proof\n- **p1**: p1; alpha; abc123; demo" in text
     assert "### Backlog\n- **later-idea**: alpha; open" in text
@@ -376,9 +381,19 @@ def test_cli_view_effort_flag(project, monkeypatch, capsys):
 
 
 def test_roadmap_effort_flag_filters_ideas(project):
-    create(project, "composer:idea", "alpha-idea", {"status": "open", "effort": "alpha"})
+    create(
+        project,
+        "composer:idea",
+        "alpha-idea",
+        {"status": "open", "kind": "deliver", "effort": "alpha"},
+    )
     seed_effort(project, "beta")
-    create(project, "composer:idea", "beta-idea", {"status": "open", "effort": "beta"})
+    create(
+        project,
+        "composer:idea",
+        "beta-idea",
+        {"status": "open", "kind": "deliver", "effort": "beta"},
+    )
     text = render(project, "roadmap", effort="alpha")
     assert "**alpha-idea**" in text
     assert "beta-idea" not in text
@@ -386,8 +401,10 @@ def test_roadmap_effort_flag_filters_ideas(project):
 
 def test_roadmap_heads_each_group_with_its_area_and_collects_arealess_ideas(project):
     create(project, "composer:area", "dash", {"title": "Dashboard"}, "## Scope\n\nThe dashboard.")
-    create(project, "composer:idea", "placed", {"status": "open", "area": "dash"})
-    create(project, "composer:idea", "loose", {"status": "open"})
+    create(
+        project, "composer:idea", "placed", {"status": "open", "kind": "deliver", "area": "dash"}
+    )
+    create(project, "composer:idea", "loose", {"status": "open", "kind": "deliver"})
     text = render(project, "roadmap")
     assert "## dash\n\n### Area\n- **dash**: Dashboard" in text
     assert "## untriaged\n\n### Idea\n- **loose**" in text
@@ -442,7 +459,12 @@ def test_r11_cli_handoff_keeps_ids_latest_proof_and_backlog(project, monkeypatch
         "p1",
         {"phase": "p1", "effort": "alpha", "revision": "abc123", "base": "main", "kind": "demo"},
     )
-    create(project, "composer:idea", "later-idea", {"effort": "alpha", "status": "open"})
+    create(
+        project,
+        "composer:idea",
+        "later-idea",
+        {"effort": "alpha", "status": "open", "kind": "deliver"},
+    )
     code, out = run_cli(monkeypatch, capsys, project, "handoff")
     assert code == 0
     assert "### Latest Proof\n- **p1**: p1; alpha; abc123; demo _(id: rec-" in out.out

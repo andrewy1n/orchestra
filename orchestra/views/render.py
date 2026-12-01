@@ -24,9 +24,11 @@ from orchestra.composer.idea_facts import (
     is_roadmap_idea,
 )
 from orchestra.composer.records import (
+    IDEA,
     ProductItem,
     current_product,
     current_product_items,
+    read_idea,
 )
 from orchestra.conductor.landing.landing import PROOF_PACKET, phase_place, place_of_body
 from orchestra.conductor.phases.progress.attention import (
@@ -281,7 +283,7 @@ ROADMAP = View(
         Role(
             "idea",
             IDEA_TYPE,
-            ("status", "effort", "source"),
+            ("status", "kind", "labels", "effort", "source"),
             _all(_state("active"), is_roadmap_idea),
         ),
     ),
@@ -291,6 +293,19 @@ ROADMAP = View(
 )
 
 VIEWS = {v.name: v for v in (HANDOFF, PLAN, VERIFICATION, STATUS, ROADMAP)}
+
+
+def filter_ideas(records: list[Record], kind: str | None, label: str | None) -> list[Record]:
+    if kind is None and label is None:
+        return records
+
+    def keep(record: Record) -> bool:
+        if record["record_type"] != IDEA:
+            return True
+        idea = read_idea(record)
+        return (kind is None or idea.kind == kind) and (label is None or label in idea.labels)
+
+    return [record for record in records if keep(record)]
 
 
 def subject_related(parent: str, other: str) -> bool:

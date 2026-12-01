@@ -3050,7 +3050,7 @@ def _backlog(
     phase: str = "",
     body: str = "",
 ) -> dict:
-    payload = {"effort": effort, "status": status}
+    payload = {"effort": effort, "status": status, "kind": "deliver"}
     if source:
         payload["source"] = source
     if phase:

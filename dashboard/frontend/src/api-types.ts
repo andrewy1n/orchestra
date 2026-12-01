@@ -366,6 +366,10 @@ export interface components {
             area: string;
             /** Effort */
             effort: string;
+            /** Kind */
+            kind: string;
+            /** Labels */
+            labels: string[];
             /** Phase */
             phase: string;
             /** Status */

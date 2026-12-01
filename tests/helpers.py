@@ -309,6 +309,9 @@ def ensure_refs(cli, defs, record_def: dict, given: dict) -> None:
             )
 
 
+KIND_BEARING_TYPES = ("score:effort", "score:work-item", "composer:idea")
+
+
 def create_generic_record(
     cli,
     defs: dict[str, dict],
@@ -331,6 +334,8 @@ def create_generic_record(
         if extra_payload and field in extra_payload:
             continue
         payload[field] = _generic_value(cli, defs, field, form, target_cache)
+    if record_type in KIND_BEARING_TYPES:
+        payload.setdefault("kind", "deliver")
     if extra_payload:
         payload.update(extra_payload)
         ensure_refs(cli, defs, record_def, extra_payload)

@@ -77,7 +77,7 @@ def _create_idea(
     area: str | None = None,
     effort: str | None = None,
 ) -> dict:
-    payload: dict[str, str] = {"status": status}
+    payload: dict[str, str] = {"status": status, "kind": "deliver"}
     if area is not None:
         payload["area"] = area
     if effort is not None:

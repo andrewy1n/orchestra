@@ -717,18 +717,20 @@ LIGHT_COMPONENTS = [
     orchestra(
         "effort_autonomy_no_store", "bare", 2, "effort", "autonomy", "alpha", "gated", err=NO_STORE
     ),
-    orchestra("idea_success", "fresh", 0, "idea", "A thing", out="a-thing\n"),
+    orchestra("idea_success", "fresh", 0, "idea", "A thing", "--kind", "deliver", out="a-thing\n"),
     orchestra(
         "idea_unknown_area",
         "fresh",
         1,
         "idea",
         "Zed",
+        "--kind",
+        "deliver",
         "--area",
         "nope",
         err="no composer:area record with subject 'nope'",
     ),
-    orchestra("idea_no_store", "bare", 2, "idea", "A thing", err=NO_STORE),
+    orchestra("idea_no_store", "bare", 2, "idea", "A thing", "--kind", "deliver", err=NO_STORE),
     orchestra(
         "place_unknown_area",
         "shared",
@@ -746,6 +748,8 @@ LIGHT_COMPONENTS = [
         1,
         "idea",
         "B thing",
+        "--kind",
+        "deliver",
         "--body-file",
         "{root}/missing.md",
         err="No such file",

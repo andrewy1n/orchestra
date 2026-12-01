@@ -1,6 +1,6 @@
 {
   "namespace": "composer",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "types": {
     "area": {
       "purpose": "A named, long-lived product area",
@@ -24,7 +24,7 @@
       }
     },
     "idea": {
-      "purpose": "A product idea waiting to be triaged or promoted into an effort",
+      "purpose": "A product idea waiting to be triaged or promoted into an effort. Labels: `performance` is speed, size, or resource use. `flake` is a nondeterministic failure. `refactor` changes structure, not behavior. `tooling` is CI, lint, build, or dev scripts. `security` is a vulnerability, hardening, or an audit. `docs` is written documentation only.",
       "lifecycle": "current",
       "fields": {
         "status": {
@@ -48,6 +48,20 @@
         },
         "source": {
           "type": "string",
+          "optional": true
+        },
+        "kind": {
+          "enum": [
+            "deliver",
+            "repair",
+            "evaluate"
+          ],
+          "optional": true
+        },
+        "labels": {
+          "list": {
+            "enum_ref": "label"
+          },
           "optional": true
         }
       }
@@ -274,5 +288,15 @@
       }
     }
   },
-  "migrations": []
+  "migrations": [],
+  "enums": {
+    "label": [
+      "performance",
+      "flake",
+      "refactor",
+      "tooling",
+      "security",
+      "docs"
+    ]
+  }
 }

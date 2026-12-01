@@ -72,8 +72,11 @@ canon list --type composer:idea \
   --where payload.effort=<focus> --where payload.status=open --state active
 ```
 
-   - **Park** — user defers work for later: create an idea (parent
-     writer) with `effort`, `status` `open`, and optional `source`.
+   - **Park** — user defers work for later. Propose a kind
+     (`deliver`, `repair`, or `evaluate`) and ask the user to confirm
+     it. Then create an idea (parent writer) with `effort`, `status`
+     `open`, the confirmed `kind`, and optional `source`. Run
+     `orchestra idea --kind <kind>` or write the payload with `kind`.
    - **Start** — user starts a parked item: treat the ask as naming
      that idea's subject; go to step 4. Promotion to `promoted`
      happens in `init` or `spec`, not here.
@@ -82,7 +85,7 @@ canon list --type composer:idea \
 ```bash
 canon create --type composer:idea \
   --subject "<item-slug>" \
-  --payload '{"effort":"<effort-slug>","status":"open","source":"<optional>"}' \
+  --payload '{"effort":"<effort-slug>","status":"open","kind":"<kind>","source":"<optional>"}' \
   --body "<parked description>"
 
 canon supersede --type composer:idea --id <id> \

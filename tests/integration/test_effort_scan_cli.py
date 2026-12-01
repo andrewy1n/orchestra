@@ -35,7 +35,7 @@ def _malform(project: Project, record: Record, **fields: JsonValue) -> Record:
 def _clean_store(tmp_path: Path) -> Project:
     project = make_project(tmp_path)
     create(project, "score:effort", "ef", {"goal": "g", "kind": "deliver"})
-    create(project, "composer:idea", "idea", {"status": "open"})
+    create(project, "composer:idea", "idea", {"status": "open", "kind": "deliver"})
     create(project, "composer:area", "area", {"title": "Area"})
     create(project, "composer:placement", "ef", {"area": "area"})
     return project

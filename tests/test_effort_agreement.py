@@ -96,7 +96,9 @@ def _base_store(tmp_path: Path) -> Project:
     create(project, "score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
     create(project, "composer:area", "area", {"title": "Area"}, "## Scope\n\nText.")
     create(project, "composer:area", "other-area", {"title": "Other"}, "## Scope\n\nText.")
-    create(project, "composer:idea", "idea", {"status": "open", "effort": EFFORT})
+    create(
+        project, "composer:idea", "idea", {"status": "open", "kind": "deliver", "effort": EFFORT}
+    )
     create(project, "composer:placement", EFFORT, {"area": "area"})
     return project
 
@@ -218,8 +220,10 @@ def _legacy_store(tmp_path: Path) -> Project:
     create(project, "score:effort", "second", {"goal": "g2", "kind": "deliver"})
     create(project, "composer:area", "area", {"title": "Area"})
     create(project, "composer:area", "untitled", {"title": "x"})
-    create(project, "composer:idea", "idea", {"status": "open", "effort": EFFORT})
-    create(project, "composer:idea", "bare", {"status": "open"})
+    create(
+        project, "composer:idea", "idea", {"status": "open", "kind": "deliver", "effort": EFFORT}
+    )
+    create(project, "composer:idea", "bare", {"status": "open", "kind": "deliver"})
     create(project, "composer:placement", EFFORT, {"area": "area"})
     legacy = project.resolve("composer:area", "untitled")
     _rewrite(project, legacy, {})
@@ -267,7 +271,12 @@ def test_autonomy_placement_status_and_dashboard_use_one_current_effort(
     project.supersede(gone["id"], payload={"status": "closed"})
     create(project, "composer:area", "area", {"title": "Area"}, "## Scope\n\nText.")
     create(project, "composer:idea", "idea", {"status": "promoted", "effort": EFFORT})
-    create(project, "composer:idea", "gone-idea", {"status": "open", "effort": "gone"})
+    create(
+        project,
+        "composer:idea",
+        "gone-idea",
+        {"status": "open", "kind": "deliver", "effort": "gone"},
+    )
     assert current_effort(project.records(), EFFORT) is not None
     monkeypatch.undo()
 
@@ -446,7 +455,9 @@ def _written_states(tmp_path: Path) -> tuple[Project, dict[str, Record], dict[st
     for name in ("alpha", "beta"):
         create(project, "score:effort", name, {"goal": name, "kind": "deliver"})
     create(project, "composer:area", "area", {"title": "Area"}, "## Scope\n\nText.")
-    create(project, "composer:idea", "idea", {"status": "open", "effort": "alpha"})
+    create(
+        project, "composer:idea", "idea", {"status": "open", "kind": "deliver", "effort": "alpha"}
+    )
     create(project, "composer:area", "area-two", {"title": "Area two"}, "## Scope\n\nText.")
     create(project, "composer:placement", "alpha", {"area": "area"})
     legacy: JsonObject = {"kind": "deliver"}

@@ -13,7 +13,7 @@ from interfaces.interfaces_support import ENTRY_POINTS
 ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "": (),
     "handoff": ("--effort",),
-    "view": ("--area", "--component", "--effort", "--interface", "--revision"),
+    "view": ("--area", "--component", "--effort", "--interface", "--kind", "--label", "--revision"),
     "brief": (),
     "hook-start": ("--claude", "--cursor"),
     "hook-stop": ("--claude", "--cursor"),
@@ -155,7 +155,7 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "store recover-evidence": ("--apply", "--cwd"),
     "store run": ("--cwd",),
     "store ensure": ("--cwd", "--json"),
-    "idea": ("--area", "--body-file", "--effort", "--source"),
+    "idea": ("--area", "--body-file", "--effort", "--kind", "--label", "--source"),
     "place": (),
     "verify plugins": ("--cwd", "--key", "--review-output", "--revision", "--stage", "--test"),
 }
