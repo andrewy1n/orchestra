@@ -8,7 +8,8 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from orchestra.canon.field_values import field_value, integer_field, named_fields, with_fields
+from orchestra.canon.field_values import field_value, integer_field, named_fields
+from orchestra.canon.fields import with_fields
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
     DEFAULT_EXECUTOR_SETTINGS,

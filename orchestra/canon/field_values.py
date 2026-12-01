@@ -3,15 +3,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from orchestra.canon import record_payload
-from orchestra.canon.types import JsonValue, Record
+from orchestra.canon.types import JsonObject, JsonValue, Record
 
 
-def field_value(record: Record, name: str, default: JsonValue = None) -> JsonValue:
+def field_value(record: Record | JsonObject, name: str, default: JsonValue = None) -> JsonValue:
     return record_payload(record).get(name, default)
-
-
-def with_fields(record: Record, **updates: JsonValue) -> Record:
-    return {**record, "payload": {**record_payload(record), **updates}}
 
 
 def integer_field(record: Record, name: str) -> int | None:

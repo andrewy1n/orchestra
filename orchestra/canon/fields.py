@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 from orchestra.canon.errors import RecordShapeError
-from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.types import JsonObject, JsonValue, Record
+
+
+def with_fields(record: Record, **updates: JsonValue) -> Record:
+    return {**record, "payload": {**record["payload"], **updates}}
 
 
 def required_text(record: Record, payload: JsonObject, field: str) -> str:
