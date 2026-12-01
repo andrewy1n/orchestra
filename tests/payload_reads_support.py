@@ -20,7 +20,9 @@ def called_name(call: ast.Call) -> str | None:
 
 def is_payload_receiver(receiver: ast.expr) -> bool:
     if isinstance(receiver, ast.Call):
-        return called_name(receiver) == RECORD_PAYLOAD
+        return called_name(receiver) == RECORD_PAYLOAD or is_payload_get(receiver)
+    if isinstance(receiver, ast.Subscript):
+        return is_payload_key(receiver.slice)
     if isinstance(receiver, ast.Name):
         name = receiver.id
     elif isinstance(receiver, ast.Attribute):
@@ -34,15 +36,29 @@ def is_payload_key(node: ast.expr) -> bool:
     return isinstance(node, ast.Constant) and node.value == PAYLOAD
 
 
+def is_payload_get(call: ast.Call) -> bool:
+    func = call.func
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr == "get"
+        and bool(call.args)
+        and is_payload_key(call.args[0])
+    )
+
+
 def is_read(node: ast.AST) -> bool:
     if isinstance(node, ast.Call):
         if called_name(node) == RECORD_PAYLOAD:
             return True
         func = node.func
         if isinstance(func, ast.Attribute) and func.attr == "get":
-            first_is_payload = bool(node.args) and is_payload_key(node.args[0])
-            return first_is_payload or is_payload_receiver(func.value)
+            return is_payload_get(node) or is_payload_receiver(func.value)
         return False
+    if isinstance(node, ast.Attribute):
+        return node.attr == PAYLOAD and isinstance(node.ctx, ast.Load)
+    if isinstance(node, ast.AugAssign):
+        target = node.target
+        return isinstance(target, ast.Subscript) and is_payload_receiver(target.value)
     if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load):
         return is_payload_key(node.slice) or is_payload_receiver(node.value)
     return False

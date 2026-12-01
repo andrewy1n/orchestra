@@ -40,7 +40,7 @@ def test_payload_get_call_is_a_direct_read() -> None:
 def test_get_on_payload_named_receiver_is_a_direct_read() -> None:
     assert reads_in('x = payload.get("a")\n') == 1
     assert reads_in('x = payload["a"]\n') == 1
-    assert reads_in('x = record.payload.get("a")\n') == 1
+    assert reads_in('x = record.payload.get("a")\n') == 2
     assert reads_in('x = row_payload["a"]\n') == 1
     assert reads_in('x = self.event_payload.get("a")\n') == 1
 
@@ -52,7 +52,31 @@ def test_get_on_record_payload_result_is_a_direct_read() -> None:
 
 def test_payload_write_is_not_a_direct_read() -> None:
     assert reads_in('payload["k"] = v\n') == 0
-    assert reads_in('record.payload["k"] = v\n') == 0
+    assert reads_in('record.payload["k"] = v\n') == 1
+
+
+def test_payload_attribute_load_is_a_direct_read() -> None:
+    assert reads_in("x = record.payload\n") == 1
+
+
+def test_chained_subscript_counts_each_read() -> None:
+    assert reads_in('x = record["payload"]["x"]\n') == 2
+    assert reads_in('x = record_payload(r)["x"]\n') == 2
+    assert reads_in('x = record.payload["x"]\n') == 2
+
+
+def test_chained_get_counts_each_read() -> None:
+    assert reads_in('x = record.get("payload").get("x")\n') == 2
+    assert reads_in('x = record.payload.get("x")\n') == 2
+
+
+def test_augmented_assignment_on_payload_is_a_direct_read() -> None:
+    assert reads_in('payload["k"] += 1\n') == 1
+    assert reads_in('payload["k"] = 1\n') == 0
+
+
+def test_aliasing_a_payload_attribute_still_counts() -> None:
+    assert reads_in('body = record.payload\nbody["x"]\nbody.get("y")\n') == 1
 
 
 def test_private_helper_call_is_not_a_direct_read() -> None:
