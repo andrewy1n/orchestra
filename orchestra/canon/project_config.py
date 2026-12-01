@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, TypeGuard
 
+from orchestra.canon.extensions import PluginCatalogError, resolve_plugin
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools.errors import ToolError, ToolNotFoundError
 from orchestra.tools.git import Git
@@ -17,6 +18,21 @@ DEFAULT_SMALL_WAVE_BUDGET_MINUTES = 15
 DEFAULT_LONE_TASK_INLINE_MINUTES = 10
 StageName = Literal["task", "phase", "milestone"]
 PluginName = str
+TRIGGERS: tuple[str, ...] = (
+    "edit",
+    "commit",
+    "spec-approve",
+    "design-approve",
+    "task-close",
+    "phase-verify",
+    "land",
+    "post-merge",
+    "schedule",
+)
+CHECK_KINDS = ("static", "dynamic", "review", "human")
+CHECK_GATES = ("block", "advise")
+DEFAULT_CHECK_TIMEOUT_SECONDS = 1800
+DEFAULT_GATE = "block"
 SUITE_MODES = ("none", "smoke", "full", "external")
 SUITE_GATES = ("required", "advisory", "deferred")
 DEFAULT_RUNNER = (
@@ -51,6 +67,43 @@ class SuiteConfig:
 
 
 @dataclass(frozen=True)
+class CheckSpec:
+    id: str
+    kind: str
+    command: str | None = None
+    plugin: str | None = None
+    cwd: str | None = None
+    timeout: int = DEFAULT_CHECK_TIMEOUT_SECONDS
+    gate: str | None = None
+
+
+@dataclass(frozen=True)
+class LevelSpec:
+    name: str
+    trigger: str
+    budget: int
+    checks: tuple[str, ...]
+    gate: str | None = None
+
+
+@dataclass(frozen=True)
+class CiOnly:
+    run: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class CiSpec:
+    workflow: str = ""
+    python: str = ""
+    only: tuple[CiOnly, ...] = ()
+
+
+def effective_gate(check: CheckSpec, level: LevelSpec) -> str:
+    return check.gate or level.gate or DEFAULT_GATE
+
+
+@dataclass(frozen=True)
 class ProjectConfig:
     stages: Mapping[StageName, tuple[PluginName, ...]]
     runner: tuple[str, ...]
@@ -66,6 +119,9 @@ class ProjectConfig:
     merge_evidence_adapter: str | None = None
     merge_evidence_config: JsonObject = field(default_factory=dict)
     lone_task_inline_minutes: int = DEFAULT_LONE_TASK_INLINE_MINUTES
+    checks: Mapping[str, CheckSpec] = field(default_factory=lambda: {})
+    levels: Mapping[str, LevelSpec] = field(default_factory=lambda: {})
+    ci: CiSpec = field(default_factory=CiSpec)
 
     @property
     def executor_settings(self) -> ExecutorSettings:
@@ -125,6 +181,8 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
     small_wave_budget_minutes = _parse_small_wave_budget(execute)
     lone_task_inline_minutes = _parse_lone_task_inline(execute)
     evidence_adapter, evidence_config = _parse_merge_evidence(root.get("merge_evidence"))
+    checks = _parse_checks(root.get("checks"))
+    levels = _parse_levels(root.get("levels"), checks)
     return ProjectConfig(
         stages=stages,
         runner=runner,
@@ -140,7 +198,124 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         merge_evidence_adapter=evidence_adapter,
         merge_evidence_config=evidence_config,
         lone_task_inline_minutes=lone_task_inline_minutes,
+        checks=checks,
+        levels=levels,
+        ci=_parse_ci(root.get("ci")),
     )
+
+
+def _parse_checks(value: object) -> dict[str, CheckSpec]:
+    if value is None:
+        return {}
+    return {
+        check_id: _parse_check(check_id, raw) for check_id, raw in _table(value, "checks").items()
+    }
+
+
+def _parse_check(check_id: str, value: object) -> CheckSpec:
+    label = f"checks.{check_id}"
+    raw = _table(value, label)
+    kind = raw.get("kind")
+    if not isinstance(kind, str) or kind not in CHECK_KINDS:
+        raise ProjectConfigError(
+            f"{label}.kind must be one of {', '.join(CHECK_KINDS)}, got {kind!r}"
+        )
+    command = _optional_string(raw, "command", label)
+    plugin = _optional_string(raw, "plugin", label)
+    if command is not None and plugin is not None:
+        raise ProjectConfigError(f"{label} declares both a command and a plugin")
+    if command is None and plugin is None:
+        raise ProjectConfigError(f"{label} declares neither a command nor a plugin")
+    if plugin is not None:
+        try:
+            resolve_plugin("tuner.verify", plugin)
+        except PluginCatalogError as exc:
+            raise ProjectConfigError(
+                f"{label} names a plugin that is not installed: {plugin}"
+            ) from exc
+    gate = raw.get("gate")
+    if gate is not None and (not isinstance(gate, str) or gate not in CHECK_GATES):
+        raise ProjectConfigError(f"{label}.gate must be block or advise, got {gate!r}")
+    return CheckSpec(
+        id=check_id,
+        kind=kind,
+        command=command,
+        plugin=plugin,
+        cwd=_optional_string(raw, "cwd", label),
+        timeout=_positive_int(
+            raw.get("timeout", DEFAULT_CHECK_TIMEOUT_SECONDS), f"{label}.timeout"
+        ),
+        gate=gate,
+    )
+
+
+def _parse_levels(value: object, checks: Mapping[str, CheckSpec]) -> dict[str, LevelSpec]:
+    if value is None:
+        return {}
+    levels: dict[str, LevelSpec] = {}
+    for name, level_value in _table(value, "levels").items():
+        label = f"levels.{name}"
+        raw = _table(level_value, label)
+        trigger = raw.get("trigger")
+        if not isinstance(trigger, str) or trigger not in TRIGGERS:
+            raise ProjectConfigError(f"{label}.trigger names an unknown trigger: {trigger!r}")
+        listed = _string_list(raw.get("checks"), f"{label}.checks")
+        for check_id in listed:
+            if check_id not in checks:
+                raise ProjectConfigError(f"{label} lists an unknown check: {check_id}")
+        gate = raw.get("gate")
+        if gate is not None and (not isinstance(gate, str) or gate not in CHECK_GATES):
+            raise ProjectConfigError(f"{label}.gate must be block or advise, got {gate!r}")
+        levels[name] = LevelSpec(
+            name=name,
+            trigger=trigger,
+            budget=_positive_int(raw.get("budget"), f"{label}.budget"),
+            checks=listed,
+            gate=gate,
+        )
+    return levels
+
+
+def _parse_ci(value: object) -> CiSpec:
+    if value is None:
+        return CiSpec()
+    raw = _table(value, "ci")
+    only_value = raw.get("only", [])
+    if not _is_object_list(only_value):
+        raise ProjectConfigError("ci.only must be an array of tables")
+    only: list[CiOnly] = []
+    for index, entry in enumerate(only_value):
+        label = f"ci.only[{index}]"
+        item = _table(entry, label)
+        run = _optional_string(item, "run", label)
+        reason = _optional_string(item, "reason", label)
+        if not run or not reason:
+            raise ProjectConfigError(f"{label} requires run and reason")
+        only.append(CiOnly(run=run, reason=reason))
+    return CiSpec(
+        workflow=_optional_string(raw, "workflow", "ci") or "",
+        python=_optional_string(raw, "python", "ci") or "",
+        only=tuple(only),
+    )
+
+
+def _is_object_list(value: object) -> TypeGuard[list[object]]:
+    return isinstance(value, list)
+
+
+def _optional_string(raw: Mapping[str, object], key: str, label: str) -> str | None:
+    value = raw.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ProjectConfigError(f"{label}.{key} must be a non-empty string")
+    return value
+
+
+def _positive_int(value: object, label: str) -> int:
+    if type(value) is not int or value <= 0:
+        raise ProjectConfigError(f"{label} must be a positive integer")
+    return value
 
 
 def _table(value: object, label: str) -> Mapping[str, object]:

@@ -1,0 +1,275 @@
+from pathlib import Path
+
+import pytest
+
+from orchestra.canon import project_config
+from orchestra.canon.project_config import (
+    ProjectConfigError,
+    effective_gate,
+    load_project_config,
+)
+
+BASE = """
+[verify.stages]
+task = ["unit"]
+[verify.unit]
+runner = ["pytest", "{tests}", "{report}"]
+"""
+
+
+def load(tmp_path: Path, extra: str) -> project_config.ProjectConfig:
+    (tmp_path / "orchestra.toml").write_text(BASE + extra, encoding="utf-8")
+    return load_project_config(tmp_path)
+
+
+def fails(tmp_path: Path, extra: str, message: str) -> None:
+    with pytest.raises(ProjectConfigError, match=message):
+        load(tmp_path, extra)
+
+
+def test_checks_table_declares_each_check_by_id(tmp_path: Path) -> None:
+    config = load(
+        tmp_path,
+        """
+[checks.lint]
+kind = "static"
+command = "ruff check ."
+[checks.types]
+kind = "static"
+command = "basedpyright"
+""",
+    )
+    assert set(config.checks) == {"lint", "types"}
+    assert config.checks["lint"].id == "lint"
+    assert config.checks["lint"].command == "ruff check ."
+
+
+@pytest.mark.parametrize("kind", ["static", "dynamic", "review", "human"])
+def test_check_kind_accepts_each_kind(tmp_path: Path, kind: str) -> None:
+    config = load(tmp_path, f'[checks.c]\nkind = "{kind}"\ncommand = "true"\n')
+    assert config.checks["c"].kind == kind
+
+
+def test_check_kind_rejects_unknown_kind(tmp_path: Path) -> None:
+    fails(tmp_path, '[checks.c]\nkind = "magic"\ncommand = "true"\n', "magic")
+
+
+def test_command_xor_plugin_accepts_command(tmp_path: Path) -> None:
+    config = load(tmp_path, '[checks.c]\nkind = "static"\ncommand = "true"\n')
+    assert config.checks["c"].command == "true"
+    assert config.checks["c"].plugin is None
+
+
+def test_command_xor_plugin_accepts_plugin(tmp_path: Path) -> None:
+    config = load(tmp_path, '[checks.c]\nkind = "dynamic"\nplugin = "unit"\n')
+    assert config.checks["c"].plugin == "unit"
+    assert config.checks["c"].command is None
+
+
+def test_check_cwd_is_kept_relative_to_repo_root(tmp_path: Path) -> None:
+    config = load(
+        tmp_path,
+        '[checks.c]\nkind = "static"\ncommand = "true"\ncwd = "dashboard/frontend"\n',
+    )
+    assert config.checks["c"].cwd == "dashboard/frontend"
+
+
+def test_check_cwd_defaults_to_none(tmp_path: Path) -> None:
+    config = load(tmp_path, '[checks.c]\nkind = "static"\ncommand = "true"\n')
+    assert config.checks["c"].cwd is None
+
+
+def test_check_timeout_default_is_1800(tmp_path: Path) -> None:
+    config = load(tmp_path, '[checks.c]\nkind = "static"\ncommand = "true"\n')
+    assert config.checks["c"].timeout == 1800
+
+
+def test_check_timeout_default_is_overridable(tmp_path: Path) -> None:
+    config = load(tmp_path, '[checks.c]\nkind = "static"\ncommand = "true"\ntimeout = 60\n')
+    assert config.checks["c"].timeout == 60
+
+
+@pytest.mark.parametrize("gate", ["block", "advise"])
+def test_check_gate_accepts_block_and_advise(tmp_path: Path, gate: str) -> None:
+    config = load(tmp_path, f'[checks.c]\nkind = "static"\ncommand = "true"\ngate = "{gate}"\n')
+    assert config.checks["c"].gate == gate
+
+
+def test_check_gate_rejects_other_values(tmp_path: Path) -> None:
+    fails(
+        tmp_path,
+        '[checks.c]\nkind = "static"\ncommand = "true"\ngate = "maybe"\n',
+        "maybe",
+    )
+
+
+LEVEL_CHECK = '[checks.c]\nkind = "static"\ncommand = "true"\n'
+
+
+def test_level_shape_has_trigger_budget_and_checks(tmp_path: Path) -> None:
+    config = load(
+        tmp_path,
+        LEVEL_CHECK + '[levels.task]\ntrigger = "task-close"\nbudget = 120\nchecks = ["c"]\n',
+    )
+    level = config.levels["task"]
+    assert level.name == "task"
+    assert level.trigger == "task-close"
+    assert level.budget == 120
+    assert level.checks == ("c",)
+
+
+def test_level_trigger_is_kept(tmp_path: Path) -> None:
+    config = load(
+        tmp_path,
+        LEVEL_CHECK + '[levels.l]\ntrigger = "land"\nbudget = 5\nchecks = ["c"]\n',
+    )
+    assert config.levels["l"].trigger == "land"
+
+
+def test_level_gate_default_is_read(tmp_path: Path) -> None:
+    config = load(
+        tmp_path,
+        LEVEL_CHECK + '[levels.l]\ntrigger = "land"\nbudget = 5\nchecks = ["c"]\ngate = "advise"\n',
+    )
+    assert config.levels["l"].gate == "advise"
+
+
+def test_trigger_set_is_the_nine_fixed_triggers() -> None:
+    assert project_config.TRIGGERS == (
+        "edit",
+        "commit",
+        "spec-approve",
+        "design-approve",
+        "task-close",
+        "phase-verify",
+        "land",
+        "post-merge",
+        "schedule",
+    )
+
+
+def test_gate_precedence_check_overrides_level_over_block(tmp_path: Path) -> None:
+    config = load(
+        tmp_path,
+        """
+[checks.a]
+kind = "static"
+command = "true"
+gate = "block"
+[checks.b]
+kind = "static"
+command = "true"
+[checks.d]
+kind = "static"
+command = "true"
+[levels.adv]
+trigger = "phase-verify"
+budget = 10
+gate = "advise"
+checks = ["a", "b"]
+[levels.plain]
+trigger = "land"
+budget = 10
+checks = ["d"]
+""",
+    )
+    assert config.checks["a"].gate == "block"
+    assert config.checks["b"].gate is None
+    assert config.levels["adv"].gate == "advise"
+    assert config.levels["plain"].gate is None
+    assert config.levels["adv"].checks == ("a", "b")
+
+
+def test_unknown_check_in_level_names_the_check(tmp_path: Path) -> None:
+    fails(
+        tmp_path,
+        '[levels.l]\ntrigger = "land"\nbudget = 5\nchecks = ["ghost"]\n',
+        "ghost",
+    )
+
+
+def test_unknown_trigger_names_the_value(tmp_path: Path) -> None:
+    fails(
+        tmp_path,
+        LEVEL_CHECK + '[levels.l]\ntrigger = "sometime"\nbudget = 5\nchecks = ["c"]\n',
+        "sometime",
+    )
+
+
+def test_both_or_neither_command_and_plugin_fails(tmp_path: Path) -> None:
+    fails(
+        tmp_path,
+        '[checks.c]\nkind = "static"\ncommand = "true"\nplugin = "unit"\n',
+        "command and a plugin",
+    )
+    fails(tmp_path, '[checks.c]\nkind = "static"\n', "neither")
+
+
+def test_missing_plugin_fails_naming_the_plugin(tmp_path: Path) -> None:
+    fails(
+        tmp_path,
+        '[checks.c]\nkind = "dynamic"\nplugin = "not-installed-plugin"\n',
+        "not-installed-plugin",
+    )
+
+
+def test_non_positive_timeout_fails(tmp_path: Path) -> None:
+    fails(
+        tmp_path,
+        '[checks.c]\nkind = "static"\ncommand = "true"\ntimeout = 0\n',
+        "timeout",
+    )
+
+
+def test_non_positive_budget_fails(tmp_path: Path) -> None:
+    fails(
+        tmp_path,
+        LEVEL_CHECK + '[levels.l]\ntrigger = "land"\nbudget = 0\nchecks = ["c"]\n',
+        "budget",
+    )
+
+
+def test_gate_precedence_resolves_check_then_level_then_block(tmp_path: Path) -> None:
+    config = load(
+        tmp_path,
+        """
+[checks.a]
+kind = "static"
+command = "true"
+gate = "block"
+[checks.b]
+kind = "static"
+command = "true"
+[levels.adv]
+trigger = "phase-verify"
+budget = 10
+gate = "advise"
+checks = ["a", "b"]
+[levels.plain]
+trigger = "land"
+budget = 10
+checks = ["b"]
+""",
+    )
+    adv, plain = config.levels["adv"], config.levels["plain"]
+    assert effective_gate(config.checks["a"], adv) == "block"
+    assert effective_gate(config.checks["b"], adv) == "advise"
+    assert effective_gate(config.checks["b"], plain) == "block"
+
+
+def test_ci_table_parses_workflow_python_and_only(tmp_path: Path) -> None:
+    config = load(
+        tmp_path,
+        """
+[ci]
+workflow = ".github/workflows/ci.yml"
+python = "3.12"
+[[ci.only]]
+run = "deploy"
+reason = "needs secrets"
+""",
+    )
+    assert config.ci.workflow == ".github/workflows/ci.yml"
+    assert config.ci.python == "3.12"
+    assert config.ci.only[0].run == "deploy"
+    assert config.ci.only[0].reason == "needs secrets"
