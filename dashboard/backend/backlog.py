@@ -103,4 +103,6 @@ def dismiss_item(
         raise BacklogRefused(f"dismiss needs a reason: {', '.join(DISMISS_REASONS)}")
     if reason in REPLACEMENT_REASONS and not replaced_by:
         raise BacklogRefused(f"a reason of {reason} needs replaced_by")
+    if replaced_by and reason not in REPLACEMENT_REASONS:
+        raise BacklogRefused(f"replaced_by applies only to {' or '.join(REPLACEMENT_REASONS)}")
     _supersede(target, item, "dismissed", reason=reason, replaced_by=replaced_by)

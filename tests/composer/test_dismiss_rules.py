@@ -182,3 +182,19 @@ def test_raw_create_runs_dismissal_rules(store: Path, idea_rules_env: dict[str, 
         {"status": "dismissed", "dismissed_reason": "obsolete"},
     )
     assert accepted.returncode == 0, _output(accepted)
+
+
+def test_replaced_by_needs_a_replacement_reason() -> None:
+    for payload in (
+        {"status": "open", "kind": "deliver", "replaced_by": "other-idea"},
+        {"status": "dismissed", "dismissed_reason": "wont-do", "replaced_by": "other-idea"},
+        {"status": "dismissed", "dismissed_reason": "obsolete", "replaced_by": "other-idea"},
+    ):
+        errors = _errors(payload)
+        assert any("replaced_by" in error for error in errors), (payload, errors)
+
+
+def test_replaced_by_must_not_name_the_idea_itself() -> None:
+    for reason in ("duplicate", "superseded"):
+        errors = _errors({"status": "dismissed", "dismissed_reason": reason, "replaced_by": "idea"})
+        assert any("itself" in error for error in errors), (reason, errors)

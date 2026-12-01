@@ -29,8 +29,13 @@ def idea_rules(
         errors.append("a dismissed idea needs a dismissed_reason")
     if _filled(reason) and status != "dismissed":
         errors.append("an idea with a dismissed_reason must be dismissed")
-    if reason in ("duplicate", "superseded") and not _filled(field_value(record, "replaced_by")):
+    replaced_by = field_value(record, "replaced_by")
+    if reason in ("duplicate", "superseded") and not _filled(replaced_by):
         errors.append(f"a dismissed_reason of {reason} needs replaced_by")
+    if _filled(replaced_by) and reason not in ("duplicate", "superseded"):
+        errors.append("replaced_by needs a dismissed_reason of duplicate or superseded")
+    if _filled(replaced_by) and replaced_by == record.get("subject"):
+        errors.append("replaced_by must not name the idea itself")
     if _filled(field_value(record, "effort")) and _filled(field_value(record, "area")):
         errors.append("an idea has an effort or an area, not both")
     return errors

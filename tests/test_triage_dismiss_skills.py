@@ -50,3 +50,14 @@ def test_engage_dismiss_asks_reason_and_replaced_by():
     text = _flat("engage")
     start = text.index("**Dismiss**")
     _assert_dismiss_rule(text[start : start + 1500])
+
+
+def test_triage_places_the_effort_of_an_unplaced_idea():
+    text = _flat("triage-ideas")
+    assert "orchestra place" in text
+    assert re.search(r"never set `area` on an idea that has an `effort`", text, re.I)
+
+
+def test_init_clears_the_area_when_it_promotes_an_idea():
+    text = _flat("init")
+    assert '"status":"promoted","effort":"<effort-slug>","area":""' in text

@@ -1,7 +1,15 @@
 from __future__ import annotations
 
+import pytest
+
 from orchestra.canon.types import JsonObject, Record
-from orchestra.composer.records import current_placements, home_area, open_ideas, read_idea
+from orchestra.composer.records import (
+    current_placements,
+    home_area,
+    idea_state,
+    open_ideas,
+    read_idea,
+)
 
 
 def _record(record_type: str, subject: str, payload: JsonObject, rid: str, at: str) -> Record:
@@ -76,3 +84,19 @@ def test_open_ideas_sort_by_subject_then_record_id() -> None:
         ("alpha", "i9"),
         ("zeta", "i1"),
     ]
+
+
+def test_idea_state_maps_phase_lifecycles() -> None:
+    idea = read_idea(_idea({"status": "promoted", "effort": "e1"}))
+    assert idea_state(idea, None) == "promoted"
+    assert idea_state(idea, "planned") == "in progress"
+    assert idea_state(idea, "in_progress") == "in progress"
+    assert idea_state(idea, "done") == "delivered"
+    assert idea_state(idea, "withdrawn") == "phase withdrawn"
+
+
+def test_idea_state_refuses_an_unknown_phase_lifecycle() -> None:
+    idea = read_idea(_idea({"status": "promoted", "effort": "e1"}))
+    for state in ("blocked", ""):
+        with pytest.raises(ValueError, match="unknown phase lifecycle state"):
+            idea_state(idea, state)

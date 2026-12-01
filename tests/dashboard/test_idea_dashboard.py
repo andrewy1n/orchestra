@@ -160,3 +160,11 @@ def test_R18_other_reasons_need_no_replaced_by(store, cli, defs, reason):
     payload = _stored_idea(cli, "park-me")
     assert payload["status"] == "dismissed"
     assert payload["dismissed_reason"] == reason
+
+
+@pytest.mark.parametrize("reason", ["wont-do", "done-elsewhere", "obsolete"])
+def test_R18_replaced_by_refused_without_a_replacement_reason(store, cli, defs, reason):
+    _goal(cli, defs, "alpha")
+    idea = _idea(cli, defs, "park-me", "alpha")
+    assert _dismiss(store, idea["id"], reason=reason, replaced_by="keep-me") == 400
+    assert _stored_idea(cli, "park-me")["status"] == "open"

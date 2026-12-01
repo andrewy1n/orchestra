@@ -60,3 +60,48 @@ def test_dismissed_idea_shows_with_its_reason_only_when_asked(store, idea_rules_
     assert shown.returncode == 0, shown.stdout + shown.stderr
     row = next(line for line in shown.stdout.splitlines() if "old-idea" in line)
     assert "wont-do" in row
+
+
+def _promote(store: Path, env: dict[str, str], payload: dict[str, object]):
+    return _RULES._canon(
+        store,
+        env,
+        "supersede",
+        "--type",
+        "composer:idea",
+        "--subject",
+        "triaged",
+        "--payload",
+        json.dumps(payload),
+    )
+
+
+def test_promoting_an_idea_that_has_an_area_clears_the_area(store, cli, idea_rules_env):
+    for args in (
+        ("composer:area", "ideas", {"title": "Ideas"}, "## Scope\n\nTesting."),
+        ("score:effort", "composer", {"goal": "Goal", "kind": "deliver"}, ""),
+    ):
+        kind, subject, payload, body = args
+        made = cli(
+            "create",
+            "--type",
+            kind,
+            "--subject",
+            subject,
+            "--payload",
+            json.dumps(payload),
+            "--body",
+            body,
+        )
+        assert made.returncode == 0, made.stdout + made.stderr
+    created = _create_idea(
+        store, idea_rules_env, "triaged", {"status": "open", "kind": "deliver", "area": "ideas"}
+    )
+    assert created.returncode == 0, created.stdout + created.stderr
+    stale = _promote(store, idea_rules_env, {"status": "promoted", "effort": "composer"})
+    assert stale.returncode != 0
+    assert "not both" in stale.stdout + stale.stderr
+    promoted = _promote(
+        store, idea_rules_env, {"status": "promoted", "effort": "composer", "area": ""}
+    )
+    assert promoted.returncode == 0, promoted.stdout + promoted.stderr

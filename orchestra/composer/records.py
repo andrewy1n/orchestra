@@ -310,7 +310,11 @@ _PHASE_STATES = {
 def idea_state(idea: Idea, phase_lifecycle: str | None) -> str:
     if idea.status != "promoted":
         return idea.status
-    return _PHASE_STATES.get(phase_lifecycle or "", "promoted")
+    if phase_lifecycle is None:
+        return "promoted"
+    if phase_lifecycle not in _PHASE_STATES:
+        raise ValueError(f"unknown phase lifecycle state: {phase_lifecycle}")
+    return _PHASE_STATES[phase_lifecycle]
 
 
 def scan_composer_records(records: Sequence[Record]) -> list[ComposerScanFinding]:

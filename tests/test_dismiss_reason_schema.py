@@ -1,14 +1,15 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
+from dashboard.backend.backlog import DISMISS_REASONS
 from orchestra.canon.schema import SchemaSet, load_module
 from orchestra.canon.types import JsonObject
 from orchestra.canon.validation import payload_errors
 
-COMPOSER_JSON = (
-    Path(__file__).resolve().parents[1] / "orchestra" / "composer" / "schemas" / "composer.json"
-)
+REPO_ROOT = Path(__file__).resolve().parents[1]
+COMPOSER_JSON = REPO_ROOT / "orchestra" / "composer" / "schemas" / "composer.json"
 REASONS = ["duplicate", "done-elsewhere", "obsolete", "wont-do", "superseded", "unrecorded"]
 
 
@@ -33,3 +34,21 @@ def test_replaced_by_references_an_idea() -> None:
     assert field["ref"] == "composer:idea"
     assert field["optional"] is True
     assert not _errors({}, "replaced_by")
+
+
+def _offered_reasons() -> list[str]:
+    schemas = SchemaSet({"composer": load_module(COMPOSER_JSON)})
+    values = schemas.get("composer:idea").fields["dismissed_reason"]["enum"]
+    assert isinstance(values, list)
+    return [value for value in values if isinstance(value, str) and value != "unrecorded"]
+
+
+def test_backend_dismiss_reasons_match_the_schema() -> None:
+    assert list(DISMISS_REASONS) == _offered_reasons()
+
+
+def test_frontend_dismiss_reasons_match_the_schema() -> None:
+    source = (REPO_ROOT / "dashboard" / "frontend" / "src" / "actions.ts").read_text()
+    block = re.search(r"DISMISS_REASONS = \[(.*?)\]", source, re.S)
+    assert block is not None
+    assert re.findall(r'"([^"]+)"', block.group(1)) == _offered_reasons()

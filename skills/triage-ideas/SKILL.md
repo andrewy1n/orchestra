@@ -43,7 +43,10 @@ canon list --type composer:area --state active --full
 
 4. For each untriaged idea, show its subject, body, and source if any.
    Present five options: assign an existing area, create a new area,
-   set kind and labels, dismiss, or leave for later. Mark one option as recommended and say
+   set kind and labels, dismiss, or leave for later. For an idea that
+   already has an `effort` and no placement, offer **place the effort**
+   in place of the two area options: run `orchestra place <effort-slug>
+   <area-slug>`. Never set `area` on an idea that has an `effort`. Mark one option as recommended and say
    why. The user decides. Use a question tool with one option per choice
    when one is available.
 5. When the user assigns an area, supersede the idea with that area slug:
