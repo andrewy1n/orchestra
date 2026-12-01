@@ -1,9 +1,11 @@
 import ast
 import re
+import warnings
 from pathlib import Path
 
 import pytest
 
+from orchestra.conductor.verification.review.path_match import is_protected, load_patterns
 from tests.guard_scan import GuardScanError, load_entries
 from tests.payload_reads_support import (
     count_reads,
@@ -179,7 +181,10 @@ def test_reader_list_is_declared_and_each_entry_exists() -> None:
 
 def test_real_tree_passes_committed_baseline() -> None:
     counts = count_reads(REPO_ROOT, load_entries(READERS))
-    assert ratchet_failures(counts, load_baseline(BASELINE)) == []
+    baseline = load_baseline(BASELINE)
+    for note in ratchet_notes(counts, baseline):
+        warnings.warn(note, stacklevel=1)
+    assert ratchet_failures(counts, baseline) == []
 
 
 def test_guard_runs_in_the_ci_test_job() -> None:
@@ -188,3 +193,12 @@ def test_guard_runs_in_the_ci_test_job() -> None:
     broad = [run for run in runs if re.search(r"\btests(\s|$)", run)]
     assert len(broad) == 1
     assert re.findall(r"--ignore=(\S+)", broad[0]) == ["tests/canon", "tests/tuner"]
+
+
+def test_guard_code_is_protected() -> None:
+    patterns = load_patterns((REPO_ROOT / ".claude" / "gate-protected-paths.txt").read_text())
+    for relative in (
+        "tests/payload_read_baseline.json",
+        "tests/payload_readers.txt",
+    ):
+        assert is_protected(relative, patterns), relative
