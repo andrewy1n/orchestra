@@ -1,11 +1,17 @@
 import ast
 import re
+import sys
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from tests.guard_scan import DEFAULT_ROOTS, load_entries, scan_python
+from tests.guard_scan import DEFAULT_ROOTS, GuardScanError, load_entries, scan_python
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
 
 MODULE_SCOPE = "<module>"
 BARE = "<bare>"
@@ -22,6 +28,23 @@ class HandlerIdentity:
 
     def __str__(self) -> str:
         return f"{self.path}::{self.name}::{','.join(self.types)}::{self.index}"
+
+
+@dataclass(frozen=True)
+class ExceptionEntry:
+    path: str
+    function: str
+    catches: tuple[str, ...]
+    index: int
+    reason: str
+    contract: str = ""
+
+    def __str__(self) -> str:
+        return f"{self.path}::{self.function}::{','.join(self.catches)}::{self.index}"
+
+    @property
+    def key(self) -> tuple[str, str, tuple[str, ...], int]:
+        return self.path, self.function, self.catches, self.index
 
 
 def caught_names(node: ast.expr | None) -> list[str]:
@@ -96,14 +119,84 @@ def matching_modules(root: Path, globs: Sequence[str]) -> dict[str, list[str]]:
     }
 
 
+def parse_entry(source: Path, position: int, table: object) -> ExceptionEntry:
+    label = f"{source}: handler #{position}"
+    if not isinstance(table, dict):
+        raise GuardScanError(f"{label}: not a table")
+    path = table.get("path")
+    function = table.get("function")
+    catches = table.get("catches")
+    index = table.get("index")
+    reason = table.get("reason", "")
+    contract = table.get("contract", "")
+    for key, value in (("path", path), ("function", function), ("catches", catches)):
+        if value is None:
+            raise GuardScanError(f"{label}: missing key {key}")
+    if index is None:
+        raise GuardScanError(f"{label}: missing key index")
+    if not isinstance(path, str) or not isinstance(function, str):
+        raise GuardScanError(f"{label}: path and function must be strings")
+    if not isinstance(catches, list) or not all(isinstance(name, str) for name in catches):
+        raise GuardScanError(f"{label}: catches must be a list of strings")
+    if not isinstance(index, int) or isinstance(index, bool):
+        raise GuardScanError(f"{label}: index must be an integer")
+    if not isinstance(reason, str) or not isinstance(contract, str):
+        raise GuardScanError(f"{label}: reason and contract must be strings")
+    return ExceptionEntry(
+        path, function, tuple(sorted(str(name) for name in catches)), index, reason, contract
+    )
+
+
+def load_exceptions(path: Path) -> list[ExceptionEntry]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise GuardScanError(f"cannot read {path}: {error}") from error
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise GuardScanError(f"invalid TOML in {path}: {error}") from error
+    tables = data.get("handler", [])
+    if not isinstance(tables, list):
+        raise GuardScanError(f"{path}: handler must be an array of tables")
+    return [parse_entry(path, position, table) for position, table in enumerate(tables)]
+
+
 def handler_findings(
-    root: Path, scan_roots: Sequence[str], *, boundaries: Sequence[str] = ()
+    root: Path,
+    scan_roots: Sequence[str],
+    *,
+    boundaries: Sequence[str] = (),
+    exceptions: Sequence[ExceptionEntry] = (),
 ) -> list[str]:
     patterns = [glob_regex(glob) for glob in boundaries]
-    return sorted(
-        f"{identity.path}:{line}: {identity}: raise, or add an entry with a reason"
-        for path, tree in scan_python(root, scan_roots)
-        if not any(pattern.fullmatch(path.as_posix()) for pattern in patterns)
-        for identity, line, handler in handlers_in(path, tree)
-        if not ends_in_raise(handler)
+    listed = {entry.key: entry for entry in exceptions}
+    matched: set[tuple[str, str, tuple[str, ...], int]] = set()
+    findings: list[str] = []
+    for path, tree in scan_python(root, scan_roots):
+        if any(pattern.fullmatch(path.as_posix()) for pattern in patterns):
+            continue
+        for identity, line, handler in handlers_in(path, tree):
+            key = (identity.path, identity.name, identity.types, identity.index)
+            entry = listed.get(key)
+            raises = ends_in_raise(handler)
+            if entry is None:
+                if not raises:
+                    findings.append(
+                        f"{identity.path}:{line}: {identity}: raise, or add an entry with a reason"
+                    )
+                continue
+            matched.add(key)
+            if raises:
+                findings.append(
+                    f"{identity.path}:{line}: {identity}: entry is no longer needed, "
+                    "the handler ends in raise"
+                )
+            elif not entry.reason.strip():
+                findings.append(f"{identity.path}:{line}: {identity}: entry has an empty reason")
+    findings.extend(
+        f"{entry.path}: {entry}: stale entry, no matching handler"
+        for key, entry in listed.items()
+        if key not in matched
     )
+    return sorted(findings)

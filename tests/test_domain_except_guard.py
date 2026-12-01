@@ -7,6 +7,7 @@ from tests.domain_except_support import (
     BOUNDARY_FILE,
     handler_findings,
     load_boundaries,
+    load_exceptions,
     matching_modules,
 )
 from tests.guard_scan import GuardScanError
@@ -136,3 +137,65 @@ def test_boundary_list_is_declared() -> None:
 def test_missing_boundary_file_fails_closed(tmp_path: Path) -> None:
     with pytest.raises(GuardScanError):
         load_boundaries(tmp_path / "absent.txt")
+
+
+LOADER = "def load():\n    try:\n        run()\n    except OSError:\n        return 1\n"
+RAISER = "def load():\n    try:\n        run()\n    except OSError:\n        raise\n"
+
+
+def write_entries(root: Path, *tables: str) -> Path:
+    target = root / "domain_except.toml"
+    target.write_text("".join(tables), encoding="utf-8")
+    return target
+
+
+def entry_table(function: str = "load", reason: str | None = "boundary retry") -> str:
+    reason_line = "" if reason is None else f'reason = "{reason}"\n'
+    return (
+        "[[handler]]\n"
+        'path = "pkg/mod.py"\n'
+        f'function = "{function}"\n'
+        'catches = ["OSError"]\n'
+        "index = 0\n"
+        f"{reason_line}"
+    )
+
+
+def findings_with_entry(root: Path, source: str, table: str) -> list[str]:
+    package = root / "pkg"
+    package.mkdir()
+    (package / "mod.py").write_text(source, encoding="utf-8")
+    entries = load_exceptions(write_entries(root, table))
+    return handler_findings(root, ["pkg"], exceptions=entries)
+
+
+def test_listed_handler_passes(tmp_path: Path) -> None:
+    assert findings_with_entry(tmp_path, LOADER, entry_table()) == []
+    unlisted = tmp_path / "unlisted"
+    unlisted.mkdir()
+    assert len(findings_for(unlisted, LOADER)) == 1
+
+
+@pytest.mark.parametrize("reason", ["", None])
+def test_entry_without_reason_fails(tmp_path: Path, reason: str | None) -> None:
+    found = findings_with_entry(tmp_path, LOADER, entry_table(reason=reason))
+    assert len(found) == 1
+    assert "pkg/mod.py" in found[0]
+    assert "load" in found[0]
+    assert "reason" in found[0]
+
+
+def test_entry_for_missing_handler_fails(tmp_path: Path) -> None:
+    found = findings_with_entry(tmp_path, LOADER, entry_table(function="gone"))
+    assert any("gone" in line and "stale" in line for line in found)
+
+
+def test_entry_for_raising_handler_fails(tmp_path: Path) -> None:
+    found = findings_with_entry(tmp_path, RAISER, entry_table())
+    assert len(found) == 1
+    assert "no longer needed" in found[0]
+
+
+def test_missing_exception_file_fails_closed(tmp_path: Path) -> None:
+    with pytest.raises(GuardScanError):
+        load_exceptions(tmp_path / "absent.toml")
