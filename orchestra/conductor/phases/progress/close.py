@@ -9,6 +9,7 @@ from typing import Protocol
 
 from orchestra.canon import record_payload
 from orchestra.canon.errors import StoreError
+from orchestra.canon.index import RecordIndex
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.canon.validation import ValidationError
@@ -264,9 +265,9 @@ def _apply(
 
 
 def _find_position(project: Project, subject: str, scope: str) -> Record | None:
-    try:
-        position = project.resolve("score:position", subject)
-    except StoreError:
+    records = [r for r in project.list("score:position") if r.get("subject") == subject]
+    position = RecordIndex(records).resolve_subject("score:position", subject)
+    if position is None:
         return None
     return position if record_payload(position).get("scope") == scope else None
 

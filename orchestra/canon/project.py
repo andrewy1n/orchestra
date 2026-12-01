@@ -343,10 +343,7 @@ def _open_bound(root: Path, read_only: bool) -> Project:
         path, kind = bound
         metadata = root / ".canon"
         if kind == "global" and _has_config(metadata, read_only):
-            try:
-                config = open_backend(metadata, {}, read_only=read_only).load_config()
-            except StoreError:
-                config = {}
+            config = open_backend(metadata, {}, read_only=read_only).load_config()
             if config.get("backend") == "sqlite":
                 return _open(root, metadata, Binding(kind, str(path)), read_only)
         return _open(root, _place(root, kind), Binding(kind, str(path)), read_only)

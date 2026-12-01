@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from orchestra.canon import record_payload
 from orchestra.canon.errors import StoreError
+from orchestra.canon.index import RecordIndex
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
@@ -24,12 +25,10 @@ def place(project: Project, effort: str, area: str) -> Record:
     if current_area(records, area) is None:
         raise PlacementError(f"composer:area {area!r} does not exist")
     payload: JsonObject = {"area": area}
+    existing = [r for r in project.list(PLACEMENT) if r.get("subject") == effort]
+    current = RecordIndex(existing).resolve_subject(PLACEMENT, effort)
     try:
-        try:
-            current = project.resolve(PLACEMENT, effort)
-        except StoreError:
-            return project.create(record_type=PLACEMENT, subject=effort, payload=payload)
-        if current.get("lifecycle_state") != "active":
+        if current is None or current.get("lifecycle_state") != "active":
             return project.create(record_type=PLACEMENT, subject=effort, payload=payload)
         if record_payload(current).get("area") == area:
             return current
