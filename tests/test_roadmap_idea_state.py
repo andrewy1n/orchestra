@@ -65,7 +65,7 @@ def test_roadmap_groups_idea_under_effort_placement(store, cli):
     _create_area(cli, "search")
     _create_effort(cli, "alpha")
     _place(cli, "alpha", "billing")
-    _idea(cli, "refund-flow", status="open", area="search", effort="alpha")
+    _idea(cli, "refund-flow", status="open", effort="alpha")
     text = roadmap(store)
     assert "**refund-flow**" in _section(text, "billing")
     assert "**refund-flow**" not in _section(text, "search")
@@ -74,7 +74,7 @@ def test_roadmap_groups_idea_under_effort_placement(store, cli):
 def test_roadmap_untriaged_when_effort_has_no_placement(store, cli):
     _create_area(cli, "search")
     _create_effort(cli, "alpha")
-    _idea(cli, "orphaned", status="open", area="search", effort="alpha")
+    _idea(cli, "orphaned", status="open", effort="alpha")
     text = roadmap(store)
     assert "**orphaned**" in _section(text, "untriaged")
     assert "**orphaned**" not in _section(text, "search")

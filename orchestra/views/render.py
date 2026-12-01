@@ -310,7 +310,7 @@ def derive_roadmap_ideas(records: list[Record]) -> list[Record]:
         phase = phases.get(idea.phase)
         state = idea_state(idea, phase["lifecycle_state"] if phase is not None else None)
         fields: dict[str, JsonValue] = {"area": home_area(idea, placements)}
-        if idea.status == "promoted":
+        if state != idea.status:
             fields["state"] = state
         derived.append(with_fields(record, **fields))
     return derived
