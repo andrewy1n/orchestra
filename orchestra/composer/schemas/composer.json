@@ -1,6 +1,6 @@
 {
   "namespace": "composer",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "types": {
     "area": {
       "purpose": "A named, long-lived product area",
@@ -24,7 +24,7 @@
       }
     },
     "idea": {
-      "purpose": "A product idea waiting to be triaged or promoted into an effort. Labels: `performance` is speed, size, or resource use. `flake` is a nondeterministic failure. `refactor` changes structure, not behavior. `tooling` is CI, lint, build, or dev scripts. `security` is a vulnerability, hardening, or an audit. `docs` is written documentation only.",
+      "purpose": "A product idea waiting to be triaged or promoted into an effort. Labels: `performance` is speed, size, or resource use. `flake` is a nondeterministic failure. `refactor` changes structure, not behavior. `tooling` is CI, lint, build, or dev scripts. `security` is a vulnerability, hardening, or an audit. `docs` is written documentation only. Dismissal reasons: `duplicate` repeats another idea. `done-elsewhere` was delivered by other work. `obsolete` no longer applies. `wont-do` is declined. `superseded` is replaced by a newer idea. `unrecorded` marks a legacy dismissal with no recorded reason.",
       "lifecycle": "current",
       "fields": {
         "status": {
@@ -62,6 +62,21 @@
           "list": {
             "enum_ref": "label"
           },
+          "optional": true
+        },
+        "dismissed_reason": {
+          "enum": [
+            "duplicate",
+            "done-elsewhere",
+            "obsolete",
+            "wont-do",
+            "superseded",
+            "unrecorded"
+          ],
+          "optional": true
+        },
+        "replaced_by": {
+          "ref": "composer:idea",
           "optional": true
         }
       }
