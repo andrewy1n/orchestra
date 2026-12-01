@@ -286,7 +286,16 @@ ROADMAP = View(
         Role(
             "idea",
             IDEA_TYPE,
-            ("status", "state", "kind", "labels", "effort", "source"),
+            (
+                "status",
+                "state",
+                "dismissed_reason",
+                "replaced_by",
+                "kind",
+                "labels",
+                "effort",
+                "source",
+            ),
             _all(_state("active"), is_roadmap_idea),
         ),
     ),
@@ -298,7 +307,9 @@ ROADMAP = View(
 VIEWS = {v.name: v for v in (HANDOFF, PLAN, VERIFICATION, STATUS, ROADMAP)}
 
 
-def derive_roadmap_ideas(records: list[Record]) -> list[Record]:
+def derive_roadmap_ideas(
+    records: list[Record], *, delivered: bool = False, dismissed: bool = False
+) -> list[Record]:
     placements = current_placements(records)
     phases = current_phases(records)
     derived: list[Record] = []
@@ -310,6 +321,10 @@ def derive_roadmap_ideas(records: list[Record]) -> list[Record]:
         phase = phases.get(idea.phase)
         state = idea_state(idea, phase["lifecycle_state"] if phase is not None else None)
         fields: dict[str, JsonValue] = {"area": home_area(idea, placements)}
+        if (idea.status == "dismissed" and not dismissed) or (
+            state == "delivered" and not delivered
+        ):
+            continue
         if state != idea.status:
             fields["state"] = state
         derived.append(with_fields(record, **fields))
@@ -760,10 +775,12 @@ def render_view(
     progress: Mapping[str, PhaseProgress] | None = None,
     root: Path | None = None,
     head_of: HeadOf | None = None,
+    delivered: bool = False,
+    dismissed: bool = False,
 ) -> str:
     settings = DEFAULT_EXECUTOR_SETTINGS
     if view.name == "roadmap":
-        records = derive_roadmap_ideas(records)
+        records = derive_roadmap_ideas(records, delivered=delivered, dismissed=dismissed)
     if view.name == "plan":
         settings = executor_settings_at(root or Path.cwd())
     requirement_index = (

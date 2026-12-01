@@ -35,6 +35,8 @@ def _configure_view(view: argparse.ArgumentParser) -> None:
     view.add_argument("--effort", default=None, help="Limit to one effort slug")
     view.add_argument("--kind", default=None, help="Roadmap: limit ideas to one kind")
     view.add_argument("--label", default=None, help="Roadmap: limit ideas to one label")
+    view.add_argument("--delivered", action="store_true", help="Roadmap: show delivered ideas")
+    view.add_argument("--dismissed", action="store_true", help="Roadmap: show dismissed ideas")
     view.add_argument("--area", default=None, help="Architecture: limit to one area")
     view.add_argument("--component", default=None, help="Architecture: limit to one component")
     view.add_argument("--interface", default=None, help="Architecture: limit to one interface")
@@ -95,6 +97,8 @@ def _view(args: argparse.Namespace) -> int:
             progress=open_phase_progress(project, records),
             root=project.project_root,
             head_of=views.phase_head_of(records, project.project_root),
+            delivered=args.delivered,
+            dismissed=args.dismissed,
         )
     except (StoreError, views.ViewError, ProjectConfigError, PhaseProgressError, ToolError) as exc:
         raise CommandError(str(exc), 1) from exc
