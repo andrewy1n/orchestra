@@ -1,9 +1,10 @@
 import ast
+import re
 from pathlib import Path
 
 import pytest
 
-from tests.guard_scan import GuardScanError
+from tests.guard_scan import GuardScanError, load_entries
 from tests.payload_reads_support import count_reads, direct_reads, load_baseline, ratchet_failures
 
 
@@ -116,3 +117,38 @@ def test_valid_baseline_loads(tmp_path: Path) -> None:
     path = tmp_path / "baseline.json"
     path.write_text('{"src/a.py": 2}', encoding="utf-8")
     assert load_baseline(path) == {"src/a.py": 2}
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+BASELINE = REPO_ROOT / "tests" / "payload_read_baseline.json"
+READERS = REPO_ROOT / "tests" / "payload_readers.txt"
+CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+
+
+def test_committed_baseline_lists_each_file_count() -> None:
+    baseline = load_baseline(BASELINE)
+    assert baseline
+    for relative in baseline:
+        assert (REPO_ROOT / relative).is_file(), relative
+
+
+def test_reader_list_is_declared_and_each_entry_exists() -> None:
+    readers = load_entries(READERS)
+    assert readers
+    assert readers == sorted(set(readers))
+    for relative in readers:
+        assert relative.startswith("orchestra/") and relative.endswith(".py"), relative
+        assert (REPO_ROOT / relative).is_file(), relative
+
+
+def test_real_tree_passes_committed_baseline() -> None:
+    counts = count_reads(REPO_ROOT, load_entries(READERS))
+    assert ratchet_failures(counts, load_baseline(BASELINE)) == []
+
+
+def test_guard_runs_in_the_ci_test_job() -> None:
+    assert Path(__file__).parent == REPO_ROOT / "tests"
+    runs = re.findall(r"run: (uv run pytest .*)", CI_WORKFLOW.read_text(encoding="utf-8"))
+    broad = [run for run in runs if re.search(r"\btests(\s|$)", run)]
+    assert len(broad) == 1
+    assert re.findall(r"--ignore=(\S+)", broad[0]) == ["tests/canon", "tests/tuner"]

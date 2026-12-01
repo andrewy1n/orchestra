@@ -11,3 +11,5 @@ orchestra/conductor/verification/review/path_match.py
 .githooks/pre-commit
 orchestra/conductor/phases/progress/gate_inputs.py
 orchestra/conductor/briefs/command_writes.py
+tests/payload_read_baseline.json
+tests/payload_readers.txt
