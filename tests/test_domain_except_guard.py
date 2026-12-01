@@ -1,3 +1,4 @@
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -257,3 +258,22 @@ def test_committed_list_names_contracts() -> None:
     entries = load_exceptions(EXCEPTION_FILE)
     assert entries
     assert contract_findings(REPO_ROOT, entries) == []
+
+
+def test_real_tree_passes_exception_list() -> None:
+    found = handler_findings(
+        REPO_ROOT,
+        ["orchestra", "dashboard"],
+        boundaries=load_boundaries(BOUNDARY_FILE),
+        exceptions=load_exceptions(EXCEPTION_FILE),
+    )
+    assert found == []
+
+
+def test_guard_runs_in_the_ci_test_job() -> None:
+    assert Path(__file__).parent == REPO_ROOT / "tests"
+    workflow = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    runs = re.findall(r"run: (uv run pytest .*)", workflow)
+    broad = [run for run in runs if re.search(r"\btests(\s|$)", run)]
+    assert len(broad) == 1
+    assert re.findall(r"--ignore=(\S+)", broad[0]) == ["tests/canon", "tests/tuner"]
