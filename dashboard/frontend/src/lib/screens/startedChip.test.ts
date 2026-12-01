@@ -58,6 +58,9 @@ function idea(subject: string, text: string, status: string, effort: string) {
 		phase: "",
 		kind: "deliver",
 		labels: [],
+		state: "open",
+		dismissed_reason: "",
+		replaced_by: "",
 	};
 }
 
