@@ -7,9 +7,9 @@ WORKTREE = Path(__file__).resolve().parents[1]
 OWN = {"score", "conductor", "tuner"}
 NAMESPACES = {"score", "conductor", "tuner"}
 LIFECYCLES = {"current", "staged", "event", "question", "claim", "retirable"}
-MODULE_KEYS = {"namespace", "version", "types", "migrations"}
+MODULE_KEYS = {"namespace", "version", "types", "migrations", "enums"}
 TYPE_KEYS = {"purpose", "lifecycle", "fields", "sections", "supersede_only"}
-FIELD_KEYS = {"type", "enum", "ref", "list", "pin", "optional"}
+FIELD_KEYS = {"type", "enum", "enum_ref", "ref", "list", "pin", "optional"}
 SCALARS = {"string", "integer", "number", "boolean"}
 
 
@@ -49,7 +49,7 @@ def test_own_modules_exist(modules):
 
 def test_module_shape(modules):
     for ns, mod in modules.items():
-        assert set(mod) == MODULE_KEYS
+        assert set(mod) <= MODULE_KEYS
         assert mod["namespace"] == ns
         assert mod["types"]
         for name, t in mod["types"].items():
@@ -74,12 +74,14 @@ def test_field_forms_are_valid(modules):
                 assert set(field) <= FIELD_KEYS, where
                 forms = list(_forms(field))
                 leaf = forms[-1]
-                kinds = [k for k in ("type", "enum", "ref") if k in leaf]
+                kinds = [k for k in ("type", "enum", "enum_ref", "ref") if k in leaf]
                 assert len(kinds) == 1, where
                 if "type" in leaf:
                     assert leaf["type"] in SCALARS, where
                 if "enum" in leaf:
                     assert leaf["enum"] and all(isinstance(v, str) for v in leaf["enum"]), where
+                if "enum_ref" in leaf:
+                    assert leaf["enum_ref"] in mod.get("enums", {}), where
                 if "pin" in field:
                     assert "ref" in leaf, where
 

@@ -184,6 +184,7 @@ def _seed(root: Path) -> None:
         {
             "effort": "alpha",
             "status": "open",
+            "kind": "deliver",
             "source": "chat",
             "phase": "p-one",
             "area": "billing",
@@ -1125,7 +1126,7 @@ def _seed_backlog_items(root: Path) -> None:
             root,
             "composer:idea",
             subject,
-            {"effort": effort, "status": status, "source": "chat", "phase": ""},
+            {"effort": effort, "status": status, "kind": "deliver", "source": "chat", "phase": ""},
             f"Text of {subject}.\n",
         )
 

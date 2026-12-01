@@ -61,7 +61,7 @@ def _create_area(cli, subject: str) -> dict:
 def test_r1_idea_command_creates_open_idea_with_slugified_subject(store, cli):
     title = "Capture Me"
     expected_subject = "capture-me"
-    result = run_orchestra(store, "idea", title)
+    result = run_orchestra(store, "idea", title, "--kind", "deliver")
     assert result.returncode == 0, result.stdout + result.stderr
     ideas = _list_ideas(cli, subject=expected_subject)
     assert len(ideas) == 1, ideas
@@ -71,7 +71,7 @@ def test_r1_idea_command_creates_open_idea_with_slugified_subject(store, cli):
 
 def test_r3_idea_command_sets_area_flag(store, cli):
     _create_area(cli, "dashboard")
-    result = run_orchestra(store, "idea", "Area Tagged", "--area", "dashboard")
+    result = run_orchestra(store, "idea", "Area Tagged", "--kind", "deliver", "--area", "dashboard")
     assert result.returncode == 0, result.stdout + result.stderr
     ideas = _list_ideas(cli, subject="area-tagged")
     assert len(ideas) == 1, ideas
@@ -81,11 +81,11 @@ def test_r3_idea_command_sets_area_flag(store, cli):
 def test_r7_idea_command_refuses_duplicate_subject(store, cli):
     title = "Duplicate Title"
     subject = "duplicate-title"
-    first = run_orchestra(store, "idea", title)
+    first = run_orchestra(store, "idea", title, "--kind", "deliver")
     assert first.returncode == 0, first.stdout + first.stderr
     assert _list_ideas(cli, subject=subject)
     before = _list_ideas(cli)
-    result = run_orchestra(store, "idea", title)
+    result = run_orchestra(store, "idea", title, "--kind", "deliver")
     assert result.returncode != 0, result.stdout + result.stderr
     assert "invalid choice: 'idea'" not in result.stderr
     after = _list_ideas(cli)
@@ -94,7 +94,7 @@ def test_r7_idea_command_refuses_duplicate_subject(store, cli):
 
 def test_r8_idea_command_refuses_unknown_area(store, cli):
     before = _list_ideas(cli)
-    result = run_orchestra(store, "idea", "Nowhere", "--area", "missing-area")
+    result = run_orchestra(store, "idea", "Nowhere", "--kind", "deliver", "--area", "missing-area")
     assert result.returncode != 0, result.stdout + result.stderr
     assert "invalid choice: 'idea'" not in result.stderr
     after = _list_ideas(cli)

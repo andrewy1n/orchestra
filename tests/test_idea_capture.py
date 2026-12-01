@@ -46,7 +46,7 @@ def _list_ideas(cli, *, subject: str | None = None) -> list[dict]:
 
 def test_r2_idea_command_writes_title_as_first_body_line(store, cli):
     title = "Body Title Line"
-    result = run_orchestra(store, "idea", title)
+    result = run_orchestra(store, "idea", title, "--kind", "deliver")
     assert result.returncode == 0, result.stdout + result.stderr
     ideas = _list_ideas(cli, subject="body-title-line")
     assert len(ideas) == 1, ideas
@@ -56,7 +56,9 @@ def test_r2_idea_command_writes_title_as_first_body_line(store, cli):
 
 def test_r4_idea_command_sets_effort_flag(store, cli, defs):
     h.create_generic_record(cli, defs, "score:effort", subject="composer")
-    result = run_orchestra(store, "idea", "Effort Tagged", "--effort", "composer")
+    result = run_orchestra(
+        store, "idea", "Effort Tagged", "--kind", "deliver", "--effort", "composer"
+    )
     assert result.returncode == 0, result.stdout + result.stderr
     ideas = _list_ideas(cli, subject="effort-tagged")
     assert len(ideas) == 1, ideas
@@ -65,7 +67,7 @@ def test_r4_idea_command_sets_effort_flag(store, cli, defs):
 
 def test_r5_idea_command_sets_source_flag(store, cli):
     source = "standup notes"
-    result = run_orchestra(store, "idea", "Sourced Idea", "--source", source)
+    result = run_orchestra(store, "idea", "Sourced Idea", "--kind", "deliver", "--source", source)
     assert result.returncode == 0, result.stdout + result.stderr
     ideas = _list_ideas(cli, subject="sourced-idea")
     assert len(ideas) == 1, ideas
@@ -81,6 +83,8 @@ def test_r6_idea_command_appends_body_file(store, cli, tmp_path):
         store,
         "idea",
         title,
+        "--kind",
+        "deliver",
         "--body-file",
         str(body_file),
     )
@@ -93,7 +97,9 @@ def test_r6_idea_command_appends_body_file(store, cli, tmp_path):
 
 def test_r9_idea_command_refuses_unknown_effort(store, cli):
     before = _list_ideas(cli)
-    result = run_orchestra(store, "idea", "No Effort", "--effort", "missing-effort")
+    result = run_orchestra(
+        store, "idea", "No Effort", "--kind", "deliver", "--effort", "missing-effort"
+    )
     assert result.returncode != 0, result.stdout + result.stderr
     assert "invalid choice: 'idea'" not in result.stderr
     after = _list_ideas(cli)

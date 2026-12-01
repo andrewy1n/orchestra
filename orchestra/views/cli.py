@@ -33,6 +33,8 @@ def _configure_handoff(handoff: argparse.ArgumentParser) -> None:
 def _configure_view(view: argparse.ArgumentParser) -> None:
     view.add_argument("name", choices=("plan", "status", "verification", "roadmap", "architecture"))
     view.add_argument("--effort", default=None, help="Limit to one effort slug")
+    view.add_argument("--kind", default=None, help="Roadmap: limit ideas to one kind")
+    view.add_argument("--label", default=None, help="Roadmap: limit ideas to one label")
     view.add_argument("--area", default=None, help="Architecture: limit to one area")
     view.add_argument("--component", default=None, help="Architecture: limit to one component")
     view.add_argument("--interface", default=None, help="Architecture: limit to one interface")
@@ -86,7 +88,7 @@ def _view(args: argparse.Namespace) -> int:
             return 0
         text = views.render_view(
             views.VIEWS[args.name],
-            records,
+            views.filter_ideas(records, args.kind, args.label),
             effort=args.effort,
             statuses=None,
             landing=None,

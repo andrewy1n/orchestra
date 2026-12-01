@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import copy
 import re
+from collections.abc import Callable
 from contextlib import nullcontext
+from functools import lru_cache
 from pathlib import Path
 
 from orchestra.canon.backend import Backend, open_backend
 from orchestra.canon.errors import StoreError
+from orchestra.canon.extensions import list_plugins, resolve_plugin
 from orchestra.canon.index import SUPERSEDED, RecordIndex
 from orchestra.canon.schema import SchemaSet, TypeDef, ref_targets
 from orchestra.canon.types import JsonObject, JsonValue, Record
@@ -49,7 +53,17 @@ def _scalar_ok(kind: JsonValue, value: JsonValue) -> bool:
     return isinstance(value, bool)
 
 
-def _describe(form: JsonObject) -> str:
+def _enum_values(schemas: SchemaSet, namespace: str, name: JsonValue) -> JsonValue:
+    module = schemas.modules.get(namespace, {})
+    declared = module.get("enums")
+    if isinstance(declared, dict) and isinstance(name, str):
+        return declared.get(name)
+    return None
+
+
+def _describe(form: JsonObject, enum_values: JsonValue = None) -> str:
+    if "enum_ref" in form:
+        return f"one of {enum_values}"
     if "type" in form:
         return form["type"]  # pyright: ignore[reportReturnType]  # Schema forms are validated before value checks.
     if "enum" in form:
@@ -86,8 +100,15 @@ def value_errors(
     path: str,
     *,
     optional: bool = False,
+    namespace: str = "",
 ) -> list[str]:
-    if "type" in form:
+    enum_values = _enum_values(schemas, namespace, form["enum_ref"]) if "enum_ref" in form else None
+    if "enum_ref" in form:
+        if isinstance(enum_values, list) and (
+            isinstance(value, str) and (value in enum_values or (value == "" and optional))
+        ):
+            return []
+    elif "type" in form:
         if _scalar_ok(form["type"], value):
             return []
     elif "enum" in form:
@@ -106,10 +127,17 @@ def value_errors(
             errors: list[str] = []
             for position, item in enumerate(value):
                 errors.extend(
-                    value_errors(schemas, index, form["list"], item, f"{path}[{position}]")  # pyright: ignore[reportArgumentType]  # Schema forms are validated before value checks.
+                    value_errors(
+                        schemas,
+                        index,
+                        form["list"],  # pyright: ignore[reportArgumentType]  # Schema forms are validated before value checks.
+                        item,
+                        f"{path}[{position}]",
+                        namespace=namespace,
+                    )
                 )
             return errors
-    return [f"{path}: expected {_describe(form)}, got {value!r}"]
+    return [f"{path}: expected {_describe(form, enum_values)}, got {value!r}"]
 
 
 def payload_errors(
@@ -139,6 +167,7 @@ def payload_errors(
                 payload[field],
                 repr(field),
                 optional=bool(form.get("optional")),
+                namespace=type_def.namespace,
             )
         )
     return errors
@@ -183,6 +212,49 @@ def relationship_errors(
     return errors
 
 
+SubjectResolver = Callable[[str, str], Record | None]
+
+
+@lru_cache(maxsize=1)
+def _rule_plugins() -> tuple[tuple[str, object], ...]:
+    loaded: list[tuple[str, object]] = []
+    for descriptor in list_plugins("canon.rules"):
+        registration = resolve_plugin("canon.rules", descriptor.plugin_id)
+        loaded.append((descriptor.plugin_id, registration.load()))
+    return tuple(loaded)
+
+
+def rule_errors(record: Record | JsonObject, index: RecordIndex | None) -> list[str]:
+    label = record.get("id", "<record>")
+    try:
+        plugins = _rule_plugins()
+    except Exception as exc:
+        return [f"{label}: rule plugins failed to load: {exc}"]
+
+    def resolve_subject(record_type: str, subject: str) -> Record | None:
+        if index is None:
+            return None
+        found = index.resolve_subject(record_type, subject)
+        return copy.deepcopy(found) if found is not None else None
+
+    errors: list[str] = []
+    for plugin_id, plugin in plugins:
+        if not callable(plugin):
+            errors.append(f"{label}: rule plugin {plugin_id!r} is not callable")
+            continue
+        try:
+            result = plugin(copy.deepcopy(record), resolve_subject)
+            messages: list[str] = []
+            if isinstance(result, (list, tuple)):
+                messages = [m for m in result if isinstance(m, str)]  # pyright: ignore[reportUnknownVariableType]  # plugin results are untyped until narrowed
+            else:
+                raise TypeError("a rule must return a sequence of error strings")
+            errors.extend(f"{label}: {message}" for message in messages)
+        except Exception as exc:
+            errors.append(f"{label}: rule plugin {plugin_id!r} raised {type(exc).__name__}: {exc}")
+    return errors
+
+
 def record_errors(
     schemas: SchemaSet, record: Record | JsonObject, index: RecordIndex | None
 ) -> list[str]:
@@ -205,6 +277,7 @@ def record_errors(
     errors.extend(payload_errors(schemas, index, type_def, record))
     errors.extend(relationship_errors(type_def, index, record))
     errors.extend(section_errors(type_def, record))
+    errors.extend(rule_errors(record, index))
     return errors
 
 

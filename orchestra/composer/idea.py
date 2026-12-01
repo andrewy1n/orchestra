@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Sequence
 
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
@@ -33,6 +34,8 @@ def capture(
     area: str | None = None,
     effort: str | None = None,
     source: str | None = None,
+    kind: str,
+    labels: Sequence[str] = (),
     body: str | None = None,
 ) -> Record:
     slug = slugify(title)
@@ -46,13 +49,15 @@ def capture(
     parts = [f"# {title}"]
     if body:
         parts.extend(["", body])
-    payload: JsonObject = {"status": "open"}
+    payload: JsonObject = {"status": "open", "kind": kind}
     if area is not None:
         payload["area"] = area
     if effort is not None:
         payload["effort"] = effort
     if source is not None:
         payload["source"] = source
+    if labels:
+        payload["labels"] = list(labels)
 
     try:
         return project.create(

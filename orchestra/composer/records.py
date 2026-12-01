@@ -34,6 +34,8 @@ class Idea:
     source: str
     text: str
     record: Record
+    kind: str = ""
+    labels: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -152,6 +154,8 @@ def read_idea(record: Record) -> Idea:
         source=optional_blank_text(record, payload, "source") or "",
         text=_idea_text(record),
         record=record,
+        kind=optional_blank_text(record, payload, "kind") or "",
+        labels=optional_text_list(record, payload, "labels"),
     )
 
 

@@ -68,7 +68,7 @@ CONDUCTOR_WORKFLOW = [
 ]
 
 LIGHT_COMPONENTS = [
-    (("idea", "A thing"), 2),
+    (("idea", "A thing", "--kind", "deliver"), 2),
     (("place", "alpha", "beta"), 2),
     (("effort", "autonomy", "alpha", "gated"), 2),
     (("effort", "autonomy", "--migrate"), 2),

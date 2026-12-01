@@ -27,6 +27,8 @@ class AreaIdea:
     area: str
     effort: str
     phase: str
+    kind: str
+    labels: list[str]
 
 
 @dataclass(frozen=True)
@@ -61,6 +63,8 @@ def load_areas(target: Project) -> list[AreaView]:
                 area=idea.area,
                 effort=idea.effort,
                 phase=idea.phase,
+                kind=idea.kind,
+                labels=list(idea.labels),
             )
             for _, idea in ideas
             if home_area(idea, placed) == area.subject

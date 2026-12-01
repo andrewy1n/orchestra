@@ -56,7 +56,7 @@ def test_r1_backlog_dismiss(store, cli, defs):
         defs,
         "composer:idea",
         subject="park-me",
-        extra_payload={"effort": "alpha", "status": "open", "source": "chat"},
+        extra_payload={"effort": "alpha", "status": "open", "kind": "deliver", "source": "chat"},
     )
     client = _client(store)
     raw = next(

@@ -51,7 +51,7 @@ def seed_project(root: Path) -> Project:
             "requirement": "R1",
         },
     )
-    _create(project, "composer:idea", "idea", {"effort": "e", "status": "open"})
+    _create(project, "composer:idea", "idea", {"effort": "e", "status": "open", "kind": "deliver"})
     _create(
         project,
         "score:continuity-question",

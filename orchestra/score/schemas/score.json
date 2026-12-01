@@ -1,6 +1,9 @@
 {
   "namespace": "score",
-  "version": "2.4.0",
+  "version": "2.5.0",
+  "enums": {
+    "kind": ["deliver", "repair", "evaluate", "incidental"]
+  },
   "types": {
     "brief": {
       "purpose": "Why, for whom, and how success is measured for an effort",
@@ -25,7 +28,8 @@
           "type": "string"
         },
         "kind": {
-          "type": "string"
+          "enum_ref": "kind",
+          "optional": true
         },
         "status": {
           "enum": [
@@ -139,7 +143,8 @@
           "optional": true
         },
         "kind": {
-          "type": "string"
+          "enum_ref": "kind",
+          "optional": true
         },
         "assignee": {
           "type": "string"

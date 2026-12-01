@@ -145,7 +145,7 @@ def _seed(cli, defs) -> None:
         defs,
         "composer:idea",
         subject="park-me",
-        extra_payload={"effort": "alpha", "status": "open", "source": "chat"},
+        extra_payload={"effort": "alpha", "status": "open", "kind": "deliver", "source": "chat"},
     )
 
 

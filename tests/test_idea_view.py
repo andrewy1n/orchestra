@@ -23,9 +23,14 @@ def render(project, view, **kwargs):
 
 
 def test_r8_handoff_lists_open_ideas_with_effort_under_effort(project):
-    create(project, "composer:idea", "later-idea", {"effort": "alpha", "status": "open"})
+    create(
+        project,
+        "composer:idea",
+        "later-idea",
+        {"effort": "alpha", "status": "open", "kind": "deliver"},
+    )
     create(project, "composer:idea", "done-idea", {"effort": "alpha", "status": "dismissed"})
-    create(project, "composer:idea", "untriaged", {"status": "open"})
+    create(project, "composer:idea", "untriaged", {"status": "open", "kind": "deliver"})
     text = render(project, "handoff")
     assert "### Backlog\n- **later-idea**: alpha; open" in text
     assert "done-idea" not in text

@@ -37,7 +37,7 @@ def _open_idea(cli) -> None:
         cli,
         "composer:idea",
         "an-idea",
-        {"effort": "alpha", "status": "open", "source": "chat"},
+        {"effort": "alpha", "status": "open", "kind": "deliver", "source": "chat"},
         "text of an-idea\n",
     )
 

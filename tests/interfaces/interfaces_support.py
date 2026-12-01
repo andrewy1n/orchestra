@@ -245,8 +245,10 @@ def seed_view_records(root: Path) -> None:
         "## Question\n\nWhich store?\n\n## Options\n\n- one\n- two",
     )
     create_record("composer:area", "dashboard", {"title": "Dashboard"}, "## Scope\n\nThe web UI.")
-    create_record("composer:idea", "dark-mode", {"status": "open", "area": "dashboard"}, "")
-    create_record("composer:idea", "loose-end", {"status": "open"}, "")
+    create_record(
+        "composer:idea", "dark-mode", {"status": "open", "kind": "deliver", "area": "dashboard"}, ""
+    )
+    create_record("composer:idea", "loose-end", {"status": "open", "kind": "deliver"}, "")
     create_record(
         "composer:idea",
         "shipped-thing",
