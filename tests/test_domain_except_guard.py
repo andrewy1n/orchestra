@@ -1,7 +1,17 @@
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
-from tests.domain_except_support import handler_findings
+
+from tests.domain_except_support import (
+    BOUNDARY_FILE,
+    handler_findings,
+    load_boundaries,
+    matching_modules,
+)
+from tests.guard_scan import GuardScanError
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def findings_for(root: Path, source: str) -> list[str]:
@@ -92,3 +102,37 @@ def test_handler_ending_in_raise_passes(tmp_path: Path, last: str) -> None:
         f"        {last}\n"
     )
     assert findings_for(tmp_path, source) == []
+
+
+HANDLER = "try:\n    run()\nexcept OSError:\n    pass\n"
+
+
+def seed_modules(root: Path, names: Sequence[str]) -> None:
+    for name in names:
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(HANDLER, encoding="utf-8")
+
+
+def test_boundary_module_handler_skipped(tmp_path: Path) -> None:
+    seed_modules(tmp_path, ["pkg/cli.py", "pkg/core.py", "pkg/server/app.py"])
+    both = handler_findings(tmp_path, ["pkg"], boundaries=["pkg/cli.py"])
+    assert len(both) == 2
+    assert not any("pkg/cli.py" in line for line in both)
+    nested = handler_findings(tmp_path, ["pkg"], boundaries=["pkg/server/**"])
+    assert len(nested) == 2
+    assert not any("pkg/server/app.py" in line for line in nested)
+    assert len(handler_findings(tmp_path, ["pkg"])) == 3
+
+
+def test_boundary_list_is_declared() -> None:
+    assert BOUNDARY_FILE.exists()
+    globs = load_boundaries(BOUNDARY_FILE)
+    assert globs
+    matches = matching_modules(REPO_ROOT, globs)
+    assert [glob for glob, modules in matches.items() if not modules] == []
+
+
+def test_missing_boundary_file_fails_closed(tmp_path: Path) -> None:
+    with pytest.raises(GuardScanError):
+        load_boundaries(tmp_path / "absent.txt")

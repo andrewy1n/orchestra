@@ -1,13 +1,15 @@
 import ast
+import re
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from tests.guard_scan import scan_python
+from tests.guard_scan import DEFAULT_ROOTS, load_entries, scan_python
 
 MODULE_SCOPE = "<module>"
 BARE = "<bare>"
+BOUNDARY_FILE = Path(__file__).parent / "guards" / "boundary_modules.txt"
 SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 
@@ -59,10 +61,49 @@ def ends_in_raise(handler: ast.ExceptHandler) -> bool:
     return isinstance(handler.body[-1], ast.Raise)
 
 
-def handler_findings(root: Path, scan_roots: Sequence[str]) -> list[str]:
+def glob_regex(glob: str) -> re.Pattern[str]:
+    parts: list[str] = []
+    index = 0
+    while index < len(glob):
+        if glob.startswith("**/", index):
+            parts.append("(?:.*/)?")
+            index += 3
+        elif glob.startswith("**", index):
+            parts.append(".*")
+            index += 2
+        elif glob[index] == "*":
+            parts.append("[^/]*")
+            index += 1
+        elif glob[index] == "?":
+            parts.append("[^/]")
+            index += 1
+        else:
+            parts.append(re.escape(glob[index]))
+            index += 1
+    return re.compile("".join(parts))
+
+
+def load_boundaries(path: Path) -> list[str]:
+    return load_entries(path)
+
+
+def matching_modules(root: Path, globs: Sequence[str]) -> dict[str, list[str]]:
+    patterns = {glob: glob_regex(glob) for glob in globs}
+    modules = [path.as_posix() for path, _ in scan_python(root, DEFAULT_ROOTS)]
+    return {
+        glob: [module for module in modules if pattern.fullmatch(module)]
+        for glob, pattern in patterns.items()
+    }
+
+
+def handler_findings(
+    root: Path, scan_roots: Sequence[str], *, boundaries: Sequence[str] = ()
+) -> list[str]:
+    patterns = [glob_regex(glob) for glob in boundaries]
     return sorted(
         f"{identity.path}:{line}: {identity}: raise, or add an entry with a reason"
         for path, tree in scan_python(root, scan_roots)
+        if not any(pattern.fullmatch(path.as_posix()) for pattern in patterns)
         for identity, line, handler in handlers_in(path, tree)
         if not ends_in_raise(handler)
     )
