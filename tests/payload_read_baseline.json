@@ -11,6 +11,7 @@
   "orchestra/composer/architecture.py": 1,
   "orchestra/composer/architecture_change.py": 9,
   "orchestra/composer/idea_facts.py": 4,
+  "orchestra/composer/idea_rules.py": 4,
   "orchestra/composer/placement.py": 2,
   "orchestra/conductor/briefs/size_medians.py": 4,
   "orchestra/conductor/landing/gate.py": 1,
