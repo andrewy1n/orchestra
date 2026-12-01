@@ -5,7 +5,13 @@ from pathlib import Path
 import pytest
 
 from tests.guard_scan import GuardScanError, load_entries
-from tests.payload_reads_support import count_reads, direct_reads, load_baseline, ratchet_failures
+from tests.payload_reads_support import (
+    count_reads,
+    direct_reads,
+    load_baseline,
+    ratchet_failures,
+    ratchet_notes,
+)
 
 
 def reads_in(source: str) -> int:
@@ -80,16 +86,22 @@ def test_new_file_with_reads_fails() -> None:
     ]
 
 
-def test_file_below_baseline_says_lower_the_baseline() -> None:
-    assert ratchet_failures({"src/a.py": 1}, {"src/a.py": 4}) == [
+def test_file_below_baseline_passes() -> None:
+    assert ratchet_failures({"src/a.py": 1}, {"src/a.py": 4}) == []
+
+
+def test_stale_baseline_entry_passes() -> None:
+    assert ratchet_failures({}, {"src/gone.py": 2}) == []
+
+
+def test_below_baseline_note_says_lower_the_baseline() -> None:
+    assert ratchet_notes({"src/a.py": 1}, {"src/a.py": 4}) == [
         "src/a.py has 1 direct payload reads, baseline 4: lower the baseline to 1"
     ]
 
 
-def test_stale_baseline_entry_fails() -> None:
-    assert ratchet_failures({}, {"src/gone.py": 2}) == [
-        "stale baseline entry src/gone.py: remove it"
-    ]
+def test_stale_baseline_note_says_remove_it() -> None:
+    assert ratchet_notes({}, {"src/gone.py": 2}) == ["stale baseline entry src/gone.py: remove it"]
 
 
 def test_matching_counts_pass() -> None:

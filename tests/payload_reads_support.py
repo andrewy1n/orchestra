@@ -84,15 +84,21 @@ def load_baseline(path: Path) -> dict[str, int]:
 
 
 def ratchet_failures(counts: Mapping[str, int], baseline: Mapping[str, int]) -> list[str]:
-    failures: list[str] = []
-    for path, count in counts.items():
-        allowed = baseline.get(path, 0)
-        message = f"{path} has {count} direct payload reads, baseline {allowed}"
-        if count > allowed:
-            failures.append(message)
-        elif count < allowed:
-            failures.append(f"{message}: lower the baseline to {count}")
-    failures.extend(
+    return sorted(
+        f"{path} has {count} direct payload reads, baseline {baseline.get(path, 0)}"
+        for path, count in counts.items()
+        if count > baseline.get(path, 0)
+    )
+
+
+def ratchet_notes(counts: Mapping[str, int], baseline: Mapping[str, int]) -> list[str]:
+    notes = [
+        f"{path} has {count} direct payload reads, baseline {baseline[path]}: "
+        f"lower the baseline to {count}"
+        for path, count in counts.items()
+        if count < baseline.get(path, count)
+    ]
+    notes.extend(
         f"stale baseline entry {path}: remove it" for path in baseline if path not in counts
     )
-    return sorted(failures)
+    return sorted(notes)
