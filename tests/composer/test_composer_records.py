@@ -36,13 +36,15 @@ def test_promoted_idea_takes_its_placement_area():
     assert home_area(idea, placements) == "new-area"
 
 
-def test_unpromoted_idea_keeps_its_own_area():
+def test_idea_with_an_effort_takes_the_placement_area():
     placements = {"e1": "placed-area"}
-    open_idea = read_idea(_idea({"status": "open", "effort": "e1", "area": "own-area"}))
-    unplaced = read_idea(_idea({"status": "promoted", "effort": "e2", "area": "own-area"}))
+    open_idea = read_idea(_idea({"status": "open", "effort": "e1"}))
+    unplaced = read_idea(_idea({"status": "promoted", "effort": "e2"}))
+    own = read_idea(_idea({"status": "open", "area": "own-area"}))
     bare = read_idea(_idea({"status": "open"}))
-    assert home_area(open_idea, placements) == "own-area"
-    assert home_area(unplaced, placements) == "own-area"
+    assert home_area(open_idea, placements) == "placed-area"
+    assert home_area(unplaced, placements) == ""
+    assert home_area(own, placements) == "own-area"
     assert home_area(bare, placements) == ""
 
 

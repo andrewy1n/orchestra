@@ -10,6 +10,10 @@ def field_value(record: Record, name: str, default: JsonValue = None) -> JsonVal
     return record_payload(record).get(name, default)
 
 
+def with_fields(record: Record, **updates: JsonValue) -> Record:
+    return {**record, "payload": {**record_payload(record), **updates}}
+
+
 def integer_field(record: Record, name: str) -> int | None:
     value = record_payload(record).get(name)
     return value if isinstance(value, int) and not isinstance(value, bool) else None

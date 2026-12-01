@@ -45,7 +45,7 @@ def _idea(cli, subject: str, status: str = "open", text: str | None = None, **re
         cli,
         "composer:idea",
         subject,
-        {"status": status, **refs},
+        {"status": status, "kind": "deliver", **refs},
         f"{text or 'text of ' + subject}\n",
     )
 
@@ -93,3 +93,21 @@ def test_r14_promoted_idea_shows_in_the_placed_area_when_the_idea_names_no_area(
     areas = _areas(store)
     assert _idea_subjects(areas["billing"]) == ["unfiled"]
     assert not {i["subject"]: i for i in areas["billing"]["ideas"]}["unfiled"]["area"]
+
+
+def test_open_idea_with_effort_shows_in_the_placed_area(store, cli):
+    _effort(cli, "alpha")
+    _area(cli, "billing", "Billing", "Invoices.")
+    _area(cli, "search", "Search", "Ranking.")
+    _place(cli, "alpha", "billing")
+    _idea(cli, "refund-flow", effort="alpha")
+    areas = _areas(store)
+    assert _idea_subjects(areas["billing"]) == ["refund-flow"]
+    assert _idea_subjects(areas["search"]) == []
+
+
+def test_open_idea_with_unplaced_effort_shows_in_no_area(store, cli):
+    _effort(cli, "alpha")
+    _area(cli, "search", "Search", "Ranking.")
+    _idea(cli, "orphaned", effort="alpha")
+    assert _idea_subjects(_areas(store)["search"]) == []

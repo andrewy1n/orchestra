@@ -36,6 +36,8 @@ class Idea:
     record: Record
     kind: str = ""
     labels: tuple[str, ...] = ()
+    dismissed_reason: str = ""
+    replaced_by: str = ""
 
 
 @dataclass(frozen=True)
@@ -156,6 +158,8 @@ def read_idea(record: Record) -> Idea:
         record=record,
         kind=optional_blank_text(record, payload, "kind") or "",
         labels=optional_text_list(record, payload, "labels"),
+        dismissed_reason=optional_blank_text(record, payload, "dismissed_reason") or "",
+        replaced_by=optional_blank_text(record, payload, "replaced_by") or "",
     )
 
 
@@ -290,11 +294,23 @@ def open_ideas(records: Sequence[Record]) -> list[Idea]:
 
 
 def home_area(idea: Idea, placements: Mapping[str, str]) -> str:
-    if idea.status == "promoted":
-        placed = placements.get(idea.effort)
-        if placed:
-            return placed
+    if idea.effort:
+        return placements.get(idea.effort, "")
     return idea.area
+
+
+_PHASE_STATES = {
+    "planned": "in progress",
+    "in_progress": "in progress",
+    "done": "delivered",
+    "withdrawn": "phase withdrawn",
+}
+
+
+def idea_state(idea: Idea, phase_lifecycle: str | None) -> str:
+    if idea.status != "promoted":
+        return idea.status
+    return _PHASE_STATES.get(phase_lifecycle or "", "promoted")
 
 
 def scan_composer_records(records: Sequence[Record]) -> list[ComposerScanFinding]:
