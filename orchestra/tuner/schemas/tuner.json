@@ -93,6 +93,24 @@
             "pin": true
           },
           "optional": true
+        },
+        "trigger": {
+          "type": "string",
+          "optional": true
+        },
+        "levels": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
+        "check": {
+          "type": "string",
+          "optional": true
+        },
+        "timed_out": {
+          "type": "boolean",
+          "optional": true
         }
       }
     },
