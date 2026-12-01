@@ -80,7 +80,11 @@ canon list --type composer:idea \
    - **Start** — user starts a parked item: treat the ask as naming
      that idea's subject; go to step 4. Promotion to `promoted`
      happens in `init` or `spec`, not here.
-   - **Dismiss** — user drops a parked item: supersede to `dismissed`.
+   - **Dismiss** — user drops a parked item. Ask for a reason:
+     `duplicate`, `done-elsewhere`, `obsolete`, `wont-do`, or
+     `superseded`. For `duplicate` and `superseded`, also ask for
+     `replaced_by`, the subject of the replacing idea. Never offer
+     `unrecorded`. Supersede to `dismissed` with `dismissed_reason`.
 
 ```bash
 canon create --type composer:idea \
@@ -90,7 +94,7 @@ canon create --type composer:idea \
 
 canon supersede --type composer:idea --id <id> \
   --expected-revision <revision> \
-  --payload '{"status":"dismissed","effort":"<effort-slug>"}'
+  --payload '{"status":"dismissed","dismissed_reason":"<reason>","replaced_by":"<optional>","effort":"<effort-slug>"}'
 ```
 
 4. Idea input. When the ask names the subject of an open

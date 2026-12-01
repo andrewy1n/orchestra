@@ -20,11 +20,19 @@ Promotion into an effort is `engage`. This skill never sets status
 ## Steps
 
 1. Run `orchestra handoff` if the handoff was not injected.
-2. List open ideas and keep those with no `area` or no `kind` in the payload:
+2. List open ideas and keep those with no derived area or no `kind`. An
+   idea has a derived area when it has an `area`, or when its `effort` has a
+   placement. `orchestra view roadmap` shows ideas with no derived area
+   under `untriaged`:
 
 ```bash
+orchestra view roadmap
 canon list --type composer:idea --where payload.status=open --state active --full
 ```
+
+   Also list promoted ideas whose phase is withdrawn. The roadmap shows
+   them with state `phase withdrawn`. Offer **reopen** (start the work
+   again through `engage`) or **dismiss** for each one.
 
    When none remain, say so and stop.
 3. List active areas:
@@ -77,13 +85,19 @@ canon supersede --type composer:idea --id <id> \
   --payload '{"kind":"<kind>","labels":["<label>"]}'
 ```
 
-8. When the user dismisses, supersede to `dismissed`:
+8. When the user dismisses, ask for a reason: `duplicate`,
+   `done-elsewhere`, `obsolete`, `wont-do`, or `superseded`. For
+   `duplicate` and `superseded`, also ask for `replaced_by`, the subject of
+   the idea that replaces this one. Never offer `unrecorded`. Supersede to
+   `dismissed` with the reason. Keep the idea's other fields:
 
 ```bash
 canon supersede --type composer:idea --id <id> \
   --expected-revision <revision> \
-  --payload '{"status":"dismissed"}'
+  --payload '{"status":"dismissed","dismissed_reason":"<reason>","replaced_by":"<idea-subject>"}'
 ```
+
+   Leave `replaced_by` out for the other reasons.
 
 9. When the user leaves an idea, make no write for it. Continue with the
    next untriaged idea.
