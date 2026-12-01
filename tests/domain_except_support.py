@@ -16,6 +16,9 @@ else:
 MODULE_SCOPE = "<module>"
 BARE = "<bare>"
 BOUNDARY_FILE = Path(__file__).parent / "guards" / "boundary_modules.txt"
+EXCEPTION_FILE = Path(__file__).parent / "guards" / "domain_except.toml"
+CONTRACT_TYPES = frozenset({"StoreError", "RecordShapeError", "Exception", "BaseException", BARE})
+HEADING = re.compile(r"^#{1,6}[ \t]+(.*?)[ \t#]*$")
 SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 
@@ -162,6 +165,40 @@ def load_exceptions(path: Path) -> list[ExceptionEntry]:
     return [parse_entry(path, position, table) for position, table in enumerate(tables)]
 
 
+def contract_findings(root: Path, entries: Sequence[ExceptionEntry]) -> list[str]:
+    findings: list[str] = []
+    headings: dict[str, set[str] | None] = {}
+    for entry in entries:
+        needed = CONTRACT_TYPES.intersection(entry.catches)
+        if not needed:
+            continue
+        label = f"{entry.path}: {entry}"
+        wanted = ", ".join(sorted(needed))
+        doc, separator, heading = entry.contract.partition("#")
+        if not entry.contract.strip():
+            findings.append(f"{label}: catches {wanted}, needs contract = '<doc path>#<heading>'")
+            continue
+        if not separator or not doc or not heading.strip():
+            findings.append(f"{label}: contract {entry.contract!r} is not '<doc path>#<heading>'")
+            continue
+        if doc not in headings:
+            target = root / doc
+            if target.is_file():
+                try:
+                    lines = target.read_text(encoding="utf-8").splitlines()
+                except (OSError, UnicodeDecodeError) as error:
+                    raise GuardScanError(f"{doc}: cannot read: {error}") from error
+                headings[doc] = {m.group(1) for line in lines if (m := HEADING.match(line))}
+            else:
+                headings[doc] = None
+        found = headings[doc]
+        if found is None:
+            findings.append(f"{label}: contract document {doc} does not exist")
+        elif heading not in found:
+            findings.append(f"{label}: contract heading {heading!r} not found in {doc}")
+    return findings
+
+
 def handler_findings(
     root: Path,
     scan_roots: Sequence[str],
@@ -199,4 +236,5 @@ def handler_findings(
         for key, entry in listed.items()
         if key not in matched
     )
+    findings.extend(contract_findings(root, list(exceptions)))
     return sorted(findings)

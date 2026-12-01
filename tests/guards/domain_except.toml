@@ -1,0 +1,675 @@
+[[handler]]
+path = "orchestra/canon/extensions.py"
+function = "_registrations"
+catches = ["KeyError"]
+index = 0
+reason = "leaves name None; the next check raises PluginCatalogError for the missing distribution identity"
+
+[[handler]]
+path = "orchestra/canon/project.py"
+function = "Project.apply"
+catches = ["StoreError", "ValidationError"]
+index = 0
+reason = "returns an error result with the error code and message for the failed operation"
+contract = "docs/guides/failure-contracts.md#Apply returns an error result"
+
+[[handler]]
+path = "orchestra/canon/project.py"
+function = "_project_root"
+catches = ["ToolError"]
+index = 0
+reason = "returns the resolved directory when git reports no checkout root"
+
+[[handler]]
+path = "orchestra/canon/query.py"
+function = "_coerce_value"
+catches = ["JSONDecodeError"]
+index = 0
+reason = "returns the raw text when the value is not JSON"
+
+[[handler]]
+path = "orchestra/canon/sqlite_backend.py"
+function = "SqliteBackend.global_data_root"
+catches = ["ToolError"]
+index = 0
+reason = "falls back to the repository directory name when git cannot name the repository"
+
+[[handler]]
+path = "orchestra/canon/sqlite_backend.py"
+function = "SqliteBackend._iter_rows"
+catches = ["StoreError", "ValueError"]
+index = 0
+reason = "collects the unreadable row message in the caller's error list and skips the row"
+contract = "docs/guides/failure-contracts.md#Validation lists a malformed record"
+
+[[handler]]
+path = "orchestra/canon/sqlite_backend.py"
+function = "SqliteBackend.check_integrity"
+catches = ["KeyError", "TypeError", "ValueError"]
+index = 0
+reason = "appends a malformed materialized record message to the integrity errors"
+
+[[handler]]
+path = "orchestra/canon/sqlite_backend.py"
+function = "SqliteBackend.check_integrity"
+catches = ["KeyError", "TypeError", "ValueError"]
+index = 1
+reason = "appends a malformed history snapshot message to the integrity errors"
+
+[[handler]]
+path = "orchestra/canon/store_commands.py"
+function = "_checkout_root"
+catches = ["ToolError"]
+index = 0
+reason = "returns the resolved directory when git reports no checkout root"
+
+[[handler]]
+path = "orchestra/canon/store_commands.py"
+function = "run_store_ensure"
+catches = ["StoreBindingError"]
+index = 0
+reason = "treats an unbound store as no project and returns None"
+
+[[handler]]
+path = "orchestra/canon/validation.py"
+function = "rule_errors"
+catches = ["Exception"]
+index = 0
+reason = "returns one error line saying rule plugins failed to load"
+contract = "docs/guides/failure-contracts.md#Rule plugin failure is a validation error"
+
+[[handler]]
+path = "orchestra/canon/validation.py"
+function = "rule_errors"
+catches = ["Exception"]
+index = 1
+reason = "appends an error line naming the plugin that raised"
+contract = "docs/guides/failure-contracts.md#Rule plugin failure is a validation error"
+
+[[handler]]
+path = "orchestra/canon/validation.py"
+function = "validate_append_only_history"
+catches = ["StoreError", "ValueError"]
+index = 0
+reason = "appends an invalid history path error and continues with the next record"
+contract = "docs/guides/failure-contracts.md#Validation lists a malformed record"
+
+[[handler]]
+path = "orchestra/canon/workspace.py"
+function = "Workspace.resolve"
+catches = ["NoArtifactStoreError", "StoreNotInitializedError"]
+index = 0
+reason = "skips a workspace candidate that has no store"
+
+[[handler]]
+path = "orchestra/canon/workspace.py"
+function = "Workspace._pinned"
+catches = ["NoArtifactStoreError", "StoreNotInitializedError"]
+index = 0
+reason = "returns an unpinned workspace when no store is initialized"
+
+[[handler]]
+path = "orchestra/composer/records.py"
+function = "scan_composer_records"
+catches = ["RecordShapeError"]
+index = 0
+reason = "appends a scan finding for the record the typed reader rejects"
+contract = "docs/guides/failure-contracts.md#Scan reports a rejected record as a finding"
+
+[[handler]]
+path = "orchestra/composer/records.py"
+function = "scan_composer_records"
+catches = ["RecordShapeError"]
+index = 1
+reason = "appends a scan finding for a product record the typed reader rejects"
+contract = "docs/guides/failure-contracts.md#Scan reports a rejected record as a finding"
+
+[[handler]]
+path = "orchestra/conductor/briefs/producers.py"
+function = "_split"
+catches = ["ValueError"]
+index = 0
+reason = "returns None when the shell text cannot be split"
+
+[[handler]]
+path = "orchestra/conductor/cli/land.py"
+function = "_handle"
+catches = ["LandGateError"]
+index = 0
+reason = "prints each gate failure line and returns the gate-failed exit code"
+
+[[handler]]
+path = "orchestra/conductor/landing/ci_checks.py"
+function = "_shell_runner"
+catches = ["RunTimeout"]
+index = 0
+reason = "writes a timeout notice to stderr and returns a timed-out result"
+
+[[handler]]
+path = "orchestra/conductor/landing/gate.py"
+function = "_descent_term"
+catches = ["OSError", "RuntimeError"]
+index = 0
+reason = "returns a failed term saying the worktree HEAD cannot be resolved"
+
+[[handler]]
+path = "orchestra/conductor/landing/gate.py"
+function = "_descent_term"
+catches = ["ToolError"]
+index = 0
+reason = "returns a failed term carrying the failed git command and its stderr"
+
+[[handler]]
+path = "orchestra/conductor/landing/gate.py"
+function = "_descent_term"
+catches = ["ToolError"]
+index = 1
+reason = "returns a failed term carrying the failed git command and its stderr"
+
+[[handler]]
+path = "orchestra/conductor/landing/gate.py"
+function = "_descent_term"
+catches = ["RuntimeError"]
+index = 0
+reason = "returns a failed term carrying the runtime error message"
+
+[[handler]]
+path = "orchestra/conductor/landing/land.py"
+function = "GitHubPRAdapter.run"
+catches = ["DirtyTreeError"]
+index = 0
+reason = "prints the dirty-tree message and returns a failed landing result"
+
+[[handler]]
+path = "orchestra/conductor/landing/record_scan.py"
+function = "_rejection"
+catches = ["RecordShapeError"]
+index = 0
+reason = "returns a scan finding for the record the typed reader rejects"
+contract = "docs/guides/failure-contracts.md#Scan reports a rejected record as a finding"
+
+[[handler]]
+path = "orchestra/conductor/phases/progress/close.py"
+function = "close_all"
+catches = ["CloseError", "OSError", "RuntimeError", "StoreError", "ToolError", "ValidationError", "ValueError"]
+index = 0
+reason = "appends the phase and error text to the close results instead of closing it"
+contract = "docs/guides/failure-contracts.md#Phase close reports a failed phase"
+
+[[handler]]
+path = "orchestra/conductor/phases/progress/close.py"
+function = "_refusals"
+catches = ["ToolError"]
+index = 0
+reason = "appends a refusal naming the branch that cannot be checked and continues"
+
+[[handler]]
+path = "orchestra/conductor/phases/progress/phase_progress.py"
+function = "_progress_of"
+catches = ["_UNAVAILABLE"]
+index = 0
+reason = "returns unavailable progress carrying the error text"
+
+[[handler]]
+path = "orchestra/conductor/phases/workflow/workflow.py"
+function = "_action_for"
+catches = ["WorkflowBlockerError"]
+index = 0
+reason = "returns a blocked run action carrying the blocker message"
+
+[[handler]]
+path = "orchestra/conductor/tasks/close/close_batch.py"
+function = "main"
+catches = ["JSONDecodeError"]
+index = 0
+reason = "prints a malformed close-request message and returns exit code 1"
+
+[[handler]]
+path = "orchestra/conductor/tasks/close/close_batch.py"
+function = "main"
+catches = ["CloseRefused"]
+index = 0
+reason = "prints a close-refused message and returns exit code 2"
+
+[[handler]]
+path = "orchestra/conductor/tasks/close/close_batch.py"
+function = "main"
+catches = ["CloseRequestError"]
+index = 0
+reason = "prints a malformed close-request message and returns exit code 1"
+
+[[handler]]
+path = "orchestra/conductor/tasks/close/task_close.py"
+function = "_run_tuner_claim_gate"
+catches = ["Exception"]
+index = 0
+reason = "records the verdict clock as failed with the error text; the gate then refuses the close"
+contract = "docs/guides/failure-contracts.md#Task close refuses on a failed tuner claim gate"
+
+[[handler]]
+path = "orchestra/conductor/tasks/close/task_close.py"
+function = "_run_tuner_claim_gate"
+catches = ["Exception"]
+index = 1
+reason = "records the recheck clock as failed with the error text; the gate then refuses the close"
+contract = "docs/guides/failure-contracts.md#Task close refuses on a failed tuner claim gate"
+
+[[handler]]
+path = "orchestra/conductor/tasks/close/task_close.py"
+function = "decide_close"
+catches = ["CloseRefused"]
+index = 0
+reason = "returns a close refusal carrying the message"
+
+[[handler]]
+path = "orchestra/conductor/tasks/verification_run.py"
+function = "run_closing_checks"
+catches = ["RuntimeError", "ToolError"]
+index = 0
+reason = "returns an empty verification run carrying the error message"
+
+[[handler]]
+path = "orchestra/conductor/tasks/verification_run.py"
+function = "run_closing_checks"
+catches = ["RuntimeError", "ToolError"]
+index = 1
+reason = "returns the checks run so far with the error message"
+
+[[handler]]
+path = "orchestra/conductor/tasks/wave.py"
+function = "_runner_start"
+catches = ["ToolError", "WaveError"]
+index = 0
+reason = "returns a failed runner outcome carrying the error message"
+
+[[handler]]
+path = "orchestra/conductor/verification/check.py"
+function = "run_verify_command"
+catches = ["TimeoutExpired"]
+index = 0
+reason = "returns a timed-out command result with the captured output"
+
+[[handler]]
+path = "orchestra/conductor/verification/check.py"
+function = "run_verify_command"
+catches = ["FileNotFoundError"]
+index = 0
+reason = "returns a blocked command result saying the command was not found"
+
+[[handler]]
+path = "orchestra/conductor/verification/check.py"
+function = "run_verify_command"
+catches = ["OSError"]
+index = 0
+reason = "returns a blocked command result saying the command could not run"
+
+[[handler]]
+path = "orchestra/conductor/verification/check.py"
+function = "run_check"
+catches = ["StoreError"]
+index = 0
+reason = "returns check outcome exit code 4 with the store message"
+contract = "docs/guides/failure-contracts.md#Check exits 4 on a store failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/check.py"
+function = "run_standing_constraint_check"
+catches = ["StoreError"]
+index = 0
+reason = "returns check outcome exit code 4 with the store message"
+contract = "docs/guides/failure-contracts.md#Check exits 4 on a store failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/check.py"
+function = "run_proposed_constraint_check"
+catches = ["StoreError"]
+index = 0
+reason = "returns check outcome exit code 4 with the store message"
+contract = "docs/guides/failure-contracts.md#Check exits 4 on a store failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/check.py"
+function = "_run_constraint"
+catches = ["StoreError"]
+index = 0
+reason = "returns check outcome exit code 4 with the store message"
+contract = "docs/guides/failure-contracts.md#Check exits 4 on a store failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/check.py"
+function = "_execute"
+catches = ["RuntimeError"]
+index = 0
+reason = "returns check outcome exit code 4 with the runtime error message"
+
+[[handler]]
+path = "orchestra/conductor/verification/check.py"
+function = "_execute"
+catches = ["RuntimeError"]
+index = 1
+reason = "returns check outcome exit code 4 with the runtime error message"
+
+[[handler]]
+path = "orchestra/conductor/verification/check.py"
+function = "_execute"
+catches = ["OSError", "StoreError"]
+index = 0
+reason = "returns check outcome exit code 4 with the store or OS error message"
+contract = "docs/guides/failure-contracts.md#Check exits 4 on a store failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/check.py"
+function = "_execute"
+catches = ["OSError", "StoreError", "ValidationError"]
+index = 0
+reason = "returns check outcome exit code 4 with the store, validation or OS error message"
+contract = "docs/guides/failure-contracts.md#Check exits 4 on a store failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/evidence_recovery.py"
+function = "_valid_freeze"
+catches = ["ValueError"]
+index = 0
+reason = "returns False so the freeze counts as not valid"
+
+[[handler]]
+path = "orchestra/conductor/verification/evidence_recovery.py"
+function = "_original_freeze"
+catches = ["FileNotFoundError", "ManifestError"]
+index = 0
+reason = "returns None so no original freeze is reported"
+
+[[handler]]
+path = "orchestra/conductor/verification/evidence_recovery.py"
+function = "recover_evidence"
+catches = ["ManifestError"]
+index = 0
+reason = "lists the run as needing fresh proof and continues"
+
+[[handler]]
+path = "orchestra/conductor/verification/review/repeat_review.py"
+function = "_scan"
+catches = ["OSError", "SyntaxError", "UnicodeDecodeError", "ValueError"]
+index = 0
+reason = "lists the file as unscanned and continues"
+
+[[handler]]
+path = "orchestra/conductor/verification/review/review_brief.py"
+function = "load_review_records"
+catches = ["StoreError"]
+index = 0
+reason = "appends the record type and store error to the failures; the brief then raises one error naming all"
+contract = "docs/guides/failure-contracts.md#Review brief names every unreadable record type"
+
+[[handler]]
+path = "orchestra/conductor/verification/suite/suite.py"
+function = "_active_run"
+catches = ["BlockingIOError"]
+index = 0
+reason = "returns True because a held lock means a run is active"
+
+[[handler]]
+path = "orchestra/conductor/verification/suite/suite.py"
+function = "_lock_is_held"
+catches = ["BlockingIOError"]
+index = 0
+reason = "returns True because a held lock means the lock is held"
+
+[[handler]]
+path = "orchestra/conductor/verification/suite/suite_worker.py"
+function = "_stop_group"
+catches = ["ToolError"]
+index = 0
+reason = "returns the process return code when the process group cannot be stopped"
+
+[[handler]]
+path = "orchestra/conductor/verification/suite/suite_worker.py"
+function = "run"
+catches = ["OSError", "RuntimeError", "ToolError"]
+index = 0
+reason = "writes the error to the worker log and continues to finish the run"
+
+[[handler]]
+path = "orchestra/conductor/verification/suite/suite_worker.py"
+function = "main"
+catches = ["ValueError"]
+index = 0
+reason = "returns exit code 2 for a malformed argument"
+
+[[handler]]
+path = "orchestra/conductor/verification/suite/suite_worker.py"
+function = "main"
+catches = ["JSONDecodeError", "OSError", "RuntimeError"]
+index = 0
+reason = "returns exit code 1 for an unreadable or malformed request"
+
+[[handler]]
+path = "orchestra/score/planning/analyze.py"
+function = "analyze_phase"
+catches = ["ExecutorWaveError"]
+index = 0
+reason = "adds an executor-wave-invalid error finding and continues"
+
+[[handler]]
+path = "orchestra/score/planning/analyze.py"
+function = "analyze_phase"
+catches = ["ValueError"]
+index = 0
+reason = "adds an oracle-policy-invalid error finding"
+
+[[handler]]
+path = "orchestra/score/planning/effort.py"
+function = "scan_effort_records"
+catches = ["RecordShapeError"]
+index = 0
+reason = "appends a scan finding for the record the typed reader rejects"
+contract = "docs/guides/failure-contracts.md#Scan reports a rejected record as a finding"
+
+[[handler]]
+path = "orchestra/sessions/session_aggregate.py"
+function = "read_rows"
+catches = ["ValueError"]
+index = 0
+reason = "counts the row as bad and continues"
+
+[[handler]]
+path = "orchestra/sessions/session_fields.py"
+function = "_parse"
+catches = ["AttributeError", "ValueError"]
+index = 0
+reason = "returns None for an unparsable field"
+
+[[handler]]
+path = "orchestra/sessions/session_metrics.py"
+function = "read_events"
+catches = ["ValueError"]
+index = 0
+reason = "counts the line as bad and continues"
+
+[[handler]]
+path = "orchestra/sessions/session_report.py"
+function = "_read_all"
+catches = ["StoreNotReady"]
+index = 0
+reason = "skips a working directory that has no artifact store; lists any other store failure and marks the directory failed"
+contract = "docs/guides/failure-contracts.md#Session report lists a failed session"
+
+[[handler]]
+path = "orchestra/sessions/session_report.py"
+function = "_read_all"
+catches = ["Exception"]
+index = 0
+reason = "lists the working directory failure and marks the directory failed"
+contract = "docs/guides/failure-contracts.md#Session report lists a failed session"
+
+[[handler]]
+path = "orchestra/sessions/session_report.py"
+function = "main"
+catches = ["Exception"]
+index = 0
+reason = "emits an error row naming the session file and the error type"
+contract = "docs/guides/failure-contracts.md#Session report lists a failed session"
+
+[[handler]]
+path = "orchestra/stage/install.py"
+function = "main"
+catches = ["ModuleNotFoundError"]
+index = 0
+reason = "prints an install-unavailable message to stderr and returns exit code 2"
+
+[[handler]]
+path = "orchestra/tools/command_kit.py"
+function = "run"
+catches = ["CommandError"]
+index = 0
+reason = "returns the command error through fail with its exit code"
+
+[[handler]]
+path = "orchestra/tools/git.py"
+function = "branch_state"
+catches = ["ToolError"]
+index = 0
+reason = "returns a ReadFailed result carrying the error text"
+
+[[handler]]
+path = "orchestra/tuner/authoring/audit.py"
+function = "_claim_ids"
+catches = ["ManifestError"]
+index = 0
+reason = "returns an empty claim id set"
+
+[[handler]]
+path = "orchestra/tuner/authoring/audit.py"
+function = "_claim_tests_and_runner"
+catches = ["ManifestError"]
+index = 0
+reason = "keeps the default runner and the test ids found so far when the manifest cannot load"
+
+[[handler]]
+path = "orchestra/tuner/authoring/audit.py"
+function = "_plant_mutants"
+catches = ["OSError"]
+index = 0
+reason = "marks the audit entry invalid and continues"
+
+[[handler]]
+path = "orchestra/tuner/authoring/lint.py"
+function = "_no_assert_in_file"
+catches = ["SyntaxError"]
+index = 0
+reason = "returns the path as a lint failure for an unparsable file"
+
+[[handler]]
+path = "orchestra/tuner/authoring/observation.py"
+function = "store_usable"
+catches = ["NoArtifactStoreError", "StoreNotReady"]
+index = 0
+reason = "returns False because no usable store exists"
+
+[[handler]]
+path = "orchestra/tuner/authoring/observation.py"
+function = "maybe_record_observation"
+catches = ["Exception"]
+index = 0
+reason = "prints observation record skipped to stderr and returns False"
+contract = "docs/guides/failure-contracts.md#Optional observation recording reports to stderr"
+
+[[handler]]
+path = "orchestra/tuner/authoring/observation.py"
+function = "maybe_record_verdict_observation"
+catches = ["Exception"]
+index = 0
+reason = "prints observation record skipped to stderr and returns False"
+contract = "docs/guides/failure-contracts.md#Optional observation recording reports to stderr"
+
+[[handler]]
+path = "orchestra/tuner/authoring/oracle_red.py"
+function = "_parse_failing_nodes"
+catches = ["JSONDecodeError"]
+index = 0
+reason = "returns an empty list of failing nodes for unparsable output"
+
+[[handler]]
+path = "orchestra/tuner/evidence/signing/sign.py"
+function = "_principals"
+catches = ["UnicodeDecodeError"]
+index = 0
+reason = "returns no principals for an undecodable principals file"
+
+[[handler]]
+path = "orchestra/tuner/evidence/verdict.py"
+function = "run_verdict"
+catches = ["FileNotFoundError"]
+index = 0
+reason = "records a hash mismatch failure for the claim and continues"
+
+[[handler]]
+path = "orchestra/tuner/evidence/verdict.py"
+function = "_hashes_match"
+catches = ["FileNotFoundError"]
+index = 0
+reason = "returns False because a missing file does not match the hash"
+
+[[handler]]
+path = "orchestra/tuner/plugins/plugin_evidence.py"
+function = "verify_plugin_evidence"
+catches = ["ManifestError", "OSError", "ProjectConfigError", "ValueError"]
+index = 0
+reason = "returns False with the error text as the reason"
+
+[[handler]]
+path = "orchestra/tuner/plugins/technique.py"
+function = "_is_json_value"
+catches = ["TypeError", "ValueError"]
+index = 0
+reason = "returns False because the value is not JSON-serializable"
+
+[[handler]]
+path = "orchestra/views/project_context.py"
+function = "_architecture_context"
+catches = ["UnknownScopeError"]
+index = 0
+reason = "returns the empty-area context text for a known area with no components"
+
+[[handler]]
+path = "orchestra/views/read/landing.py"
+function = "rev_parse_token"
+catches = ["ToolError"]
+index = 0
+reason = "returns None when the revision cannot be resolved"
+
+[[handler]]
+path = "orchestra/views/read/stages.py"
+function = "assess_phases"
+catches = ["_READ_ERRORS"]
+index = 0
+reason = "records unavailable progress carrying the error text"
+
+[[handler]]
+path = "orchestra/views/read/stages.py"
+function = "refs_fingerprint"
+catches = ["_READ_ERRORS"]
+index = 0
+reason = "skips the phase when its refs cannot be read"
+
+[[handler]]
+path = "orchestra/views/read/store.py"
+function = "declared_record_types"
+catches = ["OSError", "StoreError", "ValueError"]
+index = 0
+reason = "returns None so the list read proceeds and reports its own store error"
+contract = "docs/guides/failure-contracts.md#Record list proceeds when schemas are unreadable"
+
+[[handler]]
+path = "dashboard/backend/approval.py"
+function = "_check_evidence"
+catches = ["ToolError"]
+index = 0
+reason = "sets head to an empty string when git cannot read HEAD"
+
+[[handler]]
+path = "dashboard/frontend/e2e/serve.py"
+function = "main"
+catches = ["TimeoutExpired"]
+index = 0
+reason = "kills the server process after the stop timeout"

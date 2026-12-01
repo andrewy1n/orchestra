@@ -5,6 +5,8 @@ import pytest
 
 from tests.domain_except_support import (
     BOUNDARY_FILE,
+    EXCEPTION_FILE,
+    contract_findings,
     handler_findings,
     load_boundaries,
     load_exceptions,
@@ -199,3 +201,59 @@ def test_entry_for_raising_handler_fails(tmp_path: Path) -> None:
 def test_missing_exception_file_fails_closed(tmp_path: Path) -> None:
     with pytest.raises(GuardScanError):
         load_exceptions(tmp_path / "absent.toml")
+
+
+def contract_findings_for(root: Path, catches: str, contract: str) -> list[str]:
+    clause = "except:" if catches == "<bare>" else f"except {catches}:"
+    source = f"def load():\n    try:\n        run()\n    {clause}\n        return 1\n"
+    names = '"<bare>"' if catches == "<bare>" else f'"{catches}"'
+    table = (
+        "[[handler]]\n"
+        'path = "pkg/mod.py"\n'
+        'function = "load"\n'
+        f"catches = [{names}]\n"
+        "index = 0\n"
+        'reason = "boundary retry"\n'
+        f'contract = "{contract}"\n'
+    )
+    package = root / "pkg"
+    package.mkdir()
+    (package / "mod.py").write_text(source, encoding="utf-8")
+    entries = load_exceptions(write_entries(root, table))
+    return handler_findings(root, ["pkg"], exceptions=entries)
+
+
+def test_entry_without_contract_fails(tmp_path: Path) -> None:
+    found = contract_findings_for(tmp_path, "StoreError", "")
+    assert len(found) == 1
+    assert "load" in found[0]
+    assert "StoreError" in found[0]
+    other = tmp_path / "other"
+    other.mkdir()
+    assert contract_findings_for(other, "ValueError", "") == []
+
+
+@pytest.mark.parametrize("catches", ["StoreError", "Exception", "<bare>"])
+def test_entry_with_missing_heading_fails(tmp_path: Path, catches: str) -> None:
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "x.md").write_text("# Title\n\n## Other\n", encoding="utf-8")
+    missing = contract_findings_for(tmp_path, catches, "docs/x.md#Missing")
+    assert len(missing) == 1
+    assert "Missing" in missing[0]
+    present = tmp_path / "present"
+    present.mkdir()
+    (present / "docs").mkdir()
+    (present / "docs" / "x.md").write_text("# Title\n\n### Missing\n", encoding="utf-8")
+    assert contract_findings_for(present, catches, "docs/x.md#Missing") == []
+    nodoc = tmp_path / "nodoc"
+    nodoc.mkdir()
+    absent = contract_findings_for(nodoc, catches, "docs/x.md#Missing")
+    assert len(absent) == 1
+    assert "docs/x.md" in absent[0]
+
+
+def test_committed_list_names_contracts() -> None:
+    entries = load_exceptions(EXCEPTION_FILE)
+    assert entries
+    assert contract_findings(REPO_ROOT, entries) == []
