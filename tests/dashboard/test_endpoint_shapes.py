@@ -689,7 +689,11 @@ def _backlog_body(subject: str, action: str):
             "POST",
             "/api/backlog",
             {},
-            {"id": _record_id(seed, "composer:idea", subject), "action": action},
+            {
+                "id": _record_id(seed, "composer:idea", subject),
+                "action": action,
+                **({"reason": "wont-do"} if action == "dismiss" else {}),
+            },
         )
 
     return build

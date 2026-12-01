@@ -2,6 +2,8 @@ import { tick } from "svelte";
 import {
 	beginWrite,
 	type ConfirmChoice,
+	isIdeaDismiss,
+	needsReplacement,
 	type PendingWrite,
 	writeBody,
 	writeChoices,
@@ -25,6 +27,8 @@ class OverlayState {
 
 	pendingWrite: PendingWrite | null = $state(null);
 	confirmNote = $state("");
+	confirmReason = $state("");
+	confirmReplacedBy = $state("");
 	confirmLocalError = $state("");
 	writeError = $state("");
 	writeBusy = $state(false);
@@ -85,6 +89,8 @@ class OverlayState {
 	cancelConfirm = () => {
 		this.pendingWrite = null;
 		this.confirmNote = "";
+		this.confirmReason = "";
+		this.confirmReplacedBy = "";
 		this.confirmLocalError = "";
 		this.writeBusy = false;
 	};
@@ -116,9 +122,27 @@ class OverlayState {
 			this.confirmLocalError = "Note required for this action";
 			return;
 		}
+		if (isIdeaDismiss(pending)) {
+			if (!this.confirmReason) {
+				this.confirmLocalError = "Pick a reason for dismissing this idea";
+				return;
+			}
+			if (
+				needsReplacement(this.confirmReason) &&
+				!this.confirmReplacedBy.trim()
+			) {
+				this.confirmLocalError = "Name the idea that replaces this one";
+				return;
+			}
+		}
 		this.confirmLocalError = "";
 		this.writeBusy = true;
-		const body = writeBody(pending, this.confirmNote);
+		const body = writeBody(
+			pending,
+			this.confirmNote,
+			this.confirmReason,
+			this.confirmReplacedBy,
+		);
 		const path = writePath(pending);
 		try {
 			await postJson<{ ok: boolean }>(path, body);
