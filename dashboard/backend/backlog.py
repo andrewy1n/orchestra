@@ -38,12 +38,23 @@ def prompt(item: BacklogItem, effort: str | None = None) -> str:
     )
 
 
+DISMISS_REASONS = ("duplicate", "done-elsewhere", "obsolete", "wont-do", "superseded")
+REPLACEMENT_REASONS = ("duplicate", "superseded")
+
+
 def _successor_payload(
-    item: BacklogItem, status: str, *, phase: str | None = None
+    item: BacklogItem,
+    status: str,
+    *,
+    phase: str | None = None,
+    reason: str = "",
+    replaced_by: str = "",
 ) -> dict[str, JsonValue]:
     payload: dict[str, JsonValue] = {"effort": item.effort, "status": status}
-    if status == "dismissed":
-        payload["dismissed_reason"] = "unrecorded"
+    if reason:
+        payload["dismissed_reason"] = reason
+    if replaced_by:
+        payload["replaced_by"] = replaced_by
     if item.source:
         payload["source"] = item.source
     chosen = phase if phase is not None else item.phase
@@ -53,7 +64,13 @@ def _successor_payload(
 
 
 def _supersede(
-    target: Project, item: BacklogItem, status: str, *, phase: str | None = None
+    target: Project,
+    item: BacklogItem,
+    status: str,
+    *,
+    phase: str | None = None,
+    reason: str = "",
+    replaced_by: str = "",
 ) -> None:
     if not is_backlog(item):
         raise BacklogRefused(f"cannot act on {item.record_type or 'non-backlog'}")
@@ -62,7 +79,9 @@ def _supersede(
         "type": BACKLOG_TYPE,
         "id": item.id,
         "expected_revision": "@current",
-        "payload": _successor_payload(item, status, phase=phase),
+        "payload": _successor_payload(
+            item, status, phase=phase, reason=reason, replaced_by=replaced_by
+        ),
     }
     try:
         (result,) = target.apply([operation])
@@ -77,5 +96,11 @@ def promote_item(target: Project, item: BacklogItem, *, phase: str | None = None
     _supersede(target, item, "promoted", phase=phase)
 
 
-def dismiss_item(target: Project, item: BacklogItem) -> None:
-    _supersede(target, item, "dismissed")
+def dismiss_item(
+    target: Project, item: BacklogItem, *, reason: str = "", replaced_by: str = ""
+) -> None:
+    if reason not in DISMISS_REASONS:
+        raise BacklogRefused(f"dismiss needs a reason: {', '.join(DISMISS_REASONS)}")
+    if reason in REPLACEMENT_REASONS and not replaced_by:
+        raise BacklogRefused(f"a reason of {reason} needs replaced_by")
+    _supersede(target, item, "dismissed", reason=reason, replaced_by=replaced_by)
