@@ -41,9 +41,10 @@ import json
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import TypedDict, TypeGuard
+from typing import TypedDict, TypeGuard, get_args
 
 from orchestra.canon.project import Project
+from orchestra.canon.project_config import CONFIG_PATH, ProjectConfigError, load_project_config
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.model_types import planning_payload as record_payload
@@ -55,6 +56,14 @@ from orchestra.conductor.tasks.close.task_close import (
     criterion_problem,
     decide_close,
 )
+from orchestra.conductor.verification.levels import run_trigger
+from orchestra.conductor.verification.levels.runner import AWAITING_INPUT, PASS
+from orchestra.tools import ToolError
+from orchestra.tools.git import Git
+from orchestra.tuner.catalog import select_checks
+from orchestra.tuner.evidence.levels import CheckKind, CheckResult, build_check_run_payload
+
+TASK_CLOSE_TRIGGER = "task-close"
 
 
 class FindingRequest(TypedDict):
@@ -192,6 +201,64 @@ def _parse_close_request(raw: Mapping[str, object]) -> CloseRequest:
     }
 
 
+def _check_kind(kind: str) -> CheckKind:
+    for known in get_args(CheckKind):
+        if kind == known:
+            return known
+    raise CloseRefused(f"unknown check kind: {kind}")
+
+
+def _level_check_ops(subject: str, effort: str, cwd: Path) -> list[JsonObject]:
+    if not (cwd / CONFIG_PATH).is_file():
+        return []
+    try:
+        config = load_project_config(cwd)
+        selected = select_checks(config, TASK_CLOSE_TRIGGER)
+    except ProjectConfigError as exc:
+        raise CloseRefused(f"task-close checks cannot be selected: {exc}") from exc
+    if not selected:
+        return []
+    try:
+        revision = Git(cwd).head()
+    except ToolError as exc:
+        raise CloseRefused(f"task-close checks need a git revision: {exc}") from exc
+    run = run_trigger(cwd, TASK_CLOSE_TRIGGER, revision)
+    kinds = {s.check.id: s.check.kind for s in selected}
+    ops: list[JsonObject] = []
+    for outcome in run.outcomes:
+        result: CheckResult = "pass" if outcome.status == PASS else "fail"
+        if outcome.status == AWAITING_INPUT:
+            result = "insufficient"
+        ops.append(
+            JsonObject(
+                {
+                    "op": "create",
+                    "type": "tuner:check-run",
+                    "subject": subject,
+                    "payload": build_check_run_payload(
+                        subject=subject,
+                        check=outcome.check_id,
+                        kind=_check_kind(kinds[outcome.check_id]),
+                        trigger=TASK_CLOSE_TRIGGER,
+                        levels=outcome.levels,
+                        revision=revision,
+                        result=result,
+                        effort=effort,
+                        exit_code=outcome.exit_code,
+                        duration_s=outcome.duration_s,
+                        timed_out=outcome.timed_out,
+                    ),
+                }
+            )
+        )
+    if run.blocked:
+        names = ", ".join(
+            o.check_id for o in run.outcomes if o.gate == "block" and o.status != PASS
+        )
+        raise CloseRefused(f"blocking task-close check failed: {names}")
+    return ops
+
+
 def build_batch(
     request: Mapping[str, object],
     project: Project,
@@ -229,6 +296,8 @@ def build_batch(
         raise CloseRefused(decision.reason)
 
     ops: list[JsonObject] = []
+    if transition == "done":
+        ops.extend(_level_check_ops(subject, effort, work_cwd))
     for entry in criteria:
         method = entry["method"]
         if method in RUNNER_METHODS:
