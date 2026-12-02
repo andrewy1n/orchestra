@@ -1,12 +1,16 @@
 {
   "body": {
     "item": {
+      "area": "",
       "body": "",
       "effort": "alpha",
       "id": "<composer:idea:park-too>",
+      "kind": "deliver",
+      "labels": [],
       "phase": "",
       "record_type": "composer:idea",
       "source": "",
+      "state": "open",
       "status": "open",
       "subject": "park-too",
       "text": "park-too"

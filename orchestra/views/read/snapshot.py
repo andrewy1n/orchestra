@@ -11,7 +11,13 @@ from pathlib import Path
 import orchestra.views.read.store as store
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
-from orchestra.composer.records import IDEA, PLACEMENT, current_placements, open_ideas
+from orchestra.composer.records import (
+    IDEA,
+    PLACEMENT,
+    current_placements,
+    idea_state,
+    open_ideas,
+)
 from orchestra.conductor.landing.landing import PROOF_PACKET
 from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.phases.progress.activity import activity_entries
@@ -136,6 +142,10 @@ class BacklogItem:
     body: str = ""
     record_type: str = IDEA
     updated_at: datetime | None = None
+    kind: str = ""
+    labels: tuple[str, ...] = ()
+    area: str = ""
+    state: str = "open"
 
 
 @dataclass(frozen=True)
@@ -216,7 +226,7 @@ def _list_all(
         return dict(zip(record_types, pool.map(load, record_types), strict=False))
 
 
-def _backlog_items(records: list[Record]) -> list[BacklogItem]:
+def _backlog_items(records: list[Record], area: str = "") -> list[BacklogItem]:
     return [
         BacklogItem(
             id=idea.record["id"],
@@ -229,6 +239,10 @@ def _backlog_items(records: list[Record]) -> list[BacklogItem]:
             body=idea.record.get("body") or "",
             record_type=idea.record.get("record_type") or IDEA,
             updated_at=recorded_at(idea.record),
+            kind=idea.kind,
+            labels=idea.labels,
+            area=area,
+            state=idea_state(idea, None),
         )
         for idea in open_ideas(records)
     ]
@@ -651,7 +665,7 @@ def _load_snapshot(
                 position=positions.get(effort, ""),
                 kind=kind,
                 journal_open=journal_open,
-                backlog=_backlog_items(backlog_by_effort.get(effort, [])),
+                backlog=_backlog_items(backlog_by_effort.get(effort, []), areas.get(effort, "")),
                 area=areas.get(effort, ""),
                 status=status_by_effort[effort],
             )
@@ -676,6 +690,7 @@ _WORK_TYPES = (
     INTEGRATION_REPORT_TYPE,
     RELEASE_TYPE,
     IDEA,
+    PLACEMENT,
 )
 
 
@@ -701,6 +716,7 @@ def load_work_snapshot(
         for effort in current_efforts(listed[EFFORT]).values()
         if effort.status != "closed"
     ]
+    areas = current_placements(live_records(listed[PLACEMENT]))
     status_by_effort = effort_statuses(every_record, now)
     work_stamps = _work_item_stamps([*listed[ASSIGNMENT], *listed[EXECUTION_REPORT_TYPE]])
     efforts: list[EffortView] = []
@@ -788,7 +804,7 @@ def load_work_snapshot(
                     settings=settings,
                 ),
                 needs_you=_needs_you(every_record, effort, tasks, {}),
-                backlog=_backlog_items(grouped[IDEA].get(effort, [])),
+                backlog=_backlog_items(grouped[IDEA].get(effort, []), areas.get(effort, "")),
             )
         )
     return Snapshot(efforts, token, now)

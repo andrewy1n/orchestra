@@ -415,18 +415,26 @@ export interface components {
         };
         /** BacklogItem */
         BacklogItem: {
+            /** Area */
+            area: string;
             /** Body */
             body: string;
             /** Effort */
             effort: string;
             /** Id */
             id: string;
+            /** Kind */
+            kind: string;
+            /** Labels */
+            labels: string[];
             /** Phase */
             phase: string;
             /** Record Type */
             record_type: string;
             /** Source */
             source: string;
+            /** State */
+            state: string;
             /** Status */
             status: string;
             /** Subject */
@@ -440,12 +448,20 @@ export interface components {
         };
         /** BacklogSummary */
         BacklogSummary: {
+            /** Area */
+            area: string;
             /** Id */
             id: string;
+            /** Kind */
+            kind: string;
+            /** Labels */
+            labels: string[];
             /** Phase */
             phase: string;
             /** Source */
             source: string;
+            /** State */
+            state: string;
             /** Status */
             status: string;
             /** Subject */
