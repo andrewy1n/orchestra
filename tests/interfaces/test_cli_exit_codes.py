@@ -31,6 +31,30 @@ SUITE_CONFIG = (
     'runner = ["true", "{tests}", "{report}"]\n\n[suite]\nmode = "full"\n'
     'command = "true"\ngate = "advisory"\n',
 )
+LEVELS_CONFIG = (
+    "orchestra.toml",
+    SUITE_CONFIG[1]
+    + '\n[checks.ok]\nkind = "static"\ncommand = "true"\ngate = "block"\n\n'
+    + '[checks.review]\nkind = "review"\nplugin = "review"\ngate = "advise"\n\n'
+    + '[levels.phase]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["ok", "review"]\n',
+)
+LEVELS_REVISION = ("--revision", "rev1")
+LEVELS_RUN_DIR = ".suite/levels/finished"
+LEVELS_REQUEST = (
+    f"{LEVELS_RUN_DIR}/request.json",
+    '{"run_id": "finished", "root": ".", "trigger": "phase-verify", "revision": "rev1"}',
+)
+LEVELS_RESULT = (
+    f"{LEVELS_RUN_DIR}/result.json",
+    '{"run_id": "finished", "reason": "completed", "duration_s": 0.1, "levels": [], '
+    '"results": [{"check_id": "ok", "status": "pass", "gate": "block", "levels": ["phase"], '
+    '"exit_code": 0, "duration_s": 0.1, "timed_out": false}]}',
+)
+LEVELS_REVIEW_INPUT = (
+    "review-output.txt",
+    "verdict: PASS\nfindings: []\nintegration:\n  interfaces: levels cli\n"
+    "  assumptions: none\n  invariants: parent writes records\n  conflicts:\n",
+)
 SUITE_FINISHED = (
     ("suite", "start", *SUITE_RUN),
     ("retry", "suite", "collect", *SUITE_RUN),
@@ -1309,6 +1333,95 @@ COMMAND_WRITES_SUCCESS = [
         files=(SUITE_CONFIG,),
         before=SUITE_FINISHED,
         out=("ok", "op", "record"),
+    ),
+    orchestra(
+        "levels_run_success",
+        "fresh",
+        0,
+        "levels",
+        "run",
+        "--trigger",
+        "phase-verify",
+        *LEVELS_REVISION,
+        files=(LEVELS_CONFIG,),
+        out=("ok", "trigger", "results", "levels"),
+    ),
+    orchestra(
+        "levels_start_success",
+        "fresh",
+        0,
+        "levels",
+        "start",
+        "--trigger",
+        "phase-verify",
+        *LEVELS_REVISION,
+        files=(LEVELS_CONFIG,),
+        out=("ok", "op", "run_id", "trigger"),
+    ),
+    orchestra(
+        "levels_poll_success",
+        "fresh",
+        0,
+        "levels",
+        "poll",
+        "--run-id",
+        "finished",
+        files=(LEVELS_REQUEST, LEVELS_RESULT),
+        out=("run_id", "state", "reason", "duration_s", "results", "levels"),
+    ),
+    orchestra(
+        "levels_cancel_success",
+        "fresh",
+        0,
+        "levels",
+        "cancel",
+        "--run-id",
+        "finished",
+        files=(LEVELS_REQUEST, LEVELS_RESULT),
+        out=("ok", "op", "run_id", "state"),
+    ),
+    orchestra(
+        "levels_collect_success",
+        "fresh",
+        0,
+        "levels",
+        "collect",
+        "--run-id",
+        "finished",
+        "--phase",
+        "p1",
+        "--effort",
+        "alpha",
+        files=(LEVELS_CONFIG, LEVELS_REQUEST, LEVELS_RESULT),
+        out=("ok", "op", "run_id", "results", "levels", "awaiting_input", "records"),
+    ),
+    orchestra(
+        "levels_record_success",
+        "fresh",
+        0,
+        "levels",
+        "record",
+        "--check",
+        "review",
+        "--input",
+        "review-output.txt",
+        "--trigger",
+        "phase-verify",
+        "--phase",
+        "p1",
+        "--effort",
+        "alpha",
+        *LEVELS_REVISION,
+        files=(LEVELS_CONFIG, LEVELS_REVIEW_INPUT),
+        out=("ok", "op", "record"),
+    ),
+    orchestra(
+        "levels_parity_problems",
+        "shared",
+        1,
+        "levels",
+        "parity",
+        out=("ok", "problems"),
     ),
     orchestra(
         "check_success",

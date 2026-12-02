@@ -3,14 +3,94 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
-from orchestra.conductor.cli.options import work_dir
+from orchestra.canon.errors import StoreError
+from orchestra.canon.extensions import resolve_plugin
+from orchestra.canon.project import Record, StoreBindingError
+from orchestra.canon.project_config import load_project_config
+from orchestra.canon.types import get_list
+from orchestra.canon.workspace import Access
+from orchestra.conductor.cli.options import open_project, work_dir
 from orchestra.conductor.landing import ci_parity
-from orchestra.tools.command_kit import Command, emit_json
+from orchestra.conductor.verification.levels import job
+from orchestra.conductor.verification.levels.records import write_check_run
+from orchestra.conductor.verification.levels.runner import (
+    AWAITING_INPUT,
+    FAIL,
+    PASS,
+    TIMEOUT,
+    run_trigger,
+)
+from orchestra.conductor.verification.levels.worker import outcome_to_json, timing_to_json
+from orchestra.tools import Git
+from orchestra.tools.command_kit import Command, CommandError, emit_json
+from orchestra.tuner.evidence.levels import CheckResult
+from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
+from orchestra.tuner.plugins.technique import validate_technique_result
+
+_FAILURES = (OSError, RuntimeError, StoreBindingError, StoreError, ValueError)
+_RUNNING_EXIT = 3
+_RESULT_BY_STATUS: dict[str, CheckResult] = {PASS: "pass", FAIL: "fail", TIMEOUT: "fail"}
+
+
+def _cwd(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--cwd", default=None, help="Project root (default: cwd)")
+
+
+def _store(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
+
+
+def _record_options(parser: argparse.ArgumentParser) -> None:
+    _store(parser)
+    parser.add_argument("--phase", default=None, help="Subject the check-runs attach to")
+    parser.add_argument("--effort", default=None, help="Effort slug for the check-runs")
 
 
 def _configure_parity(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--cwd", default=None, help="Project root (default: cwd)")
+    _cwd(parser)
+
+
+def _configure_trigger(parser: argparse.ArgumentParser) -> None:
+    _cwd(parser)
+    parser.add_argument("--trigger", required=True, help="Trigger whose levels run")
+    parser.add_argument("--revision", default=None, help="Revision to stamp (default: HEAD)")
+
+
+def _configure_run_id(parser: argparse.ArgumentParser) -> None:
+    _cwd(parser)
+    parser.add_argument("--run-id", required=True)
+
+
+def _configure_collect(parser: argparse.ArgumentParser) -> None:
+    _configure_run_id(parser)
+    _record_options(parser)
+
+
+def _configure_record(parser: argparse.ArgumentParser) -> None:
+    _cwd(parser)
+    _record_options(parser)
+    parser.add_argument("--check", required=True, help="Check id of an input plugin")
+    parser.add_argument("--input", required=True, help="File holding the plugin input")
+    parser.add_argument("--trigger", required=True)
+    parser.add_argument("--revision", default=None)
+
+
+def _revision(args: argparse.Namespace, root: Path) -> str:
+    if args.revision:
+        return str(args.revision)
+    head = Git(root).head()
+    if not head:
+        raise ValueError("cannot resolve HEAD; pass --revision")
+    return head
+
+
+def _required(args: argparse.Namespace, name: str) -> str:
+    value = getattr(args, name)
+    if not value:
+        raise CommandError(f"--{name} is required")
+    return str(value)
 
 
 def _parity(args: argparse.Namespace) -> int:
@@ -19,12 +99,192 @@ def _parity(args: argparse.Namespace) -> int:
     return 1 if found else 0
 
 
+def _run(args: argparse.Namespace) -> int:
+    root = work_dir(args)
+    try:
+        finished = run_trigger(root, args.trigger, _revision(args, root))
+    except _FAILURES as exc:
+        raise CommandError(str(exc)) from exc
+    emit_json(
+        {
+            "ok": not finished.blocked,
+            "trigger": args.trigger,
+            "results": [outcome_to_json(o) for o in finished.outcomes],
+            "levels": [timing_to_json(t) for t in finished.levels],
+        }
+    )
+    return 1 if finished.blocked else 0
+
+
+def _start(args: argparse.Namespace) -> int:
+    root = work_dir(args).resolve()
+    try:
+        run_id = job.start(root, args.trigger, _revision(args, root))
+    except _FAILURES as exc:
+        raise CommandError(str(exc)) from exc
+    emit_json({"ok": True, "op": "levels-start", "run_id": run_id, "trigger": args.trigger})
+    return 0
+
+
+def _poll(args: argparse.Namespace) -> int:
+    try:
+        state = job.poll(work_dir(args).resolve(), args.run_id)
+    except _FAILURES as exc:
+        raise CommandError(str(exc)) from exc
+    emit_json(state)
+    return _RUNNING_EXIT if state["state"] == job.RUNNING else 0
+
+
+def _cancel(args: argparse.Namespace) -> int:
+    try:
+        state = job.cancel(work_dir(args).resolve(), args.run_id)
+    except _FAILURES as exc:
+        raise CommandError(str(exc)) from exc
+    emit_json({"ok": True, "op": "levels-cancel", "run_id": args.run_id, "state": state})
+    return 0
+
+
+def _collect(args: argparse.Namespace) -> int:
+    root = work_dir(args).resolve()
+    phase = _required(args, "phase")
+    effort = _required(args, "effort")
+    try:
+        state = job.poll(root, args.run_id)
+        if state["state"] == job.RUNNING:
+            emit_json(state)
+            return _RUNNING_EXIT
+        if state.get("reason") != "completed":
+            emit_json({**state, "ok": False})
+            return 2
+        request = job.read_request(root, args.run_id)
+        config = load_project_config(root)
+        project = open_project(args, root, Access.WRITE)
+        results = get_list(state, "results") or []
+        records: list[Record] = []
+        awaiting: list[str] = []
+        blocked = False
+        for item in results:
+            if not isinstance(item, dict):
+                continue
+            status = str(item["status"])
+            blocked = blocked or (item["gate"] == "block" and status != PASS)
+            if status == AWAITING_INPUT:
+                awaiting.append(str(item["check_id"]))
+            if status not in _RESULT_BY_STATUS:
+                continue
+            levels = get_list(item, "levels") or []
+            exit_code = item["exit_code"]
+            duration = item["duration_s"]
+            records.append(
+                write_check_run(
+                    project,
+                    phase=phase,
+                    effort=effort,
+                    check=config.checks[str(item["check_id"])],
+                    trigger=str(request["trigger"]),
+                    levels=tuple(str(level) for level in levels),
+                    revision=str(request["revision"]),
+                    result=_RESULT_BY_STATUS[status],
+                    exit_code=exit_code if isinstance(exit_code, int) else None,
+                    duration_s=float(duration) if isinstance(duration, (int, float)) else None,
+                    timed_out=bool(item["timed_out"]),
+                )
+            )
+    except _FAILURES as exc:
+        raise CommandError(str(exc)) from exc
+    emit_json(
+        {
+            "ok": not blocked,
+            "op": "levels-collect",
+            "run_id": args.run_id,
+            "results": results,
+            "levels": state.get("levels", []),
+            "awaiting_input": awaiting,
+            "records": records,
+        }
+    )
+    return 1 if blocked else 0
+
+
+def _record(args: argparse.Namespace) -> int:
+    root = work_dir(args).resolve()
+    phase = _required(args, "phase")
+    effort = _required(args, "effort")
+    try:
+        config = load_project_config(root)
+        check = config.checks.get(args.check)
+        if check is None:
+            raise ValueError(f"unknown check: {args.check}")
+        if check.plugin is None:
+            raise ValueError(f"check {args.check} is not an input plugin")
+        levels = tuple(
+            level.name
+            for level in config.levels.values()
+            if level.trigger == args.trigger and check.id in level.checks
+        )
+        if not levels:
+            raise ValueError(f"check {args.check} is in no level bound to {args.trigger}")
+        revision = _revision(args, root)
+        factory = resolve_plugin("tuner.verify", check.plugin).load()
+        if not callable(factory):
+            raise ValueError(f"plugin {check.plugin} is not constructible")
+        plugin = factory()
+        if not isinstance(plugin, BuiltinPlugin):
+            raise ValueError(f"plugin {check.plugin} has no run method")
+        plugin.validate_config(config)
+        text = Path(args.input).expanduser().read_text(encoding="utf-8")
+        technique = validate_technique_result(
+            plugin,
+            plugin.run(
+                config,
+                PluginContext(root=root, stage="phase", revision=revision, reviewer_output=text),
+            ),
+        )
+        project = open_project(args, root, Access.WRITE)
+        record = write_check_run(
+            project,
+            phase=phase,
+            effort=effort,
+            check=check,
+            trigger=args.trigger,
+            levels=levels,
+            revision=revision,
+            result="pass" if technique.verdict == "pass" else "fail",
+            body=text,
+        )
+    except _FAILURES as exc:
+        raise CommandError(str(exc)) from exc
+    emit_json({"ok": True, "op": "levels-record", "record": record})
+    return 0 if technique.verdict == "pass" else 1
+
+
 def commands() -> list[Command]:
     return [
         Command(
             "levels",
             "Level checks and CI parity",
             children=(
+                Command("run", "Run a trigger's checks inline", _configure_trigger, _run),
+                Command(
+                    "start",
+                    "Start a trigger's checks in a detached worker",
+                    _configure_trigger,
+                    _start,
+                ),
+                Command("poll", "Report whether a detached run finished", _configure_run_id, _poll),
+                Command(
+                    "collect",
+                    "Return a finished run's results and write its check-runs",
+                    _configure_collect,
+                    _collect,
+                ),
+                Command("cancel", "Stop a detached run", _configure_run_id, _cancel),
+                Command(
+                    "record",
+                    "Run an input plugin check on a file and write its check-run",
+                    _configure_record,
+                    _record,
+                ),
                 Command(
                     "parity",
                     "Fail when the CI workflow and the check catalog disagree",
