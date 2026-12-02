@@ -7,6 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from orchestra.canon.extensions import resolve_plugin
+from orchestra.canon.project_config import load_project_config_at_revision
+from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
 from orchestra.tuner.plugins.technique import (
     ReplayRequest,
     TechniqueContractError,
@@ -84,7 +87,6 @@ def test_selected_third_party_technique_uses_the_shared_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from orchestra.canon import extensions
-    from orchestra.tuner.plugins.api import PluginContext, dispatch_plugins
 
     class ThirdPartyTechnique:
         def validate_config(self, config: object) -> None:
@@ -103,7 +105,8 @@ def test_selected_third_party_technique_uses_the_shared_result(
                 raise ValueError("checks output is required")
 
     _init_repo(
-        tmp_path, '[verify.stages]\nphase = ["external"]\n\n[verify.external]\nmode = "safe"\n'
+        tmp_path,
+        '[verify.external]\nmode = "safe"\n\n[checks.ext]\nkind = "dynamic"\nplugin = "external"\n',
     )
     entry = SimpleNamespace(
         name="external",
@@ -130,12 +133,16 @@ def test_selected_third_party_technique_uses_the_shared_result(
         text=True,
     ).stdout.strip()
 
-    result = dispatch_plugins(PluginContext(tmp_path, "phase", revision, reviewer_output="unused"))[
-        0
-    ]
+    config = load_project_config_at_revision(tmp_path, revision)
+    factory = resolve_plugin("tuner.verify", config.checks["ext"].plugin or "").load()
+    assert callable(factory)
+    plugin = factory()
+    assert isinstance(plugin, BuiltinPlugin)
+    result = validate_technique_result(
+        plugin, plugin.run(config, PluginContext(tmp_path, "phase", revision))
+    )
 
-    assert result.plugin_id == "external"
-    assert result.result == "pass"
+    assert result.verdict == "pass"
     assert result.output == {"checks": {"ready": True}}
 
 
@@ -161,7 +168,7 @@ def test_selected_stage_only_technique_cannot_replay(
 
     _init_repo(
         tmp_path,
-        '[verify.stages]\nphase = ["stage-only"]\n[verify.replay]\ntechnique = "stage-only"\n',
+        '[verify.replay]\ntechnique = "stage-only"\n',
     )
     entry = SimpleNamespace(
         name="stage-only",

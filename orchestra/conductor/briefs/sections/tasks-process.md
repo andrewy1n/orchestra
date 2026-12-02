@@ -85,4 +85,4 @@ Start execution only after the task review is current and the blocking
 question is clear.
 
 Landing names branch, worktree, base and repo only. `orchestra.toml` `[land]`
-and `[suite]` configure them.
+configures the adapter.

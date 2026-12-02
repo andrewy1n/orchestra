@@ -22,7 +22,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="orchestra",
         description=(
-            "orchestra CLI: checks, reviewer briefs, phase suite, "
+            "orchestra CLI: checks, levels, reviewer briefs, "
             "and store access through the artifact library."
         ),
     )

@@ -41,7 +41,7 @@ def test_verify_owns_phase_assessment_and_closure() -> None:
         "orchestra view verification",
         "orchestra analyze <phase> --stage close",
         "semantic integration report",
-        "orchestra suite policy",
+        "orchestra levels start --trigger phase-verify",
         "orchestra gate",
         "proof packet",
         "Land section of `phase-end.md`",

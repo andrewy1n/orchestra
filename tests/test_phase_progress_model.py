@@ -77,7 +77,7 @@ def _verifying(verify: VerifyFacts) -> PhaseFacts:
     return replace(_executed(), verify=verify)
 
 
-COMPLETE = VerifyFacts("", True, (), True)
+COMPLETE = VerifyFacts(True, (), True)
 
 
 def _status(progress: PhaseProgress) -> dict[str, str]:
@@ -156,18 +156,16 @@ def test_stage_list_execute_names_the_task_that_is_not_done() -> None:
         (None, (), "not-required", "analyze"),
         (None, (AcceptanceHold("a1", False, False),), "not-required", "analyze"),
         (None, (AcceptanceHold("a1", True, False),), "not-required", "analyze"),
-        (VerifyFacts("suite has not passed", True, (), True), None, None, "suite"),
-        (VerifyFacts("", False, (), True), None, None, "reviewer"),
+        (VerifyFacts(False, (), True), None, None, "reviewer"),
         (COMPLETE, None, "missing", "integration-report"),
         (COMPLETE, None, "failing", "integration-report"),
-        (VerifyFacts("", True, ("missing verification-task-done",), True), None, None, "gate"),
-        (VerifyFacts("", True, (), False), None, None, "proof"),
+        (VerifyFacts(True, ("missing verification-task-done",), True), None, None, "gate"),
+        (VerifyFacts(True, (), False), None, None, "proof"),
     ],
     ids=[
         "no-acceptances",
         "acceptance-without-run",
         "acceptance-not-passing",
-        "suite",
         "reviewer",
         "integration-missing",
         "integration-failing",
@@ -293,7 +291,7 @@ def test_lifecycle_active_after_landing_leaves_close_current() -> None:
 
 
 def test_assess_is_deterministic() -> None:
-    facts = _verifying(VerifyFacts("", True, ("missing x",), True))
+    facts = _verifying(VerifyFacts(True, ("missing x",), True))
 
     assert assess(facts) == assess(facts)
 

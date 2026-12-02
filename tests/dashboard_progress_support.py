@@ -77,8 +77,8 @@ def _scenario_facts(weight: str, scenario: Scenario) -> PhaseFacts:
     if scenario == "gated":
         return replace(_facts(weight), gates=(HumanGateFact("needs-a-human"),))
     if scenario == "verifying":
-        return replace(_executed(weight), verify=VerifyFacts("", False, (), False))
-    landed = replace(_executed(weight), verify=VerifyFacts("", True, (), True), landing="landed")
+        return replace(_executed(weight), verify=VerifyFacts(False, (), False))
+    landed = replace(_executed(weight), verify=VerifyFacts(True, (), True), landing="landed")
     if scenario == "landed":
         return landed
     return replace(landed, branch=Unmerged("abc", 2))

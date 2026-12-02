@@ -62,9 +62,7 @@ def _repo(tmp_path: Path) -> tuple[Project, Path]:
     )
     subprocess.run(["git", "-C", str(tmp_path), "config", "user.name", "Test"], check=True)
     (tmp_path / "orchestra.toml").write_text(
-        '[verify.stages]\ntask = ["unit"]\n\n'
         '[verify.unit]\nrunner = ["python", "-m", "pytest", "{tests}", "--junitxml={report}"]\n\n'
-        '[suite]\nmode = "none"\ngate = "required"\n'
     )
     create(project, "score:effort", EFFORT, {"goal": "Goal", "kind": "deliver"})
     return project, tmp_path

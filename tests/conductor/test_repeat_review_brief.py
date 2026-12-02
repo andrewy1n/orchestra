@@ -121,7 +121,6 @@ def brief(root: Path, project: FakeProject, *, base: str, head: str) -> str:
         base=base,
         phase_head=head,
         phase=PHASE,
-        suite_refusal="",
         architecture_review=lambda *_: "",
     )
 

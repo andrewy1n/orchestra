@@ -32,7 +32,7 @@ _ALLOWED_FIXTURE = """\
 ```bash
 orchestra check --acceptance <acceptance-id> --cwd <repo-or-worktree>
 
-orchestra suite record --phase "<phase-slug>" --effort "<focus>" --cwd <phase-worktree>
+orchestra levels record --phase "<phase-slug>" --effort "<focus>" --cwd <phase-worktree>
 
 canon create --type tuner:check-run \\
   --subject "<task-slug>" \\

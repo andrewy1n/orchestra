@@ -58,7 +58,7 @@ def test_the_next_phase_waits_for_close() -> None:
     assert "Plan the next phase only after close" in _guide_close_section()
 
 
-def test_land_checks_readiness_after_publication_and_keeps_the_merge_human() -> None:
+def test_land_readiness_after_publication_and_keeps_the_merge_human() -> None:
     flat = re.sub(r"\s+", " ", PHASE_END)
     guide = re.sub(r"\s+", " ", GUIDE)
 

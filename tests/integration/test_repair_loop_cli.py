@@ -204,12 +204,12 @@ def test_repeat_review_verdict_binds_to_landing_revision(store: Path, cli: Cli) 
     assert "+repair" in brief.stdout
     assert "## Affected callers" in brief.stdout
 
-    assert "review-at-head" in phase.missing()
+    assert "check-at-head:review" in phase.missing()
     assert _orchestra(store, "gate", GATE_PHASE, cwd=store).returncode == 1
 
     phase.review("pass", revision=head)
-    assert "review-at-head" not in phase.missing()
-    assert phase.term("review-at-head").holds
+    assert "check-at-head:review" not in phase.missing()
+    assert phase.term("check-at-head:review").holds
     assert _orchestra(store, "gate", GATE_PHASE, cwd=store).returncode == 0
 
     (worktree / "later.py").write_text("X = 1\n")

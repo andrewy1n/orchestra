@@ -1,20 +1,190 @@
-[verify.stages]
-task = ["unit"]
-phase = ["unit", "review"]
-milestone = ["unit", "review"]
-
 [verify.unit]
 runner = ["uv", "run", "python", "-m", "pytest", "-p", "no:rerunfailures", "--confcutdir=tests/canon", "-o", "junit_family=xunit1", "{tests}", "--junitxml={report}"]
-
-[suite]
-mode = "full"
-command = "uv run pytest -q -n auto --confcutdir=tests/canon tests/canon && uv run pytest -q -n auto --confcutdir=tests/tuner tests/tuner && uv run pytest -q -n auto tests --ignore=tests/canon --ignore=tests/tuner"
-gate = "advisory"
 
 [land]
 adapter = "github-pr"
 merge = "human"
-checks = "ci-checks.toml"
 
 [merge_evidence]
 adapter = "github-actions"
+
+[checks.ruff-check]
+kind = "static"
+command = "uvx ruff@0.13.1 check ."
+
+[checks.ruff-format]
+kind = "static"
+command = "uvx ruff@0.13.1 format --check ."
+
+[checks.types]
+kind = "static"
+command = "uv run basedpyright"
+
+[checks.installer-agents]
+kind = "static"
+command = "uv run python -m installer.agents --check"
+
+[checks.plugin-names]
+kind = "static"
+command = "uv run python scripts/check_orchestra_plugin_names.py"
+
+[checks.canon-schema-snapshots]
+kind = "static"
+command = "uv run python scripts/check_canon_schema_snapshots.py"
+
+[checks.import-boundaries]
+kind = "static"
+command = "uv run lint-imports --no-cache"
+
+[checks.semgrep-test-blocking]
+kind = "static"
+command = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --test --config .semgrep/blocking .semgrep/tests/blocking"
+
+[checks.semgrep-test-secrets]
+kind = "static"
+command = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --test --config .semgrep/vendor .semgrep/tests/vendor"
+
+[checks.semgrep-test-assertions]
+kind = "static"
+command = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --test --config .semgrep/assertions .semgrep/tests/assertions"
+
+[checks.semgrep-assertion-baseline]
+kind = "static"
+command = "uv run python scripts/check_semgrep_baseline.py"
+
+[checks.semgrep-scan]
+kind = "static"
+command = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --error --strict --config .semgrep/blocking --config .semgrep/vendor/secrets.yml"
+
+[checks.test-canon]
+kind = "dynamic"
+command = "uv run pytest -q -p no:cacheprovider -n auto --confcutdir=tests/canon tests/canon"
+
+[checks.test-tuner]
+kind = "dynamic"
+command = "uv run pytest -q -p no:cacheprovider -n auto --confcutdir=tests/tuner tests/tuner"
+
+[checks.test-orchestra]
+kind = "dynamic"
+timeout = 3600
+command = "uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests --ignore=tests/canon --ignore=tests/tuner"
+
+[checks.frontend-install]
+kind = "static"
+cwd = "dashboard/frontend"
+command = "npm ci"
+
+[checks.frontend-lint]
+kind = "static"
+cwd = "dashboard/frontend"
+command = "npm run lint"
+
+[checks.frontend-check]
+kind = "static"
+cwd = "dashboard/frontend"
+command = "npm run check"
+
+[checks.frontend-test]
+kind = "dynamic"
+cwd = "dashboard/frontend"
+command = "npm test"
+
+[checks.frontend-build]
+kind = "static"
+cwd = "dashboard/frontend"
+command = "npm run build"
+
+[checks.wheel-smoke]
+kind = "dynamic"
+command = "uv run python scripts/wheel_smoke.py"
+
+[checks.ci-parity]
+kind = "static"
+command = "uv run orchestra levels parity"
+
+[checks.review]
+kind = "review"
+plugin = "review"
+gate = "block"
+
+[levels.task]
+trigger = "task-close"
+budget = 900
+checks = ["ruff-check", "ruff-format", "types"]
+
+[levels.phase]
+trigger = "phase-verify"
+budget = 7200
+gate = "advise"
+checks = ["test-canon", "test-tuner", "test-orchestra", "review"]
+
+[levels.land]
+trigger = "land"
+budget = 7200
+checks = [
+  "installer-agents",
+  "plugin-names",
+  "canon-schema-snapshots",
+  "ruff-check",
+  "ruff-format",
+  "import-boundaries",
+  "semgrep-test-blocking",
+  "semgrep-test-secrets",
+  "semgrep-test-assertions",
+  "semgrep-assertion-baseline",
+  "semgrep-scan",
+  "test-canon",
+  "test-tuner",
+  "frontend-install",
+  "frontend-lint",
+  "frontend-check",
+  "frontend-test",
+  "frontend-build",
+  "test-orchestra",
+  "types",
+  "wheel-smoke",
+  "ci-parity",
+]
+
+[ci]
+workflow = ".github/workflows/ci.yml"
+python = "3.10"
+
+[[ci.only]]
+run = "uv sync --locked --group dev"
+reason = "installs dependencies for a job"
+
+[[ci.only]]
+run = "npx playwright install --with-deps chromium"
+reason = "installs the browser for the end-to-end job"
+
+[[ci.only]]
+run = "npm run e2e"
+reason = "browser end-to-end job runs only in CI"
+
+[[ci.only]]
+run = '''
+if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+  base="$PR_BASE"
+  reason="pull request base"
+  if [ -z "$base" ]; then
+    echo "::error::Pull request base SHA is missing."
+    exit 1
+  fi
+elif [ -n "$PUSH_BASE" ] \
+  && [ "$PUSH_BASE" != "0000000000000000000000000000000000000000" ] \
+  && git cat-file -e "$PUSH_BASE^{commit}" 2>/dev/null \
+  && git merge-base --is-ancestor "$PUSH_BASE" HEAD; then
+  base="$PUSH_BASE"
+  reason="push before"
+else
+  if ! base="$(git merge-base origin/main HEAD)"; then
+    echo "::error::Cannot find a merge base with origin/main."
+    exit 1
+  fi
+  reason="merge-base with origin/main"
+fi
+echo "Comparing Python policy against $base ($reason)."
+python3 scripts/check_lint_config.py --base "$base"
+'''
+reason = "finds the comparison base for the lint-config check from the CI event"

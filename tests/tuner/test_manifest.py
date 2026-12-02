@@ -95,7 +95,6 @@ def _write_tree(
     claim_support_files: object = _OMIT,
 ) -> None:
     (root / "orchestra.toml").write_text(
-        '[verify.stages]\nphase = ["unit"]\n\n'
         f"[verify.unit]\nrunner = {json.dumps(DEFAULT_RUNNER if runner is _OMIT else runner)}\n",
         encoding="utf-8",
     )

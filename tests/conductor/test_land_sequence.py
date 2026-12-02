@@ -219,18 +219,15 @@ def test_r17_cli_exits_five_when_the_gate_fails(
 
 def test_r17_an_adapter_error_writes_no_record(phase: Phase) -> None:
     use_adapter(phase, "github-pr")
-    policy = phase.repo / "orchestra.toml"
-    policy.write_text(
-        policy.read_text(encoding="utf-8").replace("[land]\n", '[land]\nchecks = "missing.toml"\n'),
-        encoding="utf-8",
-    )
-    git(phase.repo, "add", "orchestra.toml")
-    git(phase.repo, "commit", "-qm", "checks path")
     _review_repo_head(phase)
     _packet(phase)
 
-    with pytest.raises(GitHubPRError, match="missing\\.toml"):
-        land_through(phase, FakeGh())
+    class BrokenGh(FakeGh):
+        def push_branch(self, remote: str, branch: str) -> None:
+            raise GitHubPRError("push refused")
+
+    with pytest.raises(GitHubPRError, match="push refused"):
+        land_through(phase, BrokenGh())
 
     assert _landing_records(phase) == []
 

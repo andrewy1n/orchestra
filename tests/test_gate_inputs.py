@@ -39,7 +39,6 @@ def _verified(facts: PhaseFacts) -> bool:
     verify = facts.verify
     return (
         verify is not None
-        and not verify.suite_reason
         and verify.review_at_head
         and not verify.gate_missing
         and verify.proof_at_head

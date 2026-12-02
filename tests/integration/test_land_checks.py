@@ -37,36 +37,21 @@ case "$*" in
 esac
 """
 
-PASSING_AND_FAILING = """python = "3.10"
 
-[[check]]
-name = "good-check"
-command = "true"
+def _catalog(*checks: tuple[str, str]) -> str:
+    parts = ['\n[ci]\nworkflow = ".github/workflows/ci.yml"\npython = "3.10"\n']
+    for name, command in checks:
+        parts.append(f'\n[checks.{name}]\nkind = "static"\ncommand = "{command}"\n')
+    names = ", ".join(f'"{name}"' for name, _ in checks)
+    parts.append(f'\n[levels.land]\ntrigger = "land"\nbudget = 60\nchecks = [{names}]\n')
+    return "".join(parts)
 
-[[check]]
-name = "bad-check"
-command = "false"
-"""
 
-ALL_PASSING = """python = "3.10"
-
-[[check]]
-name = "good-check"
-command = "true"
-
-[[check]]
-name = "other-good-check"
-command = "true"
-"""
-
+PASSING_AND_FAILING = _catalog(("good-check", "true"), ("bad-check", "false"))
+ALL_PASSING = _catalog(("good-check", "true"), ("other-good-check", "true"))
 MARKER_NAME = "check-ran.marker"
-
-MARKER_CHECK = f"""python = "3.10"
-
-[[check]]
-name = "marker-check"
-command = "touch {MARKER_NAME}"
-"""
+MARKER_CHECK = _catalog(("marker-check", f"touch {MARKER_NAME}"))
+UNKNOWN_CHECK = '\n[levels.land]\ntrigger = "land"\nbudget = 60\nchecks = ["ghost-check"]\n'
 
 
 def _git(root: Path, *args: str) -> str:
@@ -76,17 +61,14 @@ def _git(root: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
-def _seed_landing_world(root: Path, checks_path: str, checks: str | None) -> None:
+def _seed_landing_world(root: Path, catalog: str) -> None:
     build_world(root)
     project = open_store(root)
     tree = root / ".worktrees" / PHASE
     origin = root.parent / f"{root.name}-origin.git"
     subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
     _git(root, "remote", "add", "origin", str(origin))
-    policy = LAND_POLICY.replace("[land]\n", f'[land]\nchecks = "{checks_path}"\n')
-    (tree / "orchestra.toml").write_text(policy, encoding="utf-8")
-    if checks is not None:
-        (tree / checks_path).write_text(checks, encoding="utf-8")
+    (tree / "orchestra.toml").write_text(LAND_POLICY + catalog, encoding="utf-8")
     _git(tree, "add", "-A")
     _git(tree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "policy")
     head = _git(tree, "rev-parse", "HEAD")
@@ -175,15 +157,15 @@ class LandWorld:
         return _git(self.origin, "branch", "--list")
 
 
-def _world(factory: pytest.TempPathFactory, checks_path: str, checks: str | None) -> LandWorld:
+def _world(factory: pytest.TempPathFactory, catalog: str) -> LandWorld:
     root = factory.mktemp("land")
-    _seed_landing_world(root, checks_path, checks)
+    _seed_landing_world(root, catalog)
     (root / "home").mkdir()
     return LandWorld(root)
 
 
 def test_failing_check_stops_before_push(tmp_path_factory: pytest.TempPathFactory) -> None:
-    land_world = _world(tmp_path_factory, "ci-checks.toml", PASSING_AND_FAILING)
+    land_world = _world(tmp_path_factory, PASSING_AND_FAILING)
 
     result = land_world.land()
 
@@ -193,58 +175,32 @@ def test_failing_check_stops_before_push(tmp_path_factory: pytest.TempPathFactor
 
 
 def test_passing_checks_push_the_branch(tmp_path_factory: pytest.TempPathFactory) -> None:
-    land_world = _world(tmp_path_factory, "ci-checks.toml", ALL_PASSING)
+    land_world = _world(tmp_path_factory, ALL_PASSING)
 
     result = land_world.land()
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "ci python 3.10" in result.stdout + result.stderr
     assert BRANCH in land_world.remote_branches()
 
 
-def test_missing_check_list_fails_land_before_push(
+def test_level_naming_an_unknown_check_fails_land_before_push(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
-    land_world = _world(tmp_path_factory, "absent-checks.toml", None)
+    land_world = _world(tmp_path_factory, UNKNOWN_CHECK)
 
     result = land_world.land()
 
     assert result.returncode != 0, result.stdout + result.stderr
-    assert "absent-checks.toml" in result.stdout + result.stderr
-    assert BRANCH not in land_world.remote_branches()
-
-
-def test_invalid_check_list_fails_land_before_push(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> None:
-    land_world = _world(tmp_path_factory, "ci-checks.toml", 'python = "3.10"\n')
-
-    result = land_world.land()
-
-    assert result.returncode != 0, result.stdout + result.stderr
-    assert "no checks" in result.stdout + result.stderr
+    assert "ghost-check" in result.stdout + result.stderr
     assert BRANCH not in land_world.remote_branches()
 
 
 def test_dirty_tree_stops_before_any_check(tmp_path_factory: pytest.TempPathFactory) -> None:
-    land_world = _world(tmp_path_factory, "ci-checks.toml", MARKER_CHECK)
+    land_world = _world(tmp_path_factory, MARKER_CHECK)
     (land_world.tree / "uncommitted.txt").write_text("dirty\n", encoding="utf-8")
 
     result = land_world.land()
 
     assert not (land_world.tree / MARKER_NAME).exists(), result.stdout + result.stderr
     assert result.returncode == 1, result.stdout + result.stderr
-    assert BRANCH not in land_world.remote_branches()
-
-
-@pytest.mark.parametrize("empty_value", ["", "   "], ids=["empty", "whitespace"])
-def test_empty_checks_value_is_rejected(
-    tmp_path_factory: pytest.TempPathFactory, empty_value: str
-) -> None:
-    land_world = _world(tmp_path_factory, empty_value, None)
-
-    result = land_world.land()
-
-    assert result.returncode != 0, result.stdout + result.stderr
-    assert "checks" in result.stdout + result.stderr
     assert BRANCH not in land_world.remote_branches()

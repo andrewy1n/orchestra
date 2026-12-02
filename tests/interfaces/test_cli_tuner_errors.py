@@ -46,12 +46,6 @@ def test_tuner_cli_exports_verify_passthrough_and_plugins() -> None:
             2,
             id="recheck_no_store",
         ),
-        pytest.param(
-            ("verify", "plugins", "--stage", "task", "--key", "missing-key"),
-            "orchestra verify plugins:",
-            2,
-            id="verify_plugins_failure",
-        ),
     ],
 )
 def test_tuner_error_line_starts_with_the_command_path(

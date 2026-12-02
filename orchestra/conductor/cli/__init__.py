@@ -8,9 +8,9 @@ from orchestra.conductor.cli import (
     check,
     close,
     land,
+    levels_commands,
     merge_evidence,
     phase_commands,
-    suite_commands,
     wave_commands,
     workflow_commands,
 )
@@ -45,5 +45,5 @@ def commands(
         *merge_evidence.commands(),
         *close.commands(architecture.reconcile),
         *phase_commands.commands(architecture.review),
-        *suite_commands.commands(),
+        *levels_commands.commands(),
     ]

@@ -166,11 +166,11 @@ def test_every_command_is_declared_or_read_only() -> None:
 
 def test_failed_setup_step_fails_the_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("time.sleep", lambda seconds: None)
-    failing = ("suite", "poll", "--phase", "p1")
-    before = orchestra("seeded_before", "bare", 0, "suite", "poll", before=(failing,))
+    failing = ("levels", "poll", "--run-id", "none")
+    before = orchestra("seeded_before", "bare", 0, "levels", "poll", before=(failing,))
     with pytest.raises(AssertionError):
         prepare(before, tmp_path, monkeypatch)
-    retried = orchestra("seeded_retry", "bare", 0, "suite", "poll", before=(("retry", *failing),))
+    retried = orchestra("seeded_retry", "bare", 0, "levels", "poll", before=(("retry", *failing),))
     with pytest.raises(AssertionError):
         prepare(retried, tmp_path, monkeypatch)
 

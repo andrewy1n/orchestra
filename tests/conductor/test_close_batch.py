@@ -1416,9 +1416,7 @@ def test_close_batch_tuner_import_is_function_local():
     assert local_modules >= _CLOSE_LIBRARY_MODULES
 
 
-_CONFIG_TOML = (
-    f'[verify.stages]\nphase = ["unit"]\n\n[verify.unit]\nrunner = {json.dumps(DEFAULT_RUNNER)}\n'
-)
+_CONFIG_TOML = f"[verify.unit]\nrunner = {json.dumps(DEFAULT_RUNNER)}\n"
 
 
 def _commit_manifest_text(repo: Path, text: str) -> None:

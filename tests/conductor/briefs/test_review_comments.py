@@ -4,14 +4,13 @@ import json
 from pathlib import Path
 
 import pytest
-from conductor_support import EFFORT, HEAD, PHASE, PHASE_BODY, Cli, Phase, ready_for_verify, seed
+from conductor_support import EFFORT, PHASE, PHASE_BODY, Cli, Phase, ready_for_verify, seed
 
 from orchestra.canon.project import open_store
 from orchestra.cli import main
 from orchestra.conductor.briefs import render
 from orchestra.conductor.phases.progress import phase_progress
 from orchestra.conductor.phases.workflow.workflow import step_stage
-from orchestra.conductor.verification.suite import suite
 
 SECTIONS = Path(render.__file__).parent / "sections"
 VERIFY_SENTENCE = "Parent session writes records."
@@ -34,17 +33,6 @@ def _invoke(store: Path, capsys: pytest.CaptureFixture[str], *args: str) -> tupl
 def _stage(phase: Phase, step: str = "verify", phase_slug: str = PHASE) -> str | None:
     project = open_store(phase.store)
     return step_stage(project, project.records(), phase_slug, step)
-
-
-def _suite_reason(phase: Phase) -> str:
-    project = open_store(phase.store)
-    check_runs = [r for r in project.records() if r["record_type"] == "tuner:check-run"]
-    return suite.suite_ready_for_review(
-        suite.load_suite_policy(project.project_root),
-        check_runs,
-        phase_slug=PHASE,
-        phase_head=HEAD,
-    )
 
 
 def _start_verify(store: Path, capsys: pytest.CaptureFixture[str]) -> str:
@@ -116,37 +104,6 @@ def test_verify_skill_brief_prints_while_the_phase_verify_step_is_blocked(
 
     assert code == 0, error
     assert VERIFY_SENTENCE in _flat(output)
-
-
-@pytest.fixture
-def advisory_phase(store: Path, cli: Cli) -> Phase:
-    phase = seed(store, cli, review=False)
-    ready_for_verify(phase)
-    phase.set_suite_policy("advisory")
-    return phase
-
-
-def test_advisory_suite_stage_is_suite_without_a_suite_check_run(advisory_phase: Phase) -> None:
-    assert _stage(advisory_phase) == "suite"
-    assert _suite_reason(advisory_phase) != ""
-
-
-def test_advisory_suite_stage_is_reviewer_after_a_failing_suite_check_run(
-    advisory_phase: Phase,
-) -> None:
-    advisory_phase.suite_run("fail")
-
-    assert _stage(advisory_phase) == "reviewer"
-    assert _suite_reason(advisory_phase) == ""
-
-
-def test_advisory_suite_stage_is_reviewer_after_a_passing_suite_check_run(
-    advisory_phase: Phase,
-) -> None:
-    advisory_phase.suite_run("pass")
-
-    assert _stage(advisory_phase) == "reviewer"
-    assert _suite_reason(advisory_phase) == ""
 
 
 def test_stage_read_failures_raise_from_step_stage(

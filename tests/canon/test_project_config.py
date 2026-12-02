@@ -22,15 +22,9 @@ from orchestra.canon.project_config import (
 def _config_text(
     runner: tuple[str, ...] = DEFAULT_RUNNER,
     *,
-    stage: str = "phase",
-    plugins: tuple[str, ...] = ("unit", "review"),
     small_wave_budget_minutes: int | None = None,
 ) -> str:
-    plugin_values = json.dumps(plugins)
-    runner_values = json.dumps(runner)
-    text = (
-        f"[verify.stages]\n{stage} = {plugin_values}\n\n[verify.unit]\nrunner = {runner_values}\n"
-    )
+    text = f"[verify.unit]\nrunner = {json.dumps(runner)}\n"
     if small_wave_budget_minutes is not None:
         text += f"\n[execute]\nsmall_wave_budget_minutes = {small_wave_budget_minutes}\n"
     return text
@@ -95,17 +89,8 @@ def test_malformed_toml_is_rejected(tmp_path: Path) -> None:
         load_project_config(tmp_path)
 
 
-def test_registered_plugin_id_is_loaded_from_project_config(tmp_path: Path) -> None:
-    (tmp_path / "orchestra.toml").write_text(
-        _config_text(plugins=("unit", "external")),
-        encoding="utf-8",
-    )
-    assert load_project_config(tmp_path).stages["phase"] == ("unit", "external")
-
-
 def test_plugin_parameters_are_read_from_scope_tables(tmp_path: Path) -> None:
     (tmp_path / "orchestra.toml").write_text(
-        '[verify.stages]\nphase = ["external"]\n\n'
         f"[verify.unit]\nrunner = {json.dumps(DEFAULT_RUNNER)}\n\n"
         '[verify.external]\nendpoint = "https://example.test"\n\n'
         '[land]\nadapter = "external-land"\nmerge = "human"\n'
@@ -122,8 +107,7 @@ def test_plugin_parameters_are_read_from_scope_tables(tmp_path: Path) -> None:
 
 def test_unit_runner_is_required_for_each_project_config(tmp_path: Path) -> None:
     (tmp_path / "orchestra.toml").write_text(
-        '[verify.stages]\nphase = ["external"]\n',
-        encoding="utf-8",
+        '[verify.replay]\ntechnique = "unit"\n', encoding="utf-8"
     )
 
     with pytest.raises(ProjectConfigError, match=r"verify\.unit"):
@@ -132,22 +116,12 @@ def test_unit_runner_is_required_for_each_project_config(tmp_path: Path) -> None
 
 def test_replay_technique_is_selected_from_project_config(tmp_path: Path) -> None:
     (tmp_path / "orchestra.toml").write_text(
-        '[verify.stages]\nphase = ["external"]\n'
         f"[verify.unit]\nrunner = {json.dumps(DEFAULT_RUNNER)}\n"
         '[verify.replay]\ntechnique = "replay-external"\n',
         encoding="utf-8",
     )
 
     assert load_project_config(tmp_path).replay_technique == "replay-external"
-
-
-def test_invalid_stage_is_rejected(tmp_path: Path) -> None:
-    (tmp_path / "orchestra.toml").write_text(
-        _config_text(stage="release"),
-        encoding="utf-8",
-    )
-    with pytest.raises(ProjectConfigError, match="invalid verification stage"):
-        load_project_config(tmp_path)
 
 
 def test_runner_argv_is_loaded_from_requested_commit(tmp_path: Path) -> None:

@@ -23,8 +23,8 @@ def test_tuner_root_holds_only_its_cli_plugin_verifier_and_the_packages():
     assert _entries("tuner") == {
         "__init__.py",
         "cli.py",
-        "verify_plugins.py",
         "authoring",
+        "catalog",
         "evidence",
         "plugins",
         "schemas",

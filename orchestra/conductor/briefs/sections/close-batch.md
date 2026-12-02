@@ -12,7 +12,7 @@ records from step 2 are in hand. It still leaves `in_progress` on
 `fail` (step 6) or drives `withdrawn` (step 7) — `close` covers the
 `done` path, including the deliberate "done anyway" path that needs
 a `finding`. It **refuses** the batch (prints unmet criteria, writes
-nothing) when `transition` is `done`, a criterion is unmet/unchecked,
+no transition) when `transition` is `done`, a criterion is unmet/unchecked,
 and no `finding` was given. It also refuses a pass-only `tdd` `done`
 without valid request-carried red evidence (and no `finding`). For
 oracle-backed `tdd`, do not close when the claim is in
@@ -167,7 +167,12 @@ orchestra close-batch \
 
    Exit `0` → run `apply`. Exit `2` → refused (unmet/unverified with
    no `finding`, or pass-only `tdd` without valid red/ancestry);
-   stderr names criteria; go back to step 3 — do **not** `apply`.
+   stderr names criteria; go back to step 3 — do **not** `apply` the
+   close. A close refused by a blocking task-close check also writes a
+   batch of `tuner:check-run` creates only (no work-item transition) to
+   `--out`. Apply that file only when this run wrote it and every line
+   is a `tuner:check-run` create, then keep the task open. A refusal
+   without check-run lines writes no file; never apply a stale `--out`.
    Exit `1` → malformed JSON; fix and retry.
 5. Only after exit `0`, apply — one `tuner:check-run` create per
    `manual` criterion (`informed_by` acceptance + execution-report);

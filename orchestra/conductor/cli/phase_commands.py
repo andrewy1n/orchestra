@@ -18,7 +18,6 @@ from orchestra.conductor.verification.review.review_brief import (
     ArchitectureReview,
     build_review_brief,
 )
-from orchestra.conductor.verification.suite.suite import suite_refusal
 from orchestra.score.lookups import current_phase
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 
@@ -179,9 +178,6 @@ def _review_brief(args: argparse.Namespace, architecture_review: ArchitectureRev
             phase_head=args.phase_head,
             phase=args.phase,
             architecture_review=architecture_review,
-            suite_refusal=(
-                suite_refusal(project, work, args.phase, args.phase_head) if args.phase else ""
-            ),
         )
     except (OSError, RuntimeError, StoreError, ValueError) as exc:
         raise CommandError(str(exc)) from exc
