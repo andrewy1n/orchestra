@@ -18,6 +18,9 @@ GUARD_OWNED_PATHS = frozenset(
         ".githooks/pre-commit",
     }
 )
+ALWAYS_HUMAN_PATHS = frozenset(
+    {PROTECTED_PATHS_FILE, ".claude/hooks/gate_file_guard.py", ".claude/settings.json"}
+)
 _WILDCARDS = "*?"
 
 
@@ -58,18 +61,22 @@ def is_broad(declaration: str) -> bool:
 
 
 def effective_declared_paths(phase_body: str) -> list[str]:
-    return [
-        item
-        for item in declared_paths(phase_body)
-        if not is_broad(item) and item not in GUARD_OWNED_PATHS
-    ]
+    return [item for item in declared_paths(phase_body) if not is_broad(item)]
 
 
-def protected_paths_section(paths: list[str], declared: list[str]) -> str:
+def allowed_paths(declared: list[str]) -> list[str]:
+    return [item for item in declared if item not in ALWAYS_HUMAN_PATHS]
+
+
+def protected_paths_section(paths: list[str], declared: list[str], approval: str) -> str:
     ignored = [item for item in declared if is_broad(item)]
     narrow = [item for item in declared if not is_broad(item)]
+    current = approval == "current"
     expected = [
-        path for path in paths if path not in GUARD_OWNED_PATHS and is_protected(path, narrow)
+        path
+        for path in paths
+        if is_protected(path, narrow)
+        and (path not in ALWAYS_HUMAN_PATHS and (current or path not in GUARD_OWNED_PATHS))
     ]
     undeclared = [path for path in paths if path not in expected]
     lines = ["## Protected paths changed", "", "### Expected (declared)", ""]
