@@ -60,6 +60,13 @@ def deny(reason: str) -> None:
     )
 
 
+def refusal(path: str) -> str:
+    return (
+        f"{path} is a protected gate file. Do not write it. "
+        "Ask the user to make or approve this change."
+    )
+
+
 def hook_installed() -> bool:
     if not PRE_COMMIT.exists():
         raise FileNotFoundError(f"{PRE_COMMIT.relative_to(ROOT)} is missing")
@@ -70,6 +77,29 @@ def hook_installed() -> bool:
         check=False,
     )
     return result.stdout.strip() == ".githooks"
+
+
+def allowed_patterns() -> list[str]:
+    branch = subprocess.run(
+        ["git", "-C", str(ROOT), "branch", "--show-current"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    if not branch:
+        raise RuntimeError("current branch is unknown")
+    result = subprocess.run(
+        ["orchestra", "declared-paths", "--branch", branch, "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"orchestra declared-paths exited {result.returncode}")
+    allowed = json.loads(result.stdout)["allowed"]
+    if not isinstance(allowed, list) or not all(isinstance(item, str) for item in allowed):
+        raise TypeError("allowed is not a list of strings")
+    return allowed
 
 
 def check() -> None:
@@ -95,12 +125,20 @@ def check() -> None:
         return
     matcher = load_matcher()
     globs = matcher.load_patterns(LIST_FILE.read_text())
-    for path in refused_paths(payload, globs, matcher):
+    refused = refused_paths(payload, globs, matcher)
+    if not refused:
+        return
+    try:
+        allowed = allowed_patterns()
+    except Exception as error:
         deny(
-            f"{path} is a protected gate file. Do not write it. "
-            "Ask the user to make or approve this change."
+            f"gate_file_guard failed closed: {type(error).__name__}: {error}. {refusal(refused[0])}"
         )
         return
+    for path in refused:
+        if not matcher.is_protected(relative(path, ROOT), allowed):
+            deny(refusal(path))
+            return
 
 
 def main() -> int:
