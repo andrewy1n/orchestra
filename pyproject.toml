@@ -54,6 +54,7 @@ packages = [
     "orchestra.tuner.plugins",
     "orchestra.tuner.evidence",
     "orchestra.tuner.evidence.signing",
+    "orchestra.tuner.catalog",
     "orchestra.tuner.authoring",
     "orchestra.tuner.schemas",
     "orchestra.stage",

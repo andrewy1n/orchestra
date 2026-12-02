@@ -7,6 +7,7 @@ from typing import Literal
 
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
+from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.gate import format_missing, gate_terms_for, missing_terms
 from orchestra.conductor.landing.landing import (
@@ -455,7 +456,15 @@ def verify_facts(
     )
     at_head = review_at_head(index, phase.subject, phase.effort, head).holds
     place = phase_place(phase, project.project_root)
-    missing = missing_terms(gate_terms_for(list(records), phase, place, policy, git_at=git))
+    missing = missing_terms(
+        gate_terms_for(
+            list(records),
+            phase,
+            place,
+            config=load_project_config(project.project_root),
+            git_at=git,
+        )
+    )
     return VerifyFacts(
         suite_reason=suite_reason,
         review_at_head=at_head,

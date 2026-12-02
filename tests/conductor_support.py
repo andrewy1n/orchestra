@@ -224,6 +224,16 @@ runner = ["python3", "-m", "pytest", "{{tests}}", "--junitxml={{report}}"]
 mode = "{mode}"
 command = "{command}"
 gate = "{gate}"
+
+[checks.review]
+kind = "review"
+plugin = "review"
+gate = "block"
+{suite_check}
+[levels.phase]
+trigger = "phase-verify"
+budget = 60
+checks = [{checks}]
 """
 
 
@@ -363,7 +373,17 @@ class Phase:
 def write_policy(
     root: Path, *, mode: str = "none", command: str = "", gate: str = "required"
 ) -> None:
-    (root / "orchestra.toml").write_text(POLICY.format(mode=mode, command=command, gate=gate))
+    suite_check = ""
+    checks = '"review"'
+    if mode not in ("none", ""):
+        suite_gate = "block" if gate == "required" else "advise"
+        suite_check = (
+            f'\n[checks.suite]\nkind = "dynamic"\ncommand = "true"\ngate = "{suite_gate}"\n'
+        )
+        checks = '"review", "suite"'
+    (root / "orchestra.toml").write_text(
+        POLICY.format(mode=mode, command=command, gate=gate, suite_check=suite_check, checks=checks)
+    )
 
 
 PROSE_LANDING = PHASE_BODY + "\n## Landing\n\nMerge phase/x into main after the review passes.\n"

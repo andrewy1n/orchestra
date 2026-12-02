@@ -251,3 +251,21 @@ def suite_at_head(index: EvidenceIndex, phase_slug: str, head: str | None) -> An
         return Answer(True, deciding)
     reason = f"no passing {suite_subject(phase_slug)} {_where(head)}"
     return Answer(False, latest(candidates), reason)
+
+
+def check_at_head(index: EvidenceIndex, check_id: str, subject: str, head: str) -> Answer:
+    runs = [
+        run
+        for run in _at_head(index.check_runs, head)
+        if _text(run, "check") == check_id
+        or subject in (_text(run, "criterion_id"), run["subject"])
+    ]
+    passing = [run for run in runs if _text(run, "result") == "pass"]
+    deciding = latest(passing)
+    if deciding is not None:
+        return Answer(True, deciding)
+    latest_run = latest(runs)
+    if latest_run is None:
+        return Answer(False, None, f"no {check_id} check-run {_where(head)}")
+    result = _text(latest_run, "result")
+    return Answer(False, latest_run, f"latest {check_id} check-run {_where(head)} is {result}")

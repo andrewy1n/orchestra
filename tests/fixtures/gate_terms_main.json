@@ -55,9 +55,9 @@
     "detail": ""
   },
   {
-    "name": "review-at-head",
+    "name": "check-at-head:review",
     "holds": false,
-    "detail": "no review check-run at unknown head"
+    "detail": "no review check-run"
   },
   {
     "name": "question-needs-human:r10-effort",

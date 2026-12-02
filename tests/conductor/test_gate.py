@@ -156,25 +156,25 @@ def test_gate_names_missing_review(store: Path, cli: Cli) -> None:
     seed(store, cli, review=False)
     result = _orchestra(store, "gate", PHASE)
     assert result.returncode == 1
-    assert "review-at-head" in result.stdout
+    assert "check-at-head:review" in result.stdout
 
 
 def test_gate_names_missing_review_when_latest_review_fails(phase: Phase) -> None:
     phase.review("fail", revision=OTHER_HEAD)
-    assert "review-at-head" in phase.missing()
+    assert "check-at-head:review" in phase.missing()
 
 
 def test_gate_names_missing_suite(phase: Phase) -> None:
     phase.set_suite_policy("required")
     result = _orchestra(phase.store, "gate", PHASE, "--json")
     assert result.returncode == 1
-    assert json.loads(result.stdout)["missing"] == ["suite-at-head"]
+    assert json.loads(result.stdout)["missing"] == ["check-at-head:suite"]
 
 
 def test_gate_names_missing_suite_at_a_stale_head(phase: Phase) -> None:
     phase.set_suite_policy("required")
     phase.suite_run(revision=OTHER_HEAD)
-    assert phase.missing() == ["suite-at-head"]
+    assert phase.missing() == ["check-at-head:suite"]
 
 
 @pytest.mark.parametrize(
@@ -206,7 +206,7 @@ def test_gate_terms_revision_policy_matrix(
     terms = {term.name: term for term in gate.gate_terms(open_store(phase.store), PHASE)}
 
     assert terms[f"acceptance-runner-at-head:{PHASE}-ac"].holds is expected
-    assert terms["suite-at-head"].holds is expected
+    assert terms["check-at-head:suite"].holds is expected
 
 
 def test_gate_names_every_missing_term_at_once(store: Path, cli: Cli) -> None:
@@ -218,7 +218,7 @@ def test_gate_names_every_missing_term_at_once(store: Path, cli: Cli) -> None:
         "verification-task-done",
         f"acceptance-passes:{PHASE}-ac",
         f"acceptance-runner-at-head:{PHASE}-ac",
-        "review-at-head",
+        "check-at-head:review",
         "finding-needs-human:review-gate-phase-spec-gap",
     ]
 
@@ -360,7 +360,7 @@ def test_gate_head_evidence_rejects_six_character_prefix(store: Path, cli: Cli) 
     phase.check_run(revision=HEAD[:6])
     phase.set_suite_policy("required")
     phase.suite_run(revision=HEAD[:6])
-    assert phase.missing() == [f"acceptance-runner-at-head:{PHASE}-ac", "suite-at-head"]
+    assert phase.missing() == [f"acceptance-runner-at-head:{PHASE}-ac", "check-at-head:suite"]
 
 
 def test_gate_head_evidence_acceptance_subject_check_run_counts(store: Path, cli: Cli) -> None:
@@ -386,12 +386,12 @@ def test_gate_head_evidence_corrected_check_run_is_not_evidence(store: Path, cli
     assert phase.missing() == []
 
 
-def test_gate_head_evidence_suite_check_run_needs_integration_kind(phase: Phase) -> None:
+def test_gate_head_evidence_suite_check_run_needs_the_check_name(phase: Phase) -> None:
     phase.set_suite_policy("required")
     phase.check_run(
-        criterion=f"{PHASE}-suite", subject=f"{PHASE}-suite", evidence_kind="acceptance"
+        criterion=f"{PHASE}-other", subject=f"{PHASE}-other", evidence_kind="integration"
     )
-    assert phase.missing() == ["suite-at-head"]
+    assert phase.missing() == ["check-at-head:suite"]
 
 
 def test_gate_head_evidence_timestamp_tie_takes_the_later_written_record(
@@ -533,7 +533,7 @@ def test_gate_cwd_reads_suite_policy_from_that_worktree(store: Path, cli: Cli) -
     write_policy(phase.repo, mode="smoke", command="true", gate="required")
     result = _orchestra(store, *args)
     assert result.returncode == 1
-    assert json.loads(result.stdout)["missing"] == ["suite-at-head"]
+    assert json.loads(result.stdout)["missing"] == ["check-at-head:suite"]
     assert _orchestra(store, "gate", PHASE).returncode == 0
     write_policy(phase.repo)
     phase.set_suite_policy("required")
@@ -576,6 +576,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 def _r10_project(root: Path) -> Project:
     project = make_project(root)
+    write_policy(root)
     for effort in (R10_EFFORT, R10_OTHER_EFFORT):
         create(project, "score:effort", effort, {"goal": "g", "kind": "deliver"})
     create(project, "score:phase", R10_PHASE, {"title": "p", "ordinal": 1, "effort": R10_EFFORT})
