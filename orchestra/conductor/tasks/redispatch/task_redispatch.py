@@ -7,6 +7,7 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
+from orchestra.conductor.phases.workflow.workflow_review import deliver_task_plan_review
 from orchestra.conductor.tasks.execution_cost import new_dispatch_markers
 from orchestra.conductor.tasks.redispatch.failure_key import failure_key
 from orchestra.score.lookups import (
@@ -15,11 +16,13 @@ from orchestra.score.lookups import (
     owning_work_item,
     record_order,
 )
+from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.workflow.workflow_blockers import (
     WorkflowBlockerError,
     blocked_tasks,
     phase_blockers,
 )
+from orchestra.score.workflow.workflow_reviews import WorkflowReviewError
 from orchestra.tuner.evidence.record_facts import (
     RecordShapeError,
     check_run_facts,
@@ -87,6 +90,7 @@ def _used(records: list[Record], task: str, key: str) -> int:
 
 
 def redispatch(project: Project, task: str, *, expected_revision: str) -> Record:
+    token = project.change_token()
     records = project.records()
     candidates = [
         record
@@ -109,7 +113,9 @@ def redispatch(project: Project, task: str, *, expected_revision: str) -> Record
             blockers = phase_blockers(records, phase)
         except WorkflowBlockerError as exc:
             raise RedispatchError(str(exc)) from exc
-        if task in blocked_tasks(live_work_items(phase, records), blockers):
+        if any(blocker.scope != "task" for blocker in blockers) or task in blocked_tasks(
+            live_work_items(phase, records), blockers
+        ):
             raise RedispatchError(f"task {task!r} is blocked by a human decision")
     attempts = payload.get("attempts", 0)
     if not isinstance(attempts, int) or isinstance(attempts, bool) or attempts < 0:
@@ -128,12 +134,33 @@ def redispatch(project: Project, task: str, *, expected_revision: str) -> Record
         "dispatch_id": markers.dispatch_id,
         "dispatch_started_at": markers.dispatch_started_at,
     }
-    updated = project.update(
-        item["id"],
-        record_type="score:work-item",
-        payload=updates,
-        expected_revision=expected_revision,
-    )
+    current = current_phase_model(phase, records) if phase else None
+    try:
+        review = deliver_task_plan_review(records, current) if current is not None else None
+        if review is None:
+            updated = project.update(
+                item["id"],
+                record_type="score:work-item",
+                payload=updates,
+                expected_revision=expected_revision,
+            )
+        else:
+            project.apply_at_snapshot(
+                [
+                    review,
+                    {
+                        "op": "update",
+                        "type": "score:work-item",
+                        "id": item["id"],
+                        "payload": updates,
+                        "expected_revision": expected_revision,
+                    },
+                ],
+                token,
+            )
+            updated = project.get(item["id"], record_type="score:work-item")
+    except WorkflowReviewError as exc:
+        raise RedispatchError(str(exc)) from exc
     if key is not None:
         event: JsonObject = {
             "work_item": task,

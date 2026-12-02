@@ -18,6 +18,8 @@ from orchestra.conductor.phases.workflow.workflow import (
     run_status,
     start_run,
 )
+from orchestra.conductor.tasks import wave
+from orchestra.conductor.tasks.redispatch.task_redispatch import redispatch
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.workflow.workflow_blockers import human_gates, phase_blockers
 from orchestra.score.workflow.workflow_reviews import Authority, Step
@@ -240,8 +242,6 @@ def test_deliver_preauthorizes_only_the_selected_task_plans(tmp_path: Path) -> N
         _plan(project, phase)
         _review(project, phase, "spec")
         _review(project, phase, "design")
-    with pytest.raises(workflow_review.WorkflowReviewError, match="does not permit"):
-        _review(project, "p1", "tasks", authority="task-plan-policy")
     gated = _start(project, "p2", "phase")
     run = _start(project, "p1", "deliver")
 
@@ -254,20 +254,13 @@ def test_deliver_preauthorizes_only_the_selected_task_plans(tmp_path: Path) -> N
 
 
 @pytest.mark.parametrize("autonomy", ["auto-plan", "auto-phases", "gated"])
-def test_preauthorized_plans_skip_legacy_questions_but_require_a_valid_plan(
+def test_preauthorized_plans_require_a_valid_plan_and_respect_other_blockers(
     tmp_path: Path, autonomy: str
 ) -> None:
     project = _project(tmp_path, autonomy=autonomy)
     _phase(project, "p1", 1)
     _review(project, "p1", "spec")
     _review(project, "p1", "design")
-    question = create(
-        project,
-        "score:continuity-question",
-        EFFORT,
-        {"owner": "user", "blocking": True, "scope": "plan-review:p1"},
-        "Review the phase plan.",
-    )
     run = _start(project, "p1", "deliver" if autonomy == "gated" else "phase")
 
     action = next_actions(project, run["subject"])[0]
@@ -282,7 +275,6 @@ def test_preauthorized_plans_skip_legacy_questions_but_require_a_valid_plan(
     records = project.records()
     assert not phase_blockers(records, "p1")
     assert not human_gates(records)
-    assert project.get(question["id"])["lifecycle_state"] == "open"
 
     blocker = create(
         project,
@@ -296,7 +288,7 @@ def test_preauthorized_plans_skip_legacy_questions_but_require_a_valid_plan(
     assert [gate.record["id"] for gate in human_gates(project.records())] == [blocker["id"]]
 
 
-def test_policy_review_reads_autonomy_from_the_active_effort_record(tmp_path: Path) -> None:
+def test_preauthorization_reads_autonomy_from_the_active_effort_record(tmp_path: Path) -> None:
     project = _project(tmp_path, autonomy="gated")
     effort = project.resolve("score:effort", EFFORT)
     project.supersede(effort["id"], payload={"autonomy": "auto-phases"})
@@ -304,12 +296,106 @@ def test_policy_review_reads_autonomy_from_the_active_effort_record(tmp_path: Pa
     _plan(project, "p1")
     _review(project, "p1", "spec")
     _review(project, "p1", "design")
-    _review(project, "p1", "tasks", authority="task-plan-policy")
     run = _start(project, "p1", "phase")
 
     actions = next_actions(project, run["subject"])
 
     assert [(action.step, action.state) for action in actions] == [("execute", "ready")]
+
+
+@pytest.mark.parametrize("resume", [False, True])
+def test_deliver_approval_survives_run_supersession_for_the_dispatched_plan(
+    tmp_path: Path, resume: bool
+) -> None:
+    project = _project(tmp_path)
+    _phase(project, "p1", 1)
+    _plan(project, "p1")
+    _review(project, "p1", "spec")
+    _review(project, "p1", "design")
+    run = _start(project, "p1", "deliver")
+
+    if resume:
+        task = project.resolve("score:work-item", "task-p1")
+        task = project.update(task["id"], transition="in_progress")
+        assert (
+            redispatch(project, task["subject"], expected_revision=task["revision"])["payload"].get(
+                "attempts"
+            )
+            == 1
+        )
+    else:
+        assert [task.task for task in wave.start(project, tmp_path, "p1").tasks] == ["task-p1"]
+    project.supersede(
+        run["id"],
+        payload={"operation": "phase", "requested_steps": list(phase_progress.STAGES[:-1])},
+    )
+
+    follow_up = _start(project, "p1", "phase")
+    assert next_actions(project, follow_up["subject"])[0].step == "execute"
+    review = next(
+        r for r in project.list("score:step-review") if r["payload"].get("step") == "tasks"
+    )
+    assert review["payload"].get("authority") == "explicit-delegation"
+    assert run["id"] in str(review["payload"].get("basis"))
+
+    task = project.resolve("score:work-item", "task-p1")
+    project.update(task["id"], body="## Description\nChanged plan for R1.")
+    assert next_actions(project, follow_up["subject"])[0].step == "tasks"
+
+
+def test_deliver_refuses_an_open_plan_review_without_altering_it(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    _phase(project, "p1", 1)
+    question = create(
+        project,
+        "score:continuity-question",
+        EFFORT,
+        {"owner": "user", "blocking": True, "scope": "plan-review:p1"},
+        "Review the phase plan.",
+    )
+    before = project.records()
+
+    with pytest.raises(WorkflowRunError, match=question["id"]):
+        _start(project, "p1", "deliver")
+
+    assert project.records() == before
+    assert [gate.record["id"] for gate in human_gates(before)] == [question["id"]]
+    assert [blocker.record["id"] for blocker in phase_blockers(before, "p1")] == [question["id"]]
+    effort = project.resolve("score:effort", EFFORT)
+    project.supersede(effort["id"], payload={"autonomy": "auto-plan"})
+    run = _start(project, "p1", "phase")
+    assert next_actions(project, run["subject"])[0].state == "blocked"
+
+
+@pytest.mark.parametrize("different_owner", [False, True])
+def test_inconsistent_plan_review_scope_does_not_dismiss_the_question(
+    tmp_path: Path, different_owner: bool
+) -> None:
+    project = _project(tmp_path)
+    _phase(project, "p1", 1)
+    _phase(project, "p2", 2)
+    owner = "other-effort" if different_owner else EFFORT
+    if different_owner:
+        create(project, "score:effort", owner, {"goal": "Other effort", "kind": "deliver"})
+        create(
+            project,
+            "score:phase",
+            "other-phase",
+            {"title": "Other phase", "ordinal": 1, "effort": owner},
+        )
+    payload = {"owner": "user", "blocking": True, "scope": "plan-review:p1"}
+    if not different_owner:
+        payload["phase"] = "p2"
+    question = create(project, "score:continuity-question", owner, payload, "Review the plan.")
+    _start(project, "p1", "deliver")
+
+    records = project.records()
+    assert not phase_blockers(records, "p1")
+    blocked = "other-phase" if different_owner else "p2"
+    assert [blocker.record["id"] for blocker in phase_blockers(records, blocked)] == [
+        question["id"]
+    ]
+    assert [gate.record["id"] for gate in human_gates(records)] == [question["id"]]
 
 
 def test_starting_run_does_not_grant_merge_approval(tmp_path: Path) -> None:

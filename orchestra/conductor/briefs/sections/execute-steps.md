@@ -6,8 +6,8 @@
    question. To hold one task and its dependents, set the question's `phase`
    and use `scope` `task:<task-slug>`. Continue independent tasks in the same
    phase. Keep the phase open until the question clears. A question with
-   `scope` `plan-review:{phase}` gates that phase when its task plan needs
-   explicit approval. Clear it on approval:
+   `scope` `plan-review:{phase}` applies to the named phase. Clear it on
+   approval:
 
 ```bash
 canon update --type score:continuity-question --id <question-id> \

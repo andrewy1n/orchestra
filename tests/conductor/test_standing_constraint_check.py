@@ -162,21 +162,10 @@ def test_draft_design_does_not_pin_a_constraint(store: Path) -> None:
     assert standing_constraint_status(project.records(), PHASE, _head(store)) == []
 
 
-def test_task_plan_policy_cannot_approve_standing_constraint_pins(store: Path) -> None:
-    project, _ = _seed(store, offending=False, approved=False)
-    (design,) = project.list("score:design")
-    record_fixture_design_review(project, design, authority="task-plan-policy")
-
-    result = _check(store, NAME)
-
-    assert result.returncode == 4, result.stdout + result.stderr
-    assert "not pinned" in result.stderr
-
-
 def test_corrected_approval_cannot_supply_pins(store: Path) -> None:
     project, _ = _seed(store, offending=False)
     (approval,) = project.list("score:step-review")
-    project.correct(approval["id"], payload={"authority": "task-plan-policy"})
+    project.correct(approval["id"], payload={"step": "tasks"})
 
     result = _check(store, NAME)
 

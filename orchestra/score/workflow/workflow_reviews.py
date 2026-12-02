@@ -12,7 +12,8 @@ from orchestra.score.lookups import current_phase, record_order, records_of_type
 from orchestra.score.planning.effort import current_effort
 
 Step = Literal["spec", "design", "tasks", "execute", "verify", "land"]
-Authority = Literal["user-approval", "explicit-delegation", "task-plan-policy"]
+Authority = Literal["user-approval", "explicit-delegation"]
+REVIEW_AUTHORITIES: tuple[Authority, ...] = ("user-approval", "explicit-delegation")
 ReadinessStatus = Literal["ready", "missing", "blocked", "stale"]
 
 _CONTRACT_SECTIONS = ("Problem", "Requirements", "Non-goals", "Invariants", "Assumptions")
@@ -39,16 +40,25 @@ class WorkflowReviewError(ValueError):
     pass
 
 
+def deliver_run_for_task_plan(records: Sequence[Record], phase: str, effort: str) -> Record | None:
+    return max(
+        (
+            run
+            for run in records_of_type(records, "score:run")
+            if run["lifecycle_state"] == "active"
+            and payload_field_equals(run, "operation", "deliver")
+            and payload_field_equals(run, "effort", effort)
+            and payload_list_contains(run, "phases", phase)
+        ),
+        key=record_order,
+        default=None,
+    )
+
+
 def task_plan_preauthorized(records: Sequence[Record], phase: str, effort: str) -> bool:
     goal = current_effort(records, effort)
-    if goal is not None and goal.autonomy in ("auto-plan", "auto-phases"):
-        return True
-    return any(
-        run["lifecycle_state"] == "active"
-        and payload_field_equals(run, "operation", "deliver")
-        and payload_field_equals(run, "effort", effort)
-        and payload_list_contains(run, "phases", phase)
-        for run in records_of_type(records, "score:run")
+    return (goal is not None and goal.autonomy in ("auto-plan", "auto-phases")) or (
+        deliver_run_for_task_plan(records, phase, effort) is not None
     )
 
 
@@ -268,13 +278,6 @@ def _review_sources(review: Record) -> list[str]:
     return [value for value in values if isinstance(value, str)]
 
 
-def _review_authority_valid(step: Step, review: Record) -> bool:
-    authority = review["payload"].get("authority")
-    if step in ("spec", "design"):
-        return authority in ("user-approval", "explicit-delegation")
-    return authority in ("user-approval", "explicit-delegation", "task-plan-policy")
-
-
 def step_readiness(records: Sequence[Record], phase: str, step: Step) -> StepReadiness:
     if step == "spec" and has_blocking_behavior_question(records, phase):
         return StepReadiness(
@@ -316,6 +319,6 @@ def step_readiness(records: Sequence[Record], phase: str, step: Step) -> StepRea
         step, artifact, sources, records
     ):
         return StepReadiness(step, "stale", review, "reviewed inputs changed")
-    if not _review_authority_valid(step, review):
+    if review["payload"].get("authority") not in REVIEW_AUTHORITIES:
         return StepReadiness(step, "missing", review, "review lacks required authority")
     return StepReadiness(step, "ready", review)

@@ -6,12 +6,14 @@ from dataclasses import asdict, dataclass, field
 from typing import TypeAlias
 
 from orchestra.canon.index import RecordIndex
+from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project_config import DEFAULT_EXECUTOR_SETTINGS, ExecutorSettings
 from orchestra.canon.types import JsonValue, Record
 from orchestra.score.lookups import (
     LIVE_WORK_ITEM_STATES,
     current_phase,
     dependencies,
+    live_work_items,
     records_of_type,
 )
 from orchestra.score.planning.executor import (
@@ -104,6 +106,19 @@ class Report:
     @property
     def ok(self) -> bool:
         return not any(f.severity == "error" for f in self.findings)
+
+
+def task_plan_error(records: Sequence[Record], phase: str) -> str | None:
+    report = analyze_phase(records, phase, stage="plan")
+    errors = [finding.message for finding in report.findings if finding.severity == "error"]
+    if errors:
+        return "; ".join(errors)
+    if not live_work_items(phase, records) or not any(
+        record["lifecycle_state"] == "active" and payload_field_equals(record, "phase", phase)
+        for record in records_of_type(records, "score:acceptance")
+    ):
+        return "analyzed task plan requires work-items and active acceptances"
+    return None
 
 
 def _has_marker(body: str) -> bool:

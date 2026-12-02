@@ -23,7 +23,7 @@ Do not accept custom playbook names. A run does not grant merge approval.
 The `land` step runs without asking and opens the PR. The run ends at
 awaiting merge. Close runs after the human merge. `deliver` authorizes task
 plans for its selected phases. After plan analysis passes, continue to
-execution.
+execution. Resolve any open plan-review questions before starting `deliver`.
 
 ## Steps
 

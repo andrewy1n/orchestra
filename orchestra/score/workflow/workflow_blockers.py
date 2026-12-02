@@ -14,7 +14,6 @@ from orchestra.score.lookups import (
     live_work_items,
     records_of_type,
 )
-from orchestra.score.workflow.workflow_reviews import task_plan_preauthorized
 
 
 class WorkflowBlockerError(ValueError):
@@ -83,6 +82,14 @@ def _plan_review_phase(record: Record, records: list[Record]) -> str | None:
     return subject if not declared or declared == subject else None
 
 
+def open_plan_reviews(records: list[Record], phases: tuple[str, ...]) -> list[Record]:
+    return [
+        record
+        for record in records_of_type(records, QUESTION_TYPE)
+        if _is_blocking_question(record) and _plan_review_phase(record, records) in phases
+    ]
+
+
 def _uncorrected_manual_checks(records: list[Record]) -> list[Record]:
     def build() -> list[Record]:
         corrected = corrected_ids(records)
@@ -139,9 +146,6 @@ def human_gates(records: list[Record]) -> list[HumanGate]:
     gates: list[HumanGate] = []
     for record in records:
         if _is_blocking_question(record):
-            phase = _plan_review_phase(record, records)
-            if phase is not None and task_plan_preauthorized(records, phase, record["subject"]):
-                continue
             gates.append(HumanGate("blocking-question", record, CLEARS["blocking-question"]))
         elif _is_open_question(record):
             gates.append(HumanGate("open-question", record, CLEARS["open-question"]))
@@ -226,10 +230,6 @@ def phase_blockers(records: list[Record], phase_slug: str) -> list[WorkflowBlock
         elif _is_blocking_question(record):
             record_effort = record["subject"]
             plan_review_phase = _plan_review_phase(record, records)
-            if plan_review_phase is not None and task_plan_preauthorized(
-                records, plan_review_phase, record_effort
-            ):
-                continue
         else:
             continue
         scope = _payload_text(record, "scope") if record["record_type"] == QUESTION_TYPE else ""

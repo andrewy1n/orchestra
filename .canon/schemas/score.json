@@ -1,6 +1,6 @@
 {
   "namespace": "score",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "enums": {
     "kind": ["deliver", "repair", "evaluate", "incidental"]
   },
@@ -426,7 +426,9 @@
         "authority": {
           "enum": [
             "user-approval",
-            "explicit-delegation",
+            "explicit-delegation"
+          ],
+          "retired_enum": [
             "task-plan-policy"
           ]
         },
