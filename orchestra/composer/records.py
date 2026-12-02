@@ -46,8 +46,6 @@ class Area:
     subject: str
     title: str
     scope: str
-    status: str = "active"
-    replaced_by: str = ""
 
 
 @dataclass(frozen=True)
@@ -172,8 +170,6 @@ def read_area(record: Record) -> Area:
         subject=record["subject"],
         title=optional_blank_text(record, payload, "title") or record["subject"],
         scope=_scope(record.get("body") or ""),
-        status=optional_blank_text(record, payload, "status") or "active",
-        replaced_by=optional_blank_text(record, payload, "replaced_by") or "",
     )
 
 

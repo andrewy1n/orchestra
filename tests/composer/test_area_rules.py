@@ -7,7 +7,7 @@ from pathlib import Path
 from test_idea_rules import _canon, _output, idea_rules_env, store  # noqa: F401
 
 from orchestra.canon.types import JsonValue, Record
-from orchestra.composer.idea_rules import idea_rules
+from orchestra.composer.idea_rules import composer_rules
 
 
 def _record(
@@ -43,8 +43,15 @@ def _resolve(record_type: str, subject: str) -> Record | None:
     return AREAS.get(subject) if record_type == "composer:area" else None
 
 
-def _errors(record: Record) -> list[str]:
-    return list(idea_rules(record, _resolve))
+def _errors(record: Record, referrers: list[Record] | None = None) -> list[str]:
+    def found(record_type: str, field: str, value: str) -> list[Record]:
+        return [
+            r
+            for r in referrers or []
+            if r["record_type"] == record_type and r["payload"].get(field) == value
+        ]
+
+    return list(composer_rules(record, _resolve, found))
 
 
 def test_area_can_be_retired_with_a_replacement() -> None:
@@ -141,5 +148,29 @@ def test_idea_or_product_item_at_a_retired_area_is_rejected() -> None:
         assert len(errors) == 1 and "old" in errors[0] and "new" in errors[0], errors
     assert _errors(idea("new")) == []
     assert _errors(item("new")) == []
-    assert list(idea_rules(idea("old"), lambda _t, _s: None)) == []
+    assert list(composer_rules(idea("old"), lambda _t, _s: None, lambda _t, _f, _v: [])) == []
     assert _errors(idea("old", "superseded")) == []
+
+
+def test_retiring_an_area_still_in_use_is_rejected() -> None:
+    placement = _record("composer:placement", "p", {"area": "x"})
+    item = _record("composer:product-item", "item", {"area": "x"})
+    open_idea = _record("composer:idea", "i", {"status": "open", "kind": "deliver", "area": "x"})
+    dismissed = _record(
+        "composer:idea",
+        "d",
+        {"status": "dismissed", "dismissed_reason": "wont-do", "area": "x"},
+    )
+    retiring = _area("x", status="retired", replaced_by="new")
+    errors = _errors(retiring, [placement, item, open_idea, dismissed])
+    assert len(errors) == 1, errors
+    for named in ("p", "item", "i"):
+        assert named in errors[0], errors
+    assert "composer:idea d" not in errors[0], errors
+    assert _errors(retiring, [dismissed]) == []
+    assert _errors(retiring, []) == []
+
+
+def test_dismissed_idea_at_a_retired_area_is_accepted() -> None:
+    payload = {"status": "dismissed", "dismissed_reason": "wont-do", "area": "old"}
+    assert _errors(_record("composer:idea", "i", payload)) == []

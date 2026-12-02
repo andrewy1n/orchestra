@@ -35,7 +35,7 @@ def _out(result: subprocess.CompletedProcess[str]) -> str:
     return result.stdout + result.stderr
 
 
-def test_retiring_an_area_is_enforced_and_hidden_through_the_real_entry_points(
+def test_retiring_an_area_in_use_is_refused_and_a_retired_area_is_hidden_through_the_real_entry_points(
     store, idea_rules_env
 ):
     def canon(*args: str):
@@ -67,6 +67,19 @@ def test_retiring_an_area_is_enforced_and_hidden_through_the_real_entry_points(
     placed = _orchestra(store, "place", "work", "old")
     assert placed.returncode == 0, _out(placed)
 
+    refused_retire = canon(
+        "supersede",
+        "--type",
+        "composer:area",
+        "--subject",
+        "old",
+        "--payload",
+        json.dumps({"status": "retired", "replaced_by": "live"}),
+    )
+    assert refused_retire.returncode != 0
+    assert "work" in _out(refused_retire)
+
+    assert _orchestra(store, "place", "work", "live").returncode == 0
     retired = canon(
         "supersede",
         "--type",
@@ -77,10 +90,7 @@ def test_retiring_an_area_is_enforced_and_hidden_through_the_real_entry_points(
         json.dumps({"status": "retired", "replaced_by": "live"}),
     )
     assert retired.returncode == 0, _out(retired)
-
-    validated = canon("validate")
-    assert validated.returncode != 0
-    assert "retired" in _out(validated)
+    assert canon("validate").returncode == 0
 
     other = canon(
         "create",
@@ -95,9 +105,6 @@ def test_retiring_an_area_is_enforced_and_hidden_through_the_real_entry_points(
     refused = _orchestra(store, "place", "other", "old")
     assert refused.returncode != 0
     assert "retired" in _out(refused)
-
-    assert _orchestra(store, "place", "work", "live").returncode == 0
-    assert canon("validate").returncode == 0
 
     roadmap = _orchestra(store, "view", "roadmap")
     assert roadmap.returncode == 0, _out(roadmap)

@@ -14,7 +14,7 @@ import pytest
 from orchestra.canon.extensions import list_plugins
 from orchestra.canon.types import JsonValue, Record
 from orchestra.canon.validation import _rule_plugins
-from orchestra.composer.idea_rules import idea_rules
+from orchestra.composer.idea_rules import composer_rules
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CANON_CMD = [sys.executable, "-m", "orchestra.canon"]
@@ -46,14 +46,14 @@ def _env(*extra_paths: Path) -> dict[str, str]:
 
 @pytest.fixture
 def idea_rules_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
-    registered = any(p.plugin_id == "composer.idea-rules" for p in list_plugins("canon.rules"))
+    registered = any(p.plugin_id == "composer.rules" for p in list_plugins("canon.rules"))
     if registered:
         return _env()
     plugins = _plugin_dist(
         tmp_path / "idea-rules",
         "idea_rules_test",
-        "composer.idea-rules",
-        "orchestra.composer.idea_rules:idea_rules",
+        "composer.rules",
+        "orchestra.composer.idea_rules:composer_rules",
     )
     monkeypatch.syspath_prepend(str(plugins))
     _rule_plugins.cache_clear()
@@ -108,7 +108,13 @@ def _idea(payload: Mapping[str, JsonValue], lifecycle_state: str = "active") -> 
 
 
 def _errors(payload: Mapping[str, JsonValue], lifecycle_state: str = "active") -> list[str]:
-    return list(idea_rules(_idea(payload, lifecycle_state), lambda _type, _subject: None))
+    return list(
+        composer_rules(
+            _idea(payload, lifecycle_state),
+            lambda _type, _subject: None,
+            lambda _type, _field, _value: [],
+        )
+    )
 
 
 def test_dismissed_idea_needs_reason() -> None:
