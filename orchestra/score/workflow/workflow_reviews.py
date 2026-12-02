@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from orchestra.canon.payload_view import payload_field_equals, payload_list_contains
-from orchestra.canon.types import JsonValue, Record
+from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.score.lookups import current_phase, record_order, records_of_type
 from orchestra.score.planning.effort import current_effort
 
@@ -60,6 +60,34 @@ def task_plan_preauthorized(records: Sequence[Record], phase: str, effort: str) 
     return (goal is not None and goal.autonomy in ("auto-plan", "auto-phases")) or (
         deliver_run_for_task_plan(records, phase, effort) is not None
     )
+
+
+def step_review_operation(
+    phase: str,
+    effort: str,
+    step: Step,
+    artifact: Record,
+    sources: Sequence[Record],
+    fingerprint: str,
+    authority: Authority,
+    basis: str,
+) -> JsonObject:
+    return {
+        "op": "create",
+        "type": "score:step-review",
+        "subject": f"{phase}-{step}-{fingerprint[:16]}",
+        "payload": {
+            "effort": effort,
+            "phase": phase,
+            "step": step,
+            "reviewed_artifact": artifact["id"],
+            "reviewed_revision": artifact["revision"],
+            "input_fingerprint": fingerprint,
+            "source_reviews": [record["id"] for record in sources],
+            "authority": authority,
+            "basis": basis,
+        },
+    }
 
 
 def _fingerprint(value: str) -> str:

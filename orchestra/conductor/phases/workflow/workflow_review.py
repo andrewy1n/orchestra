@@ -4,21 +4,17 @@ from collections.abc import Sequence
 
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project import Project
-from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.types import Record
 from orchestra.score.lookups import current_phase, record_order
-from orchestra.score.planning.analyze import analyze_phase, task_plan_error
-from orchestra.score.planning.effort import current_effort
-from orchestra.score.planning.phase import Phase
+from orchestra.score.planning.analyze import analyze_phase
 from orchestra.score.workflow.workflow_reviews import (
     REVIEW_AUTHORITIES,
-    Authority,
     Step,
     WorkflowReviewError,
     artifact_for_step,
-    deliver_run_for_task_plan,
     has_blocking_behavior_question,
     step_input_fingerprint,
-    step_readiness,
+    step_review_operation,
 )
 
 
@@ -52,64 +48,6 @@ def _analysis_errors(records: Sequence[Record], phase: str, step: Step) -> list[
         return []
     report = analyze_phase(records, phase, stage=step)
     return [finding.message for finding in report.findings if finding.severity == "error"]
-
-
-def _review_operation(
-    phase: str,
-    effort: str,
-    step: Step,
-    artifact: Record,
-    sources: Sequence[Record],
-    fingerprint: str,
-    authority: Authority,
-    basis: str,
-) -> JsonObject:
-    return {
-        "op": "create",
-        "type": "score:step-review",
-        "subject": f"{phase}-{step}-{fingerprint[:16]}",
-        "payload": {
-            "effort": effort,
-            "phase": phase,
-            "step": step,
-            "reviewed_artifact": artifact["id"],
-            "reviewed_revision": artifact["revision"],
-            "input_fingerprint": fingerprint,
-            "source_reviews": [record["id"] for record in sources],
-            "authority": authority,
-            "basis": basis,
-        },
-    }
-
-
-def deliver_task_plan_review(records: list[Record], phase: Phase) -> JsonObject | None:
-    run = deliver_run_for_task_plan(records, phase.subject, phase.effort)
-    if run is None:
-        return None
-    effort = current_effort(records, phase.effort)
-    if effort is not None and effort.autonomy in ("auto-plan", "auto-phases"):
-        return None
-    if step_readiness(records, phase.subject, "tasks").status == "ready":
-        return None
-    sources: list[Record] = []
-    for step in ("spec", "design"):
-        readiness = step_readiness(records, phase.subject, step)
-        if readiness.status != "ready" or readiness.review is None:
-            raise WorkflowReviewError(f"task plan requires a current {step} review")
-        sources.append(readiness.review)
-    if (error := task_plan_error(records, phase.subject)) is not None:
-        raise WorkflowReviewError(error)
-    fingerprint = step_input_fingerprint("tasks", phase.record, sources, records)
-    return _review_operation(
-        phase.subject,
-        phase.effort,
-        "tasks",
-        phase.record,
-        sources,
-        fingerprint,
-        "explicit-delegation",
-        f"Task plan authorized by deliver run {run['subject']} ({run['id']}).",
-    )
 
 
 def record_step_review(
@@ -167,7 +105,7 @@ def record_step_review(
     subject = f"{phase}-{step}-{fingerprint[:16]}"
     project.apply_at_snapshot(
         [
-            _review_operation(
+            step_review_operation(
                 phase, effort, step, current_artifact, sources, fingerprint, authority, basis
             )
         ],

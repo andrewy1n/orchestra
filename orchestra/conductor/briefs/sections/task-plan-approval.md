@@ -2,7 +2,7 @@
 
 Open the plan review gate (skip incidental). Do not open until task recipes,
 wave executor choices, phase run facts, proof, Landing, and frozen oracle
-fields pass review. Derive executor choices from wave shape and project
+fields pass review. Executor choices derive from wave shape and project
 settings. The written `executor` values are optional overrides. If the effort
 has no `autonomy`, set the planning default
 with `orchestra effort autonomy {effort} auto-plan`. Skip this gate at

@@ -7,8 +7,8 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
-from orchestra.conductor.phases.workflow.workflow_review import deliver_task_plan_review
 from orchestra.conductor.tasks.execution_cost import new_dispatch_markers
+from orchestra.conductor.tasks.plan_review import deliver_task_plan_review
 from orchestra.conductor.tasks.redispatch.failure_key import failure_key
 from orchestra.score.lookups import (
     current_phase,

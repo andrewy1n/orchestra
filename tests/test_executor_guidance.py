@@ -41,7 +41,7 @@ def test_execution_and_retry_guidance_use_derived_mode() -> None:
 
 def test_plan_review_guidance_does_not_require_written_executors() -> None:
     planning = _section("planning-mechanics")
-    tasks = _section("tasks-process")
+    tasks = _section("task-plan-approval")
 
     assert "wave executors agree" not in planning
     assert "Executor choices derive from wave shape and project settings" in tasks
