@@ -21,8 +21,9 @@ For each step, run `orchestra workflow brief <phase> <step>` for its instruction
 Do not accept custom playbook names. A run does not grant merge approval.
 
 The `land` step runs without asking and opens the PR. The run ends at
-awaiting merge. Close runs after the human merge. `deliver` approves the
-task plan by default.
+awaiting merge. Close runs after the human merge. `deliver` authorizes task
+plans for its selected phases. After plan analysis passes, continue to
+execution.
 
 ## Steps
 
@@ -60,6 +61,6 @@ orchestra workflow start <effort> <selection> <operation> \
 
 - Start without showing the previewed scope and steps
 - Expand the selection to satisfy a missing external prerequisite
-- Turn invocation into approval, delegation, or merge permission
+- Infer specification approval, design approval, or merge permission from a run
 - Treat a required read or check failure as empty success
 - Report complete while a required selected step remains unfinished

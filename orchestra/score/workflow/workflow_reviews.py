@@ -6,8 +6,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from orchestra.canon import record_payload
 from orchestra.canon.types import JsonValue, Record
 from orchestra.score.lookups import current_phase, record_order, records_of_type
+from orchestra.score.planning.effort import current_effort
 
 Step = Literal["spec", "design", "tasks", "execute", "verify", "land"]
 Authority = Literal["user-approval", "explicit-delegation", "task-plan-policy"]
@@ -35,6 +37,21 @@ class StepReadiness:
 
 class WorkflowReviewError(ValueError):
     pass
+
+
+def task_plan_preauthorized(records: Sequence[Record], phase: str, effort: str) -> bool:
+    goal = current_effort(records, effort)
+    if goal is not None and goal.autonomy in ("auto-plan", "auto-phases"):
+        return True
+    for run in records_of_type(records, "score:run"):
+        if run["lifecycle_state"] != "active":
+            continue
+        payload = record_payload(run)
+        if payload.get("operation") == "deliver" and payload.get("effort") == effort:
+            phases = payload.get("phases")
+            if isinstance(phases, list) and phase in phases:
+                return True
+    return False
 
 
 def _fingerprint(value: str) -> str:

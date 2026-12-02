@@ -41,7 +41,7 @@ from orchestra.score.planning.analyze import analyze_phase
 from orchestra.score.planning.effort import current_effort
 from orchestra.score.planning.phase import Phase, read_phase
 from orchestra.score.workflow.workflow_blockers import WorkflowBlockerError, phase_blockers
-from orchestra.score.workflow.workflow_reviews import Step, step_readiness
+from orchestra.score.workflow.workflow_reviews import Step, step_readiness, task_plan_preauthorized
 from orchestra.tools import Absent, BranchState, Git, Merged, ReadFailed, Unmerged, branch_state
 
 Stage = Literal["spec", "design", "tasks", "execute", "verify", "land", "close"]
@@ -345,6 +345,8 @@ def plan_readiness(records: Sequence[Record], phase: str) -> Readiness:
 
 
 def review_readiness(records: Sequence[Record], phase: Phase, step: Step) -> Readiness:
+    if step == "tasks" and task_plan_preauthorized(records, phase.subject, phase.effort):
+        return Readiness(True)
     readiness = step_readiness(list(records), phase.subject, step)
     if readiness.status != "ready":
         return Readiness(False, readiness.reason or f"{step} review is {readiness.status}")
@@ -356,8 +358,7 @@ def review_readiness(records: Sequence[Record], phase: Phase, step: Step) -> Rea
         effort = current_effort(records, phase.effort)
         if effort is None:
             return Readiness(False, f"required effort {phase.effort!r} could not be read")
-        if effort.autonomy not in ("auto-plan", "auto-phases"):
-            return Readiness(False, "task-plan policy does not permit this review")
+        return Readiness(False, "task-plan policy does not permit this review")
     return Readiness(True)
 
 

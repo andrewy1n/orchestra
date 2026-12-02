@@ -96,9 +96,9 @@ for the focus, use `init` first (`engage` if kind/focus unset).
 0. When handed an assessment with `next: plan`, consume it before a
    fresh full plan. Add the missing task(s) for the uncovered
    requirement (use the task shapes in this brief), write
-   them through one `canon apply`, and re-open plan review for
-   the delta (step 11 question, `plan-review:{phase}`). Stop until
-   the user approves. No `next: plan` assessment: continue with step 1.
+   them through one `canon apply`, and analyze the revised plan. Follow
+   the task plan authorization below. With no `next: plan` assessment,
+   continue with step 1.
 1. Run `orchestra handoff` if the handoff is not in context. Resolve
    **focus** and **kind**. Read `orchestra view plan --effort {effort}`.
 2. If this focus has no `score:effort`, create it (`init` step 6) for
@@ -144,19 +144,3 @@ for the focus, use `init` first (`engage` if kind/focus unset).
 10. Run `canon validate`. Show the user the focus task list
     (`orchestra view plan --effort {effort}`) and which exit criterion
     each acceptance covers.
-11. Open the plan review gate (skip incidental). Do not open until:
-    each work-item has `## Approach`; the phase body has size, human
-    stops, collision notes, `## Proof`, and
-    `## Landing`; and each selected frozen acceptance has
-    non-empty `test_ids` and `oracle_hashes`. Run `orchestra analyze
-    {phase}` first. Refuse plan review while it exits 1. Fix each
-    error finding, then run it again. If the effort has no `autonomy`,
-    run `orchestra effort autonomy {effort} auto-plan` first: the default
-    is to approve the task plan. If the effort's `autonomy` is
-    `auto-plan` or `auto-phases`, skip the gate and go to `execute`.
-    Only an explicit `gated` creates a blocking
-    `score:continuity-question` with scope
-    `plan-review:{phase}`. Ask approve / change / send back to
-    `spec`. On approval, answer the question and record a task review with
-    authority `user-approval`. For `auto-plan` or `auto-phases`, record a
-    task review with authority `task-plan-policy` before execution.

@@ -15,6 +15,7 @@ class BriefContext:
     adapter: str
     weight: str
     measured_sizes: str = ""
+    task_plan_preauthorized: bool = False
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,7 @@ STEP_TABLE: Mapping[str, tuple[Section, ...]] = {
         Section("task-shapes"),
         Section("oracle-author"),
         Section("tasks-process"),
+        Section("task-plan-approval", when=lambda ctx: not ctx.task_plan_preauthorized),
     ),
     "verify": (
         Section("verification-policy"),
@@ -133,6 +135,8 @@ def render_brief(
 ) -> str:
     sections = (STEP_TABLE if table is None else table).get(ctx.step, ())
     parts = [_read(s.name, source).strip() for s in sections if _selected(s, ctx)]
+    if ctx.step == "tasks" and ctx.task_plan_preauthorized:
+        parts.append("The task plan is preapproved. Finish planning after plan analysis passes.")
     text = "\n\n".join(parts)
     return (
         text.replace("{phase}", ctx.phase)

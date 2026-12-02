@@ -19,6 +19,7 @@ from orchestra.conductor.phases.workflow.workflow import (
     start_run,
 )
 from orchestra.score.planning.phase import current_phase_model
+from orchestra.score.workflow.workflow_blockers import human_gates, phase_blockers
 from orchestra.score.workflow.workflow_reviews import Authority, Step
 
 EFFORT = "run-effort"
@@ -232,19 +233,67 @@ def test_resume_uses_first_unfinished_valid_step(tmp_path: Path) -> None:
     assert [(action.phase, action.step) for action in status.actions] == [("p1", "design")]
 
 
-def test_existing_approval_and_autonomy_rules_apply(tmp_path: Path) -> None:
+def test_deliver_preauthorizes_only_the_selected_task_plans(tmp_path: Path) -> None:
     project = _project(tmp_path, autonomy="gated")
-    _phase(project, "p1", 1)
-    _plan(project, "p1")
-    _review(project, "p1", "spec")
-    _review(project, "p1", "design")
+    for ordinal, phase in enumerate(("p1", "p2"), start=1):
+        _phase(project, phase, ordinal)
+        _plan(project, phase)
+        _review(project, phase, "spec")
+        _review(project, phase, "design")
     with pytest.raises(workflow_review.WorkflowReviewError, match="does not permit"):
         _review(project, "p1", "tasks", authority="task-plan-policy")
+    gated = _start(project, "p2", "phase")
     run = _start(project, "p1", "deliver")
 
-    actions = next_actions(project, run["subject"])
+    assert [(action.step, action.state) for action in next_actions(project, run["subject"])] == [
+        ("execute", "ready")
+    ]
+    action = next_actions(project, gated["subject"])[0]
+    assert (action.step, action.state) == ("tasks", "ready")
+    assert "--authority user-approval" in action.brief
 
-    assert [(action.step, action.state) for action in actions] == [("tasks", "ready")]
+
+@pytest.mark.parametrize("autonomy", ["auto-plan", "auto-phases", "gated"])
+def test_preauthorized_plans_skip_legacy_questions_but_require_a_valid_plan(
+    tmp_path: Path, autonomy: str
+) -> None:
+    project = _project(tmp_path, autonomy=autonomy)
+    _phase(project, "p1", 1)
+    _review(project, "p1", "spec")
+    _review(project, "p1", "design")
+    question = create(
+        project,
+        "score:continuity-question",
+        EFFORT,
+        {"owner": "user", "blocking": True, "scope": "plan-review:p1"},
+        "Review the phase plan.",
+    )
+    run = _start(project, "p1", "deliver" if autonomy == "gated" else "phase")
+
+    action = next_actions(project, run["subject"])[0]
+    assert (action.step, action.state) == ("tasks", "ready")
+    assert "task plan is preapproved" in action.brief
+    assert "canon create --type score:continuity-question" not in action.brief
+    assert "orchestra workflow review p1 tasks" not in action.brief
+
+    _plan(project, "p1")
+    action = next_actions(project, run["subject"])[0]
+    assert (action.step, action.state) == ("execute", "ready")
+    records = project.records()
+    assert not phase_blockers(records, "p1")
+    assert not human_gates(records)
+    assert project.get(question["id"])["lifecycle_state"] == "open"
+
+    blocker = create(
+        project,
+        "score:continuity-question",
+        EFFORT,
+        {"owner": "user", "blocking": True, "phase": "p1", "scope": "implementation"},
+        "Which implementation should we use?",
+    )
+    action = next_actions(project, run["subject"])[0]
+    assert (action.step, action.state) == ("execute", "blocked")
+    assert [gate.record["id"] for gate in human_gates(project.records())] == [blocker["id"]]
 
 
 def test_policy_review_reads_autonomy_from_the_active_effort_record(tmp_path: Path) -> None:
@@ -256,7 +305,7 @@ def test_policy_review_reads_autonomy_from_the_active_effort_record(tmp_path: Pa
     _review(project, "p1", "spec")
     _review(project, "p1", "design")
     _review(project, "p1", "tasks", authority="task-plan-policy")
-    run = _start(project, "p1", "deliver")
+    run = _start(project, "p1", "phase")
 
     actions = next_actions(project, run["subject"])
 
