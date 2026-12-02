@@ -9,7 +9,12 @@ from pathlib import Path
 from types import FrameType
 
 from orchestra.canon.types import JsonObject
-from orchestra.conductor.verification.levels.runner import CheckOutcome, LevelTiming, run_trigger
+from orchestra.conductor.verification.levels.runner import (
+    DEFAULT_BASE,
+    CheckOutcome,
+    LevelTiming,
+    run_trigger,
+)
 
 
 class _Cancelled(BaseException):
@@ -25,6 +30,7 @@ def outcome_to_json(outcome: CheckOutcome) -> JsonObject:
         "exit_code": outcome.exit_code,
         "duration_s": outcome.duration_s,
         "timed_out": outcome.timed_out,
+        "reason": outcome.reason,
     }
 
 
@@ -60,6 +66,7 @@ def run(run_dir: Path, lifecycle_fd: int) -> int:
             Path(request["root"]),
             request["trigger"],
             request["revision"],
+            base=str(request.get("base") or DEFAULT_BASE),
             on_outcome=outcomes.append,
         )
         timings = list(finished.levels)

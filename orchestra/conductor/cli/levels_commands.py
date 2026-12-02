@@ -17,8 +17,10 @@ from orchestra.conductor.verification.levels import job
 from orchestra.conductor.verification.levels.records import write_check_run
 from orchestra.conductor.verification.levels.runner import (
     AWAITING_INPUT,
+    DEFAULT_BASE,
     FAIL,
     PASS,
+    SKIP,
     TIMEOUT,
     run_trigger,
 )
@@ -32,7 +34,12 @@ from orchestra.tuner.plugins.technique import validate_technique_result
 
 _FAILURES = (OSError, RuntimeError, StoreBindingError, StoreError, ValueError)
 _RUNNING_EXIT = 3
-_RESULT_BY_STATUS: dict[str, CheckResult] = {PASS: "pass", FAIL: "fail", TIMEOUT: "fail"}
+_RESULT_BY_STATUS: dict[str, CheckResult] = {
+    PASS: "pass",
+    FAIL: "fail",
+    TIMEOUT: "fail",
+    SKIP: "skip",
+}
 
 
 def _cwd(parser: argparse.ArgumentParser) -> None:
@@ -57,6 +64,7 @@ def _configure_trigger(parser: argparse.ArgumentParser) -> None:
     _cwd(parser)
     parser.add_argument("--trigger", required=True, help="Trigger whose levels run")
     parser.add_argument("--revision", default=None, help="Revision to stamp (default: HEAD)")
+    parser.add_argument("--base", default=None, help="Base branch for scoped diffs (default: main)")
 
 
 def _configure_run_id(parser: argparse.ArgumentParser) -> None:
@@ -122,7 +130,9 @@ def _run(args: argparse.Namespace) -> int:
     root = work_dir(args)
     warnings = _warnings(root)
     try:
-        finished = run_trigger(root, args.trigger, _revision(args, root))
+        finished = run_trigger(
+            root, args.trigger, _revision(args, root), base=args.base or DEFAULT_BASE
+        )
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
     emit_json(
@@ -141,7 +151,7 @@ def _start(args: argparse.Namespace) -> int:
     root = work_dir(args).resolve()
     warnings = _warnings(root)
     try:
-        run_id = job.start(root, args.trigger, _revision(args, root))
+        run_id = job.start(root, args.trigger, _revision(args, root), args.base or DEFAULT_BASE)
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
     emit_json(
@@ -197,7 +207,7 @@ def _collect(args: argparse.Namespace) -> int:
             if not isinstance(item, dict):
                 continue
             status = str(item["status"])
-            blocked = blocked or (item["gate"] == "block" and status != PASS)
+            blocked = blocked or (item["gate"] == "block" and status not in (PASS, SKIP))
             if status == AWAITING_INPUT:
                 awaiting.append(str(item["check_id"]))
             if status not in _RESULT_BY_STATUS:
@@ -218,6 +228,7 @@ def _collect(args: argparse.Namespace) -> int:
                     exit_code=exit_code if isinstance(exit_code, int) else None,
                     duration_s=float(duration) if isinstance(duration, (int, float)) else None,
                     timed_out=bool(item["timed_out"]),
+                    skip_reason=str(item.get("reason") or "") or None,
                 )
             )
     except _FAILURES as exc:
