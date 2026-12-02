@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -62,12 +63,32 @@ def bare_path(tmp_path: Path) -> Path:
     return bin_dir
 
 
-def fake_orchestra(bin_dir: Path, slug: str, *patterns: str) -> None:
-    lines = " ".join(f"'{pattern}'" for pattern in patterns)
+def fake_orchestra(
+    bin_dir: Path,
+    slug: str,
+    *,
+    approval: str = "current",
+    declared: list[str] | None = None,
+    allowed: list[str] | None = None,
+    always_human: list[str] | None = None,
+) -> None:
+    payload = json.dumps(
+        {
+            "phase": slug,
+            "approval": approval,
+            "declared": declared or [],
+            "allowed": allowed or [],
+            "always_human": always_human or [],
+        }
+    )
     script = (
         "#!/bin/sh\n"
-        f'if [ "$1" = declared-paths ] && [ "$2" = {slug} ]; then\n'
-        f"printf '%s\\n' {lines}\n"
+        'if [ "$1" = declared-paths ] && [ "$2" = --branch ] && [ "$4" = --json ] '
+        f'&& {{ [ "$3" = phase/{slug} ] || case "$3" in task/{slug}/*) true;; *) false;; esac; }}; then\n'
+        f"printf '%s\\n' '{payload}'\n"
+        "else\n"
+        "echo 'unexpected arguments' >&2\n"
+        "exit 2\n"
         "fi\n"
     )
     exe = bin_dir / "orchestra"
@@ -118,12 +139,10 @@ def test_nothing_staged_allowed(repo: Path, bare_path: Path) -> None:
     assert commit(repo, bare_path).returncode == 0
 
 
-@pytest.mark.parametrize(("branch", "slug"), [("phase/x", "x"), ("task/x/t", "x")])
-def test_declared_protected_file_allowed(
-    repo: Path, bare_path: Path, branch: str, slug: str
-) -> None:
+@pytest.mark.parametrize("branch", ["phase/x", "task/x/t"])
+def test_declared_protected_file_allowed(repo: Path, bare_path: Path, branch: str) -> None:
     git(repo, "switch", "-c", branch)
-    fake_orchestra(bare_path, slug, PROTECTED)
+    fake_orchestra(bare_path, "x", declared=[PROTECTED], allowed=[PROTECTED])
     stage(repo, PROTECTED)
     result = commit(repo, bare_path)
     assert result.returncode == 0, result.stderr
@@ -131,14 +150,14 @@ def test_declared_protected_file_allowed(
 
 def test_declared_glob_covers_nested_path(repo: Path, bare_path: Path) -> None:
     git(repo, "switch", "-c", "phase/x")
-    fake_orchestra(bare_path, "x", "docs/**")
+    fake_orchestra(bare_path, "x", declared=["docs/**"], allowed=["docs/**"])
     stage(repo, "docs/a/b.md")
     assert commit(repo, bare_path).returncode == 0
 
 
 def test_undeclared_path_refused_when_another_is_declared(repo: Path, bare_path: Path) -> None:
     git(repo, "switch", "-c", "phase/x")
-    fake_orchestra(bare_path, "x", "docs/**")
+    fake_orchestra(bare_path, "x", declared=["docs/**"], allowed=["docs/**"])
     stage(repo, "docs/a.md")
     stage(repo, PROTECTED)
     result = commit(repo, bare_path)
@@ -148,15 +167,75 @@ def test_undeclared_path_refused_when_another_is_declared(repo: Path, bare_path:
 
 
 @pytest.mark.parametrize("guard_path", GUARD_PATHS)
-def test_guard_owned_path_refused_even_when_declared(
+def test_guard_owned_path_refused_when_allowed_omits_it(
     repo: Path, bare_path: Path, guard_path: str
 ) -> None:
     git(repo, "switch", "-c", "phase/x")
-    fake_orchestra(bare_path, "x", guard_path)
+    fake_orchestra(bare_path, "x", declared=[guard_path], allowed=[])
     stage(repo, guard_path)
     result = commit(repo, bare_path)
     assert result.returncode == 1
     assert guard_path in result.stderr
+
+
+@pytest.mark.parametrize("guard_path", GUARD_PATHS)
+def test_approved_guard_owned_path_passes(repo: Path, bare_path: Path, guard_path: str) -> None:
+    git(repo, "switch", "-c", "phase/x")
+    fake_orchestra(bare_path, "x", declared=[guard_path], allowed=[guard_path])
+    stage(repo, guard_path)
+    result = commit(repo, bare_path)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("guard_path", GUARD_PATHS)
+def test_declared_guard_owned_path_without_approval_refused(
+    repo: Path, bare_path: Path, guard_path: str
+) -> None:
+    git(repo, "switch", "-c", "phase/x")
+    fake_orchestra(bare_path, "x", approval="missing", declared=[guard_path])
+    stage(repo, guard_path)
+    result = commit(repo, bare_path)
+    assert result.returncode == 1
+    assert guard_path in result.stderr
+
+
+@pytest.mark.parametrize("guard_path", GUARD_PATHS)
+def test_declared_guard_owned_path_with_stale_approval_refused(
+    repo: Path, bare_path: Path, guard_path: str
+) -> None:
+    git(repo, "switch", "-c", "phase/x")
+    fake_orchestra(bare_path, "x", approval="stale", declared=[guard_path])
+    stage(repo, guard_path)
+    result = commit(repo, bare_path)
+    assert result.returncode == 1
+    assert guard_path in result.stderr
+
+
+def test_always_human_path_refused_when_declared_and_approved(
+    repo: Path, bare_path: Path
+) -> None:
+    human = ".githooks/pre-commit"
+    git(repo, "switch", "-c", "phase/x")
+    fake_orchestra(
+        bare_path, "x", declared=[human, PROTECTED], allowed=[PROTECTED], always_human=[human]
+    )
+    stage(repo, human)
+    stage(repo, PROTECTED)
+    result = commit(repo, bare_path)
+    assert result.returncode == 1
+    assert human in result.stderr
+    assert PROTECTED not in result.stderr
+
+
+def test_declared_protected_path_needs_current_approval(repo: Path, bare_path: Path) -> None:
+    git(repo, "switch", "-c", "phase/x")
+    stage(repo, PROTECTED)
+    fake_orchestra(bare_path, "x", approval="missing", declared=[PROTECTED])
+    assert commit(repo, bare_path).returncode == 1
+    fake_orchestra(bare_path, "x", approval="stale", declared=[PROTECTED])
+    assert commit(repo, bare_path).returncode == 1
+    fake_orchestra(bare_path, "x", approval="current", declared=[PROTECTED], allowed=[PROTECTED])
+    assert commit(repo, bare_path).returncode == 0
 
 
 def test_missing_orchestra_refused(repo: Path, bare_path: Path) -> None:
@@ -200,13 +279,19 @@ def test_unprotected_commit_never_calls_orchestra(repo: Path, bare_path: Path) -
 
 def test_non_phase_branch_refused(repo: Path, bare_path: Path) -> None:
     git(repo, "switch", "-c", "feature/x")
-    fake_orchestra(bare_path, "x", PROTECTED)
+    fake_orchestra(bare_path, "x", declared=[PROTECTED], allowed=[PROTECTED])
     stage(repo, PROTECTED)
     assert commit(repo, bare_path).returncode == 1
 
 
 def test_approval_env_allows(repo: Path, bare_path: Path) -> None:
     stage(repo, PROTECTED)
+    assert commit(repo, bare_path, approved=True).returncode == 0
+
+
+def test_commit_with_env_bypass_passes(repo: Path, bare_path: Path) -> None:
+    git(repo, "switch", "-c", "phase/x")
+    stage(repo, ".githooks/pre-commit")
     assert commit(repo, bare_path, approved=True).returncode == 0
 
 
