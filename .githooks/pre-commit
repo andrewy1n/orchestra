@@ -43,9 +43,17 @@ def committed(path: str) -> str | None:
     return git_ok("show", f"HEAD:{path}").decode()
 
 
-def allowed_paths(branch: str) -> list[str]:
+REASONS = {
+    "always": "only the user may change it",
+    "undeclared": "the phase does not declare it under Protected paths",
+    "missing": "no design approval covers the declared paths",
+    "stale": "the design approval is stale because the Protected paths section changed",
+}
+
+
+def approval_info(branch: str) -> dict[str, object]:
     if BRANCH.fullmatch(branch) is None:
-        return []
+        return {"allowed": [], "declared": [], "always_human": [], "approval": "missing"}
     try:
         result = subprocess.run(
             ["orchestra", "declared-paths", "--branch", branch, "--json"],
@@ -60,14 +68,28 @@ def allowed_paths(branch: str) -> list[str]:
     if result.returncode != 0:
         raise GuardError(result.stderr.strip() or f"orchestra exited {result.returncode}")
     try:
-        allowed = json.loads(result.stdout)["allowed"]
+        info = json.loads(result.stdout)
     except json.JSONDecodeError as error:
         raise GuardError(f"orchestra printed invalid JSON: {error}") from error
-    except (KeyError, TypeError):
-        raise GuardError("orchestra JSON has no allowed list") from None
-    if not isinstance(allowed, list) or not all(isinstance(item, str) for item in allowed):
-        raise GuardError("orchestra JSON allowed is not a list of strings")
-    return allowed
+    if not isinstance(info, dict):
+        raise GuardError("orchestra JSON is not an object")
+    for key in ("allowed", "declared", "always_human"):
+        value = info.get(key)
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            raise GuardError(f"orchestra JSON {key} is not a list of strings")
+    if info.get("approval") not in ("current", "missing", "stale"):
+        raise GuardError("orchestra JSON approval is not current, missing or stale")
+    return info
+
+
+def reason(path: str, info: dict[str, object], matcher: types.ModuleType) -> str:
+    if matcher.is_protected(path, info["always_human"]):
+        return REASONS["always"]
+    if not matcher.is_protected(path, info["declared"]):
+        return REASONS["undeclared"]
+    if info["approval"] == "stale":
+        return REASONS["stale"]
+    return REASONS["missing"]
 
 
 def check() -> list[str]:
@@ -89,8 +111,12 @@ def check() -> list[str]:
     if not protected:
         return []
     branch = git_ok("branch", "--show-current").decode().strip()
-    allowed = allowed_paths(branch)
-    return [path for path in protected if not matcher.is_protected(path, allowed)]
+    info = approval_info(branch)
+    return [
+        f"{path}: {reason(path, info, matcher)}"
+        for path in protected
+        if not matcher.is_protected(path, info["allowed"])
+    ]
 
 
 def main() -> int:

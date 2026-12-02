@@ -60,11 +60,30 @@ def deny(reason: str) -> None:
     )
 
 
-def refusal(path: str) -> str:
+REASONS = {
+    "always": "only the user may change it",
+    "undeclared": "the phase does not declare it under Protected paths",
+    "missing": "no design approval covers the declared paths",
+    "stale": "the design approval is stale because the Protected paths section changed",
+}
+
+
+def refusal(path: str, why: str | None = None) -> str:
+    detail = f" Reason: {why}." if why else ""
     return (
-        f"{path} is a protected gate file. Do not write it. "
+        f"{path} is a protected gate file. Do not write it.{detail} "
         "Ask the user to make or approve this change."
     )
+
+
+def reason(path: str, info: dict[str, object], matcher: ModuleType) -> str:
+    if matcher.is_protected(path, info["always_human"]):
+        return REASONS["always"]
+    if not matcher.is_protected(path, info["declared"]):
+        return REASONS["undeclared"]
+    if info["approval"] == "stale":
+        return REASONS["stale"]
+    return REASONS["missing"]
 
 
 def hook_installed() -> bool:
@@ -79,7 +98,7 @@ def hook_installed() -> bool:
     return result.stdout.strip() == ".githooks"
 
 
-def allowed_patterns() -> list[str]:
+def approval_info() -> dict[str, object]:
     branch = subprocess.run(
         ["git", "-C", str(ROOT), "branch", "--show-current"],
         capture_output=True,
@@ -96,10 +115,16 @@ def allowed_patterns() -> list[str]:
     )
     if result.returncode != 0:
         raise RuntimeError(f"orchestra declared-paths exited {result.returncode}")
-    allowed = json.loads(result.stdout)["allowed"]
-    if not isinstance(allowed, list) or not all(isinstance(item, str) for item in allowed):
-        raise TypeError("allowed is not a list of strings")
-    return allowed
+    info = json.loads(result.stdout)
+    if not isinstance(info, dict):
+        raise TypeError("orchestra JSON is not an object")
+    for key in ("allowed", "declared", "always_human"):
+        value = info.get(key)
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            raise TypeError(f"{key} is not a list of strings")
+    if info.get("approval") not in ("current", "missing", "stale"):
+        raise TypeError("approval is not current, missing or stale")
+    return info
 
 
 def check() -> None:
@@ -129,15 +154,16 @@ def check() -> None:
     if not refused:
         return
     try:
-        allowed = allowed_patterns()
+        info = approval_info()
     except Exception as error:
         deny(
             f"gate_file_guard failed closed: {type(error).__name__}: {error}. {refusal(refused[0])}"
         )
         return
     for path in refused:
-        if not matcher.is_protected(relative(path, ROOT), allowed):
-            deny(refusal(path))
+        rel = relative(path, ROOT)
+        if not matcher.is_protected(rel, info["allowed"]):
+            deny(refusal(path, reason(rel, info, matcher)))
             return
 
 

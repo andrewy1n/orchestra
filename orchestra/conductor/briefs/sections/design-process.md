@@ -20,6 +20,8 @@
    decision-relevant information.
 5. Present the complete design. Wait for explicit user approval or delegation
    before you record it. Do not infer consent from a request to continue.
+   List every path the phase will change under `## Protected paths` in the phase
+   body before approval. A later edit of that section makes the approval stale.
 6. Record each settled choice as a `score:decision`. Give each decision a
    stable subject. Include `## Rationale` and `## Counter-argument`; both
    sections must be non-empty. The counter-argument gives the strongest case

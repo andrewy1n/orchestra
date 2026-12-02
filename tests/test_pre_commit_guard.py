@@ -211,9 +211,7 @@ def test_declared_guard_owned_path_with_stale_approval_refused(
     assert guard_path in result.stderr
 
 
-def test_always_human_path_refused_when_declared_and_approved(
-    repo: Path, bare_path: Path
-) -> None:
+def test_always_human_path_refused_when_declared_and_approved(repo: Path, bare_path: Path) -> None:
     human = ".githooks/pre-commit"
     git(repo, "switch", "-c", "phase/x")
     fake_orchestra(
@@ -330,3 +328,32 @@ def test_unreadable_git_state_refused(tmp_path: Path, bare_path: Path) -> None:
     result = commit(outside, bare_path)
     assert result.returncode == 1
     assert "git" in result.stderr.lower()
+
+
+@pytest.mark.parametrize(
+    ("path", "kwargs", "expected"),
+    [
+        (
+            ".claude/settings.json",
+            {
+                "approval": "current",
+                "declared": [".claude/settings.json"],
+                "always_human": [".claude/settings.json"],
+            },
+            "only the user may change it",
+        ),
+        (PROTECTED, {"approval": "current", "declared": ["docs/**"]}, "does not declare it"),
+        (PROTECTED, {"approval": "missing", "declared": [PROTECTED]}, "no design approval"),
+        (PROTECTED, {"approval": "stale", "declared": [PROTECTED]}, "approval is stale"),
+    ],
+)
+def test_refusal_names_reason(
+    repo: Path, bare_path: Path, path: str, kwargs: dict[str, object], expected: str
+) -> None:
+    git(repo, "switch", "-c", "phase/x")
+    fake_orchestra(bare_path, "x", **kwargs)
+    stage(repo, path)
+    result = commit(repo, bare_path)
+    assert result.returncode == 1
+    assert path in result.stderr
+    assert expected in result.stderr

@@ -437,3 +437,35 @@ def test_failed_approval_lookup_is_denied(tmp_path: Path, body: str, exit_code: 
     switch_branch("phase/stripe")
     env = fake_orchestra(tmp_path / "bin", "phase/stripe", body, exit_code)
     assert "failed closed" in denial_reason(run_hook(file_tool("Edit", PROTECTED), env))
+
+
+def reason_body(approval_state: str, declared: list[str]) -> str:
+    return json.dumps(
+        {
+            "phase": "stripe",
+            "approval": approval_state,
+            "declared": declared,
+            "allowed": [],
+            "always_human": [ALWAYS_HUMAN],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("path", "state", "declared", "expected"),
+    [
+        (ALWAYS_HUMAN, "current", [ALWAYS_HUMAN], "only the user may change it"),
+        (PROTECTED, "current", ["docs/**"], "does not declare it"),
+        (PROTECTED, "missing", [PROTECTED], "no design approval"),
+        (PROTECTED, "stale", [PROTECTED], "approval is stale"),
+    ],
+)
+def test_refusal_names_reason(
+    tmp_path: Path, path: str, state: str, declared: list[str], expected: str
+) -> None:
+    switch_branch("phase/stripe")
+    env = fake_orchestra(tmp_path / "bin", "phase/stripe", reason_body(state, declared))
+    out = decision_with(file_tool("Edit", path), env)
+    assert out is not None
+    assert path in out["permissionDecisionReason"]
+    assert expected in out["permissionDecisionReason"]
