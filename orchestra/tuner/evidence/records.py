@@ -13,7 +13,7 @@ from orchestra.canon.fields import (
 )
 from orchestra.canon.types import JsonObject, Record
 
-CheckResult = Literal["pass", "fail", "blocked", "insufficient"]
+CheckResult = Literal["pass", "fail", "blocked", "insufficient", "skip"]
 
 
 @dataclass(frozen=True)
@@ -57,9 +57,17 @@ class EvidenceBinding:
 
 def _result(record: Record, payload: JsonObject) -> CheckResult:
     value = required_text(record, payload, "result")
-    if value == "pass" or value == "fail" or value == "blocked" or value == "insufficient":
+    if (
+        value == "pass"
+        or value == "fail"
+        or value == "blocked"
+        or value == "insufficient"
+        or value == "skip"
+    ):
         return value
-    raise RecordShapeError(record["id"], "result", "must be pass, fail, blocked or insufficient")
+    raise RecordShapeError(
+        record["id"], "result", "must be pass, fail, blocked, insufficient or skip"
+    )
 
 
 def read_check_run(record: Record, write_order: int) -> CheckRun:
