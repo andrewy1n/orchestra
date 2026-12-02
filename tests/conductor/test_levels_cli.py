@@ -199,3 +199,52 @@ def test_run_executes_trigger_inline(tmp_path: Path, capsys) -> None:
     results = {r["check_id"]: r["status"] for r in doc["results"]}
     assert results == {"ok": "pass", "bad": "fail"}
     assert code == 1
+
+
+def _run_phase_verify(root: Path, capsys) -> tuple[int, dict, str]:
+    return _run(
+        ["levels", "run", "--cwd", str(root), "--trigger", "phase-verify", "--revision", "rev1"],
+        capsys,
+    )
+
+
+def test_run_warns_blocking_unreached(tmp_path: Path, capsys) -> None:
+    extra = (
+        '[checks.stray]\nkind = "static"\ncommand = "true"\ngate = "block"\n\n'
+        '[levels.task]\ntrigger = "task-close"\nbudget = 60\nchecks = ["stray"]\n\n'
+    )
+    _write_config(tmp_path, {"ok": "true"}, extra)
+    code, doc, err = _run_phase_verify(tmp_path, capsys)
+    assert code == 0
+    assert doc["warnings"] == ["blocking check stray is in no level bound to land or phase-verify"]
+    assert "blocking check stray is in no level bound to land or phase-verify" in err
+
+
+def test_run_warns_unfired_trigger(tmp_path: Path, capsys) -> None:
+    extra = '[levels.hook]\ntrigger = "commit"\nbudget = 60\nchecks = ["ok"]\n\n'
+    _write_config(tmp_path, {"ok": "true"}, extra)
+    code, doc, err = _run_phase_verify(tmp_path, capsys)
+    assert code == 0
+    assert doc["warnings"] == ["level hook binds to trigger commit, which is not fired yet"]
+    assert "level hook binds to trigger commit, which is not fired yet" in err
+
+
+def test_start_warns_unfired_trigger(tmp_path: Path, capsys) -> None:
+    extra = '[levels.hook]\ntrigger = "commit"\nbudget = 60\nchecks = ["ok"]\n\n'
+    _write_config(tmp_path, {"ok": "true"}, extra)
+    code, doc, err = _run(
+        ["levels", "start", "--cwd", str(tmp_path), "--trigger", "phase-verify", "--revision", "r"],
+        capsys,
+    )
+    assert code == 0
+    assert doc["warnings"] == ["level hook binds to trigger commit, which is not fired yet"]
+    assert "level hook binds to trigger commit, which is not fired yet" in err
+    _run(["levels", "cancel", "--cwd", str(tmp_path), "--run-id", doc["run_id"]], capsys)
+
+
+def test_parity_warns_unfired_trigger(tmp_path: Path, capsys) -> None:
+    extra = '[levels.hook]\ntrigger = "commit"\nbudget = 60\nchecks = ["ok"]\n\n'
+    _write_config(tmp_path, {"ok": "true"}, extra)
+    _code, doc, err = _run(["levels", "parity", "--cwd", str(tmp_path)], capsys)
+    assert doc["warnings"] == ["level hook binds to trigger commit, which is not fired yet"]
+    assert "level hook binds to trigger commit, which is not fired yet" in err

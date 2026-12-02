@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from orchestra.canon.errors import StoreError
@@ -24,6 +25,7 @@ from orchestra.conductor.verification.levels.runner import (
 from orchestra.conductor.verification.levels.worker import outcome_to_json, timing_to_json
 from orchestra.tools import Git
 from orchestra.tools.command_kit import Command, CommandError, emit_json
+from orchestra.tuner.catalog.select import validate_catalog
 from orchestra.tuner.evidence.levels import CheckResult
 from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
 from orchestra.tuner.plugins.technique import validate_technique_result
@@ -92,6 +94,16 @@ def _required(args: argparse.Namespace, name: str) -> str:
     return str(value)
 
 
+def _warnings(root: Path) -> list[str]:
+    try:
+        found = list(validate_catalog(load_project_config(root)))
+    except _FAILURES as exc:
+        raise CommandError(str(exc)) from exc
+    for warning in found:
+        print(f"warning: {warning}", file=sys.stderr)
+    return found
+
+
 def _parity(args: argparse.Namespace) -> int:
     # pyyaml is a dev dependency, so an installed orchestra cannot import it at startup.
     try:
@@ -100,13 +112,15 @@ def _parity(args: argparse.Namespace) -> int:
         if error.name != "yaml":
             raise
         raise CommandError("levels parity needs pyyaml; run it from a dev environment") from error
+    warnings = _warnings(work_dir(args))
     found = ci_parity.problems(work_dir(args))
-    emit_json({"ok": not found, "problems": found})
+    emit_json({"ok": not found, "problems": found, "warnings": warnings})
     return 1 if found else 0
 
 
 def _run(args: argparse.Namespace) -> int:
     root = work_dir(args)
+    warnings = _warnings(root)
     try:
         finished = run_trigger(root, args.trigger, _revision(args, root))
     except _FAILURES as exc:
@@ -117,6 +131,7 @@ def _run(args: argparse.Namespace) -> int:
             "trigger": args.trigger,
             "results": [outcome_to_json(o) for o in finished.outcomes],
             "levels": [timing_to_json(t) for t in finished.levels],
+            "warnings": warnings,
         }
     )
     return 1 if finished.blocked else 0
@@ -124,11 +139,20 @@ def _run(args: argparse.Namespace) -> int:
 
 def _start(args: argparse.Namespace) -> int:
     root = work_dir(args).resolve()
+    warnings = _warnings(root)
     try:
         run_id = job.start(root, args.trigger, _revision(args, root))
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
-    emit_json({"ok": True, "op": "levels-start", "run_id": run_id, "trigger": args.trigger})
+    emit_json(
+        {
+            "ok": True,
+            "op": "levels-start",
+            "run_id": run_id,
+            "trigger": args.trigger,
+            "warnings": warnings,
+        }
+    )
     return 0
 
 
