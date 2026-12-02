@@ -13,3 +13,8 @@ orchestra/conductor/phases/progress/gate_inputs.py
 orchestra/conductor/briefs/command_writes.py
 tests/payload_read_baseline.json
 tests/payload_readers.txt
+tests/guards/**
+tests/guard_scan.py
+tests/domain_except_support.py
+tests/payload_reads_support.py
+tests/test_payload_reads.py

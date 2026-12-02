@@ -235,19 +235,21 @@ def handler_findings(
             if entry is None:
                 if not raises:
                     findings.append(
-                        f"{identity.path}:{line}: {identity}: raise, or add an entry with a reason"
+                        f"{identity.path}:{line}: {identity}: raise, or ask the user to add an entry "
+                        "with a reason to the protected tests/guards/domain_except.toml"
                     )
                 continue
             matched.add(key)
             if raises:
                 findings.append(
-                    f"{identity.path}:{line}: {identity}: entry is no longer needed, "
-                    "the handler ends in raise"
+                    f"{identity.path}:{line}: {identity}: entry is no longer needed, the handler ends "
+                    "in raise; ask the user to remove it from the protected tests/guards/domain_except.toml"
                 )
             elif not entry.reason.strip():
                 findings.append(f"{identity.path}:{line}: {identity}: entry has an empty reason")
     findings.extend(
-        f"{entry.path}: {entry}: stale entry, no matching handler"
+        f"{entry.path}: {entry}: stale entry, no matching handler; ask the user to remove it "
+        "from the protected tests/guards/domain_except.toml"
         for key, entry in listed.items()
         if key not in matched
     )
