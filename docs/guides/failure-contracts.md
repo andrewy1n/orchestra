@@ -39,9 +39,9 @@ It does not stop at the first one.
 
 `orchestra sessions report` prints an error row for a session file whose read fails.
 The row names the project, the file, and the error type.
-A working directory with no artifact store is skipped.
-Any other store failure for a working directory is listed in the failures.
-With `--records`, the command prints the failures to stderr and exits with code 2.
+An error row does not change the exit code.
+With `--records`, a working directory with no artifact store is skipped.
+With `--records`, any other store failure is listed in the failures, printed to stderr, and the command exits with code 2.
 
 ## Phase close reports a failed phase
 
