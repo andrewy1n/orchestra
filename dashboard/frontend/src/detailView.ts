@@ -367,10 +367,17 @@ function backlogDetail(payload: unknown): DetailViewModel {
 	const text = str(item.text);
 	const status = str(item.status);
 	const source = str(item.source);
+	const kind = str(item.kind);
+	const area = str(item.area);
+	const state = str(item.state);
+	const labels = Array.isArray(item.labels) ? item.labels.map(str) : [];
+	const chips: DetailChip[] = [status, kind, ...labels, area]
+		.filter(Boolean)
+		.map((label) => ({ label }));
 	return {
 		who: subject || "backlog",
 		ctx: [status, source].filter(Boolean).join(" · "),
-		chips: status ? [{ label: status }] : [],
+		chips,
 		sections: [
 			{
 				title: "Backlog",
@@ -378,10 +385,24 @@ function backlogDetail(payload: unknown): DetailViewModel {
 					text,
 					status ? `status: ${status}` : "",
 					source ? `source: ${source}` : "",
+					kind ? `kind: ${kind}` : "",
+					labels.length ? `labels: ${labels.join(", ")}` : "",
+					area ? `area: ${area}` : "",
+					state ? `state: ${state}` : "",
 				),
 			},
 		],
-		probe: lines(subject, text, status, `"status": "${status}"`, source),
+		probe: lines(
+			subject,
+			text,
+			status,
+			`"status": "${status}"`,
+			source,
+			kind,
+			labels.join(" "),
+			area,
+			state,
+		),
 	};
 }
 
