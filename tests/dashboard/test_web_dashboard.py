@@ -7,7 +7,14 @@ POST /api/backlog on the FastAPI app `dashboard.backend.server.create_app` build
 from __future__ import annotations
 
 import json
+import os
+import signal
+import socket
+import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
@@ -745,3 +752,85 @@ def test_configured_signoff(
             if item.id in r["relationships"].get("corrects", [])
         ]
         assert successor["payload"]["signed_by"] == "maintainer"
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def _stop(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    os.killpg(proc.pid, signal.SIGTERM)
+    try:
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait(timeout=3)
+
+
+def _fetch(proc: subprocess.Popen, port: int, path: str, err: Path) -> dict:
+    url = f"http://127.0.0.1:{port}{path}"
+    deadline = time.time() + 120
+    last: Exception | None = None
+    while time.time() < deadline and proc.poll() is None:
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                return json.loads(response.read())
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            last = exc
+            time.sleep(0.1)
+    raise AssertionError(f"GET {path} failed (exit {proc.poll()}): {last}\n{err.read_text()}")
+
+
+def test_hub_idea_fields_through_the_web_entry(tmp_path, store, cli):
+    script = REPO_ROOT / "dashboard" / "bin" / "web"
+    for record_type, subject, payload, body in (
+        ("score:effort", "alpha", {"goal": "goal of alpha", "kind": "deliver"}, None),
+        ("composer:area", "billing", {"title": "Billing"}, "## Scope\n\nInvoices.\n"),
+        ("composer:placement", "alpha", {"area": "billing"}, None),
+        (
+            "composer:idea",
+            "refund-flow",
+            {"effort": "alpha", "status": "open", "kind": "repair", "labels": ["docs"]},
+            "refund flow is broken\n",
+        ),
+    ):
+        args = ["create", "--type", record_type, "--subject", subject]
+        args += ["--payload", json.dumps(payload)]
+        if body is not None:
+            args += ["--body", body]
+        result = cli(*args)
+        assert result.returncode == 0, result.stdout + result.stderr
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(REPO_ROOT) + os.pathsep + env.get("PYTHONPATH", "")
+    env.pop("UV_PYTHON", None)
+    env["CANON_STORE"] = str(store / ".canon")
+    port = _free_port()
+    err = tmp_path / "err"
+    with (tmp_path / "out").open("w") as out, err.open("w") as errfile:
+        proc = subprocess.Popen(
+            [str(script), "--port", str(port)],
+            cwd=str(REPO_ROOT),
+            env=env,
+            stdout=out,
+            stderr=errfile,
+            text=True,
+            start_new_session=True,
+        )
+        try:
+            snapshot = _fetch(proc, port, "/api/snapshot", err)
+            alpha = next(view for view in snapshot["efforts"] if view["effort"] == "alpha")
+            row = alpha["backlog"][0]
+            detail = _fetch(proc, port, f"/api/backlog?effort=alpha&id={row['id']}", err)
+        finally:
+            _stop(proc)
+    for item in (row, detail["item"]):
+        assert (item["kind"], item["labels"], item["area"], item["state"]) == (
+            "repair",
+            ["docs"],
+            "billing",
+            "open",
+        )
