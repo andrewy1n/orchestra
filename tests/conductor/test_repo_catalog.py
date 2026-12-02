@@ -3,7 +3,7 @@ from pathlib import Path
 from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.landing import ci_parity
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_ci_checks_file_no_longer_exists() -> None:

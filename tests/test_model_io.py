@@ -23,6 +23,7 @@ DECLARATIONS = {
     "tuner/cli.py": OPERATION,
     "tuner/verify_plugins.py": OPERATION,
     "tuner/authoring": OPERATION,
+    "tuner/catalog": OPERATION,
     "tuner/evidence": OPERATION,
     "tuner/evidence/signing": OPERATION,
     "tuner/plugins": OPERATION,
@@ -43,6 +44,7 @@ DECLARATIONS = {
     "conductor/verification/evidence": OPERATION,
     "conductor/verification/review": MODEL,
     "conductor/verification/review/repeat_review.py": OPERATION,
+    "conductor/verification/levels": OPERATION,
     "conductor/verification/suite": OPERATION,
 }
 

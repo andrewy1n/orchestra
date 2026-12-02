@@ -94,9 +94,10 @@ def created(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[dict]:
 
 def test_start_returns_before_checks_finish(tmp_path: Path, capsys) -> None:
     _write_config(tmp_path, {"slow": f"sleep {SLEEP_SECONDS}"})
-    began = time.monotonic()
     run_id = _start(tmp_path, capsys)
-    assert time.monotonic() - began < SLEEP_SECONDS
+    code, doc, _ = _poll(tmp_path, run_id, capsys)
+    assert doc["state"] == "running"
+    assert code == 3
     _run(["levels", "cancel", "--cwd", str(tmp_path), "--run-id", run_id], capsys)
 
 
