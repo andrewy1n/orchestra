@@ -94,7 +94,7 @@ def record_step_review(
         errors = _analysis_errors(records, phase, step)
         if errors:
             raise WorkflowReviewError("; ".join(errors))
-    fingerprint = step_input_fingerprint(step, current_artifact, sources, records)
+    fingerprint = step_input_fingerprint(step, current_artifact, sources, records, phase=phase)
     existing = _latest_review(records, phase, step)
     if existing is not None and (
         existing["payload"].get("reviewed_artifact") == current_artifact["id"]
