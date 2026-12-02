@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 
 from orchestra.canon import record_payload
-from orchestra.canon.errors import StoreError
+from orchestra.canon.errors import StaleWriteError, StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
@@ -137,14 +137,17 @@ def redispatch(project: Project, task: str, *, expected_revision: str) -> Record
     current = current_phase_model(phase, records) if phase else None
     try:
         review = deliver_task_plan_review(records, current) if current is not None else None
-        if review is None:
-            updated = project.update(
-                item["id"],
-                record_type="score:work-item",
-                payload=updates,
-                expected_revision=expected_revision,
-            )
-        else:
+    except WorkflowReviewError as exc:
+        raise RedispatchError(str(exc)) from exc
+    if review is None:
+        updated = project.update(
+            item["id"],
+            record_type="score:work-item",
+            payload=updates,
+            expected_revision=expected_revision,
+        )
+    else:
+        try:
             project.apply_at_snapshot(
                 [
                     review,
@@ -158,9 +161,11 @@ def redispatch(project: Project, task: str, *, expected_revision: str) -> Record
                 ],
                 token,
             )
-            updated = project.get(item["id"], record_type="score:work-item")
-    except WorkflowReviewError as exc:
-        raise RedispatchError(str(exc)) from exc
+        except StaleWriteError as exc:
+            raise RedispatchError(
+                f"Canon changed before redispatch. Reread task {task!r} and retry."
+            ) from exc
+        updated = project.get(item["id"], record_type="score:work-item")
     if key is not None:
         event: JsonObject = {
             "work_item": task,

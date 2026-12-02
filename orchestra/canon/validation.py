@@ -148,7 +148,7 @@ def payload_errors(
     type_def: TypeDef,
     record: Record | JsonObject,
     *,
-    allow_retired: bool = True,
+    allow_retired: bool,
 ) -> list[str]:
     payload = record.get("payload")
     label = record["id"]
@@ -286,7 +286,7 @@ def record_errors(
     record: Record | JsonObject,
     index: RecordIndex | None,
     *,
-    allow_retired: bool = True,
+    allow_retired: bool,
 ) -> list[str]:
     label = record.get("id", "<record>")
     missing = [key for key in ENVELOPE_REQUIRED if key not in record]
@@ -462,7 +462,7 @@ def validate_store(
         records = records or []
         index = RecordIndex(records)
         for record in records:
-            errors.extend(record_errors(schemas, record, index))
+            errors.extend(record_errors(schemas, record, index, allow_retired=True))
         _current_errors(records, schemas, errors)
         _supersede_errors(records, schemas, index, errors)
         _correct_errors(records, index, errors)

@@ -9,6 +9,7 @@ from orchestra.score.lookups import current_phase, record_order
 from orchestra.score.planning.analyze import analyze_phase
 from orchestra.score.workflow.workflow_reviews import (
     REVIEW_AUTHORITIES,
+    Authority,
     Step,
     WorkflowReviewError,
     artifact_for_step,
@@ -56,15 +57,11 @@ def record_step_review(
     phase: str,
     step: Step,
     artifact: Record,
-    authority: str | None,
+    authority: Authority | None,
     basis: str | None,
     source_reviews: Sequence[Record] = (),
 ) -> Record:
-    if (
-        authority is not None
-        and authority != "user-approval"
-        and authority != "explicit-delegation"
-    ):
+    if authority is not None and authority not in REVIEW_AUTHORITIES:
         raise WorkflowReviewError(f"unsupported review authority {authority!r}")
     token = project.change_token()
     records = project.records()

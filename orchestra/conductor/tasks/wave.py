@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.canon import record_payload
+from orchestra.canon.errors import StaleWriteError
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
     DEFAULT_EXECUTOR_SETTINGS,
@@ -113,6 +114,10 @@ def _mark_started(
             ],
             token,
         )
+    except StaleWriteError as exc:
+        raise WaveError(
+            "Canon changed while preparing the wave. Retry `orchestra wave start`."
+        ) from exc
     except ValidationError as exc:
         raise WaveError(str(exc)) from exc
 

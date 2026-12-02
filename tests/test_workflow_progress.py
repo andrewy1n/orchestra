@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,7 @@ from conductor_support import write_policy
 
 from orchestra.canon.errors import StaleWriteError
 from orchestra.canon.project import Project
-from orchestra.canon.types import Record
+from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.progress import phase_progress
 from orchestra.conductor.phases.workflow import workflow_review
 from orchestra.conductor.phases.workflow.workflow import (
@@ -19,7 +20,7 @@ from orchestra.conductor.phases.workflow.workflow import (
     start_run,
 )
 from orchestra.conductor.tasks import wave
-from orchestra.conductor.tasks.redispatch.task_redispatch import redispatch
+from orchestra.conductor.tasks.redispatch.task_redispatch import RedispatchError, redispatch
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.workflow.workflow_blockers import human_gates, phase_blockers
 from orchestra.score.workflow.workflow_reviews import Authority, Step
@@ -341,6 +342,46 @@ def test_deliver_approval_survives_run_supersession_for_the_dispatched_plan(
     task = project.resolve("score:work-item", "task-p1")
     project.update(task["id"], body="## Description\nChanged plan for R1.")
     assert next_actions(project, follow_up["subject"])[0].step == "tasks"
+
+
+@pytest.mark.parametrize("resume", [False, True])
+def test_deliver_dispatch_can_retry_after_a_concurrent_store_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resume: bool
+) -> None:
+    project = _project(tmp_path)
+    _phase(project, "p1", 1)
+    _plan(project, "p1")
+    _review(project, "p1", "spec")
+    _review(project, "p1", "design")
+    _start(project, "p1", "deliver")
+    task = project.resolve("score:work-item", "task-p1")
+    if resume:
+        task = project.update(task["id"], transition="in_progress")
+    apply = Project.apply_at_snapshot
+
+    def apply_after_concurrent_write(
+        target: Project, operations: Iterable[JsonObject], token: str
+    ) -> None:
+        effort = target.resolve("score:effort", EFFORT)
+        target.supersede(effort["id"], payload={"goal": "Updated concurrently"})
+        apply(target, operations, token)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Project, "apply_at_snapshot", apply_after_concurrent_write)
+        if resume:
+            with pytest.raises(RedispatchError, match="retry"):
+                redispatch(project, task["subject"], expected_revision=task["revision"])
+        else:
+            with pytest.raises(wave.WaveError, match="Retry `orchestra wave start`"):
+                wave.start(project, tmp_path, "p1")
+
+    assert project.get(task["id"]) == task
+    assert not any(r["payload"].get("step") == "tasks" for r in project.list("score:step-review"))
+    if resume:
+        redispatch(project, task["subject"], expected_revision=task["revision"])
+    else:
+        wave.start(project, tmp_path, "p1")
+    assert any(r["payload"].get("step") == "tasks" for r in project.list("score:step-review"))
 
 
 def test_deliver_refuses_an_open_plan_review_without_altering_it(tmp_path: Path) -> None:

@@ -342,7 +342,10 @@ def test_retired_task_plan_authority_validates_history_but_rejects_new_writes(
     review = _review(project, "phase", "spec", spec, "user-approval", "Approved.")
     legacy = with_fields(review, authority="task-plan-policy")
 
-    assert record_errors(project.schemas(), legacy, RecordIndex(project.records())) == []
+    assert (
+        record_errors(project.schemas(), legacy, RecordIndex(project.records()), allow_retired=True)
+        == []
+    )
     records = [legacy if record["id"] == review["id"] else record for record in project.records()]
     assert step_readiness(records, "phase", "spec").reason == "review lacks required authority"
 
