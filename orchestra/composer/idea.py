@@ -38,6 +38,8 @@ def capture(
     labels: Sequence[str] = (),
     body: str | None = None,
 ) -> Record:
+    if area and effort:
+        raise IdeaError("use either area or effort, not both")
     slug = slugify(title)
     try:
         project.resolve("composer:idea", slug)

@@ -3098,7 +3098,7 @@ def test_backlog_open_items_group_by_effort_and_skip_closed(store, cli, defs):
         "--expected-revision",
         "@current",
         "--payload",
-        json.dumps({"effort": "alpha", "status": "dismissed"}),
+        json.dumps({"effort": "alpha", "status": "dismissed", "dismissed_reason": "unrecorded"}),
     )
     question = h.create_generic_record(
         cli,

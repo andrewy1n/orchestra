@@ -522,7 +522,6 @@ def _seed_areas(cli, defs) -> None:
             "status": "open",
             "kind": "deliver",
             "area": "billing",
-            "effort": "alpha",
             "source": "chat",
         },
         idea("Show receipts in the backlog and the area."),
@@ -540,7 +539,7 @@ def _seed_areas(cli, defs) -> None:
         defs,
         "composer:idea",
         "thrown-out",
-        {"status": "dismissed", "area": "billing"},
+        {"status": "dismissed", "dismissed_reason": "unrecorded", "area": "billing"},
         idea("Crypto payments."),
     )
     moved = _create(
@@ -690,7 +689,11 @@ def _backlog_body(subject: str, action: str):
             "POST",
             "/api/backlog",
             {},
-            {"id": _record_id(seed, "composer:idea", subject), "action": action},
+            {
+                "id": _record_id(seed, "composer:idea", subject),
+                "action": action,
+                **({"reason": "wont-do"} if action == "dismiss" else {}),
+            },
         )
 
     return build

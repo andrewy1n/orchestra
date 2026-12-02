@@ -140,7 +140,12 @@ def test_handoff_lists_latest_proof_and_open_backlog(project):
         "later-idea",
         {"effort": "alpha", "status": "open", "kind": "deliver"},
     )
-    create(project, "composer:idea", "done-idea", {"effort": "alpha", "status": "dismissed"})
+    create(
+        project,
+        "composer:idea",
+        "done-idea",
+        {"effort": "alpha", "status": "dismissed", "dismissed_reason": "unrecorded"},
+    )
     create(project, "composer:idea", "unplaced-idea", {"status": "open", "kind": "deliver"})
     text = render(project, "handoff")
     assert "### Latest Proof\n- **p1**: p1; alpha; abc123; demo" in text

@@ -129,10 +129,30 @@ export function beginWrite(
 	return pending;
 }
 
+export const DISMISS_REASONS = [
+	"duplicate",
+	"done-elsewhere",
+	"obsolete",
+	"wont-do",
+	"superseded",
+];
+
+const REPLACEMENT_REASONS = new Set(["duplicate", "superseded"]);
+
+export function needsReplacement(reason: string): boolean {
+	return REPLACEMENT_REASONS.has(reason);
+}
+
+export function isIdeaDismiss(pending: PendingWrite): boolean {
+	return pending.kind === "backlog" && pending.action === "dismiss";
+}
+
 /** JSON body for POST /api/needs or /api/backlog after confirm. */
 export function writeBody(
 	pending: PendingWrite,
 	note: string,
+	reason = "",
+	replacedBy = "",
 ): Record<string, string> {
 	const body: Record<string, string> = {
 		effort: pending.effort,
@@ -144,6 +164,11 @@ export function writeBody(
 	}
 	const trimmed = note.trim();
 	if (trimmed) body.note = trimmed;
+	if (isIdeaDismiss(pending)) {
+		body.reason = reason;
+		const replacement = replacedBy.trim();
+		if (replacement && needsReplacement(reason)) body.replaced_by = replacement;
+	}
 	return body;
 }
 

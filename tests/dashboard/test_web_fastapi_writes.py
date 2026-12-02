@@ -67,7 +67,7 @@ def test_r1_backlog_dismiss(store, cli, defs):
     )
     response = client.post(
         "/api/backlog",
-        json={"id": raw["id"], "action": "dismiss"},
+        json={"id": raw["id"], "action": "dismiss", "reason": "wont-do"},
     )
     assert 200 <= response.status_code < 300, response.text
     remaining = [

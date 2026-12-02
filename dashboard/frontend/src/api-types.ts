@@ -364,6 +364,8 @@ export interface components {
         AreaIdea: {
             /** Area */
             area: string;
+            /** Dismissed Reason */
+            dismissed_reason: string;
             /** Effort */
             effort: string;
             /** Kind */
@@ -372,6 +374,10 @@ export interface components {
             labels: string[];
             /** Phase */
             phase: string;
+            /** Replaced By */
+            replaced_by: string;
+            /** State */
+            state: string;
             /** Status */
             status: string;
             /** Subject */

@@ -1764,3 +1764,18 @@ a.lrow {
 	color: var(--text-muted);
 	font-size: var(--text-xs);
 }
+
+.state-chip {
+	padding: 0 6px;
+	border: 1px solid var(--border);
+	border-radius: 4px;
+	font-size: var(--text-xs);
+	color: var(--text-muted);
+}
+
+.dismissed-toggle {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	margin-top: 12px;
+}

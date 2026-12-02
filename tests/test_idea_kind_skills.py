@@ -39,7 +39,7 @@ def test_engage_park_proposes_kind():
 
 def test_triage_lists_ideas_without_area_or_kind():
     text = _flat(skill_text("triage-ideas"))
-    assert "no `area` or no `kind`" in text
+    assert "no derived area or no `kind`" in text
     description = text.split("---")[1]
     assert "kind" in description
 

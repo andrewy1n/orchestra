@@ -11,12 +11,14 @@ from orchestra.composer.records import (
     PLACEMENT,
     current_placements,
     home_area,
+    idea_state,
     read_area,
     read_idea,
 )
+from orchestra.score.facts.detail_facts import PHASE_TYPE
 from orchestra.views.read.records import list_records, live_records, recorded_at
 
-SHOWN_STATUSES = ("open", "promoted")
+SHOWN_STATUSES = ("open", "promoted", "dismissed")
 
 
 @dataclass(frozen=True)
@@ -29,6 +31,9 @@ class AreaIdea:
     phase: str
     kind: str
     labels: list[str]
+    state: str
+    dismissed_reason: str
+    replaced_by: str
 
 
 @dataclass(frozen=True)
@@ -50,8 +55,17 @@ def load_areas(target: Project) -> list[AreaView]:
             for record in live_records(list_records(target, IDEA))
             if (idea := read_idea(record)).status in SHOWN_STATUSES
         ),
-        key=lambda entry: (entry[1].status != "open", entry[0], entry[1].subject),
+        key=lambda entry: (
+            entry[1].status == "dismissed",
+            entry[1].status != "open",
+            entry[0],
+            entry[1].subject,
+        ),
     )
+    phases = {
+        record["subject"]: record["lifecycle_state"]
+        for record in live_records(list_records(target, PHASE_TYPE))
+    }
     placed = current_placements(live_records(list_records(target, PLACEMENT)))
     views: list[AreaView] = []
     for area in sorted(areas, key=lambda area: area.subject):
@@ -65,6 +79,9 @@ def load_areas(target: Project) -> list[AreaView]:
                 phase=idea.phase,
                 kind=idea.kind,
                 labels=list(idea.labels),
+                state=idea_state(idea, phases.get(idea.phase)),
+                dismissed_reason=idea.dismissed_reason,
+                replaced_by=idea.replaced_by,
             )
             for _, idea in ideas
             if home_area(idea, placed) == area.subject

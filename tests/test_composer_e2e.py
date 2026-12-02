@@ -168,9 +168,11 @@ def composer_flow(installed, tmp_path_factory) -> ComposerFlow:  # noqa: F811
         "--expected-revision",
         idea["revision"],
         "--payload",
-        json.dumps({"status": "promoted", "effort": EFFORT_SUBJECT}),
+        json.dumps({"status": "promoted", "effort": EFFORT_SUBJECT, "area": ""}),
     )
     assert promoted.returncode == 0, promoted.stdout + promoted.stderr
+    placed = run_cli(env, repo, "place", EFFORT_SUBJECT, AREA_SUBJECT)
+    assert placed.returncode == 0, placed.stdout + placed.stderr
     idea_after_promote = _active_idea(env, repo)
 
     roadmap_second_proc = run_cli(env, repo, "view", "roadmap")

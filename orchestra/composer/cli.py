@@ -51,6 +51,8 @@ def _idea(args: argparse.Namespace) -> int:
             extra_body = Path(args.body_file).read_text(encoding="utf-8")
         except OSError as exc:
             raise CommandError(str(exc), 1) from exc
+    if args.area and args.effort:
+        raise CommandError("use either --area or --effort, not both", 2)
     project = open_for_command(Path.cwd(), Access.WRITE)
     try:
         record = capture(

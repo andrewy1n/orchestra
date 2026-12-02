@@ -440,7 +440,12 @@ class Reader:
         item = self._find_backlog(item_id, effort)
         try:
             if action == "dismiss":
-                backlog.dismiss_item(self.target, item)
+                backlog.dismiss_item(
+                    self.target,
+                    item,
+                    reason=str(body.get("reason") or "").strip(),
+                    replaced_by=str(body.get("replaced_by") or "").strip(),
+                )
             elif action == "promote":
                 backlog.promote_item(self.target, item)
             else:

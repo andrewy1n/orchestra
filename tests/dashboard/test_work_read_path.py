@@ -180,7 +180,9 @@ def test_reader_keeps_ui_write_actions_writable(project: Project) -> None:
     reader = service.Reader(project)
     idea = project.resolve("composer:idea", "idea")
     assert reader.target is project
-    assert reader.write_backlog({"effort": "e", "id": idea["id"], "action": "dismiss"}).ok
+    assert reader.write_backlog(
+        {"effort": "e", "id": idea["id"], "action": "dismiss", "reason": "wont-do"}
+    ).ok
     assert project.resolve("composer:idea", "idea")["payload"].get("status") == "dismissed"
 
 

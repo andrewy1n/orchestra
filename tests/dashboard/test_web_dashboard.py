@@ -505,7 +505,7 @@ def test_r28_backlog_dismiss(store, cli, defs, monkeypatch):
     assert parked.status == "open"
     calls = []
 
-    def spy(target, item):
+    def spy(target, item, **fields):
         calls.append({"target": target, "item": item})
 
     monkeypatch.setattr(backlog_module, "dismiss_item", spy)
@@ -515,7 +515,9 @@ def test_r28_backlog_dismiss(store, cli, defs, monkeypatch):
             item for view in page["efforts"] for item in view["backlog"] if item["id"] == parked.id
         )
         assert raw["status"] == "open"
-        status = _post(client, "/api/backlog", {"id": raw["id"], "action": "dismiss"})
+        status = _post(
+            client, "/api/backlog", {"id": raw["id"], "action": "dismiss", "reason": "wont-do"}
+        )
     assert 200 <= status < 300, status
     assert len(calls) == 1
     assert isinstance(calls[0]["item"], snapshot_mod.BacklogItem)
@@ -584,7 +586,10 @@ def test_structured_backlog(
     _seed(cli, defs)
     with _running(store) as (client, target):
         item = _backlog_item(_snapshot(target))
-        response = client.post("/api/backlog", json={"id": item.id, "action": action})
+        body = {"id": item.id, "action": action}
+        if action == "dismiss":
+            body["reason"] = "wont-do"
+        response = client.post("/api/backlog", json=body)
         assert response.is_success, response.text
         (successor,) = (
             row
@@ -594,6 +599,8 @@ def test_structured_backlog(
         assert successor["payload"]["effort"] == "alpha"
         assert successor["payload"]["source"] == "chat"
         assert successor["payload"]["status"] == status
+        if action == "dismiss":
+            assert successor["payload"]["dismissed_reason"] == "wont-do"
 
 
 def test_structured_dismiss(
