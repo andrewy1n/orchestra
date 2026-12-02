@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from close_store_support import project_holding
@@ -85,6 +87,64 @@ def test_close_blocking_failure_refuses_and_names_check(tmp_path: Path) -> None:
     root = _repo(tmp_path, {"bad-check": ("exit 3", "block"), "ok": ("true", "block")})
     with pytest.raises(CloseRefused, match="bad-check"):
         _batch(root)
+
+
+def _refusal_ops(root: Path) -> list[JsonObject]:
+    with pytest.raises(CloseRefused) as caught:
+        _batch(root)
+    return list(getattr(caught.value, "check_run_ops", []))
+
+
+def _assert_records_without_transition(ops: list[JsonObject], checks: set[str]) -> None:
+    assert [op["type"] for op in ops] == ["tuner:check-run"] * len(checks)
+    assert set(_check_runs(ops)) == checks
+
+
+def test_close_blocking_failure_records_every_check_run(tmp_path: Path) -> None:
+    root = _repo(tmp_path, {"bad-check": ("exit 3", "block"), "ok": ("true", "block")})
+    ops = _refusal_ops(root)
+    _assert_records_without_transition(ops, {"bad-check", "ok"})
+    runs = _check_runs(ops)
+    assert runs["bad-check"]["result"] == "fail"
+    assert runs["bad-check"]["exit_code"] == 3
+    assert runs["ok"]["result"] == "pass"
+
+
+def test_close_blocking_timeout_records_timed_out_check_run(tmp_path: Path) -> None:
+    body = BASE + (
+        '[checks.slow]\nkind = "static"\ncommand = \'sleep 5\'\ngate = "block"\ntimeout = 1\n\n'
+        + _check("ok", "true", "block")
+        + '[levels.task]\ntrigger = "task-close"\nbudget = 60\nchecks = ["slow", "ok"]\n'
+    )
+    (tmp_path / "orchestra.toml").write_text(body, encoding="utf-8")
+    _git_init(tmp_path)
+    with pytest.raises(CloseRefused, match="slow"):
+        _batch(tmp_path)
+    ops = _refusal_ops(tmp_path)
+    _assert_records_without_transition(ops, {"slow", "ok"})
+    slow = _check_runs(ops)["slow"]
+    assert slow["result"] == "fail"
+    assert slow["timed_out"] is True
+    assert slow["exit_code"] == 124
+
+
+def test_close_batch_command_writes_check_runs_when_blocking_check_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _repo(tmp_path, {"bad-check": ("exit 3", "block"), "ok": ("true", "block")})
+    request = root / "request.json"
+    request.write_text(json.dumps(REQUEST), encoding="utf-8")
+    out = root / "close.ndjson"
+    monkeypatch.chdir(root)
+    code = close_batch.main(
+        ["--input", str(request), "--out", str(out), "--cwd", str(root)],
+        workspace=lambda: SimpleNamespace(open=lambda: project_holding([])),  # type: ignore[arg-type]
+    )
+    assert code == 2
+    assert "bad-check" in capsys.readouterr().err
+    assert out.is_file(), "refused close wrote no batch"
+    ops = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+    _assert_records_without_transition(ops, {"bad-check", "ok"})
 
 
 def test_close_without_task_close_levels_adds_no_check_runs(tmp_path: Path) -> None:

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, TypedDict, TypeGuard
 from orchestra.canon import record_payload
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project, StoreBindingError
-from orchestra.canon.types import JsonValue, Record
+from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.model_types import PlanningPayload, planning_payload
 from orchestra.conductor.tasks import land_task, wave
 from orchestra.score.lookups import current_phase, latest_record, record_order
@@ -37,6 +37,10 @@ RUNNER_MARKER = "orchestra"
 
 class CloseRefused(Exception):
     """Policy refusal -- exit 2, distinct from a malformed request."""
+
+    def __init__(self, *args: object, check_run_ops: list[JsonObject] | None = None) -> None:
+        super().__init__(*args)
+        self.check_run_ops: list[JsonObject] = check_run_ops or []
 
 
 class OracleAdapterUnavailable(Exception):

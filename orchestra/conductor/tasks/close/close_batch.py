@@ -255,7 +255,7 @@ def _level_check_ops(subject: str, effort: str, cwd: Path) -> list[JsonObject]:
         names = ", ".join(
             o.check_id for o in run.outcomes if o.gate == "block" and o.status != PASS
         )
-        raise CloseRefused(f"blocking task-close check failed: {names}")
+        raise CloseRefused(f"blocking task-close check failed: {names}", check_run_ops=ops)
     return ops
 
 
@@ -415,6 +415,8 @@ def main(argv: list[str] | None, *, workspace: Callable[[], Workspace]) -> int:
     try:
         ops = build_batch(request, project, cwd=args.cwd)
     except CloseRefused as exc:
+        if exc.check_run_ops:
+            _write(args.out, "\n".join(json.dumps(op) for op in exc.check_run_ops) + "\n")
         print(f"close refused: {exc}", file=sys.stderr)
         return 2
     except CloseRequestError as exc:
