@@ -224,6 +224,10 @@ describe("web-dashboard side", () => {
 					subject: "park-me",
 					text: "parked work",
 					status: "open",
+					kind: "",
+					labels: [],
+					area: "",
+					state: "open",
 					source: "chat",
 				},
 				{
@@ -231,6 +235,10 @@ describe("web-dashboard side", () => {
 					subject: "already-done",
 					text: "closed",
 					status: "dismissed",
+					kind: "",
+					labels: [],
+					area: "",
+					state: "open",
 				},
 			],
 		});
@@ -242,6 +250,10 @@ describe("web-dashboard side", () => {
 					subject: "other-park",
 					text: "beta park",
 					status: "open",
+					kind: "",
+					labels: [],
+					area: "",
+					state: "open",
 				},
 			],
 		});

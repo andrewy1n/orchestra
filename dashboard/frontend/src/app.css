@@ -497,7 +497,8 @@ body {
 }
 
 .area-card-kinds,
-.idea-filters {
+.idea-filters,
+.idea-chips {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px;
