@@ -85,6 +85,8 @@ def check_form(form: JsonValue, where: str, *, top: bool, enums: Collection[str]
         allowed.add("optional")
     if kind == "ref":
         allowed.add("pin")
+    if kind == "enum" and top:
+        allowed.add("retired_enum")
     unknown = sorted(set(form_object) - allowed)
     if unknown:
         raise SchemaError(f"{where}: unknown keys {unknown}")
@@ -97,14 +99,11 @@ def check_form(form: JsonValue, where: str, *, top: bool, enums: Collection[str]
         if value not in SCALARS:
             raise SchemaError(f"{where}: type must be one of {list(SCALARS)}")
     elif kind == "enum":
-        enum_values = get_list({"value": value}, "value")
-        if (
-            enum_values is None
-            or not enum_values
-            or not all(isinstance(item, str) and item for item in enum_values)
-            or len(set(enum_values)) != len(enum_values)
-        ):
-            raise SchemaError(f"{where}: enum must be a non-empty list of distinct strings")
+        enum_values = _enum_entries(form_object, "enum", where)
+        if "retired_enum" in form_object:
+            retired = _enum_entries(form_object, "retired_enum", where)
+            if set(retired).intersection(enum_values):
+                raise SchemaError(f"{where}: enum and retired_enum must be disjoint")
     elif kind == "enum_ref":
         if value not in enums:
             raise SchemaError(f"{where}: enum_ref {value!r} is not declared in enums")
@@ -114,6 +113,17 @@ def check_form(form: JsonValue, where: str, *, top: bool, enums: Collection[str]
             raise SchemaError(f"{where}: ref must be '<ns>:<type>' or a list of them")
     else:
         check_form(value, f"{where}[]", top=False, enums=enums)
+
+
+def _enum_entries(form: JsonObject, key: str, where: str) -> list[JsonValue]:
+    values = get_list(form, key)
+    if (
+        not values
+        or not all(isinstance(item, str) and item for item in values)
+        or len(set(values)) != len(values)
+    ):
+        raise SchemaError(f"{where}: {key} must be a non-empty list of distinct strings")
+    return values
 
 
 def check_migrations(migrations: JsonValue, where: str) -> list[JsonObject]:

@@ -22,6 +22,7 @@ from orchestra.score.planning.standing_constraint import declared_areas
 from orchestra.score.workflow.workflow_blockers import (
     WorkflowBlockerError,
     blocked_tasks,
+    open_plan_reviews,
     phase_blockers,
 )
 from orchestra.score.workflow.workflow_reviews import Step, step_readiness
@@ -162,6 +163,9 @@ def start_run(project: Project, preview: RunPreview) -> Record:
         phase = _current_phase(records, subject)
         if phase.effort != preview.effort:
             raise WorkflowRunError(f"phase {subject!r} belongs to another effort")
+    if operation == "deliver" and (questions := open_plan_reviews(records, preview.phases)):
+        ids = ", ".join(question["id"] for question in questions)
+        raise WorkflowRunError(f"resolve existing task plan review questions before deliver: {ids}")
     subject = f"{preview.effort}-{preview.operation}-{uuid4().hex[:12]}"
     project.apply_at_snapshot(
         [

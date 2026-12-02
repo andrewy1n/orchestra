@@ -2,17 +2,20 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.score.lookups import current_phase, record_order
 from orchestra.score.planning.analyze import analyze_phase
 from orchestra.score.workflow.workflow_reviews import (
+    REVIEW_AUTHORITIES,
     Authority,
     Step,
     WorkflowReviewError,
     artifact_for_step,
     has_blocking_behavior_question,
     step_input_fingerprint,
+    step_review_operation,
 )
 
 
@@ -48,20 +51,6 @@ def _analysis_errors(records: Sequence[Record], phase: str, step: Step) -> list[
     return [finding.message for finding in report.findings if finding.severity == "error"]
 
 
-def _check_authority(
-    project: Project, phase_record: Record, step: Step, authority: Authority
-) -> None:
-    if step != "tasks" and authority == "task-plan-policy":
-        raise WorkflowReviewError("task-plan policy can only approve task planning")
-    if authority == "task-plan-policy":
-        effort_subject = phase_record["payload"].get("effort")
-        if not isinstance(effort_subject, str):
-            raise WorkflowReviewError("phase has no effort")
-        effort = project.resolve("score:effort", effort_subject)
-        if effort["payload"].get("autonomy") not in ("auto-plan", "auto-phases"):
-            raise WorkflowReviewError("task-plan policy does not permit this review")
-
-
 def record_step_review(
     project: Project,
     *,
@@ -72,6 +61,8 @@ def record_step_review(
     basis: str | None,
     source_reviews: Sequence[Record] = (),
 ) -> Record:
+    if authority is not None and authority not in REVIEW_AUTHORITIES:
+        raise WorkflowReviewError(f"unsupported review authority {authority!r}")
     token = project.change_token()
     records = project.records()
     phase_record = current_phase(phase, records)
@@ -97,36 +88,23 @@ def record_step_review(
     fingerprint = step_input_fingerprint(step, current_artifact, sources, records)
     existing = _latest_review(records, phase, step)
     if existing is not None and (
-        existing["payload"].get("reviewed_artifact") == current_artifact["id"]
+        any(payload_field_equals(existing, "authority", value) for value in REVIEW_AUTHORITIES)
+        and existing["payload"].get("reviewed_artifact") == current_artifact["id"]
         and existing["payload"].get("input_fingerprint") == fingerprint
         and existing["payload"].get("source_reviews") == [record["id"] for record in sources]
     ):
         return existing
     if authority is None or not basis:
         raise WorkflowReviewError("a new review requires an authority and basis")
-    _check_authority(project, phase_record, step, authority)
     effort = phase_record["payload"].get("effort")
     if not isinstance(effort, str):
         raise WorkflowReviewError("phase has no effort")
     subject = f"{phase}-{step}-{fingerprint[:16]}"
     project.apply_at_snapshot(
         [
-            {
-                "op": "create",
-                "type": "score:step-review",
-                "subject": subject,
-                "payload": {
-                    "effort": effort,
-                    "phase": phase,
-                    "step": step,
-                    "reviewed_artifact": current_artifact["id"],
-                    "reviewed_revision": current_artifact["revision"],
-                    "input_fingerprint": fingerprint,
-                    "source_reviews": [record["id"] for record in sources],
-                    "authority": authority,
-                    "basis": basis,
-                },
-            }
+            step_review_operation(
+                phase, effort, step, current_artifact, sources, fingerprint, authority, basis
+            )
         ],
         token,
     )

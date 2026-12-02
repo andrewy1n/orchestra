@@ -17,7 +17,7 @@ def _schemas() -> SchemaSet:
 def _kind_errors(record_type: str, payload: JsonObject) -> list[str]:
     schemas = _schemas()
     record: JsonObject = {"id": "<r>", "payload": payload}
-    errors = payload_errors(schemas, None, schemas.get(record_type), record)
+    errors = payload_errors(schemas, None, schemas.get(record_type), record, allow_retired=False)
     return [error for error in errors if "'kind'" in error]
 
 
