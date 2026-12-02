@@ -4,17 +4,58 @@ from collections.abc import Callable, Sequence
 
 from orchestra.canon.field_values import field_value
 from orchestra.canon.types import JsonObject, Record
-from orchestra.composer.records import IDEA
+from orchestra.composer.records import AREA, IDEA, PLACEMENT, PRODUCT_ITEM
 
 
 def _filled(value: object) -> bool:
     return bool(value.strip()) if isinstance(value, str) else bool(value)
 
 
+def _is_retired(area: Record | None) -> bool:
+    return area is not None and field_value(area, "status") == "retired"
+
+
+def _area_errors(
+    record: Record | JsonObject, resolve_subject: Callable[[str, str], Record | None]
+) -> list[str]:
+    status = field_value(record, "status")
+    replaced_by = field_value(record, "replaced_by")
+    if status != "retired":
+        if _filled(replaced_by):
+            return ["an area with replaced_by must be retired"]
+        return []
+    if not _filled(replaced_by):
+        return ["a retired area needs replaced_by"]
+    if replaced_by == record.get("subject"):
+        return ["replaced_by must not name the area itself"]
+    if isinstance(replaced_by, str) and _is_retired(resolve_subject(AREA, replaced_by)):
+        return [f"replaced_by names area {replaced_by}, which is retired"]
+    return []
+
+
+def _retired_area_errors(
+    record: Record | JsonObject, resolve_subject: Callable[[str, str], Record | None]
+) -> list[str]:
+    name = field_value(record, "area")
+    if not isinstance(name, str) or not name.strip():
+        return []
+    area = resolve_subject(AREA, name)
+    if area is None or not _is_retired(area):
+        return []
+    return [f"area {name} is retired; use {field_value(area, 'replaced_by')}"]
+
+
 def idea_rules(
     record: Record | JsonObject, resolve_subject: Callable[[str, str], Record | None]
 ) -> Sequence[str]:
-    if record.get("record_type") != IDEA or record.get("lifecycle_state") == "superseded":
+    if record.get("lifecycle_state") == "superseded":
+        return []
+    record_type = record.get("record_type")
+    if record_type == AREA:
+        return _area_errors(record, resolve_subject)
+    if record_type in (PLACEMENT, PRODUCT_ITEM):
+        return _retired_area_errors(record, resolve_subject)
+    if record_type != IDEA:
         return []
     kind = field_value(record, "kind")
     errors: list[str] = []
@@ -38,4 +79,5 @@ def idea_rules(
         errors.append("replaced_by must not name the idea itself")
     if _filled(field_value(record, "effort")) and _filled(field_value(record, "area")):
         errors.append("an idea has an effort or an area, not both")
+    errors.extend(_retired_area_errors(record, resolve_subject))
     return errors
