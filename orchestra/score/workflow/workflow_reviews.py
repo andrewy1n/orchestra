@@ -33,6 +33,12 @@ class StepReadiness:
     reason: str | None = None
 
 
+@dataclass(frozen=True)
+class ProtectedPathsApproval:
+    state: Literal["current", "missing", "stale"]
+    reason: str
+
+
 class WorkflowReviewError(ValueError):
     pass
 
@@ -226,6 +232,20 @@ def _task_plan_fingerprint(phase: str, records: Sequence[Record]) -> str:
     )
 
 
+def _protected_paths_fingerprint(artifact: Record, records: Sequence[Record]) -> str | None:
+    phase_record = (
+        artifact
+        if artifact["record_type"] == "score:phase"
+        else current_phase(str(artifact["payload"].get("phase")), records)
+    )
+    if phase_record is None:
+        return None
+    sections = _sections(phase_record.get("body", ""))
+    if "Protected paths" not in sections:
+        return None
+    return _section_fingerprint(sections, ("Protected paths",))
+
+
 def step_input_fingerprint(
     step: Step,
     artifact: Record,
@@ -242,6 +262,10 @@ def step_input_fingerprint(
         artifact_fingerprint = _task_plan_fingerprint(artifact["subject"], records)
     else:
         artifact_fingerprint = f"{artifact['id']}:{artifact['revision']}"
+    if step == "design":
+        protected = _protected_paths_fingerprint(artifact, records)
+        if protected is not None:
+            artifact_fingerprint = _fingerprint(artifact_fingerprint + protected)
     sources = [f"{review['id']}:{review['revision']}" for review in source_reviews]
     return _fingerprint(json.dumps([step, artifact_fingerprint, sources], separators=(",", ":")))
 
@@ -304,3 +328,13 @@ def step_readiness(records: Sequence[Record], phase: str, step: Step) -> StepRea
     if not _review_authority_valid(step, review):
         return StepReadiness(step, "missing", review, "review lacks required authority")
     return StepReadiness(step, "ready", review)
+
+
+def protected_paths_approval(records: Sequence[Record], phase: str) -> ProtectedPathsApproval:
+    readiness = step_readiness(records, phase, "design")
+    reason = readiness.reason or f"design review is {readiness.status}"
+    if readiness.status == "ready":
+        return ProtectedPathsApproval("current", "design review covers the protected paths")
+    if readiness.status == "stale":
+        return ProtectedPathsApproval("stale", reason)
+    return ProtectedPathsApproval("missing", reason)
