@@ -53,6 +53,16 @@ merge = "human"
 mode = "smoke"
 command = "true"
 gate = "required"
+
+[checks.review]
+kind = "review"
+plugin = "review"
+gate = "block"
+
+[levels.phase]
+trigger = "phase-verify"
+budget = 60
+checks = ["review"]
 """
 
 FAKE_GH = f"""#!/bin/sh

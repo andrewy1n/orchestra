@@ -21,6 +21,16 @@ runner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]
 
 [land]
 adapter = "none"
+
+[checks.review]
+kind = "review"
+plugin = "review"
+gate = "block"
+
+[levels.phase]
+trigger = "phase-verify"
+budget = 60
+checks = ["review"]
 """
 SECTIONS = "## Evidence\n\ne\n\n## Consequence\n\nc\n\n## Follow-up\n\nf"
 

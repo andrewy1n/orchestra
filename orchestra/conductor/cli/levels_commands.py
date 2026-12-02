@@ -12,7 +12,6 @@ from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import get_list
 from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
-from orchestra.conductor.landing import ci_parity
 from orchestra.conductor.verification.levels import job
 from orchestra.conductor.verification.levels.records import write_check_run
 from orchestra.conductor.verification.levels.runner import (
@@ -94,6 +93,13 @@ def _required(args: argparse.Namespace, name: str) -> str:
 
 
 def _parity(args: argparse.Namespace) -> int:
+    # pyyaml is a dev dependency, so an installed orchestra cannot import it at startup.
+    try:
+        from orchestra.conductor.landing import ci_parity
+    except ModuleNotFoundError as error:
+        if error.name != "yaml":
+            raise
+        raise CommandError("levels parity needs pyyaml; run it from a dev environment") from error
     found = ci_parity.problems(work_dir(args))
     emit_json({"ok": not found, "problems": found})
     return 1 if found else 0

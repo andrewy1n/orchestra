@@ -117,10 +117,15 @@ def build_in_store(
         stored[(record["record_type"], record["id"])] = swapped  # pyright: ignore[reportArgumentType]
     swapped_request = _swap_json(request, names, True)
     assert isinstance(swapped_request, dict)
-    try:
-        ops = build_batch(swapped_request, project_holding(list(stored.values())), cwd=cwd)
-    except (CloseRefused, CloseRequestError) as exc:
-        raise type(exc)(_swap(str(exc), names, False)) from exc
+    with tempfile.TemporaryDirectory() as empty:
+        try:
+            ops = build_batch(
+                swapped_request,
+                project_holding(list(stored.values())),
+                cwd=cwd if cwd is not None else Path(empty),
+            )
+        except (CloseRefused, CloseRequestError) as exc:
+            raise type(exc)(_swap(str(exc), names, False)) from exc
     restored = _swap_json(ops, names, False)
     assert isinstance(restored, list)
     return [JsonObject(op) for op in restored]
