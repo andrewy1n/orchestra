@@ -7,7 +7,6 @@ import os
 import shutil
 import subprocess
 import sys
-import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -20,7 +19,6 @@ from orchestra.canon.workspace import StoreNotReady, Workspace
 
 PHASE = "resolve-phase"
 DIFF_LINE = "code-repo-only-line"
-SESSION = "resolve-suite-session"
 
 
 def _orchestra(
@@ -74,68 +72,37 @@ def _check_runs(store: Path) -> list[dict]:
     return json.loads(result.stdout)["records"]
 
 
-def _start_finished_suite(repo: Path, home: Path) -> str:
+REVIEW_OUTPUT = (
+    "verdict: PASS\nfindings: []\nintegration:\n  interfaces: stable\n"
+    "  assumptions: none\n  invariants: kept\n  conflicts: none\n"
+)
+
+
+def _levels_record_args(repo: Path) -> list[str]:
     if not (repo / "orchestra.toml").is_file():
-        write_policy(repo, mode="full", command="true")
-    started = _orchestra(
-        "suite",
-        "start",
-        "--phase",
-        PHASE,
-        "--session",
-        SESSION,
-        "--cwd",
-        str(repo),
-        "--command",
-        "printf '1 passed\\n'",
-        "--allow-dirty",
-        cwd=repo,
-        home=home,
-    )
-    assert started.returncode == 0, started.stdout + started.stderr
-    run_id = json.loads(started.stdout)["run_id"]
-    poll_args = (
-        "suite",
-        "poll",
-        "--phase",
-        PHASE,
-        "--session",
-        SESSION,
-        "--cwd",
-        str(repo),
-        "--run-id",
-        run_id,
-        "--allow-dirty",
-    )
-    deadline = time.monotonic() + 5
-    result = _orchestra(*poll_args, cwd=repo, home=home)
-    while json.loads(result.stdout).get("state") == "running" and time.monotonic() < deadline:
-        time.sleep(0.02)
-        result = _orchestra(*poll_args, cwd=repo, home=home)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert json.loads(result.stdout)["result"] == "pass"
-    return run_id
-
-
-def _suite_record_args(repo: Path, run_id: str) -> list[str]:
+        write_policy(repo)
+    (repo / "review-output.txt").write_text(REVIEW_OUTPUT, encoding="utf-8")
     return [
-        "suite",
+        "levels",
         "record",
+        "--check",
+        "review",
+        "--trigger",
+        "phase-verify",
         "--phase",
         PHASE,
         "--effort",
         "resolve-effort",
-        "--session",
-        SESSION,
-        "--run-id",
-        run_id,
-        "--allow-dirty",
+        "--input",
+        "review-output.txt",
+        "--revision",
+        "HEAD",
         "--cwd",
         str(repo),
     ]
 
 
-def _seed_suite_effort(store: Path, cli, resolved_contract) -> None:
+def _seed_levels_effort(store: Path, cli, resolved_contract) -> None:
     import helpers as h
 
     defs = h.record_defs_by_id(resolved_contract)
@@ -202,35 +169,32 @@ def test_cwd_fallback_review_brief(store, cli, resolved_contract, home):
     assert f"{SLUG}-wi-r1" in result.stdout
 
 
-def test_suite_store_flag_record(store, cli, resolved_contract, code_repo, home):
-    _seed_suite_effort(store, cli, resolved_contract)
-    run_id = _start_finished_suite(code_repo, home)
+def test_levels_store_flag_record(store, cli, resolved_contract, code_repo, home):
+    _seed_levels_effort(store, cli, resolved_contract)
     result = _orchestra(
-        *_suite_record_args(code_repo, run_id), "--store", str(store), cwd=code_repo, home=home
+        *_levels_record_args(code_repo), "--store", str(store), cwd=code_repo, home=home
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert [run["subject"] for run in _check_runs(store)] == [f"{PHASE}-suite"]
+    assert [run["subject"] for run in _check_runs(store)] == [PHASE]
 
 
-def test_env_fallback_suite(store, cli, resolved_contract, code_repo, home):
-    _seed_suite_effort(store, cli, resolved_contract)
-    run_id = _start_finished_suite(code_repo, home)
+def test_env_fallback_levels(store, cli, resolved_contract, code_repo, home):
+    _seed_levels_effort(store, cli, resolved_contract)
     record = _orchestra(
-        *_suite_record_args(code_repo, run_id),
+        *_levels_record_args(code_repo),
         cwd=code_repo,
         home=home,
         extra_env={"ORCHESTRA_STORE": str(store)},
     )
     assert record.returncode == 0, record.stdout + record.stderr
-    assert [run["subject"] for run in _check_runs(store)] == [f"{PHASE}-suite"]
+    assert [run["subject"] for run in _check_runs(store)] == [PHASE]
 
 
-def test_cwd_fallback_suite(store, cli, resolved_contract, home):
-    _seed_suite_effort(store, cli, resolved_contract)
-    run_id = _start_finished_suite(store, home)
-    record = _orchestra(*_suite_record_args(store, run_id), cwd=store, home=home)
+def test_cwd_fallback_levels(store, cli, resolved_contract, home):
+    _seed_levels_effort(store, cli, resolved_contract)
+    record = _orchestra(*_levels_record_args(store), cwd=store, home=home)
     assert record.returncode == 0, record.stdout + record.stderr
-    assert [run["subject"] for run in _check_runs(store)] == [f"{PHASE}-suite"]
+    assert [run["subject"] for run in _check_runs(store)] == [PHASE]
 
 
 def _check_args(acceptance: dict, code_repo: Path) -> list[str]:
@@ -371,11 +335,10 @@ def _do_land(via, store, third, cli, contract, repo, home) -> None:
     assert "not found" not in result.stderr
 
 
-def _do_suite_record(via, store, third, cli, contract, repo, home) -> None:
-    _seed_suite_effort(store, cli, contract)
-    run_id = _start_finished_suite(repo, home)
+def _do_levels_record(via, store, third, cli, contract, repo, home) -> None:
+    _seed_levels_effort(store, cli, contract)
     result = _run_with_canon_store(
-        _suite_record_args(repo, run_id),
+        _levels_record_args(repo),
         via=via,
         store=store,
         third=third,
@@ -383,7 +346,7 @@ def _do_suite_record(via, store, third, cli, contract, repo, home) -> None:
         home=home,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert [run["subject"] for run in _check_runs(store)] == [f"{PHASE}-suite"]
+    assert [run["subject"] for run in _check_runs(store)] == [PHASE]
     assert _check_runs(third) == []
 
 
@@ -447,16 +410,16 @@ def test_canon_store_does_not_override_env_land(
     _do_land("env", store, third_store, cli, resolved_contract, code_repo, home)
 
 
-def test_canon_store_does_not_override_flag_suite_record(
+def test_canon_store_does_not_override_flag_levels_record(
     store, third_store, cli, resolved_contract, code_repo, home
 ):
-    _do_suite_record("flag", store, third_store, cli, resolved_contract, code_repo, home)
+    _do_levels_record("flag", store, third_store, cli, resolved_contract, code_repo, home)
 
 
-def test_canon_store_does_not_override_env_suite_record(
+def test_canon_store_does_not_override_env_levels_record(
     store, third_store, cli, resolved_contract, code_repo, home
 ):
-    _do_suite_record("env", store, third_store, cli, resolved_contract, code_repo, home)
+    _do_levels_record("env", store, third_store, cli, resolved_contract, code_repo, home)
 
 
 def test_subprocess_keeps_canon_store_check(

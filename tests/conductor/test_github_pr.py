@@ -135,7 +135,6 @@ def _write_project(root: Path) -> str:
     _git(root, "config", "user.email", "test@example.com")
     _git(root, "config", "user.name", "test")
     (root / "orchestra.toml").write_text(
-        '[verify.stages]\nphase = ["unit"]\n\n'
         '[verify.unit]\nrunner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]\n\n'
         '[land]\nadapter = "github-pr"\nmerge = "human"\n',
         encoding="utf-8",

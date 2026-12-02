@@ -104,7 +104,6 @@ def _brief(project_root: Path, base: str, head: str) -> str:
         base=base,
         phase_head=head,
         phase="stripe",
-        suite_refusal="",
         architecture_review=lambda *_: "",
     )
 

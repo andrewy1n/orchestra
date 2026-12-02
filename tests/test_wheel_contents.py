@@ -345,23 +345,6 @@ def test_r9_canon_import() -> None:
     _assert_success(proc)
 
 
-def test_r10_suite_import() -> None:
-    """R10: Importing `orchestra.cli` raises `ModuleNotFoundError` when `orchestra.conductor.verification.suite.suite` cannot be imported."""
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-I",
-            "-c",
-            _BLOCKED_CLI_IMPORT,
-            str(REPO_ROOT),
-            "orchestra.conductor.verification.suite.suite",
-        ],
-        capture_output=True,
-        text=True,
-    )
-    _assert_success(proc)
-
-
 def test_r11_check_import() -> None:
     """R11: Importing `orchestra.cli` raises `ModuleNotFoundError` when `orchestra.conductor.verification.check` cannot be imported."""
     proc = subprocess.run(

@@ -4,10 +4,8 @@ Reviewer writes no store records. Parent creates them.
 
 1. Build the restricted brief:
    `orchestra review-brief --phase {phase} --base <base> --phase-head <phase-head>`
-   It refuses while the suite policy is unmet at the phase head: no
-   `{phase}-suite` check-run, or a failed one under
-   `gate=required`. A fix task moves the head, so run the suite again
-   at the new head before the reviewer starts.
+   A fix task moves the head, so run the phase checks again at the new
+   head before the reviewer starts.
    (work-item Description/Approach, acceptances, requirements/
    invariants, `git diff <base>..<phase-head>` only — no
    execution-report, check-run, assessment, or assignment text).

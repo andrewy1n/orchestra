@@ -99,7 +99,6 @@ def _write_tree(
         "--junitxml={report}",
     ]
     (root / "orchestra.toml").write_text(
-        '[verify.stages]\nphase = ["unit"]\n\n'
         f"[verify.unit]\nrunner = {json.dumps(configured_runner)}\n"
     )
     tuner = root / ".tuner"

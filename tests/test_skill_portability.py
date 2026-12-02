@@ -232,7 +232,7 @@ def test_runtime_module_api_references_are_rejected(text: str):
 
 def test_runtime_cli_subcommands_are_allowed():
     text = (
-        "Run `orchestra review-brief`, `orchestra suite poll`, "
+        "Run `orchestra review-brief`, `orchestra levels poll`, "
         "`orchestra store path`, and `orchestra store run -- list`.\n"
     )
     assert module_api_errors(text) == []

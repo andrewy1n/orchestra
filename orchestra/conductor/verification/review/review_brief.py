@@ -40,11 +40,8 @@ def build_review_brief(
     base: str,
     phase_head: str,
     phase: str | None,
-    suite_refusal: str,
     architecture_review: ArchitectureReview,
 ) -> str:
-    if suite_refusal:
-        raise RuntimeError(suite_refusal)
     records = load_review_records(project)
     phase_diff = reviewer.git_phase_diff(work, base=base, phase_head=phase_head)
     brief = reviewer.build_reviewer_brief(

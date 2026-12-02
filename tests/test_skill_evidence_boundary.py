@@ -12,13 +12,12 @@ import re
 from pathlib import Path
 
 from conftest import REPO_ROOT
-from helpers import skill_text
+from helpers import phase_end_text, skill_text
 from skill_extraction import extract_invocations
 
 SKILLS = REPO_ROOT / "skills"
 EXECUTE = SKILLS / "execute" / "SKILL.md"
 VERIFY = SKILLS / "verify" / "SKILL.md"
-SUITE_MODULE = REPO_ROOT / "orchestra" / "conductor" / "verification" / "suite" / "suite.py"
 
 _RUNNER_METHODS = {"tdd", "check"}
 _AMENDMENT_SENTENCE = (
@@ -139,7 +138,7 @@ def test_manual_review_and_suite_check_run_stay_allowed(tmp_path: Path):
     assert review, "review check-run write must stay"
     assert boundary_violations(fenced(review)) == []
 
-    assert "orchestra suite record" in execute
+    assert "orchestra levels record" in phase_end_text()
 
     verify = skill_text("verify")
     manual = [
@@ -151,12 +150,6 @@ def test_manual_review_and_suite_check_run_stay_allowed(tmp_path: Path):
     ]
     assert manual, "manual check-run write must stay"
     assert boundary_violations(fenced(manual)) == []
-
-    suite_source = SUITE_MODULE.read_text()
-    assert "def record_suite_check_run" in suite_source
-    assert 'record_type="tuner:check-run"' in suite_source
-    skill_paths = {path.resolve() for path in SKILLS.rglob("*.md")}
-    assert SUITE_MODULE.resolve() not in skill_paths
 
 
 def test_migrated_skills_pass_the_scanner():

@@ -131,31 +131,23 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "analyze": ("--cwd", "--json", "--stage", "--store"),
     "gate": ("--cwd", "--json", "--store"),
     "declared-paths": ("--branch", "--cwd", "--json", "--store"),
-    "suite": (),
-    "suite policy": ("--cwd",),
-    "suite start": (
-        "--allow-dirty",
-        "--command",
-        "--cwd",
-        "--phase",
-        "--phase-head",
-        "--session",
-        "--timeout",
-    ),
-    "suite poll": ("--allow-dirty", "--cwd", "--phase", "--phase-head", "--run-id", "--session"),
-    "suite collect": ("--allow-dirty", "--cwd", "--phase", "--phase-head", "--run-id", "--session"),
-    "suite record": (
-        "--allow-dirty",
-        "--criterion-id",
+    "levels": (),
+    "levels run": ("--cwd", "--revision", "--trigger"),
+    "levels start": ("--cwd", "--revision", "--trigger"),
+    "levels poll": ("--cwd", "--run-id"),
+    "levels collect": ("--cwd", "--effort", "--phase", "--run-id", "--store"),
+    "levels cancel": ("--cwd", "--run-id"),
+    "levels record": (
+        "--check",
         "--cwd",
         "--effort",
+        "--input",
         "--phase",
-        "--phase-head",
-        "--run-id",
-        "--session",
+        "--revision",
         "--store",
+        "--trigger",
     ),
-    "suite cancel": ("--allow-dirty", "--cwd", "--phase", "--phase-head", "--run-id", "--session"),
+    "levels parity": ("--cwd",),
     "land": ("--base", "--cwd", "--phase", "--poll-interval", "--remote", "--store", "--timeout"),
     "merge-evidence": ("--cwd", "--phase", "--store"),
     "close": ("--all", "--cwd", "--phase", "--store"),
@@ -167,7 +159,6 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "store ensure": ("--cwd", "--json"),
     "idea": ("--area", "--body-file", "--effort", "--kind", "--label", "--source"),
     "place": (),
-    "verify plugins": ("--cwd", "--key", "--review-output", "--revision", "--stage", "--test"),
 }
 
 CANON_FLAGS: dict[str, tuple[str, ...]] = {
@@ -250,10 +241,10 @@ CANON_FLAGS: dict[str, tuple[str, ...]] = {
     "merge": ("--format", "--namespace", "--rename-subject"),
 }
 
-HIDDEN_ORCHESTRA_PATHS = ("verify plugins",)
+HIDDEN_ORCHESTRA_PATHS: tuple[str, ...] = ()
 
 GROUP_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("conductor_suite_gate", ("suite", "gate", "analyze", "review-brief")),
+    ("conductor_suite_gate", ("gate", "analyze", "review-brief")),
     ("conductor_wave_task", ("wave", "task")),
     ("conductor_land_close", ("land", "close", "close-batch", "merge-evidence")),
     ("conductor_workflow", ("workflow",)),

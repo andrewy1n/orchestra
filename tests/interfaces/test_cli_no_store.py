@@ -11,10 +11,7 @@ from interfaces.interfaces_support import invoke
 NO_STORE = "No artifact store for"
 REFUSAL_CODE = 2
 VIEWS_REFUSAL_CODE = 2
-MINIMAL_CONFIG = (
-    '[verify.stages]\ntask = ["unit"]\nphase = ["unit"]\nmilestone = ["unit"]\n\n'
-    '[verify.unit]\nrunner = ["true", "{tests}", "{report}"]\n'
-)
+MINIMAL_CONFIG = '[verify.unit]\nrunner = ["true", "{tests}", "{report}"]\n'
 
 CONDUCTOR_SUITE_GATE = [
     ("gate", "p1"),

@@ -5,10 +5,10 @@ check-run for the phase. Terms bound to the head compare against it. The head
 worktree is the caller's worktree when it passes one; otherwise it is the
 Landing worktree when that exists (the phase body names a `Worktree`, or
 `<Repo>/.worktrees/<phase>` exists). Its HEAD must equal or descend from the
-reviewed revision, and the commits after it may touch only `.canon/`. The suite
-policy comes from the caller's worktree's `orchestra.toml` when it passes one,
+reviewed revision, and the commits after it may touch only `.canon/`. The check
+catalog comes from the caller's worktree's `orchestra.toml` when it passes one,
 else from the store root. With no review check-run, no term bound to the head
-can hold.
+can hold. With no phase-verify checks configured, the gate does not hold.
 
 Each term is one line of the "Phase gate" list in verify's phase-end.md.
 """
@@ -20,12 +20,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.canon.project import Project
+from orchestra.canon.project_config import CheckSpec, ProjectConfig, load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import LandingPlace, phase_place
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
-from orchestra.conductor.verification.suite import suite
-from orchestra.conductor.verification.suite.suite import SuitePolicy
 from orchestra.score.lookups import closing_work_item
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.workflow.workflow_blockers import (
@@ -36,6 +35,7 @@ from orchestra.score.workflow.workflow_blockers import (
 )
 from orchestra.tools import Git
 from orchestra.tools.errors import ToolError
+from orchestra.tuner.catalog import select_checks
 
 METADATA_DIR = ".canon/"
 
@@ -121,6 +121,32 @@ def _acceptance_terms(acceptance: Record, index: EvidenceIndex, head: str) -> li
     return terms
 
 
+def _check_term(
+    index: EvidenceIndex, phase_slug: str, effort: str, check: CheckSpec, head: str
+) -> Term:
+    name = f"check-at-head:{check.id}"
+    if not head:
+        return Term(name, False, "no review check-run")
+    if check.plugin == "review":
+        answer = head_evidence.review_at_head(index, phase_slug, effort, head)
+        return Term(name, answer.holds, answer.reason)
+    answer = head_evidence.check_at_head(index, check.id, f"{phase_slug}-{check.id}", head)
+    return Term(name, answer.holds, answer.reason)
+
+
+def _check_terms(
+    index: EvidenceIndex, phase: Phase, config: ProjectConfig | None, head: str
+) -> list[Term]:
+    selected = select_checks(config, "phase-verify") if config is not None else ()
+    if not selected:
+        return [Term("check-catalog", False, "no phase-verify checks configured")]
+    return [
+        _check_term(index, phase.subject, phase.effort, item.check, head)
+        for item in selected
+        if item.gate == "block"
+    ]
+
+
 def gate_terms(
     project: Project,
     phase_slug: str,
@@ -137,16 +163,16 @@ def gate_terms(
     if phase is None:
         raise LookupError(f"phase {phase_slug!r} not found")
     place = phase_place(phase, store)
-    policy = suite.load_suite_policy(head_worktree if head_worktree is not None else store)
-    return gate_terms_for(records, phase, place, policy, head_worktree=head_worktree)
+    config = load_project_config(head_worktree if head_worktree is not None else store)
+    return gate_terms_for(records, phase, place, config=config, head_worktree=head_worktree)
 
 
 def gate_terms_for(
     records: list[Record],
     phase: Phase,
     place: LandingPlace,
-    policy: SuitePolicy,
     *,
+    config: ProjectConfig | None,
     head_worktree: Path | None = None,
     git_at: Callable[[Path], Git] = Git,
 ) -> list[Term]:
@@ -193,18 +219,13 @@ def gate_terms_for(
                 )
             )
 
-    review = head_evidence.review_at_head(index, phase_slug, effort, head)
-    terms.append(Term("review-at-head", review.holds, review.reason))
-
     if head_worktree is not None:
         terms.append(_descent_term(head_worktree, head, place.base, git_at))
     else:
         if place.worktree.is_dir():
             terms.append(_descent_term(place.worktree, head, place.base, git_at))
 
-    if policy.gate == "required" and policy.mode not in ("none", ""):
-        at_head = head_evidence.suite_at_head(index, phase_slug, head)
-        terms.append(Term("suite-at-head", at_head.holds, at_head.reason))
+    terms.extend(_check_terms(index, phase, config, head))
 
     try:
         blockers = phase_blockers(records, phase_slug)

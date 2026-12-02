@@ -140,10 +140,11 @@ def build_world(root: Path, *, wave_started: bool = False) -> Path:
 
 
 LAND_POLICY = (
-    '[verify.stages]\ntask = ["unit"]\nphase = ["unit"]\n\n[verify.unit]\n'
-    'runner = ["true", "{tests}", "{report}"]\n\n[suite]\nmode = "full"\ncommand = "true"\n'
-    'gate = "advisory"\n\n[land]\nadapter = "github-pr"\nmerge = "human"\n\n'
-    '[merge_evidence]\nadapter = "github-actions"\n'
+    "[verify.unit]\n"
+    'runner = ["true", "{tests}", "{report}"]\n\n[land]\nadapter = "github-pr"\nmerge = "human"\n\n'
+    '[merge_evidence]\nadapter = "github-actions"\n\n'
+    '[checks.review]\nkind = "review"\nplugin = "review"\ngate = "block"\n\n'
+    '[levels.phase]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["review"]\n'
 )
 PROOF_PACKET = "## Look\nl\n\n## Machine\nm\n\n## Attention\nnone\n\n## Diff\n1 file changed\n"
 

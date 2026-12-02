@@ -22,18 +22,33 @@ ARGS_REQUIRED = "the following arguments are required"
 EVIDENCE = json.dumps(
     {"subject": "a", "kind": "deliver", "result": "pass", "verdict": "pass", "evidence": "ran"}
 )
-START = ("suite", "start", "--phase", "p1")
-START_SKIPPED = ("exit", "4", *START)
-SUITE_RUN = ("--phase", "p1", "--allow-dirty")
-SUITE_CONFIG = (
+BASE_CONFIG = (
     "orchestra.toml",
-    '[verify.stages]\ntask = ["unit"]\nphase = ["unit"]\n\n[verify.unit]\n'
-    'runner = ["true", "{tests}", "{report}"]\n\n[suite]\nmode = "full"\n'
-    'command = "true"\ngate = "advisory"\n',
+    '[verify.unit]\nrunner = ["true", "{tests}", "{report}"]\n',
 )
-SUITE_FINISHED = (
-    ("suite", "start", *SUITE_RUN),
-    ("retry", "suite", "collect", *SUITE_RUN),
+LEVELS_CONFIG = (
+    "orchestra.toml",
+    BASE_CONFIG[1]
+    + '\n[checks.ok]\nkind = "static"\ncommand = "true"\ngate = "block"\n\n'
+    + '[checks.review]\nkind = "review"\nplugin = "review"\ngate = "advise"\n\n'
+    + '[levels.phase]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["ok", "review"]\n',
+)
+LEVELS_REVISION = ("--revision", "rev1")
+LEVELS_RUN_DIR = ".suite/levels/finished"
+LEVELS_REQUEST = (
+    f"{LEVELS_RUN_DIR}/request.json",
+    '{"run_id": "finished", "root": ".", "trigger": "phase-verify", "revision": "rev1"}',
+)
+LEVELS_RESULT = (
+    f"{LEVELS_RUN_DIR}/result.json",
+    '{"run_id": "finished", "reason": "completed", "duration_s": 0.1, "levels": [], '
+    '"results": [{"check_id": "ok", "status": "pass", "gate": "block", "levels": ["phase"], '
+    '"exit_code": 0, "duration_s": 0.1, "timed_out": false}]}',
+)
+LEVELS_REVIEW_INPUT = (
+    "review-output.txt",
+    "verdict: PASS\nfindings: []\nintegration:\n  interfaces: levels cli\n"
+    "  assumptions: none\n  invariants: parent writes records\n  conflicts:\n",
 )
 FAKE_GH = (
     "bin/gh",
@@ -153,96 +168,6 @@ def canon(
 
 
 CONDUCTOR_SUITE_GATE = [
-    orchestra("suite_policy_success", "shared", 0, "suite", "policy", out=()),
-    orchestra("suite_policy_no_config", "bare", 2, "suite", "policy", err=NO_CONFIG),
-    orchestra("suite_start_skipped", "fresh", 4, *START, out=()),
-    orchestra("suite_start_no_config", "bare", 2, *START, err=NO_CONFIG),
-    orchestra(
-        "suite_poll_success",
-        "fresh",
-        4,
-        "suite",
-        "poll",
-        "--phase",
-        "p1",
-        before=(START_SKIPPED,),
-        out=(),
-    ),
-    orchestra(
-        "suite_poll_no_run", "fresh", 2, "suite", "poll", "--phase", "p1", err="no suite run found"
-    ),
-    orchestra("suite_poll_missing_phase", "shared", 2, "suite", "poll", err=ARGS_REQUIRED),
-    orchestra(
-        "suite_collect_success",
-        "fresh",
-        4,
-        "suite",
-        "collect",
-        "--phase",
-        "p1",
-        before=(START_SKIPPED,),
-        out=(),
-    ),
-    orchestra(
-        "suite_collect_no_run",
-        "bare",
-        2,
-        "suite",
-        "collect",
-        "--phase",
-        "p1",
-        err="no suite run found",
-    ),
-    orchestra(
-        "suite_cancel_success",
-        "fresh",
-        0,
-        "suite",
-        "cancel",
-        "--phase",
-        "p1",
-        "--run-id",
-        "x",
-        before=(START_SKIPPED,),
-        out=(),
-    ),
-    orchestra(
-        "suite_cancel_no_run",
-        "bare",
-        2,
-        "suite",
-        "cancel",
-        "--phase",
-        "p1",
-        "--run-id",
-        "x",
-        err="no suite run found",
-    ),
-    orchestra(
-        "suite_record_skipped",
-        "fresh",
-        4,
-        "suite",
-        "record",
-        "--phase",
-        "p1",
-        "--effort",
-        "alpha",
-        before=(START_SKIPPED,),
-        err="suite skipped",
-    ),
-    orchestra(
-        "suite_record_no_run",
-        "bare",
-        2,
-        "suite",
-        "record",
-        "--phase",
-        "p1",
-        "--effort",
-        "alpha",
-        err="no suite run found",
-    ),
     orchestra("gate_refusal", "shared", 1, "gate", "p1", out="p1: missing verification-task-done"),
     orchestra("gate_unknown_phase", "shared", 2, "gate", "nope", err="phase 'nope' not found"),
     orchestra("gate_no_store", "bare", 2, "gate", "p1", err=NO_STORE),
@@ -290,7 +215,6 @@ CONDUCTOR_SUITE_GATE = [
         files=(
             (
                 "orchestra.toml",
-                '[verify.stages]\ntask = ["unit"]\nphase = ["unit"]\nmilestone = ["unit"]\n\n'
                 '[verify.unit]\nrunner = ["true", "{tests}", "{report}"]\n',
             ),
         ),
@@ -915,7 +839,6 @@ TUNER_CANON_STAGE = [
         "assertion-red",
         err="Expecting value",
     ),
-    orchestra("verify_plugins_missing_args", "shared", 2, "verify", "plugins", err=ARGS_REQUIRED),
     orchestra(
         "check_unknown_acceptance",
         "shared",
@@ -1277,7 +1200,7 @@ COMMAND_WRITES_SUCCESS = [
         "HEAD",
         "X",
         files=(
-            SUITE_CONFIG,
+            BASE_CONFIG,
             (".tuner/manifest.json", '{"claims": []}'),
             (".tuner/allowed_signers", ""),
         ),
@@ -1288,27 +1211,93 @@ COMMAND_WRITES_SUCCESS = [
         out='{"result":"fail"',
     ),
     orchestra(
-        "suite_start_success",
+        "levels_run_success",
         "fresh",
         0,
-        "suite",
-        "start",
-        *SUITE_RUN,
-        files=(SUITE_CONFIG,),
-        out=(),
+        "levels",
+        "run",
+        "--trigger",
+        "phase-verify",
+        *LEVELS_REVISION,
+        files=(LEVELS_CONFIG,),
+        out=("ok", "trigger", "results", "levels", "warnings"),
     ),
     orchestra(
-        "suite_record_success",
+        "levels_start_success",
         "fresh",
         0,
-        "suite",
-        "record",
-        *SUITE_RUN,
+        "levels",
+        "start",
+        "--trigger",
+        "phase-verify",
+        *LEVELS_REVISION,
+        files=(LEVELS_CONFIG,),
+        out=("ok", "op", "run_id", "trigger", "warnings"),
+    ),
+    orchestra(
+        "levels_poll_success",
+        "fresh",
+        0,
+        "levels",
+        "poll",
+        "--run-id",
+        "finished",
+        files=(LEVELS_REQUEST, LEVELS_RESULT),
+        out=("run_id", "state", "reason", "duration_s", "results", "levels"),
+    ),
+    orchestra(
+        "levels_cancel_success",
+        "fresh",
+        0,
+        "levels",
+        "cancel",
+        "--run-id",
+        "finished",
+        files=(LEVELS_REQUEST, LEVELS_RESULT),
+        out=("ok", "op", "run_id", "state"),
+    ),
+    orchestra(
+        "levels_collect_success",
+        "fresh",
+        0,
+        "levels",
+        "collect",
+        "--run-id",
+        "finished",
+        "--phase",
+        "p1",
         "--effort",
         "alpha",
-        files=(SUITE_CONFIG,),
-        before=SUITE_FINISHED,
+        files=(LEVELS_CONFIG, LEVELS_REQUEST, LEVELS_RESULT),
+        out=("ok", "op", "run_id", "results", "levels", "awaiting_input", "records"),
+    ),
+    orchestra(
+        "levels_record_success",
+        "fresh",
+        0,
+        "levels",
+        "record",
+        "--check",
+        "review",
+        "--input",
+        "review-output.txt",
+        "--trigger",
+        "phase-verify",
+        "--phase",
+        "p1",
+        "--effort",
+        "alpha",
+        *LEVELS_REVISION,
+        files=(LEVELS_CONFIG, LEVELS_REVIEW_INPUT),
         out=("ok", "op", "record"),
+    ),
+    orchestra(
+        "levels_parity_problems",
+        "shared",
+        1,
+        "levels",
+        "parity",
+        out=("ok", "problems", "warnings"),
     ),
     orchestra(
         "check_success",
@@ -1454,7 +1443,7 @@ COMMAND_WRITES_SUCCESS = [
         "HEAD",
         "--head",
         "HEAD",
-        files=(SUITE_CONFIG, (".tuner/manifest.json", '{"claims": []}')),
+        files=(BASE_CONFIG, (".tuner/manifest.json", '{"claims": []}')),
         before=(
             ("git", "-C", "{root}", "add", "orchestra.toml", ".tuner"),
             ("git", "-C", "{root}", "commit", "-qm", "manifest"),

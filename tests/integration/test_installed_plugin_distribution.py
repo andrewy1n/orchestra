@@ -29,6 +29,24 @@ def _json_output(result: subprocess.CompletedProcess[str]) -> object:
     return json.loads(result.stdout)
 
 
+_RUN_CHECK_PLUGIN = """
+import json, sys
+from pathlib import Path
+from orchestra.canon.extensions import resolve_plugin
+from orchestra.canon.project_config import load_project_config_at_revision
+from orchestra.tuner.plugins.api import PluginContext
+
+root, revision = Path(sys.argv[1]), sys.argv[2]
+config = load_project_config_at_revision(root, revision)
+plugin = resolve_plugin("tuner.verify", "example-checks").load()()
+plugin.validate_config(config)
+result = plugin.run(
+    config, PluginContext(root=root, stage="phase", revision=revision, reviewer_output="unused")
+)
+print(json.dumps([{"plugin_id": "example-checks", "result": result.verdict}]))
+"""
+
+
 def test_installed_example_plugins_run_through_public_interfaces(tmp_path: Path) -> None:
     target = tmp_path / "site"
     source = tmp_path / "plugin-source"
@@ -75,37 +93,19 @@ def test_installed_example_plugins_run_through_public_interfaces(tmp_path: Path)
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "config", "user.email", "plugin-test@example.com")
     _git(repo, "config", "user.name", "plugin test")
-    key = tmp_path / "plugin-key"
-    subprocess.run(
-        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    public_key = subprocess.run(
-        ["ssh-keygen", "-y", "-f", str(key)], capture_output=True, text=True, check=True
-    ).stdout.strip()
-    signer = f'orchestra-test namespaces="orchestra-plugin-evidence" {" ".join(public_key.split()[:2])}\n'
-    (repo / ".tuner").mkdir()
-    (repo / ".tuner" / "allowed_signers").write_text(signer, encoding="utf-8")
     (repo / "orchestra.toml").write_text(
-        '[verify.stages]\nphase = ["example-checks"]\n'
         '[verify.unit]\nrunner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]\n'
         "[verify.example-checks]\nenabled = true\n"
+        '[checks.example]\nkind = "dynamic"\nplugin = "example-checks"\n'
         '[land]\nadapter = "example-land"\nmerge = "human"\n',
         encoding="utf-8",
     )
-    _git(repo, "add", "orchestra.toml", ".tuner/allowed_signers")
+    _git(repo, "add", "orchestra.toml")
     _git(repo, "commit", "-qm", "plugin test project")
     revision = _git(repo, "rev-parse", "HEAD")
 
     verification = _run(
-        [
-            sys.executable,
-            "-c",
-            "from orchestra.cli import main; raise SystemExit(main(['verify', 'plugins', '--cwd', "
-            f"{str(repo)!r}, '--stage', 'phase', '--key', {str(key)!r}]))",
-        ],
+        [sys.executable, "-c", _RUN_CHECK_PLUGIN, str(repo), revision],
         cwd=repo,
         env=env,
     )

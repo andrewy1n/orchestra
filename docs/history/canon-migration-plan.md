@@ -195,7 +195,7 @@ The parent merges `phase/canon-migrate` into canon's `phase/canon` first.
    `.claude-plugin/plugin.json` and from the marketplace file.
 8. Add `.artifacts/views/` to `.gitignore`.
 
-Done when: the full orchestra suite passes against canon `phase/canon`
+Done when: the full orchestra test run passes against canon `phase/canon`
 (`CANON_ROOT=~/adaptive-artifacts/.worktrees/canon`).
 
 **W2b: orchestra skills and docs.** Worktree `orchestra/.worktrees/canon-skills`.

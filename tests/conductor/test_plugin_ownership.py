@@ -12,11 +12,8 @@ from orchestra.tuner.plugins.technique import TechniqueResult, validate_techniqu
 
 
 def test_plugin_apis_are_owned_by_their_packages() -> None:
-    assert tuner_plugins.dispatch_plugins.__module__ == "orchestra.tuner.plugins.api"
-    assert (
-        tuner_evidence.dispatch_signed_plugins.__module__
-        == "orchestra.tuner.plugins.plugin_evidence"
-    )
+    assert tuner_plugins.UnitPlugin.__module__ == "orchestra.tuner.plugins.api"
+    assert tuner_evidence.sign_plugin_result.__module__ == "orchestra.tuner.plugins.plugin_evidence"
     assert (
         tuner_evidence.verify_plugin_evidence.__module__
         == "orchestra.tuner.plugins.plugin_evidence"

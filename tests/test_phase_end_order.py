@@ -9,23 +9,23 @@ PHASE_END = phase_end_text()
 EXECUTE = (ROOT / "skills/verify/SKILL.md").read_text(encoding="utf-8")
 
 
-def test_order_line_runs_suite_before_reviewer() -> None:
+def test_order_line_runs_phase_checks_before_reviewer() -> None:
     flat = " ".join(PHASE_END.split())
-    assert flat.index("→ analyze → suite") < flat.index("→ reviewer")
+    assert flat.index("→ analyze → phase checks") < flat.index("→ reviewer")
 
 
-def test_order_suite_section_precedes_reviewer_section() -> None:
-    assert PHASE_END.index("\n## Suite\n") < PHASE_END.index("\n## Reviewer\n")
+def test_order_phase_checks_section_precedes_reviewer_section() -> None:
+    assert PHASE_END.index("\n## Phase checks\n") < PHASE_END.index("\n## Reviewer\n")
 
 
-def test_order_verify_steps_lists_suite_before_reviewer() -> None:
+def test_order_verify_steps_lists_phase_checks_before_reviewer() -> None:
     flat = " ".join(EXECUTE.split())
-    assert flat.index("orchestra analyze") < flat.index("orchestra suite policy")
-    assert flat.index("orchestra suite policy") < flat.index("phase reviewer")
+    assert flat.index("orchestra analyze") < flat.index("orchestra levels start")
+    assert flat.index("orchestra levels start") < flat.index("phase reviewer")
     assert flat.index("phase reviewer") < flat.index("integration report")
 
 
-def test_order_failing_required_suite_creates_fix_tasks_before_reviewer() -> None:
+def test_order_failing_blocking_check_creates_fix_tasks_before_reviewer() -> None:
     flat = " ".join(PHASE_END.split())
     assert "Create the fix work-items before the reviewer starts" in flat
 

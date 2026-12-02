@@ -16,5 +16,3 @@ orchestra.conductor.tasks.wave scope
 orchestra.conductor.verification.check evidence_kind
 orchestra.conductor.verification.check verify_command
 orchestra.conductor.verification.evidence.acceptance_amendment verify_command
-orchestra.conductor.verification.suite.suite diff_sha256
-orchestra.conductor.verification.suite.suite failing_node_ids

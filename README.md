@@ -20,7 +20,7 @@ See [Architecture](ARCHITECTURE.md) for the module map and phase walkthrough, an
 | `orchestra.canon` | — | Record store and the `canon` CLI |
 | `orchestra.composer` | `composer` | Product areas, ideas, and placements |
 | `orchestra.score` | `score` | Work planning record types |
-| `orchestra.conductor` | `conductor` | Dispatch: check, close-batch, suite, reviewer |
+| `orchestra.conductor` | `conductor` | Dispatch: check, close-batch, levels, reviewer |
 | `orchestra.tuner` | `tuner` | Evidence: verdict, claims, audit, binding (`orchestra verify`) |
 | `orchestra.stage` | — | Session hooks and the install bridge |
 | `orchestra.tools` | — | `CliTool` and Git client |
@@ -336,8 +336,8 @@ present and the phase gate holds, commit the phase branch from the
 phase worktree. Then run `orchestra land --phase <phase-slug>`. Land
 runs `orchestra gate` first and runs the land adapter only when the
 gate holds. The Landing section names branch, worktree, base and repo
-only. `orchestra.toml` `[land]` and `[suite]` configure the adapter and
-the suite. Merge stays human. On a non-zero exit, stop and ask.
+only. `orchestra.toml` `[land]` configures the adapter and `[checks]` and
+`[levels]` configure the checks. Merge stays human. On a non-zero exit, stop and ask.
 Incidental work has no Landing section. A phase body that omits
 Landing is not ready for plan review.
 
@@ -461,7 +461,7 @@ subcommands and shells to `canon` for store reads/writes:
 | `sessions` | Summarize Claude Code session transcripts. |
 | `analyze` | Check a phase's specification, work-items, and acceptances for consistency; exits 1 on errors. |
 | `review-brief` | Build the phase-end reviewer brief from records and a diff. |
-| `suite` | Read, run, collect, and record the configured phase suite. |
+| `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, and check CI parity. |
 | `gate` | Check every phase-end term, against `--cwd`'s HEAD when given; exit 1 and name each missing term. |
 | `land` | Run the phase gate, then publish the phase branch, open a PR that says what it is for and carries the proof packet, and wait for GitHub checks. |
 | `store` | Resolve the bound store and run `canon` through it. |
@@ -469,7 +469,7 @@ subcommands and shells to `canon` for store reads/writes:
 `orchestra land --phase <phase> --cwd <phase-worktree>` runs
 `orchestra gate <phase>` first. When the gate fails, it prints each
 missing term, exits 5, and pushes nothing. It checks the HEAD of
-`--cwd` and reads the suite policy from that worktree's
+`--cwd` and reads the check catalog from that worktree's
 `orchestra.toml`. Exit codes: 0 landed (adapter success), 1 the adapter
 did not succeed (a PR may exist), 2 usage error, unknown phase or
 config error, 5 the gate failed and nothing was pushed. It requires a
@@ -559,7 +559,7 @@ not fall through to the other store. This repository pins local in
 `.canon/store-binding.json`.
 
 `orchestra` phase-end verbs (`check`, `analyze`, `review-brief`, `gate`,
-`land`, `suite`) take `--store` to name a store repo root. They resolve
+`land`, `levels`) take `--store` to name a store repo root. They resolve
 the root from `--store`, then `$ORCHESTRA_STORE`, then the cwd. An
 explicit `--store` or `$ORCHESTRA_STORE` beats `$CANON_STORE`: the verb
 opens the store that root's binding names. It does not change the
@@ -639,9 +639,7 @@ uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tes
 Run the full suite at phase end or when changing shared config, store code, or
 CLI entry points. Each tree has its own `conftest.py`. CI runs the three
 groups as parallel jobs on PRs, pushes to `main` and `phase/**`, and manually
-triggered runs. A local suite in `smoke` or `full` mode requires a non-empty command.
-A skipped local start returns status 4.
-
+triggered runs. 
 The `test-orchestra` CI log reports total pytest time and lists test calls,
 fixture setups, and teardowns that take at least one second. Run the third
 command after building the dashboard frontend to reproduce that report.
@@ -649,33 +647,33 @@ command after building the dashboard frontend to reproduce that report.
 For a before-and-after comparison, use the same test selection, Python version,
 and worker count on the same machine.
 
-The three Python test groups above make up the **phase-level suite**
-configured in the root `orchestra.toml` under `[suite]`.
-Per-task `verify_command` values stay narrowly scoped (specific files
-and `-k` filters). Do not put this whole-suite command on a work-item
-acceptance. After closing verification and the phase-end reviewer
-pass, `execute` honors the configured suite policy — agents must
-not waive it; a human changes `[suite]` in `orchestra.toml` instead.
+The three Python test groups above are the `test-canon`, `test-tuner`, and
+`test-orchestra` checks in `[checks]` of the root `orchestra.toml`. The
+`phase` level binds them to the `phase-verify` trigger. Per-task
+`verify_command` values stay narrowly scoped (specific files and `-k`
+filters). Do not put this whole-suite command on a work-item acceptance.
+After closing verification, `execute` runs the checks bound to
+`phase-verify` — agents must not waive them; a human changes `[checks]` and
+`[levels]` in `orchestra.toml` instead.
 
-`[suite]` fields:
+`[checks.<id>]` fields:
 
 | Field | Values | Behavior |
 |---|---|---|
-| `mode` | `none`, `smoke`, `full`, `external` | `none` skips; `smoke`/`full` run the configured `command` in a detached worker in the phase worktree; `external` does not run locally |
-| `gate` | `required`, `advisory`, `deferred` | `required` blocks Landing merge on missing/failing suite@head; `advisory` records the check-run (and a finding on fail) without blocking; `deferred` is a Landing human stop with no local run |
+| `kind` | `static`, `dynamic`, `review`, `human` | What the check proves |
+| `command` or `plugin` | string | Exactly one. A command runs in a shell. A plugin names an installed `tuner.verify` plugin |
+| `cwd` | path | Directory the command runs in, relative to the repo root |
+| `timeout` | seconds | Default 1800 |
+| `gate` | `block`, `advise` | Overrides the level gate |
 
-The `[suite]` section lives in the required root `orchestra.toml`; a
-missing section defaults to `mode=none` (skip). When a suite is configured
-(`mode` not `none` and `command` set) and `gate` is omitted, gate defaults
-to `required`. This repo's `orchestra.toml` sets `mode=full` and
-`gate=advisory` with the three commands chained with `&&`. The suite check-run
-uses `subject` `<phase>-suite` (`evidence_kind: integration`) at the
-phase head SHA.
+`[levels.<name>]` fields: `trigger`, `budget` in seconds, `checks`, and an
+optional `gate` (default `block`). Every check fails closed: a config error,
+a missing plugin, a crashed runner, or a timeout never passes.
+Loading fails with an error that names `[checks]` and `[levels]` when
+the retired stage, suite, or land-check sections are present.
 
-`orchestra suite start` returns a `run_id`. Pass `--run-id` to poll, collect,
-record, or cancel a specific run. Add `--timeout <seconds>` to stop a run after
-the deadline. The `--session` option remains a suite job label. Legacy
-`.suite/<label>.log` and `.suite/<label>.exit` files do not prove completion.
+`orchestra levels start` returns a `run_id`. Pass `--run-id` to poll,
+collect, or cancel a specific run.
 
 Use temporary stores for tests. To exercise a Tuner technique against this
 checkout without recording evidence, point `CANON_STORE` at an empty temporary

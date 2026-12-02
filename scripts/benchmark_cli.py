@@ -29,10 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FORMAT = "orchestra-cli-benchmark/1"
 FIXTURE_VERSION = "planning-evidence/2"
 STAMP = "2026-01-01T00:00:00+00:00"
-PROJECT_CONFIG = """[verify.stages]
-phase = ["unit"]
-
-[verify.unit]
+PROJECT_CONFIG = """[verify.unit]
 runner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]
 
 [execute]

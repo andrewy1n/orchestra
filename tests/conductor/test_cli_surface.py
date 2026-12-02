@@ -1,6 +1,6 @@
-"""The CLI exposes the reviewer, suite, landing, and store surfaces.
+"""The CLI exposes the reviewer, levels, landing, and store surfaces.
 
-A skill must be able to run the phase-end reviewer, the configured suite, and
+A skill must be able to run the phase-end reviewer, the configured levels, and
 store-bound ``canon`` calls with ``orchestra`` alone. These tests
 pin the subcommands the skills name and smoke-call each one without touching a
 real store or tmux server.
@@ -9,10 +9,8 @@ real store or tmux server.
 from __future__ import annotations
 
 import json
-import shlex
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -24,7 +22,6 @@ from orchestra import cli
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import open_store
 from orchestra.canon.workspace import Workspace
-from orchestra.conductor.verification.suite import suite
 
 # Every runtime call a skill makes must be one of these named commands.
 HELP_PATHS = [
@@ -33,11 +30,11 @@ HELP_PATHS = [
     ["gate"],
     ["land"],
     ["review-brief"],
-    ["suite", "policy"],
-    ["suite", "start"],
-    ["suite", "poll"],
-    ["suite", "collect"],
-    ["suite", "record"],
+    ["levels", "run"],
+    ["levels", "start"],
+    ["levels", "poll"],
+    ["levels", "collect"],
+    ["levels", "record"],
     ["store", "path"],
     ["store", "run"],
     ["store", "ensure"],
@@ -54,25 +51,12 @@ def completed(args: tuple[str, ...], stdout: str = "", returncode: int = 0):
     return subprocess.CompletedProcess(list(args), returncode, stdout, "")
 
 
-def make_design(path: Path, suite_policy: dict | None = None) -> Path:
+def make_design(path: Path) -> Path:
     config = path / ".canon" / "config.json"
     config.parent.mkdir(parents=True, exist_ok=True)
-    settings: dict = {}
-    if suite_policy is not None:
-        settings["conductor"] = {"phase_gate": {"suite": suite_policy}}
-    config.write_text(json.dumps({"format": "canon/1", "schemas": {}, "settings": settings}))
-    suite_text = ""
-    if suite_policy is not None:
-        suite_text = (
-            "\n[suite]\n"
-            f"mode = {json.dumps(suite_policy.get('mode', 'none'))}\n"
-            f"command = {json.dumps(suite_policy.get('command', ''))}\n"
-            f"gate = {json.dumps(suite_policy.get('gate', 'required'))}\n"
-        )
+    config.write_text(json.dumps({"format": "canon/1", "schemas": {}, "settings": {}}))
     (path / "orchestra.toml").write_text(
-        '[verify.stages]\nphase = ["unit"]\n\n'
-        '[verify.unit]\nrunner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]\n'
-        f"{suite_text}",
+        '[verify.unit]\nrunner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]\n',
         encoding="utf-8",
     )
     return config
@@ -90,7 +74,7 @@ def test_top_level_help_names_the_runtime_surface(capsys):
         cli.main(["--help"])
     assert exit_info.value.code == 0
     text = capsys.readouterr().out
-    for name in ("analyze", "review-brief", "land", "suite", "store"):
+    for name in ("analyze", "review-brief", "land", "levels", "store"):
         assert name in text
 
 
@@ -236,226 +220,6 @@ def test_review_brief_refuses_partial_records_on_read_failure(tmp_path, monkeypa
     assert out == ""
     assert "score:acceptance" in err
     assert not destination.exists()
-
-
-def test_suite_policy_smoke(tmp_path, capsys):
-    make_design(
-        tmp_path,
-        {"mode": "smoke", "command": "pytest -q", "gate": "required"},
-    )
-    code, out, err = run(["suite", "policy", "--cwd", str(tmp_path)], capsys)
-    assert code == 0, err
-    policy = json.loads(out)
-    assert policy["mode"] == "smoke"
-    assert policy["gate"] == "required"
-    assert policy["run_locally"] is True
-    assert policy["blocks_merge"] is True
-
-
-def test_suite_start_smoke(tmp_path, monkeypatch, capsys):
-    work = tmp_path / "worktree"
-    work.mkdir()
-    make_design(work)
-    started = suite.SuiteStart(
-        session_name="orchestra-suite-p1",
-        worktree=work,
-        phase_slug="p1",
-        phase_head="abc1234",
-        log_path=work / ".suite" / "orchestra-suite-p1.log",
-        exit_path=work / ".suite" / "orchestra-suite-p1.exit",
-        started_monotonic=time.monotonic(),
-    )
-    monkeypatch.setattr(
-        "orchestra.conductor.verification.suite.suite.start_suite_background",
-        lambda **kwargs: started,
-    )
-    code, out, err = run(["suite", "start", "--cwd", str(work), "--phase", "p1"], capsys)
-    assert code == 0, err
-    handle = json.loads(out)
-    assert handle["state"] == "started"
-    assert handle["session_name"] == "orchestra-suite-p1"
-    assert handle["exit_path"].endswith("orchestra-suite-p1.exit")
-
-
-def _git_worktree() -> Path:
-    repo = make_git_repo()
-    (repo / ".gitignore").write_text(".suite/\n")
-    make_design(repo, {"mode": "full", "command": "true", "gate": "required"})
-    git(repo, "add", "-A")
-    git(repo, "commit", "-qm", "suite config")
-    return repo
-
-
-def test_suite_poll_running_then_finished(capsys):
-    repo = _git_worktree()
-    marker = repo / ".suite" / "release"
-    command = (
-        f"while [ ! -f {shlex.quote(str(marker))} ]; do sleep 0.02; done; printf '1 passed\\n'"
-    )
-    code, out, err = run(
-        [
-            "suite",
-            "start",
-            "--cwd",
-            str(repo),
-            "--phase",
-            "p1",
-            "--command",
-            command,
-            "--allow-dirty",
-        ],
-        capsys,
-    )
-    assert code == 0, err
-    run_id = json.loads(out)["run_id"]
-    poll_args = ["suite", "poll", "--cwd", str(repo), "--phase", "p1", "--run-id", run_id]
-    code, out, err = run([*poll_args, "--allow-dirty"], capsys)
-    assert code == 3
-    assert json.loads(out)["state"] == "running"
-
-    head = git(repo, "rev-parse", "HEAD").stdout.strip()
-    marker.touch()
-    deadline = time.monotonic() + 5
-    code, out, err = run([*poll_args, "--allow-dirty"], capsys)
-    while code == 3 and time.monotonic() < deadline:
-        time.sleep(0.02)
-        code, out, err = run([*poll_args, "--allow-dirty"], capsys)
-    assert code == 0, err
-    result = json.loads(out)
-    assert result["result"] == "pass"
-    assert result["revision"] == head
-    assert result["exit_code"] == 0
-
-
-def test_suite_collect_reports_failures(capsys):
-    repo = _git_worktree()
-    command = "printf 'FAILED tests/test_foo.py::test_bar - AssertionError\\n'; exit 1"
-    code, out, err = run(
-        [
-            "suite",
-            "start",
-            "--cwd",
-            str(repo),
-            "--phase",
-            "p1",
-            "--command",
-            command,
-            "--allow-dirty",
-        ],
-        capsys,
-    )
-    assert code == 0, err
-    run_id = json.loads(out)["run_id"]
-    poll_args = ["suite", "poll", "--cwd", str(repo), "--phase", "p1", "--run-id", run_id]
-    deadline = time.monotonic() + 5
-    code, out, err = run([*poll_args, "--allow-dirty"], capsys)
-    while code == 3 and time.monotonic() < deadline:
-        time.sleep(0.02)
-        code, out, err = run([*poll_args, "--allow-dirty"], capsys)
-    collect_args = [
-        "suite",
-        "collect",
-        "--cwd",
-        str(repo),
-        "--phase",
-        "p1",
-        "--run-id",
-        run_id,
-        "--allow-dirty",
-    ]
-    code, out, err = run(collect_args, capsys)
-    assert code == 1, err
-    result = json.loads(out)
-    assert result["result"] == "fail"
-    assert result["failing_node_ids"] == ["tests/test_foo.py::test_bar"]
-
-
-def test_suite_legacy_artifacts_are_diagnostic_only(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    repo = _git_worktree()
-    suite_dir = repo / ".suite"
-    suite_dir.mkdir()
-    (suite_dir / "orchestra-suite-p1.log").write_text("1 passed\n")
-    (suite_dir / "orchestra-suite-p1.exit").write_text("0\n")
-
-    code, out, err = run(
-        ["suite", "poll", "--cwd", str(repo), "--phase", "p1"],
-        capsys,
-    )
-
-    assert code == 2
-    assert not out
-    assert "legacy suite artifacts cannot prove a run" in err
-
-
-def test_suite_record_smoke(tmp_path, monkeypatch, capsys):
-    repo = _git_worktree()
-    code, out, err = run(
-        [
-            "suite",
-            "start",
-            "--cwd",
-            str(repo),
-            "--phase",
-            "p1",
-            "--command",
-            "printf '1 passed\\n'",
-            "--allow-dirty",
-        ],
-        capsys,
-    )
-    assert code == 0, err
-    run_id = json.loads(out)["run_id"]
-    (tmp_path / ".canon").mkdir()
-    (tmp_path / ".canon" / "config.json").write_text(
-        '{"format":"canon/1","schemas":{},"settings":{}}'
-    )
-    poll_args = ["suite", "poll", "--cwd", str(repo), "--phase", "p1", "--run-id", run_id]
-    deadline = time.monotonic() + 5
-    code, out, err = run([*poll_args, "--allow-dirty"], capsys)
-    while code == 3 and time.monotonic() < deadline:
-        time.sleep(0.02)
-        code, out, err = run([*poll_args, "--allow-dirty"], capsys)
-    assert code == 0, err
-    recorded: list[dict] = []
-
-    class _Project:
-        project_root = repo
-
-        def create(self, **kwargs):
-            recorded.append({"root": str(repo), **kwargs})
-            return {"id": "rec-suite", "subject": kwargs.get("subject")}
-
-    monkeypatch.setattr(Workspace, "open", lambda self: _Project())
-    code, out, err = run(
-        [
-            "suite",
-            "record",
-            "--cwd",
-            str(repo),
-            "--phase",
-            "p1",
-            "--run-id",
-            run_id,
-            "--effort",
-            "packaging",
-            "--store",
-            str(tmp_path),
-            "--allow-dirty",
-        ],
-        capsys,
-    )
-    assert code == 0, err
-    assert json.loads(out)["record"]["id"] == "rec-suite"
-    assert len(recorded) == 1
-    created = recorded[0]
-    assert created["record_type"] == "tuner:check-run"
-    assert created["subject"] == "p1-suite"
-    assert created["payload"]["result"] == "pass"
-    assert created["payload"]["effort"] == "packaging"
-    assert created["payload"]["evidence_kind"] == "integration"
-    assert "1 passed" in created["body"]
 
 
 def _store_repo(tmp_path: Path) -> Path:

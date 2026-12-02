@@ -117,10 +117,15 @@ def build_in_store(
         stored[(record["record_type"], record["id"])] = swapped  # pyright: ignore[reportArgumentType]
     swapped_request = _swap_json(request, names, True)
     assert isinstance(swapped_request, dict)
-    try:
-        ops = build_batch(swapped_request, project_holding(list(stored.values())), cwd=cwd)
-    except (CloseRefused, CloseRequestError) as exc:
-        raise type(exc)(_swap(str(exc), names, False)) from exc
+    with tempfile.TemporaryDirectory() as empty:
+        try:
+            ops = build_batch(
+                swapped_request,
+                project_holding(list(stored.values())),
+                cwd=cwd if cwd is not None else Path(empty),
+            )
+        except (CloseRefused, CloseRequestError) as exc:
+            raise type(exc)(_swap(str(exc), names, False)) from exc
     restored = _swap_json(ops, names, False)
     assert isinstance(restored, list)
     return [JsonObject(op) for op in restored]
@@ -138,10 +143,7 @@ def commit_claim_manifest(repo: Path, claim_ids: tuple[str, ...]) -> None:
         }
         for claim_id in claim_ids
     ]
-    toml = (
-        '[verify.stages]\nphase = ["unit"]\n\n'
-        f"[verify.unit]\nrunner = {json.dumps(DEFAULT_RUNNER)}\n"
-    )
+    toml = f"[verify.unit]\nrunner = {json.dumps(DEFAULT_RUNNER)}\n"
     (repo / "orchestra.toml").write_text(toml, encoding="utf-8")
     (repo / ".tuner").mkdir(exist_ok=True)
     (repo / ".tuner" / "manifest.json").write_text(

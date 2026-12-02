@@ -62,7 +62,7 @@ means and what should be revisited, such as the implementation or specification.
 ## When work is done
 
 A work-item can be **done** while the phase is still open. Phase verification
-checks the combined work and gathers the configured evidence, such as suite
+checks the combined work and gathers the configured evidence, such as test
 results and a review. The **phase gate** checks whether landing can proceed. GitHub
 landing publishes the phase commit and opens or updates its PR. By default, it
 also waits for checks on that commit. A configured merge-evidence adapter evaluates

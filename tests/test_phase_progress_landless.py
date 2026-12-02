@@ -60,7 +60,7 @@ def _verified(body: str = BODY) -> PhaseFacts:
         tasks=(TaskFact("t1", "done", ExecutionVerdict("pass", "pass")),),
         acceptances=(AcceptanceHold("a1", True, True),),
         integration="not-required",
-        verify=VerifyFacts("", True, (), True),
+        verify=VerifyFacts(True, (), True),
         landing=None,
         branch=None,
         gates=(),
@@ -89,7 +89,7 @@ def test_landless_phase_ignores_branch_state() -> None:
 
 
 def test_landless_phase_before_verify_completes_keeps_verify_current() -> None:
-    facts = replace(_verified(), verify=VerifyFacts("", False, (), True))
+    facts = replace(_verified(), verify=VerifyFacts(False, (), True))
 
     progress = assess(facts)
 
@@ -116,7 +116,7 @@ def test_phase_facts_carry_whether_the_body_has_a_landing_section(
     model = current_phase_model("p1", records)
     assert model is not None
     monkeypatch.setattr(
-        phase_progress, "verify_facts", lambda *_args, **_kwargs: VerifyFacts("", True, (), True)
+        phase_progress, "verify_facts", lambda *_args, **_kwargs: VerifyFacts(True, (), True)
     )
 
     facts = phase_progress.phase_facts(project, records, model)
@@ -136,7 +136,7 @@ def test_workflow_treats_the_land_step_of_a_landless_phase_as_complete(
     _execution_report(project, "p1", "pass")
     _passing_acceptance(project, "p1")
     monkeypatch.setattr(
-        phase_progress, "verify_facts", lambda *_args, **_kwargs: VerifyFacts("", True, (), True)
+        phase_progress, "verify_facts", lambda *_args, **_kwargs: VerifyFacts(True, (), True)
     )
 
     actions = _actions(project, "p1", "single-step", "land")

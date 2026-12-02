@@ -60,13 +60,6 @@ def test_verify_stage_is_analyze_while_an_acceptance_has_no_check_run(
     assert _stage(phase, "verify") == "analyze"
 
 
-def test_verify_stage_is_suite_when_a_required_suite_has_not_passed(store: Path, cli: Cli) -> None:
-    phase = seed(store, cli, review=False)
-    phase.set_suite_policy("required")
-
-    assert _stage(phase, "verify") == "suite"
-
-
 def test_verify_stage_is_reviewer_without_a_passing_review(store: Path, cli: Cli) -> None:
     phase = seed(store, cli, review=False)
 

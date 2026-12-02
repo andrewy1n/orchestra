@@ -17,7 +17,6 @@ PHASE = "analysis-executor"
 def _repo(tmp_path: Path, budget: int) -> tuple[Project, Path]:
     project = make_project(tmp_path)
     (tmp_path / "orchestra.toml").write_text(
-        '[verify.stages]\ntask = ["unit"]\nphase = ["unit"]\n\n'
         '[verify.unit]\nrunner = ["python3", "-m", "pytest", "{tests}", '
         '"--junitxml={report}"]\n\n'
         f"[execute]\nsmall_wave_budget_minutes = {budget}\n",

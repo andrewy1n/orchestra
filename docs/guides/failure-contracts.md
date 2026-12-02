@@ -72,3 +72,14 @@ When the store write fails, the recorder prints `observation record skipped` wit
 The record list read first asks for the declared record types.
 When the schema snapshots are unreadable, the answer is unknown and the list read still runs.
 That read then raises its own store error.
+
+## Level runner records a crashed check as a failure
+
+A check whose runner raises an error is recorded with result fail and no exit code.
+A check that runs past its timeout is recorded with result fail, `timed_out`, and exit code 124.
+A blocking check in either state stops the transition. A crashed runner never counts as a pass.
+
+## Level worker records a crashed run
+
+A detached worker that raises an error appends the error to `worker.log` and leaves the run reason as crashed.
+`orchestra levels collect` exits 2 and writes no check-runs for a crashed run, so the gate sees the checks as missing.
