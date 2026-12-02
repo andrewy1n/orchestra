@@ -7,10 +7,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from orchestra.canon.project_config import load_project_config
+from orchestra.canon.errors import StoreError
+from orchestra.canon.project_config import CheckSpec, load_project_config
+from orchestra.canon.types import Record
 from orchestra.tools import Git, RunTimeout, run_subprocess
+from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks
+from orchestra.tuner.evidence.digests import execution_digest, scope_digest
 from orchestra.tuner.evidence.levels import TIMEOUT_EXIT_CODE
+from orchestra.tuner.evidence.reuse import find_reusable
 
 PASS = "pass"
 FAIL = "fail"
@@ -47,6 +52,18 @@ class CheckOutcome:
     duration_s: float
     timed_out: bool = False
     reason: str = ""
+    execution_digest: str | None = None
+    scope_digest: str | None = None
+    reused_from: str | None = None
+
+
+class ReuseLookupError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class Reuse:
+    lookup: Callable[[str], Sequence[Record]]
 
 
 @dataclass(frozen=True)
@@ -86,6 +103,8 @@ def run_check(
     env: Mapping[str, str],
     runner: Runner,
     paths: Callable[[], Sequence[str] | Unavailable] | None = None,
+    reuse: Reuse | None = None,
+    revision: str = "",
 ) -> CheckOutcome:
     check = selected.check
 
@@ -95,6 +114,8 @@ def run_check(
         started: float,
         timed_out: bool = False,
         reason: str = "",
+        digests: tuple[str, str] | None = None,
+        reused_from: str | None = None,
     ):
         return CheckOutcome(
             check_id=check.id,
@@ -105,6 +126,9 @@ def run_check(
             duration_s=time.monotonic() - started,
             timed_out=timed_out,
             reason=reason,
+            execution_digest=digests[0] if digests else None,
+            scope_digest=digests[1] if digests else None,
+            reused_from=reused_from,
         )
 
     started = time.monotonic()
@@ -123,14 +147,41 @@ def run_check(
             scope = ", ".join(check.scope)
             return outcome(SKIP, None, started, reason=f"no changed path in scope: {scope}")
         command = expand_files(command, in_scope)
+    digests: tuple[str, str] | None = None
+    if reuse is not None and paths is None:
+        found = _find_reuse(root, check, revision, reuse)
+        digests, original = found
+        if original is not None:
+            return outcome(PASS, 0, started, digests=digests, reused_from=original)
     cwd = root / check.cwd if check.cwd else root
     try:
         result = runner(command, cwd=cwd, env=env, timeout=check.timeout)
     except RunTimeout:
-        return outcome(TIMEOUT, TIMEOUT_EXIT_CODE, started, timed_out=True)
+        return outcome(TIMEOUT, TIMEOUT_EXIT_CODE, started, timed_out=True, digests=digests)
     except Exception:
-        return outcome(FAIL, None, started)
-    return outcome(PASS if result.returncode == 0 else FAIL, result.returncode, started)
+        return outcome(FAIL, None, started, digests=digests)
+    return outcome(
+        PASS if result.returncode == 0 else FAIL, result.returncode, started, digests=digests
+    )
+
+
+def _find_reuse(
+    root: Path, check: CheckSpec, revision: str, reuse: Reuse
+) -> tuple[tuple[str, str], str | None]:
+    try:
+        digests = (execution_digest(check), scope_digest(root, check.scope, revision))
+        if not check.deterministic:
+            return digests, None
+        records = reuse.lookup(check.id)
+    except (ToolError, StoreError, OSError, RuntimeError, ValueError) as error:
+        raise ReuseLookupError(f"reuse lookup failed for {check.id}: {error}") from error
+    signers_file = root / ".tuner" / "allowed_signers"
+    signers = signers_file.read_bytes() if signers_file.is_file() else b""
+    payloads = [record["payload"] for record in records]
+    hit = find_reusable(payloads, check, digests[0], digests[1], signers)
+    if hit is None:
+        return digests, None
+    return digests, next(r["id"] for r in records if r["payload"] is hit)
 
 
 def _collect(outcome: CheckOutcome, sink: Callable[[CheckOutcome], None] | None) -> CheckOutcome:
@@ -171,6 +222,7 @@ def run_trigger(
     changed_paths: Sequence[str] | None = None,
     base: str = "main",
     on_outcome: Callable[[CheckOutcome], None] | None = None,
+    reuse: Reuse | None = None,
 ) -> TriggerRun:
     config = load_project_config(root)
     env = dict(os.environ)
@@ -179,7 +231,7 @@ def run_trigger(
     run = runner if runner is not None else _shell
     source = _path_source(root, trigger, changed_paths, base)
     outcomes = tuple(
-        _collect(run_check(root, s, env, run, source), on_outcome)
+        _collect(run_check(root, s, env, run, source, reuse, revision), on_outcome)
         for s in select_checks(config, trigger)
     )
     timings: list[LevelTiming] = []

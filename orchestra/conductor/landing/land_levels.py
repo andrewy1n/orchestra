@@ -7,6 +7,8 @@ from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.landing.github_pr import DirtyTreeError, require_clean_tree
 from orchestra.conductor.verification.levels import CheckOutcome, TriggerRun, run_trigger
+from orchestra.conductor.verification.levels.runner import Reuse
+from orchestra.tuner.evidence.check_signing import sign_result, signing_key
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
 from orchestra.tuner.evidence.levels import CheckKind, CheckResult, build_check_run_payload
 
@@ -23,26 +25,36 @@ def run_land_levels(
         except DirtyTreeError as error:
             print(error, file=sys.stderr)
             return ("clean work tree",)
-    run = run_trigger(root, LAND_TRIGGER, head)
+    reuse = Reuse(
+        lambda check_id: [
+            r
+            for r in project.list(CHECK_RUN_TYPE)
+            if r["payload"].get("check") == check_id and r["subject"] == phase
+        ]
+    )
+    run = run_trigger(root, LAND_TRIGGER, head, reuse=reuse)
+    key = signing_key()
     kinds = {check_id: check.kind for check_id, check in config.checks.items()}
     for outcome in run.outcomes:
-        project.create(
-            record_type=CHECK_RUN_TYPE,
+        payload = build_check_run_payload(
             subject=phase,
-            payload=build_check_run_payload(
-                subject=phase,
-                check=outcome.check_id,
-                kind=_kind(kinds[outcome.check_id]),
-                trigger=LAND_TRIGGER,
-                levels=outcome.levels,
-                revision=head,
-                result=_result(outcome),
-                effort=effort,
-                exit_code=outcome.exit_code,
-                duration_s=outcome.duration_s,
-                timed_out=outcome.timed_out,
-            ),
+            check=outcome.check_id,
+            kind=_kind(kinds[outcome.check_id]),
+            trigger=LAND_TRIGGER,
+            levels=outcome.levels,
+            revision=head,
+            result=_result(outcome),
+            effort=effort,
+            exit_code=outcome.exit_code,
+            duration_s=outcome.duration_s,
+            timed_out=outcome.timed_out,
+            execution_digest=outcome.execution_digest,
+            scope_digest=outcome.scope_digest,
+            reused_from=outcome.reused_from,
         )
+        if key is not None and outcome.execution_digest and outcome.reused_from is None:
+            payload["signature"] = sign_result(payload, key)
+        project.create(record_type=CHECK_RUN_TYPE, subject=phase, payload=payload)
     _report(run)
     return tuple(o.check_id for o in run.outcomes if _is_blocking_failure(o))
 
