@@ -38,7 +38,6 @@ gate = "advisory"
 [land]
 adapter = "github-pr"
 merge = "human"
-checks = "ci-checks.toml"
 
 [checks.ruff-check]
 kind = "static"

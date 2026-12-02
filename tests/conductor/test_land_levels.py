@@ -157,3 +157,17 @@ def test_blocking_failure_still_writes_its_check_run(phase: Phase) -> None:
     runs = _check_runs(phase)
     assert runs["gate-lint"]["payload"]["result"] == "fail"
     assert runs["gate-lint"]["payload"]["exit_code"] == 3
+
+
+def test_dirty_tree_stops_land_before_any_check_runs(phase: Phase, tmp_path: Path) -> None:
+    marker = tmp_path / "ran"
+    _configure(phase, {"first": (f"touch {marker}", "block")})
+    (phase.repo / "uncommitted.txt").write_text("dirty\n", encoding="utf-8")
+    gh = FakeGh()
+
+    result = land_through(phase, gh)
+
+    assert result.result == "fail"
+    assert [check.name for check in result.checks] == ["clean work tree"]
+    assert not marker.exists()
+    assert gh.pushed == []

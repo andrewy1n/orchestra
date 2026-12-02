@@ -5,6 +5,7 @@ from pathlib import Path
 
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
+from orchestra.conductor.landing.github_pr import DirtyTreeError, require_clean_tree
 from orchestra.conductor.verification.levels import CheckOutcome, TriggerRun, run_trigger
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
 from orchestra.tuner.evidence.levels import CheckKind, CheckResult, build_check_run_payload
@@ -15,8 +16,15 @@ LAND_TRIGGER = "land"
 def run_land_levels(
     project: Project, root: Path, phase: str, head: str, effort: str
 ) -> tuple[str, ...]:
+    config = load_project_config(root)
+    if any(level.trigger == LAND_TRIGGER and level.checks for level in config.levels.values()):
+        try:
+            require_clean_tree(root)
+        except DirtyTreeError as error:
+            print(error, file=sys.stderr)
+            return ("clean work tree",)
     run = run_trigger(root, LAND_TRIGGER, head)
-    kinds = {check_id: check.kind for check_id, check in load_project_config(root).checks.items()}
+    kinds = {check_id: check.kind for check_id, check in config.checks.items()}
     for outcome in run.outcomes:
         project.create(
             record_type=CHECK_RUN_TYPE,
