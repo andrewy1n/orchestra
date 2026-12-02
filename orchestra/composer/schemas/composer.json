@@ -1,13 +1,24 @@
 {
   "namespace": "composer",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "types": {
     "area": {
-      "purpose": "A named, long-lived product area",
+      "purpose": "A part of the product that a user works with. The one exception is engineering: work on the repo that users do not see.",
       "lifecycle": "current",
       "fields": {
         "title": {
           "type": "string"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "retired"
+          ],
+          "optional": true
+        },
+        "replaced_by": {
+          "ref": "composer:area",
+          "optional": true
         }
       },
       "sections": [
