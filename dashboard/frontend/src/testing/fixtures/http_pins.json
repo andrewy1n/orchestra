@@ -22,12 +22,16 @@
 	"backlog": {
 		"body": {
 			"item": {
+				"area": "",
 				"body": "Park this idea.\n",
 				"effort": "alpha",
 				"id": "<composer:idea:park-me>",
+				"kind": "deliver",
+				"labels": [],
 				"phase": "p-one",
 				"record_type": "composer:idea",
 				"source": "chat",
+				"state": "open",
 				"status": "open",
 				"subject": "park-me",
 				"text": "Park this idea."
@@ -441,9 +445,13 @@
 					"area": "",
 					"backlog": [
 						{
+							"area": "",
 							"id": "<composer:idea:park-me>",
+							"kind": "deliver",
+							"labels": [],
 							"phase": "p-one",
 							"source": "chat",
+							"state": "open",
 							"status": "open",
 							"subject": "park-me",
 							"text": "Park this idea."
