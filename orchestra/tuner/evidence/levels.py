@@ -5,7 +5,7 @@ from typing import Literal
 from orchestra.canon.types import JsonObject
 
 CheckKind = Literal["static", "dynamic", "review", "human"]
-CheckResult = Literal["pass", "fail", "blocked", "insufficient"]
+CheckResult = Literal["pass", "fail", "blocked", "insufficient", "skip"]
 
 SIGNED_BY = "orchestra levels"
 TIMEOUT_EXIT_CODE = 124
@@ -31,7 +31,16 @@ def build_check_run_payload(
     exit_code: int | None = None,
     duration_s: float | None = None,
     timed_out: bool = False,
+    execution_digest: str | None = None,
+    scope_digest: str | None = None,
+    signature: str | None = None,
+    reused_from: str | None = None,
+    skip_reason: str | None = None,
 ) -> JsonObject:
+    if result == "skip" and not (skip_reason and skip_reason.strip()):
+        raise ValueError("a skip result requires a non-empty skip_reason")
+    if reused_from is not None and not reused_from.strip():
+        raise ValueError("reused_from must name the original record")
     evidence_kind, method = _KIND_MAP[kind]
     payload: JsonObject = {
         "criterion_id": f"{subject}-{check}",
@@ -52,4 +61,14 @@ def build_check_run_payload(
         payload["exit_code"] = exit_code
     if duration_s is not None:
         payload["duration_s"] = duration_s
+    optional = {
+        "execution_digest": execution_digest,
+        "scope_digest": scope_digest,
+        "signature": signature,
+        "reused_from": reused_from,
+        "skip_reason": skip_reason,
+    }
+    for name, value in optional.items():
+        if value is not None:
+            payload[name] = value
     return payload

@@ -17,7 +17,8 @@
             "pass",
             "fail",
             "blocked",
-            "insufficient"
+            "insufficient",
+            "skip"
           ]
         },
         "effort": {
@@ -110,6 +111,26 @@
         },
         "timed_out": {
           "type": "boolean",
+          "optional": true
+        },
+        "execution_digest": {
+          "type": "string",
+          "optional": true
+        },
+        "scope_digest": {
+          "type": "string",
+          "optional": true
+        },
+        "signature": {
+          "type": "string",
+          "optional": true
+        },
+        "reused_from": {
+          "type": "string",
+          "optional": true
+        },
+        "skip_reason": {
+          "type": "string",
           "optional": true
         }
       }
