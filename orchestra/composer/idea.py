@@ -41,11 +41,7 @@ def capture(
     if area and effort:
         raise IdeaError("use either area or effort, not both")
     slug = slugify(title)
-    try:
-        project.resolve("composer:idea", slug)
-    except StoreError:
-        pass
-    else:
+    if project.find("composer:idea", slug) is not None:
         raise IdeaError(f"composer:idea already exists for subject {slug!r}")
 
     parts = [f"# {title}"]

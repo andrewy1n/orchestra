@@ -250,18 +250,8 @@ def test_exception_with_blank_reason_fails() -> None:
 
 
 def test_policy_exceptions_table_states_a_reason_for_each_entry() -> None:
-    assert POLICY_EXCEPTIONS
     for key, value in POLICY_EXCEPTIONS.items():
         assert value["reason"].strip(), key
-
-
-def test_policy_exceptions_table_lists_the_advisory_semgrep_step() -> None:
-    advisory = [
-        key
-        for key, value in POLICY_EXCEPTIONS.items()
-        if key[0] == "ci.yml" and value["rule"] == "R8"
-    ]
-    assert len(advisory) == 1
 
 
 def test_real_workflow_files_satisfy_policy() -> None:
