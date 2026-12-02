@@ -35,7 +35,7 @@ canon list --type composer:idea --where payload.status=open --state active --ful
    again through `engage`) or **dismiss** for each one.
 
    When none remain, say so and stop.
-3. List active areas:
+3. List active areas. Skip an area whose `status` is `retired`:
 
 ```bash
 canon list --type composer:area --state active --full
@@ -57,8 +57,10 @@ canon supersede --type composer:idea --id <id> \
   --payload '{"area":"<area-slug>"}'
 ```
 
-6. When no area fits, create one, then assign it. The body must include
-   `## Scope`:
+6. When no area fits, create one, then assign it. An area is a part of
+   the product that a user works with. The one exception is
+   `engineering`: work on the repo that users do not see. Name no area
+   for a quality theme. The body must include `## Scope`:
 
 ```bash
 canon create --type composer:area \
