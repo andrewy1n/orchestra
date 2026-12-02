@@ -12,6 +12,7 @@ from orchestra.composer.records import (
     current_placements,
     home_area,
     idea_state,
+    is_retired_area,
     read_area,
     read_idea,
 )
@@ -46,7 +47,11 @@ class AreaView:
 
 
 def load_areas(target: Project) -> list[AreaView]:
-    areas = [read_area(record) for record in live_records(list_records(target, AREA))]
+    areas = [
+        read_area(record)
+        for record in live_records(list_records(target, AREA))
+        if not is_retired_area(record)
+    ]
     if not areas:
         return []
     ideas = sorted(
