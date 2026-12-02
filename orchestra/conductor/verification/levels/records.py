@@ -25,6 +25,7 @@ def write_check_run(
     duration_s: float | None = None,
     timed_out: bool = False,
     body: str = "",
+    skip_reason: str | None = None,
 ) -> Record:
     payload = build_check_run_payload(
         subject=phase,
@@ -38,5 +39,6 @@ def write_check_run(
         exit_code=exit_code,
         duration_s=duration_s,
         timed_out=timed_out,
+        skip_reason=skip_reason,
     )
     return project.create(record_type="tuner:check-run", subject=phase, payload=payload, body=body)

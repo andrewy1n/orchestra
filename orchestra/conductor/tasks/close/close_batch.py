@@ -57,7 +57,7 @@ from orchestra.conductor.tasks.close.task_close import (
     decide_close,
 )
 from orchestra.conductor.verification.levels import run_trigger
-from orchestra.conductor.verification.levels.runner import AWAITING_INPUT, PASS
+from orchestra.conductor.verification.levels.runner import AWAITING_INPUT, PASS, SKIP
 from orchestra.tools import ToolError
 from orchestra.tools.git import Git
 from orchestra.tuner.catalog import select_checks
@@ -229,6 +229,8 @@ def _level_check_ops(subject: str, effort: str, cwd: Path) -> list[JsonObject]:
         result: CheckResult = "pass" if outcome.status == PASS else "fail"
         if outcome.status == AWAITING_INPUT:
             result = "insufficient"
+        if outcome.status == SKIP:
+            result = "skip"
         ops.append(
             JsonObject(
                 {
@@ -247,13 +249,14 @@ def _level_check_ops(subject: str, effort: str, cwd: Path) -> list[JsonObject]:
                         exit_code=outcome.exit_code,
                         duration_s=outcome.duration_s,
                         timed_out=outcome.timed_out,
+                        skip_reason=outcome.reason or None,
                     ),
                 }
             )
         )
     if run.blocked:
         names = ", ".join(
-            o.check_id for o in run.outcomes if o.gate == "block" and o.status != PASS
+            o.check_id for o in run.outcomes if o.gate == "block" and o.status not in (PASS, SKIP)
         )
         raise CloseRefused(f"blocking task-close check failed: {names}", check_run_ops=ops)
     return ops

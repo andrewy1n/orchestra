@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 
 from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.conductor.verification.levels.runner import DEFAULT_BASE
 from orchestra.conductor.verification.levels.worker import write_json
 from orchestra.tools import CliTool
 
@@ -40,7 +41,7 @@ def read_request(root: Path, run_id: str) -> JsonObject:
     return request
 
 
-def start(root: Path, trigger: str, revision: str) -> str:
+def start(root: Path, trigger: str, revision: str, base: str = DEFAULT_BASE) -> str:
     run_id = uuid.uuid4().hex
     directory = _runs_dir(root) / run_id
     directory.mkdir(parents=True)
@@ -51,6 +52,7 @@ def start(root: Path, trigger: str, revision: str) -> str:
             "root": str(root),
             "trigger": trigger,
             "revision": revision,
+            "base": base,
         },
     )
     lock = os.open(directory / "worker.lock", os.O_CREAT | os.O_RDWR)
