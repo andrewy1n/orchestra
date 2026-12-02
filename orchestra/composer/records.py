@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from orchestra.canon import record_payload
 from orchestra.canon.errors import RecordShapeError
+from orchestra.canon.field_values import field_value
 from orchestra.canon.fields import optional_blank_text, optional_text_list, required_text
 from orchestra.canon.types import JsonObject, Record
 from orchestra.score.lookups import latest_record
@@ -36,6 +37,8 @@ class Idea:
     record: Record
     kind: str = ""
     labels: tuple[str, ...] = ()
+    dismissed_reason: str = ""
+    replaced_by: str = ""
 
 
 @dataclass(frozen=True)
@@ -156,6 +159,8 @@ def read_idea(record: Record) -> Idea:
         record=record,
         kind=optional_blank_text(record, payload, "kind") or "",
         labels=optional_text_list(record, payload, "labels"),
+        dismissed_reason=optional_blank_text(record, payload, "dismissed_reason") or "",
+        replaced_by=optional_blank_text(record, payload, "replaced_by") or "",
     )
 
 
@@ -166,6 +171,10 @@ def read_area(record: Record) -> Area:
         title=optional_blank_text(record, payload, "title") or record["subject"],
         scope=_scope(record.get("body") or ""),
     )
+
+
+def is_retired_area(record: Record) -> bool:
+    return field_value(record, "status") == "retired"
 
 
 def read_placement(record: Record) -> Placement:
@@ -290,11 +299,27 @@ def open_ideas(records: Sequence[Record]) -> list[Idea]:
 
 
 def home_area(idea: Idea, placements: Mapping[str, str]) -> str:
-    if idea.status == "promoted":
-        placed = placements.get(idea.effort)
-        if placed:
-            return placed
+    if idea.effort:
+        return placements.get(idea.effort, "")
     return idea.area
+
+
+_PHASE_STATES = {
+    "planned": "in progress",
+    "in_progress": "in progress",
+    "done": "delivered",
+    "withdrawn": "phase withdrawn",
+}
+
+
+def idea_state(idea: Idea, phase_lifecycle: str | None) -> str:
+    if idea.status != "promoted":
+        return idea.status
+    if phase_lifecycle is None:
+        return "promoted"
+    if phase_lifecycle not in _PHASE_STATES:
+        raise ValueError(f"unknown phase lifecycle state: {phase_lifecycle}")
+    return _PHASE_STATES[phase_lifecycle]
 
 
 def scan_composer_records(records: Sequence[Record]) -> list[ComposerScanFinding]:

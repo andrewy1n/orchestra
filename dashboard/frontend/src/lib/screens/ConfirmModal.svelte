@@ -3,6 +3,7 @@
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import { Input } from "$lib/components/ui/input/index.js";
   import { overlay } from "$lib/state/overlay.svelte";
+  import { DISMISS_REASONS, isIdeaDismiss, needsReplacement } from "../../actions";
 </script>
 
 <Dialog.Root
@@ -46,6 +47,25 @@
               }
             }}
           />
+        </div>
+      {/if}
+      {#if isIdeaDismiss(overlay.pendingWrite)}
+        <div class="grid gap-2" data-dismiss-reason>
+          <label class="text-sm font-medium" for="confirm-reason">Reason</label>
+          <select id="confirm-reason" data-confirm-reason bind:value={overlay.confirmReason}>
+            <option value="">Pick a reason</option>
+            {#each DISMISS_REASONS as reason (reason)}<option value={reason}>{reason}</option>{/each}
+          </select>
+          {#if needsReplacement(overlay.confirmReason)}
+            <label class="text-sm font-medium" for="confirm-replaced-by">Replaced by</label>
+            <Input
+              id="confirm-replaced-by"
+              type="text"
+              data-confirm-replaced-by
+              placeholder="Subject of the replacing idea"
+              bind:value={overlay.confirmReplacedBy}
+            />
+          {/if}
         </div>
       {/if}
       {#if overlay.confirmLocalError}

@@ -40,7 +40,8 @@ def test_open_backlog_idea_needs_open_status_and_effort() -> None:
     assert not is_open_backlog_idea(_record(IDEA_TYPE, {"status": "promoted", "effort": "alpha"}))
 
 
-def test_roadmap_idea_is_open_or_promoted() -> None:
+def test_roadmap_idea_is_open_promoted_or_dismissed() -> None:
     assert is_roadmap_idea(_record(IDEA_TYPE, {"status": "open"}))
     assert is_roadmap_idea(_record(IDEA_TYPE, {"status": "promoted"}))
-    assert not is_roadmap_idea(_record(IDEA_TYPE, {"status": "dismissed"}))
+    assert is_roadmap_idea(_record(IDEA_TYPE, {"status": "dismissed"}))
+    assert not is_roadmap_idea(_record(IDEA_TYPE, {"status": "withdrawn"}))

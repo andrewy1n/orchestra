@@ -706,9 +706,8 @@ Run `uv run basedpyright` to check the paths and rules in
 
 Semgrep checks security patterns and Orchestra design rules. CI pins the
 engine to 1.186.0 and loads only checked-in rules. Findings in
-`.semgrep/blocking/` and `.semgrep/vendor/secrets.yml` fail CI. Findings in
-`.semgrep/advisory/` require review and do not fail CI. Scan errors fail
-both scans. CI publishes advisory findings in the workflow run summary.
+`.semgrep/blocking/` and `.semgrep/vendor/secrets.yml` fail CI. Scan errors
+fail the scan.
 
 The contract is:
 
@@ -737,8 +736,11 @@ The contract is:
   false positive. The upstream, vendored, and parsed-rule checksums are recorded.
 - Treat operations as required unless their product contract permits failure.
   Report required failures and stop dependent actions. Use a substitute only
-  when the contract defines it. Broad catches can report failure correctly;
-  the advisory rule asks for review and makes no control-flow judgment.
+  when the contract defines it. `tests/test_domain_except_guard.py` requires
+  each domain handler that does not end in `raise` to have an entry in
+  `tests/guards/domain_except.toml`. An entry that catches a store, record
+  shape, or broad error names its heading in
+  [failure contracts](docs/guides/failure-contracts.md).
 
 Session baseline files are optional. If a baseline write fails, the hook
 reports the failure on stderr and continues with the handoff. Without a
@@ -760,14 +762,11 @@ docker run --rm -v "${PWD}:/src" -w /src \
 ```
 
 Without Docker, use `uvx semgrep@1.186.0 scan` with the same options.
-Run the advisory scan with `--strict --config .semgrep/advisory` and no
-`--error`. CI runs both scans and tests the custom rules first:
+CI tests the custom rules first:
 
 ```bash
 uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --test \
   --config .semgrep/blocking .semgrep/tests/blocking
-uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --test \
-  --config .semgrep/advisory .semgrep/tests/advisory
 uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --test \
   --config .semgrep/vendor .semgrep/tests/vendor
 ```

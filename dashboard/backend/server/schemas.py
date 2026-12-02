@@ -130,6 +130,9 @@ class AreaIdea(Model):
     phase: str
     kind: str
     labels: list[str]
+    state: str
+    dismissed_reason: str
+    replaced_by: str
 
 
 class AreaView(Model):

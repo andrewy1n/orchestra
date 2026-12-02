@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
 	beginWrite,
+	DISMISS_REASONS,
 	needsConfirmChoices,
 	noteRequiredFor,
 	writeBody,
@@ -355,5 +356,39 @@ describe("web-dashboard actions", () => {
 		expect(err?.textContent).toContain(dismissMessage);
 		// Confirm stays so the operator can fix the note or cancel.
 		expect(document.querySelector("[data-confirm]")).toBeTruthy();
+	});
+});
+
+describe("R18 idea dismiss body", () => {
+	const dismiss = {
+		kind: "backlog" as const,
+		effort: "alpha",
+		id: "rec-1",
+		action: "dismiss",
+		label: "Dismiss",
+		noteRequired: false,
+	};
+
+	it("R18 carries the reason", () => {
+		expect(writeBody(dismiss, "", "wont-do")).toEqual({
+			effort: "alpha",
+			id: "rec-1",
+			action: "dismiss",
+			reason: "wont-do",
+		});
+	});
+
+	it("R18 carries replaced_by only for duplicate and superseded", () => {
+		expect(writeBody(dismiss, "", "duplicate", " other ")).toMatchObject({
+			reason: "duplicate",
+			replaced_by: "other",
+		});
+		expect(writeBody(dismiss, "", "obsolete", "other")).not.toHaveProperty(
+			"replaced_by",
+		);
+	});
+
+	it("R18 never offers unrecorded", () => {
+		expect(DISMISS_REASONS).not.toContain("unrecorded");
 	});
 });

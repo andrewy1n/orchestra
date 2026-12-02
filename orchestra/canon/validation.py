@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import inspect
 import re
 from collections.abc import Callable
 from contextlib import nullcontext
@@ -12,6 +13,7 @@ from pathlib import Path
 from orchestra.canon.backend import Backend, open_backend
 from orchestra.canon.errors import StoreError
 from orchestra.canon.extensions import list_plugins, resolve_plugin
+from orchestra.canon.field_values import field_value
 from orchestra.canon.index import SUPERSEDED, RecordIndex
 from orchestra.canon.schema import SchemaSet, TypeDef, ref_targets
 from orchestra.canon.types import JsonObject, JsonValue, Record
@@ -237,13 +239,26 @@ def rule_errors(record: Record | JsonObject, index: RecordIndex | None) -> list[
         found = index.resolve_subject(record_type, subject)
         return copy.deepcopy(found) if found is not None else None
 
+    def referrers(record_type: str, field: str, value: str) -> list[Record]:
+        if index is None:
+            return []
+        return [
+            copy.deepcopy(found)
+            for found in index.of_type(record_type)
+            if found.get("lifecycle_state") != SUPERSEDED
+            and found["id"] not in index.corrected
+            and field_value(found, field) == value
+        ]
+
     errors: list[str] = []
     for plugin_id, plugin in plugins:
         if not callable(plugin):
             errors.append(f"{label}: rule plugin {plugin_id!r} is not callable")
             continue
         try:
-            result = plugin(copy.deepcopy(record), resolve_subject)
+            takes_referrers = len(inspect.signature(plugin).parameters) >= 3
+            args = (resolve_subject, referrers) if takes_referrers else (resolve_subject,)
+            result = plugin(copy.deepcopy(record), *args)
             messages: list[str] = []
             if isinstance(result, (list, tuple)):
                 messages = [m for m in result if isinstance(m, str)]  # pyright: ignore[reportUnknownVariableType]  # plugin results are untyped until narrowed

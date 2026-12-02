@@ -10,19 +10,8 @@
 	"areas": {
 		"body": [
 			{
-				"ideas": [
-					{
-						"area": "billing",
-						"effort": "alpha",
-						"kind": "deliver",
-						"labels": [],
-						"phase": "p-one",
-						"status": "open",
-						"subject": "park-me",
-						"text": "Park this idea."
-					}
-				],
-				"open_count": 1,
+				"ideas": [],
+				"open_count": 0,
 				"scope": "Invoices.",
 				"subject": "billing",
 				"title": "Billing"

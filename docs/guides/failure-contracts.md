@@ -1,0 +1,72 @@
+# Failure contracts
+
+Orchestra raises on a failed read or write. A handler in the domain code returns a substitute
+only when this guide defines it.
+The list of those handlers is `tests/guards/domain_except.toml`.
+Each entry that catches a store, record shape, or broad error names a heading here.
+
+## Check exits 4 on a store failure
+
+A check that cannot read its record or the store returns outcome exit code 4 with the store message.
+`orchestra check` and the task landing and verification runs report that outcome.
+They do not report a pass or a fail for the criterion.
+
+## Scan reports a rejected record as a finding
+
+A scan that meets a record the typed reader rejects reports one finding with the record id, type, field, and message.
+`orchestra store scan` lists these findings for phase, effort, and composer records.
+The scan continues with the next record.
+
+## Rule plugin failure is a validation error
+
+The rule-plugin loader reports a plugin that fails to load, or that raises while it runs, as a validation error line.
+`canon validate` prints that line and exits with a failure.
+The line names the plugin id and the exception.
+
+## Apply returns an error result
+
+`Project.apply` returns an error result for an operation that fails with a store or validation error.
+The result holds `ok: false`, the operation verb, an error code, the message, and the line number.
+Later operations still run, and earlier writes stay in place.
+
+## Validation lists a malformed record
+
+`canon validate` lists a row that cannot be read, or an append-only record with an invalid history path, as an error line.
+The check continues and reports every such record.
+It does not stop at the first one.
+
+## Session report lists a failed session
+
+`orchestra sessions report` prints an error row for a session file whose read fails.
+The row names the project, the file, and the error type.
+A working directory whose store fails to read is listed in the failures, and the command exits with code 2.
+
+## Phase close reports a failed phase
+
+`orchestra close --all` reports a phase whose close fails as one line with the phase name and the error.
+The command continues with the next landed phase.
+It does not hide the failure.
+
+## Review brief names every unreadable record type
+
+The review brief reads each review record type.
+When a read fails, it collects the record type and the store message.
+It then raises one error that names every unreadable type.
+
+## Task close refuses on a failed tuner claim gate
+
+Task close runs the tuner verdict and recheck for a claim.
+A verdict or recheck that raises counts as a failed clock and adds its message to the details.
+Task close then refuses with a message that names the failed clocks.
+
+## Optional observation recording reports to stderr
+
+Recording an observation is optional.
+When the store write fails, the recorder prints `observation record skipped` with the reason to stderr and returns false.
+`orchestra tuner verdict --require-trail` turns that false result into exit code 2.
+
+## Record list proceeds when schemas are unreadable
+
+The record list read first asks for the declared record types.
+When the schema snapshots are unreadable, the answer is unknown and the list read still runs.
+That read then raises its own store error.

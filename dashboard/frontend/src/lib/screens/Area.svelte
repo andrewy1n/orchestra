@@ -20,6 +20,8 @@
         (!labelFilter || idea.labels.includes(labelFilter)),
     ),
   );
+  let showDismissed = $state(false);
+  const dismissed = $derived(area?.ideas.filter((idea) => idea.status === "dismissed") ?? []);
   const started = $derived(area ? startedIdeas(area) : []);
   const efforts = $derived(
     (polling.snapshot?.efforts ?? []).filter((view) => view.area === area?.subject),
@@ -112,15 +114,37 @@
       </div>
     {/if}
 
+    {#if dismissed.length > 0}
+      <label class="dismissed-toggle" data-dismissed-toggle>
+        <input type="checkbox" bind:checked={showDismissed} />
+        Show dismissed <span class="count">{dismissed.length}</span>
+      </label>
+      {#if showDismissed}
+        <div class="area-dismissed" data-area-dismissed>
+          {#each dismissed as idea (idea.subject)}
+            <div class="lrow" data-idea={idea.subject}>
+              <span class="text">{idea.text || idea.subject}</span>
+              <span class="meta" data-idea-reason>
+                {idea.dismissed_reason}{idea.replaced_by ? ` → ${idea.replaced_by}` : ""}
+              </span>
+              <span class="meta">{idea.subject}</span>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    {/if}
+
     {#if started.length > 0}
       <div class="area-started" data-area-started>
         <h2 class="ptitle">Started as efforts <span class="count">{started.length}</span></h2>
         {#each started as idea (idea.subject)}
           <a
             class="lrow clickable"
+            data-idea={idea.subject}
             data-started-effort={idea.effort}
             href={effortHref(idea.effort)}
           >
+            <span class="state-chip" data-idea-state>{idea.state}</span>
             <span class="text">{idea.text || idea.subject}</span>
             <span class="meta">{idea.effort}</span>
           </a>

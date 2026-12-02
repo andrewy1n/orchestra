@@ -118,7 +118,7 @@ github-pr = "orchestra.conductor.landing.land:GitHubPRAdapter"
 github-actions = "orchestra.conductor.landing.github_evidence:GitHubActionsAdapter"
 
 [project.entry-points."orchestra.canon.rules"]
-"composer.idea-rules" = "orchestra.composer.idea_rules:idea_rules"
+"composer.rules" = "orchestra.composer.idea_rules:composer_rules"
 
 [project.entry-points."orchestra.plugin_api"]
 v2 = "orchestra.canon.extensions:PLUGIN_API_VERSION"
@@ -129,7 +129,7 @@ v2 = "orchestra.canon.extensions:PLUGIN_API_VERSION"
 "review__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.verification.review.review_technique:ReviewTechnique"
 "none__eyJ0eXBlIjoib2JqZWN0IiwiYWRkaXRpb25hbFByb3BlcnRpZXMiOmZhbHNlfQ" = "orchestra.conductor.landing.land:NoneAdapter"
 "github-pr__eyJhZGRpdGlvbmFsUHJvcGVydGllcyI6ZmFsc2UsInByb3BlcnRpZXMiOnsicmVtb3RlIjp7InR5cGUiOiJzdHJpbmcifSwicmVwb3NpdG9yeSI6eyJ0eXBlIjoic3RyaW5nIn19LCJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.landing.land:GitHubPRAdapter"
-"composer.idea-rules__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.composer.idea_rules:idea_rules"
+"composer.rules__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.composer.idea_rules:composer_rules"
 
 [tool.ruff]
 line-length = 100

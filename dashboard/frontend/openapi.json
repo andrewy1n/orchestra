@@ -387,6 +387,10 @@
             "title": "Area",
             "type": "string"
           },
+          "dismissed_reason": {
+            "title": "Dismissed Reason",
+            "type": "string"
+          },
           "effort": {
             "title": "Effort",
             "type": "string"
@@ -404,6 +408,14 @@
           },
           "phase": {
             "title": "Phase",
+            "type": "string"
+          },
+          "replaced_by": {
+            "title": "Replaced By",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
             "type": "string"
           },
           "status": {
@@ -427,7 +439,10 @@
           "effort",
           "phase",
           "kind",
-          "labels"
+          "labels",
+          "state",
+          "dismissed_reason",
+          "replaced_by"
         ],
         "title": "AreaIdea",
         "type": "object"

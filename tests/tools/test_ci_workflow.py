@@ -1,37 +1,19 @@
-import os
 import re
 from pathlib import Path
 
 import pytest
-
-from orchestra.tools import CliTool
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 CI = WORKFLOWS / "ci.yml"
 TEST_JOBS = ("test-canon", "test-tuner", "test-orchestra")
 SEMGREP = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check"
-SEMGREP_ADVISORY_SCRIPT = (
-    SEMGREP
-    + r""" --strict --config .semgrep/advisory \
-  --text --output "$RUNNER_TEMP/semgrep-advisory.txt"
-{
-  printf '### Broad exception review\n\n'
-  printf 'Review each handler against its failure contract. Findings are advisory.\n\n'
-  printf '```text\n'
-  cat "$RUNNER_TEMP/semgrep-advisory.txt"
-  printf '\n```\n'
-} >> "$GITHUB_STEP_SUMMARY"
-"""
-)
 SEMGREP_COMMANDS = [
     f"{SEMGREP} --strict --test --config .semgrep/blocking .semgrep/tests/blocking",
-    f"{SEMGREP} --strict --test --config .semgrep/advisory .semgrep/tests/advisory",
     f"{SEMGREP} --strict --test --config .semgrep/vendor .semgrep/tests/vendor",
     f"{SEMGREP} --strict --test --config .semgrep/assertions .semgrep/tests/assertions",
     "uv run python scripts/check_semgrep_baseline.py",
     f"{SEMGREP} --error --strict --config .semgrep/blocking --config .semgrep/vendor/secrets.yml",
-    SEMGREP_ADVISORY_SCRIPT,
 ]
 
 
@@ -109,7 +91,7 @@ def runs_pinned_semgrep_job(name: str) -> bool:
     return commands == expected
 
 
-def test_semgrep_runs_rule_tests_blocking_scan_and_advisory_scan() -> None:
+def test_semgrep_runs_rule_tests_and_blocking_scan() -> None:
     assert runs_pinned_semgrep_job("semgrep")
     spec = job("semgrep")
     assert spec["permissions"] == {"contents": "read"}
@@ -130,39 +112,6 @@ def test_semgrep_python_exemption_rejects_extra_shell_commands(
     monkeypatch.setattr(__name__ + ".job", lambda _name: spec)
 
     assert not runs_pinned_semgrep_job("semgrep")
-
-
-@pytest.mark.parametrize("exit_code", [0, 2])
-def test_advisory_step_publishes_findings_and_preserves_scan_failures(
-    tmp_path: Path, exit_code: int
-) -> None:
-    script = _step_run(job("semgrep")["steps"], "name", "Review broad exception handlers")
-    executable = tmp_path / "uvx"
-    executable.write_text(
-        "#!/bin/sh\n"
-        'for argument do report="$argument"; done\n'
-        'printf "%s\\n" "example.py:4 broad handler" > "$report"\n'
-        f"exit {exit_code}\n",
-        encoding="utf-8",
-    )
-    executable.chmod(0o700)
-    summary = tmp_path / "summary.md"
-    summary.touch()
-    environment = dict(os.environ)
-    environment.update(
-        PATH=str(tmp_path) + os.pathsep + environment.get("PATH", ""),
-        RUNNER_TEMP=str(tmp_path),
-        GITHUB_STEP_SUMMARY=str(summary),
-    )
-
-    process = CliTool(tmp_path).start_process(["bash", "-e", "-c", script], env=environment)
-
-    assert process.wait(timeout=10) == exit_code
-    if exit_code == 0:
-        assert "### Broad exception review" in summary.read_text()
-        assert "example.py:4 broad handler" in summary.read_text()
-    else:
-        assert summary.read_text() == ""
 
 
 def test_r1_workflow_installs_plugins_and_attests_replay_identity() -> None:

@@ -68,11 +68,12 @@ def _area(cli, subject: str, title: str, scope: str) -> dict:
 
 
 def _idea(cli, subject: str, status: str = "open", text: str | None = None, **refs: str) -> dict:
+    reason = {"dismissed_reason": "unrecorded"} if status == "dismissed" else {}
     return _create(
         cli,
         "composer:idea",
         subject,
-        {"status": status, "kind": "deliver", **refs},
+        {"status": status, "kind": "deliver", **reason, **refs},
         f"{text or 'text of ' + subject}\n",
     )
 
@@ -119,7 +120,7 @@ def test_r2_each_area_lists_the_ideas_that_point_at_it(store, cli):
     assert [idea["subject"] for idea in areas["search"]["ideas"]] == ["typo-tolerance"]
 
 
-def test_r3_ideas_are_open_or_promoted_and_never_dismissed_or_superseded(store, cli):
+def test_r3_ideas_are_open_promoted_or_dismissed_and_never_superseded(store, cli):
     _area(cli, "billing", "Billing", "Invoices.")
     _idea(cli, "still-open", area="billing")
     _idea(cli, "already-promoted", status="promoted", area="billing")
@@ -127,9 +128,19 @@ def test_r3_ideas_are_open_or_promoted_and_never_dismissed_or_superseded(store, 
     moved = _idea(cli, "moved-on", area="billing")
     _supersede(cli, moved, {"status": "promoted", "area": "billing"})
     closed = _idea(cli, "closed-later", area="billing")
-    _supersede(cli, closed, {"status": "dismissed", "area": "billing"})
+    _supersede(
+        cli, closed, {"status": "dismissed", "dismissed_reason": "unrecorded", "area": "billing"}
+    )
     ideas = _by_subject(_areas(store)[0]["ideas"])
-    assert sorted(ideas) == ["already-promoted", "moved-on", "still-open"]
+    assert sorted(ideas) == [
+        "already-promoted",
+        "closed-later",
+        "moved-on",
+        "still-open",
+        "thrown-out",
+    ]
+    assert ideas["thrown-out"]["status"] == "dismissed"
+    assert ideas["closed-later"]["status"] == "dismissed"
     assert ideas["still-open"]["status"] == "open"
     assert ideas["already-promoted"]["status"] == "promoted"
     assert ideas["moved-on"]["status"] == "promoted"
@@ -137,28 +148,27 @@ def test_r3_ideas_are_open_or_promoted_and_never_dismissed_or_superseded(store, 
     assert len(listed) == len(set(listed))
 
 
-def test_r4_an_idea_with_effort_and_area_shows_in_both_views(store, cli):
+def test_r4_an_idea_with_an_effort_shows_in_the_effort_backlog(store, cli):
     _effort(cli, "alpha")
     _area(cli, "billing", "Billing", "Invoices.")
-    _idea(cli, "both-ways", area="billing", effort="alpha")
+    _idea(cli, "by-effort", effort="alpha")
     client = _client(store)
     snapshot = client.get("/api/snapshot")
     assert snapshot.status_code == 200, snapshot.text
     efforts = {view["effort"]: view for view in snapshot.json()["efforts"]}
-    assert [item["subject"] for item in efforts["alpha"]["backlog"]] == ["both-ways"]
+    assert [item["subject"] for item in efforts["alpha"]["backlog"]] == ["by-effort"]
     areas = _by_subject(_areas(store))
-    assert [idea["subject"] for idea in areas["billing"]["ideas"]] == ["both-ways"]
+    assert areas["billing"]["ideas"] == []
 
 
 def test_r5_each_idea_carries_its_area_and_its_effort(store, cli):
-    _effort(cli, "alpha")
     _area(cli, "billing", "Billing", "Invoices.")
-    _idea(cli, "linked", text="Let customers download receipts.", area="billing", effort="alpha")
+    _idea(cli, "linked", text="Let customers download receipts.", area="billing")
     _idea(cli, "area-only", area="billing")
     ideas = _by_subject(_areas(store)[0]["ideas"])
     linked = ideas["linked"]
     assert linked["area"] == "billing"
-    assert linked["effort"] == "alpha"
+    assert not linked["effort"]
     assert linked["subject"] == "linked"
     assert linked["text"] == "Let customers download receipts."
     assert linked["status"] == "open"
@@ -200,7 +210,7 @@ def test_r9_area_screen_has_no_promote_or_dismiss_action():
         for path in sorted(SCREENS.glob("Area*"))
         if path.is_file()
         for word in ("promote", "dismiss")
-        if word in path.read_text().lower()
+        if re.search(rf"\b{word}\b", path.read_text().lower())
     ]
     assert not offenders, offenders
 
@@ -276,3 +286,156 @@ def test_web_entry_lists_the_repo_areas(tmp_path, store, cli):
     for subject in ("dashboard", "architecture", "agent-slop-standards"):
         assert subject in areas, f"{subject} missing from {sorted(areas)}"
         assert areas[subject]["title"].strip(), f"{subject} has an empty title"
+
+
+def _place(cli, effort: str, area: str) -> dict:
+    return _create(cli, "composer:placement", effort, {"area": area})
+
+
+PHASE_BODY = "## Problem\nP.\n\n## Approach\nA.\n\n## Exit criteria\nE.\n"
+PHASE_PATH = {
+    "planned": (),
+    "in_progress": ("in_progress",),
+    "done": ("in_progress", "done"),
+    "withdrawn": ("withdrawn",),
+}
+
+
+def _phase(cli, effort: str, phase: str, lifecycle: str) -> dict:
+    record = _create(
+        cli,
+        "score:phase",
+        phase,
+        {"title": f"title of {phase}", "ordinal": 1, "effort": effort},
+        PHASE_BODY,
+    )
+    for step in PHASE_PATH[lifecycle]:
+        result = cli(
+            "update",
+            "--type",
+            "score:phase",
+            "--id",
+            record["id"],
+            "--transition",
+            step,
+            "--expected-revision",
+            record["revision"],
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        record = json.loads(result.stdout)["record"]
+    return record
+
+
+def _subjects(area: dict) -> list[str]:
+    return [idea["subject"] for idea in area["ideas"]]
+
+
+def test_derived_area_R10_idea_with_effort_shows_under_the_effort_placement_area(store, cli):
+    _effort(cli, "alpha")
+    _area(cli, "billing", "Billing", "Invoices.")
+    _area(cli, "search", "Search", "Ranking.")
+    _place(cli, "alpha", "billing")
+    _idea(cli, "refund-flow", effort="alpha")
+    areas = _by_subject(_areas(store))
+    assert _subjects(areas["billing"]) == ["refund-flow"]
+    assert _subjects(areas["search"]) == []
+
+
+def test_derived_area_R10_idea_with_unplaced_effort_shows_under_no_area(store, cli):
+    _effort(cli, "alpha")
+    _area(cli, "billing", "Billing", "Invoices.")
+    _idea(cli, "orphaned", effort="alpha")
+    areas = _by_subject(_areas(store))
+    assert _subjects(areas["billing"]) == []
+
+
+def test_derived_area_R10_idea_without_effort_shows_under_its_own_area(store, cli):
+    _area(cli, "billing", "Billing", "Invoices.")
+    _area(cli, "search", "Search", "Ranking.")
+    _idea(cli, "typo-tolerance", area="search")
+    areas = _by_subject(_areas(store))
+    assert _subjects(areas["search"]) == ["typo-tolerance"]
+    assert _subjects(areas["billing"]) == []
+
+
+def test_derived_area_R10_dismissed_idea_follows_the_same_derivation(store, cli):
+    _effort(cli, "alpha")
+    _area(cli, "billing", "Billing", "Invoices.")
+    _area(cli, "search", "Search", "Ranking.")
+    _place(cli, "alpha", "billing")
+    _idea(cli, "dropped-placed", status="dismissed", effort="alpha")
+    _idea(cli, "dropped-own", status="dismissed", area="search")
+    areas = _by_subject(_areas(store))
+    assert _subjects(areas["billing"]) == ["dropped-placed"]
+    assert _subjects(areas["search"]) == ["dropped-own"]
+
+
+def test_R20_open_idea_state_is_open(store, cli):
+    _area(cli, "billing", "Billing", "Invoices.")
+    _idea(cli, "refund-flow", area="billing")
+    idea = _by_subject(_by_subject(_areas(store))["billing"]["ideas"])["refund-flow"]
+    assert idea["state"] == "open"
+    assert idea["dismissed_reason"] == ""
+    assert idea["replaced_by"] == ""
+
+
+@pytest.mark.parametrize(
+    ("lifecycle", "state"),
+    [
+        ("planned", "in progress"),
+        ("in_progress", "in progress"),
+        ("done", "delivered"),
+        ("withdrawn", "phase withdrawn"),
+    ],
+)
+def test_R20_promoted_idea_state_follows_the_phase_lifecycle(store, cli, lifecycle, state):
+    _effort(cli, "alpha")
+    _area(cli, "billing", "Billing", "Invoices.")
+    _place(cli, "alpha", "billing")
+    _phase(cli, "alpha", "one", lifecycle)
+    _idea(cli, "refund-flow", status="promoted", effort="alpha", phase="one")
+    idea = _by_subject(_by_subject(_areas(store))["billing"]["ideas"])["refund-flow"]
+    assert idea["state"] == state
+
+
+def test_R20_promoted_idea_without_a_phase_is_promoted(store, cli):
+    _effort(cli, "alpha")
+    _area(cli, "billing", "Billing", "Invoices.")
+    _place(cli, "alpha", "billing")
+    _idea(cli, "refund-flow", status="promoted", effort="alpha")
+    idea = _by_subject(_by_subject(_areas(store))["billing"]["ideas"])["refund-flow"]
+    assert idea["state"] == "promoted"
+
+
+def test_R20_dismissed_ideas_are_listed_last_with_their_reason(store, cli):
+    _area(cli, "billing", "Billing", "Invoices.")
+    _idea(cli, "a-dropped", status="dismissed", area="billing")
+    _idea(cli, "b-open", area="billing")
+    _idea(cli, "c-open", area="billing")
+    ideas = _by_subject(_by_subject(_areas(store))["billing"]["ideas"])
+    order = _subjects(_by_subject(_areas(store))["billing"])
+    assert order[-1] == "a-dropped"
+    assert set(order[:-1]) == {"b-open", "c-open"}
+    assert ideas["a-dropped"]["status"] == "dismissed"
+    assert ideas["a-dropped"]["dismissed_reason"] == "unrecorded"
+
+
+def test_R20_dismissed_idea_carries_replaced_by(store, cli):
+    _area(cli, "billing", "Billing", "Invoices.")
+    _idea(cli, "new-flow", area="billing")
+    _create(
+        cli,
+        "composer:idea",
+        "old-flow",
+        {
+            "status": "dismissed",
+            "kind": "deliver",
+            "area": "billing",
+            "dismissed_reason": "duplicate",
+            "replaced_by": "new-flow",
+        },
+        "old flow\n",
+    )
+    ideas = _by_subject(_by_subject(_areas(store))["billing"]["ideas"])
+    assert ideas["old-flow"]["dismissed_reason"] == "duplicate"
+    assert ideas["old-flow"]["replaced_by"] == "new-flow"

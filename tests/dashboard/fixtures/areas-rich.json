@@ -4,43 +4,68 @@
       "ideas": [
         {
           "area": "billing",
+          "dismissed_reason": "",
           "effort": "",
           "kind": "deliver",
           "labels": [],
           "phase": "",
+          "replaced_by": "",
+          "state": "open",
           "status": "open",
           "subject": "refund-flow",
           "text": "Let customers request refunds."
         },
         {
           "area": "billing",
-          "effort": "alpha",
+          "dismissed_reason": "",
+          "effort": "",
           "kind": "deliver",
           "labels": [],
           "phase": "",
+          "replaced_by": "",
+          "state": "open",
           "status": "open",
           "subject": "both-ways",
           "text": "Show receipts in the backlog and the area."
         },
         {
           "area": "billing",
+          "dismissed_reason": "",
           "effort": "",
           "kind": "",
           "labels": [],
           "phase": "",
+          "replaced_by": "",
+          "state": "promoted",
           "status": "promoted",
           "subject": "already-built",
           "text": "Export invoices as PDF."
         },
         {
           "area": "billing",
+          "dismissed_reason": "",
           "effort": "",
           "kind": "deliver",
           "labels": [],
           "phase": "",
+          "replaced_by": "",
+          "state": "promoted",
           "status": "promoted",
           "subject": "moved-on",
           "text": "Retry failed charges."
+        },
+        {
+          "area": "billing",
+          "dismissed_reason": "unrecorded",
+          "effort": "",
+          "kind": "",
+          "labels": [],
+          "phase": "",
+          "replaced_by": "",
+          "state": "dismissed",
+          "status": "dismissed",
+          "subject": "thrown-out",
+          "text": "Crypto payments."
         }
       ],
       "open_count": 2,
@@ -52,10 +77,13 @@
       "ideas": [
         {
           "area": "search",
+          "dismissed_reason": "",
           "effort": "",
           "kind": "deliver",
           "labels": [],
           "phase": "",
+          "replaced_by": "",
+          "state": "open",
           "status": "open",
           "subject": "typo-tolerance",
           "text": "Forgive typos in queries."

@@ -60,6 +60,9 @@ const billing = {
 			phase: "areas-and-ideas",
 			kind: "deliver",
 			labels: [],
+			state: "promoted",
+			dismissed_reason: "",
+			replaced_by: "",
 		},
 		{
 			subject: "refund-flow",
@@ -70,6 +73,9 @@ const billing = {
 			phase: "",
 			kind: "deliver",
 			labels: [],
+			state: "open",
+			dismissed_reason: "",
+			replaced_by: "",
 		},
 		{
 			subject: "moved-effort",
@@ -80,6 +86,9 @@ const billing = {
 			phase: "",
 			kind: "deliver",
 			labels: [],
+			state: "promoted",
+			dismissed_reason: "",
+			replaced_by: "",
 		},
 		{
 			subject: "invoice-pdf",
@@ -90,6 +99,9 @@ const billing = {
 			phase: "",
 			kind: "deliver",
 			labels: [],
+			state: "open",
+			dismissed_reason: "",
+			replaced_by: "",
 		},
 	],
 };
@@ -109,6 +121,9 @@ const tagged = {
 			phase: "",
 			kind: "repair",
 			labels: ["docs", "performance"],
+			state: "open",
+			dismissed_reason: "",
+			replaced_by: "",
 		},
 		{
 			subject: "new-export",
@@ -119,6 +134,9 @@ const tagged = {
 			phase: "",
 			kind: "deliver",
 			labels: ["performance"],
+			state: "open",
+			dismissed_reason: "",
+			replaced_by: "",
 		},
 		{
 			subject: "no-kind",
@@ -129,9 +147,71 @@ const tagged = {
 			phase: "",
 			kind: "",
 			labels: [],
+			state: "open",
+			dismissed_reason: "",
+			replaced_by: "",
 		},
 	],
 };
+
+const stateful = {
+	subject: "stateful",
+	title: "Stateful",
+	scope: "States and reasons.",
+	open_count: 1,
+	ideas: [
+		{
+			subject: "still-open",
+			text: "Still open",
+			status: "open",
+			state: "open",
+			dismissed_reason: "",
+			replaced_by: "",
+			area: "stateful",
+			effort: "",
+			phase: "",
+			kind: "deliver",
+			labels: [],
+		},
+		{
+			subject: "shipped-idea",
+			text: "Shipped idea",
+			status: "promoted",
+			state: "delivered",
+			dismissed_reason: "",
+			replaced_by: "",
+			area: "stateful",
+			effort: "web",
+			phase: "ship",
+			kind: "deliver",
+			labels: [],
+		},
+		{
+			subject: "dropped-idea",
+			text: "Dropped idea",
+			status: "dismissed",
+			state: "dismissed",
+			dismissed_reason: "duplicate of still-open",
+			replaced_by: "still-open",
+			area: "stateful",
+			effort: "",
+			phase: "",
+			kind: "deliver",
+			labels: [],
+		},
+	],
+};
+
+function ideaNode(subject: string) {
+	return document.querySelector(`[data-idea="${subject}"]`);
+}
+
+function dismissedToggle(): HTMLInputElement | null {
+	const label = [...document.querySelectorAll("label")].find((node) =>
+		/show dismissed/i.test(node.textContent ?? ""),
+	);
+	return label?.querySelector<HTMLInputElement>("input[type=checkbox]") ?? null;
+}
 
 function visibleIdeas(): string[] {
 	return [...document.querySelectorAll("[data-area-open] [data-idea]")].map(
@@ -249,5 +329,37 @@ describe("areas", () => {
 		expect(visibleIdeas()).toEqual(["fix-crash", "new-export"]);
 		choose("[data-filter-kind]", "deliver");
 		expect(visibleIdeas()).toEqual(["new-export"]);
+	});
+
+	it("R20 a promoted idea shows its state as a chip", async () => {
+		await mountApp([stateful], areaHref("stateful"));
+		const chip = ideaNode("shipped-idea")?.querySelector("[data-idea-state]");
+		expect(chip?.textContent?.trim()).toBe("delivered");
+	});
+
+	it("R20 a dismissed idea shows its dismissal reason once dismissed ideas are shown", async () => {
+		await mountApp([stateful], areaHref("stateful"));
+		const toggle = dismissedToggle();
+		expect(toggle).not.toBeNull();
+		toggle!.click();
+		flushSync();
+		const reason =
+			ideaNode("dropped-idea")?.querySelector("[data-idea-reason]");
+		expect(reason?.textContent).toContain("duplicate of still-open");
+	});
+
+	it("R20 dismissed ideas are hidden until Show dismissed is switched on", async () => {
+		await mountApp([stateful], areaHref("stateful"));
+		const toggle = dismissedToggle();
+		expect(toggle).not.toBeNull();
+		expect(toggle!.checked).toBe(false);
+		expect(ideaNode("dropped-idea")).toBeNull();
+		expect(ideaNode("still-open")).not.toBeNull();
+		toggle!.click();
+		flushSync();
+		expect(ideaNode("dropped-idea")).not.toBeNull();
+		toggle!.click();
+		flushSync();
+		expect(ideaNode("dropped-idea")).toBeNull();
 	});
 });

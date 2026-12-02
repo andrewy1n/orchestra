@@ -253,7 +253,7 @@ def seed_view_records(root: Path) -> None:
     create_record(
         "composer:idea",
         "shipped-thing",
-        {"status": "promoted", "area": "dashboard", "effort": EFFORT},
+        {"status": "promoted", "effort": EFFORT},
         "",
     )
     create_record("composer:placement", EFFORT, {"area": "dashboard"}, "")

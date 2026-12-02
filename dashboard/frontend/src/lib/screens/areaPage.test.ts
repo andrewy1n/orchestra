@@ -89,6 +89,9 @@ const billing = {
 			phase: "",
 			kind: "deliver",
 			labels: [],
+			state: "open",
+			dismissed_reason: "",
+			replaced_by: "",
 		},
 		{
 			subject: "moved-idea",
@@ -99,6 +102,9 @@ const billing = {
 			phase: "",
 			kind: "deliver",
 			labels: [],
+			state: "promoted",
+			dismissed_reason: "",
+			replaced_by: "",
 		},
 	],
 };

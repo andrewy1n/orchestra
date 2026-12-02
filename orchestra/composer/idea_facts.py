@@ -18,4 +18,4 @@ def is_open_backlog_idea(record: Record) -> bool:
 
 
 def is_roadmap_idea(record: Record) -> bool:
-    return idea_status(record) in ("open", "promoted")
+    return idea_status(record) in ("open", "promoted", "dismissed")
