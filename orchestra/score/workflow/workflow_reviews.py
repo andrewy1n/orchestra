@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from orchestra.canon import record_payload
+from orchestra.canon.payload_view import payload_field_equals, payload_list_contains
 from orchestra.canon.types import JsonValue, Record
 from orchestra.score.lookups import current_phase, record_order, records_of_type
 from orchestra.score.planning.effort import current_effort
@@ -43,15 +43,13 @@ def task_plan_preauthorized(records: Sequence[Record], phase: str, effort: str) 
     goal = current_effort(records, effort)
     if goal is not None and goal.autonomy in ("auto-plan", "auto-phases"):
         return True
-    for run in records_of_type(records, "score:run"):
-        if run["lifecycle_state"] != "active":
-            continue
-        payload = record_payload(run)
-        if payload.get("operation") == "deliver" and payload.get("effort") == effort:
-            phases = payload.get("phases")
-            if isinstance(phases, list) and phase in phases:
-                return True
-    return False
+    return any(
+        run["lifecycle_state"] == "active"
+        and payload_field_equals(run, "operation", "deliver")
+        and payload_field_equals(run, "effort", effort)
+        and payload_list_contains(run, "phases", phase)
+        for run in records_of_type(records, "score:run")
+    )
 
 
 def _fingerprint(value: str) -> str:
