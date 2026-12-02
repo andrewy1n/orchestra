@@ -153,13 +153,17 @@ class Project:
             )
         return changes
 
-    def resolve(self, record_type: str, subject: str) -> Record:
-        """Return the latest record of the type with the subject."""
+    def find(self, record_type: str, subject: str) -> Record | None:
+        """Return the latest record of the type with the subject, or None when absent."""
         store, schemas = self._session()
         resolved = schemas.resolve_type(record_type)
-        found = RecordIndex(store.iter_records(resolved)).resolve_subject(resolved, subject)
+        return RecordIndex(store.iter_records(resolved)).resolve_subject(resolved, subject)
+
+    def resolve(self, record_type: str, subject: str) -> Record:
+        """Return the latest record of the type with the subject."""
+        found = self.find(record_type, subject)
         if found is None:
-            raise StoreError(f"unknown record: no {resolved} with subject {subject!r}")
+            raise StoreError(f"unknown record: no {record_type} with subject {subject!r}")
         return found
 
     def validate(self) -> list[str]:
@@ -343,10 +347,7 @@ def _open_bound(root: Path, read_only: bool) -> Project:
         path, kind = bound
         metadata = root / ".canon"
         if kind == "global" and _has_config(metadata, read_only):
-            try:
-                config = open_backend(metadata, {}, read_only=read_only).load_config()
-            except StoreError:
-                config = {}
+            config = open_backend(metadata, {}, read_only=read_only).load_config()
             if config.get("backend") == "sqlite":
                 return _open(root, metadata, Binding(kind, str(path)), read_only)
         return _open(root, _place(root, kind), Binding(kind, str(path)), read_only)

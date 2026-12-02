@@ -15,12 +15,7 @@ class PolicyException(TypedDict):
 
 ExceptionKey = tuple[str, str, str]
 
-POLICY_EXCEPTIONS: dict[ExceptionKey, PolicyException] = {
-    ("ci.yml", "semgrep", "Review broad exception handlers"): {
-        "rule": "R8",
-        "reason": "advisory by design: findings go to the step summary and never fail the job",
-    },
-}
+POLICY_EXCEPTIONS: dict[ExceptionKey, PolicyException] = {}
 
 OUTCOME_REFERENCE = re.compile(r"steps\.[\w-]+\.(?:outcome|conclusion)\b")
 

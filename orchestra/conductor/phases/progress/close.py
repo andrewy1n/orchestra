@@ -264,9 +264,8 @@ def _apply(
 
 
 def _find_position(project: Project, subject: str, scope: str) -> Record | None:
-    try:
-        position = project.resolve("score:position", subject)
-    except StoreError:
+    position = project.find("score:position", subject)
+    if position is None:
         return None
     return position if record_payload(position).get("scope") == scope else None
 

@@ -29,22 +29,11 @@ fi
 echo "Comparing Python policy against $base ($reason)."
 python3 scripts/check_lint_config.py --base "$base\""""
 
-SEMGREP_SUMMARY = """uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --config .semgrep/advisory \\
-  --text --output "$RUNNER_TEMP/semgrep-advisory.txt"
-{
-  printf '### Broad exception review\\n\\n'
-  printf 'Review each handler against its failure contract. Findings are advisory.\\n\\n'
-  printf '```text\\n'
-  cat "$RUNNER_TEMP/semgrep-advisory.txt"
-  printf '\\n```\\n'
-} >> "$GITHUB_STEP_SUMMARY\""""
-
 CI_ONLY_STEPS: dict[str, str] = {
     "uv sync --locked --group dev": "installs dependencies for a job",
     "npx playwright install --with-deps chromium": "installs the browser for the end-to-end job",
     "npm run e2e": "browser end-to-end job runs only in CI",
     LINT_CONFIG_BASE: "finds the comparison base for the lint-config check from the CI event",
-    SEMGREP_SUMMARY: "advisory semgrep summary reports findings and never fails",
 }
 
 

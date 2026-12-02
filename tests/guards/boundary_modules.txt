@@ -1,0 +1,6 @@
+# Boundary modules: except handlers here are not checked.
+orchestra/**/cli.py
+orchestra/tools/cli_tool.py
+dashboard/backend/server/**
+orchestra/stage/hooks.py
+**/__main__.py
