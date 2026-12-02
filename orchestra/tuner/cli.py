@@ -13,7 +13,6 @@ from orchestra.canon.types import JsonObject
 from orchestra.canon.workspace import Access, open_for_command
 from orchestra.tools import command_kit
 from orchestra.tools.command_kit import Command, CommandError
-from orchestra.tuner import verify_plugins
 from orchestra.tuner.authoring.audit import AuditError, AuditTrailError, run_audit
 from orchestra.tuner.authoring.authoring import AuthoringError, add_claim, freeze
 from orchestra.tuner.authoring.lint import find_claim_findings, find_new_skips, find_no_assert
@@ -486,7 +485,6 @@ def _verify_children() -> tuple[Command, ...]:
             configure=_configure_assertion_red,
             handle=_assertion_red,
         ),
-        verify_plugins.command(),
     )
 
 

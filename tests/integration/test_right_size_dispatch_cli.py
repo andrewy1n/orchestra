@@ -68,7 +68,6 @@ def _repo(tmp_path: Path, *, lone: int | None = None) -> tuple[Project, Path]:
     (tmp_path / "base.txt").write_text("base\n", encoding="utf-8")
     setting = "" if lone is None else f"lone_task_inline_minutes = {lone}\n"
     (tmp_path / "orchestra.toml").write_text(
-        '[verify.stages]\ntask = ["unit"]\nphase = ["unit", "review"]\n\n'
         '[verify.unit]\nrunner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]\n'
         f"\n[execute]\nsmall_wave_budget_minutes = 15\n{setting}",
         encoding="utf-8",

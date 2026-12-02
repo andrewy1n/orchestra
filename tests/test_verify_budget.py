@@ -56,22 +56,20 @@ def test_per_task_verify_stays_scoped_while_phase_suite_is_documented():
     """Per-task verify_command stays scoped; phase-level suite is the full run."""
     execute = _flat(_text("execute"))
     assert "Put a whole-suite command on a per-task `verify_command`" in execute
-    assert "suite.gate" in execute
+    assert "a passing blocking check at phase-head" in execute
     assert "tier-2" not in execute and "tier2" not in execute
 
     reviewer = (REPO_ROOT / "agents" / "reviewer.md").read_text()
     assert "tier-2" not in reviewer and "tier2" not in reviewer
 
     readme = _testing_section("README.md")
-    assert "`[suite]`" in readme
-    assert "phase-level suite" in readme
+    assert "`[checks.<id>]`" in readme
+    assert "`phase-verify`" in readme
     assert "Per-task `verify_command` values stay narrowly scoped" in readme
-    for mode in ("none", "smoke", "full", "external"):
-        assert mode in readme
-    for gate in ("required", "advisory", "deferred"):
+    for kind in ("static", "dynamic", "review", "human"):
+        assert kind in readme
+    for gate in ("block", "advise"):
         assert gate in readme
-    assert "`mode=full` and `gate=advisory`" in readme
-    assert "`<phase>-suite`" in readme
     assert "tier-2" not in readme and "tier2" not in readme
 
 

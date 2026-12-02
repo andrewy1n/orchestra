@@ -22,18 +22,8 @@ jobs:
 """
 
 CONFIG = """
-[verify.stages]
-task = ["unit"]
-phase = ["unit"]
-milestone = ["unit"]
-
 [verify.unit]
 runner = ["pytest", "{{tests}}", "--junitxml={{report}}"]
-
-[suite]
-mode = "none"
-command = ""
-gate = "advisory"
 
 [land]
 adapter = "github-pr"

@@ -7,8 +7,6 @@ from orchestra.canon.project_config import load_project_config
 def test_ci_evidence_selects_a_plugin_independently_of_landing(tmp_path: Path) -> None:
     (tmp_path / "orchestra.toml").write_text(
         """
-[verify.stages]
-task = ["unit"]
 [verify.unit]
 runner = ["pytest", "{tests}", "{report}"]
 [land]

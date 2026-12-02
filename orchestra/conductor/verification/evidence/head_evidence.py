@@ -239,20 +239,6 @@ def review_at_head(index: EvidenceIndex, phase_slug: str, effort: str, head: str
     return _decide(latest(candidates), "review check-run", head)
 
 
-def suite_check_runs(index: EvidenceIndex, phase_slug: str) -> list[Record]:
-    return index.suite_runs_by_name().get(suite_subject(phase_slug), []).copy()
-
-
-def suite_at_head(index: EvidenceIndex, phase_slug: str, head: str | None) -> Answer:
-    candidates = _at_head(suite_check_runs(index, phase_slug), head)
-    passing = [run for run in candidates if _text(run, "result") == "pass"]
-    deciding = latest(passing)
-    if deciding is not None:
-        return Answer(True, deciding)
-    reason = f"no passing {suite_subject(phase_slug)} {_where(head)}"
-    return Answer(False, latest(candidates), reason)
-
-
 def check_at_head(index: EvidenceIndex, check_id: str, subject: str, head: str) -> Answer:
     runs = [
         run

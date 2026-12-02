@@ -143,10 +143,7 @@ def commit_claim_manifest(repo: Path, claim_ids: tuple[str, ...]) -> None:
         }
         for claim_id in claim_ids
     ]
-    toml = (
-        '[verify.stages]\nphase = ["unit"]\n\n'
-        f"[verify.unit]\nrunner = {json.dumps(DEFAULT_RUNNER)}\n"
-    )
+    toml = f"[verify.unit]\nrunner = {json.dumps(DEFAULT_RUNNER)}\n"
     (repo / "orchestra.toml").write_text(toml, encoding="utf-8")
     (repo / ".tuner").mkdir(exist_ok=True)
     (repo / ".tuner" / "manifest.json").write_text(

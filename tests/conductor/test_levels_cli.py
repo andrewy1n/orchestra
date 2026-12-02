@@ -21,11 +21,6 @@ integration:
 """
 
 BASE = """\
-[verify.stages]
-task = ["unit"]
-phase = ["unit"]
-milestone = ["unit"]
-
 [verify.unit]
 runner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]
 

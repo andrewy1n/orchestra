@@ -33,8 +33,6 @@ CHECK_KINDS = ("static", "dynamic", "review", "human")
 CHECK_GATES = ("block", "advise")
 DEFAULT_CHECK_TIMEOUT_SECONDS = 1800
 DEFAULT_GATE = "block"
-SUITE_MODES = ("none", "smoke", "full", "external")
-SUITE_GATES = ("required", "advisory", "deferred")
 DEFAULT_RUNNER = (
     "python3",
     "-m",
@@ -57,13 +55,6 @@ class ExecutorSettings:
 
 
 DEFAULT_EXECUTOR_SETTINGS = ExecutorSettings()
-
-
-@dataclass(frozen=True)
-class SuiteConfig:
-    mode: str
-    command: str
-    gate: str
 
 
 @dataclass(frozen=True)
@@ -105,15 +96,12 @@ def effective_gate(check: CheckSpec, level: LevelSpec) -> str:
 
 @dataclass(frozen=True)
 class ProjectConfig:
-    stages: Mapping[StageName, tuple[PluginName, ...]]
     runner: tuple[str, ...]
-    suite: SuiteConfig
     land_adapter: str
     land_configured: bool
     merge_policy: str
     verify_config: Mapping[str, JsonObject]
     land_config: JsonObject
-    land_checks: str
     replay_technique: str
     small_wave_budget_minutes: int
     merge_evidence_adapter: str | None = None
@@ -164,8 +152,7 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         raise ProjectConfigError(f"invalid TOML in {source}: {exc}") from exc
     root = _table(raw, source)
     verify = _table(root.get("verify"), "verify")
-    stages_raw = _table(verify.get("stages"), "verify.stages")
-    stages = _parse_stages(stages_raw)
+    _reject_old_sections(root, verify)
     unit_value = verify.get("unit")
     unit = _table(unit_value, "verify.unit")
     runner_value = unit.get("runner")
@@ -184,15 +171,12 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
     checks = _parse_checks(root.get("checks"))
     levels = _parse_levels(root.get("levels"), checks)
     return ProjectConfig(
-        stages=stages,
         runner=runner,
-        suite=_parse_suite(root.get("suite")),
         land_adapter=_parse_land_adapter(land_value),
         land_configured=land_value is not None,
         merge_policy=_parse_merge_policy(land_value),
         verify_config=_parse_verify_config(verify),
         land_config=_parse_land_config(land_value),
-        land_checks=_parse_land_checks(land_value),
         replay_technique=_parse_replay_technique(verify.get("replay")),
         small_wave_budget_minutes=small_wave_budget_minutes,
         merge_evidence_adapter=evidence_adapter,
@@ -202,6 +186,22 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         levels=levels,
         ci=_parse_ci(root.get("ci")),
     )
+
+
+def _reject_old_sections(root: Mapping[str, object], verify: Mapping[str, object]) -> None:
+    old: list[str] = []
+    if "stages" in verify:
+        old.append("verify.stages")
+    if "suite" in root:
+        old.append("suite")
+    land = root.get("land")
+    if _is_string_mapping(land) and "checks" in land:
+        old.append("land.checks")
+    if old:
+        raise ProjectConfigError(
+            f"retired sections present: {', '.join(old)}; declare the work in [checks] "
+            "and group it into triggers in [levels]"
+        )
 
 
 def _parse_checks(value: object) -> dict[str, CheckSpec]:
@@ -340,30 +340,11 @@ def _is_string_mapping(value: object) -> TypeGuard[Mapping[str, object]]:
     )
 
 
-def _parse_stages(raw: Mapping[str, object]) -> dict[StageName, tuple[PluginName, ...]]:
-    allowed_stages = ("task", "phase", "milestone")
-    result: dict[StageName, tuple[PluginName, ...]] = {}
-    for stage, plugins_value in raw.items():
-        if stage not in allowed_stages:
-            raise ProjectConfigError(f"invalid verification stage: {stage}")
-        plugins = _string_list(plugins_value, f"verify.stages.{stage}")
-        if not plugins:
-            raise ProjectConfigError(f"verify.stages.{stage} must be a non-empty plugin list")
-        if any(not plugin for plugin in plugins):
-            raise ProjectConfigError(f"verify.stages.{stage} contains an empty plugin id")
-        if len(set(plugins)) != len(plugins):
-            raise ProjectConfigError(f"verify.stages.{stage} contains a duplicate plugin")
-        result[stage] = plugins
-    if not result:
-        raise ProjectConfigError("verify.stages must configure at least one stage")
-    return result
-
-
 def _parse_verify_config(verify: Mapping[str, object]) -> Mapping[str, JsonObject]:
     return {
         plugin_id: _json_object(value, f"verify.{plugin_id}")
         for plugin_id, value in verify.items()
-        if plugin_id not in ("stages", "replay")
+        if plugin_id != "replay"
     }
 
 
@@ -383,20 +364,6 @@ def _parse_land_config(value: object) -> JsonObject:
     raw = _table(value, "land")
     config = raw.get("config", {})
     return _json_object(config, "land.config")
-
-
-def _parse_land_checks(value: object) -> str:
-    if value is None:
-        return ""
-    table = _table(value, "land")
-    if "checks" not in table:
-        return ""
-    checks = table["checks"]
-    if not isinstance(checks, str):
-        raise ProjectConfigError("land.checks must be a path")
-    if not checks.strip():
-        raise ProjectConfigError("land.checks must not be empty; remove the key to opt out")
-    return checks.strip()
 
 
 def _json_object(value: object, label: str) -> JsonObject:
@@ -427,24 +394,6 @@ def _parse_replay_technique(value: object) -> str:
     if not isinstance(technique, str) or not technique:
         raise ProjectConfigError("verify.replay.technique must be a non-empty plugin id")
     return technique
-
-
-def _parse_suite(value: object) -> SuiteConfig:
-    if value is None:
-        return SuiteConfig(mode="none", command="", gate="required")
-    raw = _table(value, "suite")
-    mode = raw.get("mode", "none")
-    command = raw.get("command", "")
-    gate = raw.get("gate", "required")
-    if not isinstance(mode, str) or mode not in SUITE_MODES:
-        raise ProjectConfigError("suite.mode must be none, smoke, full, or external")
-    if not isinstance(command, str):
-        raise ProjectConfigError("suite.command must be a string")
-    if mode in ("smoke", "full") and not command.strip():
-        raise ProjectConfigError(f"suite.command must be non-empty for mode {mode!r}")
-    if not isinstance(gate, str) or gate not in SUITE_GATES:
-        raise ProjectConfigError("suite.gate must be required, advisory, or deferred")
-    return SuiteConfig(mode=mode, command=command, gate=gate)
 
 
 def _parse_small_wave_budget(execute: Mapping[str, object]) -> int:

@@ -6,11 +6,6 @@ from typing import NoReturn
 from orchestra.conductor.verification.levels import TriggerRun, run_trigger
 
 BASE = """\
-[verify.stages]
-task = ["unit"]
-phase = ["unit"]
-milestone = ["unit"]
-
 [verify.unit]
 runner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]
 

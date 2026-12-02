@@ -11,11 +11,6 @@ from orchestra.conductor.landing import gate, landing
 from orchestra.score.planning.phase import current_phase_model
 
 CATALOG = """
-[verify.stages]
-task = ["unit"]
-phase = ["unit"]
-milestone = ["unit"]
-
 [verify.unit]
 runner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]
 

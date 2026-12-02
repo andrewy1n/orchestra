@@ -10,8 +10,6 @@ from orchestra.canon.project_config import (
 )
 
 BASE = """
-[verify.stages]
-task = ["unit"]
 [verify.unit]
 runner = ["pytest", "{tests}", "{report}"]
 """
@@ -273,3 +271,24 @@ reason = "needs secrets"
     assert config.ci.python == "3.12"
     assert config.ci.only[0].run == "deploy"
     assert config.ci.only[0].reason == "needs secrets"
+
+
+UNIT = '[verify.unit]\nrunner = ["pytest", "{tests}", "{report}"]\n'
+
+
+@pytest.mark.parametrize(
+    ("section", "text"),
+    [
+        ("verify.stages", '[verify.stages]\ntask = ["unit"]\n' + UNIT),
+        ("suite", '[suite]\nrunner = ["pytest"]\n' + UNIT),
+        ("land.checks", '[land]\nchecks = "land-checks.toml"\n' + UNIT),
+    ],
+)
+def test_old_sections_rejected(tmp_path: Path, section: str, text: str) -> None:
+    (tmp_path / "orchestra.toml").write_text(text, encoding="utf-8")
+    with pytest.raises(ProjectConfigError) as raised:
+        load_project_config(tmp_path)
+    message = str(raised.value)
+    assert section in message
+    assert "[checks]" in message
+    assert "[levels]" in message

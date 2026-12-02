@@ -38,21 +38,12 @@ ORCHESTRA_CMD = [
     "import sys; from orchestra.cli import main; sys.exit(main())",
 ]
 
-POLICY = """[verify.stages]
-task = ["unit"]
-phase = ["unit"]
-
-[verify.unit]
+POLICY = """[verify.unit]
 runner = ["uv", "run", "pytest", "{tests}", "--junitxml={report}"]
 
 [land]
 adapter = "github-pr"
 merge = "human"
-
-[suite]
-mode = "smoke"
-command = "true"
-gate = "required"
 
 [checks.review]
 kind = "review"

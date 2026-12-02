@@ -41,7 +41,6 @@ def _invoke(root: Path, capsys: pytest.CaptureFixture[str], *args: str) -> tuple
 def _seed_run(root: Path, capsys: pytest.CaptureFixture[str]) -> str:
     project = make_project(root)
     (root / "orchestra.toml").write_text(
-        '[verify.stages]\nphase = ["unit"]\n\n'
         '[verify.unit]\nrunner = ["python", "{tests}", "--junitxml={report}"]\n',
         encoding="utf-8",
     )

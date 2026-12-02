@@ -10,7 +10,6 @@ import json
 
 import helpers as h
 import pytest
-from conftest import make_git_repo, run_cli
 
 _DEFS = h.schema_defs()
 _RECORD_IDS = sorted(_DEFS)
@@ -130,43 +129,3 @@ def test_staged_types_take_depends_on_subjects(cli):
         cli, _DEFS, "score:work-item", extra_payload={"depends_on": [first["subject"]]}
     )
     assert second["payload"]["depends_on"] == [first["subject"]]
-
-
-def test_phase_gate_defaults_to_mode_none(tmp_path):
-    from orchestra.conductor.verification.suite import suite
-
-    repo = make_git_repo()
-    assert run_cli("init", "--schemas", "score,conductor,tuner", root=repo).returncode == 0
-    (repo / "orchestra.toml").write_text(
-        '[verify.stages]\nphase = ["unit"]\n\n'
-        '[verify.unit]\nrunner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]\n'
-    )
-    policy = suite.load_suite_policy(repo)
-    assert policy.mode == "none"
-    assert policy.gate == "required"
-
-
-def test_phase_gate_reads_toml_and_ignores_store_config():
-    from orchestra.conductor.verification.suite import suite
-
-    repo = make_git_repo()
-    assert run_cli("init", "--schemas", "score,conductor,tuner", root=repo).returncode == 0
-    (repo / "orchestra.toml").write_text(
-        '[verify.stages]\nphase = ["unit"]\n\n'
-        '[verify.unit]\nrunner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]\n\n'
-        '[suite]\nmode = "smoke"\ncommand = "pytest toml-suite"\ngate = "required"\n'
-    )
-    config_path = repo / ".canon" / "config.json"
-    config = json.loads(config_path.read_text())
-    config["settings"] = {
-        "conductor": {
-            "phase_gate": {"suite": {"mode": "full", "command": "pytest -q", "gate": "advisory"}}
-        }
-    }
-    config_path.write_text(json.dumps(config))
-    policy = suite.load_suite_policy(repo)
-    assert (policy.mode, policy.command, policy.gate) == (
-        "smoke",
-        "pytest toml-suite",
-        "required",
-    )

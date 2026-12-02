@@ -5,7 +5,7 @@ lists each missing term. Exit 2 means a usage, unknown phase or config
 error. Add `--cwd <phase-worktree>` to check that worktree's HEAD. Do not judge the gate from the queries below
 when the command is available.
 
-The gate holds only when all terms are true (skip review/suite terms
+The gate holds only when all terms are true (skip review and check terms
 for incidental):
 
 - Verification task exists and is `done`
@@ -13,9 +13,9 @@ for incidental):
   passes, and a passing runner check-run at phase-head SHA
 - Every latest `method=manual` check-run has `signed_by`
 - Passing `method: review` / `evidence_kind: review` at phase-head
-- When `suite.gate` in `orchestra.toml` is `required` (and mode ≠ `none`):
-  passing `{phase}-suite` at that same phase-head SHA.
-  `advisory` fail does not block; `deferred` / `none` → skip
+- Every check with a block gate in a level bound to `phase-verify`:
+  passing check-run at that same phase-head SHA.
+  An advisory check that fails does not block
 - No active `tuner:finding` for the effort has `needs` `human`
 
 Fallback for reading the records by hand:
@@ -50,5 +50,5 @@ canon correct --type tuner:check-run --id <check-run-id> \
 ```
 
 Gate fails → leave phase `in_progress`, name what is missing, stop.
-Do not waive suite policy. `deliver`/`repair` always need verification
+Do not waive a configured check. `deliver`/`repair` always need verification
 + passing review at head.

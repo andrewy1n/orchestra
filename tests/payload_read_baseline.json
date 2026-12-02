@@ -77,7 +77,6 @@
   "orchestra/tuner/authoring/oracle_red.py": 3,
   "orchestra/tuner/cli.py": 2,
   "orchestra/tuner/evidence/binding.py": 9,
-  "orchestra/tuner/plugins/api.py": 1,
   "orchestra/tuner/plugins/plugin_evidence.py": 1,
   "orchestra/tuner/plugins/technique.py": 2,
   "orchestra/views/architecture_proposal.py": 8,

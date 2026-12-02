@@ -290,50 +290,12 @@ def test_review_answer_latest_review_is_none_without_review(phase: Phase) -> Non
     assert head_evidence.latest_review(_index(phase), PHASE, EFFORT) is None
 
 
-def test_suite_check_run_requires_integration_kind(phase: Phase) -> None:
-    run = phase.suite_run("pass")
-    phase.check_run(
-        "pass", criterion=f"{PHASE}-suite", subject=f"{PHASE}-suite", evidence_kind="review"
-    )
-    runs = head_evidence.suite_check_runs(_index(phase), PHASE)
-    assert [r["id"] for r in runs] == [run["id"]]
-
-
-def test_suite_check_run_excludes_another_phase(phase: Phase) -> None:
-    phase.check_run(
-        "pass", criterion="other-suite", subject="other-suite", evidence_kind="integration"
-    )
-    assert head_evidence.suite_check_runs(_index(phase), PHASE) == []
-
-
-def test_suite_answer_holds_when_a_suite_run_passes_at_head(phase: Phase) -> None:
-    run = phase.suite_run("pass")
-    answer = head_evidence.suite_at_head(_index(phase), PHASE, HEAD)
-    assert answer.holds
-    assert answer.run is not None
-    assert answer.run["id"] == run["id"]
-
-
-def test_suite_answer_fails_at_other_head(phase: Phase) -> None:
-    phase.suite_run("pass", revision=OTHER_HEAD)
-    answer = head_evidence.suite_at_head(_index(phase), PHASE, HEAD)
-    assert not answer.holds
-
-
-def test_suite_answer_fails_when_suite_run_fails(phase: Phase) -> None:
-    phase.suite_run("fail")
-    answer = head_evidence.suite_at_head(_index(phase), PHASE, HEAD)
-    assert not answer.holds
-    assert answer.run is not None
-
-
 def test_answer_shape_without_evidence_has_reason_and_no_run(phase: Phase) -> None:
     index = _index(phase)
     answers = [
         head_evidence.acceptance_latest(index, _acceptance(phase), HEAD),
         head_evidence.acceptance_runner_at_head(index, _acceptance(phase), HEAD),
         head_evidence.review_at_head(index, PHASE, EFFORT, HEAD),
-        head_evidence.suite_at_head(index, PHASE, HEAD),
     ]
     for answer in answers:
         assert not answer.holds
@@ -344,13 +306,11 @@ def test_answer_shape_without_evidence_has_reason_and_no_run(phase: Phase) -> No
 def test_answer_shape_holding_answer_has_run_and_no_reason(phase: Phase) -> None:
     phase.check_run("pass")
     phase.review("pass")
-    phase.suite_run("pass")
     index = _index(phase)
     answers = [
         head_evidence.acceptance_latest(index, _acceptance(phase), HEAD),
         head_evidence.acceptance_runner_at_head(index, _acceptance(phase), HEAD),
         head_evidence.review_at_head(index, PHASE, EFFORT, HEAD),
-        head_evidence.suite_at_head(index, PHASE, HEAD),
     ]
     for answer in answers:
         assert answer.holds
@@ -359,9 +319,5 @@ def test_answer_shape_holding_answer_has_run_and_no_reason(phase: Phase) -> None
 
 
 def test_answer_shape_suite_naming_rule_lives_in_head_evidence() -> None:
-    from orchestra.conductor.verification.suite import suite
-
     assert head_evidence.suite_subject("p1") == "p1-suite"
     assert head_evidence.suite_subject("p1-suite") == "p1-suite"
-    assert suite.suite_subject is head_evidence.suite_subject
-    assert suite.EVIDENCE_KIND == head_evidence.SUITE_EVIDENCE_KIND

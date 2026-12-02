@@ -56,7 +56,6 @@ tests/integration/test_derived_records_e2e.py
 tests/integration/test_dispatch_commands_e2e.py
 tests/integration/test_effort_autonomy_e2e.py
 tests/integration/test_evidence_recovery.py
-tests/integration/test_fail_first_contracts.py
 tests/integration/test_gate_repairs_e2e.py
 tests/integration/test_installed_plugin_distribution.py
 tests/integration/test_installer_wizard.py

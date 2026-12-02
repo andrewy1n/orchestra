@@ -141,11 +141,17 @@ class Technique:
             raise ValueError("revision output is required")
 ```
 
-Configure a stage and plugin parameters in the target repository's `orchestra.toml`:
+Declare a check that uses the plugin, bind it to a level, and set plugin parameters in the target repository's `orchestra.toml`:
 
 ```toml
-[verify.stages]
-phase = ["acme-checks"]
+[checks.acme]
+kind = "dynamic"
+plugin = "acme-checks"
+
+[levels.phase]
+trigger = "phase-verify"
+budget = 600
+checks = ["acme"]
 
 [verify.unit]
 runner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]

@@ -11,11 +11,6 @@ from orchestra.conductor.tasks.close import close_batch
 from orchestra.conductor.tasks.close.task_close import CloseRefused
 
 BASE = """\
-[verify.stages]
-task = ["unit"]
-phase = ["unit"]
-milestone = ["unit"]
-
 [verify.unit]
 runner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]
 

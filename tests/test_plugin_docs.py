@@ -25,7 +25,7 @@ def test_plugin_author_guide_covers_each_scope_and_compiles_python_examples() ->
         "LandingResult",
         "EvidenceSnapshot",
         "orchestra plugins list",
-        "[verify.stages]",
+        "[checks.acme]",
         "[land.config]",
         "[merge_evidence.config]",
     ):

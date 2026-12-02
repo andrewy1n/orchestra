@@ -34,19 +34,9 @@ def _init_repo(root: Path, branch: str = "main") -> None:
 def _config_text(
     runner: tuple[str, ...] = DEFAULT_RUNNER,
     *,
-    suite: tuple[str, str, str] | None = None,
     landing: bool = False,
 ) -> str:
-    text = (
-        '[verify.stages]\ntask = ["unit"]\nphase = ["unit", "review"]\n\n'
-        f"[verify.unit]\nrunner = {json.dumps(runner)}\n"
-    )
-    if suite is not None:
-        mode, command, gate = suite
-        text += (
-            f"\n[suite]\nmode = {json.dumps(mode)}\n"
-            f"command = {json.dumps(command)}\ngate = {json.dumps(gate)}\n"
-        )
+    text = f"[verify.unit]\nrunner = {json.dumps(runner)}\n"
     if landing:
         text += '\n[land]\nadapter = "github-pr"\nmerge = "human"\n'
     return text
@@ -60,7 +50,9 @@ def _commit_config(root: Path, text: str, message: str) -> str:
 
 
 def test_missing_config_fails_clearly(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    result = cli.main(["suite", "policy", "--cwd", str(tmp_path)])
+    result = cli.main(
+        ["levels", "run", "--trigger", "task-close", "--revision", "r", "--cwd", str(tmp_path)]
+    )
 
     assert result == 2
     assert "required project config is missing" in capsys.readouterr().err
@@ -91,18 +83,19 @@ def test_commit_pinned_runner_uses_the_target_revision(
         return {tests[0]: "passed"}
 
     monkeypatch.setattr(plugins, "run_tests", run_tests)
-    result = plugins.dispatch_plugins(
+    config = load_project_config_at_revision(tmp_path, target)
+    plugins.UnitPlugin().run(
+        config,
         plugins.PluginContext(
             root=tmp_path,
             stage="task",
             revision=target,
             tests=("tests/test_widget.py::test_widget",),
-        )
+        ),
     )
 
-    assert load_project_config_at_revision(tmp_path, target).runner == runner_at_target
+    assert config.runner == runner_at_target
     assert captured == [runner_at_target]
-    assert result[0].revision == target
 
 
 def test_exact_argv_reaches_the_configured_process(tmp_path: Path) -> None:
@@ -127,61 +120,21 @@ def test_exact_argv_reaches_the_configured_process(tmp_path: Path) -> None:
     )
     revision = _commit_config(tmp_path, _config_text(runner), "argv config")
 
-    result = plugins.dispatch_plugins(
+    result = plugins.UnitPlugin().run(
+        load_project_config_at_revision(tmp_path, revision),
         plugins.PluginContext(
             root=tmp_path,
             stage="task",
             revision=revision,
             tests=("tests/test_widget.py::test_widget",),
-        )
+        ),
     )
 
     captured = json.loads(capture_file.read_text(encoding="utf-8"))
     assert captured[:2] == ["value with spaces", "tests/test_widget.py::test_widget"]
     assert len(captured) == 3
     assert captured[2].startswith("--junitxml=")
-    assert result[0].result == "pass"
-
-
-def test_suite_migration_uses_project_toml(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _init_repo(tmp_path)
-    _commit_config(
-        tmp_path,
-        _config_text(suite=("smoke", "pytest -k from_toml", "required")),
-        "suite config",
-    )
-    canon = tmp_path / ".canon"
-    canon.mkdir()
-    (canon / "config.json").write_text(
-        json.dumps(
-            {
-                "settings": {
-                    "conductor": {
-                        "phase_gate": {
-                            "suite": {
-                                "mode": "full",
-                                "command": "pytest -k from_canon",
-                                "gate": "advisory",
-                            }
-                        }
-                    }
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    result = cli.main(["suite", "policy", "--cwd", str(tmp_path)])
-
-    assert result == 0
-    policy = json.loads(capsys.readouterr().out)
-    assert (policy["mode"], policy["command"], policy["gate"]) == (
-        "smoke",
-        "pytest -k from_toml",
-        "required",
-    )
+    assert result.verdict == "pass"
 
 
 def test_builtins_only_are_registered() -> None:

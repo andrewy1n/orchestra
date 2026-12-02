@@ -6,8 +6,8 @@ from orchestra.conductor.landing import ci_parity
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_ci_checks_file_no_longer_exists() -> None:
-    assert not (ROOT / "ci-checks.toml").exists()
+def test_repo_has_no_separate_check_list_file() -> None:
+    assert not list(ROOT.glob("ci-*.toml"))
 
 
 def test_task_level_runs_lint_format_and_types_at_task_close() -> None:

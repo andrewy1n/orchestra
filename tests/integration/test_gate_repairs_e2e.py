@@ -13,10 +13,7 @@ from conftest import REPO_ROOT, git, make_git_repo
 PHASE = "e2e-phase"
 EFFORT = "e2e-effort"
 PHASE_BODY = "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n"
-POLICY = """[verify.stages]
-task = ["unit"]
-
-[verify.unit]
+POLICY = """[verify.unit]
 runner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]
 
 [land]

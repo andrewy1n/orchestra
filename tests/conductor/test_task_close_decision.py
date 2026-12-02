@@ -209,9 +209,7 @@ def _head_revision(s: Scenario, relpath: str, content: bytes, message: str) -> s
     return _commit(s.git, s.root, relpath, content, message)
 
 
-_CONFIG_TOML = (
-    f'[verify.stages]\nphase = ["unit"]\n\n[verify.unit]\nrunner = {json.dumps(DEFAULT_RUNNER)}\n'
-)
+_CONFIG_TOML = f"[verify.unit]\nrunner = {json.dumps(DEFAULT_RUNNER)}\n"
 
 
 def _commit_manifest_text(s: Scenario, text: str) -> None:

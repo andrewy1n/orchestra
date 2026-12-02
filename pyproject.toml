@@ -44,7 +44,6 @@ packages = [
     "orchestra.conductor.tasks.resume",
     "orchestra.conductor.verification.evidence",
     "orchestra.conductor.verification",
-    "orchestra.conductor.verification.suite",
     "orchestra.conductor.verification.levels",
     "orchestra.conductor.verification.review",
     "orchestra.conductor.briefs",

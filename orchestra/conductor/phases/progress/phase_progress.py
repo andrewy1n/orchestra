@@ -20,17 +20,14 @@ from orchestra.conductor.landing.landing import (
 )
 from orchestra.conductor.verification.evidence.head_evidence import (
     EvidenceIndex,
-    latest,
     latest_review,
     review_at_head,
-    suite_check_runs,
 )
 from orchestra.conductor.verification.requirements import (
     UNVERIFIED,
     is_verified,
     requirement_status,
 )
-from orchestra.conductor.verification.suite import suite
 from orchestra.score.lookups import (
     LIVE_WORK_ITEM_STATES,
     closing_work_item,
@@ -49,7 +46,7 @@ from orchestra.tools import Absent, BranchState, Git, Merged, ReadFailed, Unmerg
 
 Stage = Literal["spec", "design", "tasks", "execute", "verify", "land", "close"]
 StageStatus = Literal["done", "current", "pending", "blocked", "unknown"]
-VerifyStep = Literal["analyze", "suite", "reviewer", "integration-report", "gate", "proof"]
+VerifyStep = Literal["analyze", "reviewer", "integration-report", "gate", "proof"]
 IntegrationState = Literal["not-required", "missing", "failing", "passing"]
 
 STAGES: tuple[Stage, ...] = ("spec", "design", "tasks", "execute", "verify", "land", "close")
@@ -103,7 +100,6 @@ class AcceptanceHold:
 
 @dataclass(frozen=True)
 class VerifyFacts:
-    suite_reason: str
     review_at_head: bool
     gate_missing: tuple[str, ...]
     proof_at_head: bool
@@ -214,8 +210,6 @@ def open_verify_step(
 ) -> VerifyStep | None:
     if not acceptances or not all(acceptance.holds for acceptance in acceptances):
         return "analyze"
-    if verify.suite_reason:
-        return "suite"
     if not verify.review_at_head:
         return "reviewer"
     if integration in ("missing", "failing"):
@@ -447,13 +441,6 @@ def verify_facts(
     index = EvidenceIndex(list(records))
     review = latest_review(index, phase.subject, phase.effort)
     head = _text(review, "revision") if review is not None else ""
-    check_runs = [record for record in records if record["record_type"] == "tuner:check-run"]
-    policy = suite.load_suite_policy(project.project_root)
-    latest_suite = latest(suite_check_runs(index, phase.subject))
-    suite_head = head or (_text(latest_suite, "revision") if latest_suite is not None else "")
-    suite_reason = suite.suite_ready_for_review(
-        policy, check_runs, phase_slug=phase.subject, phase_head=suite_head
-    )
     at_head = review_at_head(index, phase.subject, phase.effort, head).holds
     place = phase_place(phase, project.project_root)
     missing = missing_terms(
@@ -466,7 +453,6 @@ def verify_facts(
         )
     )
     return VerifyFacts(
-        suite_reason=suite_reason,
         review_at_head=at_head,
         gate_missing=tuple(format_missing(missing)),
         proof_at_head=proof_packet(records, phase, head) is not None,

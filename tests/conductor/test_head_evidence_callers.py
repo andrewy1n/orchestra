@@ -11,7 +11,6 @@ from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.progress import phase_progress
 from orchestra.conductor.tasks import wave
 from orchestra.conductor.verification.requirements import release_ready, requirement_status
-from orchestra.conductor.verification.suite.suite import SuitePolicy, suite_ready_for_review
 
 _CLOCK = itertools.count()
 HEAD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
@@ -297,63 +296,3 @@ def test_workflow_readiness_ignores_corrected_runs() -> None:
         corrects=failing["id"],
     )
     assert _ready([_phase(), _spec("R1"), acceptance, failing, correction]) == (True, "")
-
-
-def _suite_run(revision: str, result: str, **payload: str) -> Record:
-    return _record(
-        "tuner:check-run",
-        f"{PHASE}-suite",
-        {
-            "criterion_id": f"{PHASE}-suite",
-            "evidence_kind": "integration",
-            "revision": revision,
-            "result": result,
-            **payload,
-        },
-    )
-
-
-def _refusal(policy: SuitePolicy, runs: Sequence[Record]) -> str:
-    return suite_ready_for_review(policy, runs, phase_slug=PHASE, phase_head=HEAD)
-
-
-BLOCKING = SuitePolicy(mode="full", command="true", gate="required")
-ADVISORY = SuitePolicy(mode="full", command="true", gate="advisory")
-
-
-def test_suite_readiness_accepts_short_revision_prefix() -> None:
-    assert _refusal(BLOCKING, [_suite_run(HEAD[:7], "pass")]) == ""
-
-
-def test_suite_readiness_reports_missing_run_at_head() -> None:
-    assert (
-        _refusal(BLOCKING, [_suite_run("f" * 40, "pass")])
-        == f"no {PHASE}-suite check-run at {HEAD}"
-    )
-
-
-def test_suite_readiness_ignores_corrected_runs() -> None:
-    passing = _suite_run(HEAD, "pass")
-    correction = _record(
-        "tuner:check-run",
-        f"{PHASE}-suite",
-        {
-            "criterion_id": f"{PHASE}-suite",
-            "evidence_kind": "integration",
-            "revision": "f" * 40,
-            "result": "pass",
-        },
-        corrects=passing["id"],
-    )
-    assert _refusal(BLOCKING, [passing, correction]) == f"no {PHASE}-suite check-run at {HEAD}"
-
-
-def test_suite_readiness_blocking_policy_requires_a_pass() -> None:
-    assert (
-        _refusal(BLOCKING, [_suite_run(HEAD, "fail")])
-        == f"{PHASE}-suite check-run at {HEAD} did not pass"
-    )
-
-
-def test_suite_readiness_advisory_policy_accepts_a_failing_run() -> None:
-    assert _refusal(ADVISORY, [_suite_run(HEAD, "fail")]) == ""

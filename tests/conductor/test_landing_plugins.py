@@ -13,7 +13,6 @@ from orchestra.conductor.landing.land import LandingResult, LandRequest, dispatc
 def test_landing_requires_explicit_land_table(tmp_path: Path) -> None:
     _repo(tmp_path)
     (tmp_path / "orchestra.toml").write_text(
-        '[verify.stages]\nphase = ["unit"]\n'
         '[verify.unit]\nrunner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]\n',
         encoding="utf-8",
     )
@@ -34,7 +33,6 @@ def test_selected_third_party_landing_adapter_runs_without_core_allowlist(
 
     _repo(tmp_path)
     (tmp_path / "orchestra.toml").write_text(
-        '[verify.stages]\nphase = ["unit"]\n'
         '[verify.unit]\nrunner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]\n'
         '[land]\nadapter = "external-land"\nmerge = "human"\n'
         '[land.config]\nregion = "west"\n',
