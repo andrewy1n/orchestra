@@ -85,6 +85,12 @@ If the user already has this focus's tasks, use `tasks`.
    - **blocking unknown** — only if dispatch or resume cannot proceed
    - **durable decisions / constraints** — already-made choices or
      confirmed non-negotiables; skip trivia
+   - **product statement** — only when `canon list --type composer:product
+     --state active` returns nothing: the `purpose` and `audience` of
+     the product, drawn from the README
+   - **capability items** — only with a product statement: each item
+     has a title, a description, a status (`current` or `planned`), and
+     an existing area
    Ask only what is still missing after the proposal. If the user
    starts listing tasks or acceptance, stop and point to `tasks`.
 6. Same `subject` for goal and position (the focus slug). Create
@@ -226,6 +232,17 @@ canon create --type score:constraint \
   --body "## Basis
 
 <why this is confirmed, not a choice>"
+```
+
+   Write the product statement and the capability items only after
+   the user confirms them. Write nothing for text the user rejects:
+
+```bash
+canon create --type composer:product --subject "product" \
+  --payload '{"purpose":"<what the product is for>","audience":"<who it serves>"}'
+
+canon create --type composer:product-item --subject "<item-slug>" \
+  --payload '{"title":"<title>","description":"<description>","status":"current","area":"<area-slug>"}'
 ```
 
 10. For each confirmed blocker: `create --type score:continuity-question`

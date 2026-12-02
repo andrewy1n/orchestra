@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from orchestra.canon import record_payload
 from orchestra.canon.errors import RecordShapeError
+from orchestra.canon.field_values import field_value
 from orchestra.canon.fields import optional_blank_text, optional_text_list, required_text
 from orchestra.canon.types import JsonObject, Record
 from orchestra.score.lookups import latest_record
@@ -170,6 +171,10 @@ def read_area(record: Record) -> Area:
         title=optional_blank_text(record, payload, "title") or record["subject"],
         scope=_scope(record.get("body") or ""),
     )
+
+
+def is_retired_area(record: Record) -> bool:
+    return field_value(record, "status") == "retired"
 
 
 def read_placement(record: Record) -> Placement:

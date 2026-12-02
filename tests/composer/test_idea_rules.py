@@ -45,14 +45,14 @@ def _env(*extra_paths: Path) -> dict[str, str]:
 
 @pytest.fixture
 def idea_rules_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
-    registered = any(p.plugin_id == "composer.idea-rules" for p in list_plugins("canon.rules"))
+    registered = any(p.plugin_id == "composer.rules" for p in list_plugins("canon.rules"))
     if registered:
         return _env()
     plugins = _plugin_dist(
         tmp_path / "idea-rules",
         "idea_rules_test",
-        "composer.idea-rules",
-        "orchestra.composer.idea_rules:idea_rules",
+        "composer.rules",
+        "orchestra.composer.idea_rules:composer_rules",
     )
     monkeypatch.syspath_prepend(str(plugins))
     _rule_plugins.cache_clear()

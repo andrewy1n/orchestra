@@ -32,6 +32,7 @@ from orchestra.composer.records import (
     current_product_items,
     home_area,
     idea_state,
+    is_retired_area,
     read_idea,
 )
 from orchestra.conductor.landing.landing import PROOF_PACKET, phase_place, place_of_body
@@ -100,6 +101,10 @@ def _all(*predicates: Predicate) -> Predicate:
 
 def _not_closed(record: Record) -> bool:
     return not is_closed(record)
+
+
+def _not_retired_area(record: Record) -> bool:
+    return not is_retired_area(record)
 
 
 def _any(record: Record) -> bool:
@@ -283,7 +288,13 @@ ROADMAP = View(
     "roadmap",
     "Project Roadmap",
     (
-        Role("area", AREA_TYPE, ("title",), _state("active"), own_group=True),
+        Role(
+            "area",
+            AREA_TYPE,
+            ("title",),
+            _all(_state("active"), _not_retired_area),
+            own_group=True,
+        ),
         Role(
             "idea",
             IDEA_TYPE,
