@@ -1,0 +1,42 @@
+from __future__ import annotations
+
+from orchestra.canon.project import Project, Record
+from orchestra.canon.project_config import CheckSpec
+from orchestra.tuner.evidence.levels import CheckKind, CheckResult, build_check_run_payload
+
+
+def _kind(check: CheckSpec) -> CheckKind:
+    if check.kind in ("static", "dynamic", "review", "human"):
+        return check.kind
+    raise ValueError(f"unknown check kind: {check.kind}")
+
+
+def write_check_run(
+    project: Project,
+    *,
+    phase: str,
+    effort: str,
+    check: CheckSpec,
+    trigger: str,
+    levels: tuple[str, ...],
+    revision: str,
+    result: CheckResult,
+    exit_code: int | None = None,
+    duration_s: float | None = None,
+    timed_out: bool = False,
+    body: str = "",
+) -> Record:
+    payload = build_check_run_payload(
+        subject=phase,
+        check=check.id,
+        kind=_kind(check),
+        trigger=trigger,
+        levels=levels,
+        revision=revision,
+        result=result,
+        effort=effort,
+        exit_code=exit_code,
+        duration_s=duration_s,
+        timed_out=timed_out,
+    )
+    return project.create(record_type="tuner:check-run", subject=phase, payload=payload, body=body)

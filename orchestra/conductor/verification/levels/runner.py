@@ -70,7 +70,7 @@ def _shell(command: str, *, cwd: Path, env: Mapping[str, str], timeout: int) -> 
     )
 
 
-def _run_check(
+def run_check(
     root: Path, selected: SelectedCheck, env: Mapping[str, str], runner: Runner
 ) -> CheckOutcome:
     check = selected.check
@@ -100,19 +100,28 @@ def _run_check(
     return outcome(PASS if result.returncode == 0 else FAIL, result.returncode, started)
 
 
+def _collect(outcome: CheckOutcome, sink: Callable[[CheckOutcome], None] | None) -> CheckOutcome:
+    if sink is not None:
+        sink(outcome)
+    return outcome
+
+
 def run_trigger(
     root: Path,
     trigger: str,
     revision: str,
     *,
     runner: Runner | None = None,
+    on_outcome: Callable[[CheckOutcome], None] | None = None,
 ) -> TriggerRun:
     config = load_project_config(root)
     env = dict(os.environ)
     if trigger == LAND_TRIGGER and config.ci.python:
         env["UV_PYTHON"] = config.ci.python
     run = runner if runner is not None else _shell
-    outcomes = tuple(_run_check(root, s, env, run) for s in select_checks(config, trigger))
+    outcomes = tuple(
+        _collect(run_check(root, s, env, run), on_outcome) for s in select_checks(config, trigger)
+    )
     timings: list[LevelTiming] = []
     for level in config.levels.values():
         if level.trigger != trigger:

@@ -1,0 +1,205 @@
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from orchestra import cli
+from orchestra.canon.workspace import Workspace
+
+REVIEW_PASS = """\
+verdict: PASS
+findings: []
+integration:
+  interfaces: levels cli
+  assumptions: none
+  invariants: parent writes records
+  conflicts:
+"""
+
+BASE = """\
+[verify.stages]
+task = ["unit"]
+phase = ["unit"]
+milestone = ["unit"]
+
+[verify.unit]
+runner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]
+
+"""
+
+SLEEP_SECONDS = 3
+
+
+def _write_config(root: Path, checks: dict[str, str], extra: str = "") -> None:
+    body = BASE
+    for check_id, command in checks.items():
+        body += f"[checks.{check_id}]\nkind = \"static\"\ncommand = '{command}'\n\n"
+    listed = ", ".join(f'"{c}"' for c in checks)
+    body += f'[levels.phase]\ntrigger = "phase-verify"\nbudget = 60\nchecks = [{listed}]\n\n'
+    (root / "orchestra.toml").write_text(body + extra, encoding="utf-8")
+
+
+def _run(argv: list[str], capsys) -> tuple[int, dict, str]:
+    code = cli.main(argv)
+    out, err = capsys.readouterr()
+    return code, (json.loads(out) if out.strip() else {}), err
+
+
+def _start(root: Path, capsys) -> str:
+    code, doc, err = _run(
+        ["levels", "start", "--cwd", str(root), "--trigger", "phase-verify", "--revision", "rev1"],
+        capsys,
+    )
+    assert code == 0, err
+    assert doc["run_id"]
+    return doc["run_id"]
+
+
+def _poll(root: Path, run_id: str, capsys) -> tuple[int, dict, str]:
+    return _run(["levels", "poll", "--cwd", str(root), "--run-id", run_id], capsys)
+
+
+def _wait_done(root: Path, run_id: str, capsys, timeout: float = 20.0) -> dict:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        _code, doc, _ = _poll(root, run_id, capsys)
+        if doc.get("state") == "done":
+            return doc
+        time.sleep(0.1)
+    pytest.fail("levels run did not finish")
+
+
+@pytest.fixture
+def created(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[dict]:
+    records: list[dict] = []
+
+    class _Project:
+        project_root = tmp_path
+
+        def create(self, **kwargs):
+            records.append(kwargs)
+            return {"id": f"rec-{len(records)}", "subject": kwargs.get("subject")}
+
+    monkeypatch.setattr(
+        Workspace,
+        "resolve",
+        classmethod(lambda cls, start, store=None, access=None: SimpleNamespace(open=_Project)),
+    )
+    return records
+
+
+def test_start_returns_before_checks_finish(tmp_path: Path, capsys) -> None:
+    _write_config(tmp_path, {"slow": f"sleep {SLEEP_SECONDS}"})
+    began = time.monotonic()
+    run_id = _start(tmp_path, capsys)
+    assert time.monotonic() - began < SLEEP_SECONDS
+    _run(["levels", "cancel", "--cwd", str(tmp_path), "--run-id", run_id], capsys)
+
+
+def test_poll_reports_running_then_done(tmp_path: Path, capsys) -> None:
+    _write_config(tmp_path, {"slow": "sleep 1"})
+    run_id = _start(tmp_path, capsys)
+    code, doc, _ = _poll(tmp_path, run_id, capsys)
+    assert doc["state"] == "running"
+    assert code == 3
+    done = _wait_done(tmp_path, run_id, capsys)
+    assert done["state"] == "done"
+
+
+def test_collect_returns_every_result(tmp_path: Path, capsys, created: list[dict]) -> None:
+    _write_config(tmp_path, {"first": "true", "second": "exit 2", "third": "true"})
+    run_id = _start(tmp_path, capsys)
+    _wait_done(tmp_path, run_id, capsys)
+    code, doc, err = _run(
+        [
+            "levels",
+            "collect",
+            "--cwd",
+            str(tmp_path),
+            "--run-id",
+            run_id,
+            "--phase",
+            "p1",
+            "--effort",
+            "e1",
+        ],
+        capsys,
+    )
+    results = {r["check_id"]: r["status"] for r in doc["results"]}
+    assert results == {"first": "pass", "second": "fail", "third": "pass"}
+    assert code == 1, err
+    assert len(created) == 3
+
+
+def test_cancel_stops_a_run(tmp_path: Path, capsys) -> None:
+    _write_config(tmp_path, {"slow": "sleep 30", "after": "true"})
+    run_id = _start(tmp_path, capsys)
+    code, _doc, _ = _run(["levels", "cancel", "--cwd", str(tmp_path), "--run-id", run_id], capsys)
+    assert code == 0
+    done = _wait_done(tmp_path, run_id, capsys, timeout=10.0)
+    assert done["reason"] == "cancelled"
+    statuses = {r["check_id"]: r["status"] for r in done.get("results", [])}
+    assert statuses.get("after") != "pass"
+
+
+def test_record_runs_input_plugin_and_writes_check_run(
+    tmp_path: Path, capsys, created: list[dict]
+) -> None:
+    extra = '[checks.review]\nkind = "review"\nplugin = "review"\n\n'
+    _write_config(tmp_path, {"lint": "true"}, extra)
+    config = (tmp_path / "orchestra.toml").read_text(encoding="utf-8")
+    config = config.replace('checks = ["lint"]', 'checks = ["lint", "review"]')
+    (tmp_path / "orchestra.toml").write_text(config, encoding="utf-8")
+    reviewer_output = tmp_path / "review.txt"
+    reviewer_output.write_text(REVIEW_PASS, encoding="utf-8")
+    code, doc, err = _run(
+        [
+            "levels",
+            "record",
+            "--cwd",
+            str(tmp_path),
+            "--check",
+            "review",
+            "--input",
+            str(reviewer_output),
+            "--trigger",
+            "phase-verify",
+            "--phase",
+            "p1",
+            "--effort",
+            "e1",
+            "--revision",
+            "rev1",
+        ],
+        capsys,
+    )
+    assert code == 0, err
+    assert doc["ok"] is True
+    assert len(created) == 1
+    payload = created[0]["payload"]
+    assert payload["check"] == "review"
+    assert payload["result"] == "pass"
+
+
+def test_run_executes_trigger_inline(tmp_path: Path, capsys) -> None:
+    _write_config(tmp_path, {"ok": "true", "bad": "exit 3"})
+    code, doc, _ = _run(
+        [
+            "levels",
+            "run",
+            "--cwd",
+            str(tmp_path),
+            "--trigger",
+            "phase-verify",
+            "--revision",
+            "rev1",
+        ],
+        capsys,
+    )
+    results = {r["check_id"]: r["status"] for r in doc["results"]}
+    assert results == {"ok": "pass", "bad": "fail"}
+    assert code == 1
