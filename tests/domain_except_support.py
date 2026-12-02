@@ -83,8 +83,17 @@ def handlers_in(
         yield HandlerIdentity(path.as_posix(), name, types, index), handler.lineno, handler
 
 
+def exits_early(node: ast.AST) -> bool:
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, SCOPES):
+            continue
+        if isinstance(child, (ast.Return, ast.Continue, ast.Break)) or exits_early(child):
+            return True
+    return False
+
+
 def ends_in_raise(handler: ast.ExceptHandler) -> bool:
-    return isinstance(handler.body[-1], ast.Raise)
+    return isinstance(handler.body[-1], ast.Raise) and not exits_early(handler)
 
 
 def glob_regex(glob: str) -> re.Pattern[str]:
@@ -162,7 +171,13 @@ def load_exceptions(path: Path) -> list[ExceptionEntry]:
     tables = data.get("handler", [])
     if not isinstance(tables, list):
         raise GuardScanError(f"{path}: handler must be an array of tables")
-    return [parse_entry(path, position, table) for position, table in enumerate(tables)]
+    entries = [parse_entry(path, position, table) for position, table in enumerate(tables)]
+    seen: set[tuple[str, str, tuple[str, ...], int]] = set()
+    for entry in entries:
+        if entry.key in seen:
+            raise GuardScanError(f"{path}: duplicate entry {entry}")
+        seen.add(entry.key)
+    return entries
 
 
 def contract_findings(root: Path, entries: Sequence[ExceptionEntry]) -> list[str]:

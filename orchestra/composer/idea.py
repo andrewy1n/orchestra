@@ -7,7 +7,6 @@ import unicodedata
 from collections.abc import Sequence
 
 from orchestra.canon.errors import StoreError
-from orchestra.canon.index import RecordIndex
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
@@ -40,8 +39,7 @@ def capture(
     body: str | None = None,
 ) -> Record:
     slug = slugify(title)
-    existing = [r for r in project.list("composer:idea") if r.get("subject") == slug]
-    if RecordIndex(existing).resolve_subject("composer:idea", slug) is not None:
+    if project.find("composer:idea", slug) is not None:
         raise IdeaError(f"composer:idea already exists for subject {slug!r}")
 
     parts = [f"# {title}"]

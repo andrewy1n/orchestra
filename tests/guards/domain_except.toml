@@ -673,3 +673,17 @@ function = "main"
 catches = ["TimeoutExpired"]
 index = 0
 reason = "kills the server process after the stop timeout"
+
+[[handler]]
+path = "orchestra/conductor/landing/github_evidence.py"
+function = "GitHubActionsAdapter.read"
+catches = ["ToolError"]
+index = 0
+reason = "returns an unresolved snapshot on a timeout or a transient GitHub lookup failure and re-raises the rest"
+
+[[handler]]
+path = "orchestra/tools/github.py"
+function = "GitHubGh.checks"
+catches = ["ToolError"]
+index = 0
+reason = "returns no checks when gh reports none and re-raises every other failure"

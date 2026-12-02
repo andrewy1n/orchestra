@@ -153,13 +153,17 @@ class Project:
             )
         return changes
 
-    def resolve(self, record_type: str, subject: str) -> Record:
-        """Return the latest record of the type with the subject."""
+    def find(self, record_type: str, subject: str) -> Record | None:
+        """Return the latest record of the type with the subject, or None when absent."""
         store, schemas = self._session()
         resolved = schemas.resolve_type(record_type)
-        found = RecordIndex(store.iter_records(resolved)).resolve_subject(resolved, subject)
+        return RecordIndex(store.iter_records(resolved)).resolve_subject(resolved, subject)
+
+    def resolve(self, record_type: str, subject: str) -> Record:
+        """Return the latest record of the type with the subject."""
+        found = self.find(record_type, subject)
         if found is None:
-            raise StoreError(f"unknown record: no {resolved} with subject {subject!r}")
+            raise StoreError(f"unknown record: no {record_type} with subject {subject!r}")
         return found
 
     def validate(self) -> list[str]:

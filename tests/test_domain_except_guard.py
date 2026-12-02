@@ -79,6 +79,9 @@ def test_handler_falling_through_fails(tmp_path: Path, body: str) -> None:
         "try:\n            raise\n        finally:\n            cleanup()\n",
         "with lock:\n            raise\n",
         "match mode:\n            case 1:\n                raise\n",
+        "if flag:\n            return None\n        raise\n",
+        "if flag:\n            continue\n        raise\n",
+        "if flag:\n            break\n        raise\n",
     ],
 )
 def test_handler_raising_on_some_paths_fails(tmp_path: Path, last: str) -> None:
@@ -197,6 +200,12 @@ def test_entry_for_raising_handler_fails(tmp_path: Path) -> None:
     found = findings_with_entry(tmp_path, RAISER, entry_table())
     assert len(found) == 1
     assert "no longer needed" in found[0]
+
+
+def test_duplicate_entries_fail_closed(tmp_path: Path) -> None:
+    path = write_entries(tmp_path, entry_table(), entry_table(reason="other reason"))
+    with pytest.raises(GuardScanError, match="duplicate"):
+        load_exceptions(path)
 
 
 def test_missing_exception_file_fails_closed(tmp_path: Path) -> None:
