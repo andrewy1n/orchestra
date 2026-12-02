@@ -17,6 +17,7 @@ from orchestra.conductor.verification.levels import job
 from orchestra.conductor.verification.levels.records import write_check_run
 from orchestra.conductor.verification.levels.runner import (
     AWAITING_INPUT,
+    COMMIT_TRIGGER,
     DEFAULT_BASE,
     FAIL,
     PASS,
@@ -135,6 +136,13 @@ def _run(args: argparse.Namespace) -> int:
         )
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
+    if args.trigger == COMMIT_TRIGGER:
+        for outcome in finished.outcomes:
+            print(f"{outcome.check_id}: {outcome.status}", file=sys.stderr)
+            if outcome.gate != "block" and outcome.status not in (PASS, SKIP):
+                print(
+                    f"warning: advisory check {outcome.check_id} {outcome.status}", file=sys.stderr
+                )
     emit_json(
         {
             "ok": not finished.blocked,
