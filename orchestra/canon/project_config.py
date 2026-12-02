@@ -66,6 +66,8 @@ class CheckSpec:
     cwd: str | None = None
     timeout: int = DEFAULT_CHECK_TIMEOUT_SECONDS
     gate: str | None = None
+    scope: tuple[str, ...] = ()
+    deterministic: bool = False
 
 
 @dataclass(frozen=True)
@@ -236,6 +238,12 @@ def _parse_check(check_id: str, value: object) -> CheckSpec:
     gate = raw.get("gate")
     if gate is not None and (not isinstance(gate, str) or gate not in CHECK_GATES):
         raise ProjectConfigError(f"{label}.gate must be block or advise, got {gate!r}")
+    scope = _string_list(raw.get("scope", []), f"{label}.scope")
+    if not all(scope):
+        raise ProjectConfigError(f"{label}.scope must not contain empty strings")
+    deterministic = raw.get("deterministic", False)
+    if not isinstance(deterministic, bool):
+        raise ProjectConfigError(f"{label}.deterministic must be a boolean")
     return CheckSpec(
         id=check_id,
         kind=kind,
@@ -246,6 +254,8 @@ def _parse_check(check_id: str, value: object) -> CheckSpec:
             raw.get("timeout", DEFAULT_CHECK_TIMEOUT_SECONDS), f"{label}.timeout"
         ),
         gate=gate,
+        scope=scope,
+        deterministic=deterministic,
     )
 
 
