@@ -1220,7 +1220,7 @@ COMMAND_WRITES_SUCCESS = [
         "phase-verify",
         *LEVELS_REVISION,
         files=(LEVELS_CONFIG,),
-        out=("ok", "trigger", "results", "levels"),
+        out=("ok", "trigger", "results", "levels", "warnings"),
     ),
     orchestra(
         "levels_start_success",
@@ -1232,7 +1232,7 @@ COMMAND_WRITES_SUCCESS = [
         "phase-verify",
         *LEVELS_REVISION,
         files=(LEVELS_CONFIG,),
-        out=("ok", "op", "run_id", "trigger"),
+        out=("ok", "op", "run_id", "trigger", "warnings"),
     ),
     orchestra(
         "levels_poll_success",
@@ -1297,7 +1297,7 @@ COMMAND_WRITES_SUCCESS = [
         1,
         "levels",
         "parity",
-        out=("ok", "problems"),
+        out=("ok", "problems", "warnings"),
     ),
     orchestra(
         "check_success",
