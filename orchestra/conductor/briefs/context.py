@@ -7,6 +7,7 @@ from orchestra.conductor.briefs.render import BriefContext
 from orchestra.conductor.briefs.size_medians import measured_size_lines
 from orchestra.conductor.phases.workflow.workflow import step_stage
 from orchestra.score.planning.phase import current_phase_model
+from orchestra.score.workflow.workflow_reviews import task_plan_preauthorized
 
 
 def _adapter(project: Project) -> str:
@@ -28,4 +29,6 @@ def brief_context(project: Project, phase: str, step: str) -> BriefContext:
         adapter=_adapter(project),
         weight=model.weight or "full",
         measured_sizes="\n".join(f"  {line}" for line in measured_size_lines(records)),
+        task_plan_preauthorized=step == "tasks"
+        and task_plan_preauthorized(records, phase, model.effort),
     )

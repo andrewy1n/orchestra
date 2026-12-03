@@ -15,7 +15,9 @@ LABELS: list[JsonValue] = ["performance", "flake", "refactor", "tooling", "secur
 def _errors(payload: JsonObject, field: str) -> list[str]:
     schemas = SchemaSet({"composer": load_module(COMPOSER_JSON)})
     record: JsonObject = {"id": "<r>", "payload": {"status": "open", **payload}}
-    errors = payload_errors(schemas, None, schemas.get("composer:idea"), record)
+    errors = payload_errors(
+        schemas, None, schemas.get("composer:idea"), record, allow_retired=False
+    )
     return [error for error in errors if f"'{field}'" in error or f".{field}" in error]
 
 

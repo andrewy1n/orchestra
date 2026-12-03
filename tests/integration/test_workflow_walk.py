@@ -300,11 +300,6 @@ def _tasks(walk: Walk) -> None:
     walk.command("canon", "apply", batch)
     walk.command("canon", "validate")
     walk.command("orchestra", "analyze", PHASE, "--stage", "plan")
-    phase = walk.record("score:phase", PHASE)
-    walk.command(
-        "orchestra", "workflow", "review", PHASE, "tasks", "--artifact", str(phase["id"]),
-        "--authority", "task-plan-policy", "--basis", "Effort autonomy permits task planning.",
-    )  # fmt: skip
 
 
 def _git(walk: Walk, *args: str) -> str:

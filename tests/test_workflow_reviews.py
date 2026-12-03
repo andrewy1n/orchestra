@@ -5,8 +5,11 @@ from pathlib import Path
 
 import pytest
 
+from orchestra.canon.fields import with_fields
+from orchestra.canon.index import RecordIndex
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.validation import ValidationError, record_errors
 from orchestra.conductor.phases.workflow.workflow_review import record_step_review
 from orchestra.score.planning.analyze import analyze_phase
 from orchestra.score.workflow.workflow_reviews import (
@@ -306,8 +309,8 @@ def test_task_review_ignores_execution_state_but_tracks_plan_changes(project: Pr
         "phase",
         "tasks",
         phase,
-        "task-plan-policy",
-        "workflow-loop auto-plan policy",
+        "user-approval",
+        "Approved task plan.",
         [spec_review, design_review],
     )
 
@@ -322,9 +325,29 @@ def test_task_review_ignores_execution_state_but_tracks_plan_changes(project: Pr
         "phase",
         "tasks",
         phase,
-        "task-plan-policy",
-        "workflow-loop auto-plan policy",
+        "user-approval",
+        "Approved revised task plan.",
         [spec_review, design_review],
     )
     project.update(work_item["id"], payload={"executor": "subagent"})
     assert step_readiness(project.records(), "phase", "tasks").status == "stale"
+
+
+def test_retired_task_plan_authority_validates_history_but_rejects_new_writes(
+    project: Project,
+) -> None:
+    effort = _effort(project)
+    _phase(project, effort)
+    spec = _spec(project, effort, "phase")
+    review = _review(project, "phase", "spec", spec, "user-approval", "Approved.")
+    legacy = with_fields(review, authority="task-plan-policy")
+
+    assert (
+        record_errors(project.schemas(), legacy, RecordIndex(project.records()), allow_retired=True)
+        == []
+    )
+    records = [legacy if record["id"] == review["id"] else record for record in project.records()]
+    assert step_readiness(records, "phase", "spec").reason == "review lacks required authority"
+
+    with pytest.raises(ValidationError, match="retired value 'task-plan-policy'"):
+        project.correct(review["id"], payload={"authority": "task-plan-policy"})

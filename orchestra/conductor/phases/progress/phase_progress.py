@@ -37,11 +37,10 @@ from orchestra.score.lookups import (
     record_order,
 )
 from orchestra.score.lookups import dependencies as item_dependencies
-from orchestra.score.planning.analyze import analyze_phase
-from orchestra.score.planning.effort import current_effort
+from orchestra.score.planning.analyze import task_plan_error
 from orchestra.score.planning.phase import Phase, read_phase
 from orchestra.score.workflow.workflow_blockers import WorkflowBlockerError, phase_blockers
-from orchestra.score.workflow.workflow_reviews import Step, step_readiness
+from orchestra.score.workflow.workflow_reviews import Step, step_readiness, task_plan_preauthorized
 from orchestra.tools import Absent, BranchState, Git, Merged, ReadFailed, Unmerged, branch_state
 
 Stage = Literal["spec", "design", "tasks", "execute", "verify", "land", "close"]
@@ -324,40 +323,17 @@ def _text(record: Record, field: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _active_acceptances(records: Sequence[Record], phase: str) -> list[Record]:
-    return [
-        record
-        for record in records
-        if record["record_type"] == "score:acceptance"
-        and record["payload"].get("phase") == phase
-        and record["lifecycle_state"] == "active"
-    ]
-
-
 def plan_readiness(records: Sequence[Record], phase: str) -> Readiness:
-    report = analyze_phase(list(records), phase, stage="plan")
-    errors = [finding.message for finding in report.findings if finding.severity == "error"]
-    if errors:
-        return Readiness(False, "; ".join(errors))
-    if not live_work_items(phase, records) or not _active_acceptances(records, phase):
-        return Readiness(False, "analyzed task plan requires work-items and active acceptances")
-    return Readiness(True)
+    error = task_plan_error(records, phase)
+    return Readiness(error is None, error or "")
 
 
 def review_readiness(records: Sequence[Record], phase: Phase, step: Step) -> Readiness:
+    if step == "tasks" and task_plan_preauthorized(records, phase.subject, phase.effort):
+        return Readiness(True)
     readiness = step_readiness(list(records), phase.subject, step)
     if readiness.status != "ready":
         return Readiness(False, readiness.reason or f"{step} review is {readiness.status}")
-    if (
-        step == "tasks"
-        and readiness.review is not None
-        and readiness.review["payload"].get("authority") == "task-plan-policy"
-    ):
-        effort = current_effort(records, phase.effort)
-        if effort is None:
-            return Readiness(False, f"required effort {phase.effort!r} could not be read")
-        if effort.autonomy not in ("auto-plan", "auto-phases"):
-            return Readiness(False, "task-plan policy does not permit this review")
     return Readiness(True)
 
 

@@ -70,6 +70,26 @@ def _is_blocking_question(record: Record) -> bool:
     return _is_open_question(record) and record["payload"].get("blocking") is True
 
 
+def _plan_review_phase(record: Record, records: list[Record]) -> str | None:
+    scope = _payload_text(record, "scope")
+    if not scope.startswith("plan-review:"):
+        return None
+    subject = scope.removeprefix("plan-review:")
+    phase = current_phases(records).get(subject)
+    if phase is None or _payload_text(phase, "effort") != record["subject"]:
+        return None
+    declared = _payload_text(record, "phase")
+    return subject if not declared or declared == subject else None
+
+
+def open_plan_reviews(records: list[Record], phases: tuple[str, ...]) -> list[Record]:
+    return [
+        record
+        for record in records_of_type(records, QUESTION_TYPE)
+        if _is_blocking_question(record) and _plan_review_phase(record, records) in phases
+    ]
+
+
 def _uncorrected_manual_checks(records: list[Record]) -> list[Record]:
     def build() -> list[Record]:
         corrected = corrected_ids(records)
@@ -204,16 +224,18 @@ def phase_blockers(records: list[Record], phase_slug: str) -> list[WorkflowBlock
     blockers: list[WorkflowBlocker] = []
     for record in _blocker_candidates(records):
         payload = record["payload"]
+        plan_review_phase = None
         if is_open_finding(record):
             record_effort = _payload_text(record, "effort")
         elif _is_blocking_question(record):
             record_effort = record["subject"]
+            plan_review_phase = _plan_review_phase(record, records)
         else:
             continue
         scope = _payload_text(record, "scope") if record["record_type"] == QUESTION_TYPE else ""
         is_task_question = scope.startswith("task:")
         task = scope.removeprefix("task:")
-        owned_phase = payload.get("phase")
+        owned_phase = plan_review_phase or payload.get("phase")
         if owned_phase is None:
             if record_effort == effort:
                 if is_task_question:
