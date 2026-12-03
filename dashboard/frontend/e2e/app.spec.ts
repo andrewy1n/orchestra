@@ -5,14 +5,15 @@ test("the packaged dashboard shows the seeded effort", async ({ page }) => {
 	await expect(page.getByText("e2e-alpha").first()).toBeVisible();
 });
 
-test("R28 the product index shows the seeded area card", async ({ page }) => {
+test("the Areas directory shows the seeded area", async ({ page }) => {
 	await page.goto("/#/areas");
-	await expect(page.locator('[data-area-card="e2e-area"]')).toBeVisible();
+	await expect(page.locator('[data-area-choice="e2e-area"]')).toBeVisible();
 });
 
-test("R29 a click on the area card opens the area page", async ({ page }) => {
+test("the area preview links to the full area page", async ({ page }) => {
 	await page.goto("/#/areas");
-	await page.locator('[data-area-card="e2e-area"]').click();
+	await page.locator('[data-area-choice="e2e-area"]').click();
+	await page.getByRole("link", { name: "Open E2E area" }).click();
 	await expect(page).toHaveURL(/#\/area\/e2e-area$/);
 });
 

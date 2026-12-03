@@ -105,83 +105,43 @@ async function mountApp(snapshot: Snapshot, hash = "#/areas") {
 	await settle();
 }
 
-function card(subject: string): Element {
-	const found = document.querySelector(`[data-area-card="${subject}"]`);
-	expect(found).not.toBeNull();
-	return found as Element;
-}
-
-describe("product index", () => {
-	it("R1 the home route shows the product index with one card for each area", async () => {
+describe("Areas directory", () => {
+	it("lists areas and previews the first one", async () => {
 		await mountApp(placed);
 		const index = document.querySelector("[data-product-index]");
-		expect(index).not.toBeNull();
-		const cards = index?.querySelectorAll("[data-area-card]") ?? [];
-		expect([...cards].map((el) => el.getAttribute("data-area-card"))).toEqual([
-			"billing",
-			"ops",
-		]);
+		expect(index?.querySelector("h1")?.textContent).toBe("Areas");
+		expect(
+			[...document.querySelectorAll("[data-area-choice]")].map((choice) =>
+				choice.textContent?.trim(),
+			),
+		).toEqual(["Billing", "Operations"]);
+		const preview = index?.querySelector('[data-area-preview="billing"]');
+		expect(preview?.textContent).toContain("Invoices and payment flows.");
+		expect(preview?.textContent).toContain("2 efforts");
+		expect(preview?.textContent).toContain("3 open ideas");
+		expect(preview?.querySelector("a")?.getAttribute("href")).toBe(
+			"#/area/billing",
+		);
 		expect(document.querySelector("[data-effort-title]")).toBeNull();
 	});
 
-	it("R2 an area card shows the area title", async () => {
+	it("switches the preview and destination when an area is selected", async () => {
 		await mountApp(placed);
-		expect(
-			card("billing").querySelector("[data-card-title]")?.textContent,
-		).toBe("Billing");
-		expect(card("ops").querySelector("[data-card-title]")?.textContent).toBe(
-			"Operations",
+		const choice = document.querySelector<HTMLButtonElement>(
+			'[data-area-choice="ops"]',
 		);
-	});
-
-	it("R3 an area card shows the first sentence of the scope", async () => {
-		await mountApp(placed);
-		const scope = card("billing").querySelector("[data-card-scope]");
-		expect(scope?.textContent?.trim()).toBe("Invoices and payment flows.");
-		expect(card("billing").textContent).not.toContain("Refunds live elsewhere");
-		expect(
-			card("ops").querySelector("[data-card-scope]")?.textContent?.trim(),
-		).toBe("Deploys and on-call");
-	});
-
-	it("R4 an area card shows the number of efforts in the area", async () => {
-		await mountApp(placed);
-		expect(
-			card("billing").querySelector("[data-card-efforts]")?.textContent,
-		).toContain("2 efforts");
-		expect(
-			card("ops").querySelector("[data-card-efforts]")?.textContent,
-		).toContain("0 efforts");
-	});
-
-	it("R5 an area card shows the number of open ideas in the area", async () => {
-		await mountApp(placed);
-		expect(
-			card("billing").querySelector("[data-card-ideas]")?.textContent,
-		).toContain("3 open ideas");
-		expect(
-			card("ops").querySelector("[data-card-ideas]")?.textContent,
-		).toContain("1 open idea");
-		expect(
-			card("ops").querySelector("[data-card-ideas]")?.textContent,
-		).not.toContain("ideas");
-	});
-
-	it("R6 an area card does not list effort names", async () => {
-		await mountApp(placed);
-		expect(card("billing").querySelector("[data-card-effort]")).toBeNull();
-		expect(card("billing").textContent).not.toContain("invoicing");
-		expect(card("billing").textContent).not.toContain("refunds");
-		expect(card("ops").querySelector("[data-card-effort]")).toBeNull();
-	});
-
-	it("R7 an area card is one link to the area route", async () => {
-		await mountApp(placed);
-		const el = card("billing");
-		expect(el.tagName).toBe("A");
-		expect(el.getAttribute("href")).toBe("#/area/billing");
-		expect(el.querySelector("a")).toBeNull();
-		expect(card("ops").getAttribute("href")).toBe("#/area/ops");
+		expect(choice).not.toBeNull();
+		choice?.click();
+		flushSync();
+		expect(choice?.getAttribute("aria-pressed")).toBe("true");
+		expect(document.querySelector('[data-area-preview="billing"]')).toBeNull();
+		const preview = document.querySelector('[data-area-preview="ops"]');
+		expect(preview?.textContent).toContain("Deploys and on-call");
+		expect(preview?.textContent).toContain("0 efforts");
+		expect(preview?.textContent).toContain("1 open idea");
+		expect(preview?.querySelector("a")?.getAttribute("href")).toBe(
+			"#/area/ops",
+		);
 	});
 
 	it("R8 efforts with no area show under a Not in an area heading", async () => {
@@ -200,14 +160,5 @@ describe("product index", () => {
 		expect(document.querySelector("[data-product-index]")).not.toBeNull();
 		expect(document.querySelector("[data-unplaced]")).toBeNull();
 		expect(document.body.textContent).not.toContain("Not in an area");
-	});
-
-	it("R30 an area card contains no button", async () => {
-		await mountApp(placed);
-		const cards = document.querySelectorAll("[data-area-card]");
-		expect(cards.length).toBeGreaterThan(0);
-		for (const el of cards) {
-			expect(el.querySelector("button, [role='button']")).toBeNull();
-		}
 	});
 });

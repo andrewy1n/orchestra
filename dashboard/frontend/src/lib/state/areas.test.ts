@@ -145,21 +145,21 @@ describe("breadcrumbParts", () => {
 		expect(breadcrumbParts(parseRoute(""), snapshot, areas)).toEqual([]);
 	});
 
-	it("shows nothing on the areas route, which the Product tab names", () => {
+	it("shows nothing on the areas route, which the Areas tab names", () => {
 		expect(breadcrumbParts(parseRoute("#/areas"), snapshot, areas)).toEqual([]);
 	});
 
-	it("shows Product and the area title on an area route", () => {
+	it("shows Areas and the area title on an area route", () => {
 		expect(
 			breadcrumbParts(parseRoute(areaHref("billing")), snapshot, areas),
-		).toEqual([{ label: "Product", href: "#/areas" }, { label: "Billing" }]);
+		).toEqual([{ label: "Areas", href: "#/areas" }, { label: "Billing" }]);
 	});
 
-	it("shows Product, area and effort on an effort route", () => {
+	it("shows Areas, area and effort on an effort route", () => {
 		expect(
 			breadcrumbParts(parseRoute(effortHref("refunds")), snapshot, areas),
 		).toEqual([
-			{ label: "Product", href: "#/areas" },
+			{ label: "Areas", href: "#/areas" },
 			{ label: "Billing", href: "#/area/billing" },
 			{ label: "refunds" },
 		]);
@@ -168,14 +168,14 @@ describe("breadcrumbParts", () => {
 	it("omits the area part when the effort has no area", () => {
 		expect(
 			breadcrumbParts(parseRoute(effortHref("loose")), snapshot, areas),
-		).toEqual([{ label: "Product", href: "#/areas" }, { label: "loose" }]);
+		).toEqual([{ label: "Areas", href: "#/areas" }, { label: "loose" }]);
 	});
 
 	it("reuses the effort level on other routes", () => {
 		expect(
 			breadcrumbParts(parseRoute("#/phase/invoices/p1"), snapshot, areas),
 		).toEqual([
-			{ label: "Product", href: "#/areas" },
+			{ label: "Areas", href: "#/areas" },
 			{ label: "Billing", href: "#/area/billing" },
 			{ label: "invoices" },
 		]);

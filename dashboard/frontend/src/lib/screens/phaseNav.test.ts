@@ -163,14 +163,14 @@ function railKeys(): string[] {
 }
 
 describe("phase page navigation", () => {
-	it("R2 an effort with an area gives the breadcrumb Product, area, effort, phase", async () => {
+	it("R2 an effort with an area gives the breadcrumb Areas, area, effort, phase", async () => {
 		await mountApp("#/phase/invoicing/send");
-		expect(crumbText()).toBe("Product › Billing › invoicing › Send invoices");
+		expect(crumbText()).toBe("Areas › Billing › invoicing › Send invoices");
 	});
 
-	it("R3 an effort with no area gives the breadcrumb Product, effort, phase", async () => {
+	it("R3 an effort with no area gives the breadcrumb Areas, effort, phase", async () => {
 		await mountApp("#/phase/web/launch");
-		expect(crumbText()).toBe("Product › web › Launch");
+		expect(crumbText()).toBe("Areas › web › Launch");
 	});
 
 	it("R18 the left rail lists the phases of the effort", async () => {
