@@ -18,7 +18,6 @@ from orchestra.score.workflow.workflow_reviews import (
     StepReadiness,
     light_phase_fingerprints,
     protected_paths_approval,
-    step_input_fingerprint,
     step_readiness,
 )
 
@@ -415,15 +414,36 @@ def test_policy_review_does_not_cover_protected_paths(project: Project) -> None:
     specification = _spec(project, effort, "phase")
     design = _design(project, effort, "phase")
     spec_review = _review(project, "phase", "spec", specification, "user-approval", "Approved.")
-    design_review = _review(project, "phase", "design", design, "user-approval", "Approved.")
+    design_review = _review(
+        project, "phase", "design", design, "user-approval", "Approved.", [spec_review]
+    )
     legacy = with_fields(design_review, authority="task-plan-policy")
     records = [
         legacy if record["id"] == design_review["id"] else record for record in project.records()
     ]
-    assert spec_review["id"] in design_review["payload"]["source_reviews"]
     assert protected_paths_approval(project.records(), "phase").state == "current"
 
     approval = protected_paths_approval(records, "phase")
 
     assert approval.state == "missing"
     assert approval.reason == "review lacks required authority"
+
+
+def test_retired_task_plan_authority_validates_history_but_rejects_new_writes(
+    project: Project,
+) -> None:
+    effort = _effort(project)
+    _phase(project, effort)
+    spec = _spec(project, effort, "phase")
+    review = _review(project, "phase", "spec", spec, "user-approval", "Approved.")
+    legacy = with_fields(review, authority="task-plan-policy")
+
+    assert (
+        record_errors(project.schemas(), legacy, RecordIndex(project.records()), allow_retired=True)
+        == []
+    )
+    records = [legacy if record["id"] == review["id"] else record for record in project.records()]
+    assert step_readiness(records, "phase", "spec").reason == "review lacks required authority"
+
+    with pytest.raises(ValidationError, match="retired value 'task-plan-policy'"):
+        project.correct(review["id"], payload={"authority": "task-plan-policy"})
