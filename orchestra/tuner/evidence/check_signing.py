@@ -6,9 +6,12 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from orchestra.tuner.evidence.signing import sign as _sign
+from orchestra.tuner.evidence.signing.sign import SigningError
 
 NAMESPACE = "tuner-check"
 KEY_ENV = "ORCHESTRA_SIGNING_KEY"
+
+__all__ = ["SigningError", "sign_result", "signing_key", "verify_result"]
 
 
 def signing_key(env: Mapping[str, str] | None = None, home: Path | None = None) -> Path | None:
