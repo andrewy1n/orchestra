@@ -10,7 +10,6 @@ from types import FrameType
 
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.verification.levels.runner import (
-    DEFAULT_BASE,
     CheckOutcome,
     LevelTiming,
     run_trigger,
@@ -66,7 +65,7 @@ def run(run_dir: Path, lifecycle_fd: int) -> int:
             Path(request["root"]),
             request["trigger"],
             request["revision"],
-            base=str(request.get("base") or DEFAULT_BASE),
+            base=request["base"],
             on_outcome=outcomes.append,
         )
         timings = list(finished.levels)

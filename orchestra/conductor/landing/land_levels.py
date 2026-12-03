@@ -33,7 +33,7 @@ def run_land_levels(
             if is_check_run_for(r, check_id) and r["subject"] == phase
         ]
     )
-    run = run_trigger(root, LAND_TRIGGER, head, reuse=reuse)
+    run = run_trigger(root, LAND_TRIGGER, head, base=None, reuse=reuse)
     key = signing_key()
     kinds = {check_id: check.kind for check_id, check in config.checks.items()}
     for outcome in run.outcomes:

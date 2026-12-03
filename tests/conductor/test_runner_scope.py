@@ -72,7 +72,12 @@ def test_skip_when_no_changed_path_in_scope_names_scope(tmp_path: Path) -> None:
     _write(tmp_path, _scoped("web", "lint {files}", ["web/**"]) + _levels("task-close", ["web"]))
     recorder = _Recorder()
     run = run_trigger(
-        tmp_path, "task-close", "rev1", runner=recorder, changed_paths=["orchestra/a.py"]
+        tmp_path,
+        "task-close",
+        "rev1",
+        runner=recorder,
+        base="main",
+        changed_paths=["orchestra/a.py"],
     )
     outcome = _outcome(run, "web")
     assert outcome.status == "skip"
@@ -83,7 +88,12 @@ def test_skip_when_no_changed_path_in_scope_names_scope(tmp_path: Path) -> None:
 def test_skip_is_not_a_pass_and_does_not_block(tmp_path: Path) -> None:
     _write(tmp_path, _scoped("web", "lint {files}", ["web/**"]) + _levels("phase-verify", ["web"]))
     run = run_trigger(
-        tmp_path, "phase-verify", "rev1", runner=_Recorder(), changed_paths=["orchestra/a.py"]
+        tmp_path,
+        "phase-verify",
+        "rev1",
+        runner=_Recorder(),
+        base="main",
+        changed_paths=["orchestra/a.py"],
     )
     outcome = _outcome(run, "web")
     assert outcome.status == "skip"
@@ -93,7 +103,9 @@ def test_skip_is_not_a_pass_and_does_not_block(tmp_path: Path) -> None:
 
 def test_skip_when_changed_paths_empty_for_scoped_check(tmp_path: Path) -> None:
     _write(tmp_path, _scoped("web", "lint", ["web/**"]) + _levels("task-close", ["web"]))
-    run = run_trigger(tmp_path, "task-close", "rev1", runner=_Recorder(), changed_paths=[])
+    run = run_trigger(
+        tmp_path, "task-close", "rev1", runner=_Recorder(), base="main", changed_paths=[]
+    )
     assert _outcome(run, "web").status == "skip"
 
 
@@ -105,6 +117,7 @@ def test_task_close_changed_paths_expand_only_in_scope_files(tmp_path: Path) -> 
         "task-close",
         "rev1",
         runner=recorder,
+        base="main",
         changed_paths=["web/a.ts", "orchestra/b.py", "web/c.ts"],
     )
     assert _outcome(run, "web").status == "pass"
@@ -114,7 +127,9 @@ def test_task_close_changed_paths_expand_only_in_scope_files(tmp_path: Path) -> 
 def test_phase_verify_changed_paths_command_without_files_runs_in_full(tmp_path: Path) -> None:
     _write(tmp_path, _scoped("web", "make web", ["web/**"]) + _levels("phase-verify", ["web"]))
     recorder = _Recorder()
-    run = run_trigger(tmp_path, "phase-verify", "rev1", runner=recorder, changed_paths=["web/a.ts"])
+    run = run_trigger(
+        tmp_path, "phase-verify", "rev1", runner=recorder, base="main", changed_paths=["web/a.ts"]
+    )
     assert _outcome(run, "web").status == "pass"
     assert recorder.commands == ["make web"]
 
@@ -123,7 +138,12 @@ def test_task_close_changed_paths_unscoped_check_runs_in_full(tmp_path: Path) ->
     _write(tmp_path, _scoped("all", "lint {files}") + _levels("task-close", ["all"]))
     recorder = _Recorder()
     run = run_trigger(
-        tmp_path, "task-close", "rev1", runner=recorder, changed_paths=["orchestra/b.py"]
+        tmp_path,
+        "task-close",
+        "rev1",
+        runner=recorder,
+        base="main",
+        changed_paths=["orchestra/b.py"],
     )
     assert _outcome(run, "all").status == "pass"
     assert len(recorder.commands) == 1
@@ -161,7 +181,7 @@ def test_land_runs_full_scoped_check_without_in_scope_change(tmp_path: Path) -> 
     _repo(tmp_path, ["docs/readme.md"])
     _write(tmp_path, _scoped("web", "lint {files}", ["web/**"]) + _levels("land", ["web"]))
     recorder = _Recorder()
-    run = run_trigger(tmp_path, "land", "rev1", runner=recorder, base="main")
+    run = run_trigger(tmp_path, "land", "rev1", runner=recorder, base=None)
     outcome = _outcome(run, "web")
     assert outcome.status == "pass"
     assert len(recorder.commands) == 1
@@ -171,6 +191,8 @@ def test_land_runs_full_scoped_check_without_in_scope_change(tmp_path: Path) -> 
 def test_land_runs_full_ignores_passed_changed_paths(tmp_path: Path) -> None:
     _write(tmp_path, _scoped("web", "make web", ["web/**"]) + _levels("land", ["web"]))
     recorder = _Recorder()
-    run = run_trigger(tmp_path, "land", "rev1", runner=recorder, changed_paths=["orchestra/a.py"])
+    run = run_trigger(
+        tmp_path, "land", "rev1", runner=recorder, base=None, changed_paths=["orchestra/a.py"]
+    )
     assert _outcome(run, "web").status == "pass"
     assert recorder.commands == ["make web"]

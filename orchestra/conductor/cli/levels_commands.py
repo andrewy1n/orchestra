@@ -13,12 +13,13 @@ from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import get_list
 from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
+from orchestra.conductor.landing.landing import landing_base
 from orchestra.conductor.verification.levels import job
 from orchestra.conductor.verification.levels.records import write_check_run
 from orchestra.conductor.verification.levels.runner import (
     AWAITING_INPUT,
+    BASE_DIFF_TRIGGERS,
     COMMIT_TRIGGER,
-    DEFAULT_BASE,
     FAIL,
     PASS,
     SKIP,
@@ -66,7 +67,9 @@ def _configure_trigger(parser: argparse.ArgumentParser) -> None:
     _cwd(parser)
     parser.add_argument("--trigger", required=True, help="Trigger whose levels run")
     parser.add_argument("--revision", default=None, help="Revision to stamp (default: HEAD)")
-    parser.add_argument("--base", default=None, help="Base branch for scoped diffs (default: main)")
+    parser.add_argument("--base", default=None, help="Base ref for scoped diffs")
+    parser.add_argument("--phase", default=None, help="Phase whose Landing base is the diff base")
+    _store(parser)
 
 
 def _configure_run_id(parser: argparse.ArgumentParser) -> None:
@@ -104,6 +107,19 @@ def _required(args: argparse.Namespace, name: str) -> str:
     return str(value)
 
 
+def _base(args: argparse.Namespace, root: Path) -> str | None:
+    if args.base:
+        return str(args.base)
+    if args.trigger not in BASE_DIFF_TRIGGERS:
+        return None
+    if not args.phase:
+        raise CommandError(f"--base or --phase is required for trigger {args.trigger}")
+    try:
+        return landing_base(open_project(args, root, Access.READ), str(args.phase))
+    except ValueError as exc:
+        raise CommandError(str(exc)) from exc
+
+
 def _warnings(root: Path) -> list[str]:
     try:
         found = list(validate_catalog(load_project_config(root)))
@@ -132,9 +148,7 @@ def _run(args: argparse.Namespace) -> int:
     root = work_dir(args)
     warnings = _warnings(root)
     try:
-        finished = run_trigger(
-            root, args.trigger, _revision(args, root), base=args.base or DEFAULT_BASE
-        )
+        finished = run_trigger(root, args.trigger, _revision(args, root), base=_base(args, root))
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
     if args.trigger == COMMIT_TRIGGER:
@@ -168,7 +182,7 @@ def _start(args: argparse.Namespace) -> int:
     root = work_dir(args).resolve()
     warnings = _warnings(root)
     try:
-        run_id = job.start(root, args.trigger, _revision(args, root), args.base or DEFAULT_BASE)
+        run_id = job.start(root, args.trigger, _revision(args, root), _base(args, root))
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
     emit_json(
@@ -245,7 +259,7 @@ def _collect(args: argparse.Namespace) -> int:
                     exit_code=exit_code if isinstance(exit_code, int) else None,
                     duration_s=float(duration) if isinstance(duration, (int, float)) else None,
                     timed_out=bool(item["timed_out"]),
-                    skip_reason=str(item.get("reason") or "") or None,
+                    skip_reason=str(item["reason"]) if status == SKIP else None,
                 )
             )
     except _FAILURES as exc:

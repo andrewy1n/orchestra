@@ -26,7 +26,6 @@ SKIP = "skip"
 LAND_TRIGGER = "land"
 COMMIT_TRIGGER = "commit"
 BASE_DIFF_TRIGGERS = frozenset({"task-close", "phase-verify"})
-DEFAULT_BASE = "main"
 INPUT_KINDS = frozenset({"human", "review"})
 
 
@@ -192,7 +191,7 @@ def _collect(outcome: CheckOutcome, sink: Callable[[CheckOutcome], None] | None)
 
 
 def _git_paths(root: Path, *args: str) -> tuple[str, ...] | Unavailable:
-    result = Git(root).run("diff", "--name-only", "--no-renames", "-z", *args)
+    result = Git(root).run("diff", "--name-only", "--diff-filter=d", "--no-renames", "-z", *args)
     if result.returncode != 0:
         return Unavailable(
             f"git diff failed with code {result.returncode}: {result.stderr.strip()}"
@@ -201,7 +200,7 @@ def _git_paths(root: Path, *args: str) -> tuple[str, ...] | Unavailable:
 
 
 def _path_source(
-    root: Path, trigger: str, changed_paths: Sequence[str] | None, base: str
+    root: Path, trigger: str, changed_paths: Sequence[str] | None, base: str | None
 ) -> Callable[[], Sequence[str] | Unavailable] | None:
     if trigger == COMMIT_TRIGGER:
         if changed_paths is not None:
@@ -210,6 +209,8 @@ def _path_source(
     if trigger in BASE_DIFF_TRIGGERS:
         if changed_paths is not None:
             return lambda: tuple(changed_paths)
+        if not base:
+            raise ValueError(f"{trigger} needs a base to diff against")
         return lambda: _git_paths(root, f"{base}...HEAD")
     return None
 
@@ -221,7 +222,7 @@ def run_trigger(
     *,
     runner: Runner | None = None,
     changed_paths: Sequence[str] | None = None,
-    base: str = "main",
+    base: str | None,
     on_outcome: Callable[[CheckOutcome], None] | None = None,
     reuse: Reuse | None = None,
 ) -> TriggerRun:

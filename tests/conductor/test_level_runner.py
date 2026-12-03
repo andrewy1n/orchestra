@@ -47,7 +47,7 @@ def _outcome(run: TriggerRun, check_id: str):
 
 def test_passing_check_reports_pass(tmp_path: Path) -> None:
     _write(tmp_path, _check("ok", "true") + _level("task", "task-close", ["ok"]))
-    run = run_trigger(tmp_path, "task-close", "rev1")
+    run = run_trigger(tmp_path, "task-close", "rev1", base="main")
     outcome = _outcome(run, "ok")
     assert outcome.status == "pass"
     assert outcome.exit_code == 0
@@ -56,7 +56,7 @@ def test_passing_check_reports_pass(tmp_path: Path) -> None:
 
 def test_failing_blocking_check_blocks(tmp_path: Path) -> None:
     _write(tmp_path, _check("bad", "exit 3") + _level("task", "task-close", ["bad"]))
-    run = run_trigger(tmp_path, "task-close", "rev1")
+    run = run_trigger(tmp_path, "task-close", "rev1", base="main")
     outcome = _outcome(run, "bad")
     assert outcome.status == "fail"
     assert outcome.exit_code == 3
@@ -69,7 +69,7 @@ def test_check_runs_in_its_cwd(tmp_path: Path) -> None:
         tmp_path,
         _check("where", "pwd > where.txt", cwd="sub") + _level("task", "task-close", ["where"]),
     )
-    run_trigger(tmp_path, "task-close", "rev1")
+    run_trigger(tmp_path, "task-close", "rev1", base="main")
     assert (tmp_path / "sub" / "where.txt").read_text().strip() == str((tmp_path / "sub").resolve())
 
 
@@ -78,7 +78,7 @@ def test_timeout_records_fail_with_timed_out_and_exit_124(tmp_path: Path) -> Non
         tmp_path,
         _check("slow", "sleep 5", timeout=1) + _level("phase", "phase-verify", ["slow"]),
     )
-    run = run_trigger(tmp_path, "phase-verify", "rev1")
+    run = run_trigger(tmp_path, "phase-verify", "rev1", base="main")
     outcome = _outcome(run, "slow")
     assert outcome.status == "timeout"
     assert outcome.timed_out is True
@@ -90,7 +90,7 @@ def test_blocking_timeout_blocks_like_failure(tmp_path: Path) -> None:
         tmp_path,
         _check("slow", "sleep 5", timeout=1) + _level("phase", "phase-verify", ["slow"]),
     )
-    assert run_trigger(tmp_path, "phase-verify", "rev1").blocked
+    assert run_trigger(tmp_path, "phase-verify", "rev1", base="main").blocked
 
 
 def test_advisory_failure_is_reported_and_does_not_block(tmp_path: Path) -> None:
@@ -100,7 +100,7 @@ def test_advisory_failure_is_reported_and_does_not_block(tmp_path: Path) -> None
         + _check("ok", "true")
         + _level("phase", "phase-verify", ["soft", "ok"]),
     )
-    run = run_trigger(tmp_path, "phase-verify", "rev1")
+    run = run_trigger(tmp_path, "phase-verify", "rev1", base="main")
     soft = _outcome(run, "soft")
     assert soft.status == "fail"
     assert soft.gate == "advise"
@@ -114,7 +114,7 @@ def test_advisory_timeout_does_not_block(tmp_path: Path) -> None:
         _check("soft", "sleep 5", gate="advise", timeout=1)
         + _level("phase", "phase-verify", ["soft"]),
     )
-    run = run_trigger(tmp_path, "phase-verify", "rev1")
+    run = run_trigger(tmp_path, "phase-verify", "rev1", base="main")
     assert _outcome(run, "soft").status == "timeout"
     assert not run.blocked
 
@@ -124,7 +124,7 @@ def test_level_over_budget_is_reported_and_result_unchanged(tmp_path: Path) -> N
         tmp_path,
         _check("nap", "sleep 2") + _level("task", "task-close", ["nap"], budget=1),
     )
-    run = run_trigger(tmp_path, "task-close", "rev1")
+    run = run_trigger(tmp_path, "task-close", "rev1", base="main")
     (timing,) = run.levels
     assert timing.name == "task"
     assert timing.budget_s == 1
@@ -136,7 +136,7 @@ def test_level_over_budget_is_reported_and_result_unchanged(tmp_path: Path) -> N
 
 def test_level_within_budget_is_not_flagged(tmp_path: Path) -> None:
     _write(tmp_path, _check("ok", "true") + _level("task", "task-close", ["ok"], budget=60))
-    (timing,) = run_trigger(tmp_path, "task-close", "rev1").levels
+    (timing,) = run_trigger(tmp_path, "task-close", "rev1", base="main").levels
     assert timing.over_budget is False
 
 
@@ -147,7 +147,7 @@ def test_land_sets_uv_python_from_ci_python(tmp_path: Path) -> None:
         + _check("py", 'printf %s "$UV_PYTHON" > py.txt')
         + _level("land", "land", ["py"]),
     )
-    run_trigger(tmp_path, "land", "rev1")
+    run_trigger(tmp_path, "land", "rev1", base=None)
     assert (tmp_path / "py.txt").read_text() == "3.13"
 
 
@@ -159,7 +159,7 @@ def test_ci_python_is_not_set_for_other_triggers(tmp_path: Path, monkeypatch) ->
         + _check("py", 'printf %s "${UV_PYTHON-unset}" > py.txt')
         + _level("task", "task-close", ["py"]),
     )
-    run_trigger(tmp_path, "task-close", "rev1")
+    run_trigger(tmp_path, "task-close", "rev1", base="main")
     assert (tmp_path / "py.txt").read_text() == "unset"
 
 
@@ -169,7 +169,7 @@ def test_crashed_runner_fails_closed(tmp_path: Path) -> None:
     def crash(*_args: object, **_kwargs: object) -> NoReturn:
         raise RuntimeError("runner exploded")
 
-    run = run_trigger(tmp_path, "task-close", "rev1", runner=crash)
+    run = run_trigger(tmp_path, "task-close", "rev1", base="main", runner=crash)
     outcome = _outcome(run, "boom")
     assert outcome.status == "fail"
     assert run.blocked
@@ -177,6 +177,6 @@ def test_crashed_runner_fails_closed(tmp_path: Path) -> None:
 
 def test_check_with_no_selected_level_runs_nothing(tmp_path: Path) -> None:
     _write(tmp_path, _check("ok", "true") + _level("task", "task-close", ["ok"]))
-    run = run_trigger(tmp_path, "land", "rev1")
+    run = run_trigger(tmp_path, "land", "rev1", base=None)
     assert run.outcomes == ()
     assert not run.blocked

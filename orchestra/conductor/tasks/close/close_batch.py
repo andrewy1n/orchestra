@@ -47,6 +47,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.project_config import CONFIG_PATH, ProjectConfigError, load_project_config
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import Workspace
+from orchestra.conductor.landing.landing import landing_base
 from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.tasks.close.task_close import (
     RUNNER_METHODS,
@@ -208,7 +209,7 @@ def _check_kind(kind: str) -> CheckKind:
     raise CloseRefused(f"unknown check kind: {kind}")
 
 
-def _level_check_ops(subject: str, effort: str, cwd: Path) -> list[JsonObject]:
+def _level_check_ops(project: Project, subject: str, effort: str, cwd: Path) -> list[JsonObject]:
     if not (cwd / CONFIG_PATH).is_file():
         return []
     try:
@@ -222,7 +223,11 @@ def _level_check_ops(subject: str, effort: str, cwd: Path) -> list[JsonObject]:
         revision = Git(cwd).head()
     except ToolError as exc:
         raise CloseRefused(f"task-close checks need a git revision: {exc}") from exc
-    run = run_trigger(cwd, TASK_CLOSE_TRIGGER, revision)
+    try:
+        base = landing_base(project, subject)
+    except ValueError as exc:
+        raise CloseRefused(f"task-close checks need a Landing base: {exc}") from exc
+    run = run_trigger(cwd, TASK_CLOSE_TRIGGER, revision, base=base)
     kinds = {s.check.id: s.check.kind for s in selected}
     ops: list[JsonObject] = []
     for outcome in run.outcomes:
@@ -249,7 +254,7 @@ def _level_check_ops(subject: str, effort: str, cwd: Path) -> list[JsonObject]:
                         exit_code=outcome.exit_code,
                         duration_s=outcome.duration_s,
                         timed_out=outcome.timed_out,
-                        skip_reason=outcome.reason or None,
+                        skip_reason=outcome.reason if outcome.status == SKIP else None,
                     ),
                 }
             )
@@ -300,7 +305,7 @@ def build_batch(
 
     ops: list[JsonObject] = []
     if transition == "done":
-        ops.extend(_level_check_ops(subject, effort, work_cwd))
+        ops.extend(_level_check_ops(project, subject, effort, work_cwd))
     for entry in criteria:
         method = entry["method"]
         if method in RUNNER_METHODS:
