@@ -25,7 +25,9 @@ Add one module.
 
 ## Landing
 
-Branch `phase/walk-phase`, worktree `.worktrees/walk-phase`, base `main`.
+- Branch: `phase/walk-phase`
+- Worktree: `.worktrees/walk-phase`
+- Base: `main`
 """
 
 LIGHT_PHASE_BODY = PHASE_BODY.replace(
@@ -366,7 +368,17 @@ def _verify(walk: Walk) -> None:
     base = _git(walk, "rev-parse", "main").strip()
     walk.command("orchestra", "analyze", PHASE, "--stage", "close")
     started = walk.command(
-        "orchestra", "levels", "start", "--trigger", "phase-verify", "--cwd", str(phase_tree)
+        "orchestra",
+        "levels",
+        "start",
+        "--trigger",
+        "phase-verify",
+        "--phase",
+        PHASE,
+        "--store",
+        str(walk.world.repo),
+        "--cwd",
+        str(phase_tree),
     )
     run_id = json.loads(started)["run_id"]
     walk.run_unchecked(

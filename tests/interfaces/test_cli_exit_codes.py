@@ -1134,6 +1134,7 @@ COMMAND_WRITES_SUCCESS = [
         files=(FAKE_GH_LAND,),
         env=FAKE_GH_ENV,
         out=("ok", "op", "pull_request", "checks", "statuses", "result"),
+        err="reuse disabled: no allowed_signers at main\nsigning disabled: no signing key\n",
     ),
     orchestra(
         "wave_start_conflict_blocks",

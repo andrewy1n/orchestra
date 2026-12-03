@@ -59,6 +59,7 @@ from orchestra.conductor.tasks.close.task_close import (
 )
 from orchestra.conductor.verification.levels import run_trigger
 from orchestra.conductor.verification.levels.runner import AWAITING_INPUT, PASS, SKIP
+from orchestra.score.planning.work_item import read_work_item
 from orchestra.tools import ToolError
 from orchestra.tools.git import Git
 from orchestra.tuner.catalog import select_checks
@@ -224,11 +225,10 @@ def _level_check_ops(project: Project, subject: str, effort: str, cwd: Path) -> 
     except ToolError as exc:
         raise CloseRefused(f"task-close checks need a git revision: {exc}") from exc
     item = project.find("score:work-item", subject)
-    phase_slug = record_payload(item).get("phase") if item is not None else None
     try:
-        if not isinstance(phase_slug, str) or not phase_slug:
-            raise ValueError(f"work-item {subject!r} names no phase")
-        base = landing_base(project, phase_slug)
+        if item is None:
+            raise ValueError(f"work-item {subject!r} not found")
+        base = landing_base(project, read_work_item(item).phase)
     except ValueError as exc:
         raise CloseRefused(f"task-close checks need a Landing base: {exc}") from exc
     run = run_trigger(cwd, TASK_CLOSE_TRIGGER, revision, base=base)
