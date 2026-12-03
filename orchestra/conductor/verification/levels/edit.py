@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import select
 import selectors
 import time
 from collections.abc import Mapping
@@ -43,10 +44,9 @@ class _Tail:
         self._data = bytearray()
 
     def read(self, descriptor: int) -> bool:
-        try:
-            chunk = os.read(descriptor, _READ_BYTES)
-        except BlockingIOError:
+        if not select.select([descriptor], [], [], 0)[0]:
             return False
+        chunk = os.read(descriptor, _READ_BYTES)
         self._data += chunk
         del self._data[:-OUTPUT_TAIL_LIMIT]
         return bool(chunk)
@@ -78,7 +78,6 @@ def _run_in_group(
 ) -> _Exit:
     reader, writer = os.pipe()
     try:
-        os.set_blocking(reader, False)
         try:
             process = _Shell(cwd).start_process(
                 [_Shell.executable, "-c", command], env=env, stdout=writer
