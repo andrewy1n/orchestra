@@ -128,7 +128,7 @@ def _seed_phase(world: World) -> tuple[Path, str]:
     head = git(worktree, "rev-parse", "HEAD").stdout.strip()
 
     (world.store / "orchestra.toml").write_text(POLICY)
-    landing = f"\n## Landing\n\n- Repo: `{code}`\n"
+    landing = f"\n## Landing\n\n- Repo: `{code}`\n- Base: main\n"
     world.create("score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
     world.create(
         "score:phase", PHASE, {"title": PHASE, "ordinal": 1, "effort": EFFORT}, PHASE_BODY + landing

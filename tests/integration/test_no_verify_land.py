@@ -67,7 +67,16 @@ class World:
         )
         self.project: Project = make_project(tmp_path / "store")
         create(self.project, "score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
-        create(self.project, "score:phase", PHASE, {"title": PHASE, "ordinal": 1, "effort": EFFORT})
+        sections = self.project.schemas().types["score:phase"].sections
+        body = "\n\n".join(f"## {name}\n\nText." for name in sections)
+        body += "\n\n## Landing\n\n- Base: main\n"
+        create(
+            self.project,
+            "score:phase",
+            PHASE,
+            {"title": PHASE, "ordinal": 1, "effort": EFFORT},
+            body,
+        )
 
     def commit_no_verify(self, message: str) -> str:
         _git(self.repo, "add", "-A")
@@ -138,6 +147,8 @@ def test_land_reuses_signed_hook_result_for_no_verify_commit(
     (world.repo / ".tuner" / "allowed_signers").write_text(
         f'signer namespaces="tuner-check" {blob}\n', encoding="utf-8"
     )
+    world.commit_no_verify("base with signers")
+    _git(world.repo, "checkout", "-q", "-b", "feature")
     monkeypatch.setenv("ORCHESTRA_SIGNING_KEY", str(key))
     (world.repo / "src" / "ok.txt").write_text("ok", encoding="utf-8")
     seeded_revision = world.commit_no_verify("seed")

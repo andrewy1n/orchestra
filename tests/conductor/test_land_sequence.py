@@ -233,7 +233,7 @@ def test_r17_an_adapter_error_writes_no_record(phase: Phase) -> None:
 
 
 def test_r17_proceeds_after_a_canon_only_commit(store: Path, cli: Cli) -> None:
-    phase = seed(store, cli, review=False, runner_check=False, prose_landing=True)
+    phase = seed(store, cli, review=False, runner_check=False)
     use_adapter(phase, "github-pr")
     _review_repo_head(phase)
     (phase.repo / ".canon").mkdir()

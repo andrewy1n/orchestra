@@ -394,7 +394,12 @@ def _code_repo() -> Path:
 
 
 def _landing(repo: Path, *lines: str) -> str:
-    return PHASE_BODY + "\n## Landing\n\n" + "\n".join([f"- Repo: `{repo}`", *lines]) + "\n"
+    return (
+        PHASE_BODY
+        + "\n## Landing\n\n"
+        + "\n".join([f"- Repo: `{repo}`", *lines, "- Base: main"])
+        + "\n"
+    )
 
 
 def seed(

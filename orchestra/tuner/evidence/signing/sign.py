@@ -4,9 +4,28 @@ from __future__ import annotations
 
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 SigningError = subprocess.CalledProcessError
+
+
+@dataclass(frozen=True)
+class SignFailure:
+    detail: str
+
+
+def try_sign(namespace: str, payload: bytes, key_path: Path | str) -> str | SignFailure:
+    completed = subprocess.run(
+        ["ssh-keygen", "-Y", "sign", "-f", str(key_path), "-n", namespace],
+        input=payload,
+        check=False,
+        capture_output=True,
+    )
+    if completed.returncode != 0:
+        detail = completed.stderr.decode("utf-8", errors="replace").strip()
+        return SignFailure(detail or f"ssh-keygen exited with code {completed.returncode}")
+    return completed.stdout.decode("utf-8")
 
 
 def sign(namespace: str, payload: bytes, key_path: Path | str) -> str:
