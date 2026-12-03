@@ -52,7 +52,9 @@ def _schemas() -> SchemaSet:
 
 def _schema_errors(payload: JsonObject) -> list[str]:
     schemas = _schemas()
-    errors = payload_errors(schemas, None, schemas.types["tuner:check-run"], _record(payload))
+    errors = payload_errors(
+        schemas, None, schemas.types["tuner:check-run"], _record(payload), allow_retired=False
+    )
     return [error for error in errors if "requires an index" not in error]
 
 
