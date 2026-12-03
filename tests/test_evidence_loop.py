@@ -205,6 +205,7 @@ def test_check_run_result_and_method_are_contract_enums(cli, resolved_contract):
         "fail",
         "blocked",
         "insufficient",
+        "skip",
     ]
     assert check_def["payload_enum"]["method"] == ["tdd", "check", "manual", "review"]
     assert defs["score:acceptance"]["payload_enum"]["method"] == [
