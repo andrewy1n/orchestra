@@ -112,6 +112,7 @@ def test_declared_paths_json_current_approval_lists_allowed_paths(root: Path) ->
     assert _json(root, "stripe") == {
         "phase": "stripe",
         "approval": "current",
+        "reason": "design review covers the protected paths",
         "declared": ["config/app.toml", ".githooks/pre-commit"],
         "allowed": ["config/app.toml", ".githooks/pre-commit"],
         "always_human": ALWAYS_HUMAN,
@@ -164,3 +165,11 @@ def test_declared_paths_json_unknown_phase_exits_1(root: Path) -> None:
     result = invoke("orchestra", ["declared-paths", "missing", "--json"], root)
     assert result.code == 1
     assert "missing" in result.err
+
+
+def test_declared_paths_json_missing_approval_carries_its_reason(root: Path) -> None:
+    _declare(root, "config/app.toml")
+    data = _json(root, "stripe")
+    assert isinstance(data["reason"], str)
+    assert data["reason"]
+    assert data["reason"] != "design review covers the protected paths"

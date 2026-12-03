@@ -188,13 +188,15 @@ def _declared_paths(args: argparse.Namespace) -> int:
     if record is None:
         raise CommandError(f"phase {phase!r} not found", 1)
     declared = effective_declared_paths(str(record.get("body") or ""))
-    approval = protected_paths_approval(records, phase).state
+    approval_state = protected_paths_approval(records, phase)
+    approval = approval_state.state
     allowed = allowed_paths(declared) if approval == "current" else []
     if args.json:
         emit_json(
             {
                 "phase": phase,
                 "approval": approval,
+                "reason": approval_state.reason,
                 "declared": declared,
                 "allowed": allowed,
                 "always_human": sorted(ALWAYS_HUMAN_PATHS),

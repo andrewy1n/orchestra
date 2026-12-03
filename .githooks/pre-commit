@@ -12,6 +12,9 @@ LIST_PATH = ".claude/gate-protected-paths.txt"
 MATCHER_PATH = "orchestra/conductor/verification/review/path_match.py"
 BRANCH = re.compile(r"(?:phase/(?P<phase>[^/]+)|task/(?P<task>[^/]+)/[^/]+)")
 APPROVAL = "Protected gate file. Ask the user to approve this change."
+ALWAYS_HUMAN = frozenset(
+    {".claude/gate-protected-paths.txt", ".claude/hooks/gate_file_guard.py", ".claude/settings.json"}
+)
 
 
 class GuardError(Exception):
@@ -87,6 +90,9 @@ def reason(path: str, info: dict[str, object], matcher: types.ModuleType) -> str
         return REASONS["always"]
     if not matcher.is_protected(path, info["declared"]):
         return REASONS["undeclared"]
+    detail = info.get("reason")
+    if isinstance(detail, str) and detail:
+        return detail
     if info["approval"] == "stale":
         return REASONS["stale"]
     return REASONS["missing"]
@@ -100,19 +106,21 @@ def check() -> list[str]:
         .split("\0")
         if path
     ]
+    refused = [f"{path}: {REASONS['always']}" for path in staged if path in ALWAYS_HUMAN]
+    staged = [path for path in staged if path not in ALWAYS_HUMAN]
     patterns_text = committed(LIST_PATH)
     matcher_text = committed(MATCHER_PATH)
     if patterns_text is None or matcher_text is None:
-        return []
+        return refused
     matcher = types.ModuleType("path_match")
     exec(compile(matcher_text, MATCHER_PATH, "exec"), matcher.__dict__)
     patterns = matcher.load_patterns(patterns_text)
     protected = [path for path in staged if matcher.is_protected(path, patterns)]
     if not protected:
-        return []
+        return refused
     branch = git_ok("branch", "--show-current").decode().strip()
     info = approval_info(branch)
-    return [
+    return refused + [
         f"{path}: {reason(path, info, matcher)}"
         for path in protected
         if not matcher.is_protected(path, info["allowed"])

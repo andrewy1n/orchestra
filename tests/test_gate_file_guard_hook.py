@@ -469,3 +469,66 @@ def test_refusal_names_reason(
     assert out is not None
     assert path in out["permissionDecisionReason"]
     assert expected in out["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".claude/gate-protected-paths.txt",
+        ".claude/hooks/gate_file_guard.py",
+        ".claude/settings.json",
+    ],
+)
+def test_always_human_path_denied_when_cli_allows_it(tmp_path: Path, path: str) -> None:
+    switch_branch("phase/stripe")
+    body = json.dumps(
+        {
+            "phase": "stripe",
+            "approval": "current",
+            "declared": [path],
+            "allowed": [path],
+            "always_human": [],
+        }
+    )
+    env = fake_orchestra(tmp_path / "bin", "phase/stripe", body)
+    out = decision_with(file_tool("Edit", path), env)
+    assert out is not None
+    assert "only the user may change it" in out["permissionDecisionReason"]
+
+
+def test_protected_path_on_main_is_denied_as_undeclared(tmp_path: Path) -> None:
+    git(REPO_ROOT, "checkout", "-q", "-b", "main")
+    env = fake_orchestra(tmp_path / "bin", "main", "not json", 2)
+    out = decision_with(file_tool("Edit", PROTECTED), env)
+    assert out is not None
+    assert "does not declare it" in out["permissionDecisionReason"]
+    assert "failed closed" not in out["permissionDecisionReason"]
+
+
+def test_failed_lookup_message_includes_the_cli_error(tmp_path: Path) -> None:
+    switch_branch("phase/stripe")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    exe = bin_dir / "orchestra"
+    exe.write_text("#!/bin/sh\necho 'phase store is locked' >&2\nexit 1\n")
+    exe.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+    assert "phase store is locked" in denial_reason(run_hook(file_tool("Edit", PROTECTED), env))
+
+
+def test_refusal_prints_the_reason_from_the_cli(tmp_path: Path) -> None:
+    switch_branch("phase/stripe")
+    body = json.dumps(
+        {
+            "phase": "stripe",
+            "approval": "stale",
+            "reason": "reviewed inputs changed",
+            "declared": [PROTECTED],
+            "allowed": [],
+            "always_human": [ALWAYS_HUMAN],
+        }
+    )
+    env = fake_orchestra(tmp_path / "bin", "phase/stripe", body)
+    out = decision_with(file_tool("Edit", PROTECTED), env)
+    assert out is not None
+    assert "reviewed inputs changed" in out["permissionDecisionReason"]

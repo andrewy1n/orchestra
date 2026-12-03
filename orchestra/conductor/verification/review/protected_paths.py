@@ -75,8 +75,7 @@ def protected_paths_section(paths: list[str], declared: list[str], approval: str
     expected = [
         path
         for path in paths
-        if is_protected(path, narrow)
-        and (path not in ALWAYS_HUMAN_PATHS and (current or path not in GUARD_OWNED_PATHS))
+        if is_protected(path, narrow) and current and path not in ALWAYS_HUMAN_PATHS
     ]
     undeclared = [path for path in paths if path not in expected]
     lines = ["## Protected paths changed", "", "### Expected (declared)", ""]

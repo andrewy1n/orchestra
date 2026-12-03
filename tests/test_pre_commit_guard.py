@@ -71,11 +71,13 @@ def fake_orchestra(
     declared: list[str] | None = None,
     allowed: list[str] | None = None,
     always_human: list[str] | None = None,
+    reason: str | None = None,
 ) -> None:
     payload = json.dumps(
         {
             "phase": slug,
             "approval": approval,
+            **({} if reason is None else {"reason": reason}),
             "declared": declared or [],
             "allowed": allowed or [],
             "always_human": always_human or [],
@@ -178,7 +180,7 @@ def test_guard_owned_path_refused_when_allowed_omits_it(
     assert guard_path in result.stderr
 
 
-@pytest.mark.parametrize("guard_path", GUARD_PATHS)
+@pytest.mark.parametrize("guard_path", [MATCHER_REL, ".githooks/pre-commit"])
 def test_approved_guard_owned_path_passes(repo: Path, bare_path: Path, guard_path: str) -> None:
     git(repo, "switch", "-c", "phase/x")
     fake_orchestra(bare_path, "x", declared=[guard_path], allowed=[guard_path])
@@ -361,3 +363,41 @@ def test_refusal_names_reason(
     assert result.returncode == 1
     assert path in result.stderr
     assert expected in result.stderr
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".claude/gate-protected-paths.txt",
+        ".claude/hooks/gate_file_guard.py",
+        ".claude/settings.json",
+    ],
+)
+def test_always_human_path_refused_when_cli_allows_it(
+    repo: Path, bare_path: Path, path: str
+) -> None:
+    git(repo, "switch", "-c", "phase/x")
+    fake_orchestra(bare_path, "x", declared=[path], allowed=[path])
+    stage(repo, path)
+    result = commit(repo, bare_path)
+    assert result.returncode == 1
+    assert path in result.stderr
+    assert "only the user may change it" in result.stderr
+
+
+def test_always_human_path_refused_on_main_without_calling_cli(repo: Path, bare_path: Path) -> None:
+    stage(repo, ".claude/settings.json")
+    result = commit(repo, bare_path)
+    assert result.returncode == 1
+    assert "only the user may change it" in result.stderr
+
+
+def test_refusal_prints_the_reason_from_the_cli(repo: Path, bare_path: Path) -> None:
+    git(repo, "switch", "-c", "phase/x")
+    fake_orchestra(
+        bare_path, "x", approval="stale", declared=[PROTECTED], reason="reviewed inputs changed"
+    )
+    stage(repo, PROTECTED)
+    result = commit(repo, bare_path)
+    assert result.returncode == 1
+    assert "reviewed inputs changed" in result.stderr

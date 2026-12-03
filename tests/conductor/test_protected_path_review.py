@@ -179,6 +179,7 @@ def test_declared_path_is_expected_and_undeclared_needs_human(
 ) -> None:
     root, base = phase_repo
     _declare(root, ".claude/hooks/gate.sh")
+    _approve(root)
     head = _commit(root, {".claude/hooks/gate.sh": "x\n", "config/app.toml": "x\n"})
     expected, needs_human = _split(_brief(root, base, head))
     assert "- .claude/hooks/gate.sh" in expected
@@ -191,6 +192,7 @@ def test_declared_path_is_expected_and_undeclared_needs_human(
 def test_declared_path_is_expected_by_glob(phase_repo: tuple[Path, str]) -> None:
     root, base = phase_repo
     _declare(root, ".claude/hooks/**")
+    _approve(root)
     head = _commit(root, {".claude/hooks/nested/deep.sh": "x\n"})
     expected, needs_human = _split(_brief(root, base, head))
     assert "- .claude/hooks/nested/deep.sh" in expected
@@ -202,6 +204,7 @@ def test_declared_path_is_expected_leaves_no_instruction_when_all_declared(
 ) -> None:
     root, base = phase_repo
     _declare(root, "config/app.toml")
+    _approve(root)
     head = _commit(root, {"config/app.toml": "x\n"})
     expected, needs_human = _split(_brief(root, base, head))
     assert "- config/app.toml" in expected
@@ -331,6 +334,7 @@ def test_broad_declaration_ignored_keeps_narrow_declaration_expected(
 ) -> None:
     root, base = phase_repo
     _declare(root, "**", "config/app.toml")
+    _approve(root)
     head = _commit(root, {"config/app.toml": "x\n", ".claude/hooks/gate.sh": "x\n"})
     expected, needs_human = _split(_brief(root, base, head))
     assert "- config/app.toml" in expected
@@ -368,6 +372,7 @@ def test_equivalent_whole_directory_declaration_ignored(
 def test_single_segment_declaration_stays_narrow(phase_repo: tuple[Path, str]) -> None:
     root, base = phase_repo
     _declare(root, "Makefile")
+    _approve(root)
     head = _commit(root, {"Makefile": "x\n", "config/app.toml": "x\n"})
     expected, needs_human = _split(_brief(root, base, head))
     assert "- Makefile" in expected
@@ -386,3 +391,14 @@ def test_guard_owned_expected_only_when_approved(phase_repo: tuple[Path, str]) -
     assert ".githooks/pre-commit" not in needs_human
     assert f"- {LIST_PATH}" in needs_human
     assert LIST_PATH not in expected
+
+
+def test_declared_non_guard_owned_path_needs_human_without_approval(
+    phase_repo: tuple[Path, str],
+) -> None:
+    root, base = phase_repo
+    _declare(root, "config/app.toml")
+    head = _commit(root, {"config/app.toml": "x\n"})
+    expected, needs_human = _split(_brief(root, base, head))
+    assert "- config/app.toml" in needs_human
+    assert "config/app.toml" not in expected

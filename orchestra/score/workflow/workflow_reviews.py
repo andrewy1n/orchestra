@@ -233,12 +233,12 @@ def _task_plan_fingerprint(phase: str, records: Sequence[Record]) -> str:
 
 
 def _protected_paths_fingerprint(
-    artifact: Record, records: Sequence[Record], phase: str | None
+    artifact: Record, records: Sequence[Record], phase: str
 ) -> str | None:
     if artifact["record_type"] == "score:phase":
         phase_record: Record | None = artifact
     else:
-        phase_record = None if phase is None else current_phase(phase, records)
+        phase_record = current_phase(phase, records)
     if phase_record is None:
         return None
     sections = _sections(phase_record.get("body", ""))
@@ -251,8 +251,9 @@ def step_input_fingerprint(
     step: Step,
     artifact: Record,
     source_reviews: Sequence[Record],
-    records: Sequence[Record] = (),
-    phase: str | None = None,
+    records: Sequence[Record],
+    *,
+    phase: str,
 ) -> str:
     if artifact["record_type"] == "score:phase" and artifact["payload"].get("weight") == "light":
         artifact_fingerprint = _light_step_fingerprint(step, artifact)
