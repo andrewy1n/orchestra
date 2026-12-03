@@ -7,7 +7,7 @@ root `orchestra.toml`. Never waive a check.
 Start the checks bound to `phase-verify` in the phase worktree:
 
 ```bash
-orchestra levels start --trigger phase-verify --cwd <phase-worktree>
+orchestra levels start --trigger phase-verify --phase "{phase}" --cwd <phase-worktree>
 orchestra levels poll --run-id "<run-id>" --cwd <phase-worktree>
 orchestra levels collect --run-id "<run-id>" --phase "{phase}" --effort "{effort}" \
   --cwd <phase-worktree>

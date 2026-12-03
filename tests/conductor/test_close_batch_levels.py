@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from close_store_support import project_holding
 
-from orchestra.canon.types import JsonObject
+from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.tasks.close import close_batch
 from orchestra.conductor.tasks.close.task_close import CloseRefused
 
@@ -52,8 +52,34 @@ def _repo(tmp_path: Path, checks: dict[str, tuple[str, str]]) -> Path:
     return tmp_path
 
 
+PHASE: Record = {
+    "id": "rec-6f1f2a52-3a5e-4f43-9d0a-0d8f0f6d1a11",
+    "record_type": "score:phase",
+    "subject": "demo-phase",
+    "payload": {"title": "Demo", "ordinal": 1, "effort": "evidence-layer"},
+    "lifecycle_state": "planned",
+    "relationships": {},
+    "revision": "sha256:test",
+    "recorded_at": "2026-01-01T00:00:00+00:00",
+    "body": "## Landing\n\n- Base: `main`\n",
+}
+
+
+WORK_ITEM: Record = {
+    "id": "rec-7a2f3b63-4b6f-4f54-8e1b-1e9f1a7e2b22",
+    "record_type": "score:work-item",
+    "subject": "demo",
+    "payload": {"title": "Demo", "phase": "demo-phase", "effort": "evidence-layer"},
+    "lifecycle_state": "in_progress",
+    "relationships": {},
+    "revision": "sha256:test",
+    "recorded_at": "2026-01-01T00:00:00+00:00",
+    "body": "",
+}
+
+
 def _batch(root: Path) -> list[JsonObject]:
-    return close_batch.build_batch(REQUEST, project_holding([]), cwd=root)
+    return close_batch.build_batch(REQUEST, project_holding([PHASE, WORK_ITEM]), cwd=root)
 
 
 def _check_runs(ops: list[JsonObject]) -> dict[str, JsonObject]:
@@ -138,7 +164,7 @@ def test_close_batch_command_writes_check_runs_when_blocking_check_refuses(
     monkeypatch.chdir(root)
     code = close_batch.main(
         ["--input", str(request), "--out", str(out), "--cwd", str(root)],
-        workspace=lambda: SimpleNamespace(open=lambda: project_holding([])),  # type: ignore[arg-type]
+        workspace=lambda: SimpleNamespace(open=lambda: project_holding([PHASE, WORK_ITEM])),  # type: ignore[arg-type]
     )
     assert code == 2
     assert "bad-check" in capsys.readouterr().err

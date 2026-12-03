@@ -281,7 +281,7 @@ def test_assessment_and_check_run_enums_match_the_contract(contract_indexes):
     defs, _ = contract_indexes
     assessment_enum = defs["conductor:assessment"]["payload_enum"]
     check_enum = defs["tuner:check-run"]["payload_enum"]
-    assert check_enum["result"] == ["pass", "fail", "blocked", "insufficient"]
+    assert check_enum["result"] == ["pass", "fail", "blocked", "insufficient", "skip"]
     assert check_enum["method"] == ["tdd", "check", "manual", "review"]
     assert defs["score:acceptance"]["payload_enum"]["method"] == [
         "tdd",

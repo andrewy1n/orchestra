@@ -47,6 +47,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.project_config import CONFIG_PATH, ProjectConfigError, load_project_config
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import Workspace
+from orchestra.conductor.landing.landing import landing_base
 from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.tasks.close.task_close import (
     RUNNER_METHODS,
@@ -57,7 +58,8 @@ from orchestra.conductor.tasks.close.task_close import (
     decide_close,
 )
 from orchestra.conductor.verification.levels import run_trigger
-from orchestra.conductor.verification.levels.runner import AWAITING_INPUT, PASS
+from orchestra.conductor.verification.levels.runner import AWAITING_INPUT, PASS, SKIP
+from orchestra.score.planning.work_item import read_work_item
 from orchestra.tools import ToolError
 from orchestra.tools.git import Git
 from orchestra.tuner.catalog import select_checks
@@ -208,7 +210,7 @@ def _check_kind(kind: str) -> CheckKind:
     raise CloseRefused(f"unknown check kind: {kind}")
 
 
-def _level_check_ops(subject: str, effort: str, cwd: Path) -> list[JsonObject]:
+def _level_check_ops(project: Project, subject: str, effort: str, cwd: Path) -> list[JsonObject]:
     if not (cwd / CONFIG_PATH).is_file():
         return []
     try:
@@ -222,13 +224,22 @@ def _level_check_ops(subject: str, effort: str, cwd: Path) -> list[JsonObject]:
         revision = Git(cwd).head()
     except ToolError as exc:
         raise CloseRefused(f"task-close checks need a git revision: {exc}") from exc
-    run = run_trigger(cwd, TASK_CLOSE_TRIGGER, revision)
+    item = project.find("score:work-item", subject)
+    try:
+        if item is None:
+            raise ValueError(f"work-item {subject!r} not found")
+        base = landing_base(project, read_work_item(item).phase)
+    except ValueError as exc:
+        raise CloseRefused(f"task-close checks need a Landing base: {exc}") from exc
+    run = run_trigger(cwd, TASK_CLOSE_TRIGGER, revision, base=base)
     kinds = {s.check.id: s.check.kind for s in selected}
     ops: list[JsonObject] = []
     for outcome in run.outcomes:
         result: CheckResult = "pass" if outcome.status == PASS else "fail"
         if outcome.status == AWAITING_INPUT:
             result = "insufficient"
+        if outcome.status == SKIP:
+            result = "skip"
         ops.append(
             JsonObject(
                 {
@@ -247,13 +258,14 @@ def _level_check_ops(subject: str, effort: str, cwd: Path) -> list[JsonObject]:
                         exit_code=outcome.exit_code,
                         duration_s=outcome.duration_s,
                         timed_out=outcome.timed_out,
+                        skip_reason=outcome.reason if outcome.status == SKIP else None,
                     ),
                 }
             )
         )
     if run.blocked:
         names = ", ".join(
-            o.check_id for o in run.outcomes if o.gate == "block" and o.status != PASS
+            o.check_id for o in run.outcomes if o.gate == "block" and o.status not in (PASS, SKIP)
         )
         raise CloseRefused(f"blocking task-close check failed: {names}", check_run_ops=ops)
     return ops
@@ -297,7 +309,7 @@ def build_batch(
 
     ops: list[JsonObject] = []
     if transition == "done":
-        ops.extend(_level_check_ops(subject, effort, work_cwd))
+        ops.extend(_level_check_ops(project, subject, effort, work_cwd))
     for entry in criteria:
         method = entry["method"]
         if method in RUNNER_METHODS:

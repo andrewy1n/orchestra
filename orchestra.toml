@@ -11,10 +11,14 @@ adapter = "github-actions"
 [checks.ruff-check]
 kind = "static"
 command = "uvx ruff@0.13.1 check ."
+scope = ["**/*.py"]
+deterministic = true
 
 [checks.ruff-format]
 kind = "static"
 command = "uvx ruff@0.13.1 format --check ."
+scope = ["**/*.py"]
+deterministic = true
 
 [checks.types]
 kind = "static"
@@ -106,6 +110,11 @@ command = "uv run orchestra levels parity"
 kind = "review"
 plugin = "review"
 gate = "block"
+
+[levels.commit]
+trigger = "commit"
+budget = 120
+checks = ["ruff-check", "ruff-format"]
 
 [levels.task]
 trigger = "task-close"

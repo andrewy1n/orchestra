@@ -13,12 +13,16 @@ from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import get_list
 from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
+from orchestra.conductor.landing.landing import landing_base
 from orchestra.conductor.verification.levels import job
 from orchestra.conductor.verification.levels.records import write_check_run
 from orchestra.conductor.verification.levels.runner import (
     AWAITING_INPUT,
+    BASE_DIFF_TRIGGERS,
+    COMMIT_TRIGGER,
     FAIL,
     PASS,
+    SKIP,
     TIMEOUT,
     run_trigger,
 )
@@ -32,7 +36,12 @@ from orchestra.tuner.plugins.technique import validate_technique_result
 
 _FAILURES = (OSError, RuntimeError, StoreBindingError, StoreError, ValueError)
 _RUNNING_EXIT = 3
-_RESULT_BY_STATUS: dict[str, CheckResult] = {PASS: "pass", FAIL: "fail", TIMEOUT: "fail"}
+_RESULT_BY_STATUS: dict[str, CheckResult] = {
+    PASS: "pass",
+    FAIL: "fail",
+    TIMEOUT: "fail",
+    SKIP: "skip",
+}
 
 
 def _cwd(parser: argparse.ArgumentParser) -> None:
@@ -57,6 +66,9 @@ def _configure_trigger(parser: argparse.ArgumentParser) -> None:
     _cwd(parser)
     parser.add_argument("--trigger", required=True, help="Trigger whose levels run")
     parser.add_argument("--revision", default=None, help="Revision to stamp (default: HEAD)")
+    parser.add_argument("--base", default=None, help="Base ref for scoped diffs")
+    parser.add_argument("--phase", default=None, help="Phase whose Landing base is the diff base")
+    _store(parser)
 
 
 def _configure_run_id(parser: argparse.ArgumentParser) -> None:
@@ -94,6 +106,19 @@ def _required(args: argparse.Namespace, name: str) -> str:
     return str(value)
 
 
+def _base(args: argparse.Namespace, root: Path) -> str | None:
+    if args.base:
+        return str(args.base)
+    if args.trigger not in BASE_DIFF_TRIGGERS:
+        return None
+    if not args.phase:
+        raise CommandError(f"--base or --phase is required for trigger {args.trigger}")
+    try:
+        return landing_base(open_project(args, root, Access.READ), str(args.phase))
+    except ValueError as exc:
+        raise CommandError(str(exc)) from exc
+
+
 def _warnings(root: Path) -> list[str]:
     try:
         found = list(validate_catalog(load_project_config(root)))
@@ -122,14 +147,22 @@ def _run(args: argparse.Namespace) -> int:
     root = work_dir(args)
     warnings = _warnings(root)
     try:
-        finished = run_trigger(root, args.trigger, _revision(args, root))
+        finished = run_trigger(root, args.trigger, _revision(args, root), base=_base(args, root))
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
+    if args.trigger == COMMIT_TRIGGER:
+        for outcome in finished.outcomes:
+            print(f"{outcome.check_id}: {outcome.status}", file=sys.stderr)
+            if outcome.gate != "block" and outcome.status not in (PASS, SKIP):
+                print(
+                    f"warning: advisory check {outcome.check_id} {outcome.status}", file=sys.stderr
+                )
+    results = [outcome_to_json(o) for o in finished.outcomes]
     emit_json(
         {
             "ok": not finished.blocked,
             "trigger": args.trigger,
-            "results": [outcome_to_json(o) for o in finished.outcomes],
+            "results": results,
             "levels": [timing_to_json(t) for t in finished.levels],
             "warnings": warnings,
         }
@@ -141,7 +174,7 @@ def _start(args: argparse.Namespace) -> int:
     root = work_dir(args).resolve()
     warnings = _warnings(root)
     try:
-        run_id = job.start(root, args.trigger, _revision(args, root))
+        run_id = job.start(root, args.trigger, _revision(args, root), _base(args, root))
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
     emit_json(
@@ -197,7 +230,7 @@ def _collect(args: argparse.Namespace) -> int:
             if not isinstance(item, dict):
                 continue
             status = str(item["status"])
-            blocked = blocked or (item["gate"] == "block" and status != PASS)
+            blocked = blocked or (item["gate"] == "block" and status not in (PASS, SKIP))
             if status == AWAITING_INPUT:
                 awaiting.append(str(item["check_id"]))
             if status not in _RESULT_BY_STATUS:
@@ -218,6 +251,7 @@ def _collect(args: argparse.Namespace) -> int:
                     exit_code=exit_code if isinstance(exit_code, int) else None,
                     duration_s=float(duration) if isinstance(duration, (int, float)) else None,
                     timed_out=bool(item["timed_out"]),
+                    skip_reason=str(item["reason"]) if status == SKIP else None,
                 )
             )
     except _FAILURES as exc:

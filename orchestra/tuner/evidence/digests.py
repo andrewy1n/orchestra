@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+from orchestra.canon.project_config import CheckSpec
+from orchestra.tools import Git
+from orchestra.tuner.catalog import normalize_scope, paths_in_scope
+
+
+def execution_digest(check: CheckSpec, python: str | None = None) -> str:
+    identity: dict[str, object] = {
+        "command": check.command,
+        "cwd": check.cwd,
+        "plugin": check.plugin,
+        "timeout": check.timeout,
+    }
+    if python:
+        identity["python"] = python
+    canonical = json.dumps(identity, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def scope_digest(root: Path, scope: tuple[str, ...], revision: str) -> str:
+    return _tree_scope_digest(Git(root), scope, revision)
+
+
+def index_scope_digest(root: Path, scope: tuple[str, ...]) -> str:
+    git = Git(root)
+    tree = git.write_tree()
+    return _tree_scope_digest(git, scope, tree)
+
+
+def _tree_scope_digest(git: Git, scope: tuple[str, ...], tree_ish: str) -> str:
+    if not scope:
+        tree = git.tree_of(tree_ish)
+        return hashlib.sha256(f"tree {tree}\n".encode()).hexdigest()
+    listing = git.ls_tree(tree_ish)
+    patterns = normalize_scope(sorted(scope))
+    entries = [entry for entry in listing.split("\0") if entry]
+    paths = [entry.split("\t", 1)[1] for entry in entries]
+    kept = set(paths_in_scope(patterns, paths))
+    chosen = [entry for entry, path in zip(entries, paths, strict=True) if path in kept]
+    return hashlib.sha256("".join(f"{entry}\0" for entry in chosen).encode("utf-8")).hexdigest()

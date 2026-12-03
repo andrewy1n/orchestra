@@ -46,7 +46,18 @@ def _run(argv: list[str], capsys) -> tuple[int, dict, str]:
 
 def _start(root: Path, capsys) -> str:
     code, doc, err = _run(
-        ["levels", "start", "--cwd", str(root), "--trigger", "phase-verify", "--revision", "rev1"],
+        [
+            "levels",
+            "start",
+            "--cwd",
+            str(root),
+            "--trigger",
+            "phase-verify",
+            "--revision",
+            "rev1",
+            "--base",
+            "main",
+        ],
         capsys,
     )
     assert code == 0, err
@@ -193,6 +204,8 @@ def test_run_executes_trigger_inline(tmp_path: Path, capsys) -> None:
             "phase-verify",
             "--revision",
             "rev1",
+            "--base",
+            "main",
         ],
         capsys,
     )
@@ -203,7 +216,18 @@ def test_run_executes_trigger_inline(tmp_path: Path, capsys) -> None:
 
 def _run_phase_verify(root: Path, capsys) -> tuple[int, dict, str]:
     return _run(
-        ["levels", "run", "--cwd", str(root), "--trigger", "phase-verify", "--revision", "rev1"],
+        [
+            "levels",
+            "run",
+            "--cwd",
+            str(root),
+            "--trigger",
+            "phase-verify",
+            "--revision",
+            "rev1",
+            "--base",
+            "main",
+        ],
         capsys,
     )
 
@@ -221,30 +245,41 @@ def test_run_warns_blocking_unreached(tmp_path: Path, capsys) -> None:
 
 
 def test_run_warns_unfired_trigger(tmp_path: Path, capsys) -> None:
-    extra = '[levels.hook]\ntrigger = "commit"\nbudget = 60\nchecks = ["ok"]\n\n'
+    extra = '[levels.hook]\ntrigger = "edit"\nbudget = 60\nchecks = ["ok"]\n\n'
     _write_config(tmp_path, {"ok": "true"}, extra)
     code, doc, err = _run_phase_verify(tmp_path, capsys)
     assert code == 0
-    assert doc["warnings"] == ["level hook binds to trigger commit, which is not fired yet"]
-    assert "level hook binds to trigger commit, which is not fired yet" in err
+    assert doc["warnings"] == ["level hook binds to trigger edit, which is not fired yet"]
+    assert "level hook binds to trigger edit, which is not fired yet" in err
 
 
 def test_start_warns_unfired_trigger(tmp_path: Path, capsys) -> None:
-    extra = '[levels.hook]\ntrigger = "commit"\nbudget = 60\nchecks = ["ok"]\n\n'
+    extra = '[levels.hook]\ntrigger = "edit"\nbudget = 60\nchecks = ["ok"]\n\n'
     _write_config(tmp_path, {"ok": "true"}, extra)
     code, doc, err = _run(
-        ["levels", "start", "--cwd", str(tmp_path), "--trigger", "phase-verify", "--revision", "r"],
+        [
+            "levels",
+            "start",
+            "--cwd",
+            str(tmp_path),
+            "--trigger",
+            "phase-verify",
+            "--revision",
+            "r",
+            "--base",
+            "main",
+        ],
         capsys,
     )
     assert code == 0
-    assert doc["warnings"] == ["level hook binds to trigger commit, which is not fired yet"]
-    assert "level hook binds to trigger commit, which is not fired yet" in err
+    assert doc["warnings"] == ["level hook binds to trigger edit, which is not fired yet"]
+    assert "level hook binds to trigger edit, which is not fired yet" in err
     _run(["levels", "cancel", "--cwd", str(tmp_path), "--run-id", doc["run_id"]], capsys)
 
 
 def test_parity_warns_unfired_trigger(tmp_path: Path, capsys) -> None:
-    extra = '[levels.hook]\ntrigger = "commit"\nbudget = 60\nchecks = ["ok"]\n\n'
+    extra = '[levels.hook]\ntrigger = "edit"\nbudget = 60\nchecks = ["ok"]\n\n'
     _write_config(tmp_path, {"ok": "true"}, extra)
     _code, doc, err = _run(["levels", "parity", "--cwd", str(tmp_path)], capsys)
-    assert doc["warnings"] == ["level hook binds to trigger commit, which is not fired yet"]
-    assert "level hook binds to trigger commit, which is not fired yet" in err
+    assert doc["warnings"] == ["level hook binds to trigger edit, which is not fired yet"]
+    assert "level hook binds to trigger edit, which is not fired yet" in err

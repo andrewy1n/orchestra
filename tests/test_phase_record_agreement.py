@@ -166,7 +166,7 @@ def _put(
 
 
 def _phase_body(branch: str) -> str:
-    return f"{BODY}\n## Landing\n\nBranch: {branch}\n"
+    return f"{BODY}\n## Landing\n\nBranch: {branch}\nBase: main\n"
 
 
 def _put_phase(

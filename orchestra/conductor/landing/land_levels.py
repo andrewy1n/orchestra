@@ -5,12 +5,19 @@ from pathlib import Path
 
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
+from orchestra.canon.types import JsonObject
 from orchestra.conductor.landing.github_pr import DirtyTreeError, require_clean_tree
+from orchestra.conductor.landing.landing import landing_base
 from orchestra.conductor.verification.levels import CheckOutcome, TriggerRun, run_trigger
+from orchestra.conductor.verification.levels.runner import Reuse
+from orchestra.tools import Git
+from orchestra.tuner.evidence.check_signing import SignFailure, signing_key, try_sign_result
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
 from orchestra.tuner.evidence.levels import CheckKind, CheckResult, build_check_run_payload
+from orchestra.tuner.evidence.record_facts import is_check_run_for, with_signature
 
 LAND_TRIGGER = "land"
+SIGNERS_PATH = ".tuner/allowed_signers"
 
 
 def run_land_levels(
@@ -23,26 +30,54 @@ def run_land_levels(
         except DirtyTreeError as error:
             print(error, file=sys.stderr)
             return ("clean work tree",)
-    run = run_trigger(root, LAND_TRIGGER, head)
+    base = landing_base(project, phase)
+    signers = Git(root).show_bytes(base, SIGNERS_PATH)
+    if signers is None:
+        print(f"reuse disabled: no allowed_signers at {base}", file=sys.stderr)
+    reuse = Reuse(
+        lambda check_id: [
+            r
+            for r in project.list(CHECK_RUN_TYPE)
+            if is_check_run_for(r, check_id) and r["subject"] == phase
+        ],
+        signers or b"",
+        config.ci.python or None,
+    )
+    run = run_trigger(root, LAND_TRIGGER, head, base=None, reuse=reuse)
+    key = signing_key()
+    if key is None:
+        print("signing disabled: no signing key", file=sys.stderr)
     kinds = {check_id: check.kind for check_id, check in config.checks.items()}
+    payloads: list[JsonObject] = []
     for outcome in run.outcomes:
-        project.create(
-            record_type=CHECK_RUN_TYPE,
+        payload = build_check_run_payload(
             subject=phase,
-            payload=build_check_run_payload(
-                subject=phase,
-                check=outcome.check_id,
-                kind=_kind(kinds[outcome.check_id]),
-                trigger=LAND_TRIGGER,
-                levels=outcome.levels,
-                revision=head,
-                result=_result(outcome),
-                effort=effort,
-                exit_code=outcome.exit_code,
-                duration_s=outcome.duration_s,
-                timed_out=outcome.timed_out,
-            ),
+            check=outcome.check_id,
+            kind=_kind(kinds[outcome.check_id]),
+            trigger=LAND_TRIGGER,
+            levels=outcome.levels,
+            revision=head,
+            result=_result(outcome),
+            effort=effort,
+            exit_code=outcome.exit_code,
+            duration_s=outcome.duration_s,
+            timed_out=outcome.timed_out,
+            execution_digest=outcome.execution_digest,
+            scope_digest=outcome.scope_digest,
+            reused_from=outcome.reused_from,
         )
+        if key is not None and outcome.execution_digest and outcome.reused_from is None:
+            signature = try_sign_result(payload, key)
+            if isinstance(signature, SignFailure):
+                print(
+                    f"signing key {key} cannot sign check results: {signature.detail}",
+                    file=sys.stderr,
+                )
+                return ("signing key",)
+            payload = with_signature(payload, signature)
+        payloads.append(payload)
+    for payload in payloads:
+        project.create(record_type=CHECK_RUN_TYPE, subject=phase, payload=payload)
     _report(run)
     return tuple(o.check_id for o in run.outcomes if _is_blocking_failure(o))
 

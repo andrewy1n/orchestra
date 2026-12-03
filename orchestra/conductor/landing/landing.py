@@ -11,11 +11,12 @@ from typing import Literal
 from orchestra.canon import record_payload
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.fields import optional_text, required_int, required_text
+from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.score.lookups import corrected_ids, latest_record
-from orchestra.score.planning.phase import Phase
+from orchestra.score.planning.phase import Phase, read_phase
 
 LANDING = "conductor:landing"
 PROOF_PACKET = "conductor:proof-packet"
@@ -214,6 +215,16 @@ def parse_landing(body: str) -> LandingSpec:
         branch=values.get("branch", ""),
         base=values.get("base", ""),
     )
+
+
+def landing_base(project: Project, slug: str) -> str:
+    phase = project.find("score:phase", slug)
+    if phase is None:
+        raise ValueError(f"phase {slug!r} not found; cannot resolve its Landing base")
+    base = parse_landing(read_phase(phase).body).base
+    if not base:
+        raise ValueError(f"phase {slug!r} has no Base in its ## Landing section")
+    return base
 
 
 def _resolve_path(store: Path, value: str) -> Path:

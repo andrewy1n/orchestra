@@ -127,6 +127,21 @@ class Git(CliTool):
     def is_repository(self) -> bool:
         return self.run("rev-parse", "--git-dir").returncode == 0
 
+    def write_tree(self) -> str:
+        return self.text("write-tree")
+
+    def tree_of(self, tree_ish: str) -> str:
+        return self.text("rev-parse", "--verify", f"{tree_ish}^{{tree}}")
+
+    def ls_tree(self, tree_ish: str) -> str:
+        return self._checked("ls-tree", "-r", "-z", tree_ish).stdout
+
+    def hooks_dir(self) -> Path | None:
+        result = self.run("rev-parse", "--git-path", "hooks")
+        if result.returncode != 0:
+            return None
+        return Path(result.stdout.strip())
+
     def current_branch(self) -> str:
         return self.text("symbolic-ref", "--short", "HEAD")
 
