@@ -10,6 +10,8 @@ import sys
 from argparse import Namespace
 from pathlib import Path
 
+from orchestra.tools import Git
+
 
 def main(args: Namespace) -> int:
     try:
@@ -34,4 +36,29 @@ def main(args: Namespace) -> int:
         interactive=bool(args.interactive),
         non_interactive=bool(args.non_interactive),
     )
-    return run(request)
+    code = run(request)
+    if code == 0 and not (request.dry_run or request.uninstall or request.list_only):
+        install_commit_hook(Path.cwd())
+    return code
+
+
+HOOK_BODY = """#!/bin/sh
+exec orchestra levels run --trigger commit
+"""
+
+
+def install_commit_hook(project: Path) -> Path | None:
+    git = Git(project)
+    located = git.run("rev-parse", "--git-path", "hooks")
+    if located.returncode != 0:
+        return None
+    hooks = Path(located.stdout.strip())
+    hook = (project / hooks / "pre-commit").resolve()
+    if hook.exists() or hook.is_symlink():
+        print(f"orchestra install: skipped pre-commit hook; {hook} already exists")
+        return None
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text(HOOK_BODY, encoding="utf-8")
+    hook.chmod(0o755)
+    print(f"orchestra install: wrote pre-commit hook {hook}")
+    return hook
