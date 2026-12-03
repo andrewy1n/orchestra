@@ -331,27 +331,31 @@ def test_unreadable_git_state_refused(tmp_path: Path, bare_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("path", "kwargs", "expected"),
+    ("path", "approval", "declared", "always_human", "expected"),
     [
         (
             ".claude/settings.json",
-            {
-                "approval": "current",
-                "declared": [".claude/settings.json"],
-                "always_human": [".claude/settings.json"],
-            },
+            "current",
+            [".claude/settings.json"],
+            [".claude/settings.json"],
             "only the user may change it",
         ),
-        (PROTECTED, {"approval": "current", "declared": ["docs/**"]}, "does not declare it"),
-        (PROTECTED, {"approval": "missing", "declared": [PROTECTED]}, "no design approval"),
-        (PROTECTED, {"approval": "stale", "declared": [PROTECTED]}, "approval is stale"),
+        (PROTECTED, "current", ["docs/**"], None, "does not declare it"),
+        (PROTECTED, "missing", [PROTECTED], None, "no design approval"),
+        (PROTECTED, "stale", [PROTECTED], None, "approval is stale"),
     ],
 )
 def test_refusal_names_reason(
-    repo: Path, bare_path: Path, path: str, kwargs: dict[str, object], expected: str
+    repo: Path,
+    bare_path: Path,
+    path: str,
+    approval: str,
+    declared: list[str],
+    always_human: list[str] | None,
+    expected: str,
 ) -> None:
     git(repo, "switch", "-c", "phase/x")
-    fake_orchestra(bare_path, "x", **kwargs)
+    fake_orchestra(bare_path, "x", approval=approval, declared=declared, always_human=always_human)
     stage(repo, path)
     result = commit(repo, bare_path)
     assert result.returncode == 1
