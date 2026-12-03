@@ -30,7 +30,6 @@ from orchestra.conductor.verification.levels.worker import outcome_to_json, timi
 from orchestra.tools import Git
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 from orchestra.tuner.catalog.select import validate_catalog
-from orchestra.tuner.evidence.check_signing import SigningError, sign_result, signing_key
 from orchestra.tuner.evidence.levels import CheckResult
 from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
 from orchestra.tuner.plugins.technique import validate_technique_result
@@ -159,13 +158,6 @@ def _run(args: argparse.Namespace) -> int:
                     f"warning: advisory check {outcome.check_id} {outcome.status}", file=sys.stderr
                 )
     results = [outcome_to_json(o) for o in finished.outcomes]
-    if args.trigger == COMMIT_TRIGGER:
-        key = signing_key()
-        if key is not None:
-            try:
-                results = [{**r, "signature": sign_result(r, key)} for r in results]
-            except (OSError, SigningError) as exc:
-                raise CommandError(f"cannot sign commit results: {exc}") from exc
     emit_json(
         {
             "ok": not finished.blocked,

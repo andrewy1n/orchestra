@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 from orchestra import cli
-from orchestra.tuner.evidence import check_signing
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MATCHER_REL = "orchestra/conductor/verification/review/path_match.py"
@@ -168,53 +167,38 @@ def _levels_run(root: Path, capsys: pytest.CaptureFixture[str]) -> list[dict[str
     return results
 
 
-def test_commit_results_signs_with_env_key_verifiable_against_allowed_signers(
+def test_commit_results_carry_no_signature_with_env_key(
     repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    key, blob = _generate_key(tmp_path, "attest")
+    key, _ = _generate_key(tmp_path, "attest")
     monkeypatch.setenv("ORCHESTRA_SIGNING_KEY", str(key))
     (repo / "a.txt").write_text("a\n", encoding="utf-8")
-    allowed = f'signer namespaces="tuner-check" {blob}\n'.encode()
     for result in _levels_run(repo, capsys):
-        assert result.get("signature")
-        assert check_signing.verify_result(result, allowed) is True
+        assert "signature" not in result
 
 
-def test_commit_results_signs_with_default_home_key(
+def test_commit_results_carry_no_signature_with_default_home_key(
     repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     home = tmp_path / "home"
     (home / ".config" / "tuner").mkdir(parents=True)
-    key, blob = _generate_key(home / ".config" / "tuner", "attest_key")
+    key, _ = _generate_key(home / ".config" / "tuner", "attest_key")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("ORCHESTRA_SIGNING_KEY", raising=False)
     (repo / "a.txt").write_text("a\n", encoding="utf-8")
-    allowed = f'signer namespaces="tuner-check" {blob}\n'.encode()
     assert key.is_file()
     for result in _levels_run(repo, capsys):
-        assert check_signing.verify_result(result, allowed) is True
+        assert "signature" not in result
 
 
-def test_commit_results_signs_but_fail_against_other_signer(
+def test_commit_results_carry_no_signature_and_ignore_broken_key(
     repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    key, _ = _generate_key(tmp_path, "attest")
-    _, other = _generate_key(tmp_path, "other")
-    monkeypatch.setenv("ORCHESTRA_SIGNING_KEY", str(key))
-    (repo / "a.txt").write_text("a\n", encoding="utf-8")
-    allowed = f'signer namespaces="tuner-check" {other}\n'.encode()
-    for result in _levels_run(repo, capsys):
-        assert result.get("signature")
-        assert check_signing.verify_result(result, allowed) is False
-
-
-def test_commit_results_unsigned_without_a_key(
-    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("ORCHESTRA_SIGNING_KEY", raising=False)
+    broken = tmp_path / "broken_key"
+    broken.write_text("not a key\n", encoding="utf-8")
+    monkeypatch.setenv("ORCHESTRA_SIGNING_KEY", str(broken))
     (repo / "a.txt").write_text("a\n", encoding="utf-8")
     results = _levels_run(repo, capsys)
     for result in results:
-        assert not result.get("signature")
+        assert "signature" not in result
         assert result["status"] == "pass"
