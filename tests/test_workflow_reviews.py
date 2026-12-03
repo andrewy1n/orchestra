@@ -422,7 +422,7 @@ def test_policy_review_does_not_cover_protected_paths(project: Project) -> None:
             "reviewed_artifact": design["id"],
             "reviewed_revision": design["revision"],
             "input_fingerprint": step_input_fingerprint(
-                "design", design, [spec_review], project.records()
+                "design", design, [spec_review], project.records(), phase="phase"
             ),
             "source_reviews": [spec_review["id"]],
             "authority": "task-plan-policy",
@@ -430,4 +430,7 @@ def test_policy_review_does_not_cover_protected_paths(project: Project) -> None:
         },
     )
 
-    assert protected_paths_approval(project.records(), "phase").state != "current"
+    approval = protected_paths_approval(project.records(), "phase")
+
+    assert approval.state == "missing"
+    assert approval.reason == "review lacks required authority"
