@@ -117,5 +117,18 @@ def main() -> int:
     return 1
 
 
+def run_commit_levels() -> int:
+    try:
+        return subprocess.run(
+            ["orchestra", "levels", "run", "--trigger", "commit"], check=False
+        ).returncode
+    except FileNotFoundError:
+        print("pre-commit failed closed: orchestra is not on PATH", file=sys.stderr)
+        return 1
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    code = main()
+    if code != 0:
+        sys.exit(code)
+    sys.exit(run_commit_levels())
