@@ -55,6 +55,7 @@ class CheckOutcome:
     execution_digest: str | None = None
     scope_digest: str | None = None
     reused_from: str | None = None
+    output_tail: str = ""
 
 
 class ReuseLookupError(RuntimeError):
