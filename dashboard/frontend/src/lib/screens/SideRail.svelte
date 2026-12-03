@@ -2,6 +2,7 @@
   import { journal } from "$lib/state/journal.svelte";
   import { polling } from "$lib/state/polling.svelte";
   import { backlogHref, journalHref, openHash } from "../../detail";
+  import IdeaMeta from "./IdeaMeta.svelte";
   import NeedsRows from "./NeedsRows.svelte";
 
   const effort = $derived(polling.effort);
@@ -88,15 +89,7 @@
                 data-record-id>{item.subject}</span
               >
             {/if}
-            {#if item.kind || item.labels.length || item.area}
-              <span class="idea-chips">
-                {#if item.kind}<span class="kind-badge" data-idea-kind>{item.kind}</span>{/if}
-                {#each item.labels as label (label)}
-                  <span class="kind-badge" data-idea-label>{label}</span>
-                {/each}
-                {#if item.area}<span class="text-xs text-muted-foreground" data-idea-area>{item.area}</span>{/if}
-              </span>
-            {/if}
+            <IdeaMeta kind={item.kind} labels={item.labels} area={item.area} />
           </button>
         {/each}
       {/if}

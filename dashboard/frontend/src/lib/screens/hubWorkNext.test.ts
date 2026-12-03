@@ -33,6 +33,9 @@ const workNext: HubItem[] = [
 	{
 		effort: "dashboard",
 		href: "#/phase/dashboard/work-hub",
+		area: "",
+		idea_kind: "",
+		labels: [],
 		kind: "phase",
 		reason: "Running now",
 		running: true,
@@ -44,6 +47,9 @@ const workNext: HubItem[] = [
 	{
 		effort: "dashboard",
 		href: "#/needs/dashboard/approve-spec",
+		area: "",
+		idea_kind: "",
+		labels: [],
 		kind: "needs",
 		reason: "Updated 2 hours ago",
 		running: false,
@@ -55,6 +61,9 @@ const workNext: HubItem[] = [
 	{
 		effort: "dashboard",
 		href: "#/backlog/dashboard/dark-mode",
+		area: "ui",
+		idea_kind: "deliver",
+		labels: ["refactor", "performance"],
 		kind: "idea",
 		reason: "Updated 3 days ago",
 		running: false,
@@ -152,6 +161,43 @@ describe("hub work next", () => {
 		expect(found.length).toBeGreaterThan(0);
 		for (const row of found) {
 			expect(resolves(row.getAttribute("href") ?? "")).toBe(true);
+		}
+	});
+
+	it("an idea row is tagged with the idea kind, not just Idea", async () => {
+		await mountHub();
+		const idea = rows()[2];
+		const tag = idea?.querySelector(".hub-tag")?.textContent?.trim();
+		expect(tag).toBe("Deliver");
+		expect(rows()[0]?.querySelector(".hub-tag")?.textContent?.trim()).toBe(
+			"Running",
+		);
+	});
+
+	it("an idea row shows its labels and area", async () => {
+		await mountHub();
+		const idea = rows()[2];
+		const labels = [...(idea?.querySelectorAll("[data-idea-label]") ?? [])].map(
+			(node) => node.textContent?.trim(),
+		);
+		expect(labels).toEqual(["refactor", "performance"]);
+		expect(idea?.querySelector("[data-idea-area]")?.textContent?.trim()).toBe(
+			"ui",
+		);
+	});
+
+	it("an idea without a kind is still tagged Idea", async () => {
+		const idea = hubResponse.work_next[2];
+		if (!idea) throw new Error("fixture idea missing");
+		const kind = idea.idea_kind;
+		idea.idea_kind = "";
+		try {
+			await mountHub();
+			expect(rows()[2]?.querySelector(".hub-tag")?.textContent?.trim()).toBe(
+				"Idea",
+			);
+		} finally {
+			idea.idea_kind = kind;
 		}
 	});
 });

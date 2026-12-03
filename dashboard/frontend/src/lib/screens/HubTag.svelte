@@ -1,9 +1,21 @@
 <script lang="ts">
-  let { kind, running = false }: { kind: string; running?: boolean } = $props();
+  let {
+    kind,
+    running = false,
+    ideaKind = "",
+  }: { kind: string; running?: boolean; ideaKind?: string } = $props();
 
   const tone = $derived(running ? "running" : kind);
   const label = $derived(
-    running ? "Running" : kind === "needs" ? "Needs you" : kind === "idea" ? "Idea" : "Phase",
+    running
+      ? "Running"
+      : kind === "needs"
+        ? "Needs you"
+        : kind === "idea"
+          ? ideaKind
+            ? ideaKind.charAt(0).toUpperCase() + ideaKind.slice(1)
+            : "Idea"
+          : "Phase",
   );
 </script>
 

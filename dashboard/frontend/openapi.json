@@ -973,6 +973,11 @@
       },
       "HubItem": {
         "properties": {
+          "area": {
+            "default": "",
+            "title": "Area",
+            "type": "string"
+          },
           "effort": {
             "title": "Effort",
             "type": "string"
@@ -981,9 +986,22 @@
             "title": "Href",
             "type": "string"
           },
+          "idea_kind": {
+            "default": "",
+            "title": "Idea Kind",
+            "type": "string"
+          },
           "kind": {
             "title": "Kind",
             "type": "string"
+          },
+          "labels": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
           },
           "progress": {
             "anyOf": [

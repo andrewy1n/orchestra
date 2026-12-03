@@ -107,3 +107,23 @@ def test_open_only(store, cli):
     assert [(item["subject"], item["state"]) for item in alpha["backlog"]] == [
         ("refund-flow", "open")
     ]
+
+
+def test_hub_lists_carry_idea_kind_labels_and_area(store, cli):
+    _seed(cli)
+    body = _client(store).get("/api/hub").json()
+    for key in ("open_ideas", "work_next"):
+        item = next(row for row in body[key] if row["title"] == "refund flow is broken")
+        assert item["kind"] == "idea"
+        assert (item["idea_kind"], item["labels"], item["area"]) == (
+            "repair",
+            ["docs", "security"],
+            "billing",
+        )
+
+
+def test_hub_items_that_are_not_ideas_have_blank_idea_fields(store, cli):
+    _seed(cli)
+    body = _client(store).get("/api/hub").json()
+    others = [row for row in body["active_phases"] + body["needs_you"]]
+    assert all((row["idea_kind"], row["labels"], row["area"]) == ("", [], "") for row in others)

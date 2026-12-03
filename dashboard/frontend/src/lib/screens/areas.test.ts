@@ -314,6 +314,27 @@ describe("areas", () => {
 		expect(badge("no-kind")).toBeNull();
 	});
 
+	it("each open idea shows its labels as chips beside the kind", async () => {
+		await mountApp([tagged], areaHref("tagged"));
+		const labels = (subject: string) =>
+			[
+				...document.querySelectorAll(
+					`[data-idea="${subject}"] [data-idea-label]`,
+				),
+			].map((node) => node.textContent?.trim());
+		expect(labels("fix-crash")).toEqual(["docs", "performance"]);
+		expect(labels("new-export")).toEqual(["performance"]);
+		expect(labels("no-kind")).toEqual([]);
+	});
+
+	it("an idea row keeps its kind chip in a compact row, not a full-width bar", async () => {
+		await mountApp([tagged], areaHref("tagged"));
+		const row = document.querySelector('[data-idea="fix-crash"]');
+		const meta = row?.querySelector("[data-idea-meta]");
+		expect(meta).toBeTruthy();
+		expect(meta?.querySelector("[data-idea-kind]")).toBeTruthy();
+	});
+
 	it("R19 the kind filter narrows the ideas to one kind", async () => {
 		await mountApp([tagged], areaHref("tagged"));
 		expect(visibleIdeas()).toEqual(["fix-crash", "new-export", "no-kind"]);

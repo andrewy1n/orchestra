@@ -59,13 +59,18 @@ describe("detailView", () => {
 		});
 		const chips = view.chips.map((chip) => chip.label);
 		expect(chips).toEqual(
-			expect.arrayContaining(["repair", "docs", "security", "billing"]),
+			expect.arrayContaining([
+				"kind: repair",
+				"label: docs",
+				"label: security",
+				"area: billing",
+			]),
 		);
 		const body = view.sections[0]?.body ?? "";
-		expect(body).toContain("kind: repair");
-		expect(body).toContain("labels: docs, security");
-		expect(body).toContain("area: billing");
-		expect(body).toContain("state: open");
+		expect(body).toContain("- kind: repair");
+		expect(body).toContain("- labels: docs, security");
+		expect(body).toContain("- area: billing");
+		expect(body).toContain("- state: open");
 		expect(view.probe).toContain("billing");
 	});
 
@@ -87,6 +92,6 @@ describe("detailView", () => {
 		expect(body).not.toContain("kind:");
 		expect(body).not.toContain("labels:");
 		expect(body).not.toContain("area:");
-		expect(body).toContain("state: open");
+		expect(body).toContain("- state: open");
 	});
 });

@@ -243,7 +243,7 @@ def test_r8_each_item_has_one_line_reason_naming_recency() -> None:
     assert reasons.get("busy") == "Running now"
     assert reasons.get("idle") == "Updated 2 hours ago"
     assert reasons.get("n1") == "Needs you · updated 2 hours ago"
-    assert reasons.get("i1") == "Idea · parked 3 days ago"
+    assert reasons.get("i1") == "Parked 3 days ago"
     assert reasons and all(reason and "\n" not in reason for reason in reasons.values())
 
 
