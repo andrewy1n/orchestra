@@ -42,4 +42,61 @@ describe("detailView", () => {
 		expect(view.sections[0]?.title).toBe("Specification");
 		expect(view.sections[0]?.body).toContain("Spec marker");
 	});
+
+	it("backlog overlay shows idea fields", () => {
+		const view = detailView("backlog", {
+			item: {
+				id: "b1",
+				subject: "park-me",
+				text: "parked work",
+				status: "open",
+				source: "chat",
+				kind: "repair",
+				labels: ["docs", "security"],
+				area: "billing",
+				state: "open",
+			},
+		});
+		const chips = view.chips.map((chip) => chip.label);
+		expect(chips).toEqual(
+			expect.arrayContaining([
+				"kind: repair",
+				"label: docs",
+				"label: security",
+				"area: billing",
+			]),
+		);
+		const areaChip = view.chips.find((chip) => chip.label === "area: billing");
+		expect(areaChip?.href).toBe("#/area/billing");
+		expect(view.chips.find((chip) => chip.label === "kind: repair")?.href).toBe(
+			undefined,
+		);
+		const body = view.sections[0]?.body ?? "";
+		expect(body).toContain("- kind: repair");
+		expect(body).toContain("- labels: docs, security");
+		expect(body).toContain("- area: billing");
+		expect(body).toContain("- state: open");
+		expect(view.probe).toContain("billing");
+	});
+
+	it("backlog overlay omits idea fields the idea does not have", () => {
+		const view = detailView("backlog", {
+			item: {
+				id: "b2",
+				subject: "bare",
+				text: "bare idea",
+				status: "open",
+				source: "",
+				kind: "",
+				labels: [],
+				area: "",
+				state: "open",
+			},
+		});
+		const body = view.sections[0]?.body ?? "";
+		expect(body).not.toContain("kind:");
+		expect(body).not.toContain("labels:");
+		expect(body).not.toContain("area:");
+		expect(body).toContain("- state: open");
+	});
 });

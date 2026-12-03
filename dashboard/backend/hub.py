@@ -25,6 +25,9 @@ class HubItem:
     running: bool
     updated_at: datetime | None
     href: str
+    idea_kind: str
+    labels: tuple[str, ...]
+    area: str
     step: str = ""
     progress: Progress | None = None
 
@@ -78,6 +81,9 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
                     running=running,
                     updated_at=phase.updated_at,
                     href=f"#/phase/{effort.effort}/{phase.subject}",
+                    idea_kind="",
+                    labels=(),
+                    area="",
                     step=progress.current,
                     progress=progress,
                 )
@@ -95,6 +101,9 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
                     running=False,
                     updated_at=need.updated_at,
                     href=f"#/needs/{effort.effort}/{need.id}",
+                    idea_kind="",
+                    labels=(),
+                    area="",
                 )
             )
         for idea in effort.backlog:
@@ -106,10 +115,13 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
                     effort=effort.effort,
                     subject=idea.id,
                     title=idea.text,
-                    reason=f"Idea · parked {relative_time(idea.updated_at, now)}",
+                    reason=f"Parked {relative_time(idea.updated_at, now)}",
                     running=False,
                     updated_at=idea.updated_at,
                     href=f"#/backlog/{effort.effort}/{idea.id}",
+                    idea_kind=idea.kind,
+                    labels=idea.labels,
+                    area=idea.area,
                 )
             )
     return HubView(

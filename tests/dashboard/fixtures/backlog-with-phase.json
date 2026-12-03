@@ -1,12 +1,16 @@
 {
   "body": {
     "item": {
+      "area": "",
       "body": "",
       "effort": "alpha",
       "id": "<composer:idea:park-me>",
+      "kind": "deliver",
+      "labels": [],
       "phase": "p-work",
       "record_type": "composer:idea",
       "source": "chat",
+      "state": "open",
       "status": "open",
       "subject": "park-me",
       "text": "park-me"
