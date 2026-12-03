@@ -117,7 +117,18 @@ def main() -> int:
     return 1
 
 
+def declares_commit_levels() -> bool:
+    try:
+        with open("orchestra.toml", encoding="utf-8") as handle:
+            text = handle.read()
+    except FileNotFoundError:
+        return False
+    return re.search(r'^\s*trigger\s*=\s*"commit"\s*$', text, re.MULTILINE) is not None
+
+
 def run_commit_levels() -> int:
+    if not declares_commit_levels():
+        return 0
     try:
         return subprocess.run(
             ["orchestra", "levels", "run", "--trigger", "commit"], check=False
