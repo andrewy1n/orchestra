@@ -64,6 +64,8 @@ class ReuseLookupError(RuntimeError):
 @dataclass(frozen=True)
 class Reuse:
     lookup: Callable[[str], Sequence[Record]]
+    signers: bytes = b""
+    python: str | None = None
 
 
 @dataclass(frozen=True)
@@ -169,16 +171,14 @@ def _find_reuse(
     root: Path, check: CheckSpec, revision: str, reuse: Reuse
 ) -> tuple[tuple[str, str], str | None]:
     try:
-        digests = (execution_digest(check), scope_digest(root, check.scope, revision))
+        digests = (execution_digest(check, reuse.python), scope_digest(root, check.scope, revision))
         if not check.deterministic:
             return digests, None
         records = reuse.lookup(check.id)
     except (ToolError, StoreError, OSError, RuntimeError, ValueError) as error:
         raise ReuseLookupError(f"reuse lookup failed for {check.id}: {error}") from error
-    signers_file = root / ".tuner" / "allowed_signers"
-    signers = signers_file.read_bytes() if signers_file.is_file() else b""
     payloads = [check_run_payload(record) for record in records]
-    hit = find_reusable(payloads, check, digests[0], digests[1], signers)
+    hit = find_reusable(payloads, check, digests[0], digests[1], reuse.signers)
     if hit is None:
         return digests, None
     return digests, next(r["id"] for r, p in zip(records, payloads, strict=True) if p is hit)

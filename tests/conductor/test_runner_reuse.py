@@ -85,15 +85,20 @@ class World:
             f'signer namespaces="tuner-check" {blob}\n', encoding="utf-8"
         )
         monkeypatch.setenv("ORCHESTRA_SIGNING_KEY", str(self.key))
+        self.configure(deterministic=True)
+        base = _git(self.repo, "rev-parse", "HEAD")
         self.project: Project = make_project(tmp_path / "store")
         create(self.project, "score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
+        sections = self.project.schemas().types["score:phase"].sections
+        body = "\n\n".join(f"## {name}\n\nText." for name in sections)
+        body += f"\n\n## Landing\n\n- Base: {base}\n"
         create(
             self.project,
             "score:phase",
             PHASE,
             {"title": PHASE, "ordinal": 1, "effort": EFFORT},
+            body,
         )
-        self.configure(deterministic=True)
 
     def configure(
         self, *, deterministic: bool, command: str | None = None, extra: str = ""

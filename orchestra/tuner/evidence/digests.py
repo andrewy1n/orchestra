@@ -9,13 +9,15 @@ from orchestra.tools import Git
 from orchestra.tuner.catalog import normalize_scope, paths_in_scope
 
 
-def execution_digest(check: CheckSpec) -> str:
-    identity = {
+def execution_digest(check: CheckSpec, python: str | None = None) -> str:
+    identity: dict[str, object] = {
         "command": check.command,
         "cwd": check.cwd,
         "plugin": check.plugin,
         "timeout": check.timeout,
     }
+    if python:
+        identity["python"] = python
     canonical = json.dumps(identity, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 

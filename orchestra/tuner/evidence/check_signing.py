@@ -7,12 +7,19 @@ from pathlib import Path
 
 from orchestra.tuner.evidence.record_facts import check_run_signature
 from orchestra.tuner.evidence.signing import sign as _sign
-from orchestra.tuner.evidence.signing.sign import SigningError
+from orchestra.tuner.evidence.signing.sign import SignFailure, SigningError
 
 NAMESPACE = "tuner-check"
 KEY_ENV = "ORCHESTRA_SIGNING_KEY"
 
-__all__ = ["SigningError", "sign_result", "signing_key", "verify_result"]
+__all__ = [
+    "SignFailure",
+    "SigningError",
+    "sign_result",
+    "signing_key",
+    "try_sign_result",
+    "verify_result",
+]
 
 
 def signing_key(env: Mapping[str, str] | None = None, home: Path | None = None) -> Path | None:
@@ -31,6 +38,10 @@ def _canonical(payload: Mapping[str, object]) -> bytes:
 
 def sign_result(payload: Mapping[str, object], key: Path | str) -> str:
     return _sign.sign(NAMESPACE, _canonical(payload), key)
+
+
+def try_sign_result(payload: Mapping[str, object], key: Path | str) -> str | SignFailure:
+    return _sign.try_sign(NAMESPACE, _canonical(payload), key)
 
 
 def verify_result(payload: Mapping[str, object], allowed_signers_bytes: bytes) -> bool:

@@ -164,7 +164,8 @@ def test_installed_example_plugins_run_through_public_interfaces(tmp_path: Path)
                     "## Exit criteria\n\nThe public commands run.\n\n"
                     "## Look\n\nTemporary integration test proof.\n\n"
                     "## Machine\n\nSee the integration test output.\n\n"
-                    "## Attention\n\nNone.\n\n## Diff\n\nNo product diff."
+                    "## Attention\n\nNone.\n\n## Diff\n\nNo product diff.\n\n"
+                    "## Landing\n\n- Base: main\n"
                 ),
             ],
             cwd=repo,
