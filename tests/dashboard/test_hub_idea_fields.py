@@ -125,5 +125,5 @@ def test_hub_lists_carry_idea_kind_labels_and_area(store, cli):
 def test_hub_items_that_are_not_ideas_have_blank_idea_fields(store, cli):
     _seed(cli)
     body = _client(store).get("/api/hub").json()
-    others = [row for row in body["active_phases"] + body["needs_you"]]
+    others = body["active_phases"] + body["needs_you"]
     assert all((row["idea_kind"], row["labels"], row["area"]) == ("", [], "") for row in others)
