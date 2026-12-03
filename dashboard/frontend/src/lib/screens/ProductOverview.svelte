@@ -39,4 +39,6 @@
     {@render entries("Capabilities", "capabilities", product.overview.capabilities)}
     {@render entries("Goals", "goals", product.overview.goals)}
   </section>
+{:else}
+  <p class="empty-note" role="status">Loading product overview…</p>
 {/if}

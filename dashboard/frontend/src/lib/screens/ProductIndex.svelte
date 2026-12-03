@@ -39,9 +39,14 @@
         <h2 class="font-semibold">{selected.area.title || selected.area.subject}</h2>
         <div class="md">{@html renderMarkdown(selected.area.scope)}</div>
         <p class="area-stats">
-          <span>{rollup.efforts} {rollup.efforts === 1 ? "effort" : "efforts"}</span>
+          {#if polling.snapshot}
+            <span>{rollup.efforts} {rollup.efforts === 1 ? "effort" : "efforts"}</span>
+          {/if}
           <span>{rollup.openIdeas} open {rollup.openIdeas === 1 ? "idea" : "ideas"}</span>
         </p>
+        {#if polling.error}
+          <p class="error-note" role="alert">{polling.error}</p>
+        {/if}
         <a class="architecture-link" href={areaHref(selected.area.subject)}>Open {selected.area.title || selected.area.subject}</a>
       </section>
     </div>
@@ -49,7 +54,7 @@
     <p class="empty-note">No areas recorded.</p>
   {/if}
 
-  {#if grouped.unplaced.length}
+  {#if areas.loaded && !areas.error && grouped.unplaced.length}
     <div class="unplaced" data-unplaced>
       <h2 class="ptitle">Not in an area</h2>
       {#each grouped.unplaced as view (view.effort)}
