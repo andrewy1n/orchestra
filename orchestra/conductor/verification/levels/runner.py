@@ -15,6 +15,7 @@ from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks
 from orchestra.tuner.evidence.digests import execution_digest, scope_digest
 from orchestra.tuner.evidence.levels import TIMEOUT_EXIT_CODE
+from orchestra.tuner.evidence.record_facts import check_run_payload
 from orchestra.tuner.evidence.reuse import find_reusable
 
 PASS = "pass"
@@ -177,11 +178,11 @@ def _find_reuse(
         raise ReuseLookupError(f"reuse lookup failed for {check.id}: {error}") from error
     signers_file = root / ".tuner" / "allowed_signers"
     signers = signers_file.read_bytes() if signers_file.is_file() else b""
-    payloads = [record["payload"] for record in records]
+    payloads = [check_run_payload(record) for record in records]
     hit = find_reusable(payloads, check, digests[0], digests[1], signers)
     if hit is None:
         return digests, None
-    return digests, next(r["id"] for r in records if r["payload"] is hit)
+    return digests, next(r["id"] for r, p in zip(records, payloads, strict=True) if p is hit)
 
 
 def _collect(outcome: CheckOutcome, sink: Callable[[CheckOutcome], None] | None) -> CheckOutcome:

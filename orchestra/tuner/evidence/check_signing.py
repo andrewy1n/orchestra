@@ -5,6 +5,7 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 
+from orchestra.tuner.evidence.record_facts import check_run_signature
 from orchestra.tuner.evidence.signing import sign as _sign
 
 NAMESPACE = "tuner-check"
@@ -30,7 +31,7 @@ def sign_result(payload: Mapping[str, object], key: Path | str) -> str:
 
 
 def verify_result(payload: Mapping[str, object], allowed_signers_bytes: bytes) -> bool:
-    signature = payload.get("signature")
+    signature = check_run_signature(payload)
     if not isinstance(signature, str) or not signature.strip():
         return False
     return _sign.verify(NAMESPACE, _canonical(payload), signature, allowed_signers_bytes)

@@ -11,6 +11,7 @@ from orchestra.conductor.verification.levels.runner import Reuse
 from orchestra.tuner.evidence.check_signing import sign_result, signing_key
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
 from orchestra.tuner.evidence.levels import CheckKind, CheckResult, build_check_run_payload
+from orchestra.tuner.evidence.record_facts import is_check_run_for, with_signature
 
 LAND_TRIGGER = "land"
 
@@ -29,7 +30,7 @@ def run_land_levels(
         lambda check_id: [
             r
             for r in project.list(CHECK_RUN_TYPE)
-            if r["payload"].get("check") == check_id and r["subject"] == phase
+            if is_check_run_for(r, check_id) and r["subject"] == phase
         ]
     )
     run = run_trigger(root, LAND_TRIGGER, head, reuse=reuse)
@@ -53,7 +54,7 @@ def run_land_levels(
             reused_from=outcome.reused_from,
         )
         if key is not None and outcome.execution_digest and outcome.reused_from is None:
-            payload["signature"] = sign_result(payload, key)
+            payload = with_signature(payload, sign_result(payload, key))
         project.create(record_type=CHECK_RUN_TYPE, subject=phase, payload=payload)
     _report(run)
     return tuple(o.check_id for o in run.outcomes if _is_blocking_failure(o))
