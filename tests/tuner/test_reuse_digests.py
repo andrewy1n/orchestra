@@ -9,6 +9,7 @@ import pytest
 
 from orchestra.canon.project_config import CheckSpec
 from orchestra.tools.errors import ToolError
+from orchestra.tuner.catalog import paths_in_scope
 from orchestra.tuner.evidence.digests import (
     execution_digest,
     index_scope_digest,
@@ -128,3 +129,48 @@ def test_execution_digest_is_non_empty_hex():
 )
 def test_execution_digest_changes_with_identity_field(change: dict):
     assert execution_digest(dataclasses.replace(CHECK, **change)) != execution_digest(CHECK)
+
+
+def add_plain_directory_files(repo: Path) -> None:
+    (repo / "src" / "sub").mkdir()
+    (repo / "srcx").mkdir()
+    (repo / "other").mkdir()
+    (repo / "src" / "sub" / "b.py").write_text("b = 1\n")
+    (repo / "srcx" / "c.py").write_text("c = 1\n")
+    (repo / "other" / "d.py").write_text("d = 1\n")
+    commit_all(repo)
+
+
+def test_scope_digest_plain_directory_changes_with_file_inside(repo: Path):
+    add_plain_directory_files(repo)
+    before = scope_digest(repo, ("src",), "HEAD")
+    (repo / "src" / "a.py").write_text("a = 2\n")
+    commit_all(repo)
+    assert scope_digest(repo, ("src",), "HEAD") != before
+
+
+def test_scope_digest_plain_directory_unchanged_by_file_outside(repo: Path):
+    add_plain_directory_files(repo)
+    before = scope_digest(repo, ("src",), "HEAD")
+    (repo / "other" / "d.py").write_text("d = 2\n")
+    commit_all(repo)
+    assert scope_digest(repo, ("src",), "HEAD") == before
+
+
+@pytest.mark.parametrize("item", ["src", "src/"])
+def test_scope_digest_plain_directory_agrees_with_paths_in_scope(repo: Path, item: str):
+    add_plain_directory_files(repo)
+    tracked = subprocess.run(
+        ["git", "ls-files"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.splitlines()
+    selected = set(paths_in_scope([item], tracked))
+    covered: set[str] = set()
+    for path in tracked:
+        before = scope_digest(repo, (item,), "HEAD")
+        file = repo / path
+        original = file.read_text()
+        file.write_text(original + "# touched\n")
+        commit_all(repo)
+        if scope_digest(repo, (item,), "HEAD") != before:
+            covered.add(path)
+    assert covered == selected
