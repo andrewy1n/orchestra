@@ -119,11 +119,11 @@ describe("top tabs", () => {
 		}));
 	}
 
-	it("R1 the top bar has a Work, a Product and an Architecture tab", async () => {
+	it("R1 the top bar has a Work, an Areas and an Architecture tab", async () => {
 		await mountApp("");
 		expect(tabs().map(({ label, href }) => ({ label, href }))).toEqual([
 			{ label: "Work", href: "#/" },
-			{ label: "Product", href: "#/areas" },
+			{ label: "Areas", href: "#/areas" },
 			{ label: "Architecture", href: "#/architecture" },
 		]);
 	});
@@ -133,7 +133,7 @@ describe("top tabs", () => {
 		expect(tabs().map((tab) => tab.current)).toEqual([true, false, false]);
 	});
 
-	it("R1 the Product tab is current on the areas page and below it", async () => {
+	it("R1 the Areas tab is current on the areas page and below it", async () => {
 		await mountApp("#/areas");
 		expect(tabs().map((tab) => tab.current)).toEqual([false, true, false]);
 		unmount(mounted as ReturnType<typeof mount>);

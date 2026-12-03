@@ -64,17 +64,6 @@ export function groupByArea(
 	};
 }
 
-export function firstSentence(markdown: string): string {
-	const plain = markdown
-		.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-		.replace(/^\s*(#{1,6}|>|[-*+])\s+/gm, "")
-		.replace(/[*_`]/g, "")
-		.replace(/\s+/g, " ")
-		.trim();
-	const end = plain.search(/\.(\s|$)/);
-	return end === -1 ? plain : plain.slice(0, end + 1);
-}
-
 export function areaRollup(efforts: EffortView[], area: AreaView): AreaRollup {
 	const inArea = efforts.filter((view) => view.area === area.subject);
 	return {
@@ -204,7 +193,7 @@ export function breadcrumbParts(
 	areas: AreaView[],
 	selected = "",
 ): CrumbPart[] {
-	const product: CrumbPart = { label: "Product", href: "#/areas" };
+	const directory: CrumbPart = { label: "Areas", href: "#/areas" };
 	const finish = (parts: CrumbPart[]): CrumbPart[] =>
 		parts.map((part, index) =>
 			index === parts.length - 1 ? { label: part.label } : part,
@@ -218,11 +207,11 @@ export function breadcrumbParts(
 	if (route.name === "area") {
 		const subject = areaSubject(route);
 		const title = areas.find((area) => area.subject === subject)?.title;
-		return finish([product, { label: title ?? subject }]);
+		return finish([directory, { label: title ?? subject }]);
 	}
 	const current = routeEffort(route, snapshot?.efforts ?? [], selected);
-	if (!current) return finish([product]);
-	const parts = [product];
+	if (!current) return finish([directory]);
+	const parts = [directory];
 	const owner = areas.find((area) => area.subject === current.area);
 	if (owner) parts.push({ label: owner.title, href: areaHref(owner.subject) });
 	parts.push({ label: current.effort, href: effortHref(current.effort) });

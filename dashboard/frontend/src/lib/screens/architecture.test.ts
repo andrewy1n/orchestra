@@ -55,7 +55,8 @@ const view: ArchitectureResponse = {
 	interfaces: [
 		{
 			name: "record-api",
-			provides: "Serves record callers.",
+			provides:
+				"Serves record callers.\n\n1. **Read the record.** Use `project.py`.",
 			connects: ["records"],
 			decisions: [],
 			constraints: [],
@@ -132,9 +133,40 @@ describe("architecture screen", () => {
 		).toBe("unverified");
 		expect(
 			text(
-				"[data-architecture-interface=record-api] [data-interface-connects]",
+				"[data-architecture-interface=record-api] [data-interface-connects] a",
 			),
-		).toBe("Connects: records");
+		).toBe("records");
+		expect(
+			document
+				.querySelector("[data-interface-connects] a")
+				?.getAttribute("href"),
+		).toBe("#/architecture/component/records");
+	});
+
+	it("shows the selected trace with its formatted steps", async () => {
+		await mountApp({
+			...view,
+			interfaces: [
+				{
+					name: "workflow",
+					provides: "Runs work.",
+					connects: [],
+					decisions: [],
+					constraints: [],
+				},
+				...view.interfaces,
+			],
+		});
+		expect(text("[data-architecture-interface] h2")).toBe("Workflow");
+		const choice = document.querySelector<HTMLButtonElement>(
+			'[aria-label="Architecture traces"] button:last-child',
+		);
+		expect(choice).not.toBeNull();
+		choice?.click();
+		flushSync();
+		expect(choice?.getAttribute("aria-pressed")).toBe("true");
+		expect(text("[data-architecture-interface] h2")).toBe("Record api");
+		expect(text("[data-architecture-interface] ol li code")).toBe("project.py");
 	});
 
 	it("R11 says so when no component exists", async () => {

@@ -5,10 +5,25 @@
     ArchitectureConstraint,
     ArchitectureDecision,
   } from "../../api-types";
+  import { renderMarkdown } from "../../markdown";
   import { architectureScope } from "../../router";
 
   bindArchitecture();
   const scope = $derived(architectureScope(navigation.route));
+  let selectedInterface = $state("");
+  const trace = $derived(
+    architecture.view?.interfaces.find((item) => item.name === selectedInterface) ??
+      architecture.view?.interfaces[0],
+  );
+
+  function architectureHref(kind: "area" | "component" | "interface", name: string): string {
+    return `#/architecture/${kind}/${encodeURIComponent(name)}`;
+  }
+
+  function traceTitle(name: string): string {
+    const title = name.replaceAll("-", " ");
+    return title.charAt(0).toUpperCase() + title.slice(1);
+  }
 </script>
 
 {#snippet notes(
@@ -31,6 +46,31 @@
   {/each}
 {/snippet}
 
+{#snippet components()}
+  {#each architecture.view?.areas ?? [] as area (area.name)}
+    <div class="trace-component-group" data-architecture-area={area.name}>
+      <h3>
+        <a class="architecture-link" href={architectureHref("area", area.name)}>{area.name}</a>
+      </h3>
+      {#each area.components as component (component.name)}
+        <div class="trace-component" data-architecture-component={component.name}>
+          <h4 class="font-semibold">
+            <a class="architecture-link" href={architectureHref("component", component.name)}>{component.name}</a>
+          </h4>
+          <div class="md">{@html renderMarkdown(component.responsibility)}</div>
+          {#if component.interfaces.length}
+            <p data-component-interfaces>
+              Interfaces:
+              {#each component.interfaces as name, index (name)}{#if index > 0}, {/if}<a class="architecture-link" href={architectureHref("interface", name)}>{name}</a>{/each}
+            </p>
+          {/if}
+          {@render notes(component.decisions, component.constraints)}
+        </div>
+      {/each}
+    </div>
+  {/each}
+{/snippet}
+
 <section class="architecture" data-architecture>
   <h1 class="text-xl font-semibold">Architecture</h1>
   {#if scope}
@@ -42,40 +82,50 @@
     {#if !architecture.view.areas.length && !architecture.view.interfaces.length}
       <p class="empty-note" data-architecture-empty>No component exists.</p>
     {/if}
-    {#each architecture.view.areas as area (area.name)}
-      <div data-architecture-area={area.name}>
-        <h2 class="ptitle">
-          <a class="architecture-link" href={`#/architecture/area/${encodeURIComponent(area.name)}`}>{area.name}</a>
-        </h2>
-        {#each area.components as component (component.name)}
-          <div data-architecture-component={component.name}>
-            <h3 class="font-semibold">
-              <a class="architecture-link" href={`#/architecture/component/${encodeURIComponent(component.name)}`}
-                >{component.name}</a
-              >
-            </h3>
-            <p>{component.responsibility}</p>
-            {#if component.interfaces.length}
-              <p data-component-interfaces>Interfaces: {component.interfaces.join(", ")}</p>
-            {/if}
-            {@render notes(component.decisions, component.constraints)}
-          </div>
-        {/each}
+    {#if trace}
+      <div class="explorer-split" class:trace-scoped={scope?.kind === "interface"}>
+        {#if scope?.kind !== "interface"}
+          <nav class="explorer-rail" aria-label="Architecture traces">
+            {#each architecture.view.interfaces as iface (iface.name)}
+              <button
+                type="button"
+                class="explorer-choice"
+                aria-pressed={trace.name === iface.name}
+                onclick={() => (selectedInterface = iface.name)}
+              >{traceTitle(iface.name)}</button>
+            {/each}
+          </nav>
+        {/if}
+        <section class="explorer-detail" data-architecture-interface={trace.name} aria-live="polite">
+          <h2 class="font-semibold">{traceTitle(trace.name)}</h2>
+          <div class="md trace-body">{@html renderMarkdown(trace.provides)}</div>
+          {#if trace.connects.length}
+            <div class="trace-connections" data-interface-connects>
+              <h3 class="font-semibold">Components</h3>
+              <ul>
+                {#each trace.connects as name (name)}
+                  <li><a class="architecture-link" href={architectureHref("component", name)}>{name}</a></li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
+          {@render notes(trace.decisions, trace.constraints)}
+        </section>
       </div>
-    {/each}
-    {#if architecture.view.interfaces.length}
-      <h2 class="ptitle">Interfaces</h2>
     {/if}
-    {#each architecture.view.interfaces as iface (iface.name)}
-      <div data-architecture-interface={iface.name}>
-        <h3 class="font-semibold">
-          <a class="architecture-link" href={`#/architecture/interface/${encodeURIComponent(iface.name)}`}>{iface.name}</a>
-        </h3>
-        <p>{iface.provides}</p>
-        <p data-interface-connects>Connects: {iface.connects.join(", ")}</p>
-        {@render notes(iface.decisions, iface.constraints)}
-      </div>
-    {/each}
+    {#if architecture.view.areas.length}
+      {#if trace}
+        <details class="explorer-disclosure">
+          <summary>Component directory</summary>
+          {@render components()}
+        </details>
+      {:else}
+        <section class="explorer-detail" aria-label="Components">
+          <h2 class="font-semibold">Components</h2>
+          {@render components()}
+        </section>
+      {/if}
+    {/if}
   {:else}
     <p class="empty-note" role="status">Loading architecture…</p>
   {/if}

@@ -268,11 +268,12 @@ describe("areas", () => {
 		expect(document.querySelector("[data-task-table]")).toBeNull();
 	});
 
-	it("R6 home route lists each area as a card link instead", async () => {
+	it("lists the area choice and links from its preview to the area", async () => {
 		await mountApp([billing], "#/areas");
-		const cards = document.querySelectorAll("[data-area-card]");
-		expect(cards).toHaveLength(1);
-		expect(cards[0]?.getAttribute("href")).toBe("#/area/billing");
+		expect(document.querySelectorAll("[data-area-choice]")).toHaveLength(1);
+		expect(
+			document.querySelector("[data-area-preview] a")?.getAttribute("href"),
+		).toBe("#/area/billing");
 		expect(document.querySelector("[data-task-table]")).toBeNull();
 	});
 

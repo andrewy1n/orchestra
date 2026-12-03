@@ -116,19 +116,19 @@ describe("breadcrumb and rail", () => {
 		expect(document.querySelector("[data-rail-item]")).toBeNull();
 	});
 
-	it("R20 the area page breadcrumb reads Product then the area title", async () => {
+	it("R20 the area page breadcrumb reads Areas then the area title", async () => {
 		await mountApp("#/area/billing");
-		expect(crumbText()).toBe("Product › Billing");
+		expect(crumbText()).toBe("Areas › Billing");
 	});
 
-	it("R21 an effort with an area breadcrumb reads Product, area title, effort", async () => {
+	it("R21 an effort with an area breadcrumb reads Areas, area title, effort", async () => {
 		await mountApp("#/effort/invoicing");
-		expect(crumbText()).toBe("Product › Billing › invoicing");
+		expect(crumbText()).toBe("Areas › Billing › invoicing");
 	});
 
-	it("R22 an effort with no area breadcrumb reads Product then the effort", async () => {
+	it("R22 an effort with no area breadcrumb reads Areas then the effort", async () => {
 		await mountApp("#/effort/web");
-		expect(crumbText()).toBe("Product › web");
+		expect(crumbText()).toBe("Areas › web");
 	});
 
 	it("R23 every breadcrumb part except the last is a link", async () => {
@@ -136,7 +136,7 @@ describe("breadcrumb and rail", () => {
 		const nav = document.querySelector("[data-breadcrumb]")!;
 		const links = [...nav.querySelectorAll("a")];
 		expect(links.map((a) => a.textContent?.trim())).toEqual([
-			"Product",
+			"Areas",
 			"Billing",
 		]);
 		expect(links.map((a) => a.getAttribute("href"))).toEqual([

@@ -17,7 +17,7 @@ test("R8 the area page h1 renders at 20px", async ({ page }) => {
 	await expect(page.locator("main h1")).toHaveCSS("font-size", "20px");
 });
 
-test("R9 the product home has one h1 reading Areas", async ({ page }) => {
+test("R9 the Areas directory has one h1 reading Areas", async ({ page }) => {
 	await page.goto("/#/areas");
 	await expect(page.locator("[data-product-index]")).toBeVisible();
 	const headings = page.locator("main h1");
@@ -25,34 +25,13 @@ test("R9 the product home has one h1 reading Areas", async ({ page }) => {
 	await expect(headings).toHaveText("Areas");
 });
 
-test("R10 home area cards in one row share a height", async ({ page }) => {
+test("the area preview shows scope and work counts", async ({ page }) => {
 	await page.goto("/#/areas");
-	const cards = page.locator("[data-area-card]");
-	await expect(cards.first()).toBeVisible();
-	const heights = await cards.evaluateAll((els) =>
-		els.map((el) => {
-			const box = el.getBoundingClientRect();
-			return { top: Math.round(box.top), height: Math.round(box.height) };
-		}),
-	);
-	const byRow = new Map<number, number[]>();
-	for (const card of heights) {
-		const row = byRow.get(card.top) ?? [];
-		row.push(card.height);
-		byRow.set(card.top, row);
-	}
-	for (const row of byRow.values()) {
-		expect(new Set(row).size).toBe(1);
-	}
-});
-
-test("R11 a home area card shows counts and no effort names", async ({
-	page,
-}) => {
-	await page.goto("/#/areas");
-	const card = page.locator('[data-area-card="e2e-area"]');
-	await expect(card).toBeVisible();
-	await expect(card.locator("[data-card-effort]")).toHaveCount(0);
-	await expect(card.locator("[data-card-efforts]")).toContainText("effort");
-	await expect(card.locator("[data-card-scope]")).toBeVisible();
+	const preview = page.locator('[data-area-preview="e2e-area"]');
+	await expect(preview).toBeVisible();
+	await expect(preview.getByRole("heading")).toHaveText("E2E area");
+	await expect(preview.getByText(/effort/)).toBeVisible();
+	await expect(
+		preview.getByRole("link", { name: "Open E2E area" }),
+	).toBeVisible();
 });

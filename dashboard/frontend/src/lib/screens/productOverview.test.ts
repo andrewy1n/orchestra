@@ -89,7 +89,7 @@ function text(selector: string): string | undefined {
 }
 
 describe("product overview", () => {
-	it("R7 shows the statement, capabilities and goals above the areas", async () => {
+	it("keeps the product statement, capabilities and goals in a disclosure after Areas", async () => {
 		await mountApp(overview);
 		expect(text("[data-statement-purpose]")).toBe("Keep work verifiable.");
 		expect(text("[data-statement-audience]")).toBe("Agent teams.");
@@ -110,8 +110,9 @@ describe("product overview", () => {
 		);
 		const block = document.querySelector("[data-product-overview]");
 		const heading = document.querySelector("[data-product-index] h1");
+		expect(block?.closest("details")?.open).toBe(false);
 		expect(
-			(block as Node).compareDocumentPosition(heading as Node) &
+			(heading as Node).compareDocumentPosition(block as Node) &
 				Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
 	});
