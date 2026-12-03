@@ -6,7 +6,6 @@ from pathlib import Path
 
 from orchestra.canon.project_config import CheckSpec
 from orchestra.tools import Git
-from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import paths_in_scope
 
 
@@ -27,15 +26,15 @@ def scope_digest(root: Path, scope: tuple[str, ...], revision: str) -> str:
 
 def index_scope_digest(root: Path, scope: tuple[str, ...]) -> str:
     git = Git(root)
-    tree = _git_out(git, "write-tree").strip()
+    tree = git.write_tree()
     return _tree_scope_digest(git, scope, tree)
 
 
 def _tree_scope_digest(git: Git, scope: tuple[str, ...], tree_ish: str) -> str:
     if not scope:
-        tree = _git_out(git, "rev-parse", "--verify", f"{tree_ish}^{{tree}}").strip()
+        tree = git.tree_of(tree_ish)
         return hashlib.sha256(f"tree {tree}\n".encode()).hexdigest()
-    listing = _git_out(git, "ls-tree", "-r", "-z", tree_ish)
+    listing = git.ls_tree(tree_ish)
     patterns = [p for item in sorted(scope) for p in _patterns(item)]
     entries = [entry for entry in listing.split("\0") if entry]
     paths = [entry.split("\t", 1)[1] for entry in entries]
@@ -49,15 +48,3 @@ def _patterns(item: str) -> list[str]:
         return [item]
     plain = item.rstrip("/")
     return [plain, f"{plain}/**"]
-
-
-def _git_out(git: Git, *args: str) -> str:
-    result = git.run(*args)
-    if result.returncode != 0:
-        raise ToolError(
-            f"git {args[0]} failed: {result.stderr.strip()}",
-            ["git", *args],
-            result.returncode,
-            result.stderr,
-        )
-    return result.stdout

@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+SigningError = subprocess.CalledProcessError
+
 
 def sign(namespace: str, payload: bytes, key_path: Path | str) -> str:
     """Return the signature text for payload bytes in namespace."""

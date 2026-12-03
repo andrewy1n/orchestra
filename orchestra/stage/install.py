@@ -49,10 +49,9 @@ exec orchestra levels run --trigger commit
 
 def install_commit_hook(project: Path) -> Path | None:
     git = Git(project)
-    located = git.run("rev-parse", "--git-path", "hooks")
-    if located.returncode != 0:
+    hooks = git.hooks_dir()
+    if hooks is None:
         return None
-    hooks = Path(located.stdout.strip())
     hook = (project / hooks / "pre-commit").resolve()
     if hook.exists() or hook.is_symlink():
         print(f"orchestra install: skipped pre-commit hook; {hook} already exists")
