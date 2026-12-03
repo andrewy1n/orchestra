@@ -23,6 +23,7 @@ TRIGGERS: tuple[str, ...] = (
     "commit",
     "spec-approve",
     "design-approve",
+    "plan-approve",
     "task-close",
     "phase-verify",
     "land",
