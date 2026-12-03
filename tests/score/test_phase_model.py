@@ -113,7 +113,7 @@ def test_r12_step_input_fingerprint_of_light_phase_keeps_its_recorded_digest() -
         body=BODIES["plain"],
     )
 
-    assert step_input_fingerprint("design", phase, [], [phase]) == (
+    assert step_input_fingerprint("design", phase, [], [phase], phase="phase") == (
         "db8e61427c10d7a1f235b6295065ea640c835b497ed1e2d1f2ecae30f26dc966"
     )
 

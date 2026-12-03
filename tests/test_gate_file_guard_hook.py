@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -53,11 +54,14 @@ def installed_repo(
     return hook
 
 
-def run_hook(payload: dict[str, object]) -> subprocess.CompletedProcess[str]:
+def run_hook(
+    payload: dict[str, object], env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(HOOK)],
         input=json.dumps(payload),
         cwd=REPO_ROOT,
+        env=env,
         capture_output=True,
         text=True,
         check=False,
@@ -353,3 +357,178 @@ def test_uninstalled_check_fails_closed_without_git(tmp_path: Path) -> None:
     )
     out = json.loads(result.stdout)["hookSpecificOutput"]
     assert out["permissionDecision"] == "deny"
+
+
+ALWAYS_HUMAN = ".claude/settings.json"
+
+
+def fake_orchestra(bin_dir: Path, branch: str, body: str, exit_code: int = 0) -> dict[str, str]:
+    bin_dir.mkdir(exist_ok=True)
+    exe = bin_dir / "orchestra"
+    exe.write_text(
+        "#!/bin/sh\n"
+        f'if [ "$*" != "declared-paths --branch {branch} --json" ]; then exit 3; fi\n'
+        f"cat <<'EOF'\n{body}\nEOF\n"
+        f"exit {exit_code}\n"
+    )
+    exe.chmod(0o755)
+    return {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+
+
+def approval(approval_state: str, allowed: list[str]) -> str:
+    return json.dumps(
+        {
+            "phase": "stripe",
+            "approval": approval_state,
+            "declared": allowed,
+            "allowed": allowed,
+            "always_human": [ALWAYS_HUMAN],
+        }
+    )
+
+
+def switch_branch(branch: str) -> None:
+    git(REPO_ROOT, "checkout", "-q", "-b", branch)
+
+
+def decision_with(payload: dict[str, object], env: dict[str, str]) -> dict[str, str] | None:
+    result = run_hook(payload, env)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)["hookSpecificOutput"] if result.stdout.strip() else None
+
+
+def test_declared_approved_path_is_allowed(tmp_path: Path) -> None:
+    switch_branch("phase/stripe")
+    env = fake_orchestra(tmp_path / "bin", "phase/stripe", approval("current", [PROTECTED]))
+    assert decision_with(file_tool("Edit", PROTECTED), env) is None
+
+
+def test_declared_path_without_approval_is_denied(tmp_path: Path) -> None:
+    switch_branch("phase/stripe")
+    env = fake_orchestra(tmp_path / "bin", "phase/stripe", approval("missing", []))
+    out = decision_with(file_tool("Edit", PROTECTED), env)
+    assert out is not None
+    assert out["permissionDecision"] == "deny"
+    assert PROTECTED in out["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("branch", ["phase/stripe", "main", "task/stripe/edit"])
+def test_always_human_path_is_denied_on_every_branch(tmp_path: Path, branch: str) -> None:
+    if branch != "main":
+        switch_branch(branch)
+    else:
+        git(REPO_ROOT, "checkout", "-q", "-b", "main")
+    env = fake_orchestra(tmp_path / "bin", branch, approval("current", [PROTECTED]))
+    out = decision_with(file_tool("Edit", ALWAYS_HUMAN), env)
+    assert out is not None
+    assert out["permissionDecision"] == "deny"
+    assert ALWAYS_HUMAN in out["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize(
+    ("body", "exit_code"),
+    [
+        (approval("current", [PROTECTED]), 2),
+        ("not json", 0),
+        (json.dumps({"phase": "stripe", "approval": "current"}), 0),
+    ],
+)
+def test_failed_approval_lookup_is_denied(tmp_path: Path, body: str, exit_code: int) -> None:
+    switch_branch("phase/stripe")
+    env = fake_orchestra(tmp_path / "bin", "phase/stripe", body, exit_code)
+    assert "failed closed" in denial_reason(run_hook(file_tool("Edit", PROTECTED), env))
+
+
+def reason_body(approval_state: str, declared: list[str]) -> str:
+    return json.dumps(
+        {
+            "phase": "stripe",
+            "approval": approval_state,
+            "declared": declared,
+            "allowed": [],
+            "always_human": [ALWAYS_HUMAN],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("path", "state", "declared", "expected"),
+    [
+        (ALWAYS_HUMAN, "current", [ALWAYS_HUMAN], "only the user may change it"),
+        (PROTECTED, "current", ["docs/**"], "does not declare it"),
+        (PROTECTED, "missing", [PROTECTED], "no design approval"),
+        (PROTECTED, "stale", [PROTECTED], "approval is stale"),
+    ],
+)
+def test_refusal_names_reason(
+    tmp_path: Path, path: str, state: str, declared: list[str], expected: str
+) -> None:
+    switch_branch("phase/stripe")
+    env = fake_orchestra(tmp_path / "bin", "phase/stripe", reason_body(state, declared))
+    out = decision_with(file_tool("Edit", path), env)
+    assert out is not None
+    assert path in out["permissionDecisionReason"]
+    assert expected in out["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".claude/gate-protected-paths.txt",
+        ".claude/hooks/gate_file_guard.py",
+        ".claude/settings.json",
+    ],
+)
+def test_always_human_path_denied_when_cli_allows_it(tmp_path: Path, path: str) -> None:
+    switch_branch("phase/stripe")
+    body = json.dumps(
+        {
+            "phase": "stripe",
+            "approval": "current",
+            "declared": [path],
+            "allowed": [path],
+            "always_human": [],
+        }
+    )
+    env = fake_orchestra(tmp_path / "bin", "phase/stripe", body)
+    out = decision_with(file_tool("Edit", path), env)
+    assert out is not None
+    assert "only the user may change it" in out["permissionDecisionReason"]
+
+
+def test_protected_path_on_main_is_denied_as_undeclared(tmp_path: Path) -> None:
+    git(REPO_ROOT, "checkout", "-q", "-b", "main")
+    env = fake_orchestra(tmp_path / "bin", "main", "not json", 2)
+    out = decision_with(file_tool("Edit", PROTECTED), env)
+    assert out is not None
+    assert "does not declare it" in out["permissionDecisionReason"]
+    assert "failed closed" not in out["permissionDecisionReason"]
+
+
+def test_failed_lookup_message_includes_the_cli_error(tmp_path: Path) -> None:
+    switch_branch("phase/stripe")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    exe = bin_dir / "orchestra"
+    exe.write_text("#!/bin/sh\necho 'phase store is locked' >&2\nexit 1\n")
+    exe.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+    assert "phase store is locked" in denial_reason(run_hook(file_tool("Edit", PROTECTED), env))
+
+
+def test_refusal_prints_the_reason_from_the_cli(tmp_path: Path) -> None:
+    switch_branch("phase/stripe")
+    body = json.dumps(
+        {
+            "phase": "stripe",
+            "approval": "stale",
+            "reason": "reviewed inputs changed",
+            "declared": [PROTECTED],
+            "allowed": [],
+            "always_human": [ALWAYS_HUMAN],
+        }
+    )
+    env = fake_orchestra(tmp_path / "bin", "phase/stripe", body)
+    out = decision_with(file_tool("Edit", PROTECTED), env)
+    assert out is not None
+    assert "reviewed inputs changed" in out["permissionDecisionReason"]

@@ -7,6 +7,7 @@ from canon_support import make_project, seed_effort
 from interfaces.interfaces_support import invoke
 
 from orchestra.canon.project import open_store
+from orchestra.conductor.phases.workflow import workflow_review
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.tools import Git
 
@@ -24,7 +25,7 @@ GUARD_PATHS = (
 )
 PROTECTED_LIST = (
     "# protected\n.claude/hooks/**\nconfig/*.toml\ntests/golden/**\n"
-    f".claude/settings.json\n{MATCHER_PATH}\nMakefile\n"
+    f".claude/settings.json\n{MATCHER_PATH}\n.githooks/pre-commit\nMakefile\n"
 )
 
 
@@ -62,6 +63,28 @@ def _declare(project_root: Path, *paths: str) -> None:
         f"{str(phase.get('body', '')).rstrip()}\n\n## Protected paths\n\n" + "\n".join(paths) + "\n"
     )
     project.update(phase["id"], body=body)
+
+
+def _approve(project_root: Path) -> None:
+    project = open_store(project_root)
+    phase = project.resolve("score:phase", "stripe")
+    body = str(phase.get("body", ""))
+    if "## Requirements" not in body:
+        body = f"## Requirements\n\nR1: Preserve the contract.\n\n{body}"
+    project.update(phase["id"], record_type="score:phase", payload={"weight": "light"}, body=body)
+    reviews = []
+    for step in ("spec", "design"):
+        reviews.append(
+            workflow_review.record_step_review(
+                project,
+                phase="stripe",
+                step=step,
+                artifact=project.resolve("score:phase", "stripe"),
+                authority="user-approval",
+                basis="Approved in the test fixture.",
+                source_reviews=list(reviews),
+            )
+        )
 
 
 def _split(brief: str) -> tuple[str, str]:
@@ -156,6 +179,7 @@ def test_declared_path_is_expected_and_undeclared_needs_human(
 ) -> None:
     root, base = phase_repo
     _declare(root, ".claude/hooks/gate.sh")
+    _approve(root)
     head = _commit(root, {".claude/hooks/gate.sh": "x\n", "config/app.toml": "x\n"})
     expected, needs_human = _split(_brief(root, base, head))
     assert "- .claude/hooks/gate.sh" in expected
@@ -168,6 +192,7 @@ def test_declared_path_is_expected_and_undeclared_needs_human(
 def test_declared_path_is_expected_by_glob(phase_repo: tuple[Path, str]) -> None:
     root, base = phase_repo
     _declare(root, ".claude/hooks/**")
+    _approve(root)
     head = _commit(root, {".claude/hooks/nested/deep.sh": "x\n"})
     expected, needs_human = _split(_brief(root, base, head))
     assert "- .claude/hooks/nested/deep.sh" in expected
@@ -179,6 +204,7 @@ def test_declared_path_is_expected_leaves_no_instruction_when_all_declared(
 ) -> None:
     root, base = phase_repo
     _declare(root, "config/app.toml")
+    _approve(root)
     head = _commit(root, {"config/app.toml": "x\n"})
     expected, needs_human = _split(_brief(root, base, head))
     assert "- config/app.toml" in expected
@@ -308,6 +334,7 @@ def test_broad_declaration_ignored_keeps_narrow_declaration_expected(
 ) -> None:
     root, base = phase_repo
     _declare(root, "**", "config/app.toml")
+    _approve(root)
     head = _commit(root, {"config/app.toml": "x\n", ".claude/hooks/gate.sh": "x\n"})
     expected, needs_human = _split(_brief(root, base, head))
     assert "- config/app.toml" in expected
@@ -345,7 +372,33 @@ def test_equivalent_whole_directory_declaration_ignored(
 def test_single_segment_declaration_stays_narrow(phase_repo: tuple[Path, str]) -> None:
     root, base = phase_repo
     _declare(root, "Makefile")
+    _approve(root)
     head = _commit(root, {"Makefile": "x\n", "config/app.toml": "x\n"})
     expected, needs_human = _split(_brief(root, base, head))
     assert "- Makefile" in expected
     assert "- config/app.toml" in needs_human
+
+
+def test_guard_owned_expected_only_when_approved(phase_repo: tuple[Path, str]) -> None:
+    root, base = phase_repo
+    _declare(root, ".githooks/pre-commit", LIST_PATH)
+    head = _commit(root, {".githooks/pre-commit": "x\n", LIST_PATH: f"{PROTECTED_LIST}# edit\n"})
+    _, needs_human = _split(_brief(root, base, head))
+    assert "- .githooks/pre-commit" in needs_human
+    _approve(root)
+    expected, needs_human = _split(_brief(root, base, head))
+    assert "- .githooks/pre-commit" in expected
+    assert ".githooks/pre-commit" not in needs_human
+    assert f"- {LIST_PATH}" in needs_human
+    assert LIST_PATH not in expected
+
+
+def test_declared_non_guard_owned_path_needs_human_without_approval(
+    phase_repo: tuple[Path, str],
+) -> None:
+    root, base = phase_repo
+    _declare(root, "config/app.toml")
+    head = _commit(root, {"config/app.toml": "x\n"})
+    expected, needs_human = _split(_brief(root, base, head))
+    assert "- config/app.toml" in needs_human
+    assert "config/app.toml" not in expected

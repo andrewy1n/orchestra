@@ -30,7 +30,9 @@ def deliver_task_plan_review(records: list[Record], phase: Phase) -> JsonObject 
         sources.append(readiness.review)
     if (error := task_plan_error(records, phase.subject)) is not None:
         raise WorkflowReviewError(error)
-    fingerprint = step_input_fingerprint("tasks", phase.record, sources, records)
+    fingerprint = step_input_fingerprint(
+        "tasks", phase.record, sources, records, phase=phase.subject
+    )
     return step_review_operation(
         phase.subject,
         phase.effort,

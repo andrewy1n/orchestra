@@ -11,6 +11,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.review import protected_paths, repeat_review, reviewer
 from orchestra.score.lookups import current_phase
+from orchestra.score.workflow.workflow_reviews import protected_paths_approval
 from orchestra.tools import Git
 
 ArchitectureReview = Callable[[Sequence[Record], Path, str, str, str], str]
@@ -53,7 +54,8 @@ def build_review_brief(
     protected = protected_paths.changed_protected_paths(work, base=base, phase_head=phase_head)
     if protected:
         declared = protected_paths.declared_paths(_phase_body(project, phase))
-        section = protected_paths.protected_paths_section(protected, declared)
+        approval = protected_paths_approval(project.records(), phase).state if phase else "missing"
+        section = protected_paths.protected_paths_section(protected, declared, approval)
         brief = f"{brief.rstrip()}\n\n{section}"
     if phase is None:
         return brief

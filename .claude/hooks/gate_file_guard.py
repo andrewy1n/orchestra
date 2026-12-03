@@ -17,6 +17,14 @@ BYPASS = re.compile(
     r"GATE_FILES_APPROVED|--no-verify|(?i:core\.hookspath)|git\s+commit\b[^|;&\n]*\s-[A-Za-z]*n"
 )
 FILE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
+BRANCH = re.compile(r"(?:phase/[^/]+|task/[^/]+/[^/]+)")
+ALWAYS_HUMAN = frozenset(
+    {
+        ".claude/gate-protected-paths.txt",
+        ".claude/hooks/gate_file_guard.py",
+        ".claude/settings.json",
+    }
+)
 
 
 def load_matcher() -> ModuleType:
@@ -35,13 +43,18 @@ def relative(path: str, cwd: Path) -> str:
         return path
 
 
-def refused_paths(payload: dict[str, object], globs: list[str], matcher: ModuleType) -> list[str]:
+def target_path(payload: dict[str, object]) -> str | None:
     tool = payload.get("tool_name")
     tool_input = payload.get("tool_input")
     if tool not in FILE_TOOLS or not isinstance(tool_input, dict):
-        return []
+        return None
     path = tool_input.get("notebook_path" if tool == "NotebookEdit" else "file_path")
-    if not isinstance(path, str):
+    return path if isinstance(path, str) else None
+
+
+def refused_paths(payload: dict[str, object], globs: list[str], matcher: ModuleType) -> list[str]:
+    path = target_path(payload)
+    if path is None:
         return []
     return [path] if matcher.is_protected(relative(path, ROOT), globs) else []
 
@@ -60,6 +73,35 @@ def deny(reason: str) -> None:
     )
 
 
+REASONS = {
+    "always": "only the user may change it",
+    "undeclared": "the phase does not declare it under Protected paths",
+    "missing": "no design approval covers the declared paths",
+    "stale": "the design approval is stale because the Protected paths section changed",
+}
+
+
+def refusal(path: str, why: str | None = None) -> str:
+    detail = f" Reason: {why}." if why else ""
+    return (
+        f"{path} is a protected gate file. Do not write it.{detail} "
+        "Ask the user to make or approve this change."
+    )
+
+
+def reason(path: str, info: dict[str, object], matcher: ModuleType) -> str:
+    if matcher.is_protected(path, info["always_human"]):
+        return REASONS["always"]
+    if not matcher.is_protected(path, info["declared"]):
+        return REASONS["undeclared"]
+    detail = info.get("reason")
+    if isinstance(detail, str) and detail:
+        return detail
+    if info["approval"] == "stale":
+        return REASONS["stale"]
+    return REASONS["missing"]
+
+
 def hook_installed() -> bool:
     if not PRE_COMMIT.exists():
         raise FileNotFoundError(f"{PRE_COMMIT.relative_to(ROOT)} is missing")
@@ -70,6 +112,37 @@ def hook_installed() -> bool:
         check=False,
     )
     return result.stdout.strip() == ".githooks"
+
+
+def approval_info() -> dict[str, object]:
+    branch = subprocess.run(
+        ["git", "-C", str(ROOT), "branch", "--show-current"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    if BRANCH.fullmatch(branch) is None:
+        return {"allowed": [], "declared": [], "always_human": [], "approval": "missing"}
+    result = subprocess.run(
+        ["orchestra", "declared-paths", "--branch", branch, "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"orchestra declared-paths exited {result.returncode}: {result.stderr.strip()}"
+        )
+    info = json.loads(result.stdout)
+    if not isinstance(info, dict):
+        raise TypeError("orchestra JSON is not an object")
+    for key in ("allowed", "declared", "always_human"):
+        value = info.get(key)
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            raise TypeError(f"{key} is not a list of strings")
+    if info.get("approval") not in ("current", "missing", "stale"):
+        raise TypeError("approval is not current, missing or stale")
+    return info
 
 
 def check() -> None:
@@ -93,14 +166,27 @@ def check() -> None:
             "Ask the user to run once: git config core.hooksPath .githooks, then retry."
         )
         return
+    target = target_path(payload)
+    if target is not None and relative(target, ROOT) in ALWAYS_HUMAN:
+        deny(refusal(target, REASONS["always"]))
+        return
     matcher = load_matcher()
     globs = matcher.load_patterns(LIST_FILE.read_text())
-    for path in refused_paths(payload, globs, matcher):
+    refused = refused_paths(payload, globs, matcher)
+    if not refused:
+        return
+    try:
+        info = approval_info()
+    except Exception as error:
         deny(
-            f"{path} is a protected gate file. Do not write it. "
-            "Ask the user to make or approve this change."
+            f"gate_file_guard failed closed: {type(error).__name__}: {error}. {refusal(refused[0])}"
         )
         return
+    for path in refused:
+        rel = relative(path, ROOT)
+        if rel in ALWAYS_HUMAN or not matcher.is_protected(rel, info["allowed"]):
+            deny(refusal(path, reason(rel, info, matcher)))
+            return
 
 
 def main() -> int:

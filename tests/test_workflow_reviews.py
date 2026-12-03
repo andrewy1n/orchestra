@@ -17,6 +17,7 @@ from orchestra.score.workflow.workflow_reviews import (
     Step,
     StepReadiness,
     light_phase_fingerprints,
+    protected_paths_approval,
     step_readiness,
 )
 
@@ -331,6 +332,101 @@ def test_task_review_ignores_execution_state_but_tracks_plan_changes(project: Pr
     )
     project.update(work_item["id"], payload={"executor": "subagent"})
     assert step_readiness(project.records(), "phase", "tasks").status == "stale"
+
+
+_PROTECTED_SECTION = "## Protected paths\nsrc/guard.py\n"
+
+
+def _with_protected_paths(project: Project, phase: Record) -> Record:
+    body = phase.get("body")
+    assert isinstance(body, str)
+    return project.update(phase["id"], body=body + _PROTECTED_SECTION)
+
+
+def _approved_design_review(project: Project, effort: str, phase: Record) -> Record:
+    light = phase["payload"].get("weight") == "light"
+    subject = phase["subject"]
+    if light:
+        spec_artifact = project.get(phase["id"])
+        design_artifact = spec_artifact
+    else:
+        spec_artifact = _spec(project, effort, subject)
+        design_artifact = _design(project, effort, subject)
+    spec_review = _review(project, subject, "spec", spec_artifact, "user-approval", "Approved.")
+    return _review(
+        project, subject, "design", design_artifact, "user-approval", "Approved.", [spec_review]
+    )
+
+
+def test_protected_paths_edit_makes_design_review_stale(project: Project) -> None:
+    effort = _effort(project)
+    phase = _phase(project, effort)
+    phase = _with_protected_paths(project, phase)
+    _approved_design_review(project, effort, phase)
+
+    assert protected_paths_approval(project.records(), "phase").state == "current"
+    project.update(
+        phase["id"],
+        body=project.get(phase["id"]).get("body", "").replace("src/guard.py", "src/other.py"),
+    )
+
+    assert protected_paths_approval(project.records(), "phase").state == "stale"
+
+
+def test_other_section_edit_keeps_design_review_current(project: Project) -> None:
+    effort = _effort(project)
+    phase = _phase(project, effort)
+    phase = _with_protected_paths(project, phase)
+    _approved_design_review(project, effort, phase)
+    project.update(
+        phase["id"],
+        body=project.get(phase["id"])
+        .get("body", "")
+        .replace("Use a phase worktree.", "Use a different worktree."),
+    )
+
+    assert protected_paths_approval(project.records(), "phase").state == "current"
+
+
+def test_light_phase_protected_paths_edit_makes_design_review_stale(project: Project) -> None:
+    effort = _effort(project)
+    phase = _phase(project, effort, light=True)
+    project.update(
+        phase["id"],
+        body=project.get(phase["id"]).get("body", "") + "## Requirements\nR1: Meet the contract.\n",
+    )
+    phase = _with_protected_paths(project, project.get(phase["id"]))
+    _approved_design_review(project, effort, phase)
+
+    assert protected_paths_approval(project.records(), "phase").state == "current"
+    project.update(
+        phase["id"],
+        body=project.get(phase["id"]).get("body", "").replace("src/guard.py", "src/other.py"),
+    )
+
+    assert protected_paths_approval(project.records(), "phase").state == "stale"
+
+
+def test_policy_review_does_not_cover_protected_paths(project: Project) -> None:
+    effort = _effort(project)
+    phase = _phase(project, effort)
+    phase = _with_protected_paths(project, phase)
+    specification = _spec(project, effort, "phase")
+    design = _design(project, effort, "phase")
+    spec_review = _review(project, "phase", "spec", specification, "user-approval", "Approved.")
+    design_review = _review(
+        project, "phase", "design", design, "user-approval", "Approved.", [spec_review]
+    )
+    legacy = with_fields(design_review, authority="task-plan-policy")
+    records = [
+        legacy if record["id"] == design_review["id"] else record for record in project.records()
+    ]
+    assert protected_paths_approval(project.records(), "phase").state == "current"
+
+    approval = protected_paths_approval(records, "phase")
+
+    assert approval.state == "missing"
+    assert approval.reason == "review lacks required authority"
 
 
 def test_retired_task_plan_authority_validates_history_but_rejects_new_writes(

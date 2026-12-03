@@ -70,7 +70,9 @@ Compare intent (specs, acceptances, invariants) to the phase diff and tree:
 
 If the brief has a `## Protected paths changed` section, report one `judgment`
 finding per path under `Needs human (undeclared)`. The parent writes
-`needs: human` for each. Report no finding for paths under `Expected (declared)`.
+`needs: human` for each. That list also holds a declared guard-owned path
+without a current design approval. Report no finding for paths under
+`Expected (declared)`.
 
 Do not reopen `done` tasks; gaps become findings for new fix tasks (parent
 creates them). Severity: `blocker` | `major` | `minor` | `judgment`

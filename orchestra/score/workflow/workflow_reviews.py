@@ -36,6 +36,12 @@ class StepReadiness:
     reason: str | None = None
 
 
+@dataclass(frozen=True)
+class ProtectedPathsApproval:
+    state: Literal["current", "missing", "stale"]
+    reason: str
+
+
 class WorkflowReviewError(ValueError):
     pass
 
@@ -144,7 +150,7 @@ def _latest_step_review(records: Sequence[Record], phase: str, step: Step) -> Re
     if artifact is not None and all(source is not None for source in sources):
         current_sources = [source for source in sources if source is not None]
         source_ids = [source["id"] for source in current_sources]
-        fingerprint = step_input_fingerprint(step, artifact, current_sources, records)
+        fingerprint = step_input_fingerprint(step, artifact, current_sources, records, phase=phase)
         current = [
             record
             for record in candidates
@@ -279,11 +285,28 @@ def _task_plan_fingerprint(phase: str, records: Sequence[Record]) -> str:
     )
 
 
+def _protected_paths_fingerprint(
+    artifact: Record, records: Sequence[Record], phase: str
+) -> str | None:
+    if artifact["record_type"] == "score:phase":
+        phase_record: Record | None = artifact
+    else:
+        phase_record = current_phase(phase, records)
+    if phase_record is None:
+        return None
+    sections = _sections(phase_record.get("body", ""))
+    if "Protected paths" not in sections:
+        return None
+    return _section_fingerprint(sections, ("Protected paths",))
+
+
 def step_input_fingerprint(
     step: Step,
     artifact: Record,
     source_reviews: Sequence[Record],
-    records: Sequence[Record] = (),
+    records: Sequence[Record],
+    *,
+    phase: str,
 ) -> str:
     if artifact["record_type"] == "score:phase" and artifact["payload"].get("weight") == "light":
         artifact_fingerprint = _light_step_fingerprint(step, artifact)
@@ -295,6 +318,10 @@ def step_input_fingerprint(
         artifact_fingerprint = _task_plan_fingerprint(artifact["subject"], records)
     else:
         artifact_fingerprint = f"{artifact['id']}:{artifact['revision']}"
+    if step == "design":
+        protected = _protected_paths_fingerprint(artifact, records, phase)
+        if protected is not None:
+            artifact_fingerprint = _fingerprint(artifact_fingerprint + protected)
     sources = [f"{review['id']}:{review['revision']}" for review in source_reviews]
     return _fingerprint(json.dumps([step, artifact_fingerprint, sources], separators=(",", ":")))
 
@@ -344,9 +371,19 @@ def step_readiness(records: Sequence[Record], phase: str, step: Step) -> StepRea
     if _review_sources(review) != source_ids:
         return StepReadiness(step, "stale", review, "source reviews changed")
     if review["payload"].get("input_fingerprint") != step_input_fingerprint(
-        step, artifact, sources, records
+        step, artifact, sources, records, phase=phase
     ):
         return StepReadiness(step, "stale", review, "reviewed inputs changed")
     if review["payload"].get("authority") not in REVIEW_AUTHORITIES:
         return StepReadiness(step, "missing", review, "review lacks required authority")
     return StepReadiness(step, "ready", review)
+
+
+def protected_paths_approval(records: Sequence[Record], phase: str) -> ProtectedPathsApproval:
+    readiness = step_readiness(records, phase, "design")
+    reason = readiness.reason or f"design review is {readiness.status}"
+    if readiness.status == "ready":
+        return ProtectedPathsApproval("current", "design review covers the protected paths")
+    if readiness.status == "stale":
+        return ProtectedPathsApproval("stale", reason)
+    return ProtectedPathsApproval("missing", reason)
