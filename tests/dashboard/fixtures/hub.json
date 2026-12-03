@@ -2,9 +2,12 @@
   "body": {
     "active_phases": [
       {
+        "area": "",
         "effort": "alpha",
         "href": "#/phase/alpha/p-work",
+        "idea_kind": "",
         "kind": "phase",
+        "labels": [],
         "progress": {
           "blockers": {
             "more": 1,
@@ -74,9 +77,12 @@
         "updated_at": "<timestamp>"
       },
       {
+        "area": "",
         "effort": "alpha",
         "href": "#/phase/alpha/route-phase",
+        "idea_kind": "",
         "kind": "phase",
+        "labels": [],
         "progress": {
           "blockers": {
             "more": 0,
@@ -146,11 +152,14 @@
     "needs_you": [],
     "open_ideas": [
       {
+        "area": "",
         "effort": "alpha",
         "href": "#/backlog/alpha/<composer:idea:park-too>",
+        "idea_kind": "deliver",
         "kind": "idea",
+        "labels": [],
         "progress": null,
-        "reason": "Idea · parked <elapsed>",
+        "reason": "Parked <elapsed>",
         "running": false,
         "step": "",
         "subject": "<composer:idea:park-too>",
@@ -158,11 +167,14 @@
         "updated_at": "<timestamp>"
       },
       {
+        "area": "",
         "effort": "alpha",
         "href": "#/backlog/alpha/<composer:idea:park-me>",
+        "idea_kind": "deliver",
         "kind": "idea",
+        "labels": [],
         "progress": null,
-        "reason": "Idea · parked <elapsed>",
+        "reason": "Parked <elapsed>",
         "running": false,
         "step": "",
         "subject": "<composer:idea:park-me>",
@@ -172,11 +184,14 @@
     ],
     "work_next": [
       {
+        "area": "",
         "effort": "alpha",
         "href": "#/backlog/alpha/<composer:idea:park-too>",
+        "idea_kind": "deliver",
         "kind": "idea",
+        "labels": [],
         "progress": null,
-        "reason": "Idea · parked <elapsed>",
+        "reason": "Parked <elapsed>",
         "running": false,
         "step": "",
         "subject": "<composer:idea:park-too>",
@@ -184,11 +199,14 @@
         "updated_at": "<timestamp>"
       },
       {
+        "area": "",
         "effort": "alpha",
         "href": "#/backlog/alpha/<composer:idea:park-me>",
+        "idea_kind": "deliver",
         "kind": "idea",
+        "labels": [],
         "progress": null,
-        "reason": "Idea · parked <elapsed>",
+        "reason": "Parked <elapsed>",
         "running": false,
         "step": "",
         "subject": "<composer:idea:park-me>",

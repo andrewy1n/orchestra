@@ -525,6 +525,10 @@
       },
       "BacklogItem": {
         "properties": {
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
           "body": {
             "title": "Body",
             "type": "string"
@@ -537,6 +541,17 @@
             "title": "Id",
             "type": "string"
           },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
           "phase": {
             "title": "Phase",
             "type": "string"
@@ -547,6 +562,10 @@
           },
           "source": {
             "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
             "type": "string"
           },
           "status": {
@@ -571,7 +590,11 @@
           "source",
           "phase",
           "body",
-          "record_type"
+          "record_type",
+          "kind",
+          "labels",
+          "area",
+          "state"
         ],
         "title": "BacklogItem",
         "type": "object"
@@ -590,9 +613,24 @@
       },
       "BacklogSummary": {
         "properties": {
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
           },
           "phase": {
             "title": "Phase",
@@ -600,6 +638,10 @@
           },
           "source": {
             "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
             "type": "string"
           },
           "status": {
@@ -621,7 +663,11 @@
           "text",
           "source",
           "phase",
-          "status"
+          "status",
+          "kind",
+          "labels",
+          "area",
+          "state"
         ],
         "title": "BacklogSummary",
         "type": "object"
@@ -927,6 +973,10 @@
       },
       "HubItem": {
         "properties": {
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
           "effort": {
             "title": "Effort",
             "type": "string"
@@ -935,9 +985,20 @@
             "title": "Href",
             "type": "string"
           },
+          "idea_kind": {
+            "title": "Idea Kind",
+            "type": "string"
+          },
           "kind": {
             "title": "Kind",
             "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
           },
           "progress": {
             "anyOf": [
@@ -990,7 +1051,10 @@
           "running",
           "updated_at",
           "href",
-          "step"
+          "step",
+          "idea_kind",
+          "labels",
+          "area"
         ],
         "title": "HubItem",
         "type": "object"

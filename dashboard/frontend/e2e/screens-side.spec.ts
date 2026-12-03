@@ -7,7 +7,7 @@ type SnapshotBody = {
 	efforts: Array<{
 		effort: string;
 		needs_you: unknown[];
-		backlog: Array<Record<string, string>>;
+		backlog: Array<Record<string, string | string[]>>;
 	}>;
 };
 
@@ -41,6 +41,10 @@ const withBacklogItem = (effort: SnapshotBody["efforts"][number]) => {
 			phase: "",
 			body: "Park the side idea",
 			record_type: "composer:idea",
+			kind: "deliver",
+			labels: [],
+			area: "",
+			state: "open",
 		},
 	];
 };

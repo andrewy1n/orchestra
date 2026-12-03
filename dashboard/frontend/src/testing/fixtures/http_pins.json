@@ -22,12 +22,16 @@
 	"backlog": {
 		"body": {
 			"item": {
+				"area": "",
 				"body": "Park this idea.\n",
 				"effort": "alpha",
 				"id": "<composer:idea:park-me>",
+				"kind": "deliver",
+				"labels": [],
 				"phase": "p-one",
 				"record_type": "composer:idea",
 				"source": "chat",
+				"state": "open",
 				"status": "open",
 				"subject": "park-me",
 				"text": "Park this idea."
@@ -94,9 +98,12 @@
 		"body": {
 			"active_phases": [
 				{
+					"area": "",
 					"effort": "alpha",
 					"href": "#/phase/alpha/p-one",
+					"idea_kind": "",
 					"kind": "phase",
+					"labels": [],
 					"progress": {
 						"blockers": {
 							"more": 0,
@@ -163,11 +170,14 @@
 			"needs_you": [],
 			"open_ideas": [
 				{
+					"area": "",
 					"effort": "alpha",
 					"href": "#/backlog/alpha/<composer:idea:park-me>",
+					"idea_kind": "deliver",
 					"kind": "idea",
+					"labels": [],
 					"progress": null,
-					"reason": "Idea · parked just now",
+					"reason": "Parked just now",
 					"running": false,
 					"step": "",
 					"subject": "<composer:idea:park-me>",
@@ -177,11 +187,14 @@
 			],
 			"work_next": [
 				{
+					"area": "",
 					"effort": "alpha",
 					"href": "#/backlog/alpha/<composer:idea:park-me>",
+					"idea_kind": "deliver",
 					"kind": "idea",
+					"labels": [],
 					"progress": null,
-					"reason": "Idea · parked just now",
+					"reason": "Parked just now",
 					"running": false,
 					"step": "",
 					"subject": "<composer:idea:park-me>",
@@ -441,9 +454,13 @@
 					"area": "",
 					"backlog": [
 						{
+							"area": "",
 							"id": "<composer:idea:park-me>",
+							"kind": "deliver",
+							"labels": [],
 							"phase": "p-one",
 							"source": "chat",
+							"state": "open",
 							"status": "open",
 							"subject": "park-me",
 							"text": "Park this idea."

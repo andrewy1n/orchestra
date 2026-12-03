@@ -7,6 +7,7 @@ import { areaHref, effortHref } from "../../detail";
 import type { DeepPartial, EffortView, Snapshot } from "../../types";
 
 let mounted: ReturnType<typeof mount> | undefined;
+let served: Snapshot | undefined;
 
 beforeEach(() => {
 	document.body.innerHTML = "";
@@ -19,6 +20,7 @@ afterEach(() => {
 	mounted = undefined;
 	document.body.innerHTML = "";
 	vi.useRealTimers();
+	served = undefined;
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
 });
@@ -94,7 +96,7 @@ function stubFetch() {
 			if (url.includes("/api/token")) return json({ token: snapshot.token });
 			if (url.includes("/api/areas")) return json(areas);
 			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
-			return json(snapshot);
+			return json(served ?? snapshot);
 		}),
 	);
 }
@@ -145,5 +147,98 @@ describe("side panels by level", () => {
 		for (const selector of SIDE_PANELS) {
 			expect(document.querySelector(selector)).toBeTruthy();
 		}
+	});
+});
+
+function serveBacklog(item: Record<string, unknown>) {
+	served = {
+		...snapshot,
+		efforts: [
+			effort({
+				effort: "invoices",
+				backlog: [
+					{
+						id: "b1",
+						subject: "b1",
+						text: "Backlog item",
+						status: "open",
+						...item,
+					},
+				],
+			} as DeepPartial<EffortView> & Pick<EffortView, "effort">),
+		],
+	} as Snapshot;
+}
+
+function backlogRow(): Element {
+	const row = document.querySelector("[data-backlog=b1]");
+	if (!row) throw new Error("backlog row not rendered");
+	return row;
+}
+
+describe("backlog row idea fields", () => {
+	it("backlog row shows kind chip", async () => {
+		serveBacklog({ kind: "repair", labels: [], area: "", state: "open" });
+		await mountAt(effortHref("invoices"));
+		expect(backlogRow().querySelector("[data-idea-kind]")?.textContent).toBe(
+			"repair",
+		);
+	});
+
+	it("backlog row shows label chips", async () => {
+		serveBacklog({
+			kind: "repair",
+			labels: ["docs", "security"],
+			area: "",
+			state: "open",
+		});
+		await mountAt(effortHref("invoices"));
+		const labels = [...backlogRow().querySelectorAll("[data-idea-label]")].map(
+			(node) => node.textContent,
+		);
+		expect(labels).toEqual(["docs", "security"]);
+	});
+
+	it("backlog row shows area", async () => {
+		serveBacklog({
+			kind: "repair",
+			labels: [],
+			area: "billing",
+			state: "open",
+		});
+		await mountAt(effortHref("invoices"));
+		expect(backlogRow().querySelector("[data-idea-area]")?.textContent).toBe(
+			"billing",
+		);
+	});
+
+	it("backlog row omits empty fields", async () => {
+		serveBacklog({ kind: "repair", labels: ["docs"], area: "billing" });
+		served = {
+			...served,
+			efforts: served?.efforts.map((view) => ({
+				...view,
+				backlog: [
+					...view.backlog,
+					{
+						id: "b2",
+						subject: "b2",
+						text: "Bare item",
+						status: "open",
+						kind: "",
+						labels: [],
+						area: "",
+						state: "open",
+					},
+				],
+			})),
+		} as Snapshot;
+		await mountAt(effortHref("invoices"));
+		const bare = document.querySelector("[data-backlog=b2]");
+		expect(bare).toBeTruthy();
+		expect(backlogRow().querySelector("[data-idea-kind]")).toBeTruthy();
+		expect(bare?.querySelector("[data-idea-kind]")).toBeNull();
+		expect(bare?.querySelector("[data-idea-label]")).toBeNull();
+		expect(bare?.querySelector("[data-idea-area]")).toBeNull();
 	});
 });

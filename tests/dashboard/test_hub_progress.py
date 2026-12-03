@@ -113,6 +113,10 @@ def _effort(
                 subject=f"{name}-i{i}",
                 effort=name,
                 text=f"Idea {i}",
+                kind="deliver",
+                labels=(),
+                area="",
+                state="open",
                 status="open",
                 updated_at=NOW - timedelta(days=2, minutes=i),
             )

@@ -162,6 +162,10 @@ describe("side-rail-home calm rail", () => {
 					subject: "park",
 					text: "later",
 					status: "open",
+					kind: "",
+					labels: [],
+					area: "",
+					state: "open",
 				},
 			],
 		});

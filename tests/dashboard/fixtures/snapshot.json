@@ -5,17 +5,25 @@
         "area": "",
         "backlog": [
           {
+            "area": "",
             "id": "<composer:idea:park-me>",
+            "kind": "deliver",
+            "labels": [],
             "phase": "p-work",
             "source": "chat",
+            "state": "open",
             "status": "open",
             "subject": "park-me",
             "text": "park-me"
           },
           {
+            "area": "",
             "id": "<composer:idea:park-too>",
+            "kind": "deliver",
+            "labels": [],
             "phase": "",
             "source": "",
+            "state": "open",
             "status": "open",
             "subject": "park-too",
             "text": "park-too"
