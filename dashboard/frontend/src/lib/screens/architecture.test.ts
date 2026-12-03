@@ -155,6 +155,7 @@ describe("architecture screen", () => {
 			"Owns record data.",
 		);
 		expect(urls.some((url) => url.includes("/api/snapshot"))).toBe(false);
+		expect(document.querySelector("[data-breadcrumb]")).toBeNull();
 	});
 
 	it("renders an interface scope without the empty message", async () => {
