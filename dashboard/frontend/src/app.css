@@ -436,6 +436,56 @@ body {
 	gap: 20px;
 }
 
+.product-overview,
+.architecture {
+	display: grid;
+	gap: 24px;
+	max-width: 72ch;
+	color: var(--ink);
+	overflow-wrap: anywhere;
+}
+
+.product-overview [data-statement-purpose] {
+	font-size: var(--text-xl);
+	line-height: 1.5;
+	font-weight: 500;
+	white-space: pre-line;
+}
+
+.product-overview [data-statement-audience] {
+	margin-top: 8px;
+	color: var(--text-muted);
+	white-space: pre-line;
+}
+
+.product-overview [data-product-section] ul {
+	display: grid;
+	gap: 12px;
+	margin-top: 8px;
+}
+
+.product-overview [data-item-description] {
+	margin-top: 2px;
+	white-space: pre-line;
+}
+
+.architecture [data-architecture-area],
+.architecture [data-architecture-component],
+.architecture [data-architecture-interface] {
+	display: grid;
+	gap: 8px;
+}
+
+.architecture [data-architecture-component] + [data-architecture-component] {
+	margin-top: 8px;
+}
+
+.architecture-link {
+	color: var(--brand);
+	text-decoration: underline;
+	text-underline-offset: 0.15em;
+}
+
 .area-grid {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));

@@ -1,11 +1,14 @@
 <script lang="ts">
   import { architecture, bindArchitecture } from "$lib/state/architecture.svelte";
+  import { navigation } from "$lib/state/route.svelte";
   import type {
     ArchitectureConstraint,
     ArchitectureDecision,
   } from "../../api-types";
+  import { architectureScope } from "../../router";
 
   bindArchitecture();
+  const scope = $derived(architectureScope(navigation.route));
 </script>
 
 {#snippet notes(
@@ -30,21 +33,24 @@
 
 <section class="architecture" data-architecture>
   <h1 class="text-xl font-semibold">Architecture</h1>
+  {#if scope}
+    <a class="architecture-link" href="#/architecture">All architecture</a>
+  {/if}
   {#if architecture.error}
     <p class="empty-note" role="alert" data-architecture-error>{architecture.error}</p>
   {:else if architecture.view}
-    {#if architecture.view.areas.length === 0}
+    {#if !architecture.view.areas.length && !architecture.view.interfaces.length}
       <p class="empty-note" data-architecture-empty>No component exists.</p>
     {/if}
     {#each architecture.view.areas as area (area.name)}
       <div data-architecture-area={area.name}>
         <h2 class="ptitle">
-          <a href={`#/architecture/area/${encodeURIComponent(area.name)}`}>{area.name}</a>
+          <a class="architecture-link" href={`#/architecture/area/${encodeURIComponent(area.name)}`}>{area.name}</a>
         </h2>
         {#each area.components as component (component.name)}
           <div data-architecture-component={component.name}>
             <h3 class="font-semibold">
-              <a href={`#/architecture/component/${encodeURIComponent(component.name)}`}
+              <a class="architecture-link" href={`#/architecture/component/${encodeURIComponent(component.name)}`}
                 >{component.name}</a
               >
             </h3>
@@ -63,12 +69,14 @@
     {#each architecture.view.interfaces as iface (iface.name)}
       <div data-architecture-interface={iface.name}>
         <h3 class="font-semibold">
-          <a href={`#/architecture/interface/${encodeURIComponent(iface.name)}`}>{iface.name}</a>
+          <a class="architecture-link" href={`#/architecture/interface/${encodeURIComponent(iface.name)}`}>{iface.name}</a>
         </h3>
         <p>{iface.provides}</p>
         <p data-interface-connects>Connects: {iface.connects.join(", ")}</p>
         {@render notes(iface.decisions, iface.constraints)}
       </div>
     {/each}
+  {:else}
+    <p class="empty-note" role="status">Loading architecture…</p>
   {/if}
 </section>

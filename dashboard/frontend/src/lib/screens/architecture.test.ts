@@ -149,6 +149,26 @@ describe("architecture screen", () => {
 		).toBe(true);
 	});
 
+	it("loads Architecture without requesting the Work snapshot", async () => {
+		const urls = await mountApp(view);
+		expect(text("[data-architecture-component=records] p")).toBe(
+			"Owns record data.",
+		);
+		expect(urls.some((url) => url.includes("/api/snapshot"))).toBe(false);
+	});
+
+	it("renders an interface scope without the empty message", async () => {
+		await mountApp(
+			{ ...view, areas: [] },
+			200,
+			"#/architecture/interface/record-api",
+		);
+		expect(text("[data-architecture-interface=record-api] p")).toBe(
+			"Serves record callers.",
+		);
+		expect(document.querySelector("[data-architecture-empty]")).toBeNull();
+	});
+
 	it("shows the error and no stale view when the fetch fails", async () => {
 		await mountApp(view, 500);
 		expect(document.querySelector("[data-architecture-error]")).not.toBeNull();
