@@ -223,8 +223,12 @@ def _level_check_ops(project: Project, subject: str, effort: str, cwd: Path) -> 
         revision = Git(cwd).head()
     except ToolError as exc:
         raise CloseRefused(f"task-close checks need a git revision: {exc}") from exc
+    item = project.find("score:work-item", subject)
+    phase_slug = record_payload(item).get("phase") if item is not None else None
     try:
-        base = landing_base(project, subject)
+        if not isinstance(phase_slug, str) or not phase_slug:
+            raise ValueError(f"work-item {subject!r} names no phase")
+        base = landing_base(project, phase_slug)
     except ValueError as exc:
         raise CloseRefused(f"task-close checks need a Landing base: {exc}") from exc
     run = run_trigger(cwd, TASK_CLOSE_TRIGGER, revision, base=base)

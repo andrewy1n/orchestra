@@ -82,7 +82,7 @@ def _phase(body: str) -> Record:
     return {
         "id": "rec-6f1f2a52-3a5e-4f43-9d0a-0d8f0f6d1a11",
         "record_type": "score:phase",
-        "subject": "demo",
+        "subject": "demo-phase",
         "payload": {"title": "Demo", "ordinal": 1, "effort": "evidence-layer"},
         "lifecycle_state": "planned",
         "relationships": {},
@@ -90,6 +90,19 @@ def _phase(body: str) -> Record:
         "recorded_at": "2026-01-01T00:00:00+00:00",
         "body": body,
     }
+
+
+WORK_ITEM: Record = {
+    "id": "rec-7a2f3b63-4b6f-4f54-8e1b-1e9f1a7e2b22",
+    "record_type": "score:work-item",
+    "subject": "demo",
+    "payload": {"title": "Demo", "phase": "demo-phase", "effort": "evidence-layer"},
+    "lifecycle_state": "in_progress",
+    "relationships": {},
+    "revision": "sha256:test",
+    "recorded_at": "2026-01-01T00:00:00+00:00",
+    "body": "",
+}
 
 
 def _landing(base: str | None) -> str:
@@ -100,7 +113,7 @@ def _landing(base: str | None) -> str:
 
 
 def _batch(root: Path, body: str) -> list[JsonObject]:
-    return close_batch.build_batch(REQUEST, project_holding([_phase(body)]), cwd=root)
+    return close_batch.build_batch(REQUEST, project_holding([_phase(body), WORK_ITEM]), cwd=root)
 
 
 def _runs(ops: list[JsonObject]) -> dict[str, JsonObject]:
