@@ -72,8 +72,7 @@ a new user decision:
 Use `orchestra workflow amend-check <acceptance-id> --expected-revision <revision>`
 with `--equivalent-command '<command>'` or `--routine-check <category>`.
 Set `--basis` to the reason and the evidence. The command records an assignment
-amendment. Refresh the task-plan review with `task-plan-policy` and cite the
-amendment as its basis. Require a fresh passing check on the final revision.
+amendment. Require a fresh passing check on the final revision.
 At `gated`, ask before changing the acceptance. Ask for any change to required
 behavior, test coverage, or proof outside these corrections.
 

@@ -55,6 +55,9 @@ function item(overrides: Partial<HubItem>): HubItem {
 	return {
 		effort: "dashboard",
 		href: "#/",
+		area: "",
+		idea_kind: "",
+		labels: [],
 		kind: "phase",
 		reason: "Updated recently",
 		running: false,
@@ -69,6 +72,9 @@ function item(overrides: Partial<HubItem>): HubItem {
 const activePhases: HubItem[] = [
 	item({
 		href: "#/phase/dashboard/work-hub",
+		area: "",
+		idea_kind: "",
+		labels: [],
 		subject: "work-hub",
 		title: "Work hub",
 		step: "execute",
@@ -77,6 +83,9 @@ const activePhases: HubItem[] = [
 	item({
 		effort: "workflow",
 		href: "#/phase/workflow/skills-playbooks",
+		area: "",
+		idea_kind: "",
+		labels: [],
 		subject: "skills-playbooks",
 		title: "Skills playbooks",
 		step: "verify",
@@ -87,6 +96,9 @@ const activePhases: HubItem[] = [
 const workNext: HubItem[] = [
 	item({
 		href: "#/backlog/dashboard/dark-mode",
+		area: "",
+		idea_kind: "",
+		labels: [],
 		kind: "idea",
 		subject: "dark-mode",
 		title: "Dark mode toggle",
@@ -97,6 +109,9 @@ const workNext: HubItem[] = [
 const needsYou: HubItem[] = [
 	item({
 		href: "#/needs/dashboard/approve-spec",
+		area: "",
+		idea_kind: "",
+		labels: [],
 		kind: "needs",
 		subject: "approve-spec",
 		title: "Approve the spec",
@@ -104,6 +119,9 @@ const needsYou: HubItem[] = [
 	item({
 		effort: "workflow",
 		href: "#/needs/workflow/sign-manual-check",
+		area: "",
+		idea_kind: "",
+		labels: [],
 		kind: "needs",
 		subject: "sign-manual-check",
 		title: "Sign the manual check",
@@ -113,6 +131,9 @@ const needsYou: HubItem[] = [
 const openIdeas: HubItem[] = [
 	item({
 		href: "#/backlog/dashboard/dark-mode",
+		area: "",
+		idea_kind: "",
+		labels: [],
 		kind: "idea",
 		subject: "dark-mode",
 		title: "Dark mode toggle",
@@ -120,12 +141,18 @@ const openIdeas: HubItem[] = [
 	item({
 		effort: "workflow",
 		href: "#/backlog/workflow/retry-budget",
+		area: "",
+		idea_kind: "",
+		labels: [],
 		kind: "idea",
 		subject: "retry-budget",
 		title: "Retry budget",
 	}),
 	item({
 		href: "#/backlog/dashboard/export-csv",
+		area: "",
+		idea_kind: "",
+		labels: [],
 		kind: "idea",
 		subject: "export-csv",
 		title: "Export to CSV",

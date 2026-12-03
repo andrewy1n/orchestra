@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { HubItem } from "../../api-types";
   import { firstSentence } from "../../hubText";
+  import IdeaMeta from "./IdeaMeta.svelte";
 
   let {
     name,
@@ -29,6 +30,9 @@
         {#each group as item (item.href)}
           <a class="hub-row hub-row-compact" href={item.href}>
             <span class="hub-title" title={item.title}>{firstSentence(item.title, 90)}</span>
+            {#if item.kind === "idea"}
+              <IdeaMeta kind={item.idea_kind} labels={item.labels} area={item.area} />
+            {/if}
           </a>
         {/each}
       {/each}

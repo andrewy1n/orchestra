@@ -94,6 +94,9 @@ function work(title = "Review caps"): HubResponse {
 				reason: "Running now",
 				running: true,
 				href: "#/phase/alpha/caps",
+				area: "",
+				idea_kind: "",
+				labels: [],
 				step: "execute",
 				updated_at: "2026-01-01T00:00:00Z",
 			},
@@ -316,18 +319,22 @@ describe("Work data loading", () => {
 		);
 	});
 
-	it("R9 loads Product data after leaving Work", async () => {
+	it("loads the Areas directory and product overview while the snapshot is pending", async () => {
 		const pending = deferred<Response>();
 		const fetcher = stubRequests(() => pending.promise);
 		await mountWork();
 		await navigate("#/areas");
 		expect(requests(fetcher)).toContain("/api/snapshot");
-		pending.resolve(json(snapshot));
-		await settle();
 		expect(requests(fetcher)).toContain("/api/areas");
+		expect(requests(fetcher)).toContain("/api/product");
 		expect(
 			document.querySelector("[data-product-index]")?.textContent,
 		).toContain("Billing");
+		expect(
+			document.querySelector("[data-area-preview]")?.textContent,
+		).not.toContain("effort");
+		pending.resolve(json(snapshot));
+		await settle();
 		expect(
 			document.querySelector("[data-product-index]")?.textContent,
 		).toContain("1 effort");

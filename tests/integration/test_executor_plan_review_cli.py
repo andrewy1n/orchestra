@@ -179,7 +179,6 @@ def test_plan_review_and_execute_gate_accepts_missing_executor(tmp_path: Path) -
     phase_id = _phase_id(world)
     _review(world, phase_id, "spec", "user-approval")
     _review(world, phase_id, "design", "user-approval")
-    _review(world, phase_id, "tasks", "task-plan-policy")
 
     actions = world.invoke("workflow", "next", _string(run, "subject"), "--json")["actions"]
     if not isinstance(actions, list) or not actions:

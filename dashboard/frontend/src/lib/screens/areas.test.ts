@@ -268,11 +268,12 @@ describe("areas", () => {
 		expect(document.querySelector("[data-task-table]")).toBeNull();
 	});
 
-	it("R6 home route lists each area as a card link instead", async () => {
+	it("lists the area choice and links from its preview to the area", async () => {
 		await mountApp([billing], "#/areas");
-		const cards = document.querySelectorAll("[data-area-card]");
-		expect(cards).toHaveLength(1);
-		expect(cards[0]?.getAttribute("href")).toBe("#/area/billing");
+		expect(document.querySelectorAll("[data-area-choice]")).toHaveLength(1);
+		expect(
+			document.querySelector("[data-area-preview] a")?.getAttribute("href"),
+		).toBe("#/area/billing");
 		expect(document.querySelector("[data-task-table]")).toBeNull();
 	});
 
@@ -312,6 +313,27 @@ describe("areas", () => {
 		expect(badge("fix-crash")?.textContent?.trim()).toBe("repair");
 		expect(badge("new-export")?.textContent?.trim()).toBe("deliver");
 		expect(badge("no-kind")).toBeNull();
+	});
+
+	it("each open idea shows its labels as chips beside the kind", async () => {
+		await mountApp([tagged], areaHref("tagged"));
+		const labels = (subject: string) =>
+			[
+				...document.querySelectorAll(
+					`[data-idea="${subject}"] [data-idea-label]`,
+				),
+			].map((node) => node.textContent?.trim());
+		expect(labels("fix-crash")).toEqual(["docs", "performance"]);
+		expect(labels("new-export")).toEqual(["performance"]);
+		expect(labels("no-kind")).toEqual([]);
+	});
+
+	it("an idea row keeps its kind chip in a compact row, not a full-width bar", async () => {
+		await mountApp([tagged], areaHref("tagged"));
+		const row = document.querySelector('[data-idea="fix-crash"]');
+		const meta = row?.querySelector("[data-idea-meta]");
+		expect(meta).toBeTruthy();
+		expect(meta?.querySelector("[data-idea-kind]")).toBeTruthy();
 	});
 
 	it("R19 the kind filter narrows the ideas to one kind", async () => {

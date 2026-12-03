@@ -6,6 +6,7 @@
   import { scanNeeds } from "../../detailView";
   import { renderMarkdown } from "../../markdown";
   import EffortRow from "./EffortRow.svelte";
+  import IdeaMeta from "./IdeaMeta.svelte";
 
   const area = $derived(areas.current);
   let kindFilter = $state("");
@@ -106,8 +107,8 @@
       <div class="area-ideas" data-area-open>
         {#each open as idea (idea.subject)}
           <div class="lrow" data-idea={idea.subject}>
-            {#if idea.kind}<span class="kind-badge" data-idea-kind>{idea.kind}</span>{/if}
             <span class="text">{idea.text || idea.subject}</span>
+            <IdeaMeta kind={idea.kind} labels={idea.labels} effort={idea.effort} />
             <span class="meta">{idea.subject}</span>
           </div>
         {/each}

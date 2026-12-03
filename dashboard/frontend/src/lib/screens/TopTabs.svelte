@@ -16,7 +16,7 @@
     class="top-tab"
     data-tab="product"
     href="#/areas"
-    aria-current={onWork || onArchitecture ? undefined : "page"}>Product</a
+    aria-current={onWork || onArchitecture ? undefined : "page"}>Areas</a
   >
   <a
     class="top-tab"

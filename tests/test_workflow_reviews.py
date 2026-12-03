@@ -5,8 +5,11 @@ from pathlib import Path
 
 import pytest
 
+from orchestra.canon.fields import with_fields
+from orchestra.canon.index import RecordIndex
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.validation import ValidationError, record_errors
 from orchestra.conductor.phases.workflow.workflow_review import record_step_review
 from orchestra.score.planning.analyze import analyze_phase
 from orchestra.score.workflow.workflow_reviews import (
@@ -308,8 +311,8 @@ def test_task_review_ignores_execution_state_but_tracks_plan_changes(project: Pr
         "phase",
         "tasks",
         phase,
-        "task-plan-policy",
-        "workflow-loop auto-plan policy",
+        "user-approval",
+        "Approved task plan.",
         [spec_review, design_review],
     )
 
@@ -324,8 +327,8 @@ def test_task_review_ignores_execution_state_but_tracks_plan_changes(project: Pr
         "phase",
         "tasks",
         phase,
-        "task-plan-policy",
-        "workflow-loop auto-plan policy",
+        "user-approval",
+        "Approved revised task plan.",
         [spec_review, design_review],
     )
     project.update(work_item["id"], payload={"executor": "subagent"})
@@ -412,25 +415,15 @@ def test_policy_review_does_not_cover_protected_paths(project: Project) -> None:
     specification = _spec(project, effort, "phase")
     design = _design(project, effort, "phase")
     spec_review = _review(project, "phase", "spec", specification, "user-approval", "Approved.")
-    project.create(
-        record_type="score:step-review",
-        subject="phase-design-policy",
-        payload={
-            "effort": effort,
-            "phase": "phase",
-            "step": "design",
-            "reviewed_artifact": design["id"],
-            "reviewed_revision": design["revision"],
-            "input_fingerprint": step_input_fingerprint(
-                "design", design, [spec_review], project.records(), phase="phase"
-            ),
-            "source_reviews": [spec_review["id"]],
-            "authority": "task-plan-policy",
-            "basis": "workflow-loop auto-plan policy",
-        },
-    )
+    design_review = _review(project, "phase", "design", design, "user-approval", "Approved.")
+    legacy = with_fields(design_review, authority="task-plan-policy")
+    records = [
+        legacy if record["id"] == design_review["id"] else record for record in project.records()
+    ]
+    assert spec_review["id"] in design_review["payload"]["source_reviews"]
+    assert protected_paths_approval(project.records(), "phase").state == "current"
 
-    approval = protected_paths_approval(project.records(), "phase")
+    approval = protected_paths_approval(records, "phase")
 
     assert approval.state == "missing"
     assert approval.reason == "review lacks required authority"

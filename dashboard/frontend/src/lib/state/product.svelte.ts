@@ -23,13 +23,13 @@ function isOverview(data: unknown): data is ProductResponse {
 	return Array.isArray(body.capabilities) && Array.isArray(body.goals);
 }
 
-/** Reloads GET /api/product whenever the snapshot token changes. */
-export function bindProduct() {
+export function bindProduct(): void {
 	product.reset();
 	const active = $derived(navigation.route.name === "areas");
 
 	$effect(() => {
-		if (!active || !polling.snapshot?.token) return;
+		polling.generation;
+		if (!active) return;
 		let cancelled = false;
 		void getJson<ProductResponse>("product")
 			.then((data) => {

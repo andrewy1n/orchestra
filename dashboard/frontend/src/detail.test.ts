@@ -362,6 +362,10 @@ describe("web-dashboard detail", () => {
 				text: "parked work",
 				status: "open",
 				source: "chat",
+				kind: "deliver",
+				labels: [],
+				area: "",
+				state: "open",
 			},
 		};
 
@@ -376,6 +380,10 @@ describe("web-dashboard detail", () => {
 							text: "parked work",
 							status: "open",
 							source: "chat",
+							kind: "",
+							labels: [],
+							area: "",
+							state: "open",
 						},
 					],
 				}),

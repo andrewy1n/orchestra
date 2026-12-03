@@ -3,6 +3,8 @@
  * (not JSON dumps).
  */
 
+import { areaHref } from "./detail";
+
 export type DetailKind =
 	| "phase"
 	| "task"
@@ -19,6 +21,7 @@ export interface DetailSection {
 export interface DetailChip {
 	label: string;
 	tone?: "ok" | "warn" | "accent" | "";
+	href?: string;
 }
 
 export interface DetailLink {
@@ -367,21 +370,45 @@ function backlogDetail(payload: unknown): DetailViewModel {
 	const text = str(item.text);
 	const status = str(item.status);
 	const source = str(item.source);
+	const kind = str(item.kind);
+	const area = str(item.area);
+	const state = str(item.state);
+	const labels = (item.labels as unknown[]).map(str);
+	const chips: DetailChip[] = [
+		...(status ? [{ label: status }] : []),
+		...(kind ? [{ label: `kind: ${kind}` }] : []),
+		...labels.map((label) => ({ label: `label: ${label}` })),
+		...(area ? [{ label: `area: ${area}`, href: areaHref(area) }] : []),
+	];
+	const facts = [
+		status ? `- status: ${status}` : "",
+		source ? `- source: ${source}` : "",
+		kind ? `- kind: ${kind}` : "",
+		labels.length ? `- labels: ${labels.join(", ")}` : "",
+		area ? `- area: ${area}` : "",
+		state ? `- state: ${state}` : "",
+	].filter(Boolean);
 	return {
 		who: subject || "backlog",
 		ctx: [status, source].filter(Boolean).join(" · "),
-		chips: status ? [{ label: status }] : [],
+		chips,
 		sections: [
 			{
 				title: "Backlog",
-				body: lines(
-					text,
-					status ? `status: ${status}` : "",
-					source ? `source: ${source}` : "",
-				),
+				body: [text, facts.join("\n")].filter(Boolean).join("\n\n"),
 			},
 		],
-		probe: lines(subject, text, status, `"status": "${status}"`, source),
+		probe: lines(
+			subject,
+			text,
+			status,
+			`"status": "${status}"`,
+			source,
+			kind,
+			labels.join(" "),
+			area,
+			state,
+		),
 	};
 }
 

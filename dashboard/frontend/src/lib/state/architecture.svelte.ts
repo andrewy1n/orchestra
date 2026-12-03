@@ -6,12 +6,10 @@ import { navigation } from "./route.svelte";
 
 class ArchitectureState {
 	view = $state<ArchitectureResponse | null>(null);
-	loaded = $state(false);
 	error = $state("");
 
 	reset() {
 		this.view = null;
-		this.loaded = false;
 		this.error = "";
 	}
 }
@@ -33,19 +31,24 @@ export function architecturePath(
 	return `architecture?${scope.kind}=${encodeURIComponent(scope.name)}`;
 }
 
-/** Reloads GET /api/architecture whenever the snapshot token or the scope changes. */
-export function bindArchitecture() {
+export function bindArchitecture(): void {
 	architecture.reset();
 	const active = $derived(navigation.route.name === "architecture");
 	const path = $derived(architecturePath(architectureScope(navigation.route)));
+	let previousPath = "";
 
 	$effect(() => {
-		if (!active || !polling.snapshot?.token) return;
-		let cancelled = false;
-		void getJson<ArchitectureResponse>(path)
+		polling.generation;
+		if (!active) return;
+		const requestPath = path;
+		if (requestPath !== previousPath) architecture.reset();
+		previousPath = requestPath;
+		const controller = new AbortController();
+		void getJson<ArchitectureResponse>(requestPath, {
+			signal: controller.signal,
+		})
 			.then((data) => {
-				if (cancelled) return;
-				architecture.loaded = true;
+				if (controller.signal.aborted) return;
 				if (isView(data)) {
 					architecture.view = data;
 					architecture.error = "";
@@ -55,13 +58,10 @@ export function bindArchitecture() {
 				}
 			})
 			.catch((err: unknown) => {
-				if (cancelled) return;
-				architecture.loaded = true;
+				if (controller.signal.aborted) return;
 				architecture.view = null;
 				architecture.error = err instanceof Error ? err.message : String(err);
 			});
-		return () => {
-			cancelled = true;
-		};
+		return () => controller.abort();
 	});
 }

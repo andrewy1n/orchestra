@@ -103,6 +103,10 @@ class BacklogSummary(Model):
     source: str
     phase: str
     status: str
+    kind: str
+    labels: list[str]
+    area: str
+    state: str
 
 
 class EffortSummary(Model):
@@ -260,6 +264,9 @@ class HubItem(Model):
     updated_at: Timestamp | None
     href: str
     step: str
+    idea_kind: str
+    labels: list[str]
+    area: str
     progress: Progress | None = None
 
 
@@ -566,6 +573,10 @@ class BacklogItem(Model):
     phase: str
     body: str
     record_type: str
+    kind: str
+    labels: list[str]
+    area: str
+    state: str
 
 
 class BacklogResponse(Model):

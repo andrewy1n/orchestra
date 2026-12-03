@@ -16,7 +16,7 @@ from orchestra.canon.extensions import list_plugins, resolve_plugin
 from orchestra.canon.field_values import field_value
 from orchestra.canon.index import SUPERSEDED, RecordIndex
 from orchestra.canon.schema import SchemaSet, TypeDef, ref_targets
-from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.canon.types import JsonObject, JsonValue, Record, get_list
 
 
 class ValidationError(Exception):
@@ -143,7 +143,12 @@ def value_errors(
 
 
 def payload_errors(
-    schemas: SchemaSet, index: RecordIndex | None, type_def: TypeDef, record: Record | JsonObject
+    schemas: SchemaSet,
+    index: RecordIndex | None,
+    type_def: TypeDef,
+    record: Record | JsonObject,
+    *,
+    allow_retired: bool,
 ) -> list[str]:
     payload = record.get("payload")
     label = record["id"]
@@ -160,13 +165,19 @@ def payload_errors(
             if not form.get("optional"):
                 errors.append(f"{label}: missing payload field {field!r}")
             continue
+        value = payload[field]
+        retired = get_list(form, "retired_enum")
+        if retired is not None and value in retired:
+            if not allow_retired:
+                errors.append(f"{label}: payload field {field!r} uses a retired value {value!r}")
+            continue
         errors.extend(
             f"{label}: payload field {message}"
             for message in value_errors(
                 schemas,
                 index,
                 form,
-                payload[field],
+                value,
                 repr(field),
                 optional=bool(form.get("optional")),
                 namespace=type_def.namespace,
@@ -271,7 +282,11 @@ def rule_errors(record: Record | JsonObject, index: RecordIndex | None) -> list[
 
 
 def record_errors(
-    schemas: SchemaSet, record: Record | JsonObject, index: RecordIndex | None
+    schemas: SchemaSet,
+    record: Record | JsonObject,
+    index: RecordIndex | None,
+    *,
+    allow_retired: bool,
 ) -> list[str]:
     label = record.get("id", "<record>")
     missing = [key for key in ENVELOPE_REQUIRED if key not in record]
@@ -289,7 +304,7 @@ def record_errors(
         errors.append(f"{label}: subject must be a non-empty slug")
     if record["lifecycle_state"] not in type_def.lifecycle.states:
         errors.append(f"{label}: invalid lifecycle state {record['lifecycle_state']!r}")
-    errors.extend(payload_errors(schemas, index, type_def, record))
+    errors.extend(payload_errors(schemas, index, type_def, record, allow_retired=allow_retired))
     errors.extend(relationship_errors(type_def, index, record))
     errors.extend(section_errors(type_def, record))
     errors.extend(rule_errors(record, index))
@@ -299,7 +314,7 @@ def record_errors(
 def validate_record(
     schemas: SchemaSet, record: Record | JsonObject, index: RecordIndex | None = None
 ) -> None:
-    errors = record_errors(schemas, record, index)
+    errors = record_errors(schemas, record, index, allow_retired=False)
     if errors:
         raise ValidationError("; ".join(errors))
 
@@ -447,7 +462,7 @@ def validate_store(
         records = records or []
         index = RecordIndex(records)
         for record in records:
-            errors.extend(record_errors(schemas, record, index))
+            errors.extend(record_errors(schemas, record, index, allow_retired=True))
         _current_errors(records, schemas, errors)
         _supersede_errors(records, schemas, index, errors)
         _correct_errors(records, index, errors)

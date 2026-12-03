@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.canon import record_payload
+from orchestra.canon.errors import StaleWriteError
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
     DEFAULT_EXECUTOR_SETTINGS,
@@ -15,7 +16,8 @@ from orchestra.canon.project_config import (
     ProjectConfigError,
     executor_settings_at,
 )
-from orchestra.canon.types import DerivedValues, Record
+from orchestra.canon.types import DerivedValues, JsonObject, Record
+from orchestra.canon.validation import ValidationError
 from orchestra.conductor.landing.landing import (
     LandingPlace,
     parse_landing,
@@ -24,6 +26,7 @@ from orchestra.conductor.landing.landing import (
     task_worktree,
 )
 from orchestra.conductor.tasks.execution_cost import new_dispatch_markers
+from orchestra.conductor.tasks.plan_review import deliver_task_plan_review
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, acceptance_latest
 from orchestra.score.lookups import (
@@ -42,6 +45,7 @@ from orchestra.score.workflow.workflow_blockers import (
     blocked_tasks,
     phase_blockers,
 )
+from orchestra.score.workflow.workflow_reviews import WorkflowReviewError
 from orchestra.tools import Git, ToolError
 
 
@@ -79,6 +83,43 @@ class RunnerOutcome:
     checks: tuple[Mapping[str, object], ...]
     refusal_reasons: tuple[str, ...]
     code: int
+
+
+def _mark_started(
+    project: Project,
+    updates: list[tuple[Record, JsonObject]],
+    review: JsonObject | None,
+    token: str,
+) -> None:
+    if review is None:
+        for item, payload in updates:
+            project.update(
+                item["id"], record_type="score:work-item", transition="in_progress", payload=payload
+            )
+        return
+    try:
+        project.apply_at_snapshot(
+            [
+                review,
+                *(
+                    {
+                        "op": "update",
+                        "type": "score:work-item",
+                        "id": item["id"],
+                        "transition": "in_progress",
+                        "payload": payload,
+                    }
+                    for item, payload in updates
+                ),
+            ],
+            token,
+        )
+    except StaleWriteError as exc:
+        raise WaveError(
+            "Canon changed while preparing the wave. Retry `orchestra wave start`."
+        ) from exc
+    except ValidationError as exc:
+        raise WaveError(str(exc)) from exc
 
 
 def _wave_error(error: ToolError) -> WaveError:
@@ -160,7 +201,13 @@ def _integrated(place: LandingPlace, phase: str, item: Record, records: list[Rec
 
 
 def _runner_start(
-    project: Project, place: LandingPlace, phase: str, item: Record, items: list[Record]
+    project: Project,
+    place: LandingPlace,
+    phase: str,
+    item: Record,
+    items: list[Record],
+    review: JsonObject | None,
+    token: str,
 ) -> RunnerOutcome:
     from orchestra.conductor.tasks import land_task, verification_run
     from orchestra.conductor.tasks.close import task_close
@@ -194,13 +241,10 @@ def _runner_start(
                 (f"dependency {other['subject']!r} is not integrated into the phase branch",),
                 1,
             )
+    updates: list[tuple[Record, JsonObject]] = []
     if item["lifecycle_state"] == "planned":
-        project.update(
-            item["id"],
-            record_type="score:work-item",
-            transition="in_progress",
-            payload={"assignee": "runner", "write_root": str(place.worktree)},
-        )
+        updates.append((item, {"assignee": "runner", "write_root": str(place.worktree)}))
+    _mark_started(project, updates, review, token)
     tree = place.worktree
     try:
         revision = Git(tree).head()
@@ -363,6 +407,7 @@ def block(project: Project, phase: str, scope: str) -> Record:
 
 
 def start(project: Project, repo: Path, phase: str, workdir: Path | None = None) -> WaveStart:
+    token = project.change_token()
     records = project.records()
     try:
         blockers = phase_blockers(records, phase)
@@ -373,6 +418,10 @@ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None)
         raise WaveError(f"phase {phase!r} is blocked by human decision: {names}")
     derived = project.derived(records)
     phase_rec = _phase(records, phase)
+    try:
+        review = deliver_task_plan_review(records, phase_rec)
+    except WorkflowReviewError as exc:
+        raise WaveError(str(exc)) from exc
     landing = has_landing(phase_rec)
     place = phase_place(phase_rec, repo)
     items = phase_items(records, phase)
@@ -385,7 +434,7 @@ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None)
         and not blocked
         and all(item["lifecycle_state"] == "done" for item in items if item["id"] != closer["id"])
     ):
-        outcome = _runner_start(project, place, phase, closer, items)
+        outcome = _runner_start(project, place, phase, closer, items, review, token)
         return WaveStart(phase, None, (), "runner", outcome)
     wave, chosen = select_wave(records, derived, phase, blocked=frozenset(blocked))
     executor = check_executors(chosen, _executor_settings(project))
@@ -402,20 +451,22 @@ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None)
         else:
             prepared.append((item, str(workdir or repo), ""))
     started: list[StartedTask] = []
+    updates: list[tuple[Record, JsonObject]] = []
     for item, write_root, branch in prepared:
         markers = new_dispatch_markers()
-        project.update(
-            item["id"],
-            record_type="score:work-item",
-            transition="in_progress",
-            payload={
-                "assignee": executor,
-                "write_root": write_root,
-                "dispatch_id": markers.dispatch_id,
-                "dispatch_started_at": markers.dispatch_started_at,
-            },
+        updates.append(
+            (
+                item,
+                {
+                    "assignee": executor,
+                    "write_root": write_root,
+                    "dispatch_id": markers.dispatch_id,
+                    "dispatch_started_at": markers.dispatch_started_at,
+                },
+            )
         )
         started.append(StartedTask(item["subject"], item["id"], executor, write_root, branch))
+    _mark_started(project, updates, review, token)
     return WaveStart(phase, wave, tuple(started), "agent")
 
 

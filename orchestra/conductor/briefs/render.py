@@ -15,6 +15,7 @@ class BriefContext:
     adapter: str
     weight: str
     measured_sizes: str = ""
+    task_plan_preauthorized: bool = False
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,8 @@ STEP_TABLE: Mapping[str, tuple[Section, ...]] = {
         Section("task-shapes"),
         Section("oracle-author"),
         Section("tasks-process"),
+        Section("task-plan-approval", when=lambda ctx: not ctx.task_plan_preauthorized),
+        Section("task-plan-preauthorized", when=lambda ctx: ctx.task_plan_preauthorized),
     ),
     "verify": (
         Section("verification-policy"),

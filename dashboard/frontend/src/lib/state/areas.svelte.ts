@@ -22,13 +22,14 @@ class AreasState {
 
 export const areas = new AreasState();
 
-/** Reloads GET /api/areas whenever the snapshot token changes. */
-export function bindAreas() {
+export function bindAreas(): void {
 	areas.reset();
-	const active = $derived(navigation.route.name !== "home");
+	const route = $derived(navigation.route.name);
 
 	$effect(() => {
-		if (!active || !polling.snapshot?.token) return;
+		if (route === "home" || route === "architecture") return;
+		if (route !== "areas" && !polling.snapshot?.token) return;
+		polling.generation;
 		let cancelled = false;
 		void getJson<AreasResponse>("areas")
 			.then((data) => {
