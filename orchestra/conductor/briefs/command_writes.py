@@ -8,6 +8,7 @@ READ_ONLY: frozenset[str] = frozenset(
         "declared-paths",
         "gate",
         "handoff",
+        "hook-edit",
         "hook-stop",
         "install",
         "levels cancel",

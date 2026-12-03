@@ -545,6 +545,18 @@ LIGHT_COMPONENTS = [
         "hook_stop_invalid_input", "shared", 2, "hook-stop", "--claude", err="invalid hook input"
     ),
     orchestra(
+        "hook_edit_no_config",
+        "bare",
+        0,
+        "hook-edit",
+        "--opencode",
+        stdin='{"cwd": "{root}", "file": "a.py"}',
+        out=None,
+    ),
+    orchestra(
+        "hook_edit_invalid_input", "shared", 0, "hook-edit", "--claude", out=("hookSpecificOutput",)
+    ),
+    orchestra(
         "plugins_list_table_success",
         "bare",
         0,

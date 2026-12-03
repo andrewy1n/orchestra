@@ -458,6 +458,7 @@ subcommands and shells to `canon` for store reads/writes:
 | `status` | Print one line per effort with running, ready, and needs-you counts; `--count` prints the needs-you count. Writes no file. |
 | `hook-start` | SessionStart hook: inject the handoff. |
 | `hook-stop` | Stop hook: validate, and block only on errors new to the session. |
+| `hook-edit` | PostToolUse hook: run the edit checks and return failures as feedback. Never blocks. Writes no records. |
 | `sessions` | Summarize Claude Code session transcripts. |
 | `analyze` | Check a phase's specification, work-items, and acceptances for consistency; exits 1 on errors. |
 | `review-brief` | Build the phase-end reviewer brief from records and a diff. |
