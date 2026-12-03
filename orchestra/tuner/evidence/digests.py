@@ -6,7 +6,7 @@ from pathlib import Path
 
 from orchestra.canon.project_config import CheckSpec
 from orchestra.tools import Git
-from orchestra.tuner.catalog import paths_in_scope
+from orchestra.tuner.catalog import normalize_scope, paths_in_scope
 
 
 def execution_digest(check: CheckSpec) -> str:
@@ -35,16 +35,9 @@ def _tree_scope_digest(git: Git, scope: tuple[str, ...], tree_ish: str) -> str:
         tree = git.tree_of(tree_ish)
         return hashlib.sha256(f"tree {tree}\n".encode()).hexdigest()
     listing = git.ls_tree(tree_ish)
-    patterns = [p for item in sorted(scope) for p in _patterns(item)]
+    patterns = normalize_scope(sorted(scope))
     entries = [entry for entry in listing.split("\0") if entry]
     paths = [entry.split("\t", 1)[1] for entry in entries]
     kept = set(paths_in_scope(patterns, paths))
     chosen = [entry for entry, path in zip(entries, paths, strict=True) if path in kept]
     return hashlib.sha256("".join(f"{entry}\0" for entry in chosen).encode("utf-8")).hexdigest()
-
-
-def _patterns(item: str) -> list[str]:
-    if any(char in item for char in "*?"):
-        return [item]
-    plain = item.rstrip("/")
-    return [plain, f"{plain}/**"]

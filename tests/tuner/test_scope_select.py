@@ -53,3 +53,14 @@ def test_expand_files_quotes_path_with_space() -> None:
 
 def test_expand_files_without_placeholder_unchanged() -> None:
     assert expand_files("make test", ["a.py"]) == "make test"
+
+
+PLAIN_DIRECTORY_PATHS = ["src/a.py", "src/sub/b.py", "srcx/c.py", "other/d.py"]
+
+
+def test_in_scope_plain_directory_selects_files_under_it() -> None:
+    assert paths_in_scope(["src"], PLAIN_DIRECTORY_PATHS) == ["src/a.py", "src/sub/b.py"]
+
+
+def test_in_scope_plain_directory_with_trailing_slash_selects_files_under_it() -> None:
+    assert paths_in_scope(["src/"], PLAIN_DIRECTORY_PATHS) == ["src/a.py", "src/sub/b.py"]

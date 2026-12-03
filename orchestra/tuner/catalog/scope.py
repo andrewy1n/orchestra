@@ -38,7 +38,19 @@ def _matches(pattern: str, path: str) -> bool:
     return _compile(pattern).match(path) is not None
 
 
+def normalize_scope(scope: Sequence[str]) -> list[str]:
+    out: list[str] = []
+    for item in scope:
+        if any(char in item for char in "*?"):
+            out.append(item)
+            continue
+        plain = item.rstrip("/")
+        out.extend([plain, f"{plain}/**"])
+    return out
+
+
 def paths_in_scope(scope: Sequence[str], paths: Sequence[str]) -> list[str]:
+    scope = normalize_scope(scope)
     if not scope:
         return list(paths)
     includes = [s for s in scope if not s.startswith(EXCLUDE_PREFIX)]
