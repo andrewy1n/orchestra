@@ -66,6 +66,11 @@ describe("detailView", () => {
 				"area: billing",
 			]),
 		);
+		const areaChip = view.chips.find((chip) => chip.label === "area: billing");
+		expect(areaChip?.href).toBe("#/area/billing");
+		expect(view.chips.find((chip) => chip.label === "kind: repair")?.href).toBe(
+			undefined,
+		);
 		const body = view.sections[0]?.body ?? "";
 		expect(body).toContain("- kind: repair");
 		expect(body).toContain("- labels: docs, security");

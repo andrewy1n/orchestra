@@ -3,6 +3,8 @@
  * (not JSON dumps).
  */
 
+import { areaHref } from "./detail";
+
 export type DetailKind =
 	| "phase"
 	| "task"
@@ -19,6 +21,7 @@ export interface DetailSection {
 export interface DetailChip {
 	label: string;
 	tone?: "ok" | "warn" | "accent" | "";
+	href?: string;
 }
 
 export interface DetailLink {
@@ -375,7 +378,7 @@ function backlogDetail(payload: unknown): DetailViewModel {
 		...(status ? [{ label: status }] : []),
 		...(kind ? [{ label: `kind: ${kind}` }] : []),
 		...labels.map((label) => ({ label: `label: ${label}` })),
-		...(area ? [{ label: `area: ${area}` }] : []),
+		...(area ? [{ label: `area: ${area}`, href: areaHref(area) }] : []),
 	];
 	const facts = [
 		status ? `- status: ${status}` : "",
