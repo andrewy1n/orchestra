@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from orchestra.stage.install import HOOK_BODY
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RAN = "ran-commit-level"
 
@@ -72,7 +74,7 @@ def project(tmp_path: Path) -> Path:
     return root
 
 
-def _install(project: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def _install(project: Path, env: dict[str, str], *extra: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [
             sys.executable,
@@ -84,6 +86,7 @@ def _install(project: Path, env: dict[str, str]) -> subprocess.CompletedProcess[
             "--home",
             env["HOME"],
             "--copy",
+            *extra,
         ],
         cwd=str(project),
         env=env,
@@ -161,3 +164,69 @@ def test_installed_hook_passes_commit_when_commit_levels_pass(
     assert accepted.returncode == 0, accepted.stderr
     assert (project / RAN).exists()
     assert _git(project, "rev-parse", "--verify", "-q", "HEAD").returncode == 0
+
+
+def _bare_repo(tmp_path: Path) -> Path:
+    root = tmp_path / "bare"
+    root.mkdir()
+    _git(root, "init", "-q")
+    _git(root, "config", "user.email", "t@example.com")
+    _git(root, "config", "user.name", "t")
+    _git(root, "config", "commit.gpgsign", "false")
+    return root
+
+
+def _write_hook(root: Path) -> None:
+    hook = root / ".git" / "hooks" / "pre-commit"
+    hook.write_text(HOOK_BODY, encoding="utf-8")
+    hook.chmod(0o755)
+
+
+def test_hook_guard_allows_commit_in_repo_without_orchestra_toml(
+    tmp_path: Path, env: dict[str, str]
+) -> None:
+    root = _bare_repo(tmp_path)
+    _write_hook(root)
+    accepted = _commit(root, env, "a.txt")
+    assert accepted.returncode == 0, accepted.stderr
+    assert not (root / RAN).exists()
+
+
+def test_hook_guard_skips_levels_when_toml_declares_no_commit_level(
+    tmp_path: Path, env: dict[str, str]
+) -> None:
+    root = _bare_repo(tmp_path)
+    (root / "orchestra.toml").write_text(CONFIG.split("[levels.fast]")[0], encoding="utf-8")
+    _git(root, "add", "orchestra.toml")
+    _git(root, "commit", "-q", "--no-verify", "-m", "seed")
+    _write_hook(root)
+    accepted = _commit(root, env, "a.txt")
+    assert accepted.returncode == 0, accepted.stderr
+    assert not (root / RAN).exists()
+
+
+def test_hook_guard_runs_levels_when_toml_declares_commit_level(
+    tmp_path: Path, env: dict[str, str]
+) -> None:
+    root = _bare_repo(tmp_path)
+    (root / "orchestra.toml").write_text(CONFIG, encoding="utf-8")
+    _git(root, "add", "orchestra.toml")
+    _git(root, "commit", "-q", "--no-verify", "-m", "seed")
+    _write_hook(root)
+    (root / "break-me").write_text("x\n", encoding="utf-8")
+    refused = _commit(root, env, "a.txt")
+    assert refused.returncode != 0
+    assert (root / RAN).exists()
+
+
+def test_install_no_config_repo_writes_no_hook(tmp_path: Path, env: dict[str, str]) -> None:
+    root = _bare_repo(tmp_path)
+    proc = _install(root, env)
+    assert proc.returncode == 0, proc.stderr
+    assert not (root / ".git" / "hooks" / "pre-commit").exists()
+
+
+def test_install_home_scope_writes_no_hook(project: Path, env: dict[str, str]) -> None:
+    proc = _install(project, env, "--scope", "global")
+    assert proc.returncode == 0, proc.stderr
+    assert not (project / ".git" / "hooks" / "pre-commit").exists()

@@ -37,17 +37,32 @@ def main(args: Namespace) -> int:
         non_interactive=bool(args.non_interactive),
     )
     code = run(request)
-    if code == 0 and not (request.dry_run or request.uninstall or request.list_only):
+    project_scope = request.scope in (None, "project")
+    if (
+        code == 0
+        and project_scope
+        and not (request.dry_run or request.uninstall or request.list_only)
+    ):
         install_commit_hook(Path.cwd())
     return code
 
 
 HOOK_BODY = """#!/bin/sh
+root=$(git rev-parse --show-toplevel) || exit 1
+config="$root/orchestra.toml"
+[ -f "$config" ] || exit 0
+grep -Eq '^[[:space:]]*trigger[[:space:]]*=[[:space:]]*"commit"[[:space:]]*$' "$config" || exit 0
+if ! command -v orchestra >/dev/null 2>&1; then
+  echo "pre-commit failed closed: orchestra is not on PATH" >&2
+  exit 1
+fi
 exec orchestra levels run --trigger commit
 """
 
 
 def install_commit_hook(project: Path) -> Path | None:
+    if not (project / "orchestra.toml").is_file():
+        return None
     git = Git(project)
     hooks = git.hooks_dir()
     if hooks is None:
