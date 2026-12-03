@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import inspect
 import re
 import subprocess
 from pathlib import Path
@@ -10,7 +9,6 @@ import pytest
 
 import orchestra.canon.extensions as extensions
 from evals.seeded_defects.cases import load_case_set
-from orchestra.conductor.verification.review import review_brief
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "orchestra"
@@ -55,26 +53,6 @@ def test_real_seeded_defect_cases_load_against_repo_history() -> None:
 
 def test_oracle_freeze_shim_is_deleted() -> None:
     assert not (PACKAGE / "conductor/verification/evidence/oracle_freeze.py").exists()
-
-
-def test_review_brief_requires_suite_readiness_argument() -> None:
-    parameter = inspect.signature(review_brief.build_review_brief).parameters.get("suite_refusal")
-
-    assert parameter is not None
-    assert parameter.default is inspect.Parameter.empty
-
-
-def test_review_brief_is_refused_without_ready_suite() -> None:
-    with pytest.raises(RuntimeError, match="suite not ready"):
-        review_brief.build_review_brief(
-            SimpleNamespace(),  # pyright: ignore[reportArgumentType]
-            ROOT,
-            base="a",
-            phase_head="b",
-            phase="p",
-            architecture_review=lambda *_: "",
-            suite_refusal="suite not ready",
-        )
 
 
 def test_plugin_v1_entry_is_rejected_naming_supported_version(

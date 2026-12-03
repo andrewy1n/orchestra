@@ -7,6 +7,7 @@ from typing import Literal
 
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
+from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.gate import format_missing, gate_terms_for, missing_terms
 from orchestra.conductor.landing.landing import (
@@ -19,17 +20,14 @@ from orchestra.conductor.landing.landing import (
 )
 from orchestra.conductor.verification.evidence.head_evidence import (
     EvidenceIndex,
-    latest,
     latest_review,
     review_at_head,
-    suite_check_runs,
 )
 from orchestra.conductor.verification.requirements import (
     UNVERIFIED,
     is_verified,
     requirement_status,
 )
-from orchestra.conductor.verification.suite import suite
 from orchestra.score.lookups import (
     LIVE_WORK_ITEM_STATES,
     closing_work_item,
@@ -39,16 +37,15 @@ from orchestra.score.lookups import (
     record_order,
 )
 from orchestra.score.lookups import dependencies as item_dependencies
-from orchestra.score.planning.analyze import analyze_phase
-from orchestra.score.planning.effort import current_effort
+from orchestra.score.planning.analyze import task_plan_error
 from orchestra.score.planning.phase import Phase, read_phase
 from orchestra.score.workflow.workflow_blockers import WorkflowBlockerError, phase_blockers
-from orchestra.score.workflow.workflow_reviews import Step, step_readiness
+from orchestra.score.workflow.workflow_reviews import Step, step_readiness, task_plan_preauthorized
 from orchestra.tools import Absent, BranchState, Git, Merged, ReadFailed, Unmerged, branch_state
 
 Stage = Literal["spec", "design", "tasks", "execute", "verify", "land", "close"]
 StageStatus = Literal["done", "current", "pending", "blocked", "unknown"]
-VerifyStep = Literal["analyze", "suite", "reviewer", "integration-report", "gate", "proof"]
+VerifyStep = Literal["analyze", "reviewer", "integration-report", "gate", "proof"]
 IntegrationState = Literal["not-required", "missing", "failing", "passing"]
 
 STAGES: tuple[Stage, ...] = ("spec", "design", "tasks", "execute", "verify", "land", "close")
@@ -102,7 +99,6 @@ class AcceptanceHold:
 
 @dataclass(frozen=True)
 class VerifyFacts:
-    suite_reason: str
     review_at_head: bool
     gate_missing: tuple[str, ...]
     proof_at_head: bool
@@ -213,8 +209,6 @@ def open_verify_step(
 ) -> VerifyStep | None:
     if not acceptances or not all(acceptance.holds for acceptance in acceptances):
         return "analyze"
-    if verify.suite_reason:
-        return "suite"
     if not verify.review_at_head:
         return "reviewer"
     if integration in ("missing", "failing"):
@@ -329,40 +323,17 @@ def _text(record: Record, field: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _active_acceptances(records: Sequence[Record], phase: str) -> list[Record]:
-    return [
-        record
-        for record in records
-        if record["record_type"] == "score:acceptance"
-        and record["payload"].get("phase") == phase
-        and record["lifecycle_state"] == "active"
-    ]
-
-
 def plan_readiness(records: Sequence[Record], phase: str) -> Readiness:
-    report = analyze_phase(list(records), phase, stage="plan")
-    errors = [finding.message for finding in report.findings if finding.severity == "error"]
-    if errors:
-        return Readiness(False, "; ".join(errors))
-    if not live_work_items(phase, records) or not _active_acceptances(records, phase):
-        return Readiness(False, "analyzed task plan requires work-items and active acceptances")
-    return Readiness(True)
+    error = task_plan_error(records, phase)
+    return Readiness(error is None, error or "")
 
 
 def review_readiness(records: Sequence[Record], phase: Phase, step: Step) -> Readiness:
+    if step == "tasks" and task_plan_preauthorized(records, phase.subject, phase.effort):
+        return Readiness(True)
     readiness = step_readiness(list(records), phase.subject, step)
     if readiness.status != "ready":
         return Readiness(False, readiness.reason or f"{step} review is {readiness.status}")
-    if (
-        step == "tasks"
-        and readiness.review is not None
-        and readiness.review["payload"].get("authority") == "task-plan-policy"
-    ):
-        effort = current_effort(records, phase.effort)
-        if effort is None:
-            return Readiness(False, f"required effort {phase.effort!r} could not be read")
-        if effort.autonomy not in ("auto-plan", "auto-phases"):
-            return Readiness(False, "task-plan policy does not permit this review")
     return Readiness(True)
 
 
@@ -446,18 +417,18 @@ def verify_facts(
     index = EvidenceIndex(list(records))
     review = latest_review(index, phase.subject, phase.effort)
     head = _text(review, "revision") if review is not None else ""
-    check_runs = [record for record in records if record["record_type"] == "tuner:check-run"]
-    policy = suite.load_suite_policy(project.project_root)
-    latest_suite = latest(suite_check_runs(index, phase.subject))
-    suite_head = head or (_text(latest_suite, "revision") if latest_suite is not None else "")
-    suite_reason = suite.suite_ready_for_review(
-        policy, check_runs, phase_slug=phase.subject, phase_head=suite_head
-    )
     at_head = review_at_head(index, phase.subject, phase.effort, head).holds
     place = phase_place(phase, project.project_root)
-    missing = missing_terms(gate_terms_for(list(records), phase, place, policy, git_at=git))
+    missing = missing_terms(
+        gate_terms_for(
+            list(records),
+            phase,
+            place,
+            config=load_project_config(project.project_root),
+            git_at=git,
+        )
+    )
     return VerifyFacts(
-        suite_reason=suite_reason,
         review_at_head=at_head,
         gate_missing=tuple(format_missing(missing)),
         proof_at_head=proof_packet(records, phase, head) is not None,

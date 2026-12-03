@@ -19,13 +19,13 @@
   it before closing verification / reviewer, or invent its body
 - Call the phase complete (or merge) without a proof-packet at phase-head
   when code or claims changed
-- Merge without passing review at phase-head, or without required suite
-  at phase-head when `suite.gate` is `required`
-- Waive / skip / override configured suite policy in `orchestra.toml`
+- Merge without passing review at phase-head, or without a passing
+  blocking check at phase-head
+- Waive / skip / override a configured check or level in `orchestra.toml`
 - Let the reviewer call `canon` or write `.canon`
 - Re-run the reviewer more than once after fix tasks for the same phase-end
-- Fix-and-rerun inside the suite step (`required` → fix tasks + re-run at
-  new head; `advisory` → finding only)
+- Fix-and-rerun inside the phase-checks step (a blocking check → fix tasks
+  + re-run at new head; an advisory check → finding only)
 - Create a branch or worktree without Landing; create a task branch or
   task worktree for the work-item that depends_on every other phase
   work-item; let code leave the worktree when Landing is present;
@@ -47,8 +47,8 @@
 - Put a whole-suite command on a per-task `verify_command`
 - Let an executor edit frozen oracle files or write
   `tuner:oracle-amendment`; or `create`/`correct` a task check-run
-  with method `tdd`/`check` (those come from `orchestra check`). Suite
-  (`orchestra suite record`) and `manual`/`review` stay parent writes
+  with method `tdd`/`check` (those come from `orchestra check`). Phase-level
+  check-runs (`orchestra levels collect`, `orchestra levels record`) and `manual`/`review` stay parent writes
 - Let a subagent sign an amendment or write `test_ids` / `oracle_hashes`
 
 

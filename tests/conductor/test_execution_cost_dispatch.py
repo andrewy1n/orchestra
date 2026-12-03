@@ -122,7 +122,10 @@ def test_redispatch_rejects_stale_revision_without_writing(tmp_path: Path) -> No
     assert project.get(current["id"])["payload"] == current["payload"]
 
 
-def test_redispatch_refuses_held_work_without_consuming_an_attempt(tmp_path: Path) -> None:
+@pytest.mark.parametrize("scope", ["task:task", f"plan-review:{PHASE}"])
+def test_redispatch_refuses_held_work_without_consuming_an_attempt(
+    tmp_path: Path, scope: str
+) -> None:
     project, repo = _repo(tmp_path)
     _item(project, "task")
     wave.start(project, repo, PHASE)
@@ -131,7 +134,7 @@ def test_redispatch_refuses_held_work_without_consuming_an_attempt(tmp_path: Pat
         project,
         "score:continuity-question",
         EFFORT,
-        {"owner": "user", "blocking": True, "phase": PHASE, "scope": "task:task"},
+        {"owner": "user", "blocking": True, "phase": PHASE, "scope": scope},
     )
 
     with pytest.raises(task_redispatch.RedispatchError, match="task 'task' is blocked"):

@@ -9,27 +9,24 @@ from pathlib import Path
 import pytest
 
 from orchestra.canon.extensions import resolve_plugin
-from orchestra.canon.project_config import PluginName, StageName
+from orchestra.canon.project_config import StageName, load_project_config_at_revision
 from orchestra.conductor.verification.review.review_technique import ReviewTechnique
 from orchestra.tuner.plugins import api as plugins
+from orchestra.tuner.plugins.technique import TechniqueResult, validate_technique_result
 
 
 def _write_config(
     root: Path,
     *,
-    stage: StageName,
-    selected: list[PluginName],
     runner: list[str],
 ) -> str:
     root.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
     subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True)
     subprocess.run(["git", "config", "user.name", "test"], cwd=root, check=True)
-    plugin_values = ", ".join(f'"{plugin}"' for plugin in selected)
     runner_values = ", ".join(json.dumps(item) for item in runner)
     path = root / "orchestra.toml"
     path.write_text(
-        f"[verify.stages]\n{stage} = [{plugin_values}]\n\n"
         f"[verify.unit]\nrunner = [{runner_values}]\n",
         encoding="utf-8",
     )
@@ -42,6 +39,15 @@ def _write_config(
         capture_output=True,
         text=True,
     ).stdout.strip()
+
+
+def _run(context: plugins.PluginContext, plugin_id: str) -> TechniqueResult:
+    config = load_project_config_at_revision(context.root, context.revision)
+    factory = resolve_plugin("tuner.verify", plugin_id).load()
+    assert callable(factory)
+    plugin = factory()
+    assert isinstance(plugin, plugins.BuiltinPlugin)
+    return validate_technique_result(plugin, plugin.run(config, context))
 
 
 def _context(root: Path, stage: StageName, revision: str) -> plugins.PluginContext:
@@ -58,24 +64,18 @@ def test_unit_stage_selects_configured_builtin(
 ) -> None:
     revision = _write_config(
         tmp_path,
-        stage="task",
-        selected=["unit"],
         runner=["python", "-m", "pytest", "{tests}", "--junitxml={report}"],
     )
     monkeypatch.setattr(plugins, "run_tests", lambda root, tests, runner: {tests[0]: "passed"})
 
-    results = plugins.dispatch_plugins(_context(tmp_path, "task", revision))
+    result = _run(_context(tmp_path, "task", revision), "unit")
 
-    assert [result.plugin_id for result in results] == ["unit"]
-    assert results[0].revision == revision
-    assert results[0].result == "pass"
+    assert result.verdict == "pass"
 
 
 def test_review_stage_signs_actual_pass_verdict(tmp_path: Path) -> None:
     revision = _write_config(
         tmp_path,
-        stage="phase",
-        selected=["review"],
         runner=["python", "-m", "pytest", "{tests}", "--junitxml={report}"],
     )
     context = replace(
@@ -87,11 +87,10 @@ def test_review_stage_signs_actual_pass_verdict(tmp_path: Path) -> None:
         ),
     )
 
-    results = plugins.dispatch_plugins(context)
+    result = _run(context, "review")
 
-    assert [result.plugin_id for result in results] == ["review"]
-    assert results[0].result == "pass"
-    assert results[0].output == {
+    assert result.verdict == "pass"
+    assert result.output == {
         "verdict": "PASS",
         "reviewer_output": context.reviewer_output,
     }
@@ -100,8 +99,6 @@ def test_review_stage_signs_actual_pass_verdict(tmp_path: Path) -> None:
 def test_review_stage_maps_needs_work_and_rejects_invalid_output(tmp_path: Path) -> None:
     revision = _write_config(
         tmp_path,
-        stage="phase",
-        selected=["review"],
         runner=["python", "-m", "pytest", "{tests}", "--junitxml={report}"],
     )
     valid_prefix = (
@@ -114,10 +111,10 @@ def test_review_stage_maps_needs_work_and_rejects_invalid_output(tmp_path: Path)
         "  invariants: signed evidence\n  conflicts: none\n"
     )
 
-    result = plugins.dispatch_plugins(
-        replace(_context(tmp_path, "phase", revision), reviewer_output=valid_prefix)
-    )[0]
-    assert result.result == "fail"
+    result = _run(
+        replace(_context(tmp_path, "phase", revision), reviewer_output=valid_prefix), "review"
+    )
+    assert result.verdict == "fail"
     assert isinstance(result.output, dict)
     assert result.output["verdict"] == "NEEDS_WORK"
 
@@ -132,9 +129,7 @@ def test_review_stage_maps_needs_work_and_rejects_invalid_output(tmp_path: Path)
         *invalid_findings,
     ):
         with pytest.raises(ValueError):
-            plugins.dispatch_plugins(
-                replace(_context(tmp_path, "phase", revision), reviewer_output=invalid)
-            )
+            _run(replace(_context(tmp_path, "phase", revision), reviewer_output=invalid), "review")
 
 
 def test_exact_argv_reaches_process_without_shell_joining(tmp_path: Path) -> None:
@@ -155,11 +150,10 @@ def test_exact_argv_reaches_process_without_shell_joining(tmp_path: Path) -> Non
         "{tests}",
         "--junitxml={report}",
     ]
-    revision = _write_config(tmp_path, stage="task", selected=["unit"], runner=argv)
+    revision = _write_config(tmp_path, runner=argv)
 
-    results = plugins.dispatch_plugins(_context(tmp_path, "task", revision))
+    _run(_context(tmp_path, "task", revision), "unit")
 
-    assert [result.plugin_id for result in results] == ["unit"]
     captured = json.loads(captured_path.read_text())
     assert captured[:2] == [
         "value with spaces",

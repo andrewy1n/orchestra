@@ -9,7 +9,7 @@ NAMESPACES = {"score", "conductor", "tuner"}
 LIFECYCLES = {"current", "staged", "event", "question", "claim", "retirable"}
 MODULE_KEYS = {"namespace", "version", "types", "migrations", "enums"}
 TYPE_KEYS = {"purpose", "lifecycle", "fields", "sections", "supersede_only"}
-FIELD_KEYS = {"type", "enum", "enum_ref", "ref", "list", "pin", "optional"}
+FIELD_KEYS = {"type", "enum", "enum_ref", "ref", "list", "pin", "optional", "retired_enum"}
 SCALARS = {"string", "integer", "number", "boolean"}
 
 
@@ -80,6 +80,11 @@ def test_field_forms_are_valid(modules):
                     assert leaf["type"] in SCALARS, where
                 if "enum" in leaf:
                     assert leaf["enum"] and all(isinstance(v, str) for v in leaf["enum"]), where
+                if "retired_enum" in field:
+                    assert "enum" in field, where
+                    retired = field["retired_enum"]
+                    assert retired and all(isinstance(v, str) for v in retired), where
+                    assert set(retired).isdisjoint(field["enum"]), where
                 if "enum_ref" in leaf:
                     assert leaf["enum_ref"] in mod.get("enums", {}), where
                 if "pin" in field:

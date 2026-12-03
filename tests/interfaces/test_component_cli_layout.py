@@ -35,14 +35,8 @@ class Group:
 CONDUCTOR_SUITE_GATE = Group(
     "conductor_suite_gate",
     "orchestra.conductor.cli",
-    ("suite", "gate", "analyze", "review-brief"),
+    ("gate", "analyze", "review-brief"),
     (
-        "_cmd_suite_policy",
-        "_cmd_suite_start",
-        "_cmd_suite_poll",
-        "_cmd_suite_collect",
-        "_cmd_suite_record",
-        "_cmd_suite_cancel",
         "_cmd_gate",
         "_cmd_analyze",
         "_cmd_review_brief",
@@ -514,7 +508,6 @@ CLI_MODULE_FILES = (
     ),
     "orchestra/views/status.py",
     "orchestra/canon/store_commands.py",
-    "orchestra/tuner/verify_plugins.py",
 )
 CANON_PROGRAM = "orchestra/canon/cli.py"
 NAME_GUARD_FILES = tuple(path for path in CLI_MODULE_FILES if path != CANON_PROGRAM)

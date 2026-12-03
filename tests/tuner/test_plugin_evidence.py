@@ -1,17 +1,14 @@
 from __future__ import annotations
 
-import json
 import subprocess
 from dataclasses import replace
-from io import StringIO
 from pathlib import Path
 
 import pytest
 
 from orchestra.canon.extensions import PluginDescriptor, compute_execution_identity
-from orchestra.canon.project_config import DEFAULT_RUNNER
-from orchestra.cli import main as orchestra_main
-from orchestra.tuner import verify_plugins
+from orchestra.canon.project_config import DEFAULT_RUNNER, load_project_config_at_revision
+from orchestra.conductor.verification.review.review_technique import ReviewTechnique
 from orchestra.tuner.plugins import api as plugins
 from orchestra.tuner.plugins.manifest import runner_digest
 from orchestra.tuner.plugins.plugin_evidence import (
@@ -21,6 +18,18 @@ from orchestra.tuner.plugins.plugin_evidence import (
     sign_plugin_result,
     verify_plugin_evidence,
 )
+
+_CONFIG = """[verify.unit]
+runner = {runner}
+
+[checks.unit-tests]
+kind = "dynamic"
+plugin = "unit"
+
+[checks.review]
+kind = "review"
+plugin = "review"
+"""
 
 
 def _git(root: Path, *args: str) -> str:
@@ -33,7 +42,7 @@ def _git(root: Path, *args: str) -> str:
     return completed.stdout.strip()
 
 
-def _seed_repo(root: Path, plugin: str = "unit") -> tuple[str, Path, tuple[str, ...]]:
+def _seed_repo(root: Path) -> tuple[str, Path, tuple[str, ...]]:
     root.mkdir(parents=True)
     _git(root, "init", "-q", "-b", "main")
     _git(root, "config", "user.email", "plugin-test@example.com")
@@ -55,10 +64,7 @@ def _seed_repo(root: Path, plugin: str = "unit") -> tuple[str, Path, tuple[str, 
     allowed_signers.parent.mkdir(parents=True)
     allowed_signers.write_text(signer, encoding="utf-8")
     runner = DEFAULT_RUNNER
-    (root / "orchestra.toml").write_text(
-        f'[verify.stages]\nphase = ["{plugin}"]\n\n[verify.unit]\nrunner = {list(runner)!r}\n',
-        encoding="utf-8",
-    )
+    (root / "orchestra.toml").write_text(_CONFIG.format(runner=list(runner)), encoding="utf-8")
     _git(root, "add", "orchestra.toml", ".tuner/allowed_signers")
     _git(root, "commit", "-qm", "base")
     return _git(root, "rev-parse", "HEAD"), key_path, runner
@@ -84,44 +90,22 @@ def _review_result(root: Path, revision: str) -> plugins.PluginResult:
         "  interfaces: stable\n  assumptions: reviewed\n"
         "  invariants: preserved\n  conflicts: none\n"
     )
-    results = plugins.dispatch_plugins(
-        plugins.PluginContext(root=root, stage="phase", revision=revision, reviewer_output=output)
+    config = load_project_config_at_revision(root, revision)
+    technique = ReviewTechnique().run(
+        config,
+        plugins.PluginContext(root=root, stage="phase", revision=revision, reviewer_output=output),
     )
-    return results[0]
-
-
-def test_target_commit_is_loaded_for_unit_evidence(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    root = tmp_path / "repo"
-    revision, _key_path, runner = _seed_repo(root)
-    changed_runner = ["python", "-c", "raise SystemExit(0)", "{tests}", "--junitxml={report}"]
-    (root / "orchestra.toml").write_text(
-        f'[verify.stages]\nphase = ["unit"]\n\n[verify.unit]\nrunner = {changed_runner!r}\n',
-        encoding="utf-8",
-    )
-    calls: list[tuple[str, ...]] = []
-
-    def run_tests(
-        root_path: Path, test_ids: tuple[str, ...], argv: tuple[str, ...]
-    ) -> dict[str, str]:
-        del root_path, test_ids
-        calls.append(argv)
-        return {"tests/test_widget.py::test_widget": "passed"}
-
-    monkeypatch.setattr(plugins, "run_tests", run_tests)
-    context = plugins.PluginContext(
-        root=root,
+    identity, execution_digest, expected_runner = _execution_identity(root, revision, "review")
+    return plugins.PluginResult(
+        plugin_id="review",
         stage="phase",
         revision=revision,
-        tests=("tests/test_widget.py::test_widget",),
+        result=technique.verdict,
+        runner_digest=expected_runner,
+        output=technique.output,
+        execution_identity=identity,
+        execution_digest=execution_digest,
     )
-
-    results = plugins.dispatch_plugins(context)
-
-    assert results[0].revision == revision
-    assert results[0].runner_digest == runner_digest(runner)
-    assert calls == [runner]
 
 
 def test_runner_digest_uses_canonical_argv(tmp_path: Path) -> None:
@@ -274,7 +258,7 @@ def test_mismatched_runner_digest_is_rejected(tmp_path: Path) -> None:
 
 def test_actual_review_verdict_is_signed_and_verified(tmp_path: Path) -> None:
     root = tmp_path / "repo"
-    revision, key_path, _runner = _seed_repo(root, plugin="review")
+    revision, key_path, _runner = _seed_repo(root)
     result = _review_result(root, revision)
 
     evidence = sign_plugin_result(root, result, key_path=key_path)
@@ -287,72 +271,30 @@ def test_actual_review_verdict_is_signed_and_verified(tmp_path: Path) -> None:
 
 def test_review_evidence_cannot_sign_ready_or_mismatched_verdict(tmp_path: Path) -> None:
     root = tmp_path / "repo"
-    revision, key_path, _runner = _seed_repo(root, plugin="review")
+    revision, key_path, _runner = _seed_repo(root)
     result = _review_result(root, revision)
 
     with pytest.raises(ValueError, match="invalid verdict"):
         sign_plugin_result(root, replace(result, result="ready"), key_path=key_path)
 
 
-def test_verify_plugins_cli_signs_host_reviewer_stdin(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = tmp_path / "repo"
-    _seed_repo(root, plugin="review")
-    key_path = tmp_path / "plugin-evidence-key"
-    monkeypatch.setattr(
-        "sys.stdin",
-        StringIO(
-            "verdict: PASS\nfindings: []\nintegration:\n"
-            "  interfaces: stable\n  assumptions: reviewed\n"
-            "  invariants: preserved\n  conflicts: none\n"
-        ),
-    )
-
-    result = orchestra_main(
-        [
-            "verify",
-            "plugins",
-            "--cwd",
-            str(root),
-            "--stage",
-            "phase",
-            "--review-output",
-            "-",
-            "--key",
-            str(key_path),
-        ]
-    )
-
-    output = json.loads(capsys.readouterr().out)
-    assert result == 0
-    assert output[0]["plugin_id"] == "review"
-    assert output[0]["result"] == "pass"
-    assert output[0]["output"]["verdict"] == "PASS"
-    assert output[0]["signature"]
-
-
-def test_signed_skip_does_not_pass_verification_cli(
+def test_plugin_no_catalog_check_uses_is_rejected_for_signing_and_verifying(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     root = tmp_path / "repo"
     revision, key_path, runner = _seed_repo(root)
-    skipped = sign_plugin_result(
-        root,
-        replace(_plugin_result(root, revision, runner), result="skip"),
-        key_path=key_path,
+    evidence = sign_plugin_result(root, _plugin_result(root, revision, runner), key_path=key_path)
+    (root / "orchestra.toml").write_text(
+        f"[verify.unit]\nrunner = {list(runner)!r}\n", encoding="utf-8"
     )
-    monkeypatch.setattr(
-        verify_plugins,
-        "dispatch_signed_plugins",
-        lambda _context, key_path: (skipped,),
+    _git(root, "commit", "-qam", "drop checks")
+    unused = _git(root, "rev-parse", "HEAD")
+
+    assert verify_plugin_evidence(
+        root, replace(evidence, commit=unused), expected_revision=unused
+    ) == (
+        False,
+        "no catalog check uses the plugin",
     )
-
-    result = verify_plugins.main(["--cwd", str(root), "--stage", "phase", "--key", str(key_path)])
-
-    output = json.loads(capsys.readouterr().out)
-    assert result == 1
-    assert output[0]["result"] == "skip"
-    assert output[0]["signature"]
+    with pytest.raises(ValueError, match="no catalog check uses the plugin"):
+        sign_plugin_result(root, _plugin_result(root, unused, runner), key_path=key_path)

@@ -16,6 +16,7 @@ from orchestra.canon.extensions import (
 from orchestra.canon.project_config import (
     CONFIG_PATH,
     PluginName,
+    ProjectConfig,
     ProjectConfigError,
     StageName,
     load_project_config_at_revision,
@@ -24,7 +25,7 @@ from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools.git import Git
 from orchestra.tuner.evidence.signing.sign import sign
 from orchestra.tuner.evidence.signing.sign import verify as verify_signature
-from orchestra.tuner.plugins.api import PluginContext, PluginResult, dispatch_plugins
+from orchestra.tuner.plugins.api import PluginResult
 from orchestra.tuner.plugins.manifest import (
     ManifestError,
     load_allowlist,
@@ -54,16 +55,8 @@ class PluginEvidence:
     execution_identity: JsonObject
 
 
-def dispatch_signed_plugins(
-    context: PluginContext,
-    *,
-    key_path: Path | str,
-) -> tuple[PluginEvidence, ...]:
-    """Run configured plugins at the target commit and sign each result."""
-    return tuple(
-        sign_plugin_result(context.root, result, key_path=key_path)
-        for result in dispatch_plugins(context)
-    )
+def plugin_in_catalog(config: ProjectConfig, plugin_id: str) -> bool:
+    return any(check.plugin == plugin_id for check in config.checks.values())
 
 
 def sign_plugin_result(
@@ -75,8 +68,8 @@ def sign_plugin_result(
     """Bind one built-in result to its committed config and sign it."""
     commit = resolve_commit(root, result.revision)
     config = load_project_config_at_revision(root, commit)
-    if result.plugin_id not in config.stages.get(result.stage, ()):
-        raise ValueError("plugin is not configured for the target stage")
+    if not plugin_in_catalog(config, result.plugin_id):
+        raise ValueError("no catalog check uses the plugin")
     identity, execution_digest, expected_runner = _execution_identity(
         root, commit, result.plugin_id
     )
@@ -125,8 +118,8 @@ def verify_plugin_evidence(
         if evidence.commit != commit:
             return False, "commit mismatch"
         config = load_project_config_at_revision(root, commit)
-        if evidence.plugin_id not in config.stages.get(evidence.stage, ()):
-            return False, "plugin is not configured for the target stage"
+        if not plugin_in_catalog(config, evidence.plugin_id):
+            return False, "no catalog check uses the plugin"
         if evidence.config_digest != _config_digest(root, commit):
             return False, "config digest mismatch"
         identity, _execution_digest, expected_runner = _execution_identity(

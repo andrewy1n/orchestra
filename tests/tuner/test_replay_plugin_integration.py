@@ -88,7 +88,6 @@ def _git(root: Path, *args: str) -> str:
 
 def _write_revision(root: Path, behavior: str) -> None:
     (root / "orchestra.toml").write_text(
-        '[verify.stages]\nphase = ["unit"]\n'
         f"[verify.unit]\nrunner = {json.dumps(DEFAULT_RUNNER)}\n"
         '[verify.replay]\ntechnique = "external-replay"\n',
         encoding="utf-8",

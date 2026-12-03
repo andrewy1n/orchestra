@@ -47,7 +47,7 @@ DOCUMENTED_COMMANDS = (
     "sessions",
     "review-brief",
     "land",
-    "suite",
+    "levels",
     "store",
 )
 SEPARATOR = re.compile(r":?-{3,}:?")

@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+import json
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+from types import FrameType
+
+from orchestra.canon.types import JsonObject
+from orchestra.conductor.verification.levels.runner import CheckOutcome, LevelTiming, run_trigger
+
+
+class _Cancelled(BaseException):
+    pass
+
+
+def outcome_to_json(outcome: CheckOutcome) -> JsonObject:
+    return {
+        "check_id": outcome.check_id,
+        "status": outcome.status,
+        "gate": outcome.gate,
+        "levels": list(outcome.levels),
+        "exit_code": outcome.exit_code,
+        "duration_s": outcome.duration_s,
+        "timed_out": outcome.timed_out,
+    }
+
+
+def timing_to_json(timing: LevelTiming) -> JsonObject:
+    return {
+        "name": timing.name,
+        "duration_s": timing.duration_s,
+        "budget_s": timing.budget_s,
+        "over_budget": timing.over_budget,
+    }
+
+
+def write_json(path: Path, value: JsonObject) -> None:
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    temporary.write_text(json.dumps(value, sort_keys=True), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _raise_cancelled(signum: int, frame: FrameType | None) -> None:
+    raise _Cancelled
+
+
+def run(run_dir: Path, lifecycle_fd: int) -> int:
+    request = json.loads((run_dir / "request.json").read_text(encoding="utf-8"))
+    outcomes: list[CheckOutcome] = []
+    timings: list[LevelTiming] = []
+    reason = "crashed"
+    started = time.monotonic()
+    signal.signal(signal.SIGTERM, _raise_cancelled)
+    try:
+        write_json(run_dir / "ready.json", {"worker_pid": os.getpid()})
+        finished = run_trigger(
+            Path(request["root"]),
+            request["trigger"],
+            request["revision"],
+            on_outcome=outcomes.append,
+        )
+        timings = list(finished.levels)
+        reason = "completed"
+    except _Cancelled:
+        reason = "cancelled"
+    except Exception as error:
+        with (run_dir / "worker.log").open("a", encoding="utf-8") as log:
+            log.write(f"{type(error).__name__}: {error}\n")
+    finally:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        write_json(
+            run_dir / "result.json",
+            {
+                "run_id": request["run_id"],
+                "reason": reason,
+                "duration_s": time.monotonic() - started,
+                "results": [outcome_to_json(o) for o in outcomes],
+                "levels": [timing_to_json(t) for t in timings],
+            },
+        )
+        os.close(lifecycle_fd)
+    return 0
+
+
+def main() -> int:
+    if len(sys.argv) != 3:
+        return 2
+    return run(Path(sys.argv[1]), int(sys.argv[2]))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

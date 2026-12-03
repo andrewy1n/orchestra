@@ -26,6 +26,7 @@ jobs:
       - run: uv run python -m installer.agents --check
       - run: uv run python scripts/check_orchestra_plugin_names.py
       - run: uv run python scripts/check_canon_schema_snapshots.py
+      - run: uv run orchestra levels parity
       - name: Check Python type and lint policy
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}

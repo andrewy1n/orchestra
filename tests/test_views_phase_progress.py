@@ -64,7 +64,7 @@ def _verified_facts(
         tasks=(TaskFact("t1", "done", ExecutionVerdict("pass", "pass")),),
         acceptances=(AcceptanceHold("a1", True, True),),
         integration="not-required",
-        verify=VerifyFacts("", True, (), True),
+        verify=VerifyFacts(True, (), True),
         landing=landing,
         branch=branch,
         gates=(),

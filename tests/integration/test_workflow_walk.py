@@ -300,11 +300,6 @@ def _tasks(walk: Walk) -> None:
     walk.command("canon", "apply", batch)
     walk.command("canon", "validate")
     walk.command("orchestra", "analyze", PHASE, "--stage", "plan")
-    phase = walk.record("score:phase", PHASE)
-    walk.command(
-        "orchestra", "workflow", "review", PHASE, "tasks", "--artifact", str(phase["id"]),
-        "--authority", "task-plan-policy", "--basis", "Effort autonomy permits task planning.",
-    )  # fmt: skip
 
 
 def _git(walk: Walk, *args: str) -> str:
@@ -370,23 +365,12 @@ def _verify(walk: Walk) -> None:
     head = _git(walk, "-C", str(phase_tree), "rev-parse", "HEAD").strip()
     base = _git(walk, "rev-parse", "main").strip()
     walk.command("orchestra", "analyze", PHASE, "--stage", "close")
-    walk.command("orchestra", "suite", "policy")
     started = walk.command(
-        "orchestra", "suite", "start", "--phase", PHASE, "--cwd", str(phase_tree)
+        "orchestra", "levels", "start", "--trigger", "phase-verify", "--cwd", str(phase_tree)
     )
     run_id = json.loads(started)["run_id"]
     walk.run_unchecked(
-        "orchestra", "suite", "poll", "--phase", PHASE, "--cwd", str(phase_tree),
-        "--run-id", run_id,
-    )  # fmt: skip
-    walk.run_unchecked(
-        "orchestra", "suite", "collect", "--phase", PHASE, "--cwd", str(phase_tree),
-        "--run-id", run_id,
-    )  # fmt: skip
-    walk.command(
-        "orchestra", "suite", "record", "--phase", PHASE, "--effort", EFFORT,
-        "--cwd", str(phase_tree), "--run-id", run_id,
-        "--store", str(walk.world.store),
+        "orchestra", "levels", "poll", "--cwd", str(phase_tree), "--run-id", run_id,
     )  # fmt: skip
     walk.command(
         "orchestra", "review-brief", "--phase", PHASE, "--base", "main", "--phase-head", head,

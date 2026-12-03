@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -9,11 +8,11 @@ from typing import Protocol, runtime_checkable
 
 from orchestra.canon.errors import StoreError
 from orchestra.canon.extensions import PluginCatalogError, resolve_plugin, validate_plugin_config
+from orchestra.canon.project import Project
 from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.canon.types import JsonObject
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing import gate
-from orchestra.conductor.landing.ci_checks import CheckListError, load_checks, run_checks
 from orchestra.conductor.landing.github_pr import (
     DirtyTreeError,
     GitHubClient,
@@ -21,6 +20,7 @@ from orchestra.conductor.landing.github_pr import (
     open_pull_request,
     require_clean_tree,
 )
+from orchestra.conductor.landing.land_levels import run_land_levels
 from orchestra.conductor.landing.landing import (
     LANDING,
     describe_phase,
@@ -93,16 +93,6 @@ class GitHubPRAdapter:
             return LandingResult(
                 "fail", 0, "", "", (LandingCheck("clean work tree", "completed", "failure"),), ()
             )
-        failed = _run_land_checks(request.root)
-        if failed:
-            return LandingResult(
-                "fail",
-                0,
-                "",
-                "",
-                tuple(LandingCheck(name, "completed", "failure") for name in failed),
-                (),
-            )
         result = open_pull_request(
             request.root,
             request.proof_packet,
@@ -124,18 +114,6 @@ class GitHubPRAdapter:
             ),
             statuses=result.statuses,
         )
-
-
-def _run_land_checks(root: Path) -> list[str]:
-    configured = load_project_config(root).land_checks
-    if not configured:
-        return []
-    try:
-        checks = load_checks(root / configured)
-    except CheckListError as error:
-        raise GitHubPRError(str(error)) from error
-    with contextlib.redirect_stdout(sys.stderr):
-        return run_checks(root, checks)
 
 
 def dispatch_land(
@@ -251,6 +229,17 @@ def land_phase(
     body = packet.record.get("body")
     if not isinstance(body, str):
         raise ValueError("phase proof packet has no body")
+    failed = run_land_levels(project, work, phase, head, packet.effort or "")
+    if failed:
+        result = LandingResult(
+            "fail",
+            0,
+            "",
+            "",
+            tuple(LandingCheck(name, "completed", "failure") for name in failed),
+            (),
+        )
+        return _record_landing(project, phase, packet.effort, result)
     result = dispatch_land(
         work,
         body,
@@ -262,6 +251,12 @@ def land_phase(
         description=describe_phase(current.record),
         client=client,
     )
+    return _record_landing(project, phase, packet.effort, result)
+
+
+def _record_landing(
+    project: Project, phase: str, effort: str | None, result: LandingResult
+) -> LandingResult:
     if result.result != "skipped":
         project.create(
             record_type=LANDING,
@@ -272,7 +267,7 @@ def land_phase(
                 result.url,
                 result.head_sha,
                 result.result,
-                packet.effort,
+                effort,
             ),
         )
     return result

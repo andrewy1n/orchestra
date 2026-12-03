@@ -42,7 +42,6 @@ def _manifest(evidence_kind: str | None) -> dict:
 
 def _write(root: Path, *, app: bytes, manifest: dict) -> None:
     (root / "orchestra.toml").write_text(
-        '[verify.stages]\nphase = ["unit"]\n\n'
         '[verify.unit]\nrunner = ["python3", "-m", "pytest", "-o", "junit_family=xunit1", "{tests}", "--junitxml={report}"]\n'
     )
     tuner = root / ".tuner"
@@ -72,16 +71,12 @@ def _repo(root: Path, evidence_kind: str | None, runner: list[str] | None = None
     manifest = _manifest(evidence_kind)
     _write(root, app=APP_RED, manifest=manifest)
     if runner is not None:
-        (root / "orchestra.toml").write_text(
-            f'[verify.stages]\nphase = ["unit"]\n\n[verify.unit]\nrunner = {json.dumps(runner)}\n'
-        )
+        (root / "orchestra.toml").write_text(f"[verify.unit]\nrunner = {json.dumps(runner)}\n")
     _commit(root, "red")
     _git(root, "checkout", "-qb", "phase/widget")
     _write(root, app=APP_GREEN, manifest=manifest)
     if runner is not None:
-        (root / "orchestra.toml").write_text(
-            f'[verify.stages]\nphase = ["unit"]\n\n[verify.unit]\nrunner = {json.dumps(runner)}\n'
-        )
+        (root / "orchestra.toml").write_text(f"[verify.unit]\nrunner = {json.dumps(runner)}\n")
     return _commit(root, "green")
 
 

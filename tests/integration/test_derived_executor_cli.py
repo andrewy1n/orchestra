@@ -34,7 +34,6 @@ def _repo(tmp_path: Path, *, budget: int = 15) -> tuple[Project, Path]:
     _git(tmp_path, "config", "user.name", "test")
     (tmp_path / "base.txt").write_text("base\n", encoding="utf-8")
     (tmp_path / "orchestra.toml").write_text(
-        '[verify.stages]\ntask = ["unit"]\nphase = ["unit", "review"]\n\n'
         ' [verify.unit]\nrunner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]\n'
         f"\n[execute]\nsmall_wave_budget_minutes = {budget}\n",
         encoding="utf-8",

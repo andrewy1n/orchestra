@@ -40,49 +40,13 @@ orchestra analyze {phase} --stage plan
 When the phase comes from a promoted idea that has a `kind`, use that kind as
 the default work-item `kind`. The effort `kind` is not changed.
 
-For `next: plan`, add only tasks that cover the missing requirements. Review
-the delta through the plan review gate.
+For `next: plan`, add only tasks that cover the missing requirements and
+analyze the revised plan.
 
 No Landing → not ready for plan review. Incidental has no Landing.
-Open the plan review gate (skip incidental). Do not open until task recipes,
-wave executor choices, phase run facts, proof, Landing, and frozen oracle
-fields pass review. Executor choices derive from wave shape and project
-settings; written `executor` values are optional overrides. If the effort
-has no `autonomy`, run
-`orchestra effort autonomy {effort} auto-plan` first. Skip this gate at
-`auto-plan` and `auto-phases`. Only an explicit `gated` opens it.
-
 The phase body records its `## Proof` kind as `demo`, `commands`, `claims`,
 `audit-triage`, or `mixed`. A light phase may use one acceptance with a
 `requirements` array when one check proves each listed requirement.
 
-```bash
-canon create --type score:continuity-question \
-  --subject "{effort}" \
-  --payload '{"owner":"user","blocking":true,"scope":"plan-review:{phase}"}' \
-  --body "Review the phase plan. Approve, change, or send it back to spec."
-```
-
-After approval, answer the plan-review question and record the task review:
-
-```bash
-orchestra workflow review {phase} tasks \
-  --artifact <phase-record-id> \
-  --authority user-approval \
-  --basis "<user's approval>"
-```
-
-For `auto-plan` or `auto-phases`, record the policy review instead:
-
-```bash
-orchestra workflow review {phase} tasks \
-  --artifact <phase-record-id> \
-  --authority task-plan-policy \
-  --basis "Effort autonomy permits task planning."
-```
-
-Start execution only after the task review is current and the blocking
-question is clear.
-
 Landing names branch, worktree, base and repo only. `orchestra.toml` `[land]`
-and `[suite]` configure them.
+configures the adapter.

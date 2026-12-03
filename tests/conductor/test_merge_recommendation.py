@@ -22,6 +22,17 @@ from orchestra.tools import Git, ToolError
 URL = "https://github.com/owner/repo/pull/7"
 RUN = f"{URL.split('/pull')[0]}/actions/runs/42"
 REQUIRED = RequiredCheck("test", "42")
+CATALOG = """
+[checks.review]
+kind = "review"
+plugin = "review"
+gate = "block"
+
+[levels.phase]
+trigger = "phase-verify"
+budget = 60
+checks = ["review"]
+"""
 
 
 @pytest.fixture
@@ -31,7 +42,7 @@ def project(tmp_path: Path) -> Project:
     root = project.project_root
     config = root / "orchestra.toml"
     with config.open("a", encoding="utf-8") as file:
-        file.write('\n[merge_evidence]\nadapter = "github-actions"\n')
+        file.write(CATALOG + '\n[merge_evidence]\nadapter = "github-actions"\n')
     git = Git(root)
     git.run("add", "orchestra.toml")
     git.run("commit", "-qm", "Configure CI evidence")
@@ -178,7 +189,7 @@ def test_phase_review_failure_blocks_ready_with_passing_ci(
     _invoke(project, 1)
     output = json.loads(capsys.readouterr().out)
     assert output["recommendation"] == "blocked"
-    assert any("review-at-head" in reason for reason in output["blockers"])
+    assert any("check-at-head:review" in reason for reason in output["blockers"])
 
 
 def test_missing_required_result_leaves_mixed_evidence_unresolved(

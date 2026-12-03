@@ -24,7 +24,6 @@ from orchestra.conductor.verification.requirements import (
     RequirementStatus,
     requirement_status,
 )
-from orchestra.conductor.verification.suite.suite_label import suite_labels
 from orchestra.score.facts.elapsed import TimedTask, phase_elapsed
 from orchestra.score.facts.work_item_facts import (
     decision_choice,
@@ -47,6 +46,7 @@ from orchestra.score.planning.scope import (
 )
 from orchestra.tuner.evidence.record_facts import check_run_facts
 from orchestra.views.read.records import INACTIVE_STATES, live_records, newest_record, recorded_at
+from orchestra.views.read.suite_label import suite_labels
 from orchestra.views.read.task import CheckRun, check_from, task_rows
 
 LIVE_PHASE_STATES = ("planned", "in_progress", "done")

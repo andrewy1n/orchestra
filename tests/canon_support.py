@@ -9,11 +9,6 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 PROJECT_CONFIG = (
-    "[verify.stages]\n"
-    'task = ["unit"]\n'
-    'phase = ["unit", "review"]\n'
-    'milestone = ["unit", "review"]\n'
-    "\n"
     "[verify.unit]\n"
     'runner = ["python3", "-m", "pytest", "-o", "junit_family=xunit1", "{tests}", "--junitxml={report}"]\n'
 )

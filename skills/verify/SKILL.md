@@ -35,8 +35,9 @@ When no same-focus work-item remains planned or in progress:
 
 1. Run `orchestra analyze <phase> --stage close`. Resolve error findings
    before review.
-2. Read `orchestra suite policy` and run the required suite under its
-   configured policy.
+2. Run the checks that `[levels]` binds to `phase-verify` with
+   `orchestra levels start --trigger phase-verify`. Poll and collect the run
+   at the phase head.
 3. Run the phase reviewer once at the current head. Record its review
    check-run and actionable findings. Create fix tasks for code findings;
    do not let the reviewer edit files or write records.
@@ -51,7 +52,7 @@ When no same-focus work-item remains planned or in progress:
    phase only at `auto-phases`; ask first for `gated` or `auto-plan`.
 
 Report what the evidence proves and the next required step. Keep evidence,
-assessment, review, suite, and human approval distinct.
+assessment, review, phase checks, and human approval distinct.
 
 ## Do not
 

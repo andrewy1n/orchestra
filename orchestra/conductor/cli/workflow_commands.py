@@ -31,7 +31,7 @@ from orchestra.conductor.verification.evidence.acceptance_amendment import (
     amend_acceptance,
 )
 from orchestra.score.lookups import current_phase, dependencies
-from orchestra.score.workflow.workflow_reviews import Authority, Step
+from orchestra.score.workflow.workflow_reviews import REVIEW_AUTHORITIES, Authority, Step
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 
 
@@ -117,7 +117,7 @@ def _configure_review(review: argparse.ArgumentParser) -> None:
     review.add_argument(
         "--authority",
         required=True,
-        choices=("user-approval", "explicit-delegation", "task-plan-policy"),
+        choices=REVIEW_AUTHORITIES,
     )
     review.add_argument("--basis", required=True, help="Approval or review basis")
     _add_read_options(review)

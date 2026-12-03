@@ -43,10 +43,8 @@ These are named commands, not files inside a checkout:
 - `orchestra analyze {phase}` checks a phase's specification,
   work-items, and acceptances for consistency. It writes no files.
 - `orchestra review-brief` builds the phase-end reviewer brief.
-  `orchestra suite policy`, `orchestra suite start`,
-  `orchestra suite poll`, `orchestra suite collect`,
-  `orchestra suite cancel`, and `orchestra suite record` run the configured phase suite and write
-  its check-run.
+  `orchestra levels run`, `start`, `poll`, `collect`, `cancel`, and `record`
+  run the checks that `[levels]` binds to a trigger and write their check-runs.
 - `orchestra store path` prints the resolved store;
   `orchestra store run -- <args>` runs `canon` against it.
 - `orchestra verify` judges a claim in `.tuner/manifest.json`.
@@ -100,18 +98,23 @@ canon schemas sync
 
 ## Project policy
 
-The root `orchestra.toml` is required for project policy. Its `[suite]`
-section controls the phase suite:
+The root `orchestra.toml` is required for project policy. Its `[checks]`
+section declares each check. Its `[levels]` section groups checks under a
+trigger, a budget, and a gate:
 
 ```toml
-[suite]
-mode = "none"
-command = ""
-gate = "required"
+[checks.test]
+kind = "dynamic"
+command = "pytest -q"
+
+[levels.phase]
+trigger = "phase-verify"
+budget = 3600
+checks = ["test"]
 ```
 
-Read it with `orchestra suite policy`. Do not waive it. A human changes
-`[suite]` in `orchestra.toml`. Keep `.canon/config.json` for store format,
+Do not waive a check. A human changes `[checks]` and `[levels]` in
+`orchestra.toml`. Keep `.canon/config.json` for store format,
 schema versions, backend, and related store mechanics.
 
 ## Store records and commits

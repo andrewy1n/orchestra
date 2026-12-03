@@ -41,7 +41,7 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
   Run `uv run lint-imports --no-cache` when an import crosses packages.
 - After an automated fix, bulk replace, or rename, review `git diff --stat` and
   removed lines. Search the affected code and entry points for retired names and run affected tests.
-- See [Testing](README.md#testing) for the phase suite and brief and reviewer checks.
+- See [Testing](README.md#testing) for the phase checks and brief and reviewer checks.
   See [frontend instructions](dashboard/frontend/AGENTS.md) for dashboard UI work.
 - See [Cursor Cloud setup](dashboard/frontend/README.md#cursor-cloud) for cloud development.
 

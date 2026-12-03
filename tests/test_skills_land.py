@@ -50,15 +50,14 @@ def test_landing_section_has_no_merge_or_suite_command() -> None:
         assert "`merge: <command>`" not in flat
         assert "`suite: <command>`" not in flat
         assert "replaces `phase_gate.suite.command`" not in flat
-        assert "suite policy --phase" not in flat
         for phrase in HAND_INTEGRATION:
             assert phrase not in flat
     plan = _flat(texts[0])
     assert "Landing names branch, worktree, base and repo only" in plan
-    assert "`[land]` and `[suite]` configure them" in plan
+    assert "`[land]` configures the adapter" in plan
     shared = _flat(texts[3])
     assert "names branch, worktree, base and repo only" in shared
-    assert "`orchestra.toml` `[land]` and `[suite]` configure the adapter" in shared
+    assert "`orchestra.toml` `[land]` configures the adapter" in shared
 
 
 def test_execute_phase_uses_wave_end_to_merge_task_branches() -> None:
@@ -72,6 +71,6 @@ def test_phase_gate_terms_name_needs_human_and_orchestra_gate() -> None:
     assert "Run `orchestra gate <phase-slug>`" in gate_section
     assert "Exit 0 means the gate holds" in gate_section
     assert "Exit 1 lists each missing term" in gate_section
-    assert "When `suite.gate` in `orchestra.toml` is `required`" in gate_section
+    assert "Every check with a block gate in a level bound to `phase-verify`" in gate_section
     assert "No active `tuner:finding` for the effort has `needs` `human`" in gate_section
     assert "Fallback for reading the records by hand" in gate_section
