@@ -55,7 +55,7 @@
         {:else if overlay.detailPayload && view}
           {#if view.chips.length}
             <div class="chips" data-detail-chips>
-              {#each view.chips as chip (chip.label)}
+              {#each view.chips as chip, index (index)}
                 {#if chip.href}
                   <a href={chip.href} data-chip-link><Badge variant={chipVariant(chip.tone)}>{chip.label}</Badge></a>
                 {:else}
