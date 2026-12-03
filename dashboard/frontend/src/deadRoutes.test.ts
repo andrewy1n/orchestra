@@ -67,6 +67,10 @@ const backlogPayload = {
 		text: "Park the idea",
 		status: "open",
 		source: "",
+		kind: "deliver",
+		labels: [],
+		area: "",
+		state: "open",
 	},
 };
 

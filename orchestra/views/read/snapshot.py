@@ -15,6 +15,7 @@ from orchestra.composer.records import (
     IDEA,
     PLACEMENT,
     current_placements,
+    home_area,
     idea_state,
     open_ideas,
 )
@@ -136,16 +137,16 @@ class BacklogItem:
     subject: str
     effort: str
     text: str
+    kind: str
+    labels: tuple[str, ...]
+    area: str
+    state: str
     status: str = "open"
     source: str = ""
     phase: str = ""
     body: str = ""
     record_type: str = IDEA
     updated_at: datetime | None = None
-    kind: str = ""
-    labels: tuple[str, ...] = ()
-    area: str = ""
-    state: str = "open"
 
 
 @dataclass(frozen=True)
@@ -226,7 +227,7 @@ def _list_all(
         return dict(zip(record_types, pool.map(load, record_types), strict=False))
 
 
-def _backlog_items(records: list[Record], area: str = "") -> list[BacklogItem]:
+def _backlog_items(records: list[Record], placements: Mapping[str, str]) -> list[BacklogItem]:
     return [
         BacklogItem(
             id=idea.record["id"],
@@ -241,7 +242,7 @@ def _backlog_items(records: list[Record], area: str = "") -> list[BacklogItem]:
             updated_at=recorded_at(idea.record),
             kind=idea.kind,
             labels=idea.labels,
-            area=area,
+            area=home_area(idea, placements),
             state=idea_state(idea, None),
         )
         for idea in open_ideas(records)
@@ -665,7 +666,7 @@ def _load_snapshot(
                 position=positions.get(effort, ""),
                 kind=kind,
                 journal_open=journal_open,
-                backlog=_backlog_items(backlog_by_effort.get(effort, []), areas.get(effort, "")),
+                backlog=_backlog_items(backlog_by_effort.get(effort, []), areas),
                 area=areas.get(effort, ""),
                 status=status_by_effort[effort],
             )
@@ -804,7 +805,7 @@ def load_work_snapshot(
                     settings=settings,
                 ),
                 needs_you=_needs_you(every_record, effort, tasks, {}),
-                backlog=_backlog_items(grouped[IDEA].get(effort, []), areas.get(effort, "")),
+                backlog=_backlog_items(grouped[IDEA].get(effort, []), areas),
             )
         )
     return Snapshot(efforts, token, now)

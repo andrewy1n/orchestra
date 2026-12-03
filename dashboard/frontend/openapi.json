@@ -974,7 +974,6 @@
       "HubItem": {
         "properties": {
           "area": {
-            "default": "",
             "title": "Area",
             "type": "string"
           },
@@ -987,7 +986,6 @@
             "type": "string"
           },
           "idea_kind": {
-            "default": "",
             "title": "Idea Kind",
             "type": "string"
           },
@@ -996,7 +994,6 @@
             "type": "string"
           },
           "labels": {
-            "default": [],
             "items": {
               "type": "string"
             },
@@ -1054,7 +1051,10 @@
           "running",
           "updated_at",
           "href",
-          "step"
+          "step",
+          "idea_kind",
+          "labels",
+          "area"
         ],
         "title": "HubItem",
         "type": "object"

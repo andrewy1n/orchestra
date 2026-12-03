@@ -373,7 +373,7 @@ function backlogDetail(payload: unknown): DetailViewModel {
 	const kind = str(item.kind);
 	const area = str(item.area);
 	const state = str(item.state);
-	const labels = Array.isArray(item.labels) ? item.labels.map(str) : [];
+	const labels = (item.labels as unknown[]).map(str);
 	const chips: DetailChip[] = [
 		...(status ? [{ label: status }] : []),
 		...(kind ? [{ label: `kind: ${kind}` }] : []),

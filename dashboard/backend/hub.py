@@ -25,11 +25,11 @@ class HubItem:
     running: bool
     updated_at: datetime | None
     href: str
+    idea_kind: str
+    labels: tuple[str, ...]
+    area: str
     step: str = ""
     progress: Progress | None = None
-    idea_kind: str = ""
-    labels: tuple[str, ...] = ()
-    area: str = ""
 
 
 @dataclass
@@ -81,6 +81,9 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
                     running=running,
                     updated_at=phase.updated_at,
                     href=f"#/phase/{effort.effort}/{phase.subject}",
+                    idea_kind="",
+                    labels=(),
+                    area="",
                     step=progress.current,
                     progress=progress,
                 )
@@ -98,6 +101,9 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
                     running=False,
                     updated_at=need.updated_at,
                     href=f"#/needs/{effort.effort}/{need.id}",
+                    idea_kind="",
+                    labels=(),
+                    area="",
                 )
             )
         for idea in effort.backlog:

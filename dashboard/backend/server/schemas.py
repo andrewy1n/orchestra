@@ -264,10 +264,10 @@ class HubItem(Model):
     updated_at: Timestamp | None
     href: str
     step: str
+    idea_kind: str
+    labels: list[str]
+    area: str
     progress: Progress | None = None
-    idea_kind: str = ""
-    labels: list[str] = []
-    area: str = ""
 
 
 class HubResponse(Model):

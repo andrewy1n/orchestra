@@ -93,6 +93,10 @@ def _idea(item_id: str, *, status: str = "open", age: timedelta = timedelta(days
         subject=item_id,
         effort="alpha",
         text=f"Idea {item_id}",
+        kind="deliver",
+        labels=(),
+        area="",
+        state="open",
         status=status,
         updated_at=NOW - age,
     )

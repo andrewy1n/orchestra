@@ -577,26 +577,17 @@ export interface components {
         };
         /** HubItem */
         HubItem: {
-            /**
-             * Area
-             * @default
-             */
+            /** Area */
             area: string;
             /** Effort */
             effort: string;
             /** Href */
             href: string;
-            /**
-             * Idea Kind
-             * @default
-             */
+            /** Idea Kind */
             idea_kind: string;
             /** Kind */
             kind: string;
-            /**
-             * Labels
-             * @default []
-             */
+            /** Labels */
             labels: string[];
             progress?: components["schemas"]["Progress"] | null;
             /** Reason */
