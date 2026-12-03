@@ -123,6 +123,15 @@ def test_guard_first_hook_passes_clean_commit_through_levels(
     assert (repo / "ran-commit-level").exists()
 
 
+def test_guard_first_hook_skips_levels_without_a_commit_level(
+    repo: Path, env: dict[str, str]
+) -> None:
+    (repo / "orchestra.toml").unlink()
+    accepted = _commit(repo, env, "a.txt")
+    assert accepted.returncode == 0, accepted.stderr
+    assert not (repo / "ran-commit-level").exists()
+
+
 def test_approved_still_runs_levels_when_guard_file_is_staged(
     repo: Path, env: dict[str, str]
 ) -> None:
