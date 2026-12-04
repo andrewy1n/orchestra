@@ -34,6 +34,11 @@ class ApproveGate:
     check_runs: tuple[JsonObject, ...] = ()
     blocking: tuple[str, ...] = ()
     advisory: tuple[str, ...] = ()
+    overdue: tuple[str, ...] = ()
+
+    @property
+    def warnings(self) -> tuple[str, ...]:
+        return (*(f"advisory check {failure}" for failure in self.advisory), *self.overdue)
 
 
 def _committed_config(root: Path) -> ProjectConfig | None:
@@ -87,6 +92,11 @@ def run_approve_gate(
         check_runs=_check_runs(config, run.outcomes, phase, effort, trigger, revision),
         blocking=tuple(_describe(o) for o in failed if o.gate == "block"),
         advisory=tuple(_describe(o) for o in failed if o.gate != "block"),
+        overdue=tuple(
+            f"level {level.name} ran longer than its {level.budget_s}s budget"
+            for level in run.levels
+            if level.over_budget
+        ),
     )
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -314,3 +315,33 @@ def test_other_triggers_leave_a_plugin_check_awaiting_input(
 
     assert [outcome.status for outcome in run.outcomes] == ["awaiting-input"]
     assert calls == []
+
+
+def test_record_check_that_exceeds_its_timeout_reports_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    records = _seed(tmp_path)
+    text = _config_text("plan-approve").replace(
+        'plugin = "analyze"\n', 'plugin = "analyze"\ntimeout = 1\n'
+    )
+    (tmp_path / "orchestra.toml").write_text(text, encoding="utf-8")
+    release = threading.Event()
+    original = AnalyzeTechnique.run
+
+    def stuck(
+        self: AnalyzeTechnique, config: ProjectConfig, context: PluginContext
+    ) -> TechniqueResult:
+        release.wait(10)
+        return original(self, config, context)
+
+    monkeypatch.setattr(AnalyzeTechnique, "run", stuck)
+
+    try:
+        run = _run(tmp_path, "plan-approve", PHASE, records)
+    finally:
+        release.set()
+
+    [outcome] = run.outcomes
+    assert (outcome.status, outcome.timed_out) == ("timeout", True)
+    assert outcome.duration_s < 5
+    assert run.blocked

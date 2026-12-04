@@ -524,3 +524,19 @@ def test_spec_review_analysis_errors_run_no_checks(tmp_path: Path) -> None:
 
     assert _ran(tmp_path) == []
     assert _check_runs(project) == {}
+
+
+@every_stage
+def test_approve_review_reports_a_level_that_runs_longer_than_its_budget(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], stage: Stage
+) -> None:
+    project = _ready(tmp_path, stage)
+    text = _config_text({"gate": (stage.trigger, (Check("slow", command="sleep 1.2"),))})
+    _write(tmp_path, text.replace("budget = 60", "budget = 1"))
+    capsys.readouterr()
+
+    _review(project, stage.step)
+
+    assert "warning: level gate ran longer than its 1s budget" in capsys.readouterr().err
+    assert _results(project) == {"slow": "pass"}
+    assert _reviewed(project, stage.step)

@@ -29,8 +29,8 @@ def gated_task_plan_review(
     if gate.blocking:
         project.apply_at_snapshot(gate.check_runs, token)
         raise WorkflowReviewError(f"blocking checks refuse the review: {', '.join(gate.blocking)}")
-    for failure in gate.advisory:
-        print(f"warning: advisory check {failure}", file=sys.stderr)
+    for warning in gate.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
     return (*gate.check_runs, review)
 
 

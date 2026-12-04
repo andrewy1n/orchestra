@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -247,6 +248,27 @@ def _run_record_check(
     return validate_technique_result(plugin, plugin.run(config, context))
 
 
+def _bounded(selected: SelectedCheck, call: Callable[[], CheckOutcome]) -> CheckOutcome:
+    finished: list[CheckOutcome] = []
+    worker = threading.Thread(target=lambda: finished.append(call()), daemon=True)
+    started = time.monotonic()
+    worker.start()
+    worker.join(selected.check.timeout)
+    if finished:
+        return finished[0]
+    expired = worker.is_alive()
+    return CheckOutcome(
+        check_id=selected.check.id,
+        status=TIMEOUT if expired else FAIL,
+        gate=selected.gate,
+        levels=selected.levels,
+        exit_code=TIMEOUT_EXIT_CODE if expired else None,
+        duration_s=time.monotonic() - started,
+        timed_out=expired,
+        reason="" if expired else "record check stopped without a result",
+    )
+
+
 def _collect(outcome: CheckOutcome, sink: Callable[[CheckOutcome], None] | None) -> CheckOutcome:
     if sink is not None:
         sink(outcome)
@@ -312,10 +334,14 @@ def run_trigger(
             records=records,
         )
     )
-    outcomes = tuple(
-        _collect(run_check(root, s, env, run, source, reuse, revision, record_check), on_outcome)
-        for s in select_checks(config, trigger)
-    )
+
+    def settle(selected: SelectedCheck) -> CheckOutcome:
+        call = partial(run_check, root, selected, env, run, source, reuse, revision, record_check)
+        if record_check is None or selected.check.plugin is None:
+            return call()
+        return _bounded(selected, call)
+
+    outcomes = tuple(_collect(settle(s), on_outcome) for s in select_checks(config, trigger))
     timings: list[LevelTiming] = []
     for level in config.levels.values():
         if level.trigger != trigger:
