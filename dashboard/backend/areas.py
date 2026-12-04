@@ -9,6 +9,7 @@ from orchestra.composer.records import (
     AREA,
     IDEA,
     PLACEMENT,
+    Area,
     current_placements,
     home_area,
     idea_state,
@@ -46,12 +47,19 @@ class AreaView:
     ideas: list[AreaIdea] = field(default_factory=list)
 
 
+def active_areas(target: Project) -> list[Area]:
+    return sorted(
+        (
+            read_area(record)
+            for record in live_records(list_records(target, AREA))
+            if not is_retired_area(record)
+        ),
+        key=lambda area: area.subject,
+    )
+
+
 def load_areas(target: Project) -> list[AreaView]:
-    areas = [
-        read_area(record)
-        for record in live_records(list_records(target, AREA))
-        if not is_retired_area(record)
-    ]
+    areas = active_areas(target)
     if not areas:
         return []
     ideas = sorted(
@@ -73,7 +81,7 @@ def load_areas(target: Project) -> list[AreaView]:
     }
     placed = current_placements(live_records(list_records(target, PLACEMENT)))
     views: list[AreaView] = []
-    for area in sorted(areas, key=lambda area: area.subject):
+    for area in areas:
         listed = [
             AreaIdea(
                 subject=idea.subject,
