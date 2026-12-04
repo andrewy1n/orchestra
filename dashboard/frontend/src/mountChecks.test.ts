@@ -65,9 +65,9 @@ const SCREENS: ReadonlyArray<{ name: string; hash: string; text: string }> = [
 	{ name: "Hub", hash: "", text: "Active phases" },
 	{ name: "ProductIndex", hash: "#/areas", text: "Invoices." },
 	{
-		name: "Architecture",
+		name: "Legacy Architecture bookmark",
 		hash: "#/architecture",
-		text: "No component exists.",
+		text: "Invoices.",
 	},
 	{ name: "Area", hash: "#/area/billing", text: "No efforts in this area." },
 	{ name: "Home", hash: "#/effort/alpha", text: "ship alpha" },

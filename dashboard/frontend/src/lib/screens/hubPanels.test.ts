@@ -261,7 +261,7 @@ describe("hub panels", () => {
 		});
 		const [tagged, bare] = links("open-ideas");
 		expect(tagged?.querySelector("[data-idea-kind]")?.textContent).toBe(
-			"repair",
+			"Repair",
 		);
 		expect(tagged?.querySelectorAll("[data-idea-label]")).toHaveLength(2);
 		expect(tagged?.querySelector("[data-idea-area]")?.textContent).toBe(
