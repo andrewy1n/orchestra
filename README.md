@@ -175,15 +175,19 @@ matrix with current project and global detection.
 
 ### Hooks
 
-Native hosts get optional session hooks when their payload declares them.
-Claude merges `SessionStart` and `Stop` hooks into `.claude/settings.json`
-(or `~/.claude/settings.json` with `--global`), which is where Claude reads
-project and user hooks. Cursor writes `.cursor/hooks.json`, and OpenCode
-writes `plugins/plugin.js` under its root (`.opencode/plugins/plugin.js` for
-a project install, `~/.config/opencode/plugins/plugin.js` with `--global`).
+Native hosts get optional session and edit hooks when their payload declares
+them. Claude merges `SessionStart`, `PostToolUse`, and `Stop` hooks into
+`.claude/settings.json` (or `~/.claude/settings.json` with `--global`), which
+is where Claude reads project and user hooks. Cursor writes
+`.cursor/hooks.json`, and OpenCode writes `plugins/plugin.js` under its root
+(`.opencode/plugins/plugin.js` for a project install,
+`~/.config/opencode/plugins/plugin.js` with `--global`).
 `orchestra hook-start` injects the handoff, and `orchestra hook-stop`
-validates the store and blocks only on new errors. A host payload that
-omits hooks still installs cleanly: the skills call `orchestra handoff`
+validates the store and blocks only on new errors. After a file edit,
+`orchestra hook-edit` runs the edit checks and returns failures to the agent.
+It never blocks the edit. Claude and OpenCode stop waiting for it after 120
+seconds, so keep edit level budgets below that. A host payload that omits
+hooks still installs cleanly: the skills call `orchestra handoff`
 themselves when the handoff was not injected.
 
 ### Detect and choose
