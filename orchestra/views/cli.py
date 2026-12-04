@@ -21,6 +21,8 @@ from orchestra.views import architecture_proposal as architecture_proposal
 from orchestra.views import render as views
 from orchestra.views.architecture import architecture_view, render_architecture
 from orchestra.views.project_context import project_context
+from orchestra.views.read.landing import require_branch_read
+from orchestra.views.read.store import ModelError
 from orchestra.views.render import render_brief
 
 __all__ = ["commands", "project_context", "render_brief"]
@@ -59,11 +61,18 @@ def _handoff(args: argparse.Namespace) -> int:
             effort=args.effort,
             statuses=views.effort_statuses(records),
             landing=views.landing_facts(records, project.project_root),
-            progress=open_phase_progress(project, records),
+            progress=open_phase_progress(project, records, check_branch=require_branch_read),
             root=project.project_root,
             head_of=views.phase_head_of(records, project.project_root),
         )
-    except (StoreError, views.ViewError, ProjectConfigError, PhaseProgressError, ToolError) as exc:
+    except (
+        StoreError,
+        views.ViewError,
+        ModelError,
+        ProjectConfigError,
+        PhaseProgressError,
+        ToolError,
+    ) as exc:
         raise CommandError(str(exc), 1) from exc
     print(text)
     return 0
@@ -94,13 +103,20 @@ def _view(args: argparse.Namespace) -> int:
             effort=args.effort,
             statuses=None,
             landing=None,
-            progress=open_phase_progress(project, records),
+            progress=open_phase_progress(project, records, check_branch=require_branch_read),
             root=project.project_root,
             head_of=views.phase_head_of(records, project.project_root),
             delivered=args.delivered,
             dismissed=args.dismissed,
         )
-    except (StoreError, views.ViewError, ProjectConfigError, PhaseProgressError, ToolError) as exc:
+    except (
+        StoreError,
+        views.ViewError,
+        ModelError,
+        ProjectConfigError,
+        PhaseProgressError,
+        ToolError,
+    ) as exc:
         raise CommandError(str(exc), 1) from exc
     print(text)
     return 0

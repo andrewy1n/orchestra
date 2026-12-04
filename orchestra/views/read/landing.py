@@ -79,9 +79,15 @@ def phase_landing(root: Path, body: str, subject: str) -> Landing | None:
     )
 
 
+def require_branch_read(state: BranchState) -> None:
+    """Raise ModelError when git fails; a missing base branch is not a failure."""
+    if isinstance(state, ReadFailed) and not state.base_missing:
+        raise ModelError(state.reason)
+
+
 def require_phase_landing(root: Path, body: str, subject: str) -> Landing | None:
     """Raise ModelError when git fails; a missing base branch is not a failure."""
     found = phase_landing(root, body, subject)
-    if found is not None and isinstance(found.state, ReadFailed) and not found.state.base_missing:
-        raise ModelError(found.state.reason)
+    if found is not None:
+        require_branch_read(found.state)
     return found
