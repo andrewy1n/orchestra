@@ -110,6 +110,6 @@ def record_step_review(
         phase, effort, step, current_artifact, sources, fingerprint, authority, basis
     )
     project.apply_at_snapshot([*gate.check_runs, review], token)
-    for failure in gate.advisory:
-        print(f"warning: advisory check {failure}", file=sys.stderr)
+    for warning in gate.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
     return project.resolve("score:step-review", subject)
