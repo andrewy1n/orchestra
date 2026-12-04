@@ -153,27 +153,6 @@ index = 0
 reason = "prints each gate failure line and returns the gate-failed exit code"
 
 [[handler]]
-path = "orchestra/conductor/landing/ci_parity.py"
-function = "problems"
-catches = ["OSError"]
-index = 0
-reason = "returns a problem line that names the unreadable workflow file, so the parity command fails"
-
-[[handler]]
-path = "orchestra/conductor/landing/ci_parity.py"
-function = "problems"
-catches = ["ProjectConfigError"]
-index = 0
-reason = "returns a problem line that carries the config error, so the parity command fails"
-
-[[handler]]
-path = "orchestra/conductor/landing/ci_parity.py"
-function = "workflow_problems"
-catches = ["ValueError", "YAMLError"]
-index = 0
-reason = "returns a problem line that names the unreadable workflow, so the parity command fails"
-
-[[handler]]
 path = "orchestra/conductor/landing/gate.py"
 function = "_descent_term"
 catches = ["OSError", "RuntimeError"]
