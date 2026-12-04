@@ -289,13 +289,29 @@ def _text_field(data: JsonObject, *keys: str) -> str:
     raise ValueError(f"hook input has no {' or '.join(keys)}")
 
 
+def _cursor_root(data: JsonObject) -> Path | None:
+    listed = data.get("workspace_roots")
+    if not isinstance(listed, list):
+        return None
+    roots = [Path(root).resolve() for root in listed if isinstance(root, str) and root]
+    if not roots:
+        return None
+    tool_input = data.get("tool_input")
+    if not _is_json_object(tool_input):
+        return roots[0]
+    edited = tool_input.get("file_path") or tool_input.get("path")
+    if not isinstance(edited, str) or not Path(edited).is_absolute():
+        return roots[0]
+    target = Path(edited).resolve()
+    holding = [root for root in roots if target.is_relative_to(root)]
+    return max(holding, key=lambda root: len(root.parts), default=roots[0])
+
+
 def _edit_start(fmt: str, data: JsonObject) -> Path:
     if fmt == CURSOR:
-        roots = data.get("workspace_roots")
-        if isinstance(roots, list) and roots:
-            first = roots[0]
-            if isinstance(first, str) and first:
-                return Path(first).resolve()
+        root = _cursor_root(data)
+        if root is not None:
+            return root
     return Path(_text_field(data, "cwd")).resolve()
 
 

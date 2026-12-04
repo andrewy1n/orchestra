@@ -419,3 +419,30 @@ def test_hook_edit_requires_exactly_one_host_flag(
         cli.main(["hook-edit", *flags])
     assert stop.value.code == 2
     assert "hook-edit" in capsys.readouterr().err
+
+
+def test_cursor_runs_the_checks_of_the_workspace_root_that_holds_the_file(
+    repo: Path, tmp_path: Path, run: Run
+) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    Git(other).run("init", "-q")
+    _write(repo, _check("named", "echo {files}; exit 1") + _level("hook", ["named"]))
+    payload = _payload(CURSOR, repo, _file(repo))
+    payload["workspace_roots"] = [str(other), str(repo)]
+    assert "src/a.py" in _feedback(CURSOR, run(CURSOR, json.dumps(payload)))
+
+
+def test_cursor_prefers_the_deepest_workspace_root_that_holds_the_file(
+    repo: Path, run: Run
+) -> None:
+    nested = repo / "nested"
+    nested.mkdir()
+    Git(nested).run("init", "-q")
+    _write(repo, _check("outer", "false") + _level("hook", ["outer"]))
+    _write(nested, _check("inner", "false") + _level("hook", ["inner"]))
+    payload = _payload(CURSOR, repo, _file(nested))
+    payload["workspace_roots"] = [str(repo), str(nested)]
+    text = _feedback(CURSOR, run(CURSOR, json.dumps(payload)))
+    assert "inner" in text
+    assert "outer" not in text
