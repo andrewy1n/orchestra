@@ -67,7 +67,7 @@ def rev_parse_token(root: Path, *refs: str) -> str | None:
 
 def require_ref(root: Path, ref: str) -> str | None:
     """Object name of ref, or None when the ref is missing. Raises ToolError when git fails."""
-    return Git(root, timeout=_TIMEOUT).find_ref(ref)
+    return Git(root, timeout=_TIMEOUT).find_ref(ref, outside_is_missing=True)
 
 
 def phase_landing(root: Path, body: str, subject: str) -> Landing | None:
@@ -80,8 +80,8 @@ def phase_landing(root: Path, body: str, subject: str) -> Landing | None:
 
 
 def require_branch_read(state: BranchState) -> None:
-    """Raise ModelError when git fails; a missing base branch is not a failure."""
-    if isinstance(state, ReadFailed) and not state.base_missing:
+    """Raise ModelError when git fails; a missing base branch or repository is not a failure."""
+    if isinstance(state, ReadFailed) and not (state.base_missing or state.outside_repository):
         raise ModelError(state.reason)
 
 

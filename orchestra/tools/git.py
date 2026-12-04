@@ -46,11 +46,16 @@ class Absent:
 class ReadFailed:
     reason: str
     base_missing: bool = False
+    outside_repository: bool = False
 
 
 BranchState = Merged | Unmerged | Absent | ReadFailed
 
 _NO_REPOSITORY = "fatal: not a git repository (or any"
+
+
+def _outside_repository(result: GitResult) -> bool:
+    return result.returncode == 128 and result.stderr.startswith(_NO_REPOSITORY)
 
 
 class Git(CliTool):
@@ -68,6 +73,15 @@ class Git(CliTool):
         super().__init__(cwd, run=run, timeout=timeout, env=env)
 
     def run(self, *args: str, input: str | None = None) -> GitResult:
+        return self._invoke(args, input, self._env)
+
+    def _run_in_c_locale(self, *args: str) -> GitResult:
+        env = {**(os.environ if self._env is None else self._env), "LC_ALL": "C"}
+        return self._invoke(args, None, env)
+
+    def _invoke(
+        self, args: Sequence[str], input: str | None, env: Mapping[str, str] | None
+    ) -> GitResult:
         self._check_version()
         argv = [self.executable, *args]
         try:
@@ -79,7 +93,7 @@ class Git(CliTool):
                 capture_output=True,
                 text=True,
                 check=False,
-                env=self._env,
+                env=env,
             )
         except OSError as error:
             raise ToolNotFoundError(f"cannot run {argv[0]}: {error}", argv, None, "") from error
@@ -123,14 +137,12 @@ class Git(CliTool):
         return Path(os.path.normpath(self._cwd / common)).parent
 
     def _find_in_repository(self, query: str) -> str | None:
-        env = {**(os.environ if self._env is None else self._env), "LC_ALL": "C"}
-        git = Git(self._cwd, run=self._run, timeout=self._timeout, env=env)
         args = ("rev-parse", query)
-        result = git.run(*args)
-        if result.returncode == 128 and result.stderr.startswith(_NO_REPOSITORY):
+        result = self._run_in_c_locale(*args)
+        if _outside_repository(result):
             return None
         if result.returncode != 0:
-            raise git._failure(args, result)
+            raise self._failure(args, result)
         return result.stdout.strip()
 
     def head(self) -> str:
@@ -138,17 +150,19 @@ class Git(CliTool):
 
     def resolve(self, rev: str) -> str | None:
         args = ("rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}")
-        result = self.run(*args)
-        if result.returncode == 1:
+        result = self._run_in_c_locale(*args)
+        if result.returncode == 1 or _outside_repository(result):
             return None
         if result.returncode != 0:
             raise self._failure(args, result)
         return result.stdout.strip()
 
-    def find_ref(self, ref: str) -> str | None:
+    def find_ref(self, ref: str, *, outside_is_missing: bool = False) -> str | None:
         args = ("rev-parse", "--verify", "--quiet", ref)
-        result = self.run(*args)
+        result = self._run_in_c_locale(*args)
         if result.returncode == 1 and not result.stderr.strip():
+            return None
+        if outside_is_missing and _outside_repository(result):
             return None
         if result.returncode != 0:
             raise self._failure(args, result)
@@ -326,7 +340,8 @@ def branch_state(
         if cherry.returncode != 0:
             return _read_failure(cherry_args, cherry, git.find_ref(base) is None)
     except ToolError as error:
-        return ReadFailed(str(error))
+        outside = error.stderr.startswith(_NO_REPOSITORY)
+        return ReadFailed(str(error), outside_repository=outside)
     ahead = sum(1 for line in cherry.stdout.splitlines() if line.startswith("+"))
     if ahead == 0:
         return Merged(head)
