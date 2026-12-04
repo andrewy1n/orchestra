@@ -5,10 +5,12 @@ import contextlib
 import io
 import json
 import re
-from collections.abc import Callable, Iterator, Mapping
+import sys
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
+from typing import Protocol
 
 from orchestra.canon.cli import build_parser as build_canon_parser
 from orchestra.canon.modules import discover
@@ -26,20 +28,33 @@ from orchestra.conductor.briefs.render import SKILL_TABLE, STEP_TABLE, Section
 from tests.helpers import schema_defs
 from tests.skill_extraction import check_invocation
 
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SECTIONS_DIR = REPO_ROOT / "orchestra" / "conductor" / "briefs" / "sections"
 SKILLS_DIR = REPO_ROOT / "skills"
+EXIT_CODES = REPO_ROOT / "tests" / "guards" / "exit_codes.toml"
 
 __all__ = [
+    "EXIT_CODES",
     "REPO_ROOT",
     "SECTIONS_DIR",
     "SKILLS_DIR",
     "SKILL_TABLE",
     "STEP_TABLE",
+    "ExitCase",
     "Section",
+    "declaration_findings",
+    "declared_exit_codes",
+    "exit_case_findings",
     "section_command_findings",
+    "section_declared_findings",
     "section_payload_findings",
     "skill_command_findings",
+    "skill_declared_findings",
     "skill_payload_findings",
 ]
 
@@ -47,6 +62,8 @@ _SAMPLE = "placeholder-sample"
 _BARE = "\x00"
 _STRING_OR_PLACEHOLDER = re.compile(rf'"(?:\\.|[^"\\])*"|{PLACEHOLDER.pattern}')
 _BATCH_LINE = re.compile(r'\{\s*"op"\s*:')
+_EXIT_WORDING = re.compile(r"\bexits?\s+`?\d|\bnon-?zero\b", re.IGNORECASE)
+_BLOCK_START = re.compile(r"\s*(?:[-*]|\d+\.)\s|#")
 _TEXT_FORMS = frozenset({"enum", "enum_ref", "ref"})
 _BUILDERS: Mapping[str, Callable[[], argparse.ArgumentParser]] = {
     "canon": build_canon_parser,
@@ -388,3 +405,169 @@ def skill_payload_findings(skills: Path) -> list[str]:
         for path, extraction in _skill_extractions(skills)
         for finding in _payload_findings(path, extraction, schemas)
     ]
+
+
+class ExitCase(Protocol):
+    @property
+    def name(self) -> str: ...
+    @property
+    def tool(self) -> str: ...
+    @property
+    def argv(self) -> tuple[str, ...]: ...
+    @property
+    def code(self) -> int: ...
+    @property
+    def before(self) -> tuple[tuple[str, ...], ...]: ...
+
+
+def _read_declarations(declarations: Path) -> Mapping[str, object]:
+    return tomllib.loads(declarations.read_text(encoding="utf-8"))
+
+
+def _is_code(code: str) -> bool:
+    return code.isascii() and code.isdigit()
+
+
+def _is_meaning(meaning: object) -> bool:
+    return isinstance(meaning, str) and bool(meaning.strip())
+
+
+def declared_exit_codes(declarations: Path) -> dict[str, dict[int, str]]:
+    return {
+        name: {
+            int(code): str(meaning)
+            for code, meaning in codes.items()
+            if _is_code(code) and _is_meaning(meaning)
+        }
+        for name, codes in _read_declarations(declarations).items()
+        if isinstance(codes, dict)
+    }
+
+
+def _command_name(parser: argparse.ArgumentParser, words: Iterable[str]) -> str:
+    path = ["orchestra"]
+    for word in words:
+        child = _subcommands(parser).get(word)
+        if child is None:
+            break
+        path.append(word)
+        parser = child
+    return " ".join(path)
+
+
+def _declaration_errors(parser: argparse.ArgumentParser, name: str, codes: object) -> Iterator[str]:
+    tool, *words = name.split()
+    if tool != "orchestra" or not words or _command_name(parser, words) != name:
+        yield "is not an orchestra command"
+    if not isinstance(codes, dict) or not codes:
+        yield "declares no exit codes"
+        return
+    for code, meaning in codes.items():
+        if not _is_code(code):
+            yield f"{code!r} is not an exit code"
+        elif not _is_meaning(meaning):
+            yield f"exit code {code} has no meaning"
+
+
+def declaration_findings(declarations: Path) -> list[str]:
+    parser = build_orchestra_parser()
+    return [
+        f"{declarations}: {name}: {error}"
+        for name, codes in _read_declarations(declarations).items()
+        for error in _declaration_errors(parser, name, codes)
+    ]
+
+
+@dataclass(frozen=True)
+class _Block:
+    lines: range
+    fenced: bool
+
+
+def _blocks(lines: list[str]) -> Iterator[_Block]:
+    start: int | None = None
+    fenced = False
+    for number, line in enumerate(lines, start=1):
+        if line.lstrip().startswith("```"):
+            if start is not None:
+                yield _Block(range(start, number + fenced), fenced)
+            start = None if fenced else number
+            fenced = not fenced
+        elif not fenced:
+            if start is not None and (not line.strip() or _BLOCK_START.match(line)):
+                yield _Block(range(start, number), False)
+                start = None
+            if start is None and line.strip():
+                start = number
+    if start is not None:
+        yield _Block(range(start, len(lines) + 1), fenced)
+
+
+def _exit_worded_commands(path: Path, extraction: Extraction) -> Iterator[tuple[int, BriefCommand]]:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for previous, block in pairwise([None, *_blocks(lines)]):
+        if block is None:
+            continue
+        text = " ".join(lines[number - 1].strip() for number in block.lines)
+        if block.fenced or not _EXIT_WORDING.search(text):
+            continue
+        near = set(block.lines)
+        if previous is not None and previous.fenced:
+            near.update(previous.lines)
+        for command in extraction.commands:
+            if command.argv[0] == "orchestra" and command.line in near:
+                yield block.lines.start, command
+
+
+def _declared_findings(
+    extractions: Iterable[tuple[Path, Extraction]], declarations: Path
+) -> list[str]:
+    declared = declared_exit_codes(declarations)
+    parser = build_orchestra_parser()
+    findings: list[str] = []
+    for path, extraction in extractions:
+        found = {
+            (line, _command_name(parser, command.argv[1:]))
+            for line, command in _exit_worded_commands(path, extraction)
+        }
+        findings.extend(
+            f"{path}:{line}: {name}: has exit wording but no exit-code declaration"
+            for line, name in sorted(found)
+            if name != "orchestra" and name not in declared
+        )
+    return findings
+
+
+def section_declared_findings(
+    table: Mapping[str, tuple[Section, ...]], source: Path, declarations: Path
+) -> list[str]:
+    return _declared_findings(_section_extractions(table, source), declarations)
+
+
+def skill_declared_findings(skills: Path, declarations: Path) -> list[str]:
+    return _declared_findings(_skill_extractions(skills), declarations)
+
+
+def _case_runs(case: ExitCase) -> Iterator[tuple[tuple[str, ...], int]]:
+    yield case.argv, case.code
+    for step in case.before:
+        if step[0] == "exit":
+            yield step[2:], int(step[1])
+        elif step[0] == "retry":
+            yield step[1:], 0
+        elif step[0] not in ("canon", "git", "write"):
+            yield step, 0
+
+
+def exit_case_findings(cases: Iterable[ExitCase], declarations: Path) -> list[str]:
+    declared = declared_exit_codes(declarations)
+    parser = build_orchestra_parser()
+    findings: list[str] = []
+    for case in cases:
+        if case.tool != "orchestra":
+            continue
+        for argv, code in _case_runs(case):
+            name = _command_name(parser, argv)
+            if name in declared and code not in declared[name]:
+                findings.append(f"{case.name}: {name}: exit code {code} is not declared")
+    return findings

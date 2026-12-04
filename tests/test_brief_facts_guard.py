@@ -1,17 +1,45 @@
 from pathlib import Path
 
 import pytest
+from interfaces.test_cli_exit_codes import GROUPS, canon, orchestra
 
 from tests.guards.brief_facts import (
+    EXIT_CODES,
     SECTIONS_DIR,
     SKILL_TABLE,
     SKILLS_DIR,
     STEP_TABLE,
     Section,
+    declaration_findings,
+    declared_exit_codes,
+    exit_case_findings,
     section_command_findings,
+    section_declared_findings,
     section_payload_findings,
     skill_command_findings,
+    skill_declared_findings,
     skill_payload_findings,
+)
+
+ACTED_ON = frozenset(
+    {
+        "orchestra analyze",
+        "orchestra check",
+        "orchestra close",
+        "orchestra close-batch",
+        "orchestra gate",
+        "orchestra land",
+        "orchestra levels collect",
+        "orchestra merge-evidence",
+        "orchestra task land",
+        "orchestra task redispatch",
+        "orchestra task resume",
+        "orchestra verify assertion-red",
+        "orchestra verify recheck",
+        "orchestra verify verdict",
+        "orchestra wave end",
+        "orchestra wave start",
+    }
 )
 
 
@@ -430,3 +458,143 @@ def test_quoted_placeholder_stands_for_text_fields_and_unquoted_for_others(tmp_p
         ]
     )
     assert "estimate_minutes" in only(section_payloads(tmp_path, text))
+
+
+GATE_ONLY = '["orchestra gate"]\n0 = "the gate holds"\n'
+
+
+def declarations(root: Path, text: str) -> Path:
+    path = root / "exit_codes.toml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def section_declared(root: Path, text: str) -> list[str]:
+    (root / "seeded.md").write_text(text, encoding="utf-8")
+    table = {"step": (Section("seeded"),)}
+    return section_declared_findings(table, root, declarations(root, GATE_ONLY))
+
+
+def test_exit_declared_covers_every_acted_on_command() -> None:
+    assert sorted(ACTED_ON - declared_exit_codes(EXIT_CODES).keys()) == []
+
+
+def test_exit_declared_covers_every_command_with_exit_wording_on_the_tree() -> None:
+    assert section_declared_findings(STEP_TABLE, SECTIONS_DIR, EXIT_CODES) == []
+    assert section_declared_findings(SKILL_TABLE, SECTIONS_DIR, EXIT_CODES) == []
+    assert skill_declared_findings(SKILLS_DIR, EXIT_CODES) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Run `orchestra land --phase <p>`. Exit 5 means the gate failed.\n",
+        "Run `orchestra land --phase <p>`. On a non-zero result, stop.\n",
+        fenced("orchestra land --phase <p>") + "\nRefuse to go on while it exits 1.\n",
+        "- Run `orchestra land --phase <p>`.\n  On exit `1`, stop.\n",
+    ],
+    ids=["exit-code", "non-zero", "after-fence", "list-item"],
+)
+def test_exit_declared_fails_on_exit_wording_for_an_undeclared_command(
+    tmp_path: Path, text: str
+) -> None:
+    found = only(section_declared(tmp_path, text))
+    assert "seeded.md:" in found
+    assert "orchestra land" in found
+
+
+def test_exit_declared_fails_in_a_skill_file(tmp_path: Path) -> None:
+    skill = tmp_path / "seeded" / "SKILL.md"
+    skill.parent.mkdir()
+    skill.write_text("Run `orchestra land --phase <p>` until it exits 0.\n", encoding="utf-8")
+    found = only(skill_declared_findings(tmp_path, declarations(tmp_path, GATE_ONLY)))
+    assert "SKILL.md:1" in found
+    assert "orchestra land" in found
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Run `orchestra gate <p>` until it exits 0.\n",
+        "Run `orchestra view plan` and read each exit criterion.\n",
+        "- Run `orchestra view plan`.\n- A non-zero count needs a note.\n",
+        "Run `canon validate`. On a non-zero exit, stop.\n",
+    ],
+    ids=["declared", "exit-criterion", "other-list-item", "canon"],
+)
+def test_exit_declared_asks_nothing_of_other_wording(tmp_path: Path, text: str) -> None:
+    assert section_declared(tmp_path, text) == []
+
+
+@pytest.mark.parametrize("name", ["orchestra nosuch", "orchestra wave nosuch", "canon validate"])
+def test_exit_declared_fails_on_a_name_that_is_not_an_orchestra_command(
+    tmp_path: Path, name: str
+) -> None:
+    path = declarations(tmp_path, f'["{name}"]\n0 = "done"\n')
+    assert name in only(declaration_findings(path))
+
+
+def test_exit_meaning_is_given_for_each_declared_code_on_the_tree() -> None:
+    assert declared_exit_codes(EXIT_CODES)
+    assert declaration_findings(EXIT_CODES) == []
+
+
+def test_exit_meaning_reads_each_code_with_its_meaning(tmp_path: Path) -> None:
+    path = declarations(tmp_path, GATE_ONLY + '1 = "a term is missing"\n')
+    assert declared_exit_codes(path) == {
+        "orchestra gate": {0: "the gate holds", 1: "a term is missing"}
+    }
+    assert declaration_findings(path) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    ['1 = ""', '1 = "  "', "1 = 3", 'other = "anything else"', ""],
+    ids=["empty", "blank", "not-text", "not-a-code", "no-codes"],
+)
+def test_exit_meaning_fails_on_a_declaration_without_a_meaning_per_code(
+    tmp_path: Path, body: str
+) -> None:
+    path = declarations(tmp_path, f'["orchestra gate"]\n{body}\n')
+    assert "orchestra gate" in only(declaration_findings(path))
+
+
+def test_exit_cases_use_only_declared_codes_on_the_tree() -> None:
+    assert "orchestra gate" in declared_exit_codes(EXIT_CODES)
+    cases = [case for group in GROUPS.values() for case in group]
+    assert exit_case_findings(cases, EXIT_CODES) == []
+
+
+@pytest.mark.parametrize(
+    ("command", "argv"),
+    [
+        ("orchestra gate", ("gate", "p1")),
+        ("orchestra verify verdict", ("verify", "verdict", "--at", "HEAD", "X")),
+    ],
+    ids=["one-word", "two-words"],
+)
+def test_exit_cases_fail_on_an_undeclared_code(
+    tmp_path: Path, command: str, argv: tuple[str, ...]
+) -> None:
+    path = declarations(tmp_path, f'["{command}"]\n0 = "done"\n')
+    found = only(exit_case_findings([orchestra("seeded", "bare", 7, *argv)], path))
+    assert "seeded" in found
+    assert command in found
+    assert "7" in found
+
+
+def test_exit_cases_fail_on_an_undeclared_code_in_a_setup_step(tmp_path: Path) -> None:
+    case = orchestra("seeded", "bare", 0, "gate", "p1", before=(("exit", "9", "gate", "p1"),))
+    found = only(exit_case_findings([case], declarations(tmp_path, GATE_ONLY)))
+    assert "seeded" in found
+    assert "9" in found
+
+
+def test_exit_cases_ignore_undeclared_commands_and_canon(tmp_path: Path) -> None:
+    cases = [
+        orchestra("view", "bare", 7, "view", "plan"),
+        canon("validate", "bare", 7, "validate"),
+        orchestra("held", "bare", 0, "gate", "p1"),
+        orchestra("refused", "bare", 3, "gate", "p1"),
+    ]
+    assert "refused" in only(exit_case_findings(cases, declarations(tmp_path, GATE_ONLY)))
