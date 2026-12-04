@@ -113,9 +113,12 @@ class Git(CliTool):
         return self.text("rev-parse", "HEAD")
 
     def resolve(self, rev: str) -> str | None:
-        result = self.run("rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}")
-        if result.returncode != 0:
+        args = ("rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}")
+        result = self.run(*args)
+        if result.returncode == 1:
             return None
+        if result.returncode != 0:
+            raise self._failure(args, result)
         return result.stdout.strip()
 
     def resolve_refs(self, *refs: str) -> str | None:

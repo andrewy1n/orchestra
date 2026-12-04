@@ -12,17 +12,10 @@ from orchestra.conductor.landing.merge_evidence import (
     EvidenceSnapshot,
     RequiredCheck,
 )
-from orchestra.tools import ToolError, ToolTimeoutError
 from orchestra.tools.github import GitHubGh
 from orchestra.tools.github_urls import branch_rules_endpoint, pull_request_coordinates
 
 _SHA = re.compile(r"[0-9a-f]{40}")
-_TRANSIENT_LOOKUP = re.compile(
-    r"\(HTTP (?:429|5[0-9]{2})\)|rate limit (?:already )?exceeded|exceeded a secondary rate limit"
-    r"|connection reset by peer|network is unreachable|temporary failure in name resolution"
-    r"|TLS handshake timeout|i/o timeout|unexpected EOF",
-    re.IGNORECASE,
-)
 _PULL_REQUEST = """
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
@@ -208,16 +201,6 @@ class _GitHubEvidenceClient(GitHubGh):
 
 class GitHubActionsAdapter:
     def read(self, request: EvidenceRequest) -> EvidenceSnapshot:
-        try:
-            return self._read(request)
-        except ToolError as error:
-            if isinstance(error, ToolTimeoutError) or _TRANSIENT_LOOKUP.search(error.stderr):
-                return EvidenceSnapshot(
-                    "", unresolved=f"GitHub CI lookup failed: {error.stderr.strip() or error}"
-                )
-            raise
-
-    def _read(self, request: EvidenceRequest) -> EvidenceSnapshot:
         host, owner, repo, number = pull_request_coordinates(request.pull_request_url)
         repository = f"repos/{owner}/{repo}"
         client = _GitHubEvidenceClient(request.root)
