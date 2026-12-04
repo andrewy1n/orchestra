@@ -751,6 +751,7 @@ CASES: dict[str, Callable[[dict], tuple[str, str, dict, dict | None]]] = {
         "/api/needs", effort="alpha", id=_id("conductor:integration-report", "route-phase-report")
     ),
     "hub": _get("/api/hub"),
+    "ideas-index": _get("/api/ideas"),
     "product-minimal": _get("/api/product"),
     "architecture-empty": _get("/api/architecture", revision="a" * 40),
     "areas-rich": _get("/api/areas"),
