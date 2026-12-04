@@ -12,6 +12,7 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
+from orchestra.views.read.shape import check_record_shapes
 
 
 class ModelError(RuntimeError):
@@ -74,7 +75,10 @@ def pinned(catalog: Catalog) -> Generator[None, None, None]:
 
 
 def load_catalog(target: Project, token: str) -> Catalog:
-    """Read the store's catalog at this token. Raises ModelError on a failed read."""
+    """Read the store's catalog at this token.
+
+    Raises ModelError on a failed read and RecordShapeError on a malformed record.
+    """
     key = str(target.store_path)
     with _catalog_lock:
         cached = _catalog_cache.get(key)
@@ -82,6 +86,10 @@ def load_catalog(target: Project, token: str) -> Catalog:
             return cached
         try:
             records = target.records()
+        except (StoreError, OSError, ValueError) as exc:
+            raise ModelError(f"catalog read failed: {exc}") from exc
+        check_record_shapes(records)
+        try:
             rows = attach_derived_all(records, target.derived(records))
         except (StoreError, OSError, ValueError) as exc:
             raise ModelError(f"catalog read failed: {exc}") from exc

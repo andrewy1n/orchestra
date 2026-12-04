@@ -8,6 +8,38 @@ def with_fields(record: Record, **updates: JsonValue) -> Record:
     return {**record, "payload": {**record["payload"], **updates}}
 
 
+def _is_text(value: object) -> bool:
+    return isinstance(value, str)
+
+
+def _is_object(value: object) -> bool:
+    return isinstance(value, dict)
+
+
+def _is_relationships(value: object) -> bool:
+    return isinstance(value, dict) and all(
+        isinstance(targets, list) and all(isinstance(target, str) for target in targets)  # pyright: ignore[reportUnknownVariableType] -- stored JSON has unknown element types
+        for targets in value.values()  # pyright: ignore[reportUnknownVariableType] -- stored JSON has unknown value types
+    )
+
+
+def require_envelope(record: Record) -> None:
+    if not _is_text(record.get("subject")):
+        raise RecordShapeError(record["id"], "subject", "must be a string")
+    if not _is_object(record.get("payload")):
+        raise RecordShapeError(record["id"], "payload", "must be an object")
+    if not _is_relationships(record.get("relationships")):
+        raise RecordShapeError(
+            record["id"], "relationships", "must be an object of record id lists"
+        )
+
+
+def require_text_where_present(record: Record, fields: tuple[str, ...]) -> None:
+    for field in fields:
+        if field in record["payload"]:
+            required_text(record, record["payload"], field)
+
+
 def required_text(record: Record, payload: JsonObject, field: str) -> str:
     if field not in payload:
         raise RecordShapeError(record["id"], field, "is required")
