@@ -85,7 +85,7 @@
             {#each group.ideas as idea (idea.subject)}
               <li data-open-idea={idea.subject}>
                 <div>
-                  {#if idea.effort}
+                  {#if idea.effort && idea.backlog_available}
                     <a class="idea-title" href={backlogHref(idea.effort, idea.id)}>{idea.text || idea.subject}</a>
                   {:else}
                     <span class="idea-title">{idea.text || idea.subject}</span>

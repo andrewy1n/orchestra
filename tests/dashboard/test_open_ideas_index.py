@@ -71,3 +71,32 @@ def test_r7_uses_effective_effort_placement(store: Path) -> None:
     idea = _read(project)["linked"]
     assert idea["area"] == "target"
     assert idea["effort"] == "example"
+
+
+def test_closed_effort_keeps_its_open_idea_without_a_backlog_action(store: Path) -> None:
+    project = open_store(store)
+    project.create(
+        record_type="score:effort",
+        subject="closed",
+        payload={"goal": "Closed effort.", "kind": "deliver", "status": "closed"},
+    )
+    project.create(
+        record_type="score:effort",
+        subject="current",
+        payload={"goal": "Current effort.", "kind": "deliver"},
+    )
+    closed_id = _idea(project, "from-closed", effort="closed", kind="deliver")
+    current_id = _idea(project, "from-current", effort="current", kind="deliver")
+    ideas = _read(project)
+    assert ideas["from-closed"]["id"] == closed_id
+    assert ideas["from-closed"]["backlog_available"] is False
+    assert ideas["from-current"]["backlog_available"] is True
+    with TestClient(create_app(project)) as client:
+        assert (
+            client.get("/api/backlog", params={"effort": "current", "id": current_id}).status_code
+            == 200
+        )
+        assert (
+            client.get("/api/backlog", params={"effort": "closed", "id": closed_id}).status_code
+            == 404
+        )

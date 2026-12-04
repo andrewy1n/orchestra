@@ -578,6 +578,8 @@ export interface components {
             milestones: components["schemas"]["MilestoneRow"][];
             /** Needs You */
             needs_you: components["schemas"]["NeedsYouSummary"][];
+            /** Origin Ideas */
+            origin_ideas?: components["schemas"]["IdeaOrigin"][] | null;
             /** Phases */
             phases: components["schemas"]["PhaseSummary"][];
             /** Position */
@@ -654,6 +656,15 @@ export interface components {
             subject: string;
             /** Title */
             title: string;
+        };
+        /** IdeaOrigin */
+        IdeaOrigin: {
+            /** State */
+            state: string;
+            /** Subject */
+            subject: string;
+            /** Text */
+            text: string;
         };
         /** IdeasResponse */
         IdeasResponse: {
@@ -797,6 +808,8 @@ export interface components {
         OpenIdea: {
             /** Area */
             area: string;
+            /** Backlog Available */
+            backlog_available?: boolean | null;
             /** Effort */
             effort: string;
             /** Id */
@@ -1280,6 +1293,7 @@ export type HttpValidationError = components['schemas']['HTTPValidationError'];
 export type HubItem = components['schemas']['HubItem'];
 export type HubResponse = components['schemas']['HubResponse'];
 export type IdeaArea = components['schemas']['IdeaArea'];
+export type IdeaOrigin = components['schemas']['IdeaOrigin'];
 export type IdeasResponse = components['schemas']['IdeasResponse'];
 export type IntegrationView = components['schemas']['IntegrationView'];
 export type JournalItem = components['schemas']['JournalItem'];

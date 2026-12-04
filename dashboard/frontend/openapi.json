@@ -912,6 +912,20 @@
             "title": "Needs You",
             "type": "array"
           },
+          "origin_ideas": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/IdeaOrigin"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin Ideas"
+          },
           "phases": {
             "items": {
               "$ref": "#/components/schemas/PhaseSummary"
@@ -1138,6 +1152,29 @@
           "title"
         ],
         "title": "IdeaArea",
+        "type": "object"
+      },
+      "IdeaOrigin": {
+        "properties": {
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "text",
+          "state"
+        ],
+        "title": "IdeaOrigin",
         "type": "object"
       },
       "IdeasResponse": {
@@ -1517,6 +1554,17 @@
           "area": {
             "title": "Area",
             "type": "string"
+          },
+          "backlog_available": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backlog Available"
           },
           "effort": {
             "title": "Effort",
