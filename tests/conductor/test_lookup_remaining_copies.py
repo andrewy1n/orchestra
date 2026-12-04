@@ -45,7 +45,7 @@ def _item(
         record_id,
         "score:work-item",
         subject,
-        {"phase": "p1", "effort": "alpha"},
+        {"title": subject, "assignee": "", "phase": "p1", "effort": "alpha"},
         state=state,
         recorded_at=recorded_at,
     )

@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from typing import NamedTuple
 
 from orchestra.canon.types import Record
+from orchestra.score.planning.work_item import read_work_item
 
 SIZE_BANDS: dict[str, tuple[int, int]] = {
     "XS": (1, 2),
@@ -26,12 +27,9 @@ def plan_shape_warnings(items: Sequence[Record]) -> list[ShapeWarning]:
     for item in items:
         if item["lifecycle_state"] != "planned":
             continue
-        subject = item["subject"]
-        payload = item["payload"]
-        size = payload.get("size")
-        estimate = payload.get("estimate_minutes")
-        requirements = payload.get("requirements")
-        count = len(requirements) if isinstance(requirements, list) else 0
+        task = read_work_item(item)
+        subject, size, estimate = task.subject, task.size, task.estimate_minutes
+        count = len(task.requirements)
         if size == "XL":
             warnings.append(
                 ShapeWarning("task-split-candidate", subject, "size XL; split the task")
@@ -44,7 +42,7 @@ def plan_shape_warnings(items: Sequence[Record]) -> list[ShapeWarning]:
                     f"carries {count} requirements, more than {MAX_REQUIREMENTS}; split the task",
                 )
             )
-        if isinstance(size, str) and size in SIZE_BANDS and type(estimate) is int:
+        if size is not None and size in SIZE_BANDS and estimate is not None:
             low, high = SIZE_BANDS[size]
             if not low <= estimate <= high:
                 warnings.append(

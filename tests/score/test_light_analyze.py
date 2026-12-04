@@ -36,7 +36,13 @@ def _item(*requirements: str) -> Record:
     return _record(
         "score:work-item",
         "t",
-        {"phase": "p", "requirements": list(requirements)},
+        {
+            "title": "t",
+            "assignee": "",
+            "effort": "e",
+            "phase": "p",
+            "requirements": list(requirements),
+        },
         state="planned",
     )
 

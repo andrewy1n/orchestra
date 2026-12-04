@@ -68,7 +68,9 @@ def _check_run(acceptance: Record, result: str) -> Record:
 
 
 def _work_item(subject: str, phase: str, state: str, **payload: str) -> Record:
-    return _record("score:work-item", subject, {"phase": phase, **payload}, state)
+    fields: JsonObject = {"title": subject, "assignee": "", "effort": "e", "phase": phase}
+    fields.update(payload)
+    return _record("score:work-item", subject, fields, state)
 
 
 def _status(records: list[Record]) -> str:

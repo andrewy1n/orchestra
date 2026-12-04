@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from orchestra.canon import record_payload
 from orchestra.canon.types import JsonValue, Record
 from orchestra.score.lookups import LIVE_WORK_ITEM_STATES, owning_work_item
 from orchestra.score.planning.executor import ExecutorTask
+from orchestra.score.planning.work_item import WORK_ITEM_TYPE, read_work_item
 
 
 @dataclass(frozen=True)
@@ -24,17 +25,10 @@ class WorkItemFacts:
     write_root: str | None
 
 
-def _text(value: JsonValue | None) -> str | None:
-    return value if isinstance(value, str) and value else None
-
-
-def _strings(value: JsonValue | None) -> tuple[str, ...]:
-    if not isinstance(value, list):
-        return ()
-    return tuple(item for item in value if isinstance(item, str))
-
-
 def record_scope(record: Record) -> RecordScope:
+    if record["record_type"] == WORK_ITEM_TYPE:
+        item = read_work_item(record)
+        return RecordScope(effort=item.effort, phase=item.phase)
     payload = record_payload(record)
     effort = payload.get("effort")
     phase = payload.get("phase")
@@ -45,28 +39,30 @@ def record_scope(record: Record) -> RecordScope:
 
 
 def work_item_facts(record: Record) -> WorkItemFacts:
-    payload = record_payload(record)
+    item = read_work_item(record)
     return WorkItemFacts(
-        scope=record_scope(record),
-        requirements=_strings(payload.get("requirements")),
-        decisions=_strings(payload.get("decisions")),
-        assignee=_text(payload.get("assignee")),
-        write_root=_text(payload.get("write_root")),
+        scope=RecordScope(effort=item.effort, phase=item.phase),
+        requirements=item.requirements,
+        decisions=item.decisions,
+        assignee=item.assignee or None,
+        write_root=item.write_root or None,
     )
 
 
 def executor_task(record: Record) -> ExecutorTask:
-    payload = record_payload(record)
-    estimate = payload.get("estimate_minutes")
-    size = payload.get("size")
-    executor = payload.get("executor")
-    assignee = payload.get("assignee")
+    task = written_executor_task(record)
+    return replace(task, size=task.size or None)
+
+
+def written_executor_task(record: Record) -> ExecutorTask:
+    """The dispatch view, which keeps a blank size so the wave policy rejects it."""
+    item = read_work_item(record)
     return ExecutorTask(
-        subject=record["subject"],
-        size=size if isinstance(size, str) and size else None,
-        estimate_minutes=estimate if type(estimate) is int else None,
-        executor=executor if isinstance(executor, str) else None,
-        assignee=assignee if isinstance(assignee, str) else None,
+        subject=item.subject,
+        size=item.size,
+        estimate_minutes=item.estimate_minutes,
+        executor=item.executor,
+        assignee=item.assignee,
     )
 
 
@@ -80,18 +76,13 @@ class TaskPlan:
 
 
 def task_plan(record: Record) -> TaskPlan:
-    payload = record_payload(record)
-    title = payload.get("title")
-    phase = payload.get("phase")
-    size = payload.get("size")
-    estimate = payload.get("estimate_minutes")
-    attempts = payload.get("attempts")
+    item = read_work_item(record)
     return TaskPlan(
-        title=title if isinstance(title, str) else "",
-        phase=phase if isinstance(phase, str) else "",
-        size=size if isinstance(size, str) else "",
-        estimate_minutes=estimate if type(estimate) is int else None,
-        attempts=attempts if type(attempts) is int else 0,
+        title=item.title,
+        phase=item.phase or "",
+        size=item.size or "",
+        estimate_minutes=item.estimate_minutes,
+        attempts=item.attempts,
     )
 
 

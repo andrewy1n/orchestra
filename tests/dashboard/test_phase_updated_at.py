@@ -54,7 +54,7 @@ def _task(
         "score:work-item",
         subject,
         minute,
-        {"phase": phase, "effort": effort},
+        {"title": subject, "assignee": "", "phase": phase, "effort": effort},
         state=state,
     )
 

@@ -44,7 +44,13 @@ def _check(subject: str, drop: str | None = None, **override: str | int) -> Reco
 
 
 def _phase_inputs() -> tuple[list[Record], list[Record]]:
-    task = _record("score:work-item", "t", {"phase": "p", "effort": "e"}, "<wi:t>", "planned")
+    task = _record(
+        "score:work-item",
+        "t",
+        {"title": "t", "assignee": "", "phase": "p", "effort": "e"},
+        "<wi:t>",
+        "planned",
+    )
     return [task], [task]
 
 

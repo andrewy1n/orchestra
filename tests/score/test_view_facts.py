@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.score.facts.view_facts import (
     CONSTRAINT_TYPE,
     EFFORT_TYPE,
@@ -34,17 +34,21 @@ def _record(
     }
 
 
+def _work_item(**payload: JsonValue) -> JsonObject:
+    return {"title": "s", "assignee": "", **payload}
+
+
 def test_effort_of_effort_record_is_its_subject() -> None:
     assert effort_of(_record(EFFORT_TYPE, {}, subject="alpha")) == "alpha"
 
 
 def test_effort_of_reads_payload_effort_for_other_records() -> None:
-    assert effort_of(_record(WORK_ITEM, {"effort": "alpha"})) == "alpha"
+    assert effort_of(_record(WORK_ITEM, _work_item(effort="alpha"))) == "alpha"
 
 
 def test_effort_of_ignores_blank_and_non_text_effort() -> None:
-    assert effort_of(_record(WORK_ITEM, {"effort": ""})) is None
-    assert effort_of(_record(WORK_ITEM, {"effort": 3})) is None
+    assert effort_of(_record(WORK_ITEM, _work_item(effort=""))) is None
+    assert effort_of(_record("score:phase", {"effort": 3})) is None
 
 
 def test_is_closed_only_for_closed_status() -> None:
@@ -58,7 +62,7 @@ def test_in_effort_without_filter_accepts_every_record() -> None:
 
 
 def test_in_effort_prefers_own_effort_over_scope() -> None:
-    record = _record(WORK_ITEM, {"effort": "alpha", "scope": "beta"})
+    record = _record(WORK_ITEM, _work_item(effort="alpha", scope="beta"))
     assert in_effort(record, "alpha")
     assert not in_effort(record, "beta")
 

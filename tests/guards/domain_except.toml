@@ -21,6 +21,14 @@ reason = "leaves out a bad check-run that a successor corrects and raises for an
 contract = "docs/guides/failure-contracts.md#List reads leave out a corrected bad check-run"
 
 [[handler]]
+path = "orchestra/score/planning/work_item.py"
+function = "readable_work_items"
+catches = ["RecordShapeError"]
+index = 0
+reason = "leaves out a bad superseded work-item and raises for any other"
+contract = "docs/guides/failure-contracts.md#List reads leave out a bad superseded work-item"
+
+[[handler]]
 path = "orchestra/canon/extensions.py"
 function = "_registrations"
 catches = ["KeyError"]

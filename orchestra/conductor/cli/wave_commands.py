@@ -18,7 +18,6 @@ from orchestra.conductor.tasks.redispatch.redispatch_facts import redispatch_fac
 from orchestra.conductor.tasks.resume import task_resume
 from orchestra.conductor.tasks.task_landing import land_and_close
 from orchestra.conductor.verification.evidence.evidence import EVIDENCE_SCHEMA, EvidenceError
-from orchestra.score.planning.work_item import WorkItemShapeError
 from orchestra.tools.command_kit import Command, CommandError, emit_json, fail
 from orchestra.tools.git import Git
 
@@ -151,7 +150,6 @@ def _task_land(args: argparse.Namespace) -> int:
         RuntimeError,
         StoreBindingError,
         StoreError,
-        WorkItemShapeError,
     ) as exc:
         raise CommandError(f"{args.task}: {exc}") from exc
     landed, closure = landing.landed, landing.closure

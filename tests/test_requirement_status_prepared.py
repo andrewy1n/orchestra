@@ -71,7 +71,13 @@ def _without_specification() -> list[Record]:
         4,
         "score:work-item",
         "w-one",
-        {"phase": PHASE, "effort": "e", "requirements": ["R1"]},
+        {
+            "title": "w-one",
+            "assignee": "",
+            "phase": PHASE,
+            "effort": "e",
+            "requirements": ["R1"],
+        },
         "planned",
     )
     return [*records, item]

@@ -16,6 +16,7 @@ from orchestra.score.planning.acceptance import Acceptance, read_acceptance
 from orchestra.score.planning.requirements import (
     requirements_in_body,
 )
+from orchestra.score.planning.work_item import read_work_item
 from orchestra.score.workflow.workflow_blockers import is_signed
 
 RequirementState = Literal["verified", "failed", "unverified"]
@@ -49,8 +50,17 @@ def _phase_work_items(records: list[Record], phase: str) -> list[Record]:
         for record in records
         if record["record_type"] == _WORK_ITEM
         and record["lifecycle_state"] in LIVE_WORK_ITEM_STATES
-        and _text(record, "phase") == phase
+        and read_work_item(record).phase == phase
     ]
+
+
+def _listed_requirements(source: Record) -> tuple[str, ...]:
+    if source["record_type"] == _WORK_ITEM:
+        return read_work_item(source).requirements
+    values = record_payload(source).get("requirements")
+    if not isinstance(values, list):
+        return ()
+    return tuple(value for value in values if isinstance(value, str))
 
 
 def _phase_requirement_ids(records: list[Record], phase: str, current: Record | None) -> list[str]:
@@ -67,11 +77,8 @@ def _phase_requirement_ids(records: list[Record], phase: str, current: Record | 
     sources = [specification] if specification is not None else _phase_work_items(records, phase)
     requirements: list[str] = []
     for source in sources:
-        values = record_payload(source).get("requirements")
-        if not isinstance(values, list):
-            continue
-        for value in values:
-            if isinstance(value, str) and value not in requirements:
+        for value in _listed_requirements(source):
+            if value not in requirements:
                 requirements.append(value)
     return requirements
 

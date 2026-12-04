@@ -17,10 +17,16 @@ A list read leaves out a check-run that the typed reader rejects when a successo
 Any other rejected check-run fails the command with the record id and field.
 A valid corrected check-run stays in the list.
 
+## List reads leave out a bad superseded work-item
+
+A list read leaves out a superseded work-item that the typed reader rejects.
+Any other rejected work-item fails the command with the record id and field.
+A valid superseded work-item stays in the list.
+
 ## Scan reports a rejected record as a finding
 
 A scan that meets a record the typed reader rejects reports one finding with the record id, type, field, and message.
-`orchestra store scan` lists these findings for phase, effort, and composer records.
+`orchestra store scan` lists these findings for phase, work-item, effort, and composer records.
 The scan continues with the next record.
 
 ## Rule plugin failure is a validation error

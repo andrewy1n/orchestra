@@ -43,12 +43,12 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TypedDict, TypeGuard, get_args
 
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import CONFIG_PATH, ProjectConfigError, load_project_config
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing.landing import landing_base
-from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.tasks.close.task_close import (
     RUNNER_METHODS,
     CloseRefusal,
@@ -228,8 +228,11 @@ def _level_check_ops(project: Project, subject: str, effort: str, cwd: Path) -> 
     try:
         if item is None:
             raise ValueError(f"work-item {subject!r} not found")
-        base = landing_base(project, read_work_item(item).phase)
-    except ValueError as exc:
+        phase = read_work_item(item).phase
+        if phase is None:
+            raise ValueError(f"work-item {subject!r} has no phase")
+        base = landing_base(project, phase)
+    except (RecordShapeError, ValueError) as exc:
         raise CloseRefused(f"task-close checks need a Landing base: {exc}") from exc
     run = run_trigger(cwd, TASK_CLOSE_TRIGGER, revision, base=base)
     kinds = {s.check.id: s.check.kind for s in selected}
@@ -343,7 +346,10 @@ def build_batch(
             phase: object = finding.get("phase")
             if phase is None:
                 work_item = project.get(work_item_id, "score:work-item")
-                phase = record_payload(work_item).get("phase")
+                try:
+                    phase = read_work_item(work_item).phase
+                except RecordShapeError as exc:
+                    raise CloseRequestError(str(exc)) from exc
             if not isinstance(phase, str):
                 raise CloseRequestError(f"work-item {work_item_id!r} has no phase")
             finding_payload: JsonObject = {

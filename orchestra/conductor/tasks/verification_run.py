@@ -10,6 +10,7 @@ from orchestra.conductor.tasks import land_task, wave
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
 from orchestra.score.lookups import record_order
+from orchestra.score.planning.work_item import read_work_item
 from orchestra.tools import Git, ToolError
 
 
@@ -48,7 +49,7 @@ def _source_state(tree: Path) -> tuple[str, str]:
 
 def run_closing_checks(project: Project, landed: land_task.LandedTask) -> VerificationRun:
     item = land_task.work_item(project, landed.task)
-    tree = Path(str(item["payload"].get("write_root") or project.project_root))
+    tree = Path(read_work_item(item).write_root or str(project.project_root))
     if not wave.is_closing_task(project.records(), landed.phase, item):
         return VerificationRun((), frozenset(), "work-item is not the phase closing task")
     try:

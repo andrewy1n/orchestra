@@ -96,7 +96,12 @@ WORK_ITEM: Record = {
     "id": "rec-7a2f3b63-4b6f-4f54-8e1b-1e9f1a7e2b22",
     "record_type": "score:work-item",
     "subject": "demo",
-    "payload": {"title": "Demo", "phase": "demo-phase", "effort": "evidence-layer"},
+    "payload": {
+        "title": "Demo",
+        "assignee": "",
+        "phase": "demo-phase",
+        "effort": "evidence-layer",
+    },
     "lifecycle_state": "in_progress",
     "relationships": {},
     "revision": "sha256:test",

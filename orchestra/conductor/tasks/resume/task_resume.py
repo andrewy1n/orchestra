@@ -11,6 +11,7 @@ from orchestra.conductor.landing.landing import phase_place
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.score.lookups import owning_work_item, record_order
 from orchestra.score.planning.phase import current_phase_model
+from orchestra.score.planning.work_item import read_work_item
 from orchestra.tools import Git
 from orchestra.tools.errors import ToolError
 from orchestra.tools.lsof import Lsof
@@ -82,17 +83,17 @@ def _owner(acceptance: Record, items: list[Record]) -> str | None:
 
 
 def resume(project: Project, task: str, *, list_processes: ProcessLister = holders) -> ResumeReport:
-    item = _work_item(project, task)
-    worktree = _text(item, "write_root")
+    item = read_work_item(_work_item(project, task))
+    worktree = item.write_root
     if not worktree:
         raise ResumeError(f"task {task!r} has no write_root")
     path = Path(worktree)
-    dispatch_id = _text(item, "dispatch_id")
+    dispatch_id = item.dispatch_id
     if not dispatch_id:
         raise ResumeError(
             f"task {task!r} has no dispatch id, so no dispatch can be proven inactive{_hint(task)}"
         )
-    phase_slug = _text(item, "phase")
+    phase_slug = item.phase
     phase = current_phase_model(phase_slug, project.records()) if phase_slug else None
     if phase is None:
         raise ResumeError(f"task {task!r} has no known phase{_hint(task)}")

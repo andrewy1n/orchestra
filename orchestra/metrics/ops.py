@@ -8,6 +8,11 @@ from orchestra.canon.check_run import read_check_run, readable_records
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.score.lookups import live_work_items, phase_versions
+from orchestra.score.planning.work_item import (
+    WORK_ITEM_TYPE,
+    read_work_item,
+    readable_work_items,
+)
 
 
 def _text(record: Record, key: str) -> str:
@@ -29,11 +34,13 @@ def belongs_to(
         ].startswith(phase + "-")
     if kind == "conductor:execution-report":
         return _text(record, "work_item") in task_subjects
+    if kind == WORK_ITEM_TYPE:
+        return read_work_item(record).phase == phase
     return _text(record, "phase") == phase or bool(phase_versions(phase, [record]))
 
 
 def count_operations(project: Project, phase: str) -> tuple[Counter[str], int]:
-    records = readable_records(project.records())
+    records = readable_work_items(readable_records(project.records()))
     tasks = tasks_of(records, phase)
     subjects = {t["subject"] for t in tasks}
     acceptance_ids = {

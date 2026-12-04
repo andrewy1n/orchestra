@@ -76,6 +76,7 @@ from orchestra.score.lookups import current_phases, prepare_records
 from orchestra.score.planning.executor import task_executor
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.requirements import phase_requirements, requirement_lines
+from orchestra.score.planning.work_item import readable_work_items
 from orchestra.score.workflow.workflow_blockers import QUESTION_TYPE, human_gates
 from orchestra.tools import Merged, Unmerged, branch_state
 from orchestra.tools.git import Git
@@ -1027,7 +1028,9 @@ def render_brief(subject: str, records: list[Record]) -> str:
 def load_records(project: Project) -> list[Record]:
     from orchestra.canon.derive import attach_derived_all
 
-    return readable_records(attach_derived_all(project.records(), project.derived()))
+    return readable_work_items(
+        readable_records(attach_derived_all(project.records(), project.derived()))
+    )
 
 
 def open_efforts(records: list[Record]) -> set[str]:

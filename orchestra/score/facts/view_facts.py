@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from orchestra.canon import record_payload
 from orchestra.canon.types import JsonValue, Record
 from orchestra.score.facts.workspace_facts import CONSTRAINT_TYPE, POSITION_TYPE
+from orchestra.score.planning.work_item import WORK_ITEM_TYPE, read_work_item
 
 EFFORT_TYPE = "score:effort"
 RUN_TYPE = "score:run"
@@ -24,6 +25,8 @@ def _text(value: JsonValue | None) -> str:
 def effort_of(record: Record) -> str | None:
     if record.get("record_type") == EFFORT_TYPE:
         return record.get("subject")
+    if record.get("record_type") == WORK_ITEM_TYPE:
+        return read_work_item(record).effort or None
     value = record_payload(record).get("effort")
     return value if isinstance(value, str) and value else None
 

@@ -18,6 +18,7 @@ from orchestra.score.lookups import (
     record_order,
 )
 from orchestra.score.planning.phase import current_phase_model
+from orchestra.score.planning.work_item import read_work_item
 from orchestra.score.workflow.workflow_blockers import (
     WorkflowBlockerError,
     blocked_tasks,
@@ -93,10 +94,8 @@ def redispatch(project: Project, task: str, *, expected_revision: str) -> Record
     item = max(candidates, key=record_order)
     if item["lifecycle_state"] != "in_progress":
         raise RedispatchError(f"task {task!r} must be in_progress to redispatch")
-    payload = record_payload(item)
-    phase = payload.get("phase") or ""
-    if not isinstance(phase, str):
-        raise RedispatchError(f"task {task!r} has an invalid phase")
+    work = read_work_item(item)
+    phase = work.phase or ""
     if phase:
         try:
             blockers = phase_blockers(records, phase)
@@ -106,8 +105,8 @@ def redispatch(project: Project, task: str, *, expected_revision: str) -> Record
             live_work_items(phase, records), blockers
         ):
             raise RedispatchError(f"task {task!r} is blocked by a human decision")
-    attempts = payload.get("attempts", 0)
-    if not isinstance(attempts, int) or isinstance(attempts, bool) or attempts < 0:
+    attempts = work.attempts
+    if attempts < 0:
         raise RedispatchError(f"task {task!r} has invalid attempts")
     budget = _max_redispatches(records, phase)
     key = latest_failure_key(records, task)
@@ -161,9 +160,8 @@ def redispatch(project: Project, task: str, *, expected_revision: str) -> Record
             "failure_key": key,
             "dispatch_id": markers.dispatch_id,
         }
-        effort = payload.get("effort")
-        if isinstance(effort, str) and effort:
-            event["effort"] = effort
+        if work.effort:
+            event["effort"] = work.effort
         try:
             project.create(record_type=ATTEMPT_EVENT, subject=task, payload=event, body="")
         except (StoreError, ValidationError) as exc:

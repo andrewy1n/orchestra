@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from orchestra.canon import record_payload
 from orchestra.canon.types import Record
+from orchestra.score.planning.work_item import WORK_ITEM_TYPE, WorkItem, read_work_item
 
 LIVE_WORK_ITEM_STATES = ("planned", "in_progress", "done")
 
@@ -34,6 +35,7 @@ class _Prepared:
     phases: dict[str, Record]
     by_type: dict[str, list[Record]]
     lists: dict[str, list[Record]] = field(default_factory=dict[str, list[Record]])
+    work_items: dict[str | None, list[Record]] | None = None
     objects: dict[str, object] = field(default_factory=dict[str, object])
 
 
@@ -142,6 +144,11 @@ def current_version(record_type: str, subject: str, records: Sequence[Record]) -
     )
 
 
+def current_work_item(subject: str, records: Sequence[Record]) -> WorkItem | None:
+    found = current_version(WORK_ITEM_TYPE, subject, records)
+    return None if found is None else read_work_item(found)
+
+
 def current_phase(slug: str, records: Sequence[Record]) -> Record | None:
     prepared = _prepared_for(records)
     if prepared is not None:
@@ -175,16 +182,26 @@ def current_phases(records: Sequence[Record]) -> dict[str, Record]:
     return _phases_from(records, _corrected_ids(records))
 
 
+def _work_items_by_phase(records: Sequence[Record]) -> dict[str | None, list[Record]]:
+    grouped: dict[str | None, list[Record]] = {}
+    for record in records_of_type(records, WORK_ITEM_TYPE):
+        if record["lifecycle_state"] in LIVE_WORK_ITEM_STATES:
+            grouped.setdefault(read_work_item(record).phase, []).append(record)
+    return grouped
+
+
 def live_work_items(slug: str, records: Sequence[Record]) -> list[Record]:
-    return [
-        record
-        for record in records_of_type(records, "score:work-item")
-        if record["lifecycle_state"] in LIVE_WORK_ITEM_STATES
-        and record_payload(record).get("phase") == slug
-    ]
+    prepared = _prepared_for(records)
+    if prepared is None:
+        return _work_items_by_phase(records).get(slug, [])
+    if prepared.work_items is None:
+        prepared.work_items = _work_items_by_phase(records)
+    return list(prepared.work_items.get(slug, ()))
 
 
 def dependencies(item: Record) -> list[str]:
+    if item["record_type"] == WORK_ITEM_TYPE:
+        return list(read_work_item(item).depends_on)
     value = record_payload(item).get("depends_on")
     if not isinstance(value, list):
         return []

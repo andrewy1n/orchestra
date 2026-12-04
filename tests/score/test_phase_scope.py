@@ -17,7 +17,7 @@ def _record(subject: str, payload: JsonObject, state: str = "active", n: int = 0
         "id": f"<{subject}>",
         "record_type": "score:work-item",
         "subject": subject,
-        "payload": payload,
+        "payload": {"title": subject, "assignee": "", "effort": "e", **payload},
         "lifecycle_state": state,
         "relationships": {},
         "revision": f"r{n}",
@@ -35,7 +35,10 @@ def test_records_for_phase_keeps_matching_phase_and_effort() -> None:
 
 
 def test_records_for_phase_accepts_a_record_without_effort() -> None:
-    records = [_record("a", {"phase": "p"}), _record("b", {"phase": "p", "effort": ""})]
+    records = [
+        _record("a", {"phase": "p", "effort": ""}),
+        _record("b", {"phase": "p", "effort": ""}),
+    ]
     assert [r["subject"] for r in records_for_phase(records, "p", "e")] == ["a", "b"]
 
 
@@ -83,7 +86,6 @@ def test_tasks_by_requirement_skips_superseded_other_phase_and_unlisted_tasks() 
         _record("old", {"phase": "p", "requirements": ["R1"]}, "superseded"),
         _record("elsewhere", {"phase": "q", "requirements": ["R1"]}, "planned"),
         _record("bare", {"phase": "p"}, "planned"),
-        _record("bad", {"phase": "p", "requirements": "R1"}, "planned"),
         _record("kept", {"phase": "p", "requirements": ["R3"]}, "withdrawn"),
     ]
     grouped = tasks_by_requirement(tasks, "p")

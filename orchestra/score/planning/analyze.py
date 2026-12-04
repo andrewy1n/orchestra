@@ -10,8 +10,8 @@ from orchestra.canon.index import RecordIndex
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project_config import DEFAULT_EXECUTOR_SETTINGS, ExecutorSettings
 from orchestra.canon.types import JsonValue, Record
+from orchestra.score.facts.work_item_facts import written_executor_task
 from orchestra.score.lookups import (
-    LIVE_WORK_ITEM_STATES,
     current_phase,
     dependencies,
     live_work_items,
@@ -32,6 +32,7 @@ from orchestra.score.planning.requirements import (
     requirements_in_body,
 )
 from orchestra.score.planning.touches import TouchPattern, overlap, validate_touches
+from orchestra.score.planning.work_item import WORK_ITEM_TYPE, read_work_item
 from orchestra.score.workflow.workflow_reviews import has_blocking_behavior_question
 
 MARKER = "[NEEDS CLARIFICATION"
@@ -56,6 +57,10 @@ def _requirements(record: RecordData) -> list[str]:
     return result
 
 
+def _carried(item: RecordData) -> tuple[str, ...]:
+    return read_work_item(item).requirements
+
+
 def _recorded_at(record: RecordData) -> str:
     return record["recorded_at"]
 
@@ -66,25 +71,6 @@ def _body(record: RecordData) -> str:
 
 def _subject(record: RecordData) -> str:
     return record["subject"]
-
-
-def _executor_task(record: RecordData) -> ExecutorTask:
-    payload = _payload(record)
-    return ExecutorTask(
-        subject=_subject(record),
-        size=_string(payload.get("size")),
-        estimate_minutes=_integer(payload.get("estimate_minutes")),
-        executor=_string(payload.get("executor")),
-        assignee=_string(payload.get("assignee")),
-    )
-
-
-def _string(value: object) -> str | None:
-    return value if isinstance(value, str) else None
-
-
-def _integer(value: object) -> int | None:
-    return value if type(value) is int else None
 
 
 @dataclass(frozen=True)
@@ -156,7 +142,7 @@ def analyze_phase(
         )
         return report
     designs = of_type("score:design", "active")
-    items = of_type("score:work-item", *LIVE_WORK_ITEM_STATES)
+    items = live_work_items(phase, records)
     acceptances = of_type("score:acceptance", "active")
 
     def add(severity: str, code: str, subject: str, message: str) -> None:
@@ -211,7 +197,7 @@ def analyze_phase(
         )
 
     if stage in ("plan", "close"):
-        carried = {rid for item in items for rid in _requirements(item)}
+        carried = {rid for item in items for rid in _carried(item)}
         named = {
             rid for acceptance in acceptances for rid in acceptance_requirement_ids(acceptance)
         }
@@ -240,7 +226,7 @@ def analyze_phase(
             if type(wave) is int:
                 items_by_wave.setdefault(wave, []).append(item)
         for wave_items in items_by_wave.values():
-            tasks = [_executor_task(item) for item in wave_items]
+            tasks = [written_executor_task(item) for item in wave_items]
             try:
                 wave_executor(
                     tasks,
@@ -278,7 +264,7 @@ def analyze_phase(
                     )
     source = "the phase body" if light else "the specification"
     for item in items:
-        for rid in _requirements(item):
+        for rid in _carried(item):
             if rid not in listed:
                 add(
                     "error",
@@ -365,9 +351,9 @@ def _touch_findings(records: Sequence[RecordData], phase: str) -> list[Finding]:
         (
             record
             for record in records
-            if record.get("record_type") == "score:work-item"
+            if record.get("record_type") == WORK_ITEM_TYPE
             and record.get("lifecycle_state") in ("planned", "in_progress")
-            and _payload(record).get("phase") == phase
+            and read_work_item(record).phase == phase
         ),
         key=lambda record: (record["subject"], record["id"]),
     )
@@ -462,7 +448,7 @@ def _overlap_message(
 
 
 def _merge_size(record: RecordData) -> bool:
-    return _payload(record).get("size") in ("XS", "S")
+    return read_work_item(record).size in ("XS", "S")
 
 
 def _direct_dependency(index: RecordIndex, left: RecordData, right: RecordData) -> bool:

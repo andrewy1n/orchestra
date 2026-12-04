@@ -13,6 +13,7 @@ from orchestra.canon.types import JsonObject, Record, get_string
 from orchestra.conductor.verification.check import RUNNER
 from orchestra.score.lookups import current_phase, owning_work_item, record_order
 from orchestra.score.planning.oracle_policy import parse_freeze
+from orchestra.score.planning.work_item import read_work_item
 from orchestra.tuner.authoring.oracle_red import is_assertion_level_red
 from orchestra.tuner.plugins.manifest import (
     ManifestError,
@@ -123,8 +124,8 @@ def recover_evidence(project: Project, *, apply: bool = False) -> RecoveryReport
                 t
                 for t in tasks
                 if t["lifecycle_state"] != "superseded"
-                and t["payload"].get("effort") == data.get("effort")
-                and t["payload"].get("phase") == data.get("phase")
+                and (read_work_item(t).effort, read_work_item(t).phase)
+                == (data.get("effort"), data.get("phase"))
             ],
         )
         if owner is not None and owner["lifecycle_state"] in ("done", "withdrawn"):

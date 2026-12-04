@@ -234,18 +234,6 @@ def _canon_record_payload_getters() -> list[FunctionType]:
     return found
 
 
-def _calls_named(path: Path, name: str) -> bool:
-    for node in ast.walk(_parse(path)):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        if isinstance(func, ast.Name) and func.id == name:
-            return True
-        if isinstance(func, ast.Attribute) and func.attr == name:
-            return True
-    return False
-
-
 def _reads_payload_directly(path: Path) -> bool:
     for node in ast.walk(_parse(path)):
         if (
@@ -407,15 +395,6 @@ def test_r19_canon_record_payload() -> None:
 def test_r20_views_reads_payload_only_through_owners() -> None:
     """R20: orchestra.views reads payloads only through the owners."""
     assert not _reads_payload_directly(ROOT / "orchestra" / "views" / "render.py")
-
-
-def test_r21_close_batch_calls_payload() -> None:
-    """R21: orchestra.conductor.tasks.close.close_batch calls that function."""
-    getters = _canon_record_payload_getters()
-    assert len(getters) == 1
-    assert _calls_named(
-        ROOT / "orchestra" / "conductor" / "tasks" / "close" / "close_batch.py", getters[0].__name__
-    )
 
 
 def test_r22_model_reads_payload_only_through_owners() -> None:

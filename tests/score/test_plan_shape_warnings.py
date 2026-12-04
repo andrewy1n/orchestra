@@ -38,7 +38,14 @@ def _item(subject: str, state: str = "planned", **payload: JsonValue) -> Record:
     return _record(
         "score:work-item",
         subject,
-        {"phase": "p", "requirements": ["R1"], **payload},
+        {
+            "title": subject,
+            "assignee": "",
+            "effort": "e",
+            "phase": "p",
+            "requirements": ["R1"],
+            **payload,
+        },
         state=state,
     )
 

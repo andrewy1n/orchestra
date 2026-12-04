@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from orchestra.canon import record_payload
 from orchestra.canon.types import Record
+from orchestra.score.planning.work_item import WORK_ITEM_TYPE, read_work_item
 
 _INACTIVE = ("superseded", "retracted")
 
@@ -13,11 +14,15 @@ def records_for_phase(records: Sequence[Record], phase: str, effort: str) -> lis
     for record in records:
         if record["lifecycle_state"] in _INACTIVE:
             continue
-        payload = record_payload(record)
-        record_effort = payload.get("effort")
+        if record["record_type"] == WORK_ITEM_TYPE:
+            item = read_work_item(record)
+            record_effort, record_phase = item.effort, item.phase
+        else:
+            payload = record_payload(record)
+            record_effort, record_phase = payload.get("effort"), payload.get("phase")
         if record_effort and record_effort != effort:
             continue
-        if payload.get("phase") == phase:
+        if record_phase == phase:
             matched.append(record)
     return matched
 

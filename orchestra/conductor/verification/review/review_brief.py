@@ -11,6 +11,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.review import protected_paths, repeat_review, reviewer
 from orchestra.score.lookups import current_phase
+from orchestra.score.planning.work_item import readable_work_items
 from orchestra.score.workflow.workflow_reviews import protected_paths_approval
 from orchestra.tools import Git
 
@@ -30,7 +31,7 @@ def load_review_records(project: Project) -> list[Record]:
         records.extend(row for row in rows if isinstance(row, dict))  # pyright: ignore[reportUnnecessaryIsInstance]
     if failures:
         raise RuntimeError("; ".join(failures))
-    return records
+    return readable_work_items(records)
 
 
 def build_review_brief(
@@ -59,7 +60,7 @@ def build_review_brief(
         brief = f"{brief.rstrip()}\n\n{section}"
     if phase is None:
         return brief
-    stored = readable_records(project.records())
+    stored = readable_work_items(readable_records(project.records()))
     architecture = architecture_review(stored, work, phase, base, phase_head)
     if architecture:
         brief = f"{brief.rstrip()}\n\n{architecture}"

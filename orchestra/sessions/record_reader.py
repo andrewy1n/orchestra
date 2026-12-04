@@ -5,13 +5,16 @@ from __future__ import annotations
 from collections.abc import Iterable
 from datetime import datetime, timezone
 
-from orchestra.canon.errors import StoreError
+from orchestra.canon.errors import RecordShapeError, StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.tasks.assignment import task_assignment
+from orchestra.score.planning.work_item import (
+    WORK_ITEM_TYPE,
+    read_work_item,
+    readable_work_items,
+)
 from orchestra.sessions.session_types import RecordMetadata
-
-WORK_ITEM = "score:work-item"
 
 DEFAULT_TYPES = (
     "score:acceptance",
@@ -44,7 +47,10 @@ def _utc(ts: str) -> datetime:
 
 def _metadata(raw: Record, store: str, siblings: list[Record]) -> RecordMetadata:
     payload = raw.get("payload", {})
-    effort = payload.get("effort")
+    if raw["record_type"] == WORK_ITEM_TYPE:
+        effort = read_work_item(raw).effort
+    else:
+        effort = payload.get("effort")
     row: RecordMetadata = {
         "id": raw["id"],
         "record_type": raw["record_type"],
@@ -54,7 +60,7 @@ def _metadata(raw: Record, store: str, siblings: list[Record]) -> RecordMetadata
         "lifecycle_state": raw.get("lifecycle_state"),
         "store": store,
     }
-    if raw["record_type"] == WORK_ITEM:
+    if raw["record_type"] == WORK_ITEM_TYPE:
         assignment = task_assignment(raw, siblings)
         if assignment is not None and assignment.assignee:
             row["assignee"] = assignment.assignee
@@ -65,7 +71,10 @@ def _metadata(raw: Record, store: str, siblings: list[Record]) -> RecordMetadata
 
 def _metadata_rows(raws: list[Record], store: str) -> list[RecordMetadata]:
     try:
-        return [_metadata(raw, store, raws) for raw in raws]
+        readable = readable_work_items(raws)
+        return [_metadata(raw, store, readable) for raw in readable]
+    except RecordShapeError as exc:
+        raise RecordReadError(f"cannot read records: {exc}") from exc
     except (KeyError, TypeError, ValueError) as exc:
         raise RecordReadError(f"cannot read records ({type(exc).__name__})") from None
 

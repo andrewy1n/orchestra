@@ -8,6 +8,9 @@ from orchestra.score.planning.analyze import analyze_phase
 _CLOCK = itertools.count()
 
 
+_REQUIRED = {"title": "t", "assignee": "", "effort": "e"}
+
+
 def _record(
     record_type: str,
     subject: str,
@@ -39,14 +42,14 @@ def _records(executor: str) -> list[Record]:
         _record(
             "score:work-item",
             "small",
-            {"phase": "p", "size": "XS", "executor": executor},
+            {**_REQUIRED, "phase": "p", "size": "XS", "executor": executor},
             state="planned",
             wave=1,
         ),
         _record(
             "score:work-item",
             "other",
-            {"phase": "p", "size": "XS", "estimate_minutes": 8},
+            {**_REQUIRED, "phase": "p", "size": "XS", "estimate_minutes": 8},
             state="planned",
             wave=1,
         ),
@@ -76,14 +79,14 @@ def test_analyzer_uses_only_planned_members_for_override_prediction() -> None:
         _record(
             "score:work-item",
             "completed-large",
-            {"phase": "p", "size": "M"},
+            {**_REQUIRED, "phase": "p", "size": "M"},
             state="done",
             wave=1,
         ),
         _record(
             "score:work-item",
             "planned-small",
-            {"phase": "p", "size": "XS", "estimate_minutes": 1, "executor": "inline"},
+            {**_REQUIRED, "phase": "p", "size": "XS", "estimate_minutes": 1, "executor": "inline"},
             state="planned",
             wave=1,
         ),
@@ -110,7 +113,7 @@ def test_analyzer_does_not_emit_retired_solo_subagent_warning() -> None:
         _record(
             "score:work-item",
             "solo",
-            {"phase": "p", "size": "S", "executor": "subagent"},
+            {**_REQUIRED, "phase": "p", "size": "S", "executor": "subagent"},
             state="planned",
             wave=1,
         ),

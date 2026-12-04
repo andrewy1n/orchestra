@@ -11,6 +11,8 @@ _CLOCK = itertools.count()
 
 
 def _record(record_type: str, subject: str, payload: JsonObject, state: str = "recorded") -> Record:
+    if record_type == "score:work-item":
+        payload = {"title": subject, "assignee": "", "effort": "e", **payload}
     n = next(_CLOCK)
     return {
         "id": f"<{record_type}:{subject}-{n}>",

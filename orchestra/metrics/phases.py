@@ -14,6 +14,7 @@ from orchestra.metrics.instants import parse_instant
 from orchestra.metrics.ops import belongs_to, count_operations, tasks_of
 from orchestra.score.lookups import latest_record
 from orchestra.score.planning.phase import Phase, current_phase_model
+from orchestra.score.planning.work_item import readable_work_items
 
 CHECK_RUN = "tuner:check-run"
 REPAIR_LINK = "conductor:repair-link"
@@ -141,7 +142,7 @@ def _row(project: Project, records: list[Record], phase_model: Phase) -> PhaseRo
 
 def build_phase_rows(directory: Path, *, effort: str | None = None) -> list[PhaseRow]:
     project = Workspace.resolve(directory, access=Access.READ).open()
-    records = readable_records(project.records())
+    records = readable_work_items(readable_records(project.records()))
     slugs = dict.fromkeys(r["subject"] for r in records if r["record_type"] == "score:phase")
     current = (current_phase_model(slug, records) for slug in slugs)
     phases = [
