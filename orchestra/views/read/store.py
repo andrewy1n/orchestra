@@ -25,6 +25,7 @@ class Catalog:
     token: str
     records: list[Record]
     by_type: dict[str, list[Record]]
+    skipped: frozenset[str]
 
 
 _catalog_lock = threading.Lock()
@@ -99,7 +100,7 @@ def load_catalog(target: Project, token: str) -> Catalog:
         by_type: dict[str, list[Record]] = {}
         for row in rows:
             by_type.setdefault(row["record_type"], []).append(row)
-        catalog = Catalog(key, token, rows, by_type)
+        catalog = Catalog(key, token, rows, by_type, checked.skipped)
         _catalog_cache[key] = catalog
         return catalog
 
@@ -139,7 +140,10 @@ def get_record(target: Project, record_id: str, record_type: str | None = None) 
     except (StoreError, OSError, ValueError) as exc:
         label = f"get --type {record_type}" if record_type else f"get --id {record_id}"
         raise ModelError(f"{label} failed: {exc}") from exc
-    derived = next((row for row in _catalog(target) if row.get("id") == record_id), None)
+    view = _catalog_view(target)
+    if record_id in view.skipped:
+        raise ModelError(f"record {record_id} not found")
+    derived = next((row for row in view.records if row.get("id") == record_id), None)
     return derived or record
 
 

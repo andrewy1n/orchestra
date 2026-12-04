@@ -27,6 +27,7 @@ _TEXT_FIELDS = {
 class CheckedRecords:
     usable: list[Record]
     corrected: set[str]
+    skipped: frozenset[str]
 
 
 def _fault(record: Record) -> RecordShapeError | None:
@@ -40,10 +41,13 @@ def check_record_shapes(records: Sequence[Record]) -> CheckedRecords:
     """
     corrected = {target for record in records for target in corrected_targets(record)}
     usable: list[Record] = []
+    skipped: set[str] = set()
     for record in records:
         fault = _fault(record)
         if fault is None:
             usable.append(record)
         elif record.get("lifecycle_state") != SUPERSEDED and record["id"] not in corrected:
             raise fault
-    return CheckedRecords(usable, corrected)
+        else:
+            skipped.add(record["id"])
+    return CheckedRecords(usable, corrected, frozenset(skipped))
