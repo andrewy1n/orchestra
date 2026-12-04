@@ -10,6 +10,8 @@ from tests.guards.brief_facts import (
     SKILLS_DIR,
     STEP_TABLE,
     Section,
+    brace_findings,
+    brief_selections,
     declaration_findings,
     declared_exit_codes,
     exit_case_findings,
@@ -25,6 +27,8 @@ from tests.guards.brief_facts import (
     skill_exit_table_findings,
     skill_exit_tables,
     skill_payload_findings,
+    visited_sections,
+    visited_skills,
 )
 
 ACTED_ON = frozenset(
@@ -839,3 +843,48 @@ def test_exit_table_check_fails_on_a_table_in_another_form(
     tmp_path: Path, text: str, error: str
 ) -> None:
     assert error in only(section_forms(tmp_path, text))
+
+
+def test_unrendered_brace_is_absent_from_every_step_brief() -> None:
+    assert list(brief_selections(STEP_TABLE))
+    assert brace_findings(STEP_TABLE, SECTIONS_DIR) == []
+
+
+def test_unrendered_brace_is_found_in_a_seeded_brief(tmp_path: Path) -> None:
+    (tmp_path / "seeded.md").write_text("Run it for {phase} and {unfilled}.\n", encoding="utf-8")
+    findings = brace_findings({"step": (Section("seeded"),)}, tmp_path)
+    assert len(findings) == 1
+    assert "{unfilled}" in findings[0]
+
+
+def test_unrendered_brace_is_found_in_a_stage_only_section(tmp_path: Path) -> None:
+    (tmp_path / "plain.md").write_text("Plain.\n", encoding="utf-8")
+    (tmp_path / "staged.md").write_text("Use {unfilled}.\n", encoding="utf-8")
+    table = {"step": (Section("plain", stage="first"), Section("staged", stage="second"))}
+    findings = brace_findings(table, tmp_path)
+    assert len(findings) == 1
+    assert "step/second" in findings[0]
+
+
+def test_visits_steps_with_every_stage_selection() -> None:
+    expected = {
+        (step, stage)
+        for step, sections in STEP_TABLE.items()
+        for stage in (None, *(section.stage for section in sections))
+    }
+    assert {(ctx.step, ctx.stage) for ctx in brief_selections(STEP_TABLE)} == expected
+
+
+def test_visits_steps_reads_every_section_of_the_step_table() -> None:
+    expected = {
+        SECTIONS_DIR / f"{section.name}.md"
+        for sections in STEP_TABLE.values()
+        for section in sections
+    }
+    assert visited_sections(STEP_TABLE, SECTIONS_DIR) == expected
+
+
+def test_visits_skills_reads_every_skill_file() -> None:
+    expected = set(SKILLS_DIR.rglob("SKILL.md"))
+    assert expected
+    assert visited_skills(SKILLS_DIR) == expected

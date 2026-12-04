@@ -8,7 +8,7 @@ import re
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from itertools import pairwise
+from itertools import pairwise, product
 from pathlib import Path
 from typing import Protocol
 
@@ -17,6 +17,7 @@ from orchestra.canon.modules import discover
 from orchestra.canon.schema import TypeDef, check_enums, type_defs
 from orchestra.canon.types import JsonObject, JsonValue, get_list, get_object, get_string
 from orchestra.cli import build_parser as build_orchestra_parser
+from orchestra.conductor.briefs.producer_check import LAND_ADAPTERS
 from orchestra.conductor.briefs.producers import (
     PLACEHOLDER,
     BriefCommand,
@@ -24,7 +25,13 @@ from orchestra.conductor.briefs.producers import (
     extract_commands,
     section_extraction,
 )
-from orchestra.conductor.briefs.render import SKILL_TABLE, STEP_TABLE, Section
+from orchestra.conductor.briefs.render import (
+    SKILL_TABLE,
+    STEP_TABLE,
+    BriefContext,
+    Section,
+    render_brief,
+)
 from tests.helpers import schema_defs
 from tests.skill_extraction import check_invocation
 
@@ -47,6 +54,8 @@ __all__ = [
     "STEP_TABLE",
     "ExitCase",
     "Section",
+    "brace_findings",
+    "brief_selections",
     "declaration_findings",
     "declared_exit_codes",
     "exit_case_findings",
@@ -62,8 +71,11 @@ __all__ = [
     "skill_exit_table_findings",
     "skill_exit_tables",
     "skill_payload_findings",
+    "visited_sections",
+    "visited_skills",
 ]
 
+_BRACE = re.compile(r"\{[A-Za-z_][\w-]*\}")
 _SAMPLE = "placeholder-sample"
 _BARE = "\x00"
 _STRING_OR_PLACEHOLDER = re.compile(rf'"(?:\\.|[^"\\])*"|{PLACEHOLDER.pattern}')
@@ -755,6 +767,41 @@ def _case_runs(case: ExitCase) -> Iterator[tuple[tuple[str, ...], int]]:
             yield step[1:], 0
         elif step[0] not in ("canon", "git", "write"):
             yield step, 0
+
+
+def brief_selections(table: Mapping[str, tuple[Section, ...]]) -> Iterator[BriefContext]:
+    for step, sections in table.items():
+        for stage in dict.fromkeys((None, *(section.stage for section in sections))):
+            for adapter, preauthorized in product(LAND_ADAPTERS, (False, True)):
+                yield BriefContext(
+                    step=step,
+                    phase="phase-sample",
+                    effort="effort-sample",
+                    stage=stage,
+                    adapter=adapter,
+                    weight="full",
+                    task_plan_preauthorized=preauthorized,
+                )
+
+
+def brace_findings(table: Mapping[str, tuple[Section, ...]], source: Path) -> list[str]:
+    found: dict[tuple[str, str], dict[str, None]] = {}
+    for context in brief_selections(table):
+        label = f"{context.step}/{context.stage or 'every stage'}"
+        for brace in _BRACE.findall(render_brief(context, table=table, source=source)):
+            found.setdefault((context.step, brace), {})[label] = None
+    return [
+        f"{brace}: unrendered placeholder in {', '.join(labels)}"
+        for (_, brace), labels in found.items()
+    ]
+
+
+def visited_sections(table: Mapping[str, tuple[Section, ...]], source: Path) -> set[Path]:
+    return set(_section_paths(table, source))
+
+
+def visited_skills(skills: Path) -> set[Path]:
+    return set(_skill_paths(skills))
 
 
 def exit_case_findings(cases: Iterable[ExitCase], declarations: Path) -> list[str]:
