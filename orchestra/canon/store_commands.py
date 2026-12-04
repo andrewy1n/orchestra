@@ -173,8 +173,11 @@ def run_store_ensure(args: argparse.Namespace) -> int:
     artifacts = root / ".canon"
     try:
         project = open_store(root)
+        project.config()
     except StoreBindingError:
         project = None
+    except StoreError as exc:
+        raise CommandError(f"store error: {exc}") from exc
     except OSError as exc:
         raise CommandError(str(exc)) from exc
     if project is None:

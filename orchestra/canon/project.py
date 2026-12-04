@@ -416,7 +416,7 @@ def _read_binding(path: Path) -> Location:
         data: JsonValue = json.loads(path.read_text(encoding="utf-8"))
     except OSError as exc:
         raise StoreBindingError(f"Cannot read store binding {source}: {exc}") from exc
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise StoreBindingError(f"Invalid store binding JSON in {source}: {exc}") from exc
     if not isinstance(data, dict) or "store" not in data:
         raise StoreBindingError(
@@ -433,10 +433,14 @@ def _read_binding(path: Path) -> Location:
 def _open(root: Path, store: Path, binding: Binding, read_only: bool) -> Project:
     if not _has_config(store, read_only):
         raise StoreBindingError(f"Store selected by {binding.source} at {store} has no config.json")
-    if read_only and not open_backend(store, read_only=True).has_record_collection():
-        raise StoreNotInitializedError(
-            f"Store at {store} has no database file, and a read-only open does not create one"
-        )
+    if read_only:
+        reader = open_backend(store, read_only=True)
+        if not reader.has_record_collection():
+            raise StoreNotInitializedError(
+                f"Store at {store} has no database file, and a read-only open does not create one"
+            )
+        with reader.read_transaction():
+            pass
     return Project(
         project_root=root, store_path=store.resolve(), binding=binding, read_only=read_only
     )
