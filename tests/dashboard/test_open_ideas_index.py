@@ -54,7 +54,7 @@ def test_r5_includes_open_ideas_without_an_active_area(store: Path) -> None:
     _idea(project, "linked-unplaced", effort="unplaced-effort", kind="deliver")
     ideas = _read(project)
     assert set(ideas) == {"linked-unplaced", "unplaced"}
-    assert {idea["area"] for idea in ideas.values()} == {""}
+    assert all(idea["area"] == "" for idea in ideas.values())
 
 
 def test_r7_uses_effective_effort_placement(store: Path) -> None:

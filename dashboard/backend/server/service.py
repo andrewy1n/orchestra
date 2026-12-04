@@ -47,6 +47,7 @@ from orchestra.views.read.task import load_task_detail
 
 CachedResponse = (
     schemas.AreasResponse
+    | schemas.IdeasResponse
     | schemas.ProductResponse
     | schemas.PhaseResponse
     | schemas.TaskResponse
