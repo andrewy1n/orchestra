@@ -39,6 +39,12 @@ SPEC_APPROVE_CONFIG = (
     + '\n[checks.ok]\nkind = "static"\ncommand = "true"\n\n'
     + '[levels.spec]\ntrigger = "spec-approve"\nbudget = 60\nchecks = ["ok"]\n',
 )
+PLAN_APPROVE_CONFIG = (
+    "orchestra.toml",
+    BASE_CONFIG[1]
+    + '\n[checks.ok]\nkind = "static"\ncommand = "true"\n\n'
+    + '[levels.plan]\ntrigger = "plan-approve"\nbudget = 60\nchecks = ["ok"]\n',
+)
 LEVELS_REVISION = ("--revision", "rev1")
 LEVELS_RUN_DIR = ".suite/levels/finished"
 LEVELS_REQUEST = (
@@ -1097,7 +1103,78 @@ CONFLICT = (
     *_commit_in("p1--a", "task side"),
 )
 
+
+def _approve(step: str, artifact: str) -> tuple[str, ...]:
+    return (
+        "workflow",
+        "review",
+        "p1",
+        step,
+        "--artifact",
+        artifact,
+        "--authority",
+        "user-approval",
+        "--basis",
+        "b",
+    )
+
+
+DESIGN_BODY = "".join(
+    f"## {name}\n\nnone\n\n"
+    for name in (
+        "Architecture",
+        "Interfaces",
+        "Decisions",
+        "Invariants",
+        "Assumptions",
+        "Tradeoffs",
+        "Risks",
+    )
+)
+
+DELIVERY = (
+    (
+        "canon",
+        "create",
+        "--type",
+        "score:design",
+        "--subject",
+        "p1",
+        "--payload",
+        '{"phase": "p1", "effort": "alpha", "decisions": []}',
+        "--body",
+        DESIGN_BODY,
+    ),
+    _approve("spec", "{id:score:specification:p1}"),
+    _approve("design", "{id:score:design:p1}"),
+    ("workflow", "start", "alpha", "p1", "deliver", "--snapshot-token", "{token}"),
+)
+
 COMMAND_WRITES_SUCCESS = [
+    orchestra(
+        "wave_start_delivery_checks_success",
+        "fresh",
+        0,
+        "wave",
+        "start",
+        "p1",
+        files=(PLAN_APPROVE_CONFIG,),
+        before=DELIVERY,
+        out="## a (",
+    ),
+    orchestra(
+        "task_redispatch_delivery_checks_success",
+        "wave",
+        0,
+        "task",
+        "redispatch",
+        "a",
+        "--expected-revision",
+        "{revision:score:work-item:a}",
+        files=(PLAN_APPROVE_CONFIG,),
+        before=DELIVERY,
+        out="redispatched a",
+    ),
     orchestra(
         "wave_resolve_success",
         "wave",
