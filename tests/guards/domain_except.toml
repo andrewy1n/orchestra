@@ -202,13 +202,6 @@ index = 0
 reason = "returns a failed term carrying the runtime error message"
 
 [[handler]]
-path = "orchestra/conductor/landing/github_evidence.py"
-function = "GitHubActionsAdapter.read"
-catches = ["ToolError"]
-index = 0
-reason = "returns an unresolved snapshot on a timeout or a transient GitHub lookup failure and re-raises the rest"
-
-[[handler]]
 path = "orchestra/conductor/landing/land.py"
 function = "GitHubPRAdapter.run"
 catches = ["DirtyTreeError"]

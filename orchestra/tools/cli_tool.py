@@ -164,6 +164,14 @@ def run_subprocess(
     )
 
 
+def _exit_error(argv: Sequence[str], returncode: int, stderr: str) -> ToolError:
+    message = f"{argv[0]} exited with code {returncode}"
+    detail = stderr.strip()
+    if detail:
+        message = f"{message}: {detail}"
+    return ToolError(message, argv, returncode, stderr)
+
+
 class CliTool:
     executable: ClassVar[str]
     min_version: ClassVar[Version] = Version(0, 0)
@@ -242,12 +250,7 @@ class CliTool:
                 f"{argv[0]} timed out after {self._timeout}s", argv, None, ""
             ) from error
         if result.returncode != 0:
-            raise ToolError(
-                f"{argv[0]} exited with code {result.returncode}",
-                argv,
-                result.returncode,
-                result.stderr,
-            )
+            raise _exit_error(argv, result.returncode, result.stderr)
         return result
 
     def _execute_bytes(
@@ -272,12 +275,8 @@ class CliTool:
                 f"{argv[0]} timed out after {self._timeout}s", argv, None, ""
             ) from error
         if result.returncode != 0:
-            raise ToolError(
-                f"{argv[0]} exited with code {result.returncode}",
-                argv,
-                result.returncode,
-                result.stderr.decode("utf-8", errors="replace"),
-            )
+            stderr = result.stderr.decode("utf-8", errors="replace")
+            raise _exit_error(argv, result.returncode, stderr)
         return result
 
     def start_process(

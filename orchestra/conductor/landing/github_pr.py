@@ -123,7 +123,7 @@ def open_pull_request(
                 monotonic=monotonic_fn,
             )
     except ToolError as error:
-        raise GitHubPRError(_tool_error_message(error)) from error
+        raise GitHubPRError(str(error)) from error
     return GitHubPRResult(
         number=number,
         url=url,
@@ -168,11 +168,6 @@ def wait_for_checks(
                 "GitHub checks did not complete before timeout: " + ", ".join(pending)
             )
         sleep(min(poll_interval_s, remaining))
-
-
-def _tool_error_message(error: ToolError) -> str:
-    stderr = error.stderr.strip()
-    return f"{error}: {stderr}" if stderr else str(error)
 
 
 def _final_result(checks: Sequence[GitHubCheck]) -> str:
