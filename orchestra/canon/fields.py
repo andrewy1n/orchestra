@@ -32,6 +32,9 @@ def envelope_fault(record: Record) -> RecordShapeError | None:
         return RecordShapeError(
             record["id"], "relationships", "must be an object of record id lists"
         )
+    for field in ("body", "lifecycle_state", "recorded_at"):
+        if field in record and not _is_text(record.get(field)):
+            return RecordShapeError(record["id"], field, "must be a string")
     return None
 
 
