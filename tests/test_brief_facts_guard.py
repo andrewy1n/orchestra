@@ -9,7 +9,9 @@ from tests.guards.brief_facts import (
     STEP_TABLE,
     Section,
     section_command_findings,
+    section_payload_findings,
     skill_command_findings,
+    skill_payload_findings,
 )
 
 
@@ -27,6 +29,43 @@ def skill_findings(root: Path, text: str) -> list[str]:
     skill.parent.mkdir(parents=True)
     skill.write_text(text, encoding="utf-8")
     return skill_command_findings(root)
+
+
+def section_payloads(root: Path, text: str) -> list[str]:
+    (root / "seeded.md").write_text(text, encoding="utf-8")
+    return section_payload_findings({"step": (Section("seeded"),)}, root)
+
+
+def skill_payloads(root: Path, text: str) -> list[str]:
+    skill = root / "seeded" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text(text, encoding="utf-8")
+    return skill_payload_findings(root)
+
+
+def create(record_type: str, payload: str) -> str:
+    return fenced(f"canon create --type {record_type} --subject s \\", f"  --payload '{payload}'")
+
+
+def patch(verb: str, record_type: str, payload: str) -> str:
+    return fenced(f"canon {verb} --type {record_type} --id <id> --payload '{payload}'")
+
+
+def batch(*lines: str) -> str:
+    return fenced("cat > batch.ndjson <<'EOF'", *lines, "EOF", "canon apply batch.ndjson")
+
+
+def batch_create(record_type: str, payload: str) -> str:
+    return batch(f'{{"op":"create","type":"{record_type}","subject":"<slug>","payload":{payload}}}')
+
+
+def tree_payload_findings(kind: str) -> list[str]:
+    found = [
+        *section_payload_findings(STEP_TABLE, SECTIONS_DIR),
+        *section_payload_findings(SKILL_TABLE, SECTIONS_DIR),
+        *skill_payload_findings(SKILLS_DIR),
+    ]
+    return [finding for finding in found if kind in finding]
 
 
 def only(findings: list[str]) -> str:
@@ -185,3 +224,209 @@ def test_parser_error_is_in_the_finding(tmp_path: Path, command: str, error: str
 def test_parser_error_is_in_a_skill_file_finding(tmp_path: Path) -> None:
     found = only(skill_findings(tmp_path, "Run `canon validate --bogus`.\n"))
     assert "unrecognized arguments: --bogus" in found
+
+
+PHASE = '"title":"<title>","ordinal":<n>,"effort":"{effort}"'
+
+
+def test_unknown_field_passes_on_the_tree() -> None:
+    assert tree_payload_findings("") == []
+
+
+def test_unknown_field_check_fails_on_an_unknown_record_type(tmp_path: Path) -> None:
+    text = patch("update", "score:nosuch", '{"title":"<title>"}')
+    assert "unknown record type 'score:nosuch'" in only(section_payloads(tmp_path, text))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        create("score:phase", f'{{{PHASE},"nonsense":"<x>"}}'),
+        f"Run `canon create --type score:phase --subject s --payload '{{{PHASE},\"nonsense\":1}}'`.\n",
+        patch("update", "score:phase", '{"nonsense":"<x>"}'),
+        patch("supersede", "score:phase", '{"nonsense":"<x>"}'),
+        patch("correct", "tuner:check-run", '{"nonsense":"<x>"}'),
+        batch_create("score:phase", f'{{{PHASE},"nonsense":"<x>"}}'),
+        batch('{"op":"update","type":"score:phase","id":"<id>","payload":{"nonsense":1}}'),
+        fenced("canon update --type score:phase --id <id> -p nonsense=<x>"),
+        fenced("canon update --type score:phase --id <id> --payload='{\"nonsense\":1}'"),
+    ],
+    ids=[
+        "create",
+        "inline",
+        "update",
+        "supersede",
+        "correct",
+        "batch-create",
+        "batch-update",
+        "payload-kv",
+        "joined-flag",
+    ],
+)
+def test_unknown_field_fails_in_a_brief(tmp_path: Path, text: str) -> None:
+    assert "undeclared key(s) ['nonsense']" in only(section_payloads(tmp_path, text))
+
+
+def test_unknown_field_fails_in_a_skill_file_at_the_command_line(tmp_path: Path) -> None:
+    text = "intro\n\n" + create("score:phase", f'{{{PHASE},"nonsense":1}}')
+    found = only(skill_payloads(tmp_path, text))
+    assert f"{tmp_path / 'seeded' / 'SKILL.md'}:4:" in found
+    assert "undeclared key(s) ['nonsense']" in found
+
+
+def test_unknown_field_error_names_the_line_of_a_batch_line(tmp_path: Path) -> None:
+    text = "\n\nintro\n\n" + batch_create("score:phase", f'{{{PHASE},"nonsense":1}}')
+    assert f"{tmp_path / 'seeded.md'}:7:" in only(section_payloads(tmp_path, text))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        create("score:phase", '{"title": <phase title> oops}'),
+        batch('{"op":"create","type":"score:phase","payload":{"title":}}'),
+    ],
+    ids=["command", "batch"],
+)
+def test_unknown_field_check_fails_on_a_payload_it_cannot_read(tmp_path: Path, text: str) -> None:
+    assert "cannot read the payload" in only(section_payloads(tmp_path, text))
+
+
+def test_required_field_passes_on_the_tree() -> None:
+    assert tree_payload_findings("missing required field") == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        create("score:phase", '{"title":"<title>","effort":"{effort}"}'),
+        batch_create("score:phase", '{"title":"<title>","effort":"{effort}"}'),
+        fenced("canon create --type score:phase --subject s -p title=<t> -p effort={effort}"),
+    ],
+    ids=["create", "batch-create", "payload-kv"],
+)
+def test_required_field_fails_when_a_create_example_lacks_it(tmp_path: Path, text: str) -> None:
+    assert "missing required field(s) ['ordinal']" in only(section_payloads(tmp_path, text))
+
+
+def test_required_field_fails_in_a_skill_file(tmp_path: Path) -> None:
+    text = create("score:phase", '{"title":"<title>","effort":"<effort>"}')
+    assert "missing required field(s) ['ordinal']" in only(skill_payloads(tmp_path, text))
+
+
+def test_required_field_is_not_asked_of_a_patch_or_an_optional_field(tmp_path: Path) -> None:
+    text = "".join(
+        [
+            create("score:phase", f"{{{PHASE}}}"),
+            patch("update", "score:phase", '{"title":"<title>"}'),
+            patch("supersede", "score:phase", '{"title":"<title>"}'),
+            patch("correct", "tuner:check-run", '{"signed_by":"<signer>"}'),
+            batch('{"op":"update","type":"score:phase","id":"<id>","payload":{}}'),
+            create("score:phase", '{"title":"<title>","effort":"{effort}"}'),
+        ]
+    )
+    assert "missing required field(s) ['ordinal']" in only(section_payloads(tmp_path, text))
+
+
+def test_choice_values_passes_on_the_tree() -> None:
+    assert tree_payload_findings("choice placeholder") == []
+
+
+@pytest.mark.parametrize(
+    "choices",
+    ["deliver|repair", "deliver|repair|evaluate|bogus", "deliver|repair|bogus"],
+    ids=["missing-value", "extra-value", "wrong-value"],
+)
+def test_choice_values_fails_on_a_wrong_list(tmp_path: Path, choices: str) -> None:
+    text = patch("supersede", "composer:idea", f'{{"kind":"<{choices}>"}}')
+    found = only(section_payloads(tmp_path, text))
+    assert "choice placeholder" in found
+    assert "kind" in found
+    assert "deliver|repair|evaluate" in found
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        patch("supersede", "composer:idea", '{"labels":["<flake|docs>"]}'),
+        patch("update", "score:work-item", '{"kind":"<deliver|repair>"}'),
+        patch("update", "score:work-item", '{"kind":<deliver|repair>}'),
+        batch_create("score:phase", f'{{{PHASE},"weight":"<light|heavy>"}}'),
+        fenced("canon update --type score:phase --id <id> -p weight=<light|heavy>"),
+    ],
+    ids=["list-item", "shared-enum", "unquoted", "batch", "payload-kv"],
+)
+def test_choice_values_fails_on_every_form_of_allowed_values(tmp_path: Path, text: str) -> None:
+    assert "choice placeholder" in only(section_payloads(tmp_path, text))
+
+
+def test_choice_values_fails_in_a_skill_file(tmp_path: Path) -> None:
+    text = patch("supersede", "composer:idea", '{"kind":"<deliver|repair>"}')
+    assert "choice placeholder" in only(skill_payloads(tmp_path, text))
+
+
+def test_choice_values_accepts_every_allowed_value_in_any_order(tmp_path: Path) -> None:
+    text = "".join(
+        [
+            patch("supersede", "composer:idea", '{"kind":"<evaluate|deliver|repair>"}'),
+            patch("update", "score:work-item", '{"executor":"<subagent|inline>"}'),
+            patch("update", "conductor:execution-report", '{"result":"<pass|fail>"}'),
+            patch("supersede", "composer:idea", '{"kind":"<kind>"}'),
+            patch("supersede", "composer:idea", '{"kind":"<deliver|repair>"}'),
+        ]
+    )
+    assert "<deliver|repair>" in only(section_payloads(tmp_path, text))
+
+
+def test_quoted_placeholder_passes_on_the_tree() -> None:
+    assert tree_payload_findings("quoted placeholder") == []
+
+
+@pytest.mark.parametrize(
+    ("record_type", "payload", "field"),
+    [
+        ("score:work-item", '{"estimate_minutes":"<minutes>"}', "estimate_minutes"),
+        ("score:work-item", '{"estimate_minutes":"about <minutes>"}', "estimate_minutes"),
+        ("score:continuity-question", '{"blocking":"<blocking>"}', "blocking"),
+        ("score:work-item", '{"requirements":"<ids>"}', "requirements"),
+    ],
+    ids=["integer", "inside-text", "boolean", "list"],
+)
+def test_quoted_placeholder_fails_for_a_field_that_is_not_text(
+    tmp_path: Path, record_type: str, payload: str, field: str
+) -> None:
+    found = only(section_payloads(tmp_path, patch("update", record_type, payload)))
+    assert "quoted placeholder" in found
+    assert field in found
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        batch_create("score:phase", '{"title":"<title>","ordinal":"<n>","effort":"<effort>"}'),
+        fenced("canon update --type score:phase --id <id> -p ordinal='\"<n>\"'"),
+    ],
+    ids=["batch", "payload-kv"],
+)
+def test_quoted_placeholder_fails_in_every_payload_form(tmp_path: Path, text: str) -> None:
+    assert "quoted placeholder" in only(section_payloads(tmp_path, text))
+
+
+def test_quoted_placeholder_fails_in_a_skill_file(tmp_path: Path) -> None:
+    text = create("score:phase", '{"title":"<title>","ordinal":"<n>","effort":"<effort>"}')
+    assert "quoted placeholder" in only(skill_payloads(tmp_path, text))
+
+
+def test_quoted_placeholder_stands_for_text_fields_and_unquoted_for_others(tmp_path: Path) -> None:
+    text = "".join(
+        [
+            create(
+                "score:work-item",
+                '{"title":"Fix <area>","assignee":"<name>","effort":"<effort>",'
+                '"kind":"<kind>","phase":"<phase>","decisions":["<a>","<b>"],'
+                '"requirements":["<id>"],"estimate_minutes":<minutes>}',
+            ),
+            fenced("canon update --type score:phase --id <id> -p ordinal=<n> -p title=<t>"),
+            patch("update", "score:work-item", '{"estimate_minutes":"<minutes>"}'),
+        ]
+    )
+    assert "estimate_minutes" in only(section_payloads(tmp_path, text))

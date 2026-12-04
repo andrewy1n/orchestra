@@ -21,8 +21,9 @@ Reviewer writes no store records. Parent creates them.
    (undeclared)`, each with `needs: human`, and none for paths under
    `Expected (declared)`.
 3. Create `tuner:check-run` (`method: review`,
-   `evidence_kind: review`, `revision` = phase head; `PASS`→`pass`,
-   `NEEDS_WORK`→`fail`) and one `tuner:finding` per finding.
+   `evidence_kind: review`, `revision` = phase head, `result` = `pass`
+   or `fail`: `PASS`→`pass`, `NEEDS_WORK`→`fail`) and one
+   `tuner:finding` per finding.
    Set `needs` by the finding type: an advisory finding gets `needs: none` and an `advisory` claim prefix,
    creates no fix task, and does not block the phase gate; a blocking
    finding gets `needs: none` when a fix task is created; `needs: human`
@@ -31,7 +32,7 @@ Reviewer writes no store records. Parent creates them.
 ```bash
 canon create --type tuner:check-run \
   --subject "{phase}-review" \
-  --payload '{"criterion_id":"{phase}-review","revision":"<phase-head-sha>","result":"<pass|fail>","effort":"{effort}","method":"review","signed_by":"","evidence_kind":"review"}' \
+  --payload '{"criterion_id":"{phase}-review","revision":"<phase-head-sha>","result":"<result>","effort":"{effort}","method":"review","signed_by":"","evidence_kind":"review"}' \
   --body "<reviewer output, verbatim>"
 
 canon create --type tuner:finding \
