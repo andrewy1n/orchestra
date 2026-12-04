@@ -129,6 +129,14 @@
           "type": "string",
           "optional": true
         },
+        "attempt_count": {
+          "type": "integer",
+          "optional": true
+        },
+        "flaky": {
+          "type": "boolean",
+          "optional": true
+        },
         "new_findings": {
           "type": "integer",
           "optional": true

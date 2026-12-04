@@ -82,6 +82,8 @@ class CheckOutcome:
     new_findings: int | None = None
     new_fingerprints: tuple[str, ...] = ()
     stale_baseline: tuple[str, ...] = ()
+    attempts: int | None = None
+    flaky: bool = False
 
 
 class ReuseLookupError(RuntimeError):
@@ -140,6 +142,7 @@ def run_check(
     check = selected.check
     exits: list[int] = []
     verdicts: list[SarifVerdict] = []
+    tried: list[int] = []
 
     def outcome(
         status: str,
@@ -168,6 +171,8 @@ def run_check(
             new_findings=verdict.new_findings if verdict else None,
             new_fingerprints=verdict.new_fingerprints if verdict else (),
             stale_baseline=verdict.stale_baseline if verdict else (),
+            attempts=len(tried) if check.retries and tried else None,
+            flaky=status == PASS and len(tried) > 1,
         )
 
     started = time.monotonic()
@@ -225,18 +230,23 @@ def run_check(
             verdicts.append(verdict)
             return PASS if verdict.passed else FAIL, verdict.exit_code, ""
 
-    try:
-        status, exit_code, output = attempt()
-    except RunTimeout:
-        return outcome(TIMEOUT, TIMEOUT_EXIT_CODE, started, timed_out=True, digests=digests)
-    except Exception as error:
-        failed = "record check" if plugin_id else "sarif check" if check.sarif else ""
-        reason = f"{failed} failed: {type(error).__name__}: {error}" if failed else ""
-        exit_code = exits[-1] if exits else None
-        return outcome(
-            FAIL, exit_code if check.sarif else None, started, reason=reason, digests=digests
-        )
-    return outcome(status, exit_code, started, digests=digests, output=output)
+    while True:
+        tried.append(len(tried) + 1)
+        exits.clear()
+        verdicts.clear()
+        try:
+            status, exit_code, output = attempt()
+        except RunTimeout:
+            result = outcome(TIMEOUT, TIMEOUT_EXIT_CODE, started, timed_out=True, digests=digests)
+        except Exception as error:
+            failed = "record check" if plugin_id else "sarif check" if check.sarif else ""
+            reason = f"{failed} failed: {type(error).__name__}: {error}" if failed else ""
+            exit_code = exits[-1] if exits and check.sarif else None
+            result = outcome(FAIL, exit_code, started, reason=reason, digests=digests)
+        else:
+            result = outcome(status, exit_code, started, digests=digests, output=output)
+        if result.status == PASS or len(tried) > check.retries:
+            return result
 
 
 def _find_reuse(
@@ -295,7 +305,7 @@ def _bounded(selected: SelectedCheck, call: Callable[[], CheckOutcome]) -> Check
     worker = threading.Thread(target=lambda: finished.append(call()), daemon=True)
     started = time.monotonic()
     worker.start()
-    worker.join(selected.check.timeout)
+    worker.join(selected.check.timeout * (1 + selected.check.retries))
     if finished:
         return finished[0]
     expired = worker.is_alive()

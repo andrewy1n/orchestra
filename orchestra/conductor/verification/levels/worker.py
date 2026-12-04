@@ -35,6 +35,9 @@ def outcome_to_json(outcome: CheckOutcome) -> JsonObject:
         value["new_findings"] = outcome.new_findings
         value["new_fingerprints"] = list(outcome.new_fingerprints)
         value["stale_baseline"] = list(outcome.stale_baseline)
+    if outcome.attempts is not None:
+        value["attempts"] = outcome.attempts
+        value["flaky"] = outcome.flaky
     return value
 
 

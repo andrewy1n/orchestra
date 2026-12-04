@@ -70,6 +70,7 @@ class CheckSpec:
     gate: str | None = None
     scope: tuple[str, ...] = ()
     deterministic: bool = False
+    retries: int = 0
     sarif: bool = False
     ok_exit_codes: tuple[int, ...] = DEFAULT_OK_EXIT_CODES
 
@@ -248,6 +249,11 @@ def _parse_check(check_id: str, value: object) -> CheckSpec:
     deterministic = raw.get("deterministic", False)
     if not isinstance(deterministic, bool):
         raise ProjectConfigError(f"{label}.deterministic must be a boolean")
+    retries = raw.get("retries", 0)
+    if not isinstance(retries, int) or isinstance(retries, bool) or retries < 0:
+        raise ProjectConfigError(f"{label}.retries must be a non-negative integer")
+    if retries and deterministic:
+        raise ProjectConfigError(f"{label}.retries needs a check that is not deterministic")
     sarif, ok_exit_codes = _parse_sarif_fields(raw, command, plugin, label)
     return CheckSpec(
         id=check_id,
@@ -261,6 +267,7 @@ def _parse_check(check_id: str, value: object) -> CheckSpec:
         gate=gate,
         scope=scope,
         deterministic=deterministic,
+        retries=retries,
         sarif=sarif,
         ok_exit_codes=ok_exit_codes,
     )

@@ -295,6 +295,7 @@ def _collect(args: argparse.Namespace) -> int:
             exit_code = item["exit_code"]
             duration = item["duration_s"]
             found = item.get("new_findings")
+            attempts = item.get("attempts")
             records.append(
                 write_check_run(
                     project,
@@ -312,6 +313,8 @@ def _collect(args: argparse.Namespace) -> int:
                     new_findings=found if isinstance(found, int) else None,
                     new_fingerprints=_texts(item, "new_fingerprints"),
                     stale_baseline=_texts(item, "stale_baseline"),
+                    attempts=attempts if isinstance(attempts, int) else None,
+                    flaky=item.get("flaky") is True,
                 )
             )
     except _FAILURES as exc:

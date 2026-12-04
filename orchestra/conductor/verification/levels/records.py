@@ -42,6 +42,8 @@ def write_check_run(
     new_findings: int | None = None,
     new_fingerprints: Sequence[str] = (),
     stale_baseline: Sequence[str] = (),
+    attempts: int | None = None,
+    flaky: bool = False,
 ) -> Record:
     payload = build_check_run_payload(
         subject=phase,
@@ -62,5 +64,7 @@ def write_check_run(
         new_findings=new_findings,
         new_fingerprints=new_fingerprints,
         stale_baseline=stale_baseline,
+        attempts=attempts,
+        flaky=flaky,
     )
     return project.create(record_type="tuner:check-run", subject=phase, payload=payload, body=body)

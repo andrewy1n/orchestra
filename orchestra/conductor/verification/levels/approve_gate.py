@@ -139,6 +139,8 @@ def _check_runs(
                 new_findings=o.new_findings,
                 new_fingerprints=o.new_fingerprints,
                 stale_baseline=o.stale_baseline,
+                attempts=o.attempts,
+                flaky=o.flaky,
             ),
             "body": o.output_tail,
         }

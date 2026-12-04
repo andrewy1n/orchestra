@@ -40,6 +40,8 @@ def build_check_run_payload(
     new_findings: int | None = None,
     new_fingerprints: Sequence[str] = (),
     stale_baseline: Sequence[str] = (),
+    attempts: int | None = None,
+    flaky: bool = False,
 ) -> JsonObject:
     if result == "skip" and not (skip_reason and skip_reason.strip()):
         raise ValueError("a skip result requires a non-empty skip_reason")
@@ -69,6 +71,9 @@ def build_check_run_payload(
         payload["new_findings"] = new_findings
         payload["new_fingerprints"] = list(new_fingerprints)
         payload["stale_baseline"] = list(stale_baseline)
+    if attempts is not None:
+        payload["attempt_count"] = attempts
+        payload["flaky"] = flaky
     optional = {
         "execution_digest": execution_digest,
         "scope_digest": scope_digest,

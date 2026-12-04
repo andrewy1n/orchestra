@@ -671,6 +671,7 @@ After closing verification, `execute` runs the checks bound to
 | `timeout` | seconds | Default 1800 |
 | `gate` | `block`, `advise` | Overrides the level gate |
 | `sarif` | boolean | The command writes SARIF to `{sarif}`. The baseline decides the result |
+| `retries` | integer | Extra attempts for a check that is not deterministic. Default 0. A pass after a retry is recorded as flaky |
 | `ok_exit_codes` | integers | Exit codes of a `sarif` command that mean it ran. Default `[0, 1]` |
 
 `[levels.<name>]` fields: `trigger`, `budget` in seconds, `checks`, and an

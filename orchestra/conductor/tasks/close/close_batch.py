@@ -262,6 +262,8 @@ def _level_check_ops(project: Project, subject: str, effort: str, cwd: Path) -> 
                         new_findings=outcome.new_findings,
                         new_fingerprints=outcome.new_fingerprints,
                         stale_baseline=outcome.stale_baseline,
+                        attempts=outcome.attempts,
+                        flaky=outcome.flaky,
                     ),
                 }
             )

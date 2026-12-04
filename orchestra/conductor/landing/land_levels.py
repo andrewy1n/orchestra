@@ -68,6 +68,8 @@ def run_land_levels(
             new_findings=outcome.new_findings,
             new_fingerprints=outcome.new_fingerprints,
             stale_baseline=outcome.stale_baseline,
+            attempts=outcome.attempts,
+            flaky=outcome.flaky,
         )
         if key is not None and outcome.execution_digest and outcome.reused_from is None:
             signature = try_sign_result(payload, key)
