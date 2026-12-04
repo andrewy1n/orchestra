@@ -129,6 +129,22 @@
           "type": "string",
           "optional": true
         },
+        "new_findings": {
+          "type": "integer",
+          "optional": true
+        },
+        "new_fingerprints": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
+        "stale_baseline": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
         "skip_reason": {
           "type": "string",
           "optional": true

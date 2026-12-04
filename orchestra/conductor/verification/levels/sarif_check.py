@@ -66,7 +66,8 @@ def _compare_report(
         kept.write_bytes(data)
     comparison = compare(findings, load_baseline(root, check))
     if not comparison.new:
-        return SarifVerdict(True, exit_code, new_findings=0, stale_baseline=comparison.stale)
+        stale = () if partial else comparison.stale
+        return SarifVerdict(True, exit_code, new_findings=0, stale_baseline=stale)
     return SarifVerdict(
         False,
         exit_code,

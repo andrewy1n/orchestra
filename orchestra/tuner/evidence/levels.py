@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Literal
 
 from orchestra.canon.types import JsonObject
@@ -36,6 +37,9 @@ def build_check_run_payload(
     signature: str | None = None,
     reused_from: str | None = None,
     skip_reason: str | None = None,
+    new_findings: int | None = None,
+    new_fingerprints: Sequence[str] = (),
+    stale_baseline: Sequence[str] = (),
 ) -> JsonObject:
     if result == "skip" and not (skip_reason and skip_reason.strip()):
         raise ValueError("a skip result requires a non-empty skip_reason")
@@ -61,6 +65,10 @@ def build_check_run_payload(
         payload["exit_code"] = exit_code
     if duration_s is not None:
         payload["duration_s"] = duration_s
+    if new_findings is not None:
+        payload["new_findings"] = new_findings
+        payload["new_fingerprints"] = list(new_fingerprints)
+        payload["stale_baseline"] = list(stale_baseline)
     optional = {
         "execution_digest": execution_digest,
         "scope_digest": scope_digest,

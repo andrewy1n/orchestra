@@ -136,6 +136,9 @@ def _check_runs(
                 duration_s=o.duration_s,
                 timed_out=o.timed_out,
                 skip_reason=o.reason if o.status == SKIP else None,
+                new_findings=o.new_findings,
+                new_fingerprints=o.new_fingerprints,
+                stale_baseline=o.stale_baseline,
             ),
             "body": o.output_tail,
         }

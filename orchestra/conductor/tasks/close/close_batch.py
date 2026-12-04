@@ -259,6 +259,9 @@ def _level_check_ops(project: Project, subject: str, effort: str, cwd: Path) -> 
                         duration_s=outcome.duration_s,
                         timed_out=outcome.timed_out,
                         skip_reason=outcome.reason if outcome.status == SKIP else None,
+                        new_findings=outcome.new_findings,
+                        new_fingerprints=outcome.new_fingerprints,
+                        stale_baseline=outcome.stale_baseline,
                     ),
                 }
             )

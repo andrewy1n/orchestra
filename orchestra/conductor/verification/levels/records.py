@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from orchestra.canon.project import Project, Record
 from orchestra.canon.project_config import CheckSpec
@@ -39,6 +39,9 @@ def write_check_run(
     execution_digest: str | None = None,
     scope_digest: str | None = None,
     reused_from: str | None = None,
+    new_findings: int | None = None,
+    new_fingerprints: Sequence[str] = (),
+    stale_baseline: Sequence[str] = (),
 ) -> Record:
     payload = build_check_run_payload(
         subject=phase,
@@ -56,5 +59,8 @@ def write_check_run(
         execution_digest=execution_digest,
         scope_digest=scope_digest,
         reused_from=reused_from,
+        new_findings=new_findings,
+        new_fingerprints=new_fingerprints,
+        stale_baseline=stale_baseline,
     )
     return project.create(record_type="tuner:check-run", subject=phase, payload=payload, body=body)

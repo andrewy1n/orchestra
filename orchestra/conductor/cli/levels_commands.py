@@ -10,7 +10,7 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.extensions import resolve_plugin
 from orchestra.canon.project import Record, StoreBindingError
 from orchestra.canon.project_config import load_project_config
-from orchestra.canon.types import get_list
+from orchestra.canon.types import JsonObject, get_list
 from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
 from orchestra.conductor.landing.landing import landing_base
@@ -81,6 +81,10 @@ def _configure_record(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--revision", default=None)
 
 
+def _texts(item: JsonObject, key: str) -> tuple[str, ...]:
+    return tuple(str(value) for value in get_list(item, key) or [])
+
+
 def _revision(args: argparse.Namespace, root: Path) -> str:
     if args.revision:
         return str(args.revision)
@@ -148,6 +152,11 @@ def _run(args: argparse.Namespace) -> int:
                 print(
                     f"warning: advisory check {outcome.check_id} {outcome.status}", file=sys.stderr
                 )
+    for outcome in finished.outcomes:
+        for entry in outcome.stale_baseline:
+            warning = f"{outcome.check_id} baseline entry no longer occurs: {entry}"
+            warnings.append(warning)
+            print(f"warning: {warning}", file=sys.stderr)
     results = [outcome_to_json(o) for o in finished.outcomes]
     emit_json(
         {
@@ -229,6 +238,7 @@ def _collect(args: argparse.Namespace) -> int:
             levels = get_list(item, "levels") or []
             exit_code = item["exit_code"]
             duration = item["duration_s"]
+            found = item.get("new_findings")
             records.append(
                 write_check_run(
                     project,
@@ -243,6 +253,9 @@ def _collect(args: argparse.Namespace) -> int:
                     duration_s=float(duration) if isinstance(duration, (int, float)) else None,
                     timed_out=bool(item["timed_out"]),
                     skip_reason=str(item["reason"]) if status == SKIP else None,
+                    new_findings=found if isinstance(found, int) else None,
+                    new_fingerprints=_texts(item, "new_fingerprints"),
+                    stale_baseline=_texts(item, "stale_baseline"),
                 )
             )
     except _FAILURES as exc:

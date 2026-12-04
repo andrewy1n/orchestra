@@ -21,7 +21,7 @@ class _Cancelled(BaseException):
 
 
 def outcome_to_json(outcome: CheckOutcome) -> JsonObject:
-    return {
+    value: JsonObject = {
         "check_id": outcome.check_id,
         "status": outcome.status,
         "gate": outcome.gate,
@@ -31,6 +31,11 @@ def outcome_to_json(outcome: CheckOutcome) -> JsonObject:
         "timed_out": outcome.timed_out,
         "reason": outcome.reason,
     }
+    if outcome.new_findings is not None:
+        value["new_findings"] = outcome.new_findings
+        value["new_fingerprints"] = list(outcome.new_fingerprints)
+        value["stale_baseline"] = list(outcome.stale_baseline)
+    return value
 
 
 def timing_to_json(timing: LevelTiming) -> JsonObject:
