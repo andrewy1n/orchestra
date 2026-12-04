@@ -1,4 +1,5 @@
 orchestra/canon/__init__.py
+orchestra/canon/check_run.py
 orchestra/canon/fields.py
 orchestra/canon/payload_view.py
 orchestra/canon/types.py

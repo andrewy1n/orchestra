@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.project_config import DEFAULT_EXECUTOR_SETTINGS, ExecutorSettings
 from orchestra.canon.sections import body_section_ci
 from orchestra.canon.types import JsonObject, Record
@@ -44,7 +45,6 @@ from orchestra.score.planning.scope import (
     spec_requirements,
     spec_weight,
 )
-from orchestra.tuner.evidence.record_facts import check_run_facts
 from orchestra.views.read.records import INACTIVE_STATES, live_records, newest_record, recorded_at
 from orchestra.views.read.suite_label import suite_labels
 from orchestra.views.read.task import CheckRun, check_from, task_rows
@@ -147,10 +147,10 @@ def evidence_records_by_phase(
         by_phase.setdefault(phase, []).append(record)
         acceptance_phases[record["id"]] = phase
     phase_checks: dict[str, list[Record]] = {}
-    for record in checks:
-        phase = acceptance_phases.get(check_run_facts(record).criterion_id)
+    for run in read_check_runs(checks):
+        phase = acceptance_phases.get(run.criterion_id)
         if phase is not None:
-            phase_checks.setdefault(phase, []).append(record)
+            phase_checks.setdefault(phase, []).append(run.record)
     return by_phase, phase_checks
 
 
@@ -397,10 +397,10 @@ def phase_evidence(
     }
     checks_by_criterion: dict[str, list[Record]] = {}
     checks_by_requirement: dict[str, list[Record]] = {}
-    for record in checks:
+    for facts in read_check_runs(checks):
+        record = facts.record
         if record.get("lifecycle_state") in INACTIVE_STATES:
             continue
-        facts = check_run_facts(record)
         if facts.criterion_id not in acceptance_ids:
             continue
         checks_by_criterion.setdefault(facts.criterion_id, []).append(record)

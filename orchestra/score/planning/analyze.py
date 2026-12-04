@@ -5,6 +5,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import TypeAlias
 
+from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.index import RecordIndex
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project_config import DEFAULT_EXECUTOR_SETTINGS, ExecutorSettings
@@ -332,13 +333,9 @@ def analyze_phase(
             add("warning", warning.code, warning.subject, warning.message)
 
     if stage == "close":
+        check_runs = read_check_runs(records)
         for acceptance in acceptances:
-            runs = [
-                r
-                for r in records
-                if r.get("record_type") == "tuner:check-run"
-                and _payload(r).get("criterion_id") == acceptance.get("id")
-            ]
+            runs = [run for run in check_runs if run.criterion_id == acceptance.get("id")]
             if not runs:
                 add(
                     "error",
@@ -347,8 +344,8 @@ def analyze_phase(
                     f"acceptance {acceptance.get('id')} has no check-run",
                 )
                 continue
-            latest = max(runs, key=_recorded_at)
-            result = _payload(latest).get("result")
+            latest = max(runs, key=lambda run: _recorded_at(run.record))
+            result = latest.result
             if result != "pass":
                 add(
                     "error",

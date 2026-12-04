@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from orchestra.canon import record_payload
+from orchestra.canon.check_run import read_check_runs, readable_records
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.canon.workspace import Access, Workspace
@@ -104,9 +105,9 @@ def _row(project: Project, records: list[Record], phase_model: Phase) -> PhaseRo
         missing["elapsed_seconds"] = "the landing time is missing"
     else:
         elapsed = (parse_instant(landing_time) - parse_instant(min(specs))).total_seconds()
-    checks = [r for r in records if r["record_type"] == CHECK_RUN and r["id"] in members]
-    review_rounds = sum(1 for r in checks if _text(r, "method") == "review")
-    failed_check_runs = sum(1 for r in checks if _text(r, "result") == "fail")
+    checks = [run for run in read_check_runs(records) if run.id in members]
+    review_rounds = sum(1 for run in checks if run.method == "review")
+    failed_check_runs = sum(1 for run in checks if run.result == "fail")
     human_decisions = _human_decisions(records, phase)
     repairs_by_cause = dict(
         Counter(
@@ -140,7 +141,7 @@ def _row(project: Project, records: list[Record], phase_model: Phase) -> PhaseRo
 
 def build_phase_rows(directory: Path, *, effort: str | None = None) -> list[PhaseRow]:
     project = Workspace.resolve(directory, access=Access.READ).open()
-    records = project.records()
+    records = readable_records(project.records())
     slugs = dict.fromkeys(r["subject"] for r in records if r["record_type"] == "score:phase")
     current = (current_phase_model(slug, records) for slug in slugs)
     phases = [

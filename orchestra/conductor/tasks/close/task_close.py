@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, TypeGuard
 
 from orchestra.canon import record_payload
+from orchestra.canon.check_run import CheckRun, read_check_run, read_check_runs
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project, StoreBindingError
 from orchestra.canon.types import JsonObject, JsonValue, Record
-from orchestra.conductor.model_types import PlanningPayload, planning_payload
+from orchestra.conductor.model_types import planning_payload
 from orchestra.conductor.tasks import land_task, wave
 from orchestra.score.lookups import current_phase, latest_record, record_order
 from orchestra.score.planning.oracle_policy import (
@@ -162,8 +163,8 @@ def _resolve_green_check_run(
     entry: CriterionRequest,
     *,
     project: Project,
-) -> PlanningPayload:
-    """Load and match the green/primary check-run; return its payload."""
+) -> CheckRun:
+    """Load and match the green/primary check-run."""
     criterion_id = entry.get("criterion_id")
     check_run_id = entry["check_run_id"]
     record = _load_check_run(
@@ -172,24 +173,24 @@ def _resolve_green_check_run(
         label="check_run_id",
         project=project,
     )
-    payload = planning_payload(record)
+    run = read_check_run(record)
 
     _match_field(
         criterion_id=criterion_id,
         label="check-run",
         field="criterion_id",
         requested=criterion_id,
-        stored=payload.get("criterion_id"),
+        stored=run.criterion_id,
     )
     _match_field(
         criterion_id=criterion_id,
         label="check-run",
         field="result",
         requested=entry.get("result"),
-        stored=payload.get("result"),
+        stored=run.result,
     )
 
-    stored_runner = payload.get("runner")
+    stored_runner = run.runner
     if stored_runner != RUNNER_MARKER:
         raise CloseRefused(
             f"criterion {criterion_id!r}: check-run is not runner-produced "
@@ -210,18 +211,18 @@ def _resolve_green_check_run(
             label="check-run",
             field="revision",
             requested=entry.get("revision"),
-            stored=payload.get("revision"),
+            stored=run.revision,
         )
 
-    return payload
+    return run
 
 
 def _resolve_red_check_run(
     entry: CriterionRequest,
     *,
     project: Project,
-) -> tuple[Record, PlanningPayload]:
-    """Load and match the red check-run; return (full record, payload)."""
+) -> CheckRun:
+    """Load and match the red check-run."""
     criterion_id = entry.get("criterion_id")
     red_id = entry.get("red_check_run_id")
     if not red_id:
@@ -236,14 +237,14 @@ def _resolve_red_check_run(
         label="red_check_run_id",
         project=project,
     )
-    payload = planning_payload(record)
+    run = read_check_run(record)
 
     _match_field(
         criterion_id=criterion_id,
         label="red check-run",
         field="criterion_id",
         requested=criterion_id,
-        stored=payload.get("criterion_id"),
+        stored=run.criterion_id,
     )
 
     if entry_has(entry, "red_result"):
@@ -252,7 +253,7 @@ def _resolve_red_check_run(
             label="red check-run",
             field="result",
             requested=entry.get("red_result"),
-            stored=payload.get("result"),
+            stored=run.result,
         )
     if entry_has(entry, "red_runner"):
         _match_field(
@@ -260,7 +261,7 @@ def _resolve_red_check_run(
             label="red check-run",
             field="runner",
             requested=entry.get("red_runner"),
-            stored=payload.get("runner"),
+            stored=run.runner,
         )
     if entry_has(entry, "red_revision"):
         _match_field(
@@ -268,7 +269,7 @@ def _resolve_red_check_run(
             label="red check-run",
             field="revision",
             requested=entry.get("red_revision"),
-            stored=payload.get("revision"),
+            stored=run.revision,
         )
     if entry_has(entry, "red_diff_sha256"):
         _match_field(
@@ -276,41 +277,41 @@ def _resolve_red_check_run(
             label="red check-run",
             field="diff_sha256",
             requested=entry.get("red_diff_sha256"),
-            stored=payload.get("diff_sha256"),
+            stored=run.diff_sha256,
         )
 
-    return record, payload
+    return run
 
 
 def _enforce_red_first_from_store(
     entry: CriterionRequest,
     *,
-    green_payload: Mapping[str, object],
-    red_payload: Mapping[str, object],
+    green: CheckRun,
+    red: CheckRun,
     cwd: Path,
 ) -> None:
     """Refuse tdd done closes whose store red does not precede store green."""
     criterion_id = entry.get("criterion_id")
 
-    red_result = red_payload.get("result")
+    red_result = red.result
     if red_result != "fail":
         raise CloseRefused(
             f"criterion {criterion_id!r}: red evidence result must be 'fail', got {red_result!r}"
         )
 
-    red_runner = red_payload.get("runner")
+    red_runner = red.runner
     if red_runner != RUNNER_MARKER:
         raise CloseRefused(
             f"criterion {criterion_id!r}: red check-run is not runner-produced "
             f"(runner must be {RUNNER_MARKER!r}, got {red_runner!r})"
         )
 
-    red_revision = red_payload.get("revision")
+    red_revision = red.revision
     if not red_revision:
         raise CloseRefused(f"criterion {criterion_id!r}: red evidence missing revision")
 
     if red_revision == "dirty":
-        digest = red_payload.get("diff_sha256") or ""
+        digest = red.diff_sha256 or ""
         if not digest:
             raise CloseRefused(
                 f"criterion {criterion_id!r}: dirty red requires non-empty diff_sha256"
@@ -323,7 +324,7 @@ def _enforce_red_first_from_store(
         raise CloseRefused(
             f"criterion {criterion_id!r}: green revision required for git-ancestry red-first check"
         )
-    green_revision = green_payload.get("revision")
+    green_revision = green.revision
     if not green_revision:
         raise CloseRefused(
             f"criterion {criterion_id!r}: green revision required for git-ancestry red-first check"
@@ -334,8 +335,6 @@ def _enforce_red_first_from_store(
             "when green revision is dirty and red is a SHA"
         )
 
-    if not isinstance(red_revision, str) or not isinstance(green_revision, str):
-        raise CloseRefused(f"criterion {criterion_id!r}: revisions must be strings")
     if not _is_git_ancestor(red_revision, green_revision, cwd):
         raise CloseRefused(
             f"criterion {criterion_id!r}: green revision is not equal to or "
@@ -516,7 +515,7 @@ def _is_object(value: object) -> TypeGuard[dict[str, object]]:
 def _enforce_claim_gates(
     criteria: list[CriterionRequest],
     *,
-    green_by_criterion: dict[JsonValue, Mapping[str, object]],
+    green_by_criterion: dict[JsonValue, CheckRun],
     cwd: Path,
     acceptances: Mapping[str, Record],
 ) -> None:
@@ -537,7 +536,7 @@ def _enforce_claim_gates(
         revision: object = None
         green = green_by_criterion.get(criterion_id)
         if green is not None:
-            revision = green.get("revision")
+            revision = green.revision
         if not revision:
             revision = entry.get("revision")
         if not revision:
@@ -559,8 +558,8 @@ def _enforce_claim_gates(
 def _enforce_oracle_gates(
     entry: CriterionRequest,
     *,
-    green_payload: Mapping[str, object],
-    red_record: Record | None,
+    green: CheckRun,
+    red: CheckRun | None,
     cwd: Path,
     acceptance: Record,
     project: Project,
@@ -573,10 +572,10 @@ def _enforce_oracle_gates(
         raise CloseRefused(f"criterion {criterion_id!r}: incomplete oracle freeze: {exc}") from exc
 
     if entry["method"] == "tdd":
-        if red_record is None:
+        if red is None:
             raise CloseRefused(f"criterion {criterion_id!r}: frozen tdd requires red evidence")
         try:
-            assertion_red = assertion_level_red(red_record)
+            assertion_red = assertion_level_red(red.record)
         except OracleAdapterUnavailable as exc:
             raise CloseRefused(f"criterion {criterion_id!r}: {exc}") from exc
         if not assertion_red:
@@ -586,21 +585,15 @@ def _enforce_oracle_gates(
                 "import/collection-only red is refused"
             )
 
-        failing_nodes = planning_payload(red_record).get("failing_node_ids")
+        failing_nodes = red.failing_node_ids
         test_ids = planning_payload(acceptance).get("test_ids") or []
-        if (
-            not isinstance(failing_nodes, list)
-            or not failing_nodes
-            or any(node not in test_ids for node in failing_nodes)
-        ):
+        if not failing_nodes or any(node not in test_ids for node in failing_nodes):
             raise CloseRefused(
                 f"criterion {criterion_id!r}: assertion red must identify frozen test ids"
             )
 
-    green_revision = green_payload.get("revision")
-    if not isinstance(green_revision, str) or not re.fullmatch(
-        r"(?:[0-9a-f]{40}|[0-9a-f]{64})", green_revision
-    ):
+    green_revision = green.revision
+    if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", green_revision):
         raise CloseRefused(
             f"criterion {criterion_id!r}: green revision must be a pinned commit for the freeze check"
         )
@@ -689,7 +682,7 @@ def _enforce_close_gates(
     for aid, acceptance in acceptances.items():
         if planning_payload(acceptance).get("method") == "tdd" and aid not in passed_ids:
             raise CloseRefused(f"criterion {aid!r}: TDD close requires a passing criterion")
-    green_by_criterion: dict[JsonValue, Mapping[str, object]] = {}
+    green_by_criterion: dict[JsonValue, CheckRun] = {}
     for entry in criteria:
         aid = entry["criterion_id"]
         _match_field(
@@ -714,21 +707,21 @@ def _enforce_close_gates(
     for entry in criteria:
         if not _entry_passed(entry) or entry.get("method") not in RUNNER_METHODS:
             continue
-        green_payload = green_by_criterion[entry["criterion_id"]]
-        red_record = None
+        green = green_by_criterion[entry["criterion_id"]]
+        red = None
         if entry["method"] == "tdd":
-            red_record, red_payload = _resolve_red_check_run(entry, project=project)
+            red = _resolve_red_check_run(entry, project=project)
             _enforce_red_first_from_store(
                 entry,
-                green_payload=green_payload,
-                red_payload=red_payload,
+                green=green,
+                red=red,
                 cwd=cwd,
             )
         if policies[entry["criterion_id"]] == "frozen":
             _enforce_oracle_gates(
                 entry,
-                green_payload=green_payload,
-                red_record=red_record,
+                green=green,
+                red=red,
                 cwd=cwd,
                 acceptance=acceptances[entry["criterion_id"]],
                 project=project,
@@ -779,34 +772,29 @@ class Closure:
 
 
 def _earlier_red_id(project: Project, criterion: str, green_id: str) -> str:
-    runs = [r for r in project.records() if r["record_type"] == "tuner:check-run"]
-    green = next(r for r in runs if r["id"] == green_id)
+    runs = read_check_runs(project.records())
+    green = next(run.record for run in runs if run.id == green_id)
     earlier = [
-        r
-        for r in runs
-        if record_payload(r).get("criterion_id") == criterion
-        and record_payload(r).get("result") == "fail"
-        and r["id"] != green["id"]
-        and record_order(r) < record_order(green)
+        run.record
+        for run in runs
+        if run.criterion_id == criterion
+        and run.result == "fail"
+        and run.id != green_id
+        and record_order(run.record) < record_order(green)
     ]
     newest = latest_record(earlier)
     return newest["id"] if newest is not None else ""
 
 
-def _text(value: JsonValue) -> str:
-    return value if isinstance(value, str) else ""
-
-
 def _criterion_request(project: Project, check: land_task.CheckResult) -> CriterionRequest:
     acceptance = project.get(check.acceptance_id, "score:acceptance")
-    green = project.get(check.check_run_id, "tuner:check-run")
+    green = read_check_run(project.get(check.check_run_id, "tuner:check-run"))
     method = record_payload(acceptance).get("method")
-    green_payload = record_payload(green)
     provided = ["criterion_id", "method", "result"]
     request: CriterionRequest = {
         "criterion_id": check.acceptance_id,
         "method": method if isinstance(method, str) else None,
-        "result": _text(green_payload.get("result")),
+        "result": green.result,
         "revision": "",
         "signed_by": "",
         "check_run_id": "",
@@ -821,8 +809,8 @@ def _criterion_request(project: Project, check: land_task.CheckResult) -> Criter
         "_provided_fields": provided,
     }
     if method == "manual":
-        request["revision"] = _text(green_payload.get("revision"))
-        request["signed_by"] = _text(green_payload.get("signed_by"))
+        request["revision"] = green.revision
+        request["signed_by"] = green.signed_by
         provided += ["revision", "signed_by"]
         return request
     request["check_run_id"] = check.check_run_id
@@ -830,7 +818,7 @@ def _criterion_request(project: Project, check: land_task.CheckResult) -> Criter
     red = _earlier_red_id(project, check.acceptance_id, check.check_run_id)
     if method == "tdd" and red:
         request["red_check_run_id"] = red
-        request["revision"] = _text(green_payload.get("revision"))
+        request["revision"] = green.revision
         provided += ["red_check_run_id", "revision"]
     return request
 

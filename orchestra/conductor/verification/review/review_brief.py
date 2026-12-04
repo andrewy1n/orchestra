@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from orchestra.canon import record_payload
+from orchestra.canon.check_run import read_check_run, readable_records
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
@@ -59,7 +59,8 @@ def build_review_brief(
         brief = f"{brief.rstrip()}\n\n{section}"
     if phase is None:
         return brief
-    architecture = architecture_review(project.records(), work, phase, base, phase_head)
+    stored = readable_records(project.records())
+    architecture = architecture_review(stored, work, phase, base, phase_head)
     if architecture:
         brief = f"{brief.rstrip()}\n\n{architecture}"
     prior = repeat_review.prior_failed_review(project, phase)
@@ -77,7 +78,7 @@ def _phase_body(project: Project, phase: str | None) -> str:
 
 
 def _repeat_sections(work: Path, prior: Record, *, phase_head: str) -> str:
-    reviewed = str(record_payload(prior).get("revision") or "")
+    reviewed = read_check_run(prior).revision
     git = Git(work)
     repair = git.run("diff", f"{reviewed}..{phase_head}")
     names = git.run("diff", "--name-only", "--no-renames", f"{reviewed}..{phase_head}")

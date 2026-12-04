@@ -7,6 +7,7 @@ import threading
 from collections.abc import Generator, Mapping
 from dataclasses import dataclass
 
+from orchestra.canon.check_run import readable_records
 from orchestra.canon.derive import attach_derived_all
 from orchestra.canon.errors import StoreError
 from orchestra.canon.payload_view import payload_field_equals
@@ -82,7 +83,7 @@ def load_catalog(target: Project, token: str) -> Catalog:
             return cached
         try:
             records = target.records()
-            rows = attach_derived_all(records, target.derived(records))
+            rows = readable_records(attach_derived_all(records, target.derived(records)))
         except (StoreError, OSError, ValueError) as exc:
             raise ModelError(f"catalog read failed: {exc}") from exc
         by_type: dict[str, list[Record]] = {}

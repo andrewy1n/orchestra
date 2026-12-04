@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project_config import CheckSpec, load_project_config
 from orchestra.canon.types import Record
@@ -15,7 +16,6 @@ from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks
 from orchestra.tuner.evidence.digests import execution_digest, scope_digest
 from orchestra.tuner.evidence.levels import TIMEOUT_EXIT_CODE
-from orchestra.tuner.evidence.record_facts import check_run_payload
 from orchestra.tuner.evidence.reuse import find_reusable
 
 PASS = "pass"
@@ -177,11 +177,8 @@ def _find_reuse(
         records = reuse.lookup(check.id)
     except (ToolError, StoreError, OSError, RuntimeError, ValueError) as error:
         raise ReuseLookupError(f"reuse lookup failed for {check.id}: {error}") from error
-    payloads = [check_run_payload(record) for record in records]
-    hit = find_reusable(payloads, check, digests[0], digests[1], reuse.signers)
-    if hit is None:
-        return digests, None
-    return digests, next(r["id"] for r, p in zip(records, payloads, strict=True) if p is hit)
+    hit = find_reusable(read_check_runs(records), check, digests[0], digests[1], reuse.signers)
+    return digests, None if hit is None else hit.id
 
 
 def _collect(outcome: CheckOutcome, sink: Callable[[CheckOutcome], None] | None) -> CheckOutcome:

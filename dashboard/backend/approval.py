@@ -14,6 +14,7 @@ from dashboard.backend.dismiss import (
     is_dismissible,
 )
 from dashboard.backend.gates import PLAN_REVIEW_PREFIX, plan_review_slug
+from orchestra.canon.check_run import read_check_run as check_run_reader
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence.revision import revision_matches
@@ -22,7 +23,7 @@ from orchestra.score.workflow.workflow_blockers import CHECK_RUN_TYPE, FINDING_T
 from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
 from orchestra.tuner.evidence.evidence_facts import finding_basis
-from orchestra.tuner.evidence.record_facts import check_run_facts, finding_facts
+from orchestra.tuner.evidence.record_facts import finding_facts
 from orchestra.views.read import store
 from orchestra.views.read.snapshot import EffortView, NeedsYouItem
 
@@ -130,7 +131,7 @@ def _check_evidence(
     record: Record | None,
 ) -> list[tuple[str, str]]:
     check_body = ((record.get("body") if record else None) or item.body or "").strip()
-    check = check_run_facts(record) if record else None
+    check = check_run_reader(record) if record else None
     checked_rev = (check.revision if check else "").strip()
     try:
         head = Git(root, timeout=2).head()

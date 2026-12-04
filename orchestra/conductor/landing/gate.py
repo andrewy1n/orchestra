@@ -190,7 +190,7 @@ def gate_terms_for(
     ]
     index = EvidenceIndex(records)
     latest_review = head_evidence.latest_review(index, phase_slug, effort)
-    head = _str(latest_review, "revision") if latest_review else ""
+    head = index.check_run(latest_review).revision if latest_review else ""
 
     terms: list[Term] = []
 

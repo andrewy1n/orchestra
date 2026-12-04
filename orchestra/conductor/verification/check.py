@@ -10,6 +10,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
@@ -164,23 +165,22 @@ def _find_identical_check_run(
         if values.get("corrected")
     }
     matches = [
-        record
-        for record in records
-        if record["record_type"] == "tuner:check-run"
-        and record["lifecycle_state"] not in ("superseded", "retracted")
-        and record["id"] not in corrected
-        and record["payload"].get("criterion_id") == acceptance["id"]
-        and record["payload"].get("revision") == revision
-        and isinstance(provenance := record.get("provenance"), dict)
+        run
+        for run in read_check_runs(records)
+        if run.record["lifecycle_state"] not in ("superseded", "retracted")
+        and run.id not in corrected
+        and run.criterion_id == acceptance["id"]
+        and run.revision == revision
+        and isinstance(provenance := run.record.get("provenance"), dict)
         and provenance.get("acceptance_revision") == acceptance["revision"]
     ]
     if not matches:
         return None
-    newest = max(record["recorded_at"] for record in matches)
-    latest = [record for record in matches if record["recorded_at"] == newest]
-    if any(record["payload"].get("result") != result for record in latest):
+    newest = max(run.recorded_at for run in matches)
+    latest = [run for run in matches if run.recorded_at == newest]
+    if any(run.result != result for run in latest):
         return None
-    return latest[0]
+    return latest[0].record
 
 
 def run_check(

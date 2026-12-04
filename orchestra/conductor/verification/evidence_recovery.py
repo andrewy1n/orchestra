@@ -6,9 +6,10 @@ import re
 from pathlib import Path
 from typing import TypedDict
 
+from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, read_check_runs
 from orchestra.canon.index import RecordIndex
 from orchestra.canon.project import Project
-from orchestra.canon.types import JsonObject, Record, get_list, get_string
+from orchestra.canon.types import JsonObject, Record, get_string
 from orchestra.conductor.verification.check import RUNNER
 from orchestra.score.lookups import current_phase, owning_work_item, record_order
 from orchestra.score.planning.oracle_policy import parse_freeze
@@ -36,31 +37,25 @@ def _valid_freeze(payload: JsonObject) -> bool:
     return True
 
 
-def _original_freeze(cwd: Path, acceptance: Record, runs: list[Record]) -> JsonObject | None:
+def _original_freeze(cwd: Path, acceptance: Record, runs: list[CheckRun]) -> JsonObject | None:
     payload = acceptance["payload"]
     claim_id = get_string(payload, "claim")
     if not claim_id:
         return None
-    reds = [
-        r
-        for r in runs
-        if r["payload"].get("criterion_id") == acceptance["id"]
-        and r["payload"].get("result") == "fail"
-    ]
+    reds = [r for r in runs if r.criterion_id == acceptance["id"] and r.result == "fail"]
     if len(reds) != 1:
         return None
     red = reds[0]
-    check = red["payload"]
-    revision = get_string(check, "revision") or ""
+    revision = red.revision
     if (
         not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision)
-        or red["recorded_at"] < acceptance["recorded_at"]
-        or check.get("runner") != RUNNER
-        or check.get("method") != "tdd"
-        or check.get("effort") != payload["effort"]
-        or check.get("diff_sha256")
-        or acceptance["id"] not in (get_list(check, "informed_by") or [])
-        or not is_assertion_level_red(red)
+        or red.recorded_at < acceptance["recorded_at"]
+        or red.runner != RUNNER
+        or red.method != "tdd"
+        or red.effort != payload["effort"]
+        or red.diff_sha256
+        or acceptance["id"] not in red.informed_by
+        or not is_assertion_level_red(red.record)
     ):
         return None
     try:
@@ -68,7 +63,7 @@ def _original_freeze(cwd: Path, acceptance: Record, runs: list[Record]) -> JsonO
         if len(claims) != 1:
             return None
         claim = claims[0]
-        nodes = get_list(check, "failing_node_ids") or []
+        nodes = red.failing_node_ids
         if not nodes or any(node not in claim.tests for node in nodes):
             return None
         frozen: JsonObject = {
@@ -105,7 +100,9 @@ def recover_evidence(project: Project, *, apply: bool = False) -> RecoveryReport
     }
     ops: list[JsonObject] = []
     tasks = index.of_type("score:work-item")
-    runs = [r for r in index.of_type("tuner:check-run") if r["id"] not in index.corrected]
+    runs = [
+        r for r in read_check_runs(index.of_type(CHECK_RUN_TYPE)) if r.id not in index.corrected
+    ]
     for acc in index.of_type("score:acceptance"):
         data = acc["payload"]
         if (
@@ -150,44 +147,43 @@ def recover_evidence(project: Project, *, apply: bool = False) -> RecoveryReport
                 "payload": freeze,
             }
         )
-    for run in sorted(runs, key=record_order):
-        subject = run["subject"]
+    for run in sorted(runs, key=lambda run: record_order(run.record)):
+        subject = run.record["subject"]
         if not subject.endswith("-tier2"):
             continue
         phase = current_phase(subject.removesuffix("-tier2"), records)
-        data = run["payload"]
-        if data.get("evidence_kind") != "integration" or (
+        if run.evidence_kind != "integration" or (
             phase and phase["lifecycle_state"] in ("done", "withdrawn", "superseded")
         ):
-            report["historical"].append(run["id"])
+            report["historical"].append(run.id)
             continue
-        revision = get_string(data, "revision") or ""
+        revision = run.revision
         if not (
             phase
-            and phase["payload"].get("effort") == data.get("effort")
-            and data.get("method") == "check"
-            and data.get("runner") == RUNNER
-            and data.get("criterion_id") == subject
-            and not data.get("diff_sha256")
+            and phase["payload"].get("effort") == run.effort
+            and run.method == "check"
+            and run.runner == RUNNER
+            and run.criterion_id == subject
+            and not run.diff_sha256
             and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision)
         ):
-            report["fresh_proof_required"].append(run["id"])
+            report["fresh_proof_required"].append(run.id)
             continue
         try:
             resolve_commit(project.project_root, revision)
         except ManifestError:
-            report["fresh_proof_required"].append(run["id"])
+            report["fresh_proof_required"].append(run.id)
             continue
         canonical = phase["subject"] + "-suite"
-        if any(r["subject"] == canonical for r in runs):
-            report["fresh_proof_required"].append(run["id"])
+        if any(r.record["subject"] == canonical for r in runs):
+            report["fresh_proof_required"].append(run.id)
             continue
         ops.append(
             {
                 "op": "correct",
-                "id": run["id"],
-                "type": run["record_type"],
-                "expected_revision": run["revision"],
+                "id": run.id,
+                "type": run.record["record_type"],
+                "expected_revision": run.record["revision"],
                 "subject": canonical,
                 "payload": {"criterion_id": canonical},
             }

@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
+from orchestra.canon.check_run import read_check_run
 from orchestra.canon.types import Record
 from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.verification.requirements import is_verified, requirement_status
@@ -108,10 +109,11 @@ def _gate_items(records: list[Record], effort: str) -> list[AttentionItem]:
         if owner != effort:
             continue
         if gate.kind == "unsigned-check":
-            acceptance = acceptances.get(payload.get("criterion_id", ""))
+            run = read_check_run(record)
+            acceptance = acceptances.get(run.criterion_id)
             subject = acceptance["subject"] if acceptance else record["subject"]
             criterion = record_payload(acceptance).get("criterion", "") if acceptance else ""
-            text = f"{criterion} {payload.get('result', '')}".strip()
+            text = f"{criterion} {run.result}".strip()
         elif gate.kind == "needs-human":
             subject, text = record["subject"], payload.get("claim", "")
         else:

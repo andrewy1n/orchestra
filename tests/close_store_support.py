@@ -33,7 +33,11 @@ def _complete(record: Record, record_type: str) -> Record:
         "recorded_at": "2026-01-01T00:00:00+00:00",
         "body": "",
     }
-    return {**defaults, **record, "record_type": record_type}
+    completed: Record = {**defaults, **record, "record_type": record_type}
+    if record_type == "tuner:check-run":
+        required: JsonObject = {"effort": "effort-1", "method": "check", "signed_by": ""}
+        completed["payload"] = {**required, **completed["payload"]}
+    return completed
 
 
 def _fetch(source: RecordSource | None, record_id: str, record_type: str) -> list[Record]:

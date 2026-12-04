@@ -11,6 +11,12 @@ A check that cannot read its record or the store returns outcome exit code 4 wit
 `orchestra check` and the task landing and verification runs report that outcome.
 They do not report a pass or a fail for the criterion.
 
+## List reads leave out a corrected bad check-run
+
+A list read leaves out a check-run that the typed reader rejects when a successor corrects it.
+Any other rejected check-run fails the command with the record id and field.
+A valid corrected check-run stays in the list.
+
 ## Scan reports a rejected record as a finding
 
 A scan that meets a record the typed reader rejects reports one finding with the record id, type, field, and message.

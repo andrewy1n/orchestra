@@ -56,6 +56,8 @@ def _check_run(acceptance: Record, result: str, revision: str = "abc") -> Record
             "criterion_id": acceptance["id"],
             "result": result,
             "revision": revision,
+            "effort": "e",
+            "method": "check",
             "signed_by": "",
         },
     )

@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import pytest
 
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.workflow.signoff import awaiting_signoff
 from orchestra.conductor.tasks.task_detail import related_text, timeline_entries
-from orchestra.tuner.evidence.record_facts import RecordShapeError
+from orchestra.tuner.evidence.record_facts import RecordShapeError as FindingShapeError
 from orchestra.views.read.suite_label import suite_labels, suite_status_label
 
 REQUIRED = ("criterion_id", "revision", "result", "method", "signed_by")
@@ -116,6 +117,6 @@ def test_timeline_unchanged_for_a_valid_check_run() -> None:
 
 def test_related_text_reports_a_finding_missing_a_required_field() -> None:
     finding = _record("tuner:finding", "t", {"claim": "c", "basis": "b"}, "<f:bad>", "active")
-    with pytest.raises(RecordShapeError) as caught:
+    with pytest.raises(FindingShapeError) as caught:
         related_text(finding)
     assert (caught.value.record_id, caught.value.field) == ("<f:bad>", "needs")

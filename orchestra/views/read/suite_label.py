@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from orchestra.canon.check_run import read_check_run
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence.head_evidence import (
     SUITE_EVIDENCE_KIND,
@@ -9,7 +10,6 @@ from orchestra.conductor.verification.evidence.head_evidence import (
     suite_subject,
 )
 from orchestra.score.lookups import latest_record
-from orchestra.tuner.evidence.record_facts import check_run_facts
 
 LEGACY_TIER2_SUBJECT_SUFFIX = "-tier2"
 SUITE_RUNNING_MARKER = "suite-running"
@@ -23,7 +23,7 @@ def _short_revision(revision: str) -> str:
 
 
 def _label(record: Record) -> str:
-    facts = check_run_facts(record)
+    facts = read_check_run(record)
     body = record.get("body") or ""
     if facts.result == "blocked" and (
         SUITE_RUNNING_MARKER in body or LEGACY_TIER2_RUNNING_MARKER in body
@@ -50,7 +50,7 @@ class SuiteLabels:
             subject = run.get("subject") or ""
             if not subject.endswith(LEGACY_TIER2_SUBJECT_SUFFIX):
                 continue
-            if check_run_facts(run).evidence_kind != SUITE_EVIDENCE_KIND:
+            if read_check_run(run).evidence_kind != SUITE_EVIDENCE_KIND:
                 continue
             self._legacy.setdefault(subject, []).append(run)
 

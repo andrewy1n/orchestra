@@ -51,6 +51,7 @@ def review_run(revision: str, result: str = "fail", criterion: str = f"{PHASE}-r
             "revision": revision,
             "result": result,
             "method": "review",
+            "effort": "e",
             "signed_by": "",
             "evidence_kind": "review",
         },

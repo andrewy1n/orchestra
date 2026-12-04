@@ -13,6 +13,14 @@ index = 0
 reason = "kills the server process after the stop timeout"
 
 [[handler]]
+path = "orchestra/canon/check_run.py"
+function = "read_check_runs"
+catches = ["RecordShapeError"]
+index = 0
+reason = "leaves out a bad check-run that a successor corrects and raises for any other"
+contract = "docs/guides/failure-contracts.md#List reads leave out a corrected bad check-run"
+
+[[handler]]
 path = "orchestra/canon/extensions.py"
 function = "_registrations"
 catches = ["KeyError"]

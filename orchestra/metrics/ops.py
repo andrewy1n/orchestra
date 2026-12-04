@@ -4,6 +4,7 @@ from collections import Counter
 
 from orchestra.canon import record_payload
 from orchestra.canon.backend import open_backend
+from orchestra.canon.check_run import read_check_run, readable_records
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.score.lookups import live_work_items, phase_versions
@@ -23,16 +24,16 @@ def belongs_to(
 ) -> bool:
     kind = record["record_type"]
     if kind == "tuner:check-run":
-        return _text(record, "criterion_id") in acceptance_ids or record["subject"].startswith(
-            phase + "-"
-        )
+        return read_check_run(record).criterion_id in acceptance_ids or record[
+            "subject"
+        ].startswith(phase + "-")
     if kind == "conductor:execution-report":
         return _text(record, "work_item") in task_subjects
     return _text(record, "phase") == phase or bool(phase_versions(phase, [record]))
 
 
 def count_operations(project: Project, phase: str) -> tuple[Counter[str], int]:
-    records = project.records()
+    records = readable_records(project.records())
     tasks = tasks_of(records, phase)
     subjects = {t["subject"] for t in tasks}
     acceptance_ids = {

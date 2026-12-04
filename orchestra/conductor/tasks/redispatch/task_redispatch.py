@@ -3,7 +3,8 @@ from __future__ import annotations
 import re
 
 from orchestra.canon import record_payload
-from orchestra.canon.errors import StaleWriteError, StoreError
+from orchestra.canon.check_run import CheckRun, read_check_runs
+from orchestra.canon.errors import RecordShapeError, StaleWriteError, StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
@@ -23,11 +24,6 @@ from orchestra.score.workflow.workflow_blockers import (
     phase_blockers,
 )
 from orchestra.score.workflow.workflow_reviews import WorkflowReviewError
-from orchestra.tuner.evidence.record_facts import (
-    RecordShapeError,
-    check_run_facts,
-    check_run_failing_nodes,
-)
 
 DEFAULT_MAX_REDISPATCHES = 2
 ATTEMPT_EVENT = "conductor:redispatch-attempt"
@@ -57,26 +53,19 @@ def latest_failure_key(records: list[Record], task: str) -> str | None:
         for record in records
         if record["record_type"] == "score:work-item" and record["lifecycle_state"] != "superseded"
     ]
-    failing: list[Record] = []
-    for record in records:
-        if record["record_type"] != "tuner:check-run":
-            continue
-        owner = owning_work_item(record["subject"], items)
-        if owner is None or owner["subject"] != task:
-            continue
-        try:
-            if check_run_facts(record).result == "fail":
-                failing.append(record)
-        except RecordShapeError as exc:
-            raise RedispatchError(str(exc)) from exc
-    if not failing:
-        return None
-    latest = max(failing, key=record_order)
     try:
-        nodes = check_run_failing_nodes(latest)
-        return failure_key(check_run_facts(latest).criterion_id, list(nodes))
+        runs = read_check_runs(records)
     except RecordShapeError as exc:
         raise RedispatchError(str(exc)) from exc
+    failing: list[CheckRun] = []
+    for run in runs:
+        owner = owning_work_item(run.record["subject"], items)
+        if owner is not None and owner["subject"] == task and run.result == "fail":
+            failing.append(run)
+    if not failing:
+        return None
+    latest = max(failing, key=lambda run: record_order(run.record))
+    return failure_key(latest.criterion_id, list(latest.failing_node_ids))
 
 
 def _used(records: list[Record], task: str, key: str) -> int:

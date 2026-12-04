@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from orchestra.canon.check_run import CheckRun, read_check_runs
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.tasks import land_task, wave
@@ -19,7 +20,7 @@ class VerificationRun:
     refusal: str = ""
 
 
-def _manual_check(project: Project, acceptance: Record, revision: str) -> Record | None:
+def _manual_check(project: Project, acceptance: Record, revision: str) -> CheckRun | None:
     records = project.records()
     corrected = {
         record_id
@@ -27,15 +28,14 @@ def _manual_check(project: Project, acceptance: Record, revision: str) -> Record
         if values.get("corrected")
     }
     matches = [
-        record
-        for record in records
-        if record["record_type"] == "tuner:check-run"
-        and record["id"] not in corrected
-        and record["payload"].get("criterion_id") == acceptance["id"]
-        and record["payload"].get("method") == "manual"
-        and record["payload"].get("revision") == revision
+        run
+        for run in read_check_runs(records)
+        if run.id not in corrected
+        and run.criterion_id == acceptance["id"]
+        and run.method == "manual"
+        and run.revision == revision
     ]
-    return max(matches, key=record_order) if matches else None
+    return max(matches, key=lambda run: record_order(run.record)) if matches else None
 
 
 def _source_state(tree: Path) -> tuple[str, str]:
@@ -69,17 +69,15 @@ def run_closing_checks(project: Project, landed: land_task.LandedTask) -> Verifi
     for acceptance in acceptances:
         if acceptance["payload"].get("method") == "manual":
             manual = _manual_check(project, acceptance, landed.revision)
-            signed = manual is not None and bool(manual["payload"].get("signed_by"))
+            signed = manual is not None and bool(manual.signed_by)
             checks.append(
                 land_task.CheckResult(
                     acceptance_id=acceptance["id"],
                     subject=acceptance["subject"],
-                    check_run_id=manual["id"] if manual is not None and signed else "",
+                    check_run_id=manual.id if manual is not None and signed else "",
                     exit_code=(
                         0
-                        if signed
-                        and manual is not None
-                        and manual["payload"].get("result") == "pass"
+                        if signed and manual is not None and manual.result == "pass"
                         else 1
                         if signed
                         else 3

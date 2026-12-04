@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
+from orchestra.canon.check_run import read_check_run, readable_records
 from orchestra.canon.field_values import field_value, integer_field, named_fields
 from orchestra.canon.fields import with_fields
 from orchestra.canon.project import Project
@@ -71,7 +72,7 @@ from orchestra.score.facts.work_item_facts import (
     work_item_facts,
 )
 from orchestra.score.facts.workspace_facts import DESIGN_TYPE
-from orchestra.score.lookups import current_phases
+from orchestra.score.lookups import current_phases, prepare_records
 from orchestra.score.planning.executor import task_executor
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.requirements import phase_requirements, requirement_lines
@@ -79,7 +80,6 @@ from orchestra.score.workflow.workflow_blockers import QUESTION_TYPE, human_gate
 from orchestra.tools import Merged, Unmerged, branch_state
 from orchestra.tools.git import Git
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE, OBSERVATION_TYPE
-from orchestra.tuner.evidence.record_facts import RecordShapeError, check_run_facts
 
 FAILING_RESULT_VALUES = frozenset({"fail", "failed", "error"})
 SUPPRESSED_FIELDS = frozenset({"subject", "owner"})
@@ -611,13 +611,7 @@ def _status_bits(
         for candidate in tally:
             if not subject_related(subject, candidate.get("subject", "")):
                 continue
-            try:
-                value = check_run_facts(candidate).result
-            except RecordShapeError as exc:
-                raise ViewError(str(exc)) from exc
-            if not value:
-                continue
-            if value.lower() in FAILING_RESULT_VALUES:
+            if read_check_run(candidate).result in FAILING_RESULT_VALUES:
                 failed += 1
             else:
                 passed += 1
@@ -809,6 +803,9 @@ def render_view(
         if effort in (None, name):
             groups.setdefault(name, {})
 
+    with prepare_records(records):
+        attention = {name: attention_items(records, name, landing or {}) for name in labels}
+
     lines = [
         f"# {view.title}",
         "",
@@ -834,7 +831,7 @@ def render_view(
             head_of=head_of,
         )
         if name in labels:
-            items = attention_items(records, name, landing or {})
+            items = attention[name]
             for kind in dict.fromkeys(item.kind for item in items):
                 lines.append(f"### {_ATTENTION_TITLES.get(kind, _title(kind))}")
                 lines += [_attention_lines(i) for i in items if i.kind == kind]
@@ -1030,7 +1027,7 @@ def render_brief(subject: str, records: list[Record]) -> str:
 def load_records(project: Project) -> list[Record]:
     from orchestra.canon.derive import attach_derived_all
 
-    return attach_derived_all(project.records(), project.derived())
+    return readable_records(attach_derived_all(project.records(), project.derived()))
 
 
 def open_efforts(records: list[Record]) -> set[str]:

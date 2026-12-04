@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import orchestra.views.read.store as store
+from orchestra.canon.check_run import read_check_run
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.composer.records import (
@@ -270,8 +271,7 @@ def _prefixed_owner(
 
 
 def _effort_matches(check: Record, task: Record) -> bool:
-    effort = record_payload(task).get("effort", "")
-    return record_payload(check).get("effort", effort) == effort
+    return read_check_run(check).effort == record_payload(task).get("effort", "")
 
 
 def _owns_against_live(

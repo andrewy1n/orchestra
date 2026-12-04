@@ -42,7 +42,14 @@ def _records() -> list[Record]:
         3,
         "tuner:check-run",
         "a-one",
-        {"criterion_id": acceptance["id"], "result": "pass", "revision": HEAD, "signed_by": ""},
+        {
+            "criterion_id": acceptance["id"],
+            "result": "pass",
+            "revision": HEAD,
+            "effort": "e",
+            "method": "check",
+            "signed_by": "",
+        },
         "recorded",
     )
     spec = _record(1, "score:specification", PHASE, {"phase": PHASE, "requirements": ["R1"]})

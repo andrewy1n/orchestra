@@ -8,18 +8,6 @@ from orchestra.canon.types import JsonObject, Record
 
 
 @dataclass(frozen=True)
-class CheckRunFacts:
-    id: str
-    criterion_id: str
-    result: str
-    method: str
-    signed_by: str
-    revision: str
-    evidence_kind: str
-    requirement: str = ""
-
-
-@dataclass(frozen=True)
 class FindingFacts:
     claim: str
     needs: str
@@ -44,43 +32,12 @@ def required_text(record: Record, key: str) -> str:
     return value
 
 
-def check_run_facts(record: Record) -> CheckRunFacts:
-    payload = record_payload(record)
-    return CheckRunFacts(
-        id=record["id"],
-        criterion_id=required_text(record, "criterion_id"),
-        result=required_text(record, "result"),
-        method=required_text(record, "method"),
-        signed_by=required_text(record, "signed_by"),
-        revision=required_text(record, "revision"),
-        evidence_kind=_optional_text(payload, "evidence_kind"),
-        requirement=_optional_text(payload, "requirement"),
-    )
-
-
-def check_run_failing_nodes(record: Record) -> tuple[str, ...]:
-    value = record_payload(record).get("failing_node_ids")
-    if value is None:
-        return ()
-    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
-        raise RecordShapeError(record["id"], "failing_node_ids")
-    return tuple(item for item in value if isinstance(item, str))
-
-
 def finding_facts(record: Record) -> FindingFacts:
     return FindingFacts(claim=required_text(record, "claim"), needs=required_text(record, "needs"))
 
 
 def observation_text(record: Record) -> str:
     return _optional_text(record_payload(record), "what_was_observed")
-
-
-def check_run_payload(record: Record) -> JsonObject:
-    return record_payload(record)
-
-
-def is_check_run_for(record: Record, check_id: str) -> bool:
-    return record_payload(record).get("check") == check_id
 
 
 def check_run_signature(payload: Mapping[str, object]) -> object:

@@ -96,7 +96,10 @@ def create_app(target: Project) -> FastAPI:
 
     @app.get("/api/task", response_model=schemas.TaskResponse, responses=ERRORS)
     def task(id: str = Query(...)) -> schemas.TaskResponse:
-        return reader.task(id)
+        try:
+            return reader.task(id)
+        except CanonShapeError as exc:
+            raise WriteError(str(exc), 404) from exc
 
     @app.get("/api/journal", response_model=schemas.JournalResponse, responses=ERRORS)
     def journal(effort: str = Query(...)) -> schemas.JournalResponse:
@@ -114,7 +117,10 @@ def create_app(target: Project) -> FastAPI:
 
     @app.get("/api/needs", response_model=schemas.NeedsResponse, responses=ERRORS)
     def needs(effort: str = Query(...), id: str = Query(...)) -> schemas.NeedsResponse:
-        return reader.needs(effort, id)
+        try:
+            return reader.needs(effort, id)
+        except CanonShapeError as exc:
+            raise WriteError(str(exc), 404) from exc
 
     @app.get("/api/backlog", response_model=schemas.BacklogResponse, responses=ERRORS)
     def backlog(effort: str = Query(...), id: str = Query(...)) -> schemas.BacklogResponse:

@@ -51,6 +51,8 @@ def _light_records(result: str) -> list[Record]:
             "criterion_id": acceptance["id"],
             "result": result,
             "revision": "abc",
+            "effort": "e",
+            "method": "check",
             "signed_by": "",
         },
         state="recorded",
