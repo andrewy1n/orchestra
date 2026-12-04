@@ -33,6 +33,12 @@ LEVELS_CONFIG = (
     + '[checks.review]\nkind = "review"\nplugin = "review"\ngate = "advise"\n\n'
     + '[levels.phase]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["ok", "review"]\n',
 )
+SPEC_APPROVE_CONFIG = (
+    "orchestra.toml",
+    BASE_CONFIG[1]
+    + '\n[checks.ok]\nkind = "static"\ncommand = "true"\n\n'
+    + '[levels.spec]\ntrigger = "spec-approve"\nbudget = 60\nchecks = ["ok"]\n',
+)
 LEVELS_REVISION = ("--revision", "rev1")
 LEVELS_RUN_DIR = ".suite/levels/finished"
 LEVELS_REQUEST = (
@@ -1398,6 +1404,23 @@ COMMAND_WRITES_SUCCESS = [
         "user-approval",
         "--basis",
         "b",
+        out="p1-spec-",
+    ),
+    orchestra(
+        "workflow_review_with_checks_success",
+        "fresh",
+        0,
+        "workflow",
+        "review",
+        "p1",
+        "spec",
+        "--artifact",
+        "{id:score:specification:p1}",
+        "--authority",
+        "user-approval",
+        "--basis",
+        "b",
+        files=(SPEC_APPROVE_CONFIG,),
         out="p1-spec-",
     ),
     orchestra(

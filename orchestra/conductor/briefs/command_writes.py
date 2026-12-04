@@ -72,6 +72,6 @@ COMMAND_WRITES: dict[str, tuple[str, ...]] = {
     "wave resolve": ("score:continuity-question", "tuner:check-run"),
     "wave start": ("score:continuity-question", "score:work-item"),
     "workflow amend-check": ("conductor:assignment-amendment", "score:acceptance"),
-    "workflow review": ("score:step-review",),
+    "workflow review": ("score:step-review", "tuner:check-run"),
     "workflow start": ("score:run",),
 }

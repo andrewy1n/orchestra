@@ -1,0 +1,124 @@
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from orchestra.canon.derive import attach_derived_all
+from orchestra.canon.project import Project
+from orchestra.canon.project_config import (
+    CONFIG_PATH,
+    ProjectConfig,
+    ProjectConfigError,
+    load_project_config,
+    load_project_config_at_revision,
+)
+from orchestra.canon.types import JsonObject, Record
+from orchestra.conductor.verification.levels import CheckOutcome, run_trigger
+from orchestra.conductor.verification.levels.records import RESULT_BY_STATUS, check_kind
+from orchestra.conductor.verification.levels.runner import PASS, SKIP
+from orchestra.score.workflow.workflow_reviews import Step, WorkflowReviewError
+from orchestra.tools import Git
+from orchestra.tuner.catalog import select_checks
+from orchestra.tuner.evidence.levels import build_check_run_payload
+
+APPROVE_TRIGGERS: Mapping[Step, str] = {
+    "spec": "spec-approve",
+    "design": "design-approve",
+    "tasks": "plan-approve",
+}
+
+
+@dataclass(frozen=True)
+class ApproveGate:
+    check_runs: tuple[JsonObject, ...] = ()
+    blocking: tuple[str, ...] = ()
+    advisory: tuple[str, ...] = ()
+
+
+def _committed_config(root: Path) -> ProjectConfig | None:
+    git = Git(root)
+    if not git.is_repository() or git.resolve("HEAD") is None:
+        return None
+    if not git.text("ls-tree", "--name-only", "HEAD", "--", CONFIG_PATH):
+        return None
+    return load_project_config_at_revision(root, "HEAD")
+
+
+def _gate_config(root: Path, trigger: str) -> ProjectConfig | None:
+    path = root / CONFIG_PATH
+    if path.exists() or path.is_symlink():
+        return load_project_config(root)
+    committed = _committed_config(root)
+    if committed is not None and select_checks(committed, trigger):
+        raise ProjectConfigError(f"{CONFIG_PATH} is missing but HEAD declares {trigger} checks")
+    return None
+
+
+def _describe(outcome: CheckOutcome) -> str:
+    detail = f": {outcome.reason}" if outcome.reason else ""
+    return f"{outcome.check_id} ({outcome.status}{detail})"
+
+
+def run_approve_gate(
+    project: Project, records: list[Record], *, phase: str, effort: str, step: Step
+) -> ApproveGate:
+    trigger = APPROVE_TRIGGERS.get(step)
+    if trigger is None:
+        return ApproveGate()
+    root = project.project_root
+    try:
+        config = _gate_config(root, trigger)
+        if config is None or not select_checks(config, trigger):
+            return ApproveGate()
+        revision = Git(root).head()
+        run = run_trigger(
+            root,
+            trigger,
+            revision,
+            base=None,
+            phase=phase,
+            records=attach_derived_all(records, project.derived(records)),
+        )
+    except (OSError, RuntimeError, ValueError) as error:
+        raise WorkflowReviewError(f"{trigger} checks cannot run: {error}") from error
+    failed = [o for o in run.outcomes if o.status not in (PASS, SKIP)]
+    return ApproveGate(
+        check_runs=_check_runs(config, run.outcomes, phase, effort, trigger, revision),
+        blocking=tuple(_describe(o) for o in failed if o.gate == "block"),
+        advisory=tuple(_describe(o) for o in failed if o.gate != "block"),
+    )
+
+
+def _check_runs(
+    config: ProjectConfig,
+    outcomes: Sequence[CheckOutcome],
+    phase: str,
+    effort: str,
+    trigger: str,
+    revision: str,
+) -> tuple[JsonObject, ...]:
+    return tuple(
+        {
+            "op": "create",
+            "type": "tuner:check-run",
+            "subject": phase,
+            "payload": build_check_run_payload(
+                subject=phase,
+                check=o.check_id,
+                kind=check_kind(config.checks[o.check_id]),
+                trigger=trigger,
+                levels=o.levels,
+                revision=revision,
+                result=RESULT_BY_STATUS[o.status],
+                effort=effort,
+                exit_code=o.exit_code,
+                duration_s=o.duration_s,
+                timed_out=o.timed_out,
+                skip_reason=o.reason if o.status == SKIP else None,
+            ),
+            "body": o.output_tail,
+        }
+        for o in outcomes
+        if o.status in RESULT_BY_STATUS
+    )

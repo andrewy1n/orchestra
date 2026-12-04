@@ -10,7 +10,18 @@ from orchestra.canon.project_config import (
     effective_gate,
 )
 
-FIRED_TRIGGERS: frozenset[str] = frozenset({"edit", "commit", "task-close", "phase-verify", "land"})
+FIRED_TRIGGERS: frozenset[str] = frozenset(
+    {
+        "edit",
+        "commit",
+        "spec-approve",
+        "design-approve",
+        "plan-approve",
+        "task-close",
+        "phase-verify",
+        "land",
+    }
+)
 GATING_TRIGGERS: frozenset[str] = frozenset({"land", "phase-verify"})
 
 

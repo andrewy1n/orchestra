@@ -34,8 +34,17 @@ def _level(name: str, trigger: str, checks: list[str], gate: str | None = None) 
     )
 
 
-def test_fired_triggers_are_edit_commit_task_close_phase_verify_and_land() -> None:
-    assert {"edit", "commit", "task-close", "phase-verify", "land"} == FIRED_TRIGGERS
+def test_fired_triggers_are_edit_commit_approve_task_close_phase_verify_and_land() -> None:
+    assert {
+        "edit",
+        "commit",
+        "spec-approve",
+        "design-approve",
+        "plan-approve",
+        "task-close",
+        "phase-verify",
+        "land",
+    } == FIRED_TRIGGERS
     assert "schedule" not in FIRED_TRIGGERS
 
 
