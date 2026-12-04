@@ -23,21 +23,31 @@ def _is_relationships(value: object) -> bool:
     )
 
 
-def require_envelope(record: Record) -> None:
+def envelope_fault(record: Record) -> RecordShapeError | None:
     if not _is_text(record.get("subject")):
-        raise RecordShapeError(record["id"], "subject", "must be a string")
+        return RecordShapeError(record["id"], "subject", "must be a string")
     if not _is_object(record.get("payload")):
-        raise RecordShapeError(record["id"], "payload", "must be an object")
+        return RecordShapeError(record["id"], "payload", "must be an object")
     if not _is_relationships(record.get("relationships")):
-        raise RecordShapeError(
+        return RecordShapeError(
             record["id"], "relationships", "must be an object of record id lists"
         )
+    return None
 
 
-def require_text_where_present(record: Record, fields: tuple[str, ...]) -> None:
+def text_fault(record: Record, fields: tuple[str, ...]) -> RecordShapeError | None:
+    """Return the fault of the first listed payload field that is present and not a string."""
     for field in fields:
-        if field in record["payload"]:
-            required_text(record, record["payload"], field)
+        if field in record["payload"] and not _is_text(record["payload"][field]):
+            return RecordShapeError(record["id"], field, "must be a string")
+    return None
+
+
+def corrected_targets(record: Record) -> list[str]:
+    """Return the ids the record corrects, or none when its relationships are malformed."""
+    if not _is_relationships(record.get("relationships")):
+        return []
+    return record["relationships"].get("corrects", [])
 
 
 def required_text(record: Record, payload: JsonObject, field: str) -> str:

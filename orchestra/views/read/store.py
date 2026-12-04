@@ -88,11 +88,14 @@ def load_catalog(target: Project, token: str) -> Catalog:
             records = target.records()
         except (StoreError, OSError, ValueError) as exc:
             raise ModelError(f"catalog read failed: {exc}") from exc
-        check_record_shapes(records)
+        checked = check_record_shapes(records)
         try:
-            rows = attach_derived_all(records, target.derived(records))
+            derived = target.derived(checked.usable)
         except (StoreError, OSError, ValueError) as exc:
             raise ModelError(f"catalog read failed: {exc}") from exc
+        for record_id in checked.corrected:
+            derived.setdefault(record_id, {})["corrected"] = True
+        rows = attach_derived_all(checked.usable, derived)
         by_type: dict[str, list[Record]] = {}
         for row in rows:
             by_type.setdefault(row["record_type"], []).append(row)
