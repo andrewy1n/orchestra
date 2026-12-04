@@ -36,7 +36,13 @@
       : undefined,
   );
   const rollup = $derived(area ? areaRollup(polling.snapshot?.efforts ?? [], area) : null);
-  const origins = $derived(area ? startedIdeas(area) : []);
+  const areaOrigins = $derived(areas.items.flatMap(startedIdeas));
+
+  $effect(() => {
+    selectionKey;
+    effortSelection = null;
+    phaseSelection = null;
+  });
 
   function chooseEffort(effort: string): void {
     effortSelection = { area: selectionKey, effort };
@@ -123,7 +129,7 @@
                   <ArrowUpRight size={17} aria-hidden="true" />
                   <span class="sr-only">Open effort {effort.effort}</span>
                 </a>
-                {#each origins.filter((idea) => idea.effort === effort.effort) as idea (idea.subject)}
+                {#each effort.origin_ideas ?? areaOrigins.filter((idea) => idea.effort === effort.effort) as idea (idea.subject)}
                   <p class="area-effort-origin" data-effort-origin={idea.subject} data-idea={idea.subject}>
                     <span>From idea</span> {idea.text || idea.subject}
                     {#if idea.state}<span class="state-chip" data-idea-state>{idea.state}</span>{/if}

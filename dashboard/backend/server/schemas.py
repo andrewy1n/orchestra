@@ -109,6 +109,12 @@ class BacklogSummary(Model):
     state: str
 
 
+class IdeaOrigin(Model):
+    subject: str
+    text: str
+    state: str
+
+
 class EffortSummary(Model):
     effort: str
     goal: str
@@ -123,6 +129,7 @@ class EffortSummary(Model):
     tasks: list[TaskRow]
     needs_you: list[NeedsYouSummary]
     backlog: list[BacklogSummary]
+    origin_ideas: list[IdeaOrigin] | None = None
 
 
 class AreaIdea(Model):

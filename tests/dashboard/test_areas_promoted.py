@@ -111,3 +111,33 @@ def test_open_idea_with_unplaced_effort_shows_in_no_area(store, cli):
     _area(cli, "search", "Search", "Ranking.")
     _idea(cli, "orphaned", effort="alpha")
     assert _idea_subjects(_areas(store)["search"]) == []
+
+
+def test_unplaced_effort_keeps_promoted_provenance_in_snapshot(store: Path) -> None:
+    project = open_store(store)
+    project.create(
+        record_type="score:effort",
+        subject="alpha",
+        payload={"goal": "Ship unplaced work.", "kind": "deliver"},
+    )
+    project.create(
+        record_type="composer:idea",
+        subject="original-idea",
+        payload={"status": "promoted", "effort": "alpha", "kind": "deliver"},
+        body="Original delivery idea.",
+    )
+    project.create(
+        record_type="composer:idea",
+        subject="still-open",
+        payload={"status": "open", "effort": "alpha", "kind": "deliver"},
+        body="Open idea.",
+    )
+    with TestClient(create_app(project)) as client:
+        response = client.get("/api/snapshot")
+    assert response.status_code == 200, response.text
+    [effort] = response.json()["efforts"]
+    assert effort["area"] == ""
+    assert effort["origin_ideas"] == [
+        {"subject": "original-idea", "text": "Original delivery idea.", "state": "promoted"}
+    ]
+    assert [item["subject"] for item in effort["backlog"]] == ["still-open"]
