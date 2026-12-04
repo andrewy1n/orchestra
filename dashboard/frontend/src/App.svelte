@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import Architecture from "$lib/screens/Architecture.svelte";
   import Area from "$lib/screens/Area.svelte";
   import Breadcrumb from "$lib/screens/Breadcrumb.svelte";
   import ConfirmModal from "$lib/screens/ConfirmModal.svelte";
@@ -73,7 +72,13 @@
 
 <div class="app" inert={target || overlay.pendingWrite ? true : undefined}>
   <header class="topbar">
-    <div class="brand">orchestra <span class="brand-sub">dashboard</span></div>
+    <div class="brand">
+      <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none">
+        <path d="M2 6.5h20M2 12h20M2 17.5h20" stroke="currentColor" stroke-linecap="round" />
+        <path d="m13 7.5 4.5 4.5-4.5 4.5L8.5 12z" fill="currentColor" />
+      </svg>
+      <span>Orchestra</span>
+    </div>
     <TopTabs />
     <div class="crumbs" aria-live="polite"><Breadcrumb /></div>
     <div class="top-actions">
@@ -109,8 +114,6 @@
         <Hub />
       {:else if navigation.route.name === "areas"}
         <ProductIndex />
-      {:else if navigation.route.name === "architecture"}
-        <Architecture />
       {:else if navigation.route.name === "area"}
         <Area />
       {:else if onPhasePage}

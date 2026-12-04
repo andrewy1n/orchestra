@@ -47,7 +47,7 @@
         {#if polling.error}
           <p class="error-note" role="alert">{polling.error}</p>
         {/if}
-        <a class="architecture-link" href={areaHref(selected.area.subject)}>Open {selected.area.title || selected.area.subject}</a>
+        <a class="explorer-link" href={areaHref(selected.area.subject)}>Open {selected.area.title || selected.area.subject}</a>
       </section>
     </div>
   {:else}

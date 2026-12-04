@@ -27,7 +27,7 @@ export function bindAreas(): void {
 	const route = $derived(navigation.route.name);
 
 	$effect(() => {
-		if (route === "home" || route === "architecture") return;
+		if (route === "home") return;
 		if (route !== "areas" && !polling.snapshot?.token) return;
 		polling.generation;
 		let cancelled = false;

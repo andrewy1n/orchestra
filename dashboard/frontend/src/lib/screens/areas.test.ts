@@ -310,8 +310,8 @@ describe("areas", () => {
 		await mountApp([tagged], areaHref("tagged"));
 		const badge = (subject: string) =>
 			document.querySelector(`[data-idea="${subject}"] [data-idea-kind]`);
-		expect(badge("fix-crash")?.textContent?.trim()).toBe("repair");
-		expect(badge("new-export")?.textContent?.trim()).toBe("deliver");
+		expect(badge("fix-crash")?.textContent?.trim()).toBe("Repair");
+		expect(badge("new-export")?.textContent?.trim()).toBe("Deliver");
 		expect(badge("no-kind")).toBeNull();
 	});
 
