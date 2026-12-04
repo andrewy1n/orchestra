@@ -34,7 +34,7 @@ class MetadataFiles:
             raise StoreNotInitializedError("store not initialized")
         try:
             data = json.loads(self.config_path().read_text())
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise StoreError(f"malformed JSON in config.json: {exc}") from exc
         try:
             return validate_config(data)

@@ -88,7 +88,7 @@ def test_task_detail_http_reports_a_malformed_check_run_as_an_error_body(
     _inject_into_subject_listing(monkeypatch, _check_run(task["subject"], field))
     client = TestClient(create_app(project), raise_server_exceptions=False)
     response = client.get(f"/api/task?id={task['id']}")
-    assert response.status_code == 404, response.text
+    assert response.status_code == 500, response.text
     assert BAD_ID in response.json()["error"]
     assert field in response.json()["error"]
 
