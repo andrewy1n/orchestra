@@ -6,7 +6,7 @@ from typing import TypeGuard
 
 import yaml
 
-from orchestra.canon.project_config import ProjectConfig, ProjectConfigError, load_project_config
+from orchestra.canon.project_config import ProjectConfig, load_project_config
 
 SETUP_UV = "astral-sh/setup-uv"
 LAND_TRIGGER = "land"
@@ -51,10 +51,7 @@ def _land_commands(config: ProjectConfig) -> set[str]:
 
 
 def workflow_problems(workflow_text: str, config: ProjectConfig) -> list[str]:
-    try:
-        steps = _steps(workflow_text)
-    except (ValueError, yaml.YAMLError) as error:
-        return [f"workflow is unreadable: {error}"]
+    steps = _steps(workflow_text)
     commands = _land_commands(config)
     ci_only = {entry.run.strip() for entry in config.ci.only}
     found: list[str] = []
@@ -89,16 +86,10 @@ def workflow_problems(workflow_text: str, config: ProjectConfig) -> list[str]:
 
 
 def problems(root: Path) -> list[str]:
-    try:
-        config = load_project_config(root)
-    except ProjectConfigError as error:
-        return [f"project config is invalid: {error}"]
+    config = load_project_config(root)
     if not config.ci.workflow:
         return ["ci.workflow is not configured"]
     if not config.ci.python:
         return ["ci.python is not configured"]
-    try:
-        text = (root / config.ci.workflow).read_text(encoding="utf-8")
-    except OSError as error:
-        return [f"workflow is unreadable: {error}"]
+    text = (root / config.ci.workflow).read_text(encoding="utf-8")
     return workflow_problems(text, config)
