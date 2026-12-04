@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import subprocess
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from orchestra.tuner.evidence.check_signing import sign_result
 from orchestra.tuner.evidence.digests import execution_digest, scope_digest
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
 from orchestra.tuner.evidence.levels import build_check_run_payload
+from orchestra.tuner.evidence.sarif import baseline_of, baseline_path, parse_sarif, render_baseline
 
 EFFORT = "eff"
 PHASE = "ph"
@@ -245,6 +247,51 @@ def test_land_reruns_when_scoped_tree_changed(world: World) -> None:
     world.commit("scoped change")
     world.land()
     _assert_reran(world, seeded)
+
+
+def test_land_reruns_a_sarif_check_after_its_baseline_loses_an_entry(
+    world: World, tmp_path: Path
+) -> None:
+    report = tmp_path / "report.sarif"
+    text = json.dumps(
+        {
+            "version": "2.1.0",
+            "runs": [
+                {
+                    "results": [
+                        {
+                            "ruleId": "r",
+                            "locations": [
+                                {
+                                    "physicalLocation": {
+                                        "artifactLocation": {"uri": "src/a.txt"},
+                                        "region": {"snippet": {"text": "a"}},
+                                    }
+                                }
+                            ],
+                        }
+                    ]
+                }
+            ],
+        }
+    )
+    report.write_text(text, encoding="utf-8")
+    config = _config(f"{world.command}; cp {report} {{sarif}}", True)
+    config = config.replace("deterministic = true\n", "deterministic = true\nsarif = true\n")
+    (world.repo / "orchestra.toml").write_text(config, encoding="utf-8")
+    (world.repo / ".gitignore").write_text(".suite/\n", encoding="utf-8")
+    baseline = baseline_path(world.repo, "lint")
+    baseline.parent.mkdir(parents=True)
+    baseline.write_text(render_baseline(baseline_of("lint", parse_sarif(text))), encoding="utf-8")
+    seeded = world.candidate(revision=world.commit("seed"))
+    baseline.write_text(render_baseline(baseline_of("lint", ())), encoding="utf-8")
+    head = world.commit("baseline outside scope")
+    failing = run_land_levels(world.project, world.repo, PHASE, head, EFFORT)
+    assert failing == ("lint",)
+    assert world.ran()
+    (run,) = world.new_runs(seeded)
+    assert run["payload"]["result"] == "fail"
+    assert run["payload"].get("reused_from") is None
 
 
 def test_land_reruns_when_candidate_is_unsigned(world: World) -> None:

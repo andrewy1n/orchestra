@@ -56,9 +56,12 @@ def parse_sarif(text: str) -> tuple[Finding, ...]:
     document = _object(_decode(text), "SARIF document")
     if document.get("version") != SARIF_VERSION:
         raise SarifError(f"SARIF version must be {SARIF_VERSION}")
+    runs = _list(document.get("runs"), "runs")
+    if not runs:
+        raise SarifError("runs is empty: nothing was analyzed")
     results = [
         _parse_result(result, f"runs[{run_index}].results[{index}]")
-        for run_index, run in enumerate(_list(document.get("runs"), "runs"))
+        for run_index, run in enumerate(runs)
         for index, result in enumerate(_run_results(run, f"runs[{run_index}]"))
     ]
     seen: Counter[str] = Counter()

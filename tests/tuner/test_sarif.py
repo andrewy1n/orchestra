@@ -208,6 +208,7 @@ def test_fingerprint_parse_rejects_a_bad_result(item: dict[str, object], message
         ("[]", "object"),
         ('{"version": "2.1.0"}', "runs"),
         ('{"version": "2.1.0", "runs": {}}', "runs"),
+        ('{"version": "2.1.0", "runs": []}', "runs is empty"),
         ('{"runs": []}', "version"),
         ('{"version": "2.0.0", "runs": []}', "version"),
         ('{"version": "2.1.0", "runs": [1]}', "run"),

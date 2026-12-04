@@ -15,6 +15,11 @@ from orchestra.canon.extensions import resolve_plugin
 from orchestra.canon.project_config import CheckSpec, ProjectConfig, load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.analyze_technique import stage_records
+from orchestra.conductor.verification.levels.sarif_check import (
+    SarifVerdict,
+    discard_report,
+    judge_sarif,
+)
 from orchestra.score.lookups import current_phase
 from orchestra.tools import Git, RunTimeout, run_subprocess
 from orchestra.tools.errors import ToolError
@@ -69,6 +74,9 @@ class CheckOutcome:
     scope_digest: str | None = None
     reused_from: str | None = None
     output_tail: str = ""
+    new_findings: int | None = None
+    new_fingerprints: tuple[str, ...] = ()
+    stale_baseline: tuple[str, ...] = ()
 
 
 class ReuseLookupError(RuntimeError):
@@ -122,8 +130,11 @@ def run_check(
     reuse: Reuse | None = None,
     revision: str = "",
     record_check: Callable[[str], TechniqueResult] | None = None,
+    edited: str | None = None,
 ) -> CheckOutcome:
     check = selected.check
+    exits: list[int] = []
+    verdicts: list[SarifVerdict] = []
 
     def outcome(
         status: str,
@@ -135,6 +146,7 @@ def run_check(
         reused_from: str | None = None,
         output: str = "",
     ):
+        verdict = verdicts[-1] if verdicts else None
         return CheckOutcome(
             check_id=check.id,
             status=status,
@@ -143,11 +155,14 @@ def run_check(
             exit_code=exit_code,
             duration_s=time.monotonic() - started,
             timed_out=timed_out,
-            reason=reason,
+            reason=verdict.reason if verdict else reason,
             execution_digest=digests[0] if digests else None,
             scope_digest=digests[1] if digests else None,
             reused_from=reused_from,
             output_tail=output,
+            new_findings=verdict.new_findings if verdict else None,
+            new_fingerprints=verdict.new_fingerprints if verdict else (),
+            stale_baseline=verdict.stale_baseline if verdict else (),
         )
 
     started = time.monotonic()
@@ -165,9 +180,13 @@ def run_check(
         return outcome(status, None, started)
     else:
         command = check.command
+        files: Sequence[str] = () if edited is None else (edited,)
+        narrowed = edited is not None
         if check.scope and paths is not None:
             changed = paths()
             if isinstance(changed, Unavailable):
+                if check.sarif:
+                    discard_report(root, check.id)
                 return outcome(
                     FAIL, None, started, reason=f"changed paths unavailable: {changed.reason}"
                 )
@@ -175,7 +194,8 @@ def run_check(
             if not in_scope:
                 scope = ", ".join(check.scope)
                 return outcome(SKIP, None, started, reason=f"no changed path in scope: {scope}")
-            command = expand_files(command, in_scope)
+            files = in_scope
+            narrowed = True
         if reuse is not None and paths is None:
             found = _find_reuse(root, check, revision, reuse)
             digests, original = found
@@ -183,17 +203,34 @@ def run_check(
                 return outcome(PASS, 0, started, digests=digests, reused_from=original)
         cwd = root / check.cwd if check.cwd else root
 
+        def expand(text: str) -> str:
+            return expand_files(text, files) if files else text
+
+        def execute(text: str) -> int:
+            exits.append(runner(text, cwd=cwd, env=env, timeout=check.timeout).returncode)
+            return exits[-1]
+
         def attempt() -> tuple[str, int | None, str]:
-            completed = runner(command, cwd=cwd, env=env, timeout=check.timeout)
-            return PASS if completed.returncode == 0 else FAIL, completed.returncode, ""
+            if not check.sarif:
+                exit_code = execute(expand(command))
+                return PASS if exit_code == 0 else FAIL, exit_code, ""
+            verdict = judge_sarif(
+                root, check, command, expand=expand, execute=execute, partial=narrowed
+            )
+            verdicts.append(verdict)
+            return PASS if verdict.passed else FAIL, verdict.exit_code, ""
 
     try:
         status, exit_code, output = attempt()
     except RunTimeout:
         return outcome(TIMEOUT, TIMEOUT_EXIT_CODE, started, timed_out=True, digests=digests)
     except Exception as error:
-        reason = f"record check failed: {type(error).__name__}: {error}" if plugin_id else ""
-        return outcome(FAIL, None, started, reason=reason, digests=digests)
+        failed = "record check" if plugin_id else "sarif check" if check.sarif else ""
+        reason = f"{failed} failed: {type(error).__name__}: {error}" if failed else ""
+        exit_code = exits[-1] if exits else None
+        return outcome(
+            FAIL, exit_code if check.sarif else None, started, reason=reason, digests=digests
+        )
     return outcome(status, exit_code, started, digests=digests, output=output)
 
 
