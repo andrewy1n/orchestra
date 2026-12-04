@@ -45,6 +45,7 @@ class Absent:
 @dataclass(frozen=True)
 class ReadFailed:
     reason: str
+    base_missing: bool = False
 
 
 BranchState = Merged | Unmerged | Absent | ReadFailed
@@ -139,6 +140,15 @@ class Git(CliTool):
         args = ("rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}")
         result = self.run(*args)
         if result.returncode == 1:
+            return None
+        if result.returncode != 0:
+            raise self._failure(args, result)
+        return result.stdout.strip()
+
+    def find_ref(self, ref: str) -> str | None:
+        args = ("rev-parse", "--verify", "--quiet", ref)
+        result = self.run(*args)
+        if result.returncode == 1 and not result.stderr.strip():
             return None
         if result.returncode != 0:
             raise self._failure(args, result)
@@ -297,9 +307,9 @@ class Git(CliTool):
         return result.stdout
 
 
-def _read_failure(args: Sequence[str], result: GitResult) -> ReadFailed:
+def _read_failure(args: Sequence[str], result: GitResult, base_missing: bool) -> ReadFailed:
     detail = result.stderr.strip() or f"exit code {result.returncode}"
-    return ReadFailed(f"git {' '.join(args)}: {detail}")
+    return ReadFailed(f"git {' '.join(args)}: {detail}", base_missing)
 
 
 def branch_state(
@@ -307,20 +317,16 @@ def branch_state(
 ) -> BranchState:
     git = Git(root, timeout=timeout)
     ref = f"refs/heads/{branch}"
-    verify = ("rev-parse", "--verify", "--quiet", ref)
     cherry_args = ("cherry", base, ref)
     try:
-        tip = git.run(*verify)
-        if tip.returncode == 1 and not tip.stderr.strip():
+        head = git.find_ref(ref)
+        if head is None:
             return Absent()
-        if tip.returncode != 0:
-            return _read_failure(verify, tip)
         cherry = git.run(*cherry_args)
+        if cherry.returncode != 0:
+            return _read_failure(cherry_args, cherry, git.find_ref(base) is None)
     except ToolError as error:
         return ReadFailed(str(error))
-    if cherry.returncode != 0:
-        return _read_failure(cherry_args, cherry)
-    head = tip.stdout.strip()
     ahead = sum(1 for line in cherry.stdout.splitlines() if line.startswith("+"))
     if ahead == 0:
         return Merged(head)

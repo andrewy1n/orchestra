@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
@@ -58,7 +58,7 @@ from orchestra.score.planning.requirements import SPECIFICATION
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE
 from orchestra.views.read.journal import JournalItem, load_journal
 from orchestra.views.read.journal import ordered as journal_ordered
-from orchestra.views.read.landing import phase_landing
+from orchestra.views.read.landing import Landing, RefReader, phase_landing, rev_parse_token
 from orchestra.views.read.phase import (
     LIVE_PHASE_STATES,
     MilestoneRow,
@@ -486,11 +486,15 @@ def _activity(
     }
 
 
-def landing_facts(view: EffortView, root: Path) -> dict[str, LandingFact]:
+def landing_facts(
+    view: EffortView,
+    root: Path,
+    read_landing: Callable[[Path, str, str], Landing | None] = phase_landing,
+) -> dict[str, LandingFact]:
     """Landing facts for the phases in one effort view."""
     facts: dict[str, LandingFact] = {}
     for phase in view.phases:
-        state = phase_landing(root, phase.body, phase.subject)
+        state = read_landing(root, phase.body, phase.subject)
         if state is None:
             continue
         facts[phase.subject] = LandingFact(state.exists, state.merged, state.branch, state.ahead)
@@ -502,10 +506,13 @@ def load_snapshot(
     now: datetime | None = None,
     token: str | None = None,
     landing: Mapping[str, LandingFact] | None = None,
+    read_ref: RefReader = rev_parse_token,
 ) -> Snapshot:
     token = token or change_token(target)
     with store.pinned_token(token):
-        return _load_snapshot(target, now or datetime.now(timezone.utc), token, landing or {})
+        return _load_snapshot(
+            target, now or datetime.now(timezone.utc), token, landing or {}, read_ref
+        )
 
 
 def with_landing(
@@ -530,9 +537,13 @@ def with_landing(
 
 
 def _load_snapshot(
-    target: Project, now: datetime, token: str, landing: Mapping[str, LandingFact]
+    target: Project,
+    now: datetime,
+    token: str,
+    landing: Mapping[str, LandingFact],
+    read_ref: RefReader,
 ) -> Snapshot:
-    progress = load_phase_progress(target, token)
+    progress = load_phase_progress(target, token, read_ref)
     listed = _list_all(target, _SNAPSHOT_TYPES, token)
     settings = configured_executor_settings(target)
     goals = [

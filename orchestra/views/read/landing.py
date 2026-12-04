@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,8 +16,11 @@ from orchestra.tools.git import (
     Unmerged,
     branch_state,
 )
+from orchestra.views.read.store import ModelError
 
 _TIMEOUT = 2
+
+RefReader = Callable[[Path, str], str | None]
 
 
 @dataclass(frozen=True)
@@ -61,6 +65,11 @@ def rev_parse_token(root: Path, *refs: str) -> str | None:
         return None
 
 
+def require_ref(root: Path, ref: str) -> str | None:
+    """Object name of ref, or None when the ref is missing. Raises ToolError when git fails."""
+    return Git(root, timeout=_TIMEOUT).find_ref(ref)
+
+
 def phase_landing(root: Path, body: str, subject: str) -> Landing | None:
     place = place_of_body(subject, body, root)
     if place is None:
@@ -68,3 +77,11 @@ def phase_landing(root: Path, body: str, subject: str) -> Landing | None:
     return Landing(
         place.branch, branch_state(place.repo, place.branch, place.base, timeout=_TIMEOUT)
     )
+
+
+def require_phase_landing(root: Path, body: str, subject: str) -> Landing | None:
+    """Raise ModelError when git fails; a missing base branch is not a failure."""
+    found = phase_landing(root, body, subject)
+    if found is not None and isinstance(found.state, ReadFailed) and not found.state.base_missing:
+        raise ModelError(found.state.reason)
+    return found
