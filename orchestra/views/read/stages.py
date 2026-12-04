@@ -20,7 +20,7 @@ from orchestra.conductor.phases.progress.phase_progress import (
 from orchestra.score.lookups import current_phases, prepare_records
 from orchestra.score.planning.phase import read_phase
 from orchestra.tools import ToolError
-from orchestra.views.read.landing import rev_parse_token
+from orchestra.views.read.landing import RefReader, rev_parse_token
 
 _OPEN_STATES = ("planned", "in_progress")
 _cache_lock = threading.Lock()
@@ -47,7 +47,9 @@ def assess_phases(target: Project, records: Sequence[Record]) -> dict[str, Phase
     return found
 
 
-def refs_fingerprint(target: Project, records: Sequence[Record]) -> str:
+def refs_fingerprint(
+    target: Project, records: Sequence[Record], read_ref: RefReader = rev_parse_token
+) -> str:
     refs: set[tuple[Path, str]] = set()
     for record in current_phases(records).values():
         if record["lifecycle_state"] not in _OPEN_STATES:
@@ -59,15 +61,17 @@ def refs_fingerprint(target: Project, records: Sequence[Record]) -> str:
         refs.add((place.repo, f"refs/heads/{place.branch}"))
         refs.add((place.repo, place.base))
     return "\n".join(
-        f"{repo}\0{ref}\0{rev_parse_token(repo, ref) or 'missing'}" for repo, ref in sorted(refs)
+        f"{repo}\0{ref}\0{read_ref(repo, ref) or 'missing'}" for repo, ref in sorted(refs)
     )
 
 
-def load_phase_progress(target: Project, token: str) -> dict[str, PhaseProgress]:
+def load_phase_progress(
+    target: Project, token: str, read_ref: RefReader = rev_parse_token
+) -> dict[str, PhaseProgress]:
     with store.pinned_token(token):
         records = store.catalog_records(target)
     key = str(target.store_path)
-    version = f"{token}\n{refs_fingerprint(target, records)}"
+    version = f"{token}\n{refs_fingerprint(target, records, read_ref)}"
     with _cache_lock:
         cached = _cache.get(key)
         if cached is not None and cached[0] == version:
