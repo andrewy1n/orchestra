@@ -38,7 +38,6 @@ from orchestra.canon.validation import (
     validate_record,
     validate_store,
 )
-from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
 
 Location = Literal["local", "global"]
@@ -369,12 +368,8 @@ def _project_root(directory: str | Path) -> Path:
     directory = Path(directory)
     if not directory.is_dir():
         return directory.resolve()
-    try:
-        return Git(directory).root().resolve()
-    except ToolError as error:
-        if error.returncode is None or type(error) is not ToolError:
-            raise
-        return directory.resolve()
+    found = Git(directory).find_root()
+    return (directory if found is None else found).resolve()
 
 
 def _global_store(root: Path) -> Path:

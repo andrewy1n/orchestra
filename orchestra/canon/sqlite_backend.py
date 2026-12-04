@@ -24,7 +24,6 @@ from orchestra.canon.paths import validate_record_id, validate_record_type
 from orchestra.canon.record import prepare_record
 from orchestra.canon.revision import compute_revision, with_revision
 from orchestra.canon.types import JsonObject, Record, StoredOp
-from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
 
 
@@ -90,11 +89,9 @@ class SqliteBackend:
     @staticmethod
     def global_data_root(config_root: Path) -> Path:
         repository_root = config_root.parent
-        try:
-            repository_name = Git(repository_root).primary_checkout().name
-        except ToolError:
-            repository_name = repository_root.name
-        return Path.home().joinpath(".canon", repository_name)
+        checkout = Git(repository_root).find_primary_checkout()
+        repository = repository_root if checkout is None else checkout
+        return Path.home().joinpath(".canon", repository.name)
 
     def __init__(self, config_root: Path, data_root: Path, *, read_only: bool = False):
         self.config_root = config_root

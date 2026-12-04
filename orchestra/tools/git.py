@@ -49,6 +49,8 @@ class ReadFailed:
 
 BranchState = Merged | Unmerged | Absent | ReadFailed
 
+_NO_REPOSITORY = "fatal: not a git repository (or any"
+
 
 class Git(CliTool):
     executable: ClassVar[str] = "git"
@@ -106,8 +108,29 @@ class Git(CliTool):
         return Path(self.text("rev-parse", "--show-toplevel"))
 
     def primary_checkout(self) -> Path:
-        common = Path(self.text("rev-parse", "--git-common-dir"))
+        return self._checkout_of(self.text("rev-parse", "--git-common-dir"))
+
+    def find_root(self) -> Path | None:
+        found = self._find_in_repository("--show-toplevel")
+        return None if found is None else Path(found)
+
+    def find_primary_checkout(self) -> Path | None:
+        found = self._find_in_repository("--git-common-dir")
+        return None if found is None else self._checkout_of(found)
+
+    def _checkout_of(self, common: str) -> Path:
         return Path(os.path.normpath(self._cwd / common)).parent
+
+    def _find_in_repository(self, query: str) -> str | None:
+        env = {**(os.environ if self._env is None else self._env), "LC_ALL": "C"}
+        git = Git(self._cwd, run=self._run, timeout=self._timeout, env=env)
+        args = ("rev-parse", query)
+        result = git.run(*args)
+        if result.returncode == 128 and result.stderr.startswith(_NO_REPOSITORY):
+            return None
+        if result.returncode != 0:
+            raise git._failure(args, result)
+        return result.stdout.strip()
 
     def head(self) -> str:
         return self.text("rev-parse", "HEAD")

@@ -17,7 +17,6 @@ from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
 from orchestra.canon.workspace import Access, open_for_command
 from orchestra.tools.command_kit import Command, CommandError, emit_json
-from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
 
 STORE_SCHEMAS = ("score", "conductor", "tuner")
@@ -48,12 +47,8 @@ def _cwd(args: argparse.Namespace) -> Path:
 def _checkout_root(directory: Path) -> Path:
     if not directory.is_dir():
         return directory.resolve()
-    try:
-        return Git(directory).root()
-    except ToolError as error:
-        if error.returncode is None or type(error) is not ToolError:
-            raise
-        return directory.resolve()
+    found = Git(directory).find_root()
+    return directory.resolve() if found is None else found
 
 
 def _flag_values(argv: list[str]) -> dict[str, list[str]]:
