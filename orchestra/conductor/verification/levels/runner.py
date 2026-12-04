@@ -12,7 +12,12 @@ from typing import Protocol
 
 from orchestra.canon.errors import StoreError
 from orchestra.canon.extensions import resolve_plugin
-from orchestra.canon.project_config import CheckSpec, ProjectConfig, load_project_config
+from orchestra.canon.project_config import (
+    DEFAULT_GATE,
+    CheckSpec,
+    ProjectConfig,
+    load_project_config,
+)
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.analyze_technique import stage_records
 from orchestra.conductor.verification.levels.sarif_check import (
@@ -386,3 +391,15 @@ def run_trigger(
         spent = sum(o.duration_s for o in outcomes if level.name in o.levels)
         timings.append(LevelTiming(level.name, spent, level.budget, spent > level.budget))
     return TriggerRun(outcomes=outcomes, levels=tuple(timings))
+
+
+def run_single(root: Path, check_id: str, *, runner: Runner | None = None) -> CheckOutcome:
+    config = load_project_config(root)
+    check = config.checks.get(check_id)
+    if check is None:
+        raise ValueError(f"unknown check: {check_id}")
+    env = dict(os.environ)
+    if config.ci.python:
+        env["UV_PYTHON"] = config.ci.python
+    selected = SelectedCheck(check, DEFAULT_GATE, ())
+    return run_check(root, selected, env, runner if runner is not None else _shell)

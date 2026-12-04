@@ -11,6 +11,7 @@ READ_ONLY: frozenset[str] = frozenset(
         "hook-edit",
         "hook-stop",
         "install",
+        "levels baseline",
         "levels cancel",
         "levels parity",
         "levels poll",

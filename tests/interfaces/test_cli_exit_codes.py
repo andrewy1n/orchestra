@@ -1396,6 +1396,17 @@ COMMAND_WRITES_SUCCESS = [
         out=("ok", "op", "record"),
     ),
     orchestra(
+        "levels_baseline_unknown_check",
+        "fresh",
+        2,
+        "levels",
+        "baseline",
+        "nope",
+        files=(LEVELS_CONFIG,),
+        out="",
+        err="unknown check: nope",
+    ),
+    orchestra(
         "levels_parity_problems",
         "shared",
         1,

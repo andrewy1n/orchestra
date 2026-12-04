@@ -22,8 +22,11 @@ from orchestra.conductor.verification.levels.runner import (
     COMMIT_TRIGGER,
     PASS,
     SKIP,
+    CheckOutcome,
+    run_single,
     run_trigger,
 )
+from orchestra.conductor.verification.levels.sarif_check import rewrite_baseline
 from orchestra.conductor.verification.levels.worker import outcome_to_json, timing_to_json
 from orchestra.tools import Git
 from orchestra.tools.command_kit import Command, CommandError, emit_json
@@ -56,10 +59,27 @@ def _configure_parity(parser: argparse.ArgumentParser) -> None:
 def _configure_trigger(parser: argparse.ArgumentParser) -> None:
     _cwd(parser)
     parser.add_argument("--trigger", required=True, help="Trigger whose levels run")
+    _diff_options(parser)
+
+
+def _diff_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--revision", default=None, help="Revision to stamp (default: HEAD)")
     parser.add_argument("--base", default=None, help="Base ref for scoped diffs")
     parser.add_argument("--phase", default=None, help="Phase whose Landing base is the diff base")
     _store(parser)
+
+
+def _configure_run(parser: argparse.ArgumentParser) -> None:
+    _cwd(parser)
+    selection = parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--trigger", help="Trigger whose levels run")
+    selection.add_argument("--check", help="One catalog check to run without records")
+    _diff_options(parser)
+
+
+def _configure_baseline(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("check", help="SARIF check whose baseline is rewritten")
+    _cwd(parser)
 
 
 def _configure_run_id(parser: argparse.ArgumentParser) -> None:
@@ -138,9 +158,48 @@ def _parity(args: argparse.Namespace) -> int:
     return 1 if found else 0
 
 
+def _run_single(root: Path, check: str, warnings: list[str]) -> int:
+    try:
+        outcome = run_single(root, check)
+    except _FAILURES as exc:
+        raise CommandError(str(exc)) from exc
+    _warn_stale(outcome, warnings)
+    passed = outcome.status == PASS
+    if outcome.reason:
+        print(f"{outcome.check_id}: {outcome.reason}", file=sys.stderr)
+    emit_json(
+        {"ok": passed, "check": check, "results": [outcome_to_json(outcome)], "warnings": warnings}
+    )
+    return 0 if passed else 1
+
+
+def _warn_stale(outcome: CheckOutcome, warnings: list[str]) -> None:
+    for entry in outcome.stale_baseline:
+        warning = f"{outcome.check_id} baseline entry no longer occurs: {entry}"
+        warnings.append(warning)
+        print(f"warning: {warning}", file=sys.stderr)
+
+
+def _baseline(args: argparse.Namespace) -> int:
+    root = work_dir(args).resolve()
+    try:
+        check = load_project_config(root).checks.get(args.check)
+        if check is None:
+            raise ValueError(f"unknown check: {args.check}")
+        if not check.sarif:
+            raise ValueError(f"check {args.check} is not a sarif check")
+        findings = rewrite_baseline(root, args.check)
+    except _FAILURES as exc:
+        raise CommandError(f"cannot rewrite the baseline: {type(exc).__name__}: {exc}") from exc
+    emit_json({"ok": True, "op": "levels-baseline", "check": args.check, "findings": findings})
+    return 0
+
+
 def _run(args: argparse.Namespace) -> int:
     root = work_dir(args)
     warnings = _warnings(root)
+    if args.check:
+        return _run_single(root, args.check, warnings)
     try:
         finished = run_trigger(root, args.trigger, _revision(args, root), base=_base(args, root))
     except _FAILURES as exc:
@@ -153,10 +212,7 @@ def _run(args: argparse.Namespace) -> int:
                     f"warning: advisory check {outcome.check_id} {outcome.status}", file=sys.stderr
                 )
     for outcome in finished.outcomes:
-        for entry in outcome.stale_baseline:
-            warning = f"{outcome.check_id} baseline entry no longer occurs: {entry}"
-            warnings.append(warning)
-            print(f"warning: {warning}", file=sys.stderr)
+        _warn_stale(outcome, warnings)
     results = [outcome_to_json(o) for o in finished.outcomes]
     emit_json(
         {
@@ -332,7 +388,13 @@ def commands() -> list[Command]:
             "levels",
             "Level checks and CI parity",
             children=(
-                Command("run", "Run a trigger's checks inline", _configure_trigger, _run),
+                Command("run", "Run a trigger's checks or one check inline", _configure_run, _run),
+                Command(
+                    "baseline",
+                    "Rewrite a SARIF check's baseline from its latest run",
+                    _configure_baseline,
+                    _baseline,
+                ),
                 Command(
                     "start",
                     "Start a trigger's checks in a detached worker",

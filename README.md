@@ -670,6 +670,8 @@ After closing verification, `execute` runs the checks bound to
 | `cwd` | path | Directory the command runs in, relative to the repo root |
 | `timeout` | seconds | Default 1800 |
 | `gate` | `block`, `advise` | Overrides the level gate |
+| `sarif` | boolean | The command writes SARIF to `{sarif}`. The baseline decides the result |
+| `ok_exit_codes` | integers | Exit codes of a `sarif` command that mean it ran. Default `[0, 1]` |
 
 `[levels.<name>]` fields: `trigger`, `budget` in seconds, `checks`, and an
 optional `gate` (default `block`). Every check fails closed: a config error,
@@ -684,6 +686,15 @@ commit `orchestra.toml` first: the review is refused if the file differs from
 
 `orchestra levels start` returns a `run_id`. Pass `--run-id` to poll,
 collect, or cancel a specific run.
+
+A `sarif` check fails on a finding that
+`.tuner/baselines/<check>.json` does not hold. A pass lists baseline entries
+that no longer occur. `orchestra levels run --check <id>` runs one check on
+the whole tree, writes no records, and exits 1 on any result but pass. Run it
+in CI as `uv run orchestra levels run --check <id>`. `orchestra levels
+baseline <check>` rewrites the baseline from the latest such full run. It
+refuses when the tree changed after that run. The baseline path is
+gate-protected.
 
 Use temporary stores for tests. To exercise a Tuner technique against this
 checkout without recording evidence, point `CANON_STORE` at an empty temporary
