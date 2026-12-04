@@ -138,7 +138,7 @@ def github_client(root: Path, remote: str = "origin") -> GitHubGh:
     try:
         return GitHubGh(root, remote, load_project_config(root).land_config)
     except GitHubError as error:
-        raise GitHubPRError(str(error)) from error
+        raise GitHubPRError(f"land.config.repository: {error}") from error
 
 
 def wait_for_checks(

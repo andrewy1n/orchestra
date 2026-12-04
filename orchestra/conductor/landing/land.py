@@ -133,11 +133,12 @@ def dispatch_land(
     if not config.land_configured:
         raise ValueError("land.adapter must be configured before landing")
     try:
-        registration = resolve_plugin("conductor.land", config.land_adapter)
+        registration = resolve_plugin("conductor.land", config.land_adapter, key="land.adapter")
         validate_plugin_config(
             config.land_adapter,
             registration.descriptor.config_shape,
             config.land_config,
+            key="land.config",
         )
         factory = registration.load()
     except PluginCatalogError as exc:
