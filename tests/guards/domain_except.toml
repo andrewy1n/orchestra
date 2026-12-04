@@ -28,25 +28,11 @@ reason = "returns an error result with the error code and message for the failed
 contract = "docs/guides/failure-contracts.md#Apply returns an error result"
 
 [[handler]]
-path = "orchestra/canon/project.py"
-function = "_project_root"
-catches = ["ToolError"]
-index = 0
-reason = "returns the resolved directory when git reports no checkout root"
-
-[[handler]]
 path = "orchestra/canon/query.py"
 function = "_coerce_value"
 catches = ["JSONDecodeError"]
 index = 0
 reason = "returns the raw text when the value is not JSON"
-
-[[handler]]
-path = "orchestra/canon/sqlite_backend.py"
-function = "SqliteBackend.global_data_root"
-catches = ["ToolError"]
-index = 0
-reason = "falls back to the repository directory name when git cannot name the repository"
 
 [[handler]]
 path = "orchestra/canon/sqlite_backend.py"
@@ -69,13 +55,6 @@ function = "SqliteBackend.check_integrity"
 catches = ["KeyError", "TypeError", "ValueError"]
 index = 1
 reason = "appends a malformed history snapshot message to the integrity errors"
-
-[[handler]]
-path = "orchestra/canon/store_commands.py"
-function = "_checkout_root"
-catches = ["ToolError"]
-index = 0
-reason = "returns the resolved directory when git reports no checkout root"
 
 [[handler]]
 path = "orchestra/canon/store_commands.py"
@@ -539,6 +518,13 @@ function = "run"
 catches = ["CommandError"]
 index = 0
 reason = "returns the command error through fail with its exit code"
+
+[[handler]]
+path = "orchestra/tools/command_kit.py"
+function = "run"
+catches = ["ToolError"]
+index = 0
+reason = "prints the failed tool message through fail and returns exit code 2"
 
 [[handler]]
 path = "orchestra/tools/git.py"

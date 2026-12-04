@@ -7,6 +7,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from orchestra.tools.errors import ToolError
+
 
 class SubparserGroup(Protocol):
     def add_parser(self, name: str, *, help: str) -> argparse.ArgumentParser: ...
@@ -55,6 +57,8 @@ def run(args: argparse.Namespace, extra: Sequence[str] = ()) -> int:
         return handler(args)
     except CommandError as error:
         return fail(args, error.message, error.exit_code)
+    except ToolError as error:
+        return fail(args, str(error))
 
 
 def fail(args: argparse.Namespace, message: str, code: int = 2) -> int:
