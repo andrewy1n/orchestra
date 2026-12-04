@@ -119,12 +119,12 @@ describe("top tabs", () => {
 		}));
 	}
 
-	it("R1 the top bar has a Work, an Areas and an Architecture tab", async () => {
+	it("R1 the top bar has Work, Areas and Ideas tabs", async () => {
 		await mountApp("");
 		expect(tabs().map(({ label, href }) => ({ label, href }))).toEqual([
 			{ label: "Work", href: "#/" },
 			{ label: "Areas", href: "#/areas" },
-			{ label: "Architecture", href: "#/architecture" },
+			{ label: "Ideas", href: "#/ideas" },
 		]);
 	});
 
@@ -143,9 +143,15 @@ describe("top tabs", () => {
 		expect(tabs().map((tab) => tab.current)).toEqual([false, true, false]);
 	});
 
-	it("the Architecture tab is current on the architecture page", async () => {
-		await mountApp("#/architecture");
+	it("marks Ideas current on a filtered Ideas bookmark", async () => {
+		await mountApp("#/ideas?area=dashboard");
 		expect(tabs().map((tab) => tab.current)).toEqual([false, false, true]);
+	});
+
+	it("legacy Architecture bookmarks open Areas", async () => {
+		await mountApp("#/architecture");
+		expect(tabs().map((tab) => tab.current)).toEqual([false, true, false]);
+		expect(window.location.hash).toBe("#/areas");
 	});
 
 	it("R1 the hub has no breadcrumb and no Areas link of its own", async () => {

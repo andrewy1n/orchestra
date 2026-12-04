@@ -128,8 +128,7 @@ export const polling = new Polling();
 
 export function bindSnapshotPolling(): void {
 	const needsSnapshot = $derived(
-		navigation.route.name !== "home" &&
-			navigation.route.name !== "architecture",
+		navigation.route.name !== "home" && navigation.route.name !== "ideas",
 	);
 	$effect(() => {
 		const fetchSnapshot = needsSnapshot;

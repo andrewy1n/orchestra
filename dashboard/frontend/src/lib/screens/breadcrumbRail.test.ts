@@ -149,19 +149,14 @@ describe("breadcrumb and rail", () => {
 		expect(nav.querySelectorAll("a, [aria-current='page']")).toHaveLength(3);
 	});
 
-	it("R24 the area page rail lists the areas", async () => {
+	it("R24 the area explorer lists areas in its own navigation", async () => {
 		await mountApp("#/area/billing");
-		const rail = document.querySelector("nav.rail");
-		expect(rail?.getAttribute("data-rail-level")).toBe("area");
-		expect(railLabels()).toEqual(["Billing", "Ops"]);
-		const items = [...document.querySelectorAll("[data-rail-item]")];
-		expect(items.map((el) => el.getAttribute("href"))).toEqual([
-			"#/area/billing",
-			"#/area/ops",
-		]);
+		expect(document.querySelector("[data-rail-level]")).toBeNull();
 		expect(
-			items.map((el) => el.getAttribute("aria-current") === "page"),
-		).toEqual([true, false]);
+			document
+				.querySelector('[data-area-choice="billing"]')
+				?.getAttribute("aria-current"),
+		).toBe("page");
 	});
 
 	it("R25 the effort page rail lists the efforts of the same area", async () => {

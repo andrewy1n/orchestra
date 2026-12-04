@@ -18,6 +18,7 @@ from dashboard.backend import (
     backlog,
     dismiss,
     hub,
+    ideas,
     product,
 )
 from dashboard.backend.phase import (
@@ -266,6 +267,16 @@ class Reader:
                     ]
                 ),
                 schemas.AreasResponse,
+            )
+
+    def ideas(self) -> schemas.IdeasResponse:
+        with self.cache.request():
+            return self.cache.remember(
+                ("ideas",),
+                lambda: schemas.IdeasResponse.model_validate(
+                    ideas.load_open_ideas(self.read_target)
+                ),
+                schemas.IdeasResponse,
             )
 
     def product(self) -> schemas.ProductResponse:

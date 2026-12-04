@@ -1,15 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import Architecture from "$lib/screens/Architecture.svelte";
-  import Area from "$lib/screens/Area.svelte";
+  import AreasExplorer from "$lib/screens/AreasExplorer.svelte";
   import Breadcrumb from "$lib/screens/Breadcrumb.svelte";
   import ConfirmModal from "$lib/screens/ConfirmModal.svelte";
   import Home from "$lib/screens/Home.svelte";
   import Hub from "$lib/screens/Hub.svelte";
+  import Ideas from "$lib/screens/Ideas.svelte";
   import Journal from "$lib/screens/Journal.svelte";
   import Overlay from "$lib/screens/Overlay.svelte";
   import PhasePage from "$lib/screens/PhasePage.svelte";
-  import ProductIndex from "$lib/screens/ProductIndex.svelte";
   import Rail from "$lib/screens/Rail.svelte";
   import SideRail from "$lib/screens/SideRail.svelte";
   import StatusBar from "$lib/screens/StatusBar.svelte";
@@ -17,6 +16,7 @@
   import { railItems, routePhase } from "$lib/state/areas";
   import { areas, bindAreas } from "$lib/state/areas.svelte";
   import { bindHub } from "$lib/state/hub.svelte";
+  import { bindIdeas } from "$lib/state/ideas.svelte";
   import { bindJournal } from "$lib/state/journal.svelte";
   import { handleKey } from "$lib/state/keys";
   import { bindOverlay, overlay } from "$lib/state/overlay.svelte";
@@ -34,6 +34,7 @@
   bindAreas();
   bindProduct();
   bindHub();
+  bindIdeas();
   bindOverlay();
   bindPhase();
 
@@ -43,8 +44,9 @@
     navigation.route.name === "phase" ||
       routePhase(navigation.route, polling.snapshot?.efforts ?? []) !== null,
   );
+  const onAreas = $derived(navigation.route.name === "areas" || navigation.route.name === "area");
   const railLevel = $derived(
-    railItems(navigation.route, polling.snapshot, areas.items, polling.selectedEffort).level,
+    onAreas ? "product" : railItems(navigation.route, polling.snapshot, areas.items, polling.selectedEffort).level,
   );
 
   $effect(() => {
@@ -73,7 +75,13 @@
 
 <div class="app" inert={target || overlay.pendingWrite ? true : undefined}>
   <header class="topbar">
-    <div class="brand">orchestra <span class="brand-sub">dashboard</span></div>
+    <div class="brand">
+      <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none">
+        <path d="M2 6.5h20M2 12h20M2 17.5h20" stroke="currentColor" stroke-linecap="round" />
+        <path d="m13 7.5 4.5 4.5-4.5 4.5L8.5 12z" fill="currentColor" />
+      </svg>
+      <span>Orchestra</span>
+    </div>
     <TopTabs />
     <div class="crumbs" aria-live="polite"><Breadcrumb /></div>
     <div class="top-actions">
@@ -107,12 +115,10 @@
         <Journal />
       {:else if navigation.route.name === "home"}
         <Hub />
-      {:else if navigation.route.name === "areas"}
-        <ProductIndex />
-      {:else if navigation.route.name === "architecture"}
-        <Architecture />
-      {:else if navigation.route.name === "area"}
-        <Area />
+      {:else if navigation.route.name === "ideas"}
+        <Ideas />
+      {:else if onAreas}
+        <AreasExplorer />
       {:else if onPhasePage}
         <PhasePage {theme} />
       {:else if navigation.route.name === "effort" && !effort}

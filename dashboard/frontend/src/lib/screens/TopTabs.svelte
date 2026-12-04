@@ -2,7 +2,7 @@
   import { navigation } from "$lib/state/route.svelte";
 
   const onWork = $derived(navigation.route.name === "home");
-  const onArchitecture = $derived(navigation.route.name === "architecture");
+  const onIdeas = $derived(navigation.route.name === "ideas");
 </script>
 
 <nav class="top-tabs" data-top-tabs aria-label="Sections">
@@ -16,12 +16,12 @@
     class="top-tab"
     data-tab="product"
     href="#/areas"
-    aria-current={onWork || onArchitecture ? undefined : "page"}>Areas</a
+    aria-current={onWork || onIdeas ? undefined : "page"}>Areas</a
   >
   <a
     class="top-tab"
-    data-tab="architecture"
-    href="#/architecture"
-    aria-current={onArchitecture ? "page" : undefined}>Architecture</a
+    data-tab="ideas"
+    href="#/ideas"
+    aria-current={onIdeas ? "page" : undefined}>Ideas</a
   >
 </nav>

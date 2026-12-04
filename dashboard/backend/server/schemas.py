@@ -151,6 +151,26 @@ class AreasResponse(RootModel[list[AreaView]]):
     pass
 
 
+class IdeaArea(Model):
+    subject: str
+    title: str
+
+
+class OpenIdea(Model):
+    id: str
+    subject: str
+    text: str
+    kind: str
+    labels: list[str]
+    area: str
+    effort: str
+
+
+class IdeasResponse(Model):
+    ideas: list[OpenIdea]
+    areas: list[IdeaArea]
+
+
 class ProductStatement(Model):
     purpose: str
     audience: str

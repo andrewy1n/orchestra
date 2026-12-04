@@ -73,6 +73,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ideas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ideas */
+        get: operations["ideas_api_ideas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/journal": {
         parameters: {
             query?: never;
@@ -631,6 +648,20 @@ export interface components {
             /** Work Next */
             work_next: components["schemas"]["HubItem"][];
         };
+        /** IdeaArea */
+        IdeaArea: {
+            /** Subject */
+            subject: string;
+            /** Title */
+            title: string;
+        };
+        /** IdeasResponse */
+        IdeasResponse: {
+            /** Areas */
+            areas: components["schemas"]["IdeaArea"][];
+            /** Ideas */
+            ideas: components["schemas"]["OpenIdea"][];
+        };
         /** IntegrationView */
         IntegrationView: {
             /** Conflicts */
@@ -761,6 +792,23 @@ export interface components {
         OkResponse: {
             /** Ok */
             ok: boolean;
+        };
+        /** OpenIdea */
+        OpenIdea: {
+            /** Area */
+            area: string;
+            /** Effort */
+            effort: string;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Labels */
+            labels: string[];
+            /** Subject */
+            subject: string;
+            /** Text */
+            text: string;
         };
         /** PhaseDetail */
         PhaseDetail: {
@@ -1231,6 +1279,8 @@ export type ErrorBody = components['schemas']['ErrorBody'];
 export type HttpValidationError = components['schemas']['HTTPValidationError'];
 export type HubItem = components['schemas']['HubItem'];
 export type HubResponse = components['schemas']['HubResponse'];
+export type IdeaArea = components['schemas']['IdeaArea'];
+export type IdeasResponse = components['schemas']['IdeasResponse'];
 export type IntegrationView = components['schemas']['IntegrationView'];
 export type JournalItem = components['schemas']['JournalItem'];
 export type JournalResponse = components['schemas']['JournalResponse'];
@@ -1240,6 +1290,7 @@ export type NeedsResponse = components['schemas']['NeedsResponse'];
 export type NeedsYouItem = components['schemas']['NeedsYouItem'];
 export type NeedsYouSummary = components['schemas']['NeedsYouSummary'];
 export type OkResponse = components['schemas']['OkResponse'];
+export type OpenIdea = components['schemas']['OpenIdea'];
 export type PhaseDetail = components['schemas']['PhaseDetail'];
 export type PhaseEvidence = components['schemas']['PhaseEvidence'];
 export type PhaseResponse = components['schemas']['PhaseResponse'];
@@ -1498,6 +1549,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HubResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    ideas_api_ideas_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdeasResponse"];
                 };
             };
             /** @description Bad Request */

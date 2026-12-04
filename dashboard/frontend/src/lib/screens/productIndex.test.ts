@@ -119,46 +119,49 @@ describe("Areas directory", () => {
 		expect(preview?.textContent).toContain("Invoices and payment flows.");
 		expect(preview?.textContent).toContain("2 efforts");
 		expect(preview?.textContent).toContain("3 open ideas");
-		expect(preview?.querySelector("a")?.getAttribute("href")).toBe(
-			"#/area/billing",
-		);
+		expect(
+			index
+				?.querySelector('[data-area-choice="billing"]')
+				?.getAttribute("href"),
+		).toBe("#/area/billing");
 		expect(document.querySelector("[data-effort-title]")).toBeNull();
 	});
 
-	it("switches the preview and destination when an area is selected", async () => {
+	it("switches the preview when the area route changes", async () => {
 		await mountApp(placed);
-		const choice = document.querySelector<HTMLButtonElement>(
-			'[data-area-choice="ops"]',
-		);
-		expect(choice).not.toBeNull();
-		choice?.click();
+		window.location.hash = "#/area/ops";
+		window.dispatchEvent(new HashChangeEvent("hashchange"));
 		flushSync();
-		expect(choice?.getAttribute("aria-pressed")).toBe("true");
+		expect(
+			document
+				.querySelector('[data-area-choice="ops"]')
+				?.getAttribute("aria-current"),
+		).toBe("page");
 		expect(document.querySelector('[data-area-preview="billing"]')).toBeNull();
 		const preview = document.querySelector('[data-area-preview="ops"]');
 		expect(preview?.textContent).toContain("Deploys and on-call");
 		expect(preview?.textContent).toContain("0 efforts");
 		expect(preview?.textContent).toContain("1 open idea");
-		expect(preview?.querySelector("a")?.getAttribute("href")).toBe(
-			"#/area/ops",
-		);
 	});
 
-	it("R8 efforts with no area show under a Not in an area heading", async () => {
+	it("R8 shows unassigned efforts when that group is selected", async () => {
 		await mountApp(placed);
-		const heading = [
-			...document.querySelectorAll("[data-product-index] h2"),
-		].find((h) => h.textContent?.trim() === "Not in an area");
-		expect(heading).toBeTruthy();
-		const links = document.querySelectorAll("[data-unplaced] a");
-		expect([...links].map((a) => a.textContent?.trim())).toEqual(["web"]);
-		expect(links[0]?.getAttribute("href")).toBe("#/effort/web");
+		const choice = [...document.querySelectorAll("nav button")].find(
+			(button) => button.textContent?.trim() === "Unassigned",
+		);
+		expect(choice).toBeTruthy();
+		choice?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		flushSync();
+		expect(
+			document.querySelector('[data-effort-row="web"]')?.getAttribute("href"),
+		).toBe("#/effort/web");
 		unmount(mounted!);
 		mounted = undefined;
 		document.body.innerHTML = "";
 		await mountApp(allPlaced);
 		expect(document.querySelector("[data-product-index]")).not.toBeNull();
-		expect(document.querySelector("[data-unplaced]")).toBeNull();
-		expect(document.body.textContent).not.toContain("Not in an area");
+		expect(document.querySelector("main")?.textContent).not.toContain(
+			"Unassigned",
+		);
 	});
 });
