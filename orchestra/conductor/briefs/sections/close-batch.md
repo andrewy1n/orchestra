@@ -15,8 +15,8 @@ a `finding`. It **refuses** the batch (prints unmet criteria, writes
 no transition) when `transition` is `done`, a criterion is unmet/unchecked,
 and no `finding` was given. It also refuses a pass-only `tdd` `done`
 without valid request-carried red evidence (and no `finding`). For
-oracle-backed `tdd`, do not close when the claim is in
-`.tuner/manifest.json` and `orchestra verify verdict` exits non-zero. Only the parent creates or approves
+oracle-backed `tdd`, when the claim is in `.tuner/manifest.json`, do not
+close unless `orchestra verify verdict` exits 0. Only the parent creates or approves
 `tuner:oracle-amendment` records for frozen hash changes. Close-batch still
 refuses without a qualifying assertion-level red for frozen tests.
 Do not hand-write the batch to route around a refusal.
@@ -165,15 +165,19 @@ orchestra close-batch \
   --cwd <repo-or-worktree>
 ```
 
-   Exit `0` → run `apply`. Exit `2` → refused (unmet/unverified with
-   no `finding`, or pass-only `tdd` without valid red/ancestry);
-   stderr names criteria; go back to step 3 — do **not** `apply` the
-   close. A close refused by a blocking task-close check also writes a
+   Exit `0` → run `apply`.
+
+   | Exit code of `orchestra close-batch` | Action |
+   | --- | --- |
+   | 1 | Malformed JSON. Fix and retry. |
+   | 2 | Refused (unmet/unverified with no `finding`, or pass-only `tdd` without valid red/ancestry). stderr names criteria. Go back to step 3. Do **not** `apply` the close. |
+   | other | Do **not** `apply` the close. Stop and ask. |
+
+   A close refused by a blocking task-close check also writes a
    batch of `tuner:check-run` creates only (no work-item transition) to
    `--out`. Apply that file only when this run wrote it and every line
    is a `tuner:check-run` create, then keep the task open. A refusal
    without check-run lines writes no file; never apply a stale `--out`.
-   Exit `1` → malformed JSON; fix and retry.
 5. Only after exit `0`, apply — one `tuner:check-run` create per
    `manual` criterion (`informed_by` acceptance + execution-report);
    `tdd`/`check` check-runs already exist from `orchestra check`. Then

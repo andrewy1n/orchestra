@@ -52,9 +52,15 @@ __all__ = [
     "exit_case_findings",
     "section_command_findings",
     "section_declared_findings",
+    "section_exit_action_findings",
+    "section_exit_table_findings",
+    "section_exit_tables",
     "section_payload_findings",
     "skill_command_findings",
     "skill_declared_findings",
+    "skill_exit_action_findings",
+    "skill_exit_table_findings",
+    "skill_exit_tables",
     "skill_payload_findings",
 ]
 
@@ -64,6 +70,15 @@ _STRING_OR_PLACEHOLDER = re.compile(rf'"(?:\\.|[^"\\])*"|{PLACEHOLDER.pattern}')
 _BATCH_LINE = re.compile(r'\{\s*"op"\s*:')
 _EXIT_WORDING = re.compile(r"\bexits?\s+`?\d|\bnon-?zero\b", re.IGNORECASE)
 _BLOCK_START = re.compile(r"\s*(?:[-*]|\d+\.)\s|#")
+_NON_ZERO_WORDING = re.compile(
+    r"\bexit(?:s|ed|ing)?(?:\s+(?:with|codes?|status))*\s+`?[1-9]\d*|\bnon-?zero\b",
+    re.IGNORECASE,
+)
+_EXIT_HEADER = re.compile(r"\bexits?\b(?!\s+criteri)", re.IGNORECASE)
+_TABLE_SUBJECT = re.compile(r"Exit code of `(orchestra(?: [a-z][a-z-]*)+)`")
+_SEPARATOR = re.compile(r"\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*")
+_CELL_BREAK = re.compile(r"(?<!\\)\|")
+_CATCH_ALL = "other"
 _TEXT_FORMS = frozenset({"enum", "enum_ref", "ref"})
 _BUILDERS: Mapping[str, Callable[[], argparse.ArgumentParser]] = {
     "canon": build_canon_parser,
@@ -546,6 +561,189 @@ def section_declared_findings(
 
 def skill_declared_findings(skills: Path, declarations: Path) -> list[str]:
     return _declared_findings(_skill_extractions(skills), declarations)
+
+
+@dataclass(frozen=True)
+class _Row:
+    line: int
+    cells: tuple[str, ...]
+
+    @property
+    def code(self) -> str | None:
+        first = self.cells[0]
+        return first if first == _CATCH_ALL or _is_code(first) else None
+
+
+@dataclass(frozen=True)
+class _ExitTable:
+    lines: range
+    command: str | None
+    rows: tuple[_Row, ...]
+
+
+def _cells(line: str) -> tuple[str, ...]:
+    inner = line.strip().removeprefix("|").removesuffix("|")
+    return tuple(cell.strip() for cell in _CELL_BREAK.split(inner))
+
+
+def _table_command(parser: argparse.ArgumentParser, header: tuple[str, ...]) -> str | None:
+    if len(header) != 2 or header[1] != "Action":
+        return None
+    match = _TABLE_SUBJECT.fullmatch(header[0])
+    if match is None:
+        return None
+    name = match.group(1)
+    return name if _command_name(parser, name.split()[1:]) == name else None
+
+
+def _exit_tables(parser: argparse.ArgumentParser, lines: list[str]) -> Iterator[_ExitTable]:
+    """A table is an exit table when a header cell names an exit, whatever its form."""
+    index = 0
+    while index + 1 < len(lines):
+        if not (lines[index].lstrip().startswith("|") and _SEPARATOR.fullmatch(lines[index + 1])):
+            index += 1
+            continue
+        end = index + 2
+        while end < len(lines) and lines[end].lstrip().startswith("|"):
+            end += 1
+        header = _cells(lines[index])
+        if any(_EXIT_HEADER.search(cell) for cell in header):
+            rows = tuple(_Row(row + 1, _cells(lines[row])) for row in range(index + 2, end))
+            yield _ExitTable(range(index + 1, end + 1), _table_command(parser, header), rows)
+        index = end
+
+
+def _wording_outside(lines: list[str], tables: Iterable[_ExitTable]) -> Iterator[tuple[int, str]]:
+    inside = {number for table in tables for number in table.lines}
+    outside = ["" if number in inside else line for number, line in enumerate(lines, start=1)]
+    for block in _blocks(outside):
+        parts = [outside[number - 1].strip() for number in block.lines]
+        text = " ".join(parts)
+        for match in _NON_ZERO_WORDING.finditer(text):
+            end = 0
+            for number, part in zip(block.lines, parts, strict=True):
+                end += len(part) + 1
+                if match.start() < end:
+                    yield number, f"{match.group()!r} is outside an exit table"
+                    break
+
+
+def _form_errors(table: _ExitTable) -> Iterator[tuple[int, str]]:
+    start = table.lines.start
+    if table.command is None:
+        yield start, "the header is not | Exit code of `orchestra <command>` | Action |"
+        return
+    seen: set[str] = set()
+    for row in table.rows:
+        if len(row.cells) != 2:
+            yield row.line, "a row does not have two cells"
+        if row.code is None:
+            yield row.line, f"{row.cells[0]!r} is not an exit code or `{_CATCH_ALL}`"
+        elif row.code in seen:
+            yield row.line, f"the row for {row.code} is repeated"
+        else:
+            seen.add(row.code)
+    if _CATCH_ALL not in seen:
+        yield start, f"{table.command}: the table has no `{_CATCH_ALL}` row"
+
+
+def _action_errors(
+    table: _ExitTable, declared: Mapping[str, Mapping[int, str]]
+) -> Iterator[tuple[int, str]]:
+    if table.command is None:
+        return
+    codes = declared.get(table.command)
+    if codes is None:
+        yield table.lines.start, f"{table.command}: has no exit-code declaration"
+        return
+    listed: set[int] = set()
+    catch_all = False
+    for row in table.rows:
+        code = row.code
+        if code is None:
+            continue
+        if len(row.cells) < 2 or not row.cells[1]:
+            yield row.line, f"{table.command}: the row for {code} has an empty action"
+        if code == _CATCH_ALL:
+            catch_all = True
+            continue
+        listed.add(int(code))
+        if int(code) not in codes:
+            yield row.line, f"{table.command}: exit code {code} is not declared"
+    if not catch_all:
+        for missing in sorted(codes.keys() - listed - {0}):
+            yield table.lines.start, f"{table.command}: exit code {missing} has no action"
+
+
+def _table_files(
+    paths: Iterable[Path],
+) -> Iterator[tuple[Path, list[str], tuple[_ExitTable, ...]]]:
+    parser = build_orchestra_parser()
+    for path in paths:
+        lines = path.read_text(encoding="utf-8").splitlines()
+        yield path, lines, tuple(_exit_tables(parser, lines))
+
+
+def _table_commands(paths: Iterable[Path]) -> list[str]:
+    return sorted(
+        {table.command for _, _, tables in _table_files(paths) for table in tables if table.command}
+    )
+
+
+def _table_findings(paths: Iterable[Path]) -> list[str]:
+    findings: list[str] = []
+    for path, lines, tables in _table_files(paths):
+        found = [*_wording_outside(lines, tables)]
+        for table in tables:
+            found.extend(_form_errors(table))
+        findings.extend(f"{path}:{line}: {message}" for line, message in sorted(found))
+    return findings
+
+
+def _action_findings(paths: Iterable[Path], declarations: Path) -> list[str]:
+    declared = declared_exit_codes(declarations)
+    return [
+        f"{path}:{line}: {message}"
+        for path, _, tables in _table_files(paths)
+        for table in tables
+        for line, message in _action_errors(table, declared)
+    ]
+
+
+def _section_paths(table: Mapping[str, tuple[Section, ...]], source: Path) -> Iterator[Path]:
+    return (path for path, _ in _section_extractions(table, source))
+
+
+def _skill_paths(skills: Path) -> Iterator[Path]:
+    return (path for path, _ in _skill_extractions(skills))
+
+
+def section_exit_tables(table: Mapping[str, tuple[Section, ...]], source: Path) -> list[str]:
+    return _table_commands(_section_paths(table, source))
+
+
+def skill_exit_tables(skills: Path) -> list[str]:
+    return _table_commands(_skill_paths(skills))
+
+
+def section_exit_table_findings(
+    table: Mapping[str, tuple[Section, ...]], source: Path
+) -> list[str]:
+    return _table_findings(_section_paths(table, source))
+
+
+def skill_exit_table_findings(skills: Path) -> list[str]:
+    return _table_findings(_skill_paths(skills))
+
+
+def section_exit_action_findings(
+    table: Mapping[str, tuple[Section, ...]], source: Path, declarations: Path
+) -> list[str]:
+    return _action_findings(_section_paths(table, source), declarations)
+
+
+def skill_exit_action_findings(skills: Path, declarations: Path) -> list[str]:
+    return _action_findings(_skill_paths(skills), declarations)
 
 
 def _case_runs(case: ExitCase) -> Iterator[tuple[tuple[str, ...], int]]:

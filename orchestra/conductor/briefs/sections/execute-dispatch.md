@@ -51,7 +51,7 @@ Files listed in acceptance oracle_hashes for this task are frozen.
 Do not edit them. Report proposed hash or test-id changes to the parent for oracle amendment approval.
 For manifest claims:
 An oracle hash or test-id change is a signed amendment in `.tuner/manifest.json`.
-A non-zero exit means the acceptance is not done.
+The acceptance is not done unless the exit code is 0.
 ```
 
    **Oracle amendment (parent only):** every frozen hash change requires an
@@ -66,7 +66,11 @@ orchestra verify verdict --cwd <repo-or-worktree> --at <revision> <claim-id>
 ```
 
    `<claim-id>` is that claim's `id` in `.tuner/manifest.json`.
-   Exit 0 accepts; non-zero → acceptance not done; leave `in_progress`.
+   Exit 0 accepts.
+
+   | Exit code of `orchestra verify verdict` | Action |
+   | --- | --- |
+   | other | The acceptance is not done. Leave `in_progress`. |
 
 5. Dispatch by the shared `payload.executor`.
 

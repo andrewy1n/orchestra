@@ -18,8 +18,15 @@ and the new proof packet. Each completed adapter run writes a
 With `[merge_evidence]` configured, exit 0 from `orchestra land` means
 publication succeeded. Run `orchestra merge-evidence --phase {phase}`
 to record a recommendation for the PR head. Exit 0 means the evidence is
-ready for human merge approval. On exit 1, read the check results and
-phase blockers.
+ready for human merge approval.
+
+| Exit code of `orchestra merge-evidence` | Action |
+| --- | --- |
+| 1 | Read the check results and phase blockers. Apply the blocker rules below. |
+| 2 | Stop and ask with the reported command error. |
+| other | Stop and ask with the reported command error. |
+
+Blocker rules:
 
 - Send confirmed required check failures on the PR head through the repair loop.
 - If the remaining blockers are required checks still running on that head,
@@ -28,15 +35,18 @@ phase blockers.
   for example missing required-check configuration or results from GitHub's
   test merge commit.
 
-On exit 2, stop and ask with the reported command error.
-
 Without `[merge_evidence]`, `orchestra land` waits for CI. Exit 0
 means CI passed. Merge stays human in both modes.
 
 ### CI repair loop
 
 Repair a failed required check from `orchestra merge-evidence` or, when
-the landing adapter waits for CI, when `orchestra land` exits 1 with a failed check.
+the landing adapter waits for CI, from `orchestra land`.
+
+| Exit code of `orchestra land` | Action |
+| --- | --- |
+| 1 | If a check failed and the landing adapter waits for CI, repair it with this loop. Otherwise stop and ask. |
+| other | Stop and ask. |
 
 1. Identify the failed checks in the evidence or land output. Read their logs with
    `gh run view <run-id> --log-failed`.

@@ -36,8 +36,8 @@ canon create --type conductor:execution-report \
    Cancellation requires its explicit run ID.
 
    When the acceptance claim is in `.tuner/manifest.json`, run
-   `orchestra verify verdict` before `done` (same command as step 4). Non-zero →
-   leave `in_progress`.
+   `orchestra verify verdict` before `done` (same command as step 4). Leave
+   `in_progress` unless it exits 0.
 
    Do not supersede or re-derive readiness — dependents flip
    `derived.ready` when a dependency reaches terminal success; the

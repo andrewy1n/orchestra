@@ -9,7 +9,9 @@ from helpers import skill_text
 MARKER = "[NEEDS CLARIFICATION: <question>]"
 PLAN_COMMAND = re.compile(r"(?m)^orchestra analyze <phase-slug> --stage plan[ \t]*$")
 CLOSE_COMMAND = re.compile(r"(?m)^orchestra analyze <phase-slug> --stage close[ \t]*$")
-EXITS_ONE = r"(?:exits?|exited|exit code) 1"
+ANALYZE_EXIT_ONE = (
+    r"\| Exit code of `orchestra analyze` \| Action \| \| --- \| --- \| \| 1 \| Refuse"
+)
 
 
 def _flat(text: str) -> str:
@@ -66,18 +68,14 @@ def test_r20_plan_phase_runs_analyze_before_opening_plan_review():
 
 def test_r20_plan_phase_refuses_plan_review_while_analyze_exits_one():
     text = _flat(skill_text("tasks"))
-    pattern = (
-        rf"(?i)\brefuse\b[^.]{{0,80}}\bplan[- ]review\b[^.]{{0,120}}{EXITS_ONE}"
-        rf"|{EXITS_ONE}[^.]{{0,120}}\brefuse\b[^.]{{0,80}}\bplan[- ]review\b"
-    )
-    assert re.search(pattern, text)
+    assert re.search(rf"{ANALYZE_EXIT_ONE} plan review\.", text)
 
 
 def test_r20_plan_phase_names_the_analyze_command_in_the_refusal_context():
     text = skill_text("tasks")
     command = PLAN_COMMAND.search(text)
     assert command
-    assert re.search(rf"(?i)\brefuse\b[^.]{{0,200}}{EXITS_ONE}", _window(text, command, 800))
+    assert re.search(ANALYZE_EXIT_ONE, _window(text, command, 800))
 
 
 def test_r21_execute_phase_has_the_close_stage_command_line():
@@ -97,8 +95,4 @@ def test_r21_execute_phase_runs_analyze_after_closing_verification_and_before_th
 
 def test_r21_execute_phase_refuses_to_start_the_reviewer_while_analyze_exits_one():
     text = _flat(skill_text("execute"))
-    pattern = (
-        rf"(?i)\brefuse\b[^.]{{0,80}}\b(?:start|run|launch|spawn|dispatch)\b[^.]{{0,40}}\breviewer\b[^.]{{0,120}}{EXITS_ONE}"
-        rf"|{EXITS_ONE}[^.]{{0,120}}\brefuse\b[^.]{{0,80}}\b(?:start|run|launch|spawn|dispatch)\b[^.]{{0,40}}\breviewer\b"
-    )
-    assert re.search(pattern, text)
+    assert re.search(rf"{ANALYZE_EXIT_ONE} to start the reviewer\.", text)

@@ -15,9 +15,15 @@ from tests.guards.brief_facts import (
     exit_case_findings,
     section_command_findings,
     section_declared_findings,
+    section_exit_action_findings,
+    section_exit_table_findings,
+    section_exit_tables,
     section_payload_findings,
     skill_command_findings,
     skill_declared_findings,
+    skill_exit_action_findings,
+    skill_exit_table_findings,
+    skill_exit_tables,
     skill_payload_findings,
 )
 
@@ -598,3 +604,238 @@ def test_exit_cases_ignore_undeclared_commands_and_canon(tmp_path: Path) -> None
         orchestra("refused", "bare", 3, "gate", "p1"),
     ]
     assert "refused" in only(exit_case_findings(cases, declarations(tmp_path, GATE_ONLY)))
+
+
+GATE_ALL = GATE_ONLY + '1 = "a term is missing"\n2 = "usage error"\n'
+GATE_HEADER = "| Exit code of `orchestra gate` | Action |"
+
+STEP_TABLE_COMMANDS = frozenset(
+    {
+        "orchestra analyze",
+        "orchestra close",
+        "orchestra close-batch",
+        "orchestra gate",
+        "orchestra land",
+        "orchestra merge-evidence",
+        "orchestra task resume",
+        "orchestra verify verdict",
+    }
+)
+SKILL_BRIEF_COMMANDS = frozenset(
+    {"orchestra close-batch", "orchestra task resume", "orchestra verify verdict"}
+)
+SKILL_FILE_COMMANDS = frozenset({"orchestra task land"})
+
+
+def code_table(*rows: str, header: str = GATE_HEADER) -> str:
+    return "\n".join([header, "| --- | --- |", *rows, ""])
+
+
+GOOD_TABLE = code_table("| 1 | Fix the term. |", "| other | Stop and ask. |")
+
+
+def seeded_section(root: Path, text: str) -> dict[str, tuple[Section, ...]]:
+    (root / "seeded.md").write_text(text, encoding="utf-8")
+    return {"step": (Section("seeded"),)}
+
+
+def seeded_skill(root: Path, text: str) -> Path:
+    skill = root / "seeded" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text(text, encoding="utf-8")
+    return skill
+
+
+def section_actions(root: Path, text: str) -> list[str]:
+    table = seeded_section(root, text)
+    return section_exit_action_findings(table, root, declarations(root, GATE_ALL))
+
+
+def section_forms(root: Path, text: str) -> list[str]:
+    return section_exit_table_findings(seeded_section(root, text), root)
+
+
+TREE_BRIEFS = pytest.mark.parametrize(
+    ("table", "commands"),
+    [(STEP_TABLE, STEP_TABLE_COMMANDS), (SKILL_TABLE, SKILL_BRIEF_COMMANDS)],
+    ids=["steps", "skill-briefs"],
+)
+
+
+@TREE_BRIEFS
+def test_exit_action_is_given_for_every_declared_code_in_the_tree_briefs(
+    table: dict[str, tuple[Section, ...]], commands: frozenset[str]
+) -> None:
+    assert sorted(commands - set(section_exit_tables(table, SECTIONS_DIR))) == []
+    assert section_exit_action_findings(table, SECTIONS_DIR, EXIT_CODES) == []
+
+
+def test_exit_action_is_given_for_every_declared_code_in_the_tree_skill_files() -> None:
+    assert sorted(SKILL_FILE_COMMANDS - set(skill_exit_tables(SKILLS_DIR))) == []
+    assert skill_exit_action_findings(SKILLS_DIR, EXIT_CODES) == []
+
+
+def test_exit_action_fails_on_a_declared_code_without_a_row_or_catch_all(tmp_path: Path) -> None:
+    text = "intro\n\n" + code_table("| 1 | Fix the term. |")
+    found = only(section_actions(tmp_path, text))
+    assert f"{tmp_path / 'seeded.md'}:3:" in found
+    assert "orchestra gate" in found
+    assert "exit code 2 has no action" in found
+
+
+def test_exit_action_accepts_a_row_per_code_or_a_catch_all(tmp_path: Path) -> None:
+    text = "\n".join(
+        [
+            GOOD_TABLE,
+            code_table("| 1 | Fix the term. |", "| 2 | Stop and ask. |"),
+            code_table("| 2 | Stop and ask. |"),
+        ]
+    )
+    assert "exit code 1 has no action" in only(section_actions(tmp_path, text))
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [("| 1 |  |", "| 2 | Stop. |"), ("| 1 | Fix. |", "| 2 | Stop. |", "| other |  |")],
+    ids=["code", "catch-all"],
+)
+def test_exit_action_fails_on_an_empty_action(tmp_path: Path, rows: tuple[str, ...]) -> None:
+    assert "empty action" in only(section_actions(tmp_path, code_table(*rows)))
+
+
+def test_exit_action_fails_on_a_row_for_an_undeclared_code(tmp_path: Path) -> None:
+    text = code_table("| 7 | Stop. |", "| other | Stop and ask. |")
+    assert "exit code 7 is not declared" in only(section_actions(tmp_path, text))
+
+
+def test_exit_action_fails_on_a_command_without_declared_codes(tmp_path: Path) -> None:
+    header = "| Exit code of `orchestra land` | Action |"
+    text = code_table("| other | Stop and ask. |", header=header)
+    found = only(section_actions(tmp_path, text))
+    assert "orchestra land" in found
+    assert "no exit-code declaration" in found
+
+
+def test_exit_action_fails_in_a_skill_file(tmp_path: Path) -> None:
+    path = seeded_skill(tmp_path, code_table("| 1 | Fix the term. |"))
+    found = only(skill_exit_action_findings(tmp_path, declarations(tmp_path, GATE_ALL)))
+    assert f"{path}:1:" in found
+    assert "exit code 2 has no action" in found
+
+
+@TREE_BRIEFS
+def test_exit_table_is_the_only_non_zero_exit_wording_in_the_tree_briefs(
+    table: dict[str, tuple[Section, ...]], commands: frozenset[str]
+) -> None:
+    assert sorted(commands - set(section_exit_tables(table, SECTIONS_DIR))) == []
+    assert section_exit_table_findings(table, SECTIONS_DIR) == []
+
+
+def test_exit_table_is_the_only_non_zero_exit_wording_in_the_tree_skill_files() -> None:
+    assert sorted(SKILL_FILE_COMMANDS - set(skill_exit_tables(SKILLS_DIR))) == []
+    assert skill_exit_table_findings(SKILLS_DIR) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Exit 5 means the gate failed.\n",
+        "On exit `1`, stop.\n",
+        "Refuse to go on while it exits 1.\n",
+        "On exit code 2, stop.\n",
+        "The command is refused (exit 2).\n",
+        "On a non-zero result, stop.\n",
+        "A nonzero result stops the task.\n",
+        "Refuse to go on while it exits\nnon-zero.\n",
+        "Refuse to go on while it exits\n2 times.\n",
+        "```text\nA non-zero exit means the work is not done.\n```\n",
+        "| Result | Next |\n|---|---|\n| exit 1 | stop |\n",
+        GOOD_TABLE + "\nOn exit 2, stop.\n",
+    ],
+    ids=[
+        "number",
+        "backtick",
+        "verb",
+        "code-word",
+        "parentheses",
+        "non-zero",
+        "nonzero",
+        "wrapped-word",
+        "wrapped-number",
+        "fenced",
+        "other-table",
+        "after-good-table",
+    ],
+)
+def test_exit_table_check_fails_on_non_zero_wording_outside_a_table(
+    tmp_path: Path, text: str
+) -> None:
+    found = only(section_forms(tmp_path, text))
+    assert "seeded.md:" in found
+    assert "outside an exit table" in found
+
+
+def test_exit_table_check_names_the_line_of_the_wording_in_a_skill_file(tmp_path: Path) -> None:
+    path = seeded_skill(tmp_path, "intro\n\nRun the gate. It stops\nwhen it exits 1.\n")
+    assert f"{path}:4:" in only(skill_exit_table_findings(tmp_path))
+
+
+def test_exit_table_check_allows_exit_zero_wording_and_table_rows(tmp_path: Path) -> None:
+    text = "\n".join(
+        [
+            "Run `orchestra gate <p>` until it exits 0. Exit `0` means the gate holds.",
+            "",
+            "Read each exit criterion. A merge exit is human.",
+            "",
+            code_table("| 0 | Go on. |", "| 1 | Wait while it exits 1. |", "| other | Stop. |"),
+            "On exit 2, stop.",
+        ]
+    )
+    assert "seeded.md:11:" in only(section_forms(tmp_path, text))
+
+
+def test_exit_table_reads_the_command_of_each_table(tmp_path: Path) -> None:
+    indented = "".join(
+        f"   {line}\n"
+        for line in code_table(
+            "| other | Stop. |", header="| Exit code of `orchestra verify verdict` | Action |"
+        ).splitlines()
+    )
+    compact = f"{GATE_HEADER}\n|---|---|\n| other | Stop. |\n"
+    table = seeded_section(tmp_path, f"{compact}\ntext\n\n{indented}")
+    assert section_exit_tables(table, tmp_path) == ["orchestra gate", "orchestra verify verdict"]
+    assert section_exit_table_findings(table, tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "error"),
+    [
+        (code_table("| 1 | Fix. |"), "no `other` row"),
+        (code_table("| other | Stop. |", header="| Exit code | Action |"), "header"),
+        (code_table("| other | Stop. |", header="| Exit | `orchestra gate` |"), "header"),
+        (
+            code_table("| other | Stop. |", header="| Exit code of `canon validate` | Action |"),
+            "header",
+        ),
+        (code_table("| `1` | Fix. |", "| other | Stop. |"), "not an exit code"),
+        (code_table("| 1, 2 | Fix. |", "| other | Stop. |"), "not an exit code"),
+        (code_table("| non-zero | Fix. |", "| other | Stop. |"), "not an exit code"),
+        (code_table("| 1 | Fix. |", "| 1 | Stop. |", "| other | Stop. |"), "repeated"),
+        (code_table("| 1 | Fix. | Now. |", "| other | Stop. |"), "two cells"),
+    ],
+    ids=[
+        "no-catch-all",
+        "no-command",
+        "other-header",
+        "not-orchestra",
+        "backtick-code",
+        "two-codes",
+        "word-code",
+        "repeated-row",
+        "extra-cell",
+    ],
+)
+def test_exit_table_check_fails_on_a_table_in_another_form(
+    tmp_path: Path, text: str, error: str
+) -> None:
+    assert error in only(section_forms(tmp_path, text))

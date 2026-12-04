@@ -5,8 +5,13 @@ Run `orchestra close --phase {phase}` from the main checkout, not
 from a worktree that close removes. Close reads the landing record and
 asks `gh` for the PR state. It acts only when the PR is merged. Exit 0
 means close finished, found nothing left to do, or found the PR still
-open. Exit 1 means close refused and named the path or branch: fix it,
-then run close again. Exit 2 means a usage, store or `gh` error.
+open.
+
+| Exit code of `orchestra close` | Action |
+| --- | --- |
+| 1 | Close refused and named the path or branch. Fix it, then run close again. |
+| 2 | Usage, store or `gh` error. Stop and ask. |
+| other | Stop and ask. |
 
 Close removes each task worktree `<repo>/.worktrees/{phase}--<task-slug>`
 and then the phase worktree. It deletes each `task/{phase}/<task-slug>`

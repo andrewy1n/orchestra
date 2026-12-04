@@ -23,7 +23,7 @@ _RUNNER_METHODS = {"tdd", "check"}
 _AMENDMENT_SENTENCE = (
     "An oracle hash or test-id change is a signed amendment in `.tuner/manifest.json`."
 )
-_NOT_DONE = "A non-zero exit means the acceptance is not done."
+_NOT_DONE = "The acceptance is not done unless the exit code is 0."
 
 _FORBIDDEN_FIXTURE = """\
 ```bash
@@ -165,7 +165,7 @@ def test_migrated_skills_pass_the_scanner():
 def test_execute_phase_and_verify_work_run_tuner_verdict():
     for path, not_done in (
         (EXECUTE, _NOT_DONE),
-        (VERIFY, "run `orchestra verify verdict`; non-zero → not done."),
+        (VERIFY, "run `orchestra verify verdict`; not done unless it exits 0."),
     ):
         text = skill_text(path.parent.name)
         assert "orchestra verify verdict" in text, path

@@ -81,8 +81,13 @@ for the focus, use `init` first (`engage` if kind/focus unset).
   first and runs the land adapter only when the gate holds. The
   Landing section names branch, worktree, base and repo only.
   `orchestra.toml` `[land]` configures the adapter and `[checks]` and
-  `[levels]` configure the checks. Merge stays human. On a non-zero exit, stop and ask. No
+  `[levels]` configure the checks. Merge stays human. No
   Landing -> not ready for plan review. Incidental has none.
+
+  | Exit code of `orchestra land` | Action |
+  | --- | --- |
+  | other | Stop and ask. |
+
 - Decisions change via `supersede`, never `update` to `superseded`.
   Never supersede another subject's goal or position.
 - Parent writes records. Only subagent here: phase-scoped

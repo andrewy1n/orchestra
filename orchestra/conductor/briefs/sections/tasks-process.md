@@ -34,8 +34,12 @@
 orchestra analyze {phase} --stage plan
 ```
 
-   Refuse plan review if this command exits 1. Fix each finding. Follow the phase
-   autonomy and plan review gate. Do not start execution here.
+   | Exit code of `orchestra analyze` | Action |
+   | --- | --- |
+   | 1 | Refuse plan review. Fix each finding. |
+   | other | Refuse plan review. Stop and ask. |
+
+   Follow the phase autonomy and plan review gate. Do not start execution here.
 
 When the phase comes from a promoted idea that has a `kind`, use that kind as
 the default work-item `kind`. The effort `kind` is not changed.

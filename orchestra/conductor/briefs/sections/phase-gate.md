@@ -1,9 +1,14 @@
 ## Phase gate
 
-Run `orchestra gate {phase}`. Exit 0 means the gate holds. Exit 1
-lists each missing term. Exit 2 means a usage, unknown phase or config
-error. Add `--cwd <phase-worktree>` to check that worktree's HEAD. Do not judge the gate from the queries below
+Run `orchestra gate {phase}`. Exit 0 means the gate holds.
+Add `--cwd <phase-worktree>` to check that worktree's HEAD. Do not judge the gate from the queries below
 when the command is available.
+
+| Exit code of `orchestra gate` | Action |
+| --- | --- |
+| 1 | The output lists each missing term. Leave the phase `in_progress`, name what is missing, and stop. |
+| 2 | Usage, unknown phase or config error. Leave the phase `in_progress` and stop. |
+| other | Leave the phase `in_progress` and stop. |
 
 The gate holds only when all terms are true (skip review and check terms
 for incidental):

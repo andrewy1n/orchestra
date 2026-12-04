@@ -10,11 +10,7 @@ branch from the phase worktree. The phase-branch commit will include
 versioned `.canon` metadata that is in the worktree. Then run
 `orchestra land --phase {phase}`. Land runs `orchestra gate`
 first and runs the `[land]` adapter from `orchestra.toml` only when
-the gate holds. Exit 0 means landed (adapter success). Exit 1 means
-the adapter did not succeed; a PR may exist. Exit 2 means a usage
-error, an unknown phase, or a missing store, proof packet or config.
-Exit 5 means the gate failed: land prints each missing term and
-pushes nothing. Pass `--cwd <phase-worktree>`; land checks that
+the gate holds. Pass `--cwd <phase-worktree>`; land checks that
 worktree's HEAD. Merge stays human. Run land without asking when
 the gate holds. Opening the PR is part of land. Follow the adapter
 guide for CI evidence and failures. The Landing section names branch, worktree,
@@ -46,8 +42,13 @@ conflicts.
 Exit 0 means the landing adapter succeeded. Check merge readiness
 under the adapter's CI policy before handing off for human merge.
 When `[land] adapter` is `github-pr`, use the CI repair loop in the
-repair-ci stage if `orchestra land` exits 1 with a failed check. On any other
-non-zero exit, stop and ask.
+repair-ci stage as this table gives for a failed land. For other
+adapters, follow their guide for a failed land or ask the user when the
+guide is missing.
 
-For other adapters, follow their guide for non-zero exits or ask the user
-when the guide is missing.
+| Exit code of `orchestra land` | Action |
+| --- | --- |
+| 1 | The adapter did not succeed; a PR may exist. If a check failed, use the CI repair loop in the repair-ci stage. Otherwise stop and ask. |
+| 2 | Usage error, unknown phase, or missing store, proof packet or config. Stop and ask. |
+| 5 | The gate failed. Land prints each missing term and pushes nothing. Stop and ask. |
+| other | Stop and ask. |

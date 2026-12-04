@@ -24,7 +24,7 @@ PLAN = SKILLS / "tasks" / "SKILL.md"
 _AFF_CHECK = re.compile(r"(?<![\w.-])aff\s+check\b(?!-)")
 _AFF_CLOSE = re.compile(r"(?<![\w.-])aff\s+close-batch\b")
 
-_NOT_DONE = "A non-zero exit means the acceptance is not done."
+_NOT_DONE = "The acceptance is not done unless the exit code is 0."
 
 
 def command_violations(text: str) -> list[str]:
@@ -74,7 +74,7 @@ def test_skills_run_orchestra_check_and_close_batch():
 def test_execute_phase_and_verify_work_run_verify_verdict_for_a_manifest_claim():
     for path, not_done in (
         (EXECUTE, _NOT_DONE),
-        (VERIFY, "run `orchestra verify verdict`; non-zero → not done."),
+        (VERIFY, "run `orchestra verify verdict`; not done unless it exits 0."),
     ):
         text = skill_text(path.parent.name)
         assert "orchestra verify verdict" in text, path

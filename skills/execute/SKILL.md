@@ -37,9 +37,12 @@ orchestra wave start <phase-slug>
    or `.canon/`. Inline work follows the same boundary. Confirm the runner
    records the expected TDD failure before implementation starts.
 4. Land each task with `orchestra task land`. It commits the task branch,
-   records the report, and runs active acceptance checks. On a non-zero
-   result, follow verify for that task. Keep its branch out of the merge and
-   continue independent tasks when the issue affects only that task.
+   records the report, and runs active acceptance checks.
+
+   | Exit code of `orchestra task land` | Action |
+   | --- | --- |
+   | other | Follow verify for that task. Keep its branch out of the merge. Continue independent tasks when the issue affects only that task. |
+
 5. Run `orchestra wave end <phase-slug>`. Do not resolve merge conflicts or
    merge task branches by hand. A merge conflict opens a blocking question;
    leave it unresolved and stop.

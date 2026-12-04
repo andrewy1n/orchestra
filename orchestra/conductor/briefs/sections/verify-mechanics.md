@@ -18,7 +18,7 @@ or work-item Description) — not acceptance `criterion` prose.
 
 **Red-first** for `tdd` on a `done` close is enforced by
 `orchestra close-batch`: pass-only `tdd` without request-carried red
-is refused (exit 2), same as unmet criteria without a finding. The
+is refused, same as unmet criteria without a finding. The
 close-request must name a runner-produced fail via `red_check_run_id`
 and copy that fail's fields (script does not query prior check-runs).
 Green revision must equal or descend from red, or red may be `dirty`
@@ -62,7 +62,7 @@ derived `verified` does not stand. Parent alone writes assessments and approved 
 Executors never create or approve these records. Wire close-batch with green
 `check_run_id`, request-carried red fields, and the acceptance id —
 do not invent hash or red fields. When the claim is in
-`.tuner/manifest.json`, run `orchestra verify verdict`; non-zero → not done.
+`.tuner/manifest.json`, run `orchestra verify verdict`; not done unless it exits 0.
 
 For manifest claims, require a signed amendment in `.tuner/manifest.json` that `orchestra verify verdict` accepts.
 
@@ -167,8 +167,13 @@ orchestra check --acceptance <acceptance-record-id> \
 orchestra verify verdict --cwd <repo-or-worktree> --at <revision> <claim-id>
 ```
 
-     Exit 0 accepts; non-zero → leave `in_progress`. Do not
-     `create --type tuner:check-run` for `tdd`/`check`. Keep the
+     Exit 0 accepts.
+
+     | Exit code of `orchestra verify verdict` | Action |
+     | --- | --- |
+     | other | Leave `in_progress`. |
+
+     Do not `create --type tuner:check-run` for `tdd`/`check`. Keep the
      runner's `id` and `result` for Assess / close.
 
    - `manual` — user-visible; do not mark pass without evidence the
@@ -347,4 +352,4 @@ orchestra verify recheck --cwd <repo-or-worktree> --claim <claim-id>
 - Let oracle-backed `verified` stand without mechanical oracle verify
 - Invent `oracle_hashes` or amendment approval; let an executor write
   `tuner:oracle-amendment`
-- Treat a non-zero `orchestra verify verdict` as done
+- Treat a claim as done unless `orchestra verify verdict` exits 0

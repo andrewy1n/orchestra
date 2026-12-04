@@ -70,7 +70,7 @@ def test_phase_gate_terms_name_needs_human_and_orchestra_gate() -> None:
     gate_section = _flat(text.split("## Phase gate", 1)[1].split("## Proof packet", 1)[0])
     assert "Run `orchestra gate <phase-slug>`" in gate_section
     assert "Exit 0 means the gate holds" in gate_section
-    assert "Exit 1 lists each missing term" in gate_section
+    assert "| 1 | The output lists each missing term." in gate_section
     assert "Every check with a block gate in a level bound to `phase-verify`" in gate_section
     assert "No active `tuner:finding` for the effort has `needs` `human`" in gate_section
     assert "Fallback for reading the records by hand" in gate_section

@@ -22,7 +22,6 @@ def _repair_loop() -> str:
 def test_ci_failure_creates_repair_work_item() -> None:
     section = _repair_loop()
 
-    assert "`orchestra land` exits 1 with a failed check" in section
     assert "Repair a failed required check from `orchestra merge-evidence`" in section
     assert "Create a repair work-item" in section
     assert "each failing check passes" in section
