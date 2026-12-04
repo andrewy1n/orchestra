@@ -9,6 +9,7 @@ from pathlib import Path
 from types import FrameType
 
 from orchestra.canon.types import JsonObject
+from orchestra.conductor.verification.levels.quarantine import read_quarantined
 from orchestra.conductor.verification.levels.runner import (
     CheckOutcome,
     LevelTiming,
@@ -69,12 +70,15 @@ def run(run_dir: Path, lifecycle_fd: int) -> int:
     signal.signal(signal.SIGTERM, _raise_cancelled)
     try:
         write_json(run_dir / "ready.json", {"worker_pid": os.getpid()})
+        store = request["store"]
+        quarantined = read_quarantined(Path(request["root"]), Path(store) if store else None)
         finished = run_trigger(
             Path(request["root"]),
             request["trigger"],
             request["revision"],
             base=request["base"],
             on_outcome=outcomes.append,
+            quarantined=quarantined,
         )
         timings = list(finished.levels)
         reason = "completed"

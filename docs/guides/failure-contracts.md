@@ -73,6 +73,11 @@ The record list read first asks for the declared record types.
 When the schema snapshots are unreadable, the answer is unknown and the list read still runs.
 That read then raises its own store error.
 
+## An unreadable store applies no quarantine
+
+A level run that cannot read the quarantine records prints a warning and applies no quarantine.
+Every check keeps its own gate. A failed read never makes a check advisory.
+
 ## Level runner records a crashed check as a failure
 
 A check whose runner raises an error is recorded with result fail and no exit code.

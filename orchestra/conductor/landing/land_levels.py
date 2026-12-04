@@ -9,11 +9,13 @@ from orchestra.canon.types import JsonObject
 from orchestra.conductor.landing.github_pr import DirtyTreeError, require_clean_tree
 from orchestra.conductor.landing.landing import landing_base
 from orchestra.conductor.verification.levels import CheckOutcome, TriggerRun, run_trigger
+from orchestra.conductor.verification.levels.quarantine import quarantined_from
 from orchestra.conductor.verification.levels.runner import Reuse
 from orchestra.tools import Git
 from orchestra.tuner.evidence.check_signing import SignFailure, signing_key, try_sign_result
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
 from orchestra.tuner.evidence.levels import CheckKind, CheckResult, build_check_run_payload
+from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
 from orchestra.tuner.evidence.record_facts import is_check_run_for, with_signature
 
 LAND_TRIGGER = "land"
@@ -43,7 +45,8 @@ def run_land_levels(
         signers or b"",
         config.ci.python or None,
     )
-    run = run_trigger(root, LAND_TRIGGER, head, base=None, reuse=reuse)
+    quarantined = quarantined_from(lambda: project.list(QUARANTINE_TYPE))
+    run = run_trigger(root, LAND_TRIGGER, head, base=None, reuse=reuse, quarantined=quarantined)
     key = signing_key()
     if key is None:
         print("signing disabled: no signing key", file=sys.stderr)

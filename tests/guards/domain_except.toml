@@ -443,6 +443,21 @@ index = 0
 reason = "reports the run as completed because its worker process no longer exists"
 
 [[handler]]
+path = "orchestra/conductor/verification/levels/quarantine.py"
+function = "quarantined_from"
+catches = ["Exception"]
+index = 0
+reason = "prints a warning and applies no quarantine, so every check keeps its own gate"
+contract = "docs/guides/failure-contracts.md#An unreadable store applies no quarantine"
+
+[[handler]]
+path = "orchestra/tuner/evidence/quarantine.py"
+function = "expiry_date"
+catches = ["ValueError"]
+index = 0
+reason = "returns no date for an impossible day, so the quarantine never takes effect and the command refuses it"
+
+[[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
 function = "run_check"
 catches = ["Exception"]

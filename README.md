@@ -688,6 +688,22 @@ commit `orchestra.toml` first: the review is refused if the file differs from
 `orchestra levels start` returns a `run_id`. Pass `--run-id` to poll,
 collect, or cancel a specific run.
 
+A quarantine runs one check as advisory through a UTC date. A human creates it:
+
+```bash
+orchestra levels quarantine --check <id> --reason "<why>" --expires YYYY-MM-DD --approver <name>
+```
+
+The command needs an interactive terminal and asks you to type the check id.
+It writes a `tuner:quarantine` record with `signed_by` set to the approver.
+A new quarantine for the same check supersedes the earlier one.
+Only an active, well-formed record whose `signed_by` equals its `approver` takes effect.
+Level runs, `levels collect`, approve reviews, task close, land, and the phase gate apply it.
+A run that cannot read the store applies no quarantine.
+After the expiry date the check has its own gate again.
+A quarantine does not change `orchestra levels run --check <id>`, which exits by status.
+It also does not change the output of the edit hook.
+
 A `sarif` check fails on a finding that
 `.tuner/baselines/<check>.json` does not hold. A pass lists baseline entries
 that no longer occur. `orchestra levels run --check <id>` runs one check on

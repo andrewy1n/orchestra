@@ -159,6 +159,27 @@
         }
       }
     },
+    "quarantine": {
+      "purpose": "A human approval that runs one check as advisory through a date",
+      "lifecycle": "current",
+      "fields": {
+        "check": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "approver": {
+          "type": "string"
+        },
+        "expires": {
+          "type": "string"
+        },
+        "signed_by": {
+          "type": "string"
+        }
+      }
+    },
     "investigation-observation": {
       "purpose": "What was observed while diagnosing or evaluating",
       "lifecycle": "event",

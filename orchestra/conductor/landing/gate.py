@@ -36,6 +36,7 @@ from orchestra.score.workflow.workflow_blockers import (
 from orchestra.tools import Git
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import select_checks
+from orchestra.tuner.evidence.quarantine import active_quarantines, utc_today
 
 METADATA_DIR = ".canon/"
 
@@ -135,9 +136,13 @@ def _check_term(
 
 
 def _check_terms(
-    index: EvidenceIndex, phase: Phase, config: ProjectConfig | None, head: str
+    index: EvidenceIndex,
+    phase: Phase,
+    config: ProjectConfig | None,
+    head: str,
+    quarantined: frozenset[str],
 ) -> list[Term]:
-    selected = select_checks(config, "phase-verify") if config is not None else ()
+    selected = select_checks(config, "phase-verify", quarantined) if config is not None else ()
     if not selected:
         return [Term("check-catalog", False, "no phase-verify checks configured")]
     return [
@@ -225,7 +230,8 @@ def gate_terms_for(
         if place.worktree.is_dir():
             terms.append(_descent_term(place.worktree, head, place.base, git_at))
 
-    terms.extend(_check_terms(index, phase, config, head))
+    quarantined = active_quarantines(records, utc_today())
+    terms.extend(_check_terms(index, phase, config, head, quarantined))
 
     try:
         blockers = phase_blockers(records, phase_slug)

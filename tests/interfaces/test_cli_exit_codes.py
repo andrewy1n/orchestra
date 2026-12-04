@@ -14,6 +14,7 @@ import pytest
 
 from interfaces.interfaces_support import invoke
 from orchestra.canon.project import open_store
+from orchestra.conductor.verification.levels import quarantine
 
 NO_STORE = "No artifact store for"
 STORE_NOT_READY = "store_not_ready"
@@ -1407,6 +1408,60 @@ COMMAND_WRITES_SUCCESS = [
         err="unknown check: nope",
     ),
     orchestra(
+        "levels_quarantine_success",
+        "fresh",
+        0,
+        "levels",
+        "quarantine",
+        "--check",
+        "ok",
+        "--reason",
+        "upstream outage",
+        "--expires",
+        "2999-01-01",
+        "--approver",
+        "ada",
+        files=(LEVELS_CONFIG,),
+        out=("ok", "op", "record"),
+    ),
+    orchestra(
+        "levels_quarantine_without_terminal",
+        "fresh",
+        2,
+        "levels",
+        "quarantine",
+        "--check",
+        "ok",
+        "--reason",
+        "upstream outage",
+        "--expires",
+        "2999-01-01",
+        "--approver",
+        "ada",
+        files=(LEVELS_CONFIG,),
+        stdin="ok\n",
+        out="",
+        err="interactive terminal",
+    ),
+    orchestra(
+        "levels_quarantine_unknown_check",
+        "fresh",
+        2,
+        "levels",
+        "quarantine",
+        "--check",
+        "nope",
+        "--reason",
+        "upstream outage",
+        "--expires",
+        "2999-01-01",
+        "--approver",
+        "ada",
+        files=(LEVELS_CONFIG,),
+        out="",
+        err="unknown check: nope",
+    ),
+    orchestra(
         "levels_parity_problems",
         "shared",
         1,
@@ -1666,6 +1721,8 @@ def prepare(case: Case, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         target.write_text(text, encoding="utf-8")
         if relative.startswith("bin/"):
             target.chmod(0o755)
+    if case.name == "levels_quarantine_success":
+        monkeypatch.setattr(quarantine, "confirm_on_terminal", lambda check_id: None)
     for name, value in case.env:
         monkeypatch.setenv(name, format_text(value, root).replace("{path}", os.environ["PATH"]))
     for step in case.before:

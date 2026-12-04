@@ -21,6 +21,7 @@ from orchestra.score.workflow.workflow_reviews import Step, WorkflowReviewError
 from orchestra.tools import Git
 from orchestra.tuner.catalog import select_checks
 from orchestra.tuner.evidence.levels import build_check_run_payload
+from orchestra.tuner.evidence.quarantine import active_quarantines, utc_today
 
 APPROVE_TRIGGERS: Mapping[Step, str] = {
     "spec": "spec-approve",
@@ -94,6 +95,7 @@ def run_approve_gate(
             base=None,
             phase=phase,
             records=attach_derived_all(records, project.derived(records)),
+            quarantined=active_quarantines(records, utc_today()),
         )
     except (OSError, RuntimeError, ValueError) as error:
         raise WorkflowReviewError(f"{trigger} checks cannot run: {error}") from error

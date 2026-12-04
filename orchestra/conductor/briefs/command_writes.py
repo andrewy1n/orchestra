@@ -60,6 +60,7 @@ COMMAND_WRITES: dict[str, tuple[str, ...]] = {
     "idea": ("composer:idea",),
     "land": ("conductor:landing",),
     "levels collect": ("tuner:check-run",),
+    "levels quarantine": ("tuner:quarantine",),
     "levels record": ("tuner:check-run",),
     "merge-evidence": ("conductor:ci-observation",),
     "place": ("composer:placement",),

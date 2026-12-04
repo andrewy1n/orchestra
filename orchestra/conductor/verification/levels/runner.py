@@ -364,6 +364,7 @@ def run_trigger(
     reuse: Reuse | None = None,
     phase: str | None = None,
     records: Sequence[Record] | None = None,
+    quarantined: frozenset[str] = frozenset(),
 ) -> TriggerRun:
     config = load_project_config(root)
     env = dict(os.environ)
@@ -393,7 +394,8 @@ def run_trigger(
             return call()
         return _bounded(selected, call)
 
-    outcomes = tuple(_collect(settle(s), on_outcome) for s in select_checks(config, trigger))
+    selection = select_checks(config, trigger, quarantined)
+    outcomes = tuple(_collect(settle(s), on_outcome) for s in selection)
     timings: list[LevelTiming] = []
     for level in config.levels.values():
         if level.trigger != trigger:

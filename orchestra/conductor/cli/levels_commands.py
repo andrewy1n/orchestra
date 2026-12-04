@@ -12,9 +12,9 @@ from orchestra.canon.project import Record, StoreBindingError
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject, get_list
 from orchestra.canon.workspace import Access
-from orchestra.conductor.cli.options import open_project, work_dir
+from orchestra.conductor.cli.options import open_project, store_path, work_dir
 from orchestra.conductor.landing.landing import landing_base
-from orchestra.conductor.verification.levels import job
+from orchestra.conductor.verification.levels import job, quarantine
 from orchestra.conductor.verification.levels.records import RESULT_BY_STATUS, write_check_run
 from orchestra.conductor.verification.levels.runner import (
     AWAITING_INPUT,
@@ -30,7 +30,8 @@ from orchestra.conductor.verification.levels.sarif_check import rewrite_baseline
 from orchestra.conductor.verification.levels.worker import outcome_to_json, timing_to_json
 from orchestra.tools import Git
 from orchestra.tools.command_kit import Command, CommandError, emit_json
-from orchestra.tuner.catalog.select import validate_catalog
+from orchestra.tuner.catalog.select import select_checks, validate_catalog
+from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
 from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
 from orchestra.tuner.plugins.technique import validate_technique_result
 
@@ -80,6 +81,15 @@ def _configure_run(parser: argparse.ArgumentParser) -> None:
 def _configure_baseline(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("check", help="SARIF check whose baseline is rewritten")
     _cwd(parser)
+
+
+def _configure_quarantine(parser: argparse.ArgumentParser) -> None:
+    _cwd(parser)
+    _store(parser)
+    parser.add_argument("--check", required=True, help="Catalog check to quarantine")
+    parser.add_argument("--reason", required=True, help="Why the check is quarantined")
+    parser.add_argument("--expires", required=True, help="Last active UTC date, YYYY-MM-DD")
+    parser.add_argument("--approver", required=True, help="Human who approves and signs")
 
 
 def _configure_run_id(parser: argparse.ArgumentParser) -> None:
@@ -195,13 +205,38 @@ def _baseline(args: argparse.Namespace) -> int:
     return 0
 
 
+def _quarantine(args: argparse.Namespace) -> int:
+    root = work_dir(args).resolve()
+    try:
+        payload = quarantine.quarantine_payload(
+            load_project_config(root),
+            check=args.check,
+            reason=args.reason,
+            approver=args.approver,
+            expires=args.expires,
+        )
+        project = open_project(args, root, Access.WRITE)
+        quarantine.confirm_on_terminal(args.check)
+        record = quarantine.write_quarantine(project, args.check, payload)
+    except _FAILURES as exc:
+        raise CommandError(str(exc)) from exc
+    emit_json({"ok": True, "op": "levels-quarantine", "record": record})
+    return 0
+
+
 def _run(args: argparse.Namespace) -> int:
     root = work_dir(args)
     warnings = _warnings(root)
     if args.check:
         return _run_single(root, args.check, warnings)
     try:
-        finished = run_trigger(root, args.trigger, _revision(args, root), base=_base(args, root))
+        finished = run_trigger(
+            root,
+            args.trigger,
+            _revision(args, root),
+            base=_base(args, root),
+            quarantined=quarantine.read_quarantined(root, store_path(args)),
+        )
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
     if args.trigger == COMMIT_TRIGGER:
@@ -230,7 +265,9 @@ def _start(args: argparse.Namespace) -> int:
     root = work_dir(args).resolve()
     warnings = _warnings(root)
     try:
-        run_id = job.start(root, args.trigger, _revision(args, root), _base(args, root))
+        run_id = job.start(
+            root, args.trigger, _revision(args, root), _base(args, root), store_path(args)
+        )
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
     emit_json(
@@ -263,6 +300,12 @@ def _cancel(args: argparse.Namespace) -> int:
     return 0
 
 
+def _collected_gate(item: JsonObject, gates: dict[str, str], quarantined: frozenset[str]) -> str:
+    check_id = str(item["check_id"])
+    ran_advisory = item["gate"] == "advise" or check_id in quarantined
+    return "advise" if ran_advisory and gates.get(check_id) == "advise" else "block"
+
+
 def _collect(args: argparse.Namespace) -> int:
     root = work_dir(args).resolve()
     phase = _required(args, "phase")
@@ -278,6 +321,10 @@ def _collect(args: argparse.Namespace) -> int:
         request = job.read_request(root, args.run_id)
         config = load_project_config(root)
         project = open_project(args, root, Access.WRITE)
+        quarantined = quarantine.quarantined_from(lambda: project.list(QUARANTINE_TYPE))
+        gates = {
+            s.check.id: s.gate for s in select_checks(config, str(request["trigger"]), quarantined)
+        }
         results = get_list(state, "results") or []
         records: list[Record] = []
         awaiting: list[str] = []
@@ -285,6 +332,7 @@ def _collect(args: argparse.Namespace) -> int:
         for item in results:
             if not isinstance(item, dict):
                 continue
+            item["gate"] = _collected_gate(item, gates, quarantined)
             status = str(item["status"])
             blocked = blocked or (item["gate"] == "block" and status not in (PASS, SKIP))
             if status == AWAITING_INPUT:
@@ -397,6 +445,12 @@ def commands() -> list[Command]:
                     "Rewrite a SARIF check's baseline from its latest run",
                     _configure_baseline,
                     _baseline,
+                ),
+                Command(
+                    "quarantine",
+                    "Run a check as advisory through a date, on typed human approval",
+                    _configure_quarantine,
+                    _quarantine,
                 ),
                 Command(
                     "start",
