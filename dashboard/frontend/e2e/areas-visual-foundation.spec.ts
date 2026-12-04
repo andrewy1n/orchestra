@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { SnapshotResponse } from "../src/api-types.js";
 
 test("@r6 uses the Ivory and Brass surface and accent in both appearances", async ({
@@ -115,6 +115,13 @@ test.describe("connected Areas explorer", () => {
 						],
 					},
 					{
+						subject: "second-area",
+						title: "Second area",
+						scope: "",
+						open_count: 0,
+						ideas: [],
+					},
+					{
 						subject: "empty",
 						title: "Empty area",
 						scope: "",
@@ -131,9 +138,33 @@ test.describe("connected Areas explorer", () => {
 				(effort) => effort.effort === "e2e-alpha",
 			);
 			if (!alpha) throw new Error("E2E snapshot is missing e2e-alpha");
-			snapshot.efforts.push(
+			const origins = [
+				{
+					subject: "first-idea",
+					text: "Original delivery idea",
+					state: "promoted",
+				},
+			];
+			const looseOrigins = [
+				{
+					subject: "unassigned-origin",
+					text: "Started without an area",
+					state: "promoted",
+				},
+			];
+			snapshot.efforts.splice(
+				0,
+				snapshot.efforts.length,
+				{ ...alpha, origin_ideas: origins },
 				{ ...alpha, effort: "other-effort", phases: [] },
-				{ ...alpha, effort: "unassigned-effort", area: "", phases: [] },
+				{ ...alpha, effort: "second-effort", area: "second-area" },
+				{
+					...alpha,
+					effort: "unassigned-effort",
+					area: "",
+					origin_ideas: looseOrigins,
+					phases: [],
+				},
 			);
 			await route.fulfill({ response: upstream, json: snapshot });
 		});
@@ -191,6 +222,38 @@ test.describe("connected Areas explorer", () => {
 		).toBeVisible();
 	});
 
+	test("@review-r2 browser history resets effort and phase previews after switching areas", async ({
+		page,
+	}) => {
+		await page.getByRole("link", { name: "Second area", exact: true }).click();
+		await page.getByRole("button", { name: /second-effort/ }).click();
+		await page.getByRole("button", { name: "E2E phase", exact: true }).click();
+		const preview = page.getByRole("region", { name: "Phase summary" });
+		await expect(preview).toBeVisible();
+		await page.goBack();
+		await expect(page).toHaveURL(/#\/areas$/);
+		await expect(page.locator('[data-area-preview="e2e-area"]')).toBeVisible();
+		await expect(preview).toHaveCount(0);
+		await page.goForward();
+		await expect(page).toHaveURL(/#\/area\/second-area$/);
+		await expect(
+			page.getByRole("button", { name: /second-effort/ }),
+		).toHaveAttribute("aria-pressed", "false");
+		await expect(preview).toHaveCount(0);
+	});
+
+	test("@review-r4 shows the owning promoted origin even with no area", async ({
+		page,
+	}) => {
+		await page.getByRole("button", { name: "Unassigned", exact: true }).click();
+		await expect(
+			page.locator('[data-explorer-effort="unassigned-effort"]'),
+		).toContainText("Started without an area");
+		await expect(
+			page.locator('[data-explorer-effort="unassigned-effort"]'),
+		).not.toContainText("Original delivery idea");
+	});
+
 	test("@r12 opens the exact phase shown in the summary", async ({ page }) => {
 		await page.getByRole("button", { name: "e2e-alpha", exact: false }).click();
 		await page.getByRole("button", { name: "E2E phase", exact: false }).click();
@@ -216,6 +279,16 @@ test("@r8 direct area, effort, and phase bookmarks open their original destinati
 	}
 });
 
+async function tabTo(page: Page, locator: Locator): Promise<void> {
+	await expect(locator).toBeVisible();
+	for (let i = 0; i < 30; i++) {
+		if (await locator.evaluate((element) => element === document.activeElement))
+			return;
+		await page.keyboard.press("Tab");
+	}
+	await expect(locator).toBeFocused();
+}
+
 for (const width of [390, 1280]) {
 	for (const theme of ["light", "dark"]) {
 		test(`@r11 keyboard traversal at ${width}px in ${theme}`, async ({
@@ -228,18 +301,18 @@ for (const width of [390, 1280]) {
 			);
 			await page.goto("/#/areas");
 			const area = page.getByRole("link", { name: "E2E area", exact: true });
-			await area.focus();
+			await tabTo(page, area);
 			await expect(area).toBeFocused();
 			await page.keyboard.press("Enter");
 			await expect(page).toHaveURL(/#\/area\/e2e-area$/);
 			const effort = page.getByRole("button", { name: /e2e-alpha/ });
-			await effort.focus();
+			await tabTo(page, effort);
 			await page.keyboard.press("Space");
 			const phase = page.getByRole("button", {
 				name: "E2E phase",
 				exact: true,
 			});
-			await phase.focus();
+			await tabTo(page, phase);
 			await page.keyboard.press("Enter");
 			await expect(
 				page.getByRole("region", { name: "Phase summary" }),
@@ -250,7 +323,7 @@ for (const width of [390, 1280]) {
 			).toBeLessThanOrEqual(width);
 			await page.screenshot({ path: info.outputPath("areas.png") });
 			const detail = page.getByRole("link", { name: "Open phase" });
-			await detail.focus();
+			await tabTo(page, detail);
 			await page.keyboard.press("Enter");
 			await expect(page).toHaveURL(/#\/phase\/e2e-alpha\/e2e-phase$/);
 		});
