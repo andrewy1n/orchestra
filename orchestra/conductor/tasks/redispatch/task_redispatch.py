@@ -8,7 +8,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
 from orchestra.conductor.tasks.execution_cost import new_dispatch_markers
-from orchestra.conductor.tasks.plan_review import deliver_task_plan_review
+from orchestra.conductor.tasks.plan_review import gated_task_plan_review
 from orchestra.conductor.tasks.redispatch.failure_key import failure_key
 from orchestra.score.lookups import (
     current_phase,
@@ -136,10 +136,12 @@ def redispatch(project: Project, task: str, *, expected_revision: str) -> Record
     }
     current = current_phase_model(phase, records) if phase else None
     try:
-        review = deliver_task_plan_review(records, current) if current is not None else None
+        review = (
+            gated_task_plan_review(project, records, current, token) if current is not None else ()
+        )
     except WorkflowReviewError as exc:
         raise RedispatchError(str(exc)) from exc
-    if review is None:
+    if not review:
         updated = project.update(
             item["id"],
             record_type="score:work-item",
@@ -150,7 +152,7 @@ def redispatch(project: Project, task: str, *, expected_revision: str) -> Record
         try:
             project.apply_at_snapshot(
                 [
-                    review,
+                    *review,
                     {
                         "op": "update",
                         "type": "score:work-item",

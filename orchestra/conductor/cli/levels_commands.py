@@ -15,33 +15,24 @@ from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
 from orchestra.conductor.landing.landing import landing_base
 from orchestra.conductor.verification.levels import job
-from orchestra.conductor.verification.levels.records import write_check_run
+from orchestra.conductor.verification.levels.records import RESULT_BY_STATUS, write_check_run
 from orchestra.conductor.verification.levels.runner import (
     AWAITING_INPUT,
     BASE_DIFF_TRIGGERS,
     COMMIT_TRIGGER,
-    FAIL,
     PASS,
     SKIP,
-    TIMEOUT,
     run_trigger,
 )
 from orchestra.conductor.verification.levels.worker import outcome_to_json, timing_to_json
 from orchestra.tools import Git
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 from orchestra.tuner.catalog.select import validate_catalog
-from orchestra.tuner.evidence.levels import CheckResult
 from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
 from orchestra.tuner.plugins.technique import validate_technique_result
 
 _FAILURES = (OSError, RuntimeError, StoreBindingError, StoreError, ValueError)
 _RUNNING_EXIT = 3
-_RESULT_BY_STATUS: dict[str, CheckResult] = {
-    PASS: "pass",
-    FAIL: "fail",
-    TIMEOUT: "fail",
-    SKIP: "skip",
-}
 
 
 def _cwd(parser: argparse.ArgumentParser) -> None:
@@ -233,7 +224,7 @@ def _collect(args: argparse.Namespace) -> int:
             blocked = blocked or (item["gate"] == "block" and status not in (PASS, SKIP))
             if status == AWAITING_INPUT:
                 awaiting.append(str(item["check_id"]))
-            if status not in _RESULT_BY_STATUS:
+            if status not in RESULT_BY_STATUS:
                 continue
             levels = get_list(item, "levels") or []
             exit_code = item["exit_code"]
@@ -247,7 +238,7 @@ def _collect(args: argparse.Namespace) -> int:
                     trigger=str(request["trigger"]),
                     levels=tuple(str(level) for level in levels),
                     revision=str(request["revision"]),
-                    result=_RESULT_BY_STATUS[status],
+                    result=RESULT_BY_STATUS[status],
                     exit_code=exit_code if isinstance(exit_code, int) else None,
                     duration_s=float(duration) if isinstance(duration, (int, float)) else None,
                     timed_out=bool(item["timed_out"]),

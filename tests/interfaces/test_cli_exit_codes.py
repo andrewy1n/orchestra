@@ -33,6 +33,22 @@ LEVELS_CONFIG = (
     + '[checks.review]\nkind = "review"\nplugin = "review"\ngate = "advise"\n\n'
     + '[levels.phase]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["ok", "review"]\n',
 )
+COMMIT_CONFIG = (
+    ("git", "-C", "{root}", "add", "orchestra.toml"),
+    ("git", "-C", "{root}", "commit", "-qm", "config"),
+)
+SPEC_APPROVE_CONFIG = (
+    "orchestra.toml",
+    BASE_CONFIG[1]
+    + '\n[checks.ok]\nkind = "static"\ncommand = "true"\n\n'
+    + '[levels.spec]\ntrigger = "spec-approve"\nbudget = 60\nchecks = ["ok"]\n',
+)
+PLAN_APPROVE_CONFIG = (
+    "orchestra.toml",
+    BASE_CONFIG[1]
+    + '\n[checks.ok]\nkind = "static"\ncommand = "true"\n\n'
+    + '[levels.plan]\ntrigger = "plan-approve"\nbudget = 60\nchecks = ["ok"]\n',
+)
 LEVELS_REVISION = ("--revision", "rev1")
 LEVELS_RUN_DIR = ".suite/levels/finished"
 LEVELS_REQUEST = (
@@ -543,6 +559,18 @@ LIGHT_COMPONENTS = [
     ),
     orchestra(
         "hook_stop_invalid_input", "shared", 2, "hook-stop", "--claude", err="invalid hook input"
+    ),
+    orchestra(
+        "hook_edit_no_config",
+        "bare",
+        0,
+        "hook-edit",
+        "--opencode",
+        stdin='{"cwd": "{root}", "file": "a.py"}',
+        out=None,
+    ),
+    orchestra(
+        "hook_edit_invalid_input", "shared", 0, "hook-edit", "--claude", out=("hookSpecificOutput",)
     ),
     orchestra(
         "plugins_list_table_success",
@@ -1079,7 +1107,78 @@ CONFLICT = (
     *_commit_in("p1--a", "task side"),
 )
 
+
+def _approve(step: str, artifact: str) -> tuple[str, ...]:
+    return (
+        "workflow",
+        "review",
+        "p1",
+        step,
+        "--artifact",
+        artifact,
+        "--authority",
+        "user-approval",
+        "--basis",
+        "b",
+    )
+
+
+DESIGN_BODY = "".join(
+    f"## {name}\n\nnone\n\n"
+    for name in (
+        "Architecture",
+        "Interfaces",
+        "Decisions",
+        "Invariants",
+        "Assumptions",
+        "Tradeoffs",
+        "Risks",
+    )
+)
+
+DELIVERY = (
+    (
+        "canon",
+        "create",
+        "--type",
+        "score:design",
+        "--subject",
+        "p1",
+        "--payload",
+        '{"phase": "p1", "effort": "alpha", "decisions": []}',
+        "--body",
+        DESIGN_BODY,
+    ),
+    _approve("spec", "{id:score:specification:p1}"),
+    _approve("design", "{id:score:design:p1}"),
+    ("workflow", "start", "alpha", "p1", "deliver", "--snapshot-token", "{token}"),
+)
+
 COMMAND_WRITES_SUCCESS = [
+    orchestra(
+        "wave_start_delivery_checks_success",
+        "fresh",
+        0,
+        "wave",
+        "start",
+        "p1",
+        files=(PLAN_APPROVE_CONFIG,),
+        before=(*COMMIT_CONFIG, *DELIVERY),
+        out="## a (",
+    ),
+    orchestra(
+        "task_redispatch_delivery_checks_success",
+        "wave",
+        0,
+        "task",
+        "redispatch",
+        "a",
+        "--expected-revision",
+        "{revision:score:work-item:a}",
+        files=(PLAN_APPROVE_CONFIG,),
+        before=(*COMMIT_CONFIG, *DELIVERY),
+        out="redispatched a",
+    ),
     orchestra(
         "wave_resolve_success",
         "wave",
@@ -1386,6 +1485,24 @@ COMMAND_WRITES_SUCCESS = [
         "user-approval",
         "--basis",
         "b",
+        out="p1-spec-",
+    ),
+    orchestra(
+        "workflow_review_with_checks_success",
+        "fresh",
+        0,
+        "workflow",
+        "review",
+        "p1",
+        "spec",
+        "--artifact",
+        "{id:score:specification:p1}",
+        "--authority",
+        "user-approval",
+        "--basis",
+        "b",
+        files=(SPEC_APPROVE_CONFIG,),
+        before=COMMIT_CONFIG,
         out="p1-spec-",
     ),
     orchestra(

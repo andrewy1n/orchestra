@@ -88,6 +88,18 @@ def _configure_hook(hook: argparse.ArgumentParser) -> None:
     mode.add_argument("--cursor", action="store_true", help="Plain output (default)")
 
 
+def _configure_hook_edit(hook: argparse.ArgumentParser) -> None:
+    mode = hook.add_mutually_exclusive_group(required=True)
+    for flag, host in (
+        ("--claude", "Claude Code"),
+        ("--cursor", "Cursor"),
+        ("--opencode", "OpenCode"),
+    ):
+        mode.add_argument(
+            flag, dest="host", action="store_const", const=flag, help=f"{host} input and output"
+        )
+
+
 def _install(args: argparse.Namespace) -> int:
     from orchestra.stage.install import main as install_main
 
@@ -106,6 +118,12 @@ def _hook_start(args: argparse.Namespace) -> int:
 
 def _hook_stop(args: argparse.Namespace) -> int:
     return _hook("hook-stop", args)
+
+
+def _hook_edit(args: argparse.Namespace) -> int:
+    from orchestra.stage import hooks
+
+    return hooks.run_edit_hook(args.host)
 
 
 def commands() -> list[Command]:
@@ -127,5 +145,11 @@ def commands() -> list[Command]:
             "Stop hook: block on validation errors new this session",
             configure=_configure_hook,
             handle=_hook_stop,
+        ),
+        Command(
+            "hook-edit",
+            "PostToolUse hook: run the edit checks",
+            configure=_configure_hook_edit,
+            handle=_hook_edit,
         ),
     ]
