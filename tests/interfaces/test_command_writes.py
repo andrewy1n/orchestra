@@ -11,7 +11,7 @@ import pytest
 from interfaces.interfaces_support import build_landing_world, build_world, invoke
 from interfaces.test_cli_exit_codes import GROUPS, Case, format_text, orchestra, prepare
 from orchestra.canon.project import open_store
-from orchestra.cli import _build_parser
+from orchestra.cli import build_parser
 from orchestra.conductor.briefs.command_writes import (
     COMMAND_WRITES,
     READ_ONLY,
@@ -44,7 +44,7 @@ def _written_types(before: Snapshot, after: Snapshot) -> set[str]:
 
 
 def _command_path(argv: tuple[str, ...]) -> str:
-    args, _ = _build_parser().parse_known_args(list(argv))
+    args, _ = build_parser().parse_known_args(list(argv))
     return " ".join(args.command_path)
 
 
@@ -136,7 +136,7 @@ def _leaf_paths(parser: argparse.ArgumentParser, prefix: tuple[str, ...] = ()) -
 
 
 def test_every_command_is_declared_or_read_only() -> None:
-    leaves = set(_leaf_paths(_build_parser()))
+    leaves = set(_leaf_paths(build_parser()))
     declared = set(COMMAND_WRITES)
     groups = [
         declared,
@@ -194,7 +194,7 @@ STATICALLY_READ_ONLY_WITHOUT_A_CASE = frozenset(
 
 
 def test_read_only_commands_without_a_case_are_the_statically_read_only_ones() -> None:
-    leaves = set(_leaf_paths(_build_parser()))
+    leaves = set(_leaf_paths(build_parser()))
     exercised = {
         leaf
         for case in _cases()

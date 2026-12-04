@@ -122,6 +122,11 @@ def _read(name: str, source: Path | None) -> str:
     )
 
 
+def leading_lines_stripped(name: str, source: Path | None) -> int:
+    raw = _read(name, source)
+    return raw[: len(raw) - len(raw.lstrip())].count("\n")
+
+
 def _selected(section: Section, ctx: BriefContext) -> bool:
     if section.stage is not None and ctx.stage is not None and section.stage != ctx.stage:
         return False

@@ -69,8 +69,8 @@ a new user decision:
   when a passing result proves the same requirement. Keep the command and tests.
   Missing red evidence after implementing new behavior does not justify a switch.
 
-Use `orchestra workflow amend-check <acceptance-id> --expected-revision <revision>`
-with `--equivalent-command '<command>'` or `--routine-check <category>`.
+Use `orchestra workflow amend-check <acceptance-id> --expected-revision <revision> --basis '<basis>' --equivalent-command '<command>'`,
+or give `--routine-check <category>` in place of `--equivalent-command`.
 Set `--basis` to the reason and the evidence. The command records an assignment
 amendment. Require a fresh passing check on the final revision.
 At `gated`, ask before changing the acceptance. Ask for any change to required

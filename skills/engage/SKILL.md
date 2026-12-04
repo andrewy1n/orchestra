@@ -76,7 +76,7 @@ canon list --type composer:idea \
      (`deliver`, `repair`, or `evaluate`) and ask the user to confirm
      it. Then create an idea (parent writer) with `effort`, `status`
      `open`, the confirmed `kind`, and optional `source`. Run
-     `orchestra idea --kind <kind>` or write the payload with `kind`.
+     `orchestra idea --kind <kind> "<title>"` or write the payload with `kind`.
    - **Start** — user starts a parked item: treat the ask as naming
      that idea's subject; go to step 4. Promotion to `promoted`
      happens in `init` or `spec`, not here.

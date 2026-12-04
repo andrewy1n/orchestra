@@ -110,7 +110,7 @@ for the focus, use `init` first (`engage` if kind/focus unset).
    fixed in chat); else `spec` or ask to skip. Incidental
    skips the settle check.
 3. Promote the current phase to `in_progress` with its real plan
-   (`canon get --type score:phase`, then `update --transition
+   (`canon get --type score:phase --id <phase-id>`, then `update --transition
    in_progress --body-file`). The body has real `## Problem`,
    `## Approach`, `## Exit criteria`, `## Proof`, and `## Landing`,
    plus size, human stops, and collision notes. `## Proof`: `kind`
