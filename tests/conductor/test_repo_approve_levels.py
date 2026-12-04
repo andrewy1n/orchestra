@@ -8,6 +8,7 @@ from conductor.test_approve_gate import PHASE, STAGES, Stage, _seed
 
 from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.verification.levels.approve_gate import run_approve_gate
+from orchestra.tools import Git
 from orchestra.tuner.catalog import select_checks
 
 REPO = Path(__file__).resolve().parents[2]
@@ -26,6 +27,9 @@ def test_repo_catalog_blocks_on_analyze_at_each_approve_trigger(stage: Stage) ->
 def test_repo_catalog_fails_a_task_plan_without_acceptances(tmp_path: Path) -> None:
     project = _seed(tmp_path, with_acceptance=False)
     shutil.copy(REPO / "orchestra.toml", tmp_path / "orchestra.toml")
+    git = Git(tmp_path)
+    git.text("add", "orchestra.toml")
+    git.text("commit", "-qm", "Adopt the repo catalog")
 
     gate = run_approve_gate(project, project.records(), phase=PHASE, effort="alpha", step="tasks")
 

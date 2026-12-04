@@ -50,14 +50,24 @@ def _committed_config(root: Path) -> ProjectConfig | None:
     return load_project_config_at_revision(root, "HEAD")
 
 
+def _differs_from_head(root: Path, committed: ProjectConfig | None) -> bool:
+    if committed is None:
+        return True
+    return Git(root).run("diff", "--quiet", "HEAD", "--", CONFIG_PATH).returncode != 0
+
+
 def _gate_config(root: Path, trigger: str) -> ProjectConfig | None:
     path = root / CONFIG_PATH
-    if path.exists() or path.is_symlink():
-        return load_project_config(root)
+    present = path.exists() or path.is_symlink()
+    working = load_project_config(root) if present else None
     committed = _committed_config(root)
-    if committed is not None and select_checks(committed, trigger):
+    if not any(c is not None and select_checks(c, trigger) for c in (working, committed)):
+        return None
+    if working is None:
         raise ProjectConfigError(f"{CONFIG_PATH} is missing but HEAD declares {trigger} checks")
-    return None
+    if _differs_from_head(root, committed):
+        raise ProjectConfigError(f"{CONFIG_PATH} differs from HEAD; commit it before the review")
+    return working
 
 
 def _describe(outcome: CheckOutcome) -> str:
@@ -74,7 +84,7 @@ def run_approve_gate(
     root = project.project_root
     try:
         config = _gate_config(root, trigger)
-        if config is None or not select_checks(config, trigger):
+        if config is None:
             return ApproveGate()
         revision = Git(root).head()
         run = run_trigger(

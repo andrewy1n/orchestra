@@ -82,8 +82,15 @@ def _config_text(levels: Mapping[str, tuple[str, Sequence[Check]]]) -> str:
     return text
 
 
-def _write(root: Path, text: str) -> None:
+def _write_uncommitted(root: Path, text: str) -> None:
     (root / "orchestra.toml").write_text(text, encoding="utf-8")
+
+
+def _write(root: Path, text: str) -> None:
+    _write_uncommitted(root, text)
+    git = Git(root)
+    git.text("add", "orchestra.toml")
+    git.text("commit", "-q", "--allow-empty", "-m", "Configure checks")
 
 
 def _configure(root: Path, trigger: str, *checks: Check) -> None:
@@ -417,9 +424,6 @@ def _unreadable(root: Path) -> None:
 
 def _deleted_with_committed_levels(root: Path) -> None:
     _configure(root, "spec-approve", Check("one"))
-    git = Git(root)
-    git.text("add", "orchestra.toml")
-    git.text("commit", "-qm", "Declare approve level")
     (root / "orchestra.toml").unlink()
 
 
@@ -540,3 +544,46 @@ def test_approve_review_reports_a_level_that_runs_longer_than_its_budget(
     assert "warning: level gate ran longer than its 1s budget" in capsys.readouterr().err
     assert _results(project) == {"slow": "pass"}
     assert _reviewed(project, stage.step)
+
+
+def _uncommitted_edit(root: Path) -> None:
+    _configure(root, "spec-approve", Check("one"))
+    _write_uncommitted(root, _config_text({"gate": ("spec-approve", (Check("two"),))}))
+
+
+def _uncommitted_removal(root: Path) -> None:
+    _configure(root, "spec-approve", Check("one"))
+    _write_uncommitted(root, BASE_CONFIG)
+
+
+def _never_committed(root: Path) -> None:
+    git = Git(root)
+    git.text("rm", "-q", "orchestra.toml")
+    git.text("commit", "-qm", "Remove config")
+    _write_uncommitted(root, _config_text({"gate": ("spec-approve", (Check("one"),))}))
+
+
+@pytest.mark.parametrize(
+    "change",
+    (_uncommitted_edit, _uncommitted_removal, _never_committed),
+    ids=("edited", "approve-level-removed", "never-committed"),
+)
+def test_refuse_spec_review_when_the_config_differs_from_head(
+    tmp_path: Path, change: Callable[[Path], None]
+) -> None:
+    project = _seed(tmp_path)
+    change(tmp_path)
+
+    assert "orchestra.toml differs from HEAD" in _refusal(project, "spec")
+    assert _check_runs(project) == {}
+    assert _ran(tmp_path) == []
+
+
+def test_spec_review_ignores_an_uncommitted_config_without_approve_levels(tmp_path: Path) -> None:
+    project = _seed(tmp_path)
+    _write_uncommitted(tmp_path, _config_text({"gate": ("commit", (Check("one", exit_code=1),))}))
+
+    _review(project, "spec")
+
+    assert _reviewed(project, "spec")
+    assert _check_runs(project) == {}

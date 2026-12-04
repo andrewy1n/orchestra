@@ -677,6 +677,11 @@ a missing plugin, a crashed runner, or a timeout never passes.
 Loading fails with an error that names `[checks]` and `[levels]` when
 the retired stage, suite, or land-check sections are present.
 
+A spec, design, or task-plan review runs the levels bound to `spec-approve`,
+`design-approve`, or `plan-approve`. When one of these levels is declared,
+commit `orchestra.toml` first: the review is refused if the file differs from
+`HEAD`. A plugin record check stops waiting at its `timeout`.
+
 `orchestra levels start` returns a `run_id`. Pass `--run-id` to poll,
 collect, or cancel a specific run.
 

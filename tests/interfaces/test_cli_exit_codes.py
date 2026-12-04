@@ -33,6 +33,10 @@ LEVELS_CONFIG = (
     + '[checks.review]\nkind = "review"\nplugin = "review"\ngate = "advise"\n\n'
     + '[levels.phase]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["ok", "review"]\n',
 )
+COMMIT_CONFIG = (
+    ("git", "-C", "{root}", "add", "orchestra.toml"),
+    ("git", "-C", "{root}", "commit", "-qm", "config"),
+)
 SPEC_APPROVE_CONFIG = (
     "orchestra.toml",
     BASE_CONFIG[1]
@@ -1159,7 +1163,7 @@ COMMAND_WRITES_SUCCESS = [
         "start",
         "p1",
         files=(PLAN_APPROVE_CONFIG,),
-        before=DELIVERY,
+        before=(*COMMIT_CONFIG, *DELIVERY),
         out="## a (",
     ),
     orchestra(
@@ -1172,7 +1176,7 @@ COMMAND_WRITES_SUCCESS = [
         "--expected-revision",
         "{revision:score:work-item:a}",
         files=(PLAN_APPROVE_CONFIG,),
-        before=DELIVERY,
+        before=(*COMMIT_CONFIG, *DELIVERY),
         out="redispatched a",
     ),
     orchestra(
@@ -1498,6 +1502,7 @@ COMMAND_WRITES_SUCCESS = [
         "--basis",
         "b",
         files=(SPEC_APPROVE_CONFIG,),
+        before=COMMIT_CONFIG,
         out="p1-spec-",
     ),
     orchestra(
