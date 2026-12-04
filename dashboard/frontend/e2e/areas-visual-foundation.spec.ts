@@ -201,3 +201,58 @@ test.describe("connected Areas explorer", () => {
 		).toBeVisible();
 	});
 });
+
+test("@r8 direct area, effort, and phase bookmarks open their original destinations", async ({
+	page,
+}) => {
+	const destinations = [
+		["/#/area/e2e-area", "E2E area"],
+		["/#/effort/e2e-alpha", "e2e-alpha"],
+		["/#/phase/e2e-alpha/e2e-phase", "E2E phase"],
+	];
+	for (const [route, title] of destinations) {
+		await page.goto(route);
+		await expect(page.locator("main h1")).toHaveText(title);
+	}
+});
+
+for (const width of [390, 1280]) {
+	for (const theme of ["light", "dark"]) {
+		test(`@r11 keyboard traversal at ${width}px in ${theme}`, async ({
+			page,
+		}, info) => {
+			await page.setViewportSize({ width, height: 850 });
+			await page.addInitScript(
+				(appearance) => window.localStorage.setItem("theme", appearance),
+				theme,
+			);
+			await page.goto("/#/areas");
+			const area = page.getByRole("link", { name: "E2E area", exact: true });
+			await area.focus();
+			await expect(area).toBeFocused();
+			await page.keyboard.press("Enter");
+			await expect(page).toHaveURL(/#\/area\/e2e-area$/);
+			const effort = page.getByRole("button", { name: /e2e-alpha/ });
+			await effort.focus();
+			await page.keyboard.press("Space");
+			const phase = page.getByRole("button", {
+				name: "E2E phase",
+				exact: true,
+			});
+			await phase.focus();
+			await page.keyboard.press("Enter");
+			await expect(
+				page.getByRole("region", { name: "Phase summary" }),
+			).toBeVisible();
+			await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBeLessThanOrEqual(width);
+			await page.screenshot({ path: info.outputPath("areas.png") });
+			const detail = page.getByRole("link", { name: "Open phase" });
+			await detail.focus();
+			await page.keyboard.press("Enter");
+			await expect(page).toHaveURL(/#\/phase\/e2e-alpha\/e2e-phase$/);
+		});
+	}
+}
