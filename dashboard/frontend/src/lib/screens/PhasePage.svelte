@@ -67,11 +67,13 @@
     <PhaseProgress progress={phase.payload.progress} />
     {#if phase.phaseChrome}
       <div class="flex flex-col gap-2 rounded-md border bg-muted p-3" data-phase-chrome>
-        <div class="flex flex-wrap gap-x-2 gap-y-1" data-detail-chips data-phase-chips>
-          {#each phase.phaseChrome.chips as chip (chip.label)}
-            <Badge class="h-6" variant={chipVariant(chip.tone)}>{chip.label}</Badge>
-          {/each}
-        </div>
+        {#if phase.phaseChrome.chips.length}
+          <div class="flex flex-wrap gap-x-2 gap-y-1" data-detail-chips data-phase-chips>
+            {#each phase.phaseChrome.chips as chip (chip.label)}
+              <Badge class="h-6" variant={chipVariant(chip.tone)}>{chip.label}</Badge>
+            {/each}
+          </div>
+        {/if}
         <p class="text-sm" data-phase-next title={phase.phaseChrome.nextAction}>
           <span class="mr-1.5 font-semibold">Next</span>
           {phase.phaseChrome.nextAction}

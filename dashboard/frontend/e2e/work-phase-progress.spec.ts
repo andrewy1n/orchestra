@@ -67,6 +67,7 @@ const waiting: HubItem = {
 	area: "",
 	area_title: "",
 	running: false,
+	reason: "Updated a minute ago",
 	progress: {
 		...progress,
 		current: "verify",
@@ -380,4 +381,17 @@ test("@r10 phase navigation retains tasks, requirements, and evidence", async ({
 	await page.getByRole("button", { name: "Back", exact: true }).click();
 	await page.getByRole("tab", { name: "tasks", exact: true }).click();
 	await expect(page.locator("[data-task-board]")).toBeVisible();
+});
+
+test("@review-r9 Phase Detail shows a single task count and keeps its next action", async ({
+	page,
+}) => {
+	await page.goto("/#/phase/e2e-alpha/e2e-phase");
+	const detail = page.locator("[data-phase-page]");
+	await expect(
+		detail.locator("[data-phase-progress] [data-tasks]"),
+	).toContainText("0 done");
+	await expect(detail.getByText("0/3 tasks", { exact: true })).toHaveCount(0);
+	await expect(detail.locator("[data-phase-next]")).toBeVisible();
+	await expect(detail.locator("[data-phase-req='R1']")).toBeVisible();
 });

@@ -50,13 +50,18 @@ export function buildPhaseChrome(payload: unknown): PhaseChromeModel {
 	const total = tasks.length;
 
 	const chips: PhaseChromeChip[] = [];
-	if (state) {
-		chips.push({
-			label: state.replace(/_/g, " "),
-			tone: state === "done" ? "ok" : state === "in_progress" ? "accent" : "",
-		});
+	const summary = obj(root.progress);
+	const hasSharedProgress =
+		typeof summary.weight === "string" && summary.available !== false;
+	if (!hasSharedProgress) {
+		if (state) {
+			chips.push({
+				label: state.replace(/_/g, " "),
+				tone: state === "done" ? "ok" : state === "in_progress" ? "accent" : "",
+			});
+		}
+		chips.push({ label: `${done}/${total} tasks` });
 	}
-	chips.push({ label: `${done}/${total} tasks` });
 	if (detail.awaiting_signoff) {
 		chips.push({ label: "awaiting sign-off", tone: "warn" });
 	}
