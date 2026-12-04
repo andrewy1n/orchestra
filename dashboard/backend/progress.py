@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from orchestra.conductor.phases.progress.attention import AttentionItem
 from orchestra.conductor.phases.progress.phase_progress import (
     STAGES,
     unavailable_progress,
@@ -57,6 +58,7 @@ class BlockerSummary:
     shown: tuple[str, ...]
     more: int
     text: str
+    items: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,7 @@ class Progress:
     requirements: RequirementProgress
     repairs: RepairProgress | None
     blockers: BlockerSummary
+    available: bool = True
 
 
 def _plural(count: int, noun: str) -> str:
@@ -79,15 +82,15 @@ def _blocker_summary(blockers: list[str]) -> BlockerSummary:
     shown = tuple(blockers[:BLOCKER_LIMIT])
     more = len(blockers) - len(shown)
     if not blockers:
-        return BlockerSummary((), 0, "Nothing blocks close")
+        return BlockerSummary((), 0, "Nothing blocks close", ())
     text = "; ".join(shown) + (f" +{more} more" if more else "")
-    return BlockerSummary(shown, more, text)
+    return BlockerSummary(shown, more, text, tuple(blockers))
 
 
 def build_progress(
     phase: PhaseRow,
     tasks: Sequence[TaskRow],
-    needs: Sequence[NeedsYouItem],
+    needs: Sequence[NeedsYouItem | AttentionItem],
 ) -> Progress:
     members = [t for t in tasks if t.phase == phase.subject and t.status != "withdrawn"]
     running = sum(1 for t in members if t.status == "running")
@@ -125,7 +128,9 @@ def build_progress(
 
     weight = evidence.weight if evidence else "full"
     surface = phase.progress or unavailable_progress("progress unavailable")
-    blockers = [n.text for n in needs if n.phase == phase.subject and n.status == "open"]
+    blockers = list(
+        dict.fromkeys(n.text for n in needs if n.phase == phase.subject and n.status == "open")
+    )
     if surface.blocked_by:
         blockers.append(surface.reason)
     open_tasks = sum(1 for t in members if t.status != "done")
@@ -150,4 +155,5 @@ def build_progress(
         requirements=requirements,
         repairs=repairs,
         blockers=_blocker_summary(blockers),
+        available=any(stage.status != "unknown" for stage in surface.stages),
     )

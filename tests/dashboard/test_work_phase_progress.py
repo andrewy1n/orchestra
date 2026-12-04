@@ -1,0 +1,56 @@
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from dashboard.backend.server.app import create_app
+from orchestra.canon.project import open_store
+
+
+def test_r9_hub_and_phase_return_the_same_progress(store: Path) -> None:
+    project = open_store(store)
+    project.create(
+        record_type="composer:area",
+        subject="billing",
+        payload={"title": "Billing"},
+        body="## Scope\n\nBilling work.",
+    )
+    project.create(
+        record_type="score:effort",
+        subject="invoices",
+        payload={"goal": "Ship invoices.", "kind": "repair"},
+    )
+    project.create(
+        record_type="composer:placement",
+        subject="invoices",
+        payload={"area": "billing"},
+    )
+    phase = project.create(
+        record_type="score:phase",
+        subject="issue-invoices",
+        payload={"effort": "invoices", "title": "Issue invoices", "ordinal": 1},
+        body="## Problem\n\nIssue invoices.\n\n## Approach\n\nFix issuance.\n\n## Exit criteria\n\nInvoices issue.",
+    )
+    project.update(phase["id"], transition="in_progress")
+    project.create(
+        record_type="score:work-item",
+        subject="fix-issue",
+        payload={
+            "effort": "invoices",
+            "phase": "issue-invoices",
+            "kind": "repair",
+            "title": "Fix issuance",
+            "assignee": "",
+        },
+        body="## Description\n\nCorrect issuance.",
+    )
+    with TestClient(create_app(project)) as client:
+        hub = client.get("/api/hub")
+        detail = client.get("/api/phase", params={"effort": "invoices", "phase": "issue-invoices"})
+    assert hub.status_code == 200, hub.text
+    assert detail.status_code == 200, detail.text
+    [card] = hub.json()["active_phases"]
+    assert "progress" in detail.json()
+    assert detail.json()["progress"] == card["progress"]
+    assert card["progress"]["tasks"]["total"] == 1
+    assert card["area"] == "billing"
+    assert card["effort_kind"] == "repair"

@@ -90,7 +90,11 @@ def _effort(
     needs: int = 0,
     ideas: int = 0,
 ) -> EffortView:
-    tasks = [_task(p.subject, n, s) for p in phases for n, s in (("a", "done"), ("b", "planned"))]
+    tasks = [
+        _task(phase.subject, name, status)
+        for phase in phases
+        for name, status in (("a", "done"), ("b", "running" if phase.in_progress else "planned"))
+    ]
     return EffortView(
         effort=name,
         goal="",
