@@ -124,6 +124,8 @@ test("@r8 open ideas appear in Ideas and are absent from Work", async ({
 		idea_kind: "deliver",
 		labels: [],
 		area: "dashboard",
+		area_title: "Dashboard",
+		effort_kind: "",
 		step: "",
 	};
 	await page.route("**/api/hub", async (route) => {
