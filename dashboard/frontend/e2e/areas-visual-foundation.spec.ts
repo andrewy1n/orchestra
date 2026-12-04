@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { SnapshotResponse } from "../src/api-types.js";
 
 test("@r6 uses the Ivory and Brass surface and accent in both appearances", async ({
 	page,
@@ -76,4 +77,127 @@ test("@r10 uses labeled icons for all three idea kinds", async ({ page }) => {
 		await expect(badge).toBeVisible();
 		await expect(badge.locator(`svg.lucide-${icon}`)).toBeVisible();
 	}
+});
+
+test.describe("connected Areas explorer", () => {
+	test.beforeEach(async ({ page }) => {
+		const idea = {
+			area: "e2e-area",
+			phase: "",
+			kind: "deliver",
+			labels: [],
+			state: "",
+			dismissed_reason: "",
+			replaced_by: "",
+			effort: "e2e-alpha",
+		};
+		await page.route("**/api/areas", (route) =>
+			route.fulfill({
+				json: [
+					{
+						subject: "e2e-area",
+						title: "E2E area",
+						scope: "Areas load independently.",
+						open_count: 1,
+						ideas: [
+							{
+								...idea,
+								subject: "first-idea",
+								text: "Original delivery idea",
+								status: "promoted",
+							},
+							{
+								...idea,
+								subject: "unstarted-idea",
+								text: "Unstarted idea",
+								status: "open",
+							},
+						],
+					},
+					{
+						subject: "empty",
+						title: "Empty area",
+						scope: "",
+						open_count: 0,
+						ideas: [],
+					},
+				],
+			}),
+		);
+		await page.route("**/api/snapshot", async (route) => {
+			const upstream = await route.fetch();
+			const snapshot: SnapshotResponse = await upstream.json();
+			const alpha = snapshot.efforts.find(
+				(effort) => effort.effort === "e2e-alpha",
+			);
+			if (!alpha) throw new Error("E2E snapshot is missing e2e-alpha");
+			snapshot.efforts.push(
+				{ ...alpha, effort: "other-effort", phases: [] },
+				{ ...alpha, effort: "unassigned-effort", area: "", phases: [] },
+			);
+			await route.fulfill({ response: upstream, json: snapshot });
+		});
+		await page.goto("/#/areas");
+	});
+
+	test("@r1 choosing populated and empty areas reveals matching effort states", async ({
+		page,
+	}) => {
+		await page.getByRole("link", { name: "Empty area", exact: true }).click();
+		await expect(page.getByText("No efforts in this area.")).toBeVisible();
+		await page.getByRole("link", { name: "E2E area", exact: true }).click();
+		await expect(
+			page.getByRole("button", { name: "e2e-alpha", exact: false }),
+		).toBeVisible();
+	});
+
+	test("@r2 switching efforts clears the previous effort's phases", async ({
+		page,
+	}) => {
+		await page.getByRole("button", { name: "e2e-alpha", exact: false }).click();
+		await expect(
+			page.getByRole("button", { name: "E2E chain phase", exact: false }),
+		).toBeVisible();
+		await page
+			.getByRole("button", { name: "other-effort", exact: false })
+			.click();
+		await expect(page.getByText("No phases in this effort.")).toBeVisible();
+		await expect(
+			page.getByRole("button", { name: "E2E chain phase", exact: false }),
+		).toHaveCount(0);
+	});
+
+	test("@r3 switching phases updates the preview", async ({ page }) => {
+		await page.getByRole("button", { name: "e2e-alpha", exact: false }).click();
+		const preview = page.getByRole("region", { name: "Phase summary" });
+		for (const title of ["E2E chain phase", "E2E wide phase"]) {
+			await page.getByRole("button", { name: title, exact: false }).click();
+			await expect(preview.getByRole("heading", { name: title })).toBeVisible();
+		}
+	});
+
+	test("@r4 shows only the promoted idea on its owning effort row", async ({
+		page,
+	}) => {
+		const row = page.locator('[data-explorer-effort="e2e-alpha"]');
+		await expect(row).toContainText("Original delivery idea");
+		await expect(row).not.toContainText("Unstarted idea");
+	});
+
+	test("@r5 exposes efforts that have no area", async ({ page }) => {
+		await page.getByRole("button", { name: "Unassigned", exact: true }).click();
+		await expect(
+			page.getByRole("button", { name: "unassigned-effort", exact: false }),
+		).toBeVisible();
+	});
+
+	test("@r12 opens the exact phase shown in the summary", async ({ page }) => {
+		await page.getByRole("button", { name: "e2e-alpha", exact: false }).click();
+		await page.getByRole("button", { name: "E2E phase", exact: false }).click();
+		await page.getByRole("link", { name: "Open phase", exact: false }).click();
+		await expect(page).toHaveURL(/#\/phase\/e2e-alpha\/e2e-phase$/);
+		await expect(
+			page.getByRole("heading", { name: "E2E phase", exact: true }),
+		).toBeVisible();
+	});
 });

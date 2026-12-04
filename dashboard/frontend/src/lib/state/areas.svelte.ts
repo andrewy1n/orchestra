@@ -28,7 +28,8 @@ export function bindAreas(): void {
 
 	$effect(() => {
 		if (route === "home") return;
-		if (route !== "areas" && !polling.snapshot?.token) return;
+		if (route !== "areas" && route !== "area" && !polling.snapshot?.token)
+			return;
 		polling.generation;
 		let cancelled = false;
 		void getJson<AreasResponse>("areas")

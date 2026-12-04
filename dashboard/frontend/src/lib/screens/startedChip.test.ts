@@ -112,20 +112,21 @@ async function mountAt(hash: string, areas: AreasResponse = [billing]) {
 }
 
 describe("started as efforts and area chip", () => {
-	it("R12 the area page lists promoted ideas under Started as efforts", async () => {
+	it("shows the origin next to its matching effort", async () => {
 		await mountAt(areaHref("billing"));
-		const section = document.querySelector("[data-area-started]");
-		expect(section).not.toBeNull();
-		expect(section?.textContent).toContain("Started as efforts");
-		expect(section?.textContent).toContain("Moved idea");
-		expect(section?.textContent).toContain("Other moved idea");
-		expect(section?.textContent).not.toContain("Open idea");
-		const screen = document.querySelector("[data-area-screen]") as HTMLElement;
+		const row = document.querySelector('[data-explorer-effort="invoices"]');
+		expect(row?.querySelector("[data-effort-origin]")?.textContent).toContain(
+			"Moved idea",
+		);
+		expect(row?.querySelector("[data-effort-row]")?.getAttribute("href")).toBe(
+			effortHref("invoices"),
+		);
 		expect(
-			screen.querySelector("[data-area-open]")?.textContent ?? "",
+			document.querySelector("[data-area-open]")?.textContent,
 		).not.toContain("Moved idea");
-		expect(screen.querySelector("[data-effort-row] [data-idea]")).toBeNull();
-		expect(screen.querySelectorAll("[data-effort-row]")).toHaveLength(1);
+		expect(document.querySelector("main")?.textContent).not.toContain(
+			"Other moved idea",
+		);
 		unmount(mounted!);
 		mounted = undefined;
 		document.body.innerHTML = "";
@@ -133,22 +134,7 @@ describe("started as efforts and area chip", () => {
 			{ ...billing, ideas: [idea("open-idea", "Open idea", "open", "")] },
 		]);
 		expect(document.querySelector("[data-area-screen]")).not.toBeNull();
-		expect(document.querySelector("[data-area-started]")).toBeNull();
-	});
-
-	it("R13 each started line links to its effort", async () => {
-		await mountAt(areaHref("billing"));
-		const lines = [
-			...document.querySelectorAll("a[data-started-effort]"),
-		] as HTMLAnchorElement[];
-		expect(
-			lines.map((line) => line.getAttribute("data-started-effort")),
-		).toEqual(["invoices", "refunds"]);
-		expect(lines.map((line) => line.getAttribute("href"))).toEqual([
-			effortHref("invoices"),
-			effortHref("refunds"),
-		]);
-		expect(lines[0]?.textContent).toContain("Moved idea");
+		expect(document.querySelector("[data-effort-origin]")).toBeNull();
 	});
 
 	it("R19 the effort page shows an area chip linking to the area", async () => {
