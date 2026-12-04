@@ -1500,6 +1500,17 @@
             "title": "Area",
             "type": "string"
           },
+          "backlog_available": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backlog Available"
+          },
           "effort": {
             "title": "Effort",
             "type": "string"

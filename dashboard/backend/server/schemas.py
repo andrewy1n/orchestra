@@ -164,6 +164,7 @@ class OpenIdea(Model):
     labels: list[str]
     area: str
     effort: str
+    backlog_available: bool | None = None
 
 
 class IdeasResponse(Model):

@@ -782,6 +782,8 @@ export interface components {
         OpenIdea: {
             /** Area */
             area: string;
+            /** Backlog Available */
+            backlog_available?: boolean | null;
             /** Effort */
             effort: string;
             /** Id */

@@ -15,6 +15,7 @@ const index: IdeasResponse = {
 			labels: [],
 			area: "dashboard",
 			effort: "e2e-alpha",
+			backlog_available: true,
 		},
 		{
 			subject: "measure",
@@ -199,3 +200,34 @@ for (const width of [390, 1280]) {
 		});
 	}
 }
+
+test("keeps an open idea from a closed effort readable without a broken action", async ({
+	page,
+}) => {
+	await stubIdeas(page, {
+		...index,
+		ideas: [
+			{
+				id: "rec-closed",
+				subject: "closed",
+				text: "Idea from a closed effort",
+				kind: "deliver",
+				labels: [],
+				area: "billing",
+				effort: "closed",
+				backlog_available: false,
+			},
+		],
+	});
+	await page.goto("/#/ideas");
+	await expect(
+		page.getByText("Idea from a closed effort", { exact: true }),
+	).toBeVisible();
+	await expect(
+		page.getByRole("link", { name: "Idea from a closed effort" }),
+	).toHaveCount(0);
+	await expect(page.getByRole("link", { name: "Billing" })).toHaveAttribute(
+		"href",
+		"#/area/billing",
+	);
+});
