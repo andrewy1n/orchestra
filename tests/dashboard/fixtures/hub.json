@@ -3,13 +3,21 @@
     "active_phases": [
       {
         "area": "",
+        "area_title": "",
         "effort": "alpha",
+        "effort_kind": "deliver",
         "href": "#/phase/alpha/p-work",
         "idea_kind": "",
         "kind": "phase",
         "labels": [],
         "progress": {
+          "available": true,
           "blockers": {
+            "items": [
+              "human gate: alpha, human-finding",
+              "3 tasks not done",
+              "1 requirement not proven"
+            ],
             "more": 1,
             "shown": [
               "human gate: alpha, human-finding",
@@ -78,13 +86,20 @@
       },
       {
         "area": "",
+        "area_title": "",
         "effort": "alpha",
+        "effort_kind": "deliver",
         "href": "#/phase/alpha/route-phase",
         "idea_kind": "",
         "kind": "phase",
         "labels": [],
         "progress": {
+          "available": true,
           "blockers": {
+            "items": [
+              "human gate: alpha, human-finding",
+              "1 requirement not proven"
+            ],
             "more": 0,
             "shown": [
               "human gate: alpha, human-finding",
@@ -153,7 +168,9 @@
     "open_ideas": [
       {
         "area": "",
+        "area_title": "",
         "effort": "alpha",
+        "effort_kind": "",
         "href": "#/backlog/alpha/<composer:idea:park-too>",
         "idea_kind": "deliver",
         "kind": "idea",
@@ -168,7 +185,9 @@
       },
       {
         "area": "",
+        "area_title": "",
         "effort": "alpha",
+        "effort_kind": "",
         "href": "#/backlog/alpha/<composer:idea:park-me>",
         "idea_kind": "deliver",
         "kind": "idea",
@@ -185,7 +204,9 @@
     "work_next": [
       {
         "area": "",
+        "area_title": "",
         "effort": "alpha",
+        "effort_kind": "",
         "href": "#/backlog/alpha/<composer:idea:park-too>",
         "idea_kind": "deliver",
         "kind": "idea",
@@ -200,7 +221,9 @@
       },
       {
         "area": "",
+        "area_title": "",
         "effort": "alpha",
+        "effort_kind": "",
         "href": "#/backlog/alpha/<composer:idea:park-me>",
         "idea_kind": "deliver",
         "kind": "idea",

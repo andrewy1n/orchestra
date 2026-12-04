@@ -15,6 +15,7 @@
   import PhaseProgress from "./PhaseProgress.svelte";
 
   let { theme }: { theme: Theme } = $props();
+  const lifecycleTone = $derived(phase.state === "done" ? "ok" : phase.state === "in progress" ? "accent" : "");
 
   function reqTone(status: string): string {
     if (status === "pass" || status === "verified") {
@@ -62,7 +63,7 @@
   {:else if phase.payload && phase.view}
     <header class="phase-head">
       <h1 class="phase-title" data-phase-title>{phase.view.who}</h1>
-      <span class="phase-state" data-phase-state>{phase.state}</span>
+      <Badge class="h-6 capitalize" variant={chipVariant(lifecycleTone)} data-phase-state>{phase.state}</Badge>
     </header>
     <PhaseProgress progress={phase.payload.progress} />
     {#if phase.phaseChrome}
