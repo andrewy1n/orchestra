@@ -3,6 +3,7 @@
   import type { AreaView } from "../../api-types";
   import { effortHref } from "../../detail";
   import { scanNeeds } from "../../detailView";
+  import { ideasHref } from "../../ideas";
   import type { EffortView } from "../../types";
   import IdeaMeta from "./IdeaMeta.svelte";
 
@@ -59,7 +60,10 @@
 
   </section>
   <section aria-label="Area ideas">
-    <h2 class="ptitle">Ideas <span class="count">{open.length}</span></h2>
+    <header class="area-ideas-head">
+      <h2 class="ptitle">Ideas <span class="count">{open.length}</span></h2>
+      <a class="explorer-link" href={ideasHref(area.subject)}>Browse all</a>
+    </header>
     {#if kinds.length > 0 || labels.length > 0}
       <div class="idea-filters" data-idea-filters>
         <select aria-label="Filter by kind" data-filter-kind bind:value={kindFilter}>

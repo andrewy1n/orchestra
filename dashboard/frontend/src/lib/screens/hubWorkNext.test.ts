@@ -132,7 +132,9 @@ describe("hub work next", () => {
 	it("R8 every ranked row shows a non-empty reason line", async () => {
 		await mountHub();
 		const found = rows();
-		expect(found).toHaveLength(workNext.length);
+		expect(found).toHaveLength(
+			workNext.filter((item) => item.kind !== "idea").length,
+		);
 		found.forEach((row, i) => {
 			const reason = row.querySelector("[data-reason]")?.textContent?.trim();
 			expect(reason).toBe(workNext[i]?.reason);
@@ -152,7 +154,9 @@ describe("hub work next", () => {
 	it("R9 each row link href equals the item href", async () => {
 		await mountHub();
 		const hrefs = rows().map((row) => row.getAttribute("href"));
-		expect(hrefs).toEqual(workNext.map((item) => item.href));
+		expect(hrefs).toEqual(
+			workNext.filter((item) => item.kind !== "idea").map((item) => item.href),
+		);
 	});
 
 	it("R9 every row href resolves to a phase, needs or backlog route", async () => {
@@ -164,40 +168,10 @@ describe("hub work next", () => {
 		}
 	});
 
-	it("an idea row is tagged with the idea kind, not just Idea", async () => {
+	it("does not show an open idea in Work next", async () => {
 		await mountHub();
-		const idea = rows()[2];
-		const tag = idea?.querySelector(".hub-tag")?.textContent?.trim();
-		expect(tag).toBe("Deliver");
-		expect(rows()[0]?.querySelector(".hub-tag")?.textContent?.trim()).toBe(
-			"Running",
-		);
-	});
-
-	it("an idea row shows its labels and area", async () => {
-		await mountHub();
-		const idea = rows()[2];
-		const labels = [...(idea?.querySelectorAll("[data-idea-label]") ?? [])].map(
-			(node) => node.textContent?.trim(),
-		);
-		expect(labels).toEqual(["refactor", "performance"]);
-		expect(idea?.querySelector("[data-idea-area]")?.textContent?.trim()).toBe(
-			"ui",
-		);
-	});
-
-	it("an idea without a kind is still tagged Idea", async () => {
-		const idea = hubResponse.work_next[2];
-		if (!idea) throw new Error("fixture idea missing");
-		const kind = idea.idea_kind;
-		idea.idea_kind = "";
-		try {
-			await mountHub();
-			expect(rows()[2]?.querySelector(".hub-tag")?.textContent?.trim()).toBe(
-				"Idea",
-			);
-		} finally {
-			idea.idea_kind = kind;
-		}
+		expect(
+			rows().some((row) => row.getAttribute("href")?.startsWith("#/backlog")),
+		).toBe(false);
 	});
 });

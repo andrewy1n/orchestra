@@ -256,15 +256,7 @@ describe("hub layout", () => {
 		const row = one("[data-hub-row]");
 		expect(row.contains(one("[data-work-next]"))).toBe(true);
 		expect(row.contains(one('[data-panel="needs-you"]'))).toBe(true);
-		expect(row.contains(one('[data-panel="open-ideas"]'))).toBe(false);
-	});
-
-	it("R14 Open ideas comes after both Work next and Needs you", async () => {
-		await mountHub(full());
-		const ideas = one('[data-panel="open-ideas"]');
-		expect(precedes(one("[data-work-next]"), ideas)).toBe(true);
-		expect(precedes(one('[data-panel="needs-you"]'), ideas)).toBe(true);
-		expect(precedes(one("[data-hub-row]"), ideas)).toBe(true);
+		expect(document.querySelector('[data-panel="open-ideas"]')).toBeNull();
 	});
 
 	it("R14 Needs you rows are unchanged", async () => {
@@ -276,20 +268,6 @@ describe("hub layout", () => {
 		found.forEach((row, i) => {
 			expect(row.textContent).toContain((needsYou[i] as HubItem).title);
 		});
-	});
-
-	it("R14 Open ideas rows are unchanged and grouped by effort", async () => {
-		await mountHub(full());
-		const panel = one('[data-panel="open-ideas"]');
-		expect(links(panel)).toHaveLength(openIdeas.length);
-		const text = panel.textContent ?? "";
-		for (const idea of openIdeas) expect(text).toContain(idea.title);
-		const order = (title: string) => text.indexOf(title);
-		expect(order("Export to CSV")).toBeLessThan(order("Retry budget"));
-		expect(order("Dark mode toggle")).toBeLessThan(order("Retry budget"));
-		const labels = text.match(/dashboard|workflow/g) ?? [];
-		expect(labels.filter((label) => label === "dashboard")).toHaveLength(1);
-		expect(labels.filter((label) => label === "workflow")).toHaveLength(1);
 	});
 
 	it("R15 with no active phase there is no active phases section and no card", async () => {
@@ -306,6 +284,6 @@ describe("hub layout", () => {
 		const row = one("[data-hub-row]");
 		expect(row.contains(one("[data-work-next]"))).toBe(true);
 		expect(row.contains(one('[data-panel="needs-you"]'))).toBe(true);
-		expect(one('[data-panel="open-ideas"]')).not.toBeNull();
+		expect(document.querySelector('[data-panel="open-ideas"]')).toBeNull();
 	});
 });
