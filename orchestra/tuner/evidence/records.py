@@ -8,7 +8,9 @@ from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.fields import (
     optional_blank_text,
     optional_bool,
+    optional_text,
     optional_text_list,
+    record_optional_number,
     required_text,
 )
 from orchestra.canon.types import JsonObject, Record
@@ -26,6 +28,18 @@ class CheckRun:
     recorded_at: str
     write_order: int
     record: Record
+
+
+@dataclass(frozen=True)
+class LevelRun:
+    check: str
+    subject: str
+    trigger: str | None
+    result: CheckResult
+    revision: str
+    duration_s: float | None
+    flaky: bool
+    reused: bool
 
 
 @dataclass(frozen=True)
@@ -81,6 +95,24 @@ def read_check_run(record: Record, write_order: int) -> CheckRun:
         recorded_at=record["recorded_at"],
         write_order=write_order,
         record=record,
+    )
+
+
+def read_level_run(record: Record, write_order: int) -> LevelRun | None:
+    payload = record_payload(record)
+    check = optional_text(record, payload, "check")
+    if check is None:
+        return None
+    base = read_check_run(record, write_order)
+    return LevelRun(
+        check=check,
+        subject=record["subject"],
+        trigger=optional_text(record, payload, "trigger"),
+        result=base.result,
+        revision=base.revision,
+        duration_s=record_optional_number(record, "duration_s"),
+        flaky=optional_bool(record, payload, "flaky") is True,
+        reused=optional_text(record, payload, "reused_from") is not None,
     )
 
 

@@ -180,6 +180,7 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
         "--trigger",
     ),
     "levels parity": ("--cwd",),
+    "levels stats": ("--cwd", "--store"),
     "land": ("--base", "--cwd", "--phase", "--poll-interval", "--remote", "--store", "--timeout"),
     "merge-evidence": ("--cwd", "--phase", "--store"),
     "close": ("--all", "--cwd", "--phase", "--store"),
