@@ -1,4 +1,4 @@
-import type { AreaIdea, AreaView } from "../../api-types";
+import type { AreaView } from "../../api-types";
 import { areaHref, effortHref, phaseHref } from "../../detail";
 import { areaSubject, type Route } from "../../router";
 import type { EffortView, Snapshot } from "../../types";
@@ -43,12 +43,6 @@ const EFFORT_ROUTES: ReadonlySet<string> = new Set([
 	"milestone",
 	"journal",
 ]);
-
-export function startedIdeas(area: AreaView): AreaIdea[] {
-	return area.ideas.filter(
-		(idea) => idea.status === "promoted" && idea.effort !== "",
-	);
-}
 
 export function groupByArea(
 	efforts: EffortView[],
@@ -198,7 +192,8 @@ export function breadcrumbParts(
 		parts.map((part, index) =>
 			index === parts.length - 1 ? { label: part.label } : part,
 		);
-	if (route.name === "home" || route.name === "areas") return [];
+	if (route.name === "home" || route.name === "areas" || route.name === "ideas")
+		return [];
 	if (route.name === "area") {
 		const subject = areaSubject(route);
 		const title = areas.find((area) => area.subject === subject)?.title;

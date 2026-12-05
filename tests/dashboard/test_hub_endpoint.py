@@ -17,7 +17,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from dashboard.backend.server.app import create_app
 from orchestra.canon.project import open_store
 
-HUB_KEYS = {"work_next", "needs_you", "active_phases", "open_ideas", "generated_at"}
+HUB_KEYS = {"work_next", "needs_you", "active_phases", "generated_at"}
 
 
 def _create(cli, record_type: str, subject: str, payload: dict, body: str | None = None) -> dict:
@@ -67,11 +67,10 @@ def test_r11_get_hub_returns_the_typed_shape(store, cli):
     assert isinstance(body["generated_at"], str)
 
 
-def test_r11_get_hub_lists_an_open_idea_with_a_title(store, cli):
+def test_get_hub_excludes_open_ideas(store, cli):
     _open_idea(cli)
     body = _client(store).get("/api/hub").json()
-    assert body["open_ideas"], body
-    assert all(isinstance(item, dict) and "title" in item for item in body["open_ideas"])
+    assert body["work_next"] == body["needs_you"] == []
 
 
 def test_r11_post_to_hub_is_rejected_with_405(store):

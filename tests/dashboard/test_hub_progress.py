@@ -90,7 +90,11 @@ def _effort(
     needs: int = 0,
     ideas: int = 0,
 ) -> EffortView:
-    tasks = [_task(p.subject, n, s) for p in phases for n, s in (("a", "done"), ("b", "planned"))]
+    tasks = [
+        _task(phase.subject, name, status)
+        for phase in phases
+        for name, status in (("a", "done"), ("b", "running" if phase.in_progress else "planned"))
+    ]
     return EffortView(
         effort=name,
         goal="",
@@ -177,10 +181,10 @@ def test_r2_each_card_carries_a_progress_object() -> None:
     assert by_subject["b1"].current == "execute"
 
 
-def test_r2_needs_and_ideas_carry_no_progress() -> None:
+def test_r2_needs_carry_no_progress() -> None:
     hub = _hub(_snapshot(_effort("alpha", [_phase("a1")], needs=1, ideas=1)))
-    assert hub.needs_you and hub.open_ideas
-    assert all(item.progress is None for item in [*hub.needs_you, *hub.open_ideas])
+    assert hub.needs_you
+    assert all(item.progress is None for item in hub.needs_you)
 
 
 def test_r2_no_card_for_finished_dormant_or_not_in_progress() -> None:
@@ -232,7 +236,7 @@ def test_r13_work_next_excludes_every_phase_with_a_card() -> None:
 
 def test_r13_work_next_still_fills_its_limit_after_filtering() -> None:
     phases = [_phase(f"p{i}", age=timedelta(minutes=i + 1)) for i in range(4)]
-    snap = _snapshot(_effort("alpha", phases, needs=4, ideas=4))
+    snap = _snapshot(_effort("alpha", phases, needs=6, ideas=4))
     hub = _hub(snap)
     assert len(hub.work_next) == WORK_NEXT_LIMIT
     assert {item.kind for item in hub.work_next} <= {"needs", "idea"}

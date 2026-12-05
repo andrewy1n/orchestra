@@ -31,6 +31,7 @@ const snapshot = {
 } as unknown as Snapshot;
 
 const progress: Progress = {
+	available: true,
 	weight: "full",
 	current: "execute",
 	reason: "",
@@ -48,7 +49,7 @@ const progress: Progress = {
 	},
 	requirements: { proven: 3, total: 5, label: "3 of 5 proven" },
 	repairs: null,
-	blockers: { shown: [], more: 0, text: "Nothing blocks close" },
+	blockers: { items: [], shown: [], more: 0, text: "Nothing blocks close" },
 };
 
 function item(overrides: Partial<HubItem>): HubItem {
@@ -56,8 +57,9 @@ function item(overrides: Partial<HubItem>): HubItem {
 		effort: "dashboard",
 		href: "#/",
 		area: "",
-		idea_kind: "",
-		labels: [],
+		area_title: "Unassigned",
+		effort_kind: "",
+
 		kind: "phase",
 		reason: "Updated recently",
 		running: false,
@@ -73,8 +75,7 @@ const activePhases: HubItem[] = [
 	item({
 		href: "#/phase/dashboard/work-hub",
 		area: "",
-		idea_kind: "",
-		labels: [],
+
 		subject: "work-hub",
 		title: "Work hub",
 		step: "execute",
@@ -84,8 +85,7 @@ const activePhases: HubItem[] = [
 		effort: "workflow",
 		href: "#/phase/workflow/skills-playbooks",
 		area: "",
-		idea_kind: "",
-		labels: [],
+
 		subject: "skills-playbooks",
 		title: "Skills playbooks",
 		step: "verify",
@@ -97,8 +97,7 @@ const workNext: HubItem[] = [
 	item({
 		href: "#/backlog/dashboard/dark-mode",
 		area: "",
-		idea_kind: "",
-		labels: [],
+
 		kind: "idea",
 		subject: "dark-mode",
 		title: "Dark mode toggle",
@@ -110,8 +109,7 @@ const needsYou: HubItem[] = [
 	item({
 		href: "#/needs/dashboard/approve-spec",
 		area: "",
-		idea_kind: "",
-		labels: [],
+
 		kind: "needs",
 		subject: "approve-spec",
 		title: "Approve the spec",
@@ -120,42 +118,10 @@ const needsYou: HubItem[] = [
 		effort: "workflow",
 		href: "#/needs/workflow/sign-manual-check",
 		area: "",
-		idea_kind: "",
-		labels: [],
+
 		kind: "needs",
 		subject: "sign-manual-check",
 		title: "Sign the manual check",
-	}),
-];
-
-const openIdeas: HubItem[] = [
-	item({
-		href: "#/backlog/dashboard/dark-mode",
-		area: "",
-		idea_kind: "",
-		labels: [],
-		kind: "idea",
-		subject: "dark-mode",
-		title: "Dark mode toggle",
-	}),
-	item({
-		effort: "workflow",
-		href: "#/backlog/workflow/retry-budget",
-		area: "",
-		idea_kind: "",
-		labels: [],
-		kind: "idea",
-		subject: "retry-budget",
-		title: "Retry budget",
-	}),
-	item({
-		href: "#/backlog/dashboard/export-csv",
-		area: "",
-		idea_kind: "",
-		labels: [],
-		kind: "idea",
-		subject: "export-csv",
-		title: "Export to CSV",
 	}),
 ];
 
@@ -178,7 +144,7 @@ async function mountHub(hub: Partial<HubResponse>) {
 		active_phases: [],
 		generated_at: "2026-01-01T00:00:00Z",
 		needs_you: [],
-		open_ideas: [],
+
 		work_next: [],
 		...hub,
 	};
@@ -201,7 +167,7 @@ async function mountHub(hub: Partial<HubResponse>) {
 const full = () => ({
 	active_phases: activePhases,
 	needs_you: needsYou,
-	open_ideas: openIdeas,
+
 	work_next: workNext,
 });
 
@@ -222,49 +188,21 @@ function links(root: Element): HTMLAnchorElement[] {
 }
 
 describe("hub layout", () => {
-	it("R1 the active phases section is the first section and precedes Work next", async () => {
+	it("puts Needs you before the grouped active phases", async () => {
 		await mountHub(full());
-		const sections = Array.from(
-			document.querySelectorAll(
-				"[data-hub] [data-active-phases], [data-hub] [data-hub-row], [data-hub] [data-panel]",
-			),
-		);
-		expect(sections[0]).toBe(one("[data-active-phases]"));
-		expect(precedes(one("[data-active-phases]"), one("[data-work-next]"))).toBe(
-			true,
-		);
-		expect(document.querySelector('[data-panel="active-phases"]')).toBeNull();
-	});
-
-	it("R1 the active phases section holds one phase card per active phase", async () => {
-		await mountHub(full());
-		const cards = document.querySelectorAll(
-			"[data-hub] [data-active-phases] [data-phase-card]",
-		);
-		expect(cards).toHaveLength(activePhases.length);
 		expect(
-			document.querySelectorAll("[data-hub] [data-phase-card]"),
-		).toHaveLength(activePhases.length);
-		const titles = Array.from(cards).map((card) =>
-			card.querySelector("[data-title]")?.getAttribute("href"),
-		);
-		expect(titles).toEqual(activePhases.map((entry) => entry.href));
+			precedes(one('[data-panel="needs-you"]'), one("[data-active-phases]")),
+		).toBe(true);
+		expect(document.querySelector("[data-work-next]")).toBeNull();
 	});
 
-	it("R14 Needs you and Work next sit in the same row container", async () => {
+	it("keeps the full set of active phase links", async () => {
 		await mountHub(full());
-		const row = one("[data-hub-row]");
-		expect(row.contains(one("[data-work-next]"))).toBe(true);
-		expect(row.contains(one('[data-panel="needs-you"]'))).toBe(true);
-		expect(row.contains(one('[data-panel="open-ideas"]'))).toBe(false);
-	});
-
-	it("R14 Open ideas comes after both Work next and Needs you", async () => {
-		await mountHub(full());
-		const ideas = one('[data-panel="open-ideas"]');
-		expect(precedes(one("[data-work-next]"), ideas)).toBe(true);
-		expect(precedes(one('[data-panel="needs-you"]'), ideas)).toBe(true);
-		expect(precedes(one("[data-hub-row]"), ideas)).toBe(true);
+		expect(
+			[...document.querySelectorAll("[data-phase-card] [data-title]")].map(
+				(card) => card.getAttribute("href"),
+			),
+		).toEqual(activePhases.map((entry) => entry.href));
 	});
 
 	it("R14 Needs you rows are unchanged", async () => {
@@ -278,20 +216,6 @@ describe("hub layout", () => {
 		});
 	});
 
-	it("R14 Open ideas rows are unchanged and grouped by effort", async () => {
-		await mountHub(full());
-		const panel = one('[data-panel="open-ideas"]');
-		expect(links(panel)).toHaveLength(openIdeas.length);
-		const text = panel.textContent ?? "";
-		for (const idea of openIdeas) expect(text).toContain(idea.title);
-		const order = (title: string) => text.indexOf(title);
-		expect(order("Export to CSV")).toBeLessThan(order("Retry budget"));
-		expect(order("Dark mode toggle")).toBeLessThan(order("Retry budget"));
-		const labels = text.match(/dashboard|workflow/g) ?? [];
-		expect(labels.filter((label) => label === "dashboard")).toHaveLength(1);
-		expect(labels.filter((label) => label === "workflow")).toHaveLength(1);
-	});
-
 	it("R15 with no active phase there is no active phases section and no card", async () => {
 		await mountHub({ ...full(), active_phases: [] });
 		expect(document.querySelectorAll("[data-active-phases]")).toHaveLength(0);
@@ -301,11 +225,9 @@ describe("hub layout", () => {
 		).toHaveLength(0);
 	});
 
-	it("R15 with no active phase the other sections still render", async () => {
+	it("keeps Needs you available when there are no active phases", async () => {
 		await mountHub({ ...full(), active_phases: [] });
-		const row = one("[data-hub-row]");
-		expect(row.contains(one("[data-work-next]"))).toBe(true);
-		expect(row.contains(one('[data-panel="needs-you"]'))).toBe(true);
-		expect(one('[data-panel="open-ideas"]')).not.toBeNull();
+		expect(one('[data-panel="needs-you"]')).not.toBeNull();
+		expect(one("[data-hub-empty]").textContent).toContain("No active phases.");
 	});
 });

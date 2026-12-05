@@ -56,7 +56,7 @@ def run(command: list[str], cwd: Path, env: dict[str, str]) -> None:
     check(subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True))
 
 
-def seed(store_root: Path, env: dict[str, str]) -> None:
+def seed(store_root: Path, env: dict[str, str], *, work_walkthrough: bool = False) -> None:
     git = Git(store_root, env=env)
     for args in (
         ("init", "-q"),
@@ -174,6 +174,25 @@ def seed(store_root: Path, env: dict[str, str]) -> None:
         transition("score:work-item", subject, "in_progress", "done")
     transition("score:phase", DONE_PHASE, "in_progress", "done")
 
+    if work_walkthrough:
+        transition("score:phase", PHASE, "in_progress")
+        create(
+            "score:effort", "e2e-beta", {"goal": "Exercise another Work card", "kind": "evaluate"}
+        )
+        create(
+            "score:phase",
+            "e2e-beta-phase",
+            {"title": "E2E phase", "ordinal": 1, "effort": "e2e-beta"},
+            PHASE_SECTIONS,
+        )
+        transition("score:phase", "e2e-beta-phase", "in_progress")
+        create(
+            "composer:idea",
+            "work-walkthrough",
+            {"status": "open", "kind": "deliver", "area": AREA},
+            body="Package the dashboard.",
+        )
+
     create(
         "score:continuity-question",
         EFFORT,
@@ -184,6 +203,7 @@ def seed(store_root: Path, env: dict[str, str]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Serve the dashboard on a seeded temporary store")
     parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--work-walkthrough", action="store_true")
     args = parser.parse_args()
     port = args.port or free_port()
 
@@ -204,7 +224,10 @@ def main() -> int:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:
-        seed(store_root, env)
+        if args.work_walkthrough:
+            seed(store_root, env, work_walkthrough=True)
+        else:
+            seed(store_root, env)
         server = subprocess.Popen(
             [sys.executable, "-m", "dashboard.backend.server", "--port", str(port)],
             cwd=store_root,

@@ -99,16 +99,24 @@
 			"active_phases": [
 				{
 					"area": "",
+					"area_title": "Unassigned",
 					"effort": "alpha",
+					"effort_kind": "deliver",
 					"href": "#/phase/alpha/p-one",
-					"idea_kind": "",
 					"kind": "phase",
-					"labels": [],
 					"progress": {
+						"available": true,
 						"blockers": {
-							"more": 0,
-							"shown": ["human gate: human-finding", "1 task not done"],
-							"text": "human gate: human-finding; 1 task not done"
+							"items": [
+								"a human must decide",
+								"the route keeps its body pass",
+								"port-choice",
+								"human gate: human-finding",
+								"1 task not done"
+							],
+							"more": 3,
+							"shown": ["a human must decide", "the route keeps its body pass"],
+							"text": "a human must decide; the route keeps its body pass +3 more"
 						},
 						"current": "spec",
 						"reason": "human gate: human-finding",
@@ -167,39 +175,121 @@
 				}
 			],
 			"generated_at": "<timestamp>",
-			"needs_you": [],
-			"open_ideas": [
+			"needs_you": [
 				{
 					"area": "",
+					"area_title": "Unassigned",
 					"effort": "alpha",
-					"href": "#/backlog/alpha/<composer:idea:park-me>",
-					"idea_kind": "deliver",
-					"kind": "idea",
-					"labels": [],
+					"effort_kind": "deliver",
+					"href": "#/needs/alpha/<score:continuity-question:alpha:port-choice>",
+					"kind": "needs",
 					"progress": null,
-					"reason": "Parked just now",
+					"reason": "Needs you · updated just now",
 					"running": false,
 					"step": "",
-					"subject": "<composer:idea:park-me>",
-					"title": "Park this idea.",
+					"subject": "<score:continuity-question:alpha:port-choice>",
+					"title": "port-choice",
+					"updated_at": "<timestamp>"
+				},
+				{
+					"area": "",
+					"area_title": "Unassigned",
+					"effort": "alpha",
+					"effort_kind": "deliver",
+					"href": "#/needs/alpha/<tuner:finding:human-finding>",
+					"kind": "needs",
+					"progress": null,
+					"reason": "Needs you · updated just now",
+					"running": false,
+					"step": "",
+					"subject": "<tuner:finding:human-finding>",
+					"title": "a human must decide",
+					"updated_at": "<timestamp>"
+				},
+				{
+					"area": "",
+					"area_title": "Unassigned",
+					"effort": "alpha",
+					"effort_kind": "deliver",
+					"href": "#/needs/alpha/<tuner:check-run:unsigned-check>",
+					"kind": "needs",
+					"progress": null,
+					"reason": "Needs you · updated just now",
+					"running": false,
+					"step": "",
+					"subject": "<tuner:check-run:unsigned-check>",
+					"title": "the route keeps its body pass",
 					"updated_at": "<timestamp>"
 				}
 			],
 			"work_next": [
 				{
 					"area": "",
+					"area_title": "Unassigned",
 					"effort": "alpha",
-					"href": "#/backlog/alpha/<composer:idea:park-me>",
-					"idea_kind": "deliver",
-					"kind": "idea",
-					"labels": [],
+					"effort_kind": "deliver",
+					"href": "#/needs/alpha/<score:continuity-question:alpha:port-choice>",
+					"kind": "needs",
 					"progress": null,
-					"reason": "Parked just now",
+					"reason": "Needs you · updated just now",
 					"running": false,
 					"step": "",
-					"subject": "<composer:idea:park-me>",
-					"title": "Park this idea.",
+					"subject": "<score:continuity-question:alpha:port-choice>",
+					"title": "port-choice",
 					"updated_at": "<timestamp>"
+				},
+				{
+					"area": "",
+					"area_title": "Unassigned",
+					"effort": "alpha",
+					"effort_kind": "deliver",
+					"href": "#/needs/alpha/<tuner:finding:human-finding>",
+					"kind": "needs",
+					"progress": null,
+					"reason": "Needs you · updated just now",
+					"running": false,
+					"step": "",
+					"subject": "<tuner:finding:human-finding>",
+					"title": "a human must decide",
+					"updated_at": "<timestamp>"
+				},
+				{
+					"area": "",
+					"area_title": "Unassigned",
+					"effort": "alpha",
+					"effort_kind": "deliver",
+					"href": "#/needs/alpha/<tuner:check-run:unsigned-check>",
+					"kind": "needs",
+					"progress": null,
+					"reason": "Needs you · updated just now",
+					"running": false,
+					"step": "",
+					"subject": "<tuner:check-run:unsigned-check>",
+					"title": "the route keeps its body pass",
+					"updated_at": "<timestamp>"
+				}
+			]
+		},
+		"status": 200
+	},
+	"ideas-index": {
+		"body": {
+			"areas": [
+				{
+					"subject": "billing",
+					"title": "Billing"
+				}
+			],
+			"ideas": [
+				{
+					"area": "",
+					"backlog_available": true,
+					"effort": "alpha",
+					"id": "<composer:idea:park-me>",
+					"kind": "deliver",
+					"labels": [],
+					"subject": "park-me",
+					"text": "Park this idea."
 				}
 			]
 		},
@@ -340,6 +430,68 @@
 					}
 				],
 				"title": "first phase"
+			},
+			"progress": {
+				"available": true,
+				"blockers": {
+					"items": [
+						"a human must decide",
+						"the route keeps its body pass",
+						"port-choice",
+						"human gate: human-finding",
+						"1 task not done"
+					],
+					"more": 3,
+					"shown": ["a human must decide", "the route keeps its body pass"],
+					"text": "a human must decide; the route keeps its body pass +3 more"
+				},
+				"current": "spec",
+				"reason": "human gate: human-finding",
+				"repairs": null,
+				"requirements": {
+					"label": "1 of 1 proven",
+					"proven": 1,
+					"total": 1
+				},
+				"stages": [
+					{
+						"id": "spec",
+						"state": "blocked"
+					},
+					{
+						"id": "design",
+						"state": "pending"
+					},
+					{
+						"id": "tasks",
+						"state": "pending"
+					},
+					{
+						"id": "execute",
+						"state": "pending"
+					},
+					{
+						"id": "verify",
+						"state": "pending"
+					},
+					{
+						"id": "land",
+						"state": "pending"
+					},
+					{
+						"id": "close",
+						"state": "pending"
+					}
+				],
+				"tasks": {
+					"done": 0,
+					"label": "0 of 1 done · wave 1",
+					"remaining": 1,
+					"running": 0,
+					"total": 1,
+					"wave": 1
+				},
+				"weight": "full"
 			},
 			"tabs": ["overview", "spec", "design", "decisions", "evidence", "tasks"]
 		},
@@ -491,7 +643,7 @@
 							"id": "<tuner:check-run:unsigned-check>",
 							"kind": "unsigned-check",
 							"next": "",
-							"phase": "",
+							"phase": "p-one",
 							"record_type": "tuner:check-run",
 							"requirement": "",
 							"result": "",

@@ -3,19 +3,29 @@
     "active_phases": [
       {
         "area": "",
+        "area_title": "Unassigned",
         "effort": "alpha",
+        "effort_kind": "deliver",
         "href": "#/phase/alpha/p-work",
-        "idea_kind": "",
         "kind": "phase",
-        "labels": [],
         "progress": {
+          "available": true,
           "blockers": {
-            "more": 1,
-            "shown": [
+            "items": [
+              "which backend",
+              "a human must decide",
+              "the endpoint keeps its shape pass",
+              "port-choice",
               "human gate: alpha, human-finding",
-              "3 tasks not done"
+              "3 tasks not done",
+              "1 requirement not proven"
             ],
-            "text": "human gate: alpha, human-finding; 3 tasks not done +1 more"
+            "more": 5,
+            "shown": [
+              "which backend",
+              "a human must decide"
+            ],
+            "text": "which backend; a human must decide +5 more"
           },
           "current": "spec",
           "reason": "human gate: alpha, human-finding",
@@ -78,19 +88,29 @@
       },
       {
         "area": "",
+        "area_title": "Unassigned",
         "effort": "alpha",
+        "effort_kind": "deliver",
         "href": "#/phase/alpha/route-phase",
-        "idea_kind": "",
         "kind": "phase",
-        "labels": [],
         "progress": {
+          "available": true,
           "blockers": {
-            "more": 0,
-            "shown": [
+            "items": [
+              "which backend",
+              "R1 failed design",
+              "route-phase fail",
+              "a human must decide",
+              "port-choice",
               "human gate: alpha, human-finding",
               "1 requirement not proven"
             ],
-            "text": "human gate: alpha, human-finding; 1 requirement not proven"
+            "more": 5,
+            "shown": [
+              "which backend",
+              "R1 failed design"
+            ],
+            "text": "which backend; R1 failed design +5 more"
           },
           "current": "spec",
           "reason": "human gate: alpha, human-finding",
@@ -149,68 +169,172 @@
       }
     ],
     "generated_at": "<timestamp>",
-    "needs_you": [],
-    "open_ideas": [
+    "needs_you": [
       {
         "area": "",
+        "area_title": "Unassigned",
         "effort": "alpha",
-        "href": "#/backlog/alpha/<composer:idea:park-too>",
-        "idea_kind": "deliver",
-        "kind": "idea",
-        "labels": [],
+        "effort_kind": "deliver",
+        "href": "#/needs/alpha/<tuner:check-run:unsigned-check>",
+        "kind": "needs",
         "progress": null,
-        "reason": "Parked <elapsed>",
+        "reason": "Needs you · updated <elapsed>",
         "running": false,
         "step": "",
-        "subject": "<composer:idea:park-too>",
-        "title": "park-too",
+        "subject": "<tuner:check-run:unsigned-check>",
+        "title": "the endpoint keeps its shape pass",
         "updated_at": "<timestamp>"
       },
       {
         "area": "",
+        "area_title": "Unassigned",
         "effort": "alpha",
-        "href": "#/backlog/alpha/<composer:idea:park-me>",
-        "idea_kind": "deliver",
-        "kind": "idea",
-        "labels": [],
+        "effort_kind": "deliver",
+        "href": "#/needs/alpha/<tuner:finding:human-finding>",
+        "kind": "needs",
         "progress": null,
-        "reason": "Parked <elapsed>",
+        "reason": "Needs you · updated <elapsed>",
         "running": false,
         "step": "",
-        "subject": "<composer:idea:park-me>",
-        "title": "park-me",
+        "subject": "<tuner:finding:human-finding>",
+        "title": "a human must decide",
+        "updated_at": "<timestamp>"
+      },
+      {
+        "area": "",
+        "area_title": "Unassigned",
+        "effort": "alpha",
+        "effort_kind": "deliver",
+        "href": "#/needs/alpha/<score:continuity-question:alpha:port-choice>",
+        "kind": "needs",
+        "progress": null,
+        "reason": "Needs you · updated <elapsed>",
+        "running": false,
+        "step": "",
+        "subject": "<score:continuity-question:alpha:port-choice>",
+        "title": "port-choice",
+        "updated_at": "<timestamp>"
+      },
+      {
+        "area": "",
+        "area_title": "Unassigned",
+        "effort": "alpha",
+        "effort_kind": "deliver",
+        "href": "#/needs/alpha/<score:continuity-question:alpha:which backend>",
+        "kind": "needs",
+        "progress": null,
+        "reason": "Needs you · updated <elapsed>",
+        "running": false,
+        "step": "",
+        "subject": "<score:continuity-question:alpha:which backend>",
+        "title": "which backend",
+        "updated_at": "<timestamp>"
+      },
+      {
+        "area": "",
+        "area_title": "Unassigned",
+        "effort": "alpha",
+        "effort_kind": "deliver",
+        "href": "#/needs/alpha/<conductor:integration-report:route-phase-report>",
+        "kind": "needs",
+        "progress": null,
+        "reason": "Needs you · updated <elapsed>",
+        "running": false,
+        "step": "",
+        "subject": "<conductor:integration-report:route-phase-report>",
+        "title": "route-phase fail",
+        "updated_at": "<timestamp>"
+      },
+      {
+        "area": "",
+        "area_title": "Unassigned",
+        "effort": "alpha",
+        "effort_kind": "deliver",
+        "href": "#/needs/alpha/<conductor:assessment:route-phase-R1>",
+        "kind": "needs",
+        "progress": null,
+        "reason": "Needs you · updated <elapsed>",
+        "running": false,
+        "step": "",
+        "subject": "<conductor:assessment:route-phase-R1>",
+        "title": "R1 failed design",
         "updated_at": "<timestamp>"
       }
     ],
     "work_next": [
       {
         "area": "",
+        "area_title": "Unassigned",
         "effort": "alpha",
-        "href": "#/backlog/alpha/<composer:idea:park-too>",
-        "idea_kind": "deliver",
-        "kind": "idea",
-        "labels": [],
+        "effort_kind": "deliver",
+        "href": "#/needs/alpha/<tuner:check-run:unsigned-check>",
+        "kind": "needs",
         "progress": null,
-        "reason": "Parked <elapsed>",
+        "reason": "Needs you · updated <elapsed>",
         "running": false,
         "step": "",
-        "subject": "<composer:idea:park-too>",
-        "title": "park-too",
+        "subject": "<tuner:check-run:unsigned-check>",
+        "title": "the endpoint keeps its shape pass",
         "updated_at": "<timestamp>"
       },
       {
         "area": "",
+        "area_title": "Unassigned",
         "effort": "alpha",
-        "href": "#/backlog/alpha/<composer:idea:park-me>",
-        "idea_kind": "deliver",
-        "kind": "idea",
-        "labels": [],
+        "effort_kind": "deliver",
+        "href": "#/needs/alpha/<tuner:finding:human-finding>",
+        "kind": "needs",
         "progress": null,
-        "reason": "Parked <elapsed>",
+        "reason": "Needs you · updated <elapsed>",
         "running": false,
         "step": "",
-        "subject": "<composer:idea:park-me>",
-        "title": "park-me",
+        "subject": "<tuner:finding:human-finding>",
+        "title": "a human must decide",
+        "updated_at": "<timestamp>"
+      },
+      {
+        "area": "",
+        "area_title": "Unassigned",
+        "effort": "alpha",
+        "effort_kind": "deliver",
+        "href": "#/needs/alpha/<score:continuity-question:alpha:port-choice>",
+        "kind": "needs",
+        "progress": null,
+        "reason": "Needs you · updated <elapsed>",
+        "running": false,
+        "step": "",
+        "subject": "<score:continuity-question:alpha:port-choice>",
+        "title": "port-choice",
+        "updated_at": "<timestamp>"
+      },
+      {
+        "area": "",
+        "area_title": "Unassigned",
+        "effort": "alpha",
+        "effort_kind": "deliver",
+        "href": "#/needs/alpha/<score:continuity-question:alpha:which backend>",
+        "kind": "needs",
+        "progress": null,
+        "reason": "Needs you · updated <elapsed>",
+        "running": false,
+        "step": "",
+        "subject": "<score:continuity-question:alpha:which backend>",
+        "title": "which backend",
+        "updated_at": "<timestamp>"
+      },
+      {
+        "area": "",
+        "area_title": "Unassigned",
+        "effort": "alpha",
+        "effort_kind": "deliver",
+        "href": "#/needs/alpha/<conductor:integration-report:route-phase-report>",
+        "kind": "needs",
+        "progress": null,
+        "reason": "Needs you · updated <elapsed>",
+        "running": false,
+        "step": "",
+        "subject": "<conductor:integration-report:route-phase-report>",
+        "title": "route-phase fail",
         "updated_at": "<timestamp>"
       }
     ]

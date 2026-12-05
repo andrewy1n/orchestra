@@ -8,6 +8,7 @@ from orchestra.canon.check_run import read_check_run
 from orchestra.canon.types import Record
 from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.verification.requirements import is_verified, requirement_status
+from orchestra.score.facts.work_item_facts import record_scope
 from orchestra.score.lookups import current_phases, latest_record, record_order
 from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.effort import record_effort
@@ -110,12 +111,15 @@ def _gate_items(records: list[Record], effort: str) -> list[AttentionItem]:
         owner = record["subject"] if gate.kind.endswith("question") else _effort_of(record)
         if owner != effort:
             continue
+        scoped_record = record
         if gate.kind == "unsigned-check":
             run = read_check_run(record)
             acceptance = acceptances.get(run.criterion_id)
             subject = acceptance["subject"] if acceptance else record["subject"]
             criterion = (read_acceptance(acceptance).criteria or "") if acceptance else ""
             text = f"{criterion} {run.result}".strip()
+            if acceptance is not None:
+                scoped_record = acceptance
         elif gate.kind == "needs-human":
             subject, text = record["subject"], payload.get("claim", "")
         else:
@@ -126,6 +130,7 @@ def _gate_items(records: list[Record], effort: str) -> list[AttentionItem]:
                 record["id"],
                 subject,
                 text,
+                phase=record_scope(scoped_record).phase or "",
                 body=record.get("body") or "",
                 record_type=record.get("record_type", ""),
                 revision=record.get("revision") or "",

@@ -5,6 +5,7 @@
   import ConfirmModal from "$lib/screens/ConfirmModal.svelte";
   import Home from "$lib/screens/Home.svelte";
   import Hub from "$lib/screens/Hub.svelte";
+  import Ideas from "$lib/screens/Ideas.svelte";
   import Journal from "$lib/screens/Journal.svelte";
   import Overlay from "$lib/screens/Overlay.svelte";
   import PhasePage from "$lib/screens/PhasePage.svelte";
@@ -15,6 +16,7 @@
   import { railItems, routePhase } from "$lib/state/areas";
   import { areas, bindAreas } from "$lib/state/areas.svelte";
   import { bindHub } from "$lib/state/hub.svelte";
+  import { bindIdeas } from "$lib/state/ideas.svelte";
   import { bindJournal } from "$lib/state/journal.svelte";
   import { handleKey } from "$lib/state/keys";
   import { bindOverlay, overlay } from "$lib/state/overlay.svelte";
@@ -32,6 +34,7 @@
   bindAreas();
   bindProduct();
   bindHub();
+  bindIdeas();
   bindOverlay();
   bindPhase();
 
@@ -57,18 +60,10 @@
     saveTheme(theme);
   }
 
-  onMount(() => {
-    const stopRoute = navigation.listen();
-
-    const onKey = (event: KeyboardEvent) => handleKey(event, onToggleTheme);
-    window.addEventListener("keydown", onKey, true);
-
-    return () => {
-      stopRoute();
-      window.removeEventListener("keydown", onKey, true);
-    };
-  });
+  onMount(() => navigation.listen());
 </script>
+
+<svelte:window onkeydowncapture={(event) => handleKey(event, onToggleTheme)} />
 
 <div class="app" inert={target || overlay.pendingWrite ? true : undefined}>
   <header class="topbar">
@@ -112,6 +107,8 @@
         <Journal />
       {:else if navigation.route.name === "home"}
         <Hub />
+      {:else if navigation.route.name === "ideas"}
+        <Ideas />
       {:else if onAreas}
         <AreasExplorer />
       {:else if onPhasePage}
