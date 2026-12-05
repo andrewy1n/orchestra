@@ -68,6 +68,7 @@ const snapshot: Snapshot = {
 			],
 			needs_you: [],
 			backlog: [],
+			origin_ideas: [],
 		},
 	],
 };
@@ -95,15 +96,13 @@ function work(title = "Review caps"): HubResponse {
 				running: true,
 				href: "#/phase/alpha/caps",
 				area: "",
-				idea_kind: "",
-				labels: [],
+
 				step: "execute",
 				updated_at: "2026-01-01T00:00:00Z",
 			},
 		],
 		active_phases: [],
 		needs_you: [],
-		open_ideas: [],
 	};
 }
 

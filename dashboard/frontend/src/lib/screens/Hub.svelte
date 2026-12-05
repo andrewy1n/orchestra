@@ -2,17 +2,9 @@
   import { hub } from "../state/hub.svelte";
   import HubPanel from "./HubPanel.svelte";
   import PhaseCard from "./PhaseCard.svelte";
-  import WorkNext from "./WorkNext.svelte";
 
-  const workNext = $derived.by(() => {
-    if (!hub.data) return [];
-    const ranked = hub.data.work_next.filter((item) => item.kind !== "idea");
-    const shown = new Set(ranked.map((item) => item.href));
-    return [...ranked, ...hub.data.needs_you.filter((item) => !shown.has(item.href))].slice(0, 5);
-  });
   const empty = $derived(
     hub.data !== null &&
-      workNext.length === 0 &&
       hub.data.needs_you.length === 0 &&
       hub.data.active_phases.length === 0,
   );
@@ -39,15 +31,9 @@
           {/each}
         </section>
       {/if}
-      <div class="hub-split" data-hub-row>
-        <div class="hub-split-main">
-          <h2 class="hub-section">Work next</h2>
-          <WorkNext items={workNext} />
-        </div>
-        {#if hub.data.needs_you.length > 0}
-          <HubPanel name="needs-you" label="Needs you" items={hub.data.needs_you} />
-        {/if}
-      </div>
+      {#if hub.data.needs_you.length > 0}
+        <HubPanel name="needs-you" label="Needs you" items={hub.data.needs_you} />
+      {/if}
     {/if}
   {/if}
 </section>

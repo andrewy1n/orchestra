@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import type { HubItem, HubResponse, IdeasResponse } from "../src/api-types.js";
+import type { IdeasResponse } from "../src/api-types.js";
 
 const index: IdeasResponse = {
 	areas: [
@@ -25,6 +25,7 @@ const index: IdeasResponse = {
 			labels: ["performance"],
 			area: "dashboard",
 			effort: "",
+			backlog_available: false,
 		},
 		{
 			subject: "billing",
@@ -34,6 +35,7 @@ const index: IdeasResponse = {
 			labels: [],
 			area: "billing",
 			effort: "",
+			backlog_available: false,
 		},
 		{
 			subject: "repair",
@@ -43,6 +45,7 @@ const index: IdeasResponse = {
 			labels: [],
 			area: "billing",
 			effort: "",
+			backlog_available: false,
 		},
 		{
 			subject: "unclassified",
@@ -52,6 +55,7 @@ const index: IdeasResponse = {
 			labels: [],
 			area: "",
 			effort: "",
+			backlog_available: false,
 		},
 	],
 };
@@ -113,34 +117,14 @@ test("@r8 open ideas appear in Ideas and are absent from Work", async ({
 	page,
 }) => {
 	await stubIdeas(page);
-	const item: HubItem = {
-		kind: "idea",
-		effort: "e2e-alpha",
-		subject: "rec-deliver",
-		title: "Ship dashboard controls",
-		reason: "Parked just now",
-		running: false,
-		updated_at: null,
-		href: "#/backlog/e2e-alpha/rec-deliver",
-		idea_kind: "deliver",
-		labels: [],
-		area: "dashboard",
-		step: "",
-	};
-	await page.route("**/api/hub", async (route) => {
-		const upstream = await route.fetch();
-		const hub: HubResponse = await upstream.json();
-		hub.work_next.push(item);
-		hub.open_ideas.push(item);
-		await route.fulfill({ response: upstream, json: hub });
-	});
+	const idea = index.ideas[0];
 	await page.goto("/#/");
 	await expect(page.locator("[data-hub]")).toBeVisible();
-	await expect(page.getByText(item.title)).toHaveCount(0);
+	await expect(page.getByText(idea.text)).toHaveCount(0);
 	await page.getByRole("link", { name: "Ideas", exact: true }).click();
-	await expect(page.getByRole("link", { name: item.title })).toHaveAttribute(
+	await expect(page.getByRole("link", { name: idea.text })).toHaveAttribute(
 		"href",
-		item.href,
+		"#/backlog/e2e-alpha/rec-deliver",
 	);
 });
 
@@ -260,4 +244,33 @@ test("@release-review @r8 closing an idea returns to the exact filtered index", 
 	await idea.click();
 	await page.getByRole("button", { name: "Back" }).press("Escape");
 	await expect(page).toHaveURL(/#\/ideas\?area=dashboard&kind=deliver$/);
+});
+
+test("preserves an unexpected kind and an unavailable area in the filters", async ({
+	page,
+}) => {
+	await stubIdeas(page, {
+		...index,
+		ideas: [
+			...index.ideas,
+			{
+				...index.ideas[0],
+				id: "rec-imported",
+				subject: "imported",
+				text: "Imported idea",
+				kind: "legacy-kind",
+				area: "retired-area",
+			},
+		],
+	});
+	await page.goto("/#/ideas?kind=legacy-kind&area=retired-area");
+	await expect(
+		page.getByRole("heading", { name: "legacy-kind" }),
+	).toBeVisible();
+	await expect(page.locator("[data-open-idea=imported]")).toContainText(
+		"retired-area (inactive or unavailable)",
+	);
+	await expect(page.getByRole("heading", { name: "Unclassified" })).toHaveCount(
+		0,
+	);
 });

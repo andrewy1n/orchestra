@@ -104,10 +104,7 @@ test("R2 the Work screen shows one card per in-progress phase with the running p
 	});
 	expect(firstSection).toBe(true);
 
-	const next = page.locator("[data-work-next]");
-	await expect(next).toBeVisible();
-	const nextText = (await next.textContent()) ?? "";
-	for (const title of TITLES) expect(nextText).not.toContain(title);
+	await expect(page.getByRole("heading", { name: "Work next" })).toHaveCount(0);
 });
 
 const MODES = ["light", "dark"] as const;

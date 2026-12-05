@@ -574,7 +574,7 @@ export interface components {
             /** Needs You */
             needs_you: components["schemas"]["NeedsYouSummary"][];
             /** Origin Ideas */
-            origin_ideas?: components["schemas"]["IdeaOrigin"][] | null;
+            origin_ideas: components["schemas"]["IdeaOrigin"][];
             /** Phases */
             phases: components["schemas"]["PhaseSummary"][];
             /** Position */
@@ -602,12 +602,8 @@ export interface components {
             effort: string;
             /** Href */
             href: string;
-            /** Idea Kind */
-            idea_kind: string;
             /** Kind */
             kind: string;
-            /** Labels */
-            labels: string[];
             progress?: components["schemas"]["Progress"] | null;
             /** Reason */
             reason: string;
@@ -630,8 +626,6 @@ export interface components {
             generated_at: string;
             /** Needs You */
             needs_you: components["schemas"]["HubItem"][];
-            /** Open Ideas */
-            open_ideas: components["schemas"]["HubItem"][];
             /** Work Next */
             work_next: components["schemas"]["HubItem"][];
         };
@@ -794,7 +788,7 @@ export interface components {
             /** Area */
             area: string;
             /** Backlog Available */
-            backlog_available?: boolean | null;
+            backlog_available: boolean;
             /** Effort */
             effort: string;
             /** Id */

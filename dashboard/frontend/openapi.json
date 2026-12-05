@@ -905,18 +905,11 @@
             "type": "array"
           },
           "origin_ideas": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/IdeaOrigin"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Origin Ideas"
+            "items": {
+              "$ref": "#/components/schemas/IdeaOrigin"
+            },
+            "title": "Origin Ideas",
+            "type": "array"
           },
           "phases": {
             "items": {
@@ -954,7 +947,8 @@
           "milestones",
           "tasks",
           "needs_you",
-          "backlog"
+          "backlog",
+          "origin_ideas"
         ],
         "title": "EffortSummary",
         "type": "object"
@@ -999,20 +993,9 @@
             "title": "Href",
             "type": "string"
           },
-          "idea_kind": {
-            "title": "Idea Kind",
-            "type": "string"
-          },
           "kind": {
             "title": "Kind",
             "type": "string"
-          },
-          "labels": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Labels",
-            "type": "array"
           },
           "progress": {
             "anyOf": [
@@ -1066,8 +1049,6 @@
           "updated_at",
           "href",
           "step",
-          "idea_kind",
-          "labels",
           "area"
         ],
         "title": "HubItem",
@@ -1093,13 +1074,6 @@
             "title": "Needs You",
             "type": "array"
           },
-          "open_ideas": {
-            "items": {
-              "$ref": "#/components/schemas/HubItem"
-            },
-            "title": "Open Ideas",
-            "type": "array"
-          },
           "work_next": {
             "items": {
               "$ref": "#/components/schemas/HubItem"
@@ -1112,7 +1086,6 @@
           "work_next",
           "needs_you",
           "active_phases",
-          "open_ideas",
           "generated_at"
         ],
         "title": "HubResponse",
@@ -1538,15 +1511,8 @@
             "type": "string"
           },
           "backlog_available": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Backlog Available"
+            "title": "Backlog Available",
+            "type": "boolean"
           },
           "effort": {
             "title": "Effort",
@@ -1583,7 +1549,8 @@
           "kind",
           "labels",
           "area",
-          "effort"
+          "effort",
+          "backlog_available"
         ],
         "title": "OpenIdea",
         "type": "object"

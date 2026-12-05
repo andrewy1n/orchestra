@@ -43,7 +43,6 @@ class IdeasIndex:
 
 def load_open_ideas(target: Project) -> IdeasIndex:
     areas = [IdeaArea(area.subject, area.title) for area in active_areas(target)]
-    known_areas = {area.subject for area in areas}
     placements = current_placements(live_records(list_records(target, PLACEMENT)))
     efforts = current_efforts(list_records(target, EFFORT))
     available = {subject for subject, effort in efforts.items() if effort.status != "closed"}
@@ -61,7 +60,7 @@ def load_open_ideas(target: Project) -> IdeasIndex:
                 text=idea.text,
                 kind=idea.kind,
                 labels=idea.labels,
-                area=area if area in known_areas else "",
+                area=area,
                 effort=idea.effort,
                 backlog_available=idea.effort in available,
             )

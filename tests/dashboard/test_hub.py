@@ -155,33 +155,16 @@ def test_r3_lists_only_open_needs_you_items() -> None:
     assert {item.href for item in hub.needs_you} == {"#/needs/alpha/n1", "#/needs/beta/n3"}
 
 
-def test_r4_lists_only_open_ideas() -> None:
-    snap = _snapshot(
-        _effort(
-            "alpha",
-            ideas=[
-                _idea("i1"),
-                _idea("i2", status="promoted"),
-                _idea("i3", status="dismissed"),
-            ],
-        )
-    )
-    hub = build_hub(snap, NOW)
-    assert _subjects(hub.open_ideas) == ["i1"]
-    assert [item.href for item in hub.open_ideas] == ["#/backlog/alpha/i1"]
-
-
 def test_r5_work_next_holds_at_most_five_and_is_deterministic() -> None:
     phases = [_phase(f"p{i}", age=timedelta(hours=i + 1)) for i in range(4)]
-    needs = [_need(f"n{i}", age=timedelta(hours=10 + i)) for i in range(3)]
+    needs = [_need(f"n{i}", age=timedelta(hours=10 + i)) for i in range(7)]
     ideas = [_idea(f"i{i}", age=timedelta(days=2 + i)) for i in range(3)]
     snap = _snapshot(_effort("alpha", phases=phases, needs=needs, ideas=ideas))
     first = build_hub(snap, NOW)
     second = build_hub(snap, NOW)
     assert len(first.work_next) == 5
     assert _subjects(first.work_next) == _subjects(second.work_next)
-    kinds = {item.kind for item in first.work_next}
-    assert len(kinds) > 1
+    assert _subjects(first.work_next) == ["n0", "n1", "n2", "n3", "n4"]
 
 
 def test_r5_equal_recency_ties_break_by_effort_then_subject() -> None:
@@ -226,7 +209,7 @@ def test_r7_non_running_items_rank_newest_first() -> None:
         )
     )
     hub = build_hub(snap, NOW)
-    assert _subjects(hub.work_next) == ["n-new", "i-mid"]
+    assert _subjects(hub.work_next) == ["n-new"]
     assert _subjects(hub.active_phases) == ["p-old"]
 
 
@@ -247,7 +230,6 @@ def test_r8_each_item_has_one_line_reason_naming_recency() -> None:
     assert reasons.get("busy") == "Running now"
     assert reasons.get("idle") == "Updated 2 hours ago"
     assert reasons.get("n1") == "Needs you · updated 2 hours ago"
-    assert reasons.get("i1") == "Parked 3 days ago"
     assert reasons and all(reason and "\n" not in reason for reason in reasons.values())
 
 
