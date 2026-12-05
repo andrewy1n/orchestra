@@ -664,6 +664,18 @@ def test_r6_refuses_oracle_file_missing_at_the_revision(tmp_path: Path) -> None:
     )
 
 
+def test_r6_refuses_with_git_stderr_when_the_green_revision_cannot_be_read(
+    tmp_path: Path,
+) -> None:
+    s = _scenario(tmp_path, method="check", green={"revision": "f" * 40})
+
+    reason = _reason(_decide(s))
+
+    assert reason.startswith(
+        f"criterion {s.aid!r}: cannot read oracle files at green revision {'f' * 40!r}: fatal: "
+    )
+
+
 def test_r6_refuses_green_revision_that_is_not_a_pinned_commit(tmp_path: Path) -> None:
     s = _scenario(
         tmp_path,

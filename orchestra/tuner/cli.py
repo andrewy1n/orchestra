@@ -188,7 +188,11 @@ def _configure_lint_new_skips(parser: argparse.ArgumentParser) -> None:
 
 
 def _lint_new_skips(args: argparse.Namespace) -> int:
-    return _report(find_new_skips(_work(args), args.base, args.head, claim_id=args.claim_id))
+    try:
+        findings = find_new_skips(_work(args), args.base, args.head, claim_id=args.claim_id)
+    except ManifestError as exc:
+        raise CommandError(str(exc), 2) from exc
+    return _report(findings)
 
 
 def _lint_claims(args: argparse.Namespace) -> int:

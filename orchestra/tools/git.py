@@ -316,9 +316,16 @@ class Git(CliTool):
             raise ToolError(
                 f"{argv[0]} timed out after {self._timeout}s", argv, None, ""
             ) from error
-        if result.returncode != 0:
+        if result.returncode == 0:
+            return result.stdout
+        if self._tree_lacks(revision, path):
             return None
-        return result.stdout
+        stderr = result.stderr.decode(errors="replace")
+        raise self._failure(argv[1:], GitResult(result.returncode, "", stderr))
+
+    def _tree_lacks(self, revision: str, path: str) -> bool:
+        listing = self.run("ls-tree", "--full-tree", "--name-only", revision, "--", path)
+        return listing.returncode == 0 and not listing.stdout
 
 
 def _read_failure(args: Sequence[str], result: GitResult, base_missing: bool) -> ReadFailed:

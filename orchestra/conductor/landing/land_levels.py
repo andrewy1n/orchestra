@@ -31,7 +31,8 @@ def run_land_levels(
             print(error, file=sys.stderr)
             return ("clean work tree",)
     base = landing_base(project, phase)
-    signers = Git(root).show_bytes(base, SIGNERS_PATH)
+    git = Git(root)
+    signers = None if git.resolve(base) is None else git.show_bytes(base, SIGNERS_PATH)
     if signers is None:
         print(f"reuse disabled: no allowed_signers at {base}", file=sys.stderr)
     reuse = Reuse(
