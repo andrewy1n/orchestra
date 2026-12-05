@@ -31,6 +31,7 @@ const snapshot = {
 } as unknown as Snapshot;
 
 const progress: Progress = {
+	available: true,
 	weight: "full",
 	current: "execute",
 	reason: "",
@@ -48,7 +49,7 @@ const progress: Progress = {
 	},
 	requirements: { proven: 3, total: 5, label: "3 of 5 proven" },
 	repairs: null,
-	blockers: { shown: [], more: 0, text: "Nothing blocks close" },
+	blockers: { items: [], shown: [], more: 0, text: "Nothing blocks close" },
 };
 
 function item(overrides: Partial<HubItem>): HubItem {
@@ -56,6 +57,8 @@ function item(overrides: Partial<HubItem>): HubItem {
 		effort: "dashboard",
 		href: "#/",
 		area: "",
+		area_title: "",
+		effort_kind: "",
 		idea_kind: "",
 		labels: [],
 		kind: "phase",
@@ -222,41 +225,21 @@ function links(root: Element): HTMLAnchorElement[] {
 }
 
 describe("hub layout", () => {
-	it("R1 the active phases section is the first section and precedes Work next", async () => {
+	it("puts Needs you before the grouped active phases", async () => {
 		await mountHub(full());
-		const sections = Array.from(
-			document.querySelectorAll(
-				"[data-hub] [data-active-phases], [data-hub] [data-hub-row], [data-hub] [data-panel]",
-			),
-		);
-		expect(sections[0]).toBe(one("[data-active-phases]"));
-		expect(precedes(one("[data-active-phases]"), one("[data-work-next]"))).toBe(
-			true,
-		);
-		expect(document.querySelector('[data-panel="active-phases"]')).toBeNull();
-	});
-
-	it("R1 the active phases section holds one phase card per active phase", async () => {
-		await mountHub(full());
-		const cards = document.querySelectorAll(
-			"[data-hub] [data-active-phases] [data-phase-card]",
-		);
-		expect(cards).toHaveLength(activePhases.length);
 		expect(
-			document.querySelectorAll("[data-hub] [data-phase-card]"),
-		).toHaveLength(activePhases.length);
-		const titles = Array.from(cards).map((card) =>
-			card.querySelector("[data-title]")?.getAttribute("href"),
-		);
-		expect(titles).toEqual(activePhases.map((entry) => entry.href));
+			precedes(one('[data-panel="needs-you"]'), one("[data-active-phases]")),
+		).toBe(true);
+		expect(document.querySelector("[data-work-next]")).toBeNull();
 	});
 
-	it("R14 Needs you and Work next sit in the same row container", async () => {
+	it("keeps the full set of active phase links", async () => {
 		await mountHub(full());
-		const row = one("[data-hub-row]");
-		expect(row.contains(one("[data-work-next]"))).toBe(true);
-		expect(row.contains(one('[data-panel="needs-you"]'))).toBe(true);
-		expect(document.querySelector('[data-panel="open-ideas"]')).toBeNull();
+		expect(
+			[...document.querySelectorAll("[data-phase-card] [data-title]")].map(
+				(card) => card.getAttribute("href"),
+			),
+		).toEqual(activePhases.map((entry) => entry.href));
 	});
 
 	it("R14 Needs you rows are unchanged", async () => {
@@ -279,11 +262,9 @@ describe("hub layout", () => {
 		).toHaveLength(0);
 	});
 
-	it("R15 with no active phase the other sections still render", async () => {
+	it("keeps Needs you available when there are no active phases", async () => {
 		await mountHub({ ...full(), active_phases: [] });
-		const row = one("[data-hub-row]");
-		expect(row.contains(one("[data-work-next]"))).toBe(true);
-		expect(row.contains(one('[data-panel="needs-you"]'))).toBe(true);
-		expect(document.querySelector('[data-panel="open-ideas"]')).toBeNull();
+		expect(one('[data-panel="needs-you"]')).not.toBeNull();
+		expect(one("[data-hub-empty]").textContent).toContain("No active phases.");
 	});
 });

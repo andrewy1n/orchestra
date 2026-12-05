@@ -21,6 +21,62 @@
       "tasks": [],
       "title": "title of merge-phase"
     },
+    "progress": {
+      "available": true,
+      "blockers": {
+        "items": [],
+        "more": 0,
+        "shown": [],
+        "text": "Nothing blocks close"
+      },
+      "current": "",
+      "reason": "",
+      "repairs": null,
+      "requirements": {
+        "label": "no requirements",
+        "proven": 0,
+        "total": 0
+      },
+      "stages": [
+        {
+          "id": "spec",
+          "state": "done"
+        },
+        {
+          "id": "design",
+          "state": "done"
+        },
+        {
+          "id": "tasks",
+          "state": "done"
+        },
+        {
+          "id": "execute",
+          "state": "done"
+        },
+        {
+          "id": "verify",
+          "state": "done"
+        },
+        {
+          "id": "land",
+          "state": "done"
+        },
+        {
+          "id": "close",
+          "state": "done"
+        }
+      ],
+      "tasks": {
+        "done": 0,
+        "label": "no tasks yet",
+        "remaining": 0,
+        "running": 0,
+        "total": 0,
+        "wave": null
+      },
+      "weight": "full"
+    },
     "tabs": [
       "overview",
       "spec",

@@ -85,7 +85,8 @@ const areas: AreasResponse = [
 function work(title = "Review caps"): HubResponse {
 	return {
 		generated_at: "2026-01-01T00:00:00Z",
-		work_next: [
+		work_next: [],
+		active_phases: [
 			{
 				kind: "phase",
 				effort: "alpha",
@@ -95,13 +96,14 @@ function work(title = "Review caps"): HubResponse {
 				running: true,
 				href: "#/phase/alpha/caps",
 				area: "",
+				area_title: "",
+				effort_kind: "",
 				idea_kind: "",
 				labels: [],
 				step: "execute",
 				updated_at: "2026-01-01T00:00:00Z",
 			},
 		],
-		active_phases: [],
 		needs_you: [],
 		open_ideas: [],
 	};

@@ -12,13 +12,16 @@ import orchestra.views.read.store as store
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.composer.records import (
+    AREA,
     IDEA,
     PLACEMENT,
     current_placements,
     home_area,
     idea_state,
+    is_retired_area,
     open_ideas,
     promoted_ideas,
+    read_area,
 )
 from orchestra.conductor.landing.landing import PROOF_PACKET
 from orchestra.conductor.model_types import planning_payload as record_payload
@@ -184,6 +187,7 @@ class EffortView:
     backlog: list[BacklogItem] = field(default_factory=list)
     origin_ideas: list[IdeaOrigin] = field(default_factory=list)
     area: str = ""
+    area_title: str = ""
 
     @property
     def finished(self) -> bool:
@@ -725,6 +729,7 @@ _WORK_TYPES = (
     INTEGRATION_REPORT_TYPE,
     RELEASE_TYPE,
     IDEA,
+    AREA,
     PLACEMENT,
 )
 
@@ -752,6 +757,12 @@ def load_work_snapshot(
         if effort.status != "closed"
     ]
     areas = current_placements(live_records(listed[PLACEMENT]))
+    area_titles = {
+        area.subject: area.title
+        for record in live_records(listed[AREA])
+        if not is_retired_area(record)
+        for area in (read_area(record),)
+    }
     status_by_effort = effort_statuses(every_record, now)
     work_stamps = _work_item_stamps([*listed[ASSIGNMENT], *listed[EXECUTION_REPORT_TYPE]])
     efforts: list[EffortView] = []
@@ -828,10 +839,16 @@ def load_work_snapshot(
                 )
             )
         rows.sort(key=lambda row: (row.ordinal, row.subject))
+        summary = effort_summary(goal)
+        placement = areas.get(effort, "")
+        area = placement if placement in area_titles else ""
         efforts.append(
             EffortView(
                 effort=effort,
-                goal=effort_summary(goal).goal,
+                goal=summary.goal,
+                kind=summary.kind,
+                area=area,
+                area_title=area_titles.get(area, ""),
                 status=status_by_effort[effort],
                 phases=rows,
                 tasks=task_rows(
