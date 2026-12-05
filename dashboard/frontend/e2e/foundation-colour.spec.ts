@@ -48,11 +48,25 @@ function phaseStateContrast(page: Page) {
 		const label = document.querySelector("[data-phase-state]");
 		if (!label) throw new Error("phase state label is missing");
 		const foreground = toRgba(getComputedStyle(label).color);
-		const background = toRgba(getComputedStyle(document.body).backgroundColor);
-		const blended = foreground
-			.slice(0, 3)
-			.map((v, i) => v * foreground[3] + background[i] * (1 - foreground[3]));
-		const a = luminance(blended);
+		const composite = (
+			top: [number, number, number, number],
+			bottom: number[],
+		) => top.slice(0, 3).map((v, i) => v * top[3] + bottom[i] * (1 - top[3]));
+		const layers: [number, number, number, number][] = [];
+		for (
+			let element: Element | null = label;
+			element;
+			element = element.parentElement
+		) {
+			layers.push(toRgba(getComputedStyle(element).backgroundColor));
+		}
+		const background = layers
+			.reverse()
+			.reduce<number[]>(
+				(bottom, top) => composite(top, bottom),
+				[255, 255, 255],
+			);
+		const a = luminance(composite(foreground, background));
 		const b = luminance(background);
 		return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 	});
@@ -74,14 +88,14 @@ test("R3 the phase state label has at least 4.5:1 contrast in light mode", async
 	page,
 }) => {
 	await openPhase(page, "light");
-	expect(await phaseStateContrast(page)).toBeGreaterThanOrEqual(4.5);
+	await expect.poll(() => phaseStateContrast(page)).toBeGreaterThanOrEqual(4.5);
 });
 
 test("R4 the phase state label has at least 4.5:1 contrast in dark mode", async ({
 	page,
 }) => {
 	await openPhase(page, "dark");
-	expect(await phaseStateContrast(page)).toBeGreaterThanOrEqual(4.5);
+	await expect.poll(() => phaseStateContrast(page)).toBeGreaterThanOrEqual(4.5);
 });
 
 test("R12 each old colour name equals its shadcn token in light mode", async ({

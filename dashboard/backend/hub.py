@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 
+from dashboard.backend.dismiss import is_dismissible
 from dashboard.backend.progress import Progress, build_progress
 from orchestra.views.read.snapshot import Snapshot
 
@@ -30,6 +32,8 @@ class HubItem:
     area: str
     step: str = ""
     progress: Progress | None = None
+    area_title: str = ""
+    effort_kind: str = ""
 
 
 @dataclass
@@ -67,8 +71,8 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
         for phase in effort.phases:
             if phase.state != "in_progress":
                 continue
-            running = bool(phase.in_progress)
             progress = build_progress(phase, effort.tasks, effort.needs_you)
+            running = progress.tasks.running > 0
             phases.append(
                 HubItem(
                     kind="phase",
@@ -80,16 +84,19 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
                     else f"Updated {relative_time(phase.updated_at, now)}",
                     running=running,
                     updated_at=phase.updated_at,
-                    href=f"#/phase/{effort.effort}/{phase.subject}",
+                    href=f"#/phase/{quote(effort.effort, safe='')}/{quote(phase.subject, safe='')}",
                     idea_kind="",
                     labels=(),
-                    area="",
+                    area=effort.area,
+                    area_title=effort.area_title,
+                    effort_kind=effort.kind,
                     step=progress.current,
                     progress=progress,
                 )
             )
         for need in effort.needs_you:
-            if need.status != "open":
+            pending_gate = not need.status and is_dismissible(need.kind)
+            if need.status != "open" and not pending_gate:
                 continue
             needs.append(
                 HubItem(

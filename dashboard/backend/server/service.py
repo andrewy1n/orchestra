@@ -310,6 +310,9 @@ class Reader:
             log = load_decision_log(self.read_target, effort, phase, history=False)
             return schemas.PhaseResponse(
                 detail=schemas.PhaseDetail.model_validate(detail),
+                progress=schemas.Progress.model_validate(detail.progress)
+                if detail.progress
+                else None,
                 tabs=list(tabs_for(detail)),
                 decisions=schemas.DecisionLog.model_validate(log),
             )

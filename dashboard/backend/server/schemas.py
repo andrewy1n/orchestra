@@ -269,6 +269,7 @@ class BlockerSummary(Model):
     shown: list[str]
     more: int
     text: str
+    items: list[str] = []
 
 
 class Progress(Model):
@@ -280,6 +281,7 @@ class Progress(Model):
     requirements: RequirementProgress
     repairs: RepairProgress | None
     blockers: BlockerSummary
+    available: bool = True
 
 
 class HubItem(Model):
@@ -296,6 +298,8 @@ class HubItem(Model):
     labels: list[str]
     area: str
     progress: Progress | None = None
+    area_title: str = ""
+    effort_kind: str = ""
 
 
 class HubResponse(Model):
@@ -498,6 +502,7 @@ class PhaseResponse(Model):
     detail: PhaseDetail
     tabs: list[str]
     decisions: DecisionLog
+    progress: Progress | None = None
 
 
 class AssessmentView(Model):

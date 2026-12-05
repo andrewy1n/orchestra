@@ -172,6 +172,73 @@
       ],
       "title": "title of p-work"
     },
+    "progress": {
+      "available": true,
+      "blockers": {
+        "items": [
+          "human gate: alpha, human-finding",
+          "3 tasks not done",
+          "1 requirement not proven"
+        ],
+        "more": 1,
+        "shown": [
+          "human gate: alpha, human-finding",
+          "3 tasks not done"
+        ],
+        "text": "human gate: alpha, human-finding; 3 tasks not done +1 more"
+      },
+      "current": "spec",
+      "reason": "human gate: alpha, human-finding",
+      "repairs": {
+        "label": "0 of 3 fix tasks used",
+        "limit": 3,
+        "used": 0
+      },
+      "requirements": {
+        "label": "1 of 2 proven",
+        "proven": 1,
+        "total": 2
+      },
+      "stages": [
+        {
+          "id": "spec",
+          "state": "blocked"
+        },
+        {
+          "id": "design",
+          "state": "pending"
+        },
+        {
+          "id": "tasks",
+          "state": "pending"
+        },
+        {
+          "id": "execute",
+          "state": "pending"
+        },
+        {
+          "id": "verify",
+          "state": "pending"
+        },
+        {
+          "id": "land",
+          "state": "pending"
+        },
+        {
+          "id": "close",
+          "state": "pending"
+        }
+      ],
+      "tasks": {
+        "done": 0,
+        "label": "0 of 3 done · wave 1",
+        "remaining": 2,
+        "running": 1,
+        "total": 3,
+        "wave": 1
+      },
+      "weight": "full"
+    },
     "tabs": [
       "overview",
       "spec",
