@@ -25,6 +25,7 @@ from test_levels_cli import _run, _wait_done
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject, Record
+from orchestra.conductor.verification.levels.quarantine import read_quarantined
 from orchestra.tools import Git
 from orchestra.tuner.catalog import select_checks
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE, active_quarantines
@@ -389,6 +390,7 @@ def test_active_quarantine_is_dropped_when_the_store_cannot_be_read(
             extra.unlink()
         database.write_bytes(b"not a database" * 200)
 
+    assert read_quarantined(repo, store) == frozenset()
     code, gates = _levels_run(repo, capsys, store)
 
     assert code == 1
