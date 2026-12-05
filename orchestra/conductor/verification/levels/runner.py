@@ -178,6 +178,7 @@ def run_check(
     started = time.monotonic()
     digests: tuple[str, str] | None = None
     plugin_id = check.plugin
+    recorded = record_check is not None and plugin_id is not None
     if record_check is not None and plugin_id is not None:
 
         def attempt() -> tuple[str, int | None, str]:
@@ -230,21 +231,35 @@ def run_check(
             verdicts.append(verdict)
             return PASS if verdict.passed else FAIL, verdict.exit_code, ""
 
-    while True:
-        tried.append(len(tried) + 1)
-        exits.clear()
-        verdicts.clear()
+    def judged() -> CheckOutcome:
         try:
             status, exit_code, output = attempt()
         except RunTimeout:
-            result = outcome(TIMEOUT, TIMEOUT_EXIT_CODE, started, timed_out=True, digests=digests)
+            return outcome(TIMEOUT, TIMEOUT_EXIT_CODE, started, timed_out=True, digests=digests)
         except Exception as error:
             failed = "record check" if plugin_id else "sarif check" if check.sarif else ""
             reason = f"{failed} failed: {type(error).__name__}: {error}" if failed else ""
             exit_code = exits[-1] if exits and check.sarif else None
-            result = outcome(FAIL, exit_code, started, reason=reason, digests=digests)
-        else:
-            result = outcome(status, exit_code, started, digests=digests, output=output)
+            return outcome(FAIL, exit_code, started, reason=reason, digests=digests)
+        return outcome(status, exit_code, started, digests=digests, output=output)
+
+    def bounded() -> CheckOutcome:
+        finished: list[CheckOutcome] = []
+        worker = threading.Thread(target=lambda: finished.append(judged()), daemon=True)
+        worker.start()
+        worker.join(check.timeout)
+        expired = worker.is_alive()
+        if finished:
+            return finished[0]
+        if expired:
+            return outcome(TIMEOUT, TIMEOUT_EXIT_CODE, started, timed_out=True)
+        return outcome(FAIL, None, started, reason="record check stopped without a result")
+
+    while True:
+        tried.append(len(tried) + 1)
+        exits.clear()
+        verdicts.clear()
+        result = bounded() if recorded else judged()
         if result.status == PASS or len(tried) > check.retries:
             return result
 
@@ -298,27 +313,6 @@ def _run_record_check(
         phase_records=passed,
     )
     return validate_technique_result(plugin, plugin.run(config, context))
-
-
-def _bounded(selected: SelectedCheck, call: Callable[[], CheckOutcome]) -> CheckOutcome:
-    finished: list[CheckOutcome] = []
-    worker = threading.Thread(target=lambda: finished.append(call()), daemon=True)
-    started = time.monotonic()
-    worker.start()
-    worker.join(selected.check.timeout * (1 + selected.check.retries))
-    if finished:
-        return finished[0]
-    expired = worker.is_alive()
-    return CheckOutcome(
-        check_id=selected.check.id,
-        status=TIMEOUT if expired else FAIL,
-        gate=selected.gate,
-        levels=selected.levels,
-        exit_code=TIMEOUT_EXIT_CODE if expired else None,
-        duration_s=time.monotonic() - started,
-        timed_out=expired,
-        reason="" if expired else "record check stopped without a result",
-    )
 
 
 def _collect(outcome: CheckOutcome, sink: Callable[[CheckOutcome], None] | None) -> CheckOutcome:
@@ -389,10 +383,7 @@ def run_trigger(
     )
 
     def settle(selected: SelectedCheck) -> CheckOutcome:
-        call = partial(run_check, root, selected, env, run, source, reuse, revision, record_check)
-        if record_check is None or selected.check.plugin is None:
-            return call()
-        return _bounded(selected, call)
+        return run_check(root, selected, env, run, source, reuse, revision, record_check)
 
     selection = select_checks(config, trigger, quarantined)
     outcomes = tuple(_collect(settle(s), on_outcome) for s in selection)

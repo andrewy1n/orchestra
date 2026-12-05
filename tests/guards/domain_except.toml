@@ -459,7 +459,7 @@ reason = "returns no date for an impossible day, so the quarantine never takes e
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "run_check"
+function = "run_check.judged"
 catches = ["Exception"]
 index = 0
 reason = "records the check as failed, so a crashed runner never yields a pass and a blocking check stops the transition"
@@ -467,7 +467,7 @@ contract = "docs/guides/failure-contracts.md#Level runner records a crashed chec
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "run_check"
+function = "run_check.judged"
 catches = ["RunTimeout"]
 index = 0
 reason = "records the check as timed out with exit code 124, which stops the transition for a blocking check"
