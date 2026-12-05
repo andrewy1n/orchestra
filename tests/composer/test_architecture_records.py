@@ -191,7 +191,7 @@ def test_targets_field_is_optional_string_list_on_standing_constraint() -> None:
 
 
 def test_targets_schema_version_is_2_5_0() -> None:
-    assert json.loads(SCORE_SCHEMA.read_text())["version"] == "2.6.0"
+    assert json.loads(SCORE_SCHEMA.read_text())["version"] == "2.7.0"
 
 
 def test_targets_keep_existing_constraint_fields() -> None:

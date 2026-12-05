@@ -12,7 +12,7 @@ SEMGREP_COMMANDS = [
     f"{SEMGREP} --strict --test --config .semgrep/blocking .semgrep/tests/blocking",
     f"{SEMGREP} --strict --test --config .semgrep/vendor .semgrep/tests/vendor",
     f"{SEMGREP} --strict --test --config .semgrep/assertions .semgrep/tests/assertions",
-    "uv run python scripts/check_semgrep_baseline.py",
+    "uv run orchestra levels run --check semgrep-assertion-baseline",
     f"{SEMGREP} --error --strict --config .semgrep/blocking --config .semgrep/vendor/secrets.yml",
 ]
 

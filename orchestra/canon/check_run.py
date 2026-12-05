@@ -50,6 +50,7 @@ class CheckRun:
     signature: str | None
     reused_from: str | None
     skip_reason: str | None
+    flaky: bool | None
     recorded_at: str
     write_order: int
     record: Record
@@ -130,6 +131,7 @@ def read_check_run(record: Record, write_order: int | None = None) -> CheckRun:
         signature=optional_blank_text(record, payload, "signature"),
         reused_from=optional_blank_text(record, payload, "reused_from"),
         skip_reason=optional_blank_text(record, payload, "skip_reason"),
+        flaky=optional_bool(record, payload, "flaky"),
         recorded_at=record["recorded_at"],
         write_order=write_order,
         record=record,

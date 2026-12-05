@@ -300,6 +300,8 @@ def record_errors(
         return [f"{label}: unknown record type {record_type!r}"]
     type_def = schemas.types[record_type]
     errors: list[str] = []
+    if type_def.retired and not allow_retired:
+        errors.append(f"{label}: record type {record_type!r} is retired")
     if not isinstance(record["subject"], str) or not SUBJECT.match(record["subject"]):
         errors.append(f"{label}: subject must be a non-empty slug")
     if record["lifecycle_state"] not in type_def.lifecycle.states:
@@ -487,3 +489,8 @@ def reject_supersede_via_update(type_def: TypeDef, dest: object) -> None:
 def reject_event_mutation(type_def: TypeDef) -> None:
     if type_def.lifecycle.appends_only:
         raise TransitionError("event records cannot be mutated; correct them", "append_only")
+
+
+def reject_retired_type(type_def: TypeDef) -> None:
+    if type_def.retired:
+        raise ValidationError(f"record type {type_def.record_type!r} is retired", "retired_type")

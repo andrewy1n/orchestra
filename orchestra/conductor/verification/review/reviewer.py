@@ -77,7 +77,7 @@ class GradedReviewerOutput(TypedDict):
     integration: IntegrationFields
 
 
-# Kinds the reviewer must never see (builder self-grades / dispatch notes).
+# Kinds the reviewer must never see (builder self-grades, dispatch notes, repair chatter).
 EXCLUDED_KINDS = frozenset(
     {
         "execution-report",
@@ -85,6 +85,7 @@ EXCLUDED_KINDS = frozenset(
         "assessment",
         "assignment",
         "assignment-amendment",
+        "repair-pass",
     }
 )
 
@@ -188,8 +189,8 @@ def build_reviewer_brief(
 ) -> str:
     """Compose the reviewer brief from allowed records plus the phase diff.
 
-    Strips execution-report, check-run, assessment, and assignment content
-    even if present in ``records``.
+    Strips execution-report, check-run, assessment, assignment, and repair-pass
+    content even if present in ``records``.
     """
     allowed = filter_reviewer_records(records)
     if phase is not None:

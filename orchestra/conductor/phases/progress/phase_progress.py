@@ -426,6 +426,7 @@ def verify_facts(
             list(records),
             phase,
             place,
+            store=project.project_root,
             config=load_project_config(project.project_root),
             git_at=git,
         )

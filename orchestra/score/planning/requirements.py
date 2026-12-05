@@ -10,6 +10,7 @@ from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.types import Record
 from orchestra.score.lookups import current_phase, latest_record
 from orchestra.score.planning.acceptance import read_acceptance
+from orchestra.score.planning.blueprint import contract_requirements, current_blueprint
 
 SPECIFICATION = "score:specification"
 
@@ -89,6 +90,9 @@ def phase_weight(records: Sequence[Record], phase: str) -> Literal["light", "ful
 
 
 def phase_requirements(records: Sequence[Record], phase: str) -> list[tuple[str, str]]:
+    blueprint = current_blueprint(records, phase)
+    if blueprint is not None:
+        return contract_requirements(blueprint.contract)
     if phase_weight(records, phase) == "light":
         record = current_phase(phase, records)
         return requirements_in_body(record.get("body", "")) if record is not None else []

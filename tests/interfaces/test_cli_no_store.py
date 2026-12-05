@@ -17,6 +17,7 @@ CONDUCTOR_SUITE_GATE = [
     ("gate", "p1"),
     ("analyze", "p1"),
     ("review-brief", "--phase", "p1"),
+    ("repair-brief", "--phase", "p1"),
 ]
 
 CONDUCTOR_WAVE_TASK = [
@@ -196,10 +197,15 @@ def test_check_without_store_exits_4(bare_dir: Path) -> None:
     commands = getattr(conductor_cli, "commands", None)
     assert commands is not None
     architecture = conductor_cli.ArchitectureChanges(
-        review=lambda *_: "", proposed_constraint=lambda *_: None, reconcile=lambda *_: False
+        review=lambda *_: "",
+        proposed_constraint=lambda *_: None,
+        reconcile=lambda *_: False,
+        context=lambda _records, _paths: ("", frozenset[str]()),
     )
     registered = commands(
-        render_brief=lambda *_: "", project_context=lambda *_: "", architecture=architecture
+        render_brief=lambda _subject, _records, root=None: "",
+        project_context=lambda *_: "",
+        architecture=architecture,
     )
     assert "check" in [command.name for command in registered]
     result = invoke("orchestra", ["check", "--acceptance", "x"], bare_dir)

@@ -14,9 +14,9 @@ def is_reusable(
     scope_digest: str,
     allowed_signers: bytes,
 ) -> bool:
-    if not check.deterministic:
+    if not check.deterministic or check.sarif:
         return False
-    if candidate.result != "pass":
+    if candidate.result != "pass" or candidate.flaky is True:
         return False
     if candidate.execution_digest != execution_digest or candidate.scope_digest != scope_digest:
         return False

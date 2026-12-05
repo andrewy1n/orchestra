@@ -195,6 +195,7 @@ def test_r14_check_run_reads_required_fields_and_write_order_without_optional_fi
         signature=None,
         reused_from=None,
         skip_reason=None,
+        flaky=None,
         recorded_at="2026-01-01T00:00:00Z",
         write_order=7,
         record=record,
