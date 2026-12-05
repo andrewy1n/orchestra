@@ -18,7 +18,7 @@ from orchestra.composer.records import (
     home_area,
     idea_state,
     open_ideas,
-    read_idea,
+    promoted_ideas,
 )
 from orchestra.conductor.landing.landing import PROOF_PACKET
 from orchestra.conductor.model_types import planning_payload as record_payload
@@ -259,11 +259,10 @@ def _backlog_items(records: list[Record], placements: Mapping[str, str]) -> list
 
 
 def _promoted_origins(records: list[Record], phase_states: Mapping[str, str]) -> list[IdeaOrigin]:
-    promoted = (read_idea(record) for record in live_records(records))
+    promoted = promoted_ideas(records)
     return [
         IdeaOrigin(idea.subject, idea.text, idea_state(idea, phase_states.get(idea.phase)))
         for idea in sorted(promoted, key=lambda idea: (recorded_at(idea.record), idea.subject))
-        if idea.status == "promoted"
     ]
 
 
