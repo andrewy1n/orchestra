@@ -131,6 +131,7 @@
             "text": "port-choice"
           }
         ],
+        "origin_ideas": [],
         "phases": [
           {
             "awaiting_signoff": false,
@@ -274,6 +275,7 @@
         "kind": "deliver",
         "milestones": [],
         "needs_you": [],
+        "origin_ideas": [],
         "phases": [
           {
             "awaiting_signoff": false,

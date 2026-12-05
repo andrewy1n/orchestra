@@ -181,7 +181,7 @@ describe("backlog row idea fields", () => {
 		serveBacklog({ kind: "repair", labels: [], area: "", state: "open" });
 		await mountAt(effortHref("invoices"));
 		expect(backlogRow().querySelector("[data-idea-kind]")?.textContent).toBe(
-			"repair",
+			"Repair",
 		);
 	});
 

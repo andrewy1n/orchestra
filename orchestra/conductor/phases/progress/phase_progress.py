@@ -516,11 +516,25 @@ def phase_facts(
     )
 
 
+BranchCheck = Callable[[BranchState], None]
+
+
+def _accept_branch(state: BranchState) -> None:
+    return None
+
+
 def _progress_of(
-    project: Project, records: Sequence[Record], record: Record, git: Callable[[Path], Git]
+    project: Project,
+    records: Sequence[Record],
+    record: Record,
+    git: Callable[[Path], Git],
+    check_branch: BranchCheck,
 ) -> PhaseProgress:
     try:
-        return assess(phase_facts(project, records, read_phase(record), git=git))
+        facts = phase_facts(project, records, read_phase(record), git=git)
+        if facts.branch is not None:
+            check_branch(facts.branch)
+        return assess(facts)
     except _UNAVAILABLE as exc:
         return unavailable_progress(f"unavailable: {exc}")
 
@@ -530,9 +544,10 @@ def open_phase_progress(
     records: Sequence[Record],
     *,
     git: Callable[[Path], Git] = Git,
+    check_branch: BranchCheck = _accept_branch,
 ) -> dict[str, PhaseProgress]:
     return {
-        slug: _progress_of(project, records, record, git)
+        slug: _progress_of(project, records, record, git, check_branch)
         for slug, record in current_phases(records).items()
         if record["lifecycle_state"] != "done"
     }

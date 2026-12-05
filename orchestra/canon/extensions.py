@@ -72,7 +72,7 @@ def list_plugins(scope: PluginScope | None = None) -> tuple[PluginDescriptor, ..
     return tuple(registration.descriptor for registration in registrations)
 
 
-def resolve_plugin(scope: PluginScope, plugin_id: str) -> PluginRegistration:
+def resolve_plugin(scope: PluginScope, plugin_id: str, *, key: str = "") -> PluginRegistration:
     registrations = _registrations(scope)
     _reject_duplicates(registrations)
     for registration in registrations:
@@ -83,7 +83,7 @@ def resolve_plugin(scope: PluginScope, plugin_id: str) -> PluginRegistration:
                     f"{registration.descriptor.api_version!r}; supported version is {PLUGIN_API_VERSION!r}"
                 )
             return registration
-    raise PluginCatalogError(f"unknown {scope} plugin: {plugin_id}")
+    raise PluginCatalogError(_under(key, f"unknown {scope} plugin: {plugin_id}"))
 
 
 def compute_execution_identity(
@@ -195,6 +195,8 @@ def validate_plugin_config(
     plugin_id: str,
     config_shape: Mapping[str, object],
     config: JsonObject,
+    *,
+    key: str = "",
 ) -> None:
     properties_value = config_shape.get("properties", {})
     if not _is_string_mapping(properties_value):
@@ -205,7 +207,9 @@ def validate_plugin_config(
     missing = [key for key in required_value if key not in config]
     if missing:
         raise PluginCatalogError(
-            f"plugin {plugin_id!r} config is missing required fields: {', '.join(missing)}"
+            _under(
+                key, f"plugin {plugin_id!r} config is missing required fields: {', '.join(missing)}"
+            )
         )
     additional_value = config_shape.get("additionalProperties", True)
     if not isinstance(additional_value, bool):
@@ -216,19 +220,26 @@ def validate_plugin_config(
         extra = [key for key in config if key not in properties_value]
         if extra:
             raise PluginCatalogError(
-                f"plugin {plugin_id!r} config has unknown fields: {', '.join(extra)}"
+                _under(key, f"plugin {plugin_id!r} config has unknown fields: {', '.join(extra)}")
             )
-    for key, value in config.items():
-        schema = properties_value.get(key)
+    for name, value in config.items():
+        schema = properties_value.get(name)
         if schema is None:
             continue
         if not _is_string_mapping(schema):
             raise PluginCatalogError(
-                f"config shape for plugin {plugin_id!r} has invalid field {key!r}"
+                f"config shape for plugin {plugin_id!r} has invalid field {name!r}"
             )
         value_type = schema.get("type")
         if not isinstance(value_type, str) or not _matches_config_type(value, value_type):
-            raise PluginCatalogError(f"plugin {plugin_id!r} config field {key!r} has invalid type")
+            field_key = f"{key}.{name}" if key else ""
+            raise PluginCatalogError(
+                _under(field_key, f"plugin {plugin_id!r} config field {name!r} has invalid type")
+            )
+
+
+def _under(key: str, message: str) -> str:
+    return f"{key}: {message}" if key else message
 
 
 def _validate_config_shape(shape: Mapping[str, object], plugin_id: str) -> None:

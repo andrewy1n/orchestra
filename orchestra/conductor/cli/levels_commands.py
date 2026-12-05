@@ -158,13 +158,18 @@ def _warnings(root: Path) -> list[str]:
 def _parity(args: argparse.Namespace) -> int:
     # pyyaml is a dev dependency, so an installed orchestra cannot import it at startup.
     try:
+        import yaml
+
         from orchestra.conductor.landing import ci_parity
     except ModuleNotFoundError as error:
         if error.name != "yaml":
             raise
         raise CommandError("levels parity needs pyyaml; run it from a dev environment") from error
     warnings = _warnings(work_dir(args))
-    found = ci_parity.problems(work_dir(args))
+    try:
+        found = ci_parity.problems(work_dir(args))
+    except (OSError, ValueError, yaml.YAMLError) as error:
+        raise CommandError(f"cannot check CI parity: {error}") from error
     emit_json({"ok": not found, "problems": found, "warnings": warnings})
     return 1 if found else 0
 

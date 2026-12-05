@@ -105,6 +105,7 @@ def effort_summary(view: EffortView) -> schemas.EffortSummary:
         tasks=[schemas.TaskRow.model_validate(row) for row in view.tasks],
         needs_you=[schemas.NeedsYouSummary.model_validate(item) for item in view.needs_you],
         backlog=[schemas.BacklogSummary.model_validate(item) for item in view.backlog],
+        origin_ideas=[schemas.IdeaOrigin.model_validate(item) for item in view.origin_ideas],
     )
 
 

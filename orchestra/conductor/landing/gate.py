@@ -52,7 +52,7 @@ class Term:
 def _changed_paths(git: Git, rev_range: str) -> set[str]:
     result = git.run("diff", "--name-only", "--no-renames", "-z", rev_range)
     if result.returncode != 0:
-        raise RuntimeError(f"git diff {rev_range} failed")
+        raise RuntimeError(f"git diff {rev_range} failed: {result.stderr.strip()}")
     return {path for path in result.stdout.split("\0") if path}
 
 
@@ -87,7 +87,7 @@ def _descent_term(
         return Term(name, False, f"worktree HEAD {head} does not descend from {reviewed}")
     diff = git.run("diff", "--name-only", "--no-renames", "-z", f"{reviewed}..{head}")
     if diff.returncode != 0:
-        return Term(name, False, f"git diff {reviewed}..{head} failed")
+        return Term(name, False, f"git diff {reviewed}..{head} failed: {diff.stderr.strip()}")
     changed = [path for path in diff.stdout.split("\0") if path]
     other = [path for path in changed if not path.startswith(METADATA_DIR)]
     if other:

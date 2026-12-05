@@ -14,6 +14,7 @@ class DerivedValues(TypedDict, total=False):
     referenced_by: dict[str, list[str]]
     corrected: bool
     write_order: int
+    stored_id: str
 
 
 class _OptionalRecord(TypedDict, total=False):

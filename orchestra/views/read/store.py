@@ -12,6 +12,7 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
+from orchestra.views.read.shape import check_record_shapes
 
 
 class ModelError(RuntimeError):
@@ -24,6 +25,7 @@ class Catalog:
     token: str
     records: list[Record]
     by_type: dict[str, list[Record]]
+    skipped: frozenset[str]
 
 
 _catalog_lock = threading.Lock()
@@ -74,7 +76,10 @@ def pinned(catalog: Catalog) -> Generator[None, None, None]:
 
 
 def load_catalog(target: Project, token: str) -> Catalog:
-    """Read the store's catalog at this token. Raises ModelError on a failed read."""
+    """Read the store's catalog at this token.
+
+    Raises ModelError on a failed read and RecordShapeError on a malformed record.
+    """
     key = str(target.store_path)
     with _catalog_lock:
         cached = _catalog_cache.get(key)
@@ -82,13 +87,20 @@ def load_catalog(target: Project, token: str) -> Catalog:
             return cached
         try:
             records = target.records()
-            rows = attach_derived_all(records, target.derived(records))
         except (StoreError, OSError, ValueError) as exc:
             raise ModelError(f"catalog read failed: {exc}") from exc
+        checked = check_record_shapes(records)
+        try:
+            derived = target.derived(checked.usable)
+        except (StoreError, OSError, ValueError) as exc:
+            raise ModelError(f"catalog read failed: {exc}") from exc
+        for record_id in checked.corrected:
+            derived.setdefault(record_id, {})["corrected"] = True
+        rows = attach_derived_all(checked.usable, derived)
         by_type: dict[str, list[Record]] = {}
         for row in rows:
             by_type.setdefault(row["record_type"], []).append(row)
-        catalog = Catalog(key, token, rows, by_type)
+        catalog = Catalog(key, token, rows, by_type, checked.skipped)
         _catalog_cache[key] = catalog
         return catalog
 
@@ -128,7 +140,10 @@ def get_record(target: Project, record_id: str, record_type: str | None = None) 
     except (StoreError, OSError, ValueError) as exc:
         label = f"get --type {record_type}" if record_type else f"get --id {record_id}"
         raise ModelError(f"{label} failed: {exc}") from exc
-    derived = next((row for row in _catalog(target) if row.get("id") == record_id), None)
+    view = _catalog_view(target)
+    if record_id in view.skipped:
+        raise ModelError(f"record {record_id} not found")
+    derived = next((row for row in view.records if row.get("id") == record_id), None)
     return derived or record
 
 

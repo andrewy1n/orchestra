@@ -288,14 +288,22 @@ def current_placements(records: Sequence[Record]) -> dict[str, str]:
     return placements
 
 
-def open_ideas(records: Sequence[Record]) -> list[Idea]:
-    ideas = [
+def _ideas_with_status(records: Sequence[Record], status: str) -> list[Idea]:
+    ideas = (
         read_idea(record) for record in records if record.get("lifecycle_state") not in _DEAD_STATES
-    ]
+    )
+    return [idea for idea in ideas if idea.status == status]
+
+
+def open_ideas(records: Sequence[Record]) -> list[Idea]:
     return sorted(
-        (idea for idea in ideas if idea.status == "open"),
+        _ideas_with_status(records, "open"),
         key=lambda idea: (idea.subject, idea.record["id"]),
     )
+
+
+def promoted_ideas(records: Sequence[Record]) -> list[Idea]:
+    return _ideas_with_status(records, "promoted")
 
 
 def home_area(idea: Idea, placements: Mapping[str, str]) -> str:

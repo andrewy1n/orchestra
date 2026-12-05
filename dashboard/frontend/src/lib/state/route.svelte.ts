@@ -11,6 +11,7 @@ class Navigation {
 		const sync = () => {
 			this.route = currentRoute();
 		};
+		sync();
 		window.addEventListener("hashchange", sync);
 		return () => window.removeEventListener("hashchange", sync);
 	}

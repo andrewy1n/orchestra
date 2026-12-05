@@ -238,7 +238,7 @@ def _parse_check(check_id: str, value: object) -> CheckSpec:
             resolve_plugin("tuner.verify", plugin)
         except PluginCatalogError as exc:
             raise ProjectConfigError(
-                f"{label} names a plugin that is not installed: {plugin}"
+                f"{label}.plugin names a plugin that is not installed: {plugin}"
             ) from exc
     gate = raw.get("gate")
     if gate is not None and (not isinstance(gate, str) or gate not in CHECK_GATES):
@@ -314,7 +314,7 @@ def _parse_levels(value: object, checks: Mapping[str, CheckSpec]) -> dict[str, L
         listed = _string_list(raw.get("checks"), f"{label}.checks")
         for check_id in listed:
             if check_id not in checks:
-                raise ProjectConfigError(f"{label} lists an unknown check: {check_id}")
+                raise ProjectConfigError(f"{label}.checks lists an unknown check: {check_id}")
         gate = raw.get("gate")
         if gate is not None and (not isinstance(gate, str) or gate not in CHECK_GATES):
             raise ProjectConfigError(f"{label}.gate must be block or advise, got {gate!r}")

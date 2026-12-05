@@ -85,14 +85,12 @@ def _verify_evidence_revision(tree: Path, claimed: object) -> None:
 
 def _commit(tree: Path, phase: str, task: str) -> str:
     git = Git(tree)
-    staged = git.run("diff", "--cached", "--name-only", "--", ".canon")
-    if staged.stdout.strip():
+    staged = git.text("diff", "--cached", "--name-only", "--", ".canon")
+    if staged:
         raise LandError(
-            f"staged .canon changes would enter the task commit; unstage them: "
-            f"{staged.stdout.split()[0]}"
+            f"staged .canon changes would enter the task commit; unstage them: {staged.split()[0]}"
         )
-    status = git.run("status", "--porcelain", "--", ".", ":!.canon")
-    if not status.stdout.strip():
+    if not git.text("status", "--porcelain", "--", ".", ":!.canon"):
         return ""
     added = git.run("add", "-A", "--", ".", ":!.canon")
     if added.returncode != 0:

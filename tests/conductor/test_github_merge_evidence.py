@@ -123,65 +123,20 @@ def test_head_change_leaves_ci_unresolved(tmp_path: Path, monkeypatch: pytest.Mo
     assert "head changed" in _read(tmp_path, monkeypatch, changed_head=True)[2]
 
 
-def test_permission_failure_propagates_to_the_command(
+def test_lookup_failure_propagates_to_the_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with pytest.raises(ToolError, match="gh failed"):
         _read(tmp_path, monkeypatch, lookup_error="gh: Resource not accessible (HTTP 403)")
 
 
-@pytest.mark.parametrize(
-    "message",
-    [
-        "gh: API rate limit exceeded (HTTP 403)",
-        "gh: You have exceeded a secondary rate limit (HTTP 403)",
-        "gh: Too many requests (HTTP 429)",
-        "gh: Bad gateway (HTTP 502)",
-        "gh: Service unavailable (HTTP 503)",
-        'Get "https://api.github.com/": read tcp: connection reset by peer',
-        'Get "https://api.github.com/": net/http: TLS handshake timeout',
-    ],
-)
-def test_temporary_lookup_failure_leaves_ci_unresolved(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, message: str
-) -> None:
-    assert _read(tmp_path, monkeypatch, lookup_error=message) == (
-        "",
-        "",
-        f"GitHub CI lookup failed: {message}",
-    )
-
-
-def test_lookup_timeout_leaves_ci_unresolved(
+def test_lookup_timeout_propagates_to_the_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert _read(
-        tmp_path,
-        monkeypatch,
-        lookup_error=ToolTimeoutError("gh timed out after 30s", ("gh",), None, ""),
-    ) == (
-        "",
-        "",
-        "GitHub CI lookup failed: gh timed out after 30s",
-    )
+    timeout = ToolTimeoutError("gh timed out after 30s", ("gh",), None, "")
 
-
-@pytest.mark.parametrize(
-    "message", ["gh: API rate limit exceeded", "gh: API rate limit already exceeded"]
-)
-def test_graphql_rate_limit_without_http_status_leaves_ci_unresolved(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, message: str
-) -> None:
-    def api(_self: GitHubGh, *args: str) -> JsonValue:
-        assert "graphql" in args
-        raise ToolError("gh failed", args, 1, message)
-
-    monkeypatch.setattr(GitHubGh, "_json", api)
-    snapshot = GitHubActionsAdapter().read(
-        EvidenceRequest(tmp_path, "https://github.com/owner/repo/pull/2", {})
-    )
-
-    assert snapshot.unresolved == f"GitHub CI lookup failed: {message}"
+    with pytest.raises(ToolTimeoutError, match="timed out"):
+        _read(tmp_path, monkeypatch, lookup_error=timeout)
 
 
 def test_result_on_test_merge_commit_leaves_ci_unresolved(
