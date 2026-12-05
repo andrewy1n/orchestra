@@ -117,6 +117,10 @@ def check_run_level_subject(payload: JsonObject) -> str:
     return subject
 
 
+def check_run_revision(payload: JsonObject) -> str:
+    return _optional_text(payload, "revision")
+
+
 def check_run_signature(payload: Mapping[str, object]) -> object:
     return payload.get("signature")
 

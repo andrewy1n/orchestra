@@ -498,6 +498,7 @@ subcommand's `--help`:
 | `audit` | Advisory: label diff blocks; optional mutants and probes |
 | `trail` | List evidence-observations from the store |
 | `bind` | Attach an observation to a claim under pinned revisions |
+| `ingest` | Write check-runs from a bundle file or from the CI artifacts of a commit |
 | `unbind` | Retire a binding |
 | `recheck` | Re-judge a claim under its active binding pins |
 | `assertion-red` | Classify check-run JSON as assertion-level red (exit 0/1) |
@@ -705,6 +706,19 @@ Add `--bundle <out> --key <ssh key>` to write a signed result bundle. The bundle
 is a JSON list of check-run payloads, each signed in the `tuner-check`
 namespace. The revision must be HEAD and the worktree must be clean, before and
 after the run. A signing failure writes no bundle.
+
+`orchestra verify ingest` writes check-runs from signed bundles. Give one of:
+
+- `--bundle <file>`: ingest one bundle file.
+- `--commit <full sha>`: use `gh` to find the finished runs of the
+  `[ci.workflows]` files for the commit. Download each `tuner-bundle*` artifact
+  into a temporary directory. Read only the regular `.json` files in it. Each
+  result revision must equal the commit.
+
+Each result needs a signature from a signer on the default branch. One refused
+result writes no record from any bundle. The command exits 1 for a refused
+bundle. It also exits 1 when there is no finished run or no artifact, when an
+artifact is expired or holds no `.json` file, or when `gh` fails.
 
 `orchestra levels stats` prints JSON statistics for each check id in the stored
 check-runs. It writes no records. It takes `--cwd` and `--store`. It exits

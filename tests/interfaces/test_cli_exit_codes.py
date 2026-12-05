@@ -862,7 +862,14 @@ TUNER_CANON_STAGE = [
         err="unsafe record id 'x'",
     ),
     orchestra("verify_bind_missing_args", "shared", 2, "verify", "bind", err=ARGS_REQUIRED),
-    orchestra("verify_ingest_missing_args", "shared", 2, "verify", "ingest", err=ARGS_REQUIRED),
+    orchestra(
+        "verify_ingest_missing_args",
+        "shared",
+        2,
+        "verify",
+        "ingest",
+        err="one of the arguments --bundle --commit is required",
+    ),
     orchestra(
         "verify_ingest_refused",
         "shared",

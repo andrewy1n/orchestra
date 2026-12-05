@@ -7,9 +7,9 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.store_commands import Recoverer, Scanner
 from orchestra.canon.workspace import Access, open_for_command
 from orchestra.stage import store_tools
+from orchestra.stage.ingest import Commit, FetchError, ingest_results
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 from orchestra.tuner.evidence.bundle import BundleError
-from orchestra.tuner.evidence.ingest import ingest_bundle
 
 
 def _configure_install(install: argparse.ArgumentParser) -> None:
@@ -132,7 +132,9 @@ def _hook_edit(args: argparse.Namespace) -> int:
 
 
 def _configure_ingest(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--bundle", required=True, help="Signed result bundle to ingest")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--bundle", help="Signed result bundle to ingest")
+    source.add_argument("--commit", help="Full commit sha whose CI bundles to fetch and ingest")
     parser.add_argument("--cwd", default=None, help="Repository root (default: process cwd)")
     parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
 
@@ -141,8 +143,11 @@ def _ingest(args: argparse.Namespace) -> int:
     root = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
     store = Path(args.store).expanduser() if args.store else None
     project = open_for_command(root, Access.WRITE, store=store)
+    source = Commit(args.commit) if args.bundle is None else Path(args.bundle).expanduser()
     try:
-        written = ingest_bundle(project, root, Path(args.bundle).expanduser())
+        written = ingest_results(project, root, source)
+    except FetchError as error:
+        raise CommandError(f"fetch failed: {error}", 1) from error
     except BundleError as error:
         raise CommandError(f"bundle refused: {error}", 1) from error
     except StoreError as error:
@@ -155,7 +160,7 @@ def verify_commands() -> tuple[Command, ...]:
     return (
         Command(
             "ingest",
-            "Write check-runs from a signed result bundle",
+            "Write check-runs from signed result bundles",
             configure=_configure_ingest,
             handle=_ingest,
         ),
