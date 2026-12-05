@@ -468,11 +468,6 @@ def test_r1_agreement_workflow_readiness_matches_each_scenario(
         assert stage == "analyze"
 
 
-@pytest.mark.parametrize("scenario", GATE_SCENARIOS, ids=lambda scenario: scenario.name)
-def test_r1_agreement_phase_gate_matches_each_scenario(world: World, scenario: Scenario) -> None:
-    assert _gate_holds(world, f"s-{scenario.name}") == (scenario.expected == "verified")
-
-
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=lambda scenario: scenario.name)
 def test_r1_agreement_release_readiness_matches_each_scenario(
     world: World, scenario: Scenario

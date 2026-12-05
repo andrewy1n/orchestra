@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import sys
-
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
-from orchestra.conductor.verification.levels.approve_gate import run_approve_gate
 from orchestra.score.planning.analyze import task_plan_error
 from orchestra.score.planning.effort import current_effort
 from orchestra.score.planning.phase import Phase
@@ -20,18 +17,11 @@ from orchestra.score.workflow.workflow_reviews import (
 def gated_task_plan_review(
     project: Project, records: list[Record], phase: Phase, token: str
 ) -> tuple[JsonObject, ...]:
+    del project, token
     review = _task_plan_review(records, phase)
     if review is None:
         return ()
-    gate = run_approve_gate(
-        project, records, phase=phase.subject, effort=phase.effort, step="tasks"
-    )
-    if gate.blocking:
-        project.apply_at_snapshot(gate.check_runs, token)
-        raise WorkflowReviewError(f"blocking checks refuse the review: {', '.join(gate.blocking)}")
-    for warning in gate.warnings:
-        print(f"warning: {warning}", file=sys.stderr)
-    return (*gate.check_runs, review)
+    return (review,)
 
 
 def _task_plan_review(records: list[Record], phase: Phase) -> JsonObject | None:

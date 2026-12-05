@@ -1,4 +1,4 @@
-"""The installed console script runs ``orchestra check --help`` from PATH."""
+"""The installed console script runs ``orchestra gate --help`` from PATH."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_cli_packaging import cli_env, install_cli
 
 
-def test_check_help_through_installed_entry_point(tmp_path):
+def test_gate_help_through_installed_entry_point(tmp_path):
     prefix = tmp_path / "prefix"
     script = install_cli(prefix)
     env = cli_env(prefix)
@@ -19,7 +19,7 @@ def test_check_help_through_installed_entry_point(tmp_path):
     elsewhere.mkdir()
 
     proc = subprocess.run(
-        ["orchestra", "check", "--help"],
+        ["orchestra", "gate", "--help"],
         cwd=str(elsewhere),
         env=env,
         capture_output=True,
@@ -27,5 +27,5 @@ def test_check_help_through_installed_entry_point(tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     assert script.is_file()
-    assert "orchestra check" in proc.stdout
-    assert "--acceptance" in proc.stdout
+    assert "orchestra gate" in proc.stdout
+    assert "--cwd" in proc.stdout

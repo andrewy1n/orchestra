@@ -18,7 +18,6 @@ from orchestra.canon.project import Project
 REPO = Path(__file__).resolve().parents[2]
 IDEA = ("idea", "another title", "--kind", "deliver")
 PLACE = ("place", "alpha", "core")
-CHECK = ("check", "--acceptance", "rec-00000000-0000-0000-0000-000000000000")
 
 
 def _overwrite_with_garbage(database: Path) -> None:
@@ -83,18 +82,6 @@ def test_a_pinned_store_with_an_unreadable_database_exits_2_with_a_prefixed_mess
     assert problem in result.stderr
     assert "Traceback" not in result.stderr
     assert result.stdout == ""
-
-
-@pytest.mark.parametrize(("damage", "problem"), DAMAGE)
-def test_check_keeps_exit_4_for_a_pinned_store_with_an_unreadable_database(
-    project: Project, damage: Callable[[Path], None], problem: str
-) -> None:
-    damage(project.store_path / "canon.db")
-
-    result = _orchestra(project, CHECK)
-
-    assert result.returncode == 4, f"{problem}: {result.stdout}{result.stderr}"
-    assert "Traceback" not in result.stderr
 
 
 def _canon(project: Project, *args: str) -> subprocess.CompletedProcess[str]:

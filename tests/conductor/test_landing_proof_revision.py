@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from canon_support import create, make_project
 from conductor_support import write_policy
+from conftest import git
 
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonValue, Record
@@ -32,6 +33,16 @@ LANDING_BODY = (
 )
 
 
+def _checkout_phase_worktree(root: Path) -> str:
+    git(root, "branch", "-M", "main")
+    worktree = root / ".worktrees" / PHASE
+    added = git(root, "worktree", "add", "-q", str(worktree), "HEAD")
+    assert added.returncode == 0, added.stderr
+    resolved = git(worktree, "rev-parse", "HEAD")
+    assert resolved.returncode == 0, resolved.stderr
+    return resolved.stdout.strip()
+
+
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
     ticks: Iterator[int] = itertools.count()
@@ -40,6 +51,8 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
     )
     store = make_project(tmp_path)
     write_policy(store.project_root)
+    global HEAD
+    HEAD = _checkout_phase_worktree(store.project_root)
     create(store, "score:effort", EFFORT, {"goal": "Land", "kind": "deliver"})
     create(
         store,
@@ -179,35 +192,37 @@ def _store_without_validation(
     return record["id"]
 
 
-def _packet(project: Project, revision: JsonValue | _Missing = HEAD) -> str:
+def _packet(project: Project, revision: JsonValue | _Missing | None = None) -> str:
+    chosen: JsonValue | _Missing = HEAD if revision is None else revision
     payload: dict[str, object] = {
         "phase": PHASE,
         "effort": EFFORT,
-        "revision": revision if isinstance(revision, str) else HEAD,
+        "revision": chosen if isinstance(chosen, str) else HEAD,
         "base": "main",
         "kind": "claims",
     }
     record = create(project, "conductor:proof-packet", PHASE, payload)
-    if isinstance(revision, str):
+    if isinstance(chosen, str):
         return record["id"]
-    return _store_without_validation(project, record, "revision", revision)
+    return _store_without_validation(project, record, "revision", chosen)
 
 
 def _landing(
-    project: Project, head_sha: JsonValue | _Missing = HEAD, result: str = "success"
+    project: Project, head_sha: JsonValue | _Missing | None = None, result: str = "success"
 ) -> str:
+    chosen: JsonValue | _Missing = HEAD if head_sha is None else head_sha
     payload: dict[str, object] = {
         "phase": PHASE,
         "effort": EFFORT,
         "number": 7,
         "url": "https://github.com/o/r/pull/7",
-        "head_sha": head_sha if isinstance(head_sha, str) else HEAD,
+        "head_sha": chosen if isinstance(chosen, str) else HEAD,
         "result": result,
     }
     record = create(project, "conductor:landing", PHASE, payload)
-    if isinstance(head_sha, str):
+    if isinstance(chosen, str):
         return record["id"]
-    return _store_without_validation(project, record, "head_sha", head_sha)
+    return _store_without_validation(project, record, "head_sha", chosen)
 
 
 def _land_complete(project: Project) -> bool:

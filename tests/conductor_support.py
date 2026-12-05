@@ -101,9 +101,7 @@ class Landed:
         return FakeStates(state, head or self.head)
 
     def close(self, states: FakeStates) -> close.CloseResult:
-        return close.close_phase(
-            self.project, self.repo, CLOSE_PHASE, states, reconcile_architecture=lambda *_: False
-        )
+        return close.close_phase(self.project, self.repo, CLOSE_PHASE, states)
 
 
 def make_landed(tmp_path: Path, *, shared_repo: bool = False) -> Landed:
@@ -467,6 +465,17 @@ def seed(
     if review:
         phase.review(earlier=True)
     return phase
+
+
+def green_worktree(phase: Phase) -> str:
+    """Check out the phase branch and record gate evidence at that HEAD."""
+    worktree = phase.repo / ".worktrees" / PHASE
+    added = git(phase.repo, "worktree", "add", "-q", str(worktree), "phase/x")
+    assert added.returncode == 0, added.stderr
+    head = git(worktree, "rev-parse", "HEAD").stdout.strip()
+    phase.check_run(revision=head)
+    phase.review(revision=head)
+    return head
 
 
 def _land_args(phase: Phase) -> list[str]:

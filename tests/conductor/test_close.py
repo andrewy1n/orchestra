@@ -99,7 +99,6 @@ def test_close_needs_a_landing_record(tmp_path: Path) -> None:
             tmp_path,
             PHASE,
             FakeStates("MERGED", "a" * 40),
-            reconcile_architecture=lambda *_: False,
         )
 
 
@@ -162,7 +161,6 @@ def test_close_refuses_a_worktree_holding_the_current_directory(landed: Landed) 
         PHASE,
         landed.states(),
         cwd=inside,
-        reconcile_architecture=lambda *_: False,
     )
 
     assert not result.ready
@@ -180,7 +178,6 @@ def test_close_from_the_main_checkout_still_closes(landed: Landed) -> None:
         PHASE,
         landed.states(),
         cwd=landed.repo,
-        reconcile_architecture=lambda *_: False,
     )
 
     assert result.ready

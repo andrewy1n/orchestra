@@ -39,17 +39,18 @@ COMMIT_CONFIG = (
     ("git", "-C", "{root}", "add", "orchestra.toml"),
     ("git", "-C", "{root}", "commit", "-qm", "config"),
 )
-SPEC_APPROVE_CONFIG = (
-    "orchestra.toml",
-    BASE_CONFIG[1]
-    + '\n[checks.ok]\nkind = "static"\ncommand = "true"\n\n'
-    + '[levels.spec]\ntrigger = "spec-approve"\nbudget = 60\nchecks = ["ok"]\n',
-)
-PLAN_APPROVE_CONFIG = (
-    "orchestra.toml",
-    BASE_CONFIG[1]
-    + '\n[checks.ok]\nkind = "static"\ncommand = "true"\n\n'
-    + '[levels.plan]\ntrigger = "plan-approve"\nbudget = 60\nchecks = ["ok"]\n',
+REPAIR_FAILURES = (
+    "failures.json",
+    json.dumps(
+        [
+            {
+                "fingerprint": "pytest::test_a",
+                "summary": "test_a failed",
+                "files": ["src/a.py"],
+                "requirements": ["R1"],
+            }
+        ]
+    ),
 )
 LEVELS_REVISION = ("--revision", "rev1")
 LEVELS_RUN_DIR = ".suite/levels/finished"
@@ -186,7 +187,7 @@ def canon(
 
 
 CONDUCTOR_SUITE_GATE = [
-    orchestra("gate_refusal", "shared", 1, "gate", "p1", out="p1: missing verification-task-done"),
+    orchestra("gate_refusal", "shared", 1, "gate", "p1", out="p1: missing work-items-done"),
     orchestra("gate_unknown_phase", "shared", 2, "gate", "nope", err="phase 'nope' not found"),
     orchestra("gate_no_store", "bare", 2, "gate", "p1", err=NO_STORE),
     orchestra(
@@ -256,6 +257,50 @@ CONDUCTOR_SUITE_GATE = [
         "--phase",
         "p1",
         err=NO_STORE,
+    ),
+    orchestra(
+        "repair_plan_success",
+        "fresh",
+        0,
+        "repair",
+        "plan",
+        "--phase",
+        "p1",
+        "--failures-file",
+        "{root}/failures.json",
+        "--json",
+        files=(REPAIR_FAILURES,),
+        out=(
+            "phase",
+            "round",
+            "tripped",
+            "outcome",
+            "reason",
+            "failure_fingerprints",
+            "lanes",
+        ),
+    ),
+    orchestra(
+        "repair_start_success",
+        "fresh",
+        0,
+        "repair",
+        "start",
+        "--phase",
+        "p1",
+        "--failures-file",
+        "{root}/failures.json",
+        "--json",
+        files=(REPAIR_FAILURES,),
+        out=(
+            "phase",
+            "round",
+            "base_revision",
+            "tripped",
+            "outcome",
+            "reason",
+            "lanes",
+        ),
     ),
 ]
 
@@ -345,7 +390,7 @@ CONDUCTOR_LAND_CLOSE = [
         "land",
         "--phase",
         "p1",
-        err="missing verification-task-done",
+        err="missing work-items-done",
     ),
     orchestra(
         "land_unknown_phase", "shared", 2, "land", "--phase", "nope", err="phase 'nope' not found"
@@ -370,20 +415,6 @@ CONDUCTOR_LAND_CLOSE = [
         err="pass exactly one of --phase and --all",
     ),
     orchestra("close_no_store", "bare", 2, "close", "--phase", "p1", err=NO_STORE),
-    orchestra(
-        "close_batch_invalid_request",
-        "shared",
-        1,
-        "close-batch",
-        err="close-request is not valid JSON",
-    ),
-    orchestra(
-        "close_batch_invalid_request_no_store",
-        "bare",
-        1,
-        "close-batch",
-        err="close-request is not valid JSON",
-    ),
 ]
 
 CONDUCTOR_WORKFLOW = [
@@ -890,15 +921,6 @@ TUNER_CANON_STAGE = [
         err="Expecting value",
     ),
     orchestra(
-        "check_unknown_acceptance",
-        "shared",
-        4,
-        "check",
-        "--acceptance",
-        "nope",
-        err="unsafe record id 'nope'",
-    ),
-    orchestra(
         "plugins_list_json_success", "bare", 0, "plugins", "list", "--format", "json", out="["
     ),
     orchestra("plugins_list_table_success", "bare", 0, "plugins", "list", out="scope\tid"),
@@ -967,14 +989,6 @@ TUNER_CANON_STAGE = [
     ),
     orchestra("store_ensure_success", "bare", 0, "store", "ensure", "--json", out=()),
     orchestra("store_ensure_idempotent", "shared", 0, "store", "ensure", out="{root}/.canon\n"),
-    orchestra("check_no_store", "bare", 4, "check", "--acceptance", "nope", err=NO_STORE),
-    orchestra(
-        "check_missing_acceptance",
-        "shared",
-        2,
-        "check",
-        err="one of the arguments --acceptance --standing-constraint --proposed-constraint is required",
-    ),
     orchestra("install_list_success", "bare", 0, "install", "--list", out="ID "),
     orchestra("sessions_aggregate_success", "bare", 0, "sessions", "aggregate", out=()),
     orchestra(
@@ -1178,18 +1192,17 @@ DELIVERY = (
 
 COMMAND_WRITES_SUCCESS = [
     orchestra(
-        "wave_start_delivery_checks_success",
+        "wave_start_delivery_review_success",
         "fresh",
         0,
         "wave",
         "start",
         "p1",
-        files=(PLAN_APPROVE_CONFIG,),
-        before=(*COMMIT_CONFIG, *DELIVERY),
+        before=DELIVERY,
         out="## a (",
     ),
     orchestra(
-        "task_redispatch_delivery_checks_success",
+        "task_redispatch_delivery_review_success",
         "wave",
         0,
         "task",
@@ -1197,9 +1210,43 @@ COMMAND_WRITES_SUCCESS = [
         "a",
         "--expected-revision",
         "{revision:score:work-item:a}",
-        files=(PLAN_APPROVE_CONFIG,),
-        before=(*COMMIT_CONFIG, *DELIVERY),
+        before=DELIVERY,
         out="redispatched a",
+    ),
+    orchestra(
+        "repair_end_success",
+        "fresh",
+        0,
+        "repair",
+        "end",
+        "--phase",
+        "p1",
+        "--round",
+        "1",
+        "--base-revision",
+        "HEAD",
+        "--lane",
+        "lane-1",
+        "--fingerprint",
+        "pytest::test_a",
+        "--addressed",
+        "pytest::test_a",
+        "--summary",
+        "Fixed lane-1",
+        "--json",
+        out=(
+            "phase",
+            "round",
+            "base_revision",
+            "result_revision",
+            "lanes",
+            "commits",
+            "merged_lanes",
+            "conflict_lane",
+            "preserved_lanes",
+            "outcome",
+            "record_id",
+        ),
     ),
     orchestra(
         "wave_resolve_success",
@@ -1254,7 +1301,7 @@ COMMAND_WRITES_SUCCESS = [
         "{root}",
         files=(FAKE_GH_LAND,),
         env=FAKE_GH_ENV,
-        out=("ok", "op", "pull_request", "checks", "statuses", "result"),
+        out=("ok", "op", "draft", "pull_request", "checks", "statuses", "result"),
         err="reuse disabled: no allowed_signers at main\nsigning disabled: no signing key\n",
     ),
     orchestra(
@@ -1497,17 +1544,6 @@ COMMAND_WRITES_SUCCESS = [
         out=("ok", "problems", "warnings"),
     ),
     orchestra(
-        "check_success",
-        "fresh",
-        0,
-        "check",
-        "--acceptance",
-        "{id:score:acceptance:a}",
-        "--allow-dirty",
-        out=(),
-        err="check-run rec-",
-    ),
-    orchestra(
         "effort_autonomy_change_success",
         "fresh",
         0,
@@ -1578,24 +1614,6 @@ COMMAND_WRITES_SUCCESS = [
         "user-approval",
         "--basis",
         "b",
-        out="p1-spec-",
-    ),
-    orchestra(
-        "workflow_review_with_checks_success",
-        "fresh",
-        0,
-        "workflow",
-        "review",
-        "p1",
-        "spec",
-        "--artifact",
-        "{id:score:specification:p1}",
-        "--authority",
-        "user-approval",
-        "--basis",
-        "b",
-        files=(SPEC_APPROVE_CONFIG,),
-        before=COMMIT_CONFIG,
         out="p1-spec-",
     ),
     orchestra(
