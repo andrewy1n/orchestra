@@ -715,8 +715,10 @@ and the `tuner-quarantine` namespace. A wildcard does not count.
 Orchestra reads the trusted file as committed on the first of these refs that exists:
 `refs/remotes/origin/HEAD`, `refs/remotes/origin/main`, `refs/heads/main`.
 Level runs, `levels collect`, approve reviews, task close, land, and the phase gate apply it.
-The phase gate reads the file from the repository in the phase Landing `Repo:` line.
-Without that line, it reads the store repository.
+The phase gate reads the file only from the repository of the store project root.
+No store record selects that repository.
+The gate applies no quarantine when the phase Landing `Repo:` line names another repository.
+A linked worktree of the store repository is the same repository.
 A run that cannot read the store or verify a signature applies no quarantine.
 
 Limits of the signature:
@@ -727,7 +729,6 @@ Limits of the signature:
 - The signature covers the check id, not the check command.
 - A process that can use the key or its passphrase can sign a quarantine.
 - A process that controls `PATH`, the git environment, or the Orchestra code can fake the result.
-- A process that edits the Landing `Repo:` line changes which file the phase gate trusts.
 - Review every change to `.tuner/allowed_signers` before you merge it.
 
 After the expiry date the check has its own gate again.

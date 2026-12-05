@@ -109,6 +109,9 @@ class Git(CliTool):
         common = Path(self.text("rev-parse", "--git-common-dir"))
         return Path(os.path.normpath(self._cwd / common)).parent
 
+    def common_dir(self) -> Path:
+        return (self._cwd / self.text("rev-parse", "--git-common-dir")).resolve()
+
     def head(self) -> str:
         return self.text("rev-parse", "HEAD")
 

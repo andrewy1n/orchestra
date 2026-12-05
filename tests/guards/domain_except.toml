@@ -175,6 +175,13 @@ reason = "returns a problem line that names the unreadable workflow, so the pari
 
 [[handler]]
 path = "orchestra/conductor/landing/gate.py"
+function = "_gate_quarantines"
+catches = ["ToolError"]
+index = 0
+reason = "applies no quarantine and warns when the Landing repo cannot be compared with the store repository"
+
+[[handler]]
+path = "orchestra/conductor/landing/gate.py"
 function = "_descent_term"
 catches = ["OSError", "RuntimeError"]
 index = 0

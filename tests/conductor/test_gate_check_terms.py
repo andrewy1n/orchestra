@@ -60,7 +60,7 @@ def _terms(phase: Phase, config: ProjectConfig | None) -> dict[str, gate.Term]:
     model = current_phase_model(PHASE, records)
     assert model is not None
     place = landing.phase_place(model, phase.store)
-    terms = gate.gate_terms_for(records, model, place, config=config)
+    terms = gate.gate_terms_for(records, model, place, store=phase.store, config=config)
     return {term.name: term for term in terms}
 
 
