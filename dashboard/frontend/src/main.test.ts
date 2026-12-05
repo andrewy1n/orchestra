@@ -171,10 +171,14 @@ describe("web-dashboard main", () => {
 		await mountDashboard();
 		const dash = document.querySelector('[data-rail-item="dashboard"]');
 		expect(dash?.textContent).toContain("dashboard");
-		expect(dash?.textContent).toContain("deliver");
+		expect(
+			dash?.querySelector('[data-kind="deliver"]')?.textContent?.trim(),
+		).toBe("Deliver");
 		expect(dash?.textContent).toMatch(/2 needs you/);
 		const repair = document.querySelector('[data-rail-item="flaky-suite"]');
-		expect(repair?.textContent).toContain("repair");
+		expect(
+			repair?.querySelector('[data-kind="repair"]')?.textContent?.trim(),
+		).toBe("Repair");
 	});
 
 	it("R7: A finished effort with no Needs you items is hidden until the user asks to show finished efforts.", async () => {
