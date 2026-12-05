@@ -10,7 +10,7 @@ from pathlib import Path
 
 from orchestra.canon.check_run import read_check_run, readable_records
 from orchestra.canon.field_values import field_value, integer_field, named_fields
-from orchestra.canon.fields import record_optional_text_list, with_fields
+from orchestra.canon.fields import with_fields
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
     DEFAULT_EXECUTOR_SETTINGS,
@@ -91,7 +91,7 @@ from orchestra.score.planning.standing_constraint import (
     read_standing_constraint,
     render_standing_constraint,
 )
-from orchestra.score.planning.work_item import readable_work_items
+from orchestra.score.planning.work_item import read_work_item, readable_work_items
 from orchestra.score.workflow.workflow_blockers import QUESTION_TYPE, human_gates
 from orchestra.tools.git import Git
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE, OBSERVATION_TYPE
@@ -1049,12 +1049,10 @@ def _meta_lines(pairs: list[tuple[str, str]]) -> list[str]:
 
 def _task_scope(work_item: Record) -> str:
     facts = work_item_facts(work_item)
-    touches = record_optional_text_list(work_item, "touches")
-    depends_on = record_optional_text_list(work_item, "depends_on")
+    item = read_work_item(work_item)
     pairs: list[tuple[str, str]] = []
-    title = field_value(work_item, "title")
-    if isinstance(title, str) and title:
-        pairs.append(("title", title))
+    if item.title:
+        pairs.append(("title", item.title))
     if facts.scope.phase:
         pairs.append(("phase", facts.scope.phase))
     if facts.scope.effort:
@@ -1068,10 +1066,10 @@ def _task_scope(work_item: Record) -> str:
         pairs.append(("write_root", facts.write_root))
     if facts.requirements:
         pairs.append(("requirements", ", ".join(facts.requirements)))
-    if touches:
-        pairs.append(("touches", ", ".join(touches)))
-    if depends_on:
-        pairs.append(("depends_on", ", ".join(depends_on)))
+    if item.touches:
+        pairs.append(("touches", ", ".join(item.touches)))
+    if item.depends_on:
+        pairs.append(("depends_on", ", ".join(item.depends_on)))
     lines = ["## Task Scope", ""]
     if pairs:
         lines += [*_meta_lines(pairs), ""]
@@ -1138,7 +1136,7 @@ def _unrendered_constraints(
 def _architecture_section(
     records: list[Record], work_item: Record, blueprint: Blueprint
 ) -> str | None:
-    touches = record_optional_text_list(work_item, "touches")
+    touches = read_work_item(work_item).touches
     matched, rendered_ids = render_architecture_context_with_constraints(records, touches)
     extras = _unrendered_constraints(records, blueprint, rendered_ids)
     if not matched and not extras:

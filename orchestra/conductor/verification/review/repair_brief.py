@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from orchestra.canon.check_run import read_check_run
+from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_run
 from orchestra.canon.field_values import field_value
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project import Project
@@ -31,7 +31,6 @@ from orchestra.tuner.evidence.record_facts import finding_facts
 
 ArchitectureContext = Callable[[Sequence[Record], Sequence[str]], tuple[str, frozenset[str]]]
 
-_FAILURE_RESULTS = frozenset({"fail", "failed", "error"})
 _SNIPPET_LIMIT = 400
 
 
@@ -188,15 +187,12 @@ def _open_phase_finding(record: Record, phase: str) -> bool:
 
 
 def _failing_phase_check_run(record: Record, phase: str) -> bool:
-    if record["record_type"] != "tuner:check-run":
-        return False
-    result = field_value(record, "result")
-    if not isinstance(result, str) or result not in _FAILURE_RESULTS:
+    if record["record_type"] != CHECK_RUN_TYPE:
         return False
     subject = record["subject"]
-    if subject == phase or subject.startswith(f"{phase}:"):
-        return True
-    return payload_field_equals(record, "phase", phase)
+    if subject != phase and not subject.startswith(f"{phase}:"):
+        return False
+    return read_check_run(record).result == "fail"
 
 
 def _finding_block(record: Record) -> str:
