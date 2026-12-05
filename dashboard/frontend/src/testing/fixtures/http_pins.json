@@ -205,6 +205,29 @@
 		},
 		"status": 200
 	},
+	"ideas-index": {
+		"body": {
+			"areas": [
+				{
+					"subject": "billing",
+					"title": "Billing"
+				}
+			],
+			"ideas": [
+				{
+					"area": "",
+					"backlog_available": true,
+					"effort": "alpha",
+					"id": "<composer:idea:park-me>",
+					"kind": "deliver",
+					"labels": [],
+					"subject": "park-me",
+					"text": "Park this idea."
+				}
+			]
+		},
+		"status": 200
+	},
 	"journal": {
 		"body": {
 			"open": [
