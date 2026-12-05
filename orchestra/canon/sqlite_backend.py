@@ -165,12 +165,18 @@ class SqliteBackend:
 
     @contextlib.contextmanager
     def _reader(self) -> Generator[sqlite3.Connection, None, None]:
-        connection = self._active or self._read_connection.get()
-        if connection is not None:
-            yield connection
-        else:
-            with contextlib.closing(self._connect()) as connection:
+        if self._active is not None:
+            yield self._active
+            return
+        try:
+            connection = self._read_connection.get()
+            if connection is not None:
                 yield connection
+            else:
+                with contextlib.closing(self._connect()) as connection:
+                    yield connection
+        except sqlite3.Error as exc:
+            raise StoreError(f"cannot read {self.db_path}: {exc}") from exc
 
     @contextlib.contextmanager
     def read_transaction(self) -> Generator[None, None, None]:
@@ -580,6 +586,10 @@ class SqliteBackend:
                 except (ValueError, KeyError, TypeError) as exc:
                     errors.append(f"{record_id}: malformed history snapshot: {exc}")
 
+    def probe_records(self) -> None:
+        with self._opening(), self._reader() as connection:
+            connection.execute("SELECT record_json FROM records LIMIT 1").fetchall()
+
     def has_record_collection(self) -> bool:
         return self.db_path.is_file()
 
@@ -615,7 +625,7 @@ class SqliteBackend:
                 contextlib.closing(sqlite3.connect(destination)) as target,
             ):
                 source.backup(target)
-        except (sqlite3.Error, OSError) as exc:
+        except (sqlite3.Error, OSError, StoreError) as exc:
             destination.unlink(missing_ok=True)
             raise StoreError(f"SQLite backup failed: {exc}") from exc
         for expired in sorted(directory.glob("*.db"), reverse=True)[keep:]:

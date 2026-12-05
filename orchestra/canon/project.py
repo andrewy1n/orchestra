@@ -88,6 +88,10 @@ class Project:
         """Return an opaque token that changes when stored records change."""
         return self._backend().change_token()
 
+    def probe_records(self) -> None:
+        """Raise `StoreError` when the first record cannot be read."""
+        self._backend().probe_records()
+
     def schemas(self) -> SchemaSet:
         return self._session()[1]
 

@@ -121,6 +121,9 @@ def test_review_brief_smoke(tmp_path, monkeypatch, capsys):
     class _Project:
         project_root = tmp_path
 
+        def probe_records(self) -> None:
+            return None
+
         def list(self, record_type: str):
             calls.append(record_type)
             return [row for row in records if row.get("record_type") == record_type]
@@ -158,6 +161,9 @@ def test_review_brief_reads_only_stored_record_kinds(tmp_path, monkeypatch, caps
     calls: list[str] = []
 
     class _Project:
+        def probe_records(self) -> None:
+            return None
+
         def list(self, record_type: str):
             calls.append(record_type)
             return []
@@ -188,6 +194,9 @@ def test_review_brief_refuses_partial_records_on_read_failure(tmp_path, monkeypa
     destination = tmp_path / "brief.md"
 
     class _Project:
+        def probe_records(self) -> None:
+            return None
+
         def list(self, record_type: str):
             if record_type == "score:acceptance":
                 raise StoreError("unavailable")

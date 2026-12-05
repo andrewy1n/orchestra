@@ -93,7 +93,7 @@ def resolve_for_command(
 ) -> Workspace:
     try:
         workspace = Workspace.resolve(start, store, access)
-        workspace.open()
+        workspace.open().probe_records()
     except StoreNotReady as error:
         raise CommandError(not_ready_message(error, start), refused_exit) from error
     except StoreError as error:
@@ -102,10 +102,18 @@ def resolve_for_command(
 
 
 def open_for_command(
-    start: Path, access: Access, *, store: Path | None = None, refused_exit: int = 2
+    start: Path,
+    access: Access,
+    *,
+    store: Path | None = None,
+    refused_exit: int = 2,
+    probe: bool = True,
 ) -> Project:
     try:
-        return Workspace.resolve(start, store, access).open()
+        project = Workspace.resolve(start, store, access).open()
+        if probe:
+            project.probe_records()
+        return project
     except StoreNotReady as error:
         raise CommandError(not_ready_message(error, start), refused_exit) from error
     except StoreError as error:

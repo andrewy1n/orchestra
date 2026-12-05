@@ -106,7 +106,7 @@ def dispatch_store(project: Project, argv: list[str]) -> tuple[object, int]:
 
 def run_store_path(args: argparse.Namespace) -> int:
     try:
-        project = open_for_command(_cwd(args), Access.READ)
+        project = open_for_command(_cwd(args), Access.READ, probe=False)
     except (OSError, StoreBindingError) as exc:
         raise CommandError(str(exc)) from exc
     if args.json:
