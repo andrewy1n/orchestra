@@ -175,15 +175,19 @@ matrix with current project and global detection.
 
 ### Hooks
 
-Native hosts get optional session hooks when their payload declares them.
-Claude merges `SessionStart` and `Stop` hooks into `.claude/settings.json`
-(or `~/.claude/settings.json` with `--global`), which is where Claude reads
-project and user hooks. Cursor writes `.cursor/hooks.json`, and OpenCode
-writes `plugins/plugin.js` under its root (`.opencode/plugins/plugin.js` for
-a project install, `~/.config/opencode/plugins/plugin.js` with `--global`).
+Native hosts get optional session and edit hooks when their payload declares
+them. Claude merges `SessionStart`, `PostToolUse`, and `Stop` hooks into
+`.claude/settings.json` (or `~/.claude/settings.json` with `--global`), which
+is where Claude reads project and user hooks. Cursor writes
+`.cursor/hooks.json`, and OpenCode writes `plugins/plugin.js` under its root
+(`.opencode/plugins/plugin.js` for a project install,
+`~/.config/opencode/plugins/plugin.js` with `--global`).
 `orchestra hook-start` injects the handoff, and `orchestra hook-stop`
-validates the store and blocks only on new errors. A host payload that
-omits hooks still installs cleanly: the skills call `orchestra handoff`
+validates the store and blocks only on new errors. After a file edit,
+`orchestra hook-edit` runs the edit checks and returns failures to the agent.
+It never blocks the edit. Claude and OpenCode stop waiting for it after 120
+seconds, so keep edit level budgets below that. A host payload that omits
+hooks still installs cleanly: the skills call `orchestra handoff`
 themselves when the handoff was not injected.
 
 ### Detect and choose
@@ -458,6 +462,7 @@ subcommands and shells to `canon` for store reads/writes:
 | `status` | Print one line per effort with running, ready, and needs-you counts; `--count` prints the needs-you count. Writes no file. |
 | `hook-start` | SessionStart hook: inject the handoff. |
 | `hook-stop` | Stop hook: validate, and block only on errors new to the session. |
+| `hook-edit` | PostToolUse hook: run the edit checks and return failures as feedback. Never blocks. Writes no records. |
 | `sessions` | Summarize Claude Code session transcripts. |
 | `analyze` | Check a phase's specification, work-items, and acceptances for consistency; exits 1 on errors. |
 | `review-brief` | Build the phase-end reviewer brief from records and a diff. |
@@ -671,6 +676,11 @@ optional `gate` (default `block`). Every check fails closed: a config error,
 a missing plugin, a crashed runner, or a timeout never passes.
 Loading fails with an error that names `[checks]` and `[levels]` when
 the retired stage, suite, or land-check sections are present.
+
+A spec, design, or task-plan review runs the levels bound to `spec-approve`,
+`design-approve`, or `plan-approve`. When one of these levels is declared,
+commit `orchestra.toml` first: the review is refused if the file differs from
+`HEAD`. A plugin record check stops waiting at its `timeout`.
 
 `orchestra levels start` returns a `run_id`. Pass `--run-id` to poll,
 collect, or cancel a specific run.

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.tuner.catalog import (
     FIRED_TRIGGERS,
@@ -34,9 +36,18 @@ def _level(name: str, trigger: str, checks: list[str], gate: str | None = None) 
     )
 
 
-def test_fired_triggers_are_task_close_phase_verify_land_and_commit() -> None:
-    assert {"task-close", "phase-verify", "land", "commit"} == FIRED_TRIGGERS
-    assert "edit" not in FIRED_TRIGGERS
+def test_fired_triggers_are_edit_commit_approve_task_close_phase_verify_and_land() -> None:
+    assert {
+        "edit",
+        "commit",
+        "spec-approve",
+        "design-approve",
+        "plan-approve",
+        "task-close",
+        "phase-verify",
+        "land",
+    } == FIRED_TRIGGERS
+    assert "schedule" not in FIRED_TRIGGERS
 
 
 def test_blocking_unreached_check_warns(tmp_path: Path) -> None:
@@ -93,14 +104,17 @@ def test_unfired_trigger_level_warns(tmp_path: Path) -> None:
     assert any("nightly" in w and "schedule" in w for w in warnings)
 
 
-def test_unfired_trigger_edit_warns_and_fired_commit_does_not(tmp_path: Path) -> None:
+def test_unfired_trigger_schedule_warns_and_fired_edit_and_commit_do_not(tmp_path: Path) -> None:
     config = _config(
         tmp_path,
-        _check("a") + _level("hook", "commit", ["a"]) + _level("watch", "edit", ["a"]),
+        _check("a")
+        + _level("hook", "commit", ["a"])
+        + _level("typed", "edit", ["a"])
+        + _level("watch", "schedule", ["a"]),
     )
     warnings = validate_catalog(config)
-    assert any("watch" in w and "edit" in w for w in warnings)
-    assert not any("hook" in w for w in warnings)
+    assert any("watch" in w and "schedule" in w for w in warnings)
+    assert not any("hook" in w or "typed" in w for w in warnings)
 
 
 def test_unfired_trigger_not_reported_for_fired_levels(tmp_path: Path) -> None:
@@ -165,3 +179,9 @@ def test_dedupe_advise_only_stays_advise(tmp_path: Path) -> None:
     selected = select_checks(config, "land")
     assert len(selected) == 1
     assert selected[0].gate == "advise"
+
+
+@pytest.mark.parametrize("trigger", ["spec-approve", "design-approve", "plan-approve"])
+def test_blocking_check_in_an_approve_level_does_not_warn(tmp_path: Path, trigger: str) -> None:
+    config = _config(tmp_path, _check("records") + _level("approve", trigger, ["records"]))
+    assert validate_catalog(config) == ()

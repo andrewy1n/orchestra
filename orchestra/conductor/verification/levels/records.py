@@ -1,11 +1,21 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from orchestra.canon.project import Project, Record
 from orchestra.canon.project_config import CheckSpec
+from orchestra.conductor.verification.levels.runner import FAIL, PASS, SKIP, TIMEOUT
 from orchestra.tuner.evidence.levels import CheckKind, CheckResult, build_check_run_payload
 
+RESULT_BY_STATUS: Mapping[str, CheckResult] = {
+    PASS: "pass",
+    FAIL: "fail",
+    TIMEOUT: "fail",
+    SKIP: "skip",
+}
 
-def _kind(check: CheckSpec) -> CheckKind:
+
+def check_kind(check: CheckSpec) -> CheckKind:
     if check.kind in ("static", "dynamic", "review", "human"):
         return check.kind
     raise ValueError(f"unknown check kind: {check.kind}")
@@ -33,7 +43,7 @@ def write_check_run(
     payload = build_check_run_payload(
         subject=phase,
         check=check.id,
-        kind=_kind(check),
+        kind=check_kind(check),
         trigger=trigger,
         levels=levels,
         revision=revision,
