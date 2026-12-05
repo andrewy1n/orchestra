@@ -75,9 +75,8 @@ class Project:
             'kind = "static"',
             f'command = """{command}"""',
             "sarif = true",
+            f"ok_exit_codes = {list((0, 1) if ok_exit_codes is None else ok_exit_codes)}",
         ]
-        if ok_exit_codes is not None:
-            lines.append(f"ok_exit_codes = {list(ok_exit_codes)}")
         if scope is not None:
             lines.append(f'scope = ["{scope}"]')
         if timeout is not None:
@@ -358,7 +357,7 @@ def test_edit_run_is_partial_and_leaves_no_copy_for_a_new_baseline(project: Proj
     project.configure(project.emit())
     project.run()
     assert project.kept.exists()
-    project.configure(project.emit(), trigger="edit")
+    project.configure(f": {{files}}; {project.emit()}", trigger="edit")
     (project.root / "a.py").write_text("print(1)\n", encoding="utf-8")
     assert _only(run_edit(project.root, Path("a.py"))).status == "pass"
     assert not project.kept.exists()

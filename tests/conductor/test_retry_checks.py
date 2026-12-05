@@ -94,7 +94,9 @@ def test_any_attempt_may_follow_a_missing_sarif_report(tmp_path: Path) -> None:
     Git(tmp_path).run("init", "-q")
     report = '{"version":"2.1.0","runs":[{"results":[]}]}'
     command = f'echo x >> tries; test "$(wc -l < tries)" -ge 2 && echo "{report.replace(chr(34), chr(92) + chr(34))}" > {{sarif}}; true'
-    _configure(tmp_path, command, retries="1", extra="sarif = true", trigger="land")
+    _configure(
+        tmp_path, command, retries="1", extra="sarif = true\nok_exit_codes = [0, 1]", trigger="land"
+    )
     outcome = _only(tmp_path)
     assert (outcome.status, outcome.new_findings, outcome.attempts) == ("pass", 0, 2)
 

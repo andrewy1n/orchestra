@@ -287,6 +287,8 @@ def _parse_sarif_fields(
     if has_placeholder and not sarif:
         raise ProjectConfigError(f"{label}.command contains {{sarif}} but sarif is not true")
     if "ok_exit_codes" not in raw:
+        if sarif:
+            raise ProjectConfigError(f"{label}.ok_exit_codes is required when sarif is true")
         return sarif, DEFAULT_OK_EXIT_CODES
     if not sarif:
         raise ProjectConfigError(f"{label}.ok_exit_codes requires sarif = true")

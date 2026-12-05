@@ -277,7 +277,9 @@ def test_land_reruns_a_sarif_check_after_its_baseline_loses_an_entry(
     )
     report.write_text(text, encoding="utf-8")
     config = _config(f"{world.command}; cp {report} {{sarif}}", True)
-    config = config.replace("deterministic = true\n", "deterministic = true\nsarif = true\n")
+    config = config.replace(
+        "deterministic = true\n", "deterministic = true\nsarif = true\nok_exit_codes = [0, 1]\n"
+    )
     (world.repo / "orchestra.toml").write_text(config, encoding="utf-8")
     (world.repo / ".gitignore").write_text(".suite/\n", encoding="utf-8")
     baseline = baseline_path(world.repo, "lint")

@@ -37,7 +37,7 @@ CHECK = "lint"
 
 def _sarif_check(report: Path) -> str:
     command = f"cp {shlex.quote(str(report))} {{sarif}}"
-    return f'[checks.{CHECK}]\nkind = "static"\ncommand = """{command}"""\nsarif = true\n\n'
+    return f'[checks.{CHECK}]\nkind = "static"\ncommand = """{command}"""\nsarif = true\nok_exit_codes = [0, 1]\n\n'
 
 
 def _level(trigger: str) -> str:
@@ -105,6 +105,7 @@ def test_a_narrowed_run_lists_no_stale_entries(tmp_path: Path) -> None:
     _setup(tmp_path, tmp_path, "commit", found=(1,))
     config = (tmp_path / "orchestra.toml").read_text(encoding="utf-8")
     config = config.replace("sarif = true", 'sarif = true\nscope = ["**/*.py"]')
+    config = config.replace('command = """cp', 'command = """: {files}; cp')
     (tmp_path / "orchestra.toml").write_text(config, encoding="utf-8")
     Git(tmp_path).run("init", "-q")
     run = run_trigger(tmp_path, "commit", "", base=None, changed_paths=["a.py"])

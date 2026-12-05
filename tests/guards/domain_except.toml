@@ -403,7 +403,7 @@ reason = "reports the run as completed because its worker process no longer exis
 [[handler]]
 path = "orchestra/conductor/verification/levels/quarantine.py"
 function = "quarantined_from"
-catches = ["Exception"]
+catches = ["StoreError", "StoreBindingError", "StoreNotReady", "OSError"]
 index = 0
 reason = "prints a warning and applies no quarantine, so every check keeps its own gate"
 contract = "docs/guides/failure-contracts.md#An unreadable store applies no quarantine"

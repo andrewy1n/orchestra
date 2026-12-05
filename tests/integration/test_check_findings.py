@@ -53,7 +53,7 @@ def _seed(root: Path, report: Path) -> None:
     command = f"cp {shlex.quote(str(report))} {{sarif}}; exit 1"
     with (root / "orchestra.toml").open("a", encoding="utf-8") as config:
         config.write(
-            f'\n[checks.{CHECK}]\nkind = "static"\ncommand = """{command}"""\nsarif = true\n'
+            f'\n[checks.{CHECK}]\nkind = "static"\ncommand = """{command}"""\nsarif = true\nok_exit_codes = [0, 1]\n'
             f'\n[levels.landing]\ntrigger = "land"\nbudget = 60\nchecks = ["{CHECK}"]\n'
         )
     (root / ".gitignore").write_text(".suite/\n", encoding="utf-8")

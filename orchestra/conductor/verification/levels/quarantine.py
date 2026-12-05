@@ -4,10 +4,11 @@ import sys
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from orchestra.canon.project import Project
+from orchestra.canon.errors import StoreError
+from orchestra.canon.project import Project, StoreBindingError
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, Record
-from orchestra.canon.workspace import Access, Workspace
+from orchestra.canon.workspace import Access, StoreNotReady, Workspace
 from orchestra.tuner.evidence.quarantine import (
     QUARANTINE_TYPE,
     active_quarantines,
@@ -32,7 +33,7 @@ class QuarantineRefused(ValueError):
 def quarantined_from(root: Path, read: Callable[[], Iterable[Record]]) -> frozenset[str]:
     try:
         return active_quarantines(read(), utc_today(), root)
-    except Exception as error:
+    except (StoreError, StoreBindingError, StoreNotReady, OSError) as error:
         print(
             f"warning: no quarantine applied, the store cannot be read: "
             f"{type(error).__name__}: {error}",

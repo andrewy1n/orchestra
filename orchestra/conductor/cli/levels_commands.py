@@ -37,6 +37,7 @@ from orchestra.tuner.plugins.technique import validate_technique_result
 
 _FAILURES = (OSError, RuntimeError, StoreBindingError, StoreError, ValueError)
 _RUNNING_EXIT = 3
+_DIFF_FLAGS = ("revision", "base", "phase", "store")
 
 
 def _cwd(parser: argparse.ArgumentParser) -> None:
@@ -174,6 +175,12 @@ def _parity(args: argparse.Namespace) -> int:
     return 1 if found else 0
 
 
+def _refuse_ignored_flags(args: argparse.Namespace) -> None:
+    given = [f"--{name}" for name in _DIFF_FLAGS if getattr(args, name) is not None]
+    if given:
+        raise CommandError(f"levels run --check does not take {', '.join(given)}")
+
+
 def _run_single(root: Path, check: str, warnings: list[str]) -> int:
     try:
         outcome = run_single(root, check)
@@ -234,6 +241,8 @@ def _quarantine(args: argparse.Namespace) -> int:
 
 
 def _run(args: argparse.Namespace) -> int:
+    if args.check:
+        _refuse_ignored_flags(args)
     root = work_dir(args)
     warnings = _warnings(root)
     if args.check:

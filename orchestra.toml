@@ -56,6 +56,7 @@ command = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --stri
 kind = "static"
 command = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --config .semgrep/assertions --sarif-output={sarif} tests"
 sarif = true
+ok_exit_codes = [0, 1]
 
 [checks.semgrep-scan]
 kind = "static"

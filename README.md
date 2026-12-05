@@ -672,7 +672,7 @@ After closing verification, `execute` runs the checks bound to
 | `gate` | `block`, `advise` | Overrides the level gate |
 | `sarif` | boolean | The command writes SARIF to `{sarif}`. The baseline decides the result |
 | `retries` | integer | Extra attempts for a check that is not deterministic. Default 0. A pass after a retry is recorded as flaky |
-| `ok_exit_codes` | integers | Exit codes of a `sarif` command that mean it ran. Default `[0, 1]` |
+| `ok_exit_codes` | integers | Exit codes of a `sarif` command that mean it ran. Required when `sarif` is true |
 
 `[levels.<name>]` fields: `trigger`, `budget` in seconds, `checks`, and an
 optional `gate` (default `block`). Every check fails closed: a config error,
@@ -720,6 +720,8 @@ No store record selects that repository.
 The gate applies no quarantine when the phase Landing `Repo:` line names another repository.
 A linked worktree of the store repository is the same repository.
 A run that cannot read the store or verify a signature applies no quarantine.
+A run warns about each active record it ignores and names the field. An expired record gives no warning.
+`.tuner/allowed_signers` is gate-protected.
 
 Limits of the signature:
 
@@ -738,7 +740,8 @@ It also does not change the output of the edit hook.
 A `sarif` check fails on a finding that
 `.tuner/baselines/<check>.json` does not hold. A pass lists baseline entries
 that no longer occur. `orchestra levels run --check <id>` runs one check on
-the whole tree, writes no records, and exits 1 on any result but pass. Run it
+the whole tree, writes no records, and exits 1 on any result but pass. It takes
+no `--revision`, `--base`, `--phase`, or `--store`. Run it
 in CI as `uv run orchestra levels run --check <id>`. `orchestra levels
 baseline <check>` rewrites the baseline from the latest such full run. It
 refuses when the tree changed after that run. The baseline path is

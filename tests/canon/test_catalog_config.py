@@ -299,7 +299,7 @@ SARIF_CHECK = '[checks.c]\nkind = "static"\ncommand = "scan --sarif-output {sari
 
 
 def test_sarif_check_declares_its_output_path(tmp_path: Path) -> None:
-    config = load(tmp_path, SARIF_CHECK + "sarif = true\n")
+    config = load(tmp_path, SARIF_CHECK + "sarif = true\nok_exit_codes = [0, 1]\n")
     assert config.checks["c"].sarif is True
 
 
@@ -307,11 +307,6 @@ def test_sarif_defaults_to_off_with_exit_codes_zero_and_one(tmp_path: Path) -> N
     check = load(tmp_path, LEVEL_CHECK).checks["c"]
     assert check.sarif is False
     assert check.ok_exit_codes == (0, 1)
-
-
-def test_sarif_check_defaults_ok_exit_codes_to_zero_and_one(tmp_path: Path) -> None:
-    check = load(tmp_path, SARIF_CHECK + "sarif = true\n").checks["c"]
-    assert (check.sarif, check.ok_exit_codes) == (True, (0, 1))
 
 
 def test_sarif_check_keeps_declared_ok_exit_codes(tmp_path: Path) -> None:

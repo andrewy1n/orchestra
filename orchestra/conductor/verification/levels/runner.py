@@ -29,6 +29,7 @@ from orchestra.score.lookups import current_phase
 from orchestra.tools import Git, RunTimeout, run_subprocess
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks
+from orchestra.tuner.catalog.scope import FILES_PLACEHOLDER
 from orchestra.tuner.evidence.digests import execution_digest, scope_digest
 from orchestra.tuner.evidence.levels import TIMEOUT_EXIT_CODE
 from orchestra.tuner.evidence.record_facts import check_run_payload
@@ -192,7 +193,6 @@ def run_check(
     else:
         command = check.command
         files: Sequence[str] = () if edited is None else (edited,)
-        narrowed = edited is not None
         if check.scope and paths is not None:
             changed = paths()
             if isinstance(changed, Unavailable):
@@ -206,7 +206,7 @@ def run_check(
                 scope = ", ".join(check.scope)
                 return outcome(SKIP, None, started, reason=f"no changed path in scope: {scope}")
             files = in_scope
-            narrowed = True
+        narrowed = bool(files) and FILES_PLACEHOLDER in command
         if reuse is not None and paths is None:
             found = _find_reuse(root, check, revision, reuse)
             digests, original = found

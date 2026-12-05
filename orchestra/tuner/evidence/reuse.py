@@ -15,7 +15,7 @@ def is_reusable(
 ) -> bool:
     if not check.deterministic or check.sarif:
         return False
-    if candidate.get("result") != "pass":
+    if candidate.get("result") != "pass" or candidate.get("flaky") is True:
         return False
     candidate_execution = candidate.get("execution_digest")
     if not isinstance(candidate_execution, str) or candidate_execution != execution_digest:
