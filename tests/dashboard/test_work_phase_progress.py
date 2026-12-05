@@ -1,7 +1,9 @@
 from pathlib import Path
 
 import pytest
+from conftest import git
 from fastapi.testclient import TestClient
+from test_review_stage import EFFORT, _project_with_phases
 
 from dashboard.backend.server.app import create_app
 from orchestra.canon.project import open_store
@@ -200,3 +202,31 @@ def test_real_hub_lists_continuity_and_finding_actions_until_resolved(
         hub = client.get("/api/hub")
         assert hub.is_success, hub.text
         assert hub.json()["needs_you"] == []
+
+
+def test_git_merge_clears_the_completed_phase_blocker_without_a_store_write(tmp_path: Path) -> None:
+    project, _ = _project_with_phases(tmp_path, "previous", "current")
+    record = next(row for row in project.list("score:phase") if row["subject"] == "previous")
+    project.update(record["id"], transition="done")
+    branch = "phase/previous"
+    params = {"effort": EFFORT, "phase": "previous"}
+
+    with TestClient(create_app(project)) as client:
+        hub = client.get("/api/hub")
+        detail = client.get("/api/phase", params=params)
+        assert hub.is_success, hub.text
+        assert detail.is_success, detail.text
+        assert branch in {need["title"] for need in hub.json()["needs_you"]}
+        assert branch in detail.json()["progress"]["blockers"]["items"]
+        assert branch not in hub.json()["active_phases"][0]["progress"]["blockers"]["items"]
+
+        token = project.change_token()
+        merged = git(project.project_root, "merge", "--ff-only", branch)
+        assert merged.returncode == 0, merged.stderr
+        assert project.change_token() == token
+        hub = client.get("/api/hub")
+        detail = client.get("/api/phase", params=params)
+        assert hub.is_success, hub.text
+        assert detail.is_success, detail.text
+        assert branch not in {need["title"] for need in hub.json()["needs_you"]}
+        assert branch not in detail.json()["progress"]["blockers"]["items"]

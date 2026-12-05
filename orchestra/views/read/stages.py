@@ -8,7 +8,7 @@ import orchestra.views.read.store as store
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
-from orchestra.conductor.landing.landing import phase_place
+from orchestra.conductor.landing.landing import landing_place, phase_place
 from orchestra.conductor.phases.progress.phase_progress import (
     STAGES,
     PhaseProgress,
@@ -55,8 +55,15 @@ def refs_fingerprint(
         if record["lifecycle_state"] not in (*_OPEN_STATES, "done"):
             continue
         try:
-            place = phase_place(read_phase(record), target.project_root)
+            phase = read_phase(record)
+            place = (
+                landing_place(phase, target.project_root)
+                if record["lifecycle_state"] == "done"
+                else phase_place(phase, target.project_root)
+            )
         except _READ_ERRORS:
+            continue
+        if place is None:
             continue
         refs.add((place.repo, f"refs/heads/{place.branch}"))
         refs.add((place.repo, place.base))
