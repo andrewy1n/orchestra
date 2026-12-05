@@ -669,7 +669,7 @@ def cmd_merge(args: CanonArgs) -> int:
 
 
 def _type_summary(type_def: TypeDef) -> object:
-    return {
+    summary: dict[str, object] = {
         "record_type": type_def.record_type,
         "purpose": type_def.purpose,
         "lifecycle": type_def.lifecycle.name,
@@ -678,6 +678,9 @@ def _type_summary(type_def: TypeDef) -> object:
         "fields": type_def.fields,
         "sections": list(type_def.sections),
     }
+    if type_def.retired:
+        summary["retired"] = True
+    return summary
 
 
 def _module_summaries(modules: Mapping[str, JsonObject]) -> dict[str, object]:
@@ -687,15 +690,20 @@ def _module_summaries(modules: Mapping[str, JsonObject]) -> dict[str, object]:
         module_types = get_object(module, "types")
         if module_types is None:
             raise KeyError("types")
+        retired_names = get_list(module, "retired_types") or []
+        retired = {name for name in retired_names if isinstance(name, str)}
         type_summaries: dict[str, object] = {}
         for name in module_types:
             spec = get_object(module_types, name)
             if spec is None:
                 raise KeyError(name)
-            type_summaries[name] = {
+            summary: dict[str, object] = {
                 "purpose": spec["purpose"],
                 "lifecycle": spec["lifecycle"],
             }
+            if name in retired:
+                summary["retired"] = True
+            type_summaries[name] = summary
         summaries[namespace] = {"version": version, "types": type_summaries}
     return summaries
 

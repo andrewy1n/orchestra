@@ -119,6 +119,16 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "sessions report": ("--records",),
     "sessions aggregate": (),
     "review-brief": ("--base", "--cwd", "--out", "--phase", "--phase-head", "--store"),
+    "repair-brief": (
+        "--cwd",
+        "--failures-file",
+        "--lane",
+        "--out",
+        "--phase",
+        "--requirements",
+        "--store",
+        "--touches",
+    ),
     "effort": (),
     "effort autonomy": ("--apply", "--cwd", "--json", "--migrate", "--store"),
     "wave": (),
@@ -245,7 +255,7 @@ CANON_FLAGS: dict[str, tuple[str, ...]] = {
 HIDDEN_ORCHESTRA_PATHS: tuple[str, ...] = ()
 
 GROUP_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("conductor_suite_gate", ("gate", "analyze", "review-brief")),
+    ("conductor_suite_gate", ("gate", "analyze", "review-brief", "repair-brief")),
     ("conductor_wave_task", ("wave", "task")),
     ("conductor_land_close", ("land", "close", "close-batch", "merge-evidence")),
     ("conductor_workflow", ("workflow",)),

@@ -17,6 +17,7 @@ CONDUCTOR_SUITE_GATE = [
     ("gate", "p1"),
     ("analyze", "p1"),
     ("review-brief", "--phase", "p1"),
+    ("repair-brief", "--phase", "p1"),
 ]
 
 CONDUCTOR_WAVE_TASK = [
