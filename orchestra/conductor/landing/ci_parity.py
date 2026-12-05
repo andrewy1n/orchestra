@@ -9,6 +9,7 @@ import yaml
 from orchestra.canon.project_config import ProjectConfig, load_project_config
 
 SETUP_UV = "astral-sh/setup-uv"
+SINGLE_CHECK = "uv run orchestra levels run --check"
 LAND_TRIGGER = "land"
 
 
@@ -38,21 +39,25 @@ def _steps(workflow_text: str) -> list[Mapping[object, object]]:
     return steps
 
 
-def _land_commands(config: ProjectConfig) -> set[str]:
-    commands: set[str] = set()
+def _land_commands(config: ProjectConfig) -> dict[str, set[str]]:
+    commands: dict[str, set[str]] = {}
     for level in config.levels.values():
         if level.trigger != LAND_TRIGGER:
             continue
         for check_id in level.checks:
             command = config.checks[check_id].command
             if command is not None:
-                commands.add(command.strip())
+                lines = commands.setdefault(command.strip(), set())
+                if not config.checks[check_id].sarif:
+                    lines.add(command.strip())
+                lines.add(f"{SINGLE_CHECK} {check_id}")
     return commands
 
 
 def workflow_problems(workflow_text: str, config: ProjectConfig) -> list[str]:
     steps = _steps(workflow_text)
     commands = _land_commands(config)
+    covering = {line for lines in commands.values() for line in lines}
     ci_only = {entry.run.strip() for entry in config.ci.only}
     found: list[str] = []
     seen: set[str] = set()
@@ -64,7 +69,7 @@ def workflow_problems(workflow_text: str, config: ProjectConfig) -> list[str]:
             else:
                 line = run.strip()
                 seen.add(line)
-                if line not in commands and line not in ci_only:
+                if line not in covering and line not in ci_only:
                     found.append(f"CI runs a line no check or ci.only entry names: {line}")
         uses = step.get("uses")
         if isinstance(uses, str) and uses.startswith(SETUP_UV):
@@ -75,7 +80,9 @@ def workflow_problems(workflow_text: str, config: ProjectConfig) -> list[str]:
                     f"python-version {version} differs from configured ci.python {config.ci.python}"
                 )
     found.extend(
-        f"land check command has no CI run line: {command}" for command in sorted(commands - seen)
+        f"land check command has no CI run line: {command}"
+        for command, lines in sorted(commands.items())
+        if not lines & seen
     )
     found.extend(
         f"stale ci.only entry matches no run line: {entry.run}"

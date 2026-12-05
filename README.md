@@ -670,6 +670,9 @@ After closing verification, `execute` runs the checks bound to
 | `cwd` | path | Directory the command runs in, relative to the repo root |
 | `timeout` | seconds | Default 1800 |
 | `gate` | `block`, `advise` | Overrides the level gate |
+| `sarif` | boolean | The command writes SARIF to `{sarif}`. The baseline decides the result |
+| `retries` | integer | Extra attempts for a check that is not deterministic. Default 0. A pass after a retry is recorded as flaky |
+| `ok_exit_codes` | integers | Exit codes of a `sarif` command that mean it ran. Required when `sarif` is true |
 
 `[levels.<name>]` fields: `trigger`, `budget` in seconds, `checks`, and an
 optional `gate` (default `block`). Every check fails closed: a config error,
@@ -684,6 +687,65 @@ commit `orchestra.toml` first: the review is refused if the file differs from
 
 `orchestra levels start` returns a `run_id`. Pass `--run-id` to poll,
 collect, or cancel a specific run.
+
+A quarantine runs one check as advisory through a UTC date. A human creates it:
+
+```bash
+orchestra levels quarantine --check <id> --reason "<why>" --expires YYYY-MM-DD --approver <name> --key <path>
+```
+
+Set up the approver once:
+
+1. Create a key that agents cannot use. Give it a passphrase. Do not add it to an ssh-agent.
+   Run `ssh-keygen -t ed25519 -f ~/.ssh/tuner_quarantine`.
+2. Add this line to `.tuner/allowed_signers`. Use the `--approver` value as the principal.
+   `<name> namespaces="tuner-quarantine" ssh-ed25519 <public key>`
+3. Merge the line to the default branch.
+
+The command needs an interactive terminal and asks you to type the check id.
+It then signs the record with `--key`. `ssh-keygen` asks for the passphrase on the terminal.
+It writes a `tuner:quarantine` record with `signed_by` set to the approver and a `signature`.
+It refuses when the trusted file has no line for the approver, or when signing fails.
+It also refuses when the new signature does not verify, for example with a wrong `--key`.
+A refusal writes nothing.
+A new quarantine for the same check supersedes the earlier one.
+Only an active, well-formed record whose `signed_by` equals its `approver` takes effect.
+Its signature must verify for the approver against a line that names both the approver
+and the `tuner-quarantine` namespace. A wildcard does not count.
+Orchestra reads the trusted file as committed on the first of these refs that exists:
+`refs/remotes/origin/HEAD`, `refs/remotes/origin/main`, `refs/heads/main`.
+Level runs, `levels collect`, approve reviews, task close, land, and the phase gate apply it.
+The phase gate reads the file only from the repository of the store project root.
+No store record selects that repository.
+The gate applies no quarantine when the phase Landing `Repo:` line names another repository.
+A linked worktree of the store repository is the same repository.
+A run that cannot read the store or verify a signature applies no quarantine.
+A run warns about each active record it ignores and names the field. An expired record gives no warning.
+`.tuner/allowed_signers` is gate-protected.
+
+Limits of the signature:
+
+- Local git refs are not authenticated. A process with git write access can move them.
+- The signature does not name a repository, a record, or a signing time.
+  A revoked quarantine can be recreated until it expires.
+- The signature covers the check id, not the check command.
+- A process that can use the key or its passphrase can sign a quarantine.
+- A process that controls `PATH`, the git environment, or the Orchestra code can fake the result.
+- Review every change to `.tuner/allowed_signers` before you merge it.
+
+After the expiry date the check has its own gate again.
+A quarantine does not change `orchestra levels run --check <id>`, which exits by status.
+It also does not change the output of the edit hook.
+
+A `sarif` check fails on a finding that
+`.tuner/baselines/<check>.json` does not hold. A pass lists baseline entries
+that no longer occur. `orchestra levels run --check <id>` runs one check on
+the whole tree, writes no records, and exits 1 on any result but pass. It takes
+no `--revision`, `--base`, `--phase`, or `--store`. Run it
+in CI as `uv run orchestra levels run --check <id>`. `orchestra levels
+baseline <check>` rewrites the baseline from the latest such full run. It
+refuses when the tree changed after that run. The baseline path is
+gate-protected.
 
 Use temporary stores for tests. To exercise a Tuner technique against this
 checkout without recording evidence, point `CANON_STORE` at an empty temporary

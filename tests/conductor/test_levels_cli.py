@@ -89,6 +89,9 @@ def created(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[dict]:
         def probe_records(self) -> None:
             return None
 
+        def list(self, record_type: str) -> list[dict]:
+            return []
+
         def create(self, **kwargs):
             records.append(kwargs)
             return {"id": f"rec-{len(records)}", "subject": kwargs.get("subject")}

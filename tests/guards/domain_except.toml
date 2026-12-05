@@ -133,6 +133,13 @@ reason = "prints each gate failure line and returns the gate-failed exit code"
 
 [[handler]]
 path = "orchestra/conductor/landing/gate.py"
+function = "_gate_quarantines"
+catches = ["ToolError"]
+index = 0
+reason = "applies no quarantine and warns when the Landing repo cannot be compared with the store repository"
+
+[[handler]]
+path = "orchestra/conductor/landing/gate.py"
 function = "_descent_term"
 catches = ["OSError", "RuntimeError"]
 index = 0
@@ -394,8 +401,31 @@ index = 0
 reason = "reports the run as completed because its worker process no longer exists"
 
 [[handler]]
+path = "orchestra/conductor/verification/levels/quarantine.py"
+function = "quarantined_from"
+catches = ["StoreError", "StoreBindingError", "StoreNotReady", "OSError"]
+index = 0
+reason = "prints a warning and applies no quarantine, so every check keeps its own gate"
+contract = "docs/guides/failure-contracts.md#An unreadable store applies no quarantine"
+
+[[handler]]
+path = "orchestra/tuner/evidence/quarantine.py"
+function = "active_quarantines"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "prints a warning and applies no quarantine, so every check keeps its own gate"
+contract = "docs/guides/failure-contracts.md#An unverifiable signature applies no quarantine"
+
+[[handler]]
+path = "orchestra/tuner/evidence/quarantine.py"
+function = "expiry_date"
+catches = ["ValueError"]
+index = 0
+reason = "returns no date for an impossible day, so the quarantine never takes effect and the command refuses it"
+
+[[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "run_check"
+function = "run_check.judged"
 catches = ["Exception"]
 index = 0
 reason = "records the check as failed, so a crashed runner never yields a pass and a blocking check stops the transition"
@@ -403,7 +433,7 @@ contract = "docs/guides/failure-contracts.md#Level runner records a crashed chec
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "run_check"
+function = "run_check.judged"
 catches = ["RunTimeout"]
 index = 0
 reason = "records the check as timed out with exit code 124, which stops the transition for a blocking check"
