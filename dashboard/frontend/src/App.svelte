@@ -60,18 +60,10 @@
     saveTheme(theme);
   }
 
-  onMount(() => {
-    const stopRoute = navigation.listen();
-
-    const onKey = (event: KeyboardEvent) => handleKey(event, onToggleTheme);
-    window.addEventListener("keydown", onKey, true);
-
-    return () => {
-      stopRoute();
-      window.removeEventListener("keydown", onKey, true);
-    };
-  });
+  onMount(() => navigation.listen());
 </script>
+
+<svelte:window onkeydowncapture={(event) => handleKey(event, onToggleTheme)} />
 
 <div class="app" inert={target || overlay.pendingWrite ? true : undefined}>
   <header class="topbar">
