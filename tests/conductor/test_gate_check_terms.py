@@ -75,10 +75,11 @@ def test_gate_holds_only_when_all_pass(phase: Phase, tmp_path: Path) -> None:
     _check_run(phase, "test-tuner")
     terms = _terms(phase, config)
 
-    assert {"check-at-head:test-canon", "check-at-head:test-tuner", "check-at-head:review"} <= {
+    assert {"check-at-head:test-canon", "check-at-head:test-tuner", "reviewer-pass-at-head"} <= {
         name for name, term in terms.items() if term.holds
     }
     assert "check-at-head:test-orchestra" not in terms
+    assert "check-at-head:review" not in terms
     assert "suite-at-head" not in terms
     assert "review-at-head" not in terms
     assert gate.missing_terms(list(terms.values())) == []

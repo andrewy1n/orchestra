@@ -171,7 +171,7 @@ def test_github_lifecycle_uses_packet_waits_and_reports_without_merge(tmp_path: 
             self.events.append(f"update:{number}:{title}")
 
         def create_pull_request(
-            self, head: str, base: str, title: str, body: str
+            self, head: str, base: str, title: str, body: str, *, draft: bool = False
         ) -> tuple[int, str]:
             self.events.append(f"create:{head}:{base}:{title}")
             self.body = body

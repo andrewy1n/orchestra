@@ -16,6 +16,7 @@ from conftest import REPO_ROOT, git
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject
 from orchestra.cli import main as cli_main
+from orchestra.conductor.verification.check import run_check
 
 PHASE = "repair-phase"
 EFFORT = "repair-effort"
@@ -123,8 +124,8 @@ def test_rerun_consumes_no_repair_attempt(
     assert code == 0, err
     acceptance = project.resolve("score:acceptance", TASK)["id"]
 
-    code, _, err = _invoke(root, ["check", "--acceptance", acceptance, "--allow-dirty"], capsys)
-    assert code != 0, err
+    first_run = run_check(project=project, acceptance_id=acceptance, cwd=root, allow_dirty=True)
+    assert first_run.exit_code != 0
     assert _payload(project).get("attempts", 0) == 0
     assert _counts(project) == {}
 
@@ -134,7 +135,7 @@ def test_rerun_consumes_no_repair_attempt(
     assert key
     assert _counts(project) == {key: 1}
 
-    _invoke(root, ["check", "--acceptance", acceptance, "--allow-dirty"], capsys)
+    run_check(project=project, acceptance_id=acceptance, cwd=root, allow_dirty=True)
     payload = _payload(project)
     assert payload["attempts"] == 1
     assert _counts(project) == {key: 1}
@@ -204,16 +205,16 @@ def test_repeat_review_verdict_binds_to_landing_revision(store: Path, cli: Cli) 
     assert "+repair" in brief.stdout
     assert "## Affected callers" in brief.stdout
 
-    assert "check-at-head:review" in phase.missing()
+    assert "reviewer-pass-at-head" in phase.missing()
     assert _orchestra(store, "gate", GATE_PHASE, cwd=store).returncode == 1
 
     phase.review("pass", revision=head)
-    assert "check-at-head:review" not in phase.missing()
-    assert phase.term("check-at-head:review").holds
+    assert "reviewer-pass-at-head" not in phase.missing()
+    assert phase.term("reviewer-pass-at-head").holds
     assert _orchestra(store, "gate", GATE_PHASE, cwd=store).returncode == 0
 
     (worktree / "later.py").write_text("X = 1\n")
     git(worktree, "add", "later.py")
     git(worktree, "commit", "-qm", "later")
-    assert not phase.term("head-descends-from-review").holds
+    assert not phase.term("reviewer-pass-at-head").holds
     assert _orchestra(store, "gate", GATE_PHASE, cwd=store).returncode == 1

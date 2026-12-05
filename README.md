@@ -20,7 +20,7 @@ See [Architecture](ARCHITECTURE.md) for the module map and phase walkthrough, an
 | `orchestra.canon` | — | Record store and the `canon` CLI |
 | `orchestra.composer` | `composer` | Product areas, ideas, and placements |
 | `orchestra.score` | `score` | Work planning record types |
-| `orchestra.conductor` | `conductor` | Dispatch: check, close-batch, levels, reviewer |
+| `orchestra.conductor` | `conductor` | Dispatch: gate, land, repair, levels, reviewer |
 | `orchestra.tuner` | `tuner` | Evidence: verdict, claims, audit, binding (`orchestra verify`) |
 | `orchestra.stage` | — | Session hooks and the install bridge |
 | `orchestra.tools` | — | `CliTool` and Git client |
@@ -453,8 +453,6 @@ subcommands and shells to `canon` for store reads/writes:
 
 | Command | Effect |
 |---|---|
-| `check` | Run an acceptance's `verify_command` and write an `tuner:check-run`. |
-| `close-batch` | Build the NDJSON apply batch that closes a work-item. |
 | `install` | Install the payload for one or more agent hosts. |
 | `handoff` | Print the handoff markdown. Writes no file. |
 | `view` | Print the `plan`, `status`, or `verification` view. Writes no file. |
@@ -467,8 +465,9 @@ subcommands and shells to `canon` for store reads/writes:
 | `analyze` | Check a phase's specification, work-items, and acceptances for consistency; exits 1 on errors. |
 | `review-brief` | Build the phase-end reviewer brief from records and a diff. |
 | `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, and check CI parity. |
-| `gate` | Check every phase-end term, against `--cwd`'s HEAD when given; exit 1 and name each missing term. |
-| `land` | Run the phase gate, then publish the phase branch, open a PR that says what it is for and carries the proof packet, and wait for GitHub checks. |
+| `gate` | Check the 4 phase-end terms against `--cwd`'s HEAD when given; exit 1 and name each missing term. |
+| `repair` | Plan, start, and conclude parallel repair rounds with convergence circuit-breaking. |
+| `land` | Run the phase gate (or publish a `--draft` PR with blockers), push the phase branch, open a PR with the proof packet and stabilize log, and wait for GitHub checks. |
 | `store` | Resolve the bound store and run `canon` through it. |
 
 `orchestra land --phase <phase> --cwd <phase-worktree>` runs
@@ -676,11 +675,6 @@ optional `gate` (default `block`). Every check fails closed: a config error,
 a missing plugin, a crashed runner, or a timeout never passes.
 Loading fails with an error that names `[checks]` and `[levels]` when
 the retired stage, suite, or land-check sections are present.
-
-A spec, design, or task-plan review runs the levels bound to `spec-approve`,
-`design-approve`, or `plan-approve`. When one of these levels is declared,
-commit `orchestra.toml` first: the review is refused if the file differs from
-`HEAD`. A plugin record check stops waiting at its `timeout`.
 
 `orchestra levels start` returns a `run_id`. Pass `--run-id` to poll,
 collect, or cancel a specific run.

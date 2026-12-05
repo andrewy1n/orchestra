@@ -581,7 +581,7 @@ def test_raw_payload_scan_covers_every_interface_group() -> None:
     for expected in (
         "orchestra/cli.py",
         "orchestra/tuner/cli.py",
-        "orchestra/conductor/cli/check.py",
+        "orchestra/conductor/cli/repair_commands.py",
         "orchestra/views/render.py",
         "orchestra/stage/hooks.py",
         "orchestra/views/read/snapshot.py",

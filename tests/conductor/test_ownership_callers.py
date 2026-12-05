@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 from canon_support import create, make_project
 from test_wave_end import PHASE, _land, _world
 
@@ -54,26 +53,23 @@ def test_r14_acceptance_belongs_to_longest_subject_in_wave_end_and_task_land(
     assert wave.end(project, repo, PHASE).merged == ("foo",)
 
 
-def test_r15_gate_takes_the_latest_closing_item_as_verification(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_r15_gate_requires_every_work_item_done(tmp_path: Path) -> None:
     project = make_project(tmp_path)
     create(project, "score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
     create(project, "score:phase", PHASE, {"title": "Ph", "ordinal": 1, "effort": EFFORT})
     first = _item(project, "first")
     second = _item(project, "second", ["first"])
-    project.update(first["id"], record_type="score:work-item", payload={"depends_on": ["second"]})
     project.update(second["id"], record_type="score:work-item", transition="in_progress")
     project.update(second["id"], record_type="score:work-item", transition="done")
-    records = project.records()
-    for record in records:
-        if record["id"] == second["id"]:
-            record["recorded_at"] = "2099-01-01T00:00:00Z"
-    monkeypatch.setattr(Project, "records", lambda _self: records)
 
     terms = {term.name: term for term in gate.gate_terms(open_store(tmp_path), PHASE)}
+    assert not terms["work-items-done"].holds
+    assert "first" in terms["work-items-done"].detail
 
-    assert terms["verification-task-done"].holds
+    project.update(first["id"], record_type="score:work-item", transition="in_progress")
+    project.update(first["id"], record_type="score:work-item", transition="done")
+    terms = {term.name: term for term in gate.gate_terms(open_store(tmp_path), PHASE)}
+    assert terms["work-items-done"].holds
 
 
 def test_r15_workflow_counts_an_earlier_closing_item_as_implementation(tmp_path: Path) -> None:

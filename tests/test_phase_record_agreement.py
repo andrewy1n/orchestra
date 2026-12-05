@@ -116,7 +116,9 @@ class FakeGh:
     def find_pull_request(self, head: str) -> tuple[int, str] | None:
         return None
 
-    def create_pull_request(self, head: str, base: str, title: str, body: str) -> tuple[int, str]:
+    def create_pull_request(
+        self, head: str, base: str, title: str, body: str, *, draft: bool = False
+    ) -> tuple[int, str]:
         self.created.append((title, body))
         return 7, "https://example.test/pull/7"
 
@@ -420,7 +422,6 @@ def _through_close(rig: Rig) -> None:
         rig.root,
         PHASE,
         MergedStates(rig.head),
-        reconcile_architecture=lambda *_: False,
     )
     rig.picks.add("landing", LANDING_NUMBERS[result.number])
 

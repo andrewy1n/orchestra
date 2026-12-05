@@ -19,7 +19,6 @@ from interfaces.test_cli_no_store import (
     VIEWS,
 )
 
-CHECK_CODE = 4
 STORE_VERB_CODE = 2
 
 CASES = [
@@ -64,7 +63,3 @@ def test_store_not_ready_prefix(
     result = _run(argv, bare_dir, monkeypatch)
     assert f"{_command_path(argv)}:" in result.err, result.err
     assert "store_not_ready:" in result.err, result.err
-
-
-def test_store_not_ready_check_keeps_exit_4() -> None:
-    assert (("check", "--acceptance", "nope"), CHECK_CODE) in TUNER_CANON_STAGE

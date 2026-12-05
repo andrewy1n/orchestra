@@ -32,7 +32,9 @@ class FakeGh:
     def find_pull_request(self, head: str) -> tuple[int, str] | None:
         return None
 
-    def create_pull_request(self, head: str, base: str, title: str, body: str) -> tuple[int, str]:
+    def create_pull_request(
+        self, head: str, base: str, title: str, body: str, *, draft: bool = False
+    ) -> tuple[int, str]:
         self.created.append((title, body))
         return 7, URL
 
@@ -201,7 +203,7 @@ def test_r17_a_failed_gate_raises_and_writes_no_record(phase: Phase) -> None:
     with pytest.raises(land.LandGateError) as raised:
         land_through(phase, gh)
 
-    assert any("finding-needs-human" in line for line in raised.value.lines)
+    assert any("reviewer-pass-at-head" in line for line in raised.value.lines)
     assert gh.pushed == []
     assert _landing_records(phase) == []
 
@@ -213,7 +215,7 @@ def test_r17_cli_exits_five_when_the_gate_fails(
     phase.finding()
 
     assert cli_main(_land_args(phase)) == 5
-    assert "finding-needs-human" in capsys.readouterr().err
+    assert "reviewer-pass-at-head" in capsys.readouterr().err
     assert _landing_records(phase) == []
 
 

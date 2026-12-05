@@ -23,6 +23,7 @@ class GitHubPRResult:
     checks: tuple[GitHubCheck, ...]
     statuses: tuple[str, ...]
     result: str
+    draft: bool = False
 
 
 class GitHubPRError(RuntimeError):
@@ -35,7 +36,7 @@ class GitHubClient(Protocol):
     def find_pull_request(self, head: str) -> tuple[int, str] | None: ...
 
     def create_pull_request(
-        self, head: str, base: str, title: str, body: str
+        self, head: str, base: str, title: str, body: str, *, draft: bool = False
     ) -> tuple[int, str]: ...
 
     def update_pull_request(self, number: int, title: str, body: str) -> None: ...
@@ -68,17 +69,23 @@ def open_pull_request(
     description: Mapping[str, str] | None = None,
     poll_interval_s: float = 10,
     timeout_s: float = 1800,
+    draft: bool = False,
+    contract_deviations: Sequence[str] = (),
+    stabilize_log: str = "",
+    blocker_section: str = "",
     client: GitHubClient,
     sleep: Callable[[float], None] | None = None,
     monotonic: Callable[[], float] | None = None,
 ) -> GitHubPRResult:
-    """Publish a committed branch and wait for CI if merge_evidence is unset."""
+    """Publish a committed branch and wait for CI if merge_evidence is unset (unless draft)."""
     project_root = Path(root)
     config = load_project_config(project_root)
     if config.merge_policy != "human":
         raise GitHubPRError("land.merge must remain human")
-    if not proof_packet.strip():
+    if not draft and not proof_packet.strip():
         raise GitHubPRError("a phase proof packet is required to open a pull request")
+    if draft and not proof_packet.strip() and not blocker_section.strip():
+        raise GitHubPRError("a draft pull request requires blocker details or a proof packet")
     if not math.isfinite(poll_interval_s) or poll_interval_s <= 0:
         raise GitHubPRError("CI polling interval must be a positive finite number")
     if not math.isfinite(timeout_s) or timeout_s <= 0:
@@ -98,20 +105,31 @@ def open_pull_request(
     try:
         client.push_branch(remote, branch)
         existing = client.find_pull_request(branch)
-        body = pull_request_body(description or {}, proof_packet)
+        body = pull_request_body(
+            description or {},
+            proof_packet,
+            contract_deviations=contract_deviations,
+            stabilize_log=stabilize_log,
+            blocker_section=blocker_section,
+        )
         if existing is None:
-            number, url = client.create_pull_request(branch, base, pr_title, body)
+            if draft:
+                number, url = client.create_pull_request(branch, base, pr_title, body, draft=True)
+            else:
+                number, url = client.create_pull_request(branch, base, pr_title, body)
         else:
             number, url = existing
-            if description:
+            if description or blocker_section or contract_deviations or stabilize_log:
                 client.update_pull_request(number, pr_title, body)
-        if config.merge_evidence_adapter is not None:
+        if draft:
+            checks: tuple[GitHubCheck, ...] = ()
+        elif config.merge_evidence_adapter is not None:
             current = client.head_sha(number)
             if current != head_sha:
                 raise GitHubPRError(
                     f"published pull request head is {current}, expected {head_sha}"
                 )
-            checks: tuple[GitHubCheck, ...] = ()
+            checks = ()
         else:
             checks = wait_for_checks(
                 client,
@@ -130,7 +148,8 @@ def open_pull_request(
         head_sha=head_sha,
         checks=checks,
         statuses=(),
-        result=_final_result(checks),
+        result="blocked" if draft else _final_result(checks),
+        draft=draft,
     )
 
 

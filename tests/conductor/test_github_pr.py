@@ -40,7 +40,9 @@ class FakeGitHub:
     def update_pull_request(self, number: int, title: str, body: str) -> None:
         self.events.append(f"update:{number}:{title}")
 
-    def create_pull_request(self, head: str, base: str, title: str, body: str) -> tuple[int, str]:
+    def create_pull_request(
+        self, head: str, base: str, title: str, body: str, *, draft: bool = False
+    ) -> tuple[int, str]:
         self.events.append(f"create:{head}:{base}:{title}")
         self.body = body
         return 42, "https://github.com/owner/repo/pull/42"

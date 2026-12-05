@@ -14,17 +14,12 @@ FIRED_TRIGGERS: frozenset[str] = frozenset(
     {
         "edit",
         "commit",
-        "spec-approve",
-        "design-approve",
-        "plan-approve",
         "task-close",
         "phase-verify",
         "land",
     }
 )
-GATING_TRIGGERS: frozenset[str] = frozenset(
-    {"spec-approve", "design-approve", "plan-approve", "phase-verify", "land"}
-)
+GATING_TRIGGERS: frozenset[str] = frozenset({"phase-verify", "land"})
 
 
 @dataclass(frozen=True)
@@ -67,8 +62,7 @@ def validate_catalog(config: ProjectConfig) -> tuple[str, ...]:
             blocking = (check.gate or DEFAULT_GATE) == "block"
         if blocking and not any(lv.trigger in GATING_TRIGGERS for lv in placements):
             warnings.append(
-                f"blocking check {check.id} is in no level bound to land, "
-                "phase-verify or an approve trigger"
+                f"blocking check {check.id} is in no level bound to land or phase-verify"
             )
     for level in config.levels.values():
         if level.trigger not in FIRED_TRIGGERS:

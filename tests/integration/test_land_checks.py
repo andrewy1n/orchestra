@@ -87,6 +87,11 @@ def _seed_landing_world(root: Path, catalog: str) -> None:
         },
         "## Description\n\nd",
     )
+    task = project.resolve("score:work-item", TASK)
+    if task["lifecycle_state"] == "planned":
+        task = project.update(task["id"], record_type="score:work-item", transition="in_progress")
+    if task["lifecycle_state"] != "done":
+        project.update(task["id"], record_type="score:work-item", transition="done")
     for state in ("in_progress", "done"):
         verify = project.update(verify["id"], record_type="score:work-item", transition=state)
     acceptance = project.resolve("score:acceptance", TASK)

@@ -13,6 +13,7 @@ from orchestra.canon import record as record_mod
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.landing import gate
+from orchestra.tools import Git
 from orchestra.views import render as views
 
 EFFORT = "alpha"
@@ -24,11 +25,7 @@ HANDOFF_ROLES = {
     "needs-human": "Needs Human",
     "unsigned-check": "Unsigned Manual Check",
 }
-GATE_PREFIXES = {
-    "blocking-question": "question-needs-human:",
-    "needs-human": "finding-needs-human:",
-    "unsigned-check": "manual-check-signed:",
-}
+_OPEN_FINDINGS = "open human findings: "
 
 
 class Stamps:
@@ -86,17 +83,23 @@ def _run(project: Project, subject: str, criterion: str, signed_by: str) -> Reco
     return _create(project, "tuner:check-run", subject, payload)
 
 
+def _finding_ids(detail: str, subject_ids: dict[str, str]) -> set[str]:
+    if not detail.startswith(_OPEN_FINDINGS):
+        return set()
+    subjects = [
+        part.strip() for part in detail.removeprefix(_OPEN_FINDINGS).split(",") if part.strip()
+    ]
+    return {subject_ids[subject] for subject in subjects if subject in subject_ids}
+
+
 def _gate_ids(project: Project, subject_ids: dict[str, str], kinds: tuple[str, ...]) -> set[str]:
+    if "needs-human" not in kinds:
+        return set()
     terms = gate.gate_terms(open_store(project.project_root), PHASE)
-    ids: set[str] = set()
-    for kind in kinds:
-        prefix = GATE_PREFIXES[kind]
-        ids.update(
-            subject_ids[term.name.removeprefix(prefix)]
-            for term in terms
-            if term.name.startswith(prefix) and not term.holds
-        )
-    return ids
+    for term in terms:
+        if term.name == "reviewer-pass-at-head" and not term.holds:
+            return _finding_ids(term.detail, subject_ids)
+    return set()
 
 
 def _handoff_ids(project: Project, kinds: tuple[str, ...]) -> set[str]:
@@ -126,6 +129,20 @@ def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Project, dic
     project = make_project(tmp_path)
     _create(project, "score:effort", EFFORT, {"goal": "ship alpha", "kind": "deliver"})
     _create(project, "score:phase", PHASE, {"title": "Phase one", "ordinal": 1, "effort": EFFORT})
+    _create(
+        project,
+        "tuner:check-run",
+        f"{PHASE}-review",
+        {
+            "criterion_id": f"{PHASE}-review",
+            "revision": Git(tmp_path).head(),
+            "result": "pass",
+            "effort": EFFORT,
+            "method": "review",
+            "signed_by": "",
+            "evidence_kind": "review",
+        },
+    )
     ids = {
         "blocking": _question(project, EFFORT, blocking=True)["id"],
         "open": _question(project, EFFORT, blocking=False)["id"],
@@ -173,7 +190,9 @@ def test_r8_agreement_across_gate_handoff_and_dashboard(
     from_handoff = _handoff_ids(project, kinds)
     from_dashboard = _dashboard_ids(project, kinds)
 
-    assert from_gate == from_handoff == from_dashboard == expected
+    assert from_handoff == from_dashboard == expected
+    expected_gate = {ids["needs-human-f"]} if "needs-human" in kinds else set()
+    assert from_gate == expected_gate
     assert ids["stale"] not in from_gate | from_handoff | from_dashboard
 
 

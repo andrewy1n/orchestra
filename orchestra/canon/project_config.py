@@ -21,9 +21,6 @@ PluginName = str
 TRIGGERS: tuple[str, ...] = (
     "edit",
     "commit",
-    "spec-approve",
-    "design-approve",
-    "plan-approve",
     "task-close",
     "phase-verify",
     "land",

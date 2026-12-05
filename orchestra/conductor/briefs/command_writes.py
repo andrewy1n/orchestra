@@ -4,7 +4,6 @@ READ_ONLY: frozenset[str] = frozenset(
     {
         "analyze",
         "brief",
-        "close-batch",
         "declared-paths",
         "gate",
         "handoff",
@@ -20,6 +19,8 @@ READ_ONLY: frozenset[str] = frozenset(
         "metrics phases",
         "metrics repairs",
         "plugins list",
+        "repair plan",
+        "repair start",
         "repair-brief",
         "review-brief",
         "sessions aggregate",
@@ -53,7 +54,6 @@ WRITES_ANY_RECORD_TYPE: frozenset[str] = frozenset({"store run"})
 WRITES_ONLY_ON_APPLY_AGAINST_LEGACY_EVIDENCE: frozenset[str] = frozenset({"store recover-evidence"})
 
 COMMAND_WRITES: dict[str, tuple[str, ...]] = {
-    "check": ("tuner:check-run",),
     "close": ("score:phase", "score:position"),
     "effort autonomy": ("score:effort",),
     "hook-start": ("score:phase", "score:position"),
@@ -63,8 +63,9 @@ COMMAND_WRITES: dict[str, tuple[str, ...]] = {
     "levels record": ("tuner:check-run",),
     "merge-evidence": ("conductor:ci-observation",),
     "place": ("composer:placement",),
+    "repair end": ("conductor:repair-pass",),
     "task land": ("conductor:execution-report", "score:work-item", "tuner:check-run"),
-    "task redispatch": ("score:step-review", "score:work-item", "tuner:check-run"),
+    "task redispatch": ("score:step-review", "score:work-item"),
     "verify audit": ("tuner:evidence-observation",),
     "verify bind": ("tuner:evidence-binding",),
     "verify unbind": ("tuner:evidence-binding",),
@@ -75,9 +76,8 @@ COMMAND_WRITES: dict[str, tuple[str, ...]] = {
         "score:continuity-question",
         "score:step-review",
         "score:work-item",
-        "tuner:check-run",
     ),
     "workflow amend-check": ("conductor:assignment-amendment", "score:acceptance"),
-    "workflow review": ("score:step-review", "tuner:check-run"),
+    "workflow review": ("score:step-review",),
     "workflow start": ("score:run",),
 }

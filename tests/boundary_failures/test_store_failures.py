@@ -145,23 +145,6 @@ def test_a_database_that_cannot_be_created_exits_2(project: Project) -> None:
     _assert_store_failure(result, "store ensure", "cannot open")
 
 
-@pytest.mark.parametrize(
-    ("damage", "problem"),
-    [
-        pytest.param(_write_config(b"{not json"), "malformed JSON in config.json", id="config"),
-        pytest.param(_garbage_database, "file is not a database", id="database"),
-    ],
-)
-def test_check_keeps_exit_4_when_the_store_fails_to_open(
-    project: Project, damage: Callable[[Path], None], problem: str
-) -> None:
-    damage(project.store_path)
-
-    result = _orchestra(project, "check", "--acceptance", "rec-missing")
-
-    _assert_store_failure(result, "check", problem, code=4)
-
-
 def _rewrite(project: Project, record: Record, payload: JsonObject) -> None:
     changed: Record = {**record, "payload": payload}
     open_backend(project.store_path).write_record(changed, expected_revision=record["revision"])

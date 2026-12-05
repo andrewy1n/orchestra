@@ -17,6 +17,7 @@ from dashboard.backend.phase import load_phase_detail
 from orchestra.canon.project import open_store
 from orchestra.canon.types import Record
 from orchestra.conductor.phases.progress.phase_progress import phase_counts as phase_progress
+from orchestra.conductor.verification.check import CheckOutcome, run_check
 from orchestra.conductor.verification.requirements import release_ready, requirement_status
 from orchestra.views.read import snapshot as snapshot_mod
 from orchestra.views.read.snapshot import EffortView
@@ -55,8 +56,8 @@ class Run:
     after_first_check: Counter[str]
     after_second_check: Counter[str]
     after_close: Counter[str]
-    first_check: subprocess.CompletedProcess[str]
-    second_check: subprocess.CompletedProcess[str]
+    first_check: CheckOutcome
+    second_check: CheckOutcome
     brief: str
     effort_view: EffortView
     records: list[Record]
@@ -132,18 +133,6 @@ class World:
         assert result.returncode == 0, result.stdout + result.stderr
         return Counter(r["record_type"] for r in json.loads(result.stdout)["records"])
 
-    def check(self, acceptance_id: str) -> subprocess.CompletedProcess[str]:
-        return self.run(
-            "orchestra",
-            "check",
-            "--acceptance",
-            acceptance_id,
-            "--cwd",
-            str(self.code),
-            "--store",
-            str(self.store),
-        )
-
 
 def _work_item(world: World, slug: str, description: str) -> Record:
     return world.create(
@@ -210,55 +199,38 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Run]:
     assert brief.returncode == 0, brief.stdout + brief.stderr
 
     before_check = world.counts()
-    first_check = world.check(acceptance["id"])
+    first_check = run_check(
+        project=open_store(world.store), acceptance_id=acceptance["id"], cwd=world.code
+    )
     after_first_check = world.counts()
-    second_check = world.check(acceptance["id"])
+    second_check = run_check(
+        project=open_store(world.store), acceptance_id=acceptance["id"], cwd=world.code
+    )
     after_second_check = world.counts()
 
-    report = world.create(
-        "conductor:execution-report",
-        IMPL,
-        {"work_item": IMPL, "result": "pass", "verdict": "pass", "revision": head},
-        "subject: dr\nresult: pass\n",
-    )
-    green = json.loads(first_check.stdout)["record"]
-    request = world.store / "close-request.json"
-    request.write_text(
+    evidence_path = world.store / "evidence.json"
+    evidence_path.write_text(
         json.dumps(
             {
                 "subject": IMPL,
-                "effort": EFFORT,
-                "work_item_id": impl["id"],
-                "transition": "done",
-                "execution_report_id": report["id"],
-                "acceptance_ids": [acceptance["id"]],
-                "criteria": [
-                    {
-                        "criterion_id": acceptance["id"],
-                        "method": "check",
-                        "check_run_id": green["id"],
-                        "result": "pass",
-                    }
-                ],
-                "finding": None,
+                "kind": "deliver",
+                "result": "pass",
+                "verdict": "pass",
+                "evidence": "Verified with acceptance check.",
             }
         )
     )
-    batch = world.store / "close.ndjson"
-    built = world.run(
+    landed = world.run(
         "orchestra",
-        "close-batch",
-        "--input",
-        str(request),
-        "--out",
-        str(batch),
-        "--cwd",
-        str(world.code),
+        "task",
+        "land",
+        IMPL,
+        "--evidence",
+        str(evidence_path),
+        "--json",
     )
-    assert built.returncode == 0, built.stdout + built.stderr
-    applied = world.run("canon", "apply", str(batch))
-    assert applied.returncode == 0, applied.stdout + applied.stderr
-    assert json.loads(applied.stdout)["ok"] is True
+    assert landed.returncode == 0, landed.stdout + landed.stderr
+    assert json.loads(landed.stdout)["state"] == "done"
     after_close = world.counts()
     validate = world.run("canon", "validate")
     assert validate.returncode == 0, validate.stdout + validate.stderr
@@ -308,13 +280,12 @@ def test_no_assignment_brief_quotes_claims_and_shows_assignee_and_write_root(run
 
 
 def test_reuse_second_check_returns_existing_check_run_and_writes_nothing(run: Run) -> None:
-    assert run.first_check.returncode == 0, run.first_check.stdout + run.first_check.stderr
-    assert run.second_check.returncode == 0, run.second_check.stdout + run.second_check.stderr
-    first = json.loads(run.first_check.stdout)
-    second = json.loads(run.second_check.stdout)
-    assert first["reused"] is False
-    assert second["reused"] is True
-    assert second["record"]["id"] == first["record"]["id"]
+    assert run.first_check.exit_code == 0, run.first_check.message
+    assert run.second_check.exit_code == 0, run.second_check.message
+    assert run.first_check.reused is False
+    assert run.second_check.reused is True
+    assert run.first_check.record is not None and run.second_check.record is not None
+    assert run.second_check.record["id"] == run.first_check.record["id"]
     assert run.after_first_check["tuner:check-run"] - run.before_check["tuner:check-run"] == 1
     assert run.after_second_check == run.after_first_check
 
@@ -327,7 +298,8 @@ def test_reuse_leaves_one_check_run_per_acceptance_and_revision(run: Run) -> Non
         and r["payload"]["criterion_id"] == run.acceptance_id
     ]
     assert [r["payload"]["revision"] for r in runs] == [run.head]
-    assert runs[0]["id"] == json.loads(run.second_check.stdout)["record"]["id"]
+    assert run.second_check.record is not None
+    assert runs[0]["id"] == run.second_check.record["id"]
 
 
 def test_verified_requirement_derives_from_passing_check_run_at_head(run: Run) -> None:

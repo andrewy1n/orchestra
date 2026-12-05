@@ -9,7 +9,6 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 CONDUCTOR = Path("orchestra/conductor")
 TASK_CLOSE = CONDUCTOR / "tasks" / "close" / "task_close.py"
-CLOSE_BATCH = CONDUCTOR / "tasks" / "close" / "close_batch.py"
 STORE_DISCOVERY_CALLS = frozenset({"resolve_location", "find_store_root"})
 LOADER_PREFIXES = ("load_", "list_")
 LOADER_SUFFIXES = ("_loader", "_lister")
@@ -39,25 +38,22 @@ def _parameters(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.arg]:
     return found
 
 
-def _is_gate_function(path: Path, name: str) -> bool:
-    if path == CLOSE_BATCH:
-        return name == "build_batch"
+def _is_gate_function(name: str) -> bool:
     return name == "decide_close" or "enforce" in name or name.endswith("_gate") or "_gate_" in name
 
 
 def r18_violations(root: Path) -> list[str]:
     found: list[str] = []
-    for relative in (TASK_CLOSE, CLOSE_BATCH):
-        tree = ast.parse((root / relative).read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and _is_gate_function(
-                relative, node.name
-            ):
-                found.extend(
-                    f"{relative}:{arg.lineno}:{node.name}({arg.arg})"
-                    for arg in _parameters(node)
-                    if _is_loader_parameter(arg)
-                )
+    tree = ast.parse((root / TASK_CLOSE).read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and _is_gate_function(
+            node.name
+        ):
+            found.extend(
+                f"{TASK_CLOSE}:{arg.lineno}:{node.name}({arg.arg})"
+                for arg in _parameters(node)
+                if _is_loader_parameter(arg)
+            )
     return found
 
 
@@ -124,16 +120,6 @@ def test_r18_guard_passes_on_tree() -> None:
     assert r18_violations(REPO) == []
 
 
-def test_r18_guard_fails_on_callable_parameter_in_build_batch(tmp_path: Path) -> None:
-    root = _copy_conductor(tmp_path)
-    _replace(
-        root / CLOSE_BATCH,
-        "    project: Project,\n    *,\n    cwd: str | Path | None = None,\n) -> list[JsonObject]:",
-        "    project: Project,\n    *,\n    fetch: Callable[[str], object],\n    cwd: str | Path | None = None,\n) -> list[JsonObject]:",
-    )
-    assert len(r18_violations(root)) == 1
-
-
 def test_r18_guard_fails_on_load_named_parameter_in_decide_close(tmp_path: Path) -> None:
     root = _copy_conductor(tmp_path)
     _replace(
@@ -160,9 +146,6 @@ def test_r18_guard_accepts_signatures_without_loaders(tmp_path: Path) -> None:
         "from pathlib import Path\n\n\n"
         "def decide_close(project, *, cwd: Path) -> None:\n    pass\n",
         encoding="utf-8",
-    )
-    (tmp_path / CLOSE_BATCH).write_text(
-        "def build_batch(request, project, *, cwd=None):\n    return []\n", encoding="utf-8"
     )
     assert r18_violations(tmp_path) == []
 

@@ -101,7 +101,10 @@ class GitHubGh(CliTool):
             raise GitHubError("gh pr list returned an unexpected shape")
         return number, url
 
-    def create_pull_request(self, head: str, base: str, title: str, body: str) -> tuple[int, str]:
+    def create_pull_request(
+        self, head: str, base: str, title: str, body: str, *, draft: bool = False
+    ) -> tuple[int, str]:
+        draft_flags = ["--draft"] if draft else []
         output = self._text(
             "pr",
             "create",
@@ -113,6 +116,7 @@ class GitHubGh(CliTool):
             title,
             "--body-file",
             "-",
+            *draft_flags,
             *self._repository_flags(),
             input=body,
         )

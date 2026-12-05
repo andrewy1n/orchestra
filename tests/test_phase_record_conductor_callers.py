@@ -80,7 +80,6 @@ def _through_close(project: Project) -> None:
         project.project_root,
         PHASE,
         FakeStates("MERGED", HEAD),
-        reconcile_architecture=lambda *_: False,
     )
 
 
@@ -156,7 +155,6 @@ def test_r10_close_names_the_landing_record_and_field_when_head_sha_is_not_a_str
             project.project_root,
             PHASE,
             FakeStates("OPEN", HEAD),
-            reconcile_architecture=lambda *_: False,
         )
 
 
