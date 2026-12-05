@@ -9,6 +9,7 @@ from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.fields import optional_text, required_text
 from orchestra.canon.types import Record
 from orchestra.score.lookups import latest_record
+from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, read_acceptance
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE, read_work_item
 
 EFFORT = "score:effort"
@@ -62,6 +63,8 @@ def read_effort(record: Record) -> Effort:
 def record_effort(record: Record) -> str | None:
     if record["record_type"] == WORK_ITEM_TYPE:
         return read_work_item(record).effort
+    if record["record_type"] == ACCEPTANCE_TYPE:
+        return read_acceptance(record).effort
     effort = record_payload(record).get("effort")
     return effort if isinstance(effort, str) else None
 

@@ -67,7 +67,13 @@ def test_signoff_does_not_read_a_missing_signed_by_as_unsigned() -> None:
     acceptance = _record(
         "score:acceptance",
         "t-acc",
-        {"phase": "p", "effort": "e", "method": "manual", "criterion": "c"},
+        {
+            "phase": "p",
+            "effort": "e",
+            "method": "manual",
+            "criterion": "c",
+            "verify_command": "true",
+        },
         "<acc:1>",
         "active",
     )
@@ -80,7 +86,13 @@ def test_signoff_still_reads_an_empty_signed_by_as_unsigned() -> None:
     acceptance = _record(
         "score:acceptance",
         "t-acc",
-        {"phase": "p", "effort": "e", "method": "manual", "criterion": "c"},
+        {
+            "phase": "p",
+            "effort": "e",
+            "method": "manual",
+            "criterion": "c",
+            "verify_command": "true",
+        },
         "<acc:1>",
         "active",
     )

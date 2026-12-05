@@ -72,7 +72,7 @@ from orchestra.score.facts.work_item_facts import (
     work_item_facts,
 )
 from orchestra.score.facts.workspace_facts import DESIGN_TYPE
-from orchestra.score.lookups import current_phases, prepare_records
+from orchestra.score.lookups import current_phases, prepare_records, readable_acceptances
 from orchestra.score.planning.executor import task_executor
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.requirements import phase_requirements, requirement_lines
@@ -1028,8 +1028,10 @@ def render_brief(subject: str, records: list[Record]) -> str:
 def load_records(project: Project) -> list[Record]:
     from orchestra.canon.derive import attach_derived_all
 
-    return readable_work_items(
-        readable_records(attach_derived_all(project.records(), project.derived()))
+    return readable_acceptances(
+        readable_work_items(
+            readable_records(attach_derived_all(project.records(), project.derived()))
+        )
     )
 
 

@@ -31,7 +31,7 @@ from orchestra.conductor.tasks.task_detail import (
     report_facts,
     timeline_entries,
 )
-from orchestra.score.facts.detail_facts import ACCEPTANCE_TYPE, WORK_ITEM_TYPE, acceptance_facts
+from orchestra.score.facts.detail_facts import ACCEPTANCE_TYPE, WORK_ITEM_TYPE
 from orchestra.score.facts.work_item_facts import (
     executor_task,
     record_scope,
@@ -45,6 +45,7 @@ from orchestra.score.lookups import (
     owning_work_item,
     record_order,
 )
+from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.effort import record_effort
 from orchestra.score.planning.executor import task_executor
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
@@ -474,11 +475,11 @@ def _agent_work(
 
 
 def _acceptance_row(record: Record, check: CheckRun | None) -> AcceptanceRow:
-    facts = acceptance_facts(record)
+    facts = read_acceptance(record)
     return AcceptanceRow(
-        record["id"],
-        record["subject"],
-        facts.criterion,
+        facts.id,
+        facts.subject,
+        facts.criteria or "",
         facts.method,
         facts.verify_command,
         check,

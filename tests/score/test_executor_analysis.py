@@ -10,6 +10,8 @@ _CLOCK = itertools.count()
 
 _REQUIRED = {"title": "t", "assignee": "", "effort": "e"}
 
+_ACCEPTANCE: JsonObject = {"effort": "e", "method": "check", "verify_command": "true"}
+
 
 def _record(
     record_type: str,
@@ -53,7 +55,7 @@ def _records(executor: str) -> list[Record]:
             state="planned",
             wave=1,
         ),
-        _record("score:acceptance", "R1", {"phase": "p", "requirement": "R1"}),
+        _record("score:acceptance", "R1", {**_ACCEPTANCE, "phase": "p", "requirement": "R1"}),
     ]
 
 
@@ -90,7 +92,7 @@ def test_analyzer_uses_only_planned_members_for_override_prediction() -> None:
             state="planned",
             wave=1,
         ),
-        _record("score:acceptance", "R1", {"phase": "p", "requirement": "R1"}),
+        _record("score:acceptance", "R1", {**_ACCEPTANCE, "phase": "p", "requirement": "R1"}),
     ]
 
     report = analyze_phase(records, "p")
@@ -117,7 +119,7 @@ def test_analyzer_does_not_emit_retired_solo_subagent_warning() -> None:
             state="planned",
             wave=1,
         ),
-        _record("score:acceptance", "R1", {"phase": "p", "requirement": "R1"}),
+        _record("score:acceptance", "R1", {**_ACCEPTANCE, "phase": "p", "requirement": "R1"}),
     ]
 
     report = analyze_phase(records, "p")

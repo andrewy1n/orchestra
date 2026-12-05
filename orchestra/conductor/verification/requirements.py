@@ -8,11 +8,12 @@ from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, acceptance_latest
 from orchestra.score.lookups import (
     LIVE_WORK_ITEM_STATES,
+    active_acceptances,
     current_phases,
     latest_record,
     record_order,
 )
-from orchestra.score.planning.acceptance import Acceptance, read_acceptance
+from orchestra.score.planning.acceptance import Acceptance
 from orchestra.score.planning.requirements import (
     requirements_in_body,
 )
@@ -25,7 +26,6 @@ UNVERIFIED: RequirementState = "unverified"
 
 _WORK_ITEM = "score:work-item"
 _SPECIFICATION = "score:specification"
-_ACCEPTANCE = "score:acceptance"
 _ASSESSMENT = "conductor:assessment"
 
 
@@ -103,17 +103,18 @@ class RequirementIndex:
                 self.sources.setdefault(phase, []).append(record)
             if record["lifecycle_state"] != "active" or phase is None:
                 continue
-            if record_type == _ACCEPTANCE:
-                acceptance = read_acceptance(record)
-                for requirement in dict.fromkeys(acceptance.requirements):
-                    self.acceptances.setdefault((phase, requirement), []).append(acceptance)
-            elif record_type == _ASSESSMENT:
+            if record_type == _ASSESSMENT:
                 requirement = _text(record, "requirement")
                 if requirement is not None:
                     key = (phase, requirement)
                     previous = self.assessments.get(key)
                     if previous is None or record_order(record) > record_order(previous):
                         self.assessments[key] = record
+        for acceptance in active_acceptances(records):
+            if acceptance.phase is None:
+                continue
+            for requirement in dict.fromkeys(acceptance.requirements):
+                self.acceptances.setdefault((acceptance.phase, requirement), []).append(acceptance)
 
 
 def _derive_requirement(

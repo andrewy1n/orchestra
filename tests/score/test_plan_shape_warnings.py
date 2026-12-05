@@ -11,6 +11,8 @@ _SHAPE_CODES = {
     "estimate-outside-size-band",
 }
 
+_ACCEPTANCE: JsonObject = {"effort": "e", "method": "check", "verify_command": "true"}
+
 
 def _record(
     record_type: str, subject: str, payload: JsonObject, body: str = "", state: str = "active"
@@ -51,7 +53,9 @@ def _item(subject: str, state: str = "planned", **payload: JsonValue) -> Record:
 
 
 def _shape(*items: Record, stage: str = "plan") -> set[tuple[str, str]]:
-    acceptance = _record("score:acceptance", "a", {"phase": "p", "requirement": "R1"})
+    acceptance = _record(
+        "score:acceptance", "a", {**_ACCEPTANCE, "phase": "p", "requirement": "R1"}
+    )
     report = analyze_phase([_phase(), *items, acceptance], "p", stage)
     assert all(f.severity == "warning" for f in report.findings if f.code in _SHAPE_CODES)
     return {(f.code, f.subject) for f in report.findings if f.code in _SHAPE_CODES}

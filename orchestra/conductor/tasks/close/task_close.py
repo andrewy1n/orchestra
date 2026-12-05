@@ -9,7 +9,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, TypeGuard
 
-from orchestra.canon import record_payload
 from orchestra.canon.check_run import CheckRun, read_check_run, read_check_runs
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project, StoreBindingError
@@ -17,6 +16,7 @@ from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.model_types import planning_payload
 from orchestra.conductor.tasks import land_task, wave
 from orchestra.score.lookups import current_phase, latest_record, record_order
+from orchestra.score.planning.acceptance import Acceptance, read_acceptance
 from orchestra.score.planning.oracle_policy import (
     OraclePolicy,
     parse_freeze,
@@ -517,7 +517,7 @@ def _enforce_claim_gates(
     *,
     green_by_criterion: dict[JsonValue, CheckRun],
     cwd: Path,
-    acceptances: Mapping[str, Record],
+    acceptances: Mapping[str, Acceptance],
 ) -> None:
     """Manifest-backed acceptances need tuner verdict and recheck on done.
 
@@ -529,8 +529,7 @@ def _enforce_claim_gates(
     for entry in criteria:
         criterion_id = entry.get("criterion_id")
         acceptance = acceptances[entry["criterion_id"]]
-        payload = planning_payload(acceptance)
-        claim_id = str(payload.get("claim") or "").strip()
+        claim_id = (acceptance.claim or "").strip()
         if not claim_id:
             continue
         revision: object = None
@@ -561,13 +560,12 @@ def _enforce_oracle_gates(
     green: CheckRun,
     red: CheckRun | None,
     cwd: Path,
-    acceptance: Record,
+    acceptance: Acceptance,
     project: Project,
 ) -> None:
     criterion_id = entry["criterion_id"]
     try:
-        acceptance_payload = planning_payload(acceptance)
-        frozen = parse_freeze(acceptance_payload)
+        frozen = parse_freeze(acceptance.oracle_fields())
     except ValueError as exc:
         raise CloseRefused(f"criterion {criterion_id!r}: incomplete oracle freeze: {exc}") from exc
 
@@ -586,7 +584,7 @@ def _enforce_oracle_gates(
             )
 
         failing_nodes = red.failing_node_ids
-        test_ids = planning_payload(acceptance).get("test_ids") or []
+        test_ids = acceptance.test_ids or ()
         if not failing_nodes or any(node not in test_ids for node in failing_nodes):
             raise CloseRefused(
                 f"criterion {criterion_id!r}: assertion red must identify frozen test ids"
@@ -609,7 +607,7 @@ def _enforce_oracle_gates(
     if tree == frozen:
         return
 
-    amendments = _oracle_amendments(project, acceptance)
+    amendments = _oracle_amendments(project, acceptance.record)
     if _approved_amendment_covers_tree(amendments, tree):
         return
 
@@ -637,15 +635,14 @@ def _phase_record(project: Project, slug: str) -> Record:
     return record
 
 
-def _oracle_policy(project: Project, acceptance: Record) -> OraclePolicy:
-    payload = planning_payload(acceptance)
+def _oracle_policy(project: Project, acceptance: Acceptance) -> OraclePolicy:
+    fields = acceptance.oracle_fields()
     phase_payload = None
-    phase = payload.get("phase")
+    phase = acceptance.phase
     if (
-        "oracle_policy" not in payload
-        and "test_ids" not in payload
-        and "oracle_hashes" not in payload
-        and isinstance(phase, str)
+        "oracle_policy" not in fields
+        and "test_ids" not in fields
+        and "oracle_hashes" not in fields
         and phase
     ):
         try:
@@ -653,10 +650,10 @@ def _oracle_policy(project: Project, acceptance: Record) -> OraclePolicy:
         except (LookupError, StoreBindingError, StoreError, OSError) as exc:
             raise CloseRefused(f"phase {phase!r} policy unavailable: {exc}") from exc
     try:
-        return resolve_oracle_policy(payload, phase_payload)
+        return resolve_oracle_policy(fields, phase_payload)
     except ValueError as exc:
         raise CloseRefused(
-            f"criterion {acceptance['id']!r}: incomplete oracle freeze or invalid policy: {exc}"
+            f"criterion {acceptance.id!r}: incomplete oracle freeze or invalid policy: {exc}"
         ) from exc
 
 
@@ -671,16 +668,16 @@ def _enforce_close_gates(
 ) -> None:
     if transition != "done":
         return
-    acceptances: dict[str, Record] = {}
+    acceptances: dict[str, Acceptance] = {}
     for aid in acceptance_ids:
         try:
-            acceptances[aid] = project.get(aid, "score:acceptance")
+            acceptances[aid] = read_acceptance(project.get(aid, "score:acceptance"))
         except (LookupError, StoreBindingError, StoreError, OSError) as exc:
             raise CloseRefused(f"criterion {aid!r}: acceptance could not be loaded: {exc}") from exc
     policies = {aid: _oracle_policy(project, acceptance) for aid, acceptance in acceptances.items()}
     passed_ids = {entry["criterion_id"] for entry in criteria if _entry_passed(entry)}
     for aid, acceptance in acceptances.items():
-        if planning_payload(acceptance).get("method") == "tdd" and aid not in passed_ids:
+        if acceptance.method == "tdd" and aid not in passed_ids:
             raise CloseRefused(f"criterion {aid!r}: TDD close requires a passing criterion")
     green_by_criterion: dict[JsonValue, CheckRun] = {}
     for entry in criteria:
@@ -690,7 +687,7 @@ def _enforce_close_gates(
             label="acceptance",
             field="method",
             requested=entry["method"],
-            stored=planning_payload(acceptances[aid]).get("method"),
+            stored=acceptances[aid].method,
         )
         if entry.get("method") not in RUNNER_METHODS:
             continue
@@ -787,13 +784,13 @@ def _earlier_red_id(project: Project, criterion: str, green_id: str) -> str:
 
 
 def _criterion_request(project: Project, check: land_task.CheckResult) -> CriterionRequest:
-    acceptance = project.get(check.acceptance_id, "score:acceptance")
+    acceptance = read_acceptance(project.get(check.acceptance_id, "score:acceptance"))
     green = read_check_run(project.get(check.check_run_id, "tuner:check-run"))
-    method = record_payload(acceptance).get("method")
+    method = acceptance.method
     provided = ["criterion_id", "method", "result"]
     request: CriterionRequest = {
         "criterion_id": check.acceptance_id,
-        "method": method if isinstance(method, str) else None,
+        "method": method,
         "result": green.result,
         "revision": "",
         "signed_by": "",

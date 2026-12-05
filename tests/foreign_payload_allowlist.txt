@@ -3,6 +3,3 @@ orchestra.conductor.phases.workflow.workflow requested_steps
 orchestra.conductor.tasks.close.task_close new_hashes
 orchestra.conductor.tasks.wave blocking
 orchestra.conductor.tasks.wave scope
-orchestra.conductor.verification.check evidence_kind
-orchestra.conductor.verification.check verify_command
-orchestra.conductor.verification.evidence.acceptance_amendment verify_command

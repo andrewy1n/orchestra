@@ -18,7 +18,8 @@ from orchestra.canon.check_run import read_check_run as check_run_reader
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence.revision import revision_matches
-from orchestra.score.facts.detail_facts import ACCEPTANCE_TYPE, acceptance_facts
+from orchestra.score.facts.detail_facts import ACCEPTANCE_TYPE
+from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.workflow.workflow_blockers import CHECK_RUN_TYPE, FINDING_TYPE
 from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
@@ -142,7 +143,7 @@ def _check_evidence(
     if criterion_id:
         acceptance = _cli_json(target, "get", "--id", criterion_id, "--type", ACCEPTANCE_TYPE)
         if acceptance:
-            acceptance_text = acceptance_facts(acceptance).criterion.strip()
+            acceptance_text = (read_acceptance(acceptance).criteria or "").strip()
             if acceptance.get("body"):
                 acceptance_text = (
                     f"{acceptance_text}\n\n{(acceptance.get('body') or '').strip()}"

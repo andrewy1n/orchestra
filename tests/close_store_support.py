@@ -37,6 +37,9 @@ def _complete(record: Record, record_type: str) -> Record:
     if record_type == "tuner:check-run":
         required: JsonObject = {"effort": "effort-1", "method": "check", "signed_by": ""}
         completed["payload"] = {**required, **completed["payload"]}
+    if record_type == "score:acceptance":
+        fields: JsonObject = {"effort": "effort-1", "method": "check", "verify_command": "true"}
+        completed["payload"] = {**fields, **completed["payload"]}
     return completed
 
 

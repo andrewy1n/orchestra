@@ -25,7 +25,8 @@ from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import LandingPlace, phase_place
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
-from orchestra.score.lookups import closing_work_item
+from orchestra.score.lookups import closing_work_item, live_acceptances
+from orchestra.score.planning.acceptance import Acceptance
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.workflow.workflow_blockers import (
     WorkflowBlockerError,
@@ -111,12 +112,12 @@ def _str(record: Record, key: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _acceptance_terms(acceptance: Record, index: EvidenceIndex, head: str) -> list[Term]:
-    name = acceptance["subject"]
-    latest = head_evidence.acceptance_latest(index, acceptance, None)
+def _acceptance_terms(acceptance: Acceptance, index: EvidenceIndex, head: str) -> list[Term]:
+    name = acceptance.subject
+    latest = head_evidence.acceptance_latest(index, acceptance.record, None)
     terms = [Term(f"acceptance-passes:{name}", latest.holds, latest.reason)]
-    if _str(acceptance, "method") != "manual":
-        at_head = head_evidence.acceptance_runner_at_head(index, acceptance, head)
+    if acceptance.method != "manual":
+        at_head = head_evidence.acceptance_runner_at_head(index, acceptance.record, head)
         terms.append(Term(f"acceptance-runner-at-head:{name}", at_head.holds, at_head.reason))
     return terms
 
@@ -180,14 +181,7 @@ def gate_terms_for(
     phase_slug = phase.subject
     effort = phase.effort
 
-    def of_type(record_type: str) -> list[Record]:
-        return [r for r in records if r["record_type"] == record_type]
-
-    acceptances = [
-        r
-        for r in of_type("score:acceptance")
-        if _str(r, "phase") == phase_slug and r["lifecycle_state"] == "active"
-    ]
+    acceptances = live_acceptances(phase_slug, records)
     index = EvidenceIndex(records)
     latest_review = head_evidence.latest_review(index, phase_slug, effort)
     head = index.check_run(latest_review).revision if latest_review else ""
@@ -208,12 +202,12 @@ def gate_terms_for(
         terms.extend(_acceptance_terms(acceptance, index, head))
 
     for acceptance in acceptances:
-        manual = latest_manual_check(acceptance, records)
+        manual = latest_manual_check(acceptance.record, records)
         if manual is not None:
             signed = is_signed(manual)
             terms.append(
                 Term(
-                    f"manual-check-signed:{acceptance['subject']}",
+                    f"manual-check-signed:{acceptance.subject}",
                     signed,
                     "" if signed else "latest manual check-run has no signed_by",
                 )

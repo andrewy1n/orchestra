@@ -103,8 +103,11 @@ def test_review_brief_smoke(tmp_path, monkeypatch, capsys):
             "body": "Implement the status tabs.",
         },
         {
+            "id": "rec-tabs-acceptance",
             "record_type": "score:acceptance",
             "subject": "tabs",
+            "lifecycle_state": "active",
+            "payload": {"method": "check", "effort": "e", "verify_command": "true"},
             "criterion": "Tabs render both filters.",
         },
         {

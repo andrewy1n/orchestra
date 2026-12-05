@@ -7,13 +7,13 @@ from typing import TypeAlias
 
 from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.index import RecordIndex
-from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project_config import DEFAULT_EXECUTOR_SETTINGS, ExecutorSettings
 from orchestra.canon.types import JsonValue, Record
 from orchestra.score.facts.work_item_facts import written_executor_task
 from orchestra.score.lookups import (
     current_phase,
     dependencies,
+    live_acceptances,
     live_work_items,
     records_of_type,
 )
@@ -25,7 +25,6 @@ from orchestra.score.planning.executor import (
 from orchestra.score.planning.oracle_policy import resolve_oracle_policy
 from orchestra.score.planning.plan_shape import plan_shape_warnings
 from orchestra.score.planning.requirements import (
-    acceptance_requirement_ids,
     phase_requirements,
     phase_weight,
     requirement_body_problems,
@@ -100,10 +99,7 @@ def task_plan_error(records: Sequence[Record], phase: str) -> str | None:
     errors = [finding.message for finding in report.findings if finding.severity == "error"]
     if errors:
         return "; ".join(errors)
-    if not live_work_items(phase, records) or not any(
-        record["lifecycle_state"] == "active" and payload_field_equals(record, "phase", phase)
-        for record in records_of_type(records, "score:acceptance")
-    ):
+    if not live_work_items(phase, records) or not live_acceptances(phase, records):
         return "analyzed task plan requires work-items and active acceptances"
     return None
 
@@ -143,7 +139,7 @@ def analyze_phase(
         return report
     designs = of_type("score:design", "active")
     items = live_work_items(phase, records)
-    acceptances = of_type("score:acceptance", "active")
+    acceptances = live_acceptances(phase, records)
 
     def add(severity: str, code: str, subject: str, message: str) -> None:
         report.findings.append(Finding(severity, code, subject, message))
@@ -198,9 +194,7 @@ def analyze_phase(
 
     if stage in ("plan", "close"):
         carried = {rid for item in items for rid in _carried(item)}
-        named = {
-            rid for acceptance in acceptances for rid in acceptance_requirement_ids(acceptance)
-        }
+        named = {rid for acceptance in acceptances for rid in acceptance.requirements}
         for rid in listed:
             if rid not in carried:
                 add(
@@ -276,23 +270,23 @@ def analyze_phase(
     phase_payload = _payload(phase_record) if phase_record is not None else None
     for acceptance in acceptances:
         try:
-            resolve_oracle_policy(_payload(acceptance), phase_payload)
+            resolve_oracle_policy(acceptance.oracle_fields(), phase_payload)
         except ValueError as exc:
-            add("error", "oracle-policy-invalid", _subject(acceptance), str(exc))
-        ids = acceptance_requirement_ids(acceptance)
+            add("error", "oracle-policy-invalid", acceptance.subject, str(exc))
+        ids = acceptance.requirements
         for rid in ids:
             if rid not in listed:
                 add(
                     "error",
                     "acceptance-unknown-requirement",
-                    _subject(acceptance),
+                    acceptance.subject,
                     f"acceptance names {rid}, which {source} does not list",
                 )
-        if not light and (len(ids) > 1 or _payload(acceptance).get("requirements")):
+        if not light and (len(ids) > 1 or acceptance.uses_requirement_list):
             add(
                 "error",
                 "full-phase-multi-requirement",
-                _subject(acceptance),
+                acceptance.subject,
                 "a full-phase acceptance names exactly one requirement",
             )
 
@@ -321,13 +315,13 @@ def analyze_phase(
     if stage == "close":
         check_runs = read_check_runs(records)
         for acceptance in acceptances:
-            runs = [run for run in check_runs if run.criterion_id == acceptance.get("id")]
+            runs = [run for run in check_runs if run.criterion_id == acceptance.id]
             if not runs:
                 add(
                     "error",
                     "acceptance-no-check-run",
-                    _subject(acceptance),
-                    f"acceptance {acceptance.get('id')} has no check-run",
+                    acceptance.subject,
+                    f"acceptance {acceptance.id} has no check-run",
                 )
                 continue
             latest = max(runs, key=lambda run: _recorded_at(run.record))
@@ -336,8 +330,8 @@ def analyze_phase(
                 add(
                     "error",
                     "acceptance-not-passing",
-                    _subject(acceptance),
-                    f"acceptance {acceptance.get('id')} latest check-run result is {result!r}, not 'pass'",
+                    acceptance.subject,
+                    f"acceptance {acceptance.id} latest check-run result is {result!r}, not 'pass'",
                 )
 
     touch_findings = _touch_findings(records, phase)

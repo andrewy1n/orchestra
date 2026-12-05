@@ -32,11 +32,11 @@ from orchestra.score.facts.work_item_facts import (
     tasks_by_requirement,
 )
 from orchestra.score.lookups import current_phases, live_work_items
+from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.milestone import milestone_facts, milestone_state
 from orchestra.score.planning.phase import Phase, current_phase_model, read_phase
 from orchestra.score.planning.requirements import (
     SPECIFICATION,
-    acceptance_listed_requirements,
     phase_requirements,
 )
 from orchestra.score.planning.scope import (
@@ -393,7 +393,7 @@ def phase_evidence(
     requirements_by_acceptance = {
         record["id"]: set(listed)
         for record in live_acceptances
-        if (listed := acceptance_listed_requirements(record)) is not None
+        if (listed := read_acceptance(record).listed_requirements) is not None
     }
     checks_by_criterion: dict[str, list[Record]] = {}
     checks_by_requirement: dict[str, list[Record]] = {}

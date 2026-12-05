@@ -8,7 +8,12 @@ from typing import Literal
 
 from orchestra.canon.payload_view import payload_field_equals, payload_list_contains
 from orchestra.canon.types import JsonObject, JsonValue, Record
-from orchestra.score.lookups import current_phase, record_order, records_of_type
+from orchestra.score.lookups import (
+    current_phase,
+    live_acceptances,
+    record_order,
+    records_of_type,
+)
 from orchestra.score.planning.effort import current_effort
 from orchestra.score.planning.work_item import read_work_item
 
@@ -249,16 +254,10 @@ def _task_plan_fingerprint(phase: str, records: Sequence[Record]) -> str:
         item: dict[str, JsonValue] = {"subject": task.subject, **task.plan_fields()}
         item["body"] = record.get("body", "")
         work_items.append(item)
-    acceptances: list[dict[str, JsonValue]] = []
-    for record in records_of_type(records, "score:acceptance"):
-        if record["payload"].get("phase") != phase or record["lifecycle_state"] != "active":
-            continue
-        payload = record["payload"]
-        item = {"subject": record["subject"]}
-        for key in ("requirement", "requirements", "method", "verify_command"):
-            if key in payload:
-                item[key] = payload[key]
-        acceptances.append(item)
+    acceptances: list[dict[str, JsonValue]] = [
+        {"subject": acceptance.subject, **acceptance.plan_fields()}
+        for acceptance in live_acceptances(phase, records)
+    ]
 
     def subject_key(item: dict[str, JsonValue]) -> str:
         subject = item.get("subject")

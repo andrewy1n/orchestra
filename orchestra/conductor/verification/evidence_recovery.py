@@ -9,9 +9,15 @@ from typing import TypedDict
 from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, read_check_runs
 from orchestra.canon.index import RecordIndex
 from orchestra.canon.project import Project
-from orchestra.canon.types import JsonObject, Record, get_string
+from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.verification.check import RUNNER
-from orchestra.score.lookups import current_phase, owning_work_item, record_order
+from orchestra.score.lookups import (
+    current_phase,
+    owning_work_item,
+    readable_acceptances,
+    record_order,
+)
+from orchestra.score.planning.acceptance import Acceptance, read_acceptance
 from orchestra.score.planning.oracle_policy import parse_freeze
 from orchestra.score.planning.work_item import read_work_item
 from orchestra.tuner.authoring.oracle_red import is_assertion_level_red
@@ -38,24 +44,23 @@ def _valid_freeze(payload: JsonObject) -> bool:
     return True
 
 
-def _original_freeze(cwd: Path, acceptance: Record, runs: list[CheckRun]) -> JsonObject | None:
-    payload = acceptance["payload"]
-    claim_id = get_string(payload, "claim")
+def _original_freeze(cwd: Path, acceptance: Acceptance, runs: list[CheckRun]) -> JsonObject | None:
+    claim_id = acceptance.claim
     if not claim_id:
         return None
-    reds = [r for r in runs if r.criterion_id == acceptance["id"] and r.result == "fail"]
+    reds = [r for r in runs if r.criterion_id == acceptance.id and r.result == "fail"]
     if len(reds) != 1:
         return None
     red = reds[0]
     revision = red.revision
     if (
         not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision)
-        or red.recorded_at < acceptance["recorded_at"]
+        or red.recorded_at < acceptance.record["recorded_at"]
         or red.runner != RUNNER
         or red.method != "tdd"
-        or red.effort != payload["effort"]
+        or red.effort != acceptance.effort
         or red.diff_sha256
-        or acceptance["id"] not in red.informed_by
+        or acceptance.id not in red.informed_by
         or not is_assertion_level_red(red.record)
     ):
         return None
@@ -80,7 +85,8 @@ def _original_freeze(cwd: Path, acceptance: Record, runs: list[CheckRun]) -> Jso
             return None
     except (ManifestError, FileNotFoundError):
         return None
-    if any(payload.get(field) and payload[field] != value for field, value in frozen.items()):
+    stored = acceptance.oracle_fields()
+    if any(stored.get(field) and stored[field] != value for field, value in frozen.items()):
         return None
     return frozen
 
@@ -104,15 +110,15 @@ def recover_evidence(project: Project, *, apply: bool = False) -> RecoveryReport
     runs = [
         r for r in read_check_runs(index.of_type(CHECK_RUN_TYPE)) if r.id not in index.corrected
     ]
-    for acc in index.of_type("score:acceptance"):
-        data = acc["payload"]
+    for acc in readable_acceptances(index.of_type("score:acceptance")):
+        acceptance = read_acceptance(acc)
         if (
-            data.get("method") != "tdd"
-            or data.get("oracle_policy") == "none"
-            or _valid_freeze(data)
+            acceptance.method != "tdd"
+            or acceptance.oracle_policy == "none"
+            or _valid_freeze(acceptance.oracle_fields())
         ):
             continue
-        phase = _phase_of(records, data.get("phase"))
+        phase = _phase_of(records, acceptance.phase)
         if acc["lifecycle_state"] != "active" or (
             phase and phase["lifecycle_state"] in ("done", "withdrawn", "superseded")
         ):
@@ -124,15 +130,15 @@ def recover_evidence(project: Project, *, apply: bool = False) -> RecoveryReport
                 t
                 for t in tasks
                 if t["lifecycle_state"] != "superseded"
-                and (read_work_item(t).effort, read_work_item(t).phase)
-                == (data.get("effort"), data.get("phase"))
+                and (read_work_item(t).effort, read_work_item(t).phase or None)
+                == (acceptance.effort, acceptance.phase)
             ],
         )
         if owner is not None and owner["lifecycle_state"] in ("done", "withdrawn"):
             report["historical"].append(acc["id"])
             continue
         freeze = (
-            _original_freeze(project.project_root, acc, runs)
+            _original_freeze(project.project_root, acceptance, runs)
             if owner is not None and phase
             else None
         )

@@ -13,6 +13,7 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
+from orchestra.score.lookups import readable_acceptances
 from orchestra.score.planning.work_item import readable_work_items
 
 
@@ -84,8 +85,10 @@ def load_catalog(target: Project, token: str) -> Catalog:
             return cached
         try:
             records = target.records()
-            rows = readable_work_items(
-                readable_records(attach_derived_all(records, target.derived(records)))
+            rows = readable_acceptances(
+                readable_work_items(
+                    readable_records(attach_derived_all(records, target.derived(records)))
+                )
             )
         except (StoreError, OSError, ValueError) as exc:
             raise ModelError(f"catalog read failed: {exc}") from exc

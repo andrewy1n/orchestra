@@ -10,6 +10,7 @@ from orchestra.conductor.tasks import land_task, wave
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
 from orchestra.score.lookups import record_order
+from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.work_item import read_work_item
 from orchestra.tools import Git, ToolError
 
@@ -68,7 +69,7 @@ def run_closing_checks(project: Project, landed: land_task.LandedTask) -> Verifi
         return VerificationRun((), frozenset(), "no active acceptance checks")
     checks: list[land_task.CheckResult] = []
     for acceptance in acceptances:
-        if acceptance["payload"].get("method") == "manual":
+        if read_acceptance(acceptance).method == "manual":
             manual = _manual_check(project, acceptance, landed.revision)
             signed = manual is not None and bool(manual.signed_by)
             checks.append(

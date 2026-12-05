@@ -33,7 +33,13 @@ def _acceptance(subject: str, state: str = "active") -> Record:
     return _record(
         "score:acceptance",
         subject,
-        {"phase": "p", "effort": "e", "method": "manual", "criterion": "c"},
+        {
+            "phase": "p",
+            "effort": "e",
+            "method": "manual",
+            "criterion": "c",
+            "verify_command": "true",
+        },
         state,
     )
 

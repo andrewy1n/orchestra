@@ -9,6 +9,8 @@ from orchestra.canon.errors import RecordShapeError, StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.tasks.assignment import task_assignment
+from orchestra.score.lookups import readable_acceptances
+from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, read_acceptance
 from orchestra.score.planning.work_item import (
     WORK_ITEM_TYPE,
     read_work_item,
@@ -49,6 +51,8 @@ def _metadata(raw: Record, store: str, siblings: list[Record]) -> RecordMetadata
     payload = raw.get("payload", {})
     if raw["record_type"] == WORK_ITEM_TYPE:
         effort = read_work_item(raw).effort
+    elif raw["record_type"] == ACCEPTANCE_TYPE:
+        effort = read_acceptance(raw).effort
     else:
         effort = payload.get("effort")
     row: RecordMetadata = {
@@ -71,7 +75,7 @@ def _metadata(raw: Record, store: str, siblings: list[Record]) -> RecordMetadata
 
 def _metadata_rows(raws: list[Record], store: str) -> list[RecordMetadata]:
     try:
-        readable = readable_work_items(raws)
+        readable = readable_acceptances(readable_work_items(raws))
         return [_metadata(raw, store, readable) for raw in readable]
     except RecordShapeError as exc:
         raise RecordReadError(f"cannot read records: {exc}") from exc

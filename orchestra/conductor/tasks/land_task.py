@@ -125,6 +125,7 @@ def land(project: Project, repo: Path, task: str, evidence_path: Path) -> Landed
     except ExecutionCostError as exc:
         raise LandError(str(exc)) from exc
     tree = Path(item.write_root or str(repo))
+    acceptances = sorted(acceptances_for(project, task, phase), key=lambda r: r["subject"])
     closing = is_closing_task(project.records(), phase, item.record)
     if tree.is_dir():
         _verify_evidence_revision(tree, evidence.get("revision"))
@@ -159,7 +160,7 @@ def land(project: Project, repo: Path, task: str, evidence_path: Path) -> Landed
         )
     )
     checks: list[CheckResult] = []
-    for acceptance in sorted(acceptances_for(project, task, phase), key=lambda r: r["subject"]):
+    for acceptance in acceptances:
         outcome = run_check(
             acceptance_id=acceptance["id"],
             cwd=tree,

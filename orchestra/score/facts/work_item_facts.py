@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from orchestra.canon import record_payload
 from orchestra.canon.types import JsonValue, Record
 from orchestra.score.lookups import LIVE_WORK_ITEM_STATES, owning_work_item
+from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, read_acceptance
 from orchestra.score.planning.executor import ExecutorTask
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE, read_work_item
 
@@ -29,6 +30,9 @@ def record_scope(record: Record) -> RecordScope:
     if record["record_type"] == WORK_ITEM_TYPE:
         item = read_work_item(record)
         return RecordScope(effort=item.effort, phase=item.phase)
+    if record["record_type"] == ACCEPTANCE_TYPE:
+        acceptance = read_acceptance(record)
+        return RecordScope(effort=acceptance.effort, phase=acceptance.phase)
     payload = record_payload(record)
     effort = payload.get("effort")
     phase = payload.get("phase")

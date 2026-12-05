@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import contextvars
-from collections.abc import Callable, Generator, Iterable, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from orchestra.canon import record_payload
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.types import Record
+from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, Acceptance, read_acceptance
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE, WorkItem, read_work_item
 
 LIVE_WORK_ITEM_STATES = ("planned", "in_progress", "done")
@@ -36,6 +38,7 @@ class _Prepared:
     by_type: dict[str, list[Record]]
     lists: dict[str, list[Record]] = field(default_factory=dict[str, list[Record]])
     work_items: dict[str | None, list[Record]] | None = None
+    acceptances: dict[str, list[Acceptance]] | None = None
     objects: dict[str, object] = field(default_factory=dict[str, object])
 
 
@@ -235,6 +238,51 @@ def owning_work_item(subject: str, work_items: Sequence[Record]) -> Record | Non
     return max(matching, key=lambda item: len(item["subject"]), default=None)
 
 
+def _readable_acceptances(records: Iterable[Record]) -> Iterator[tuple[Record, Acceptance | None]]:
+    stored = list(records)
+    corrected = _corrected_ids(r for r in stored if r["record_type"] == ACCEPTANCE_TYPE)
+    for record in stored:
+        if record["record_type"] != ACCEPTANCE_TYPE:
+            yield record, None
+            continue
+        try:
+            acceptance = read_acceptance(record)
+        except RecordShapeError:
+            if record["lifecycle_state"] != "superseded" and record["id"] not in corrected:
+                raise
+            continue
+        yield record, acceptance
+
+
+def readable_acceptances(records: Iterable[Record]) -> list[Record]:
+    """`records` without bad superseded or corrected acceptances; any other bad one raises."""
+    return [record for record, _ in _readable_acceptances(records)]
+
+
+def active_acceptances(records: Iterable[Record]) -> list[Acceptance]:
+    return [
+        acceptance
+        for record, acceptance in _readable_acceptances(records)
+        if acceptance is not None and record["lifecycle_state"] == "active"
+    ]
+
+
+def _acceptances_by_phase(records: Sequence[Record]) -> dict[str, list[Acceptance]]:
+    grouped: dict[str, list[Acceptance]] = {}
+    for acceptance in active_acceptances(records):
+        grouped.setdefault(acceptance.phase or "", []).append(acceptance)
+    return grouped
+
+
+def live_acceptances(slug: str, records: Sequence[Record]) -> list[Acceptance]:
+    prepared = _prepared_for(records)
+    if prepared is None:
+        return _acceptances_by_phase(records).get(slug, [])
+    if prepared.acceptances is None:
+        prepared.acceptances = _acceptances_by_phase(records)
+    return list(prepared.acceptances.get(slug, ()))
+
+
 def acceptances_of(
     slug: str,
     item: Record,
@@ -243,16 +291,10 @@ def acceptances_of(
 ) -> list[Record]:
     phase_items = live_work_items(slug, work_items)
     owned: list[Record] = []
-    for acceptance in acceptances:
-        if (
-            acceptance["record_type"] != "score:acceptance"
-            or acceptance["lifecycle_state"] != "active"
-            or record_payload(acceptance).get("phase") != slug
-        ):
-            continue
-        owner = owning_work_item(acceptance["subject"], phase_items)
+    for acceptance in live_acceptances(slug, acceptances):
+        owner = owning_work_item(acceptance.subject, phase_items)
         if owner is not None and owner["id"] == item["id"]:
-            owned.append(acceptance)
+            owned.append(acceptance.record)
     return owned
 
 

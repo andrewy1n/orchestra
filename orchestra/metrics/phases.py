@@ -12,7 +12,8 @@ from orchestra.canon.workspace import Access, Workspace
 from orchestra.conductor.landing.landing import LANDING, PROOF_PACKET, latest_landing, proof_packet
 from orchestra.metrics.instants import parse_instant
 from orchestra.metrics.ops import belongs_to, count_operations, tasks_of
-from orchestra.score.lookups import latest_record
+from orchestra.score.lookups import latest_record, readable_acceptances
+from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, read_acceptance
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.planning.work_item import readable_work_items
 
@@ -75,14 +76,19 @@ def _human_decisions(records: list[Record], phase: str) -> int:
     return total
 
 
-def _row(project: Project, records: list[Record], phase_model: Phase) -> PhaseRow:
+def _acceptance_ids_by_phase(records: list[Record]) -> dict[str, set[str]]:
+    grouped: dict[str, set[str]] = {}
+    for record in records:
+        if record["record_type"] == ACCEPTANCE_TYPE:
+            grouped.setdefault(read_acceptance(record).phase or "", set()).add(record["id"])
+    return grouped
+
+
+def _row(
+    project: Project, records: list[Record], phase_model: Phase, acceptance_ids: set[str]
+) -> PhaseRow:
     phase = phase_model.subject
     weight = phase_model.weight
-    acceptance_ids = {
-        r["id"]
-        for r in records
-        if r["record_type"] == "score:acceptance" and _text(r, "phase") == phase
-    }
     tasks = tasks_of(records, phase)
     subjects = {t["subject"] for t in tasks}
     members = {r["id"] for r in records if belongs_to(r, phase, acceptance_ids, subjects)}
@@ -142,7 +148,7 @@ def _row(project: Project, records: list[Record], phase_model: Phase) -> PhaseRo
 
 def build_phase_rows(directory: Path, *, effort: str | None = None) -> list[PhaseRow]:
     project = Workspace.resolve(directory, access=Access.READ).open()
-    records = readable_work_items(readable_records(project.records()))
+    records = readable_acceptances(readable_work_items(readable_records(project.records())))
     slugs = dict.fromkeys(r["subject"] for r in records if r["record_type"] == "score:phase")
     current = (current_phase_model(slug, records) for slug in slugs)
     phases = [
@@ -152,4 +158,5 @@ def build_phase_rows(directory: Path, *, effort: str | None = None) -> list[Phas
         and p.record["lifecycle_state"] == "done"
         and (effort is None or p.effort == effort)
     ]
-    return [_row(project, records, p) for p in phases]
+    acceptance_ids = _acceptance_ids_by_phase(records)
+    return [_row(project, records, p, acceptance_ids.get(p.subject, set())) for p in phases]

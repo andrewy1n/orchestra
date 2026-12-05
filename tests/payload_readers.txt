@@ -4,6 +4,7 @@ orchestra/canon/fields.py
 orchestra/canon/payload_view.py
 orchestra/canon/types.py
 orchestra/composer/records.py
+orchestra/score/planning/acceptance.py
 orchestra/score/planning/work_item.py
 orchestra/tuner/evidence/record_facts.py
 orchestra/tuner/evidence/records.py

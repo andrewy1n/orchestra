@@ -9,6 +9,7 @@ from orchestra.canon.types import Record
 from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.verification.requirements import is_verified, requirement_status
 from orchestra.score.lookups import current_phases, latest_record, record_order
+from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.phase import read_phase
 from orchestra.score.workflow.workflow_blockers import human_gates
 
@@ -112,7 +113,7 @@ def _gate_items(records: list[Record], effort: str) -> list[AttentionItem]:
             run = read_check_run(record)
             acceptance = acceptances.get(run.criterion_id)
             subject = acceptance["subject"] if acceptance else record["subject"]
-            criterion = record_payload(acceptance).get("criterion", "") if acceptance else ""
+            criterion = (read_acceptance(acceptance).criteria or "") if acceptance else ""
             text = f"{criterion} {run.result}".strip()
         elif gate.kind == "needs-human":
             subject, text = record["subject"], payload.get("claim", "")

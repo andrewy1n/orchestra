@@ -19,7 +19,7 @@ from orchestra.canon.types import Record
 from orchestra.canon.workspace import StoreNotReady, Workspace
 from orchestra.conductor.tasks.wave import closing_task
 from orchestra.metrics.ops import belongs_to, count_operations, tasks_of
-from orchestra.score.lookups import current_phase
+from orchestra.score.lookups import current_phase, live_acceptances
 from orchestra.tools import Git
 
 
@@ -71,21 +71,15 @@ def loop_problems(project: Project, phase: str, revision: str) -> list[str]:
     elif closing["lifecycle_state"] != "done":
         problems.append("the closing verification task is not done")
     runs = read_check_runs(records)
-    for acceptance in records:
-        if (
-            acceptance["record_type"] != "score:acceptance"
-            or acceptance["lifecycle_state"] != "active"
-            or _text(acceptance, "phase") != phase
-        ):
-            continue
-        own = [run for run in runs if run.criterion_id == acceptance["id"]]
+    for acceptance in live_acceptances(phase, records):
+        own = [run for run in runs if run.criterion_id == acceptance.id]
         latest = max(own, key=lambda run: run.recorded_at, default=None)
         if latest is None or latest.result != "pass":
-            problems.append(f"acceptance {acceptance['subject']} has no current passing check-run")
-        elif _text(acceptance, "method") == "tdd" and not any(
+            problems.append(f"acceptance {acceptance.subject} has no current passing check-run")
+        elif acceptance.method == "tdd" and not any(
             run.result == "fail" and run.id != latest.id for run in own
         ):
-            problems.append(f"tdd acceptance {acceptance['subject']} has no red check-run")
+            problems.append(f"tdd acceptance {acceptance.subject} has no red check-run")
     reviews = [run for run in runs if run.record["subject"] == phase + "-review"]
     review = max(reviews, key=lambda run: run.recorded_at, default=None)
     if review is None or review.result != "pass":
