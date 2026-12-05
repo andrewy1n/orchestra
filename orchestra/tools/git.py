@@ -52,10 +52,15 @@ class ReadFailed:
 BranchState = Merged | Unmerged | Absent | ReadFailed
 
 _NO_REPOSITORY = "fatal: not a git repository (or any"
+_NO_WORK_TREE = "fatal: this operation must be run in a work tree"
 
 
 def _outside_repository(result: GitResult) -> bool:
     return result.returncode == 128 and result.stderr.startswith(_NO_REPOSITORY)
+
+
+def _outside_work_tree(result: GitResult) -> bool:
+    return result.returncode == 128 and result.stderr.startswith(_NO_WORK_TREE)
 
 
 class Git(CliTool):
@@ -139,7 +144,7 @@ class Git(CliTool):
     def _find_in_repository(self, query: str) -> str | None:
         args = ("rev-parse", query)
         result = self._run_in_c_locale(*args)
-        if _outside_repository(result):
+        if _outside_repository(result) or _outside_work_tree(result):
             return None
         if result.returncode != 0:
             raise self._failure(args, result)
