@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,7 +26,7 @@ from orchestra.conductor.landing.landing import (
     task_worktree,
 )
 from orchestra.conductor.tasks.execution_cost import new_dispatch_markers
-from orchestra.conductor.tasks.plan_review import deliver_task_plan_review
+from orchestra.conductor.tasks.plan_review import gated_task_plan_review
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, acceptance_latest
 from orchestra.score.facts.work_item_facts import written_executor_task
@@ -89,10 +89,10 @@ class RunnerOutcome:
 def _mark_started(
     project: Project,
     updates: list[tuple[Record, JsonObject]],
-    review: JsonObject | None,
+    review: Sequence[JsonObject],
     token: str,
 ) -> None:
-    if review is None:
+    if not review:
         for item, payload in updates:
             project.update(
                 item["id"], record_type="score:work-item", transition="in_progress", payload=payload
@@ -101,7 +101,7 @@ def _mark_started(
     try:
         project.apply_at_snapshot(
             [
-                review,
+                *review,
                 *(
                     {
                         "op": "update",
@@ -207,7 +207,7 @@ def _runner_start(
     phase: str,
     item: Record,
     items: list[Record],
-    review: JsonObject | None,
+    review: Sequence[JsonObject],
     token: str,
 ) -> RunnerOutcome:
     from orchestra.conductor.tasks import land_task, verification_run
@@ -399,7 +399,7 @@ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None)
     derived = project.derived(records)
     phase_rec = _phase(records, phase)
     try:
-        review = deliver_task_plan_review(records, phase_rec)
+        review = gated_task_plan_review(project, records, phase_rec, token)
     except WorkflowReviewError as exc:
         raise WaveError(str(exc)) from exc
     landing = has_landing(phase_rec)

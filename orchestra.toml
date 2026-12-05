@@ -111,6 +111,26 @@ kind = "review"
 plugin = "review"
 gate = "block"
 
+[checks.analyze]
+kind = "static"
+plugin = "analyze"
+gate = "block"
+
+[levels.spec]
+trigger = "spec-approve"
+budget = 300
+checks = ["analyze"]
+
+[levels.design]
+trigger = "design-approve"
+budget = 300
+checks = ["analyze"]
+
+[levels.plan]
+trigger = "plan-approve"
+budget = 300
+checks = ["analyze"]
+
 [levels.commit]
 trigger = "commit"
 budget = 120

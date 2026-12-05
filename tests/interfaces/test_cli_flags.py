@@ -27,6 +27,7 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "brief": (),
     "hook-start": ("--claude", "--cursor"),
     "hook-stop": ("--claude", "--cursor"),
+    "hook-edit": ("--claude", "--cursor", "--opencode"),
     "status": ("--count",),
     "metrics": (),
     "metrics phases": ("--effort", "--json"),
@@ -254,6 +255,7 @@ GROUP_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
         (
             "hook-start",
             "hook-stop",
+            "hook-edit",
             "metrics",
             "effort",
             "idea",

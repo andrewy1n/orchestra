@@ -1,22 +1,30 @@
 from __future__ import annotations
 
+import json
 import os
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Protocol
 
 from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.errors import StoreError
-from orchestra.canon.project_config import CheckSpec, load_project_config
+from orchestra.canon.extensions import resolve_plugin
+from orchestra.canon.project_config import CheckSpec, ProjectConfig, load_project_config
 from orchestra.canon.types import Record
+from orchestra.conductor.verification.analyze_technique import stage_records
+from orchestra.score.lookups import current_phase
 from orchestra.tools import Git, RunTimeout, run_subprocess
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks
 from orchestra.tuner.evidence.digests import execution_digest, scope_digest
 from orchestra.tuner.evidence.levels import TIMEOUT_EXIT_CODE
 from orchestra.tuner.evidence.reuse import find_reusable
+from orchestra.tuner.plugins.api import AnalysisStage, BuiltinPlugin, PluginContext
+from orchestra.tuner.plugins.technique import TechniqueResult, validate_technique_result
 
 PASS = "pass"
 FAIL = "fail"
@@ -27,6 +35,11 @@ LAND_TRIGGER = "land"
 COMMIT_TRIGGER = "commit"
 BASE_DIFF_TRIGGERS = frozenset({"task-close", "phase-verify"})
 INPUT_KINDS = frozenset({"human", "review"})
+APPROVE_STAGES: Mapping[str, AnalysisStage] = {
+    "spec-approve": "spec",
+    "design-approve": "design",
+    "plan-approve": "plan",
+}
 
 
 @dataclass(frozen=True)
@@ -55,6 +68,7 @@ class CheckOutcome:
     execution_digest: str | None = None
     scope_digest: str | None = None
     reused_from: str | None = None
+    output_tail: str = ""
 
 
 class ReuseLookupError(RuntimeError):
@@ -107,6 +121,7 @@ def run_check(
     paths: Callable[[], Sequence[str] | Unavailable] | None = None,
     reuse: Reuse | None = None,
     revision: str = "",
+    record_check: Callable[[str], TechniqueResult] | None = None,
 ) -> CheckOutcome:
     check = selected.check
 
@@ -118,6 +133,7 @@ def run_check(
         reason: str = "",
         digests: tuple[str, str] | None = None,
         reused_from: str | None = None,
+        output: str = "",
     ):
         return CheckOutcome(
             check_id=check.id,
@@ -131,40 +147,54 @@ def run_check(
             execution_digest=digests[0] if digests else None,
             scope_digest=digests[1] if digests else None,
             reused_from=reused_from,
+            output_tail=output,
         )
 
     started = time.monotonic()
-    if check.command is None:
+    digests: tuple[str, str] | None = None
+    plugin_id = check.plugin
+    if record_check is not None and plugin_id is not None:
+
+        def attempt() -> tuple[str, int | None, str]:
+            result = record_check(plugin_id)
+            status = PASS if result.verdict == "pass" else FAIL
+            return status, None, json.dumps(result.output)
+
+    elif check.command is None:
         status = AWAITING_INPUT if check.kind in INPUT_KINDS else FAIL
         return outcome(status, None, started)
-    command = check.command
-    if check.scope and paths is not None:
-        changed = paths()
-        if isinstance(changed, Unavailable):
-            return outcome(
-                FAIL, None, started, reason=f"changed paths unavailable: {changed.reason}"
-            )
-        in_scope = paths_in_scope(check.scope, changed)
-        if not in_scope:
-            scope = ", ".join(check.scope)
-            return outcome(SKIP, None, started, reason=f"no changed path in scope: {scope}")
-        command = expand_files(command, in_scope)
-    digests: tuple[str, str] | None = None
-    if reuse is not None and paths is None:
-        found = _find_reuse(root, check, revision, reuse)
-        digests, original = found
-        if original is not None:
-            return outcome(PASS, 0, started, digests=digests, reused_from=original)
-    cwd = root / check.cwd if check.cwd else root
+    else:
+        command = check.command
+        if check.scope and paths is not None:
+            changed = paths()
+            if isinstance(changed, Unavailable):
+                return outcome(
+                    FAIL, None, started, reason=f"changed paths unavailable: {changed.reason}"
+                )
+            in_scope = paths_in_scope(check.scope, changed)
+            if not in_scope:
+                scope = ", ".join(check.scope)
+                return outcome(SKIP, None, started, reason=f"no changed path in scope: {scope}")
+            command = expand_files(command, in_scope)
+        if reuse is not None and paths is None:
+            found = _find_reuse(root, check, revision, reuse)
+            digests, original = found
+            if original is not None:
+                return outcome(PASS, 0, started, digests=digests, reused_from=original)
+        cwd = root / check.cwd if check.cwd else root
+
+        def attempt() -> tuple[str, int | None, str]:
+            completed = runner(command, cwd=cwd, env=env, timeout=check.timeout)
+            return PASS if completed.returncode == 0 else FAIL, completed.returncode, ""
+
     try:
-        result = runner(command, cwd=cwd, env=env, timeout=check.timeout)
+        status, exit_code, output = attempt()
     except RunTimeout:
         return outcome(TIMEOUT, TIMEOUT_EXIT_CODE, started, timed_out=True, digests=digests)
-    except Exception:
-        return outcome(FAIL, None, started, digests=digests)
-    return outcome(
-        PASS if result.returncode == 0 else FAIL, result.returncode, started, digests=digests
-    )
+    except Exception as error:
+        reason = f"record check failed: {type(error).__name__}: {error}" if plugin_id else ""
+        return outcome(FAIL, None, started, reason=reason, digests=digests)
+    return outcome(status, exit_code, started, digests=digests, output=output)
 
 
 def _find_reuse(
@@ -179,6 +209,61 @@ def _find_reuse(
         raise ReuseLookupError(f"reuse lookup failed for {check.id}: {error}") from error
     hit = find_reusable(read_check_runs(records), check, digests[0], digests[1], reuse.signers)
     return digests, None if hit is None else hit.id
+
+
+def _run_record_check(
+    root: Path,
+    config: ProjectConfig,
+    plugin_id: str,
+    revision: str,
+    stage: AnalysisStage,
+    phase: str | None,
+    records: Sequence[Record] | None,
+) -> TechniqueResult:
+    if not phase:
+        raise ValueError("record check needs a phase")
+    if not records:
+        raise ValueError("record check needs records")
+    passed = stage_records(records, phase, stage)
+    if current_phase(phase, passed) is None:
+        raise ValueError(f"record check found no phase record for {phase}")
+    factory = resolve_plugin("tuner.verify", plugin_id).load()
+    if not callable(factory):
+        raise ValueError(f"plugin {plugin_id} is not constructible")
+    plugin = factory()
+    if not isinstance(plugin, BuiltinPlugin):
+        raise ValueError(f"plugin {plugin_id} has no run method")
+    plugin.validate_config(config)
+    context = PluginContext(
+        root=root,
+        stage="phase",
+        revision=revision,
+        phase=phase,
+        analysis_stage=stage,
+        phase_records=passed,
+    )
+    return validate_technique_result(plugin, plugin.run(config, context))
+
+
+def _bounded(selected: SelectedCheck, call: Callable[[], CheckOutcome]) -> CheckOutcome:
+    finished: list[CheckOutcome] = []
+    worker = threading.Thread(target=lambda: finished.append(call()), daemon=True)
+    started = time.monotonic()
+    worker.start()
+    worker.join(selected.check.timeout)
+    if finished:
+        return finished[0]
+    expired = worker.is_alive()
+    return CheckOutcome(
+        check_id=selected.check.id,
+        status=TIMEOUT if expired else FAIL,
+        gate=selected.gate,
+        levels=selected.levels,
+        exit_code=TIMEOUT_EXIT_CODE if expired else None,
+        duration_s=time.monotonic() - started,
+        timed_out=expired,
+        reason="" if expired else "record check stopped without a result",
+    )
 
 
 def _collect(outcome: CheckOutcome, sink: Callable[[CheckOutcome], None] | None) -> CheckOutcome:
@@ -222,6 +307,8 @@ def run_trigger(
     base: str | None,
     on_outcome: Callable[[CheckOutcome], None] | None = None,
     reuse: Reuse | None = None,
+    phase: str | None = None,
+    records: Sequence[Record] | None = None,
 ) -> TriggerRun:
     config = load_project_config(root)
     env = dict(os.environ)
@@ -229,10 +316,29 @@ def run_trigger(
         env["UV_PYTHON"] = config.ci.python
     run = runner if runner is not None else _shell
     source = _path_source(root, trigger, changed_paths, base)
-    outcomes = tuple(
-        _collect(run_check(root, s, env, run, source, reuse, revision), on_outcome)
-        for s in select_checks(config, trigger)
+    stage = APPROVE_STAGES.get(trigger)
+
+    record_check = (
+        None
+        if stage is None
+        else partial(
+            _run_record_check,
+            root,
+            config,
+            revision=revision,
+            stage=stage,
+            phase=phase,
+            records=records,
+        )
     )
+
+    def settle(selected: SelectedCheck) -> CheckOutcome:
+        call = partial(run_check, root, selected, env, run, source, reuse, revision, record_check)
+        if record_check is None or selected.check.plugin is None:
+            return call()
+        return _bounded(selected, call)
+
+    outcomes = tuple(_collect(settle(s), on_outcome) for s in select_checks(config, trigger))
     timings: list[LevelTiming] = []
     for level in config.levels.values():
         if level.trigger != trigger:

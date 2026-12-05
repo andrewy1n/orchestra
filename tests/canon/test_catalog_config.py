@@ -132,12 +132,13 @@ def test_level_gate_default_is_read(tmp_path: Path) -> None:
     assert config.levels["l"].gate == "advise"
 
 
-def test_trigger_set_is_the_nine_fixed_triggers() -> None:
+def test_trigger_set_is_the_ten_fixed_triggers() -> None:
     assert project_config.TRIGGERS == (
         "edit",
         "commit",
         "spec-approve",
         "design-approve",
+        "plan-approve",
         "task-close",
         "phase-verify",
         "land",

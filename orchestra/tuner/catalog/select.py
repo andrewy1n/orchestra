@@ -10,8 +10,21 @@ from orchestra.canon.project_config import (
     effective_gate,
 )
 
-FIRED_TRIGGERS: frozenset[str] = frozenset({"task-close", "phase-verify", "land", "commit"})
-GATING_TRIGGERS: frozenset[str] = frozenset({"land", "phase-verify"})
+FIRED_TRIGGERS: frozenset[str] = frozenset(
+    {
+        "edit",
+        "commit",
+        "spec-approve",
+        "design-approve",
+        "plan-approve",
+        "task-close",
+        "phase-verify",
+        "land",
+    }
+)
+GATING_TRIGGERS: frozenset[str] = frozenset(
+    {"spec-approve", "design-approve", "plan-approve", "phase-verify", "land"}
+)
 
 
 @dataclass(frozen=True)
@@ -54,7 +67,8 @@ def validate_catalog(config: ProjectConfig) -> tuple[str, ...]:
             blocking = (check.gate or DEFAULT_GATE) == "block"
         if blocking and not any(lv.trigger in GATING_TRIGGERS for lv in placements):
             warnings.append(
-                f"blocking check {check.id} is in no level bound to land or phase-verify"
+                f"blocking check {check.id} is in no level bound to land, "
+                "phase-verify or an approve trigger"
             )
     for level in config.levels.values():
         if level.trigger not in FIRED_TRIGGERS:
