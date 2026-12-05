@@ -189,3 +189,49 @@ def test_snapshot_origin_uses_current_phase_even_when_ids_sort_out_of_order(
     [effort] = response.json()["efforts"]
     assert [phase["state"] for phase in effort["phases"]] == ["done"]
     assert [origin["state"] for origin in effort["origin_ideas"]] == ["delivered"]
+
+
+def test_snapshot_origin_keeps_own_phase_when_another_effort_reuses_its_subject(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = open_store(store)
+    for effort in ("alpha", "beta"):
+        project.create(
+            record_type="score:effort",
+            subject=effort,
+            payload={"goal": f"Ship {effort}.", "kind": "deliver"},
+        )
+    body = (
+        "## Problem\n\nShip the work.\n\n## Approach\n\nDeliver it."
+        "\n\n## Exit criteria\n\nThe work ships.\n"
+    )
+    alpha = project.create(
+        record_type="score:phase",
+        subject="delivery",
+        payload={"effort": "alpha", "title": "Delivery", "ordinal": 1},
+        body=body,
+    )
+    project.update(alpha["id"], transition="in_progress")
+    delivered = project.update(alpha["id"], transition="done")
+    project.create(
+        record_type="composer:idea",
+        subject="alpha-origin",
+        payload={"effort": "alpha", "phase": "delivery", "status": "promoted", "kind": "deliver"},
+        body="Original idea for alpha.",
+    )
+    newer = datetime.fromisoformat(delivered["recorded_at"]) + timedelta(seconds=1)
+    with monkeypatch.context() as clock:
+        clock.setattr("orchestra.canon.record.now", newer.isoformat)
+        project.create(
+            record_type="score:phase",
+            subject="delivery",
+            payload={"effort": "beta", "title": "Delivery", "ordinal": 1},
+            body=body,
+        )
+    assert project.validate() == []
+    with TestClient(create_app(project)) as client:
+        response = client.get("/api/snapshot")
+    assert response.status_code == 200, response.text
+    efforts = {effort["effort"]: effort for effort in response.json()["efforts"]}
+    assert [origin["state"] for origin in efforts["alpha"]["origin_ideas"]] == ["delivered"]
+    assert [phase["state"] for phase in efforts["beta"]["phases"]] == ["planned"]
