@@ -172,6 +172,15 @@ describe("breadcrumb and rail", () => {
 		expect(railLabels()).toEqual(["web", "tooling"]);
 	});
 
+	it("shows the shared kind icon and label beside an effort in the rail", async () => {
+		await mountApp("#/effort/invoicing");
+		const badge = document.querySelector(
+			'[data-rail-item="invoicing"] [data-kind="deliver"]',
+		);
+		expect(badge?.textContent?.trim()).toBe("Deliver");
+		expect(badge?.querySelector("svg[aria-hidden=true]")).not.toBeNull();
+	});
+
 	it("R26 the effort rail show-finished toggle reveals hidden finished efforts", async () => {
 		await mountApp("#/effort/invoicing");
 		const toggle = document.querySelector<HTMLButtonElement>(

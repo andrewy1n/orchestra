@@ -3,6 +3,7 @@ from __future__ import annotations
 import inspect
 import json
 import os
+import signal
 import subprocess
 from pathlib import Path
 
@@ -222,9 +223,11 @@ def test_worker_rejects_request_without_base(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     read_end, write_end = os.pipe()
+    handler = signal.getsignal(signal.SIGTERM)
     try:
         worker.run(run_dir, write_end)
     finally:
+        signal.signal(signal.SIGTERM, handler)
         os.close(read_end)
     result = json.loads((run_dir / "result.json").read_text(encoding="utf-8"))
     assert result["reason"] != "completed"

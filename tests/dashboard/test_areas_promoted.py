@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -141,3 +142,50 @@ def test_unplaced_effort_keeps_promoted_provenance_in_snapshot(store: Path) -> N
         {"subject": "original-idea", "text": "Original delivery idea.", "state": "promoted"}
     ]
     assert [item["subject"] for item in effort["backlog"]] == ["still-open"]
+
+
+def test_snapshot_origin_uses_current_phase_even_when_ids_sort_out_of_order(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = open_store(store)
+    project.create(
+        record_type="score:effort",
+        subject="alpha",
+        payload={"goal": "Ship alpha.", "kind": "deliver"},
+    )
+    phases = [
+        project.create(
+            record_type="score:phase",
+            subject="delivery",
+            payload={"effort": "alpha", "title": "Delivery", "ordinal": 1},
+            body=(
+                "## Problem\n\nShip the work.\n\n## Approach\n\nDeliver it."
+                "\n\n## Exit criteria\n\nThe work ships.\n"
+            ),
+        )
+        for _ in range(2)
+    ]
+    current_id = min(phase["id"] for phase in phases)
+    latest_creation = max(datetime.fromisoformat(phase["recorded_at"]) for phase in phases)
+    updated_at = latest_creation + timedelta(seconds=1)
+    with monkeypatch.context() as clock:
+        clock.setattr("orchestra.canon.project.now", updated_at.isoformat)
+        project.update(current_id, transition="in_progress")
+        project.update(current_id, transition="done")
+    project.create(
+        record_type="composer:idea",
+        subject="alpha-origin",
+        payload={
+            "effort": "alpha",
+            "phase": "delivery",
+            "status": "promoted",
+            "kind": "deliver",
+        },
+        body="Original idea for alpha.",
+    )
+    with TestClient(create_app(project)) as client:
+        response = client.get("/api/snapshot")
+    assert response.status_code == 200, response.text
+    [effort] = response.json()["efforts"]
+    assert [phase["state"] for phase in effort["phases"]] == ["done"]
+    assert [origin["state"] for origin in effort["origin_ideas"]] == ["delivered"]
