@@ -17,7 +17,6 @@ from dashboard.backend.server import schemas
 from dashboard.backend.server.app import create_app
 from orchestra.canon import project as project_mod
 from orchestra.canon import record as record_mod
-from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.phases.progress.attention import ATTENTION_ORDER
@@ -117,9 +116,9 @@ def _cli(*argv: str) -> Surface:
 
 def _route(path: str) -> Surface:
     def run(_root: Path, project: Project) -> str:
-        with pytest.raises(RecordShapeError) as raised:
-            _client(project).get(path)
-        return str(raised.value)
+        response = _client(project).get(path)
+        assert response.status_code == 500, response.text
+        return response.json()["error"]
 
     return run
 

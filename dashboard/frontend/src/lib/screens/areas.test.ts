@@ -42,7 +42,10 @@ function effort(
 const snapshot = {
 	token: "tok-1",
 	generated_at: "2026-01-01T00:00:00Z",
-	efforts: [effort({ effort: "dashboard" }), effort({ effort: "web" })],
+	efforts: [
+		effort({ effort: "dashboard" }),
+		effort({ effort: "web", area: "stateful" }),
+	],
 } as Snapshot;
 
 const billing = {
@@ -268,11 +271,13 @@ describe("areas", () => {
 		expect(document.querySelector("[data-task-table]")).toBeNull();
 	});
 
-	it("lists the area choice and links from its preview to the area", async () => {
+	it("lists the area choice as a deep link", async () => {
 		await mountApp([billing], "#/areas");
 		expect(document.querySelectorAll("[data-area-choice]")).toHaveLength(1);
 		expect(
-			document.querySelector("[data-area-preview] a")?.getAttribute("href"),
+			document
+				.querySelector('[data-area-choice="billing"]')
+				?.getAttribute("href"),
 		).toBe("#/area/billing");
 		expect(document.querySelector("[data-task-table]")).toBeNull();
 	});
@@ -310,8 +315,8 @@ describe("areas", () => {
 		await mountApp([tagged], areaHref("tagged"));
 		const badge = (subject: string) =>
 			document.querySelector(`[data-idea="${subject}"] [data-idea-kind]`);
-		expect(badge("fix-crash")?.textContent?.trim()).toBe("repair");
-		expect(badge("new-export")?.textContent?.trim()).toBe("deliver");
+		expect(badge("fix-crash")?.textContent?.trim()).toBe("Repair");
+		expect(badge("new-export")?.textContent?.trim()).toBe("Deliver");
 		expect(badge("no-kind")).toBeNull();
 	});
 

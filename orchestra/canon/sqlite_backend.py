@@ -24,7 +24,6 @@ from orchestra.canon.paths import validate_record_id, validate_record_type
 from orchestra.canon.record import prepare_record
 from orchestra.canon.revision import compute_revision, with_revision
 from orchestra.canon.types import JsonObject, Record, StoredOp
-from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
 
 
@@ -90,11 +89,9 @@ class SqliteBackend:
     @staticmethod
     def global_data_root(config_root: Path) -> Path:
         repository_root = config_root.parent
-        try:
-            repository_name = Git(repository_root).primary_checkout().name
-        except ToolError:
-            repository_name = repository_root.name
-        return Path.home().joinpath(".canon", repository_name)
+        checkout = Git(repository_root).find_primary_checkout()
+        repository = repository_root if checkout is None else checkout
+        return Path.home().joinpath(".canon", repository.name)
 
     def __init__(self, config_root: Path, data_root: Path, *, read_only: bool = False):
         self.config_root = config_root
@@ -113,57 +110,73 @@ class SqliteBackend:
         if self.read_only:
             raise ReadOnlyStoreError(f"store opened read-only: {self.db_path}")
 
-    def _initialize_database(self) -> None:
-        self.data_root.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(self.db_path, timeout=10, isolation_level=None)
+    @contextlib.contextmanager
+    def _opening(self, mode: str = "") -> Generator[None, None, None]:
         try:
-            connection.execute("PRAGMA busy_timeout=10000")
-            connection.execute("PRAGMA journal_mode=WAL")
-            connection.execute("PRAGMA synchronous=NORMAL")
-            connection.executescript(_SCHEMA)
-        finally:
-            connection.close()
+            yield
+        except (sqlite3.Error, OSError) as exc:
+            raise StoreError(f"cannot open {self.db_path}{mode}: {exc}") from exc
+
+    def _initialize_database(self) -> None:
+        with self._opening():
+            self.data_root.mkdir(parents=True, exist_ok=True)
+            connection = sqlite3.connect(self.db_path, timeout=10, isolation_level=None)
+            try:
+                connection.execute("PRAGMA busy_timeout=10000")
+                connection.execute("PRAGMA journal_mode=WAL")
+                connection.execute("PRAGMA synchronous=NORMAL")
+                connection.executescript(_SCHEMA)
+            finally:
+                connection.close()
 
     def _connect_read_only(self) -> sqlite3.Connection:
         if not self.db_path.is_file():
             raise StoreNotInitializedError(f"store database missing: {self.db_path}")
-        connection = sqlite3.connect(
-            f"{self.db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=10, isolation_level=None
-        )
-        try:
-            connection.execute("PRAGMA busy_timeout=10000")
-            connection.execute("PRAGMA query_only=ON")
-            connection.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()
-        except sqlite3.OperationalError as exc:
-            connection.close()
-            raise StoreError(f"cannot open {self.db_path} read-only: {exc}") from exc
-        except BaseException:
-            connection.close()
-            raise
+        with self._opening(" read-only"):
+            connection = sqlite3.connect(
+                f"{self.db_path.resolve().as_uri()}?mode=ro",
+                uri=True,
+                timeout=10,
+                isolation_level=None,
+            )
+            try:
+                connection.execute("PRAGMA busy_timeout=10000")
+                connection.execute("PRAGMA query_only=ON")
+                connection.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()
+            except BaseException:
+                connection.close()
+                raise
         return connection
 
     def _connect(self) -> sqlite3.Connection:
         if self.read_only:
             return self._connect_read_only()
-        self.data_root.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(self.db_path, timeout=10, isolation_level=None)
-        try:
-            connection.execute("PRAGMA busy_timeout=10000")
-            connection.execute("PRAGMA journal_mode=WAL")
-            connection.execute("PRAGMA synchronous=NORMAL")
-        except BaseException:
-            connection.close()
-            raise
+        with self._opening():
+            self.data_root.mkdir(parents=True, exist_ok=True)
+            connection = sqlite3.connect(self.db_path, timeout=10, isolation_level=None)
+            try:
+                connection.execute("PRAGMA busy_timeout=10000")
+                connection.execute("PRAGMA journal_mode=WAL")
+                connection.execute("PRAGMA synchronous=NORMAL")
+            except BaseException:
+                connection.close()
+                raise
         return connection
 
     @contextlib.contextmanager
     def _reader(self) -> Generator[sqlite3.Connection, None, None]:
-        connection = self._active or self._read_connection.get()
-        if connection is not None:
-            yield connection
-        else:
-            with contextlib.closing(self._connect()) as connection:
+        if self._active is not None:
+            yield self._active
+            return
+        try:
+            connection = self._read_connection.get()
+            if connection is not None:
                 yield connection
+            else:
+                with contextlib.closing(self._connect()) as connection:
+                    yield connection
+        except sqlite3.Error as exc:
+            raise StoreError(f"cannot read {self.db_path}: {exc}") from exc
 
     @contextlib.contextmanager
     def read_transaction(self) -> Generator[None, None, None]:
@@ -367,10 +380,12 @@ class SqliteBackend:
     def iter_records(
         self, record_type: str | None = None, *, errors: list[str] | None = None
     ) -> Iterator[Record]:
-        for record, _ in self._iter_rows(record_type, errors):
+        for _, record, _ in self._iter_rows(record_type, errors):
             yield record
 
-    def iter_ordered_records(self, record_type: str | None = None) -> Iterator[tuple[Record, int]]:
+    def iter_ordered_records(
+        self, record_type: str | None = None
+    ) -> Iterator[tuple[str, Record, int]]:
         yield from self._iter_rows(record_type, None)
 
     def write_order(self, record_id: str) -> int:
@@ -382,10 +397,11 @@ class SqliteBackend:
 
     def _iter_rows(
         self, record_type: str | None, errors: list[str] | None
-    ) -> Iterator[tuple[Record, int]]:
+    ) -> Iterator[tuple[str, Record, int]]:
         with self._reader() as connection:
             rows = connection.execute(
-                "SELECT records.record_json, COALESCE(first_op.position, 0) FROM records "
+                "SELECT records.record_json, COALESCE(first_op.position, 0), records.record_id "
+                "FROM records "
                 "LEFT JOIN (SELECT record_id, MIN(rowid) AS position FROM ops GROUP BY record_id) "
                 "AS first_op ON first_op.record_id = records.record_id"
                 + (" WHERE records.record_type=?" if record_type is not None else "")
@@ -402,7 +418,7 @@ class SqliteBackend:
                     raise StoreError(str(exc)) from exc
                 errors.append(str(exc))
                 continue
-            yield record, row[1]
+            yield row[2], record, row[1]
 
     def list_records(
         self, record_type: str | None = None, lifecycle_state: str | None = None
@@ -573,6 +589,10 @@ class SqliteBackend:
                 except (ValueError, KeyError, TypeError) as exc:
                     errors.append(f"{record_id}: malformed history snapshot: {exc}")
 
+    def probe_records(self) -> None:
+        with self._opening(), self._reader() as connection:
+            connection.execute("SELECT record_json FROM records LIMIT 1").fetchall()
+
     def has_record_collection(self) -> bool:
         return self.db_path.is_file()
 
@@ -608,7 +628,7 @@ class SqliteBackend:
                 contextlib.closing(sqlite3.connect(destination)) as target,
             ):
                 source.backup(target)
-        except (sqlite3.Error, OSError) as exc:
+        except (sqlite3.Error, OSError, StoreError) as exc:
             destination.unlink(missing_ok=True)
             raise StoreError(f"SQLite backup failed: {exc}") from exc
         for expired in sorted(directory.glob("*.db"), reverse=True)[keep:]:

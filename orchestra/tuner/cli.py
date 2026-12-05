@@ -10,7 +10,7 @@ from pathlib import Path
 
 from orchestra.canon.check_run import CHECK_RUN_TYPE, check_run_record, read_check_run
 from orchestra.canon.errors import RecordShapeError
-from orchestra.canon.extensions import PLUGIN_GROUPS, list_plugins
+from orchestra.canon.extensions import PLUGIN_GROUPS, PluginCatalogError, list_plugins
 from orchestra.canon.types import JsonObject
 from orchestra.canon.workspace import Access, open_for_command
 from orchestra.tools import command_kit
@@ -28,6 +28,7 @@ from orchestra.tuner.evidence.signing.attestation import emit, verify
 from orchestra.tuner.evidence.verdict import run_verdict
 from orchestra.tuner.plugins.evidence_kind import TEMPLATES
 from orchestra.tuner.plugins.manifest import ManifestError
+from orchestra.tuner.plugins.technique import TechniqueContractError
 
 __all__ = ["commands", "main"]
 
@@ -106,7 +107,7 @@ def _verdict(args: argparse.Namespace) -> int:
     work = _work(args)
     try:
         payload = run_verdict(work, args.at, args.base, args.claim_ids, provenance=args.provenance)
-    except ManifestError as exc:
+    except (ManifestError, PluginCatalogError, TechniqueContractError) as exc:
         raise CommandError(str(exc), 2) from exc
     command_kit.emit_json(payload, compact=True)
     result = payload["result"]
@@ -189,7 +190,11 @@ def _configure_lint_new_skips(parser: argparse.ArgumentParser) -> None:
 
 
 def _lint_new_skips(args: argparse.Namespace) -> int:
-    return _report(find_new_skips(_work(args), args.base, args.head, claim_id=args.claim_id))
+    try:
+        findings = find_new_skips(_work(args), args.base, args.head, claim_id=args.claim_id)
+    except ManifestError as exc:
+        raise CommandError(str(exc), 2) from exc
+    return _report(findings)
 
 
 def _lint_claims(args: argparse.Namespace) -> int:

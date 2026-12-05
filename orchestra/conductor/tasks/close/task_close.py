@@ -603,6 +603,11 @@ def _enforce_oracle_gates(
             f"criterion {criterion_id!r}: oracle file missing at green "
             f"revision {green_revision!r}: {exc}"
         ) from exc
+    except ToolError as exc:
+        raise CloseRefused(
+            f"criterion {criterion_id!r}: cannot read oracle files at green "
+            f"revision {green_revision!r}: {exc.stderr.strip() or exc}"
+        ) from exc
 
     if tree == frozen:
         return

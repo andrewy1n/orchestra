@@ -36,7 +36,7 @@ from orchestra.composer.records import (
     is_retired_area,
     read_idea,
 )
-from orchestra.conductor.landing.landing import PROOF_PACKET, phase_place, place_of_body
+from orchestra.conductor.landing.landing import PROOF_PACKET, phase_place
 from orchestra.conductor.phases.progress.attention import (
     AttentionItem,
     LandingFact,
@@ -78,9 +78,9 @@ from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.requirements import phase_requirements, requirement_lines
 from orchestra.score.planning.work_item import readable_work_items
 from orchestra.score.workflow.workflow_blockers import QUESTION_TYPE, human_gates
-from orchestra.tools import Merged, Unmerged, branch_state
 from orchestra.tools.git import Git
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE, OBSERVATION_TYPE
+from orchestra.views.read.landing import require_phase_landing
 
 FAILING_RESULT_VALUES = frozenset({"fail", "failed", "error"})
 SUPPRESSED_FIELDS = frozenset({"subject", "owner"})
@@ -728,16 +728,10 @@ def landing_facts(records: list[Record], root: Path) -> dict[str, LandingFact]:
     for subject, phase in current_phases(records).items():
         if phase["lifecycle_state"] != "done":
             continue
-        place = place_of_body(subject, phase.get("body") or "", root)
-        if place is None:
+        found = require_phase_landing(root, phase.get("body") or "", subject)
+        if found is None:
             continue
-        state = branch_state(place.repo, place.branch, place.base)
-        facts[subject] = LandingFact(
-            exists=isinstance(state, (Merged, Unmerged)),
-            merged=isinstance(state, Merged),
-            branch=place.branch,
-            ahead=state.ahead if isinstance(state, Unmerged) else 0,
-        )
+        facts[subject] = LandingFact(found.exists, found.merged, found.branch, found.ahead)
     return facts
 
 

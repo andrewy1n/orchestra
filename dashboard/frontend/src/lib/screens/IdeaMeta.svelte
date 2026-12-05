@@ -1,4 +1,6 @@
 <script lang="ts">
+  import KindBadge from "./KindBadge.svelte";
+
   let {
     kind = "",
     labels = [],
@@ -9,7 +11,7 @@
 
 {#if kind || labels.length || area || effort}
   <span class="idea-meta" data-idea-meta>
-    {#if kind}<span class="kind-badge" data-idea-kind>{kind}</span>{/if}
+    {#if kind}<span data-idea-kind><KindBadge {kind} /></span>{/if}
     {#each labels as label}
       <span class="label-chip" data-idea-label>{label}</span>
     {/each}

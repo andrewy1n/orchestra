@@ -41,9 +41,10 @@ def create_app(target: Project) -> FastAPI:
     async def _model_error(_request: Request, exc: store.ModelError) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=404)
 
+    @app.exception_handler(CanonShapeError)
     @app.exception_handler(RecordShapeError)
-    async def _record_shape_error(_request: Request, exc: RecordShapeError) -> JSONResponse:
-        return JSONResponse({"error": str(exc)}, status_code=404)
+    async def _broken_record(_request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse({"error": str(exc)}, status_code=500)
 
     @app.exception_handler(WriteError)
     async def _write_error(_request: Request, exc: WriteError) -> JSONResponse:
@@ -83,8 +84,6 @@ def create_app(target: Project) -> FastAPI:
             return reader.architecture(given[0] if given else None, revision)
         except UnknownScopeError as exc:
             raise WriteError(str(exc), 404) from exc
-        except CanonShapeError as exc:
-            raise WriteError(str(exc), 500) from exc
 
     @app.get("/api/hub", response_model=schemas.HubResponse, responses=ERRORS)
     def hub() -> schemas.HubResponse:
@@ -96,10 +95,7 @@ def create_app(target: Project) -> FastAPI:
 
     @app.get("/api/task", response_model=schemas.TaskResponse, responses=ERRORS)
     def task(id: str = Query(...)) -> schemas.TaskResponse:
-        try:
-            return reader.task(id)
-        except CanonShapeError as exc:
-            raise WriteError(str(exc), 404) from exc
+        return reader.task(id)
 
     @app.get("/api/journal", response_model=schemas.JournalResponse, responses=ERRORS)
     def journal(effort: str = Query(...)) -> schemas.JournalResponse:
@@ -117,10 +113,7 @@ def create_app(target: Project) -> FastAPI:
 
     @app.get("/api/needs", response_model=schemas.NeedsResponse, responses=ERRORS)
     def needs(effort: str = Query(...), id: str = Query(...)) -> schemas.NeedsResponse:
-        try:
-            return reader.needs(effort, id)
-        except CanonShapeError as exc:
-            raise WriteError(str(exc), 404) from exc
+        return reader.needs(effort, id)
 
     @app.get("/api/backlog", response_model=schemas.BacklogResponse, responses=ERRORS)
     def backlog(effort: str = Query(...), id: str = Query(...)) -> schemas.BacklogResponse:

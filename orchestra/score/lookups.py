@@ -299,16 +299,17 @@ def acceptances_of(
 
 
 def direct_corrected_ids(records: Iterable[Record]) -> set[str]:
-    """Corrected ids named by ``records``, ignoring a prepared cache."""
+    """Corrected ids named or marked by ``records``, ignoring a prepared cache."""
     return _corrected_ids(records)
 
 
 def _corrected_ids(records: Iterable[Record]) -> set[str]:
-    return {
-        target
-        for record in records
-        for target in (record.get("relationships") or {}).get("corrects") or []
-    }
+    corrected: set[str] = set()
+    for record in records:
+        corrected.update((record.get("relationships") or {}).get("corrects") or [])
+        if record.get("derived", {}).get("corrected"):
+            corrected.add(record["id"])
+    return corrected
 
 
 def corrected_ids(records: Iterable[Record]) -> set[str]:

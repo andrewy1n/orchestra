@@ -52,25 +52,11 @@ reason = "returns an error result with the error code and message for the failed
 contract = "docs/guides/failure-contracts.md#Apply returns an error result"
 
 [[handler]]
-path = "orchestra/canon/project.py"
-function = "_project_root"
-catches = ["ToolError"]
-index = 0
-reason = "returns the resolved directory when git reports no checkout root"
-
-[[handler]]
 path = "orchestra/canon/query.py"
 function = "_coerce_value"
 catches = ["JSONDecodeError"]
 index = 0
 reason = "returns the raw text when the value is not JSON"
-
-[[handler]]
-path = "orchestra/canon/sqlite_backend.py"
-function = "SqliteBackend.global_data_root"
-catches = ["ToolError"]
-index = 0
-reason = "falls back to the repository directory name when git cannot name the repository"
 
 [[handler]]
 path = "orchestra/canon/sqlite_backend.py"
@@ -93,13 +79,6 @@ function = "SqliteBackend.check_integrity"
 catches = ["KeyError", "TypeError", "ValueError"]
 index = 1
 reason = "appends a malformed history snapshot message to the integrity errors"
-
-[[handler]]
-path = "orchestra/canon/store_commands.py"
-function = "_checkout_root"
-catches = ["ToolError"]
-index = 0
-reason = "returns the resolved directory when git reports no checkout root"
 
 [[handler]]
 path = "orchestra/canon/store_commands.py"
@@ -177,27 +156,6 @@ index = 0
 reason = "prints each gate failure line and returns the gate-failed exit code"
 
 [[handler]]
-path = "orchestra/conductor/landing/ci_parity.py"
-function = "problems"
-catches = ["OSError"]
-index = 0
-reason = "returns a problem line that names the unreadable workflow file, so the parity command fails"
-
-[[handler]]
-path = "orchestra/conductor/landing/ci_parity.py"
-function = "problems"
-catches = ["ProjectConfigError"]
-index = 0
-reason = "returns a problem line that carries the config error, so the parity command fails"
-
-[[handler]]
-path = "orchestra/conductor/landing/ci_parity.py"
-function = "workflow_problems"
-catches = ["ValueError", "YAMLError"]
-index = 0
-reason = "returns a problem line that names the unreadable workflow, so the parity command fails"
-
-[[handler]]
 path = "orchestra/conductor/landing/gate.py"
 function = "_descent_term"
 catches = ["OSError", "RuntimeError"]
@@ -224,13 +182,6 @@ function = "_descent_term"
 catches = ["RuntimeError"]
 index = 0
 reason = "returns a failed term carrying the runtime error message"
-
-[[handler]]
-path = "orchestra/conductor/landing/github_evidence.py"
-function = "GitHubActionsAdapter.read"
-catches = ["ToolError"]
-index = 0
-reason = "returns an unresolved snapshot on a timeout or a transient GitHub lookup failure and re-raises the rest"
 
 [[handler]]
 path = "orchestra/conductor/landing/land.py"
@@ -591,6 +542,13 @@ function = "run"
 catches = ["CommandError"]
 index = 0
 reason = "returns the command error through fail with its exit code"
+
+[[handler]]
+path = "orchestra/tools/command_kit.py"
+function = "run"
+catches = ["ToolError"]
+index = 0
+reason = "prints the failed tool message through fail and returns exit code 2"
 
 [[handler]]
 path = "orchestra/tools/git.py"

@@ -170,8 +170,21 @@ def test_show_bytes_returns_blob(tmp_path: Path) -> None:
 
 
 def test_show_bytes_missing_path_is_none(tmp_path: Path) -> None:
-    fake = FakeGitRun(returncode=128, stderr="fatal: path missing")
+    fake = FakeGitRun(
+        returncode=128, stderr="fatal: path missing", by_subcommand={"ls-tree": (0, "")}
+    )
     assert Git(tmp_path, run=fake).show_bytes("HEAD", "gone.txt") is None
+
+
+@pytest.mark.parametrize("listing", [(0, "a.bin\n"), (128, "")])
+def test_show_bytes_failed_read_raises_with_git_stderr(
+    tmp_path: Path, listing: tuple[int, str]
+) -> None:
+    fake = FakeGitRun(
+        returncode=128, stderr="fatal: bad object", by_subcommand={"ls-tree": listing}
+    )
+    with pytest.raises(ToolError, match="bad object"):
+        Git(tmp_path, run=fake).show_bytes("HEAD", "a.bin")
 
 
 def test_root(tmp_path: Path) -> None:

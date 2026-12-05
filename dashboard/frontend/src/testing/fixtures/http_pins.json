@@ -516,6 +516,7 @@
 							"text": "port-choice"
 						}
 					],
+					"origin_ideas": [],
 					"phases": [
 						{
 							"awaiting_signoff": true,

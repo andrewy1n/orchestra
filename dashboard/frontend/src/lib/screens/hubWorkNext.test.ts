@@ -164,11 +164,11 @@ describe("hub work next", () => {
 		}
 	});
 
-	it("an idea row is tagged with the idea kind, not just Idea", async () => {
+	it("an idea row shows the shared idea kind label and icon", async () => {
 		await mountHub();
-		const idea = rows()[2];
-		const tag = idea?.querySelector(".hub-tag")?.textContent?.trim();
-		expect(tag).toBe("Deliver");
+		const badge = rows()[2]?.querySelector('[data-kind="deliver"]');
+		expect(badge?.textContent?.trim()).toBe("Deliver");
+		expect(badge?.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
 		expect(rows()[0]?.querySelector(".hub-tag")?.textContent?.trim()).toBe(
 			"Running",
 		);

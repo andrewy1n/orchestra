@@ -157,7 +157,10 @@ describe("area page", () => {
 			"#/effort/invoices",
 			"#/effort/refunds",
 		]);
-		expect(rows[0]?.textContent).toContain("Send invoices");
+		expect(
+			screen.querySelector('[data-explorer-effort="invoices"] button')
+				?.textContent,
+		).toContain("Send invoices");
 	});
 
 	it("R11 the Ideas section lists only the open ideas of the area", async () => {
@@ -169,9 +172,9 @@ describe("area page", () => {
 			),
 		).toEqual(["refund-idea"]);
 		expect(screen.querySelector("[data-effort-row] [data-idea]")).toBeNull();
-		expect(
-			screen.querySelector("[data-area-efforts]")?.textContent,
-		).not.toContain("Moved idea");
+		expect(screen.querySelector("[data-area-efforts]")?.textContent).toContain(
+			"Moved idea",
+		);
 		expect(open?.textContent).not.toContain("Moved idea");
 	});
 
@@ -204,7 +207,6 @@ describe("area page", () => {
 		expect(screen.querySelectorAll("[data-area-need]").length).toBe(2);
 		expect(screen.querySelector("[data-area-needs] button")).toBeNull();
 		expect(screen.querySelector("[data-act]")).toBeNull();
-		expect(screen.querySelector("button")).toBeNull();
 	});
 
 	it("R31 each Needs-you row links to its effort's page", async () => {
