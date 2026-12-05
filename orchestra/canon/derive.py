@@ -210,6 +210,21 @@ def with_write_order(record: Record, write_order: int) -> Record:
     return out
 
 
+def with_stored_id(record: Record, stored_id: str) -> Record:
+    """A copy of `record` with `derived.stored_id`, or `record` itself when its id is intact."""
+    if record.get("id") == stored_id:
+        return record
+    out: Record = {**record}
+    derived: DerivedValues = {**record.get("derived", {}), "stored_id": stored_id}
+    out["derived"] = derived
+    return out
+
+
+def stored_id(record: Record) -> str:
+    """The id the store holds the record under. It differs from `id` only on a damaged record."""
+    return record.get("derived", {}).get("stored_id") or record["id"]
+
+
 def attach_derived_all(
     records: list[Record], derived_map: dict[str, DerivedValues]
 ) -> list[Record]:

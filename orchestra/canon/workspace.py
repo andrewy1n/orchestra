@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
-from orchestra.canon.errors import StoreNotInitializedError
+from orchestra.canon.backend import open_backend
+from orchestra.canon.errors import StoreError, StoreNotInitializedError
 from orchestra.canon.project import (
     NoArtifactStoreError,
     Project,
@@ -71,6 +72,7 @@ class Workspace:
     def _pinned(cls, root: Path, access: Access) -> Workspace:
         try:
             pinned = bound_store_path(root)
+            open_backend(pinned, read_only=True)
         except (NoArtifactStoreError, StoreNotInitializedError):
             return cls(root=root, access=access)
         except StoreBindingError as exc:
@@ -91,16 +93,28 @@ def resolve_for_command(
 ) -> Workspace:
     try:
         workspace = Workspace.resolve(start, store, access)
-        workspace.open()
+        workspace.open().probe_records()
     except StoreNotReady as error:
         raise CommandError(not_ready_message(error, start), refused_exit) from error
+    except StoreError as error:
+        raise CommandError(f"store error: {error}", refused_exit) from error
     return workspace
 
 
 def open_for_command(
-    start: Path, access: Access, *, store: Path | None = None, refused_exit: int = 2
+    start: Path,
+    access: Access,
+    *,
+    store: Path | None = None,
+    refused_exit: int = 2,
+    probe: bool = True,
 ) -> Project:
     try:
-        return Workspace.resolve(start, store, access).open()
+        project = Workspace.resolve(start, store, access).open()
+        if probe:
+            project.probe_records()
+        return project
     except StoreNotReady as error:
         raise CommandError(not_ready_message(error, start), refused_exit) from error
+    except StoreError as error:
+        raise CommandError(f"store error: {error}", refused_exit) from error

@@ -20,6 +20,7 @@ def _configure(status: argparse.ArgumentParser) -> None:
 
 
 def _status(args: argparse.Namespace) -> int:
+    from orchestra.views.read.landing import require_phase_landing, require_ref
     from orchestra.views.read.snapshot import landing_facts, load_snapshot
     from orchestra.views.read.store import ModelError, change_token
 
@@ -29,10 +30,12 @@ def _status(args: argparse.Namespace) -> int:
         token = change_token(target)
         facts = {
             phase: fact
-            for view in load_snapshot(target, token=token).efforts
-            for phase, fact in landing_facts(view, target.project_root).items()
+            for view in load_snapshot(target, token=token, read_ref=require_ref).efforts
+            for phase, fact in landing_facts(
+                view, target.project_root, require_phase_landing
+            ).items()
         }
-        merged = load_snapshot(target, token=token, landing=facts)
+        merged = load_snapshot(target, token=token, landing=facts, read_ref=require_ref)
     except (StoreError, ModelError, OSError) as exc:
         raise CommandError(str(exc), 1) from exc
     if args.count:

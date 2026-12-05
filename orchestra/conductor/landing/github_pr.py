@@ -123,7 +123,7 @@ def open_pull_request(
                 monotonic=monotonic_fn,
             )
     except ToolError as error:
-        raise GitHubPRError(_tool_error_message(error)) from error
+        raise GitHubPRError(str(error)) from error
     return GitHubPRResult(
         number=number,
         url=url,
@@ -138,7 +138,7 @@ def github_client(root: Path, remote: str = "origin") -> GitHubGh:
     try:
         return GitHubGh(root, remote, load_project_config(root).land_config)
     except GitHubError as error:
-        raise GitHubPRError(str(error)) from error
+        raise GitHubPRError(f"land.config.repository: {error}") from error
 
 
 def wait_for_checks(
@@ -168,11 +168,6 @@ def wait_for_checks(
                 "GitHub checks did not complete before timeout: " + ", ".join(pending)
             )
         sleep(min(poll_interval_s, remaining))
-
-
-def _tool_error_message(error: ToolError) -> str:
-    stderr = error.stderr.strip()
-    return f"{error}: {stderr}" if stderr else str(error)
 
 
 def _final_result(checks: Sequence[GitHubCheck]) -> str:

@@ -45,9 +45,22 @@ class Absent:
 @dataclass(frozen=True)
 class ReadFailed:
     reason: str
+    base_missing: bool = False
+    outside_repository: bool = False
 
 
 BranchState = Merged | Unmerged | Absent | ReadFailed
+
+_NO_REPOSITORY = "fatal: not a git repository (or any"
+_NO_WORK_TREE = "fatal: this operation must be run in a work tree"
+
+
+def _outside_repository(result: GitResult) -> bool:
+    return result.returncode == 128 and result.stderr.startswith(_NO_REPOSITORY)
+
+
+def _outside_work_tree(result: GitResult) -> bool:
+    return result.returncode == 128 and result.stderr.startswith(_NO_WORK_TREE)
 
 
 class Git(CliTool):
@@ -65,6 +78,15 @@ class Git(CliTool):
         super().__init__(cwd, run=run, timeout=timeout, env=env)
 
     def run(self, *args: str, input: str | None = None) -> GitResult:
+        return self._invoke(args, input, self._env)
+
+    def _run_in_c_locale(self, *args: str) -> GitResult:
+        env = {**(os.environ if self._env is None else self._env), "LC_ALL": "C"}
+        return self._invoke(args, None, env)
+
+    def _invoke(
+        self, args: Sequence[str], input: str | None, env: Mapping[str, str] | None
+    ) -> GitResult:
         self._check_version()
         argv = [self.executable, *args]
         try:
@@ -76,7 +98,7 @@ class Git(CliTool):
                 capture_output=True,
                 text=True,
                 check=False,
-                env=self._env,
+                env=env,
             )
         except OSError as error:
             raise ToolNotFoundError(f"cannot run {argv[0]}: {error}", argv, None, "") from error
@@ -106,16 +128,49 @@ class Git(CliTool):
         return Path(self.text("rev-parse", "--show-toplevel"))
 
     def primary_checkout(self) -> Path:
-        common = Path(self.text("rev-parse", "--git-common-dir"))
+        return self._checkout_of(self.text("rev-parse", "--git-common-dir"))
+
+    def find_root(self) -> Path | None:
+        found = self._find_in_repository("--show-toplevel")
+        return None if found is None else Path(found)
+
+    def find_primary_checkout(self) -> Path | None:
+        found = self._find_in_repository("--git-common-dir")
+        return None if found is None else self._checkout_of(found)
+
+    def _checkout_of(self, common: str) -> Path:
         return Path(os.path.normpath(self._cwd / common)).parent
+
+    def _find_in_repository(self, query: str) -> str | None:
+        args = ("rev-parse", query)
+        result = self._run_in_c_locale(*args)
+        if _outside_repository(result) or _outside_work_tree(result):
+            return None
+        if result.returncode != 0:
+            raise self._failure(args, result)
+        return result.stdout.strip()
 
     def head(self) -> str:
         return self.text("rev-parse", "HEAD")
 
     def resolve(self, rev: str) -> str | None:
-        result = self.run("rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}")
-        if result.returncode != 0:
+        args = ("rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}")
+        result = self._run_in_c_locale(*args)
+        if result.returncode == 1 or _outside_repository(result):
             return None
+        if result.returncode != 0:
+            raise self._failure(args, result)
+        return result.stdout.strip()
+
+    def find_ref(self, ref: str, *, outside_is_missing: bool = False) -> str | None:
+        args = ("rev-parse", "--verify", "--quiet", ref)
+        result = self._run_in_c_locale(*args)
+        if result.returncode == 1 and not result.stderr.strip():
+            return None
+        if outside_is_missing and _outside_repository(result):
+            return None
+        if result.returncode != 0:
+            raise self._failure(args, result)
         return result.stdout.strip()
 
     def resolve_refs(self, *refs: str) -> str | None:
@@ -266,14 +321,21 @@ class Git(CliTool):
             raise ToolError(
                 f"{argv[0]} timed out after {self._timeout}s", argv, None, ""
             ) from error
-        if result.returncode != 0:
+        if result.returncode == 0:
+            return result.stdout
+        if self._tree_lacks(revision, path):
             return None
-        return result.stdout
+        stderr = result.stderr.decode(errors="replace")
+        raise self._failure(argv[1:], GitResult(result.returncode, "", stderr))
+
+    def _tree_lacks(self, revision: str, path: str) -> bool:
+        listing = self.run("ls-tree", "--full-tree", "--name-only", revision, "--", path)
+        return listing.returncode == 0 and not listing.stdout
 
 
-def _read_failure(args: Sequence[str], result: GitResult) -> ReadFailed:
+def _read_failure(args: Sequence[str], result: GitResult, base_missing: bool) -> ReadFailed:
     detail = result.stderr.strip() or f"exit code {result.returncode}"
-    return ReadFailed(f"git {' '.join(args)}: {detail}")
+    return ReadFailed(f"git {' '.join(args)}: {detail}", base_missing)
 
 
 def branch_state(
@@ -281,20 +343,17 @@ def branch_state(
 ) -> BranchState:
     git = Git(root, timeout=timeout)
     ref = f"refs/heads/{branch}"
-    verify = ("rev-parse", "--verify", "--quiet", ref)
     cherry_args = ("cherry", base, ref)
     try:
-        tip = git.run(*verify)
-        if tip.returncode == 1 and not tip.stderr.strip():
+        head = git.find_ref(ref)
+        if head is None:
             return Absent()
-        if tip.returncode != 0:
-            return _read_failure(verify, tip)
         cherry = git.run(*cherry_args)
+        if cherry.returncode != 0:
+            return _read_failure(cherry_args, cherry, git.find_ref(base) is None)
     except ToolError as error:
-        return ReadFailed(str(error))
-    if cherry.returncode != 0:
-        return _read_failure(cherry_args, cherry)
-    head = tip.stdout.strip()
+        outside = error.stderr.startswith(_NO_REPOSITORY)
+        return ReadFailed(str(error), outside_repository=outside)
     ahead = sum(1 for line in cherry.stdout.splitlines() if line.startswith("+"))
     if ahead == 0:
         return Merged(head)

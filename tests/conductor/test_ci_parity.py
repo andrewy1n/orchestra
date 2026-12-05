@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from orchestra.canon.project_config import ProjectConfigError
 from orchestra.cli import main
 from orchestra.conductor.landing import ci_parity
 
@@ -96,9 +97,8 @@ def test_named_ci_only_run_line_is_allowed(tmp_path: Path) -> None:
 def test_ci_only_exception_reason_missing_fails(tmp_path: Path) -> None:
     steps = TYPES_STEP + "\n      - run: npm run e2e"
     only = '[[ci.only]]\nrun = "npm run e2e"\n'
-    found = ci_parity.problems(seed(tmp_path, steps=steps, only=only))
-    assert found
-    assert any("reason" in line for line in found)
+    with pytest.raises(ProjectConfigError, match="reason"):
+        ci_parity.problems(seed(tmp_path, steps=steps, only=only))
 
 
 def test_stale_exception_matching_no_run_line_fails(tmp_path: Path) -> None:

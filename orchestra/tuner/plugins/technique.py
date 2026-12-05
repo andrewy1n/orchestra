@@ -144,7 +144,8 @@ def _load_replay_technique(
 ) -> tuple[ProjectConfig, str, PluginRegistration, ClaimReplayTechnique]:
     config = load_project_config_at_revision(root, revision)
     selected_plugin_id = plugin_id or config.replay_technique
-    registration = resolve_plugin("tuner.verify", selected_plugin_id)
+    key = "" if plugin_id else "verify.replay.technique"
+    registration = resolve_plugin("tuner.verify", selected_plugin_id, key=key)
     factory = registration.load()
     if not callable(factory):
         raise TechniqueContractError(
@@ -162,7 +163,8 @@ def _load_replay_technique(
     )
     technique.validate_config(config)
     if not _supports_claim_replay(technique):
-        raise TechniqueContractError("claim replay requires a replay-capable technique")
+        source = f"{key}: " if key else ""
+        raise TechniqueContractError(f"{source}claim replay requires a replay-capable technique")
     return config, selected_plugin_id, registration, technique
 
 

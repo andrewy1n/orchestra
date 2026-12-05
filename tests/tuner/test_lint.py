@@ -5,8 +5,15 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import os
+import shlex
+import shutil
 import subprocess
 from pathlib import Path
+
+import pytest
+
+from orchestra.cli import main
 
 CLAIM = "claim-widget"
 NODE = "tests/test_widget.py::test_widget"
@@ -128,3 +135,30 @@ def test_lint_reports_new_skip_between_base_and_head(tmp_path: Path) -> None:
     head = _commit(root, "head skips")
     findings = lint.find_new_skips(root, base, head, claim_id=CLAIM)
     assert NODE in findings
+
+
+def test_lint_new_skips_command_reports_git_stderr_when_the_manifest_read_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "repo"
+    _init(root)
+    _write_tree(root, oracle=ORACLE_BASE, app=APP_GREEN)
+    head = _commit(root, "base runs")
+    real = shutil.which("git")
+    assert real is not None
+    shim = tmp_path / "tools" / "git"
+    shim.parent.mkdir()
+    shim.write_text(
+        '#!/bin/sh\ncase "$*" in *:.tuner/manifest.json*) '
+        "echo 'fatal: injected git failure' >&2; exit 128;; esac\n"
+        f'exec {shlex.quote(real)} "$@"\n'
+    )
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shim.parent}{os.pathsep}{os.environ['PATH']}")
+
+    code = main(
+        ["verify", "lint", "new-skips", "--cwd", str(root), "--base", head, "--head", head, CLAIM]
+    )
+
+    assert code == 2
+    assert "fatal: injected git failure" in capsys.readouterr().err

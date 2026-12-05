@@ -9,6 +9,7 @@ import pytest
 
 import orchestra.canon.project as project
 import orchestra.canon.store_commands as store_commands
+from orchestra.canon.sqlite_backend import SqliteBackend
 from orchestra.tools import Git, ToolError
 
 
@@ -89,3 +90,10 @@ def test_project_root_falls_back_for_a_missing_directory(tmp_path: Path) -> None
     missing = tmp_path / "nowhere"
 
     assert project._project_root(missing) == missing.resolve()
+
+
+def test_global_data_root_falls_back_outside_a_repository(tmp_path: Path) -> None:
+    config_root = tmp_path / "plain" / ".canon"
+    config_root.mkdir(parents=True)
+
+    assert SqliteBackend.global_data_root(config_root) == Path.home() / ".canon" / "plain"
