@@ -235,6 +235,26 @@ CONDUCTOR_SUITE_GATE = [
             ),
         ),
     ),
+    orchestra(
+        "repair_brief_success",
+        "shared",
+        0,
+        "repair-brief",
+        "--phase",
+        "p1",
+        "--out",
+        "{root}/repair.md",
+        out="{root}/repair.md",
+    ),
+    orchestra(
+        "repair_brief_no_store",
+        "bare",
+        2,
+        "repair-brief",
+        "--phase",
+        "p1",
+        err=NO_STORE,
+    ),
 ]
 
 CONDUCTOR_WAVE_TASK = [

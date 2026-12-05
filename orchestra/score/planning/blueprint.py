@@ -1,0 +1,249 @@
+from __future__ import annotations
+
+import hashlib
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from orchestra.canon.errors import RecordShapeError
+from orchestra.canon.fields import (
+    record_optional_text_list,
+    record_required_text,
+    record_required_text_list,
+)
+from orchestra.canon.payload_view import payload_field_equals
+from orchestra.canon.sections import body_sections
+from orchestra.canon.types import Record
+from orchestra.score.lookups import latest_record
+
+BLUEPRINT_TYPE = "score:blueprint"
+BLUEPRINT_DOMAINS = ("ui", "api-data", "guard-security", "refactor", "general")
+
+_REQUIREMENT_LINE = re.compile(
+    r"^[ \t]*"
+    r"(?:[-*][ \t]+)?"
+    r"(?:"
+    r"\*\*(R\d+):\*\*"
+    r"|"
+    r"\*\*(R\d+)\*\*[ \t]*:"
+    r"|"
+    r"(R\d+):"
+    r")"
+    r"[ \t]*(.*)$"
+)
+
+
+@dataclass(frozen=True)
+class Blueprint:
+    record: Record
+    phase: str
+    effort: str
+    domain: str
+    requirements: tuple[str, ...]
+    artifacts: tuple[str, ...]
+    standing_constraints: tuple[str, ...]
+    protected_paths: tuple[str, ...]
+    contract_sha256: str
+    contract: str
+    implementation_plan: str
+
+
+def _domain(record: Record) -> str:
+    value = record_required_text(record, "domain")
+    if value not in BLUEPRINT_DOMAINS:
+        raise RecordShapeError(
+            record["id"],
+            "domain",
+            "must be ui, api-data, guard-security, refactor or general",
+        )
+    return value
+
+
+def _section(record: Record, name: str) -> str:
+    body: object = record.get("body", "")
+    if not isinstance(body, str):
+        raise RecordShapeError(record["id"], "body", "must be a string")
+    sections = body_sections(body)
+    if name not in sections:
+        raise RecordShapeError(record["id"], "body", f"missing required section {name!r}")
+    text = sections[name]
+    if not text:
+        raise RecordShapeError(record["id"], "body", f"required section {name!r} is empty")
+    return text
+
+
+def _matching_requirements(record_id: str, requirements: tuple[str, ...], contract: str) -> None:
+    seen: set[str] = set()
+    for requirement_id in requirements:
+        if requirement_id in seen:
+            raise RecordShapeError(record_id, "requirements", "contains duplicate requirement ids")
+        seen.add(requirement_id)
+    parsed_ids = [req_id for req_id, _ in contract_requirements(contract)]
+    if seen != set(parsed_ids):
+        missing = [req_id for req_id in parsed_ids if req_id not in seen]
+        extra = [req_id for req_id in requirements if req_id not in set(parsed_ids)]
+        details: list[str] = []
+        if missing:
+            details.append(f"missing {', '.join(missing)}")
+        if extra:
+            details.append(f"extra {', '.join(extra)}")
+        raise RecordShapeError(
+            record_id,
+            "requirements",
+            f"does not match contract requirements: {'; '.join(details)}",
+        )
+
+
+def read_blueprint(record: Record) -> Blueprint:
+    phase = record_required_text(record, "phase")
+    effort = record_required_text(record, "effort")
+    domain = _domain(record)
+    requirements = record_required_text_list(record, "requirements")
+    artifacts = record_optional_text_list(record, "artifacts")
+    standing_constraints = record_optional_text_list(record, "standing_constraints")
+    protected_paths = record_optional_text_list(record, "protected_paths")
+    contract_sha256 = record_required_text(record, "contract_sha256")
+    contract = _section(record, "Contract")
+    implementation_plan = _section(record, "Implementation Plan")
+    _matching_requirements(record["id"], requirements, contract)
+    return Blueprint(
+        record=record,
+        phase=phase,
+        effort=effort,
+        domain=domain,
+        requirements=requirements,
+        artifacts=artifacts,
+        standing_constraints=standing_constraints,
+        protected_paths=protected_paths,
+        contract_sha256=contract_sha256,
+        contract=contract,
+        implementation_plan=implementation_plan,
+    )
+
+
+def current_blueprint(records: Sequence[Record], phase: str) -> Blueprint | None:
+    record = latest_record(
+        candidate
+        for candidate in records
+        if candidate["record_type"] == BLUEPRINT_TYPE
+        and candidate["lifecycle_state"] == "active"
+        and payload_field_equals(candidate, "phase", phase)
+    )
+    if record is None:
+        return None
+    return read_blueprint(record)
+
+
+def _requirement(line: str) -> tuple[str, str] | None:
+    match = _REQUIREMENT_LINE.match(line)
+    if match is None:
+        return None
+    requirement_id = match.group(1) or match.group(2) or match.group(3)
+    text = match.group(4)
+    if requirement_id is None or text is None:
+        return None
+    return requirement_id, text.strip()
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" \t"))
+
+
+def _normalize_contract(contract_body: str) -> str:
+    lines = [line.rstrip() for line in contract_body.replace("\r\n", "\n").split("\n")]
+    start = 0
+    end = len(lines)
+    while start < end and lines[start] == "":
+        start += 1
+    while end > start and lines[end - 1] == "":
+        end -= 1
+    return "\n".join(lines[start:end])
+
+
+def _frame(part: bytes) -> bytes:
+    return len(part).to_bytes(8, "big") + part
+
+
+def compute_contract_sha256(
+    contract_body: str, artifact_contents: Mapping[str, bytes] | None = None
+) -> str:
+    frames = [b"contract", _normalize_contract(contract_body).encode()]
+    if artifact_contents:
+        for path in sorted(artifact_contents):
+            frames.append(path.encode())
+            frames.append(artifact_contents[path])
+    digest = hashlib.sha256(b"".join(_frame(part) for part in frames)).hexdigest()
+    return f"sha256:{digest}"
+
+
+def contract_requirements(contract_body: str) -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for line in contract_body.splitlines():
+        parsed = _requirement(line)
+        if parsed is None or parsed[0] in seen:
+            continue
+        seen.add(parsed[0])
+        found.append(parsed)
+    return found
+
+
+def _without_edge_blanks(lines: list[str]) -> str:
+    start = 0
+    end = len(lines)
+    while start < end and not lines[start].strip():
+        start += 1
+    while end > start and not lines[end - 1].strip():
+        end -= 1
+    return "\n".join(lines[start:end])
+
+
+def filter_contract_for_requirements(contract_body: str, requirement_ids: Sequence[str]) -> str:
+    if not requirement_ids:
+        return contract_body.strip()
+    known = {req_id for req_id, _ in contract_requirements(contract_body)}
+    missing: list[str] = []
+    reported: set[str] = set()
+    for requirement_id in requirement_ids:
+        if requirement_id in known or requirement_id in reported:
+            continue
+        reported.add(requirement_id)
+        missing.append(requirement_id)
+    if missing:
+        raise ValueError(f"unknown requirement id(s): {', '.join(missing)}")
+    wanted = set(requirement_ids)
+    lines = contract_body.splitlines()
+    kept: list[str] = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        parsed = _requirement(line)
+        if parsed is None:
+            kept.append(line)
+            index += 1
+            continue
+        block = [line]
+        parent = _indent(line)
+        index += 1
+        while index < len(lines):
+            follower = lines[index]
+            if not follower.strip():
+                probe = index + 1
+                while probe < len(lines) and not lines[probe].strip():
+                    probe += 1
+                if (
+                    probe < len(lines)
+                    and _requirement(lines[probe]) is None
+                    and _indent(lines[probe]) > parent
+                ):
+                    block.extend(lines[index:probe])
+                    index = probe
+                    continue
+                break
+            if _requirement(follower) is not None or _indent(follower) <= parent:
+                break
+            block.append(follower)
+            index += 1
+        if parsed[0] in wanted:
+            kept.extend(block)
+    return _without_edge_blanks(kept)

@@ -18,6 +18,7 @@ from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.phases.progress.close import ReconcileArchitecture
 from orchestra.conductor.phases.workflow.workflow import ProjectContext
 from orchestra.conductor.verification.check import ProposedConstraintReader
+from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
 from orchestra.conductor.verification.review.review_brief import ArchitectureReview
 from orchestra.tools.command_kit import Command
 
@@ -29,6 +30,7 @@ class ArchitectureChanges:
     review: ArchitectureReview
     proposed_constraint: ProposedConstraintReader
     reconcile: ReconcileArchitecture
+    context: ArchitectureContext
 
 
 def commands(
@@ -44,6 +46,6 @@ def commands(
         *land.commands(),
         *merge_evidence.commands(),
         *close.commands(architecture.reconcile),
-        *phase_commands.commands(architecture.review),
+        *phase_commands.commands(architecture.review, architecture.context),
         *levels_commands.commands(),
     ]

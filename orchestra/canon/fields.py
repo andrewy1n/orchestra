@@ -3,6 +3,7 @@ from __future__ import annotations
 import calendar
 import re
 
+from orchestra.canon import record_payload
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.types import JsonObject, JsonValue, Record
 
@@ -125,3 +126,38 @@ def optional_text_list(record: Record, payload: JsonObject, field: str) -> tuple
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
         raise RecordShapeError(record["id"], field, "must be a list of strings")
     return tuple(item for item in value if isinstance(item, str))
+
+
+def record_required_text(record: Record, field: str) -> str:
+    return required_text(record, record_payload(record), field)
+
+
+def record_optional_text(record: Record, field: str) -> str | None:
+    return optional_text(record, record_payload(record), field)
+
+
+def record_required_int(record: Record, field: str) -> int:
+    return required_int(record, record_payload(record), field)
+
+
+def record_optional_number(record: Record, field: str) -> float | None:
+    payload = record_payload(record)
+    if field not in payload:
+        return None
+    value = payload[field]
+    if isinstance(value, bool):
+        raise RecordShapeError(record["id"], field, "must be a number")
+    if isinstance(value, int | float):
+        return float(value)
+    raise RecordShapeError(record["id"], field, "must be a number")
+
+
+def record_required_text_list(record: Record, field: str) -> tuple[str, ...]:
+    payload = record_payload(record)
+    if field not in payload:
+        raise RecordShapeError(record["id"], field, "is required")
+    return optional_text_list(record, payload, field)
+
+
+def record_optional_text_list(record: Record, field: str) -> tuple[str, ...]:
+    return optional_text_list(record, record_payload(record), field)

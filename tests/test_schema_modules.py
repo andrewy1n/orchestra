@@ -7,7 +7,7 @@ WORKTREE = Path(__file__).resolve().parents[1]
 OWN = {"score", "conductor", "tuner"}
 NAMESPACES = {"score", "conductor", "tuner"}
 LIFECYCLES = {"current", "staged", "event", "question", "claim", "retirable"}
-MODULE_KEYS = {"namespace", "version", "types", "migrations", "enums"}
+MODULE_KEYS = {"namespace", "version", "types", "migrations", "enums", "retired_types"}
 TYPE_KEYS = {"purpose", "lifecycle", "fields", "sections", "supersede_only"}
 FIELD_KEYS = {"type", "enum", "enum_ref", "ref", "list", "pin", "optional", "retired_enum"}
 SCALARS = {"string", "integer", "number", "boolean"}
@@ -52,6 +52,12 @@ def test_module_shape(modules):
         assert set(mod) <= MODULE_KEYS
         assert mod["namespace"] == ns
         assert mod["types"]
+        if "retired_types" in mod:
+            retired = mod["retired_types"]
+            assert isinstance(retired, list), ns
+            assert all(isinstance(name, str) for name in retired), ns
+            assert len(retired) == len(set(retired)), ns
+            assert set(retired) <= set(mod["types"]), ns
         for name, t in mod["types"].items():
             assert set(t) <= TYPE_KEYS, name
             assert {"purpose", "lifecycle", "fields"} <= set(t), name
