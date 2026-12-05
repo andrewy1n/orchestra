@@ -19,3 +19,4 @@ tests/guard_scan.py
 tests/domain_except_support.py
 tests/payload_reads_support.py
 tests/test_payload_reads.py
+.tuner/baselines/**

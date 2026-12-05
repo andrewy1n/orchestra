@@ -16,6 +16,7 @@ PRE_COMMIT = ROOT / ".githooks" / "pre-commit"
 BYPASS = re.compile(
     r"GATE_FILES_APPROVED|--no-verify|(?i:core\.hookspath)|git\s+commit\b[^|;&\n]*\s-[A-Za-z]*n"
 )
+QUARANTINE = re.compile(r"levels\s+quarantine")
 FILE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 BRANCH = re.compile(r"(?:phase/[^/]+|task/[^/]+/[^/]+)")
 ALWAYS_HUMAN = frozenset(
@@ -159,6 +160,8 @@ def check() -> None:
             deny(
                 "This command skips or self-approves the gate-file check. The user must approve it."
             )
+        elif isinstance(command, str) and QUARANTINE.search(command):
+            deny("Only the user may quarantine a level. Ask the user to run this command.")
         return
     if payload.get("tool_name") in FILE_TOOLS and not hook_installed():
         deny(
