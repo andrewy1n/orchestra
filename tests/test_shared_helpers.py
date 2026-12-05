@@ -378,16 +378,6 @@ def test_r15_views_omits_getter() -> None:
     assert _record_payload_getters(ROOT / "orchestra" / "views" / "render.py") == []
 
 
-def test_r16_close_batch_omits_getter() -> None:
-    """R16: orchestra.conductor.tasks.close.close_batch does not define a record-payload getter."""
-    assert (
-        _record_payload_getters(
-            ROOT / "orchestra" / "conductor" / "tasks" / "close" / "close_batch.py"
-        )
-        == []
-    )
-
-
 def test_r17_model_omits_getter() -> None:
     """R17: the shared read model does not define a record-payload getter."""
     assert _record_payload_getters(ROOT / "orchestra" / "views" / "read" / "records.py") == []
@@ -407,15 +397,6 @@ def test_r19_canon_record_payload() -> None:
 def test_r20_views_reads_payload_only_through_owners() -> None:
     """R20: orchestra.views reads payloads only through the owners."""
     assert not _reads_payload_directly(ROOT / "orchestra" / "views" / "render.py")
-
-
-def test_r21_close_batch_calls_payload() -> None:
-    """R21: orchestra.conductor.tasks.close.close_batch calls that function."""
-    getters = _canon_record_payload_getters()
-    assert len(getters) == 1
-    assert _calls_named(
-        ROOT / "orchestra" / "conductor" / "tasks" / "close" / "close_batch.py", getters[0].__name__
-    )
 
 
 def test_r22_model_reads_payload_only_through_owners() -> None:

@@ -272,10 +272,10 @@ def test_cli_standalone_without_checkout(installed, tmp_path):
 
     helped = run_cli(env, elsewhere, "--help")
     assert helped.returncode == 0, helped.stderr
-    for command in ("check", "install", "sessions"):
+    for command in ("gate", "install", "sessions"):
         assert command in helped.stdout
 
-    for command in ("check", "install", "sessions"):
+    for command in ("gate", "install", "sessions"):
         proc = run_cli(env, elsewhere, command, "--help")
         assert proc.returncode == 0, (command, proc.stdout + proc.stderr)
 
@@ -292,7 +292,7 @@ def test_cli_standalone_without_checkout(installed, tmp_path):
     assert "Traceback" not in install.stderr
 
     module = subprocess.run(
-        [sys.executable, "-c", "import orchestra.cli, orchestra.conductor.tasks.close.close_batch"],
+        [sys.executable, "-c", "import orchestra.cli, orchestra.conductor.landing.repair_round"],
         cwd=str(elsewhere),
         env=env,
         capture_output=True,

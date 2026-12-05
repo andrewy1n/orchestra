@@ -246,9 +246,7 @@ def test_run_warns_blocking_unreached(tmp_path: Path, capsys) -> None:
     _write_config(tmp_path, {"ok": "true"}, extra)
     code, doc, err = _run_phase_verify(tmp_path, capsys)
     assert code == 0
-    warning = (
-        "blocking check stray is in no level bound to land, phase-verify or an approve trigger"
-    )
+    warning = "blocking check stray is in no level bound to land or phase-verify"
     assert doc["warnings"] == [warning]
     assert warning in err
 

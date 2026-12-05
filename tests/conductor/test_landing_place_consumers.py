@@ -142,7 +142,7 @@ def _review(world: World, revision: str) -> None:
 
 def _descent(world: World) -> gate.Term | None:
     terms = gate.gate_terms(open_store(world.repo), PHASE)
-    return next((t for t in terms if t.name == "head-descends-from-review"), None)
+    return next((t for t in terms if t.name == "reviewer-pass-at-head"), None)
 
 
 def test_r13_gate_inspects_the_worktree_the_landing_section_names(tmp_path: Path) -> None:
@@ -182,14 +182,29 @@ def test_r13_gate_without_a_landing_section_looks_in_the_default_worktree(tmp_pa
         {"title": "Ph", "ordinal": 1, "effort": EFFORT},
         PHASE_BODY,
     )
-    assert [
-        t for t in gate.gate_terms(open_store(repo), PHASE) if t.name == "head-descends-from-review"
-    ] == []
-    _git(repo, "worktree", "add", "-q", "-b", f"phase/{PHASE}", str(repo / ".worktrees" / PHASE))
+    worktree = repo / ".worktrees" / PHASE
+    _git(repo, "worktree", "add", "-q", "-b", f"phase/{PHASE}", str(worktree))
+    head = _git(worktree, "rev-parse", "HEAD")
+    create(
+        project,
+        "tuner:check-run",
+        f"{PHASE}-review",
+        {
+            "criterion_id": f"{PHASE}-review",
+            "revision": head,
+            "result": "pass",
+            "effort": EFFORT,
+            "method": "review",
+            "signed_by": "",
+            "evidence_kind": "review",
+        },
+    )
+    _commit(worktree, "late.py")
 
-    names = [t.name for t in gate.gate_terms(open_store(repo), PHASE)]
+    terms = {t.name: t for t in gate.gate_terms(open_store(repo), PHASE)}
 
-    assert "head-descends-from-review" in names
+    assert not terms["reviewer-pass-at-head"].holds
+    assert "late.py" in terms["reviewer-pass-at-head"].detail
 
 
 def test_r14_close_and_wave_use_the_worktree_and_branch_the_landing_section_names(
@@ -220,7 +235,6 @@ def test_r14_close_and_wave_use_the_worktree_and_branch_the_landing_section_name
         world.repo,
         PHASE,
         FakeStates("MERGED", tip),
-        reconcile_architecture=lambda *_: False,
     )
 
     assert result.ready, result.refusals
@@ -257,7 +271,6 @@ def test_r14_close_refuses_when_the_named_worktree_has_uncommitted_changes(
         world.repo,
         PHASE,
         FakeStates("MERGED", tip),
-        reconcile_architecture=lambda *_: False,
     )
 
     assert not result.ready
@@ -288,7 +301,6 @@ def test_r14_close_refuses_when_the_named_branch_tip_differs_from_the_merged_hea
         world.repo,
         PHASE,
         FakeStates("MERGED", "a" * 40),
-        reconcile_architecture=lambda *_: False,
     )
 
     assert not result.ready

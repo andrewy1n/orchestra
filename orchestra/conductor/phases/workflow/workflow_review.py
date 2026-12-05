@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import sys
 from collections.abc import Sequence
 
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
-from orchestra.conductor.verification.levels.approve_gate import run_approve_gate
 from orchestra.score.lookups import current_phase, record_order
 from orchestra.score.planning.analyze import analyze_phase
 from orchestra.score.workflow.workflow_reviews import (
@@ -102,14 +100,8 @@ def record_step_review(
     if not isinstance(effort, str):
         raise WorkflowReviewError("phase has no effort")
     subject = f"{phase}-{step}-{fingerprint[:16]}"
-    gate = run_approve_gate(project, records, phase=phase, effort=effort, step=step)
-    if gate.blocking:
-        project.apply_at_snapshot(gate.check_runs, token)
-        raise WorkflowReviewError(f"blocking checks refuse the review: {', '.join(gate.blocking)}")
     review = step_review_operation(
         phase, effort, step, current_artifact, sources, fingerprint, authority, basis
     )
-    project.apply_at_snapshot([*gate.check_runs, review], token)
-    for warning in gate.warnings:
-        print(f"warning: {warning}", file=sys.stderr)
+    project.apply_at_snapshot([review], token)
     return project.resolve("score:step-review", subject)

@@ -12,6 +12,7 @@ from orchestra.conductor.phases.progress.phase_progress import _gates
 from orchestra.conductor.tasks import wave
 from orchestra.score.planning.phase import read_phase
 from orchestra.score.workflow.workflow_blockers import phase_blockers
+from orchestra.tools import Git
 
 EFFORT = "blocker-effort"
 
@@ -116,10 +117,7 @@ def test_task_question_holds_its_dependency_chain_and_phase_close(tmp_path: Path
     )
 
     assert [task.task for task in wave.start(project, repo, "one").tasks] == ["independent"]
-    assert any(
-        not term.holds and term.detail == "task:hold"
-        for term in gate.gate_terms(open_store(repo), "one")
-    )
+    assert [item.task for item in phase_blockers(project.records(), "one")] == ["hold"]
 
     project.update(question["id"], transition="answered")
     assert [task.task for task in wave.start(project, repo, "one").tasks] == ["dependent"]
@@ -158,17 +156,38 @@ def test_task_question_reports_a_missing_phase(tmp_path: Path) -> None:
         wave.start(project, repo, "one")
 
 
+def _review_pass(project: Project, phase: str, repo: Path) -> None:
+    head = Git(repo).head()
+    create(
+        project,
+        "tuner:check-run",
+        f"{phase}-review",
+        {
+            "criterion_id": f"{phase}-review",
+            "revision": head,
+            "result": "pass",
+            "effort": EFFORT,
+            "method": "review",
+            "signed_by": "",
+            "evidence_kind": "review",
+        },
+    )
+
+
 def test_phase_owned_finding_blocks_only_its_phase(tmp_path: Path) -> None:
     project, store = _repo(tmp_path)
     _phase(project, "one", 1)
     _phase(project, "two", 2)
+    _review_pass(project, "one", store)
+    _review_pass(project, "two", store)
     _finding(project, "phase-question", phase="one")
 
-    one = {term.name for term in gate.gate_terms(open_store(store), "one") if not term.holds}
-    two = {term.name for term in gate.gate_terms(open_store(store), "two") if not term.holds}
+    one = {term.name: term for term in gate.gate_terms(open_store(store), "one")}
+    two = {term.name: term for term in gate.gate_terms(open_store(store), "two")}
 
-    assert "finding-needs-human:phase-question" in one
-    assert "finding-needs-human:phase-question" not in two
+    assert not one["reviewer-pass-at-head"].holds
+    assert "phase-question" in one["reviewer-pass-at-head"].detail
+    assert two["reviewer-pass-at-head"].holds
     assert [item.record["subject"] for item in phase_blockers(project.records(), "two")] == []
 
 
@@ -203,12 +222,14 @@ def test_unscoped_finding_blocks_entire_effort(tmp_path: Path) -> None:
     project, store = _repo(tmp_path)
     _phase(project, "one", 1)
     _phase(project, "two", 2)
+    _review_pass(project, "one", store)
+    _review_pass(project, "two", store)
     _finding(project, "effort-question")
 
     for phase in ("one", "two"):
-        assert "finding-needs-human:effort-question" in {
-            term.name for term in gate.gate_terms(open_store(store), phase) if not term.holds
-        }
+        terms = {term.name: term for term in gate.gate_terms(open_store(store), phase)}
+        assert not terms["reviewer-pass-at-head"].holds
+        assert "effort-question" in terms["reviewer-pass-at-head"].detail
         assert [item.record["subject"] for item in phase_blockers(project.records(), phase)] == [
             "effort-question"
         ]

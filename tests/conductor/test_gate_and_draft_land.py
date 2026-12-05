@@ -1,0 +1,627 @@
+"""Tests for the 4-term `orchestra gate`, Ready/Draft `orchestra land`, and Phase 52 retirements."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+from canon_support import create, make_project, seed_effort
+from interfaces.interfaces_support import invoke
+
+from orchestra.canon.project import Project
+from orchestra.canon.project_config import (
+    TRIGGERS,
+    ProjectConfigError,
+    load_project_config,
+)
+from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.workspace import Workspace
+from orchestra.conductor.landing import gate, land
+from orchestra.conductor.landing.github_pr import GitHubPRError
+from orchestra.conductor.phases.workflow import workflow_review
+from orchestra.conductor.verification.review.review_brief import build_review_brief
+from orchestra.score.planning.blueprint import compute_contract_sha256
+from orchestra.score.workflow.workflow_reviews import Step
+from orchestra.tools.github import GitHubCheck
+from orchestra.tuner.catalog.select import FIRED_TRIGGERS, GATING_TRIGGERS
+
+EFFORT = "alpha"
+PHASE = "p52-gate"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+POLICY = """\
+[verify.unit]
+runner = ["true", "{tests}", "{report}"]
+
+[land]
+adapter = "github-pr"
+merge = "human"
+
+[checks.tests]
+kind = "dynamic"
+command = "true"
+gate = "block"
+
+[checks.lint]
+kind = "static"
+command = "true"
+gate = "advise"
+
+[checks.review]
+kind = "review"
+plugin = "review"
+gate = "block"
+
+[levels.phase]
+trigger = "phase-verify"
+budget = 60
+checks = ["tests", "lint", "review"]
+"""
+
+POLICY_NO_PHASE_VERIFY = """\
+[verify.unit]
+runner = ["true", "{tests}", "{report}"]
+
+[land]
+adapter = "github-pr"
+merge = "human"
+
+[checks.tests]
+kind = "dynamic"
+command = "true"
+gate = "block"
+
+[checks.lint]
+kind = "static"
+command = "true"
+gate = "advise"
+
+[checks.review]
+kind = "review"
+plugin = "review"
+gate = "block"
+
+[levels.land]
+trigger = "land"
+budget = 60
+checks = ["tests", "lint", "review"]
+"""
+
+
+def _git(cwd: Path, *args: str) -> str:
+    done = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    return done.stdout.strip()
+
+
+def _commit(cwd: Path, relative: str, text: str, message: str) -> str:
+    target = cwd / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+    _git(cwd, "add", relative)
+    _git(cwd, "commit", "-qm", message)
+    return _git(cwd, "rev-parse", "HEAD")
+
+
+class _RecordingGitHub:
+    def __init__(self, head: str) -> None:
+        self.head = head
+        self.created: list[tuple[str, str, str, str, bool]] = []
+        self.checks_called = 0
+
+    def push_branch(self, remote: str, branch: str) -> None:
+        del remote, branch
+
+    def find_pull_request(self, head: str) -> tuple[int, str] | None:
+        del head
+        return None
+
+    def create_pull_request(
+        self, head: str, base: str, title: str, body: str, *, draft: bool = False
+    ) -> tuple[int, str]:
+        self.created.append((head, base, title, body, draft))
+        return 77, "https://github.com/o/r/pull/77"
+
+    def update_pull_request(self, number: int, title: str, body: str) -> None:
+        del number, title, body
+
+    def pull_request_is_draft(self, number: int) -> bool:
+        del number
+        return False
+
+    def set_pull_request_draft(self, number: int, *, draft: bool) -> None:
+        del number, draft
+
+    def head_sha(self, number: int) -> str:
+        del number
+        return self.head
+
+    def checks(self, number: int) -> tuple[GitHubCheck, ...]:
+        del number
+        self.checks_called += 1
+        return (GitHubCheck("CI", "completed", "success"),)
+
+
+def _seed_blueprint_phase(
+    tmp_path: Path,
+    *,
+    protected_paths: list[str] | None = None,
+    work_item_done: bool = True,
+    tests_pass: bool = True,
+    review_pass: bool = True,
+    policy: str = POLICY,
+    blueprint: bool = True,
+) -> tuple[Project, Path, Path, str]:
+    root = tmp_path / "repo"
+    root.mkdir()
+    project = make_project(root)
+    _git(root, "config", "user.email", "t@example.com")
+    _git(root, "config", "user.name", "t")
+    _commit(root, "orchestra.toml", policy, "policy")
+    _commit(root, ".claude/gate-protected-paths.txt", "config/gate.toml\n", "protected list")
+    _commit(root, "config/gate.toml", "v = 1\n", "gate file")
+    _commit(root, "src/app.py", "X = 1\n", "app")
+    _git(root, "branch", "-M", "main")
+
+    seed_effort(project, EFFORT, PHASE)
+    phase = project.resolve("score:phase", PHASE)
+    worktree = root / ".worktrees" / PHASE
+    project.update(
+        phase["id"],
+        body=(
+            "## Problem\n\nShip the gate.\n\n## Approach\n\nKeep 4 terms.\n\n"
+            "## Exit criteria\n\n- Gate passes\n\n"
+            f"## Landing\n\n- Repo: `{root}`\n- Worktree: `{worktree}`\n"
+            f"- Branch: `phase/{PHASE}`\n- Base: `main`\n"
+        ),
+    )
+    if blueprint:
+        contract = "R1: Gate enforces 4 terms.\n"
+        create(
+            project,
+            "score:blueprint",
+            f"{PHASE}-blueprint",
+            {
+                "phase": PHASE,
+                "effort": EFFORT,
+                "domain": "general",
+                "requirements": ["R1"],
+                "artifacts": [],
+                "standing_constraints": [],
+                "protected_paths": protected_paths or [],
+                "contract_sha256": compute_contract_sha256(contract),
+            },
+            f"## Contract\n\n{contract}\n## Implementation Plan\n\nImplement 4-term gate.\n",
+        )
+    item = create(
+        project,
+        "score:work-item",
+        f"{PHASE}-task",
+        {
+            "title": "Implement gate",
+            "phase": PHASE,
+            "kind": "deliver",
+            "assignee": "agent",
+            "effort": EFFORT,
+            "requirements": ["R1"],
+        },
+        "## Description\n\nd",
+    )
+    if work_item_done:
+        item = project.update(item["id"], transition="in_progress")
+        project.update(item["id"], transition="done")
+
+    _git(root, "branch", f"phase/{PHASE}", "main")
+    (root / ".worktrees").mkdir(exist_ok=True)
+    _git(root, "worktree", "add", "-q", str(worktree), f"phase/{PHASE}")
+    head = _commit(worktree, "src/app.py", "X = 2\n", "phase change")
+
+    if tests_pass:
+        create(
+            project,
+            "tuner:check-run",
+            f"{PHASE}-tests",
+            {
+                "criterion_id": f"{PHASE}-tests",
+                "check": "tests",
+                "revision": head,
+                "result": "pass",
+                "effort": EFFORT,
+                "method": "check",
+                "signed_by": "",
+                "runner": "orchestra",
+            },
+        )
+    if review_pass:
+        create(
+            project,
+            "tuner:check-run",
+            f"{PHASE}-review",
+            {
+                "criterion_id": f"{PHASE}-review",
+                "check": "review",
+                "revision": head,
+                "result": "pass",
+                "effort": EFFORT,
+                "method": "review",
+                "signed_by": "",
+                "evidence_kind": "review",
+            },
+        )
+    return project, root, worktree, head
+
+
+def _record_head_passes(project: Project, revision: str) -> None:
+    for check_id, method, extra in (
+        ("tests", "check", {"runner": "orchestra"}),
+        ("review", "review", {"evidence_kind": "review"}),
+    ):
+        payload: JsonObject = {
+            "criterion_id": f"{PHASE}-{check_id}",
+            "check": check_id,
+            "revision": revision,
+            "result": "pass",
+            "effort": EFFORT,
+            "method": method,
+            "signed_by": "",
+        }
+        payload.update(extra)
+        create(project, "tuner:check-run", f"{PHASE}-{check_id}", payload)
+
+
+def _declare_phase_paths(project: Project, *paths: str) -> None:
+    phase = project.resolve("score:phase", PHASE)
+    body = str(phase.get("body", ""))
+    if "## Requirements" not in body:
+        body = f"## Requirements\n\nR1: Gate enforces 4 terms.\n\n{body}"
+    listing = "\n".join(paths)
+    project.update(
+        phase["id"],
+        payload={"weight": "light"},
+        body=f"{body.rstrip()}\n\n## Protected paths\n\n{listing}\n",
+    )
+
+
+def _approve_design(project: Project) -> None:
+    reviews: list[Record] = []
+    steps: tuple[Step, ...] = ("spec", "design")
+    for step in steps:
+        reviews.append(
+            workflow_review.record_step_review(
+                project,
+                phase=PHASE,
+                step=step,
+                artifact=project.resolve("score:phase", PHASE),
+                authority="user-approval",
+                basis="Approved in the test fixture.",
+                source_reviews=list(reviews),
+            )
+        )
+
+
+def test_four_term_gate_holds_without_acceptance_verify_task_or_continuity_question(
+    tmp_path: Path,
+) -> None:
+    project, _root, worktree, _head = _seed_blueprint_phase(tmp_path)
+    # Blocking continuity question no longer blocks the 4-term gate.
+    create(
+        project,
+        "score:continuity-question",
+        "legacy-q",
+        {"owner": "human", "blocking": True, "scope": EFFORT, "phase": PHASE},
+    )
+
+    terms = gate.gate_terms(project, PHASE, head_worktree=worktree)
+    assert [t.name for t in terms] == [
+        "work-items-done",
+        "check-at-head:tests",
+        "reviewer-pass-at-head",
+        "protected-paths-match-blueprint",
+    ]
+    assert gate.missing_terms(terms) == []
+
+
+def test_four_term_gate_checks_protected_paths_against_blueprint_declarations(
+    tmp_path: Path,
+) -> None:
+    project, _root, worktree, _head = _seed_blueprint_phase(tmp_path, protected_paths=[])
+    head = _commit(worktree, "config/gate.toml", "v = 2\n", "edit protected file")
+    _record_head_passes(project, head)
+
+    missing = gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree))
+    assert [m.name for m in missing] == ["protected-paths-match-blueprint"]
+    assert "config/gate.toml" in missing[0].detail
+
+    # Declaring config/gate.toml in score:blueprint.protected_paths satisfies both gate and review-brief.
+    bp = project.resolve("score:blueprint", f"{PHASE}-blueprint")
+    project.update(bp["id"], payload={"protected_paths": ["config/gate.toml"]})
+    assert gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree)) == []
+
+    brief = build_review_brief(
+        project,
+        worktree,
+        base="main",
+        phase_head="HEAD",
+        phase=PHASE,
+        architecture_context=lambda _r, _p: ("", frozenset()),
+    )
+    assert "config/gate.toml" in brief
+    assert "declared" in brief.lower()
+
+
+def test_protected_paths_term_rejects_broad_patterns_and_always_human_paths(
+    tmp_path: Path,
+) -> None:
+    project, _root, worktree, _head = _seed_blueprint_phase(tmp_path, protected_paths=["config/*"])
+    head = _commit(worktree, "config/gate.toml", "v = 2\n", "edit protected config")
+    head = _commit(
+        worktree,
+        ".claude/gate-protected-paths.txt",
+        "config/gate.toml\nsrc/app.py\n",
+        "edit guard list",
+    )
+    _record_head_passes(project, head)
+
+    missing = gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree))
+    assert [term.name for term in missing] == ["protected-paths-match-blueprint"]
+    assert "config/gate.toml" in missing[0].detail
+    assert ".claude/gate-protected-paths.txt" in missing[0].detail
+
+    blueprint = project.resolve("score:blueprint", f"{PHASE}-blueprint")
+    project.update(blueprint["id"], payload={"protected_paths": ["*"]})
+    starred = gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree))
+    assert [term.name for term in starred] == ["protected-paths-match-blueprint"]
+    assert "config/gate.toml" in starred[0].detail
+    assert ".claude/gate-protected-paths.txt" in starred[0].detail
+
+    project.update(
+        blueprint["id"],
+        payload={"protected_paths": ["config/gate.toml", ".claude/gate-protected-paths.txt"]},
+    )
+    guarded = gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree))
+    assert [term.name for term in guarded] == ["protected-paths-match-blueprint"]
+    assert guarded[0].detail == "undeclared protected paths: .claude/gate-protected-paths.txt"
+
+
+def test_protected_paths_term_falls_back_to_approved_phase_body_without_blueprint(
+    tmp_path: Path,
+) -> None:
+    project, _root, worktree, _head = _seed_blueprint_phase(tmp_path, blueprint=False)
+    _declare_phase_paths(project, "config/gate.toml")
+    head = _commit(worktree, "config/gate.toml", "v = 2\n", "edit protected file")
+    _record_head_passes(project, head)
+
+    missing = gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree))
+    assert [term.name for term in missing] == ["protected-paths-match-blueprint"]
+    assert "config/gate.toml" in missing[0].detail
+
+    _approve_design(project)
+    assert gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree)) == []
+
+
+def test_reviewer_pass_holds_after_clean_merge_of_base(tmp_path: Path) -> None:
+    project, root, worktree, reviewed = _seed_blueprint_phase(tmp_path)
+    _commit(root, "docs/note.md", "from main\n", "advance main")
+    _git(worktree, "merge", "--no-edit", "main")
+    assert _git(worktree, "rev-parse", "HEAD") != reviewed
+
+    terms = gate.gate_terms(project, PHASE, head_worktree=worktree)
+    reviewer = next(term for term in terms if term.name == "reviewer-pass-at-head")
+    assert reviewer.holds, reviewer.detail
+    assert gate.missing_terms(terms) == []
+
+
+def test_gate_without_phase_verify_level_fails_closed_within_four_terms(tmp_path: Path) -> None:
+    project, _root, worktree, _head = _seed_blueprint_phase(tmp_path, policy=POLICY_NO_PHASE_VERIFY)
+    terms = gate.gate_terms(project, PHASE, head_worktree=worktree)
+    assert [term.name for term in terms] == [
+        "work-items-done",
+        "check-at-head:catalog",
+        "reviewer-pass-at-head",
+        "protected-paths-match-blueprint",
+    ]
+    assert [term.name for term in gate.missing_terms(terms)] == ["check-at-head:catalog"]
+    assert "check-catalog" not in {term.name for term in terms}
+
+
+def test_land_draft_publishes_when_gate_fails_with_blockers_deviations_and_stabilize_log(
+    tmp_path: Path,
+) -> None:
+    project, root, worktree, head = _seed_blueprint_phase(
+        tmp_path, work_item_done=False, tests_pass=False, review_pass=False
+    )
+    pass_payload: JsonObject = {
+        "phase": PHASE,
+        "effort": EFFORT,
+        "round": 1,
+        "base_revision": head,
+        "result_revision": head,
+        "failure_fingerprints": ["pytest::test_gate"],
+        "addressed": [],
+        "lanes": ["lane-1"],
+        "commits": [],
+        "outcome": "contract-contradiction",
+    }
+    create(
+        project,
+        "conductor:repair-pass",
+        f"{PHASE}-r1",
+        pass_payload,
+        "## Summary\n\nRequirement R1 conflicts with existing API\n",
+    )
+
+    client = _RecordingGitHub(head)
+    result = land.land_phase(
+        Workspace(root),
+        PHASE,
+        worktree,
+        client,
+        base="main",
+        remote="origin",
+        poll_interval_s=1,
+        timeout_s=10,
+        draft=True,
+        blocker_summary="Circuit breaker tripped after round 1.",
+        contract_deviations=("Kept legacy API signature intact.",),
+    )
+
+    assert result.draft is True
+    assert result.result == "blocked"
+    assert result.exit_code == 0
+    assert client.checks_called == 0
+    assert len(client.created) == 1
+    _head_branch, _base, _title, body, is_draft = client.created[0]
+    assert is_draft is True
+    assert "## Contract Deviations" in body
+    assert "Kept legacy API signature intact." in body
+    assert "Round 1 contract contradiction" in body
+    assert "## Blockers & Options" in body
+    assert "Circuit breaker tripped after round 1." in body
+    assert "missing work-items-done" in body
+    assert "## Stabilize Log" in body
+    assert "Round 1 (contract-contradiction)" in body
+
+    landings = project.list("conductor:landing")
+    assert len(landings) == 1
+    assert landings[0]["payload"]["result"] == "blocked"
+
+
+def test_land_ready_pr_includes_stabilize_log_and_contract_deviations(tmp_path: Path) -> None:
+    project, root, worktree, head = _seed_blueprint_phase(tmp_path)
+    create(
+        project,
+        "conductor:proof-packet",
+        PHASE,
+        {"phase": PHASE, "effort": EFFORT, "revision": head, "base": "main", "kind": "claims"},
+        "## Look\n\nAll green.\n\n## Machine\n\n- tests: pass\n\n## Attention\n\nNone.\n\n## Diff\n\n1 file.\n",
+    )
+    create(
+        project,
+        "conductor:repair-pass",
+        f"{PHASE}-r1",
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "round": 1,
+            "base_revision": head,
+            "result_revision": head,
+            "failure_fingerprints": ["lint::sim108"],
+            "addressed": ["lint::sim108"],
+            "lanes": ["lane-1"],
+            "commits": [head],
+            "outcome": "repaired",
+        },
+        "## Summary\n\nFixed lint error\n",
+    )
+    client = _RecordingGitHub(head)
+    result = land.land_phase(
+        Workspace(root),
+        PHASE,
+        worktree,
+        client,
+        base="main",
+        remote="origin",
+        poll_interval_s=1,
+        timeout_s=10,
+        contract_deviations=("Deferred optional cache warming.",),
+    )
+    assert result.succeeded
+    assert result.draft is False
+    assert result.exit_code == 0
+    assert client.checks_called == 1
+    _branch, _base, _title, body, is_draft = client.created[0]
+    assert is_draft is False
+    assert "## Contract Deviations" in body
+    assert "Deferred optional cache warming." in body
+    assert "## Proof packet" in body
+    assert "## Stabilize Log" in body
+    assert "Round 1 (repaired)" in body
+
+
+def test_blocker_summary_without_draft_exits(tmp_path: Path) -> None:
+    result = invoke(
+        "orchestra",
+        ["land", "--phase", PHASE, "--blocker-summary", "oops"],
+        tmp_path,
+    )
+    assert result.code != 0
+    assert "--draft" in result.err
+
+
+def test_blocker_file_without_draft_exits(tmp_path: Path) -> None:
+    blocker = tmp_path / "blockers.md"
+    blocker.write_text("stuck\n", encoding="utf-8")
+    result = invoke(
+        "orchestra",
+        ["land", "--phase", PHASE, "--blocker-file", str(blocker)],
+        tmp_path,
+    )
+    assert result.code != 0
+    assert "--draft" in result.err
+
+
+def test_land_phase_rejects_blocker_summary_without_draft(tmp_path: Path) -> None:
+    _project, root, worktree, head = _seed_blueprint_phase(tmp_path)
+    with pytest.raises(ValueError, match="blocker_summary requires draft=True"):
+        land.land_phase(
+            Workspace(root),
+            PHASE,
+            worktree,
+            _RecordingGitHub(head),
+            base="main",
+            remote="origin",
+            poll_interval_s=1,
+            timeout_s=10,
+            draft=False,
+            blocker_summary="oops",
+        )
+
+
+def test_draft_without_blockers_or_proof_packet_is_refused(tmp_path: Path) -> None:
+    assert land.render_draft_blockers((), (), blocker_summary="") == ""
+    _project, root, worktree, head = _seed_blueprint_phase(tmp_path)
+    client = _RecordingGitHub(head)
+    with pytest.raises(
+        GitHubPRError, match="a draft pull request requires blocker details or a proof packet"
+    ):
+        land.land_phase(
+            Workspace(root),
+            PHASE,
+            worktree,
+            client,
+            base="main",
+            remote="origin",
+            poll_interval_s=1,
+            timeout_s=10,
+            draft=True,
+        )
+    assert client.created == []
+
+
+def test_retired_commands_triggers_and_modules_are_removed(tmp_path: Path) -> None:
+    for retired in ("check", "close-batch"):
+        res = invoke("orchestra", [retired, "--help"], tmp_path)
+        assert res.code != 0
+
+    for trigger in ("spec-approve", "design-approve", "plan-approve"):
+        assert trigger not in TRIGGERS
+        assert trigger not in FIRED_TRIGGERS
+        assert trigger not in GATING_TRIGGERS
+        (tmp_path / "orchestra.toml").write_text(
+            '[verify.unit]\nrunner = ["true", "{tests}", "{report}"]\n'
+            '[checks.c]\nkind = "static"\ncommand = "true"\n'
+            f'[levels.lv]\ntrigger = "{trigger}"\nbudget = 60\nchecks = ["c"]\n',
+            encoding="utf-8",
+        )
+        with pytest.raises(ProjectConfigError, match="unknown trigger"):
+            load_project_config(tmp_path)
+
+    for rel in (
+        "orchestra/conductor/cli/check.py",
+        "orchestra/conductor/tasks/close/close_batch.py",
+        "orchestra/conductor/verification/levels/approve_gate.py",
+        "orchestra/composer/architecture_change.py",
+        "orchestra/views/architecture_proposal.py",
+    ):
+        assert not (REPO_ROOT / rel).exists(), rel

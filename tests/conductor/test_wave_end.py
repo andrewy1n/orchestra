@@ -11,7 +11,6 @@ from canon_support import REPO, create, make_project
 
 from orchestra.canon import record as canon_record
 from orchestra.canon.project import Project, open_store
-from orchestra.conductor.landing import gate
 from orchestra.conductor.tasks import land_task, wave
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.evidence.acceptance_amendment import amend_acceptance
@@ -187,28 +186,17 @@ def test_wave_end_and_gate_require_fresh_evidence_after_command_amendment(
     task = project.resolve("score:work-item", "a")
     project.update(task["id"], transition="done")
 
-    def acceptance_terms() -> list[gate.Term]:
-        return [
-            term
-            for term in gate.gate_terms(open_store(repo), PHASE)
-            if term.name.startswith("acceptance-")
-        ]
-
     assert wave.end(project, repo, PHASE).skipped == (("a", "checks did not pass"),)
-    assert [term.holds for term in acceptance_terms()] == [False, False]
-    assert all("current acceptance revision" in term.detail for term in acceptance_terms())
 
     flag.unlink()
     monkeypatch.setattr(canon_record, "now", lambda: "2026-01-01T00:00:00+00:00")
     assert check() == 1
     assert wave.end(project, repo, PHASE).skipped == (("a", "checks did not pass"),)
-    assert [term.holds for term in acceptance_terms()] == [False, False]
 
     flag.touch()
     monkeypatch.setattr(canon_record, "now", lambda: "2026-01-01T00:00:01+00:00")
     assert check() == 0
     assert wave.end(project, repo, PHASE).merged == ("a",)
-    assert [term.holds for term in acceptance_terms()] == [True, True]
 
 
 def test_r13_stops_at_a_conflict_and_opens_a_blocking_question(tmp_path: Path) -> None:

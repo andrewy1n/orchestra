@@ -284,19 +284,25 @@ def _tasks(walk: Walk) -> None:
     verify_payload = {
         **task_payload, "title": "Verify walk", "depends_on": ["walk-code"],
     }  # fmt: skip
-    acceptance = {
+    code_acceptance = {
         "method": "check", "oracle_policy": "none", "phase": PHASE, "effort": EFFORT,
         "verify_command": "test -f walk_module.py", "requirement": "R1",
+    }  # fmt: skip
+    # This check runs after walk-code closes. Naming R1 here would leave R1
+    # unverified until then, so walk-code could not land.
+    closing_acceptance = {
+        "method": "check", "oracle_policy": "none", "phase": PHASE, "effort": EFFORT,
+        "verify_command": "test -f walk_module.py",
     }  # fmt: skip
     lines = [
         {"op": "create", "type": "score:work-item", "subject": "walk-code",
          "payload": task_payload, "body": TASK_BODY},
         {"op": "create", "type": "score:acceptance", "subject": "walk-code",
-         "payload": acceptance},
+         "payload": code_acceptance},
         {"op": "create", "type": "score:work-item", "subject": f"verify-{PHASE}",
          "payload": verify_payload, "body": VERIFY_TASK_BODY},
         {"op": "create", "type": "score:acceptance", "subject": f"verify-{PHASE}",
-         "payload": acceptance},
+         "payload": closing_acceptance},
     ]  # fmt: skip
     batch = walk.write_file("plan.ndjson", "\n".join(json.dumps(line) for line in lines) + "\n")
     walk.command("canon", "apply", batch)
@@ -323,39 +329,23 @@ def _execute(walk: Walk) -> None:
     walk.command("orchestra", "wave", "start", PHASE)
     walk.command("orchestra", "brief", "walk-code")
     (task_tree / "walk_module.py").write_text("ONE = 1\n", encoding="utf-8")
-    revision = walk.world.commit_in(task_tree, "feat(walk): add walk module")
+    walk.world.commit_in(task_tree, "feat(walk): add walk module")
+    evidence = {
+        "subject": "walk-code",
+        "kind": "deliver",
+        "result": "pass",
+        "verdict": "pass",
+        "evidence": "wrote walk_module.py",
+    }
     walk.command(
-        "canon", "create", "--type", "conductor:execution-report", "--subject", "walk-code",
-        "--payload", json.dumps(
-            {"work_item": "walk-code", "result": "pass", "verdict": "pass", "revision": revision}
-        ),
-        "--body", "subject: walk-code\nresult: pass\nevidence: wrote walk_module.py",
-    )  # fmt: skip
-    report = walk.record("conductor:execution-report", "walk-code")
-    acceptance = walk.record("score:acceptance", "walk-code")
-    checked = walk.command(
-        "orchestra", "check", "--acceptance", str(acceptance["id"]), "--cwd", str(task_tree),
-        "--execution-report", str(report["id"]),
-    )  # fmt: skip
-    check_run = json.loads(checked)["record"]
-    work_item = walk.record("score:work-item", "walk-code")
-    request = {
-        "subject": "walk-code", "effort": EFFORT, "work_item_id": work_item["id"],
-        "transition": "done", "execution_report_id": report["id"],
-        "acceptance_ids": [acceptance["id"]],
-        "criteria": [
-            {"criterion_id": acceptance["id"], "method": "check",
-             "check_run_id": check_run["id"], "result": "pass"}
-        ],
-        "finding": None,
-    }  # fmt: skip
-    batch = walk.world.root / "close-batch.ndjson"
-    walk.command(
-        "orchestra", "close-batch",
-        "--input", walk.write_file("close-request.json", json.dumps(request)),
-        "--out", str(batch), "--cwd", str(task_tree),
-    )  # fmt: skip
-    walk.command("canon", "apply", str(batch))
+        "orchestra",
+        "task",
+        "land",
+        "walk-code",
+        "--evidence",
+        walk.write_file("walk-evidence.json", json.dumps(evidence)),
+        "--json",
+    )
     walk.command("canon", "validate")
     walk.command("orchestra", "wave", "end", PHASE)
     walk.command("orchestra", "wave", "start", PHASE)

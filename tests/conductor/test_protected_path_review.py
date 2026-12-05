@@ -104,7 +104,6 @@ def _brief(project_root: Path, base: str, head: str) -> str:
         base=base,
         phase_head=head,
         phase="stripe",
-        architecture_review=lambda *_: "",
         architecture_context=lambda _records, _paths: ("", frozenset[str]()),
     )
 

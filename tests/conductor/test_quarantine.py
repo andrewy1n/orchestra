@@ -6,31 +6,16 @@ import select
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
-from canon_support import create, make_project
-from close_store_support import project_holding
+from canon_support import create, make_project, seed_effort
 from conductor_support import PHASE as GATE_PHASE
 from conductor_support import Cli, Phase, seed
 from quarantine_support import signed, temporary_key, trust
-from test_approve_gate import (
-    EFFORT,
-    STAGES,
-    Check,
-    _configure,
-    _ready,
-    _results,
-    _review,
-    _reviewed,
-    _seed,
-)
-from test_approve_gate import PHASE as APPROVE_PHASE
-from test_close_batch_levels import PHASE as CLOSE_PHASE
-from test_close_batch_levels import REQUEST, WORK_ITEM, _repo
 from test_gate_check_terms import _check_run, _terms
 from test_gate_check_terms import _config as _gate_catalog
 from test_land_levels import _configure as _configure_land
@@ -40,9 +25,6 @@ from test_levels_cli import _run, _wait_done
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject, Record
-from orchestra.conductor.tasks.close import close_batch
-from orchestra.conductor.tasks.close.task_close import CloseRefused
-from orchestra.score.workflow.workflow_reviews import WorkflowReviewError
 from orchestra.tools import Git
 from orchestra.tuner.catalog import select_checks
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE, active_quarantines
@@ -56,10 +38,18 @@ FUTURE = "2999-01-01"
 PAST = "2000-01-01"
 DAY = date(2030, 6, 15)
 TERMINAL_SECONDS = 60
+APPROVE_PHASE = "p1"
+EFFORT = "alpha"
 
 
 def _today() -> date:
     return datetime.now(timezone.utc).date()
+
+
+def _seed(root: Path) -> Project:
+    project = make_project(root)
+    seed_effort(project, EFFORT, APPROVE_PHASE)
+    return project
 
 
 @pytest.fixture(autouse=True)
@@ -447,40 +437,6 @@ def test_active_quarantine_reaches_the_detached_worker_and_collect(
     )
     assert code == 0, err
     assert doc["ok"] is True
-
-
-def _refusal_of(action: Callable[[], object]) -> str | None:
-    try:
-        action()
-    except (WorkflowReviewError, CloseRefused) as refused:
-        return str(refused)
-    return None
-
-
-def test_active_quarantine_lets_the_approve_review_pass(tmp_path: Path, key: Path) -> None:
-    stage = STAGES[0]
-    project = _ready(tmp_path, stage)
-    _configure(tmp_path, stage.trigger, Check("one", exit_code=1))
-    trust(tmp_path, key)
-    _stored(project, key, "one")
-
-    assert _refusal_of(lambda: _review(project, stage.step)) is None
-
-    assert _reviewed(project, stage.step)
-    assert _results(project) == {"one": "fail"}
-
-
-def test_active_quarantine_lets_task_close_proceed(tmp_path: Path, key: Path) -> None:
-    root = _repo(tmp_path, {"bad-check": ("exit 3", "block")})
-    trust(root, key)
-    project = project_holding([CLOSE_PHASE, WORK_ITEM])
-    _stored(project, key, "bad-check")
-    ops: list[JsonObject] = []
-
-    refusal = _refusal_of(lambda: ops.extend(close_batch.build_batch(REQUEST, project, cwd=root)))
-
-    assert refusal is None
-    assert ops[-1]["type"] == "score:work-item"
 
 
 def test_active_quarantine_lets_land_checks_proceed(

@@ -15,7 +15,6 @@ from types import ModuleType
 import pytest
 
 import orchestra.cli as root_cli
-from orchestra.conductor.cli import ArchitectureChanges
 from orchestra.tools import command_kit
 
 if sys.version_info >= (3, 11):
@@ -35,7 +34,7 @@ class Group:
 CONDUCTOR_SUITE_GATE = Group(
     "conductor_suite_gate",
     "orchestra.conductor.cli",
-    ("gate", "analyze", "review-brief", "repair-brief"),
+    ("gate", "analyze", "review-brief", "repair-brief", "repair"),
     (
         "_cmd_gate",
         "_cmd_analyze",
@@ -59,7 +58,7 @@ CONDUCTOR_WAVE_TASK = Group(
 CONDUCTOR_LAND_CLOSE = Group(
     "conductor_land_close",
     "orchestra.conductor.cli",
-    ("land", "close", "close-batch"),
+    ("land", "close"),
     ("_cmd_land", "_cmd_close"),
 )
 
@@ -112,13 +111,6 @@ TUNER_CANON_STAGE_TUNER = Group(
     ("_cmd_plugins",),
 )
 
-TUNER_CANON_STAGE_CONDUCTOR = Group(
-    "tuner_canon_stage_conductor",
-    "orchestra.conductor.cli",
-    ("check",),
-    ("_cmd_check",),
-)
-
 TUNER_CANON_STAGE_CANON = Group(
     "tuner_canon_stage_canon",
     "orchestra.canon.cli",
@@ -141,7 +133,6 @@ TUNER_CANON_STAGE_STAGE = Group(
 
 TUNER_CANON_STAGE = [
     TUNER_CANON_STAGE_TUNER,
-    TUNER_CANON_STAGE_CONDUCTOR,
     TUNER_CANON_STAGE_CANON,
     TUNER_CANON_STAGE_STAGE,
 ]
@@ -171,12 +162,7 @@ def _injected(module_name: str) -> dict[str, object]:
         return {
             "render_brief": lambda _subject, _records, root=None: "",
             "project_context": lambda *_: "",
-            "architecture": ArchitectureChanges(
-                review=lambda *_: "",
-                proposed_constraint=lambda *_: None,
-                reconcile=lambda *_: False,
-                context=lambda _records, _paths: ("", frozenset[str]()),
-            ),
+            "architecture_context": lambda _records, _paths: ("", frozenset[str]()),
         }
     return {}
 
@@ -232,7 +218,7 @@ def test_light_components_metrics_cli_module_is_gone_from_the_root_package() -> 
     assert importlib.util.find_spec("orchestra.metrics_cli") is None
 
 
-EXCLUSIVE = [g for g in TUNER_CANON_STAGE if g is not TUNER_CANON_STAGE_CONDUCTOR]
+EXCLUSIVE = list(TUNER_CANON_STAGE)
 
 
 @pytest.mark.parametrize("group", EXCLUSIVE, ids=[group.name for group in EXCLUSIVE])
@@ -259,11 +245,6 @@ def test_tuner_canon_stage_root_cli_defines_no_cmd_handlers() -> None:
         and node.name.startswith("_cmd_")
     ]
     assert handlers == []
-
-
-def test_tuner_canon_stage_conductor_cli_owns_check() -> None:
-    module = importlib.import_module("orchestra.conductor.cli")
-    assert "check" in _declared_verbs(module)
 
 
 def test_views_cli_owns_its_commands_and_runs_them() -> None:

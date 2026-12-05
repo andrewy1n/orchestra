@@ -41,8 +41,8 @@ DOCUMENTED_FLAGS = (
     "--home",
 )
 DOCUMENTED_COMMANDS = (
-    "check",
-    "close-batch",
+    "gate",
+    "repair",
     "install",
     "sessions",
     "review-brief",

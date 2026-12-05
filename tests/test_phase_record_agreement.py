@@ -116,12 +116,20 @@ class FakeGh:
     def find_pull_request(self, head: str) -> tuple[int, str] | None:
         return None
 
-    def create_pull_request(self, head: str, base: str, title: str, body: str) -> tuple[int, str]:
+    def create_pull_request(
+        self, head: str, base: str, title: str, body: str, *, draft: bool = False
+    ) -> tuple[int, str]:
         self.created.append((title, body))
         return 7, "https://example.test/pull/7"
 
     def update_pull_request(self, number: int, title: str, body: str) -> None:
         raise AssertionError("no pull request exists to update")
+
+    def pull_request_is_draft(self, number: int) -> bool:
+        return False
+
+    def set_pull_request_draft(self, number: int, *, draft: bool) -> None:
+        raise AssertionError("no pull request exists to change draft state")
 
     def head_sha(self, number: int) -> str:
         return self.head
@@ -420,7 +428,6 @@ def _through_close(rig: Rig) -> None:
         rig.root,
         PHASE,
         MergedStates(rig.head),
-        reconcile_architecture=lambda *_: False,
     )
     rig.picks.add("landing", LANDING_NUMBERS[result.number])
 

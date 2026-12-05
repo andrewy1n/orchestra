@@ -26,10 +26,7 @@ from orchestra.conductor.verification.review.repair_brief import (
     ArchitectureContext,
     build_repair_brief,
 )
-from orchestra.conductor.verification.review.review_brief import (
-    ArchitectureReview,
-    build_review_brief,
-)
+from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.score.lookups import current_phase
 from orchestra.score.planning.artifacts import ArtifactError
 from orchestra.score.workflow.workflow_reviews import protected_paths_approval
@@ -229,7 +226,6 @@ def _write_brief(brief: str, out: str) -> int:
 
 def _review_brief(
     args: argparse.Namespace,
-    architecture_review: ArchitectureReview,
     architecture_context: ArchitectureContext,
 ) -> int:
     work = work_dir(args)
@@ -241,7 +237,6 @@ def _review_brief(
             base=args.base,
             phase_head=args.phase_head,
             phase=args.phase,
-            architecture_review=architecture_review,
             architecture_context=architecture_context,
         )
     except (ArtifactError, RecordShapeError, OSError, RuntimeError, StoreError, ValueError) as exc:
@@ -345,10 +340,7 @@ def _repair_brief(args: argparse.Namespace, architecture_context: ArchitectureCo
     return _write_brief(brief, args.out)
 
 
-def commands(
-    architecture_review: ArchitectureReview,
-    architecture_context: ArchitectureContext,
-) -> list[Command]:
+def commands(architecture_context: ArchitectureContext) -> list[Command]:
     return [
         Command(
             "declared-paths",
@@ -363,7 +355,6 @@ def commands(
             configure=_configure_review_brief,
             handle=partial(
                 _review_brief,
-                architecture_review=architecture_review,
                 architecture_context=architecture_context,
             ),
         ),

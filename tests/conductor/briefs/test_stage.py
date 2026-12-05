@@ -3,8 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from conductor_support import EFFORT, HEAD, PHASE, Cli, Phase, ready_for_verify
+from conductor_support import EFFORT, HEAD, PHASE, Cli, Phase, green_worktree, ready_for_verify
 from conductor_support import seed as seed_phase
+from conftest import git
 
 from orchestra.canon.project import open_store
 from orchestra.conductor.phases.workflow.workflow import WorkflowRunError, step_stage
@@ -15,7 +16,13 @@ ADAPTER_TABLE = '\n[land]\nadapter = "{adapter}"\n'
 def seed(store: Path, cli: Cli, *, review: bool = True, runner_check: bool = True) -> Phase:
     phase = seed_phase(store, cli, review=review, runner_check=runner_check)
     ready_for_verify(phase)
+    if review and runner_check:
+        green_worktree(phase)
     return phase
+
+
+def _worktree_head(phase: Phase) -> str:
+    return git(phase.repo / ".worktrees" / PHASE, "rev-parse", "HEAD").stdout.strip()
 
 
 def _stage(phase: Phase, step: str, phase_slug: str = PHASE) -> str | None:
@@ -28,16 +35,22 @@ def _use_adapter(phase: Phase, adapter: str) -> None:
     path.write_text(path.read_text() + ADAPTER_TABLE.format(adapter=adapter))
 
 
-def _proof(phase: Phase, revision: str = HEAD) -> None:
+def _proof(phase: Phase, revision: str | None = None) -> None:
     phase.create(
         "conductor:proof-packet",
         PHASE,
-        {"phase": PHASE, "effort": EFFORT, "revision": revision, "base": "main", "kind": "claims"},
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "revision": _worktree_head(phase) if revision is None else revision,
+            "base": "main",
+            "kind": "claims",
+        },
         "## Look\nl\n\n## Machine\nm\n\n## Attention\nnone\n\n## Diff\nno tree change\n",
     )
 
 
-def _landing(phase: Phase, result: str, head: str = HEAD) -> None:
+def _landing(phase: Phase, result: str, head: str | None = None) -> None:
     phase.create(
         "conductor:landing",
         PHASE,
@@ -46,7 +59,7 @@ def _landing(phase: Phase, result: str, head: str = HEAD) -> None:
             "effort": EFFORT,
             "number": 7,
             "url": "https://github.com/o/r/pull/7",
-            "head_sha": head,
+            "head_sha": _worktree_head(phase) if head is None else head,
             "result": result,
         },
     )
