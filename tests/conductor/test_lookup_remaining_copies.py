@@ -93,7 +93,7 @@ def test_dashboard_task_owns_acceptance_of_superseded_nested_sibling() -> None:
         "ck",
         "tuner:check-run",
         "foo-bar-x",
-        {"criterion_id": "acc"},
+        {"criterion_id": "acc", "effort": "alpha"},
         recorded_at=LATER,
     )
     rows = task_rows([foo, bar], [assignment], checks=[check])

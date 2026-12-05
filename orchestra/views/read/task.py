@@ -500,7 +500,11 @@ def load_task_detail(target: Project, work_item_id: str) -> TaskDetail:
     plan = task_plan(item)
     effort = facts.scope.effort or ""
     records = store.list_records(target, subject=slug)
-    efforts = store.list_records(target, WORK_ITEM_TYPE, payload={"effort": effort})
+    efforts = [
+        record
+        for record in store.list_records(target, WORK_ITEM_TYPE)
+        if record_effort(record) == effort
+    ]
     effort_assignments = list_records(target, ASSIGNMENT)
     rows = {
         row.id: row

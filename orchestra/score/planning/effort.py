@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from orchestra.canon import record_payload
+from orchestra.canon.check_run import CHECK_RUN_TYPE, check_run_effort
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.fields import optional_text, required_text
 from orchestra.canon.types import Record
@@ -65,6 +66,8 @@ def record_effort(record: Record) -> str | None:
         return read_work_item(record).effort
     if record["record_type"] == ACCEPTANCE_TYPE:
         return read_acceptance(record).effort
+    if record["record_type"] == CHECK_RUN_TYPE:
+        return check_run_effort(record)
     effort = record_payload(record).get("effort")
     return effort if isinstance(effort, str) else None
 

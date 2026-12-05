@@ -6,6 +6,7 @@ from typing import Literal
 from orchestra.canon import record_payload
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, acceptance_latest
+from orchestra.score.facts.work_item_facts import record_phase
 from orchestra.score.lookups import (
     LIVE_WORK_ITEM_STATES,
     active_acceptances,
@@ -98,8 +99,10 @@ class RequirementIndex:
         for record in records:
             self.by_id[record["id"]] = record
             record_type = record["record_type"]
-            phase = _text(record, "phase")
-            if record_type in (_SPECIFICATION, _WORK_ITEM) and phase is not None:
+            if record_type not in (_SPECIFICATION, _WORK_ITEM, _ASSESSMENT):
+                continue
+            phase = record_phase(record) or None
+            if record_type != _ASSESSMENT and phase is not None:
                 self.sources.setdefault(phase, []).append(record)
             if record["lifecycle_state"] != "active" or phase is None:
                 continue

@@ -4,11 +4,16 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from orchestra.canon import record_payload
-from orchestra.canon.types import JsonValue, Record
+from orchestra.canon.check_run import CHECK_RUN_TYPE, check_run_effort
+from orchestra.canon.types import JsonValue, Record, get_string
 from orchestra.score.lookups import LIVE_WORK_ITEM_STATES, owning_work_item
-from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, read_acceptance
+from orchestra.score.planning.acceptance import (
+    ACCEPTANCE_TYPE,
+    acceptance_phase,
+    read_acceptance,
+)
 from orchestra.score.planning.executor import ExecutorTask
-from orchestra.score.planning.work_item import WORK_ITEM_TYPE, read_work_item
+from orchestra.score.planning.work_item import WORK_ITEM_TYPE, read_work_item, work_item_phase
 
 
 @dataclass(frozen=True)
@@ -33,13 +38,22 @@ def record_scope(record: Record) -> RecordScope:
     if record["record_type"] == ACCEPTANCE_TYPE:
         acceptance = read_acceptance(record)
         return RecordScope(effort=acceptance.effort, phase=acceptance.phase)
-    payload = record_payload(record)
-    effort = payload.get("effort")
-    phase = payload.get("phase")
+    if record["record_type"] == CHECK_RUN_TYPE:
+        return RecordScope(effort=check_run_effort(record), phase=None)
     return RecordScope(
-        effort=effort if isinstance(effort, str) else None,
-        phase=phase if isinstance(phase, str) else None,
+        effort=get_string(record_payload(record), "effort"), phase=record_phase(record)
     )
+
+
+def record_phase(record: Record) -> str | None:
+    """The phase of any record, without a read of the other fields of an owned record type."""
+    if record["record_type"] == WORK_ITEM_TYPE:
+        return work_item_phase(record)
+    if record["record_type"] == ACCEPTANCE_TYPE:
+        return acceptance_phase(record)
+    if record["record_type"] == CHECK_RUN_TYPE:
+        return None
+    return get_string(record_payload(record), "phase")
 
 
 def work_item_facts(record: Record) -> WorkItemFacts:

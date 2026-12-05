@@ -15,6 +15,8 @@ from typing import TypeAlias, TypedDict
 
 from orchestra.canon.types import JsonValue, Record
 from orchestra.conductor.verification.evidence.revision import revision_matches as revision_matches
+from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, acceptance_phase
+from orchestra.score.planning.work_item import WORK_ITEM_TYPE, work_item_phase
 from orchestra.tools import Git
 
 ReviewerRecord: TypeAlias = Record | Mapping[str, JsonValue]
@@ -168,6 +170,10 @@ def _record_text(record: ReviewerRecord) -> str:
 
 
 def _record_matches_phase(record: ReviewerRecord, phase: str) -> bool:
+    if record.get("record_type") == WORK_ITEM_TYPE:
+        return work_item_phase(record) == phase
+    if record.get("record_type") == ACCEPTANCE_TYPE:
+        return acceptance_phase(record) == phase
     payload = record.get("payload")
     return isinstance(payload, Mapping) and payload.get("phase") == phase
 

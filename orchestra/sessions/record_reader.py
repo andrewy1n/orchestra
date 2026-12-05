@@ -5,17 +5,14 @@ from __future__ import annotations
 from collections.abc import Iterable
 from datetime import datetime, timezone
 
+from orchestra.canon.check_run import readable_records
 from orchestra.canon.errors import RecordShapeError, StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.tasks.assignment import task_assignment
 from orchestra.score.lookups import readable_acceptances
-from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, read_acceptance
-from orchestra.score.planning.work_item import (
-    WORK_ITEM_TYPE,
-    read_work_item,
-    readable_work_items,
-)
+from orchestra.score.planning.effort import record_effort
+from orchestra.score.planning.work_item import WORK_ITEM_TYPE, readable_work_items
 from orchestra.sessions.session_types import RecordMetadata
 
 DEFAULT_TYPES = (
@@ -48,18 +45,11 @@ def _utc(ts: str) -> datetime:
 
 
 def _metadata(raw: Record, store: str, siblings: list[Record]) -> RecordMetadata:
-    payload = raw.get("payload", {})
-    if raw["record_type"] == WORK_ITEM_TYPE:
-        effort = read_work_item(raw).effort
-    elif raw["record_type"] == ACCEPTANCE_TYPE:
-        effort = read_acceptance(raw).effort
-    else:
-        effort = payload.get("effort")
     row: RecordMetadata = {
         "id": raw["id"],
         "record_type": raw["record_type"],
         "subject": raw.get("subject"),
-        "effort": effort if isinstance(effort, str) else None,
+        "effort": record_effort(raw),
         "recorded_at": _utc(raw["recorded_at"]),
         "lifecycle_state": raw.get("lifecycle_state"),
         "store": store,
@@ -75,7 +65,7 @@ def _metadata(raw: Record, store: str, siblings: list[Record]) -> RecordMetadata
 
 def _metadata_rows(raws: list[Record], store: str) -> list[RecordMetadata]:
     try:
-        readable = readable_acceptances(readable_work_items(raws))
+        readable = readable_acceptances(readable_work_items(readable_records(raws)))
         return [_metadata(raw, store, readable) for raw in readable]
     except RecordShapeError as exc:
         raise RecordReadError(f"cannot read records: {exc}") from exc

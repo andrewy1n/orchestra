@@ -12,6 +12,7 @@ from orchestra.canon.workspace import Access, Workspace
 from orchestra.conductor.landing.landing import LANDING, PROOF_PACKET, latest_landing, proof_packet
 from orchestra.metrics.instants import parse_instant
 from orchestra.metrics.ops import belongs_to, count_operations, tasks_of
+from orchestra.score.facts.work_item_facts import record_phase
 from orchestra.score.lookups import latest_record, readable_acceptances
 from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, read_acceptance
 from orchestra.score.planning.phase import Phase, current_phase_model
@@ -64,7 +65,7 @@ def _landing(records: list[Record], phase: Phase, members: set[str]) -> tuple[st
 def _human_decisions(records: list[Record], phase: str) -> int:
     total = 0
     for r in records:
-        if _text(r, "phase") != phase:
+        if record_phase(r) != phase:
             continue
         kind = r["record_type"]
         if kind == QUESTION:

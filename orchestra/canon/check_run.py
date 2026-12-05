@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -14,7 +14,7 @@ from orchestra.canon.fields import (
     optional_text_list,
     required_text,
 )
-from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.types import JsonObject, JsonValue, Record
 
 CHECK_RUN_TYPE = "tuner:check-run"
 
@@ -134,6 +134,53 @@ def read_check_run(record: Record, write_order: int | None = None) -> CheckRun:
         write_order=write_order,
         record=record,
     )
+
+
+def check_run_effort(record: Record) -> str:
+    return required_text(record, record_payload(record), "effort")
+
+
+def check_run_outcome(record: Record) -> tuple[CheckResult, tuple[str, ...]]:
+    payload = record_payload(record)
+    return _result(record, payload), optional_text_list(record, payload, "failing_node_ids")
+
+
+def check_run_signature(payload: Mapping[str, object]) -> object:
+    return payload.get("signature")
+
+
+def check_run_record(document: Mapping[str, JsonValue] | Record) -> Record:
+    """A check-run given as JSON, keeping only the envelope keys that the readers use."""
+    payload = document.get("payload")
+    record_id = str(document.get("id") or "<no id>")
+    for key in ("id", "recorded_at"):
+        if not isinstance(document.get(key), str):
+            raise RecordShapeError(record_id, key, "must be a string")
+    return Record(
+        id=record_id,
+        record_type=CHECK_RUN_TYPE,
+        subject="",
+        payload=payload if isinstance(payload, dict) else {},
+        lifecycle_state="",
+        relationships={},
+        revision="",
+        recorded_at=str(document.get("recorded_at")),
+        body=str(document.get("body") or ""),
+    )
+
+
+def unrecorded_outcome(
+    document: Mapping[str, JsonValue] | Record,
+) -> tuple[str, JsonValue | JsonObject, str]:
+    """Result, failing nodes and output of check-run JSON that carries no record type."""
+    nested = document.get("payload")
+    if isinstance(nested, dict):
+        fields: Mapping[str, JsonValue] | Record = nested
+        body = document.get("body") or nested.get("body") or nested.get("output")
+    else:
+        fields = document
+        body = document.get("body") or document.get("output")
+    return str(fields.get("result") or ""), fields.get("failing_node_ids"), str(body or "")
 
 
 def read_check_runs(records: Iterable[Record]) -> list[CheckRun]:

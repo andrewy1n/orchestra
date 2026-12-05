@@ -4,6 +4,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from orchestra.canon import record_payload
+from orchestra.canon.check_run import CHECK_RUN_TYPE, check_run_effort
 from orchestra.canon.types import JsonValue, Record
 from orchestra.score.facts.workspace_facts import CONSTRAINT_TYPE, POSITION_TYPE
 from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, read_acceptance
@@ -30,6 +31,8 @@ def effort_of(record: Record) -> str | None:
         return read_work_item(record).effort or None
     if record.get("record_type") == ACCEPTANCE_TYPE:
         return read_acceptance(record).effort or None
+    if record.get("record_type") == CHECK_RUN_TYPE:
+        return check_run_effort(record) or None
     value = record_payload(record).get("effort")
     return value if isinstance(value, str) and value else None
 

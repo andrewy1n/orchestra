@@ -6,6 +6,12 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 
+from orchestra.canon.check_run import (
+    CHECK_RUN_TYPE,
+    check_run_outcome,
+    check_run_record,
+    unrecorded_outcome,
+)
 from orchestra.canon.types import JsonValue, Record
 
 # Short-test-summary / inline failure reasons that are not assertion-level.
@@ -76,17 +82,6 @@ def is_assertion_level_failure(
     return False
 
 
-def _payload_and_body(
-    check_run: Mapping[str, JsonValue] | Record,
-) -> tuple[Mapping[str, JsonValue] | Record, str]:
-    nested = check_run.get("payload")
-    if isinstance(nested, dict):
-        body = str(check_run.get("body") or nested.get("body") or nested.get("output") or "")
-        return nested, body
-    body = str(check_run.get("body") or check_run.get("output") or "")
-    return check_run, body
-
-
 def _parse_failing_nodes(raw: JsonValue) -> list[str]:
     if raw is None or raw == "":
         return []
@@ -108,10 +103,14 @@ def is_assertion_level_red(check_run: Mapping[str, JsonValue] | Record) -> bool:
     Accepts a full check-run record (``payload`` + ``body``) or a flat
     payload-shaped mapping.
     """
-    payload, body = _payload_and_body(check_run)
-    if str(payload.get("result") or "") != "fail":
-        return False
-    nodes = _parse_failing_nodes(payload.get("failing_node_ids"))
-    if not nodes:
+    if check_run.get("record_type") == CHECK_RUN_TYPE:
+        record = check_run_record(check_run)
+        result, stored = check_run_outcome(record)
+        nodes = _normalize_nodes(stored)
+        body = record.get("body", "")
+    else:
+        result, raw, body = unrecorded_outcome(check_run)
+        nodes = _parse_failing_nodes(raw)
+    if result != "fail" or not nodes:
         return False
     return is_assertion_level_failure(body, nodes)

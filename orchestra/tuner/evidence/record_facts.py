@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 
 from orchestra.canon import record_payload
@@ -38,10 +37,6 @@ def finding_facts(record: Record) -> FindingFacts:
 
 def observation_text(record: Record) -> str:
     return _optional_text(record_payload(record), "what_was_observed")
-
-
-def check_run_signature(payload: Mapping[str, object]) -> object:
-    return payload.get("signature")
 
 
 def with_signature(payload: JsonObject, signature: str) -> JsonObject:

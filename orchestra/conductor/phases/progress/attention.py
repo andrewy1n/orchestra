@@ -10,6 +10,7 @@ from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.verification.requirements import is_verified, requirement_status
 from orchestra.score.lookups import current_phases, latest_record, record_order
 from orchestra.score.planning.acceptance import read_acceptance
+from orchestra.score.planning.effort import record_effort
 from orchestra.score.planning.phase import read_phase
 from orchestra.score.workflow.workflow_blockers import human_gates
 
@@ -61,7 +62,7 @@ def _live(records: list[Record]) -> list[Record]:
 
 
 def _effort_of(record: Record) -> str:
-    return record_payload(record).get("effort") or ""
+    return record_effort(record) or ""
 
 
 def _needs_route(record: Record) -> bool:

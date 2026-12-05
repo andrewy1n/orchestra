@@ -7,6 +7,7 @@ from orchestra.canon.backend import open_backend
 from orchestra.canon.check_run import read_check_run, readable_records
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
+from orchestra.score.facts.work_item_facts import record_phase
 from orchestra.score.lookups import live_work_items, phase_versions, readable_acceptances
 from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, read_acceptance
 from orchestra.score.planning.work_item import (
@@ -37,7 +38,7 @@ def belongs_to(
         return _text(record, "work_item") in task_subjects
     if kind == WORK_ITEM_TYPE:
         return read_work_item(record).phase == phase
-    return _text(record, "phase") == phase or bool(phase_versions(phase, [record]))
+    return record_phase(record) == phase or bool(phase_versions(phase, [record]))
 
 
 def count_operations(project: Project, phase: str) -> tuple[Counter[str], int]:

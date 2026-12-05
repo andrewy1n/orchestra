@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -62,6 +63,17 @@ def _oracle_policy(record: Record, payload: JsonObject) -> Literal["none", "froz
 
 def _present_list(record: Record, payload: JsonObject, field: str) -> tuple[str, ...] | None:
     return optional_text_list(record, payload, field) if field in payload else None
+
+
+def acceptance_phase(record: Mapping[str, JsonValue] | Record) -> str | None:
+    """The phase alone, for a caller that may hold an acceptance without its required fields."""
+    payload = record.get("payload")
+    if not isinstance(payload, dict) or "phase" not in payload:
+        return None
+    value = payload["phase"]
+    if not isinstance(value, str):
+        raise RecordShapeError(str(record.get("id")), "phase", "must be a string")
+    return value or None
 
 
 def read_acceptance(record: Record) -> Acceptance:

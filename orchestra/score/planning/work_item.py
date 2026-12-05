@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from orchestra.canon import record_payload
@@ -78,6 +78,17 @@ def read_work_item(record: Record) -> WorkItem:
         dispatch_started_at=_optional_string(record, payload, "dispatch_started_at"),
         record=record,
     )
+
+
+def work_item_phase(record: Mapping[str, JsonValue] | Record) -> str | None:
+    """The phase alone, for a caller that may hold a work-item without its required fields."""
+    payload = record.get("payload")
+    if not isinstance(payload, dict) or "phase" not in payload:
+        return None
+    value = payload["phase"]
+    if not isinstance(value, str):
+        raise RecordShapeError(str(record.get("id")), "phase", "must be a string")
+    return value
 
 
 def readable_work_items(records: Iterable[Record]) -> list[Record]:
