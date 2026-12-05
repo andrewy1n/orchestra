@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from dashboard.backend.server.app import create_app
@@ -54,3 +55,56 @@ def test_r9_hub_and_phase_return_the_same_progress(store: Path) -> None:
     assert card["progress"]["tasks"]["total"] == 1
     assert card["area"] == "billing"
     assert card["effort_kind"] == "repair"
+
+
+def test_real_hub_lists_unsigned_manual_check_until_signed(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ORCHESTRA_SIGNED_BY", "maintainer")
+    project = open_store(store)
+    project.create(
+        record_type="score:effort",
+        subject="alpha",
+        payload={"goal": "Ship alpha.", "kind": "deliver"},
+    )
+    acceptance = project.create(
+        record_type="score:acceptance",
+        subject="manual-check",
+        payload={
+            "method": "manual",
+            "effort": "alpha",
+            "criterion": "Review alpha.",
+            "verify_command": "",
+        },
+        body="Review the release.",
+    )
+    check = project.create(
+        record_type="tuner:check-run",
+        subject="alpha-check",
+        payload={
+            "criterion_id": acceptance["id"],
+            "effort": "alpha",
+            "method": "manual",
+            "result": "pass",
+            "revision": "abc",
+            "signed_by": "",
+        },
+        body="Ready for sign-off.",
+    )
+    with TestClient(create_app(project)) as client:
+        hub = client.get("/api/hub")
+        assert hub.is_success, hub.text
+        [need] = hub.json()["needs_you"]
+        assert need["subject"] == check["id"]
+        assert need["href"] == f"#/needs/alpha/{check['id']}"
+        detail = client.get("/api/needs", params={"effort": "alpha", "id": check["id"]})
+        assert detail.is_success, detail.text
+        assert detail.json()["item"]["kind"] == "unsigned-check"
+        signed = client.post(
+            "/api/needs",
+            json={"id": check["id"], "action": "sign", "revision": check["revision"]},
+        )
+        assert signed.is_success, signed.text
+        hub = client.get("/api/hub")
+        assert hub.is_success, hub.text
+        assert hub.json()["needs_you"] == []

@@ -94,7 +94,7 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
                 )
             )
         for need in effort.needs_you:
-            if need.status != "open":
+            if need.status != "open" and need.kind != "unsigned-check":
                 continue
             needs.append(
                 HubItem(

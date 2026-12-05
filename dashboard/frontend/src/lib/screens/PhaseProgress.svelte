@@ -69,6 +69,9 @@
       {/if}
     </div>
 
+    {#if progress.reason && progress.reason !== blockers[0]}
+      <p class="pc-progress-reason" data-progress-reason>{progress.reason}</p>
+    {/if}
     {#if blockers.length}
       <div class="pc-gate" data-gate>
         <p class="pc-blocker" data-blocker>{blockers[0]}</p>
@@ -83,8 +86,6 @@
           </details>
         {/if}
       </div>
-    {:else if progress.reason}
-      <p class="pc-progress-reason" data-progress-reason>{progress.reason}</p>
     {/if}
 
     {#if progress.repairs}

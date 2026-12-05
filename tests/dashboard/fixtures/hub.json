@@ -164,7 +164,25 @@
       }
     ],
     "generated_at": "<timestamp>",
-    "needs_you": [],
+    "needs_you": [
+      {
+        "area": "",
+        "area_title": "",
+        "effort": "alpha",
+        "effort_kind": "",
+        "href": "#/needs/alpha/<tuner:check-run:unsigned-check>",
+        "idea_kind": "",
+        "kind": "needs",
+        "labels": [],
+        "progress": null,
+        "reason": "Needs you · updated <elapsed>",
+        "running": false,
+        "step": "",
+        "subject": "<tuner:check-run:unsigned-check>",
+        "title": "the endpoint keeps its shape pass",
+        "updated_at": "<timestamp>"
+      }
+    ],
     "open_ideas": [
       {
         "area": "",
@@ -234,6 +252,23 @@
         "step": "",
         "subject": "<composer:idea:park-me>",
         "title": "park-me",
+        "updated_at": "<timestamp>"
+      },
+      {
+        "area": "",
+        "area_title": "",
+        "effort": "alpha",
+        "effort_kind": "",
+        "href": "#/needs/alpha/<tuner:check-run:unsigned-check>",
+        "idea_kind": "",
+        "kind": "needs",
+        "labels": [],
+        "progress": null,
+        "reason": "Needs you · updated <elapsed>",
+        "running": false,
+        "step": "",
+        "subject": "<tuner:check-run:unsigned-check>",
+        "title": "the endpoint keeps its shape pass",
         "updated_at": "<timestamp>"
       }
     ]

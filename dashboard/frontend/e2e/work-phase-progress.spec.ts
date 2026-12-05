@@ -2,7 +2,6 @@ import { expect, type Page, test } from "@playwright/test";
 import type {
 	HubItem,
 	HubResponse,
-	IdeasResponse,
 	NeedsResponse,
 	PhaseResponse,
 	Progress,
@@ -237,6 +236,9 @@ test("@r7 expands additional blockers inline and shows repair use", async ({
 }) => {
 	await openWork(page);
 	const card = page.locator("[data-phase-card]").first();
+	await expect(card.locator("[data-progress-reason]")).toContainText(
+		progress.reason,
+	);
 	await expect(
 		card.getByText("Review evidence is missing", { exact: true }),
 	).toBeVisible();
@@ -276,60 +278,6 @@ for (const width of [390, 1280]) {
 				(value) => window.localStorage.setItem("theme", value),
 				theme,
 			);
-			const ideas: IdeasResponse = {
-				areas: [{ subject: "e2e-area", title: "E2E area" }],
-				ideas: [
-					{
-						id: "rec-idea",
-						subject: "pilot",
-						text: "Package the dashboard",
-						kind: "deliver",
-						labels: [],
-						area: "e2e-area",
-						effort: "",
-					},
-				],
-			};
-			await page.route("**/api/ideas", (route) =>
-				route.fulfill({ json: ideas }),
-			);
-			await page.route("**/api/hub", (route) =>
-				route.fulfill({
-					json: {
-						...hub,
-						active_phases: [first, { ...waiting, title: first.title }],
-					},
-				}),
-			);
-			await page.route("**/api/phase?**", async (route) => {
-				const request = new URL(route.request().url());
-				if (request.searchParams.get("effort") !== waiting.effort) {
-					const upstream = await route.fetch();
-					const result: PhaseResponse = await upstream.json();
-					await route.fulfill({
-						response: upstream,
-						json: { ...result, progress },
-					});
-					return;
-				}
-				request.searchParams.set("effort", first.effort);
-				request.searchParams.set("phase", first.subject);
-				const upstream = await route.fetch({ url: request.toString() });
-				const result: PhaseResponse = await upstream.json();
-				await route.fulfill({
-					response: upstream,
-					json: {
-						...result,
-						detail: {
-							...result.detail,
-							title: "Other effort phase",
-							effort: waiting.effort,
-							subject: waiting.subject,
-						},
-						progress: waiting.progress,
-					},
-				});
-			});
 			await page.goto("/#/ideas");
 			await expect(page.getByText("Package the dashboard")).toBeVisible();
 			await page.screenshot({ path: info.outputPath("ideas.png") });
@@ -358,14 +306,32 @@ for (const width of [390, 1280]) {
 				await page.evaluate(() => document.documentElement.scrollWidth),
 			).toBeLessThanOrEqual(width);
 			await page.screenshot({ path: info.outputPath("work.png") });
-			await page
-				.locator('[data-work-effort="other-effort"]')
-				.getByRole("link", { name: first.title })
-				.click();
-			await expect(page).toHaveURL(/#\/phase\/other-effort\/waiting$/);
-			await expect(
-				page.getByRole("heading", { name: "Other effort phase", exact: true }),
-			).toBeVisible();
+			for (const [effort, subject] of [
+				["e2e-alpha", "e2e-phase"],
+				["e2e-beta", "e2e-beta-phase"],
+			]) {
+				await page.getByRole("link", { name: "Work", exact: true }).click();
+				const response = page.waitForResponse((candidate) => {
+					const url = new URL(candidate.url());
+					return (
+						url.pathname === "/api/phase" &&
+						url.searchParams.get("effort") === effort &&
+						url.searchParams.get("phase") === subject
+					);
+				});
+				await page
+					.locator(`[data-work-effort="${effort}"]`)
+					.getByRole("link", { name: first.title, exact: true })
+					.click();
+				await expect(page).toHaveURL(`/#/phase/${effort}/${subject}`);
+				const result = await response;
+				expect(result.ok()).toBe(true);
+				const payload: PhaseResponse = await result.json();
+				expect(payload.detail).toMatchObject({ effort, subject });
+				await expect(page.locator("[data-phase-title]")).toHaveText(
+					first.title,
+				);
+			}
 		});
 	}
 }
