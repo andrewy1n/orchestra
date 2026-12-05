@@ -18,6 +18,7 @@ from orchestra.composer.records import (
     home_area,
     idea_state,
     open_ideas,
+    promoted_ideas,
 )
 from orchestra.conductor.landing.landing import PROOF_PACKET
 from orchestra.conductor.model_types import planning_payload as record_payload
@@ -150,6 +151,13 @@ class BacklogItem:
 
 
 @dataclass(frozen=True)
+class IdeaOrigin:
+    subject: str
+    text: str
+    state: str
+
+
+@dataclass(frozen=True)
 class ActivityItem:
     kind: str
     id: str
@@ -174,6 +182,7 @@ class EffortView:
     kind: str = ""
     journal_open: list[JournalItem] = field(default_factory=list)
     backlog: list[BacklogItem] = field(default_factory=list)
+    origin_ideas: list[IdeaOrigin] = field(default_factory=list)
     area: str = ""
 
     @property
@@ -246,6 +255,14 @@ def _backlog_items(records: list[Record], placements: Mapping[str, str]) -> list
             state=idea_state(idea, None),
         )
         for idea in open_ideas(records)
+    ]
+
+
+def _promoted_origins(records: list[Record], phase_states: Mapping[str, str]) -> list[IdeaOrigin]:
+    promoted = promoted_ideas(records)
+    return [
+        IdeaOrigin(idea.subject, idea.text, idea_state(idea, phase_states.get(idea.phase)))
+        for idea in sorted(promoted, key=lambda idea: (recorded_at(idea.record), idea.subject))
     ]
 
 
@@ -639,6 +656,11 @@ def _load_snapshot(
         phase_rows = attach_milestones(phase_rows, effort_milestones)
         summary = effort_summary(goal)
         kind = summary.kind
+        ideas = backlog_by_effort.get(effort, [])
+        phase_states = {
+            phase.subject: phase.record["lifecycle_state"]
+            for phase in current_phase_models(phases.get(effort, []))
+        }
         journal_open = []
         if kind in ("repair", "evaluate"):
             open_items, _ = journal_ordered(load_journal(target, effort))
@@ -666,7 +688,8 @@ def _load_snapshot(
                 position=positions.get(effort, ""),
                 kind=kind,
                 journal_open=journal_open,
-                backlog=_backlog_items(backlog_by_effort.get(effort, []), areas),
+                backlog=_backlog_items(ideas, areas),
+                origin_ideas=_promoted_origins(ideas, phase_states),
                 area=areas.get(effort, ""),
                 status=status_by_effort[effort],
             )

@@ -30,8 +30,10 @@ test("the area preview shows scope and work counts", async ({ page }) => {
 	const preview = page.locator('[data-area-preview="e2e-area"]');
 	await expect(preview).toBeVisible();
 	await expect(preview.getByRole("heading")).toHaveText("E2E area");
-	await expect(preview.getByText(/effort/)).toBeVisible();
+	await expect(preview.getByText("1 effort", { exact: true })).toBeVisible();
 	await expect(
-		preview.getByRole("link", { name: "Open E2E area" }),
+		page
+			.getByRole("navigation", { name: "Areas directory" })
+			.getByRole("link", { name: "E2E area" }),
 	).toBeVisible();
 });

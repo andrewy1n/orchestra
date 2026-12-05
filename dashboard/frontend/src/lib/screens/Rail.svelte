@@ -4,6 +4,7 @@
   import { areas } from "$lib/state/areas.svelte";
   import { polling } from "$lib/state/polling.svelte";
   import { navigation } from "$lib/state/route.svelte";
+  import KindBadge from "./KindBadge.svelte";
 
   const rail = $derived(
     railItems(
@@ -84,14 +85,12 @@
               {item.label}
             </span>
             {#if rail.level === "effort"}
-              <span
-                class={[
-                  "block text-xs leading-snug",
-                  item.needs > 0 ? "text-[var(--warn)]" : "text-muted-foreground",
-                ]}
-              >
-                {kinds.get(item.key)}{#if item.finished} · finished{/if}{#if item.dormant} · dormant{/if}{#if item.needs}
-                  · {item.needs} needs you{/if}
+              {@const kind = kinds.get(item.key)}
+              <span class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-snug text-muted-foreground">
+                {#if kind}<KindBadge {kind} />{/if}
+                {#if item.finished}<span>finished</span>{/if}
+                {#if item.dormant}<span>dormant</span>{/if}
+                {#if item.needs}<span class="text-[var(--warn)]">{item.needs} needs you</span>{/if}
               </span>
             {:else if item.needs > 0}
               <span class="block text-xs leading-snug text-[var(--warn)]">

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import KindBadge from "./KindBadge.svelte";
+
   let {
     kind,
     running = false,
@@ -12,11 +14,13 @@
       : kind === "needs"
         ? "Needs you"
         : kind === "idea"
-          ? ideaKind
-            ? ideaKind.charAt(0).toUpperCase() + ideaKind.slice(1)
-            : "Idea"
+          ? "Idea"
           : "Phase",
   );
 </script>
 
-<span class="hub-tag" data-tone={tone}>{label}</span>
+{#if !running && kind === "idea" && ideaKind}
+  <KindBadge kind={ideaKind} />
+{:else}
+  <span class="hub-tag" data-tone={tone}>{label}</span>
+{/if}
