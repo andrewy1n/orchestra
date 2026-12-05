@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from orchestra.conductor.phases.progress.attention import AttentionItem
+from orchestra.conductor.phases.progress.attention import ATTENTION_ORDER, AttentionItem
 from orchestra.conductor.phases.progress.phase_progress import (
     STAGES,
     unavailable_progress,
@@ -71,7 +71,7 @@ class Progress:
     requirements: RequirementProgress
     repairs: RepairProgress | None
     blockers: BlockerSummary
-    available: bool = True
+    available: bool
 
 
 def _plural(count: int, noun: str) -> str:
@@ -85,6 +85,12 @@ def _blocker_summary(blockers: list[str]) -> BlockerSummary:
         return BlockerSummary((), 0, "Nothing blocks close", ())
     text = "; ".join(shown) + (f" +{more} more" if more else "")
     return BlockerSummary(shown, more, text, tuple(blockers))
+
+
+def is_actionable_need(need: NeedsYouItem | AttentionItem) -> bool:
+    if need.kind == "loop-route":
+        return not is_verified(need.status)
+    return need.status == "open" or (not need.status and need.kind in ATTENTION_ORDER)
 
 
 def build_progress(
@@ -129,7 +135,12 @@ def build_progress(
     weight = evidence.weight if evidence else "full"
     surface = phase.progress or unavailable_progress("progress unavailable")
     blockers = list(
-        dict.fromkeys(n.text for n in needs if n.phase == phase.subject and n.status == "open")
+        dict.fromkeys(
+            need.text
+            for need in needs
+            if is_actionable_need(need)
+            and (need.phase == phase.subject or (not need.phase and phase.state != "done"))
+        )
     )
     if surface.blocked_by:
         blockers.append(surface.reason)
@@ -154,6 +165,6 @@ def build_progress(
         tasks=task_progress,
         requirements=requirements,
         repairs=repairs,
-        blockers=_blocker_summary(blockers),
+        blockers=_blocker_summary(list(dict.fromkeys(blockers))),
         available=any(stage.status != "unknown" for stage in surface.stages),
     )

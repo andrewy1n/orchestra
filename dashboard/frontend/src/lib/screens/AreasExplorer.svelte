@@ -1,21 +1,21 @@
 <script lang="ts">
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
-  import { areaRollup, groupByArea, startedIdeas } from "$lib/state/areas";
+  import { areaRollup, groupByArea } from "$lib/state/areas";
   import { areas } from "$lib/state/areas.svelte";
   import { polling } from "$lib/state/polling.svelte";
-  import { areaHref, effortHref, openHash, phaseHref } from "../../detail";
+  import { navigation } from "$lib/state/route.svelte";
+  import { areaHref, effortHref, phaseHref } from "../../detail";
   import { renderMarkdown } from "../../markdown";
   import Area from "./Area.svelte";
   import KindBadge from "./KindBadge.svelte";
   import ProductOverview from "./ProductOverview.svelte";
 
-  let showUnassigned = $state(false);
   let effortSelection = $state<{ area: string; effort: string } | null>(null);
   let phaseSelection = $state<{ effort: string; phase: string } | null>(null);
 
   const grouped = $derived(groupByArea(polling.snapshot?.efforts ?? [], areas.items));
   const requestedArea = $derived(areas.subject);
-  const unassigned = $derived(!requestedArea && (showUnassigned || grouped.groups.length === 0));
+  const unassigned = $derived(!requestedArea && (navigation.route.parts[1] === "unassigned" || grouped.groups.length === 0));
   const selected = $derived(
     unassigned ? null : requestedArea
       ? grouped.groups.find((group) => group.area.subject === requestedArea) ?? null
@@ -36,7 +36,6 @@
       : undefined,
   );
   const rollup = $derived(area ? areaRollup(polling.snapshot?.efforts ?? [], area) : null);
-  const areaOrigins = $derived(areas.items.flatMap(startedIdeas));
 
   $effect(() => {
     selectionKey;
@@ -49,12 +48,6 @@
     phaseSelection = null;
   }
 
-  function chooseUnassigned(): void {
-    showUnassigned = true;
-    effortSelection = null;
-    phaseSelection = null;
-    openHash("#/areas");
-  }
 </script>
 
 <section class="product-index area-explorer" data-product-index={!requestedArea ? "" : undefined} data-area-screen={requestedArea ? "" : undefined}>
@@ -78,14 +71,13 @@
               href={areaHref(group.area.subject)}
               aria-current={area?.subject === group.area.subject ? "page" : undefined}
               onclick={() => {
-                showUnassigned = false;
                 effortSelection = null;
                 phaseSelection = null;
               }}
             >{group.area.title || group.area.subject}</a>
           {/each}
           {#if grouped.unplaced.length}
-            <button type="button" class="explorer-choice" aria-pressed={unassigned} onclick={chooseUnassigned}>Unassigned</button>
+            <a href="#/areas/unassigned" class="explorer-choice" aria-current={unassigned ? "page" : undefined}>Unassigned</a>
           {/if}
         </nav>
         {#if !grouped.groups.length}
@@ -129,7 +121,7 @@
                   <ArrowUpRight size={17} aria-hidden="true" />
                   <span class="sr-only">Open effort {effort.effort}</span>
                 </a>
-                {#each effort.origin_ideas ?? areaOrigins.filter((idea) => idea.effort === effort.effort) as idea (idea.subject)}
+                {#each effort.origin_ideas as idea (idea.subject)}
                   <p class="area-effort-origin" data-effort-origin={idea.subject} data-idea={idea.subject}>
                     <span>From idea</span> {idea.text || idea.subject}
                     {#if idea.state}<span class="state-chip" data-idea-state>{idea.state}</span>{/if}

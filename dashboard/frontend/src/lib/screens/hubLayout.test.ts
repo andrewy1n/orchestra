@@ -59,8 +59,7 @@ function item(overrides: Partial<HubItem>): HubItem {
 		area: "",
 		area_title: "",
 		effort_kind: "",
-		idea_kind: "",
-		labels: [],
+
 		kind: "phase",
 		reason: "Updated recently",
 		running: false,
@@ -76,8 +75,7 @@ const activePhases: HubItem[] = [
 	item({
 		href: "#/phase/dashboard/work-hub",
 		area: "",
-		idea_kind: "",
-		labels: [],
+
 		subject: "work-hub",
 		title: "Work hub",
 		step: "execute",
@@ -87,8 +85,7 @@ const activePhases: HubItem[] = [
 		effort: "workflow",
 		href: "#/phase/workflow/skills-playbooks",
 		area: "",
-		idea_kind: "",
-		labels: [],
+
 		subject: "skills-playbooks",
 		title: "Skills playbooks",
 		step: "verify",
@@ -100,8 +97,7 @@ const workNext: HubItem[] = [
 	item({
 		href: "#/backlog/dashboard/dark-mode",
 		area: "",
-		idea_kind: "",
-		labels: [],
+
 		kind: "idea",
 		subject: "dark-mode",
 		title: "Dark mode toggle",
@@ -113,8 +109,7 @@ const needsYou: HubItem[] = [
 	item({
 		href: "#/needs/dashboard/approve-spec",
 		area: "",
-		idea_kind: "",
-		labels: [],
+
 		kind: "needs",
 		subject: "approve-spec",
 		title: "Approve the spec",
@@ -123,42 +118,10 @@ const needsYou: HubItem[] = [
 		effort: "workflow",
 		href: "#/needs/workflow/sign-manual-check",
 		area: "",
-		idea_kind: "",
-		labels: [],
+
 		kind: "needs",
 		subject: "sign-manual-check",
 		title: "Sign the manual check",
-	}),
-];
-
-const openIdeas: HubItem[] = [
-	item({
-		href: "#/backlog/dashboard/dark-mode",
-		area: "",
-		idea_kind: "",
-		labels: [],
-		kind: "idea",
-		subject: "dark-mode",
-		title: "Dark mode toggle",
-	}),
-	item({
-		effort: "workflow",
-		href: "#/backlog/workflow/retry-budget",
-		area: "",
-		idea_kind: "",
-		labels: [],
-		kind: "idea",
-		subject: "retry-budget",
-		title: "Retry budget",
-	}),
-	item({
-		href: "#/backlog/dashboard/export-csv",
-		area: "",
-		idea_kind: "",
-		labels: [],
-		kind: "idea",
-		subject: "export-csv",
-		title: "Export to CSV",
 	}),
 ];
 
@@ -181,7 +144,7 @@ async function mountHub(hub: Partial<HubResponse>) {
 		active_phases: [],
 		generated_at: "2026-01-01T00:00:00Z",
 		needs_you: [],
-		open_ideas: [],
+
 		work_next: [],
 		...hub,
 	};
@@ -204,7 +167,7 @@ async function mountHub(hub: Partial<HubResponse>) {
 const full = () => ({
 	active_phases: activePhases,
 	needs_you: needsYou,
-	open_ideas: openIdeas,
+
 	work_next: workNext,
 });
 

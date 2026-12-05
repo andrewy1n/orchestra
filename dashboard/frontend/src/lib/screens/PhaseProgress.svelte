@@ -3,7 +3,6 @@
 
   let { progress }: { progress: Progress | null | undefined } = $props();
 
-  const blockers = $derived(progress?.blockers.items ?? progress?.blockers.shown ?? []);
   const taskSegments = $derived(progress ? [
     { state: "done", count: progress.tasks.done },
     { state: "running", count: progress.tasks.running },
@@ -11,9 +10,10 @@
   ] : []);
 </script>
 
-{#if !progress || progress.available === false}
+{#if !progress?.available}
   <p class="empty-note" data-progress-unavailable>Phase progress is unavailable.</p>
 {:else}
+  {@const blockers = progress.blockers.items}
   <div class="phase-progress" data-phase-progress>
     <ol class="pc-stepper" aria-label="Phase stages">
       {#each progress.stages as stage (stage.id)}

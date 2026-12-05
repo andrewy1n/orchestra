@@ -1,11 +1,11 @@
 <script lang="ts">
   import { areaHref, backlogHref, openHash } from "../../detail";
-  import { type IdeaKind, ideaKind, ideasHref, readIdeaFilters } from "../../ideas";
+  import { ideaKind, ideasHref, readIdeaFilters } from "../../ideas";
   import { ideas } from "../state/ideas.svelte";
   import { navigation } from "../state/route.svelte";
   import KindBadge from "./KindBadge.svelte";
 
-  const kinds: { id: IdeaKind; label: string }[] = [
+  const standardKinds = [
     { id: "deliver", label: "Deliver" },
     { id: "evaluate", label: "Evaluate" },
     { id: "repair", label: "Repair" },
@@ -15,6 +15,14 @@
   const unassigned = "area:";
   const filters = $derived(readIdeaFilters(navigation.route));
   const areas = $derived(ideas.data?.areas ?? []);
+  const inactiveAreas = $derived([...new Set([
+    ...(ideas.data?.ideas.map((idea) => idea.area) ?? []),
+    filters.area,
+  ].filter((area): area is string => Boolean(area) && !areas.some((active) => active.subject === area)))].sort());
+  const kinds = $derived([...standardKinds, ...[...new Set([
+    ...(ideas.data?.ideas.map((idea) => ideaKind(idea.kind)) ?? []),
+    filters.kind,
+  ].filter((kind): kind is string => Boolean(kind) && !standardKinds.some((known) => known.id === kind)))].sort().map((kind) => ({ id: kind, label: kind }))]);
   const selectedArea = $derived(filters.area === null ? allAreas : `area:${filters.area}`);
   const results = $derived(
     ideas.data?.ideas.filter((idea) =>
@@ -47,9 +55,9 @@
           {#each areas as area (area.subject)}
             <option value={`area:${area.subject}`}>{area.title || area.subject}</option>
           {/each}
-          {#if filters.area && !areas.some((area) => area.subject === filters.area)}
-            <option value={selectedArea}>{filters.area}</option>
-          {/if}
+          {#each inactiveAreas as area (area)}
+            <option value={`area:${area}`}>{area} (inactive or unavailable)</option>
+          {/each}
           <option value={unassigned}>Unassigned</option>
         </select>
       </label>
@@ -77,9 +85,13 @@
       <p class="empty-note">No ideas match these filters.</p>
     {:else}
       {#each groups as group (group.id)}
-        <section class="ideas-group" aria-labelledby={`idea-kind-${group.id}`}>
-          <h2 id={`idea-kind-${group.id}`}>
-            {#if group.id === "unclassified"}{group.label}{:else}<KindBadge kind={group.id} />{/if}
+        <section class="ideas-group" aria-labelledby={`idea-kind-${encodeURIComponent(group.id)}`}>
+          <h2 id={`idea-kind-${encodeURIComponent(group.id)}`}>
+            {#if group.id === "deliver" || group.id === "evaluate" || group.id === "repair"}
+              <KindBadge kind={group.id} />
+            {:else}
+              {group.label}
+            {/if}
           </h2>
           <ul>
             {#each group.ideas as idea (idea.subject)}
@@ -106,7 +118,12 @@
                   {/if}
                 </div>
                 {#if idea.area}
-                  <a class="explorer-link" href={areaHref(idea.area)}>{areas.find((area) => area.subject === idea.area)?.title || idea.area}</a>
+                  {@const activeArea = areas.find((area) => area.subject === idea.area)}
+                  {#if activeArea}
+                    <a class="explorer-link" href={areaHref(idea.area)}>{activeArea.title || idea.area}</a>
+                  {:else}
+                    <span>{idea.area} (inactive or unavailable)</span>
+                  {/if}
                 {:else}
                   <span class="idea-unassigned">Unassigned</span>
                 {/if}

@@ -34,6 +34,7 @@ function effort(
 		tasks: [],
 		needs_you: [],
 		backlog: [],
+		origin_ideas: [],
 		...partial,
 	} as EffortView;
 }
@@ -146,11 +147,20 @@ describe("Areas directory", () => {
 
 	it("R8 shows unassigned efforts when that group is selected", async () => {
 		await mountApp(placed);
-		const choice = [...document.querySelectorAll("nav button")].find(
-			(button) => button.textContent?.trim() === "Unassigned",
+		const choice = document.querySelector<HTMLAnchorElement>(
+			'nav a[href="#/areas/unassigned"]',
 		);
-		expect(choice).toBeTruthy();
-		choice?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		expect(choice).not.toBeNull();
+		for (const hash of ["#/areas/unassigned", "#/area/ops", "#/areas"]) {
+			window.location.hash = hash;
+			window.dispatchEvent(new HashChangeEvent("hashchange"));
+			flushSync();
+			expect(Boolean(document.querySelector('[data-effort-row="web"]'))).toBe(
+				hash.endsWith("/unassigned"),
+			);
+		}
+		window.location.hash = "#/areas/unassigned";
+		window.dispatchEvent(new HashChangeEvent("hashchange"));
 		flushSync();
 		expect(
 			document.querySelector('[data-effort-row="web"]')?.getAttribute("href"),

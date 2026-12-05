@@ -675,7 +675,6 @@
       "BlockerSummary": {
         "properties": {
           "items": {
-            "default": [],
             "items": {
               "type": "string"
             },
@@ -701,7 +700,8 @@
         "required": [
           "shown",
           "more",
-          "text"
+          "text",
+          "items"
         ],
         "title": "BlockerSummary",
         "type": "object"
@@ -913,18 +913,11 @@
             "type": "array"
           },
           "origin_ideas": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/IdeaOrigin"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Origin Ideas"
+            "items": {
+              "$ref": "#/components/schemas/IdeaOrigin"
+            },
+            "title": "Origin Ideas",
+            "type": "array"
           },
           "phases": {
             "items": {
@@ -962,7 +955,8 @@
           "milestones",
           "tasks",
           "needs_you",
-          "backlog"
+          "backlog",
+          "origin_ideas"
         ],
         "title": "EffortSummary",
         "type": "object"
@@ -1000,7 +994,6 @@
             "type": "string"
           },
           "area_title": {
-            "default": "",
             "title": "Area Title",
             "type": "string"
           },
@@ -1009,7 +1002,6 @@
             "type": "string"
           },
           "effort_kind": {
-            "default": "",
             "title": "Effort Kind",
             "type": "string"
           },
@@ -1017,20 +1009,9 @@
             "title": "Href",
             "type": "string"
           },
-          "idea_kind": {
-            "title": "Idea Kind",
-            "type": "string"
-          },
           "kind": {
             "title": "Kind",
             "type": "string"
-          },
-          "labels": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Labels",
-            "type": "array"
           },
           "progress": {
             "anyOf": [
@@ -1084,9 +1065,9 @@
           "updated_at",
           "href",
           "step",
-          "idea_kind",
-          "labels",
-          "area"
+          "area",
+          "area_title",
+          "effort_kind"
         ],
         "title": "HubItem",
         "type": "object"
@@ -1111,13 +1092,6 @@
             "title": "Needs You",
             "type": "array"
           },
-          "open_ideas": {
-            "items": {
-              "$ref": "#/components/schemas/HubItem"
-            },
-            "title": "Open Ideas",
-            "type": "array"
-          },
           "work_next": {
             "items": {
               "$ref": "#/components/schemas/HubItem"
@@ -1130,7 +1104,6 @@
           "work_next",
           "needs_you",
           "active_phases",
-          "open_ideas",
           "generated_at"
         ],
         "title": "HubResponse",
@@ -1556,15 +1529,8 @@
             "type": "string"
           },
           "backlog_available": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Backlog Available"
+            "title": "Backlog Available",
+            "type": "boolean"
           },
           "effort": {
             "title": "Effort",
@@ -1601,7 +1567,8 @@
           "kind",
           "labels",
           "area",
-          "effort"
+          "effort",
+          "backlog_available"
         ],
         "title": "OpenIdea",
         "type": "object"
@@ -2030,7 +1997,6 @@
       "Progress": {
         "properties": {
           "available": {
-            "default": true,
             "title": "Available",
             "type": "boolean"
           },
@@ -2081,7 +2047,8 @@
           "tasks",
           "requirements",
           "repairs",
-          "blockers"
+          "blockers",
+          "available"
         ],
         "title": "Progress",
         "type": "object"

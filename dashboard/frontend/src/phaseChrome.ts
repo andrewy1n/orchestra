@@ -51,8 +51,7 @@ export function buildPhaseChrome(payload: unknown): PhaseChromeModel {
 
 	const chips: PhaseChromeChip[] = [];
 	const summary = obj(root.progress);
-	const hasSharedProgress =
-		typeof summary.weight === "string" && summary.available !== false;
+	const hasSharedProgress = summary.available === true;
 	if (!hasSharedProgress) {
 		if (state) {
 			chips.push({

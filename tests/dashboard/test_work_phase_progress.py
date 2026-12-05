@@ -28,8 +28,8 @@ def test_r9_hub_and_phase_return_the_same_progress(store: Path) -> None:
     phase = project.create(
         record_type="score:phase",
         subject="issue-invoices",
-        payload={"effort": "invoices", "title": "Issue invoices", "ordinal": 1},
-        body="## Problem\n\nIssue invoices.\n\n## Approach\n\nFix issuance.\n\n## Exit criteria\n\nInvoices issue.",
+        payload={"effort": "invoices", "title": "Issue invoices", "ordinal": 1, "weight": "light"},
+        body="## Problem\n\nIssue invoices.\n\n## Approach\n\nFix issuance.\n\n## Exit criteria\n\nInvoices issue.\n\n## Requirements\n\nR1: Issue an invoice.",
     )
     project.update(phase["id"], transition="in_progress")
     project.create(
@@ -44,6 +44,25 @@ def test_r9_hub_and_phase_return_the_same_progress(store: Path) -> None:
         },
         body="## Description\n\nCorrect issuance.",
     )
+    project.create(
+        record_type="conductor:integration-report",
+        subject="issue-invoices",
+        payload={
+            "effort": "invoices",
+            "phase": "issue-invoices",
+            "result": "fail",
+            "revision": "abc",
+        },
+        body=(
+            "## Interfaces\n\nInvoice API.\n\n## Assumptions\n\nTax rule is known."
+            "\n\n## Invariants\n\nInvoices use one tax rate.\n\n## Conflicts\n\nInvoicing is blocked."
+        ),
+    )
+    project.create(
+        record_type="score:continuity-question",
+        subject="invoices",
+        payload={"scope": "Confirm the tax rule.", "owner": "user", "blocking": True},
+    )
     with TestClient(create_app(project)) as client:
         hub = client.get("/api/hub")
         detail = client.get("/api/phase", params={"effort": "invoices", "phase": "issue-invoices"})
@@ -53,6 +72,12 @@ def test_r9_hub_and_phase_return_the_same_progress(store: Path) -> None:
     assert "progress" in detail.json()
     assert detail.json()["progress"] == card["progress"]
     assert card["progress"]["tasks"]["total"] == 1
+    assert {"issue-invoices fail", "Confirm the tax rule."} <= set(
+        card["progress"]["blockers"]["items"]
+    )
+    assert {"issue-invoices fail", "Confirm the tax rule."} <= {
+        row["title"] for row in hub.json()["needs_you"]
+    }
     assert card["area"] == "billing"
     assert card["effort_kind"] == "repair"
 

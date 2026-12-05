@@ -176,6 +176,7 @@ def phase_rows(
     evidence_by_phase: dict[str, PhaseEvidence] | None = None,
     *,
     settings: ExecutorSettings = DEFAULT_EXECUTOR_SETTINGS,
+    progress_by_phase: dict[str, PhaseProgress] | None = None,
 ) -> list[PhaseRow]:
     evidence_by_phase = evidence_by_phase or {}
     suite_runs = suite_labels(checks or [])
@@ -214,6 +215,9 @@ def phase_rows(
                 suite=suite_runs.label(phase.subject),
                 milestone=phase.milestone or "",
                 in_progress=progress.in_progress,
+                progress=progress_by_phase.get(phase.subject)
+                if progress_by_phase is not None
+                else None,
             )
         )
     rows.sort(key=lambda row: (row.ordinal, row.subject))

@@ -52,8 +52,6 @@ const first: HubItem = {
 	area: "test",
 	area_title: "Test area",
 	effort_kind: "deliver",
-	labels: [],
-	idea_kind: "",
 	step: "execute",
 	progress,
 };
@@ -85,7 +83,6 @@ const hub: HubResponse = {
 	work_next: [],
 	needs_you: [],
 	active_phases: [first, waiting],
-	open_ideas: [],
 	generated_at: "2026-01-01T00:00:00+00:00",
 };
 

@@ -52,6 +52,7 @@ function effort(
 		tasks: [],
 		needs_you: [],
 		backlog: [],
+		origin_ideas: [],
 		...partial,
 	} as EffortView;
 }
@@ -63,6 +64,9 @@ const snapshot = {
 		effort({
 			effort: "invoices",
 			goal: "Send invoices",
+			origin_ideas: [
+				{ subject: "moved-idea", text: "Moved idea", state: "promoted" },
+			],
 			needs_you: [need("n1", "needs-human on p1: Confirm the tax rate")],
 		}),
 		effort({

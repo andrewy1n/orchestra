@@ -52,7 +52,7 @@ def refs_fingerprint(
 ) -> str:
     refs: set[tuple[Path, str]] = set()
     for record in current_phases(records).values():
-        if record["lifecycle_state"] not in _OPEN_STATES:
+        if record["lifecycle_state"] not in (*_OPEN_STATES, "done"):
             continue
         try:
             place = phase_place(read_phase(record), target.project_root)

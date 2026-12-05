@@ -216,7 +216,7 @@ test.describe("connected Areas explorer", () => {
 	});
 
 	test("@r5 exposes efforts that have no area", async ({ page }) => {
-		await page.getByRole("button", { name: "Unassigned", exact: true }).click();
+		await page.getByRole("link", { name: "Unassigned", exact: true }).click();
 		await expect(
 			page.getByRole("button", { name: "unassigned-effort", exact: false }),
 		).toBeVisible();
@@ -245,7 +245,7 @@ test.describe("connected Areas explorer", () => {
 	test("@review-r4 shows the owning promoted origin even with no area", async ({
 		page,
 	}) => {
-		await page.getByRole("button", { name: "Unassigned", exact: true }).click();
+		await page.getByRole("link", { name: "Unassigned", exact: true }).click();
 		await expect(
 			page.locator('[data-explorer-effort="unassigned-effort"]'),
 		).toContainText("Started without an area");

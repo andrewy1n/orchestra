@@ -13,12 +13,12 @@
     for (const item of hub.data?.active_phases ?? []) {
       let area = areas.get(item.area);
       if (!area) {
-        area = { subject: item.area, title: item.area_title || item.area || "Unassigned", efforts: new Map() };
+        area = { subject: item.area, title: item.area_title, efforts: new Map() };
         areas.set(area.subject, area);
       }
       let effort = area.efforts.get(item.effort);
       if (!effort) {
-        effort = { subject: item.effort, kind: item.effort_kind ?? "", phases: [] };
+        effort = { subject: item.effort, kind: item.effort_kind, phases: [] };
         area.efforts.set(effort.subject, effort);
       }
       effort.phases.push(item);

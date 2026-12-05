@@ -53,15 +53,20 @@
       "available": true,
       "blockers": {
         "items": [
+          "which backend",
+          "R1 failed design",
+          "route-phase fail",
+          "a human must decide",
+          "port-choice",
           "human gate: alpha, human-finding",
           "1 requirement not proven"
         ],
-        "more": 0,
+        "more": 5,
         "shown": [
-          "human gate: alpha, human-finding",
-          "1 requirement not proven"
+          "which backend",
+          "R1 failed design"
         ],
-        "text": "human gate: alpha, human-finding; 1 requirement not proven"
+        "text": "which backend; R1 failed design +5 more"
       },
       "current": "spec",
       "reason": "human gate: alpha, human-finding",

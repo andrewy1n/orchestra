@@ -121,12 +121,12 @@ def test_r6_running_phase_is_first_over_http_despite_newer_idle_records(
     assert cards[0]["subject"] == "running-phase"
     assert cards[0]["running"] is True
     assert {card["subject"] for card in cards} == {"running-phase", "idle-phase"}
-    assert any(item["title"].startswith("text of newer-idea") for item in items)
+    assert items == []
     assert all(not item["running"] for item in [*cards[1:], *items])
     assert {item["subject"] for item in items}.isdisjoint({"running-phase", "idle-phase"})
 
 
-def test_r7_latest_change_is_first_over_http_when_no_phase_is_running(
+def test_newer_ideas_do_not_change_work_priority_over_http(
     store: Path, cli: Cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _efforts(cli)
@@ -143,6 +143,4 @@ def test_r7_latest_change_is_first_over_http_when_no_phase_is_running(
 
     assert not any(item["running"] for item in [*cards, *items])
     assert [card["subject"] for card in cards] == ["idle-phase"]
-    assert items[0]["title"].startswith("text of newest-idea")
-    order = [item["title"].removeprefix("text of ").strip() for item in items]
-    assert order.index("newest-idea") < order.index("older-idea")
+    assert items == []

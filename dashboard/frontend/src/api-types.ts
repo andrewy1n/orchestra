@@ -488,10 +488,7 @@ export interface components {
         };
         /** BlockerSummary */
         BlockerSummary: {
-            /**
-             * Items
-             * @default []
-             */
+            /** Items */
             items: string[];
             /** More */
             more: number;
@@ -579,7 +576,7 @@ export interface components {
             /** Needs You */
             needs_you: components["schemas"]["NeedsYouSummary"][];
             /** Origin Ideas */
-            origin_ideas?: components["schemas"]["IdeaOrigin"][] | null;
+            origin_ideas: components["schemas"]["IdeaOrigin"][];
             /** Phases */
             phases: components["schemas"]["PhaseSummary"][];
             /** Position */
@@ -603,26 +600,16 @@ export interface components {
         HubItem: {
             /** Area */
             area: string;
-            /**
-             * Area Title
-             * @default
-             */
+            /** Area Title */
             area_title: string;
             /** Effort */
             effort: string;
-            /**
-             * Effort Kind
-             * @default
-             */
+            /** Effort Kind */
             effort_kind: string;
             /** Href */
             href: string;
-            /** Idea Kind */
-            idea_kind: string;
             /** Kind */
             kind: string;
-            /** Labels */
-            labels: string[];
             progress?: components["schemas"]["Progress"] | null;
             /** Reason */
             reason: string;
@@ -645,8 +632,6 @@ export interface components {
             generated_at: string;
             /** Needs You */
             needs_you: components["schemas"]["HubItem"][];
-            /** Open Ideas */
-            open_ideas: components["schemas"]["HubItem"][];
             /** Work Next */
             work_next: components["schemas"]["HubItem"][];
         };
@@ -809,7 +794,7 @@ export interface components {
             /** Area */
             area: string;
             /** Backlog Available */
-            backlog_available?: boolean | null;
+            backlog_available: boolean;
             /** Effort */
             effort: string;
             /** Id */
@@ -955,10 +940,7 @@ export interface components {
         };
         /** Progress */
         Progress: {
-            /**
-             * Available
-             * @default true
-             */
+            /** Available */
             available: boolean;
             blockers: components["schemas"]["BlockerSummary"];
             /** Current */

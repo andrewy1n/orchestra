@@ -99,20 +99,24 @@
 			"active_phases": [
 				{
 					"area": "",
-					"area_title": "",
+					"area_title": "Unassigned",
 					"effort": "alpha",
 					"effort_kind": "deliver",
 					"href": "#/phase/alpha/p-one",
-					"idea_kind": "",
 					"kind": "phase",
-					"labels": [],
 					"progress": {
 						"available": true,
 						"blockers": {
-							"items": ["human gate: human-finding", "1 task not done"],
-							"more": 0,
-							"shown": ["human gate: human-finding", "1 task not done"],
-							"text": "human gate: human-finding; 1 task not done"
+							"items": [
+								"a human must decide",
+								"the route keeps its body pass",
+								"port-choice",
+								"human gate: human-finding",
+								"1 task not done"
+							],
+							"more": 3,
+							"shown": ["a human must decide", "the route keeps its body pass"],
+							"text": "a human must decide; the route keeps its body pass +3 more"
 						},
 						"current": "spec",
 						"reason": "human gate: human-finding",
@@ -174,13 +178,11 @@
 			"needs_you": [
 				{
 					"area": "",
-					"area_title": "",
+					"area_title": "Unassigned",
 					"effort": "alpha",
-					"effort_kind": "",
+					"effort_kind": "deliver",
 					"href": "#/needs/alpha/<score:continuity-question:alpha:port-choice>",
-					"idea_kind": "",
 					"kind": "needs",
-					"labels": [],
 					"progress": null,
 					"reason": "Needs you · updated just now",
 					"running": false,
@@ -191,13 +193,11 @@
 				},
 				{
 					"area": "",
-					"area_title": "",
+					"area_title": "Unassigned",
 					"effort": "alpha",
-					"effort_kind": "",
+					"effort_kind": "deliver",
 					"href": "#/needs/alpha/<tuner:finding:human-finding>",
-					"idea_kind": "",
 					"kind": "needs",
-					"labels": [],
 					"progress": null,
 					"reason": "Needs you · updated just now",
 					"running": false,
@@ -208,13 +208,11 @@
 				},
 				{
 					"area": "",
-					"area_title": "",
+					"area_title": "Unassigned",
 					"effort": "alpha",
-					"effort_kind": "",
+					"effort_kind": "deliver",
 					"href": "#/needs/alpha/<tuner:check-run:unsigned-check>",
-					"idea_kind": "",
 					"kind": "needs",
-					"labels": [],
 					"progress": null,
 					"reason": "Needs you · updated just now",
 					"running": false,
@@ -224,52 +222,14 @@
 					"updated_at": "<timestamp>"
 				}
 			],
-			"open_ideas": [
-				{
-					"area": "",
-					"area_title": "",
-					"effort": "alpha",
-					"effort_kind": "",
-					"href": "#/backlog/alpha/<composer:idea:park-me>",
-					"idea_kind": "deliver",
-					"kind": "idea",
-					"labels": [],
-					"progress": null,
-					"reason": "Parked just now",
-					"running": false,
-					"step": "",
-					"subject": "<composer:idea:park-me>",
-					"title": "Park this idea.",
-					"updated_at": "<timestamp>"
-				}
-			],
 			"work_next": [
 				{
 					"area": "",
-					"area_title": "",
+					"area_title": "Unassigned",
 					"effort": "alpha",
-					"effort_kind": "",
-					"href": "#/backlog/alpha/<composer:idea:park-me>",
-					"idea_kind": "deliver",
-					"kind": "idea",
-					"labels": [],
-					"progress": null,
-					"reason": "Parked just now",
-					"running": false,
-					"step": "",
-					"subject": "<composer:idea:park-me>",
-					"title": "Park this idea.",
-					"updated_at": "<timestamp>"
-				},
-				{
-					"area": "",
-					"area_title": "",
-					"effort": "alpha",
-					"effort_kind": "",
+					"effort_kind": "deliver",
 					"href": "#/needs/alpha/<score:continuity-question:alpha:port-choice>",
-					"idea_kind": "",
 					"kind": "needs",
-					"labels": [],
 					"progress": null,
 					"reason": "Needs you · updated just now",
 					"running": false,
@@ -280,13 +240,11 @@
 				},
 				{
 					"area": "",
-					"area_title": "",
+					"area_title": "Unassigned",
 					"effort": "alpha",
-					"effort_kind": "",
+					"effort_kind": "deliver",
 					"href": "#/needs/alpha/<tuner:finding:human-finding>",
-					"idea_kind": "",
 					"kind": "needs",
-					"labels": [],
 					"progress": null,
 					"reason": "Needs you · updated just now",
 					"running": false,
@@ -297,13 +255,11 @@
 				},
 				{
 					"area": "",
-					"area_title": "",
+					"area_title": "Unassigned",
 					"effort": "alpha",
-					"effort_kind": "",
+					"effort_kind": "deliver",
 					"href": "#/needs/alpha/<tuner:check-run:unsigned-check>",
-					"idea_kind": "",
 					"kind": "needs",
-					"labels": [],
 					"progress": null,
 					"reason": "Needs you · updated just now",
 					"running": false,
@@ -478,10 +434,16 @@
 			"progress": {
 				"available": true,
 				"blockers": {
-					"items": ["human gate: human-finding", "1 task not done"],
-					"more": 0,
-					"shown": ["human gate: human-finding", "1 task not done"],
-					"text": "human gate: human-finding; 1 task not done"
+					"items": [
+						"a human must decide",
+						"the route keeps its body pass",
+						"port-choice",
+						"human gate: human-finding",
+						"1 task not done"
+					],
+					"more": 3,
+					"shown": ["a human must decide", "the route keeps its body pass"],
+					"text": "a human must decide; the route keeps its body pass +3 more"
 				},
 				"current": "spec",
 				"reason": "human gate: human-finding",
@@ -681,7 +643,7 @@
 							"id": "<tuner:check-run:unsigned-check>",
 							"kind": "unsigned-check",
 							"next": "",
-							"phase": "",
+							"phase": "p-one",
 							"record_type": "tuner:check-run",
 							"requirement": "",
 							"result": "",

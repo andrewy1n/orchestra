@@ -176,16 +176,20 @@
       "available": true,
       "blockers": {
         "items": [
+          "which backend",
+          "a human must decide",
+          "the endpoint keeps its shape pass",
+          "port-choice",
           "human gate: alpha, human-finding",
           "3 tasks not done",
           "1 requirement not proven"
         ],
-        "more": 1,
+        "more": 5,
         "shown": [
-          "human gate: alpha, human-finding",
-          "3 tasks not done"
+          "which backend",
+          "a human must decide"
         ],
-        "text": "human gate: alpha, human-finding; 3 tasks not done +1 more"
+        "text": "which backend; a human must decide +5 more"
       },
       "current": "spec",
       "reason": "human gate: alpha, human-finding",

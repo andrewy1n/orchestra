@@ -129,7 +129,7 @@ class EffortSummary(Model):
     tasks: list[TaskRow]
     needs_you: list[NeedsYouSummary]
     backlog: list[BacklogSummary]
-    origin_ideas: list[IdeaOrigin] | None = None
+    origin_ideas: list[IdeaOrigin]
 
 
 class AreaIdea(Model):
@@ -171,7 +171,7 @@ class OpenIdea(Model):
     labels: list[str]
     area: str
     effort: str
-    backlog_available: bool | None = None
+    backlog_available: bool
 
 
 class IdeasResponse(Model):
@@ -269,7 +269,7 @@ class BlockerSummary(Model):
     shown: list[str]
     more: int
     text: str
-    items: list[str] = []
+    items: list[str]
 
 
 class Progress(Model):
@@ -281,7 +281,7 @@ class Progress(Model):
     requirements: RequirementProgress
     repairs: RepairProgress | None
     blockers: BlockerSummary
-    available: bool = True
+    available: bool
 
 
 class HubItem(Model):
@@ -294,19 +294,16 @@ class HubItem(Model):
     updated_at: Timestamp | None
     href: str
     step: str
-    idea_kind: str
-    labels: list[str]
     area: str
     progress: Progress | None = None
-    area_title: str = ""
-    effort_kind: str = ""
+    area_title: str
+    effort_kind: str
 
 
 class HubResponse(Model):
     work_next: list[HubItem]
     needs_you: list[HubItem]
     active_phases: list[HubItem]
-    open_ideas: list[HubItem]
     generated_at: Timestamp
 
 

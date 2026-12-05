@@ -112,6 +112,8 @@ def _gate_items(records: list[Record], effort: str) -> list[AttentionItem]:
             subject = acceptance["subject"] if acceptance else record["subject"]
             criterion = record_payload(acceptance).get("criterion", "") if acceptance else ""
             text = f"{criterion} {payload.get('result', '')}".strip()
+            if acceptance is not None:
+                payload = record_payload(acceptance)
         elif gate.kind == "needs-human":
             subject, text = record["subject"], payload.get("claim", "")
         else:
@@ -122,6 +124,7 @@ def _gate_items(records: list[Record], effort: str) -> list[AttentionItem]:
                 record["id"],
                 subject,
                 text,
+                phase=payload.get("phase") or "",
                 body=record.get("body") or "",
                 record_type=record.get("record_type", ""),
                 revision=record.get("revision") or "",

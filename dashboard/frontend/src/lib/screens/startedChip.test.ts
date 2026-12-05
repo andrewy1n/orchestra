@@ -35,6 +35,7 @@ function effort(
 		tasks: [],
 		needs_you: [],
 		backlog: [],
+		origin_ideas: [],
 		...partial,
 	} as EffortView;
 }
@@ -43,7 +44,14 @@ const snapshot = {
 	token: "tok-1",
 	generated_at: "2026-01-01T00:00:00Z",
 	efforts: [
-		effort({ effort: "invoices", area: "billing", goal: "Send invoices" }),
+		effort({
+			effort: "invoices",
+			area: "billing",
+			goal: "Send invoices",
+			origin_ideas: [
+				{ subject: "moved-idea", text: "Moved idea", state: "promoted" },
+			],
+		}),
 		effort({ effort: "loose", area: "" }),
 	],
 } as Snapshot;
@@ -134,7 +142,9 @@ describe("started as efforts and area chip", () => {
 			{ ...billing, ideas: [idea("open-idea", "Open idea", "open", "")] },
 		]);
 		expect(document.querySelector("[data-area-screen]")).not.toBeNull();
-		expect(document.querySelector("[data-effort-origin]")).toBeNull();
+		expect(
+			document.querySelector("[data-effort-origin]")?.textContent,
+		).toContain("Moved idea");
 	});
 
 	it("R19 the effort page shows an area chip linking to the area", async () => {
