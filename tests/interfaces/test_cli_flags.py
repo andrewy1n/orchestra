@@ -155,8 +155,10 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     ),
     "levels run": (
         "--base",
+        "--bundle",
         "--check",
         "--cwd",
+        "--key",
         "--level",
         "--phase",
         "--revision",

@@ -15,6 +15,10 @@ from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, store_path, work_dir
 from orchestra.conductor.landing.landing import landing_base
 from orchestra.conductor.verification.levels import job, quarantine
+from orchestra.conductor.verification.levels.level_bundle import (
+    require_clean_head,
+    write_level_bundle,
+)
 from orchestra.conductor.verification.levels.records import RESULT_BY_STATUS, write_check_run
 from orchestra.conductor.verification.levels.runner import (
     AWAITING_INPUT,
@@ -78,6 +82,8 @@ def _configure_run(parser: argparse.ArgumentParser) -> None:
     selection.add_argument("--trigger", help="Trigger whose levels run")
     selection.add_argument("--check", help="One catalog check to run without records")
     selection.add_argument("--level", help="One level to run without a phase or records")
+    parser.add_argument("--bundle", default=None, help="Signed result bundle to write")
+    parser.add_argument("--key", default=None, help="SSH private key that signs the bundle")
     _diff_options(parser)
 
 
@@ -155,6 +161,13 @@ def _selection(args: argparse.Namespace, root: Path) -> tuple[str, str | None]:
     if trigger in BASE_DIFF_TRIGGERS and not args.base:
         raise CommandError(f"--base is required for level {args.level}")
     return trigger, args.base
+
+
+def _require_bundle_flags(args: argparse.Namespace) -> None:
+    if (args.bundle is None) != (args.key is None):
+        raise CommandError("levels run takes --bundle and --key together")
+    if args.bundle is not None and args.level is None:
+        raise CommandError("levels run --bundle needs --level")
 
 
 def _warnings(root: Path) -> list[str]:
@@ -252,6 +265,7 @@ def _quarantine(args: argparse.Namespace) -> int:
 
 
 def _run(args: argparse.Namespace) -> int:
+    _require_bundle_flags(args)
     if args.check:
         _refuse_ignored_flags(args)
     if args.level is not None and args.phase is not None:
@@ -262,14 +276,27 @@ def _run(args: argparse.Namespace) -> int:
         return _run_single(root, args.check, warnings)
     try:
         trigger, base = _selection(args, root)
+        revision = _revision(args, root)
+        if args.bundle is not None:
+            revision = require_clean_head(root, revision)
         finished = run_trigger(
             root,
             trigger,
-            _revision(args, root),
+            revision,
             base=base,
             quarantined=quarantine.read_quarantined(root, store_path(args)),
             level=args.level,
         )
+        if args.bundle is not None:
+            write_level_bundle(
+                root,
+                finished,
+                level=str(args.level),
+                trigger=trigger,
+                revision=revision,
+                key=Path(args.key).expanduser(),
+                out=Path(args.bundle),
+            )
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
     if trigger == COMMIT_TRIGGER:
@@ -284,6 +311,8 @@ def _run(args: argparse.Namespace) -> int:
     awaiting = any(o.status == AWAITING_INPUT for o in finished.outcomes)
     failed = finished.blocked or (args.level is not None and awaiting)
     named = {} if args.level is None else {"level": args.level}
+    if args.bundle is not None:
+        named["bundle"] = args.bundle
     results = [outcome_to_json(o) for o in finished.outcomes]
     emit_json(
         {

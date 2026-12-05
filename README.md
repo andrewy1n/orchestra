@@ -701,6 +701,11 @@ not pass, or when any check awaits input. It exits 2 and runs no check for:
 - a `{files}` command that gets no files. Only a check with a `scope` in a
   `commit`, `task-close`, or `phase-verify` level gets files.
 
+Add `--bundle <out> --key <ssh key>` to write a signed result bundle. The bundle
+is a JSON list of check-run payloads, each signed in the `tuner-check`
+namespace. The revision must be HEAD and the worktree must be clean, before and
+after the run. A signing failure writes no bundle.
+
 A quarantine runs one check as advisory through a UTC date. A human creates it:
 
 ```bash
