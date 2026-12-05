@@ -1,14 +1,14 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 
 import pytest
-
-from orchestra.conductor.verification.review.path_match import is_protected, load_patterns
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 HOOK_REL = ".claude/hooks/gate_file_guard.py"
@@ -17,6 +17,14 @@ MATCHER_REL = "orchestra/conductor/verification/review/path_match.py"
 PRE_COMMIT_REL = ".githooks/pre-commit"
 SETTINGS_REL = ".claude/settings.json"
 BASELINE = ".tuner/baselines/x.json"
+
+
+def matcher() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("path_match", REPO_ROOT / MATCHER_REL)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def git(root: Path, *args: str) -> None:
@@ -92,8 +100,9 @@ def test_baseline_edit_is_refused_without_declaration(
 
 
 def test_baseline_path_matches_the_protected_list() -> None:
-    patterns = load_patterns((REPO_ROOT / LIST_REL).read_text())
-    assert is_protected(BASELINE, patterns)
+    path_match = matcher()
+    patterns = path_match.load_patterns((REPO_ROOT / LIST_REL).read_text())
+    assert path_match.is_protected(BASELINE, patterns)
 
 
 def test_baseline_commit_is_refused_by_pre_commit(tmp_path: Path) -> None:
