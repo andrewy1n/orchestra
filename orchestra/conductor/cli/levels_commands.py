@@ -10,11 +10,11 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.extensions import resolve_plugin
 from orchestra.canon.project import Record, StoreBindingError
 from orchestra.canon.project_config import load_project_config
-from orchestra.canon.types import get_list
+from orchestra.canon.types import JsonObject, get_list
 from orchestra.canon.workspace import Access
-from orchestra.conductor.cli.options import open_project, work_dir
+from orchestra.conductor.cli.options import open_project, store_path, work_dir
 from orchestra.conductor.landing.landing import landing_base
-from orchestra.conductor.verification.levels import job
+from orchestra.conductor.verification.levels import job, quarantine
 from orchestra.conductor.verification.levels.records import RESULT_BY_STATUS, write_check_run
 from orchestra.conductor.verification.levels.runner import (
     AWAITING_INPUT,
@@ -22,17 +22,22 @@ from orchestra.conductor.verification.levels.runner import (
     COMMIT_TRIGGER,
     PASS,
     SKIP,
+    CheckOutcome,
+    run_single,
     run_trigger,
 )
+from orchestra.conductor.verification.levels.sarif_check import rewrite_baseline
 from orchestra.conductor.verification.levels.worker import outcome_to_json, timing_to_json
 from orchestra.tools import Git
 from orchestra.tools.command_kit import Command, CommandError, emit_json
-from orchestra.tuner.catalog.select import validate_catalog
+from orchestra.tuner.catalog.select import select_checks, validate_catalog
+from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
 from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
 from orchestra.tuner.plugins.technique import validate_technique_result
 
 _FAILURES = (OSError, RuntimeError, StoreBindingError, StoreError, ValueError)
 _RUNNING_EXIT = 3
+_DIFF_FLAGS = ("revision", "base", "phase", "store")
 
 
 def _cwd(parser: argparse.ArgumentParser) -> None:
@@ -56,10 +61,37 @@ def _configure_parity(parser: argparse.ArgumentParser) -> None:
 def _configure_trigger(parser: argparse.ArgumentParser) -> None:
     _cwd(parser)
     parser.add_argument("--trigger", required=True, help="Trigger whose levels run")
+    _diff_options(parser)
+
+
+def _diff_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--revision", default=None, help="Revision to stamp (default: HEAD)")
     parser.add_argument("--base", default=None, help="Base ref for scoped diffs")
     parser.add_argument("--phase", default=None, help="Phase whose Landing base is the diff base")
     _store(parser)
+
+
+def _configure_run(parser: argparse.ArgumentParser) -> None:
+    _cwd(parser)
+    selection = parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--trigger", help="Trigger whose levels run")
+    selection.add_argument("--check", help="One catalog check to run without records")
+    _diff_options(parser)
+
+
+def _configure_baseline(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("check", help="SARIF check whose baseline is rewritten")
+    _cwd(parser)
+
+
+def _configure_quarantine(parser: argparse.ArgumentParser) -> None:
+    _cwd(parser)
+    _store(parser)
+    parser.add_argument("--check", required=True, help="Catalog check to quarantine")
+    parser.add_argument("--reason", required=True, help="Why the check is quarantined")
+    parser.add_argument("--expires", required=True, help="Last active UTC date, YYYY-MM-DD")
+    parser.add_argument("--approver", required=True, help="Human who approves and signs")
+    parser.add_argument("--key", required=True, help="SSH private key of the approver")
 
 
 def _configure_run_id(parser: argparse.ArgumentParser) -> None:
@@ -79,6 +111,10 @@ def _configure_record(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--input", required=True, help="File holding the plugin input")
     parser.add_argument("--trigger", required=True)
     parser.add_argument("--revision", default=None)
+
+
+def _texts(item: JsonObject, key: str) -> tuple[str, ...]:
+    return tuple(str(value) for value in get_list(item, key) or [])
 
 
 def _revision(args: argparse.Namespace, root: Path) -> str:
@@ -139,11 +175,86 @@ def _parity(args: argparse.Namespace) -> int:
     return 1 if found else 0
 
 
+def _refuse_ignored_flags(args: argparse.Namespace) -> None:
+    given = [f"--{name}" for name in _DIFF_FLAGS if getattr(args, name) is not None]
+    if given:
+        raise CommandError(f"levels run --check does not take {', '.join(given)}")
+
+
+def _run_single(root: Path, check: str, warnings: list[str]) -> int:
+    try:
+        outcome = run_single(root, check)
+    except _FAILURES as exc:
+        raise CommandError(str(exc)) from exc
+    _warn_stale(outcome, warnings)
+    passed = outcome.status == PASS
+    if outcome.reason:
+        print(f"{outcome.check_id}: {outcome.reason}", file=sys.stderr)
+    emit_json(
+        {"ok": passed, "check": check, "results": [outcome_to_json(outcome)], "warnings": warnings}
+    )
+    return 0 if passed else 1
+
+
+def _warn_stale(outcome: CheckOutcome, warnings: list[str]) -> None:
+    for entry in outcome.stale_baseline:
+        warning = f"{outcome.check_id} baseline entry no longer occurs: {entry}"
+        warnings.append(warning)
+        print(f"warning: {warning}", file=sys.stderr)
+
+
+def _baseline(args: argparse.Namespace) -> int:
+    root = work_dir(args).resolve()
+    try:
+        check = load_project_config(root).checks.get(args.check)
+        if check is None:
+            raise ValueError(f"unknown check: {args.check}")
+        if not check.sarif:
+            raise ValueError(f"check {args.check} is not a sarif check")
+        findings = rewrite_baseline(root, args.check)
+    except _FAILURES as exc:
+        raise CommandError(f"cannot rewrite the baseline: {type(exc).__name__}: {exc}") from exc
+    emit_json({"ok": True, "op": "levels-baseline", "check": args.check, "findings": findings})
+    return 0
+
+
+def _quarantine(args: argparse.Namespace) -> int:
+    root = work_dir(args).resolve()
+    try:
+        payload = quarantine.quarantine_payload(
+            load_project_config(root),
+            check=args.check,
+            reason=args.reason,
+            approver=args.approver,
+            expires=args.expires,
+        )
+        quarantine.require_trusted_line(root, args.approver)
+        project = open_project(args, root, Access.WRITE)
+        quarantine.confirm_on_terminal(args.check)
+        payload = quarantine.sign_quarantine(payload, Path(args.key))
+        quarantine.require_verified_signature(root, payload)
+        record = quarantine.write_quarantine(project, args.check, payload)
+    except _FAILURES as exc:
+        raise CommandError(str(exc)) from exc
+    emit_json({"ok": True, "op": "levels-quarantine", "record": record})
+    return 0
+
+
 def _run(args: argparse.Namespace) -> int:
+    if args.check:
+        _refuse_ignored_flags(args)
     root = work_dir(args)
     warnings = _warnings(root)
+    if args.check:
+        return _run_single(root, args.check, warnings)
     try:
-        finished = run_trigger(root, args.trigger, _revision(args, root), base=_base(args, root))
+        finished = run_trigger(
+            root,
+            args.trigger,
+            _revision(args, root),
+            base=_base(args, root),
+            quarantined=quarantine.read_quarantined(root, store_path(args)),
+        )
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
     if args.trigger == COMMIT_TRIGGER:
@@ -153,6 +264,8 @@ def _run(args: argparse.Namespace) -> int:
                 print(
                     f"warning: advisory check {outcome.check_id} {outcome.status}", file=sys.stderr
                 )
+    for outcome in finished.outcomes:
+        _warn_stale(outcome, warnings)
     results = [outcome_to_json(o) for o in finished.outcomes]
     emit_json(
         {
@@ -170,7 +283,9 @@ def _start(args: argparse.Namespace) -> int:
     root = work_dir(args).resolve()
     warnings = _warnings(root)
     try:
-        run_id = job.start(root, args.trigger, _revision(args, root), _base(args, root))
+        run_id = job.start(
+            root, args.trigger, _revision(args, root), _base(args, root), store_path(args)
+        )
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
     emit_json(
@@ -203,6 +318,12 @@ def _cancel(args: argparse.Namespace) -> int:
     return 0
 
 
+def _collected_gate(item: JsonObject, gates: dict[str, str], quarantined: frozenset[str]) -> str:
+    check_id = str(item["check_id"])
+    ran_advisory = item["gate"] == "advise" or check_id in quarantined
+    return "advise" if ran_advisory and gates.get(check_id) == "advise" else "block"
+
+
 def _collect(args: argparse.Namespace) -> int:
     root = work_dir(args).resolve()
     phase = _required(args, "phase")
@@ -218,6 +339,10 @@ def _collect(args: argparse.Namespace) -> int:
         request = job.read_request(root, args.run_id)
         config = load_project_config(root)
         project = open_project(args, root, Access.WRITE)
+        quarantined = quarantine.quarantined_from(root, lambda: project.list(QUARANTINE_TYPE))
+        gates = {
+            s.check.id: s.gate for s in select_checks(config, str(request["trigger"]), quarantined)
+        }
         results = get_list(state, "results") or []
         records: list[Record] = []
         awaiting: list[str] = []
@@ -225,6 +350,7 @@ def _collect(args: argparse.Namespace) -> int:
         for item in results:
             if not isinstance(item, dict):
                 continue
+            item["gate"] = _collected_gate(item, gates, quarantined)
             status = str(item["status"])
             blocked = blocked or (item["gate"] == "block" and status not in (PASS, SKIP))
             if status == AWAITING_INPUT:
@@ -234,6 +360,8 @@ def _collect(args: argparse.Namespace) -> int:
             levels = get_list(item, "levels") or []
             exit_code = item["exit_code"]
             duration = item["duration_s"]
+            found = item.get("new_findings")
+            attempts = item.get("attempts")
             records.append(
                 write_check_run(
                     project,
@@ -248,6 +376,11 @@ def _collect(args: argparse.Namespace) -> int:
                     duration_s=float(duration) if isinstance(duration, (int, float)) else None,
                     timed_out=bool(item["timed_out"]),
                     skip_reason=str(item["reason"]) if status == SKIP else None,
+                    new_findings=found if isinstance(found, int) else None,
+                    new_fingerprints=_texts(item, "new_fingerprints"),
+                    stale_baseline=_texts(item, "stale_baseline"),
+                    attempts=attempts if isinstance(attempts, int) else None,
+                    flaky=item.get("flaky") is True,
                 )
             )
     except _FAILURES as exc:
@@ -324,7 +457,19 @@ def commands() -> list[Command]:
             "levels",
             "Level checks and CI parity",
             children=(
-                Command("run", "Run a trigger's checks inline", _configure_trigger, _run),
+                Command("run", "Run a trigger's checks or one check inline", _configure_run, _run),
+                Command(
+                    "baseline",
+                    "Rewrite a SARIF check's baseline from its latest run",
+                    _configure_baseline,
+                    _baseline,
+                ),
+                Command(
+                    "quarantine",
+                    "Run a check as advisory through a date, on typed human approval",
+                    _configure_quarantine,
+                    _quarantine,
+                ),
                 Command(
                     "start",
                     "Start a trigger's checks in a detached worker",

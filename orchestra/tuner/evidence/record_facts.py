@@ -25,6 +25,16 @@ class FindingFacts:
     needs: str
 
 
+@dataclass(frozen=True)
+class QuarantineFacts:
+    check: str
+    reason: str
+    approver: str
+    expires: str
+    signed_by: str
+    signature: str = ""
+
+
 class RecordShapeError(ValueError):
     def __init__(self, record_id: str, field: str) -> None:
         super().__init__(f"record {record_id}: required field {field!r} is missing or not text")
@@ -65,6 +75,21 @@ def check_run_failing_nodes(record: Record) -> tuple[str, ...]:
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
         raise RecordShapeError(record["id"], "failing_node_ids")
     return tuple(item for item in value if isinstance(item, str))
+
+
+def quarantine_facts(record: Record) -> QuarantineFacts:
+    return quarantine_payload_facts(record_payload(record))
+
+
+def quarantine_payload_facts(payload: JsonObject) -> QuarantineFacts:
+    return QuarantineFacts(
+        check=_optional_text(payload, "check"),
+        reason=_optional_text(payload, "reason"),
+        approver=_optional_text(payload, "approver"),
+        expires=_optional_text(payload, "expires"),
+        signed_by=_optional_text(payload, "signed_by"),
+        signature=_optional_text(payload, "signature"),
+    )
 
 
 def finding_facts(record: Record) -> FindingFacts:

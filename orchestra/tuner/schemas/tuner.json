@@ -1,6 +1,6 @@
 {
   "namespace": "tuner",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "types": {
     "check-run": {
       "purpose": "That this criterion was tested at a revision",
@@ -129,7 +129,56 @@
           "type": "string",
           "optional": true
         },
+        "attempt_count": {
+          "type": "integer",
+          "optional": true
+        },
+        "flaky": {
+          "type": "boolean",
+          "optional": true
+        },
+        "new_findings": {
+          "type": "integer",
+          "optional": true
+        },
+        "new_fingerprints": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
+        "stale_baseline": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
         "skip_reason": {
+          "type": "string",
+          "optional": true
+        }
+      }
+    },
+    "quarantine": {
+      "purpose": "A human approval that runs one check as advisory through a date",
+      "lifecycle": "current",
+      "fields": {
+        "check": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "approver": {
+          "type": "string"
+        },
+        "expires": {
+          "type": "string"
+        },
+        "signed_by": {
+          "type": "string"
+        },
+        "signature": {
           "type": "string",
           "optional": true
         }

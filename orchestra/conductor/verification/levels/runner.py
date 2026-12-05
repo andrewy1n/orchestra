@@ -12,13 +12,24 @@ from typing import Protocol
 
 from orchestra.canon.errors import StoreError
 from orchestra.canon.extensions import resolve_plugin
-from orchestra.canon.project_config import CheckSpec, ProjectConfig, load_project_config
+from orchestra.canon.project_config import (
+    DEFAULT_GATE,
+    CheckSpec,
+    ProjectConfig,
+    load_project_config,
+)
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.analyze_technique import stage_records
+from orchestra.conductor.verification.levels.sarif_check import (
+    SarifVerdict,
+    discard_report,
+    judge_sarif,
+)
 from orchestra.score.lookups import current_phase
 from orchestra.tools import Git, RunTimeout, run_subprocess
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks
+from orchestra.tuner.catalog.scope import FILES_PLACEHOLDER
 from orchestra.tuner.evidence.digests import execution_digest, scope_digest
 from orchestra.tuner.evidence.levels import TIMEOUT_EXIT_CODE
 from orchestra.tuner.evidence.record_facts import check_run_payload
@@ -69,6 +80,11 @@ class CheckOutcome:
     scope_digest: str | None = None
     reused_from: str | None = None
     output_tail: str = ""
+    new_findings: int | None = None
+    new_fingerprints: tuple[str, ...] = ()
+    stale_baseline: tuple[str, ...] = ()
+    attempts: int | None = None
+    flaky: bool = False
 
 
 class ReuseLookupError(RuntimeError):
@@ -122,8 +138,12 @@ def run_check(
     reuse: Reuse | None = None,
     revision: str = "",
     record_check: Callable[[str], TechniqueResult] | None = None,
+    edited: str | None = None,
 ) -> CheckOutcome:
     check = selected.check
+    exits: list[int] = []
+    verdicts: list[SarifVerdict] = []
+    tried: list[int] = []
 
     def outcome(
         status: str,
@@ -135,6 +155,7 @@ def run_check(
         reused_from: str | None = None,
         output: str = "",
     ):
+        verdict = verdicts[-1] if verdicts else None
         return CheckOutcome(
             check_id=check.id,
             status=status,
@@ -143,16 +164,22 @@ def run_check(
             exit_code=exit_code,
             duration_s=time.monotonic() - started,
             timed_out=timed_out,
-            reason=reason,
+            reason=verdict.reason if verdict else reason,
             execution_digest=digests[0] if digests else None,
             scope_digest=digests[1] if digests else None,
             reused_from=reused_from,
             output_tail=output,
+            new_findings=verdict.new_findings if verdict else None,
+            new_fingerprints=verdict.new_fingerprints if verdict else (),
+            stale_baseline=verdict.stale_baseline if verdict else (),
+            attempts=len(tried) if check.retries and tried else None,
+            flaky=status == PASS and len(tried) > 1,
         )
 
     started = time.monotonic()
     digests: tuple[str, str] | None = None
     plugin_id = check.plugin
+    recorded = record_check is not None and plugin_id is not None
     if record_check is not None and plugin_id is not None:
 
         def attempt() -> tuple[str, int | None, str]:
@@ -165,9 +192,12 @@ def run_check(
         return outcome(status, None, started)
     else:
         command = check.command
+        files: Sequence[str] = () if edited is None else (edited,)
         if check.scope and paths is not None:
             changed = paths()
             if isinstance(changed, Unavailable):
+                if check.sarif:
+                    discard_report(root, check.id)
                 return outcome(
                     FAIL, None, started, reason=f"changed paths unavailable: {changed.reason}"
                 )
@@ -175,7 +205,8 @@ def run_check(
             if not in_scope:
                 scope = ", ".join(check.scope)
                 return outcome(SKIP, None, started, reason=f"no changed path in scope: {scope}")
-            command = expand_files(command, in_scope)
+            files = in_scope
+        narrowed = bool(files) and FILES_PLACEHOLDER in command
         if reuse is not None and paths is None:
             found = _find_reuse(root, check, revision, reuse)
             digests, original = found
@@ -183,18 +214,54 @@ def run_check(
                 return outcome(PASS, 0, started, digests=digests, reused_from=original)
         cwd = root / check.cwd if check.cwd else root
 
-        def attempt() -> tuple[str, int | None, str]:
-            completed = runner(command, cwd=cwd, env=env, timeout=check.timeout)
-            return PASS if completed.returncode == 0 else FAIL, completed.returncode, ""
+        def expand(text: str) -> str:
+            return expand_files(text, files) if files else text
 
-    try:
-        status, exit_code, output = attempt()
-    except RunTimeout:
-        return outcome(TIMEOUT, TIMEOUT_EXIT_CODE, started, timed_out=True, digests=digests)
-    except Exception as error:
-        reason = f"record check failed: {type(error).__name__}: {error}" if plugin_id else ""
-        return outcome(FAIL, None, started, reason=reason, digests=digests)
-    return outcome(status, exit_code, started, digests=digests, output=output)
+        def execute(text: str) -> int:
+            exits.append(runner(text, cwd=cwd, env=env, timeout=check.timeout).returncode)
+            return exits[-1]
+
+        def attempt() -> tuple[str, int | None, str]:
+            if not check.sarif:
+                exit_code = execute(expand(command))
+                return PASS if exit_code == 0 else FAIL, exit_code, ""
+            verdict = judge_sarif(
+                root, check, command, expand=expand, execute=execute, partial=narrowed
+            )
+            verdicts.append(verdict)
+            return PASS if verdict.passed else FAIL, verdict.exit_code, ""
+
+    def judged() -> CheckOutcome:
+        try:
+            status, exit_code, output = attempt()
+        except RunTimeout:
+            return outcome(TIMEOUT, TIMEOUT_EXIT_CODE, started, timed_out=True, digests=digests)
+        except Exception as error:
+            failed = "record check" if plugin_id else "sarif check" if check.sarif else ""
+            reason = f"{failed} failed: {type(error).__name__}: {error}" if failed else ""
+            exit_code = exits[-1] if exits and check.sarif else None
+            return outcome(FAIL, exit_code, started, reason=reason, digests=digests)
+        return outcome(status, exit_code, started, digests=digests, output=output)
+
+    def bounded() -> CheckOutcome:
+        finished: list[CheckOutcome] = []
+        worker = threading.Thread(target=lambda: finished.append(judged()), daemon=True)
+        worker.start()
+        worker.join(check.timeout)
+        expired = worker.is_alive()
+        if finished:
+            return finished[0]
+        if expired:
+            return outcome(TIMEOUT, TIMEOUT_EXIT_CODE, started, timed_out=True)
+        return outcome(FAIL, None, started, reason="record check stopped without a result")
+
+    while True:
+        tried.append(len(tried) + 1)
+        exits.clear()
+        verdicts.clear()
+        result = bounded() if recorded else judged()
+        if result.status == PASS or len(tried) > check.retries:
+            return result
 
 
 def _find_reuse(
@@ -248,27 +315,6 @@ def _run_record_check(
     return validate_technique_result(plugin, plugin.run(config, context))
 
 
-def _bounded(selected: SelectedCheck, call: Callable[[], CheckOutcome]) -> CheckOutcome:
-    finished: list[CheckOutcome] = []
-    worker = threading.Thread(target=lambda: finished.append(call()), daemon=True)
-    started = time.monotonic()
-    worker.start()
-    worker.join(selected.check.timeout)
-    if finished:
-        return finished[0]
-    expired = worker.is_alive()
-    return CheckOutcome(
-        check_id=selected.check.id,
-        status=TIMEOUT if expired else FAIL,
-        gate=selected.gate,
-        levels=selected.levels,
-        exit_code=TIMEOUT_EXIT_CODE if expired else None,
-        duration_s=time.monotonic() - started,
-        timed_out=expired,
-        reason="" if expired else "record check stopped without a result",
-    )
-
-
 def _collect(outcome: CheckOutcome, sink: Callable[[CheckOutcome], None] | None) -> CheckOutcome:
     if sink is not None:
         sink(outcome)
@@ -312,6 +358,7 @@ def run_trigger(
     reuse: Reuse | None = None,
     phase: str | None = None,
     records: Sequence[Record] | None = None,
+    quarantined: frozenset[str] = frozenset(),
 ) -> TriggerRun:
     config = load_project_config(root)
     env = dict(os.environ)
@@ -336,12 +383,10 @@ def run_trigger(
     )
 
     def settle(selected: SelectedCheck) -> CheckOutcome:
-        call = partial(run_check, root, selected, env, run, source, reuse, revision, record_check)
-        if record_check is None or selected.check.plugin is None:
-            return call()
-        return _bounded(selected, call)
+        return run_check(root, selected, env, run, source, reuse, revision, record_check)
 
-    outcomes = tuple(_collect(settle(s), on_outcome) for s in select_checks(config, trigger))
+    selection = select_checks(config, trigger, quarantined)
+    outcomes = tuple(_collect(settle(s), on_outcome) for s in selection)
     timings: list[LevelTiming] = []
     for level in config.levels.values():
         if level.trigger != trigger:
@@ -349,3 +394,15 @@ def run_trigger(
         spent = sum(o.duration_s for o in outcomes if level.name in o.levels)
         timings.append(LevelTiming(level.name, spent, level.budget, spent > level.budget))
     return TriggerRun(outcomes=outcomes, levels=tuple(timings))
+
+
+def run_single(root: Path, check_id: str, *, runner: Runner | None = None) -> CheckOutcome:
+    config = load_project_config(root)
+    check = config.checks.get(check_id)
+    if check is None:
+        raise ValueError(f"unknown check: {check_id}")
+    env = dict(os.environ)
+    if config.ci.python:
+        env["UV_PYTHON"] = config.ci.python
+    selected = SelectedCheck(check, DEFAULT_GATE, ())
+    return run_check(root, selected, env, runner if runner is not None else _shell)

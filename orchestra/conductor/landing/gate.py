@@ -15,6 +15,7 @@ Each term is one line of the "Phase gate" list in verify's phase-end.md.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +37,7 @@ from orchestra.score.workflow.workflow_blockers import (
 from orchestra.tools import Git
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import select_checks
+from orchestra.tuner.evidence.quarantine import active_quarantines, utc_today
 
 METADATA_DIR = ".canon/"
 
@@ -135,9 +137,13 @@ def _check_term(
 
 
 def _check_terms(
-    index: EvidenceIndex, phase: Phase, config: ProjectConfig | None, head: str
+    index: EvidenceIndex,
+    phase: Phase,
+    config: ProjectConfig | None,
+    head: str,
+    quarantined: frozenset[str],
 ) -> list[Term]:
-    selected = select_checks(config, "phase-verify") if config is not None else ()
+    selected = select_checks(config, "phase-verify", quarantined) if config is not None else ()
     if not selected:
         return [Term("check-catalog", False, "no phase-verify checks configured")]
     return [
@@ -145,6 +151,22 @@ def _check_terms(
         for item in selected
         if item.gate == "block"
     ]
+
+
+def _gate_quarantines(
+    records: list[Record], repo: Path, store: Path, git_at: Callable[[Path], Git]
+) -> frozenset[str]:
+    quarantined = active_quarantines(records, utc_today(), store)
+    if not quarantined:
+        return quarantined
+    try:
+        if git_at(repo).common_dir() == git_at(store).common_dir():
+            return quarantined
+        reason = f"the Landing repo {repo} is not the store repository {store}"
+    except ToolError as error:
+        reason = f"cannot compare the Landing repo with the store repository: {error}"
+    print(f"warning: no quarantine applied in the phase gate: {reason}", file=sys.stderr)
+    return frozenset()
 
 
 def gate_terms(
@@ -164,7 +186,9 @@ def gate_terms(
         raise LookupError(f"phase {phase_slug!r} not found")
     place = phase_place(phase, store)
     config = load_project_config(head_worktree if head_worktree is not None else store)
-    return gate_terms_for(records, phase, place, config=config, head_worktree=head_worktree)
+    return gate_terms_for(
+        records, phase, place, store=store, config=config, head_worktree=head_worktree
+    )
 
 
 def gate_terms_for(
@@ -172,6 +196,7 @@ def gate_terms_for(
     phase: Phase,
     place: LandingPlace,
     *,
+    store: Path,
     config: ProjectConfig | None,
     head_worktree: Path | None = None,
     git_at: Callable[[Path], Git] = Git,
@@ -225,7 +250,8 @@ def gate_terms_for(
         if place.worktree.is_dir():
             terms.append(_descent_term(place.worktree, head, place.base, git_at))
 
-    terms.extend(_check_terms(index, phase, config, head))
+    quarantined = _gate_quarantines(records, place.repo, store, git_at)
+    terms.extend(_check_terms(index, phase, config, head, quarantined))
 
     try:
         blockers = phase_blockers(records, phase_slug)

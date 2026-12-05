@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
@@ -33,7 +32,7 @@ def signing_key(env: Mapping[str, str] | None = None, home: Path | None = None) 
 
 def _canonical(payload: Mapping[str, object]) -> bytes:
     body = {name: value for name, value in payload.items() if name != "signature"}
-    return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    return _sign.canonical_bytes(body)
 
 
 def sign_result(payload: Mapping[str, object], key: Path | str) -> str:
