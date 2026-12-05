@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 from orchestra.canon.extensions import (
     PluginDescriptor,
@@ -14,13 +14,15 @@ from orchestra.canon.project_config import (
     ProjectConfig,
     StageName,
 )
-from orchestra.canon.types import JsonObject
+from orchestra.canon.types import JsonObject, Record
 from orchestra.tuner.plugins.runner import run_tests
 from orchestra.tuner.plugins.technique import (
     ReplayRequest,
     TechniqueResult,
     VerificationTechnique,
 )
+
+AnalysisStage = Literal["spec", "design", "plan"]
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,9 @@ class PluginContext:
     base_revision: str = "main"
     phase_head: str = "HEAD"
     reviewer_output: str | None = None
+    phase: str | None = None
+    analysis_stage: AnalysisStage | None = None
+    phase_records: tuple[Record, ...] = ()
 
 
 @dataclass(frozen=True)

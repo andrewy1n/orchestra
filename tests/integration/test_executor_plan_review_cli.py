@@ -123,6 +123,8 @@ def test_plan_review_and_execute_gate_accepts_missing_executor(tmp_path: Path) -
     (world.repo / "orchestra.toml").write_text(
         (REPO_ROOT / "orchestra.toml").read_text(encoding="utf-8"), encoding="utf-8"
     )
+    git(world.repo, "add", "orchestra.toml")
+    git(world.repo, "commit", "-qm", "config")
     world.ok("canon", "init", "--schemas", "score,conductor,tuner,composer")
     world.create(
         "score:effort",
