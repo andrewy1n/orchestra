@@ -169,12 +169,13 @@ def _injected(module_name: str) -> dict[str, object]:
         return {"scan": lambda _records: [], "recover": lambda _project, _apply: None}
     if module_name == "orchestra.conductor.cli":
         return {
-            "render_brief": lambda _subject, _records: "",
+            "render_brief": lambda _subject, _records, root=None: "",
             "project_context": lambda *_: "",
             "architecture": ArchitectureChanges(
                 review=lambda *_: "",
                 proposed_constraint=lambda *_: None,
                 reconcile=lambda *_: False,
+                context=lambda _records, _paths: ("", frozenset[str]()),
             ),
         }
     return {}

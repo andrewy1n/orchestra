@@ -5,15 +5,14 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 from typing import TypeGuard
 
-from orchestra.canon.errors import StoreError
+from orchestra.canon.errors import RecordShapeError, StoreError
 from orchestra.canon.project import StoreBindingError
 from orchestra.canon.project_config import ProjectConfigError
-from orchestra.canon.types import JsonValue, Record
+from orchestra.canon.types import JsonValue
 from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
 from orchestra.conductor.landing import gate
@@ -217,10 +216,6 @@ def _declared_paths(args: argparse.Namespace) -> int:
     return 0
 
 
-def _no_architecture_context(_records: Sequence[Record], _paths: Sequence[str]) -> str:
-    return ""
-
-
 def _write_brief(brief: str, out: str) -> int:
     if out == "-":
         print(brief, end="" if brief.endswith("\n") else "\n")
@@ -249,7 +244,7 @@ def _review_brief(
             architecture_review=architecture_review,
             architecture_context=architecture_context,
         )
-    except (ArtifactError, OSError, RuntimeError, StoreError, ValueError) as exc:
+    except (ArtifactError, RecordShapeError, OSError, RuntimeError, StoreError, ValueError) as exc:
         raise CommandError(str(exc)) from exc
     return _write_brief(brief, args.out)
 
@@ -337,14 +332,22 @@ def _repair_brief(args: argparse.Namespace, architecture_context: ArchitectureCo
             failures_data=failures_data,
             architecture_context=architecture_context,
         )
-    except (ArtifactError, OSError, RuntimeError, StoreBindingError, StoreError, ValueError) as exc:
+    except (
+        ArtifactError,
+        RecordShapeError,
+        OSError,
+        RuntimeError,
+        StoreBindingError,
+        StoreError,
+        ValueError,
+    ) as exc:
         raise CommandError(str(exc)) from exc
     return _write_brief(brief, args.out)
 
 
 def commands(
     architecture_review: ArchitectureReview,
-    architecture_context: ArchitectureContext = _no_architecture_context,
+    architecture_context: ArchitectureContext,
 ) -> list[Command]:
     return [
         Command(

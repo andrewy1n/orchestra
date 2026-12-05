@@ -18,7 +18,6 @@ from orchestra.canon.project_config import (
 )
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonValue, Record
-from orchestra.composer.architecture import match_architecture_for_paths
 from orchestra.composer.idea_facts import (
     AREA_TYPE,
     IDEA_TYPE,
@@ -73,7 +72,12 @@ from orchestra.score.facts.work_item_facts import (
 )
 from orchestra.score.facts.workspace_facts import DESIGN_TYPE
 from orchestra.score.lookups import current_phases
-from orchestra.score.planning.artifacts import load_pinned_artifacts, render_pinned_artifacts
+from orchestra.score.planning.artifacts import (
+    ArtifactError,
+    PinnedArtifact,
+    load_verified_blueprint_artifacts,
+    render_pinned_artifacts,
+)
 from orchestra.score.planning.blueprint import (
     Blueprint,
     current_blueprint,
@@ -82,12 +86,15 @@ from orchestra.score.planning.blueprint import (
 from orchestra.score.planning.executor import task_executor
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.requirements import phase_requirements, requirement_lines
-from orchestra.score.planning.standing_constraint import read_standing_constraint
+from orchestra.score.planning.standing_constraint import (
+    read_standing_constraint,
+    render_standing_constraint,
+)
 from orchestra.score.workflow.workflow_blockers import QUESTION_TYPE, human_gates
 from orchestra.tools.git import Git
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE, OBSERVATION_TYPE
 from orchestra.tuner.evidence.record_facts import RecordShapeError, check_run_facts
-from orchestra.views.architecture import render_architecture_context
+from orchestra.views.architecture import render_architecture_context_with_constraints
 from orchestra.views.read.landing import require_phase_landing
 
 FAILING_RESULT_VALUES = frozenset({"fail", "failed", "error"})
@@ -1095,16 +1102,13 @@ def _locked_contract(work_item: Record, blueprint: Blueprint) -> str:
     return "\n".join(lines)
 
 
-def _pinned_artifact_section(blueprint: Blueprint, root: Path | None) -> str | None:
-    if not blueprint.artifacts:
+def _pinned_artifact_section(artifacts: tuple[PinnedArtifact, ...]) -> str | None:
+    if not artifacts:
         return None
     lines = ["## Pinned Artifacts", ""]
-    if root is None:
-        lines += [f"- `{path}`" for path in blueprint.artifacts]
-    else:
-        rendered = render_pinned_artifacts(load_pinned_artifacts(root, blueprint.artifacts))
-        if rendered:
-            lines.append(rendered)
+    rendered = render_pinned_artifacts(artifacts)
+    if rendered:
+        lines.append(rendered)
     lines.append("")
     return "\n".join(lines)
 
@@ -1117,34 +1121,13 @@ def _record_by_id(records: list[Record], record_id: str) -> Record | None:
     return next((record for record in records if record["id"] == record_id), None)
 
 
-def _basis_lines(basis: str) -> list[str]:
-    lines = basis.splitlines() or [basis]
-    rendered = [f"  Basis: {lines[0]}"]
-    rendered.extend(f"  {line}" for line in lines[1:])
-    return rendered
-
-
-def _pinned_constraint_block(record: Record) -> str:
-    declared = read_standing_constraint(record)
-    lines = [
-        f"- **{declared.name}** (area: {declared.area}): {declared.rule}",
-        f"  Check: {declared.check}",
-    ]
-    if declared.basis:
-        lines.extend(_basis_lines(declared.basis))
-    return "\n".join(lines)
-
-
 def _unrendered_constraints(
-    records: list[Record], blueprint: Blueprint, touches: tuple[str, ...]
+    records: list[Record], blueprint: Blueprint, rendered_ids: frozenset[str]
 ) -> list[Record]:
-    rendered = {
-        record["id"] for record in match_architecture_for_paths(records, touches).constraints
-    }
     extras: list[Record] = []
     seen: set[str] = set()
     for constraint_id in blueprint.standing_constraints:
-        if constraint_id in rendered or constraint_id in seen:
+        if constraint_id in rendered_ids or constraint_id in seen:
             continue
         seen.add(constraint_id)
         record = _record_by_id(records, constraint_id)
@@ -1158,8 +1141,8 @@ def _architecture_section(
     records: list[Record], work_item: Record, blueprint: Blueprint
 ) -> str | None:
     touches = record_optional_text_list(work_item, "touches")
-    matched = render_architecture_context(records, touches)
-    extras = _unrendered_constraints(records, blueprint, touches)
+    matched, rendered_ids = render_architecture_context_with_constraints(records, touches)
+    extras = _unrendered_constraints(records, blueprint, rendered_ids)
     if not matched and not extras:
         return None
     lines = ["## Architecture Context", ""]
@@ -1170,7 +1153,9 @@ def _architecture_section(
         lines += [
             heading,
             "",
-            "\n\n".join(_pinned_constraint_block(record) for record in extras),
+            "\n\n".join(
+                render_standing_constraint(read_standing_constraint(record)) for record in extras
+            ),
             "",
         ]
     return "\n".join(lines)
@@ -1196,10 +1181,15 @@ def _render_blueprint_brief(
     blueprint: Blueprint,
     root: Path | None,
 ) -> str:
+    if root is None:
+        raise ArtifactError(
+            "project root is required to verify blueprint contract and load pinned artifacts"
+        )
+    verified_artifacts = load_verified_blueprint_artifacts(root, blueprint)
     sections = [_task_scope(work_item), _locked_contract(work_item, blueprint)]
-    artifacts = _pinned_artifact_section(blueprint, root)
-    if artifacts is not None:
-        sections.append(artifacts)
+    pinned = _pinned_artifact_section(verified_artifacts)
+    if pinned is not None:
+        sections.append(pinned)
     sections.append(_implementation_plan(blueprint))
     architecture = _architecture_section(records, work_item, blueprint)
     if architecture is not None:

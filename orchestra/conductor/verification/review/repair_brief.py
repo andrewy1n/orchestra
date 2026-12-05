@@ -12,7 +12,10 @@ from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonValue, Record
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
 from orchestra.score.lookups import current_phase, direct_corrected_ids, latest_record
-from orchestra.score.planning.artifacts import load_pinned_artifacts, render_pinned_artifacts
+from orchestra.score.planning.artifacts import (
+    load_verified_blueprint_artifacts,
+    render_pinned_artifacts,
+)
 from orchestra.score.planning.blueprint import (
     Blueprint,
     current_blueprint,
@@ -21,10 +24,11 @@ from orchestra.score.planning.blueprint import (
 from orchestra.score.planning.standing_constraint import (
     StandingConstraint,
     read_standing_constraint,
+    render_standing_constraint,
 )
 from orchestra.tuner.evidence.record_facts import check_run_facts, finding_facts
 
-ArchitectureContext = Callable[[Sequence[Record], Sequence[str]], str]
+ArchitectureContext = Callable[[Sequence[Record], Sequence[str]], tuple[str, frozenset[str]]]
 
 _FAILURE_RESULTS = frozenset({"fail", "failed", "error"})
 _SNIPPET_LIMIT = 400
@@ -40,7 +44,7 @@ def build_repair_brief(
     requirements: Sequence[str] = (),
     failures_text: str | None = None,
     failures_data: JsonValue | None = None,
-    architecture_context: ArchitectureContext | None = None,
+    architecture_context: ArchitectureContext,
 ) -> str:
     """Assemble the repair brief for one phase lane.
 
@@ -79,21 +83,6 @@ def read_pinned_constraints(
             raise RuntimeError(f"pinned standing constraint {constraint_id!r} is missing")
         resolved.append(read_standing_constraint(record))
     return tuple(resolved)
-
-
-def render_standing_constraint(constraint: StandingConstraint) -> str:
-    """Render one standing constraint with its name, rule, check, and basis."""
-    return "\n".join(
-        [
-            f"### {constraint.name}",
-            "",
-            f"- **id**: `{constraint.id}`",
-            f"- **area**: {constraint.area}",
-            f"- **rule**: {constraint.rule}",
-            f"- **check**: {constraint.check}",
-            f"- **basis**: {constraint.basis}",
-        ]
-    )
 
 
 def _header(phase: str, lane: str | None) -> str:
@@ -289,9 +278,9 @@ def _requirements_section(record: Record) -> str:
 
 
 def _pinned_section(work: Path, blueprint: Blueprint | None) -> str:
-    if blueprint is None or not blueprint.artifacts:
+    if blueprint is None:
         return ""
-    rendered = render_pinned_artifacts(load_pinned_artifacts(work, blueprint.artifacts))
+    rendered = render_pinned_artifacts(load_verified_blueprint_artifacts(work, blueprint))
     if not rendered:
         return ""
     return f"## Pinned Artifacts\n\n{rendered}"
@@ -301,20 +290,21 @@ def _architecture_section(
     records: Sequence[Record],
     blueprint: Blueprint | None,
     touches: Sequence[str],
-    architecture_context: ArchitectureContext | None,
+    architecture_context: ArchitectureContext,
 ) -> str:
-    show_context = architecture_context is not None and bool(touches)
     constraint_ids = () if blueprint is None else blueprint.standing_constraints
-    if not show_context and not constraint_ids:
+    rendered = ""
+    rendered_ids: frozenset[str] = frozenset[str]()
+    if touches:
+        rendered, rendered_ids = architecture_context(records, touches)
+        rendered = rendered.strip()
+    if not rendered and not constraint_ids:
         return ""
     parts: list[str] = []
-    rendered = ""
-    if show_context and architecture_context is not None:
-        rendered = architecture_context(records, touches).strip()
-        if rendered:
-            parts.append(rendered)
+    if rendered:
+        parts.append(rendered)
     for constraint in read_pinned_constraints(records, constraint_ids):
-        if f"**{constraint.name}** (area: {constraint.area})" in rendered:
+        if constraint.id in rendered_ids:
             continue
         parts.append(render_standing_constraint(constraint))
     if not parts:

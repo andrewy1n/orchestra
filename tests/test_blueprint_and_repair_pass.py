@@ -23,6 +23,7 @@ from orchestra.score.planning.artifacts import (
     PinnedArtifact,
     compute_blueprint_contract_sha256,
     load_pinned_artifacts,
+    load_verified_blueprint_artifacts,
     render_pinned_artifacts,
 )
 from orchestra.score.planning.blueprint import (
@@ -35,6 +36,7 @@ from orchestra.score.planning.blueprint import (
     read_blueprint,
 )
 from orchestra.score.planning.requirements import phase_requirements
+from orchestra.tools.artifacts import _decode_strict_utf8
 
 _PHASE_BODY = "## Problem\n\nNeed a blueprint.\n\n## Approach\n\nRecord it.\n\n## Exit criteria\n\nReadable.\n"
 _CONTRACT = "- **R1:** first requirement\n- **R2:** second requirement"
@@ -175,6 +177,12 @@ def test_blueprint_and_repair_pass_round_trip(tmp_path: Path) -> None:
     assert REPAIR_OUTCOMES == ("repaired", "partial", "stalled", "contract-contradiction")
     project = _project(tmp_path)
     constraint_id = _seed(project)
+    pinned = project.project_root / "docs" / "contract.md"
+    pinned.parent.mkdir(parents=True)
+    pinned.write_bytes(b"# contract\n")
+    digest = compute_blueprint_contract_sha256(
+        project.project_root, _CONTRACT, ["docs/contract.md"]
+    )
     blueprint_payload: JsonObject = {
         "phase": "feature",
         "effort": "workflow",
@@ -183,7 +191,7 @@ def test_blueprint_and_repair_pass_round_trip(tmp_path: Path) -> None:
         "artifacts": ["docs/contract.md"],
         "standing_constraints": [constraint_id],
         "protected_paths": ["orchestra/canon/"],
-        "contract_sha256": compute_contract_sha256(_CONTRACT),
+        "contract_sha256": digest,
     }
     created = project.create(
         record_type=BLUEPRINT_TYPE,
@@ -211,7 +219,7 @@ def test_blueprint_and_repair_pass_round_trip(tmp_path: Path) -> None:
     assert model.protected_paths == ("orchestra/canon/",)
     assert model.contract == _CONTRACT
     assert model.implementation_plan == "Revise the plan."
-    assert model.contract_sha256 == compute_contract_sha256(_CONTRACT)
+    assert model.contract_sha256 == digest
 
     repair_payload: JsonObject = {
         "phase": "feature",
@@ -288,6 +296,30 @@ def test_read_blueprint_and_current_blueprint() -> None:
     missing_plan: Record = {**newer, "body": "## Contract\n\nOnly the contract.\n"}
     with pytest.raises(RecordShapeError):
         read_blueprint(missing_plan)
+
+
+def test_read_blueprint_rejects_requirement_mismatches() -> None:
+    record = _blueprint_record()
+    duplicated: Record = {
+        **record,
+        "payload": {**record["payload"], "requirements": ["R1", "R1"]},
+    }
+    with pytest.raises(RecordShapeError, match="contains duplicate requirement ids"):
+        read_blueprint(duplicated)
+
+    swapped: Record = {
+        **record,
+        "payload": {**record["payload"], "requirements": ["R2"]},
+    }
+    with pytest.raises(RecordShapeError, match="missing R1; extra R2"):
+        read_blueprint(swapped)
+
+    both: Record = {
+        **record,
+        "payload": {**record["payload"], "requirements": ["R1", "R9"]},
+    }
+    with pytest.raises(RecordShapeError, match="extra R9"):
+        read_blueprint(both)
 
 
 def test_contract_requirements_and_phase_precedence() -> None:
@@ -368,6 +400,44 @@ def test_contract_requirements_and_phase_precedence() -> None:
     )
     padded = "\n- **R1:** keep\n\n"
     assert filter_contract_for_requirements(padded, []) == padded.strip()
+
+    separated = "\n".join(
+        [
+            "- **R1:** keep",
+            "  first",
+            "",
+            "  second paragraph",
+            "",
+            "- **R2:** drop",
+            "  drop first",
+            "",
+            "  drop second",
+            "",
+            "### Tail",
+            "",
+            "kept",
+        ]
+    )
+    assert filter_contract_for_requirements(separated, ["R1"]) == "\n".join(
+        [
+            "- **R1:** keep",
+            "  first",
+            "",
+            "  second paragraph",
+            "",
+            "",
+            "### Tail",
+            "",
+            "kept",
+        ]
+    )
+    only_second = filter_contract_for_requirements(separated, ["R2"])
+    assert "second paragraph" not in only_second
+    assert "drop first" in only_second
+    assert "drop second" in only_second
+    assert "### Tail" in only_second
+    with pytest.raises(ValueError, match=r"unknown requirement id\(s\): R9, R8"):
+        filter_contract_for_requirements(separated, ["R1", "R9", "R9", "R8"])
 
     light = (
         "## Problem\n\nP.\n\n## Requirements\nR9: from phase\n\n"
@@ -471,6 +541,71 @@ def test_pinned_artifacts_and_blueprint_hash(tmp_path: Path) -> None:
         compute_blueprint_contract_sha256(root, contract, ["../secret.txt"])
     with pytest.raises(ArtifactError):
         compute_blueprint_contract_sha256(root, contract, ["linked"])
+
+
+def test_decode_strict_utf8_accepts_only_round_tripping_text(tmp_path: Path) -> None:
+    assert _decode_strict_utf8(b"hello\n") == "hello\n"
+    assert _decode_strict_utf8("héllo".encode()) == "héllo"
+    assert _decode_strict_utf8(b"\xef\xbf\xbd") == "\ufffd"
+    assert _decode_strict_utf8("ok\ufffd".encode()) == "ok\ufffd"
+    assert _decode_strict_utf8(b"\xc0\x80") is None
+    assert _decode_strict_utf8(b"\xc0\xaf") is None
+    assert _decode_strict_utf8(b"\xe0\x80\xaf") is None
+    assert _decode_strict_utf8(b"\xed\xa0\x80") is None
+    assert _decode_strict_utf8(b"\xed\xbf\xbf") is None
+    assert _decode_strict_utf8(b"\xff\xfe") is None
+    assert _decode_strict_utf8(b"ok\xff") is None
+
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "ok.txt").write_bytes(b"\xef\xbf\xbd")
+    (root / "bad.bin").write_bytes(b"\xed\xa0\x80")
+    loaded = load_pinned_artifacts(root, ["ok.txt", "bad.bin"])
+    assert loaded[0].text == "\ufffd"
+    assert loaded[1].text is None
+
+
+def _pinned_blueprint(contract: str, digest: str) -> Record:
+    record = _blueprint_record(contract=contract)
+    payload: JsonObject = {
+        **record["payload"],
+        "artifacts": ["docs/note.md"],
+        "contract_sha256": digest,
+    }
+    record["payload"] = payload
+    return record
+
+
+def test_load_verified_blueprint_artifacts_rejects_stale_bytes_and_contract(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "root"
+    note = root / "docs" / "note.md"
+    note.parent.mkdir(parents=True)
+    note.write_bytes(b"hello\n")
+    contract = "- **R1:** locked"
+    digest = compute_blueprint_contract_sha256(root, contract, ["docs/note.md"])
+    blueprint = read_blueprint(_pinned_blueprint(contract, digest))
+    loaded = load_verified_blueprint_artifacts(root, blueprint)
+    assert [item.text for item in loaded] == ["hello\n"]
+
+    note.write_bytes(b"edited\n")
+    with pytest.raises(ArtifactError, match="contract_sha256 mismatch for phase 'feature'"):
+        load_verified_blueprint_artifacts(root, blueprint)
+
+    note.write_bytes(b"hello\n")
+    edited = read_blueprint(_pinned_blueprint("- **R1:** edited", digest))
+    with pytest.raises(ArtifactError, match="contract_sha256 mismatch for phase 'feature'"):
+        load_verified_blueprint_artifacts(root, edited)
+
+    empty_contract = "- **R1:** text only"
+    empty = read_blueprint(_blueprint_record(contract=empty_contract))
+    assert empty.artifacts == ()
+    assert load_verified_blueprint_artifacts(root, empty) == ()
+    tampered = _blueprint_record(contract="- **R1:** tampered")
+    tampered["payload"] = {**tampered["payload"], "contract_sha256": empty.contract_sha256}
+    with pytest.raises(ArtifactError, match="contract_sha256 mismatch for phase 'feature'"):
+        load_verified_blueprint_artifacts(root, read_blueprint(tampered))
 
 
 def test_repair_pass_order_excludes_corrected_predecessors() -> None:

@@ -12,7 +12,10 @@ from orchestra.composer.architecture import (
     query_architecture,
 )
 from orchestra.conductor.verification.standing_constraints import constraint_outcomes
-from orchestra.score.planning.standing_constraint import read_standing_constraint
+from orchestra.score.planning.standing_constraint import (
+    read_standing_constraint,
+    render_standing_constraint,
+)
 
 NO_COMPONENT = "No component exists."
 
@@ -172,19 +175,16 @@ def _decision_line(decision: Decision) -> str:
     return f"- **{decision.title}** ({decision.status}): {decision.rationale}"
 
 
-def _standing_constraint_line(record: Record) -> str:
-    declared = read_standing_constraint(record)
-    return f"- **{declared.name}** (area: {declared.area}): {declared.rule} Check: {declared.check}"
-
-
 def _section(heading: str, lines: Sequence[str]) -> str:
     return "\n".join((heading, "", *lines))
 
 
-def render_architecture_context(records: Sequence[Record], paths: Sequence[str]) -> str:
+def render_architecture_context_with_constraints(
+    records: Sequence[Record], paths: Sequence[str]
+) -> tuple[str, frozenset[str]]:
     matched = match_architecture_for_paths(records, paths)
     if not matched.components:
-        return ""
+        return "", frozenset()
     sections = [_section("### Components", [_component_line(item) for item in matched.components])]
     if matched.interfaces:
         sections.append(
@@ -201,7 +201,14 @@ def render_architecture_context(records: Sequence[Record], paths: Sequence[str])
         sections.append(
             _section(
                 "### Standing Constraints",
-                [_standing_constraint_line(item) for item in matched.constraints],
+                [
+                    render_standing_constraint(read_standing_constraint(item))
+                    for item in matched.constraints
+                ],
             )
         )
-    return "\n\n".join(sections)
+    return "\n\n".join(sections), frozenset(item["id"] for item in matched.constraints)
+
+
+def render_architecture_context(records: Sequence[Record], paths: Sequence[str]) -> str:
+    return render_architecture_context_with_constraints(records, paths)[0]

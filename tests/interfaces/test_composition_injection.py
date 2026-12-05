@@ -94,6 +94,7 @@ def _conductor_adder(sub: SubparserGroup) -> None:
                 review=lambda *_: "",
                 proposed_constraint=lambda *_: None,
                 reconcile=lambda *_: False,
+                context=lambda _records, _paths: ("", frozenset[str]()),
             ),
         ),
     )

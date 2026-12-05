@@ -13,11 +13,14 @@ from orchestra.conductor.verification.review import protected_paths, repeat_revi
 from orchestra.conductor.verification.review.repair_brief import (
     ArchitectureContext,
     read_pinned_constraints,
-    render_standing_constraint,
 )
 from orchestra.score.lookups import current_phase
-from orchestra.score.planning.artifacts import load_pinned_artifacts, render_pinned_artifacts
+from orchestra.score.planning.artifacts import (
+    load_verified_blueprint_artifacts,
+    render_pinned_artifacts,
+)
 from orchestra.score.planning.blueprint import Blueprint, current_blueprint
+from orchestra.score.planning.standing_constraint import render_standing_constraint
 from orchestra.score.workflow.workflow_reviews import protected_paths_approval
 from orchestra.tools import Git
 
@@ -25,8 +28,8 @@ ArchitectureReview = Callable[[Sequence[Record], Path, str, str, str], str]
 
 _BLUEPRINT_NOTE = (
     "Inputs are limited to the Locked Contract, pinned artifacts, standing constraints, "
-    "architecture boundaries, and the phase diff. Implementation Plan, execution reports, "
-    "check-runs, assessments, and repair passes are excluded."
+    "architecture boundaries, the phase diff, and prior reviewer findings on repeat reviews. "
+    "Implementation Plan, execution reports, check-runs, assessments, and repair passes are excluded."
 )
 
 
@@ -54,7 +57,7 @@ def build_review_brief(
     phase_head: str,
     phase: str | None,
     architecture_review: ArchitectureReview,
-    architecture_context: ArchitectureContext | None = None,
+    architecture_context: ArchitectureContext,
 ) -> str:
     if phase is not None:
         records = project.records()
@@ -68,6 +71,7 @@ def build_review_brief(
                 base=base,
                 phase_head=phase_head,
                 phase=phase,
+                architecture_review=architecture_review,
                 architecture_context=architecture_context,
             )
     records = load_review_records(project)
@@ -106,7 +110,8 @@ def _blueprint_review_brief(
     base: str,
     phase_head: str,
     phase: str,
-    architecture_context: ArchitectureContext | None,
+    architecture_review: ArchitectureReview,
+    architecture_context: ArchitectureContext,
 ) -> str:
     blocks = [
         "\n".join(["# Reviewer brief", "", _BLUEPRINT_NOTE]),
@@ -123,18 +128,19 @@ def _blueprint_review_brief(
             ]
         ),
     ]
-    if blueprint.artifacts:
-        rendered = render_pinned_artifacts(load_pinned_artifacts(work, blueprint.artifacts))
-        if rendered:
-            blocks.append(f"## Pinned Artifacts\n\n{rendered}")
+    verified_artifacts = load_verified_blueprint_artifacts(work, blueprint)
+    rendered_artifacts = render_pinned_artifacts(verified_artifacts)
+    if rendered_artifacts:
+        blocks.append(f"## Pinned Artifacts\n\n{rendered_artifacts}")
     if blueprint.standing_constraints:
         constraints = read_pinned_constraints(records, blueprint.standing_constraints)
         rendered = "\n\n".join(render_standing_constraint(item) for item in constraints)
         blocks.append(f"## Standing Constraints\n\n{rendered}")
-    if architecture_context is not None:
-        context = architecture_context(records, _changed_paths(work, base, phase_head)).strip()
-        if context:
-            blocks.append(f"## Architecture Context\n\n{context}")
+    context, _ = architecture_context(records, _changed_paths(work, base, phase_head))
+    context = context.strip()
+    if context:
+        blocks.append(f"## Architecture Context\n\n{context}")
+    # score:blueprint.protected_paths is wired into the gate in Phase 52; Phase 51 enforces the approved phase-body ## Protected paths declaration.
     protected = protected_paths.changed_protected_paths(work, base=base, phase_head=phase_head)
     if protected:
         declared = protected_paths.declared_paths(_phase_body(project, phase))
@@ -157,6 +163,12 @@ def _blueprint_review_brief(
             ]
         )
     )
+    architecture = architecture_review(records, work, phase, base, phase_head)
+    if architecture:
+        blocks.append(architecture.rstrip("\n"))
+    prior = repeat_review.prior_failed_review(project, phase)
+    if prior is not None:
+        blocks.append(_repeat_sections(work, prior, phase_head=phase_head).rstrip("\n"))
     return "\n\n".join(blocks) + "\n"
 
 

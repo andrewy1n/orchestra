@@ -8,8 +8,9 @@ from pathlib import Path
 import pytest
 from canon_support import REPO, create, make_project
 
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.types import JsonObject, JsonValue, Record
-from orchestra.score.planning.artifacts import ArtifactError
+from orchestra.score.planning.artifacts import ArtifactError, compute_blueprint_contract_sha256
 from orchestra.score.planning.blueprint import (
     BLUEPRINT_TYPE,
     compute_contract_sha256,
@@ -114,9 +115,14 @@ def _blueprint(
     state: str = "active",
     artifacts: list[str] | None = None,
     pins: list[str] | None = None,
+    root: Path | None = None,
 ) -> Record:
     artifact_paths = [ARTIFACT] if artifacts is None else artifacts
     constraint_ids = [PREFIX_ID, PINNED_ID] if pins is None else pins
+    if root is None:
+        digest = compute_contract_sha256(CONTRACT)
+    else:
+        digest = compute_blueprint_contract_sha256(root, CONTRACT, artifact_paths)
     payload: JsonObject = {
         "phase": phase,
         "effort": "alpha",
@@ -124,7 +130,7 @@ def _blueprint(
         "requirements": _json_list(["R1", "R2", "R3"]),
         "artifacts": _json_list(artifact_paths),
         "standing_constraints": _json_list(constraint_ids),
-        "contract_sha256": compute_contract_sha256(CONTRACT),
+        "contract_sha256": digest,
     }
     body = f"## Contract\n\n{CONTRACT}\n\n## Implementation Plan\n\n{PLAN}\n"
     return _record(
@@ -246,6 +252,7 @@ def _records(
     blueprint_state: str = "active",
     blueprint_phase: str = PHASE,
     include_blueprint: bool = True,
+    root: Path | None = None,
 ) -> list[Record]:
     records = [_work_item(touches=touches), *_architecture()]
     if include_blueprint:
@@ -255,6 +262,7 @@ def _records(
                 state=blueprint_state,
                 artifacts=artifacts,
                 pins=pins,
+                root=root,
             )
         )
     return records
@@ -280,8 +288,8 @@ def test_blueprint_brief_grounds_scope_contract_plan_architecture_and_checklist(
     tmp_path: Path,
 ) -> None:
     _write_artifact(tmp_path)
-    text = render_brief(SUBJECT, _records(), root=tmp_path)
-    digest = compute_contract_sha256(CONTRACT)
+    text = render_brief(SUBJECT, _records(root=tmp_path), root=tmp_path)
+    digest = compute_blueprint_contract_sha256(tmp_path, CONTRACT, [ARTIFACT])
 
     assert text.startswith(f"# Brief: {SUBJECT}\n")
     assert "Derived brief — not authoritative" in text
@@ -333,7 +341,7 @@ def test_blueprint_brief_grounds_scope_contract_plan_architecture_and_checklist(
     assert "**Typed boundaries** (accepted): Shape the brief from records." in architecture
     assert "**prefix-rule** (area: interfaces): Keep prefixes honest." in architecture
     assert "Check: pytest tests/views" in architecture
-    assert "Prefix basis." not in text
+    assert "Basis: Prefix basis." in architecture
     assert text.count("**prefix-rule**") == 1
     assert "**pinned-rule** (area: general): Follow the pinned rule." in architecture
     assert "Check: ruff" in architecture
@@ -350,12 +358,42 @@ def test_blueprint_brief_grounds_scope_contract_plan_architecture_and_checklist(
         assert heading not in text
 
 
-def test_omitted_root_lists_artifact_paths_without_reading_them(tmp_path: Path) -> None:
+def test_render_brief_requires_root_to_verify_blueprint(tmp_path: Path) -> None:
     _write_artifact(tmp_path)
-    text = render_brief(SUBJECT, _records())
-    assert f"- `{ARTIFACT}`" in _section(text, "Pinned Artifacts")
-    assert TOKEN_CSS not in text
-    assert "```css" not in text
+    with pytest.raises(
+        ArtifactError,
+        match="project root is required to verify blueprint contract and load pinned artifacts",
+    ):
+        render_brief(SUBJECT, _records(root=tmp_path))
+
+
+def test_render_brief_rejects_edited_pinned_artifact(tmp_path: Path) -> None:
+    _write_artifact(tmp_path)
+    records = _records(root=tmp_path)
+    (tmp_path / ARTIFACT).write_text("changed\n", encoding="utf-8")
+    with pytest.raises(ArtifactError, match="contract_sha256 mismatch for phase 'p1'"):
+        render_brief(SUBJECT, records, root=tmp_path)
+
+
+def test_render_brief_rejects_edited_contract_text(tmp_path: Path) -> None:
+    _write_artifact(tmp_path)
+    records = _records(root=tmp_path)
+    blueprint = records[-1]
+    body = blueprint.get("body")
+    assert isinstance(body, str)
+    blueprint["body"] = body.replace("quote the first proof", "quote a changed proof")
+    with pytest.raises(ArtifactError, match="contract_sha256 mismatch for phase 'p1'"):
+        render_brief(SUBJECT, records, root=tmp_path)
+
+
+def test_render_brief_rejects_edited_contract_text_without_artifacts(tmp_path: Path) -> None:
+    records = _records(artifacts=[], pins=[], touches=[], root=tmp_path)
+    blueprint = next(record for record in records if record["record_type"] == BLUEPRINT_TYPE)
+    body = blueprint.get("body")
+    assert isinstance(body, str)
+    blueprint["body"] = body.replace("Stay in the views package.", "Leave the views package.")
+    with pytest.raises(ArtifactError, match="contract_sha256 mismatch for phase 'p1'"):
+        render_brief(SUBJECT, records, root=tmp_path)
 
 
 def test_missing_pinned_artifact_fails(tmp_path: Path) -> None:
@@ -363,15 +401,18 @@ def test_missing_pinned_artifact_fails(tmp_path: Path) -> None:
         render_brief(SUBJECT, _records(), root=tmp_path)
 
 
-def test_missing_pinned_standing_constraint_fails() -> None:
+def test_missing_pinned_standing_constraint_fails(tmp_path: Path) -> None:
+    _write_artifact(tmp_path)
     with pytest.raises(
         ViewError, match="pinned standing constraint 'missing-constraint' was not found"
     ):
-        render_brief(SUBJECT, _records(pins=["missing-constraint"]))
+        render_brief(SUBJECT, _records(pins=["missing-constraint"], root=tmp_path), root=tmp_path)
 
 
-def test_blueprint_without_artifacts_or_architecture_omits_those_sections() -> None:
-    text = render_brief(SUBJECT, _records(artifacts=[], pins=[], touches=[]))
+def test_blueprint_without_artifacts_or_architecture_omits_those_sections(tmp_path: Path) -> None:
+    text = render_brief(
+        SUBJECT, _records(artifacts=[], pins=[], touches=[], root=tmp_path), root=tmp_path
+    )
     assert "## Pinned Artifacts" not in text
     assert "## Architecture Context" not in text
     assert "## Locked Contract" in text
@@ -544,7 +585,8 @@ def test_cli_brief_injects_pinned_artifact_and_fails_when_it_is_missing(tmp_path
             "- Read tokens.css before editing views.",
         ]
     )
-    create(
+    _write_artifact(root)
+    blueprint = create(
         project,
         BLUEPRINT_TYPE,
         "p1-blueprint",
@@ -555,11 +597,10 @@ def test_cli_brief_injects_pinned_artifact_and_fails_when_it_is_missing(tmp_path
             "requirements": ["R1", "R2"],
             "artifacts": [ARTIFACT],
             "standing_constraints": [constraint["id"], pinned["id"]],
-            "contract_sha256": compute_contract_sha256(contract),
+            "contract_sha256": compute_blueprint_contract_sha256(root, contract, [ARTIFACT]),
         },
         f"## Contract\n\n{contract}\n\n## Implementation Plan\n\n{plan}\n",
     )
-    _write_artifact(root)
 
     rendered = _run_brief(root, SUBJECT)
     assert rendered.returncode == 0, rendered.stderr
@@ -580,8 +621,124 @@ def test_cli_brief_injects_pinned_artifact_and_fails_when_it_is_missing(tmp_path
     assert "## Done Checklist" in rendered.stdout
     assert "score-core" not in rendered.stdout
 
+    (root / ARTIFACT).write_text(TOKEN_CSS + "/* edited */\n", encoding="utf-8")
+    edited_artifact = _run_brief(root, SUBJECT)
+    assert edited_artifact.returncode == 1
+    assert "contract_sha256 mismatch" in edited_artifact.stderr
+    assert edited_artifact.stdout == ""
+    _write_artifact(root)
+
+    project.update(
+        blueprint["id"],
+        record_type=BLUEPRINT_TYPE,
+        body=(
+            "## Contract\n\n"
+            + contract.replace("quote the pinned stylesheet", "quote the edited stylesheet")
+            + f"\n\n## Implementation Plan\n\n{plan}\n"
+        ),
+    )
+    edited_contract = _run_brief(root, SUBJECT)
+    assert edited_contract.returncode == 1
+    assert "contract_sha256 mismatch" in edited_contract.stderr
+    assert edited_contract.stdout == ""
+
     (root / ARTIFACT).unlink()
     missing = _run_brief(root, SUBJECT)
     assert missing.returncode == 1
     assert f"missing pinned artifact: {ARTIFACT}" in missing.stderr
     assert missing.stdout == ""
+
+
+def test_render_brief_rejects_duplicate_blueprint_requirements(tmp_path: Path) -> None:
+    _write_artifact(tmp_path)
+    records = _records(root=tmp_path)
+    records[-1]["payload"]["requirements"] = ["R1", "R1", "R2", "R3"]
+    with pytest.raises(RecordShapeError, match="contains duplicate requirement ids"):
+        render_brief(SUBJECT, records, root=tmp_path)
+
+
+def test_cli_brief_rejects_contract_edits_without_pinned_artifacts(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    project = make_project(root)
+    create(project, "score:effort", "alpha", {"goal": "Style the brief", "kind": "deliver"})
+    create(
+        project,
+        "score:phase",
+        PHASE,
+        {"title": "Tokens", "ordinal": 1, "effort": "alpha"},
+        "## Problem\n\nNeed tokens.\n\n## Approach\n\nPin them.\n\n## Exit criteria\n\nThe brief quotes them.\n",
+    )
+    work = create(
+        project,
+        "score:work-item",
+        SUBJECT,
+        {
+            "title": "Style tokens",
+            "phase": PHASE,
+            "kind": "deliver",
+            "assignee": "agent-1",
+            "effort": "alpha",
+            "requirements": ["R1"],
+            "touches": [],
+            "write_root": str(root),
+        },
+        f"## Description\n\n{DESCRIPTION}\n\n## Approach\n\n{APPROACH}\n",
+    )
+    contract = "\n".join(
+        [
+            "- **R1:** quote the pinned stylesheet",
+            "- **R2:** do not quote this requirement",
+        ]
+    )
+    plan = "Ship the tokens."
+    blueprint = create(
+        project,
+        BLUEPRINT_TYPE,
+        "p1-blueprint",
+        {
+            "phase": PHASE,
+            "effort": "alpha",
+            "domain": "ui",
+            "requirements": ["R1", "R2"],
+            "artifacts": [],
+            "standing_constraints": [],
+            "contract_sha256": compute_blueprint_contract_sha256(root, contract, []),
+        },
+        f"## Contract\n\n{contract}\n\n## Implementation Plan\n\n{plan}\n",
+    )
+    rendered = _run_brief(root, SUBJECT)
+    assert rendered.returncode == 0, rendered.stderr
+    assert "## Pinned Artifacts" not in rendered.stdout
+    assert "quote the pinned stylesheet" in rendered.stdout
+
+    project.update(work["id"], record_type="score:work-item", payload={"requirements": ["R9"]})
+    unknown = _run_brief(root, SUBJECT)
+    assert unknown.returncode == 1
+    assert "unknown requirement id(s): R9" in unknown.stderr
+    assert unknown.stdout == ""
+    project.update(work["id"], record_type="score:work-item", payload={"requirements": ["R1"]})
+
+    project.update(
+        blueprint["id"],
+        record_type=BLUEPRINT_TYPE,
+        body=(
+            "## Contract\n\n"
+            "- **R1:** quote the edited stylesheet\n"
+            "- **R2:** do not quote this requirement\n\n"
+            f"## Implementation Plan\n\n{plan}\n"
+        ),
+    )
+    mismatched = _run_brief(root, SUBJECT)
+    assert mismatched.returncode == 1
+    assert "contract_sha256 mismatch" in mismatched.stderr
+    assert mismatched.stdout == ""
+
+    project.update(
+        blueprint["id"],
+        record_type=BLUEPRINT_TYPE,
+        payload={"requirements": ["R1", "R1", "R2"]},
+    )
+    duplicate = _run_brief(root, SUBJECT)
+    assert duplicate.returncode == 1
+    assert "duplicate requirement ids" in duplicate.stderr
+    assert duplicate.stdout == ""

@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 from canon_support import create, make_project, seed_effort
 from interfaces.interfaces_support import Result, invoke
 
-from orchestra.canon.project import Project
+from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.workflow import workflow_review
-from orchestra.conductor.verification.review.repair_brief import read_pinned_constraints
+from orchestra.conductor.verification.review.repair_brief import (
+    build_repair_brief,
+    read_pinned_constraints,
+)
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.score.workflow.workflow_reviews import Step
@@ -53,6 +57,9 @@ JSON_FINDING = "JSON-FINDING-SENTINEL"
 JSON_CHECK = "JSON-CHECK-SENTINEL"
 TEXT_FAILURE = "TEXT-FAILURE-SENTINEL\nnot json {broken"
 PROTECTED_LIST = "# protected\nconfig/*.toml\n"
+PRIOR_FINDING = "PRIOR-REVIEW-NEEDS-WORK-SENTINEL"
+ARCH_REVIEW = "ARCH-REVIEW-SENTINEL"
+DIFFERENT_FORMAT = "DIFFERENT-FORMAT-SENTINEL"
 
 
 def _write(root: Path, relative: str, text: str) -> None:
@@ -90,6 +97,15 @@ def _approve(project: Project) -> None:
         )
 
 
+def _contract_sha256(root: Path, artifacts: list[str]) -> str:
+    contents = {
+        relative: (root / relative).read_bytes()
+        for relative in artifacts
+        if (root / relative).is_file()
+    }
+    return compute_contract_sha256(CONTRACT.strip(), contents)
+
+
 def _blueprint(
     project: Project,
     *,
@@ -109,7 +125,7 @@ def _blueprint(
             "artifacts": artifacts,
             "standing_constraints": constraints,
             "protected_paths": protected,
-            "contract_sha256": compute_contract_sha256(CONTRACT.strip()),
+            "contract_sha256": _contract_sha256(project.project_root, artifacts),
         },
         f"## Contract\n\n{CONTRACT.strip()}\n\n## Implementation Plan\n\n{IMPL_PLAN}\n",
     )
@@ -301,6 +317,7 @@ def blueprint_phase(tmp_path: Path) -> tuple[Path, str, str]:
         },
         body=f"## Basis\n{STANDING_BASIS}\n",
     )
+    _write(tmp_path, ARTIFACT, ARTIFACT_TEXT)
     _blueprint(
         project,
         artifacts=[ARTIFACT],
@@ -312,7 +329,6 @@ def blueprint_phase(tmp_path: Path) -> tuple[Path, str, str]:
     git = Git(tmp_path)
     git.text("branch", "-M", "main")
     _write(tmp_path, ".claude/gate-protected-paths.txt", PROTECTED_LIST)
-    _write(tmp_path, ARTIFACT, ARTIFACT_TEXT)
     base = _commit(
         tmp_path,
         ".claude/gate-protected-paths.txt",
@@ -352,7 +368,7 @@ def test_review_brief_for_blueprint_uses_locked_inputs_only(
     result = _review(root, base, head)
     assert result.code == 0, result.err
     brief = result.out
-    contract_sha = compute_contract_sha256(CONTRACT.strip())
+    contract_sha = _contract_sha256(root, [ARTIFACT])
     assert "# Reviewer brief" in brief
     assert (
         "Implementation Plan, execution reports, check-runs, assessments, and repair passes are excluded."
@@ -426,14 +442,15 @@ def test_review_brief_fails_when_a_pinned_artifact_is_missing(missing_artifact: 
 
 
 def test_review_brief_fails_when_a_pinned_constraint_is_missing(tmp_path: Path) -> None:
-    body = "## Contract\n\nR1: Keep it.\n\n## Implementation Plan\n\nLater.\n"
+    contract = "R1: Keep it."
+    body = f"## Contract\n\n{contract}\n\n## Implementation Plan\n\nLater.\n"
     payload: JsonObject = {
         "phase": PHASE,
         "effort": EFFORT,
         "domain": "api-data",
         "requirements": ["R1"],
         "standing_constraints": ["missing-constraint"],
-        "contract_sha256": "sha256:abc",
+        "contract_sha256": compute_contract_sha256(contract),
     }
     record: Record = {
         "id": "bp-1",
@@ -461,6 +478,7 @@ def test_review_brief_fails_when_a_pinned_constraint_is_missing(tmp_path: Path) 
             phase_head="HEAD",
             phase=PHASE,
             architecture_review=lambda *_args: "",
+            architecture_context=lambda _records, _paths: ("", frozenset[str]()),
         )
 
 
@@ -504,7 +522,7 @@ def test_repair_brief_scopes_the_lane_contract_and_prior_passes(
     assert "Nested R1 detail" in brief
     assert "LOCKED-R2-UNRELATED" not in brief
     assert (
-        f"**domain**: api-data; **contract_sha256**: `{compute_contract_sha256(CONTRACT.strip())}`"
+        f"**domain**: api-data; **contract_sha256**: `{_contract_sha256(root, [ARTIFACT])}`"
         in brief
     )
     assert ARTIFACT_TEXT.strip() in brief
@@ -582,3 +600,135 @@ def test_repair_brief_reports_an_unreadable_failures_file(
     assert result.code == 2
     assert "cannot read failures file" in result.err
     assert str(missing) in result.err
+
+
+def test_review_and_repair_briefs_fail_when_a_pinned_artifact_changes(
+    blueprint_phase: tuple[Path, str, str],
+) -> None:
+    root, base, head = blueprint_phase
+    (root / ARTIFACT).write_text(ARTIFACT_TEXT + "tampered\n", encoding="utf-8")
+    review = _review(root, base, head)
+    repair = _repair(root)
+    assert review.code == 2
+    assert "contract_sha256 mismatch" in review.err
+    assert repair.code == 2
+    assert "contract_sha256 mismatch" in repair.err
+
+
+def test_review_and_repair_briefs_fail_when_the_contract_body_changes(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    _blueprint(project, artifacts=[], constraints=[], protected=[])
+    blueprint = project.resolve("score:blueprint", PHASE)
+    body = str(blueprint.get("body") or "")
+    project.update(blueprint["id"], body=body.replace("LOCKED-R1-SENTINEL", "LOCKED-R1-TAMPERED"))
+    review = _review(tmp_path, "main", "HEAD")
+    repair = _repair(tmp_path)
+    assert review.code == 2
+    assert "contract_sha256 mismatch" in review.err
+    assert repair.code == 2
+    assert "contract_sha256 mismatch" in repair.err
+
+
+def test_blueprint_repeat_review_appends_prior_findings(
+    blueprint_phase: tuple[Path, str, str],
+) -> None:
+    root, base, head = blueprint_phase
+    project = open_store(root)
+    create(
+        project,
+        "tuner:check-run",
+        f"{PHASE}-review",
+        {
+            "criterion_id": f"{PHASE}-review",
+            "revision": base,
+            "result": "fail",
+            "effort": EFFORT,
+            "method": "review",
+            "signed_by": "",
+            "evidence_kind": "review",
+        },
+        f"verdict: NEEDS_WORK\n\n{PRIOR_FINDING}\n",
+    )
+    brief = build_review_brief(
+        project,
+        root,
+        base=base,
+        phase_head=head,
+        phase=PHASE,
+        architecture_review=lambda *_args: f"{ARCH_REVIEW}\n",
+        architecture_context=lambda _records, _paths: ("ARCH-CONTEXT-SENTINEL", frozenset[str]()),
+    )
+    assert "verdict: NEEDS_WORK" in brief
+    assert PRIOR_FINDING in brief
+    assert f"Reviewed revision: `{base}`" in brief
+    assert "## Prior review" in brief
+    assert "## Repair diff" in brief
+    assert "## Affected callers" in brief
+    repair_diff = brief.split("## Repair diff", 1)[1].split("## Affected callers", 1)[0]
+    assert DIFF_LINE in repair_diff
+    phase_diff_at = brief.index("## Phase diff")
+    assert brief.index(ARCH_REVIEW) > phase_diff_at
+    assert brief.index("## Prior review") > phase_diff_at
+    for sentinel in (
+        IMPL_PLAN,
+        "## Implementation Plan",
+        REPAIR_ONE,
+        REPAIR_TWO,
+        EXEC_REPORT,
+        ASSESSMENT,
+        "## Prior Repair Passes",
+    ):
+        assert sentinel not in brief
+
+
+def test_repair_brief_fails_on_an_unknown_requirement_id(
+    blueprint_phase: tuple[Path, str, str],
+) -> None:
+    root, _base, _head = blueprint_phase
+    result = _repair(root, "--requirements", "R99")
+    assert result.code == 2
+    assert "unknown requirement id" in result.err
+
+
+def test_repair_brief_dedupes_pinned_constraints_by_record_id(
+    blueprint_phase: tuple[Path, str, str],
+) -> None:
+    root, _base, _head = blueprint_phase
+    project = open_store(root)
+    constraint_id = next(
+        record["id"]
+        for record in project.records()
+        if record["record_type"] == "score:standing-constraint"
+    )
+
+    def context_by_id(
+        _records: Sequence[Record], _touches: Sequence[str]
+    ) -> tuple[str, frozenset[str]]:
+        return DIFFERENT_FORMAT, frozenset({constraint_id})
+
+    def context_by_substring(
+        _records: Sequence[Record], _touches: Sequence[str]
+    ) -> tuple[str, frozenset[str]]:
+        return "**adapter-boundary** (area: payments)", frozenset[str]()
+
+    skipped = build_repair_brief(
+        project,
+        root,
+        phase=PHASE,
+        touches=["payments/gateway.py"],
+        architecture_context=context_by_id,
+    )
+    assert DIFFERENT_FORMAT in skipped
+    assert STANDING_RULE not in skipped
+    assert STANDING_BASIS not in skipped
+
+    kept = build_repair_brief(
+        project,
+        root,
+        phase=PHASE,
+        touches=["payments/gateway.py"],
+        architecture_context=context_by_substring,
+    )
+    assert "**adapter-boundary** (area: payments)" in kept
+    assert STANDING_RULE in kept
+    assert STANDING_BASIS in kept

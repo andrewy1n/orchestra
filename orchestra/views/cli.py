@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from orchestra.canon.errors import StoreError
+from orchestra.canon.errors import RecordShapeError, StoreError
 from orchestra.canon.project_config import ProjectConfigError
 from orchestra.canon.types import Record
 from orchestra.canon.workspace import Access, open_for_command
@@ -23,14 +23,14 @@ from orchestra.views import render as views
 from orchestra.views.architecture import (
     architecture_view,
     render_architecture,
-    render_architecture_context,
+    render_architecture_context_with_constraints,
 )
 from orchestra.views.project_context import project_context
 from orchestra.views.read.landing import require_branch_read
 from orchestra.views.read.store import ModelError
 from orchestra.views.render import render_brief
 
-architecture_context = render_architecture_context
+architecture_context = render_architecture_context_with_constraints
 
 __all__ = ["architecture_context", "commands", "project_context", "render_brief"]
 
@@ -139,6 +139,8 @@ def _brief(args: argparse.Namespace) -> int:
         ProjectConfigError,
         PhaseProgressError,
         ArtifactError,
+        RecordShapeError,
+        ValueError,
     ) as exc:
         raise CommandError(str(exc), 1) from exc
     print(text)

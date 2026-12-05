@@ -51,55 +51,10 @@ def _resolve_pinned(root: Path, raw_path: str) -> tuple[str, Path]:
     return relative, resolved
 
 
-def _continuation(byte: int) -> bool:
-    return 0x80 <= byte <= 0xBF
-
-
-# RFC 3629: reject overlong forms and UTF-16 surrogates (U+D800..U+DFFF).
-def _is_valid_utf8(data: bytes) -> bool:
-    index = 0
-    size = len(data)
-    while index < size:
-        lead = data[index]
-        if lead <= 0x7F:
-            index += 1
-            continue
-        if 0xC2 <= lead <= 0xDF:
-            span = 2
-            minimum = 0x80
-            maximum = 0xBF
-        elif lead == 0xE0:
-            span = 3
-            minimum = 0xA0
-            maximum = 0xBF
-        elif 0xE1 <= lead <= 0xEC or 0xEE <= lead <= 0xEF:
-            span = 3
-            minimum = 0x80
-            maximum = 0xBF
-        elif lead == 0xED:
-            span = 3
-            minimum = 0x80
-            maximum = 0x9F
-        elif lead == 0xF0:
-            span = 4
-            minimum = 0x90
-            maximum = 0xBF
-        elif 0xF1 <= lead <= 0xF3:
-            span = 4
-            minimum = 0x80
-            maximum = 0xBF
-        elif lead == 0xF4:
-            span = 4
-            minimum = 0x80
-            maximum = 0x8F
-        else:
-            return False
-        if index + span > size or not minimum <= data[index + 1] <= maximum:
-            return False
-        if any(not _continuation(data[index + offset]) for offset in range(2, span)):
-            return False
-        index += span
-    return True
+# U+FFFD from errors="replace" re-encodes to valid UTF-8, so only real UTF-8 round-trips.
+def _decode_strict_utf8(data: bytes) -> str | None:
+    decoded = data.decode("utf-8", errors="replace")
+    return decoded if decoded.encode("utf-8") == data else None
 
 
 def read_artifact_bytes(root: Path, artifact_paths: Sequence[str]) -> dict[str, bytes]:
@@ -110,21 +65,29 @@ def read_artifact_bytes(root: Path, artifact_paths: Sequence[str]) -> dict[str, 
     return contents
 
 
-def load_pinned_artifacts(root: Path, artifact_paths: Sequence[str]) -> tuple[PinnedArtifact, ...]:
+def load_pinned_artifacts_with_bytes(
+    root: Path, artifact_paths: Sequence[str]
+) -> tuple[tuple[PinnedArtifact, ...], dict[str, bytes]]:
     loaded: list[PinnedArtifact] = []
+    contents: dict[str, bytes] = {}
     for raw_path in artifact_paths:
         relative, resolved = _resolve_pinned(root, raw_path)
         data = resolved.read_bytes()
-        text: str | None = data.decode("utf-8") if _is_valid_utf8(data) else None
+        contents[relative] = data
         loaded.append(
             PinnedArtifact(
                 path=relative,
                 sha256=hashlib.sha256(data).hexdigest(),
                 size=len(data),
-                text=text,
+                text=_decode_strict_utf8(data),
             )
         )
-    return tuple(loaded)
+    return tuple(loaded), contents
+
+
+def load_pinned_artifacts(root: Path, artifact_paths: Sequence[str]) -> tuple[PinnedArtifact, ...]:
+    loaded, _artifact_bytes = load_pinned_artifacts_with_bytes(root, artifact_paths)
+    return loaded
 
 
 def _language(path: str) -> str:

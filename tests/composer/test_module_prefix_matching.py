@@ -7,7 +7,15 @@ from orchestra.composer.architecture import (
     path_matches_prefix,
 )
 from orchestra.composer.records import ARCHITECTURE_DECISION, COMPONENT, INTERFACE
-from orchestra.views.architecture import render_architecture_context
+from orchestra.score.planning.standing_constraint import (
+    StandingConstraint,
+    read_standing_constraint,
+    render_standing_constraint,
+)
+from orchestra.views.architecture import (
+    render_architecture_context,
+    render_architecture_context_with_constraints,
+)
 
 CONSTRAINT = "score:standing-constraint"
 MATCHED_PATHS = ("./orchestra/canon/schema.py", "dashboard\\frontend\\src\\App.svelte")
@@ -260,8 +268,12 @@ def test_render_architecture_context_includes_matched_sections() -> None:
         "\n"
         "### Standing Constraints\n"
         "\n"
-        "- **typed-reads** (area: composer): Reads stay typed. Check: pytest tests/canon\n"
-        "- **ui-boundary** (area: dashboard): UI stays in frontend. Check: lint-imports"
+        "- **typed-reads** (area: composer): Reads stay typed.\n"
+        "  Check: pytest tests/canon\n"
+        "  Basis: Why.\n"
+        "- **ui-boundary** (area: dashboard): UI stays in frontend.\n"
+        "  Check: lint-imports\n"
+        "  Basis: Why."
     )
 
 
@@ -278,3 +290,66 @@ def test_render_architecture_context_is_empty_when_nothing_matches() -> None:
     records = _architecture_records()
     assert render_architecture_context(records, []) == ""
     assert render_architecture_context(records, ["orchestra/tuner/x.py"]) == ""
+
+
+def test_render_architecture_context_with_constraints_returns_matched_ids() -> None:
+    records = _architecture_records()
+    text, ids = render_architecture_context_with_constraints(records, MATCHED_PATHS)
+    assert text == render_architecture_context(records, MATCHED_PATHS)
+    assert ids == frozenset({"constraint-typed-reads", "constraint-ui-boundary"})
+    empty_text, empty_ids = render_architecture_context_with_constraints(records, [])
+    assert empty_text == ""
+    assert empty_ids == frozenset()
+    solo = [_component("solo", ["pkg.solo"])]
+    solo_text, solo_ids = render_architecture_context_with_constraints(solo, ["pkg/solo/mod.py"])
+    assert solo_text == render_architecture_context(solo, ["pkg/solo/mod.py"])
+    assert solo_ids == frozenset()
+
+
+def test_render_standing_constraint_formats_rule_check_and_basis() -> None:
+    rendered = render_standing_constraint(
+        read_standing_constraint(
+            _constraint("typed-reads", ["canon"], "Reads stay typed.", "pytest tests/canon")
+        )
+    )
+    assert rendered == "\n".join(
+        [
+            "- **typed-reads** (area: composer): Reads stay typed.",
+            "  Check: pytest tests/canon",
+            "  Basis: Why.",
+        ]
+    )
+    multiline = _record(
+        CONSTRAINT,
+        "wrapped",
+        {
+            "area": "composer",
+            "rule": "Stay narrow.",
+            "check": "ruff",
+            "targets": _names(["canon"]),
+        },
+        "## Basis\n\nFirst reason.\nSecond reason.\n",
+        "constraint-wrapped",
+    )
+    assert render_standing_constraint(read_standing_constraint(multiline)) == "\n".join(
+        [
+            "- **wrapped** (area: composer): Stay narrow.",
+            "  Check: ruff",
+            "  Basis: First reason.",
+            "  Second reason.",
+        ]
+    )
+    plain = StandingConstraint(
+        id="constraint-plain",
+        name="plain",
+        area="composer",
+        rule="No basis.",
+        check="true",
+        basis="",
+    )
+    assert render_standing_constraint(plain) == "\n".join(
+        [
+            "- **plain** (area: composer): No basis.",
+            "  Check: true",
+        ]
+    )

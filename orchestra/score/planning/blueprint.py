@@ -72,19 +72,52 @@ def _section(record: Record, name: str) -> str:
     return text
 
 
+def _matching_requirements(record_id: str, requirements: tuple[str, ...], contract: str) -> None:
+    seen: set[str] = set()
+    for requirement_id in requirements:
+        if requirement_id in seen:
+            raise RecordShapeError(record_id, "requirements", "contains duplicate requirement ids")
+        seen.add(requirement_id)
+    parsed_ids = [req_id for req_id, _ in contract_requirements(contract)]
+    if seen != set(parsed_ids):
+        missing = [req_id for req_id in parsed_ids if req_id not in seen]
+        extra = [req_id for req_id in requirements if req_id not in set(parsed_ids)]
+        details: list[str] = []
+        if missing:
+            details.append(f"missing {', '.join(missing)}")
+        if extra:
+            details.append(f"extra {', '.join(extra)}")
+        raise RecordShapeError(
+            record_id,
+            "requirements",
+            f"does not match contract requirements: {'; '.join(details)}",
+        )
+
+
 def read_blueprint(record: Record) -> Blueprint:
+    phase = record_required_text(record, "phase")
+    effort = record_required_text(record, "effort")
+    domain = _domain(record)
+    requirements = record_required_text_list(record, "requirements")
+    artifacts = record_optional_text_list(record, "artifacts")
+    standing_constraints = record_optional_text_list(record, "standing_constraints")
+    protected_paths = record_optional_text_list(record, "protected_paths")
+    contract_sha256 = record_required_text(record, "contract_sha256")
+    contract = _section(record, "Contract")
+    implementation_plan = _section(record, "Implementation Plan")
+    _matching_requirements(record["id"], requirements, contract)
     return Blueprint(
         record=record,
-        phase=record_required_text(record, "phase"),
-        effort=record_required_text(record, "effort"),
-        domain=_domain(record),
-        requirements=record_required_text_list(record, "requirements"),
-        artifacts=record_optional_text_list(record, "artifacts"),
-        standing_constraints=record_optional_text_list(record, "standing_constraints"),
-        protected_paths=record_optional_text_list(record, "protected_paths"),
-        contract_sha256=record_required_text(record, "contract_sha256"),
-        contract=_section(record, "Contract"),
-        implementation_plan=_section(record, "Implementation Plan"),
+        phase=phase,
+        effort=effort,
+        domain=domain,
+        requirements=requirements,
+        artifacts=artifacts,
+        standing_constraints=standing_constraints,
+        protected_paths=protected_paths,
+        contract_sha256=contract_sha256,
+        contract=contract,
+        implementation_plan=implementation_plan,
     )
 
 
@@ -168,6 +201,16 @@ def _without_edge_blanks(lines: list[str]) -> str:
 def filter_contract_for_requirements(contract_body: str, requirement_ids: Sequence[str]) -> str:
     if not requirement_ids:
         return contract_body.strip()
+    known = {req_id for req_id, _ in contract_requirements(contract_body)}
+    missing: list[str] = []
+    reported: set[str] = set()
+    for requirement_id in requirement_ids:
+        if requirement_id in known or requirement_id in reported:
+            continue
+        reported.add(requirement_id)
+        missing.append(requirement_id)
+    if missing:
+        raise ValueError(f"unknown requirement id(s): {', '.join(missing)}")
     wanted = set(requirement_ids)
     lines = contract_body.splitlines()
     kept: list[str] = []
@@ -184,11 +227,20 @@ def filter_contract_for_requirements(contract_body: str, requirement_ids: Sequen
         index += 1
         while index < len(lines):
             follower = lines[index]
-            if (
-                not follower.strip()
-                or _requirement(follower) is not None
-                or _indent(follower) <= parent
-            ):
+            if not follower.strip():
+                probe = index + 1
+                while probe < len(lines) and not lines[probe].strip():
+                    probe += 1
+                if (
+                    probe < len(lines)
+                    and _requirement(lines[probe]) is None
+                    and _indent(lines[probe]) > parent
+                ):
+                    block.extend(lines[index:probe])
+                    index = probe
+                    continue
+                break
+            if _requirement(follower) is not None or _indent(follower) <= parent:
                 break
             block.append(follower)
             index += 1

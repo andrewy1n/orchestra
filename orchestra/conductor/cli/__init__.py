@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 
-from orchestra.canon.types import Record
 from orchestra.conductor.cli import (
     check,
     close,
@@ -27,16 +25,12 @@ from orchestra.tools.command_kit import Command
 __all__ = ["BriefRenderer", "commands"]
 
 
-def _no_architecture_context(_records: Sequence[Record], _paths: Sequence[str]) -> str:
-    return ""
-
-
 @dataclass(frozen=True)
 class ArchitectureChanges:
     review: ArchitectureReview
     proposed_constraint: ProposedConstraintReader
     reconcile: ReconcileArchitecture
-    context: ArchitectureContext = _no_architecture_context
+    context: ArchitectureContext
 
 
 def commands(

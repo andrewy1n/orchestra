@@ -56,6 +56,18 @@ def applicable(records: Sequence[Record], area: str) -> list[StandingConstraint]
     return [constraint for constraint in declared if constraint.area == area]
 
 
+def render_standing_constraint(constraint: StandingConstraint) -> str:
+    lines = [
+        f"- **{constraint.name}** (area: {constraint.area}): {constraint.rule}",
+        f"  Check: {constraint.check}",
+    ]
+    if constraint.basis:
+        basis_lines = constraint.basis.splitlines()
+        lines.append(f"  Basis: {basis_lines[0]}")
+        lines.extend(f"  {line}" for line in basis_lines[1:])
+    return "\n".join(lines)
+
+
 def declared_areas(records: Sequence[Record]) -> list[str]:
     return sorted(
         {
