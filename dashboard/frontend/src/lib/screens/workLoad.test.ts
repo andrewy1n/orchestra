@@ -86,7 +86,8 @@ const areas: AreasResponse = [
 function work(title = "Review caps"): HubResponse {
 	return {
 		generated_at: "2026-01-01T00:00:00Z",
-		work_next: [
+		work_next: [],
+		active_phases: [
 			{
 				kind: "phase",
 				effort: "alpha",
@@ -96,12 +97,27 @@ function work(title = "Review caps"): HubResponse {
 				running: true,
 				href: "#/phase/alpha/caps",
 				area: "",
-
+				progress: {
+					current: "execute",
+					reason: "",
+					weight: "full",
+					stages: [],
+					tasks: {
+						done: 0,
+						running: 1,
+						remaining: 0,
+						total: 1,
+						wave: null,
+						label: "0 of 1 done",
+					},
+					requirements: { proven: 0, total: 0, label: "no requirements" },
+					repairs: null,
+					blockers: { shown: [], more: 0, text: "Nothing blocks close" },
+				},
 				step: "execute",
 				updated_at: "2026-01-01T00:00:00Z",
 			},
 		],
-		active_phases: [],
 		needs_you: [],
 	};
 }
