@@ -43,6 +43,7 @@ def _build_parser() -> argparse.ArgumentParser:
                 review=views_cli.architecture_proposal.architecture_review,
                 proposed_constraint=composer_cli.architecture_change.proposed_constraint,
                 reconcile=composer_cli.architecture_change.reconcile_architecture,
+                context=views_cli.architecture_context,
             ),
         ),
     )

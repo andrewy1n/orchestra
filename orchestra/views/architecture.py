@@ -8,10 +8,14 @@ from orchestra.composer.architecture import (
     Decision,
     Interface,
     Scope,
+    match_architecture_for_paths,
     query_architecture,
 )
 from orchestra.conductor.verification.standing_constraints import constraint_outcomes
-from orchestra.score.planning.standing_constraint import read_standing_constraint
+from orchestra.score.planning.standing_constraint import (
+    read_standing_constraint,
+    render_standing_constraint,
+)
 
 NO_COMPONENT = "No component exists."
 
@@ -152,3 +156,59 @@ def render_architecture(view: JsonObject) -> str:
         lines.append(f"- connects: {names}")
         lines += _decision_lines(interface) + _constraint_lines(interface) + [""]
     return "\n".join(lines).rstrip("\n")
+
+
+def _component_line(component: Component) -> str:
+    prefixes = ", ".join(component.module_prefixes)
+    return (
+        f"- **{component.name}** (area: {component.area}; prefixes: {prefixes}): "
+        f"{component.responsibility}"
+    )
+
+
+def _interface_line(interface: Interface) -> str:
+    connects = ", ".join(interface.connects)
+    return f"- **{interface.name}** (connects: {connects}): {interface.provides}"
+
+
+def _decision_line(decision: Decision) -> str:
+    return f"- **{decision.title}** ({decision.status}): {decision.rationale}"
+
+
+def _section(heading: str, lines: Sequence[str]) -> str:
+    return "\n".join((heading, "", *lines))
+
+
+def render_architecture_context_with_constraints(
+    records: Sequence[Record], paths: Sequence[str]
+) -> tuple[str, frozenset[str]]:
+    matched = match_architecture_for_paths(records, paths)
+    if not matched.components:
+        return "", frozenset()
+    sections = [_section("### Components", [_component_line(item) for item in matched.components])]
+    if matched.interfaces:
+        sections.append(
+            _section("### Interfaces", [_interface_line(item) for item in matched.interfaces])
+        )
+    if matched.decisions:
+        sections.append(
+            _section(
+                "### Architectural Decisions",
+                [_decision_line(item) for item in matched.decisions],
+            )
+        )
+    if matched.constraints:
+        sections.append(
+            _section(
+                "### Standing Constraints",
+                [
+                    render_standing_constraint(read_standing_constraint(item))
+                    for item in matched.constraints
+                ],
+            )
+        )
+    return "\n\n".join(sections), frozenset(item["id"] for item in matched.constraints)
+
+
+def render_architecture_context(records: Sequence[Record], paths: Sequence[str]) -> str:
+    return render_architecture_context_with_constraints(records, paths)[0]

@@ -33,6 +33,7 @@ from orchestra.canon.validation import (
     ValidationError,
     check_transition,
     reject_event_mutation,
+    reject_retired_type,
     reject_supersede_via_update,
     validate_phase_effort,
     validate_record,
@@ -538,6 +539,7 @@ def _create_record(
 ) -> Record:
     resolved = schemas.resolve_type(record_type)
     type_def = schemas.types[resolved]
+    reject_retired_type(type_def)
     if not isinstance(subject, str) or not subject:
         raise StoreError("missing subject")
     record = base_record(
@@ -573,6 +575,7 @@ def _expected_revision(op: JsonObject, old: Record) -> JsonValue | None:
 def _update_record(store: Backend, schemas: SchemaSet, op: JsonObject) -> Record:
     old = _read_for_update(store, schemas, op, verb="update")
     type_def = schemas.types[old["record_type"]]
+    reject_retired_type(type_def)
     src = old["lifecycle_state"]
     transition = op.get("transition")
     dest = transition or src
@@ -615,6 +618,7 @@ def _successor_payload(op: JsonObject, old: Record) -> JsonObject:
 def _supersede_record(store: Backend, schemas: SchemaSet, op: JsonObject) -> MutationResult:
     old = _read_for_update(store, schemas, op, verb="supersede")
     type_def = schemas.types[old["record_type"]]
+    reject_retired_type(type_def)
     reject_event_mutation(type_def)
     check_transition(type_def, old["lifecycle_state"], SUPERSEDED)
     stamp = now()
@@ -658,6 +662,7 @@ def _correct_record(store: Backend, schemas: SchemaSet, op: JsonObject) -> Mutat
         if expected != old["revision"]:
             raise StaleWriteError(f"expected {expected}, found {old['revision']}")
     type_def = schemas.types[old["record_type"]]
+    reject_retired_type(type_def)
     if not type_def.lifecycle.appends_only:
         raise ValidationError(
             f"{old['record_type']} does not use successor-record correction", "not_correctable"

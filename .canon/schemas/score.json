@@ -1,6 +1,6 @@
 {
   "namespace": "score",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "enums": {
     "kind": ["deliver", "repair", "evaluate", "incidental"]
   },
@@ -537,6 +537,58 @@
         "Assumptions",
         "Tradeoffs",
         "Risks"
+      ]
+    },
+    "blueprint": {
+      "purpose": "Phase blueprint: Locked Contract (requirements, domain addendum, proof intent, artifacts) and Adaptable Implementation Plan",
+      "lifecycle": "current",
+      "fields": {
+        "phase": {
+          "ref": "score:phase"
+        },
+        "effort": {
+          "ref": "score:effort"
+        },
+        "domain": {
+          "enum": [
+            "ui",
+            "api-data",
+            "guard-security",
+            "refactor",
+            "general"
+          ]
+        },
+        "requirements": {
+          "list": {
+            "type": "string"
+          }
+        },
+        "artifacts": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
+        "standing_constraints": {
+          "list": {
+            "ref": "score:standing-constraint",
+            "pin": true
+          },
+          "optional": true
+        },
+        "protected_paths": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
+        "contract_sha256": {
+          "type": "string"
+        }
+      },
+      "sections": [
+        "Contract",
+        "Implementation Plan"
       ]
     }
   },

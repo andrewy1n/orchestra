@@ -1,15 +1,18 @@
-"""Handlers for `orchestra gate`, `analyze` and `review-brief`."""
+"""Handlers for `orchestra gate`, `analyze`, `review-brief`, and `repair-brief`."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
 from functools import partial
 from pathlib import Path
+from typing import TypeGuard
 
-from orchestra.canon.errors import StoreError
+from orchestra.canon.errors import RecordShapeError, StoreError
 from orchestra.canon.project import StoreBindingError
 from orchestra.canon.project_config import ProjectConfigError
+from orchestra.canon.types import JsonValue
 from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
 from orchestra.conductor.landing import gate
@@ -19,11 +22,16 @@ from orchestra.conductor.verification.review.protected_paths import (
     allowed_paths,
     effective_declared_paths,
 )
+from orchestra.conductor.verification.review.repair_brief import (
+    ArchitectureContext,
+    build_repair_brief,
+)
 from orchestra.conductor.verification.review.review_brief import (
     ArchitectureReview,
     build_review_brief,
 )
 from orchestra.score.lookups import current_phase
+from orchestra.score.planning.artifacts import ArtifactError
 from orchestra.score.workflow.workflow_reviews import protected_paths_approval
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 
@@ -208,7 +216,22 @@ def _declared_paths(args: argparse.Namespace) -> int:
     return 0
 
 
-def _review_brief(args: argparse.Namespace, architecture_review: ArchitectureReview) -> int:
+def _write_brief(brief: str, out: str) -> int:
+    if out == "-":
+        print(brief, end="" if brief.endswith("\n") else "\n")
+        return 0
+    destination = Path(out).expanduser()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(brief, encoding="utf-8")
+    print(destination)
+    return 0
+
+
+def _review_brief(
+    args: argparse.Namespace,
+    architecture_review: ArchitectureReview,
+    architecture_context: ArchitectureContext,
+) -> int:
     work = work_dir(args)
     project = open_project(args, work, Access.READ)
     try:
@@ -219,20 +242,113 @@ def _review_brief(args: argparse.Namespace, architecture_review: ArchitectureRev
             phase_head=args.phase_head,
             phase=args.phase,
             architecture_review=architecture_review,
+            architecture_context=architecture_context,
         )
-    except (OSError, RuntimeError, StoreError, ValueError) as exc:
+    except (ArtifactError, RecordShapeError, OSError, RuntimeError, StoreError, ValueError) as exc:
         raise CommandError(str(exc)) from exc
-    if args.out == "-":
-        print(brief, end="" if brief.endswith("\n") else "\n")
-        return 0
-    destination = Path(args.out).expanduser()
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(brief, encoding="utf-8")
-    print(destination)
-    return 0
+    return _write_brief(brief, args.out)
 
 
-def commands(architecture_review: ArchitectureReview) -> list[Command]:
+def _configure_repair_brief(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--phase", required=True, help="Phase slug")
+    parser.add_argument(
+        "--cwd",
+        default=None,
+        help="Worktree path (default: process cwd)",
+    )
+    parser.add_argument("--store", default=None, metavar="DIR", help=_STORE_HELP)
+    parser.add_argument("--lane", default=None, help="Lane name for parallel repair")
+    parser.add_argument(
+        "--touches",
+        action="append",
+        default=[],
+        help="Path owned by this lane (repeatable)",
+    )
+    parser.add_argument(
+        "--requirements",
+        action="append",
+        default=[],
+        help="Requirement ID to scope the Locked Contract (repeatable)",
+    )
+    parser.add_argument(
+        "--failures-file",
+        default=None,
+        help="Path to JSON or text failure cluster for this lane",
+    )
+    parser.add_argument(
+        "--out",
+        default="-",
+        help="Brief path, or '-' for stdout (default)",
+    )
+
+
+def _is_object_list(value: object) -> TypeGuard[list[object]]:
+    return isinstance(value, list)
+
+
+def _arg_strings(value: object) -> tuple[str, ...]:
+    if not _is_object_list(value):
+        return ()
+    items: list[str] = []
+    for item in value:
+        if not isinstance(item, str):
+            raise CommandError("repeatable arguments must be strings")
+        items.append(item)
+    return tuple(items)
+
+
+def _failure_inputs(failures_file: object) -> tuple[str | None, JsonValue | None]:
+    if not isinstance(failures_file, str):
+        return None, None
+    path = Path(failures_file).expanduser()
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise CommandError(f"cannot read failures file {failures_file}: {exc}") from exc
+    if path.suffix.lower() != ".json":
+        return raw, None
+    try:
+        parsed: JsonValue = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise CommandError(f"invalid JSON in failures file {failures_file}: {exc}") from exc
+    if isinstance(parsed, (dict, list)):
+        return None, parsed
+    return raw, None
+
+
+def _repair_brief(args: argparse.Namespace, architecture_context: ArchitectureContext) -> int:
+    work = work_dir(args)
+    project = open_project(args, work, Access.READ)
+    failures_text, failures_data = _failure_inputs(args.failures_file)
+    try:
+        brief = build_repair_brief(
+            project,
+            work,
+            phase=args.phase,
+            lane=args.lane,
+            touches=_arg_strings(args.touches),
+            requirements=_arg_strings(args.requirements),
+            failures_text=failures_text,
+            failures_data=failures_data,
+            architecture_context=architecture_context,
+        )
+    except (
+        ArtifactError,
+        RecordShapeError,
+        OSError,
+        RuntimeError,
+        StoreBindingError,
+        StoreError,
+        ValueError,
+    ) as exc:
+        raise CommandError(str(exc)) from exc
+    return _write_brief(brief, args.out)
+
+
+def commands(
+    architecture_review: ArchitectureReview,
+    architecture_context: ArchitectureContext,
+) -> list[Command]:
     return [
         Command(
             "declared-paths",
@@ -245,7 +361,17 @@ def commands(architecture_review: ArchitectureReview) -> list[Command]:
             "Build the phase-end reviewer brief from allowed store records "
             "and git diff <base>..<phase-head>",
             configure=_configure_review_brief,
-            handle=partial(_review_brief, architecture_review=architecture_review),
+            handle=partial(
+                _review_brief,
+                architecture_review=architecture_review,
+                architecture_context=architecture_context,
+            ),
+        ),
+        Command(
+            "repair-brief",
+            "Build a lane repair brief from the Locked Contract, failures, and prior repair passes",
+            configure=_configure_repair_brief,
+            handle=partial(_repair_brief, architecture_context=architecture_context),
         ),
         Command(
             "analyze",

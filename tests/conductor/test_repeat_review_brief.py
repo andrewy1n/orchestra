@@ -122,6 +122,7 @@ def brief(root: Path, project: FakeProject, *, base: str, head: str) -> str:
         phase_head=head,
         phase=PHASE,
         architecture_review=lambda *_: "",
+        architecture_context=lambda _records, _paths: ("", frozenset[str]()),
     )
 
 
