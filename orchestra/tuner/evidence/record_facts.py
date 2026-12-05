@@ -108,6 +108,15 @@ def is_check_run_for(record: Record, check_id: str) -> bool:
     return record_payload(record).get("check") == check_id
 
 
+def check_run_level_subject(payload: JsonObject) -> str:
+    check = _optional_text(payload, "check")
+    criterion = _optional_text(payload, "criterion_id")
+    subject = criterion.removesuffix(f"-{check}")
+    if not check or not _optional_text(payload, "revision") or subject == criterion:
+        return ""
+    return subject
+
+
 def check_run_signature(payload: Mapping[str, object]) -> object:
     return payload.get("signature")
 

@@ -36,7 +36,7 @@ def try_sign_quarantine(facts: QuarantineFacts, key: Path) -> str | SignFailure:
     return sign.try_sign(NAMESPACE, _signed_bytes(facts), key, terminal_passphrase=True)
 
 
-def _trusted_file(root: Path) -> bytes:
+def default_branch_signers(root: Path) -> bytes:
     git = Git(root, env={**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"})
     for ref in DEFAULT_BRANCH_REFS:
         found = git.run("show-ref", "--verify", "--quiet", ref)
@@ -58,7 +58,7 @@ def _lists(line: str, principal: str) -> bool:
 
 
 def trusted_lines(root: Path, principal: str) -> bytes:
-    lines = _trusted_file(root).decode("utf-8").split("\n")
+    lines = default_branch_signers(root).decode("utf-8").split("\n")
     return "".join(f"{line}\n" for line in lines if _lists(line, principal)).encode()
 
 

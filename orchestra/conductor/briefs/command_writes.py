@@ -69,6 +69,7 @@ COMMAND_WRITES: dict[str, tuple[str, ...]] = {
     "task redispatch": ("score:step-review", "score:work-item", "tuner:check-run"),
     "verify audit": ("tuner:evidence-observation",),
     "verify bind": ("tuner:evidence-binding",),
+    "verify ingest": ("tuner:check-run",),
     "verify unbind": ("tuner:evidence-binding",),
     "verify verdict": ("tuner:evidence-observation",),
     "wave end": ("score:continuity-question",),

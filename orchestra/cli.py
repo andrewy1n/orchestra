@@ -32,7 +32,7 @@ def _build_parser() -> argparse.ArgumentParser:
     command_kit.mount(sub, stage_cli.commands())
     command_kit.mount(sub, views_status.commands())
     command_kit.mount(sub, metrics_cli.commands())
-    command_kit.mount(sub, tuner_cli.commands())
+    command_kit.mount(sub, tuner_cli.commands(stage_cli.verify_commands()))
     command_kit.mount(sub, sessions_cli.commands())
     command_kit.mount(
         sub,

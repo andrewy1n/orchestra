@@ -493,13 +493,13 @@ def _verify_children() -> tuple[Command, ...]:
     )
 
 
-def commands() -> list[Command]:
+def commands(verify_extensions: tuple[Command, ...] = ()) -> list[Command]:
     return [
         Command(
             "verify",
             "Verdict, attestation, claims, audit, and evidence binding",
             passthrough=True,
-            children=_verify_children(),
+            children=(*_verify_children(), *verify_extensions),
         ),
         Command(
             "plugins",

@@ -1,10 +1,15 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
+from orchestra.canon.errors import StoreError
 from orchestra.canon.store_commands import Recoverer, Scanner
+from orchestra.canon.workspace import Access, open_for_command
 from orchestra.stage import store_tools
-from orchestra.tools.command_kit import Command
+from orchestra.tools.command_kit import Command, CommandError, emit_json
+from orchestra.tuner.evidence.bundle import BundleError
+from orchestra.tuner.evidence.ingest import ingest_bundle
 
 
 def _configure_install(install: argparse.ArgumentParser) -> None:
@@ -124,6 +129,37 @@ def _hook_edit(args: argparse.Namespace) -> int:
     from orchestra.stage import hooks
 
     return hooks.run_edit_hook(args.host)
+
+
+def _configure_ingest(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--bundle", required=True, help="Signed result bundle to ingest")
+    parser.add_argument("--cwd", default=None, help="Repository root (default: process cwd)")
+    parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
+
+
+def _ingest(args: argparse.Namespace) -> int:
+    root = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    store = Path(args.store).expanduser() if args.store else None
+    project = open_for_command(root, Access.WRITE, store=store)
+    try:
+        written = ingest_bundle(project, root, Path(args.bundle).expanduser())
+    except BundleError as error:
+        raise CommandError(f"bundle refused: {error}", 1) from error
+    except StoreError as error:
+        raise CommandError(f"store error: {error}") from error
+    emit_json({"written": [record["id"] for record in written]})
+    return 0
+
+
+def verify_commands() -> tuple[Command, ...]:
+    return (
+        Command(
+            "ingest",
+            "Write check-runs from a signed result bundle",
+            configure=_configure_ingest,
+            handle=_ingest,
+        ),
+    )
 
 
 def commands() -> list[Command]:

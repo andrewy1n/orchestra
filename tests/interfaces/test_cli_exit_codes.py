@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from quarantine_support import temporary_key, trust
 
-from interfaces.interfaces_support import invoke
+from interfaces.interfaces_support import invoke, seed_signed_bundle
 from orchestra.canon.project import open_store
 from orchestra.conductor.verification.levels import quarantine
 
@@ -862,6 +862,28 @@ TUNER_CANON_STAGE = [
         err="unsafe record id 'x'",
     ),
     orchestra("verify_bind_missing_args", "shared", 2, "verify", "bind", err=ARGS_REQUIRED),
+    orchestra("verify_ingest_missing_args", "shared", 2, "verify", "ingest", err=ARGS_REQUIRED),
+    orchestra(
+        "verify_ingest_refused",
+        "shared",
+        1,
+        "verify",
+        "ingest",
+        "--bundle",
+        "{root}/refused-bundle.json",
+        files=(("refused-bundle.json", "[]"),),
+        err="orchestra verify ingest: bundle refused",
+    ),
+    orchestra(
+        "verify_ingest_no_store",
+        "bare",
+        2,
+        "verify",
+        "ingest",
+        "--bundle",
+        "x",
+        err=NO_STORE,
+    ),
     orchestra(
         "verify_attest_verify_missing_args",
         "shared",
@@ -1674,6 +1696,16 @@ COMMAND_WRITES_SUCCESS = [
         out=(),
     ),
     orchestra(
+        "verify_ingest_success",
+        "fresh",
+        0,
+        "verify",
+        "ingest",
+        "--bundle",
+        "{root}/signed-bundle.json",
+        out=("written",),
+    ),
+    orchestra(
         "verify_unbind_success",
         "fresh",
         0,
@@ -1753,6 +1785,8 @@ def prepare(case: Case, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         trust(root, temporary_key(root / "keys"))
     if case.name == "levels_quarantine_success":
         monkeypatch.setattr(quarantine, "confirm_on_terminal", lambda check_id: None)
+    if case.name == "verify_ingest_success":
+        seed_signed_bundle(root, root / "signed-bundle.json")
     for name, value in case.env:
         monkeypatch.setenv(name, format_text(value, root).replace("{path}", os.environ["PATH"]))
     for step in case.before:

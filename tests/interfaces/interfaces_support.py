@@ -15,10 +15,13 @@ from pathlib import Path
 from types import ModuleType
 
 from canon_support import create, make_project, seed_effort
+from quarantine_support import temporary_key
 
 from orchestra.canon.cli import main as canon_main
 from orchestra.canon.project import open_store
 from orchestra.cli import main as orchestra_main
+from orchestra.tuner.evidence.bundle import sign_bundle, write_bundle
+from orchestra.tuner.evidence.levels import build_check_run_payload
 
 
 def _load_root_conftest() -> ModuleType:
@@ -82,6 +85,27 @@ def _git(root: Path, *args: str) -> str:
         ["git", "-C", str(root), *args], capture_output=True, text=True, check=True
     )
     return done.stdout.strip()
+
+
+def seed_signed_bundle(root: Path, bundle: Path) -> None:
+    key = temporary_key(root / "keys")
+    kind, blob = key.with_suffix(".pub").read_text(encoding="utf-8").split()[:2]
+    signers = root / ".tuner" / "allowed_signers"
+    signers.parent.mkdir(parents=True, exist_ok=True)
+    signers.write_text(f'ci namespaces="tuner-check" {kind} {blob}\n', encoding="utf-8")
+    _git(root, "add", "-f", str(signers))
+    _git(root, "commit", "-qm", "signers")
+    payload = build_check_run_payload(
+        subject="nightly",
+        check="ok",
+        kind="static",
+        trigger="schedule",
+        levels=("nightly",),
+        revision=_git(root, "rev-parse", "HEAD"),
+        result="pass",
+        effort="",
+    )
+    write_bundle(bundle, sign_bundle([payload], key))
 
 
 def build_world(root: Path, *, wave_started: bool = False) -> Path:
