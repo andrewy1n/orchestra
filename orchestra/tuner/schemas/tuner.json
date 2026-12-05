@@ -177,6 +177,10 @@
         },
         "signed_by": {
           "type": "string"
+        },
+        "signature": {
+          "type": "string",
+          "optional": true
         }
       }
     },

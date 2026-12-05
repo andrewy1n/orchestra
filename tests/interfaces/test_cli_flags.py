@@ -139,6 +139,7 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
         "--check",
         "--cwd",
         "--expires",
+        "--key",
         "--reason",
         "--store",
     ),

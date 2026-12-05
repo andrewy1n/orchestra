@@ -78,6 +78,11 @@ That read then raises its own store error.
 A level run that cannot read the quarantine records prints a warning and applies no quarantine.
 Every check keeps its own gate. A failed read never makes a check advisory.
 
+## An unverifiable signature applies no quarantine
+
+An error while reading the trusted signer file or verifying a signature prints a warning.
+No quarantine applies, and every check keeps its own gate.
+
 ## Level runner records a crashed check as a failure
 
 A check whose runner raises an error is recorded with result fail and no exit code.

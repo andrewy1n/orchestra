@@ -95,7 +95,7 @@ def run_approve_gate(
             base=None,
             phase=phase,
             records=attach_derived_all(records, project.derived(records)),
-            quarantined=active_quarantines(records, utc_today()),
+            quarantined=active_quarantines(records, utc_today(), root),
         )
     except (OSError, RuntimeError, ValueError) as error:
         raise WorkflowReviewError(f"{trigger} checks cannot run: {error}") from error

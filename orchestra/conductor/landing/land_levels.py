@@ -45,7 +45,7 @@ def run_land_levels(
         signers or b"",
         config.ci.python or None,
     )
-    quarantined = quarantined_from(lambda: project.list(QUARANTINE_TYPE))
+    quarantined = quarantined_from(root, lambda: project.list(QUARANTINE_TYPE))
     run = run_trigger(root, LAND_TRIGGER, head, base=None, reuse=reuse, quarantined=quarantined)
     key = signing_key()
     if key is None:

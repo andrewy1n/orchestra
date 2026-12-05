@@ -14,15 +14,24 @@ from orchestra.tuner.evidence.quarantine import (
     expiry_date,
     utc_today,
 )
+from orchestra.tuner.evidence.quarantine_signing import (
+    NAMESPACE,
+    SIGNERS_PATH,
+    is_signed_by_approver,
+    trusted_lines,
+    try_sign_quarantine,
+)
+from orchestra.tuner.evidence.record_facts import quarantine_payload_facts, with_signature
+from orchestra.tuner.evidence.signing.sign import SignFailure
 
 
 class QuarantineRefused(ValueError):
     pass
 
 
-def quarantined_from(read: Callable[[], Iterable[Record]]) -> frozenset[str]:
+def quarantined_from(root: Path, read: Callable[[], Iterable[Record]]) -> frozenset[str]:
     try:
-        return active_quarantines(read(), utc_today())
+        return active_quarantines(read(), utc_today(), root)
     except Exception as error:
         print(
             f"warning: no quarantine applied, the store cannot be read: "
@@ -34,7 +43,7 @@ def quarantined_from(read: Callable[[], Iterable[Record]]) -> frozenset[str]:
 
 def read_quarantined(root: Path, store: Path | None) -> frozenset[str]:
     return quarantined_from(
-        lambda: Workspace.resolve(root, store, Access.READ).open().list(QUARANTINE_TYPE)
+        root, lambda: Workspace.resolve(root, store, Access.READ).open().list(QUARANTINE_TYPE)
     )
 
 
@@ -58,6 +67,29 @@ def quarantine_payload(
         "expires": expires,
         "signed_by": approver,
     }
+
+
+def require_trusted_line(root: Path, approver: str) -> None:
+    if not trusted_lines(root, approver):
+        raise QuarantineRefused(
+            f"no {NAMESPACE} line for {approver} in {SIGNERS_PATH} on the default branch"
+        )
+
+
+def sign_quarantine(payload: JsonObject, key: Path) -> JsonObject:
+    signature = try_sign_quarantine(quarantine_payload_facts(payload), key)
+    if isinstance(signature, SignFailure):
+        raise QuarantineRefused(f"cannot sign the quarantine: {signature.detail}")
+    return with_signature(payload, signature)
+
+
+def require_verified_signature(root: Path, payload: JsonObject) -> None:
+    facts = quarantine_payload_facts(payload)
+    if not is_signed_by_approver(facts, root):
+        raise QuarantineRefused(
+            f"the new signature does not verify for {facts.approver} against "
+            f"{SIGNERS_PATH} on the default branch; check --key"
+        )
 
 
 def confirm_on_terminal(check_id: str) -> None:

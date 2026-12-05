@@ -15,6 +15,7 @@ import pytest
 from canon_support import create, make_project
 from close_store_support import project_holding
 from conductor_support import Cli, seed
+from quarantine_support import signed, temporary_key, trust
 from test_approve_gate import (
     EFFORT,
     STAGES,
@@ -62,7 +63,7 @@ def _today() -> date:
 
 @pytest.fixture(autouse=True)
 def _unpinned_store(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("CANON_STORE", "ORCHESTRA_STORE"):
+    for name in ("CANON_STORE", "ORCHESTRA_STORE", "SSH_AUTH_SOCK"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -97,12 +98,20 @@ def _held(payload: JsonObject, *, state: str = "active", kind: str = QUARANTINE_
     }
 
 
-def _stored(project: Project, check: str, expires: str = FUTURE, **changed: object) -> Record:
-    return create(project, QUARANTINE_TYPE, check, _payload(check, expires, **changed))
+@pytest.fixture()
+def key(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return temporary_key(tmp_path_factory.mktemp("keys"))
 
 
-def _lapse(project: Project, held: Record) -> None:
-    project.supersede(held["id"], payload=_payload(held["subject"], PAST))
+def _stored(
+    project: Project, key: Path, check: str, expires: str = FUTURE, **changed: object
+) -> Record:
+    payload = signed(_payload(check, expires, **changed), key)
+    return create(project, QUARANTINE_TYPE, check, payload)
+
+
+def _lapse(project: Project, key: Path, held: Record) -> None:
+    project.supersede(held["id"], payload=signed(_payload(held["subject"], PAST), key))
 
 
 def _catalog(trigger: str = "land") -> str:
@@ -128,10 +137,11 @@ def _commit_catalog(root: Path, text: str) -> None:
 
 
 @pytest.fixture()
-def repo(tmp_path: Path) -> Path:
+def repo(tmp_path: Path, key: Path) -> Path:
     root = tmp_path / "repo"
     make_project(root)
     _commit_catalog(root, _catalog())
+    trust(root, key)
     return root
 
 
@@ -213,8 +223,9 @@ def _on_terminal(
         os.close(leader)
 
 
-def _arguments(root: Path, **changed: str) -> list[str]:
+def _arguments(root: Path, key: Path, **changed: str) -> list[str]:
     values = {"check": LINT, "reason": REASON, "expires": FUTURE, "approver": APPROVER}
+    values["key"] = str(key)
     values.update(changed)
     argv = ["levels", "quarantine", "--cwd", str(root), "--store", str(root)]
     for name, value in values.items():
@@ -226,29 +237,31 @@ def _quarantines(root: Path) -> list[Record]:
     return open_store(root).list(QUARANTINE_TYPE)
 
 
-def test_record_command_names_check_reason_approver_expiry_and_signer(repo: Path) -> None:
-    session = _on_terminal(repo, _arguments(repo), f"{LINT}\n")
+def test_record_command_names_check_reason_approver_expiry_and_signer(
+    repo: Path, key: Path
+) -> None:
+    session = _on_terminal(repo, _arguments(repo, key), f"{LINT}\n")
 
     assert session.code == 0, session.err + session.screen
     assert '"levels-quarantine"' in session.screen
     (held,) = _quarantines(repo)
     assert held["subject"] == LINT
     assert held["lifecycle_state"] == "active"
-    assert held["payload"] == _payload(LINT)
+    assert held["payload"] == signed(_payload(LINT), key)
 
 
-def test_record_command_accepts_an_expiry_of_the_current_utc_date(repo: Path) -> None:
+def test_record_command_accepts_an_expiry_of_the_current_utc_date(repo: Path, key: Path) -> None:
     today = _today().isoformat()
 
-    session = _on_terminal(repo, _arguments(repo, expires=today), f"{LINT}\n")
+    session = _on_terminal(repo, _arguments(repo, key, expires=today), f"{LINT}\n")
 
     assert session.code == 0, session.err + session.screen
     assert [held["payload"]["expires"] for held in _quarantines(repo)] == [today]
 
 
-def test_record_command_renews_a_standing_quarantine(repo: Path) -> None:
+def test_record_command_renews_a_standing_quarantine(repo: Path, key: Path) -> None:
     for expires in ("2998-01-01", FUTURE):
-        session = _on_terminal(repo, _arguments(repo, expires=expires), f"{LINT}\n")
+        session = _on_terminal(repo, _arguments(repo, key, expires=expires), f"{LINT}\n")
         assert session.code == 0, session.err + session.screen
 
     standing = [held for held in _quarantines(repo) if held["lifecycle_state"] == "active"]
@@ -283,8 +296,10 @@ def test_record_command_renews_a_standing_quarantine(repo: Path) -> None:
         "past-date",
     ],
 )
-def test_record_command_refuses_bad_input(repo: Path, name: str, value: str, message: str) -> None:
-    session = _on_terminal(repo, _arguments(repo, **{name: value}), f"{LINT}\n")
+def test_record_command_refuses_bad_input(
+    repo: Path, key: Path, name: str, value: str, message: str
+) -> None:
+    session = _on_terminal(repo, _arguments(repo, key, **{name: value}), f"{LINT}\n")
 
     assert session.code != 0
     assert message in session.err
@@ -297,11 +312,11 @@ def test_record_command_refuses_bad_input(repo: Path, name: str, value: str, mes
     ids=["piped-input", "piped-output", "both-piped"],
 )
 def test_record_command_refuses_without_a_terminal(
-    repo: Path, stdin_terminal: bool, stdout_terminal: bool
+    repo: Path, key: Path, stdin_terminal: bool, stdout_terminal: bool
 ) -> None:
     session = _on_terminal(
         repo,
-        _arguments(repo),
+        _arguments(repo, key),
         f"{LINT}\n",
         stdin_terminal=stdin_terminal,
         stdout_terminal=stdout_terminal,
@@ -317,8 +332,10 @@ def test_record_command_refuses_without_a_terminal(
     ["yes\n", f"{TYPES}\n", "\n", f" {LINT}\n", "\x04"],
     ids=["word", "other-check", "empty-line", "padded", "end-of-input"],
 )
-def test_record_command_refuses_unless_the_check_id_is_typed(repo: Path, typed: str) -> None:
-    session = _on_terminal(repo, _arguments(repo), typed)
+def test_record_command_refuses_unless_the_check_id_is_typed(
+    repo: Path, key: Path, typed: str
+) -> None:
+    session = _on_terminal(repo, _arguments(repo, key), typed)
 
     assert session.code != 0
     assert "typed text does not match the check id" in session.err
@@ -338,19 +355,24 @@ def test_active_quarantine_turns_a_blocking_selection_advisory(repo: Path) -> No
     }
 
 
-def test_active_quarantine_covers_each_signed_check_with_a_date_ahead() -> None:
-    held = [_held(_payload(LINT)), _held(_payload(TYPES, DAY.isoformat()))]
+def test_active_quarantine_covers_each_signed_check_with_a_date_ahead(
+    repo: Path, key: Path
+) -> None:
+    held = [
+        _held(signed(_payload(LINT), key)),
+        _held(signed(_payload(TYPES, DAY.isoformat()), key)),
+    ]
 
-    assert active_quarantines(held, DAY) == {LINT, TYPES}
+    assert active_quarantines(held, DAY, repo) == {LINT, TYPES}
 
 
 def test_active_quarantine_lets_levels_run_pass_with_that_check_advisory(
-    repo: Path, capsys: pytest.CaptureFixture[str]
+    repo: Path, key: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert _levels_run(repo, capsys)[0] == 1
     project = open_store(repo)
-    _stored(project, LINT)
-    _stored(project, TYPES)
+    _stored(project, key, LINT)
+    _stored(project, key, TYPES)
 
     code, gates = _levels_run(repo, capsys)
 
@@ -360,11 +382,11 @@ def test_active_quarantine_lets_levels_run_pass_with_that_check_advisory(
 
 @pytest.mark.parametrize("damage", ["missing", "corrupt"])
 def test_active_quarantine_is_dropped_when_the_store_cannot_be_read(
-    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], damage: str
+    repo: Path, key: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], damage: str
 ) -> None:
     project = open_store(repo)
-    _stored(project, LINT)
-    _stored(project, TYPES)
+    _stored(project, key, LINT)
+    _stored(project, key, TYPES)
     assert _levels_run(repo, capsys)[0] == 0
     store = repo
     if damage == "missing":
@@ -383,17 +405,18 @@ def test_active_quarantine_is_dropped_when_the_store_cannot_be_read(
 
 
 def test_active_quarantine_reaches_the_detached_worker_and_collect(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, key: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     store = tmp_path / "store"
     project = _seed(store)
-    _stored(project, LINT)
-    _stored(project, TYPES)
+    _stored(project, key, LINT)
+    _stored(project, key, TYPES)
     code_root = tmp_path / "code"
     code_root.mkdir()
     Git(code_root).text("init", "-q")
     (code_root / ".gitignore").write_text(".suite/\n", encoding="utf-8")
     _commit_catalog(code_root, _catalog())
+    trust(code_root, key)
     where = ["--cwd", str(code_root)]
     argv = ["levels", "start", *where, "--store", str(store), "--trigger", "land"]
     code, started, err = _run(argv, capsys)
@@ -433,11 +456,12 @@ def _refusal_of(action: Callable[[], object]) -> str | None:
     return None
 
 
-def test_active_quarantine_lets_the_approve_review_pass(tmp_path: Path) -> None:
+def test_active_quarantine_lets_the_approve_review_pass(tmp_path: Path, key: Path) -> None:
     stage = STAGES[0]
     project = _ready(tmp_path, stage)
     _configure(tmp_path, stage.trigger, Check("one", exit_code=1))
-    _stored(project, "one")
+    trust(tmp_path, key)
+    _stored(project, key, "one")
 
     assert _refusal_of(lambda: _review(project, stage.step)) is None
 
@@ -445,10 +469,11 @@ def test_active_quarantine_lets_the_approve_review_pass(tmp_path: Path) -> None:
     assert _results(project) == {"one": "fail"}
 
 
-def test_active_quarantine_lets_task_close_proceed(tmp_path: Path) -> None:
+def test_active_quarantine_lets_task_close_proceed(tmp_path: Path, key: Path) -> None:
     root = _repo(tmp_path, {"bad-check": ("exit 3", "block")})
+    trust(root, key)
     project = project_holding([CLOSE_PHASE, WORK_ITEM])
-    _stored(project, "bad-check")
+    _stored(project, key, "bad-check")
     ops: list[JsonObject] = []
 
     refusal = _refusal_of(lambda: ops.extend(close_batch.build_batch(REQUEST, project, cwd=root)))
@@ -458,11 +483,12 @@ def test_active_quarantine_lets_task_close_proceed(tmp_path: Path) -> None:
 
 
 def test_active_quarantine_lets_land_checks_proceed(
-    store: Path, cli: Cli, capsys: pytest.CaptureFixture[str]
+    store: Path, cli: Cli, key: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     phase = seed(store, cli)
+    trust(phase.repo, key)
     _configure_land(phase, {"gate-lint": ("exit 3", "block")})
-    phase.create(QUARANTINE_TYPE, "gate-lint", _payload("gate-lint"))
+    phase.create(QUARANTINE_TYPE, "gate-lint", signed(_payload("gate-lint"), key))
     gh = FakeGh()
 
     result = land_through(phase, gh)
@@ -472,11 +498,14 @@ def test_active_quarantine_lets_land_checks_proceed(
     assert "gate-lint (advisory)" in capsys.readouterr().err
 
 
-def test_active_quarantine_drops_the_phase_gate_term(store: Path, cli: Cli, tmp_path: Path) -> None:
+def test_active_quarantine_drops_the_phase_gate_term(
+    store: Path, cli: Cli, tmp_path: Path, key: Path
+) -> None:
     phase = seed(store, cli)
+    trust(phase.repo, key)
     config = _gate_catalog(tmp_path)
     assert "check-at-head:test-canon" in _terms(phase, config)
-    phase.create(QUARANTINE_TYPE, "test-canon", _payload("test-canon"))
+    phase.create(QUARANTINE_TYPE, "test-canon", signed(_payload("test-canon"), key))
 
     terms = _terms(phase, config)
 
@@ -485,22 +514,22 @@ def test_active_quarantine_drops_the_phase_gate_term(store: Path, cli: Cli, tmp_
     assert "check-catalog" not in terms
 
 
-def test_expired_quarantine_holds_through_its_date_and_not_after() -> None:
-    held = [_held(_payload(LINT, DAY.isoformat()))]
+def test_expired_quarantine_holds_through_its_date_and_not_after(repo: Path, key: Path) -> None:
+    held = [_held(signed(_payload(LINT, DAY.isoformat()), key))]
 
-    assert active_quarantines(held, DAY) == {LINT}
-    assert active_quarantines(held, DAY + timedelta(days=1)) == frozenset()
+    assert active_quarantines(held, DAY, repo) == {LINT}
+    assert active_quarantines(held, DAY + timedelta(days=1), repo) == frozenset()
 
 
 def test_expired_quarantine_restores_the_levels_run_gate(
-    repo: Path, capsys: pytest.CaptureFixture[str]
+    repo: Path, key: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     project = open_store(repo)
-    _stored(project, TYPES)
-    _stored(project, SOFT, PAST)
-    held = _stored(project, LINT)
+    _stored(project, key, TYPES)
+    _stored(project, key, SOFT, PAST)
+    held = _stored(project, key, LINT)
     assert _levels_run(repo, capsys)[0] == 0
-    _lapse(project, held)
+    _lapse(project, key, held)
 
     code, gates = _levels_run(repo, capsys)
 
@@ -520,11 +549,11 @@ def skewed_local_date(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 def test_expired_quarantine_is_judged_by_the_utc_date(
-    repo: Path, capsys: pytest.CaptureFixture[str], skewed_local_date: None
+    repo: Path, key: Path, capsys: pytest.CaptureFixture[str], skewed_local_date: None
 ) -> None:
     project = open_store(repo)
-    _stored(project, LINT, _today().isoformat())
-    _stored(project, TYPES, (_today() - timedelta(days=1)).isoformat())
+    _stored(project, key, LINT, _today().isoformat())
+    _stored(project, key, TYPES, (_today() - timedelta(days=1)).isoformat())
 
     _code, gates = _levels_run(repo, capsys)
 
@@ -532,14 +561,15 @@ def test_expired_quarantine_is_judged_by_the_utc_date(
 
 
 def test_expired_quarantine_restores_the_phase_gate_over_an_earlier_run(
-    store: Path, cli: Cli, tmp_path: Path
+    store: Path, cli: Cli, tmp_path: Path, key: Path
 ) -> None:
     phase = seed(store, cli)
+    trust(phase.repo, key)
     config = _gate_catalog(tmp_path)
-    held = _stored(open_store(phase.store), "test-canon")
+    held = _stored(open_store(phase.store), key, "test-canon")
     _check_run(phase, "test-canon", "fail")
     assert "check-at-head:test-canon" not in _terms(phase, config)
-    _lapse(open_store(phase.store), held)
+    _lapse(open_store(phase.store), key, held)
 
     term = _terms(phase, config)["check-at-head:test-canon"]
 
@@ -548,20 +578,21 @@ def test_expired_quarantine_restores_the_phase_gate_over_an_earlier_run(
 
 
 def test_expired_quarantine_blocks_collect_of_a_run_made_before_the_lapse(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, key: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = tmp_path / "repo"
     project = _seed(root)
     (root / ".gitignore").write_text(".suite/\n", encoding="utf-8")
     _commit_catalog(root, _catalog())
-    _stored(project, TYPES)
-    held = _stored(project, LINT)
+    trust(root, key)
+    _stored(project, key, TYPES)
+    held = _stored(project, key, LINT)
     where = ["--cwd", str(root)]
     code, started, err = _run(["levels", "start", *where, "--trigger", "land"], capsys)
     assert code == 0, err
     finished = _wait_done(root, started["run_id"], capsys)
     assert {item["gate"] for item in finished["results"]} == {"advise"}
-    _lapse(project, held)
+    _lapse(project, key, held)
 
     code, doc, err = _run(
         [
@@ -638,17 +669,22 @@ def test_expired_quarantine_blocks_collect_of_a_run_made_before_the_lapse(
         "other-type",
     ],
 )
-def test_unsigned_or_malformed_quarantine_never_takes_effect(held: Record) -> None:
-    assert active_quarantines([held, _held(_payload(TYPES))], DAY) == {TYPES}
+def test_unsigned_or_malformed_quarantine_never_takes_effect(
+    repo: Path, key: Path, held: Record
+) -> None:
+    forged: Record = {**held, "payload": signed(held["payload"], key)}
+    control = _held(signed(_payload(TYPES), key))
+
+    assert active_quarantines([forged, control], DAY, repo) == {TYPES}
 
 
 @pytest.mark.parametrize("signer", ["", "mallory"], ids=["empty-signer", "other-signer"])
 def test_unsigned_quarantine_leaves_levels_run_blocking(
-    repo: Path, capsys: pytest.CaptureFixture[str], signer: str
+    repo: Path, key: Path, capsys: pytest.CaptureFixture[str], signer: str
 ) -> None:
     project = open_store(repo)
-    _stored(project, TYPES)
-    _stored(project, LINT, signed_by=signer)
+    _stored(project, key, TYPES)
+    _stored(project, key, LINT, signed_by=signer)
 
     code, gates = _levels_run(repo, capsys)
 
@@ -657,12 +693,13 @@ def test_unsigned_quarantine_leaves_levels_run_blocking(
 
 
 def test_unsigned_quarantine_keeps_the_phase_gate_term(
-    store: Path, cli: Cli, tmp_path: Path
+    store: Path, cli: Cli, tmp_path: Path, key: Path
 ) -> None:
     phase = seed(store, cli)
+    trust(phase.repo, key)
     config = _gate_catalog(tmp_path)
-    phase.create(QUARANTINE_TYPE, "test-canon", _payload("test-canon"))
-    phase.create(QUARANTINE_TYPE, "test-tuner", _payload("test-tuner", signed_by=""))
+    phase.create(QUARANTINE_TYPE, "test-canon", signed(_payload("test-canon"), key))
+    phase.create(QUARANTINE_TYPE, "test-tuner", signed(_payload("test-tuner", signed_by=""), key))
 
     terms = _terms(phase, config)
 

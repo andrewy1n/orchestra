@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from quarantine_support import temporary_key, trust
 
 from interfaces.interfaces_support import invoke
 from orchestra.canon.project import open_store
@@ -1421,6 +1422,8 @@ COMMAND_WRITES_SUCCESS = [
         "2999-01-01",
         "--approver",
         "ada",
+        "--key",
+        "{root}/keys/quarantine_key",
         files=(LEVELS_CONFIG,),
         out=("ok", "op", "record"),
     ),
@@ -1438,6 +1441,8 @@ COMMAND_WRITES_SUCCESS = [
         "2999-01-01",
         "--approver",
         "ada",
+        "--key",
+        "{root}/keys/quarantine_key",
         files=(LEVELS_CONFIG,),
         stdin="ok\n",
         out="",
@@ -1457,6 +1462,8 @@ COMMAND_WRITES_SUCCESS = [
         "2999-01-01",
         "--approver",
         "ada",
+        "--key",
+        "{root}/keys/quarantine_key",
         files=(LEVELS_CONFIG,),
         out="",
         err="unknown check: nope",
@@ -1721,6 +1728,9 @@ def prepare(case: Case, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         target.write_text(text, encoding="utf-8")
         if relative.startswith("bin/"):
             target.chmod(0o755)
+    if case.name in ("levels_quarantine_success", "levels_quarantine_without_terminal"):
+        monkeypatch.delenv("SSH_AUTH_SOCK", raising=False)
+        trust(root, temporary_key(root / "keys"))
     if case.name == "levels_quarantine_success":
         monkeypatch.setattr(quarantine, "confirm_on_terminal", lambda check_id: None)
     for name, value in case.env:

@@ -691,15 +691,45 @@ collect, or cancel a specific run.
 A quarantine runs one check as advisory through a UTC date. A human creates it:
 
 ```bash
-orchestra levels quarantine --check <id> --reason "<why>" --expires YYYY-MM-DD --approver <name>
+orchestra levels quarantine --check <id> --reason "<why>" --expires YYYY-MM-DD --approver <name> --key <path>
 ```
 
+Set up the approver once:
+
+1. Create a key that agents cannot use. Give it a passphrase. Do not add it to an ssh-agent.
+   Run `ssh-keygen -t ed25519 -f ~/.ssh/tuner_quarantine`.
+2. Add this line to `.tuner/allowed_signers`. Use the `--approver` value as the principal.
+   `<name> namespaces="tuner-quarantine" ssh-ed25519 <public key>`
+3. Merge the line to the default branch.
+
 The command needs an interactive terminal and asks you to type the check id.
-It writes a `tuner:quarantine` record with `signed_by` set to the approver.
+It then signs the record with `--key`. `ssh-keygen` asks for the passphrase on the terminal.
+It writes a `tuner:quarantine` record with `signed_by` set to the approver and a `signature`.
+It refuses when the trusted file has no line for the approver, or when signing fails.
+It also refuses when the new signature does not verify, for example with a wrong `--key`.
+A refusal writes nothing.
 A new quarantine for the same check supersedes the earlier one.
 Only an active, well-formed record whose `signed_by` equals its `approver` takes effect.
+Its signature must verify for the approver against a line that names both the approver
+and the `tuner-quarantine` namespace. A wildcard does not count.
+Orchestra reads the trusted file as committed on the first of these refs that exists:
+`refs/remotes/origin/HEAD`, `refs/remotes/origin/main`, `refs/heads/main`.
 Level runs, `levels collect`, approve reviews, task close, land, and the phase gate apply it.
-A run that cannot read the store applies no quarantine.
+The phase gate reads the file from the repository in the phase Landing `Repo:` line.
+Without that line, it reads the store repository.
+A run that cannot read the store or verify a signature applies no quarantine.
+
+Limits of the signature:
+
+- Local git refs are not authenticated. A process with git write access can move them.
+- The signature does not name a repository, a record, or a signing time.
+  A revoked quarantine can be recreated until it expires.
+- The signature covers the check id, not the check command.
+- A process that can use the key or its passphrase can sign a quarantine.
+- A process that controls `PATH`, the git environment, or the Orchestra code can fake the result.
+- A process that edits the Landing `Repo:` line changes which file the phase gate trusts.
+- Review every change to `.tuner/allowed_signers` before you merge it.
+
 After the expiry date the check has its own gate again.
 A quarantine does not change `orchestra levels run --check <id>`, which exits by status.
 It also does not change the output of the edit hook.

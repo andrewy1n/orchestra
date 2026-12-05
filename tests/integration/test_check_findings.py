@@ -9,7 +9,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from canon_support import make_project
+from quarantine_support import signed, temporary_key, trust
 
 from orchestra.canon.project import open_store
 from orchestra.tools import Git
@@ -85,7 +87,7 @@ def _accept_findings(root: Path) -> None:
     _commit(root)
 
 
-def _quarantine(root: Path) -> None:
+def _quarantine(root: Path, key: Path) -> None:
     argv = [
         *ORCHESTRA,
         "levels",
@@ -102,6 +104,8 @@ def _quarantine(root: Path) -> None:
         APPROVER,
         "--expires",
         "2999-01-01",
+        "--key",
+        str(key),
     ]
     leader, follower = pty.openpty()
     try:
@@ -116,17 +120,22 @@ def _quarantine(root: Path) -> None:
         os.close(leader)
 
 
-def _expire(root: Path) -> None:
+def _expire(root: Path, key: Path) -> None:
     store = open_store(root)
     (held,) = store.list(QUARANTINE_TYPE)
-    store.supersede(held["id"], payload={"expires": "2000-01-01"})
+    store.supersede(held["id"], payload=signed({**held["payload"], "expires": "2000-01-01"}, key))
 
 
-def test_findings_ratchet_and_quarantine_through_the_cli(tmp_path: Path) -> None:
+def test_findings_ratchet_and_quarantine_through_the_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("SSH_AUTH_SOCK", raising=False)
+    key = temporary_key(tmp_path / "keys")
     root = tmp_path / "repo"
     report = tmp_path / "report.sarif"
     report.write_text(_report(1), encoding="utf-8")
     _seed(root, report)
+    trust(root, key)
 
     assert _run(root) == (1, "fail", "block", 1)
     _accept_findings(root)
@@ -138,10 +147,10 @@ def test_findings_ratchet_and_quarantine_through_the_cli(tmp_path: Path) -> None
     report.write_text(_report(40, 41), encoding="utf-8")
     assert _run(root) == (1, "fail", "block", 1)
 
-    _quarantine(root)
+    _quarantine(root, key)
     assert _run(root) == (0, "fail", "advise", 1)
 
-    _expire(root)
+    _expire(root, key)
     assert _run(root) == (1, "fail", "block", 1)
 
     _accept_findings(root)

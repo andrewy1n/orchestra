@@ -32,6 +32,7 @@ class QuarantineFacts:
     approver: str
     expires: str
     signed_by: str
+    signature: str = ""
 
 
 class RecordShapeError(ValueError):
@@ -77,13 +78,17 @@ def check_run_failing_nodes(record: Record) -> tuple[str, ...]:
 
 
 def quarantine_facts(record: Record) -> QuarantineFacts:
-    payload = record_payload(record)
+    return quarantine_payload_facts(record_payload(record))
+
+
+def quarantine_payload_facts(payload: JsonObject) -> QuarantineFacts:
     return QuarantineFacts(
         check=_optional_text(payload, "check"),
         reason=_optional_text(payload, "reason"),
         approver=_optional_text(payload, "approver"),
         expires=_optional_text(payload, "expires"),
         signed_by=_optional_text(payload, "signed_by"),
+        signature=_optional_text(payload, "signature"),
     )
 
 

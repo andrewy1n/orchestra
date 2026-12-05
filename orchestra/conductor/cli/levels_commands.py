@@ -90,6 +90,7 @@ def _configure_quarantine(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--reason", required=True, help="Why the check is quarantined")
     parser.add_argument("--expires", required=True, help="Last active UTC date, YYYY-MM-DD")
     parser.add_argument("--approver", required=True, help="Human who approves and signs")
+    parser.add_argument("--key", required=True, help="SSH private key of the approver")
 
 
 def _configure_run_id(parser: argparse.ArgumentParser) -> None:
@@ -215,8 +216,11 @@ def _quarantine(args: argparse.Namespace) -> int:
             approver=args.approver,
             expires=args.expires,
         )
+        quarantine.require_trusted_line(root, args.approver)
         project = open_project(args, root, Access.WRITE)
         quarantine.confirm_on_terminal(args.check)
+        payload = quarantine.sign_quarantine(payload, Path(args.key))
+        quarantine.require_verified_signature(root, payload)
         record = quarantine.write_quarantine(project, args.check, payload)
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
@@ -321,7 +325,7 @@ def _collect(args: argparse.Namespace) -> int:
         request = job.read_request(root, args.run_id)
         config = load_project_config(root)
         project = open_project(args, root, Access.WRITE)
-        quarantined = quarantine.quarantined_from(lambda: project.list(QUARANTINE_TYPE))
+        quarantined = quarantine.quarantined_from(root, lambda: project.list(QUARANTINE_TYPE))
         gates = {
             s.check.id: s.gate for s in select_checks(config, str(request["trigger"]), quarantined)
         }

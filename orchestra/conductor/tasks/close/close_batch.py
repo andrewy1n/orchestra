@@ -233,7 +233,7 @@ def _level_check_ops(project: Project, subject: str, effort: str, cwd: Path) -> 
         base = landing_base(project, read_work_item(item).phase)
     except ValueError as exc:
         raise CloseRefused(f"task-close checks need a Landing base: {exc}") from exc
-    quarantined = quarantined_from(lambda: project.list(QUARANTINE_TYPE))
+    quarantined = quarantined_from(cwd, lambda: project.list(QUARANTINE_TYPE))
     run = run_trigger(cwd, TASK_CLOSE_TRIGGER, revision, base=base, quarantined=quarantined)
     kinds = {s.check.id: s.check.kind for s in selected}
     ops: list[JsonObject] = []

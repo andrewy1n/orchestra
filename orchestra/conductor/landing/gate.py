@@ -230,7 +230,7 @@ def gate_terms_for(
         if place.worktree.is_dir():
             terms.append(_descent_term(place.worktree, head, place.base, git_at))
 
-    quarantined = active_quarantines(records, utc_today())
+    quarantined = active_quarantines(records, utc_today(), place.repo)
     terms.extend(_check_terms(index, phase, config, head, quarantined))
 
     try:

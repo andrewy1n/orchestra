@@ -452,6 +452,14 @@ contract = "docs/guides/failure-contracts.md#An unreadable store applies no quar
 
 [[handler]]
 path = "orchestra/tuner/evidence/quarantine.py"
+function = "active_quarantines"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "prints a warning and applies no quarantine, so every check keeps its own gate"
+contract = "docs/guides/failure-contracts.md#An unverifiable signature applies no quarantine"
+
+[[handler]]
+path = "orchestra/tuner/evidence/quarantine.py"
 function = "expiry_date"
 catches = ["ValueError"]
 index = 0
