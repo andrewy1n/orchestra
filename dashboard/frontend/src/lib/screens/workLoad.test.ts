@@ -97,7 +97,7 @@ function work(title = "Review caps"): HubResponse {
 				running: true,
 				href: "#/phase/alpha/caps",
 				area: "",
-				area_title: "",
+				area_title: "Unassigned",
 				effort_kind: "",
 
 				step: "execute",

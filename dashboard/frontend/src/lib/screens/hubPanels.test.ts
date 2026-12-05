@@ -34,7 +34,7 @@ function item(overrides: Partial<HubItem>): HubItem {
 		effort: "dashboard",
 		href: "#/",
 		area: "",
-		area_title: "",
+		area_title: "Unassigned",
 		effort_kind: "",
 
 		kind: "phase",

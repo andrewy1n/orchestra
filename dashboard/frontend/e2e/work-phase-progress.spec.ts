@@ -62,7 +62,7 @@ const waiting: HubItem = {
 	effort: "other-effort",
 	href: "#/phase/other-effort/waiting",
 	area: "",
-	area_title: "",
+	area_title: "Unassigned",
 	running: false,
 	reason: "Updated a minute ago",
 	progress: {
