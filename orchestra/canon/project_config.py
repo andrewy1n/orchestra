@@ -30,6 +30,7 @@ TRIGGERS: tuple[str, ...] = (
     "post-merge",
     "schedule",
 )
+CI_WORKFLOW_TRIGGERS: tuple[str, ...] = ("post-merge", "schedule")
 CHECK_KINDS = ("static", "dynamic", "review", "human")
 CHECK_GATES = ("block", "advise")
 DEFAULT_CHECK_TIMEOUT_SECONDS = 1800
@@ -95,6 +96,7 @@ class CiSpec:
     workflow: str = ""
     python: str = ""
     only: tuple[CiOnly, ...] = ()
+    workflows: Mapping[str, str] = field(default_factory=lambda: {})
 
 
 def effective_gate(check: CheckSpec, level: LevelSpec) -> str:
@@ -350,7 +352,24 @@ def _parse_ci(value: object) -> CiSpec:
         workflow=_optional_string(raw, "workflow", "ci") or "",
         python=_optional_string(raw, "python", "ci") or "",
         only=tuple(only),
+        workflows=_parse_ci_workflows(raw.get("workflows")),
     )
+
+
+def _parse_ci_workflows(value: object) -> dict[str, str]:
+    if value is None:
+        return {}
+    workflows: dict[str, str] = {}
+    for trigger, path in _table(value, "ci.workflows").items():
+        if trigger not in CI_WORKFLOW_TRIGGERS:
+            raise ProjectConfigError(
+                f"ci.workflows has an unknown key: {trigger}; "
+                f"use {' or '.join(CI_WORKFLOW_TRIGGERS)}"
+            )
+        if not isinstance(path, str) or not path.strip():
+            raise ProjectConfigError(f"ci.workflows.{trigger} must be a non-empty string")
+        workflows[trigger] = path
+    return workflows
 
 
 def _is_object_list(value: object) -> TypeGuard[list[object]]:
