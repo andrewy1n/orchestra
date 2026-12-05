@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
+from dashboard.backend.dismiss import is_dismissible
 from dashboard.backend.progress import Progress, build_progress
 from orchestra.views.read.snapshot import Snapshot
 
@@ -94,7 +95,8 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
                 )
             )
         for need in effort.needs_you:
-            if need.status != "open" and need.kind != "unsigned-check":
+            pending_gate = not need.status and is_dismissible(need.kind)
+            if need.status != "open" and not pending_gate:
                 continue
             needs.append(
                 HubItem(

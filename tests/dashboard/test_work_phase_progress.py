@@ -108,3 +108,70 @@ def test_real_hub_lists_unsigned_manual_check_until_signed(
         hub = client.get("/api/hub")
         assert hub.is_success, hub.text
         assert hub.json()["needs_you"] == []
+
+
+def test_real_hub_lists_continuity_and_finding_actions_until_resolved(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ORCHESTRA_SIGNED_BY", "maintainer")
+    project = open_store(store)
+    project.create(
+        record_type="score:effort",
+        subject="alpha",
+        payload={"goal": "Ship alpha.", "kind": "deliver"},
+    )
+    questions = [
+        project.create(
+            record_type="score:continuity-question",
+            subject="alpha",
+            payload={"scope": scope, "owner": "user", "blocking": blocking},
+        )
+        for scope, blocking in (("blocking choice", True), ("open choice", False))
+    ]
+    finding = project.create(
+        record_type="tuner:finding",
+        subject="human-finding",
+        payload={
+            "claim": "Choose whether to accept the finding.",
+            "basis": "observed",
+            "needs": "human",
+            "effort": "alpha",
+            "invalidated_when": "decision recorded",
+        },
+        body=(
+            "## Evidence\n\nThe review reported a finding."
+            "\n\n## Consequence\n\nThe decision remains pending."
+            "\n\n## Follow-up\n\nReview the finding."
+        ),
+    )
+    expected = {
+        questions[0]["id"]: ("blocking-question", "approve"),
+        questions[1]["id"]: ("open-question", "approve"),
+        finding["id"]: ("needs-human", "accept"),
+    }
+    with TestClient(create_app(project)) as client:
+        hub = client.get("/api/hub")
+        assert hub.is_success, hub.text
+        assert {item["subject"] for item in hub.json()["needs_you"]} == set(expected)
+        for item in hub.json()["needs_you"]:
+            item_id = item["subject"]
+            kind, action = expected[item_id]
+            assert item["href"] == f"#/needs/alpha/{item_id}"
+            detail = client.get("/api/needs", params={"effort": "alpha", "id": item_id})
+            assert detail.is_success, detail.text
+            gate = detail.json()["item"]
+            assert gate["kind"] == kind
+            assert action in {choice["action"] for choice in gate["approval"]["confirm_choices"]}
+            resolution = client.post(
+                "/api/needs",
+                json={
+                    "id": item_id,
+                    "action": action,
+                    "revision": gate["revision"],
+                    "note": "Recorded the review decision.",
+                },
+            )
+            assert resolution.is_success, resolution.text
+        hub = client.get("/api/hub")
+        assert hub.is_success, hub.text
+        assert hub.json()["needs_you"] == []

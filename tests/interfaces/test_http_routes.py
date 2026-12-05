@@ -157,6 +157,7 @@ def _seed(root: Path) -> None:
             "revision": "abc",
         },
     )
+    _wait_for_next_second()
     _create(
         root,
         "tuner:finding",
@@ -177,6 +178,7 @@ def _seed(root: Path) -> None:
         {"blocking": False, "scope": "port-choice", "owner": "andrew", "question": "pick a port"},
     )
     _create(root, "composer:area", "billing", {"title": "Billing"}, "## Scope\n\nInvoices.")
+    _wait_for_next_second()
     _create(
         root,
         "composer:idea",
