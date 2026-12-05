@@ -905,18 +905,11 @@
             "type": "array"
           },
           "origin_ideas": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/IdeaOrigin"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Origin Ideas"
+            "items": {
+              "$ref": "#/components/schemas/IdeaOrigin"
+            },
+            "title": "Origin Ideas",
+            "type": "array"
           },
           "phases": {
             "items": {
@@ -954,7 +947,8 @@
           "milestones",
           "tasks",
           "needs_you",
-          "backlog"
+          "backlog",
+          "origin_ideas"
         ],
         "title": "EffortSummary",
         "type": "object"
@@ -999,20 +993,9 @@
             "title": "Href",
             "type": "string"
           },
-          "idea_kind": {
-            "title": "Idea Kind",
-            "type": "string"
-          },
           "kind": {
             "title": "Kind",
             "type": "string"
-          },
-          "labels": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Labels",
-            "type": "array"
           },
           "progress": {
             "anyOf": [
@@ -1066,8 +1049,6 @@
           "updated_at",
           "href",
           "step",
-          "idea_kind",
-          "labels",
           "area"
         ],
         "title": "HubItem",
@@ -1093,13 +1074,6 @@
             "title": "Needs You",
             "type": "array"
           },
-          "open_ideas": {
-            "items": {
-              "$ref": "#/components/schemas/HubItem"
-            },
-            "title": "Open Ideas",
-            "type": "array"
-          },
           "work_next": {
             "items": {
               "$ref": "#/components/schemas/HubItem"
@@ -1112,10 +1086,27 @@
           "work_next",
           "needs_you",
           "active_phases",
-          "open_ideas",
           "generated_at"
         ],
         "title": "HubResponse",
+        "type": "object"
+      },
+      "IdeaArea": {
+        "properties": {
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "title"
+        ],
+        "title": "IdeaArea",
         "type": "object"
       },
       "IdeaOrigin": {
@@ -1139,6 +1130,30 @@
           "state"
         ],
         "title": "IdeaOrigin",
+        "type": "object"
+      },
+      "IdeasResponse": {
+        "properties": {
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/IdeaArea"
+            },
+            "title": "Areas",
+            "type": "array"
+          },
+          "ideas": {
+            "items": {
+              "$ref": "#/components/schemas/OpenIdea"
+            },
+            "title": "Ideas",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ideas",
+          "areas"
+        ],
+        "title": "IdeasResponse",
         "type": "object"
       },
       "IntegrationView": {
@@ -1487,6 +1502,57 @@
           "ok"
         ],
         "title": "OkResponse",
+        "type": "object"
+      },
+      "OpenIdea": {
+        "properties": {
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
+          "backlog_available": {
+            "title": "Backlog Available",
+            "type": "boolean"
+          },
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "subject",
+          "text",
+          "kind",
+          "labels",
+          "area",
+          "effort",
+          "backlog_available"
+        ],
+        "title": "OpenIdea",
         "type": "object"
       },
       "PhaseDetail": {
@@ -3128,6 +3194,54 @@
           }
         },
         "summary": "Hub"
+      }
+    },
+    "/api/ideas": {
+      "get": {
+        "operationId": "ideas_api_ideas_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdeasResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Ideas"
       }
     },
     "/api/journal": {

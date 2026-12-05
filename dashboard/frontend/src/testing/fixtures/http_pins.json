@@ -101,9 +101,7 @@
 					"area": "",
 					"effort": "alpha",
 					"href": "#/phase/alpha/p-one",
-					"idea_kind": "",
 					"kind": "phase",
-					"labels": [],
 					"progress": {
 						"blockers": {
 							"more": 0,
@@ -168,38 +166,28 @@
 			],
 			"generated_at": "<timestamp>",
 			"needs_you": [],
-			"open_ideas": [
+			"work_next": []
+		},
+		"status": 200
+	},
+	"ideas-index": {
+		"body": {
+			"areas": [
 				{
-					"area": "",
-					"effort": "alpha",
-					"href": "#/backlog/alpha/<composer:idea:park-me>",
-					"idea_kind": "deliver",
-					"kind": "idea",
-					"labels": [],
-					"progress": null,
-					"reason": "Parked just now",
-					"running": false,
-					"step": "",
-					"subject": "<composer:idea:park-me>",
-					"title": "Park this idea.",
-					"updated_at": "<timestamp>"
+					"subject": "billing",
+					"title": "Billing"
 				}
 			],
-			"work_next": [
+			"ideas": [
 				{
 					"area": "",
+					"backlog_available": true,
 					"effort": "alpha",
-					"href": "#/backlog/alpha/<composer:idea:park-me>",
-					"idea_kind": "deliver",
-					"kind": "idea",
+					"id": "<composer:idea:park-me>",
+					"kind": "deliver",
 					"labels": [],
-					"progress": null,
-					"reason": "Parked just now",
-					"running": false,
-					"step": "",
-					"subject": "<composer:idea:park-me>",
-					"title": "Park this idea.",
-					"updated_at": "<timestamp>"
+					"subject": "park-me",
+					"text": "Park this idea."
 				}
 			]
 		},

@@ -2,14 +2,11 @@
   import { hub } from "../state/hub.svelte";
   import HubPanel from "./HubPanel.svelte";
   import PhaseCard from "./PhaseCard.svelte";
-  import WorkNext from "./WorkNext.svelte";
 
   const empty = $derived(
     hub.data !== null &&
-      hub.data.work_next.length === 0 &&
       hub.data.needs_you.length === 0 &&
-      hub.data.active_phases.length === 0 &&
-      hub.data.open_ideas.length === 0,
+      hub.data.active_phases.length === 0,
   );
 </script>
 
@@ -34,19 +31,8 @@
           {/each}
         </section>
       {/if}
-      <div class="hub-split" data-hub-row>
-        <div class="hub-split-main">
-          <h2 class="hub-section">Work next</h2>
-          <WorkNext items={hub.data.work_next} />
-        </div>
-        {#if hub.data.needs_you.length > 0}
-          <HubPanel name="needs-you" label="Needs you" items={hub.data.needs_you} />
-        {/if}
-      </div>
-      {#if hub.data.open_ideas.length > 0}
-        <div class="hub-panels">
-          <HubPanel name="open-ideas" label="Open ideas" items={hub.data.open_ideas} grouped />
-        </div>
+      {#if hub.data.needs_you.length > 0}
+        <HubPanel name="needs-you" label="Needs you" items={hub.data.needs_you} />
       {/if}
     {/if}
   {/if}

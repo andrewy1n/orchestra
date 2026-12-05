@@ -23,8 +23,7 @@ function isHub(data: unknown): data is HubResponse {
 	return (
 		Array.isArray(body.work_next) &&
 		Array.isArray(body.needs_you) &&
-		Array.isArray(body.active_phases) &&
-		Array.isArray(body.open_ideas)
+		Array.isArray(body.active_phases)
 	);
 }
 

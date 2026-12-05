@@ -35,6 +35,7 @@ function effort(
 		tasks: [],
 		needs_you: [],
 		backlog: [],
+		origin_ideas: [],
 		...partial,
 	} as EffortView;
 }
@@ -44,7 +45,13 @@ const snapshot = {
 	generated_at: "2026-01-01T00:00:00Z",
 	efforts: [
 		effort({ effort: "dashboard" }),
-		effort({ effort: "web", area: "stateful" }),
+		effort({
+			effort: "web",
+			area: "stateful",
+			origin_ideas: [
+				{ subject: "shipped-idea", text: "Shipped idea", state: "delivered" },
+			],
+		}),
 	],
 } as Snapshot;
 

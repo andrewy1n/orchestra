@@ -18,6 +18,7 @@ from dashboard.backend import (
     backlog,
     dismiss,
     hub,
+    ideas,
     product,
 )
 from dashboard.backend.phase import (
@@ -46,6 +47,7 @@ from orchestra.views.read.task import load_task_detail
 
 CachedResponse = (
     schemas.AreasResponse
+    | schemas.IdeasResponse
     | schemas.ProductResponse
     | schemas.PhaseResponse
     | schemas.TaskResponse
@@ -267,6 +269,16 @@ class Reader:
                     ]
                 ),
                 schemas.AreasResponse,
+            )
+
+    def ideas(self) -> schemas.IdeasResponse:
+        with self.cache.request():
+            return self.cache.remember(
+                ("ideas",),
+                lambda: schemas.IdeasResponse.model_validate(
+                    ideas.load_open_ideas(self.read_target)
+                ),
+                schemas.IdeasResponse,
             )
 
     def product(self) -> schemas.ProductResponse:
