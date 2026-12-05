@@ -18,6 +18,7 @@ from orchestra.conductor.phases.progress.phase_progress import STAGES, PhaseProg
 from orchestra.conductor.phases.progress.phase_progress import Stage as StageId
 from orchestra.views.read.phase import PhaseEvidence, PhaseRow
 from orchestra.views.read.snapshot import BacklogItem, EffortView, NeedsYouItem, Snapshot
+from orchestra.views.read.task import TaskRow
 
 NOW = datetime(2026, 1, 10, 12, 0, tzinfo=timezone.utc)
 
@@ -114,6 +115,19 @@ def _effort(
         effort=name,
         goal="",
         phases=phases or [],
+        tasks=[
+            TaskRow(
+                id=f"{phase.subject}-{subject}",
+                subject=subject,
+                title=subject,
+                assignee="",
+                phase=phase.subject,
+                wave=0,
+                status="running",
+            )
+            for phase in phases or []
+            for subject in phase.in_progress
+        ],
         needs_you=needs or [],
         backlog=ideas or [],
         status="dormant" if dormant else "live",

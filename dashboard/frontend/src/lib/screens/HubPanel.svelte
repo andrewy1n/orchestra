@@ -2,15 +2,11 @@
   import type { HubItem } from "../../api-types";
   import { firstSentence } from "../../hubText";
 
-  let {
-    name,
-    label,
-    items,
-  }: { name: string; label: string; items: HubItem[] } = $props();
+  let { items }: { items: HubItem[] } = $props();
 </script>
 
-<section class="hub-panel" data-panel={name}>
-  <h2 class="hub-panel-head">{label} <span class="hub-count">{items.length}</span></h2>
+<section class="hub-panel work-attention" data-panel="needs-you">
+  <h2 class="hub-panel-head">Needs you <span class="hub-count">{items.length}</span></h2>
   <div class="hub-panel-body">
     {#each items as item (item.href)}
       <a class="hub-row hub-row-compact" href={item.href}>

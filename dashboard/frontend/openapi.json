@@ -674,6 +674,13 @@
       },
       "BlockerSummary": {
         "properties": {
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Items",
+            "type": "array"
+          },
           "more": {
             "title": "More",
             "type": "integer"
@@ -693,7 +700,8 @@
         "required": [
           "shown",
           "more",
-          "text"
+          "text",
+          "items"
         ],
         "title": "BlockerSummary",
         "type": "object"
@@ -985,8 +993,16 @@
             "title": "Area",
             "type": "string"
           },
+          "area_title": {
+            "title": "Area Title",
+            "type": "string"
+          },
           "effort": {
             "title": "Effort",
+            "type": "string"
+          },
+          "effort_kind": {
+            "title": "Effort Kind",
             "type": "string"
           },
           "href": {
@@ -1049,7 +1065,9 @@
           "updated_at",
           "href",
           "step",
-          "area"
+          "area",
+          "area_title",
+          "effort_kind"
         ],
         "title": "HubItem",
         "type": "object"
@@ -1742,6 +1760,16 @@
           "detail": {
             "$ref": "#/components/schemas/PhaseDetail"
           },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Progress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "tabs": {
             "items": {
               "type": "string"
@@ -1968,6 +1996,10 @@
       },
       "Progress": {
         "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
           "blockers": {
             "$ref": "#/components/schemas/BlockerSummary"
           },
@@ -2015,7 +2047,8 @@
           "tasks",
           "requirements",
           "repairs",
-          "blockers"
+          "blockers",
+          "available"
         ],
         "title": "Progress",
         "type": "object"

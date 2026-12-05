@@ -84,7 +84,7 @@ async function openWork(page: Page, theme = "light") {
 	).toBeVisible();
 }
 
-test("R2 the Work screen shows one card per in-progress phase with the running phase first", async ({
+test("R2 Work groups the active phases under their placed effort", async ({
 	page,
 }) => {
 	await openWork(page);
@@ -95,16 +95,13 @@ test("R2 the Work screen shows one card per in-progress phase with the running p
 	expect(titles[0]).toBe("E2E chain phase");
 	await expect(cards.first().locator("[data-running]")).toBeVisible();
 
-	const firstSection = await page.evaluate(() => {
-		const hub = document.querySelector("[data-hub]");
-		const first = hub?.querySelector(
-			"[data-active-phases], [data-hub-row], [data-panel]",
-		);
-		return first?.hasAttribute("data-active-phases") ?? false;
-	});
-	expect(firstSection).toBe(true);
-
-	await expect(page.getByRole("heading", { name: "Work next" })).toHaveCount(0);
+	await expect(
+		page.getByRole("heading", { name: "E2E area", exact: true }),
+	).toBeVisible();
+	await expect(
+		page.locator('[data-work-effort="e2e-alpha"] [data-phase-card]'),
+	).toHaveCount(3);
+	await expect(page.locator("[data-work-next]")).toHaveCount(0);
 });
 
 const MODES = ["light", "dark"] as const;
@@ -180,7 +177,6 @@ for (const theme of MODES) {
 				};
 				const selectors = [
 					"[data-title]",
-					"[data-effort]",
 					"[data-reason]",
 					"[data-stage]",
 					".pc-name",

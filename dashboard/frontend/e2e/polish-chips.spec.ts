@@ -5,9 +5,7 @@ test("R16 a phase state chip and a requirement chip have the same computed heigh
 	page,
 }) => {
 	await page.goto("/#/phase/e2e-alpha/e2e-phase");
-	const stateChip = page
-		.locator("[data-phase-chips] [data-slot=badge]")
-		.first();
+	const stateChip = page.locator("[data-phase-state]");
 	const reqChip = page.locator("[data-phase-req]").first();
 	await expect(stateChip).toBeVisible();
 	await expect(reqChip).toBeVisible();

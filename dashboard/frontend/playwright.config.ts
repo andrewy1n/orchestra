@@ -16,7 +16,7 @@ export default defineConfig({
 	},
 	projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 	webServer: {
-		command: `uv run python e2e/serve.py --port ${PORT}`,
+		command: `uv run python e2e/serve.py --work-walkthrough --port ${PORT}`,
 		url: BASE_URL,
 		reuseExistingServer: false,
 		gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },

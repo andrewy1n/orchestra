@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from dashboard.backend.progress import Progress, build_progress
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_section_ci
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import PROOF_PACKET, proof_packet
 from orchestra.conductor.phases.progress.assessment_facts import assessment_facts
+from orchestra.conductor.phases.progress.attention import attention_items
 from orchestra.conductor.tasks.assignment import ASSIGNMENT
 from orchestra.conductor.workspace_types import (
     ASSESSMENT_TYPE,
@@ -59,8 +61,9 @@ from orchestra.views.read.records import (
     recorded_at,
     records_by_effort,
 )
+from orchestra.views.read.snapshot import phase_landing_facts
 from orchestra.views.read.stages import load_phase_progress
-from orchestra.views.read.store import ModelError, current_token
+from orchestra.views.read.store import ModelError, catalog_records, current_token
 from orchestra.views.read.task import (
     AcceptanceRow,
     RelatedRecord,
@@ -181,6 +184,7 @@ class PhaseDetail:
     milestone: str = ""
     milestone_title: str = ""
     proof: ProofView | None = None
+    progress: Progress | None = None
 
 
 def tabs_for(detail: PhaseDetail) -> tuple[str, ...]:
@@ -284,23 +288,12 @@ def load_phase_detail(target: Project, effort: str, phase_subject: str) -> Phase
     effort_acceptances = by_effort(ACCEPTANCE_TYPE).get(effort, [])
     effort_checks = by_effort(CHECK_RUN_TYPE).get(effort, [])
     decision_records = by_effort(DECISION_TYPE).get(effort, [])
-    row = next(
-        (
-            p
-            for p in phase_rows(
-                [record],
-                tasks,
-                effort_acceptances,
-                effort_checks,
-                settings=configured_executor_settings(target),
-            )
-        ),
-        None,
-    )
     phase_specs = list_records(target, SPECIFICATION, payload={"phase": phase_subject})
     phase_designs = list_records(target, DESIGN_TYPE, payload={"phase": phase_subject})
     spec = newest_record(records_for_phase(phase_specs, phase_subject, effort))
     design = newest_record(records_for_phase(phase_designs, phase_subject, effort))
+    progress_by_phase = load_phase_progress(target, current_token(target))
+    stage_progress = progress_by_phase.get(phase_subject)
     evidence = phase_evidence(
         phase_subject,
         effort,
@@ -314,7 +307,22 @@ def load_phase_detail(target: Project, effort: str, phase_subject: str) -> Phase
         by_effort(INTEGRATION_REPORT_TYPE).get(effort, []),
         by_effort(RELEASE_TYPE).get(effort, []),
         snapshot_phases,
-        load_phase_progress(target, current_token(target)).get(phase_subject),
+        stage_progress,
+    )
+    settings = configured_executor_settings(target)
+    row = next(
+        iter(
+            phase_rows(
+                [record],
+                tasks,
+                effort_acceptances,
+                effort_checks,
+                {phase_subject: evidence} if evidence is not None else None,
+                settings=settings,
+                progress_by_phase=progress_by_phase,
+            )
+        ),
+        None,
     )
     decisions = [
         RelatedRecord("decision", r["id"], r["subject"], decision_facts(r).choice)
@@ -356,6 +364,20 @@ def load_phase_detail(target: Project, effort: str, phase_subject: str) -> Phase
             machine=body_section_ci(proof_body, "Machine"),
             diff=body_section_ci(proof_body, "Diff"),
         )
+    progress = None
+    if row is not None:
+        progress = build_progress(
+            row,
+            task_rows(tasks, settings=settings),
+            attention_items(
+                catalog_records(target),
+                effort,
+                phase_landing_facts(
+                    target.project_root,
+                    [(phase.subject, phase.body)] if row.state == "done" else [],
+                ),
+            ),
+        )
     return PhaseDetail(
         subject=phase_subject,
         effort=effort,
@@ -371,7 +393,7 @@ def load_phase_detail(target: Project, effort: str, phase_subject: str) -> Phase
                 tasks,
                 list_records(target, ASSIGNMENT),
                 phases=[record],
-                settings=configured_executor_settings(target),
+                settings=settings,
             )
             if t.phase == phase_subject
         ],
@@ -382,6 +404,7 @@ def load_phase_detail(target: Project, effort: str, phase_subject: str) -> Phase
         milestone=milestone_slug,
         milestone_title=milestone_title,
         proof=proof,
+        progress=progress,
     )
 
 

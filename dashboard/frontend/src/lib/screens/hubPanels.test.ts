@@ -34,6 +34,8 @@ function item(overrides: Partial<HubItem>): HubItem {
 		effort: "dashboard",
 		href: "#/",
 		area: "",
+		area_title: "Unassigned",
+		effort_kind: "",
 
 		kind: "phase",
 		reason: "Updated recently",
@@ -47,6 +49,7 @@ function item(overrides: Partial<HubItem>): HubItem {
 }
 
 const progress: NonNullable<HubItem["progress"]> = {
+	available: true,
 	weight: "full",
 	current: "execute",
 	reason: "",
@@ -61,7 +64,7 @@ const progress: NonNullable<HubItem["progress"]> = {
 	},
 	requirements: { proven: 1, total: 2, label: "1 of 2 proven" },
 	repairs: null,
-	blockers: { shown: [], more: 0, text: "Nothing blocks close" },
+	blockers: { items: [], shown: [], more: 0, text: "Nothing blocks close" },
 };
 
 const activePhases: HubItem[] = [
@@ -171,7 +174,9 @@ describe("hub panels", () => {
 			expect(card.querySelector("[data-title]")?.getAttribute("href")).toBe(
 				expected.href,
 			);
-			expect(card.textContent).toContain(expected.effort);
+			expect(
+				card.closest("[data-work-effort]")?.getAttribute("data-work-effort"),
+			).toBe(expected.effort);
 			expect(card.textContent).toContain(expected.title);
 		});
 	});
@@ -187,7 +192,7 @@ describe("hub panels", () => {
 		});
 	});
 
-	it("R10 with all lists empty one empty-state note shows and no panels render", async () => {
+	it("R10 with all four lists empty one empty-state note shows and no panels render", async () => {
 		await mountHub({});
 		expect(
 			document.querySelectorAll("[data-hub] [data-hub-empty]"),

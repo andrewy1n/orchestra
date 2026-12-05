@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 
-from dashboard.backend.progress import Progress, build_progress
+from dashboard.backend.progress import Progress, build_progress, is_actionable_need
 from orchestra.views.read.snapshot import Snapshot
 
 WORK_NEXT_LIMIT = 5
@@ -26,6 +27,8 @@ class HubItem:
     updated_at: datetime | None
     href: str
     area: str
+    area_title: str
+    effort_kind: str
     step: str = ""
     progress: Progress | None = None
 
@@ -60,11 +63,12 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
     for effort in snapshot.efforts:
         if effort.finished or effort.dormant:
             continue
+        area_title = effort.area_title if effort.area else "Unassigned"
         for phase in effort.phases:
             if phase.state != "in_progress":
                 continue
-            running = bool(phase.in_progress)
             progress = build_progress(phase, effort.tasks, effort.needs_you)
+            running = progress.tasks.running > 0
             phases.append(
                 HubItem(
                     kind="phase",
@@ -76,14 +80,16 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
                     else f"Updated {relative_time(phase.updated_at, now)}",
                     running=running,
                     updated_at=phase.updated_at,
-                    href=f"#/phase/{effort.effort}/{phase.subject}",
-                    area="",
+                    href=f"#/phase/{quote(effort.effort, safe='')}/{quote(phase.subject, safe='')}",
+                    area=effort.area,
+                    area_title=area_title,
+                    effort_kind=effort.kind,
                     step=progress.current,
                     progress=progress,
                 )
             )
         for need in effort.needs_you:
-            if need.status != "open":
+            if not is_actionable_need(need):
                 continue
             needs.append(
                 HubItem(
@@ -95,7 +101,9 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
                     running=False,
                     updated_at=need.updated_at,
                     href=f"#/needs/{effort.effort}/{need.id}",
-                    area="",
+                    area=effort.area,
+                    area_title=area_title,
+                    effort_kind=effort.kind,
                 )
             )
     needs.sort(key=_order)

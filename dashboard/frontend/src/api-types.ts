@@ -488,6 +488,8 @@ export interface components {
         };
         /** BlockerSummary */
         BlockerSummary: {
+            /** Items */
+            items: string[];
             /** More */
             more: number;
             /** Shown */
@@ -598,8 +600,12 @@ export interface components {
         HubItem: {
             /** Area */
             area: string;
+            /** Area Title */
+            area_title: string;
             /** Effort */
             effort: string;
+            /** Effort Kind */
+            effort_kind: string;
             /** Href */
             href: string;
             /** Kind */
@@ -861,6 +867,7 @@ export interface components {
         PhaseResponse: {
             decisions: components["schemas"]["DecisionLog"];
             detail: components["schemas"]["PhaseDetail"];
+            progress?: components["schemas"]["Progress"] | null;
             /** Tabs */
             tabs: string[];
         };
@@ -933,6 +940,8 @@ export interface components {
         };
         /** Progress */
         Progress: {
+            /** Available */
+            available: boolean;
             blockers: components["schemas"]["BlockerSummary"];
             /** Current */
             current: string;

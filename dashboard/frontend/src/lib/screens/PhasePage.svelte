@@ -12,8 +12,10 @@
   import type { Theme } from "../../theme";
   import type { StatusTab } from "../../types";
   import { chipVariant } from "./chipVariant";
+  import PhaseProgress from "./PhaseProgress.svelte";
 
   let { theme }: { theme: Theme } = $props();
+  const lifecycleTone = $derived(phase.state === "done" ? "ok" : phase.state === "in progress" ? "accent" : "");
 
   function reqTone(status: string): string {
     if (status === "pass" || status === "verified") {
@@ -61,28 +63,19 @@
   {:else if phase.payload && phase.view}
     <header class="phase-head">
       <h1 class="phase-title" data-phase-title>{phase.view.who}</h1>
-      <span class="phase-state" data-phase-state>{phase.state}</span>
+      <Badge class="h-6 capitalize" variant={chipVariant(lifecycleTone)} data-phase-state>{phase.state}</Badge>
     </header>
-    {#if phase.phaseTabs.length}
-      <Tabs.Root
-        value={phase.activePhaseTab}
-        onValueChange={(tab) => phase.selectPhaseTab(tab)}
-      >
-        <Tabs.List class="flex-wrap" data-phase-tabs>
-          {#each phase.phaseTabs as tab (tab)}
-            <Tabs.Trigger class="capitalize" value={tab} data-phase-tab={tab}>{tab}</Tabs.Trigger>
-          {/each}
-        </Tabs.List>
-      </Tabs.Root>
-    {/if}
+    <PhaseProgress progress={phase.payload.progress} />
     {#if phase.phaseChrome}
       <div class="flex flex-col gap-2 rounded-md border bg-muted p-3" data-phase-chrome>
-        <div class="flex flex-wrap gap-x-2 gap-y-1" data-detail-chips data-phase-chips>
-          {#each phase.phaseChrome.chips as chip (chip.label)}
-            <Badge class="h-6" variant={chipVariant(chip.tone)}>{chip.label}</Badge>
-          {/each}
-        </div>
-        <p class="truncate text-sm" data-phase-next title={phase.phaseChrome.nextAction}>
+        {#if phase.phaseChrome.chips.length}
+          <div class="flex flex-wrap gap-x-2 gap-y-1" data-detail-chips data-phase-chips>
+            {#each phase.phaseChrome.chips as chip (chip.label)}
+              <Badge class="h-6" variant={chipVariant(chip.tone)}>{chip.label}</Badge>
+            {/each}
+          </div>
+        {/if}
+        <p class="text-sm" data-phase-next title={phase.phaseChrome.nextAction}>
           <span class="mr-1.5 font-semibold">Next</span>
           {phase.phaseChrome.nextAction}
         </p>
@@ -106,6 +99,18 @@
           <p class="text-xs text-muted-foreground" data-phase-reqs-empty>No requirements yet</p>
         {/if}
       </div>
+    {/if}
+    {#if phase.phaseTabs.length}
+      <Tabs.Root
+        value={phase.activePhaseTab}
+        onValueChange={(tab) => phase.selectPhaseTab(tab)}
+      >
+        <Tabs.List class="flex-wrap" data-phase-tabs>
+          {#each phase.phaseTabs as tab (tab)}
+            <Tabs.Trigger class="capitalize" value={tab} data-phase-tab={tab}>{tab}</Tabs.Trigger>
+          {/each}
+        </Tabs.List>
+      </Tabs.Root>
     {/if}
     {#if phase.phaseTaskGraph?.show}
       <TaskGraphBoard
