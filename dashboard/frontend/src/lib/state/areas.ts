@@ -198,7 +198,8 @@ export function breadcrumbParts(
 		parts.map((part, index) =>
 			index === parts.length - 1 ? { label: part.label } : part,
 		);
-	if (route.name === "home" || route.name === "areas") return [];
+	if (route.name === "home" || route.name === "areas" || route.name === "ideas")
+		return [];
 	if (route.name === "area") {
 		const subject = areaSubject(route);
 		const title = areas.find((area) => area.subject === subject)?.title;

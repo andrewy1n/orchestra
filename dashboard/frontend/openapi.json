@@ -1118,6 +1118,24 @@
         "title": "HubResponse",
         "type": "object"
       },
+      "IdeaArea": {
+        "properties": {
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "title"
+        ],
+        "title": "IdeaArea",
+        "type": "object"
+      },
       "IdeaOrigin": {
         "properties": {
           "state": {
@@ -1139,6 +1157,30 @@
           "state"
         ],
         "title": "IdeaOrigin",
+        "type": "object"
+      },
+      "IdeasResponse": {
+        "properties": {
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/IdeaArea"
+            },
+            "title": "Areas",
+            "type": "array"
+          },
+          "ideas": {
+            "items": {
+              "$ref": "#/components/schemas/OpenIdea"
+            },
+            "title": "Ideas",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ideas",
+          "areas"
+        ],
+        "title": "IdeasResponse",
         "type": "object"
       },
       "IntegrationView": {
@@ -1487,6 +1529,63 @@
           "ok"
         ],
         "title": "OkResponse",
+        "type": "object"
+      },
+      "OpenIdea": {
+        "properties": {
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
+          "backlog_available": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backlog Available"
+          },
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "subject",
+          "text",
+          "kind",
+          "labels",
+          "area",
+          "effort"
+        ],
+        "title": "OpenIdea",
         "type": "object"
       },
       "PhaseDetail": {
@@ -3128,6 +3227,54 @@
           }
         },
         "summary": "Hub"
+      }
+    },
+    "/api/ideas": {
+      "get": {
+        "operationId": "ideas_api_ideas_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdeasResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Ideas"
       }
     },
     "/api/journal": {
