@@ -36,6 +36,7 @@ from orchestra.conductor.verification.levels.worker import outcome_to_json, timi
 from orchestra.tools import Git
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 from orchestra.tuner.catalog.select import select_checks, validate_catalog
+from orchestra.tuner.evidence.level_stats import check_stats
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
 from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
 from orchestra.tuner.plugins.technique import validate_technique_result
@@ -366,6 +367,23 @@ def _cancel(args: argparse.Namespace) -> int:
     return 0
 
 
+def _stats(args: argparse.Namespace) -> int:
+    root = work_dir(args).resolve()
+    try:
+        config = load_project_config(root)
+        records = open_project(args, root, Access.READ).records()
+        found = check_stats(records, config, root)
+    except _FAILURES as exc:
+        raise CommandError(f"cannot read level stats: {type(exc).__name__}: {exc}") from exc
+    emit_json({"ok": True, "checks": {name: stats.to_json() for name, stats in found.items()}})
+    return 0
+
+
+def _configure_stats(parser: argparse.ArgumentParser) -> None:
+    _cwd(parser)
+    _store(parser)
+
+
 def _collected_gate(item: JsonObject, gates: dict[str, str], quarantined: frozenset[str]) -> str:
     check_id = str(item["check_id"])
     ran_advisory = item["gate"] == "advise" or check_id in quarantined
@@ -537,6 +555,12 @@ def commands() -> list[Command]:
                     "Run an input plugin check on a file and write its check-run",
                     _configure_record,
                     _record,
+                ),
+                Command(
+                    "stats",
+                    "Report runtime, fail, flake and catch rates per check",
+                    _configure_stats,
+                    _stats,
                 ),
                 Command(
                     "parity",

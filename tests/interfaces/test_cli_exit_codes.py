@@ -1440,6 +1440,15 @@ COMMAND_WRITES_SUCCESS = [
         out=("ok", "op", "record"),
     ),
     orchestra(
+        "levels_stats_success",
+        "fresh",
+        0,
+        "levels",
+        "stats",
+        files=(LEVELS_CONFIG,),
+        out=("ok", "checks"),
+    ),
+    orchestra(
         "levels_baseline_unknown_check",
         "fresh",
         2,

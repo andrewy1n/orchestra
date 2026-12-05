@@ -706,6 +706,24 @@ is a JSON list of check-run payloads, each signed in the `tuner-check`
 namespace. The revision must be HEAD and the worktree must be clean, before and
 after the run. A signing failure writes no bundle.
 
+`orchestra levels stats` prints JSON statistics for each check id in the stored
+check-runs. It writes no records. It takes `--cwd` and `--store`. It exits
+non-zero when it cannot read the store.
+
+| Field | Meaning |
+|---|---|
+| `runs` | Check-runs that are not a skip and not reused. All other fields use only these |
+| `median_s`, `total_s` | Runtime in seconds |
+| `fail_rate` | `fail` results divided by `runs` |
+| `flake_rate` | Flaky runs divided by `runs`. A run is flaky when it passed after a retry, or when the check has both a pass and a fail at its revision |
+| `blocking_failures` | `fail` results of a check that the current catalog blocks on for the trigger of the run. Past quarantines do not count |
+| `caught` | Blocking failures with a fix. A commit between the failing revision and the next pass of the same subject touches the check scope |
+| `catch_rate` | `caught` divided by `blocking_failures` |
+| `unresolved` | Blocking failures with a next pass, where git cannot resolve one of the two revisions. They are not caught |
+
+A rate or runtime with no data is `null`. A pass that does not descend from the
+failing revision, or that has the same revision, catches nothing.
+
 A quarantine runs one check as advisory through a UTC date. A human creates it:
 
 ```bash

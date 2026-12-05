@@ -17,6 +17,7 @@ READ_ONLY: frozenset[str] = frozenset(
         "levels poll",
         "levels run",
         "levels start",
+        "levels stats",
         "metrics compare",
         "metrics phases",
         "metrics repairs",
