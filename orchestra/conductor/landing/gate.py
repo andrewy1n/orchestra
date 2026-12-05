@@ -131,7 +131,9 @@ def _check_term(
 def _check_terms(
     index: EvidenceIndex, phase: Phase, config: ProjectConfig | None, head: str
 ) -> list[Term]:
-    selected = select_checks(config, "phase-verify") if config is not None else ()
+    if config is None:
+        return [Term("check-at-head:catalog", False, "no check catalog configured")]
+    selected = select_checks(config, "phase-verify")
     if not selected:
         return []
     return [
