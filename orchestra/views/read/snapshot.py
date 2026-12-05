@@ -259,14 +259,11 @@ def _backlog_items(records: list[Record], placements: Mapping[str, str]) -> list
 
 
 def _promoted_origins(records: list[Record], phase_states: Mapping[str, str]) -> list[IdeaOrigin]:
-    promoted = [
-        read_idea(record)
-        for record in live_records(records)
-        if record_payload(record).get("status") == "promoted"
-    ]
+    promoted = (read_idea(record) for record in live_records(records))
     return [
         IdeaOrigin(idea.subject, idea.text, idea_state(idea, phase_states.get(idea.phase)))
         for idea in sorted(promoted, key=lambda idea: (recorded_at(idea.record), idea.subject))
+        if idea.status == "promoted"
     ]
 
 
@@ -576,9 +573,6 @@ def _load_snapshot(
     integrations = listed[INTEGRATION_REPORT_TYPE]
     releases = listed[RELEASE_TYPE]
     backlog_by_effort = records_by_effort(listed.get(IDEA) or [])
-    phase_states = {
-        record["subject"]: record["lifecycle_state"] for record in live_records(listed[PHASE_TYPE])
-    }
     decisions = list_records(target, DECISION_TYPE) if designs else []
     structured = structured_phases(specs, listed[PHASE_TYPE])
     specs_by_effort = records_by_effort(specs)
@@ -664,6 +658,10 @@ def _load_snapshot(
         summary = effort_summary(goal)
         kind = summary.kind
         ideas = backlog_by_effort.get(effort, [])
+        phase_states = {
+            phase.subject: phase.record["lifecycle_state"]
+            for phase in current_phase_models(phases.get(effort, []))
+        }
         journal_open = []
         if kind in ("repair", "evaluate"):
             open_items, _ = journal_ordered(load_journal(target, effort))
