@@ -466,7 +466,7 @@ subcommands and shells to `canon` for store reads/writes:
 | `sessions` | Summarize Claude Code session transcripts. |
 | `analyze` | Check a phase's specification, work-items, and acceptances for consistency; exits 1 on errors. |
 | `review-brief` | Build the phase-end reviewer brief from records and a diff. |
-| `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, and check CI parity. |
+| `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, run one level by name, and check CI parity. |
 | `gate` | Check every phase-end term, against `--cwd`'s HEAD when given; exit 1 and name each missing term. |
 | `land` | Run the phase gate, then publish the phase branch, open a PR that says what it is for and carries the proof packet, and wait for GitHub checks. |
 | `store` | Resolve the bound store and run `canon` through it. |
@@ -687,6 +687,19 @@ commit `orchestra.toml` first: the review is refused if the file differs from
 
 `orchestra levels start` returns a `run_id`. Pass `--run-id` to poll,
 collect, or cancel a specific run.
+
+`orchestra levels run --level <name>` runs the checks of one level outside a
+phase, with the gates and the budget of that level. It writes no records. A
+store is optional. Without a readable store, no quarantine applies. A
+`task-close` or `phase-verify` level needs `--base`. The output is the
+`--trigger` output plus `level`. The command exits 1 when a blocking check does
+not pass, or when any check awaits input. It exits 2 and runs no check for:
+
+- an unknown level, or a level that lists no check;
+- a missing `--base`, or a `--phase` flag;
+- a plugin check in an approve-trigger level, because it needs phase records;
+- a `{files}` command that gets no files. Only a check with a `scope` in a
+  `commit`, `task-close`, or `phase-verify` level gets files.
 
 A quarantine runs one check as advisory through a UTC date. A human creates it:
 

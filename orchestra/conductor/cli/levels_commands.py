@@ -25,6 +25,7 @@ from orchestra.conductor.verification.levels.runner import (
     CheckOutcome,
     run_single,
     run_trigger,
+    runnable_level,
 )
 from orchestra.conductor.verification.levels.sarif_check import rewrite_baseline
 from orchestra.conductor.verification.levels.worker import outcome_to_json, timing_to_json
@@ -76,6 +77,7 @@ def _configure_run(parser: argparse.ArgumentParser) -> None:
     selection = parser.add_mutually_exclusive_group(required=True)
     selection.add_argument("--trigger", help="Trigger whose levels run")
     selection.add_argument("--check", help="One catalog check to run without records")
+    selection.add_argument("--level", help="One level to run without a phase or records")
     _diff_options(parser)
 
 
@@ -144,6 +146,15 @@ def _base(args: argparse.Namespace, root: Path) -> str | None:
         return landing_base(open_project(args, root, Access.READ), str(args.phase))
     except ValueError as exc:
         raise CommandError(str(exc)) from exc
+
+
+def _selection(args: argparse.Namespace, root: Path) -> tuple[str, str | None]:
+    if args.level is None:
+        return str(args.trigger), _base(args, root)
+    trigger = runnable_level(root, args.level).trigger
+    if trigger in BASE_DIFF_TRIGGERS and not args.base:
+        raise CommandError(f"--base is required for level {args.level}")
+    return trigger, args.base
 
 
 def _warnings(root: Path) -> list[str]:
@@ -243,21 +254,25 @@ def _quarantine(args: argparse.Namespace) -> int:
 def _run(args: argparse.Namespace) -> int:
     if args.check:
         _refuse_ignored_flags(args)
+    if args.level is not None and args.phase is not None:
+        raise CommandError("levels run --level does not take --phase")
     root = work_dir(args)
     warnings = _warnings(root)
     if args.check:
         return _run_single(root, args.check, warnings)
     try:
+        trigger, base = _selection(args, root)
         finished = run_trigger(
             root,
-            args.trigger,
+            trigger,
             _revision(args, root),
-            base=_base(args, root),
+            base=base,
             quarantined=quarantine.read_quarantined(root, store_path(args)),
+            level=args.level,
         )
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
-    if args.trigger == COMMIT_TRIGGER:
+    if trigger == COMMIT_TRIGGER:
         for outcome in finished.outcomes:
             print(f"{outcome.check_id}: {outcome.status}", file=sys.stderr)
             if outcome.gate != "block" and outcome.status not in (PASS, SKIP):
@@ -266,17 +281,21 @@ def _run(args: argparse.Namespace) -> int:
                 )
     for outcome in finished.outcomes:
         _warn_stale(outcome, warnings)
+    awaiting = any(o.status == AWAITING_INPUT for o in finished.outcomes)
+    failed = finished.blocked or (args.level is not None and awaiting)
+    named = {} if args.level is None else {"level": args.level}
     results = [outcome_to_json(o) for o in finished.outcomes]
     emit_json(
         {
-            "ok": not finished.blocked,
-            "trigger": args.trigger,
+            "ok": not failed,
+            "trigger": trigger,
+            **named,
             "results": results,
             "levels": [timing_to_json(t) for t in finished.levels],
             "warnings": warnings,
         }
     )
-    return 1 if finished.blocked else 0
+    return 1 if failed else 0
 
 
 def _start(args: argparse.Namespace) -> int:
@@ -457,7 +476,7 @@ def commands() -> list[Command]:
             "levels",
             "Level checks and CI parity",
             children=(
-                Command("run", "Run a trigger's checks or one check inline", _configure_run, _run),
+                Command("run", "Run a trigger, a level, or one check inline", _configure_run, _run),
                 Command(
                     "baseline",
                     "Rewrite a SARIF check's baseline from its latest run",

@@ -5,7 +5,7 @@ import os
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import Protocol
@@ -15,6 +15,7 @@ from orchestra.canon.extensions import resolve_plugin
 from orchestra.canon.project_config import (
     DEFAULT_GATE,
     CheckSpec,
+    LevelSpec,
     ProjectConfig,
     load_project_config,
 )
@@ -45,6 +46,7 @@ SKIP = "skip"
 LAND_TRIGGER = "land"
 COMMIT_TRIGGER = "commit"
 BASE_DIFF_TRIGGERS = frozenset({"task-close", "phase-verify"})
+CHANGED_PATH_TRIGGERS = BASE_DIFF_TRIGGERS | {COMMIT_TRIGGER}
 INPUT_KINDS = frozenset({"human", "review"})
 APPROVE_STAGES: Mapping[str, AnalysisStage] = {
     "spec-approve": "spec",
@@ -346,6 +348,25 @@ def _path_source(
     return None
 
 
+def runnable_level(root: Path, name: str) -> LevelSpec:
+    config = load_project_config(root)
+    level = config.levels.get(name)
+    if level is None:
+        raise ValueError(f"unknown level: {name}")
+    if not level.checks:
+        raise ValueError(f"level {name} selects no check")
+    for check_id in level.checks:
+        check = config.checks[check_id]
+        if level.trigger in APPROVE_STAGES and check.plugin is not None:
+            raise ValueError(f"level {name}: check {check_id} reads records and needs a phase")
+        filled = bool(check.scope) and level.trigger in CHANGED_PATH_TRIGGERS
+        if check.command is not None and FILES_PLACEHOLDER in check.command and not filled:
+            raise ValueError(
+                f"level {name}: check {check_id} gets no files for {FILES_PLACEHOLDER}"
+            )
+    return level
+
+
 def run_trigger(
     root: Path,
     trigger: str,
@@ -359,8 +380,11 @@ def run_trigger(
     phase: str | None = None,
     records: Sequence[Record] | None = None,
     quarantined: frozenset[str] = frozenset(),
+    level: str | None = None,
 ) -> TriggerRun:
     config = load_project_config(root)
+    if level is not None:
+        config = replace(config, levels={level: config.levels[level]})
     env = dict(os.environ)
     if trigger == LAND_TRIGGER and config.ci.python:
         env["UV_PYTHON"] = config.ci.python
@@ -388,11 +412,11 @@ def run_trigger(
     selection = select_checks(config, trigger, quarantined)
     outcomes = tuple(_collect(settle(s), on_outcome) for s in selection)
     timings: list[LevelTiming] = []
-    for level in config.levels.values():
-        if level.trigger != trigger:
+    for spec in config.levels.values():
+        if spec.trigger != trigger:
             continue
-        spent = sum(o.duration_s for o in outcomes if level.name in o.levels)
-        timings.append(LevelTiming(level.name, spent, level.budget, spent > level.budget))
+        spent = sum(o.duration_s for o in outcomes if spec.name in o.levels)
+        timings.append(LevelTiming(spec.name, spent, spec.budget, spent > spec.budget))
     return TriggerRun(outcomes=outcomes, levels=tuple(timings))
 
 
