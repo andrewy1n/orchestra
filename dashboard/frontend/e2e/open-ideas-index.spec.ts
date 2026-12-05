@@ -233,3 +233,33 @@ test("keeps an open idea from a closed effort readable without a broken action",
 		"#/area/billing",
 	);
 });
+
+test("@release-review @r5 the Unassigned selector keeps ideas without an area", async ({
+	page,
+}) => {
+	await stubIdeas(page);
+	await page.goto("/#/ideas");
+	await expect(page.getByText("Review older proposal")).toBeVisible();
+	await page
+		.getByRole("combobox", { name: "Filter by area" })
+		.selectOption({ label: "Unassigned" });
+	await expect(page).toHaveURL(/#\/ideas\?area=$/);
+	await expect(page.locator("[data-open-idea]")).toHaveCount(1);
+	await expect(page.getByText("Review older proposal")).toBeVisible();
+});
+
+test("@release-review @r8 closing an idea returns to the exact filtered index", async ({
+	page,
+}) => {
+	await stubIdeas(page);
+	await page.goto("/#/ideas?area=dashboard&kind=deliver");
+	const idea = page.getByRole("link", { name: "Ship dashboard controls" });
+	await idea.click();
+	await expect(page).toHaveURL(/#\/backlog\/e2e-alpha\/rec-deliver$/);
+	await page.getByRole("button", { name: "Back" }).click();
+	await expect(page).toHaveURL(/#\/ideas\?area=dashboard&kind=deliver$/);
+	await expect(idea).toBeVisible();
+	await idea.click();
+	await page.getByRole("button", { name: "Back" }).press("Escape");
+	await expect(page).toHaveURL(/#\/ideas\?area=dashboard&kind=deliver$/);
+});

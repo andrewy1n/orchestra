@@ -86,13 +86,22 @@
               <li data-open-idea={idea.subject}>
                 <div>
                   {#if idea.effort && idea.backlog_available}
-                    <a class="idea-title" href={backlogHref(idea.effort, idea.id)}>{idea.text || idea.subject}</a>
+                    {@const href = backlogHref(idea.effort, idea.id)}
+                    <a
+                      class="idea-title"
+                      {href}
+                      onclick={(event) => {
+                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                        openHash(href);
+                      }}
+                    >{idea.text || idea.subject}</a>
                   {:else}
                     <span class="idea-title">{idea.text || idea.subject}</span>
                   {/if}
                   {#if idea.labels.length}
                     <div class="idea-index-labels">
-                      {#each idea.labels as label (label)}<span class="label-chip">{label}</span>{/each}
+                      {#each idea.labels as label}<span class="label-chip">{label}</span>{/each}
                     </div>
                   {/if}
                 </div>
