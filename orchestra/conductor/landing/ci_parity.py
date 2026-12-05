@@ -75,8 +75,8 @@ def _level_run(line: str) -> tuple[str, bool] | None:
     lexer.whitespace_split = True
     try:
         words = list(lexer)
-    except ValueError:
-        return None
+    except ValueError as error:
+        raise ValueError(f"cannot parse run line {line}: {error}") from error
     if not words:
         return None
     flags_only = len(words) == 1 or words[1].startswith("-")
@@ -194,13 +194,15 @@ def problems(root: Path) -> list[str]:
     scans: dict[Path, _Scan] = {}
     for path, triggers in _workflow_triggers(config).items():
         land = path == land_path
+        if not land and not (root / path).is_file():
+            found.append(f"cannot read workflow {path.as_posix()}: no such file")
+            continue
         try:
             steps = _steps((root / path).read_text(encoding="utf-8"))
         except (OSError, ValueError, yaml.YAMLError) as error:
             if land:
                 raise
-            found.append(f"cannot read workflow {path.as_posix()}: {error}")
-            continue
+            raise ValueError(f"cannot parse workflow {path.as_posix()}: {error}") from error
         scans[path] = _scan(
             steps, config, path=path.as_posix(), land=land, triggers=frozenset(triggers)
         )

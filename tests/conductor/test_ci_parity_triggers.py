@@ -175,9 +175,10 @@ def test_missing_or_unreadable_workflow_file_is_a_problem(
 
 
 @pytest.mark.parametrize("text", ["jobs: [unclosed\n", "- a\n"])
-def test_workflow_file_that_cannot_be_parsed_is_a_problem(tmp_path: Path, text: str) -> None:
+def test_workflow_file_that_cannot_be_parsed_fails_parity(tmp_path: Path, text: str) -> None:
     root = seed(tmp_path, mapping(post_merge=MERGED_FILE), MERGED_LEVEL, files={MERGED_FILE: text})
-    only_problem(root, MERGED_FILE, "cannot read")
+    with pytest.raises(ValueError, match=f"cannot parse workflow {MERGED_FILE}"):
+        ci_parity.problems(root)
 
 
 def test_mapped_workflow_is_checked_when_no_level_uses_its_trigger(tmp_path: Path) -> None:
@@ -282,3 +283,9 @@ def test_parity_command_reports_a_trigger_workflow_problem(
     document = json.loads(capsys.readouterr().out)
     assert document["ok"] is False
     assert any(MERGED_FILE in line for line in document["problems"])
+
+
+def test_run_line_with_an_open_quote_fails_parity(tmp_path: Path) -> None:
+    root = seed_merged(tmp_path, RUN_MERGED + ' --base "open')
+    with pytest.raises(ValueError, match="cannot parse run line"):
+        ci_parity.problems(root)
