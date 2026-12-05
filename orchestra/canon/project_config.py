@@ -31,6 +31,7 @@ TRIGGERS: tuple[str, ...] = (
     "schedule",
 )
 CI_WORKFLOW_TRIGGERS: tuple[str, ...] = ("post-merge", "schedule")
+AREA_TRIGGERS: tuple[str, ...] = ("post-merge", "schedule")
 CHECK_KINDS = ("static", "dynamic", "review", "human")
 CHECK_GATES = ("block", "advise")
 DEFAULT_CHECK_TIMEOUT_SECONDS = 1800
@@ -83,6 +84,7 @@ class LevelSpec:
     budget: int
     checks: tuple[str, ...]
     gate: str | None = None
+    area: str | None = None
 
 
 @dataclass(frozen=True)
@@ -328,8 +330,18 @@ def _parse_levels(value: object, checks: Mapping[str, CheckSpec]) -> dict[str, L
             budget=_positive_int(raw.get("budget"), f"{label}.budget"),
             checks=listed,
             gate=gate,
+            area=_parse_level_area(raw, trigger, label),
         )
     return levels
+
+
+def _parse_level_area(raw: Mapping[str, object], trigger: str, label: str) -> str | None:
+    area = _optional_string(raw, "area", label)
+    if trigger in AREA_TRIGGERS and area is None:
+        raise ProjectConfigError(f"{label}.area is required for the {trigger} trigger")
+    if trigger not in AREA_TRIGGERS and area is not None:
+        raise ProjectConfigError(f"{label}.area is only for {' or '.join(AREA_TRIGGERS)} levels")
+    return area
 
 
 def _parse_ci(value: object) -> CiSpec:

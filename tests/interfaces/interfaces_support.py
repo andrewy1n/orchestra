@@ -87,14 +87,23 @@ def _git(root: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
+NIGHTLY_CONFIG = (
+    '\n[checks.ok]\nkind = "static"\ncommand = "true"\n\n'
+    '[levels.nightly]\ntrigger = "schedule"\narea = "levels"\nbudget = 60\nchecks = ["ok"]\n'
+)
+
+
 def seed_signed_bundle(root: Path, bundle: Path) -> None:
     key = temporary_key(root / "keys")
     kind, blob = key.with_suffix(".pub").read_text(encoding="utf-8").split()[:2]
     signers = root / ".tuner" / "allowed_signers"
     signers.parent.mkdir(parents=True, exist_ok=True)
     signers.write_text(f'ci namespaces="tuner-check" {kind} {blob}\n', encoding="utf-8")
-    _git(root, "add", "-f", str(signers))
+    config = root / "orchestra.toml"
+    config.write_text(config.read_text(encoding="utf-8") + NIGHTLY_CONFIG, encoding="utf-8")
+    _git(root, "add", "-f", str(signers), str(config))
     _git(root, "commit", "-qm", "signers")
+    create(open_store(root), "composer:area", "levels", {"title": "Levels"})
     payload = build_check_run_payload(
         subject="nightly",
         check="ok",
@@ -102,7 +111,7 @@ def seed_signed_bundle(root: Path, bundle: Path) -> None:
         trigger="schedule",
         levels=("nightly",),
         revision=_git(root, "rev-parse", "HEAD"),
-        result="pass",
+        result="fail",
         effort="",
     )
     write_bundle(bundle, sign_bundle([payload], key))

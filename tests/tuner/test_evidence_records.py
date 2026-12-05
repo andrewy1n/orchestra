@@ -103,7 +103,7 @@ def test_r13_check_run_malformed_by_wrong_typed_field_names_record_and_field(
     _assert_names(caught, field)
 
 
-@pytest.mark.parametrize("field", ["claim", "basis", "invalidated_when", "effort", "needs"])
+@pytest.mark.parametrize("field", ["claim", "basis", "invalidated_when", "needs"])
 def test_r13_finding_malformed_by_missing_required_field_names_record_and_field(
     field: str,
 ) -> None:
@@ -118,6 +118,7 @@ def test_r13_finding_malformed_by_missing_required_field_names_record_and_field(
     [
         ("claim", 1),
         ("needs", None),
+        ("effort", 2),
         ("phase", 3),
         ("severity", ["high"]),
         ("resolution_note", 2),
@@ -215,6 +216,11 @@ def test_r14_finding_reads_blank_optional_fields_as_absent() -> None:
     finding = read_finding(_finding({**FINDING, "phase": "", "resolution_note": ""}))
 
     assert (finding.phase, finding.resolution_note) == (None, None)
+
+
+@pytest.mark.parametrize("payload", [_without(FINDING, "effort"), {**FINDING, "effort": ""}])
+def test_r14_finding_reads_an_absent_or_empty_effort_as_none(payload: JsonObject) -> None:
+    assert read_finding(_finding(payload)).effort is None
 
 
 def test_r14_finding_reads_present_optional_fields() -> None:

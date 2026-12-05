@@ -675,7 +675,8 @@ After closing verification, `execute` runs the checks bound to
 | `ok_exit_codes` | integers | Exit codes of a `sarif` command that mean it ran. Required when `sarif` is true |
 
 `[levels.<name>]` fields: `trigger`, `budget` in seconds, `checks`, and an
-optional `gate` (default `block`). Every check fails closed: a config error,
+optional `gate` (default `block`). A `post-merge` or `schedule` level also
+needs `area`, the subject of a `composer:area`. Other levels refuse `area`. Every check fails closed: a config error,
 a missing plugin, a crashed runner, or a timeout never passes.
 Loading fails with an error that names `[checks]` and `[levels]` when
 the retired stage, suite, or land-check sections are present.
@@ -705,6 +706,23 @@ Add `--bundle <out> --key <ssh key>` to write a signed result bundle. The bundle
 is a JSON list of check-run payloads, each signed in the `tuner-check`
 namespace. The revision must be HEAD and the worktree must be clean, before and
 after the run. A signing failure writes no bundle.
+
+`orchestra verify ingest --bundle <file>` writes the check-runs of a signed
+bundle. Then it writes one `tuner:finding` for each failed blocking check-run
+of a `post-merge` or `schedule` level. It reads the gate and the area from
+`orchestra.toml` at the result revision. An unknown level or check blocks.
+
+- A `post-merge` finding goes to the phase that landed the commit. A successful
+  `conductor:landing` matches when the commit or a parent is its `head_sha`, or
+  both have the same tree. Without such a match, GitHub names the pull requests
+  of the commit.
+- With no matching phase or more than one, the finding goes to the level area
+  and has an empty effort.
+- A `schedule` finding always goes to the level area.
+
+The command exits 1 when it cannot write a finding, for example when the area
+record does not exist or GitHub fails. The check-runs stay written. Fix the
+cause and run the command again to write the missing findings.
 
 `orchestra levels stats` prints JSON statistics for each check id in the stored
 check-runs. It writes no records. It takes `--cwd` and `--store`. It exits

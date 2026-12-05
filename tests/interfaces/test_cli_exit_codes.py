@@ -1712,7 +1712,7 @@ COMMAND_WRITES_SUCCESS = [
         "ingest",
         "--bundle",
         "{root}/signed-bundle.json",
-        out=("written",),
+        out=("findings", "written"),
     ),
     orchestra(
         "verify_unbind_success",

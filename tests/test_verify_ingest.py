@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from canon_support import make_project
+from canon_support import create, make_project
 from quarantine_support import temporary_key
 
 from orchestra import cli
@@ -33,6 +33,7 @@ command = "false"
 
 [levels.nightly]
 trigger = "schedule"
+area = "levels"
 budget = 60
 checks = ["good", "bad"]
 """
@@ -126,7 +127,7 @@ def world(
     _write_signers(repo, _signer_line(key))
     _commit(repo)
     store = tmp_path / "store"
-    make_project(store)
+    create(make_project(store), "composer:area", "levels", {"title": "Levels"})
     return World(repo, store, tmp_path / "bundle.json", key, stranger, capsys, monkeypatch)
 
 

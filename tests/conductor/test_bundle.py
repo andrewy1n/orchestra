@@ -23,7 +23,7 @@ def _check(check_id: str, command: str) -> str:
 
 def _level(checks: tuple[str, ...]) -> str:
     listed = ", ".join(f'"{check}"' for check in checks)
-    return f'[levels.nightly]\ntrigger = "schedule"\nbudget = 60\nchecks = [{listed}]\n\n'
+    return f'[levels.nightly]\ntrigger = "schedule"\narea = "levels"\nbudget = 60\nchecks = [{listed}]\n\n'
 
 
 def _git(root: Path, *args: str) -> str:

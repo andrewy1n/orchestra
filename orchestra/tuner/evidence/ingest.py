@@ -72,3 +72,15 @@ def ingest_bundle(project: Project, root: Path, bundle: Path) -> list[Record]:
         raise BundleError(f"a result is not a valid check-run: {error}") from error
     seen = {record["id"] for record in existing}
     return [record for record in project.list(CHECK_RUN_TYPE) if record["id"] not in seen]
+
+
+def bundle_check_runs(project: Project, bundle: Path) -> list[Record]:
+    bodies = {
+        signed_bytes(entry) for entry in _read_entries(bundle) if isinstance(entry, dict) and entry
+    }
+    return [
+        record
+        for record in project.list(CHECK_RUN_TYPE)
+        if check_run_signature(check_run_payload(record))
+        and signed_bytes(check_run_payload(record)) in bodies
+    ]

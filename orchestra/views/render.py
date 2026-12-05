@@ -431,6 +431,9 @@ def _group_key(record: Record, view: View, role: Role) -> str:
         return str(field_value(record, "scope", "default"))
     if group_by == "subject":
         return str(record.get("subject", "default"))
+    if group_by == "effort" and record["record_type"] == FINDING_TYPE and effort_of(record) is None:
+        area = field_value(record, "area")
+        return f"area {area}" if area else str(record.get("subject", "default"))
     if view.group_default is not None and _empty(field_value(record, group_by)):
         return view.group_default
     return str(field_value(record, group_by, record.get("subject", "default")))

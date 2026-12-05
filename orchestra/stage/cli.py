@@ -7,9 +7,10 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.store_commands import Recoverer, Scanner
 from orchestra.canon.workspace import Access, open_for_command
 from orchestra.stage import store_tools
+from orchestra.stage.after_merge import AfterMergeError, failure_findings
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 from orchestra.tuner.evidence.bundle import BundleError
-from orchestra.tuner.evidence.ingest import ingest_bundle
+from orchestra.tuner.evidence.ingest import bundle_check_runs, ingest_bundle
 
 
 def _configure_install(install: argparse.ArgumentParser) -> None:
@@ -142,12 +143,21 @@ def _ingest(args: argparse.Namespace) -> int:
     store = Path(args.store).expanduser() if args.store else None
     project = open_for_command(root, Access.WRITE, store=store)
     try:
-        written = ingest_bundle(project, root, Path(args.bundle).expanduser())
+        bundle = Path(args.bundle).expanduser()
+        written = ingest_bundle(project, root, bundle)
+        findings = failure_findings(project, root, bundle_check_runs(project, bundle))
     except BundleError as error:
         raise CommandError(f"bundle refused: {error}", 1) from error
+    except AfterMergeError as error:
+        raise CommandError(f"check-runs written, findings incomplete: {error}", 1) from error
     except StoreError as error:
         raise CommandError(f"store error: {error}") from error
-    emit_json({"written": [record["id"] for record in written]})
+    emit_json(
+        {
+            "written": [record["id"] for record in written],
+            "findings": [record["id"] for record in findings],
+        }
+    )
     return 0
 
 

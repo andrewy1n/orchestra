@@ -48,7 +48,7 @@ class Finding:
     claim: str
     basis: str
     invalidated_when: str
-    effort: str
+    effort: str | None
     needs: str
     phase: str | None
     resolution_note: str | None
@@ -123,7 +123,7 @@ def read_finding(record: Record) -> Finding:
         claim=required_text(record, payload, "claim"),
         basis=required_text(record, payload, "basis"),
         invalidated_when=required_text(record, payload, "invalidated_when"),
-        effort=required_text(record, payload, "effort"),
+        effort=optional_blank_text(record, payload, "effort"),
         needs=required_text(record, payload, "needs"),
         phase=optional_blank_text(record, payload, "phase"),
         resolution_note=optional_blank_text(record, payload, "resolution_note"),

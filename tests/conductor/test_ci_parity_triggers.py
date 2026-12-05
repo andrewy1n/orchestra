@@ -29,8 +29,12 @@ budget = 600
 checks = ["types"]
 """
 
-MERGED_LEVEL = '[levels.merged]\ntrigger = "post-merge"\nbudget = 600\nchecks = ["scan"]\n'
-NIGHTLY_LEVEL = '[levels.nightly]\ntrigger = "schedule"\nbudget = 600\nchecks = ["scan"]\n'
+MERGED_LEVEL = (
+    '[levels.merged]\ntrigger = "post-merge"\narea = "ci"\nbudget = 600\nchecks = ["scan"]\n'
+)
+NIGHTLY_LEVEL = (
+    '[levels.nightly]\ntrigger = "schedule"\narea = "ci"\nbudget = 600\nchecks = ["scan"]\n'
+)
 
 CI = f'[ci]\nworkflow = "{LAND_FILE}"\npython = "3.10"\n'
 
@@ -160,7 +164,7 @@ def test_level_run_line_in_the_wrong_trigger_workflow_does_not_cover(tmp_path: P
 
 
 def test_each_level_of_one_trigger_needs_its_own_run_line(tmp_path: Path) -> None:
-    second = '[levels.audit]\ntrigger = "post-merge"\nbudget = 5\nchecks = ["scan"]\n'
+    second = '[levels.audit]\ntrigger = "post-merge"\narea = "ci"\nbudget = 5\nchecks = ["scan"]\n'
     only_problem(seed_merged(tmp_path, RUN_MERGED, extra=second), "audit")
 
 

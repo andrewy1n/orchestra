@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import ProjectConfig, load_project_config
+from orchestra.canon.project_config import AREA_TRIGGERS, ProjectConfig, load_project_config
 from orchestra.tuner.catalog import (
     FIRED_TRIGGERS,
     resolve_gate,
@@ -31,8 +31,10 @@ def _check(check_id: str, gate: str | None = None) -> str:
 def _level(name: str, trigger: str, checks: list[str], gate: str | None = None) -> str:
     listed = ", ".join(f'"{c}"' for c in checks)
     gate_line = f'gate = "{gate}"\n' if gate else ""
+    area_line = 'area = "levels"\n' if trigger in AREA_TRIGGERS else ""
     return (
-        f'[levels.{name}]\ntrigger = "{trigger}"\nbudget = 60\nchecks = [{listed}]\n{gate_line}\n'
+        f'[levels.{name}]\ntrigger = "{trigger}"\nbudget = 60\nchecks = [{listed}]\n'
+        f"{gate_line}{area_line}\n"
     )
 
 
