@@ -9,6 +9,7 @@ from pathlib import Path
 from types import FrameType
 
 from orchestra.canon.types import JsonObject
+from orchestra.conductor.verification.levels.quarantine import read_quarantined
 from orchestra.conductor.verification.levels.runner import (
     CheckOutcome,
     LevelTiming,
@@ -21,7 +22,7 @@ class _Cancelled(BaseException):
 
 
 def outcome_to_json(outcome: CheckOutcome) -> JsonObject:
-    return {
+    value: JsonObject = {
         "check_id": outcome.check_id,
         "status": outcome.status,
         "gate": outcome.gate,
@@ -31,6 +32,14 @@ def outcome_to_json(outcome: CheckOutcome) -> JsonObject:
         "timed_out": outcome.timed_out,
         "reason": outcome.reason,
     }
+    if outcome.new_findings is not None:
+        value["new_findings"] = outcome.new_findings
+        value["new_fingerprints"] = list(outcome.new_fingerprints)
+        value["stale_baseline"] = list(outcome.stale_baseline)
+    if outcome.attempts is not None:
+        value["attempts"] = outcome.attempts
+        value["flaky"] = outcome.flaky
+    return value
 
 
 def timing_to_json(timing: LevelTiming) -> JsonObject:
@@ -61,12 +70,15 @@ def run(run_dir: Path, lifecycle_fd: int) -> int:
     signal.signal(signal.SIGTERM, _raise_cancelled)
     try:
         write_json(run_dir / "ready.json", {"worker_pid": os.getpid()})
+        store = request.get("store")
+        quarantined = read_quarantined(Path(request["root"]), Path(store) if store else None)
         finished = run_trigger(
             Path(request["root"]),
             request["trigger"],
             request["revision"],
             base=request["base"],
             on_outcome=outcomes.append,
+            quarantined=quarantined,
         )
         timings = list(finished.levels)
         reason = "completed"

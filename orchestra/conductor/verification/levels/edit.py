@@ -20,7 +20,7 @@ from orchestra.conductor.verification.levels.runner import (
 from orchestra.tools import CliTool, RunTimeout
 from orchestra.tools.cli_tool import ProcessHandle
 from orchestra.tools.errors import ToolTimeoutError
-from orchestra.tuner.catalog import SelectedCheck, expand_files, select_checks
+from orchestra.tuner.catalog import SelectedCheck, select_checks
 
 EDIT_TRIGGER = "edit"
 CANCELLED = "cancelled"
@@ -114,10 +114,7 @@ def _run_within(
             raise RunTimeout(command, 0)
         return _run_in_group(command, cwd=cwd, env=env, timeout=min(timeout, remaining), tail=tail)
 
-    check = selected.check
-    if check.command is not None and not check.scope:
-        check = replace(check, command=expand_files(check.command, [edited]))
-    outcome = run_check(root, replace(selected, check=check), env, runner, lambda: (edited,))
+    outcome = run_check(root, selected, env, runner, lambda: (edited,), edited=edited)
     outcome = replace(outcome, output_tail=tail.text())
     if outcome.status == TIMEOUT and any(out_of_budget):
         return replace(

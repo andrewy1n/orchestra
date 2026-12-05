@@ -1,0 +1,50 @@
+{
+  "check": "semgrep-assertion-baseline",
+  "fingerprints": {
+    "023e20ee38001cecfcb2c5fec532035a59b4cd6db2f402131bc7a7e0ec49ec2c:1": {
+      "path": "tests/integration/test_metrics_cli.py",
+      "rule": "semgrep.assertions.orchestra.loose-exit-code"
+    },
+    "0886c039e0cadb6bd626d7041bd3b9cd1cafc47861f09a3cdefb27d6fd9f9fcf:1": {
+      "path": "tests/integration/test_close_decision_cli.py",
+      "rule": "semgrep.assertions.orchestra.loose-exit-code"
+    },
+    "63062431da54fc1000c3ed855f6402173fefc8a26c1b407f58e6292716c95fbe:1": {
+      "path": "tests/conductor/test_wave_runner_strict_item.py",
+      "rule": "semgrep.assertions.orchestra.loose-exit-code"
+    },
+    "8e31bfcc6adbf6ead231ba35c07dcb9cea96a61bd19a5add6a928eb0f3b18ce4:1": {
+      "path": "tests/interfaces/test_workspace_semantics.py",
+      "rule": "semgrep.assertions.orchestra.loose-raises-tuple"
+    },
+    "8e31bfcc6adbf6ead231ba35c07dcb9cea96a61bd19a5add6a928eb0f3b18ce4:2": {
+      "path": "tests/interfaces/test_workspace_semantics.py",
+      "rule": "semgrep.assertions.orchestra.loose-raises-tuple"
+    },
+    "8e31bfcc6adbf6ead231ba35c07dcb9cea96a61bd19a5add6a928eb0f3b18ce4:3": {
+      "path": "tests/interfaces/test_workspace_semantics.py",
+      "rule": "semgrep.assertions.orchestra.loose-raises-tuple"
+    },
+    "8e31bfcc6adbf6ead231ba35c07dcb9cea96a61bd19a5add6a928eb0f3b18ce4:4": {
+      "path": "tests/interfaces/test_workspace_semantics.py",
+      "rule": "semgrep.assertions.orchestra.loose-raises-tuple"
+    },
+    "8e31bfcc6adbf6ead231ba35c07dcb9cea96a61bd19a5add6a928eb0f3b18ce4:5": {
+      "path": "tests/interfaces/test_workspace_semantics.py",
+      "rule": "semgrep.assertions.orchestra.loose-raises-tuple"
+    },
+    "98b4176a3b6e20887fde9a0cfde7df7433db29e264e31e2eb9c6a51cfe2013d0:1": {
+      "path": "tests/integration/test_requirement_status_agreement.py",
+      "rule": "semgrep.assertions.orchestra.loose-exit-code"
+    },
+    "a1c6aa954dab563605ccb7a5f72470d093bdde8a6aaef472ecabf2477a19c234:1": {
+      "path": "tests/canon/test_db_backend_contract.py",
+      "rule": "semgrep.assertions.orchestra.loose-raises-tuple"
+    },
+    "eeda68240c23def468099c3d16f773cb5aa44a977bd396dbc92a5b07ef6e3964:1": {
+      "path": "tests/conductor/test_node_id_spaces.py",
+      "rule": "semgrep.assertions.orchestra.elapsed-time-assertion"
+    }
+  },
+  "version": 1
+}

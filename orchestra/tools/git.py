@@ -141,6 +141,9 @@ class Git(CliTool):
     def _checkout_of(self, common: str) -> Path:
         return Path(os.path.normpath(self._cwd / common)).parent
 
+    def common_dir(self) -> Path:
+        return (self._cwd / self.text("rev-parse", "--git-common-dir")).resolve()
+
     def _find_in_repository(self, query: str) -> str | None:
         args = ("rev-parse", query)
         result = self._run_in_c_locale(*args)

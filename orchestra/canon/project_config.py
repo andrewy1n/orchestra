@@ -33,6 +33,7 @@ TRIGGERS: tuple[str, ...] = (
 CHECK_KINDS = ("static", "dynamic", "review", "human")
 CHECK_GATES = ("block", "advise")
 DEFAULT_CHECK_TIMEOUT_SECONDS = 1800
+DEFAULT_OK_EXIT_CODES: tuple[int, ...] = (0, 1)
 DEFAULT_GATE = "block"
 DEFAULT_RUNNER = (
     "python3",
@@ -69,6 +70,9 @@ class CheckSpec:
     gate: str | None = None
     scope: tuple[str, ...] = ()
     deterministic: bool = False
+    retries: int = 0
+    sarif: bool = False
+    ok_exit_codes: tuple[int, ...] = DEFAULT_OK_EXIT_CODES
 
 
 @dataclass(frozen=True)
@@ -245,6 +249,12 @@ def _parse_check(check_id: str, value: object) -> CheckSpec:
     deterministic = raw.get("deterministic", False)
     if not isinstance(deterministic, bool):
         raise ProjectConfigError(f"{label}.deterministic must be a boolean")
+    retries = raw.get("retries", 0)
+    if not isinstance(retries, int) or isinstance(retries, bool) or retries < 0:
+        raise ProjectConfigError(f"{label}.retries must be a non-negative integer")
+    if retries and deterministic:
+        raise ProjectConfigError(f"{label}.retries needs a check that is not deterministic")
+    sarif, ok_exit_codes = _parse_sarif_fields(raw, command, plugin, label)
     return CheckSpec(
         id=check_id,
         kind=kind,
@@ -257,7 +267,40 @@ def _parse_check(check_id: str, value: object) -> CheckSpec:
         gate=gate,
         scope=scope,
         deterministic=deterministic,
+        retries=retries,
+        sarif=sarif,
+        ok_exit_codes=ok_exit_codes,
     )
+
+
+def _parse_sarif_fields(
+    raw: Mapping[str, object], command: str | None, plugin: str | None, label: str
+) -> tuple[bool, tuple[int, ...]]:
+    sarif = raw.get("sarif", False)
+    if not isinstance(sarif, bool):
+        raise ProjectConfigError(f"{label}.sarif must be a boolean")
+    if sarif and plugin is not None:
+        raise ProjectConfigError(f"{label} declares both sarif and a plugin")
+    has_placeholder = command is not None and "{sarif}" in command
+    if sarif and not has_placeholder:
+        raise ProjectConfigError(f"{label}.command must contain {{sarif}} when sarif is true")
+    if has_placeholder and not sarif:
+        raise ProjectConfigError(f"{label}.command contains {{sarif}} but sarif is not true")
+    if "ok_exit_codes" not in raw:
+        if sarif:
+            raise ProjectConfigError(f"{label}.ok_exit_codes is required when sarif is true")
+        return sarif, DEFAULT_OK_EXIT_CODES
+    if not sarif:
+        raise ProjectConfigError(f"{label}.ok_exit_codes requires sarif = true")
+    return sarif, _int_list(raw["ok_exit_codes"], f"{label}.ok_exit_codes")
+
+
+def _int_list(value: object, label: str) -> tuple[int, ...]:
+    if _is_object_list(value):
+        numbers = tuple(item for item in value if type(item) is int)
+        if len(numbers) == len(value):
+            return numbers
+    raise ProjectConfigError(f"{label} must be an array of integers")
 
 
 def _parse_levels(value: object, checks: Mapping[str, CheckSpec]) -> dict[str, LevelSpec]:

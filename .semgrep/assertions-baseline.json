@@ -1,9 +1,0 @@
-{
-  "tests/canon/test_db_backend_contract.py::semgrep.assertions.orchestra.loose-raises-tuple": 1,
-  "tests/conductor/test_node_id_spaces.py::semgrep.assertions.orchestra.elapsed-time-assertion": 1,
-  "tests/conductor/test_wave_runner_strict_item.py::semgrep.assertions.orchestra.loose-exit-code": 1,
-  "tests/integration/test_close_decision_cli.py::semgrep.assertions.orchestra.loose-exit-code": 1,
-  "tests/integration/test_metrics_cli.py::semgrep.assertions.orchestra.loose-exit-code": 1,
-  "tests/integration/test_requirement_status_agreement.py::semgrep.assertions.orchestra.loose-exit-code": 1,
-  "tests/interfaces/test_workspace_semantics.py::semgrep.assertions.orchestra.loose-raises-tuple": 5
-}

@@ -51,6 +51,13 @@ def test_unrelated_digest_change_outside_scope_is_reused(tmp_path: Path) -> None
     assert is_reusable(candidate, CHECK, EXEC, SCOPE, _allowlist(blob)) is True
 
 
+def test_matching_sarif_candidate_is_never_reused(tmp_path: Path) -> None:
+    key, blob = _generate_key(tmp_path, "k")
+    candidate = _candidate(key)
+    check = replace(CHECK, command="ruff check -o {sarif} .", sarif=True)
+    assert is_reusable(candidate, check, EXEC, SCOPE, _allowlist(blob)) is False
+
+
 def test_differing_scope_digest_tree_change_is_not_reused(tmp_path: Path) -> None:
     key, blob = _generate_key(tmp_path, "k")
     candidate = _candidate(key)
@@ -120,3 +127,9 @@ def test_find_reusable_skips_failed_newest_and_none_when_empty(tmp_path: Path) -
     signers = _allowlist(blob)
     assert find_reusable([older, failed], CHECK, EXEC, SCOPE, signers) == older
     assert find_reusable([failed], CHECK, EXEC, SCOPE, signers) is None
+
+
+def test_flaky_candidate_is_never_reused(tmp_path: Path) -> None:
+    key, blob = _generate_key(tmp_path, "k")
+    assert is_reusable(_candidate(key, flaky=True), CHECK, EXEC, SCOPE, _allowlist(blob)) is False
+    assert is_reusable(_candidate(key, flaky=False), CHECK, EXEC, SCOPE, _allowlist(blob)) is True
