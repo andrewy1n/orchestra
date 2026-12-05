@@ -18,7 +18,7 @@ from orchestra.score.planning.acceptance import Acceptance
 from orchestra.score.planning.requirements import (
     requirements_in_body,
 )
-from orchestra.score.planning.work_item import read_work_item
+from orchestra.score.planning.work_item import read_work_item, readable_work_items
 from orchestra.score.workflow.workflow_blockers import is_signed
 
 RequirementState = Literal["verified", "failed", "unverified"]
@@ -96,7 +96,7 @@ class RequirementIndex:
         }
         self.acceptances: dict[tuple[str, str], list[Acceptance]] = {}
         self.assessments: dict[tuple[str, str], Record] = {}
-        for record in records:
+        for record in readable_work_items(records):
             self.by_id[record["id"]] = record
             record_type = record["record_type"]
             if record_type not in (_SPECIFICATION, _WORK_ITEM, _ASSESSMENT):

@@ -183,8 +183,11 @@ def unrecorded_outcome(
     return str(fields.get("result") or ""), fields.get("failing_node_ids"), str(body or "")
 
 
-def read_check_runs(records: Iterable[Record]) -> list[CheckRun]:
-    """Read every check-run in `records`, leaving out a bad one only when a successor corrects it."""
+def read_check_runs(records: Iterable[Record], *, subject: str | None = None) -> list[CheckRun]:
+    """Read the check-runs in `records`, leaving out a bad one only when a successor corrects it.
+
+    With `subject`, read only that subject; a successor under any subject still counts.
+    """
     stored = [record for record in records if record["record_type"] == CHECK_RUN_TYPE]
     corrected = {
         target
@@ -193,6 +196,8 @@ def read_check_runs(records: Iterable[Record]) -> list[CheckRun]:
     }
     runs: list[CheckRun] = []
     for record in stored:
+        if subject is not None and record["subject"] != subject:
+            continue
         try:
             runs.append(read_check_run(record))
         except RecordShapeError:

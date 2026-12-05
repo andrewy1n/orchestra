@@ -105,7 +105,8 @@ def load_catalog(target: Project, token: str) -> Catalog:
         by_type: dict[str, list[Record]] = {}
         for row in rows:
             by_type.setdefault(row["record_type"], []).append(row)
-        catalog = Catalog(key, token, rows, by_type, checked.skipped)
+        dropped = {row["id"] for row in checked.usable} - {row["id"] for row in rows}
+        catalog = Catalog(key, token, rows, by_type, checked.skipped | dropped)
         _catalog_cache[key] = catalog
         return catalog
 

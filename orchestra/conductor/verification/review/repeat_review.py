@@ -19,9 +19,8 @@ SKIPPED_DIRS = frozenset({".git", ".worktrees", ".venv", "venv", "node_modules",
 
 def prior_failed_review(project: Project, phase: str) -> Record | None:
     criterion = f"{phase}-review"
-    rows = [row for row in project.list(CHECK_RUN_TYPE) if row["subject"] == criterion]
     try:
-        runs = read_check_runs(rows)
+        runs = read_check_runs(project.list(CHECK_RUN_TYPE), subject=criterion)
     except RecordShapeError as error:
         raise RuntimeError(f"malformed review check-run {error.record_id}: {error}") from error
     failed = [
