@@ -96,14 +96,14 @@ async function settle() {
 	flushSync();
 }
 
-async function mountHub() {
+async function mountHub(data: HubResponse = hubResponse) {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
 			if (url.includes("/api/token")) return json({ token: snapshot.token });
 			if (url.includes("/api/areas")) return json([]);
-			if (url.includes("/api/hub")) return json(hubResponse);
+			if (url.includes("/api/hub")) return json(data);
 			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			return json(snapshot);
 		}),
@@ -166,6 +166,17 @@ describe("hub work next", () => {
 		for (const row of found) {
 			expect(resolves(row.getAttribute("href") ?? "")).toBe(true);
 		}
+	});
+
+	it("keeps an actionable need when parked ideas occupy the upstream ranking", async () => {
+		await mountHub({
+			...hubResponse,
+			work_next: [workNext[2]],
+			needs_you: [workNext[1]],
+		});
+		expect(rows().map((row) => row.getAttribute("href"))).toEqual([
+			workNext[1].href,
+		]);
 	});
 
 	it("does not show an open idea in Work next", async () => {

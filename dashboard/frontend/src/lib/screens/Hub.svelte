@@ -4,7 +4,12 @@
   import PhaseCard from "./PhaseCard.svelte";
   import WorkNext from "./WorkNext.svelte";
 
-  const workNext = $derived(hub.data?.work_next.filter((item) => item.kind !== "idea") ?? []);
+  const workNext = $derived.by(() => {
+    if (!hub.data) return [];
+    const ranked = hub.data.work_next.filter((item) => item.kind !== "idea");
+    const shown = new Set(ranked.map((item) => item.href));
+    return [...ranked, ...hub.data.needs_you.filter((item) => !shown.has(item.href))].slice(0, 5);
+  });
   const empty = $derived(
     hub.data !== null &&
       workNext.length === 0 &&
