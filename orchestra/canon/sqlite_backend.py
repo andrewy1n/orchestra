@@ -380,10 +380,12 @@ class SqliteBackend:
     def iter_records(
         self, record_type: str | None = None, *, errors: list[str] | None = None
     ) -> Iterator[Record]:
-        for record, _ in self._iter_rows(record_type, errors):
+        for _, record, _ in self._iter_rows(record_type, errors):
             yield record
 
-    def iter_ordered_records(self, record_type: str | None = None) -> Iterator[tuple[Record, int]]:
+    def iter_ordered_records(
+        self, record_type: str | None = None
+    ) -> Iterator[tuple[str, Record, int]]:
         yield from self._iter_rows(record_type, None)
 
     def write_order(self, record_id: str) -> int:
@@ -395,10 +397,11 @@ class SqliteBackend:
 
     def _iter_rows(
         self, record_type: str | None, errors: list[str] | None
-    ) -> Iterator[tuple[Record, int]]:
+    ) -> Iterator[tuple[str, Record, int]]:
         with self._reader() as connection:
             rows = connection.execute(
-                "SELECT records.record_json, COALESCE(first_op.position, 0) FROM records "
+                "SELECT records.record_json, COALESCE(first_op.position, 0), records.record_id "
+                "FROM records "
                 "LEFT JOIN (SELECT record_id, MIN(rowid) AS position FROM ops GROUP BY record_id) "
                 "AS first_op ON first_op.record_id = records.record_id"
                 + (" WHERE records.record_type=?" if record_type is not None else "")
@@ -415,7 +418,7 @@ class SqliteBackend:
                     raise StoreError(str(exc)) from exc
                 errors.append(str(exc))
                 continue
-            yield record, row[1]
+            yield row[2], record, row[1]
 
     def list_records(
         self, record_type: str | None = None, lifecycle_state: str | None = None

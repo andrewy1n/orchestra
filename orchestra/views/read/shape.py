@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from orchestra.canon.derive import stored_id
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.fields import corrected_targets, envelope_fault, text_fault
 from orchestra.canon.index import SUPERSEDED
@@ -30,8 +31,10 @@ class CheckedRecords:
     skipped: frozenset[str]
 
 
-def _fault(record: Record) -> RecordShapeError | None:
-    return envelope_fault(record) or text_fault(record, _TEXT_FIELDS.get(record["record_type"], ()))
+def _fault(record_id: str, record: Record) -> RecordShapeError | None:
+    return envelope_fault(record, record_id) or text_fault(
+        record, _TEXT_FIELDS.get(record["record_type"], ())
+    )
 
 
 def check_record_shapes(records: Sequence[Record]) -> CheckedRecords:
@@ -43,11 +46,12 @@ def check_record_shapes(records: Sequence[Record]) -> CheckedRecords:
     usable: list[Record] = []
     skipped: set[str] = set()
     for record in records:
-        fault = _fault(record)
+        record_id = stored_id(record)
+        fault = _fault(record_id, record)
         if fault is None:
             usable.append(record)
-        elif record.get("lifecycle_state") != SUPERSEDED and record["id"] not in corrected:
+        elif record.get("lifecycle_state") != SUPERSEDED and record_id not in corrected:
             raise fault
         else:
-            skipped.add(record["id"])
+            skipped.add(record_id)
     return CheckedRecords(usable, corrected, frozenset(skipped))
