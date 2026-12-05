@@ -76,6 +76,7 @@ That read then raises its own store error.
 ## Level runner records a crashed check as a failure
 
 A check whose runner raises an error is recorded with result fail and no exit code.
+A record check with no phase, records or plugin, or whose plugin raises, is also a failure.
 A check that runs past its timeout is recorded with result fail, `timed_out`, and exit code 124.
 A blocking check in either state stops the transition. A crashed runner never counts as a pass.
 
