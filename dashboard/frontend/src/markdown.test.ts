@@ -1,7 +1,18 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { renderMarkdown } from "./markdown";
+import { renderInlineMarkdown, renderMarkdown } from "./markdown";
+
+describe("renderInlineMarkdown", () => {
+	it("renders inline code and bold while escaping HTML", () => {
+		const html = renderInlineMarkdown(
+			"Include `trigger` for **deferred** <tag> ideas",
+		);
+		expect(html).toContain("<code>trigger</code>");
+		expect(html).toContain("<strong>deferred</strong>");
+		expect(html).toContain("&lt;tag&gt;");
+	});
+});
 
 describe("renderMarkdown", () => {
 	it("renders headings, paragraphs, bold, and code", () => {

@@ -13,6 +13,7 @@
     <span class="pc-time">
       {#if item.running}
         <span class="pc-running" data-running>Running</span>
+        <span aria-hidden="true">·</span>
         <span data-reason>{relativeTime(item.updated_at)}</span>
       {:else}
         <span data-reason>{item.reason}</span>

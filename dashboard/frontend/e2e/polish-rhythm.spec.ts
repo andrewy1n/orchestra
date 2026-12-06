@@ -5,8 +5,7 @@ const PHASE_URL = "/#/phase/e2e-alpha/e2e-phase";
 
 const BLOCKS = [
 	["title row", "[data-phase-title]"],
-	["score rail", "[data-phase-progress]"],
-	["chrome box", "[data-phase-chrome]"],
+	["summary card", "[data-phase-chrome]"],
 	["phase tabs", "[data-phase-tabs]"],
 	["graph", "[data-task-graph]"],
 	["status tabs", "[data-status-tabs]"],

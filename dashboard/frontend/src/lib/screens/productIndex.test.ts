@@ -107,13 +107,13 @@ async function mountApp(snapshot: Snapshot, hash = "#/areas") {
 }
 
 describe("Areas directory", () => {
-	it("lists areas and previews the first one", async () => {
+	it("shows Product overview and lists areas on #/areas", async () => {
 		await mountApp(placed);
 		const index = document.querySelector("[data-product-index]");
-		expect(index?.querySelector("h1")?.textContent).toBe("Areas");
+		expect(index?.querySelector("h1")?.textContent).toBe("Product overview");
 		expect(
 			[...document.querySelectorAll("[data-area-choice]")].map((choice) =>
-				choice.textContent?.trim(),
+				choice.querySelector("h3")?.textContent?.trim(),
 			),
 		).toEqual(["Billing", "Operations"]);
 		const preview = index?.querySelector('[data-area-preview="billing"]');
@@ -128,21 +128,21 @@ describe("Areas directory", () => {
 		expect(document.querySelector("[data-effort-title]")).toBeNull();
 	});
 
-	it("switches the preview when the area route changes", async () => {
+	it("opens the area detail screen and highlights the area in the rail", async () => {
 		await mountApp(placed);
 		window.location.hash = "#/area/ops";
 		window.dispatchEvent(new HashChangeEvent("hashchange"));
 		flushSync();
 		expect(
 			document
-				.querySelector('[data-area-choice="ops"]')
+				.querySelector('[data-rail-item="ops"]')
 				?.getAttribute("aria-current"),
 		).toBe("page");
 		expect(document.querySelector('[data-area-preview="billing"]')).toBeNull();
-		const preview = document.querySelector('[data-area-preview="ops"]');
-		expect(preview?.textContent).toContain("Deploys and on-call");
-		expect(preview?.textContent).toContain("0 efforts");
-		expect(preview?.textContent).toContain("1 open idea");
+		const screen = document.querySelector('[data-area-screen="ops"]');
+		expect(screen?.textContent).toContain("Deploys and on-call");
+		expect(screen?.textContent).toContain("0 efforts");
+		expect(screen?.textContent).toContain("1 open idea");
 	});
 
 	it("R8 shows unassigned efforts when that group is selected", async () => {

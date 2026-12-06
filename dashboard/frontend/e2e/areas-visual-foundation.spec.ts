@@ -28,7 +28,7 @@ test("@r7 replaces legacy architecture bookmarks and omits the tab", async ({
 		}, `/architecture${path}`);
 		await expect(page).toHaveURL(/#\/areas$/);
 		await expect(
-			page.getByRole("heading", { name: "Areas", exact: true }),
+			page.getByRole("heading", { name: "Product overview", exact: true }),
 		).toBeVisible();
 		await expect(
 			page.getByRole("link", { name: "Architecture", exact: true }),
@@ -174,78 +174,84 @@ test.describe("connected Areas explorer", () => {
 	test("@r1 choosing populated and empty areas reveals matching effort states", async ({
 		page,
 	}) => {
-		await page.getByRole("link", { name: "Empty area", exact: true }).click();
+		await page.locator('[data-rail-item="empty"]').click();
 		await expect(page.getByText("No efforts in this area.")).toBeVisible();
-		await page.getByRole("link", { name: "E2E area", exact: true }).click();
+		await page.locator('[data-rail-item="e2e-area"]').click();
 		await expect(
-			page.getByRole("button", { name: "e2e-alpha", exact: false }),
+			page.getByRole("link", { name: "e2e-alpha", exact: true }),
 		).toBeVisible();
 	});
 
-	test("@r2 switching efforts clears the previous effort's phases", async ({
+	test("@r2 each effort card shows its phases and collapses done phases by default", async ({
 		page,
 	}) => {
-		await page.getByRole("button", { name: "e2e-alpha", exact: false }).click();
+		await page.locator('[data-rail-item="e2e-area"]').click();
+		const alphaCard = page.locator('[data-explorer-effort="e2e-alpha"]');
 		await expect(
-			page.getByRole("button", { name: "E2E chain phase", exact: false }),
+			alphaCard.getByRole("link", { name: /E2E chain phase/ }),
 		).toBeVisible();
-		await page
-			.getByRole("button", { name: "other-effort", exact: false })
-			.click();
-		await expect(page.getByText("No phases in this effort.")).toBeVisible();
 		await expect(
-			page.getByRole("button", { name: "E2E chain phase", exact: false }),
+			alphaCard.getByRole("link", { name: /E2E done phase/ }),
+		).toHaveCount(0);
+		await alphaCard.getByRole("button", { name: /Show 1 done phase/ }).click();
+		await expect(
+			alphaCard.getByRole("link", { name: /E2E done phase/ }),
+		).toBeVisible();
+		const otherCard = page.locator('[data-explorer-effort="other-effort"]');
+		await expect(
+			otherCard.getByText("No phases in this effort."),
+		).toBeVisible();
+	});
+
+	test("@r3 filtering phases narrows visible phase links across efforts", async ({
+		page,
+	}) => {
+		await page.locator('[data-rail-item="e2e-area"]').click();
+		await page.getByRole("searchbox", { name: "Filter phases" }).fill("wide");
+		const alphaCard = page.locator('[data-explorer-effort="e2e-alpha"]');
+		await expect(
+			alphaCard.getByRole("link", { name: /E2E wide phase/ }),
+		).toBeVisible();
+		await expect(
+			alphaCard.getByRole("link", { name: /E2E chain phase/ }),
 		).toHaveCount(0);
 	});
 
-	test("@r3 switching phases updates the preview", async ({ page }) => {
-		await page.getByRole("button", { name: "e2e-alpha", exact: false }).click();
-		const preview = page.getByRole("region", { name: "Phase summary" });
-		for (const title of ["E2E chain phase", "E2E wide phase"]) {
-			await page.getByRole("button", { name: title, exact: false }).click();
-			await expect(preview.getByRole("heading", { name: title })).toBeVisible();
-		}
-	});
-
-	test("@r4 shows only the promoted idea on its owning effort row", async ({
+	test("@r4 shows only the promoted idea on its owning effort card", async ({
 		page,
 	}) => {
+		await page.locator('[data-rail-item="e2e-area"]').click();
 		const row = page.locator('[data-explorer-effort="e2e-alpha"]');
 		await expect(row).toContainText("Original delivery idea");
 		await expect(row).not.toContainText("Unstarted idea");
 	});
 
 	test("@r5 exposes efforts that have no area", async ({ page }) => {
-		await page.getByRole("link", { name: "Unassigned", exact: true }).click();
+		await page.locator('[data-rail-item="__unassigned__"]').click();
 		await expect(
-			page.getByRole("button", { name: "unassigned-effort", exact: false }),
+			page.getByRole("link", { name: "unassigned-effort", exact: true }),
 		).toBeVisible();
 	});
 
-	test("@review-r2 browser history resets effort and phase previews after switching areas", async ({
+	test("@review-r2 browser history navigates cleanly between overview and areas", async ({
 		page,
 	}) => {
-		await page.getByRole("link", { name: "Second area", exact: true }).click();
-		await page.getByRole("button", { name: /second-effort/ }).click();
-		await page.getByRole("button", { name: "E2E phase", exact: true }).click();
-		const preview = page.getByRole("region", { name: "Phase summary" });
-		await expect(preview).toBeVisible();
+		await page.locator('[data-rail-item="second-area"]').click();
+		await expect(page).toHaveURL(/#\/area\/second-area$/);
+		await expect(
+			page.locator('[data-area-screen="second-area"]'),
+		).toBeVisible();
 		await page.goBack();
 		await expect(page).toHaveURL(/#\/areas$/);
 		await expect(page.locator('[data-area-preview="e2e-area"]')).toBeVisible();
-		await expect(preview).toHaveCount(0);
 		await page.goForward();
 		await expect(page).toHaveURL(/#\/area\/second-area$/);
-		await expect(
-			page.getByRole("button", { name: /second-effort/ }),
-		).toHaveAttribute("aria-pressed", "false");
-		await expect(preview).toHaveCount(0);
 	});
 
 	test("@review-r4 shows the owning promoted origin even with no area", async ({
 		page,
 	}) => {
-		await page.getByRole("link", { name: "Unassigned", exact: true }).click();
+		await page.locator('[data-rail-item="__unassigned__"]').click();
 		await expect(
 			page.locator('[data-explorer-effort="unassigned-effort"]'),
 		).toContainText("Started without an area");
@@ -254,10 +260,9 @@ test.describe("connected Areas explorer", () => {
 		).not.toContainText("Original delivery idea");
 	});
 
-	test("@r12 opens the exact phase shown in the summary", async ({ page }) => {
-		await page.getByRole("button", { name: "e2e-alpha", exact: false }).click();
-		await page.getByRole("button", { name: "E2E phase", exact: false }).click();
-		await page.getByRole("link", { name: "Open phase", exact: false }).click();
+	test("@r12 clicking a phase row opens the phase page", async ({ page }) => {
+		await page.locator('[data-rail-item="e2e-area"]').click();
+		await page.locator('[data-area-phase="e2e-alpha/e2e-phase"]').click();
 		await expect(page).toHaveURL(/#\/phase\/e2e-alpha\/e2e-phase$/);
 		await expect(
 			page.getByRole("heading", { name: "E2E phase", exact: true }),
@@ -300,30 +305,19 @@ for (const width of [390, 1280]) {
 				theme,
 			);
 			await page.goto("/#/areas");
-			const area = page.getByRole("link", { name: "E2E area", exact: true });
+			const area = page.locator('[data-area-choice="e2e-area"]');
 			await tabTo(page, area);
 			await expect(area).toBeFocused();
 			await page.keyboard.press("Enter");
 			await expect(page).toHaveURL(/#\/area\/e2e-area$/);
-			const effort = page.getByRole("button", { name: /e2e-alpha/ });
-			await tabTo(page, effort);
-			await page.keyboard.press("Space");
-			const phase = page.getByRole("button", {
-				name: "E2E phase",
-				exact: true,
-			});
+			const phase = page.locator('[data-area-phase="e2e-alpha/e2e-phase"]');
 			await tabTo(page, phase);
-			await page.keyboard.press("Enter");
-			await expect(
-				page.getByRole("region", { name: "Phase summary" }),
-			).toBeVisible();
+			await expect(phase).toBeFocused();
 			await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
 			expect(
 				await page.evaluate(() => document.documentElement.scrollWidth),
 			).toBeLessThanOrEqual(width);
 			await page.screenshot({ path: info.outputPath("areas.png") });
-			const detail = page.getByRole("link", { name: "Open phase" });
-			await tabTo(page, detail);
 			await page.keyboard.press("Enter");
 			await expect(page).toHaveURL(/#\/phase\/e2e-alpha\/e2e-phase$/);
 		});

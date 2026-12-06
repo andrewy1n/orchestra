@@ -16,7 +16,13 @@ LIB = SRC / "lib"
 APP_SVELTE = SRC / "App.svelte"
 
 STATE_MODULES = ("polling.svelte.ts", "journal.svelte.ts", "overlay.svelte.ts")
-SCREENS = ("Home.svelte", "Journal.svelte", "Overlay.svelte", "SideRail.svelte")
+SCREENS = (
+    "Home.svelte",
+    "Journal.svelte",
+    "Overlay.svelte",
+    "CommandPalette.svelte",
+    "TopBar.svelte",
+)
 RUNE = re.compile(r"\$(state|derived)\b")
 LINK_TEST_HASHES = {
     "deepLinks.test.ts": "d147baa1fdc7a87f32a9c5771e1fab903d8012c89e8a67a62e91e3df1b1a1239",
@@ -69,7 +75,7 @@ def test_r4_polling_journal_and_overlay_state_live_in_svelte_ts_modules():
         assert RUNE.search(text), f"{name} has no $state or $derived rune"
 
 
-def test_r5_home_journal_overlay_and_side_rail_are_components_under_lib():
+def test_r5_home_journal_overlay_and_shell_components_live_under_lib():
     screens_dir = LIB / "screens"
     app = require_file(APP_SVELTE)
     for name in SCREENS:

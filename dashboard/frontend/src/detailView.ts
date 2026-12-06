@@ -201,7 +201,11 @@ function taskDetail(payload: unknown): DetailViewModel {
 	const title = str(detail.title) || str(detail.subject) || "task";
 	const subject = str(detail.subject);
 	const status = str(detail.status);
-	const description = str(detail.description) || str(detail.body);
+	const rawDescription = str(detail.description) || str(detail.body);
+	const description = rawDescription.replace(
+		/^#{1,3}\s+Description\s*\n+/i,
+		"",
+	);
 	const chips: DetailChip[] = [];
 	if (status) {
 		chips.push({
@@ -223,9 +227,9 @@ function taskDetail(payload: unknown): DetailViewModel {
 	const blocks = Array.isArray(detail.blocks) ? detail.blocks : [];
 	const reqs = Array.isArray(detail.requirements) ? detail.requirements : [];
 	const links = [
-		...deps.map((dep) => `Depends on: ${refText(dep)}`),
-		...blocks.map((dep) => `Blocks: ${refText(dep)}`),
-		...reqs.map((req) => `Requirement: ${refText(req)}`),
+		...deps.map((dep) => `- **Depends on:** ${refText(dep)}`),
+		...blocks.map((dep) => `- **Blocks:** ${refText(dep)}`),
+		...reqs.map((req) => `- **Requirement:** ${refText(req)}`),
 	];
 	if (links.length) sections.push({ title: "Links", body: links.join("\n") });
 
