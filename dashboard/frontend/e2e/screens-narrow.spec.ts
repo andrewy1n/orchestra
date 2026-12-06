@@ -127,6 +127,20 @@ test("R30 a click on the rail toggle label makes the rail visible at 420px", asy
 test("R31 the phase tab list encloses every phase tab at 420px", async ({
 	page,
 }) => {
+	await page.route("**/api/phase?*", async (route) => {
+		const response = await route.fetch();
+		const body = await response.json();
+		body.tabs = [
+			"overview",
+			"spec",
+			"design",
+			"decisions",
+			"evidence",
+			"proof",
+			"tasks",
+		];
+		await route.fulfill({ response, json: body });
+	});
 	await open(page, PHASES[0]);
 	const tabs = await page.evaluate(() => {
 		const list = document.querySelector("[data-phase-tabs]") as HTMLElement;
@@ -142,7 +156,7 @@ test("R31 the phase tab list encloses every phase tab at 420px", async ({
 		};
 	});
 	expect(tabs.count).toBeGreaterThan(1);
-	expect(tabs.rows).toBeGreaterThanOrEqual(1);
+	expect(tabs.rows).toBeGreaterThan(1);
 	expect(tabs.listBottom).toBeGreaterThanOrEqual(tabs.lowestTabBottom);
 });
 

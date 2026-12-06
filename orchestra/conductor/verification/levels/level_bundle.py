@@ -46,7 +46,6 @@ def _payload(
         revision=revision,
         result=RESULT_BY_STATUS[outcome.status],
         effort="",
-        phase=level,
         exit_code=outcome.exit_code,
         duration_s=outcome.duration_s,
         timed_out=outcome.timed_out,

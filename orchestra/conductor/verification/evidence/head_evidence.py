@@ -204,8 +204,8 @@ def latest_criterion_run(
     """Latest at-head run for one phase's criterion.
 
     A run that names another phase, another effort, or no phase is not evidence
-    for this one. New check-runs must name a phase; the schema rejects a write
-    that omits it.
+    for this one. New R-criterion check-runs must name a phase; write validation
+    rejects an R-criterion write that omits it.
     """
     owned = [run for run in index.check_runs if index.check_run(run).criterion_id == criterion]
     matched: list[Record] = []

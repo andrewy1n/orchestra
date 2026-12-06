@@ -29,7 +29,7 @@ def build_check_run_payload(
     revision: str,
     result: CheckResult,
     effort: str,
-    phase: str,
+    phase: str | None = None,
     exit_code: int | None = None,
     duration_s: float | None = None,
     timed_out: bool = False,
@@ -57,7 +57,6 @@ def build_check_run_payload(
         "revision": revision,
         "result": "fail" if timed_out else result,
         "effort": effort,
-        "phase": phase,
         "method": method,
         "evidence_kind": evidence_kind,
         "signed_by": SIGNED_BY,
@@ -86,4 +85,6 @@ def build_check_run_payload(
     for name, value in optional.items():
         if value is not None:
             payload[name] = value
+    if phase:
+        payload["phase"] = phase
     return payload

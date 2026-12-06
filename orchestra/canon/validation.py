@@ -43,6 +43,23 @@ ENVELOPE_REQUIRED = (
 ENVELOPE_KEYS = frozenset(ENVELOPE_REQUIRED) | {"body", "time", "provenance"}
 RELATIONSHIP_KEYS = ("supersedes", "corrects")
 SUBJECT = re.compile(r"^\S+$")
+_R_CRITERION = re.compile(r"^R\d+$")
+
+
+def _check_run_write_errors(label: str, record: Record | JsonObject) -> list[str]:
+    """Require a non-empty phase on new R-criterion check-runs without breaking legacy stores."""
+    if record.get("record_type") != "tuner:check-run":
+        return []
+    payload = record.get("payload")
+    if not isinstance(payload, dict):
+        return []
+    criterion = payload.get("criterion_id")
+    if not isinstance(criterion, str) or not _R_CRITERION.match(criterion):
+        return []
+    phase = payload.get("phase")
+    if isinstance(phase, str) and phase.strip():
+        return []
+    return [f"{label}: payload field 'phase' is required for R-criterion check-run {criterion!r}"]
 
 
 def _scalar_ok(kind: JsonValue, value: JsonValue) -> bool:
@@ -310,6 +327,8 @@ def record_errors(
     errors.extend(relationship_errors(type_def, index, record))
     errors.extend(section_errors(type_def, record))
     errors.extend(rule_errors(record, index))
+    if not allow_retired:
+        errors.extend(_check_run_write_errors(str(label), record))
     return errors
 
 

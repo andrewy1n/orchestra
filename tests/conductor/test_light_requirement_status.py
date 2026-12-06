@@ -7,8 +7,10 @@ from pathlib import Path
 import pytest
 from test_analyze import EFFORT, SLUG, Cli, add_check_run, seed_phase
 
+from orchestra.canon.index import RecordIndex
 from orchestra.canon.project import open_store
-from orchestra.canon.validation import ValidationError
+from orchestra.canon.types import Record
+from orchestra.canon.validation import ValidationError, record_errors
 from orchestra.conductor.verification.requirements import requirement_status
 
 
@@ -109,4 +111,32 @@ def test_blocked_check_run_does_not_verify_a_light_requirement(
     seed_phase(cli, resolved_contract, ids=("R1",))
     add_check_run(store, cli, "R1", "blocked")
     statuses = requirement_status(open_store(store).records(), SLUG, "deadbeef")
+    assert statuses["R1"].status == "unverified"
+
+
+def test_phaseless_legacy_check_run_still_validates_and_is_ignored(
+    store: Path, cli: Cli, resolved_contract: object
+) -> None:
+    seed_phase(cli, resolved_contract, ids=("R1",))
+    project = open_store(store)
+    legacy = Record(
+        id="run-legacy",
+        record_type="tuner:check-run",
+        subject="old-run",
+        lifecycle_state="recorded",
+        payload={
+            "criterion_id": "R1",
+            "revision": "deadbeef",
+            "result": "pass",
+            "effort": EFFORT,
+            "method": "check",
+            "signed_by": "",
+        },
+        relationships={},
+        recorded_at="2026-01-01T00:00:00Z",
+        revision="1",
+    )
+    records = project.records()
+    assert record_errors(project.schemas(), legacy, RecordIndex(records), allow_retired=True) == []
+    statuses = requirement_status([*records, legacy], SLUG, "deadbeef")
     assert statuses["R1"].status == "unverified"

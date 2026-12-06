@@ -133,7 +133,14 @@ def test_schema_declares_the_reuse_fields_as_optional_and_old_record_stays_valid
     text = resources.files("orchestra.tuner.schemas").joinpath("tuner.json").read_text()
     fields = _schemas().types["tuner:check-run"].fields
     assert text
-    for name in ("execution_digest", "scope_digest", "signature", "reused_from", "skip_reason"):
+    for name in (
+        "phase",
+        "execution_digest",
+        "scope_digest",
+        "signature",
+        "reused_from",
+        "skip_reason",
+    ):
         assert fields[name].get("optional") is True, name
 
 
@@ -143,7 +150,6 @@ def test_old_record_without_the_new_fields_still_validates() -> None:
         "revision": "abc123",
         "result": "pass",
         "effort": "e1",
-        "phase": "demo",
         "method": "check",
         "signed_by": "orchestra levels",
     }
