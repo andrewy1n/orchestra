@@ -120,6 +120,8 @@ def _pass_at(acceptance: Record, revision: str, signed_by: str = "") -> Record:
             "criterion_id": acceptance["id"],
             "result": "pass",
             "revision": revision,
+            "effort": "e",
+            "method": acceptance["payload"]["method"],
             "signed_by": signed_by,
         },
         "recorded",

@@ -3,12 +3,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from orchestra.canon.check_run import CheckRun, read_check_runs
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.tasks import land_task, wave
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
 from orchestra.score.lookups import record_order
+from orchestra.score.planning.acceptance import read_acceptance
+from orchestra.score.planning.work_item import read_work_item
 from orchestra.tools import Git, ToolError
 
 
@@ -19,7 +22,7 @@ class VerificationRun:
     refusal: str = ""
 
 
-def _manual_check(project: Project, acceptance: Record, revision: str) -> Record | None:
+def _manual_check(project: Project, acceptance: Record, revision: str) -> CheckRun | None:
     records = project.records()
     corrected = {
         record_id
@@ -27,15 +30,14 @@ def _manual_check(project: Project, acceptance: Record, revision: str) -> Record
         if values.get("corrected")
     }
     matches = [
-        record
-        for record in records
-        if record["record_type"] == "tuner:check-run"
-        and record["id"] not in corrected
-        and record["payload"].get("criterion_id") == acceptance["id"]
-        and record["payload"].get("method") == "manual"
-        and record["payload"].get("revision") == revision
+        run
+        for run in read_check_runs(records)
+        if run.id not in corrected
+        and run.criterion_id == acceptance["id"]
+        and run.method == "manual"
+        and run.revision == revision
     ]
-    return max(matches, key=record_order) if matches else None
+    return max(matches, key=lambda run: record_order(run.record)) if matches else None
 
 
 def _source_state(tree: Path) -> tuple[str, str]:
@@ -48,7 +50,7 @@ def _source_state(tree: Path) -> tuple[str, str]:
 
 def run_closing_checks(project: Project, landed: land_task.LandedTask) -> VerificationRun:
     item = land_task.work_item(project, landed.task)
-    tree = Path(str(item["payload"].get("write_root") or project.project_root))
+    tree = Path(read_work_item(item).write_root or str(project.project_root))
     if not wave.is_closing_task(project.records(), landed.phase, item):
         return VerificationRun((), frozenset(), "work-item is not the phase closing task")
     try:
@@ -67,19 +69,17 @@ def run_closing_checks(project: Project, landed: land_task.LandedTask) -> Verifi
         return VerificationRun((), frozenset(), "no active acceptance checks")
     checks: list[land_task.CheckResult] = []
     for acceptance in acceptances:
-        if acceptance["payload"].get("method") == "manual":
+        if read_acceptance(acceptance).method == "manual":
             manual = _manual_check(project, acceptance, landed.revision)
-            signed = manual is not None and bool(manual["payload"].get("signed_by"))
+            signed = manual is not None and bool(manual.signed_by)
             checks.append(
                 land_task.CheckResult(
                     acceptance_id=acceptance["id"],
                     subject=acceptance["subject"],
-                    check_run_id=manual["id"] if manual is not None and signed else "",
+                    check_run_id=manual.id if manual is not None and signed else "",
                     exit_code=(
                         0
-                        if signed
-                        and manual is not None
-                        and manual["payload"].get("result") == "pass"
+                        if signed and manual is not None and manual.result == "pass"
                         else 1
                         if signed
                         else 3

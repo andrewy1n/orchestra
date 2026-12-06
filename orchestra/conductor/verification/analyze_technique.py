@@ -2,16 +2,18 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.score.facts.work_item_facts import record_phase
 from orchestra.score.lookups import (
     current_phase,
     dependencies,
     direct_corrected_ids,
     phase_versions,
+    readable_acceptances,
 )
 from orchestra.score.planning.analyze import analyze_phase
+from orchestra.score.planning.work_item import readable_work_items
 from orchestra.tuner.plugins.api import AnalysisStage, PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
 
@@ -26,10 +28,11 @@ def stage_records(
         types.add("score:design")
     if stage != "plan":
         types.add("score:continuity-question")
+    records = readable_acceptances(readable_work_items(records))
     own = phase_versions(phase, records) + [
         record
         for record in records
-        if record["record_type"] in types and payload_field_equals(record, "phase", phase)
+        if record["record_type"] in types and record_phase(record) == phase
     ]
     named = {
         name

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from orchestra.canon import record_payload
 from orchestra.canon.types import JsonObject, Record
+from orchestra.score.planning.work_item import read_work_item
 
 DESIGN_TYPE = "score:design"
 MILESTONE_TYPE = "score:milestone"
@@ -62,7 +63,7 @@ def work_item_efforts(tasks: Iterable[Record]) -> dict[str, tuple[str, str]]:
     """Map each work-item id, and its first subject, to `(effort, subject)`."""
     found: dict[str, tuple[str, str]] = {}
     for task in tasks:
-        entry = (_text(record_payload(task), "effort"), task["subject"])
+        entry = (read_work_item(task).effort, task["subject"])
         found[task["id"]] = entry
         found.setdefault(task["subject"], entry)
     return found

@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Literal, TypeGuard
 
+from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, read_check_run
 from orchestra.canon.field_values import field_value
-from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.landing.landing import (
@@ -31,10 +31,9 @@ from orchestra.conductor.verification.review.repair_brief import (
 from orchestra.score.lookups import direct_corrected_ids
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
-from orchestra.tuner.evidence.record_facts import check_run_facts, finding_facts
+from orchestra.tuner.evidence.record_facts import finding_facts
 
 DEFAULT_MAX_REPAIR_ROUNDS = 3
-_FAILURE_RESULTS = frozenset({"fail", "failed", "error"})
 
 FailureSource = Literal["check", "finding"]
 BreakerOutcome = Literal["continue", "stalled", "contract-contradiction"]
@@ -207,23 +206,20 @@ def _open_phase_finding(record: Record, phase: str, effort: str) -> bool:
     )
 
 
-def _failing_phase_check_run(record: Record, phase: str, head: str | None) -> bool:
-    if record["record_type"] != "tuner:check-run":
-        return False
-    result = field_value(record, "result")
-    if not isinstance(result, str) or result not in _FAILURE_RESULTS:
-        return False
-    if head is not None:
-        revision = check_run_facts(record).revision
-        if not revision_matches(revision, head):
-            return False
-    if payload_field_equals(record, "phase", phase):
-        return True
+def _failing_phase_check_run(record: Record, phase: str, head: str | None) -> CheckRun | None:
+    if record["record_type"] != CHECK_RUN_TYPE:
+        return None
     subject = record["subject"]
-    if subject == phase or subject.startswith(f"{phase}:"):
-        return True
-    check = field_value(record, "check")
-    return isinstance(check, str) and check != "" and subject == f"{phase}-{check}"
+    if subject != phase and not subject.startswith((f"{phase}:", f"{phase}-")):
+        return None
+    run = read_check_run(record)
+    if run.result != "fail":
+        return None
+    if head is not None and not revision_matches(run.revision, head):
+        return None
+    if subject.startswith(f"{phase}-") and not (run.check and subject == f"{phase}-{run.check}"):
+        return None
+    return run
 
 
 def collect_store_failures(
@@ -246,14 +242,13 @@ def collect_store_failures(
                     summary=facts.claim or record["subject"],
                 )
             )
-        elif _failing_phase_check_run(record, phase, head):
-            check = field_value(record, "check")
-            check_name = check if isinstance(check, str) and check else record["subject"]
+        elif run := _failing_phase_check_run(record, phase, head):
+            check_name = run.check_name
             collected.append(
                 RepairFailure(
                     fingerprint=f"check:{check_name}",
                     source="check",
-                    summary=f"{check_name} failed ({check_run_facts(record).result})",
+                    summary=f"{check_name} failed ({run.result})",
                 )
             )
     return _dedupe_failures(collected)

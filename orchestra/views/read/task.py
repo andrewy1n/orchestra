@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 
 import orchestra.views.read.store as store
+from orchestra.canon.check_run import read_check_run, read_check_runs
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
     DEFAULT_EXECUTOR_SETTINGS,
@@ -30,7 +31,7 @@ from orchestra.conductor.tasks.task_detail import (
     report_facts,
     timeline_entries,
 )
-from orchestra.score.facts.detail_facts import ACCEPTANCE_TYPE, WORK_ITEM_TYPE, acceptance_facts
+from orchestra.score.facts.detail_facts import ACCEPTANCE_TYPE, WORK_ITEM_TYPE
 from orchestra.score.facts.work_item_facts import (
     executor_task,
     record_scope,
@@ -44,10 +45,10 @@ from orchestra.score.lookups import (
     owning_work_item,
     record_order,
 )
+from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.effort import record_effort
 from orchestra.score.planning.executor import task_executor
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
-from orchestra.tuner.evidence.record_facts import check_run_facts
 from orchestra.views.read.records import (
     INACTIVE_STATES,
     derived_values,
@@ -204,7 +205,7 @@ def _without_section(body: str, heading: str) -> str:
 
 
 def check_from(record: Record) -> CheckRun:
-    facts = check_run_facts(record)
+    facts = read_check_run(record)
     return CheckRun(
         facts.id,
         facts.result,
@@ -212,7 +213,7 @@ def check_from(record: Record) -> CheckRun:
         facts.signed_by,
         facts.revision,
         recorded_at(record),
-        facts.evidence_kind,
+        facts.evidence_kind or "",
     )
 
 
@@ -385,10 +386,11 @@ def belongs(record: Record, task: Record, work_items: list[Record]) -> bool:
 
 def latest_checks(checks: list[Record]) -> dict[str, CheckRun]:
     latest: dict[str, CheckRun] = {}
-    for record in sorted(checks, key=record_order):
-        if record["lifecycle_state"] in INACTIVE_STATES:
+    runs = read_check_runs(checks)
+    for run in sorted(runs, key=lambda run: record_order(run.record)):
+        if run.record["lifecycle_state"] in INACTIVE_STATES:
             continue
-        latest[check_run_facts(record).criterion_id] = check_from(record)
+        latest[run.criterion_id] = check_from(run.record)
     return latest
 
 
@@ -473,11 +475,11 @@ def _agent_work(
 
 
 def _acceptance_row(record: Record, check: CheckRun | None) -> AcceptanceRow:
-    facts = acceptance_facts(record)
+    facts = read_acceptance(record)
     return AcceptanceRow(
-        record["id"],
-        record["subject"],
-        facts.criterion,
+        facts.id,
+        facts.subject,
+        facts.criteria or "",
         facts.method,
         facts.verify_command,
         check,
@@ -498,7 +500,11 @@ def load_task_detail(target: Project, work_item_id: str) -> TaskDetail:
     plan = task_plan(item)
     effort = facts.scope.effort or ""
     records = store.list_records(target, subject=slug)
-    efforts = store.list_records(target, WORK_ITEM_TYPE, payload={"effort": effort})
+    efforts = [
+        record
+        for record in store.list_records(target, WORK_ITEM_TYPE)
+        if record_effort(record) == effort
+    ]
     effort_assignments = list_records(target, ASSIGNMENT)
     rows = {
         row.id: row

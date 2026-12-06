@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from heapq import merge
 
+from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, read_check_run
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence.acceptance_amendment import COMMAND_AMENDMENT_KEY
 from orchestra.conductor.verification.evidence.revision import revision_matches
@@ -22,9 +23,7 @@ from orchestra.score.lookups import (
     record_order,
     same_prepared_source,
 )
-from orchestra.tuner.evidence.records import CheckRun, read_check_run
 
-CHECK_RUN_TYPE = "tuner:check-run"
 RUNNER = "orchestra"
 SUITE_EVIDENCE_KIND = "integration"
 SUITE_SUBJECT_SUFFIX = "-suite"
@@ -42,6 +41,7 @@ class Answer:
 @dataclass
 class _EvidenceParts:
     check_runs: list[Record]
+    typed: dict[str, CheckRun]
     amended_commands: set[str]
     by_criterion: dict[str, list[tuple[int, Record]]]
 
@@ -49,15 +49,17 @@ class _EvidenceParts:
 def _evidence_parts(records: Sequence[Record]) -> _EvidenceParts:
     corrected = direct_corrected_ids(records)
     check_runs: list[Record] = []
+    typed: dict[str, CheckRun] = {}
     by_criterion: dict[str, list[tuple[int, Record]]] = {}
     amended: set[str] = set()
     for record in records:
         if record["record_type"] == CHECK_RUN_TYPE:
             if record["id"] in corrected:
                 continue
+            run = typed[record["id"]] = read_check_run(record)
             position = len(check_runs)
             check_runs.append(record)
-            by_criterion.setdefault(_text(record, "criterion_id"), []).append((position, record))
+            by_criterion.setdefault(run.criterion_id, []).append((position, record))
             continue
         if record["record_type"] != "conductor:assignment-amendment":
             continue
@@ -66,7 +68,7 @@ def _evidence_parts(records: Sequence[Record]) -> _EvidenceParts:
             acceptance_id := provenance.get(COMMAND_AMENDMENT_KEY), str
         ):
             amended.add(acceptance_id)
-    return _EvidenceParts(check_runs, amended, by_criterion)
+    return _EvidenceParts(check_runs, typed, amended, by_criterion)
 
 
 class EvidenceIndex:
@@ -84,14 +86,11 @@ class EvidenceIndex:
         self.check_runs = shared.check_runs
         self._amended_commands = shared.amended_commands
         self._by_criterion = shared.by_criterion
-        self._typed: dict[str, CheckRun] = {}
+        self._typed = shared.typed
 
     def check_run(self, record: Record) -> CheckRun:
         typed = self._typed.get(record["id"])
-        if typed is None:
-            write_order = record.get("derived", {}).get("write_order", 0)
-            typed = self._typed[record["id"]] = read_check_run(record, write_order)
-        return typed
+        return read_check_run(record) if typed is None else typed
 
     def acceptance_runs(self, acceptance: Record) -> list[Record]:
         groups = [self._by_criterion.get(name, []) for name in check_run_criteria(acceptance)]
@@ -113,10 +112,11 @@ class EvidenceIndex:
         """Suite runs keyed by subject and by criterion id."""
         grouped: dict[str, list[Record]] = {}
         for run in self.check_runs:
-            if _text(run, "evidence_kind") != SUITE_EVIDENCE_KIND:
+            typed = self.check_run(run)
+            if typed.evidence_kind != SUITE_EVIDENCE_KIND:
                 continue
             names = {run["subject"]}
-            criterion = _text(run, "criterion_id")
+            criterion = typed.criterion_id
             if criterion:
                 names.add(criterion)
             for name in names:
@@ -134,13 +134,8 @@ def suite_subject(phase_slug: str) -> str:
     return f"{slug}{SUITE_SUBJECT_SUFFIX}"
 
 
-def _text(record: Record, key: str) -> str:
-    value = record["payload"].get(key)
-    return value if isinstance(value, str) else ""
-
-
-def _names(record: Record, subject: str) -> bool:
-    return subject in {_text(record, "criterion_id"), record["subject"]}
+def _names(run: CheckRun, subject: str) -> bool:
+    return subject in {run.criterion_id, run.record["subject"]}
 
 
 def latest(runs: Sequence[Record]) -> Record | None:
@@ -149,10 +144,10 @@ def latest(runs: Sequence[Record]) -> Record | None:
     return max(runs, key=record_order)
 
 
-def _at_head(runs: Sequence[Record], head: str | None) -> list[Record]:
+def _at_head(index: EvidenceIndex, runs: Sequence[Record], head: str | None) -> list[Record]:
     if head is None:
         return list(runs)
-    return [run for run in runs if revision_matches(_text(run, "revision"), head)]
+    return [run for run in runs if revision_matches(index.check_run(run).revision, head)]
 
 
 def acceptance_runs(index: EvidenceIndex, acceptance: Record) -> list[Record]:
@@ -163,31 +158,31 @@ def _where(head: str | None) -> str:
     return "at any revision" if head is None else f"at {head or 'unknown head'}"
 
 
-def _decide(run: Record | None, what: str, head: str | None) -> Answer:
+def _decide(index: EvidenceIndex, run: Record | None, what: str, head: str | None) -> Answer:
     if run is None:
         return Answer(False, None, f"no {what} {_where(head)}")
-    result = _text(run, "result")
+    result = index.check_run(run).result
     if result == "pass":
         return Answer(True, run)
     return Answer(False, run, f"latest {what} result is {result}")
 
 
 def acceptance_latest(index: EvidenceIndex, acceptance: Record, head: str | None) -> Answer:
-    candidates = _at_head(acceptance_runs(index, acceptance), head)
+    candidates = _at_head(index, acceptance_runs(index, acceptance), head)
     what = (
         "check-run for the current acceptance revision"
         if index.command_was_amended(acceptance)
         else "check-run"
     )
-    return _decide(latest(candidates), what, head)
+    return _decide(index, latest(candidates), what, head)
 
 
 def acceptance_runner_at_head(index: EvidenceIndex, acceptance: Record, head: str | None) -> Answer:
-    candidates = _at_head(acceptance_runs(index, acceptance), head)
+    candidates = _at_head(index, acceptance_runs(index, acceptance), head)
     passing = [
         run
         for run in candidates
-        if _text(run, "runner") == RUNNER and _text(run, "result") == "pass"
+        if index.check_run(run).runner == RUNNER and index.check_run(run).result == "pass"
     ]
     deciding = latest(passing)
     if deciding is None:
@@ -199,14 +194,14 @@ def acceptance_runner_at_head(index: EvidenceIndex, acceptance: Record, head: st
 
 
 def passing_check_runs(index: EvidenceIndex, criterion: str, head: str | None) -> list[Record]:
-    owned = [run for run in index.check_runs if _text(run, "criterion_id") == criterion]
-    return [run for run in _at_head(owned, head) if _text(run, "result") == "pass"]
+    owned = [run for run in index.check_runs if index.check_run(run).criterion_id == criterion]
+    return [run for run in _at_head(index, owned, head) if index.check_run(run).result == "pass"]
 
 
 def criterion_runner_at_head(index: EvidenceIndex, criterion: str, head: str | None) -> Answer:
-    owned = [run for run in index.check_runs if _text(run, "criterion_id") == criterion]
-    runner_runs = [run for run in owned if _text(run, "runner") == RUNNER]
-    return _decide(latest(_at_head(runner_runs, head)), "runner check-run", head)
+    owned = [run for run in index.check_runs if index.check_run(run).criterion_id == criterion]
+    runner_runs = [run for run in owned if index.check_run(run).runner == RUNNER]
+    return _decide(index, latest(_at_head(index, runner_runs, head)), "runner check-run", head)
 
 
 def versioned_criterion_runner_at_head(
@@ -215,13 +210,13 @@ def versioned_criterion_runner_at_head(
     runs = [
         run
         for run in index.check_runs
-        if _text(run, "criterion_id") == criterion
-        and _text(run, "runner") == RUNNER
-        and _text(run, "revision") == head
+        if index.check_run(run).criterion_id == criterion
+        and index.check_run(run).runner == RUNNER
+        and index.check_run(run).revision == head
         and isinstance(provenance := run.get("provenance"), dict)
         and provenance.get("acceptance_revision") == source_revision
     ]
-    return _decide(latest(runs), "runner check-run", head)
+    return _decide(index, latest(runs), "runner check-run", head)
 
 
 def review_check_runs(index: EvidenceIndex, phase_slug: str, effort: str) -> list[Record]:
@@ -229,9 +224,9 @@ def review_check_runs(index: EvidenceIndex, phase_slug: str, effort: str) -> lis
     return [
         run
         for run in index.check_runs
-        if _text(run, "method") == REVIEW_METHOD
-        and _text(run, "effort") == effort
-        and _names(run, subject)
+        if index.check_run(run).method == REVIEW_METHOD
+        and index.check_run(run).effort == effort
+        and _names(index.check_run(run), subject)
     ]
 
 
@@ -240,23 +235,22 @@ def latest_review(index: EvidenceIndex, phase_slug: str, effort: str) -> Record 
 
 
 def review_at_head(index: EvidenceIndex, phase_slug: str, effort: str, head: str | None) -> Answer:
-    candidates = _at_head(review_check_runs(index, phase_slug, effort), head)
-    return _decide(latest(candidates), "review check-run", head)
+    candidates = _at_head(index, review_check_runs(index, phase_slug, effort), head)
+    return _decide(index, latest(candidates), "review check-run", head)
 
 
 def check_at_head(index: EvidenceIndex, check_id: str, subject: str, head: str) -> Answer:
     runs = [
         run
-        for run in _at_head(index.check_runs, head)
-        if _text(run, "check") == check_id
-        or subject in (_text(run, "criterion_id"), run["subject"])
+        for run in _at_head(index, index.check_runs, head)
+        if index.check_run(run).check == check_id or _names(index.check_run(run), subject)
     ]
-    passing = [run for run in runs if _text(run, "result") == "pass"]
+    passing = [run for run in runs if index.check_run(run).result == "pass"]
     deciding = latest(passing)
     if deciding is not None:
         return Answer(True, deciding)
     latest_run = latest(runs)
     if latest_run is None:
         return Answer(False, None, f"no {check_id} check-run {_where(head)}")
-    result = _text(latest_run, "result")
+    result = index.check_run(latest_run).result
     return Answer(False, latest_run, f"latest {check_id} check-run {_where(head)} is {result}")

@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject
@@ -16,7 +17,7 @@ from orchestra.tuner.evidence.check_signing import SignFailure, signing_key, try
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
 from orchestra.tuner.evidence.levels import CheckKind, CheckResult, build_check_run_payload
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
-from orchestra.tuner.evidence.record_facts import is_check_run_for, with_signature
+from orchestra.tuner.evidence.record_facts import with_signature
 
 LAND_TRIGGER = "land"
 SIGNERS_PATH = ".tuner/allowed_signers"
@@ -39,9 +40,9 @@ def run_land_levels(
         print(f"reuse disabled: no allowed_signers at {base}", file=sys.stderr)
     reuse = Reuse(
         lambda check_id: [
-            r
-            for r in project.list(CHECK_RUN_TYPE)
-            if is_check_run_for(r, check_id) and r["subject"] == phase
+            run.record
+            for run in read_check_runs(project.list(CHECK_RUN_TYPE))
+            if run.check == check_id and run.record["subject"] == phase
         ],
         signers or b"",
         config.ci.python or None,

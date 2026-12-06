@@ -56,6 +56,7 @@ def _requirement_records() -> list[Record]:
             "criterion_id": acceptance["id"],
             "result": "pass",
             "revision": "abc",
+            "effort": "e",
             "method": "check",
             "signed_by": "",
         },

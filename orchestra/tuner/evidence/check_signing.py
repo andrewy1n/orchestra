@@ -4,7 +4,7 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 
-from orchestra.tuner.evidence.record_facts import check_run_signature
+from orchestra.canon.check_run import check_run_signature
 from orchestra.tuner.evidence.signing import sign as _sign
 from orchestra.tuner.evidence.signing.sign import SignFailure, SigningError
 

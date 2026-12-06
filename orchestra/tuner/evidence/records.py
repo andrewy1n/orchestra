@@ -1,31 +1,26 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
 
 from orchestra.canon import record_payload
-from orchestra.canon.errors import RecordShapeError
+from orchestra.canon.check_run import CheckResult, CheckRun, read_check_run
 from orchestra.canon.fields import (
     optional_blank_text,
     optional_bool,
     optional_text_list,
     required_text,
 )
-from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.types import Record
 
-CheckResult = Literal["pass", "fail", "blocked", "insufficient", "skip"]
-
-
-@dataclass(frozen=True)
-class CheckRun:
-    id: str
-    criterion_id: str
-    result: CheckResult
-    revision: str
-    signed_by: str
-    recorded_at: str
-    write_order: int
-    record: Record
+__all__ = [
+    "CheckResult",
+    "CheckRun",
+    "EvidenceBinding",
+    "Finding",
+    "read_check_run",
+    "read_evidence_binding",
+    "read_finding",
+]
 
 
 @dataclass(frozen=True)
@@ -53,35 +48,6 @@ class EvidenceBinding:
     effort: str | None
     retired: bool
     record: Record
-
-
-def _result(record: Record, payload: JsonObject) -> CheckResult:
-    value = required_text(record, payload, "result")
-    if (
-        value == "pass"
-        or value == "fail"
-        or value == "blocked"
-        or value == "insufficient"
-        or value == "skip"
-    ):
-        return value
-    raise RecordShapeError(
-        record["id"], "result", "must be pass, fail, blocked, insufficient or skip"
-    )
-
-
-def read_check_run(record: Record, write_order: int) -> CheckRun:
-    payload = record_payload(record)
-    return CheckRun(
-        id=record["id"],
-        criterion_id=required_text(record, payload, "criterion_id"),
-        result=_result(record, payload),
-        revision=required_text(record, payload, "revision"),
-        signed_by=required_text(record, payload, "signed_by"),
-        recorded_at=record["recorded_at"],
-        write_order=write_order,
-        record=record,
-    )
 
 
 def read_finding(record: Record) -> Finding:

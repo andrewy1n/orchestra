@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import pytest
 
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.workflow.signoff import awaiting_signoff
 from orchestra.conductor.tasks.task_detail import related_text, timeline_entries
-from orchestra.tuner.evidence.record_facts import RecordShapeError
+from orchestra.tuner.evidence.record_facts import RecordShapeError as FindingShapeError
 from orchestra.views.read.suite_label import suite_labels, suite_status_label
 
 REQUIRED = ("criterion_id", "revision", "result", "method", "signed_by")
@@ -43,7 +44,13 @@ def _check(subject: str, drop: str | None = None, **override: str | int) -> Reco
 
 
 def _phase_inputs() -> tuple[list[Record], list[Record]]:
-    task = _record("score:work-item", "t", {"phase": "p", "effort": "e"}, "<wi:t>", "planned")
+    task = _record(
+        "score:work-item",
+        "t",
+        {"title": "t", "assignee": "", "phase": "p", "effort": "e"},
+        "<wi:t>",
+        "planned",
+    )
     return [task], [task]
 
 
@@ -60,7 +67,13 @@ def test_signoff_does_not_read_a_missing_signed_by_as_unsigned() -> None:
     acceptance = _record(
         "score:acceptance",
         "t-acc",
-        {"phase": "p", "effort": "e", "method": "manual", "criterion": "c"},
+        {
+            "phase": "p",
+            "effort": "e",
+            "method": "manual",
+            "criterion": "c",
+            "verify_command": "true",
+        },
         "<acc:1>",
         "active",
     )
@@ -73,7 +86,13 @@ def test_signoff_still_reads_an_empty_signed_by_as_unsigned() -> None:
     acceptance = _record(
         "score:acceptance",
         "t-acc",
-        {"phase": "p", "effort": "e", "method": "manual", "criterion": "c"},
+        {
+            "phase": "p",
+            "effort": "e",
+            "method": "manual",
+            "criterion": "c",
+            "verify_command": "true",
+        },
         "<acc:1>",
         "active",
     )
@@ -116,6 +135,6 @@ def test_timeline_unchanged_for_a_valid_check_run() -> None:
 
 def test_related_text_reports_a_finding_missing_a_required_field() -> None:
     finding = _record("tuner:finding", "t", {"claim": "c", "basis": "b"}, "<f:bad>", "active")
-    with pytest.raises(RecordShapeError) as caught:
+    with pytest.raises(FindingShapeError) as caught:
         related_text(finding)
     assert (caught.value.record_id, caught.value.field) == ("<f:bad>", "needs")

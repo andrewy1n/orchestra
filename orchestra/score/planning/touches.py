@@ -7,6 +7,7 @@ from functools import lru_cache
 from itertools import product
 
 from orchestra.canon.types import Record
+from orchestra.score.planning.work_item import read_work_item
 
 
 @dataclass(frozen=True)
@@ -39,29 +40,11 @@ _ANY_SEGMENT = PatternSegment("*", ("*",), False)
 
 
 def validate_touches(item: Record) -> TouchValidation:
-    subject = item["subject"]
-    payload = item["payload"]
-    if "touches" not in payload:
-        return TouchValidation((), ())
-
-    value = payload["touches"]
-    if not isinstance(value, list):
-        return TouchValidation(
-            (), (TouchIssue(subject, repr(value), "touches must be a list of strings"),)
-        )
-
+    task = read_work_item(item)
+    subject = task.subject
     patterns: list[TouchPattern] = []
     issues: list[TouchIssue] = []
-    for declaration in value:
-        if not isinstance(declaration, str):
-            issues.append(
-                TouchIssue(
-                    subject,
-                    repr(declaration),
-                    "touches entries must be strings",
-                )
-            )
-            continue
+    for declaration in task.touches:
         message = _invalid_declaration(declaration)
         if message is not None:
             issues.append(TouchIssue(subject, declaration, message))

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from orchestra.canon import record_payload
+from orchestra.canon.check_run import read_check_run
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
@@ -14,13 +14,14 @@ from orchestra.conductor.verification.review.repair_brief import (
     ArchitectureContext,
     read_pinned_constraints,
 )
-from orchestra.score.lookups import current_phase
+from orchestra.score.lookups import current_phase, readable_acceptances
 from orchestra.score.planning.artifacts import (
     load_verified_blueprint_artifacts,
     render_pinned_artifacts,
 )
 from orchestra.score.planning.blueprint import Blueprint, current_blueprint
 from orchestra.score.planning.standing_constraint import render_standing_constraint
+from orchestra.score.planning.work_item import readable_work_items
 from orchestra.score.workflow.workflow_reviews import protected_paths_approval
 from orchestra.tools import Git
 
@@ -44,7 +45,7 @@ def load_review_records(project: Project) -> list[Record]:
         records.extend(row for row in rows if isinstance(row, dict))  # pyright: ignore[reportUnnecessaryIsInstance]
     if failures:
         raise RuntimeError("; ".join(failures))
-    return records
+    return readable_acceptances(readable_work_items(records))
 
 
 def build_review_brief(
@@ -176,7 +177,7 @@ def _phase_body(project: Project, phase: str | None) -> str:
 
 
 def _repeat_sections(work: Path, prior: Record, *, phase_head: str) -> str:
-    reviewed = str(record_payload(prior).get("revision") or "")
+    reviewed = read_check_run(prior).revision
     git = Git(work)
     repair = git.run("diff", f"{reviewed}..{phase_head}")
     names = git.run("diff", "--name-only", "--no-renames", f"{reviewed}..{phase_head}")

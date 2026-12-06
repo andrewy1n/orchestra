@@ -43,7 +43,13 @@ def _phase(age_days: float, state: str, slug: str = "p1", effort: str = "e") -> 
 
 
 def _item(age_days: float, state: str, phase: str = "p1", subject: str = "w1") -> Record:
-    return _record("score:work-item", subject, {"title": "w", "phase": phase}, age_days, state)
+    return _record(
+        "score:work-item",
+        subject,
+        {"title": "w", "assignee": "", "effort": "e", "phase": phase},
+        age_days,
+        state,
+    )
 
 
 def _blocking_question(age_days: float) -> Record:
@@ -112,7 +118,13 @@ def test_first_matching_status_wins() -> None:
 
 
 def _phaseless_item(age_days: float, state: str, subject: str = "w2", effort: str = "e") -> Record:
-    return _record("score:work-item", subject, {"title": "w", "effort": effort}, age_days, state)
+    return _record(
+        "score:work-item",
+        subject,
+        {"title": "w", "assignee": "", "effort": effort},
+        age_days,
+        state,
+    )
 
 
 def test_phaseless_open_item_keeps_done_phase_effort_live() -> None:

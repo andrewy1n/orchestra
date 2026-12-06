@@ -94,14 +94,20 @@ def test_review_brief_smoke(tmp_path, monkeypatch, capsys):
     head = _repo_with_phase_commit(tmp_path)
     records = [
         {
+            "id": "rec-tabs",
             "record_type": "score:work-item",
             "subject": "tabs",
+            "lifecycle_state": "planned",
+            "payload": {"title": "Implement tabs", "assignee": "", "effort": "e"},
             "title": "Implement tabs",
             "body": "Implement the status tabs.",
         },
         {
+            "id": "rec-tabs-acceptance",
             "record_type": "score:acceptance",
             "subject": "tabs",
+            "lifecycle_state": "active",
+            "payload": {"method": "check", "effort": "e", "verify_command": "true"},
             "criterion": "Tabs render both filters.",
         },
         {

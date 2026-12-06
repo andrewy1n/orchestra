@@ -5,14 +5,15 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import TypeAlias
 
+from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.index import RecordIndex
-from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project_config import DEFAULT_EXECUTOR_SETTINGS, ExecutorSettings
 from orchestra.canon.types import JsonValue, Record
+from orchestra.score.facts.work_item_facts import written_executor_task
 from orchestra.score.lookups import (
-    LIVE_WORK_ITEM_STATES,
     current_phase,
     dependencies,
+    live_acceptances,
     live_work_items,
     records_of_type,
 )
@@ -24,13 +25,13 @@ from orchestra.score.planning.executor import (
 from orchestra.score.planning.oracle_policy import resolve_oracle_policy
 from orchestra.score.planning.plan_shape import plan_shape_warnings
 from orchestra.score.planning.requirements import (
-    acceptance_requirement_ids,
     phase_requirements,
     phase_weight,
     requirement_body_problems,
     requirements_in_body,
 )
 from orchestra.score.planning.touches import TouchPattern, overlap, validate_touches
+from orchestra.score.planning.work_item import WORK_ITEM_TYPE, read_work_item
 from orchestra.score.workflow.workflow_reviews import has_blocking_behavior_question
 
 MARKER = "[NEEDS CLARIFICATION"
@@ -55,6 +56,10 @@ def _requirements(record: RecordData) -> list[str]:
     return result
 
 
+def _carried(item: RecordData) -> tuple[str, ...]:
+    return read_work_item(item).requirements
+
+
 def _recorded_at(record: RecordData) -> str:
     return record["recorded_at"]
 
@@ -65,25 +70,6 @@ def _body(record: RecordData) -> str:
 
 def _subject(record: RecordData) -> str:
     return record["subject"]
-
-
-def _executor_task(record: RecordData) -> ExecutorTask:
-    payload = _payload(record)
-    return ExecutorTask(
-        subject=_subject(record),
-        size=_string(payload.get("size")),
-        estimate_minutes=_integer(payload.get("estimate_minutes")),
-        executor=_string(payload.get("executor")),
-        assignee=_string(payload.get("assignee")),
-    )
-
-
-def _string(value: object) -> str | None:
-    return value if isinstance(value, str) else None
-
-
-def _integer(value: object) -> int | None:
-    return value if type(value) is int else None
 
 
 @dataclass(frozen=True)
@@ -113,16 +99,11 @@ def task_plan_error(records: Sequence[Record], phase: str) -> str | None:
     errors = [finding.message for finding in report.findings if finding.severity == "error"]
     if errors:
         return "; ".join(errors)
-    has_items = bool(live_work_items(phase, records))
-    has_acceptances = any(
-        record["lifecycle_state"] == "active" and payload_field_equals(record, "phase", phase)
-        for record in records_of_type(records, "score:acceptance")
-    )
     if phase_weight(list(records), phase) == "light":
-        if not has_items:
+        if not live_work_items(phase, records):
             return "analyzed task plan requires work-items and active acceptances"
         return None
-    if not has_items or not has_acceptances:
+    if not live_work_items(phase, records) or not live_acceptances(phase, records):
         return "analyzed task plan requires work-items and active acceptances"
     return None
 
@@ -161,8 +142,8 @@ def analyze_phase(
         )
         return report
     designs = of_type("score:design", "active")
-    items = of_type("score:work-item", *LIVE_WORK_ITEM_STATES)
-    acceptances = of_type("score:acceptance", "active")
+    items = live_work_items(phase, records)
+    acceptances = live_acceptances(phase, records)
 
     def add(severity: str, code: str, subject: str, message: str) -> None:
         report.findings.append(Finding(severity, code, subject, message))
@@ -216,10 +197,8 @@ def analyze_phase(
         )
 
     if stage in ("plan", "close"):
-        carried = {rid for item in items for rid in _requirements(item)}
-        named = {
-            rid for acceptance in acceptances for rid in acceptance_requirement_ids(acceptance)
-        }
+        carried = {rid for item in items for rid in _carried(item)}
+        named = {rid for acceptance in acceptances for rid in acceptance.requirements}
         for rid in listed:
             if rid not in carried:
                 add(
@@ -245,7 +224,7 @@ def analyze_phase(
             if type(wave) is int:
                 items_by_wave.setdefault(wave, []).append(item)
         for wave_items in items_by_wave.values():
-            tasks = [_executor_task(item) for item in wave_items]
+            tasks = [written_executor_task(item) for item in wave_items]
             try:
                 wave_executor(
                     tasks,
@@ -283,7 +262,7 @@ def analyze_phase(
                     )
     source = "the phase body" if light else "the specification"
     for item in items:
-        for rid in _requirements(item):
+        for rid in _carried(item):
             if rid not in listed:
                 add(
                     "error",
@@ -295,23 +274,23 @@ def analyze_phase(
     phase_payload = _payload(phase_record) if phase_record is not None else None
     for acceptance in acceptances:
         try:
-            resolve_oracle_policy(_payload(acceptance), phase_payload)
+            resolve_oracle_policy(acceptance.oracle_fields(), phase_payload)
         except ValueError as exc:
-            add("error", "oracle-policy-invalid", _subject(acceptance), str(exc))
-        ids = acceptance_requirement_ids(acceptance)
+            add("error", "oracle-policy-invalid", acceptance.subject, str(exc))
+        ids = acceptance.requirements
         for rid in ids:
             if rid not in listed:
                 add(
                     "error",
                     "acceptance-unknown-requirement",
-                    _subject(acceptance),
+                    acceptance.subject,
                     f"acceptance names {rid}, which {source} does not list",
                 )
-        if not light and (len(ids) > 1 or _payload(acceptance).get("requirements")):
+        if not light and (len(ids) > 1 or acceptance.uses_requirement_list):
             add(
                 "error",
                 "full-phase-multi-requirement",
-                _subject(acceptance),
+                acceptance.subject,
                 "a full-phase acceptance names exactly one requirement",
             )
 
@@ -338,29 +317,25 @@ def analyze_phase(
             add("warning", warning.code, warning.subject, warning.message)
 
     if stage == "close":
+        check_runs = read_check_runs(records)
         for acceptance in acceptances:
-            runs = [
-                r
-                for r in records
-                if r.get("record_type") == "tuner:check-run"
-                and _payload(r).get("criterion_id") == acceptance.get("id")
-            ]
+            runs = [run for run in check_runs if run.criterion_id == acceptance.id]
             if not runs:
                 add(
                     "error",
                     "acceptance-no-check-run",
-                    _subject(acceptance),
-                    f"acceptance {acceptance.get('id')} has no check-run",
+                    acceptance.subject,
+                    f"acceptance {acceptance.id} has no check-run",
                 )
                 continue
-            latest = max(runs, key=_recorded_at)
-            result = _payload(latest).get("result")
+            latest = max(runs, key=lambda run: _recorded_at(run.record))
+            result = latest.result
             if result != "pass":
                 add(
                     "error",
                     "acceptance-not-passing",
-                    _subject(acceptance),
-                    f"acceptance {acceptance.get('id')} latest check-run result is {result!r}, not 'pass'",
+                    acceptance.subject,
+                    f"acceptance {acceptance.id} latest check-run result is {result!r}, not 'pass'",
                 )
 
     touch_findings = _touch_findings(records, phase)
@@ -374,9 +349,9 @@ def _touch_findings(records: Sequence[RecordData], phase: str) -> list[Finding]:
         (
             record
             for record in records
-            if record.get("record_type") == "score:work-item"
+            if record.get("record_type") == WORK_ITEM_TYPE
             and record.get("lifecycle_state") in ("planned", "in_progress")
-            and _payload(record).get("phase") == phase
+            and read_work_item(record).phase == phase
         ),
         key=lambda record: (record["subject"], record["id"]),
     )
@@ -471,7 +446,7 @@ def _overlap_message(
 
 
 def _merge_size(record: RecordData) -> bool:
-    return _payload(record).get("size") in ("XS", "S")
+    return read_work_item(record).size in ("XS", "S")
 
 
 def _direct_dependency(index: RecordIndex, left: RecordData, right: RecordData) -> bool:

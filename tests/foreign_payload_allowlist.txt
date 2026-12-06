@@ -1,15 +1,3 @@
-orchestra.conductor.phases.progress.attention criterion_id
 orchestra.conductor.phases.progress.attention scope
 orchestra.conductor.phases.workflow.workflow requested_steps
-orchestra.conductor.tasks.close.task_close criterion_id
-orchestra.conductor.tasks.close.task_close diff_sha256
 orchestra.conductor.tasks.close.task_close new_hashes
-orchestra.conductor.tasks.close.task_close runner
-orchestra.conductor.tasks.execution_cost dispatch_started_at
-orchestra.conductor.tasks.redispatch.redispatch_facts assignee
-orchestra.conductor.tasks.redispatch.redispatch_facts attempts
-orchestra.conductor.tasks.redispatch.redispatch_facts dispatch_started_at
-orchestra.conductor.tasks.redispatch.redispatch_facts write_root
-orchestra.conductor.tasks.redispatch.task_redispatch attempts
-orchestra.conductor.verification.check evidence_kind
-orchestra.conductor.verification.check verify_command

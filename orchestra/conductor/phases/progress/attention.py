@@ -4,12 +4,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
+from orchestra.canon.check_run import read_check_run
 from orchestra.canon.types import Record
 from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.verification.requirements import is_verified, requirement_status
-from orchestra.score.facts.detail_facts import acceptance_facts
 from orchestra.score.facts.work_item_facts import record_scope
 from orchestra.score.lookups import current_phases, latest_record, record_order
+from orchestra.score.planning.acceptance import read_acceptance
+from orchestra.score.planning.effort import record_effort
 from orchestra.score.planning.phase import read_phase
 from orchestra.score.workflow.workflow_blockers import human_gates
 
@@ -61,7 +63,7 @@ def _live(records: list[Record]) -> list[Record]:
 
 
 def _effort_of(record: Record) -> str:
-    return record_payload(record).get("effort") or ""
+    return record_effort(record) or ""
 
 
 def _needs_route(record: Record) -> bool:
@@ -111,10 +113,11 @@ def _gate_items(records: list[Record], effort: str) -> list[AttentionItem]:
             continue
         scoped_record = record
         if gate.kind == "unsigned-check":
-            acceptance = acceptances.get(payload.get("criterion_id", ""))
+            run = read_check_run(record)
+            acceptance = acceptances.get(run.criterion_id)
             subject = acceptance["subject"] if acceptance else record["subject"]
-            criterion = acceptance_facts(acceptance).criterion if acceptance else ""
-            text = f"{criterion} {payload.get('result', '')}".strip()
+            criterion = (read_acceptance(acceptance).criteria or "") if acceptance else ""
+            text = f"{criterion} {run.result}".strip()
             if acceptance is not None:
                 scoped_record = acceptance
         elif gate.kind == "needs-human":

@@ -7,6 +7,8 @@ from orchestra.score.planning.analyze import analyze_phase
 
 _CLOCK = itertools.count()
 
+_ACCEPTANCE: JsonObject = {"effort": "e", "method": "check", "verify_command": "true"}
+
 
 def _record(
     record_type: str, subject: str, payload: JsonObject, body: str = "", state: str = "active"
@@ -36,13 +38,19 @@ def _item(*requirements: str) -> Record:
     return _record(
         "score:work-item",
         "t",
-        {"phase": "p", "requirements": list(requirements)},
+        {
+            "title": "t",
+            "assignee": "",
+            "effort": "e",
+            "phase": "p",
+            "requirements": list(requirements),
+        },
         state="planned",
     )
 
 
 def _acceptance(**requirement: JsonValue) -> Record:
-    return _record("score:acceptance", "t", {"phase": "p", **requirement})
+    return _record("score:acceptance", "t", {**_ACCEPTANCE, "phase": "p", **requirement})
 
 
 def _codes(records: list[Record], severity: str = "error") -> set[str]:

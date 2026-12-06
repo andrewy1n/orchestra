@@ -49,10 +49,14 @@ def test_effort_summary_reads_goal_and_kind() -> None:
 
 
 def test_work_item_efforts_map_id_and_first_subject() -> None:
-    first = _record("score:work-item", "t", {"effort": "e1"}, "planned")
-    second = _record("score:work-item", "t", {"effort": "e2"}, "planned")
+    first = _record(
+        "score:work-item", "t", {"title": "t", "assignee": "", "effort": "e1"}, "planned"
+    )
+    second = _record(
+        "score:work-item", "t", {"title": "t", "assignee": "", "effort": "e2"}, "planned"
+    )
     second["id"] = "<score:work-item:t-2>"
-    bare = _record("score:work-item", "u", {}, "planned")
+    bare = _record("score:work-item", "u", {"title": "u", "assignee": "", "effort": ""}, "planned")
     assert work_item_efforts([first, second, bare]) == {
         first["id"]: ("e1", "t"),
         second["id"]: ("e2", "t"),

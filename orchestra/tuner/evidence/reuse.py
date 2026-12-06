@@ -1,13 +1,14 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 
+from orchestra.canon.check_run import CheckRun
 from orchestra.canon.project_config import CheckSpec
 from orchestra.tuner.evidence.check_signing import verify_result
 
 
 def is_reusable(
-    candidate: Mapping[str, object],
+    candidate: CheckRun,
     check: CheckSpec,
     execution_digest: str,
     scope_digest: str,
@@ -15,24 +16,20 @@ def is_reusable(
 ) -> bool:
     if not check.deterministic or check.sarif:
         return False
-    if candidate.get("result") != "pass" or candidate.get("flaky") is True:
+    if candidate.result != "pass" or candidate.flaky is True:
         return False
-    candidate_execution = candidate.get("execution_digest")
-    if not isinstance(candidate_execution, str) or candidate_execution != execution_digest:
+    if candidate.execution_digest != execution_digest or candidate.scope_digest != scope_digest:
         return False
-    candidate_scope = candidate.get("scope_digest")
-    if not isinstance(candidate_scope, str) or candidate_scope != scope_digest:
-        return False
-    return verify_result(candidate, allowed_signers)
+    return verify_result(candidate.signed_payload(), allowed_signers)
 
 
 def find_reusable(
-    candidates: Sequence[Mapping[str, object]],
+    candidates: Sequence[CheckRun],
     check: CheckSpec,
     execution_digest: str,
     scope_digest: str,
     allowed_signers: bytes,
-) -> Mapping[str, object] | None:
+) -> CheckRun | None:
     for candidate in reversed(candidates):
         if is_reusable(candidate, check, execution_digest, scope_digest, allowed_signers):
             return candidate

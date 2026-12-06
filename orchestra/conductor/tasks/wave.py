@@ -30,6 +30,7 @@ from orchestra.conductor.tasks.plan_review import gated_task_plan_review
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, acceptance_latest
 from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
+from orchestra.score.facts.work_item_facts import written_executor_task
 from orchestra.score.lookups import (
     acceptances_of,
     closing_work_item,
@@ -38,9 +39,9 @@ from orchestra.score.lookups import (
     live_work_items,
     record_order,
 )
-from orchestra.score.planning.executor import ExecutorTask, ExecutorWaveError, wave_executor
+from orchestra.score.planning.executor import ExecutorWaveError, wave_executor
 from orchestra.score.planning.phase import Phase, read_phase
-from orchestra.score.planning.work_item import WorkItemShapeError, read_work_item
+from orchestra.score.planning.work_item import read_work_item
 from orchestra.score.workflow.workflow_blockers import (
     WorkflowBlockerError,
     blocked_tasks,
@@ -163,7 +164,7 @@ def closing_task(records: list[Record], phase: str) -> Record | None:
     if closing is not None:
         return closing
     items = phase_items(records, phase)
-    if len(items) == 1 and record_payload(items[0]).get("assignee") == "runner":
+    if len(items) == 1 and read_work_item(items[0]).assignee == "runner":
         return items[0]
     return None
 
@@ -213,10 +214,6 @@ def _runner_start(
     from orchestra.conductor.tasks import land_task, verification_run
     from orchestra.conductor.tasks.close import task_close
 
-    try:
-        read_work_item(item)
-    except WorkItemShapeError as exc:
-        raise WaveError(str(exc)) from exc
     others = [other for other in items if other["id"] != item["id"]]
     incomplete = [other["subject"] for other in others if other["lifecycle_state"] != "done"]
     if incomplete:
@@ -316,16 +313,7 @@ def select_wave(
 def check_executors(
     items: list[Record], settings: ExecutorSettings = DEFAULT_EXECUTOR_SETTINGS
 ) -> str:
-    tasks = [
-        ExecutorTask(
-            subject=item["subject"],
-            size=_optional_string(record_payload(item).get("size")),
-            estimate_minutes=_optional_integer(record_payload(item).get("estimate_minutes")),
-            executor=_optional_string(record_payload(item).get("executor")),
-            assignee=_optional_string(record_payload(item).get("assignee")),
-        )
-        for item in items
-    ]
+    tasks = [written_executor_task(item) for item in items]
     try:
         return wave_executor(
             tasks,
@@ -334,14 +322,6 @@ def check_executors(
         )
     except ExecutorWaveError as exc:
         raise WaveError(str(exc)) from exc
-
-
-def _optional_string(value: object) -> str | None:
-    return value if isinstance(value, str) else None
-
-
-def _optional_integer(value: object) -> int | None:
-    return value if type(value) is int else None
 
 
 def _executor_settings(project: Project) -> ExecutorSettings:

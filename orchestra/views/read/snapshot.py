@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import orchestra.views.read.store as store
+from orchestra.canon.check_run import read_check_run
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.composer.records import (
@@ -58,6 +59,7 @@ from orchestra.score.lookups import LIVE_WORK_ITEM_STATES
 from orchestra.score.planning.effort import EFFORT, current_efforts
 from orchestra.score.planning.phase import structured_phases
 from orchestra.score.planning.requirements import SPECIFICATION
+from orchestra.score.planning.work_item import read_work_item
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE
 from orchestra.views.read.journal import JournalItem, load_journal
 from orchestra.views.read.journal import ordered as journal_ordered
@@ -291,8 +293,7 @@ def _prefixed_owner(
 
 
 def _effort_matches(check: Record, task: Record) -> bool:
-    effort = record_payload(task).get("effort", "")
-    return record_payload(check).get("effort", effort) == effort
+    return read_check_run(check).effort == read_work_item(task).effort
 
 
 def _owns_against_live(
@@ -316,10 +317,7 @@ def _check_stamps(
     live: list[tuple[int, Record]] = []
     other: list[tuple[int, Record]] = []
     for index, task in enumerate(tasks):
-        if (
-            task["lifecycle_state"] in LIVE_WORK_ITEM_STATES
-            and record_payload(task).get("phase") == phase
-        ):
+        if task["lifecycle_state"] in LIVE_WORK_ITEM_STATES and read_work_item(task).phase == phase:
             live.append((index, task))
         elif task["id"] in member_ids:
             other.append((index, task))
@@ -342,8 +340,8 @@ def _max_check_stamp_by_phase(tasks: list[Record], checks: list[Record]) -> dict
     live_by_phase: dict[str, list[tuple[int, Record]]] = {}
     other_by_subject: dict[str, list[tuple[str, int, Record]]] = {}
     for index, task in enumerate(tasks):
-        phase_name = record_payload(task).get("phase")
-        if not isinstance(phase_name, str):
+        phase_name = read_work_item(task).phase
+        if phase_name is None:
             continue
         if task["lifecycle_state"] in LIVE_WORK_ITEM_STATES:
             live_by_phase.setdefault(phase_name, []).append((index, task))
@@ -425,7 +423,7 @@ def _phase_updated_at(
     check_stamps: dict[str, datetime] | None = None,
     work_stamps: dict[str, datetime] | None = None,
 ) -> datetime | None:
-    members = [task for task in tasks if record_payload(task).get("phase") == row.subject]
+    members = [task for task in tasks if read_work_item(task).phase == row.subject]
     names = {task["id"] for task in members} | {task["subject"] for task in members}
     stamps = [recorded_at(record) for record in phase_records if record["id"] == row.id]
     stamps.extend(recorded_at(task) for task in members)

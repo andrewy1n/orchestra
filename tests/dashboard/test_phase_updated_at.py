@@ -54,15 +54,20 @@ def _task(
         "score:work-item",
         subject,
         minute,
-        {"phase": phase, "effort": effort},
+        {"title": subject, "assignee": "", "phase": phase, "effort": effort},
         state=state,
     )
 
 
-def _check(check_id: str, subject: str, minute: int, *, effort: str | None = "alpha") -> Record:
-    payload: JsonObject = {}
-    if effort is not None:
-        payload["effort"] = effort
+def _check(check_id: str, subject: str, minute: int, *, effort: str = "alpha") -> Record:
+    payload: JsonObject = {
+        "criterion_id": "<acc>",
+        "revision": "abc",
+        "result": "pass",
+        "method": "check",
+        "signed_by": "",
+        "effort": effort,
+    }
     return _record(check_id, "tuner:check-run", subject, minute, payload, state="recorded")
 
 
@@ -139,7 +144,7 @@ def test_phase_updated_at_matches_check_ownership() -> None:
         _check("c-theme", "ship-ui-theme-check", 40),
         _check("c-effort", "notes-body", 50, effort="beta"),
         _check("c-wrong-effort", "notes-body", 60, effort="alpha"),
-        _check("c-missing-effort", "ship-extra", 70, effort=None),
+        _check("c-extra", "ship-extra", 70),
         _check("c-foreign", "foreign", 80),
     ]
     reports = [

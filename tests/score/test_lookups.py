@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.score.lookups import (
@@ -220,18 +221,15 @@ def test_r7_absent_depends_on_is_empty(project: Project) -> None:
     assert dependencies(_without_payload(item, "depends_on")) == []
 
 
-def test_r7_non_list_depends_on_is_empty(project: Project) -> None:
+@pytest.mark.parametrize("value", ["a", ["a", 1, None, "b"]])
+def test_r7_wrong_type_depends_on_names_the_field(project: Project, value: JsonValue) -> None:
     _phase(project, "feature")
     item = _item(project, "item")
 
-    assert dependencies(_with_payload(item, "depends_on", "a")) == []
+    with pytest.raises(RecordShapeError) as raised:
+        dependencies(_with_payload(item, "depends_on", value))
 
-
-def test_r7_non_string_entries_are_dropped(project: Project) -> None:
-    _phase(project, "feature")
-    item = _item(project, "item")
-
-    assert dependencies(_with_payload(item, "depends_on", ["a", 1, None, "b"])) == ["a", "b"]
+    assert raised.value.field == "depends_on"
 
 
 def test_r8_closing_item_names_others_by_subject(project: Project) -> None:

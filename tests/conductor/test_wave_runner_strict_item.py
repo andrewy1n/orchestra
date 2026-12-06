@@ -120,7 +120,7 @@ def test_r20_malformed_closing_item_fails_naming_id_and_field_and_writes_nothing
 
     assert result.returncode == 2, result.stderr
     assert closer["id"] in result.stderr
-    assert f"'{field}'" in result.stderr
+    assert f"field {field}:" in result.stderr
     assert "Traceback" not in result.stderr
     after = project.get(closer["id"])
     assert after["lifecycle_state"] == "planned"
