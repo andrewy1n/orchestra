@@ -149,12 +149,16 @@ describe("breadcrumb and rail", () => {
 		expect(nav.querySelectorAll("a, [aria-current='page']")).toHaveLength(3);
 	});
 
-	it("R24 the area explorer lists areas in its own navigation", async () => {
+	it("R24 the area screen lists areas in the left rail", async () => {
 		await mountApp("#/area/billing");
-		expect(document.querySelector("[data-rail-level]")).toBeNull();
 		expect(
 			document
-				.querySelector('[data-area-choice="billing"]')
+				.querySelector("[data-rail-level]")
+				?.getAttribute("data-rail-level"),
+		).toBe("area");
+		expect(
+			document
+				.querySelector('[data-rail-item="billing"]')
 				?.getAttribute("aria-current"),
 		).toBe("page");
 	});

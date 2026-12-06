@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import AreasExplorer from "$lib/screens/AreasExplorer.svelte";
-  import Breadcrumb from "$lib/screens/Breadcrumb.svelte";
+  import CommandPalette from "$lib/screens/CommandPalette.svelte";
   import ConfirmModal from "$lib/screens/ConfirmModal.svelte";
   import Home from "$lib/screens/Home.svelte";
   import Hub from "$lib/screens/Hub.svelte";
@@ -10,9 +10,8 @@
   import Overlay from "$lib/screens/Overlay.svelte";
   import PhasePage from "$lib/screens/PhasePage.svelte";
   import Rail from "$lib/screens/Rail.svelte";
-  import SideRail from "$lib/screens/SideRail.svelte";
   import StatusBar from "$lib/screens/StatusBar.svelte";
-  import TopTabs from "$lib/screens/TopTabs.svelte";
+  import TopBar from "$lib/screens/TopBar.svelte";
   import { railItems, routePhase } from "$lib/state/areas";
   import { areas, bindAreas } from "$lib/state/areas.svelte";
   import { bindHub } from "$lib/state/hub.svelte";
@@ -28,6 +27,7 @@
   import { applyTheme, loadTheme, saveTheme, type Theme, toggle } from "./theme";
 
   let theme: Theme = $state(loadTheme());
+  let paletteOpen = $state(false);
 
   bindPolling();
   bindJournal();
@@ -46,7 +46,7 @@
   );
   const onAreas = $derived(navigation.route.name === "areas" || navigation.route.name === "area");
   const railLevel = $derived(
-    onAreas ? "product" : railItems(navigation.route, polling.snapshot, areas.items, polling.selectedEffort).level,
+    railItems(navigation.route, polling.snapshot, areas.items, areas.loaded, polling.selectedEffort).level,
   );
 
   $effect(() => {
@@ -63,39 +63,14 @@
   onMount(() => navigation.listen());
 </script>
 
-<svelte:window onkeydowncapture={(event) => handleKey(event, onToggleTheme)} />
+<svelte:window onkeydowncapture={(event) => handleKey(event, onToggleTheme, () => (paletteOpen = true))} />
 
-<div class="app" inert={target || overlay.pendingWrite ? true : undefined}>
-  <header class="topbar">
-    <div class="brand">
-      <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none">
-        <path d="M2 6.5h20M2 12h20M2 17.5h20" stroke="currentColor" stroke-linecap="round" />
-        <path d="m13 7.5 4.5 4.5-4.5 4.5L8.5 12z" fill="currentColor" />
-      </svg>
-      <span>Orchestra</span>
-    </div>
-    <TopTabs />
-    <div class="crumbs" aria-live="polite"><Breadcrumb /></div>
-    <div class="top-actions">
-      <button
-        type="button"
-        class="theme-switch"
-        data-act="theme"
-        role="switch"
-        aria-checked={theme === "dark"}
-        title="Theme (t)"
-        onclick={onToggleTheme}
-      >
-        <span class="theme-track" aria-hidden="true"><span class="theme-thumb"></span></span>
-        Dark
-      </button>
-    </div>
-  </header>
+<div class="app" inert={target || overlay.pendingWrite || paletteOpen ? true : undefined}>
+  <TopBar {theme} {onToggleTheme} onOpenSearch={() => (paletteOpen = true)} />
 
   <div
     class="layout"
     class:no-rail={railLevel === "product"}
-    class:no-side={railLevel !== "effort"}
   >
     {#if railLevel !== "product"}
       <input class="rail-toggle" id="rail-toggle" type="checkbox" />
@@ -124,9 +99,6 @@
       {/if}
     </main>
 
-    {#if railLevel === "effort"}
-      <SideRail />
-    {/if}
     {#if railLevel !== "product"}
       <label class="rail-toggle-label" for="rail-toggle"
         >{railLevel === "area"
@@ -143,3 +115,4 @@
 
 <Overlay />
 <ConfirmModal />
+<CommandPalette bind:open={paletteOpen} />
