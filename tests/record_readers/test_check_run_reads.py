@@ -298,6 +298,18 @@ def test_absent_optional_field_has_one_typed_result(store: Store, field: str) ->
         assert result.returncode == 0, _output(result)
 
 
+def test_check_name_is_the_check_or_the_subject_when_check_is_absent(store: Store) -> None:
+    payload = _every_field(store.acceptance["id"])
+    payload["check"] = "lint"
+    named = read_check_run(create(store.project, CHECK_RUN, TASK, payload), 1)
+    del payload["check"]
+    unnamed = read_check_run(create(store.project, CHECK_RUN, TASK, payload), 2)
+
+    assert named.check_name == "lint"
+    assert unnamed.check is None
+    assert unnamed.check_name == TASK
+
+
 def _assert_repair_restores_commands(
     store: Store, field: str, bad_payload: JsonObject, repair: JsonValue
 ) -> None:

@@ -243,7 +243,7 @@ def collect_store_failures(
                 )
             )
         elif run := _failing_phase_check_run(record, phase, head):
-            check_name = run.check or record["subject"]
+            check_name = run.check_name
             collected.append(
                 RepairFailure(
                     fingerprint=f"check:{check_name}",

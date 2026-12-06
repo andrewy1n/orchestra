@@ -55,6 +55,10 @@ class CheckRun:
     write_order: int
     record: Record
 
+    @property
+    def check_name(self) -> str:
+        return self.check or self.record["subject"]
+
     def signed_payload(self) -> JsonObject:
         """The stored payload, byte for byte what a signature covers."""
         return record_payload(self.record)
