@@ -25,11 +25,16 @@
     filters.kind,
   ].filter((kind): kind is string => Boolean(kind) && !standardKinds.some((known) => known.id === kind)))].sort().map((kind) => ({ id: kind, label: kind }))]);
   const selectedArea = $derived(filters.area === null ? allAreas : `area:${filters.area}`);
+  let searchQuery = $state("");
   const results = $derived(
-    ideas.data?.ideas.filter((idea) =>
-      (filters.area === null || idea.area === filters.area) &&
-      (!filters.kind || ideaKind(idea.kind) === filters.kind),
-    ) ?? [],
+    ideas.data?.ideas.filter((idea) => {
+      if (filters.area !== null && idea.area !== filters.area) return false;
+      if (filters.kind && ideaKind(idea.kind) !== filters.kind) return false;
+      const needle = searchQuery.trim().toLowerCase();
+      if (!needle) return true;
+      const hay = `${idea.text || ""} ${idea.subject} ${idea.area || ""} ${idea.labels.join(" ")}`.toLowerCase();
+      return hay.includes(needle);
+    }) ?? [],
   );
   const groups = $derived(kinds.map((kind) => ({
     ...kind,
@@ -75,8 +80,20 @@
         </select>
       </label>
 
-      {#if filters.area !== null || filters.kind}
-        <a class="explorer-link" href="#/ideas">Reset filters</a>
+      <label>
+        Search
+        <input
+          type="search"
+          class="area-filter-input"
+          data-ideas-search
+          aria-label="Search ideas"
+          placeholder="Filter ideas…"
+          bind:value={searchQuery}
+        />
+      </label>
+
+      {#if filters.area !== null || filters.kind || searchQuery.trim()}
+        <a class="explorer-link" href="#/ideas" onclick={() => (searchQuery = "")}>Reset filters</a>
       {/if}
     </div>
 

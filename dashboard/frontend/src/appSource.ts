@@ -7,7 +7,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const FILES = [
 	"App.svelte",
 	"lib/screens/Area.svelte",
+	"lib/screens/AreasExplorer.svelte",
 	"lib/screens/Breadcrumb.svelte",
+	"lib/screens/CommandPalette.svelte",
 	"lib/screens/Rail.svelte",
 	"lib/screens/Home.svelte",
 	"lib/screens/Journal.svelte",
@@ -15,7 +17,6 @@ const FILES = [
 	"lib/screens/Overlay.svelte",
 	"lib/screens/PhasePage.svelte",
 	"lib/screens/ConfirmModal.svelte",
-	"lib/screens/SideRail.svelte",
 	"lib/state/polling.svelte.ts",
 	"lib/state/areas.svelte.ts",
 	"lib/state/journal.svelte.ts",

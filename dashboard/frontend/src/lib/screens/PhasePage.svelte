@@ -72,38 +72,44 @@
       <h1 class="phase-title" data-phase-title>{phase.view.who}</h1>
       <Badge class="h-6 capitalize" variant={chipVariant(lifecycleTone)} data-phase-state>{phase.state}</Badge>
     </header>
-    <PhaseProgress progress={phase.payload.progress} />
-    {#if phase.phaseChrome}
-      <div class="flex flex-col gap-2 rounded-md border bg-muted p-3" data-phase-chrome>
-        {#if phase.phaseChrome.chips.length}
-          <div class="flex flex-wrap gap-x-2 gap-y-1" data-detail-chips data-phase-chips>
-            {#each phase.phaseChrome.chips as chip (chip.label)}
-              <Badge class="h-6" variant={chipVariant(chip.tone)}>{chip.label}</Badge>
-            {/each}
-          </div>
+    {#if phase.phaseChrome || phase.payload.progress?.available}
+      <div class="flex flex-col gap-3 rounded-[10px] border bg-card p-3.5" data-phase-chrome>
+        {#if phase.payload.progress?.available}
+          <PhaseProgress progress={phase.payload.progress} />
         {/if}
-        <p class="text-sm" data-phase-next title={phase.phaseChrome.nextAction}>
-          <span class="mr-1.5 font-semibold">Next</span>
-          {phase.phaseChrome.nextAction}
-        </p>
-        {#if phase.phaseChrome.requirements.length}
-          <div class="flex flex-wrap gap-1.5" data-phase-reqs>
-            {#each phase.phaseChrome.requirements as req (req.id)}
-              <Button
-                variant="outline"
-                size="sm"
-                class={cn("h-6", reqTone(req.status))}
-                data-phase-req={req.id}
-                title={req.text || req.id}
-                onclick={() => openRequirement(req.id)}
-              >
-                <span class="font-semibold">{req.id}</span>
-                <span class={reqStatusClass(req.status)}>{req.status}</span>
-              </Button>
-            {/each}
+        {#if phase.phaseChrome}
+          <div class={cn("flex flex-col gap-2", phase.payload.progress?.available && "border-t border-[var(--line)] pt-2.5")}>
+            {#if phase.phaseChrome.chips.length}
+              <div class="flex flex-wrap gap-x-2 gap-y-1" data-detail-chips data-phase-chips>
+                {#each phase.phaseChrome.chips as chip (chip.label)}
+                  <Badge class="h-6" variant={chipVariant(chip.tone)}>{chip.label}</Badge>
+                {/each}
+              </div>
+            {/if}
+            <p class="text-sm" data-phase-next title={phase.phaseChrome.nextAction}>
+              <span class="mr-1.5 font-semibold">Next</span>
+              {phase.phaseChrome.nextAction}
+            </p>
+            {#if phase.phaseChrome.requirements.length}
+              <div class="flex flex-wrap gap-1.5" data-phase-reqs>
+                {#each phase.phaseChrome.requirements as req (req.id)}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class={cn("h-6", reqTone(req.status))}
+                    data-phase-req={req.id}
+                    title={req.text || req.id}
+                    onclick={() => openRequirement(req.id)}
+                  >
+                    <span class="font-semibold">{req.id}</span>
+                    <span class={reqStatusClass(req.status)}>{req.status}</span>
+                  </Button>
+                {/each}
+              </div>
+            {:else}
+              <p class="text-xs text-muted-foreground" data-phase-reqs-empty>No requirements yet</p>
+            {/if}
           </div>
-        {:else}
-          <p class="text-xs text-muted-foreground" data-phase-reqs-empty>No requirements yet</p>
         {/if}
       </div>
     {/if}

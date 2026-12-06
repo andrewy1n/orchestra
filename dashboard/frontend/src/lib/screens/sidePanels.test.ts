@@ -65,7 +65,9 @@ const snapshot = {
 		effort({
 			effort: "invoices",
 			needs_you: [need("n1", "needs-human on p1: Confirm the tax rate")],
-			backlog: [{ id: "b1", subject: "b1", text: "Backlog item" }],
+			backlog: [
+				{ id: "b1", subject: "b1", text: "Backlog item", status: "open" },
+			],
 		}),
 		effort({ effort: "refunds", kind: "repair" }),
 	],
@@ -142,11 +144,19 @@ describe("side panels by level", () => {
 		expect(document.querySelector("aside.side")).toBeNull();
 	});
 
-	it("R15 the effort page still renders the side panels", async () => {
+	it("R15 the effort page renders Needs you, Backlog, and Journal inline when present and omits empty panels", async () => {
+		await mountAt(effortHref("invoices"));
+		expect(document.querySelector("aside.side")).toBeNull();
+		expect(document.querySelector("[data-side-needs]")).toBeTruthy();
+		expect(document.querySelector("[data-side-backlog]")).toBeTruthy();
+
+		unmount(mounted!);
+		mounted = undefined;
+		document.body.innerHTML = "";
 		await mountAt(effortHref("refunds"));
-		for (const selector of SIDE_PANELS) {
-			expect(document.querySelector(selector)).toBeTruthy();
-		}
+		expect(document.querySelector("[data-side-journal-teaser]")).toBeTruthy();
+		expect(document.querySelector("[data-side-needs]")).toBeNull();
+		expect(document.querySelector("[data-side-backlog]")).toBeNull();
 	});
 });
 

@@ -49,12 +49,6 @@ const withBacklogItem = (effort: SnapshotBody["efforts"][number]) => {
 	];
 };
 
-const fontSize = (page: Page, selector: string) =>
-	page
-		.locator(selector)
-		.first()
-		.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
-
 const tokenColour = (page: Page, token: string) =>
 	page.evaluate((name) => {
 		const probe = document.createElement("span");
@@ -65,21 +59,21 @@ const tokenColour = (page: Page, token: string) =>
 		return colour;
 	}, token);
 
-test("R16 the right panel section titles render at 14px", async ({ page }) => {
+test("R16 inline Backlog section title renders at 14px when backlog items exist", async ({
+	page,
+}) => {
 	await patchSnapshot(page, (effort) => {
 		withEmptyNeeds(effort);
 		withBacklogItem(effort);
 	});
 	await page.goto(EFFORT_URL);
-	const titles = page.locator(".side h2");
-	await expect(titles).toHaveCount(2);
-	await expect(titles.nth(0)).toContainText("Needs you");
-	await expect(titles.nth(1)).toContainText("Backlog");
-	await expect(titles.nth(0)).toHaveCSS("font-size", "14px");
-	await expect(titles.nth(1)).toHaveCSS("font-size", "14px");
+	const title = page.locator("[data-side-backlog] h2");
+	await expect(title).toContainText("Backlog");
+	await expect(title).toHaveCSS("font-size", "14px");
+	await expect(page.locator("[data-side-needs]")).toHaveCount(0);
 });
 
-test("R17 the right panel record ids render at 12px", async ({ page }) => {
+test("R17 inline Backlog record ids render at 12px", async ({ page }) => {
 	await patchSnapshot(page, withBacklogItem);
 	await page.goto(EFFORT_URL);
 	const ids = page.locator("[data-side-backlog] [data-record-id]");
@@ -88,19 +82,15 @@ test("R17 the right panel record ids render at 12px", async ({ page }) => {
 	await expect(ids.first()).toHaveCSS("font-size", "12px");
 });
 
-test("R18 the right panel empty-state text is no larger than the section title", async ({
+test("R18 empty Needs you and Backlog panels are omitted instead of cluttering the page", async ({
 	page,
 }) => {
 	await patchSnapshot(page, withEmptyNeeds);
 	await page.goto(EFFORT_URL);
-	await expect(page.locator(".side")).toContainText("Nothing needs you");
-	await expect(page.locator(".side")).toContainText("No backlog");
-	const title = await fontSize(page, ".side h2");
-	for (const text of ["Nothing needs you", "No backlog"]) {
-		const empty = await fontSize(page, `.side p:text-is("${text}")`);
-		expect(empty).toBeLessThanOrEqual(title);
-		expect(empty).toBe(12);
-	}
+	await expect(page.locator("[data-effort-title]")).toBeVisible();
+	await expect(page.locator("aside.side")).toHaveCount(0);
+	await expect(page.locator("[data-side-needs]")).toHaveCount(0);
+	await expect(page.locator("[data-side-backlog]")).toHaveCount(0);
 });
 
 test("R19 the footer is absent while polling succeeds", async ({ page }) => {

@@ -162,8 +162,7 @@ describe("area page", () => {
 			"#/effort/refunds",
 		]);
 		expect(
-			screen.querySelector('[data-explorer-effort="invoices"] button')
-				?.textContent,
+			screen.querySelector('[data-explorer-effort="invoices"]')?.textContent,
 		).toContain("Send invoices");
 	});
 

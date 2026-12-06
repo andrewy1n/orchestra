@@ -93,12 +93,13 @@ describe("railItems", () => {
 		});
 	});
 
-	it("lists the areas on an area route and marks the current one", () => {
+	it("lists the areas and unassigned on an area route and marks the current one", () => {
 		const rail = railItems(parseRoute(areaHref("growth")), snapshot, areas);
 		expect(rail.level).toBe("area");
 		expect(rail.items.map((i) => [i.key, i.label, i.href, i.current])).toEqual([
 			["billing", "Billing", "#/area/billing", false],
 			["growth", "Growth", "#/area/growth", true],
+			["__unassigned__", "Unassigned", "#/areas/unassigned", false],
 		]);
 	});
 
