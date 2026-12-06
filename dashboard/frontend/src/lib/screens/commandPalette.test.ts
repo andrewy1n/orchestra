@@ -286,4 +286,47 @@ describe("CommandPalette", () => {
 		expect(alert?.textContent).toContain("Couldn't load snapshot:");
 		expect(palette?.textContent).not.toContain("No matching items.");
 	});
+
+	it("clears loading after lazy fetch when no ideas were cached and shows No matching items", async () => {
+		let ideasFetches = 0;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) => {
+				const url = String(input);
+				if (url.includes("/api/token")) return json({ token: "tok-1" });
+				if (url.includes("/api/hub")) return json(hub);
+				if (url.includes("/api/areas")) return json(areas);
+				if (url.includes("/api/ideas")) {
+					ideasFetches += 1;
+					return json(ideas);
+				}
+				return json(snapshot);
+			}),
+		);
+		const module = await import("../../App.svelte");
+		mounted = mount(module.default as Component, { target: document.body });
+		await settle();
+
+		expect(ideasFetches).toBe(0);
+		window.dispatchEvent(
+			new KeyboardEvent("keydown", {
+				key: "/",
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		await settle();
+
+		expect(ideasFetches).toBe(1);
+		const palette = document.querySelector("[data-command-palette]")!;
+		const input = palette.querySelector<HTMLInputElement>(
+			"[data-palette-input]",
+		)!;
+		input.value = "no-such-match-xyz";
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		flushSync();
+
+		expect(palette.textContent).not.toContain("Loading index…");
+		expect(palette.textContent).toContain("No matching items.");
+	});
 });

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Search from "@lucide/svelte/icons/search";
+  import { untrack } from "svelte";
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import { Input } from "$lib/components/ui/input/index.js";
   import { areas } from "$lib/state/areas.svelte";
@@ -42,56 +43,61 @@
     if (!open) {
       query = "";
       activeIndex = 0;
+      loading = false;
       fetchErrors = [];
       return;
     }
-    const needSnap = !polling.snapshot && !extraSnapshot;
-    const needAreas = !areas.loaded && !extraAreas;
-    const needIdeas = !ideas.data && !extraIdeas;
-    if (needSnap || needAreas || needIdeas) {
-      loading = true;
+    const needSnap = untrack(() => !polling.snapshot && !extraSnapshot);
+    const needAreas = untrack(() => !areas.loaded && !extraAreas);
+    const needIdeas = untrack(() => !ideas.data && !extraIdeas);
+    if (!needSnap && !needAreas && !needIdeas) {
+      loading = false;
       fetchErrors = [];
-      let cancelled = false;
-      const errors: string[] = [];
-      void Promise.all([
-        needSnap
-          ? getJson<Snapshot>("snapshot")
-              .then((d) => {
-                if (!cancelled) extraSnapshot = d;
-              })
-              .catch((err: unknown) => {
-                errors.push(`Couldn't load snapshot: ${errorMessage(err)}`);
-              })
-          : Promise.resolve(),
-        needAreas
-          ? getJson<AreasResponse>("areas")
-              .then((d) => {
-                if (!cancelled) extraAreas = d;
-              })
-              .catch((err: unknown) => {
-                errors.push(`Couldn't load areas: ${errorMessage(err)}`);
-              })
-          : Promise.resolve(),
-        needIdeas
-          ? getJson<IdeasResponse>("ideas")
-              .then((d) => {
-                if (!cancelled) extraIdeas = d;
-              })
-              .catch((err: unknown) => {
-                errors.push(`Couldn't load ideas: ${errorMessage(err)}`);
-              })
-          : Promise.resolve(),
-      ]).finally(() => {
-        if (cancelled) return;
-        fetchErrors = errors;
-        loading = false;
-      });
       queueMicrotask(() => inputEl?.focus());
-      return () => {
-        cancelled = true;
-      };
+      return;
     }
+    loading = true;
+    fetchErrors = [];
+    let cancelled = false;
+    const errors: string[] = [];
+    void Promise.all([
+      needSnap
+        ? getJson<Snapshot>("snapshot")
+            .then((d) => {
+              if (!cancelled) extraSnapshot = d;
+            })
+            .catch((err: unknown) => {
+              errors.push(`Couldn't load snapshot: ${errorMessage(err)}`);
+            })
+        : Promise.resolve(),
+      needAreas
+        ? getJson<AreasResponse>("areas")
+            .then((d) => {
+              if (!cancelled) extraAreas = d;
+            })
+            .catch((err: unknown) => {
+              errors.push(`Couldn't load areas: ${errorMessage(err)}`);
+            })
+        : Promise.resolve(),
+      needIdeas
+        ? getJson<IdeasResponse>("ideas")
+            .then((d) => {
+              if (!cancelled) extraIdeas = d;
+            })
+            .catch((err: unknown) => {
+              errors.push(`Couldn't load ideas: ${errorMessage(err)}`);
+            })
+        : Promise.resolve(),
+    ]).finally(() => {
+      if (cancelled) return;
+      fetchErrors = errors;
+      loading = false;
+    });
     queueMicrotask(() => inputEl?.focus());
+    return () => {
+      cancelled = true;
+      loading = false;
+    };
   });
 
   const allEntries = $derived.by((): PaletteEntry[] => {

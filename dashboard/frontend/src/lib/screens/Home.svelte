@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { areas } from "$lib/state/areas.svelte";
   import { journal } from "$lib/state/journal.svelte";
   import { polling } from "$lib/state/polling.svelte";
@@ -9,10 +10,14 @@
 
   let { effort }: { effort: EffortView } = $props();
   let phaseQuery = $state("");
+  let lastEffort = untrack(() => effort.effort);
 
   $effect(() => {
-    effort.effort;
-    phaseQuery = "";
+    const name = effort.effort;
+    if (name !== lastEffort) {
+      lastEffort = name;
+      phaseQuery = "";
+    }
   });
 
   const hasMilestones = $derived(polling.hasMilestones);

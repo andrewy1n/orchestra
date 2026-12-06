@@ -277,4 +277,53 @@ describe("effort page phase rows", () => {
 			"alpha",
 		]);
 	});
+
+	it("preserves the typed phase filter across snapshot token refreshes on the same effort", async () => {
+		let currentToken = "tok-1";
+		let snapshotFetches = 0;
+		const manyPhases = Array.from({ length: 9 }, (_, idx) => ({
+			subject: `p${idx + 1}`,
+			title: `Phase ${idx + 1}`,
+			ordinal: idx + 1,
+			state: "in_progress",
+			done: 0,
+			total: 1,
+		}));
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) => {
+				const url = String(input);
+				if (url.includes("/api/token")) return json({ token: currentToken });
+				if (url.includes("/api/areas")) return json([]);
+				if (url.includes("/api/journal")) return json({ open: [], rest: [] });
+				snapshotFetches += 1;
+				return json({
+					token: currentToken,
+					generated_at: "2026-01-01T00:00:00Z",
+					efforts: [effort({ effort: "first", phases: manyPhases })],
+				} as Snapshot);
+			}),
+		);
+		window.location.hash = "#/effort/first";
+		const module = await import("../../App.svelte");
+		mounted = mount(module.default as Component, { target: document.body });
+		await settle();
+		expect(snapshotFetches).toBe(1);
+
+		const filter = document.querySelector<HTMLInputElement>(
+			'input[aria-label="Filter phases"]',
+		)!;
+		filter.value = "Phase 2";
+		filter.dispatchEvent(new Event("input", { bubbles: true }));
+		flushSync();
+		expect(rows().map((r) => r.getAttribute("data-phase-row"))).toEqual(["p2"]);
+
+		currentToken = "tok-2";
+		await vi.advanceTimersByTimeAsync(2500);
+		await settle();
+
+		expect(snapshotFetches).toBeGreaterThanOrEqual(2);
+		expect(filter.value).toBe("Phase 2");
+		expect(rows().map((r) => r.getAttribute("data-phase-row"))).toEqual(["p2"]);
+	});
 });
