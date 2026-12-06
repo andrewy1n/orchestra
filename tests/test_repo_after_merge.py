@@ -1,0 +1,220 @@
+import os
+import re
+import stat
+import subprocess
+from collections.abc import Mapping
+from pathlib import Path
+from typing import TypeGuard
+
+import pytest
+import yaml
+
+from orchestra.canon.project_config import load_project_config
+from orchestra.conductor.landing import ci_parity
+from orchestra.tuner.evidence.check_signing import sign_result, verify_result
+
+ROOT = Path(__file__).resolve().parents[1]
+SECRET = "TUNER_SIGNING_KEY"
+LEVELS = [
+    ("post-merge", "post-merge", {"test-canon", "test-tuner", "semgrep-scan"}),
+    ("scheduled", "schedule", {"test-orchestra", "semgrep-assertion-baseline"}),
+]
+NAMES = [name for name, _, _ in LEVELS]
+PINNED = re.compile(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}")
+
+
+def _is_mapping(value: object) -> TypeGuard[Mapping[object, object]]:
+    return isinstance(value, Mapping)
+
+
+def _is_list(value: object) -> TypeGuard[list[object]]:
+    return isinstance(value, list)
+
+
+def _mapping(value: object) -> Mapping[object, object]:
+    assert _is_mapping(value), value
+    return value
+
+
+def _path(name: str) -> str:
+    return f".github/workflows/{name}.yml"
+
+
+def _workflow(name: str) -> Mapping[object, object]:
+    path = ROOT / _path(name)
+    assert path.is_file(), f"{_path(name)} does not exist"
+    loaded: object = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return _mapping(loaded)
+
+
+def _triggers(name: str) -> Mapping[object, object]:
+    # YAML 1.1 reads the key `on` as a boolean.
+    return _mapping(_workflow(name).get(True))
+
+
+def _jobs(name: str) -> list[Mapping[object, object]]:
+    return [_mapping(job) for job in _mapping(_workflow(name).get("jobs")).values()]
+
+
+def _steps(name: str) -> list[Mapping[object, object]]:
+    jobs = _jobs(name)
+    assert len(jobs) == 1, jobs
+    steps = jobs[0].get("steps")
+    assert _is_list(steps), steps
+    return [_mapping(step) for step in steps]
+
+
+def _run(step: Mapping[object, object]) -> str:
+    return str(step.get("run", "")).strip()
+
+
+def _level_step(name: str) -> int:
+    prefix = f"uv run orchestra levels run --level {name} "
+    found = [i for i, step in enumerate(_steps(name)) if _run(step).startswith(prefix)]
+    assert len(found) == 1, found
+    return found[0]
+
+
+def _key_step(name: str) -> int:
+    found = [i for i, step in enumerate(_steps(name)) if f"secrets.{SECRET}" in str(step)]
+    assert len(found) == 1, found
+    return found[0]
+
+
+def _flag(name: str, flag: str) -> str:
+    line = _run(_steps(name)[_level_step(name)])
+    found = re.search(rf'{flag} "\$RUNNER_TEMP/([^"/]+)"', line)
+    assert found, f"{flag} is not a quoted path directly under $RUNNER_TEMP: {line}"
+    return found[1]
+
+
+def _write_key(name: str, runner_temp: Path, secret: str) -> subprocess.CompletedProcess[str]:
+    step = _steps(name)[_key_step(name)]
+    assert _mapping(step.get("env")) == {SECRET: f"${{{{ secrets.{SECRET} }}}}"}
+    env = {**os.environ, "RUNNER_TEMP": str(runner_temp), SECRET: secret}
+    return subprocess.run(
+        ["bash", "-e", "-c", _run(step)],
+        cwd=runner_temp,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(("name", "trigger", "checks"), LEVELS)
+def test_repo_binds_the_level_to_its_trigger_in_the_engineering_area(
+    name: str, trigger: str, checks: set[str]
+) -> None:
+    levels = load_project_config(ROOT).levels
+    assert name in levels
+    level = levels[name]
+    assert (level.trigger, level.area) == (trigger, "engineering")
+    assert set(level.checks) == checks
+
+
+def test_ci_parity_covers_both_trigger_workflows() -> None:
+    assert dict(load_project_config(ROOT).ci.workflows) == {
+        trigger: _path(name) for name, trigger, _ in LEVELS
+    }
+    assert ci_parity.problems(ROOT) == []
+
+
+def test_post_merge_runs_only_on_a_push_to_main() -> None:
+    assert _triggers("post-merge") == {"push": {"branches": ["main"]}}
+
+
+def test_scheduled_runs_daily_and_on_request() -> None:
+    triggers = _triggers("scheduled")
+    assert set(triggers) == {"schedule", "workflow_dispatch"}
+    schedule = triggers["schedule"]
+    assert _is_list(schedule) and len(schedule) == 1, schedule
+    cron = str(_mapping(schedule[0])["cron"]).split()
+    assert len(cron) == 5 and cron[0].isdigit() and cron[1].isdigit(), cron
+    assert cron[2:] == ["*", "*", "*"]
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_workflow_grants_read_access_to_contents_only(name: str) -> None:
+    assert _workflow(name).get("permissions") == {}
+    assert [job.get("permissions") for job in _jobs(name)] == [{"contents": "read"}]
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_workflow_pins_actions_and_drops_checkout_credentials(name: str) -> None:
+    used = [step for step in _steps(name) if "uses" in step]
+    assert used
+    for step in used:
+        assert PINNED.fullmatch(str(step["uses"])), step["uses"]
+        if str(step["uses"]).startswith("actions/checkout@"):
+            assert _mapping(step.get("with")).get("persist-credentials") is False
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_level_run_writes_bundle_and_key_outside_the_checkout(name: str) -> None:
+    assert _flag(name, "--bundle").endswith(".json")
+    assert _flag(name, "--bundle") != _flag(name, "--key")
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_bundle_is_uploaded_even_when_a_check_fails(name: str) -> None:
+    after = _steps(name)[_level_step(name) + 1 :]
+    uploads = [s for s in after if str(s.get("uses", "")).startswith("actions/upload-artifact@")]
+    assert len(uploads) == 1, uploads
+    assert uploads[0].get("if") in ("always()", "${{ !cancelled() }}", "${{ always() }}")
+    options = _mapping(uploads[0].get("with"))
+    assert options.get("name") == f"tuner-bundle-{name}"
+    assert options.get("path") == f"${{{{ runner.temp }}}}/{_flag(name, '--bundle')}"
+
+
+def test_scheduled_builds_the_frontend_before_the_level_run() -> None:
+    before = _steps("scheduled")[: _level_step("scheduled")]
+    built = [_run(s) for s in before if s.get("working-directory") == "dashboard/frontend"]
+    assert built == ["npm ci", "npm run build"]
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_signing_key_is_written_privately_before_the_level_run(name: str, tmp_path: Path) -> None:
+    assert _key_step(name) < _level_step(name)
+    source = tmp_path / "source"
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "ci", "-f", str(source)],
+        check=True,
+    )
+    secret = source.read_text(encoding="utf-8").rstrip("\n")
+    runner_temp = tmp_path / "runner"
+    runner_temp.mkdir()
+    done = _write_key(name, runner_temp, secret)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == "" and done.stderr == ""
+    key = runner_temp / _flag(name, "--key")
+    assert stat.S_IMODE(key.stat().st_mode) == 0o600
+    payload = {"check": "test-canon"}
+    signed = {**payload, "signature": sign_result(payload, key)}
+    public = source.with_suffix(".pub").read_text(encoding="utf-8")
+    signers = f'ci namespaces="tuner-check" {public}'.encode()
+    assert verify_result(signed, signers)
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_missing_secret_is_named_and_the_level_still_runs(name: str, tmp_path: Path) -> None:
+    done = _write_key(name, tmp_path, "")
+    assert done.returncode == 0, done.stderr
+    assert "::error::" in done.stdout
+    assert SECRET in done.stdout
+    assert not (tmp_path / _flag(name, "--key")).exists()
+    assert "if" not in _steps(name)[_level_step(name)]
+    assert "continue-on-error" not in _steps(name)[_level_step(name)]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ssh-keygen -t ed25519",
+        f"gh secret set {SECRET}",
+        ".tuner/allowed_signers",
+        'namespaces="tuner-check"',
+    ],
+)
+def test_readme_tells_a_human_how_to_set_up_the_signing_key(text: str) -> None:
+    assert text in (ROOT / "README.md").read_text(encoding="utf-8")

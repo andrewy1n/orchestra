@@ -605,6 +605,27 @@ phase verification result, required checks, and run links. Exit status 0
 means the evidence is ready for human merge approval. Exit status 1 means
 the evidence is blocked or unresolved. Exit status 2 means the command failed.
 
+### Signing key for post-merge and scheduled levels
+
+The `post-merge` and `scheduled` workflows run `orchestra levels run --level <name>`
+and upload the signed bundle as the artifact `tuner-bundle-<name>`. They sign with
+the repository secret `TUNER_SIGNING_KEY`. Without the secret, the level runs and the
+job fails with an error that names the secret. A pull request never runs these workflows.
+
+A human sets up the key once:
+
+```bash
+ssh-keygen -t ed25519 -N "" -C orchestra-ci -f ./orchestra-ci-key
+gh secret set TUNER_SIGNING_KEY < ./orchestra-ci-key
+printf 'orchestra-ci namespaces="tuner-check" %s\n' "$(cut -d' ' -f1,2 ./orchestra-ci-key.pub)" \
+  >> .tuner/allowed_signers
+rm ./orchestra-ci-key ./orchestra-ci-key.pub
+```
+
+Merge the `.tuner/allowed_signers` change to the default branch. Ingest trusts only
+the signers on that branch. Then run `orchestra verify ingest --commit <sha>` to
+read the bundles of a merged commit. `.tuner/allowed_signers` is a gate-protected file.
+
 ## Testing
 
 Run affected tests in the task worktree. For changes to
