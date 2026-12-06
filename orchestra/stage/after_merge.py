@@ -116,7 +116,9 @@ def _owner(
     if not landings:
         return None
     git = Git(root)
-    commit = git.text("rev-parse", "--verify", f"{revision}^{{commit}}")
+    commit = git.resolve(revision)
+    if commit is None:
+        raise AfterMergeError(f"cannot resolve revision {revision} to a commit")
     matches = _local_matches(git, commit, landings)
     if not matches:
         numbers = _CommitPulls(root, adapter_config=config.land_config).pull_numbers(commit)

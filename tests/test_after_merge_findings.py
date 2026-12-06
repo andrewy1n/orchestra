@@ -412,6 +412,21 @@ def test_post_merge_github_failure_is_reported_and_a_repeat_ingest_repairs(
 
 
 @pytest.mark.usefixtures("areas")
+def test_post_merge_revision_that_is_not_a_commit_is_reported(world: World) -> None:
+    world.landed_head()
+    results = world.produce(PHASE_AREA_LEVEL)
+    smoke = next(result for result in results if result["check"] == "smoke")
+    body = {name: value for name, value in smoke.items() if name != "signature"}
+    tree = _git(world.repo, "rev-parse", "HEAD^{tree}")
+    body["revision"] = tree
+    write_bundle(world.bundle, sign_bundle([body], world.key))
+    code, err = world.ingest()
+    assert code != 0
+    assert tree in err
+    assert world.findings() == []
+
+
+@pytest.mark.usefixtures("areas")
 def test_schedule_failure_writes_a_finding_on_the_level_area(world: World) -> None:
     world.produce(SCHEDULE_LEVEL)
     world.ingested()
