@@ -51,6 +51,7 @@ def review_run(revision: str, result: str = "fail", criterion: str = f"{PHASE}-r
             "revision": revision,
             "result": result,
             "method": "review",
+            "effort": "e",
             "signed_by": "",
             "evidence_kind": "review",
         },
@@ -71,7 +72,12 @@ def project_with(*runs: Record, findings: bool = True) -> FakeProject:
     return FakeProject(
         {
             "score:work-item": [
-                record("score:work-item", "task-a", {"phase": PHASE}, "Build the handler.")
+                record(
+                    "score:work-item",
+                    "task-a",
+                    {"title": "task-a", "assignee": "", "effort": "e", "phase": PHASE},
+                    "Build the handler.",
+                )
             ],
             "conductor:execution-report": [
                 record("conductor:execution-report", "task-a", {"phase": PHASE}, EXEC_MARKER)

@@ -7,11 +7,14 @@ import threading
 from collections.abc import Generator, Mapping
 from dataclasses import dataclass
 
+from orchestra.canon.check_run import readable_records
 from orchestra.canon.derive import attach_derived_all
 from orchestra.canon.errors import StoreError
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
+from orchestra.score.lookups import readable_acceptances
+from orchestra.score.planning.work_item import readable_work_items
 from orchestra.views.read.shape import check_record_shapes
 
 
@@ -96,11 +99,14 @@ def load_catalog(target: Project, token: str) -> Catalog:
             raise ModelError(f"catalog read failed: {exc}") from exc
         for record_id in checked.corrected:
             derived.setdefault(record_id, {})["corrected"] = True
-        rows = attach_derived_all(checked.usable, derived)
+        rows = readable_acceptances(
+            readable_work_items(readable_records(attach_derived_all(checked.usable, derived)))
+        )
         by_type: dict[str, list[Record]] = {}
         for row in rows:
             by_type.setdefault(row["record_type"], []).append(row)
-        catalog = Catalog(key, token, rows, by_type, checked.skipped)
+        dropped = {row["id"] for row in checked.usable} - {row["id"] for row in rows}
+        catalog = Catalog(key, token, rows, by_type, checked.skipped | dropped)
         _catalog_cache[key] = catalog
         return catalog
 

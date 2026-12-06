@@ -10,11 +10,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.validation import ValidationError
-from orchestra.conductor.model_types import PlanningPayload
 from orchestra.conductor.verification.policy import (
     dirty_pass_decision,
     manual_refuse_message,
@@ -24,6 +24,7 @@ from orchestra.conductor.verification.standing_constraints import (
     criterion_id,
     pinned_constraints,
 )
+from orchestra.score.planning.acceptance import Acceptance, read_acceptance
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.standing_constraint import read_standing_constraint
 from orchestra.tools import Git
@@ -162,23 +163,22 @@ def _find_identical_check_run(
         if values.get("corrected")
     }
     matches = [
-        record
-        for record in records
-        if record["record_type"] == "tuner:check-run"
-        and record["lifecycle_state"] not in ("superseded", "retracted")
-        and record["id"] not in corrected
-        and record["payload"].get("criterion_id") == acceptance["id"]
-        and record["payload"].get("revision") == revision
-        and isinstance(provenance := record.get("provenance"), dict)
+        run
+        for run in read_check_runs(records)
+        if run.record["lifecycle_state"] not in ("superseded", "retracted")
+        and run.id not in corrected
+        and run.criterion_id == acceptance["id"]
+        and run.revision == revision
+        and isinstance(provenance := run.record.get("provenance"), dict)
         and provenance.get("acceptance_revision") == acceptance["revision"]
     ]
     if not matches:
         return None
-    newest = max(record["recorded_at"] for record in matches)
-    latest = [record for record in matches if record["recorded_at"] == newest]
-    if any(record["payload"].get("result") != result for record in latest):
+    newest = max(run.recorded_at for run in matches)
+    latest = [run for run in matches if run.recorded_at == newest]
+    if any(run.result != result for run in latest):
         return None
-    return latest[0]
+    return latest[0].record
 
 
 def run_check(
@@ -192,26 +192,18 @@ def run_check(
 ) -> CheckOutcome:
     work = cwd.resolve()
     try:
-        acceptance = project.get(acceptance_id, "score:acceptance")
+        acceptance = read_acceptance(project.get(acceptance_id, "score:acceptance"))
     except StoreError as exc:
         return CheckOutcome(exit_code=4, stdout="", message=str(exc))
 
-    payload: PlanningPayload = acceptance.get("payload") or {}  # pyright: ignore[reportAssignmentType]  # Acceptance schemas validate these payload fields.
-    method = payload.get("method") or ""
-    if method == "manual":
+    if acceptance.method == "manual":
         return CheckOutcome(
             exit_code=3,
             stdout="",
             message=manual_refuse_message(),
         )
-    if method not in ("tdd", "check"):
-        return CheckOutcome(
-            exit_code=4,
-            stdout="",
-            message=f"Unsupported acceptance method {method!r}; expected tdd, check, or manual.",
-        )
 
-    verify_command = (payload.get("verify_command") or "").strip()
+    verify_command = acceptance.verify_command.strip()
     if not verify_command:
         return CheckOutcome(
             exit_code=4,
@@ -225,26 +217,21 @@ def run_check(
         project=project,
         allow_dirty=allow_dirty,
         timeout=timeout,
-        criterion=acceptance["id"],
-        subject=acceptance.get("subject") or acceptance["id"],
-        effort=payload.get("effort") or "",
-        method=method,
-        provenance_revision=acceptance["revision"],
-        informed_by=[acceptance["id"], *([execution_report] if execution_report else [])],
-        extra=_acceptance_extra(payload),
+        criterion=acceptance.id,
+        subject=acceptance.subject or acceptance.id,
+        effort=acceptance.effort,
+        method=acceptance.method,
+        provenance_revision=acceptance.record["revision"],
+        informed_by=[acceptance.id, *([execution_report] if execution_report else [])],
+        extra=_acceptance_extra(acceptance),
         reuse=lambda revision, result: _find_identical_check_run(
-            project, acceptance=acceptance, revision=revision, result=result
+            project, acceptance=acceptance.record, revision=revision, result=result
         ),
     )
 
 
-def _acceptance_extra(payload: PlanningPayload) -> JsonObject:
-    extra: JsonObject = {}
-    if payload.get("requirement"):
-        extra["requirement"] = payload["requirement"]  # pyright: ignore[reportTypedDictNotRequiredAccess]  # The truthy field check establishes presence.
-    if payload.get("evidence_kind"):
-        extra["evidence_kind"] = payload["evidence_kind"]  # pyright: ignore[reportTypedDictNotRequiredAccess]  # The truthy field check establishes presence.
-    return extra
+def _acceptance_extra(acceptance: Acceptance) -> JsonObject:
+    return {"requirement": acceptance.requirement} if acceptance.requirement else {}
 
 
 def run_standing_constraint_check(

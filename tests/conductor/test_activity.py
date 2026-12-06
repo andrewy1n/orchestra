@@ -22,6 +22,16 @@ def _record(record_type: str, subject: str, payload: JsonObject, second: int) ->
     }
 
 
+def _check(subject: str, payload: JsonObject, second: int) -> Record:
+    required: JsonObject = {
+        "criterion_id": "<acc>",
+        "revision": "abc",
+        "method": "check",
+        "signed_by": "",
+    }
+    return _record("tuner:check-run", subject, {**required, **payload}, second)
+
+
 def _entry(
     kind: str, record: Record, summary: str, second: int, failed: bool = False
 ) -> ActivityEntry:
@@ -86,34 +96,30 @@ def test_report_fails_on_a_failing_result_or_verdict_only() -> None:
 
 
 def test_check_run_label_names_the_method_and_outcome() -> None:
-    passed = _record(
-        "tuner:check-run", "c1", {"result": "pass", "method": "check", "effort": "a"}, 20
-    )
-    failed = _record(
-        "tuner:check-run", "c2", {"result": "fail", "method": "manual", "effort": "a"}, 21
-    )
-    other = _record("tuner:check-run", "c3", {"result": "skipped", "effort": "a"}, 22)
+    passed = _check("c1", {"result": "pass", "method": "check", "effort": "a"}, 20)
+    failed = _check("c2", {"result": "fail", "method": "manual", "effort": "a"}, 21)
+    other = _check("c3", {"result": "skip", "effort": "a"}, 22)
     found = activity_entries([], [], [passed, failed, other], {}, SINCE)["a"]
     assert {item.subject: (item.summary, item.failed) for item in found} == {
         "c1": ("c1 check passed", False),
         "c2": ("c2 manual check failed", True),
-        "c3": ("c3 check skipped", False),
+        "c3": ("c3 check skip", False),
     }
 
 
 def test_entries_before_the_window_are_dropped_and_the_boundary_is_kept() -> None:
-    old = _record("tuner:check-run", "old", {"result": "pass", "effort": "a"}, 9)
-    edge = _record("tuner:check-run", "edge", {"result": "pass", "effort": "a"}, 10)
+    old = _check("old", {"result": "pass", "effort": "a"}, 9)
+    edge = _check("edge", {"result": "pass", "effort": "a"}, 10)
     found = activity_entries([], [], [old, edge], {}, SINCE)
     assert [item.subject for item in found["a"]] == ["edge"]
 
 
 def test_entries_are_grouped_by_effort_and_sorted_newest_first() -> None:
     records = [
-        _record("tuner:check-run", "first", {"result": "pass", "effort": "a"}, 20),
-        _record("tuner:check-run", "third", {"result": "pass", "effort": "a"}, 40),
-        _record("tuner:check-run", "second", {"result": "pass", "effort": "a"}, 30),
-        _record("tuner:check-run", "other", {"result": "pass", "effort": "b"}, 25),
+        _check("first", {"result": "pass", "effort": "a"}, 20),
+        _check("third", {"result": "pass", "effort": "a"}, 40),
+        _check("second", {"result": "pass", "effort": "a"}, 30),
+        _check("other", {"result": "pass", "effort": "b"}, 25),
     ]
     found = activity_entries([], [], records, {}, SINCE)
     assert [item.subject for item in found["a"]] == ["third", "second", "first"]

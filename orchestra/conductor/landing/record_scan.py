@@ -15,6 +15,7 @@ from orchestra.score.lookups import corrected_ids, current_phases
 from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.phase import read_phase
 from orchestra.score.planning.requirements import SPECIFICATION, read_requirements
+from orchestra.score.planning.work_item import WORK_ITEM_TYPE, read_work_item
 from orchestra.tuner.evidence.records import (
     read_check_run,
     read_evidence_binding,
@@ -52,6 +53,7 @@ _LIVE_READERS: dict[str, Callable[[Record], object]] = {
     FINDING: read_finding,
     EVIDENCE_BINDING: read_evidence_binding,
     SPECIFICATION: read_requirements,
+    WORK_ITEM_TYPE: read_work_item,
 }
 
 

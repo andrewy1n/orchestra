@@ -8,6 +8,8 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
+from orchestra.canon.check_run import CHECK_RUN_TYPE, check_run_record, read_check_run
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.extensions import PLUGIN_GROUPS, PluginCatalogError, list_plugins
 from orchestra.canon.types import JsonObject
 from orchestra.canon.workspace import Access, open_for_command
@@ -377,7 +379,13 @@ def _assertion_red(args: argparse.Namespace) -> int:
         record = _read_json(args.path)
     except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise CommandError(str(exc), 2) from exc
-    return 0 if is_assertion_level_red(record) else 1
+    try:
+        if record.get("record_type") == CHECK_RUN_TYPE:
+            read_check_run(check_run_record(record))
+        red = is_assertion_level_red(record)
+    except RecordShapeError as exc:
+        raise CommandError(str(exc), 2) from exc
+    return 0 if red else 1
 
 
 def _verify_children() -> tuple[Command, ...]:

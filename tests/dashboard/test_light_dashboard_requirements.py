@@ -148,7 +148,13 @@ def test_one_task_listing_a_requirement_twice_is_traced_once() -> None:
     task = _record(
         "score:work-item",
         "t",
-        {"phase": "p", "effort": "e", "requirements": ["R1", "R1"]},
+        {
+            "title": "t",
+            "assignee": "",
+            "phase": "p",
+            "effort": "e",
+            "requirements": ["R1", "R1"],
+        },
         state="planned",
     )
     evidence = phase_evidence("p", "e", [], [], [], [task], [], [], [], [], [], [phase])

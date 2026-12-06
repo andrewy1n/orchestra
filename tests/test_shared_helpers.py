@@ -234,18 +234,6 @@ def _canon_record_payload_getters() -> list[FunctionType]:
     return found
 
 
-def _calls_named(path: Path, name: str) -> bool:
-    for node in ast.walk(_parse(path)):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        if isinstance(func, ast.Name) and func.id == name:
-            return True
-        if isinstance(func, ast.Attribute) and func.attr == name:
-            return True
-    return False
-
-
 def _reads_payload_directly(path: Path) -> bool:
     for node in ast.walk(_parse(path)):
         if (

@@ -34,6 +34,7 @@ from orchestra.score.lookups import (
     current_phase,
     current_phases,
     live_work_items,
+    prepare_records,
     record_order,
 )
 from orchestra.score.lookups import dependencies as item_dependencies
@@ -404,8 +405,9 @@ def integration_state(records: Sequence[Record], phase: Phase) -> IntegrationSta
 
 
 def _review_head(records: Sequence[Record], phase: Phase) -> str | None:
-    review = latest_review(EvidenceIndex(list(records)), phase.subject, phase.effort)
-    return (_text(review, "revision") if review is not None else "") or None
+    index = EvidenceIndex(list(records))
+    review = latest_review(index, phase.subject, phase.effort)
+    return (index.check_run(review).revision if review is not None else "") or None
 
 
 def verify_facts(
@@ -416,7 +418,7 @@ def verify_facts(
 ) -> VerifyFacts:
     index = EvidenceIndex(list(records))
     review = latest_review(index, phase.subject, phase.effort)
-    head = _text(review, "revision") if review is not None else ""
+    head = index.check_run(review).revision if review is not None else ""
     at_head = review_at_head(index, phase.subject, phase.effort, head).holds
     place = phase_place(phase, project.project_root)
     missing = missing_terms(
@@ -546,8 +548,9 @@ def open_phase_progress(
     git: Callable[[Path], Git] = Git,
     check_branch: BranchCheck = _accept_branch,
 ) -> dict[str, PhaseProgress]:
-    return {
-        slug: _progress_of(project, records, record, git, check_branch)
-        for slug, record in current_phases(records).items()
-        if record["lifecycle_state"] != "done"
-    }
+    with prepare_records(records):
+        return {
+            slug: _progress_of(project, records, record, git, check_branch)
+            for slug, record in current_phases(records).items()
+            if record["lifecycle_state"] != "done"
+        }

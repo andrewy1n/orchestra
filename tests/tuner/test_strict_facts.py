@@ -5,16 +5,14 @@ from pathlib import Path
 
 import pytest
 
+from orchestra.canon.errors import RecordShapeError as CheckRunShapeError
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.tuner import schemas
 from orchestra.tuner.evidence.evidence_facts import finding_basis
-from orchestra.tuner.evidence.record_facts import (
-    RecordShapeError,
-    check_run_facts,
-    finding_facts,
-)
+from orchestra.tuner.evidence.record_facts import RecordShapeError, finding_facts
+from orchestra.tuner.evidence.records import read_check_run
 
-CHECK_REQUIRED = ("criterion_id", "revision", "result", "method", "signed_by")
+CHECK_REQUIRED = ("criterion_id", "revision", "result", "effort", "method", "signed_by")
 FINDING_REQUIRED = ("claim", "basis", "needs")
 
 
@@ -69,33 +67,32 @@ def test_valid_check_run_reads_every_field() -> None:
     payload = _check_payload()
     payload["requirement"] = "R1"
     payload["evidence_kind"] = "unit"
-    facts = check_run_facts(_record("tuner:check-run", payload, "<cr:9>"))
+    facts = read_check_run(_record("tuner:check-run", payload, "<cr:9>"))
     assert (facts.id, facts.criterion_id, facts.revision) == ("<cr:9>", "<acc:1>", "abc1234")
     assert (facts.result, facts.method, facts.signed_by) == ("pass", "check", "")
     assert (facts.requirement, facts.evidence_kind) == ("R1", "unit")
 
 
-def test_optional_check_run_fields_keep_empty_defaults() -> None:
-    facts = check_run_facts(_record("tuner:check-run", _check_payload()))
-    assert facts.requirement == ""
-    assert facts.evidence_kind == ""
+def test_absent_optional_check_run_fields_read_as_none() -> None:
+    facts = read_check_run(_record("tuner:check-run", _check_payload()))
+    assert facts.requirement is None
+    assert facts.evidence_kind is None
 
 
 @pytest.mark.parametrize("field", ["requirement", "evidence_kind"])
-def test_optional_check_run_field_with_a_wrong_type_keeps_the_empty_default(
-    field: str,
-) -> None:
+def test_optional_check_run_field_with_a_wrong_type_raises(field: str) -> None:
     payload = _check_payload()
     payload[field] = 7
-    assert getattr(check_run_facts(_record("tuner:check-run", payload)), field) == ""
+    with pytest.raises(CheckRunShapeError, match=field):
+        read_check_run(_record("tuner:check-run", payload))
 
 
 @pytest.mark.parametrize("field", CHECK_REQUIRED)
 def test_check_run_missing_a_required_field_raises_naming_record_and_field(field: str) -> None:
     payload = _check_payload()
     del payload[field]
-    with pytest.raises(RecordShapeError) as caught:
-        check_run_facts(_record("tuner:check-run", payload, "<cr:bad>"))
+    with pytest.raises(CheckRunShapeError) as caught:
+        read_check_run(_record("tuner:check-run", payload, "<cr:bad>"))
     assert caught.value.record_id == "<cr:bad>"
     assert caught.value.field == field
     assert "<cr:bad>" in str(caught.value)
@@ -107,20 +104,20 @@ def test_check_run_missing_a_required_field_raises_naming_record_and_field(field
 def test_check_run_with_an_ill_typed_required_field_raises(field: str, bad: JsonValue) -> None:
     payload = _check_payload()
     payload[field] = bad
-    with pytest.raises(RecordShapeError) as caught:
-        check_run_facts(_record("tuner:check-run", payload, "<cr:bad>"))
+    with pytest.raises(CheckRunShapeError) as caught:
+        read_check_run(_record("tuner:check-run", payload, "<cr:bad>"))
     assert (caught.value.record_id, caught.value.field) == ("<cr:bad>", field)
 
 
 def test_check_run_with_a_non_object_payload_raises() -> None:
     record = _record("tuner:check-run", {})
     record["payload"] = "nope"  # pyright: ignore[reportGeneralTypeIssues]
-    with pytest.raises(RecordShapeError):
-        check_run_facts(record)
+    with pytest.raises(CheckRunShapeError):
+        read_check_run(record)
 
 
 def test_empty_signed_by_is_a_valid_unsigned_check_run() -> None:
-    assert check_run_facts(_record("tuner:check-run", _check_payload())).signed_by == ""
+    assert read_check_run(_record("tuner:check-run", _check_payload())).signed_by == ""
 
 
 def test_record_shape_error_is_a_value_error() -> None:

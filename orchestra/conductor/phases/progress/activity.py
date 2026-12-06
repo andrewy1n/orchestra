@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from orchestra.canon import record_payload
+from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.progress.assessment_facts import assessment_summary
 
@@ -81,13 +82,12 @@ def activity_entries(
             f"{subject} reported {_text(payload, 'verdict')}",
             "fail" in (payload.get("result"), payload.get("verdict")),
         )
-    for record in checks:
-        payload = record_payload(record)
-        result = _text(payload, "result")
-        outcome = _CHECK_OUTCOME.get(result, result)
-        method = _text(payload, "method").replace("check", "").strip()
-        label = " ".join(part for part in (record["subject"], method, "check", outcome) if part)
-        add(_text(payload, "effort") or None, "check-run", record, label, result == "fail")
+    for run in read_check_runs(checks):
+        outcome = _CHECK_OUTCOME.get(run.result, run.result)
+        method = run.method.replace("check", "").strip()
+        subject = run.record["subject"]
+        label = " ".join(part for part in (subject, method, "check", outcome) if part)
+        add(run.effort or None, "check-run", run.record, label, run.result == "fail")
     assessment_by_id = {record["id"]: record for record in assessments or []}
     for record in assessments or []:
         payload = record_payload(record)

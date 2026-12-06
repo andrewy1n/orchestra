@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from orchestra.canon import record_payload
 from orchestra.canon.types import JsonObject, Record
+from orchestra.score.planning.work_item import read_work_item
 
 
 class ExecutionCostError(ValueError):
@@ -52,12 +52,12 @@ def landing_cost_fields(
     evidence: JsonObject,
     received_at: datetime,
 ) -> JsonObject:
-    payload = record_payload(item)
-    dispatch_id = payload.get("dispatch_id")
-    dispatch_started_at = payload.get("dispatch_started_at")
+    work = read_work_item(item)
+    dispatch_id = work.dispatch_id
+    dispatch_started_at = work.dispatch_started_at
     fields: JsonObject = {}
     if dispatch_id is not None or dispatch_started_at is not None:
-        if not isinstance(dispatch_id, str) or not dispatch_id.strip():
+        if dispatch_id is None or not dispatch_id.strip():
             raise ExecutionCostError("dispatch id must be a non-empty string")
         start = _parse_dispatch_time(dispatch_started_at)
         if received_at.tzinfo is None or received_at.utcoffset() is None:

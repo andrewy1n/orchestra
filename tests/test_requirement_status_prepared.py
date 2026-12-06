@@ -42,7 +42,14 @@ def _records() -> list[Record]:
         3,
         "tuner:check-run",
         "a-one",
-        {"criterion_id": acceptance["id"], "result": "pass", "revision": HEAD, "signed_by": ""},
+        {
+            "criterion_id": acceptance["id"],
+            "result": "pass",
+            "revision": HEAD,
+            "effort": "e",
+            "method": "check",
+            "signed_by": "",
+        },
         "recorded",
     )
     spec = _record(1, "score:specification", PHASE, {"phase": PHASE, "requirements": ["R1"]})
@@ -64,7 +71,13 @@ def _without_specification() -> list[Record]:
         4,
         "score:work-item",
         "w-one",
-        {"phase": PHASE, "effort": "e", "requirements": ["R1"]},
+        {
+            "title": "w-one",
+            "assignee": "",
+            "phase": PHASE,
+            "effort": "e",
+            "requirements": ["R1"],
+        },
         "planned",
     )
     return [*records, item]

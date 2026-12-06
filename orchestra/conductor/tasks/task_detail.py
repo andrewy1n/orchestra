@@ -4,12 +4,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from orchestra.canon import record_payload
+from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.tasks.assignment import failed_attempt
 from orchestra.score.facts.detail_facts import DECISION_TYPE
 from orchestra.score.facts.work_item_facts import decision_choice
 from orchestra.tuner.evidence.evidence_facts import FINDING_TYPE, OBSERVATION_TYPE
-from orchestra.tuner.evidence.record_facts import check_run_facts, finding_facts, observation_text
+from orchestra.tuner.evidence.record_facts import finding_facts, observation_text
 
 ASSIGNMENT_AMENDMENT_TYPE = "conductor:assignment-amendment"
 EXECUTION_REPORT_TYPE = "conductor:execution-report"
@@ -88,12 +89,11 @@ def timeline_entries(
         entries.append(
             TimelineEntry("execution-report", record, f"reported {facts.verdict}", facts.revision)
         )
-    for record in checks:
-        check = check_run_facts(record)
+    for check in read_check_runs(checks):
         outcome = _CHECK_OUTCOME.get(check.result, check.result)
         entries.append(
             TimelineEntry(
-                "check-run", record, f"{check.method} check {outcome}".strip(), check.revision
+                "check-run", check.record, f"{check.method} check {outcome}".strip(), check.revision
             )
         )
     return entries

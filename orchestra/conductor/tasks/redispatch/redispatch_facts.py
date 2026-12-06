@@ -2,29 +2,29 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from orchestra.canon import record_payload
-from orchestra.canon.types import JsonValue, Record
+from orchestra.canon.types import Record
+from orchestra.score.planning.work_item import read_work_item
 
 
 @dataclass(frozen=True)
 class RedispatchFacts:
     task: str
     revision: str
-    attempts: JsonValue
-    dispatch_id: JsonValue
-    dispatch_started_at: JsonValue
-    assignee: JsonValue
-    write_root: JsonValue
+    attempts: int
+    dispatch_id: str | None
+    dispatch_started_at: str | None
+    assignee: str
+    write_root: str | None
 
 
 def redispatch_facts(record: Record) -> RedispatchFacts:
-    payload = record_payload(record)
+    item = read_work_item(record)
     return RedispatchFacts(
-        task=record["subject"],
+        task=item.subject,
         revision=record["revision"],
-        attempts=payload.get("attempts"),
-        dispatch_id=payload.get("dispatch_id"),
-        dispatch_started_at=payload.get("dispatch_started_at"),
-        assignee=payload.get("assignee"),
-        write_root=payload.get("write_root"),
+        attempts=item.attempts,
+        dispatch_id=item.dispatch_id,
+        dispatch_started_at=item.dispatch_started_at,
+        assignee=item.assignee,
+        write_root=item.write_root or None,
     )

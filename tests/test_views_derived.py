@@ -5,10 +5,11 @@ from pathlib import Path
 
 import pytest
 
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, Record
 from orchestra.sessions.record_reader import read_project_records
-from orchestra.views.render import STATUS, VERIFICATION, ViewError, render_view
+from orchestra.views.render import STATUS, VERIFICATION, render_view
 
 _CLOCK = itertools.count()
 
@@ -59,6 +60,7 @@ def _check_run(acceptance: Record, result: str) -> Record:
             "criterion_id": acceptance["id"],
             "result": result,
             "revision": "abc",
+            "effort": acceptance["payload"].get("effort", "e"),
             "method": "check",
             "signed_by": "",
         },
@@ -66,7 +68,9 @@ def _check_run(acceptance: Record, result: str) -> Record:
 
 
 def _work_item(subject: str, phase: str, state: str, **payload: str) -> Record:
-    return _record("score:work-item", subject, {"phase": phase, **payload}, state)
+    fields: JsonObject = {"title": subject, "assignee": "", "effort": "e", "phase": phase}
+    fields.update(payload)
+    return _record("score:work-item", subject, fields, state)
 
 
 def _status(records: list[Record]) -> str:
@@ -274,5 +278,5 @@ def test_status_view_reports_a_check_run_missing_a_required_field():
     bad = _check_run(a1, "pass")
     del bad["payload"]["method"]
     item = _work_item("a1", "p", "planned", effort="e")
-    with pytest.raises(ViewError, match="method"):
+    with pytest.raises(RecordShapeError, match="method"):
         render_view(STATUS, [item, a1, bad])

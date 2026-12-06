@@ -173,13 +173,11 @@ def load_journal(target: Project, effort: str) -> list[JournalItem]:
     ]
     sole_goal = len(goals) == 1 and (not goals or goals[0]["subject"] == effort)
 
-    tasks = records.list_records(target, WORK_ITEM_TYPE, payload={"effort": effort})
-    if not tasks:
-        tasks = [
-            record
-            for record in records.list_records(target, WORK_ITEM_TYPE)
-            if record_effort(record) == effort
-        ]
+    tasks = [
+        record
+        for record in records.list_records(target, WORK_ITEM_TYPE)
+        if record_effort(record) == effort
+    ]
     tasks_by_id = {task["id"]: task for task in tasks}
     tasks_by_subject = {task["subject"]: task for task in tasks}
 

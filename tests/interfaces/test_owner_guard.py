@@ -69,7 +69,7 @@ def test_derive_removed_has_no_importers() -> None:
 
 def _work_item(subject: str, phase: str, state: str) -> Record:
     n = next(_CLOCK)
-    payload: JsonObject = {"phase": phase}
+    payload: JsonObject = {"title": subject, "assignee": "", "effort": "e", "phase": phase}
     return {
         "id": f"<score:work-item:{subject}-{n}>",
         "record_type": "score:work-item",
@@ -447,10 +447,7 @@ DASHBOARD_SNAPSHOT_MERGED: dict[str, tuple[str, ...]] = {
 }
 
 DASHBOARD_SNAPSHOT_ALLOWLIST: dict[tuple[str, str], str] = {
-    ("snapshot.py", "_check_stamps"): "check-ownership owns them",
-    ("snapshot.py", "_max_check_stamp_by_phase"): "check-ownership owns them",
     ("snapshot.py", "_phase_updated_at"): "check-ownership owns them",
-    ("snapshot.py", "_effort_matches"): "check-ownership owns them",
     ("snapshot.py", "_work_item_stamps"): "check-ownership owns them",
 }
 
@@ -514,13 +511,7 @@ RAW_PAYLOAD_ALLOWLIST: dict[tuple[str, str], str] = {
         "orchestra/views/read/snapshot.py",
         name,
     ): "check-stamp code stays until check-ownership owns it"
-    for name in (
-        "_check_stamps",
-        "_max_check_stamp_by_phase",
-        "_phase_updated_at",
-        "_effort_matches",
-        "_work_item_stamps",
-    )
+    for name in ("_phase_updated_at", "_work_item_stamps")
 }
 
 

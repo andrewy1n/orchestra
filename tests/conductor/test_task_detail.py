@@ -28,6 +28,7 @@ _CHECK: JsonObject = {
     "result": "pass",
     "method": "check",
     "revision": "r",
+    "effort": "e",
     "signed_by": "",
 }
 
@@ -86,8 +87,11 @@ def test_timeline_entries_summarize_each_kind() -> None:
     ]
 
 
-def test_timeline_entries_keep_unknown_check_results_and_trim_empty_method() -> None:
+def test_timeline_entries_keep_unmapped_check_results() -> None:
     (entry,) = timeline_entries(
-        [], [], [], [_record("tuner:check-run", {**_CHECK, "result": "weird", "method": ""})]
+        [],
+        [],
+        [],
+        [_record("tuner:check-run", {**_CHECK, "result": "blocked", "method": "manual"})],
     )
-    assert entry.summary == "check weird"
+    assert entry.summary == "manual check blocked"

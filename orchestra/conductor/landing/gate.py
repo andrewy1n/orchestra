@@ -294,7 +294,7 @@ def gate_terms_for(
 
     index = EvidenceIndex(records)
     latest_review = head_evidence.latest_review(index, phase_slug, effort)
-    reviewed = _str(latest_review, "revision") if latest_review else ""
+    reviewed = index.check_run(latest_review).revision if latest_review else ""
 
     worktree = (
         head_worktree
