@@ -53,6 +53,7 @@ packages = [
     "orchestra.tuner",
     "orchestra.tuner.plugins",
     "orchestra.tuner.evidence",
+    "orchestra.tuner.profiles",
     "orchestra.tuner.evidence.signing",
     "orchestra.tuner.catalog",
     "orchestra.tuner.authoring",
