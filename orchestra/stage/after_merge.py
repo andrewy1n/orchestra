@@ -16,10 +16,12 @@ from orchestra.canon.project_config import (
     load_project_config_at_revision,
 )
 from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.composer.idea import IdeaError
 from orchestra.composer.records import current_area
 from orchestra.conductor.landing.landing import LANDING, Landing, read_landing
 from orchestra.score.lookups import corrected_ids, current_phases
 from orchestra.score.planning.phase import read_phase
+from orchestra.stage.repair_ideas import open_repair_ideas
 from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
 from orchestra.tools.github import GitHubGh
@@ -175,12 +177,14 @@ def failure_findings(project: Project, root: Path, check_runs: Sequence[Record])
     configs: dict[str, ProjectConfig] = {}
     operations: list[JsonObject] = []
     problems: list[str] = []
+    blocking: list[Record] = []
     try:
         for run in check_runs:
-            if _basis(run) in recorded:
-                continue
             failure = _blocking_failure(run, configs, root)
             if failure is None:
+                continue
+            blocking.append(run)
+            if _basis(run) in recorded:
                 continue
             owner = (
                 _owner(records, root, configs[failure.revision], failure.revision)
@@ -204,6 +208,10 @@ def failure_findings(project: Project, root: Path, check_runs: Sequence[Record])
     except ToolError as error:
         raise AfterMergeError(error.stderr.strip() or str(error)) from error
     project.apply_at_snapshot(operations, token)
+    try:
+        open_repair_ideas(project, blocking)
+    except IdeaError as error:
+        raise AfterMergeError(str(error)) from error
     if problems:
         raise AfterMergeError("; ".join(problems))
     seen = {record["id"] for record in existing}

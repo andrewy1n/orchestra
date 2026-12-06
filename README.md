@@ -737,6 +737,13 @@ The command exits 1 when it cannot write a finding, for example when the area
 record does not exist or GitHub fails. The check-runs stay written. Fix the
 cause and run the command again to write the missing findings.
 
+For each failing check, `verify ingest` also opens one `composer:idea` of kind
+`repair` with source `check:<check id>`. The idea carries the effort of the
+finding, or its area when the effort is empty. A later failure of the same check
+adds a line to the open idea and changes nothing else. After you promote or
+dismiss the idea, the next failure opens a new one. Run the command again to
+open an idea that is missing for an existing finding.
+
 `orchestra levels stats` prints JSON statistics for each check id in the stored
 check-runs. It writes no records. It takes `--cwd` and `--store`. It exits
 non-zero when it cannot read the store.

@@ -55,6 +55,7 @@ class Finding:
     severity: str | None
     contradicted_by: tuple[str, ...]
     record: Record
+    area: str | None = None
 
 
 @dataclass(frozen=True)
@@ -130,6 +131,7 @@ def read_finding(record: Record) -> Finding:
         severity=optional_blank_text(record, payload, "severity"),
         contradicted_by=optional_text_list(record, payload, "contradicted_by"),
         record=record,
+        area=optional_blank_text(record, payload, "area"),
     )
 
 
