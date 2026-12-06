@@ -11,6 +11,8 @@ const FILES = [
 	"lib/screens/Breadcrumb.svelte",
 	"lib/screens/CommandPalette.svelte",
 	"lib/screens/Rail.svelte",
+	"lib/screens/StatusBar.svelte",
+	"lib/screens/TopBar.svelte",
 	"lib/screens/Home.svelte",
 	"lib/screens/Journal.svelte",
 	"lib/screens/NeedsRows.svelte",
