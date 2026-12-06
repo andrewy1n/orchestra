@@ -261,6 +261,7 @@ def test_wave_end_reports_git_stderr_when_a_task_branch_cannot_be_read(
             "revision": head,
             "result": "pass",
             "effort": "ef",
+            "phase": "ph",
             "method": "check",
             "signed_by": "",
         },

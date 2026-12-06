@@ -343,15 +343,15 @@ def test_protected_paths_term_rejects_broad_patterns_and_always_human_paths(
 
     missing = gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree))
     assert [term.name for term in missing] == ["protected-paths-match-blueprint"]
-    assert "config/gate.toml" in missing[0].detail
-    assert ".claude/gate-protected-paths.txt" in missing[0].detail
+    assert "broad paths are not allowed" in missing[0].detail
+    assert "config/*" in missing[0].detail
 
     blueprint = project.resolve("score:blueprint", f"{PHASE}-blueprint")
     project.update(blueprint["id"], payload={"protected_paths": ["*"]})
     starred = gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree))
     assert [term.name for term in starred] == ["protected-paths-match-blueprint"]
-    assert "config/gate.toml" in starred[0].detail
-    assert ".claude/gate-protected-paths.txt" in starred[0].detail
+    assert "broad paths are not allowed" in starred[0].detail
+    assert "*" in starred[0].detail
 
     project.update(
         blueprint["id"],

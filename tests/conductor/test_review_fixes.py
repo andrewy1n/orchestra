@@ -78,9 +78,7 @@ def test_r13_review_fix_end_reuses_the_open_question_on_a_rerun(tmp_path: Path) 
     first = wave.end(project, repo, PHASE)
     second = wave.end(project, repo, PHASE)
     assert first.conflict == "b"
-    assert first.question_id == ""
     assert second.conflict == first.conflict
-    assert second.question_id == ""
     assert project.list("score:continuity-question") == []
 
 

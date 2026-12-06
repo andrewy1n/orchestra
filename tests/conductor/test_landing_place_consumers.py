@@ -119,6 +119,7 @@ def _finish_task(world: World, slug: str, file: str, text: str) -> None:
             "revision": tip,
             "result": "pass",
             "effort": EFFORT,
+            "phase": PHASE,
             "method": "check",
             "signed_by": "",
             "runner": "orchestra",

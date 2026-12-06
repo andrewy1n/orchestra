@@ -165,7 +165,13 @@ def withdraw(cli: Cli, record: Mapping[str, object]) -> None:
 
 
 def add_check_run(
-    store: Path, cli: Cli, requirement: str, result: str, *, earlier: bool = False
+    store: Path,
+    cli: Cli,
+    requirement: str,
+    result: str,
+    *,
+    earlier: bool = False,
+    phase: str | None = SLUG,
 ) -> dict[str, object]:
     payload = {
         "criterion_id": requirement,
@@ -175,6 +181,8 @@ def add_check_run(
         "method": "check",
         "signed_by": "",
     }
+    if phase is not None:
+        payload["phase"] = phase
     subject = f"{SLUG}-{requirement.lower()}-{result}-{int(earlier)}"
     if earlier:
         record = h.run_cli_48h_ago(

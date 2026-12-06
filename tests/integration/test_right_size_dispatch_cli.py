@@ -14,8 +14,6 @@ from fastapi.testclient import TestClient
 
 from dashboard.backend.server.app import create_app
 from orchestra.canon.project import Project, open_store
-from orchestra.canon.types import Record
-from orchestra.conductor.phases.workflow.workflow_review import record_step_review
 
 PHASE = "right-size"
 EFFORT = "right-size-effort"
@@ -169,30 +167,6 @@ def test_view_plan_and_dashboard_agree_on_the_lone_task_executor(tmp_path: Path)
 
     assert _view_executor(repo, "lone") == "inline"
     assert body["detail"]["executor"] == "inline"
-
-
-def _approve_spec(project: Project, artifact: Record) -> None:
-    record_step_review(
-        project,
-        phase=PHASE,
-        step="spec",
-        artifact=artifact,
-        authority="user-approval",
-        basis="Approved.",
-        source_reviews=[],
-    )
-
-
-def _approve_design(project: Project, artifact: Record) -> None:
-    record_step_review(
-        project,
-        phase=PHASE,
-        step="design",
-        artifact=artifact,
-        authority="user-approval",
-        basis="Approved.",
-        source_reviews=[],
-    )
 
 
 def _report(project: Project, slug: str, duration_s: float) -> None:

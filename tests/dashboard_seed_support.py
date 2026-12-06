@@ -48,6 +48,7 @@ def seed_project(root: Path) -> Project:
             "revision": "abc1234",
             "result": "pass",
             "effort": "e",
+            "phase": "p",
             "method": "check",
             "signed_by": "",
         },

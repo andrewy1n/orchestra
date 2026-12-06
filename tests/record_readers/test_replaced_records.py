@@ -585,16 +585,6 @@ def _cli(*args: str) -> Surface:
     return surface
 
 
-def _workflow_start(world: World) -> Outcome:
-    preview = _run_main(world, ["workflow", "preview", EFFORT, PHASE, "phase", "--json"])
-    if preview.code != 0:
-        return preview
-    token = json.loads(preview.text)["snapshot_token"]
-    return _run_main(
-        world, ["workflow", "start", EFFORT, PHASE, "phase", "--snapshot-token", token]
-    )
-
-
 def _client(world: World) -> TestClient:
     return TestClient(create_app(world.project), raise_server_exceptions=False)
 
@@ -678,16 +668,6 @@ CHECKS: tuple[Check, ...] = (
     *_running("workflow brief ph tasks", "workflow brief ph execute"),
     _command("workflow brief ph verify", code=2),
     _command("workflow brief ph land", code=2),
-    Check("running", "workflow start", _workflow_start, 2),
-    _command(
-        "workflow review ph spec --artifact {spec} --authority user-approval --basis ok",
-        code=2,
-    ),
-    _command(
-        "workflow amend-check {acceptance} --expected-revision {acceptance_revision}"
-        " --basis same --equivalent-command 'true && true'",
-        code=2,
-    ),
     _command("wave end ph"),
     TASK_LAND,
     *_running("task resume a", "task redispatch a --expected-revision {item_revision}"),

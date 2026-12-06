@@ -10,10 +10,8 @@ from canon_support import create, make_project
 from orchestra.canon.project import Project
 from orchestra.canon.validation import ValidationError
 from orchestra.conductor.phases.progress import phase_progress
-from orchestra.conductor.phases.workflow.workflow import WorkflowRunError, preview_run, start_run
-from orchestra.conductor.phases.workflow.workflow_review import record_step_review
+from orchestra.conductor.phases.workflow.workflow import preview_run
 from orchestra.score.planning.phase import current_phase_model
-from orchestra.score.workflow.workflow_reviews import WorkflowReviewError
 
 EFFORT = "run-effort"
 BODY = (
@@ -67,18 +65,11 @@ def _assess(project: Project, phase: str) -> phase_progress.PhaseProgress:
 def test_start_run_and_step_review_are_retired(tmp_path: Path) -> None:
     project = _project(tmp_path)
     _phase(project, "p1", 1)
-    preview = preview_run(project, EFFORT, "p1", "phase")
-    with pytest.raises(WorkflowRunError, match="score:run is retired"):
-        start_run(project, preview)
-    with pytest.raises(WorkflowReviewError, match="score:step-review is retired"):
-        record_step_review(
-            project,
-            phase="p1",
-            step="spec",
-            artifact=project.resolve("score:phase", "p1"),
-            authority="user-approval",
-            basis="Approved in the test fixture.",
-        )
+    preview_run(project, EFFORT, "p1", "phase")
+    with pytest.raises(ValidationError, match="score:run"):
+        create(project, "score:run", "run-p1", {"operation": "phase", "effort": EFFORT})
+    with pytest.raises(ValidationError, match="score:step-review"):
+        create(project, "score:step-review", "review-p1", {"phase": "p1", "step": "spec"})
     with pytest.raises(ValidationError, match="score:acceptance"):
         create(
             project,

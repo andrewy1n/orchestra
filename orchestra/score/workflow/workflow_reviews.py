@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from orchestra.canon.payload_view import payload_field_equals, payload_list_contains
-from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.canon.types import JsonValue, Record
 from orchestra.score.lookups import (
     current_phase,
     live_acceptances,
@@ -71,24 +71,6 @@ def task_plan_preauthorized(records: Sequence[Record], phase: str, effort: str) 
     goal = current_effort(records, effort)
     return (goal is not None and goal.autonomy in ("auto-plan", "auto-phases")) or (
         deliver_run_for_task_plan(records, phase, effort) is not None
-    )
-
-
-def step_review_operation(
-    phase: str,
-    effort: str,
-    step: Step,
-    artifact: Record,
-    sources: Sequence[Record],
-    fingerprint: str,
-    authority: Authority,
-    basis: str,
-) -> JsonObject:
-    raise WorkflowReviewError(
-        "score:step-review is retired"
-        f" (phase {phase}, effort {effort}, step {step}, artifact {artifact['id']},"
-        f" sources {len(list(sources))}, fingerprint {fingerprint},"
-        f" authority {authority}, basis {basis})"
     )
 
 

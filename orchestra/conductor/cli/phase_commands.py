@@ -190,7 +190,7 @@ def _declared_paths(args: argparse.Namespace) -> int:
     try:
         records = project.records()
         record = current_phase(phase, records)
-    except (OSError, StoreBindingError, StoreError) as exc:
+    except (OSError, RecordShapeError, StoreBindingError, StoreError) as exc:
         raise CommandError(f"{phase}: {exc}", 1) from exc
     if record is None:
         raise CommandError(f"phase {phase!r} not found", 1)

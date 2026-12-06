@@ -81,6 +81,7 @@ def _world(tmp_path: Path, *, verified: bool = True) -> tuple[Project, Path, Pat
                 "revision": _git(tree, "rev-parse", "HEAD"),
                 "result": "pass",
                 "effort": EFFORT,
+                "phase": PHASE,
                 "method": "check",
                 "signed_by": "",
                 "runner": "orchestra",

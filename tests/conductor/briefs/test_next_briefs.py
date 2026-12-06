@@ -94,7 +94,7 @@ def _start(store: Path, capsys: pytest.CaptureFixture[str], step: str) -> None:
         store, capsys, "start", EFFORT, PHASE, step, "--snapshot-token", token, "--json"
     )
     assert code != 0, output
-    assert "retired" in output + error
+    assert "invalid choice" in output + error
 
 
 @pytest.mark.parametrize("step", STEPS)

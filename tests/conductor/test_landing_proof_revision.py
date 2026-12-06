@@ -14,7 +14,6 @@ from orchestra.canon.types import JsonValue, Record
 from orchestra.conductor.phases.workflow.workflow import (
     WorkflowRunError,
     preview_run,
-    start_run,
     step_stage,
 )
 
@@ -126,6 +125,7 @@ def _acceptance_run(project: Project, revision: str) -> None:
             "runner": "orchestra",
             "signed_by": "",
             "effort": EFFORT,
+            "phase": PHASE,
         },
     )
 
@@ -204,8 +204,7 @@ def _landing(
 
 def _land_complete(project: Project) -> bool:
     before = project.list("score:run")
-    with pytest.raises(WorkflowRunError, match="score:run is retired"):
-        start_run(project, preview_run(project, EFFORT, PHASE, "single-step", step="land"))
+    preview_run(project, EFFORT, PHASE, "single-step", step="land")
     assert project.list("score:run") == before
     return False
 

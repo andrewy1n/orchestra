@@ -129,6 +129,7 @@ class SkillsCliAdapter(BaseAdapter):
         )
 
     def apply(self, plan: Plan) -> ApplyResult:
+        self._reject_foreign_retired_skills()
         self.base.mkdir(parents=True, exist_ok=True)
         completed = subprocess.run(
             self.command(),

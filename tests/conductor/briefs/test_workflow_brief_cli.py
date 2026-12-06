@@ -72,7 +72,7 @@ def _seed_run(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
         root, capsys, "start", EFFORT, selector, "phase", "--snapshot-token", token, "--json"
     )
     assert code != 0, output
-    assert "retired" in output + error
+    assert "invalid choice" in output + error
     assert project.list("score:run") == []
 
 

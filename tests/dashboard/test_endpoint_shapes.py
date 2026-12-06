@@ -219,6 +219,7 @@ def _seed_alpha(cli, defs) -> dict[str, str]:
             "revision": "abc123",
             "result": "pass",
             "effort": "alpha",
+            "phase": "p-work",
             "method": "check",
             "signed_by": "runner",
             "requirement": "R1",

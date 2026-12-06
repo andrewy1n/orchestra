@@ -193,9 +193,29 @@ def acceptance_runner_at_head(index: EvidenceIndex, acceptance: Record, head: st
     return Answer(True, deciding)
 
 
-def passing_check_runs(index: EvidenceIndex, criterion: str, head: str | None) -> list[Record]:
+def latest_criterion_run(
+    index: EvidenceIndex,
+    criterion: str,
+    *,
+    phase: str,
+    effort: str,
+    head: str | None,
+) -> Record | None:
+    """Latest at-head run for one phase's criterion.
+
+    A run at that head whose criterion matches and which names no phase is an
+    error. Runs for another phase or effort are not evidence for this one.
+    """
     owned = [run for run in index.check_runs if index.check_run(run).criterion_id == criterion]
-    return [run for run in _at_head(index, owned, head) if index.check_run(run).result == "pass"]
+    matched: list[Record] = []
+    for run in _at_head(index, owned, head):
+        parsed = index.check_run(run)
+        run_phase = run["payload"].get("phase")
+        if not isinstance(run_phase, str) or run_phase == "":
+            raise ValueError(f"check-run {run['id']} for criterion {criterion!r} has no phase")
+        if run_phase == phase and parsed.effort == effort:
+            matched.append(run)
+    return latest(matched)
 
 
 def criterion_runner_at_head(index: EvidenceIndex, criterion: str, head: str | None) -> Answer:

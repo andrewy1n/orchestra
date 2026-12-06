@@ -39,7 +39,10 @@ def _project(root: Path) -> tuple[Project, str]:
 
 
 def _invoke(root: Path, capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:
-    code = main(["workflow", *args, "--store", str(root)])
+    try:
+        code = main(["workflow", *args, "--store", str(root)])
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else 1
     output = capsys.readouterr()
     return code, output.out, output.err
 
@@ -78,7 +81,7 @@ def test_start_refuses_to_create_a_run(tmp_path: Path, capsys: pytest.CaptureFix
         "--json",
     )
     assert code == 2
-    assert "score:run is retired" in error
+    assert "invalid choice" in error
     assert output == ""
     assert project.list("score:run") == []
 
@@ -102,7 +105,7 @@ def test_review_refuses_to_create_a_step_review(
         "--json",
     )
     assert code == 2
-    assert "score:step-review is retired" in error
+    assert "invalid choice" in error
     assert output == ""
     assert project.list("score:step-review") == []
 
@@ -151,7 +154,7 @@ def test_unknown_run_and_stale_preview_return_errors(tmp_path: Path, capsys) -> 
         "--json",
     )
     assert code == 2
-    assert "snapshot" in error.lower()
+    assert "invalid choice" in error
 
     code, _, error = _invoke(tmp_path, capsys, "next", "missing-run", "--json")
     assert code == 2
@@ -183,6 +186,6 @@ def test_workflow_amend_check_refuses_retired_types(
 
     assert code == 2
     assert output == ""
-    assert "score:acceptance and conductor:assignment-amendment are retired" in error
+    assert "invalid choice" in error
     assert project.list("score:acceptance") == []
     assert project.list("conductor:assignment-amendment") == []

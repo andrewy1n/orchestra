@@ -10,13 +10,10 @@ from phase_record_support import supersede_all, supersede_late
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import Record
+from orchestra.canon.validation import ValidationError
 from orchestra.conductor.landing import gate
 from orchestra.conductor.phases.progress import close
 from orchestra.conductor.phases.workflow import workflow
-from orchestra.conductor.phases.workflow.workflow_review import (
-    WorkflowReviewError,
-    record_step_review,
-)
 from orchestra.conductor.tasks import land_task, wave
 from orchestra.conductor.tasks.close import task_close
 
@@ -160,8 +157,11 @@ def test_r13_workflow_review_all_superseded_phase_not_found(tmp_path: Path) -> N
     retired = supersede_all(
         project, phase, payload={"title": "Next", "ordinal": 1, "effort": EFFORT}
     )
+    assert retired[0]["lifecycle_state"] == "superseded"
 
-    with pytest.raises(WorkflowReviewError, match="score:step-review is retired"):
-        record_step_review(
-            project, phase=PHASE, step="spec", artifact=retired[0], authority=None, basis=None
+    with pytest.raises(ValidationError, match="score:step-review"):
+        project.create(
+            record_type="score:step-review",
+            subject="retired-review",
+            payload={"phase": PHASE, "step": "spec"},
         )

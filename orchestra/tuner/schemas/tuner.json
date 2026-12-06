@@ -29,6 +29,10 @@
           "ref": "score:effort",
           "optional": true
         },
+        "phase": {
+          "type": "string",
+          "optional": true
+        },
         "method": {
           "enum": [
             "tdd",

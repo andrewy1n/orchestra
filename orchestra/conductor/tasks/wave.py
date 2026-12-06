@@ -26,7 +26,6 @@ from orchestra.conductor.landing.landing import (
     task_worktree,
 )
 from orchestra.conductor.tasks.execution_cost import new_dispatch_markers
-from orchestra.conductor.tasks.plan_review import gated_task_plan_review
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, acceptance_latest
 from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
@@ -47,7 +46,6 @@ from orchestra.score.workflow.workflow_blockers import (
     blocked_tasks,
     phase_blockers,
 )
-from orchestra.score.workflow.workflow_reviews import WorkflowReviewError
 from orchestra.tools import Git, ToolError
 
 
@@ -357,13 +355,6 @@ def _prepare(place: LandingPlace, phase: str, item: Record, closing: bool) -> tu
     return tree, branch
 
 
-def block(project: Project, phase: str, scope: str) -> Record:
-    del project
-    raise WaveError(
-        f"phase {phase!r} cannot open continuity question {scope!r}; that type is retired"
-    )
-
-
 def start(project: Project, repo: Path, phase: str, workdir: Path | None = None) -> WaveStart:
     token = project.change_token()
     records = project.records()
@@ -376,10 +367,7 @@ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None)
         raise WaveError(f"phase {phase!r} is blocked by human decision: {names}")
     derived = project.derived(records)
     phase_rec = _phase(records, phase)
-    try:
-        review = gated_task_plan_review(project, records, phase_rec, token)
-    except WorkflowReviewError as exc:
-        raise WaveError(str(exc)) from exc
+    review: tuple[JsonObject, ...] = ()
     landing = has_landing(phase_rec)
     place = phase_place(phase_rec, repo)
     items = phase_items(records, phase)
@@ -433,7 +421,6 @@ class WaveEnd:
     merged: tuple[str, ...]
     skipped: tuple[tuple[str, str], ...]
     conflict: str
-    question_id: str
 
     @property
     def exit_code(self) -> int:
@@ -515,9 +502,9 @@ def end(project: Project, repo: Path, phase: str) -> WaveEnd:
         if not result.clean:
             if not result.unmerged:
                 raise WaveError(f"git merge {branch} failed: {result.output.strip()}")
-            return WaveEnd(phase, tuple(merged), tuple(skipped), task, "")
+            return WaveEnd(phase, tuple(merged), tuple(skipped), task)
         merged.append(task)
-    return WaveEnd(phase, tuple(merged), tuple(skipped), "", "")
+    return WaveEnd(phase, tuple(merged), tuple(skipped), "")
 
 
 @dataclass(frozen=True)

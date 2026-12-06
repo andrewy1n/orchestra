@@ -117,14 +117,10 @@ def test_task_question_holds_its_dependency_chain_and_phase_close(tmp_path: Path
             EFFORT,
             {"owner": "user", "blocking": True, "phase": "one", "scope": "task:hold"},
         )
-    with pytest.raises(wave.WaveError, match="retired"):
-        wave.block(project, "one", "task:hold")
-
     first = {item.task for item in wave.start(project, repo, "one").tasks}
     second = {item.task for item in wave.start(project, repo, "one").tasks}
     assert first | second == {"independent", "dependent"}
-    ended = wave.end(project, repo, "one")
-    assert ended.question_id == ""
+    wave.end(project, repo, "one")
     assert project.list("score:continuity-question") == []
 
 

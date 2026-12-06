@@ -256,21 +256,24 @@ def test_workflow_start_refuses_without_writing_a_run(
     monkeypatch.chdir(store)
     preview = json.loads(_run(capsys, "workflow", "preview", EFFORT, PHASE, "phase", "--json"))
     capsys.readouterr()
-    code = orchestra_cli.main(
-        [
-            "workflow",
-            "start",
-            EFFORT,
-            PHASE,
-            "phase",
-            "--snapshot-token",
-            str(preview["snapshot_token"]),
-            "--json",
-            "--store",
-            str(store),
-        ]
-    )
+    try:
+        code = orchestra_cli.main(
+            [
+                "workflow",
+                "start",
+                EFFORT,
+                PHASE,
+                "phase",
+                "--snapshot-token",
+                str(preview["snapshot_token"]),
+                "--json",
+                "--store",
+                str(store),
+            ]
+        )
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else 1
     captured = capsys.readouterr()
     assert code != 0
-    assert "score:run is retired" in captured.err
+    assert "invalid choice" in captured.err
     assert open_store(store).list("score:run") == []

@@ -7,8 +7,8 @@ from test_task_land import _evidence_file, _git
 from test_task_land_close import _state, _world
 
 from orchestra.canon.project import Project
-from orchestra.conductor.tasks import land_task, verification_run, wave
-from orchestra.conductor.tasks.close.task_close import CODE_DONE, CODE_FAILED
+from orchestra.conductor.tasks import land_task, verification_run
+from orchestra.conductor.tasks.close.task_close import CODE_DONE, CODE_FAILED, CODE_PENDING_HUMAN
 from orchestra.conductor.tasks.task_landing import TaskLanding, land_and_close
 
 
@@ -76,9 +76,6 @@ def test_landing_cannot_open_a_continuity_question_and_still_records_evidence(
     tree = _tree(project)
     (tree / "held.txt").write_text("pending\n")
 
-    with pytest.raises(wave.WaveError, match="retired"):
-        wave.block(project, "ph", "task:a")
-
     landing = _land(project, repo, tmp_path)
     assert landing.landed.report_id
     assert project.list("score:continuity-question") == []
@@ -115,18 +112,19 @@ def test_r3_a_verified_requirement_closes_without_a_manual_acceptance(tmp_path: 
     assert _state(project) == "done"
 
 
-def test_r3_needs_human_raises_and_writes_no_question(tmp_path: Path) -> None:
+def test_r3_needs_human_writes_no_question(tmp_path: Path) -> None:
     project, repo = _world(tmp_path)
-    with pytest.raises(wave.WaveError, match="retired"):
-        _land(project, repo, tmp_path, verdict="inconclusive", needs_human=True)
+    landing = _land(project, repo, tmp_path, verdict="inconclusive", needs_human=True)
+    assert landing.closure.code == CODE_PENDING_HUMAN
+    assert landing.closure.question_id == ""
     assert project.list("score:continuity-question") == []
     assert _state(project) == "in_progress"
 
 
 def test_r4_needs_human_does_not_open_a_blocking_question(tmp_path: Path) -> None:
     project, repo = _world(tmp_path)
-    with pytest.raises(wave.WaveError, match="retired"):
-        _land(project, repo, tmp_path, verdict="inconclusive", needs_human=True)
+    landing = _land(project, repo, tmp_path, verdict="inconclusive", needs_human=True)
+    assert landing.closure.code == CODE_PENDING_HUMAN
     assert project.list("score:continuity-question") == []
 
 

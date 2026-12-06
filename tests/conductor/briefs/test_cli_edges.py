@@ -37,7 +37,7 @@ def _start_spec(store: Path, capsys: pytest.CaptureFixture[str]) -> None:
         store, capsys, "start", EFFORT, PHASE, "spec", "--snapshot-token", token, "--json"
     )
     assert code != 0
-    assert "retired" in output + error
+    assert "invalid choice" in output + error
 
 
 @pytest.mark.parametrize("skill", SKILLS)

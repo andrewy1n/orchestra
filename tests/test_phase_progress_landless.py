@@ -147,6 +147,7 @@ def test_workflow_treats_the_land_step_of_a_landless_phase_as_complete(
             "method": "check",
             "signed_by": "",
             "effort": EFFORT,
+            "phase": "p1",
         },
     )
     monkeypatch.setattr(

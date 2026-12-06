@@ -401,7 +401,7 @@ def test_amend_check_refuses_a_retired_acceptance(store: Store) -> None:
     result = _command(store, AMEND_CHECK, store.acceptance)
 
     assert result.returncode != 0, _output(result)
-    assert "are retired" in _output(result), _output(result)
+    assert "invalid choice" in _output(result), _output(result)
     assert "Traceback" not in result.stderr, result.stderr
 
 

@@ -226,6 +226,7 @@ def prove_requirement(root: Path) -> None:
             "revision": head,
             "result": "pass",
             "effort": EFFORT,
+            "phase": PHASE,
             "method": "check",
             "signed_by": "",
         },

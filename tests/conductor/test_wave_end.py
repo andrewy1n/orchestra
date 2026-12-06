@@ -6,12 +6,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 from canon_support import REPO, create, make_project
 
 from orchestra.canon.project import Project
 from orchestra.conductor.tasks import land_task, wave
-from orchestra.conductor.verification.evidence.acceptance_amendment import amend_acceptance
 
 PHASE = "ph"
 EFFORT = "ef"
@@ -79,6 +77,7 @@ def _verify(project: Project, repo: Path, slug: str, *, result: str = "pass") ->
             "revision": tip,
             "result": result,
             "effort": EFFORT,
+            "phase": PHASE,
             "method": "check",
             "signed_by": "",
             "runner": "orchestra",
@@ -132,30 +131,14 @@ def test_wave_end_merges_independent_work_without_opening_a_question(tmp_path: P
     _land(project, repo, "a", "a.txt", "a\n")
     _land(project, repo, "b", "b.txt", "b\n")
 
-    with pytest.raises(wave.WaveError, match="retired"):
-        wave.block(project, PHASE, "task:a")
-
     result = wave.end(project, repo, PHASE)
     assert result.merged == ("a", "b")
-    assert result.question_id == ""
     assert project.list("score:continuity-question") == []
 
 
-def test_amend_acceptance_raises_and_writes_nothing(tmp_path: Path) -> None:
+def test_wave_end_merges_without_an_acceptance_amendment(tmp_path: Path) -> None:
     project, repo = _world(tmp_path, {"a": "true"})
     _land(project, repo, "a", "a.txt", "a\n")
-    before = len(project.records())
-
-    with pytest.raises(ValueError, match="retired"):
-        amend_acceptance(
-            project,
-            "missing-acceptance",
-            expected_revision="rev-1",
-            basis="Both commands check that the same flag is a file.",
-            equivalent_command="true",
-        )
-
-    assert len(project.records()) == before
     assert project.list("score:acceptance") == []
     assert project.list("conductor:assignment-amendment") == []
     assert wave.end(project, repo, PHASE).merged == ("a",)
@@ -174,7 +157,6 @@ def test_r13_stops_at_a_conflict_and_opens_a_blocking_question(tmp_path: Path) -
     assert (Path(_git(tree, "rev-parse", "--git-dir")) / "MERGE_HEAD").exists() or _git(
         tree, "ls-files", "--unmerged"
     )
-    assert result.question_id == ""
     assert project.list("score:continuity-question") == []
     assert not (tree / "c.txt").exists()
 

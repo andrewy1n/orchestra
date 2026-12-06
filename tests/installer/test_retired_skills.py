@@ -1,4 +1,4 @@
-"""Install and upgrade delete retired skill directories the marker never recorded."""
+"""Install removes retired skills orchestra owns and leaves a foreign skill in place."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import pytest
 from installer.adapters import SkillsCliAdapter, build_adapter
 from installer.adapters.base import BaseAdapter
 from installer.matrix import load_matrix
-from installer.model import RETIRED_SKILLS
+from installer.model import RETIRED_FRONTMATTER, RETIRED_SKILLS
 
 _NPX_STUB = """#!/bin/sh
 case " $* " in
@@ -79,18 +79,16 @@ def _plant_directory(path: Path, text: str) -> None:
     (path / "SKILL.md").write_text(text, encoding="utf-8")
 
 
-def test_native_install_removes_unrecorded_retired_skills(tmp_path: Path) -> None:
+def test_native_install_removes_owned_retired_skills(tmp_path: Path) -> None:
     project = tmp_path / "project"
     project.mkdir()
-    source = _source(tmp_path, "init", "engage")
+    source = _source(tmp_path, "init", "land")
     adapter = _claude(source, project)
     skills = adapter.root / "skills"
     spec = skills / "spec"
-    _plant_directory(spec, "old\n")
-    target = tmp_path / "land-target"
-    _plant_directory(target, "land\n")
+    _plant_directory(spec, RETIRED_FRONTMATTER["spec"] + "\n\nRetired.\n")
     link = skills / "land"
-    link.symlink_to(target, target_is_directory=True)
+    link.symlink_to(source / "skills" / "land", target_is_directory=True)
     custom = skills / "custom"
     _plant_directory(custom, "keep\n")
     stray = skills / "execute"
@@ -102,15 +100,12 @@ def test_native_install_removes_unrecorded_retired_skills(tmp_path: Path) -> Non
         "retired skill remains: skills/spec",
         "retired skill remains: skills/land",
     )
-    assert spec.is_dir()
-    assert link.is_symlink()
 
     applied = adapter.apply(adapter.plan())
     assert applied.removed == ("skills/spec", "skills/land")
     assert not spec.exists()
-    assert not link.is_symlink()
-    assert (target / "SKILL.md").read_text(encoding="utf-8") == "land\n"
-    assert not (skills / "engage").exists()
+    assert not link.exists()
+    assert (source / "skills" / "land" / "SKILL.md").is_file()
     assert (skills / "init" / "SKILL.md").is_file()
     assert (custom / "SKILL.md").read_text(encoding="utf-8") == "keep\n"
     assert stray.read_text(encoding="utf-8") == "not a skill directory\n"
@@ -120,44 +115,51 @@ def test_native_install_removes_unrecorded_retired_skills(tmp_path: Path) -> Non
     assert verified.ok, verified.problems
 
 
-def test_native_upgrade_removes_retired_skills_the_marker_omitted(tmp_path: Path) -> None:
+def test_native_upgrade_removes_a_retired_skill_the_marker_recorded(tmp_path: Path) -> None:
     project = tmp_path / "project"
     project.mkdir()
     source = _source(tmp_path, "init")
     adapter = _claude(source, project)
-    first = adapter.apply(adapter.plan())
-    assert first.removed == ()
+    assert adapter.apply(adapter.plan()).removed == ()
     recorded = json.loads(adapter.marker.read_text(encoding="utf-8"))
-    assert "skills/design" not in recorded["entries"]
-    assert "skills/run" not in recorded["entries"]
-
+    recorded["entries"] = ["skills/design", "skills/init"]
+    adapter.marker.write_text(json.dumps(recorded), encoding="utf-8")
     design = adapter.root / "skills" / "design"
-    _plant_directory(design, "old\n")
-    target = tmp_path / "run-target"
-    target.mkdir()
-    link = adapter.root / "skills" / "run"
-    link.symlink_to(target, target_is_directory=True)
+    _plant_directory(design, "replaced body\n")
 
     failed = adapter.verify()
-    assert failed.problems == (
-        "retired skill remains: skills/design",
-        "retired skill remains: skills/run",
-    )
-    assert design.is_dir()
-    assert link.is_symlink()
+    assert "retired skill remains: skills/design" in failed.problems
 
     upgraded = adapter.apply(adapter.plan())
-    assert upgraded.removed == ("skills/design", "skills/run")
+    assert upgraded.removed == ("skills/design",)
     assert not design.exists()
-    assert not link.is_symlink()
-    assert target.is_dir()
     assert (adapter.root / "skills" / "init" / "SKILL.md").is_file()
     verified = adapter.verify()
     assert verified.ok, verified.problems
-    marker = json.loads(adapter.marker.read_text(encoding="utf-8"))
-    assert "skills/design" not in marker["entries"]
-    assert "skills/run" not in marker["entries"]
+
+
+def test_foreign_design_survives_native_install_and_upgrade(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    source = _source(tmp_path, "init")
+    adapter = _claude(source, project)
+    design = adapter.root / "skills" / "design"
+    _plant_directory(design, "mine\n")
+
+    with pytest.raises(ValueError, match="foreign skill named design blocks install"):
+        adapter.apply(adapter.plan())
+    assert (design / "SKILL.md").read_text(encoding="utf-8") == "mine\n"
+    assert not (adapter.root / "skills" / "init").exists()
+    assert any("foreign skill named design" in problem for problem in adapter.verify().problems)
+
+    design.rename(tmp_path / "held-design")
     assert adapter.apply(adapter.plan()).removed == ()
+    design.parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "held-design").rename(design)
+    with pytest.raises(ValueError, match="foreign skill named design blocks install"):
+        adapter.apply(adapter.plan())
+    assert (design / "SKILL.md").read_text(encoding="utf-8") == "mine\n"
+    assert (adapter.root / "skills" / "init" / "SKILL.md").is_file()
 
 
 def test_skills_cli_install_removes_unrecorded_retired_skills(
@@ -170,26 +172,26 @@ def test_skills_cli_install_removes_unrecorded_retired_skills(
     stub.write_text(_NPX_STUB, encoding="utf-8")
     stub.chmod(0o755)
     monkeypatch.setenv("ORCHESTRA_NPX", str(stub))
-    monkeypatch.setenv("ORCHESTRA_NPX_INSTALL", "init engage")
+    monkeypatch.setenv("ORCHESTRA_NPX_INSTALL", "init")
 
     adapter = _codex(source, project)
     skills = adapter.root / "skills"
     spec = skills / "spec"
-    _plant_directory(spec, "old\n")
-    target = tmp_path / "land-target"
-    _plant_directory(target, "land\n")
+    _plant_directory(spec, RETIRED_FRONTMATTER["spec"] + "\n")
+    source_land = source / "skills" / "land"
+    source_land.mkdir(parents=True)
+    (source_land / "SKILL.md").write_text(RETIRED_FRONTMATTER["land"] + "\n", encoding="utf-8")
     link = skills / "land"
-    link.symlink_to(target, target_is_directory=True)
+    link.symlink_to(source_land, target_is_directory=True)
     custom = skills / "custom"
     _plant_directory(custom, "keep\n")
 
     applied = adapter.apply(adapter.plan())
     shared = project / ".agents" / "skills"
-    assert applied.removed == ("skills/spec", "skills/land", ".agents/skills/engage")
+    assert applied.removed == ("skills/spec", "skills/land")
     assert not spec.exists()
-    assert not link.is_symlink()
-    assert (target / "SKILL.md").read_text(encoding="utf-8") == "land\n"
-    assert not (shared / "engage").exists()
+    assert not link.exists()
+    assert (source_land / "SKILL.md").is_file()
     assert (shared / "init").is_symlink()
     assert (shared / "init").resolve() == (source / "skills" / "init").resolve()
     assert (custom / "SKILL.md").read_text(encoding="utf-8") == "keep\n"
@@ -199,7 +201,7 @@ def test_skills_cli_install_removes_unrecorded_retired_skills(
     assert verified.ok, verified.problems
 
 
-def test_skills_cli_upgrade_fails_verify_until_retired_skills_are_gone(
+def test_foreign_design_survives_skills_cli_upgrade(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = tmp_path / "project"
@@ -209,38 +211,18 @@ def test_skills_cli_upgrade_fails_verify_until_retired_skills_are_gone(
     stub.write_text(_NPX_STUB, encoding="utf-8")
     stub.chmod(0o755)
     monkeypatch.setenv("ORCHESTRA_NPX", str(stub))
-    monkeypatch.setenv("ORCHESTRA_NPX_INSTALL", "init engage")
+    monkeypatch.setenv("ORCHESTRA_NPX_INSTALL", "init")
     adapter = _codex(source, project)
-    assert adapter.apply(adapter.plan()).removed == (".agents/skills/engage",)
-    recorded = json.loads(adapter.marker.read_text(encoding="utf-8"))
-    assert recorded["entries"] == []
-
-    design = adapter.root / "skills" / "design"
-    _plant_directory(design, "old\n")
+    assert adapter.apply(adapter.plan()).removed == ()
     shared = project / ".agents" / "skills"
-    target = tmp_path / "run-target"
-    target.mkdir()
-    link = shared / "run"
-    link.symlink_to(target, target_is_directory=True)
+    design = shared / "design"
+    _plant_directory(design, "mine\n")
 
     failed = adapter.verify()
-    assert failed.problems == (
-        "retired skill remains: skills/design",
-        "retired skill remains: .agents/skills/run",
+    assert any(
+        "foreign skill named design blocks install" in problem for problem in failed.problems
     )
-    assert design.is_dir()
-    assert link.is_symlink()
-
-    upgraded = adapter.apply(adapter.plan())
-    assert upgraded.removed == (
-        "skills/design",
-        ".agents/skills/engage",
-        ".agents/skills/run",
-    )
-    assert not design.exists()
-    assert not (shared / "engage").exists()
-    assert not link.is_symlink()
-    assert target.is_dir()
+    with pytest.raises(ValueError, match="foreign skill named design blocks install"):
+        adapter.apply(adapter.plan())
+    assert (design / "SKILL.md").read_text(encoding="utf-8") == "mine\n"
     assert (shared / "init").is_symlink()
-    verified = adapter.verify()
-    assert verified.ok, verified.problems

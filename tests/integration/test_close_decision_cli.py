@@ -85,6 +85,7 @@ def _world(tmp_path: Path, *, verified: bool) -> Project:
                 "revision": revision,
                 "result": "pass",
                 "effort": EFFORT,
+                "phase": PHASE,
                 "method": "check",
                 "signed_by": "",
             },

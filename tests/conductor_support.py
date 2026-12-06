@@ -297,6 +297,7 @@ class Phase:
             "revision": revision,
             "result": result,
             "effort": EFFORT,
+            "phase": PHASE,
             "method": method,
             "signed_by": signed_by,
         }

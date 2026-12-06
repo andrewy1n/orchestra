@@ -208,7 +208,7 @@ def test_workflow_review_refuses_a_retired_step_review(store: Store) -> None:
     result = _review_spec(store)
 
     assert result.returncode != 0, _output(result)
-    assert "score:step-review is retired" in _output(result), _output(result)
+    assert "invalid choice" in _output(result), _output(result)
     assert "Traceback" not in result.stderr, result.stderr
 
 

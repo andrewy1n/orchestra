@@ -138,6 +138,7 @@ def test_two_wave_phase_runs_through_the_three_verbs(world: World) -> None:
                 "revision": revision,
                 "result": "pass",
                 "effort": EFFORT,
+                "phase": PHASE,
                 "method": "check",
                 "signed_by": "",
             },

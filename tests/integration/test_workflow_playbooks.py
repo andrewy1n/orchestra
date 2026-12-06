@@ -137,7 +137,7 @@ def test_phase_playbook_preview_is_read_only_and_start_refuses(world: World) -> 
     )
 
     assert refused.returncode != 0
-    assert "score:run is retired" in refused.stderr
+    assert "invalid choice" in refused.stderr
     assert world.ok("canon", "list", "--type", "score:run") == before
 
 
@@ -171,7 +171,7 @@ def test_workflow_review_refuses_without_a_step_review(world: World) -> None:
     )
 
     assert refused.returncode != 0
-    assert "score:step-review is retired" in refused.stderr
+    assert "invalid choice" in refused.stderr
     assert json.loads(world.ok("canon", "list", "--type", "score:step-review"))["records"] == []
 
 
@@ -192,5 +192,5 @@ def test_deliver_playbook_keeps_external_prerequisite_out_of_scope(world: World)
     assert preview["phases"] == ["phase-two"]
     assert preview["external_dependencies"] == ["phase-one"]
     assert refused.returncode != 0
-    assert "score:run is retired" in refused.stderr
+    assert "invalid choice" in refused.stderr
     assert json.loads(world.ok("canon", "list", "--type", "score:run"))["records"] == []

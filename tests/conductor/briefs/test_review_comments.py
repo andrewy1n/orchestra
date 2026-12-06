@@ -142,7 +142,7 @@ def test_stage_read_failures_fail_workflow_next(
     )
 
     assert code != 0
-    assert "retired" in output + error
+    assert "invalid choice" in output + error
     assert open_store(phase.store).list("score:run") == []
 
 

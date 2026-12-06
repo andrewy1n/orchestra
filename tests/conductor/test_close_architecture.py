@@ -368,35 +368,29 @@ def test_close_rejects_bad_architecture_updates(merged: Landed, section: str, ma
     assert merged.project.resolve("score:phase", PHASE)["lifecycle_state"] != "done"
 
 
-def test_close_removes_tracked_artifacts_without_committing_or_deleting_docs(
+def test_close_refuses_tracked_artifacts_without_changing_the_checkout(
     merged: Landed,
 ) -> None:
     repo = merged.repo
     artifact = _artifact(repo)
     docs = repo / "docs" / "guide.md"
-    other = _artifact(repo, "other")
     _write(artifact, "note")
     _write(docs, "guide")
-    _write(other, "keep")
     _git(repo, "add", ".orchestra", "docs")
     _git(repo, "commit", "-qm", "track artifacts and docs")
     head = _git(repo, "rev-parse", "HEAD")
 
-    result = _close(merged)
+    with pytest.raises(close.CloseError, match="artifacts are tracked on main"):
+        _close(merged)
 
-    assert not artifact.exists()
-    assert not artifact.parent.exists()
+    assert artifact.read_text(encoding="utf-8") == "note"
     assert docs.read_text(encoding="utf-8") == "guide"
-    assert other.read_text(encoding="utf-8") == "keep"
     assert _git(repo, "rev-parse", "HEAD") == head
-    assert _git(repo, "diff", "--cached", "--name-only").splitlines() == [
-        f".orchestra/artifacts/{PHASE}/note.txt"
-    ]
-    assert f"removed artifacts .orchestra/artifacts/{PHASE}" in result.actions
-    assert "docs/" not in "\n".join(result.actions)
+    assert _git(repo, "diff", "--cached", "--name-only") == ""
+    assert _git(repo, "diff", "--name-only") == ""
 
 
-def test_close_leaves_artifact_deletion_unstaged_when_the_index_has_other_changes(
+def test_close_refuses_tracked_artifacts_when_the_index_has_other_changes(
     merged: Landed,
 ) -> None:
     repo = merged.repo
@@ -407,13 +401,11 @@ def test_close_leaves_artifact_deletion_unstaged_when_the_index_has_other_change
     _write(repo / "staged.txt", "staged")
     _git(repo, "add", "staged.txt")
 
-    _close(merged)
+    with pytest.raises(close.CloseError, match="artifacts are tracked on main"):
+        _close(merged)
 
-    assert not artifact.exists()
+    assert artifact.read_text(encoding="utf-8") == "note"
     assert _git(repo, "diff", "--cached", "--name-only").splitlines() == ["staged.txt"]
-    assert _git(repo, "diff", "--name-only").splitlines() == [
-        f".orchestra/artifacts/{PHASE}/note.txt"
-    ]
 
 
 def test_close_deletes_untracked_artifacts_and_keeps_docs(merged: Landed) -> None:

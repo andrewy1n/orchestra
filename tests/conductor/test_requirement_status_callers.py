@@ -30,6 +30,7 @@ def _add_stale_pass(project: Project) -> None:
             "method": "check",
             "result": "pass",
             "revision": OLD_REVISION,
+            "phase": "ph",
             "signed_by": "",
             "runner": "orchestra",
         },

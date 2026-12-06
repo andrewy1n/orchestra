@@ -117,6 +117,7 @@ def _seed(root: Path) -> None:
             "signed_by": "",
             "result": "pass",
             "effort": "alpha",
+            "phase": "p-one",
             "revision": "abc",
         },
     )

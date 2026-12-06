@@ -108,7 +108,6 @@ def _wave_end(args: argparse.Namespace) -> int:
                 "merged": list(result.merged),
                 "skipped": [{"task": t, "reason": why} for t, why in result.skipped],
                 "conflict": result.conflict,
-                "question": result.question_id,
             }
         )
     else:
@@ -117,7 +116,7 @@ def _wave_end(args: argparse.Namespace) -> int:
         for task_slug, why in result.skipped:
             print(f"skipped {task_slug}: {why}")
         if result.conflict:
-            print(f"conflict merging {result.conflict}; question {result.question_id}")
+            print(f"conflict merging {result.conflict}")
     return result.exit_code
 
 

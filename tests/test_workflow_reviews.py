@@ -11,11 +11,9 @@ from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
 from orchestra.conductor.phases.progress.phase_progress import review_readiness
-from orchestra.conductor.phases.workflow.workflow_review import record_step_review
 from orchestra.score.planning.analyze import analyze_phase
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.workflow.workflow_reviews import (
-    WorkflowReviewError,
     has_blocking_behavior_question,
     light_phase_fingerprints,
     protected_paths_approval,
@@ -62,14 +60,11 @@ def test_step_review_specification_and_design_cannot_be_created(project: Project
     for record_type in ("score:specification", "score:design", "score:continuity-question"):
         with pytest.raises(ValidationError, match="is retired"):
             project.create(record_type=record_type, subject="retired", payload={})
-    with pytest.raises(WorkflowReviewError, match="score:step-review is retired"):
-        record_step_review(
-            project,
-            phase=phase["subject"],
-            step="spec",
-            artifact=phase,
-            authority="user-approval",
-            basis="Approved.",
+    with pytest.raises(ValidationError, match="score:step-review"):
+        project.create(
+            record_type="score:step-review",
+            subject="retired-review",
+            payload={"phase": phase["subject"], "step": "spec"},
         )
 
 

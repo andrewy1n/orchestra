@@ -129,6 +129,7 @@ def test_cli_start_landing_redispatch_and_second_landing_keep_dispatches_distinc
             "revision": _git(write_root, "rev-parse", "HEAD"),
             "result": "pass",
             "effort": EFFORT,
+            "phase": PHASE,
             "method": "check",
             "signed_by": "",
         },

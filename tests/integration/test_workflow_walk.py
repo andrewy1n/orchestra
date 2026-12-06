@@ -135,7 +135,7 @@ def _start(walk: Walk, operation: str = "phase") -> None:
         "--snapshot-token", preview["snapshot_token"], "--json",
     )  # fmt: skip
     assert started.returncode != 0
-    assert "score:run is retired" in started.stderr
+    assert "invalid choice" in started.stderr
     listed = json.loads(walk.world.run("canon", "list", "--type", "score:run").stdout)
     assert listed["records"] == []
 
@@ -220,7 +220,7 @@ def _execute(walk: Walk) -> None:
         "canon", "create", "--type", "tuner:check-run", "--subject", "walk-code",
         "--payload", json.dumps(
             {"criterion_id": "R1", "revision": revision, "result": "pass",
-             "effort": EFFORT, "method": "check", "signed_by": ""}
+             "effort": EFFORT, "phase": PHASE, "method": "check", "signed_by": ""}
         ),
         "--body", "PASS",
     )  # fmt: skip
@@ -373,21 +373,6 @@ def light_walk(tmp_path: Path) -> Walk:
     return result
 
 
-def _review_light_upstream(walk: Walk) -> None:
-    for step in ("spec", "design"):
-        assert walk.next_action_step() == step
-        walk.step = step
-        walk.command("orchestra", "workflow", "brief", PHASE, step)
-        phase = walk.record("score:phase", PHASE)
-        walk.command(
-            "orchestra", "workflow", "review", PHASE, step, "--artifact", str(phase["id"]),
-            "--authority", "user-approval", "--basis", f"Approved the walk {step}.",
-        )  # fmt: skip
-        walk.command("orchestra", "analyze", PHASE, "--stage", step)
-    assert walk.next_action_step() == "tasks"
-    _start(walk, "deliver")
-
-
 FOLLOWING = dict(zip(STEPS, (*STEPS[1:], "none"), strict=True))
 
 
@@ -408,7 +393,7 @@ def test_full_phase_walks_spec_to_closed(walk: Walk) -> None:
         "Approved the walk spec.",
     )
     assert reviewed.returncode != 0
-    assert "score:step-review is retired" in reviewed.stderr
+    assert "invalid choice" in reviewed.stderr
 
 
 def test_light_phase_walks_tasks_to_closed(light_walk: Walk) -> None:

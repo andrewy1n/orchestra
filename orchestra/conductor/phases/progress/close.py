@@ -430,14 +430,8 @@ def _delete_phase_artifacts(repo: Path, phase: str) -> list[str]:
     relative = target.relative_to(primary).as_posix()
     git = Git(primary)
     if _tracked(git, relative):
-        if _other_staged_changes(git, relative):
-            shutil.rmtree(target)
-        else:
-            git.text("rm", "-r", "--", relative)
-            if target.exists():
-                shutil.rmtree(target)
-    else:
-        shutil.rmtree(target)
+        raise CloseError(f"artifacts are tracked on main; remove {relative} in the pull request")
+    shutil.rmtree(target)
     return [f"removed artifacts {relative}"]
 
 
@@ -465,9 +459,3 @@ def _phase_artifact_dir(primary: Path, phase: str) -> Path:
 
 def _tracked(git: Git, relative: str) -> bool:
     return bool(git.text("ls-files", "--", relative))
-
-
-def _other_staged_changes(git: Git, relative: str) -> bool:
-    listing = git.text("diff", "--cached", "--name-only")
-    prefix = f"{relative}/"
-    return any(path != relative and not path.startswith(prefix) for path in listing.splitlines())

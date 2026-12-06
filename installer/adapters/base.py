@@ -10,6 +10,7 @@ from typing import Protocol, TypeGuard, runtime_checkable
 
 from installer.allowlist import IGNORE_NAMES, IGNORE_SUFFIXES, is_allowed
 from installer.model import (
+    RETIRED_FRONTMATTER,
     RETIRED_SKILLS,
     Action,
     ApplyResult,
@@ -17,6 +18,7 @@ from installer.model import (
     Provider,
     RemoveResult,
     VerifyResult,
+    skill_frontmatter,
 )
 
 REGISTRATION = ".orchestra-install.json"
@@ -187,6 +189,7 @@ class BaseAdapter:
         )
 
     def apply(self, plan: Plan) -> ApplyResult:
+        self._reject_foreign_retired_skills()
         self.root.mkdir(parents=True, exist_ok=True)
         previous = self.read_marker()
         previous_entries = tuple(self._marker_entries(previous)) if previous else ()
@@ -416,18 +419,77 @@ class BaseAdapter:
                     present.append(destination)
         return tuple(present)
 
-    def _remove_retired_skills(self) -> tuple[str, ...]:
-        removed: list[str] = []
+    def _recorded_skill_entries(self) -> set[str]:
+        marker = self.read_marker()
+        if marker is None:
+            return set()
+        return set(self._marker_entries(marker))
+
+    def _retired_skill_relative(self, destination: Path) -> str | None:
+        try:
+            return destination.relative_to(self.root).as_posix()
+        except ValueError:
+            return None
+
+    def _orchestra_owns_retired_skill(self, destination: Path, entries: set[str]) -> bool:
+        relative = self._retired_skill_relative(destination)
+        if relative is not None and relative in entries:
+            return True
+        if destination.is_symlink():
+            try:
+                resolved = destination.resolve()
+            except OSError:
+                return False
+            source = (self.source_root / "skills" / destination.name).resolve()
+            return resolved == source
+        skill = destination / "SKILL.md"
+        if not skill.is_file():
+            return False
+        try:
+            front = skill_frontmatter(skill.read_text(encoding="utf-8"))
+        except OSError:
+            return False
+        expected = RETIRED_FRONTMATTER.get(destination.name)
+        return front is not None and front == expected
+
+    def _retired_skill_groups(self) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
+        entries = self._recorded_skill_entries()
+        owned: list[Path] = []
+        foreign: list[Path] = []
         for destination in self._present_retired_skills():
+            if self._orchestra_owns_retired_skill(destination, entries):
+                owned.append(destination)
+            else:
+                foreign.append(destination)
+        return tuple(owned), tuple(foreign)
+
+    def _foreign_retired_message(self, foreign: tuple[Path, ...]) -> str:
+        names = ", ".join(destination.name for destination in foreign)
+        return f"foreign skill named {names} blocks install, remove it or rename"
+
+    def _reject_foreign_retired_skills(self) -> None:
+        _owned, foreign = self._retired_skill_groups()
+        if foreign:
+            raise ValueError(self._foreign_retired_message(foreign))
+
+    def _remove_retired_skills(self) -> tuple[str, ...]:
+        owned, foreign = self._retired_skill_groups()
+        if foreign:
+            raise ValueError(self._foreign_retired_message(foreign))
+        removed: list[str] = []
+        for destination in owned:
             self._discard_retired_skill(destination)
             removed.append(self._retired_skill_label(destination))
         return tuple(removed)
 
     def _retired_skill_problems(self) -> tuple[str, ...]:
-        return tuple(
+        owned, foreign = self._retired_skill_groups()
+        problems = [self._foreign_retired_message((destination,)) for destination in foreign]
+        problems.extend(
             f"retired skill remains: {self._retired_skill_label(destination)}"
-            for destination in self._present_retired_skills()
+            for destination in owned
         )
+        return tuple(problems)
 
     def _discard_retired_skill(self, destination: Path) -> None:
         if destination.name not in RETIRED_SKILLS or destination.parent.name != "skills":

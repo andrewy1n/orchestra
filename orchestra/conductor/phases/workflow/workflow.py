@@ -21,7 +21,6 @@ from orchestra.score.planning.standing_constraint import declared_areas
 from orchestra.score.workflow.workflow_blockers import (
     WorkflowBlockerError,
     blocked_tasks,
-    open_plan_reviews,
     phase_blockers,
 )
 from orchestra.score.workflow.workflow_reviews import Step, step_readiness
@@ -138,34 +137,6 @@ def preview_run(
         requested_steps,
         token,
     )
-
-
-def start_previewed_run(project: Project, preview: RunPreview, snapshot_token: str) -> Record:
-    if preview.change_token != snapshot_token:
-        raise StaleWriteError("snapshot changed; preview again before starting")
-    return start_run(project, preview)
-
-
-def start_run(project: Project, preview: RunPreview) -> Record:
-    operation = _operation(preview.operation)
-    steps = _requested_steps(
-        operation,
-        preview.requested_steps[0]
-        if operation == "single-step" and preview.requested_steps
-        else None,
-    )
-    if steps != preview.requested_steps or not preview.phases:
-        raise WorkflowRunError("run preview is invalid")
-    records = project.records()
-    for subject in preview.phases:
-        phase = _current_phase(records, subject)
-        if phase.effort != preview.effort:
-            raise WorkflowRunError(f"phase {subject!r} belongs to another effort")
-    if operation == "deliver" and (questions := open_plan_reviews(records, preview.phases)):
-        ids = ", ".join(question["id"] for question in questions)
-        raise WorkflowRunError(f"resolve existing task plan review questions before deliver: {ids}")
-    del project
-    raise WorkflowRunError("score:run is retired")
 
 
 def _text(record: Record, field: str) -> str:

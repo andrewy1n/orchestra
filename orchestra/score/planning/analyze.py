@@ -101,7 +101,7 @@ def task_plan_error(records: Sequence[Record], phase: str) -> str | None:
         return "; ".join(errors)
     if phase_weight(list(records), phase) == "light":
         if not live_work_items(phase, records):
-            return "analyzed task plan requires work-items and active acceptances"
+            return "analyzed task plan requires work-items"
         return None
     if not live_work_items(phase, records) or not live_acceptances(phase, records):
         return "analyzed task plan requires work-items and active acceptances"

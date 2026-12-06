@@ -167,7 +167,7 @@ def test_plan_review_and_execute_gate_accepts_missing_executor(tmp_path: Path) -
         "--json",
     )
     assert refused.returncode != 0
-    assert "score:run is retired" in refused.stderr
+    assert "invalid choice" in refused.stderr
     phase_id = _phase_id(world)
     reviewed = world.run(
         "orchestra",
@@ -184,4 +184,4 @@ def test_plan_review_and_execute_gate_accepts_missing_executor(tmp_path: Path) -
         "--json",
     )
     assert reviewed.returncode != 0
-    assert "score:step-review is retired" in reviewed.stderr
+    assert "invalid choice" in reviewed.stderr

@@ -9,7 +9,6 @@ from canon_support import create, make_project
 from conductor_support import write_policy
 from conftest import git
 
-from orchestra.canon.errors import StaleWriteError
 from orchestra.canon.project import Project
 from orchestra.canon.validation import ValidationError
 from orchestra.conductor.phases.progress import phase_progress
@@ -17,11 +16,7 @@ from orchestra.conductor.phases.workflow.workflow import (
     WorkflowRunError,
     next_actions,
     preview_run,
-    start_previewed_run,
-    start_run,
 )
-from orchestra.conductor.tasks import wave
-from orchestra.conductor.tasks.plan_review import gated_task_plan_review
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.workflow.workflow_blockers import open_plan_reviews
 
@@ -116,13 +111,9 @@ def test_start_run_is_retired_and_previewed_start_still_rejects_a_stale_snapshot
         {"title": "p1", "ordinal": 1, "effort": EFFORT, "weight": "light"},
         PHASE_BODY,
     )
-    preview = preview_run(project, EFFORT, "p1", "phase")
+    preview_run(project, EFFORT, "p1", "phase")
     project.update(created["id"], record_type="score:phase", body=PHASE_BODY + "\nChanged.")
 
-    with pytest.raises(WorkflowRunError, match="score:run is retired"):
-        start_run(project, preview)
-    with pytest.raises(StaleWriteError, match="snapshot changed"):
-        start_previewed_run(project, preview, project.change_token())
     with pytest.raises(ValidationError, match="score:run"):
         create(
             project,
@@ -194,13 +185,8 @@ def test_continuity_questions_and_plan_reviews_are_not_written(tmp_path: Path) -
             EFFORT,
             {"owner": "user", "blocking": True, "phase": "p1", "scope": "task:task-p1"},
         )
-    with pytest.raises(wave.WaveError, match="retired"):
-        wave.block(project, "p1", "task:task-p1")
     records = project.records()
-    phase = current_phase_model("p1", records)
-    assert phase is not None
     assert open_plan_reviews(records, ("p1",)) == []
-    assert gated_task_plan_review(project, records, phase, project.change_token()) == ()
 
 
 def test_verify_without_a_passing_requirement_stays_on_analyze(tmp_path: Path) -> None:
@@ -239,6 +225,7 @@ def test_review_check_run_moves_verify_past_analyze(tmp_path: Path) -> None:
             "method": "check",
             "signed_by": "",
             "effort": EFFORT,
+            "phase": "p1",
         },
     )
     create(
