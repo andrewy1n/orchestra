@@ -17,6 +17,7 @@ from test_escapes import EXTRA
 from orchestra import cli
 from orchestra.canon.project import open_store
 from orchestra.canon.types import JsonObject, Record
+from orchestra.tools import Git
 from orchestra.tuner.evidence.levels import build_check_run_payload
 
 __all__ = ["areas", "world"]
@@ -112,6 +113,7 @@ def test_failure_after_earlier_passes_writes_one_escape_even_when_ingested_twice
         PHASE_AREA_LEVEL,
         head,
     )
+    assert payload["revision"] == Git(world.repo).head()
     assert payload["earlier_levels"] == ["closing", "verifying"]
     assert payload["phase"] == "p1"
     assert open_store(world.store).validate() == []
