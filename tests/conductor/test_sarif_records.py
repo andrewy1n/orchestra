@@ -1,24 +1,18 @@
 from __future__ import annotations
 
-import json
 import shlex
 from pathlib import Path
 
 import pytest
 from canon_support import make_project, seed_effort
-from close_store_support import project_holding
 from conductor_support import Cli, Phase, _packet, _review_repo_head, seed
 from conftest import git
-from test_close_batch_levels import PHASE as CLOSE_PHASE
-from test_close_batch_levels import REQUEST, WORK_ITEM, _git_init
 from test_land_levels import _check_runs
 from test_land_sequence import FakeGh, land_through
 from test_levels_cli import BASE, _run, _start, _wait_done, created
 from test_sarif_checks import GONE, _fingerprints, _report
 
 from orchestra.canon.project_config import load_project_config
-from orchestra.conductor.tasks.close import close_batch
-from orchestra.conductor.tasks.close.task_close import CloseRefused
 from orchestra.conductor.verification.levels import run_trigger
 from orchestra.conductor.verification.levels.records import write_check_run
 from orchestra.tools import Git
@@ -135,17 +129,6 @@ def test_the_store_schema_accepts_the_finding_fields(tmp_path: Path) -> None:
     assert record["payload"]["new_findings"] == 1
     assert record["payload"]["new_fingerprints"] == ["fp:1"]
     assert record["payload"]["stale_baseline"] == ["gone:1"]
-
-
-def test_task_close_records_the_new_findings(tmp_path: Path) -> None:
-    root = tmp_path / "repo"
-    root.mkdir()
-    new = _setup(root, tmp_path, "task-close")
-    _git_init(root)
-    with pytest.raises(CloseRefused) as refused:
-        close_batch.build_batch(REQUEST, project_holding([CLOSE_PHASE, WORK_ITEM]), cwd=root)
-    (op,) = [o for o in refused.value.check_run_ops if o["type"] == "tuner:check-run"]
-    _assert_findings(json.loads(json.dumps(op["payload"])), new)
 
 
 @pytest.fixture

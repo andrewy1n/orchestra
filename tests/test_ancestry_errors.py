@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project
-from conductor.test_close_batch import RUNNER, _ancestry_repo, _build, _request
 from conductor_support import PHASE as GATE_PHASE
 from conductor_support import Cli, seed
 from conftest import REPO_ROOT, git
@@ -16,7 +15,6 @@ from conftest import REPO_ROOT, git
 from orchestra.canon.project import Project
 from orchestra.conductor.landing.landing import phase_place
 from orchestra.conductor.tasks import wave
-from orchestra.conductor.tasks.close import close_batch
 from orchestra.score.planning.phase import read_phase
 from orchestra.tools import Git
 from orchestra.tuner.evidence.provenance import AFTER, check_provenance
@@ -182,7 +180,7 @@ def _gate_world(store: Path, cli: Cli, reviewed: str = ""):
 
 def test_gate_unknown_revision_term_names_the_git_failure(store: Path, cli: Cli) -> None:
     phase = _gate_world(store, cli, UNKNOWN)
-    term = phase.term("head-descends-from-review")
+    term = phase.term("reviewer-pass-at-head")
     assert not term.holds
     assert "does not descend" not in term.detail
     assert GIT_FAILURE.search(term.detail)
@@ -193,41 +191,9 @@ def test_gate_unknown_revision_term_names_the_git_failure(store: Path, cli: Cli)
 
 def test_gate_valid_negative_keeps_the_does_not_descend_detail(store: Path, cli: Cli) -> None:
     phase = _gate_world(store, cli)
-    term = phase.term("head-descends-from-review")
+    term = phase.term("reviewer-pass-at-head")
     assert not term.holds
     assert "does not descend from" in term.detail
-
-
-def test_close_batch_unknown_revision_refuses_naming_git(tmp_path: Path) -> None:
-    repo, _red, green = _ancestry_repo(tmp_path)
-    entry = _red_first_entry(red=UNKNOWN, green=green)
-    with pytest.raises(close_batch.CloseRefused, match=GIT_FAILURE):
-        _build(_request(criteria=[entry]), cwd=repo)
-
-
-def test_close_batch_valid_negative_keeps_the_not_a_descendant_refusal(tmp_path: Path) -> None:
-    repo, red, green = _ancestry_repo(tmp_path)
-    entry = _red_first_entry(red=green, green=red)
-    with pytest.raises(close_batch.CloseRefused) as excinfo:
-        _build(_request(criteria=[entry]), cwd=repo)
-    assert str(excinfo.value) == (
-        "criterion 'rec-ac1': green revision is not equal to or "
-        f"a git descendant of red revision (red={green}, green={red})"
-    )
-
-
-def _red_first_entry(*, red: str, green: str) -> dict[str, object]:
-    return {
-        "criterion_id": "rec-ac1",
-        "method": "tdd",
-        "check_run_id": "rec-runner-green",
-        "result": "pass",
-        "revision": green,
-        "red_check_run_id": "rec-runner-red",
-        "red_result": "fail",
-        "red_revision": red,
-        "red_runner": RUNNER,
-    }
 
 
 ORACLE_REL = "tests/test_widget.py"

@@ -106,7 +106,7 @@
             "id": "<tuner:check-run:unsigned-check>",
             "kind": "unsigned-check",
             "next": "",
-            "phase": "",
+            "phase": "p-work",
             "record_type": "tuner:check-run",
             "requirement": "",
             "result": "",

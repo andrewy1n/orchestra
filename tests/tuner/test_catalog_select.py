@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from orchestra.canon.project_config import AREA_TRIGGERS, ProjectConfig, load_project_config
 from orchestra.tuner.catalog import (
     FIRED_TRIGGERS,
@@ -38,13 +36,10 @@ def _level(name: str, trigger: str, checks: list[str], gate: str | None = None) 
     )
 
 
-def test_fired_triggers_are_edit_commit_approve_task_close_phase_verify_and_land() -> None:
+def test_fired_triggers_are_edit_commit_task_close_phase_verify_and_land() -> None:
     assert {
         "edit",
         "commit",
-        "spec-approve",
-        "design-approve",
-        "plan-approve",
         "task-close",
         "phase-verify",
         "land",
@@ -181,9 +176,3 @@ def test_dedupe_advise_only_stays_advise(tmp_path: Path) -> None:
     selected = select_checks(config, "land")
     assert len(selected) == 1
     assert selected[0].gate == "advise"
-
-
-@pytest.mark.parametrize("trigger", ["spec-approve", "design-approve", "plan-approve"])
-def test_blocking_check_in_an_approve_level_does_not_warn(tmp_path: Path, trigger: str) -> None:
-    config = _config(tmp_path, _check("records") + _level("approve", trigger, ["records"]))
-    assert validate_catalog(config) == ()

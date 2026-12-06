@@ -4,6 +4,7 @@ from orchestra.canon.errors import StaleWriteError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.score.lookups import current_phase, live_work_items, owning_work_item
+from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.oracle_policy import resolve_oracle_policy
 
 ROUTINE_CHECKS = ("documentation", "packaging", "final-verification")
@@ -30,13 +31,13 @@ def amend_acceptance(
         raise StaleWriteError("acceptance changed since it was read")
     if acceptance["lifecycle_state"] != "active":
         raise ValueError("acceptance must be active")
-    payload = acceptance["payload"]
-    method, command = payload.get("method"), payload.get("verify_command")
-    if method not in ("tdd", "check") or not isinstance(command, str) or not command.strip():
+    current = read_acceptance(acceptance)
+    method, command = current.method, current.verify_command
+    if method == "manual" or not command.strip():
         raise ValueError("acceptance must have an automated verification command")
 
-    phase, effort = payload.get("phase"), payload.get("effort")
-    if not isinstance(phase, str) or not phase or not isinstance(effort, str):
+    phase, effort = current.phase, current.effort
+    if phase is None:
         raise ValueError("acceptance must belong to an effort and phase")
     effort_record = project.resolve("score:effort", effort)
     if effort_record["payload"].get("autonomy") not in ("auto-plan", "auto-phases"):
@@ -48,7 +49,10 @@ def amend_acceptance(
     phase_record = current_phase(phase, records)
     if phase_record is None or phase_record["payload"].get("effort") != effort:
         raise ValueError("acceptance phase does not belong to its effort")
-    if payload.get("claim") or resolve_oracle_policy(payload, phase_record["payload"]) != "none":
+    if (
+        current.claim
+        or resolve_oracle_policy(current.oracle_fields(), phase_record["payload"]) != "none"
+    ):
         raise ValueError("use the existing review process for frozen or claim-backed acceptances")
 
     change: JsonObject

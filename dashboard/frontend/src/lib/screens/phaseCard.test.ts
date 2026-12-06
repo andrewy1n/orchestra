@@ -35,6 +35,7 @@ function stages(states: string[], ids: string[] = FULL_STAGES) {
 
 function progress(over: Partial<Progress> = {}): Progress {
 	return {
+		available: true,
 		weight: "full",
 		current: "execute",
 		reason: "task 't2' is not done",
@@ -49,7 +50,7 @@ function progress(over: Partial<Progress> = {}): Progress {
 		},
 		requirements: { proven: 3, total: 5, label: "3 of 5 proven" },
 		repairs: null,
-		blockers: { shown: [], more: 0, text: "Nothing blocks close" },
+		blockers: { items: [], shown: [], more: 0, text: "Nothing blocks close" },
 		...over,
 	};
 }
@@ -87,11 +88,10 @@ function text(el: Element | null | undefined): string {
 }
 
 describe("phase card header", () => {
-	it("R4 header shows title, effort, weight and the time since last write", async () => {
+	it("R4 header shows title, weight and the time since last write", async () => {
 		const card = await render(item());
 		const header = card.querySelector("[data-card-header]");
 		expect(text(header)).toContain("Phase progress cards");
-		expect(text(header?.querySelector("[data-effort]"))).toBe("dashboard");
 		expect(text(header?.querySelector("[data-weight]"))).toBe("full");
 		expect(text(header?.querySelector("[data-reason]"))).toContain(
 			"2 days ago",
@@ -111,7 +111,7 @@ describe("phase card header", () => {
 		);
 		const running = card.querySelector("[data-running]");
 		expect(running).not.toBeNull();
-		expect(text(running)).toContain("running");
+		expect(text(running)).toContain("Running");
 		expect(text(card.querySelector("[data-reason]"))).toContain("4 min ago");
 	});
 
@@ -136,7 +136,9 @@ describe("phase card stepper", () => {
 		const card = await render(item());
 		const segs = Array.from(card.querySelectorAll<HTMLElement>("[data-stage]"));
 		expect(segs.map((s) => s.getAttribute("data-stage"))).toEqual(FULL_STAGES);
-		expect(segs.map((s) => text(s))).toEqual(FULL_STAGES);
+		expect(
+			segs.map((s) => text(s.querySelector("[data-stage-label]"))),
+		).toEqual(FULL_STAGES);
 		expect(segs.map((s) => s.getAttribute("data-state"))).toEqual([
 			"done",
 			"done",
@@ -215,10 +217,14 @@ describe("phase card tasks", () => {
 		const row = card.querySelector("[data-tasks]");
 		const seg = (k: string) =>
 			Array.from(row?.querySelectorAll(`[data-segment="${k}"]`) ?? []);
-		expect(seg("done")).toHaveLength(3);
+		expect(seg("done")[0]?.getAttribute("style")).toContain("flex-grow: 3");
 		expect(seg("running")).toHaveLength(1);
-		expect(seg("remaining")).toHaveLength(2);
-		expect(text(row?.querySelector("[data-label]"))).toBe("3 of 6 · wave 2");
+		expect(seg("remaining")[0]?.getAttribute("style")).toContain(
+			"flex-grow: 2",
+		);
+		expect(text(row?.querySelector("[data-label]"))).toBe(
+			"3 done · 1 running · 2 remaining",
+		);
 	});
 
 	it("R9 no tasks shows no tasks yet and no bar", async () => {
@@ -238,7 +244,7 @@ describe("phase card tasks", () => {
 			),
 		);
 		const row = card.querySelector("[data-tasks]");
-		expect(text(row)).toContain("no tasks yet");
+		expect(text(row)).toContain("No tasks yet");
 		expect(row?.querySelector("[data-segment]")).toBeNull();
 		expect(row?.querySelector("[data-bar]")).toBeNull();
 	});
@@ -262,7 +268,7 @@ describe("phase card requirements", () => {
 			),
 		);
 		const row = card.querySelector("[data-requirements]");
-		expect(text(row)).toContain("no requirements");
+		expect(text(row)).toContain("No requirements yet");
 		expect(row?.querySelector("[data-bar]")).toBeNull();
 	});
 });
@@ -279,105 +285,49 @@ describe("phase card repairs", () => {
 		);
 		const row = card.querySelector("[data-repairs]");
 		expect(row).not.toBeNull();
-		expect(text(row)).toContain("Repairs");
 		expect(text(row)).toContain("2 of 3 fix tasks");
 	});
 });
 
-describe("phase card gate line", () => {
-	it("R12 lists the shown blockers and the more count", async () => {
+describe("phase card blocker context", () => {
+	it("keeps the primary blocker visible and exposes the rest in a disclosure", async () => {
 		const card = await render(
 			item(
 				{},
 				{
 					blockers: {
 						shown: ["Review pending", "Task t1 failed"],
-						more: 3,
-						text: "Blocks close: Review pending; Task t1 failed; +3 more",
+						more: 1,
+						text: "",
+						items: ["Review pending", "Task t1 failed", "Human sign-off"],
 					},
 				},
 			),
 		);
 		const gate = card.querySelector("[data-gate]");
-		const shown = Array.from(gate?.querySelectorAll("[data-blocker]") ?? []);
-		expect(shown.map((b) => text(b))).toEqual([
-			"Review pending",
+		expect(text(gate?.querySelector("[data-blocker]"))).toBe("Review pending");
+		expect(text(gate?.querySelector("summary"))).toBe("2 more blockers");
+		expect(gate?.querySelector("details")?.hasAttribute("open")).toBe(false);
+		expect([...(gate?.querySelectorAll("li") ?? [])].map(text)).toEqual([
 			"Task t1 failed",
+			"Human sign-off",
 		]);
-		expect(text(gate)).toContain("Blocks close");
-		expect(text(gate?.querySelector("[data-more]"))).toBe("+3 more");
 	});
 
-	it("R12 no more count is shown when nothing is hidden", async () => {
-		const card = await render(
-			item(
-				{},
-				{
-					blockers: {
-						shown: ["Review pending"],
-						more: 0,
-						text: "Blocks close: Review pending",
-					},
-				},
-			),
-		);
-		expect(card.querySelector("[data-gate] [data-more]")).toBeNull();
-	});
-
-	it("R12 says Nothing blocks close when there are no blockers", async () => {
+	it("shows phase context when there are no blockers", async () => {
 		const card = await render(item());
-		const gate = card.querySelector("[data-gate]");
-		expect(text(gate)).toContain("Nothing blocks close");
-		expect(gate?.querySelector("[data-blocker]")).toBeNull();
-	});
-});
-
-describe("phase card polish", () => {
-	const twoBlockers = {
-		blockers: {
-			shown: ["1 task not done", "1 requirement not proven"],
-			more: 0,
-			text: "1 task not done; 1 requirement not proven",
-		},
-	};
-
-	it("R19 a separator element sits between two shown blockers", async () => {
-		const card = await render(item({}, twoBlockers));
-		const gate = card.querySelector("[data-gate]");
-		const seps = Array.from(gate?.querySelectorAll("[data-separator]") ?? []);
-		expect(seps).toHaveLength(1);
-		expect(seps[0]?.getAttribute("aria-hidden")).toBe("true");
-		expect(text(seps[0]).length).toBeGreaterThan(0);
-		const blockers = Array.from(gate?.querySelectorAll("[data-blocker]") ?? []);
-		expect(blockers).toHaveLength(2);
-		expect(
-			blockers[0]?.compareDocumentPosition(seps[0] as Node) &
-				Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
-		expect(
-			seps[0]?.compareDocumentPosition(blockers[1] as Node) &
-				Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
+		expect(card.querySelector("[data-gate]")).toBeNull();
+		expect(text(card.querySelector("[data-progress-reason]"))).toBe(
+			"task 't2' is not done",
+		);
 	});
 
-	it("R19 no separator before the first or after the last blocker", async () => {
-		const one = await render(
-			item({}, { blockers: { shown: ["Review pending"], more: 0, text: "x" } }),
+	it("keeps an unavailable phase reachable", async () => {
+		const card = await render(item({ progress: null }));
+		expect(text(card.querySelector("[data-progress-unavailable]"))).toBe(
+			"Phase progress is unavailable.",
 		);
-		expect(one.querySelector("[data-gate] [data-separator]")).toBeNull();
-		unmount(mounted as ReturnType<typeof mount>);
-		mounted = undefined;
-		document.body.innerHTML = "";
-		const card = await render(item({}, twoBlockers));
-		const gate = card.querySelector("[data-gate]") as HTMLElement;
-		const first = gate.querySelector("[data-blocker]") as Element;
-		const last = Array.from(gate.querySelectorAll("[data-blocker]")).pop();
-		expect(first.previousElementSibling?.hasAttribute("data-separator")).toBe(
-			false,
-		);
-		expect(
-			last?.nextElementSibling?.hasAttribute("data-separator") ?? false,
-		).toBe(false);
+		expect(card.querySelector("a[data-title]")).not.toBeNull();
 	});
 
 	it("R20 a running card shows running once with the time since the last write", async () => {
@@ -395,6 +345,6 @@ describe("phase card polish", () => {
 		expect(header.match(/running/gi)).toHaveLength(1);
 		expect(header).not.toContain("Running now");
 		expect(header).toContain("4 min ago");
-		expect(text(card.querySelector("[data-running]"))).toBe("running");
+		expect(text(card.querySelector("[data-running]"))).toBe("Running");
 	});
 });

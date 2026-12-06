@@ -10,7 +10,7 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.extensions import PluginCatalogError, resolve_plugin, validate_plugin_config
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import ProjectConfig, load_project_config
-from orchestra.canon.types import JsonObject
+from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing import gate
 from orchestra.conductor.landing.github_pr import (
@@ -28,6 +28,9 @@ from orchestra.conductor.landing.landing import (
     proof_packet,
     pull_request_title,
 )
+from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
+from orchestra.score.planning.artifacts import ArtifactError, load_verified_blueprint_artifacts
+from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
 
@@ -43,6 +46,10 @@ class LandRequest:
     config: JsonObject
     title: str = ""
     description: Mapping[str, str] = field(default_factory=lambda: {})
+    draft: bool = False
+    contract_deviations: tuple[str, ...] = ()
+    stabilize_log: str = ""
+    blocker_section: str = ""
     client: GitHubClient | None = None
 
 
@@ -61,6 +68,7 @@ class LandingResult:
     head_sha: str
     checks: tuple[LandingCheck, ...]
     statuses: tuple[str, ...]
+    draft: bool = False
 
     @property
     def succeeded(self) -> bool:
@@ -68,7 +76,9 @@ class LandingResult:
 
     @property
     def exit_code(self) -> int:
-        return 0 if self.succeeded else 1
+        if self.succeeded or (self.draft and self.result == "blocked"):
+            return 0
+        return 1
 
 
 @runtime_checkable
@@ -78,8 +88,7 @@ class LandAdapter(Protocol):
 
 class NoneAdapter:
     def run(self, request: LandRequest) -> LandingResult:
-        del request
-        return LandingResult("skipped", 0, "", "", (), ())
+        return LandingResult("skipped", 0, "", "", (), (), draft=request.draft)
 
 
 class GitHubPRAdapter:
@@ -91,7 +100,13 @@ class GitHubPRAdapter:
         except DirtyTreeError as error:
             print(error, file=sys.stderr)
             return LandingResult(
-                "fail", 0, "", "", (LandingCheck("clean work tree", "completed", "failure"),), ()
+                "fail",
+                0,
+                "",
+                "",
+                (LandingCheck("clean work tree", "completed", "failure"),),
+                (),
+                draft=request.draft,
             )
         result = open_pull_request(
             request.root,
@@ -102,6 +117,10 @@ class GitHubPRAdapter:
             timeout_s=request.timeout_s,
             title=request.title or None,
             description=request.description,
+            draft=request.draft,
+            contract_deviations=request.contract_deviations,
+            stabilize_log=request.stabilize_log,
+            blocker_section=request.blocker_section,
             client=request.client,
         )
         return LandingResult(
@@ -113,6 +132,7 @@ class GitHubPRAdapter:
                 LandingCheck(check.name, check.status, check.conclusion) for check in result.checks
             ),
             statuses=result.statuses,
+            draft=result.draft,
         )
 
 
@@ -126,6 +146,10 @@ def dispatch_land(
     timeout_s: float = 1800,
     title: str = "",
     description: Mapping[str, str] | None = None,
+    draft: bool = False,
+    contract_deviations: Sequence[str] = (),
+    stabilize_log: str = "",
+    blocker_section: str = "",
     client: GitHubClient | None = None,
 ) -> LandingResult:
     project_root = Path(root)
@@ -160,6 +184,10 @@ def dispatch_land(
             config=dict(config.land_config),
             title=title,
             description=dict(description or {}),
+            draft=draft,
+            contract_deviations=tuple(contract_deviations),
+            stabilize_log=stabilize_log,
+            blocker_section=blocker_section,
             client=client,
         ),
     )
@@ -203,6 +231,80 @@ class LandGateError(RuntimeError):
         self.lines = tuple(lines)
 
 
+def render_stabilize_log(passes: Sequence[RepairPass]) -> str:
+    """Format recorded `conductor:repair-pass` rounds for the PR body."""
+    if not passes:
+        return ""
+    lines: list[str] = []
+    for repair in passes:
+        lanes = ", ".join(repair.lanes) if repair.lanes else "none"
+        fingerprints = ", ".join(repair.failure_fingerprints) or "none"
+        lines.append(
+            f"- **Round {repair.round} ({repair.outcome})** — lanes: `{lanes}`; "
+            f"failures: `{fingerprints}` — {repair.summary}"
+        )
+    return "\n".join(lines)
+
+
+def render_draft_blockers(
+    missing: Sequence[gate.Term],
+    passes: Sequence[RepairPass],
+    *,
+    blocker_summary: str = "",
+) -> str:
+    """Format blocker details and next-step options for a Draft PR."""
+    sections: list[str] = []
+    if blocker_summary.strip():
+        sections.append(blocker_summary.strip())
+    if passes:
+        latest = passes[-1]
+        lines = [
+            f"Circuit breaker stopped after round {latest.round} (`{latest.outcome}`).",
+            f"- **Unresolved failure fingerprints**: {', '.join(latest.failure_fingerprints) or 'none'}",
+            f"- **Last round summary**: {latest.summary}",
+        ]
+        sections.append("\n".join(lines))
+    if missing:
+        gate_lines = ["### Unmet Phase Gate Terms", ""]
+        gate_lines.extend(f"- {line}" for line in gate.format_missing(missing))
+        sections.append("\n".join(gate_lines))
+    if not sections:
+        return ""
+    sections.append(
+        "\n".join(
+            [
+                "### Recommended Options",
+                "",
+                "- **Amend the Locked Contract** if a requirement contradicts codebase constraints, then resume stabilization.",
+                "- **Fix the blocker directly on this branch**, re-run `phase-verify` + independent review, and mark this PR ready.",
+                "- **Narrow or defer scope** by splitting the stalled corner into a follow-up phase.",
+            ]
+        )
+    )
+    return "\n\n".join(sections)
+
+
+def detect_contract_deviations(
+    work: Path,
+    records: Sequence[Record],
+    phase: str,
+    passes: Sequence[RepairPass],
+    explicit: Sequence[str] = (),
+) -> tuple[str, ...]:
+    """Collect explicit Contract Deviations plus blueprint hash drift or contradiction passes."""
+    deviations: list[str] = [item.strip() for item in explicit if item.strip()]
+    blueprint = current_blueprint(records, phase)
+    if blueprint is not None:
+        try:
+            load_verified_blueprint_artifacts(work, blueprint)
+        except ArtifactError as exc:
+            deviations.append(f"Blueprint contract/artifact drift detected: {exc}")
+    for repair in passes:
+        if repair.outcome == "contract-contradiction":
+            deviations.append(f"Round {repair.round} contract contradiction: {repair.summary}")
+    return tuple(dict.fromkeys(deviations))
+
+
 def land_phase(
     workspace: Workspace,
     phase: str,
@@ -213,18 +315,50 @@ def land_phase(
     remote: str,
     poll_interval_s: float,
     timeout_s: float,
+    draft: bool = False,
+    blocker_summary: str = "",
+    contract_deviations: Sequence[str] = (),
 ) -> LandingResult:
-    """Gate a phase, land it from `work`, and record the landing unless the result is skipped."""
+    """Gate a phase, land a Ready or Draft PR from `work`, and record the landing."""
+    if not draft and blocker_summary.strip():
+        raise ValueError("blocker_summary requires draft=True")
     project = workspace.open()
     missing = gate.missing_terms(gate.gate_terms(project, phase, head_worktree=work))
-    if missing:
+    if missing and not draft:
         raise LandGateError(phase, gate.format_missing(missing))
     records = project.records()
     current = current_phase_model(phase, records)
     if current is None:
         raise StoreError(f"unknown record: no score:phase with subject {phase!r}")
     head = Git(work).head()
+    passes = phase_repair_passes(records, phase)
+    stabilize_log = render_stabilize_log(passes)
+    deviations = detect_contract_deviations(work, records, phase, passes, contract_deviations)
+
     packet = proof_packet(records, current, head)
+    if draft:
+        body = packet.record.get("body") if packet is not None else ""
+        if not isinstance(body, str):
+            body = ""
+        effort = packet.effort if packet is not None else current.effort
+        blocker_section = render_draft_blockers(missing, passes, blocker_summary=blocker_summary)
+        result = dispatch_land(
+            work,
+            body,
+            base=base,
+            remote=remote,
+            poll_interval_s=poll_interval_s,
+            timeout_s=timeout_s,
+            title=pull_request_title(current.record),
+            description=describe_phase(current.record),
+            draft=True,
+            contract_deviations=deviations,
+            stabilize_log=stabilize_log,
+            blocker_section=blocker_section,
+            client=client,
+        )
+        return _record_landing(project, phase, effort, result)
+
     if packet is None:
         raise ValueError(f"no proof packet for phase {phase!r} at HEAD {head}")
     body = packet.record.get("body")
@@ -250,6 +384,9 @@ def land_phase(
         timeout_s=timeout_s,
         title=pull_request_title(current.record),
         description=describe_phase(current.record),
+        draft=False,
+        contract_deviations=deviations,
+        stabilize_log=stabilize_log,
         client=client,
     )
     return _record_landing(project, phase, packet.effort, result)

@@ -18,7 +18,6 @@ from orchestra.score.planning.artifacts import ArtifactError
 from orchestra.tools.command_kit import Command, CommandError
 from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
-from orchestra.views import architecture_proposal as architecture_proposal
 from orchestra.views import render as views
 from orchestra.views.architecture import (
     architecture_view,

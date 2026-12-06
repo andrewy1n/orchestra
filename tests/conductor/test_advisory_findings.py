@@ -5,7 +5,7 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
-from conductor_support import PHASE, Phase, seed
+from conductor_support import PHASE, Phase, green_worktree, seed
 from test_gate import _orchestra
 
 from orchestra.canon.types import JsonValue
@@ -222,7 +222,9 @@ def test_advisory_no_fix_task_when_budget_is_zero_does_not_escalate() -> None:
 
 @pytest.fixture
 def gate_phase(store: Path, cli: Callable[..., CompletedProcess[str]]) -> Phase:
-    return seed(store, cli)
+    phase = seed(store, cli)
+    green_worktree(phase)
+    return phase
 
 
 def test_advisory_gate_ignores_an_advisory_finding(gate_phase: Phase) -> None:

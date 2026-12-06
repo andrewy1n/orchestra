@@ -6,10 +6,11 @@ import ast
 from collections.abc import Iterator, Sequence
 from pathlib import Path, PurePosixPath
 
+from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_runs
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.score.lookups import record_order
-from orchestra.tuner.evidence.record_facts import RecordShapeError, check_run_facts
 
 LANDING_PREFIX = "orchestra/conductor/landing/"
 PRODUCT_ROOT = "orchestra"
@@ -18,16 +19,15 @@ SKIPPED_DIRS = frozenset({".git", ".worktrees", ".venv", "venv", "node_modules",
 
 def prior_failed_review(project: Project, phase: str) -> Record | None:
     criterion = f"{phase}-review"
-    failed: list[Record] = []
-    for row in project.list("tuner:check-run"):
-        if row["subject"] != criterion:
-            continue
-        try:
-            facts = check_run_facts(row)
-        except RecordShapeError as error:
-            raise RuntimeError(f"malformed review check-run {row['id']}: {error}") from error
-        if facts.criterion_id == criterion and facts.result == "fail" and facts.revision:
-            failed.append(row)
+    try:
+        runs = read_check_runs(project.list(CHECK_RUN_TYPE), subject=criterion)
+    except RecordShapeError as error:
+        raise RuntimeError(f"malformed review check-run {error.record_id}: {error}") from error
+    failed = [
+        run.record
+        for run in runs
+        if run.criterion_id == criterion and run.result == "fail" and run.revision
+    ]
     return max(failed, key=record_order) if failed else None
 
 

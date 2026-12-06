@@ -93,7 +93,10 @@ def _ready_store(tmp_path: Path) -> tuple[Project, Path]:
     repo = make_git_repo()
     git(repo, "branch", "-M", "main")
     git(repo, "branch", f"phase/{SLUG}")
-    head = git(repo, "rev-parse", "HEAD").stdout.strip()
+    worktree = repo / ".worktrees" / SLUG
+    added = git(repo, "worktree", "add", "-q", str(worktree), f"phase/{SLUG}")
+    assert added.returncode == 0, added.stderr
+    head = git(worktree, "rev-parse", "HEAD").stdout.strip()
     project = _project(tmp_path)
     write_policy(project.project_root, mode="smoke", command="true", gate="required")
     create(

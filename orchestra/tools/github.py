@@ -115,7 +115,10 @@ class GitHubGh(CliTool):
             raise GitHubError("gh pr list returned an unexpected shape")
         return number, url
 
-    def create_pull_request(self, head: str, base: str, title: str, body: str) -> tuple[int, str]:
+    def create_pull_request(
+        self, head: str, base: str, title: str, body: str, *, draft: bool = False
+    ) -> tuple[int, str]:
+        draft_flags = ["--draft"] if draft else []
         output = self._text(
             "pr",
             "create",
@@ -127,6 +130,7 @@ class GitHubGh(CliTool):
             title,
             "--body-file",
             "-",
+            *draft_flags,
             *self._repository_flags(),
             input=body,
         )
@@ -147,6 +151,19 @@ class GitHubGh(CliTool):
             *self._repository_flags(),
             input=body,
         )
+
+    def pull_request_is_draft(self, number: int) -> bool:
+        data = self._json("pr", "view", str(number), "--json", "isDraft", *self._repository_flags())
+        is_draft = data.get("isDraft") if isinstance(data, dict) else None
+        if not isinstance(is_draft, bool):
+            raise GitHubError("gh pr view returned an unexpected shape")
+        return is_draft
+
+    def set_pull_request_draft(self, number: int, *, draft: bool) -> None:
+        if draft:
+            self._text("pr", "ready", "--undo", str(number), *self._repository_flags())
+        else:
+            self._text("pr", "ready", str(number), *self._repository_flags())
 
     def pull_request(self, ref: str) -> tuple[int, str]:
         data = self._json("pr", "view", ref, "--json", "number,url", *self._repository_flags())

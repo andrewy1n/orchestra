@@ -36,7 +36,15 @@ def test_subset_index_does_not_reuse_the_prepared_catalog() -> None:
         "check-1",
         "tuner:check-run",
         "p-suite",
-        {"criterion_id": "p-suite", "evidence_kind": "integration", "result": "pass"},
+        {
+            "criterion_id": "p-suite",
+            "evidence_kind": "integration",
+            "result": "pass",
+            "revision": "abc",
+            "effort": "e",
+            "method": "check",
+            "signed_by": "",
+        },
     )
     amendment = _bare(
         "amend-1",

@@ -1,33 +1,28 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
 
 from orchestra.canon import record_payload
-from orchestra.canon.errors import RecordShapeError
+from orchestra.canon.check_run import CheckResult, CheckRun, read_check_run
 from orchestra.canon.fields import (
     optional_blank_text,
     optional_bool,
-    optional_text,
     optional_text_list,
-    record_optional_number,
     required_text,
 )
-from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.types import Record
 
-CheckResult = Literal["pass", "fail", "blocked", "insufficient", "skip"]
-
-
-@dataclass(frozen=True)
-class CheckRun:
-    id: str
-    criterion_id: str
-    result: CheckResult
-    revision: str
-    signed_by: str
-    recorded_at: str
-    write_order: int
-    record: Record
+__all__ = [
+    "CheckResult",
+    "CheckRun",
+    "EvidenceBinding",
+    "Finding",
+    "LevelRun",
+    "read_check_run",
+    "read_evidence_binding",
+    "read_finding",
+    "read_level_run",
+]
 
 
 @dataclass(frozen=True)
@@ -70,50 +65,19 @@ class EvidenceBinding:
     record: Record
 
 
-def _result(record: Record, payload: JsonObject) -> CheckResult:
-    value = required_text(record, payload, "result")
-    if (
-        value == "pass"
-        or value == "fail"
-        or value == "blocked"
-        or value == "insufficient"
-        or value == "skip"
-    ):
-        return value
-    raise RecordShapeError(
-        record["id"], "result", "must be pass, fail, blocked, insufficient or skip"
-    )
-
-
-def read_check_run(record: Record, write_order: int) -> CheckRun:
-    payload = record_payload(record)
-    return CheckRun(
-        id=record["id"],
-        criterion_id=required_text(record, payload, "criterion_id"),
-        result=_result(record, payload),
-        revision=required_text(record, payload, "revision"),
-        signed_by=required_text(record, payload, "signed_by"),
-        recorded_at=record["recorded_at"],
-        write_order=write_order,
-        record=record,
-    )
-
-
 def read_level_run(record: Record, write_order: int) -> LevelRun | None:
-    payload = record_payload(record)
-    check = optional_text(record, payload, "check")
-    if check is None:
+    run = read_check_run(record, write_order)
+    if run.check is None:
         return None
-    base = read_check_run(record, write_order)
     return LevelRun(
-        check=check,
+        check=run.check,
         subject=record["subject"],
-        trigger=optional_text(record, payload, "trigger"),
-        result=base.result,
-        revision=base.revision,
-        duration_s=record_optional_number(record, "duration_s"),
-        flaky=optional_bool(record, payload, "flaky") is True,
-        reused=optional_text(record, payload, "reused_from") is not None,
+        trigger=run.trigger,
+        result=run.result,
+        revision=run.revision,
+        duration_s=run.duration_s,
+        flaky=run.flaky is True,
+        reused=run.reused_from is not None,
     )
 
 

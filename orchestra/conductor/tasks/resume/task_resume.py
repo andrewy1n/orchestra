@@ -9,8 +9,9 @@ from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import phase_place
 from orchestra.conductor.verification.evidence import head_evidence
-from orchestra.score.lookups import owning_work_item, record_order
+from orchestra.score.lookups import active_acceptances, owning_work_item, record_order
 from orchestra.score.planning.phase import current_phase_model
+from orchestra.score.planning.work_item import read_work_item
 from orchestra.tools import Git
 from orchestra.tools.errors import ToolError
 from orchestra.tools.lsof import Lsof
@@ -68,31 +69,30 @@ def _pending(project: Project, task: str, head: str) -> tuple[str, ...]:
         if record["record_type"] == "score:work-item" and record["lifecycle_state"] != "superseded"
     ]
     return tuple(
-        acceptance["id"]
-        for acceptance in project.list("score:acceptance")
-        if acceptance["lifecycle_state"] == "active"
-        and _owner(acceptance, items) == task
-        and not head_evidence.acceptance_runner_at_head(index, acceptance, head).holds
+        acceptance.id
+        for acceptance in active_acceptances(project.list("score:acceptance"))
+        if _owner(acceptance.subject, items) == task
+        and not head_evidence.acceptance_runner_at_head(index, acceptance.record, head).holds
     )
 
 
-def _owner(acceptance: Record, items: list[Record]) -> str | None:
-    owner = owning_work_item(acceptance["subject"], items)
+def _owner(subject: str, items: list[Record]) -> str | None:
+    owner = owning_work_item(subject, items)
     return owner["subject"] if owner is not None else None
 
 
 def resume(project: Project, task: str, *, list_processes: ProcessLister = holders) -> ResumeReport:
-    item = _work_item(project, task)
-    worktree = _text(item, "write_root")
+    item = read_work_item(_work_item(project, task))
+    worktree = item.write_root
     if not worktree:
         raise ResumeError(f"task {task!r} has no write_root")
     path = Path(worktree)
-    dispatch_id = _text(item, "dispatch_id")
+    dispatch_id = item.dispatch_id
     if not dispatch_id:
         raise ResumeError(
             f"task {task!r} has no dispatch id, so no dispatch can be proven inactive{_hint(task)}"
         )
-    phase_slug = _text(item, "phase")
+    phase_slug = item.phase
     phase = current_phase_model(phase_slug, project.records()) if phase_slug else None
     if phase is None:
         raise ResumeError(f"task {task!r} has no known phase{_hint(task)}")

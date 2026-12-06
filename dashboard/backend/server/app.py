@@ -62,6 +62,10 @@ def create_app(target: Project) -> FastAPI:
     def areas() -> schemas.AreasResponse:
         return reader.areas()
 
+    @app.get("/api/ideas", response_model=schemas.IdeasResponse, responses=ERRORS)
+    def ideas() -> schemas.IdeasResponse:
+        return reader.ideas()
+
     @app.get("/api/product", response_model=schemas.ProductResponse, responses=ERRORS)
     def product() -> schemas.ProductResponse:
         return reader.product()

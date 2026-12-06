@@ -23,19 +23,10 @@ kind = "static"
 command = "echo lint-said-no; test ! -e broken.flag && ! grep -q BROKEN {{files}}"
 scope = ["**/*.py"]
 
-[checks.approve]
-kind = "static"
-command = "test ! -e refuse.flag"
-
 [levels.edit]
 trigger = "edit"
 budget = 60
 checks = ["lint"]
-
-[levels.spec]
-trigger = "spec-approve"
-budget = 60
-checks = ["approve"]
 """
 SPEC = (
     "## Requirements\n\nR1: Behave as stated.\n\n## Acceptance criteria\n\nnone\n\n"
@@ -93,37 +84,3 @@ def test_edit_that_breaks_lint_returns_feedback_without_blocking_or_records(
     assert "lint-said-no" in done.stdout
     assert "decision" not in done.stdout
     assert [record["id"] for record in project.records()] == before
-
-
-def test_spec_review_is_refused_on_a_blocking_failure_and_accepted_on_a_pass(
-    tmp_path: Path,
-) -> None:
-    project = _seed(tmp_path)
-    spec = project.resolve("score:specification", f"{PHASE}-spec")
-    review = (
-        "workflow",
-        "review",
-        PHASE,
-        "spec",
-        "--artifact",
-        spec["id"],
-        "--authority",
-        "user-approval",
-        "--basis",
-        "Approved.",
-    )
-    flag = tmp_path / "refuse.flag"
-    flag.write_text("x", encoding="utf-8")
-
-    refused = _orchestra(tmp_path, *review)
-
-    assert refused.returncode == 2, refused.stdout
-    assert "approve" in refused.stderr
-    assert not [r for r in project.records() if r["record_type"] == "score:step-review"]
-
-    flag.unlink()
-    accepted = _orchestra(tmp_path, *review)
-
-    assert accepted.returncode == 0, accepted.stderr
-    reviews = [r for r in project.records() if r["record_type"] == "score:step-review"]
-    assert [r["payload"]["step"] for r in reviews] == ["spec"]

@@ -189,7 +189,7 @@ def test_phase_review_failure_blocks_ready_with_passing_ci(
     _invoke(project, 1)
     output = json.loads(capsys.readouterr().out)
     assert output["recommendation"] == "blocked"
-    assert any("check-at-head:review" in reason for reason in output["blockers"])
+    assert any("reviewer-pass-at-head" in reason for reason in output["blockers"])
 
 
 def test_missing_required_result_leaves_mixed_evidence_unresolved(

@@ -4,6 +4,8 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
+from orchestra.canon import record_payload
+from orchestra.canon.check_run import check_run_signature
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.validation import ValidationError
@@ -11,12 +13,7 @@ from orchestra.tuner.evidence.bundle import BundleError
 from orchestra.tuner.evidence.check_signing import signed_bytes, verify_result
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
 from orchestra.tuner.evidence.quarantine_signing import default_branch_signers
-from orchestra.tuner.evidence.record_facts import (
-    check_run_level_subject,
-    check_run_payload,
-    check_run_revision,
-    check_run_signature,
-)
+from orchestra.tuner.evidence.record_facts import check_run_level_subject, check_run_revision
 
 
 def _read_entries(path: Path) -> list[JsonValue]:
@@ -72,7 +69,7 @@ def ingest_bundles(
     existing = project.list(CHECK_RUN_TYPE)
     known = {
         signed_bytes(payload)
-        for payload in map(check_run_payload, existing)
+        for payload in map(record_payload, existing)
         if check_run_signature(payload)
     }
     operations: list[JsonObject] = []
@@ -98,6 +95,6 @@ def bundle_check_runs(project: Project, bundle: Path) -> list[Record]:
     return [
         record
         for record in project.list(CHECK_RUN_TYPE)
-        if check_run_signature(check_run_payload(record))
-        and signed_bytes(check_run_payload(record)) in bodies
+        if check_run_signature(record_payload(record))
+        and signed_bytes(record_payload(record)) in bodies
     ]

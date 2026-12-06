@@ -34,8 +34,9 @@ function item(overrides: Partial<HubItem>): HubItem {
 		effort: "dashboard",
 		href: "#/",
 		area: "",
-		idea_kind: "",
-		labels: [],
+		area_title: "Unassigned",
+		effort_kind: "",
+
 		kind: "phase",
 		reason: "Updated recently",
 		running: false,
@@ -48,6 +49,7 @@ function item(overrides: Partial<HubItem>): HubItem {
 }
 
 const progress: NonNullable<HubItem["progress"]> = {
+	available: true,
 	weight: "full",
 	current: "execute",
 	reason: "",
@@ -62,7 +64,7 @@ const progress: NonNullable<HubItem["progress"]> = {
 	},
 	requirements: { proven: 1, total: 2, label: "1 of 2 proven" },
 	repairs: null,
-	blockers: { shown: [], more: 0, text: "Nothing blocks close" },
+	blockers: { items: [], shown: [], more: 0, text: "Nothing blocks close" },
 };
 
 const activePhases: HubItem[] = [
@@ -70,8 +72,7 @@ const activePhases: HubItem[] = [
 		effort: "dashboard",
 		href: "#/phase/dashboard/work-hub",
 		area: "",
-		idea_kind: "",
-		labels: [],
+
 		subject: "work-hub",
 		title: "Work hub",
 		step: "execute",
@@ -81,8 +82,7 @@ const activePhases: HubItem[] = [
 		effort: "workflow",
 		href: "#/phase/workflow/skills-playbooks",
 		area: "",
-		idea_kind: "",
-		labels: [],
+
 		subject: "skills-playbooks",
 		title: "Skills playbooks",
 		step: "verify",
@@ -95,8 +95,7 @@ const needsYou: HubItem[] = [
 		effort: "dashboard",
 		href: "#/needs/dashboard/approve-spec",
 		area: "",
-		idea_kind: "",
-		labels: [],
+
 		kind: "needs",
 		subject: "approve-spec",
 		title: "Approve the spec",
@@ -105,44 +104,10 @@ const needsYou: HubItem[] = [
 		effort: "workflow",
 		href: "#/needs/workflow/sign-manual-check",
 		area: "",
-		idea_kind: "",
-		labels: [],
+
 		kind: "needs",
 		subject: "sign-manual-check",
 		title: "Sign the manual check",
-	}),
-];
-
-const openIdeas: HubItem[] = [
-	item({
-		effort: "dashboard",
-		href: "#/backlog/dashboard/dark-mode",
-		area: "",
-		idea_kind: "",
-		labels: [],
-		kind: "idea",
-		subject: "dark-mode",
-		title: "Dark mode toggle",
-	}),
-	item({
-		effort: "workflow",
-		href: "#/backlog/workflow/retry-budget",
-		area: "",
-		idea_kind: "",
-		labels: [],
-		kind: "idea",
-		subject: "retry-budget",
-		title: "Retry budget",
-	}),
-	item({
-		effort: "dashboard",
-		href: "#/backlog/dashboard/export-csv",
-		area: "",
-		idea_kind: "",
-		labels: [],
-		kind: "idea",
-		subject: "export-csv",
-		title: "Export to CSV",
 	}),
 ];
 
@@ -165,7 +130,7 @@ async function mountHub(hub: Partial<HubResponse>) {
 		active_phases: [],
 		generated_at: "2026-01-01T00:00:00Z",
 		needs_you: [],
-		open_ideas: [],
+
 		work_next: [],
 		...hub,
 	};
@@ -209,7 +174,9 @@ describe("hub panels", () => {
 			expect(card.querySelector("[data-title]")?.getAttribute("href")).toBe(
 				expected.href,
 			);
-			expect(card.textContent).toContain(expected.effort);
+			expect(
+				card.closest("[data-work-effort]")?.getAttribute("data-work-effort"),
+			).toBe(expected.effort);
 			expect(card.textContent).toContain(expected.title);
 		});
 	});
@@ -223,51 +190,6 @@ describe("hub panels", () => {
 		found.forEach((row, i) => {
 			expect(row.textContent).toContain((needsYou[i] as HubItem).title);
 		});
-	});
-
-	it("R4 open ideas panel shows open_ideas grouped by effort", async () => {
-		await mountHub({ open_ideas: openIdeas });
-		const found = links("open-ideas");
-		expect(found).toHaveLength(openIdeas.length);
-		const text = panel("open-ideas")?.textContent ?? "";
-		for (const idea of openIdeas) expect(text).toContain(idea.title);
-		const order = (title: string) => text.indexOf(title);
-		expect(order("Export to CSV")).toBeLessThan(order("Retry budget"));
-		expect(order("Dark mode toggle")).toBeLessThan(order("Retry budget"));
-		const labels = text.match(/dashboard|workflow/g) ?? [];
-		expect(labels.filter((label) => label === "dashboard")).toHaveLength(1);
-		expect(labels.filter((label) => label === "workflow")).toHaveLength(1);
-	});
-
-	it("open ideas panel shows each idea's kind, labels and area", async () => {
-		await mountHub({
-			open_ideas: [
-				item({
-					kind: "idea",
-					effort: "dashboard",
-					href: "#/backlog/dashboard/a",
-					title: "Tagged idea",
-					idea_kind: "repair",
-					labels: ["docs", "docs"],
-					area: "billing",
-				}),
-				item({
-					kind: "idea",
-					effort: "dashboard",
-					href: "#/backlog/dashboard/b",
-					title: "Bare idea",
-				}),
-			],
-		});
-		const [tagged, bare] = links("open-ideas");
-		expect(tagged?.querySelector("[data-idea-kind]")?.textContent).toBe(
-			"Repair",
-		);
-		expect(tagged?.querySelectorAll("[data-idea-label]")).toHaveLength(2);
-		expect(tagged?.querySelector("[data-idea-area]")?.textContent).toBe(
-			"billing",
-		);
-		expect(bare?.querySelector("[data-idea-meta]")).toBeNull();
 	});
 
 	it("R10 with all four lists empty one empty-state note shows and no panels render", async () => {
@@ -285,7 +207,6 @@ describe("hub panels", () => {
 		await mountHub({
 			active_phases: activePhases,
 			needs_you: needsYou,
-			open_ideas: openIdeas,
 		});
 		expect(panel("needs-you")).not.toBeNull();
 		const hub = document.querySelector("[data-hub]");

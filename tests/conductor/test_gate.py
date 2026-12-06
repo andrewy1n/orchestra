@@ -28,7 +28,6 @@ from conftest import REPO_ROOT, git
 
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, Record
-from orchestra.canon.workspace import Workspace
 from orchestra.cli import main as cli_main
 from orchestra.conductor.landing import gate, landing
 
@@ -56,35 +55,48 @@ def phase(store: Path, cli: Cli) -> Phase:
     return seed(store, cli)
 
 
+def _green_worktree(phase: Phase) -> str:
+    worktree = phase.repo / ".worktrees" / PHASE
+    git(phase.repo, "worktree", "add", "-q", str(worktree), "phase/x")
+    head = git(worktree, "rev-parse", "HEAD").stdout.strip()
+    phase.check_run(revision=head)
+    phase.review(revision=head)
+    return head
+
+
 def test_gate_holds_when_every_term_is_met(phase: Phase) -> None:
+    _green_worktree(phase)
     result = _orchestra(phase.store, "gate", PHASE)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "gate holds" in result.stdout
     assert phase.missing() == []
+    assert [term.name for term in gate.gate_terms(open_store(phase.store), PHASE)] == [
+        "work-items-done",
+        "reviewer-pass-at-head",
+        "protected-paths-match-blueprint",
+    ]
 
 
 def test_gate_holds_reports_json(phase: Phase) -> None:
+    _green_worktree(phase)
     result = _orchestra(phase.store, "gate", PHASE, "--json")
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout) == {"phase": PHASE, "holds": True, "missing": []}
 
 
 def test_gate_holds_with_required_suite_passing_at_head(phase: Phase) -> None:
+    head = _green_worktree(phase)
     phase.set_suite_policy("required")
-    phase.suite_run()
+    phase.suite_run(revision=head)
     assert _orchestra(phase.store, "gate", PHASE).returncode == 0
+    assert phase.term("check-at-head:suite").holds
 
 
 def test_gate_holds_with_failing_advisory_suite(phase: Phase) -> None:
+    _green_worktree(phase)
     phase.set_suite_policy("advisory")
     phase.suite_run("fail")
     assert _orchestra(phase.store, "gate", PHASE).returncode == 0
-
-
-def test_gate_holds_when_manual_check_is_signed(store: Path, cli: Cli) -> None:
-    phase = seed(store, cli, method="manual")
-    assert _orchestra(store, "gate", PHASE).returncode == 0
-    assert phase.missing() == []
 
 
 def test_gate_holds_at_the_landing_worktree_head(store: Path, cli: Cli) -> None:
@@ -98,83 +110,44 @@ def test_gate_holds_at_the_landing_worktree_head(store: Path, cli: Cli) -> None:
     assert _orchestra(store, "gate", PHASE).returncode == 0
 
 
-def test_gate_names_missing_verification_task(store: Path, cli: Cli) -> None:
-    seed(store, cli, verification="absent")
-    result = _orchestra(store, "gate", PHASE)
-    assert result.returncode == 1
-    assert "verification-task-done: no verification task" in result.stdout
-
-
-def test_gate_names_missing_verification_done(store: Path, cli: Cli) -> None:
+def test_gate_names_undone_work_item(store: Path, cli: Cli) -> None:
     seed(store, cli, verification="in_progress")
     result = _orchestra(store, "gate", PHASE, "--json")
     assert result.returncode == 1
-    assert json.loads(result.stdout)["missing"] == ["verification-task-done"]
-
-
-def test_gate_names_missing_acceptance_pass(phase: Phase) -> None:
-    phase.check_run("fail")
-    result = _orchestra(phase.store, "gate", PHASE, "--json")
-    assert result.returncode == 1
-    assert json.loads(result.stdout)["missing"] == [f"acceptance-passes:{PHASE}-ac"]
-
-
-def test_gate_names_missing_acceptance_check_run(store: Path, cli: Cli) -> None:
-    seed(store, cli, runner_check=False)
-    result = _orchestra(store, "gate", PHASE, "--json")
-    assert result.returncode == 1
     assert json.loads(result.stdout)["missing"] == [
-        f"acceptance-passes:{PHASE}-ac",
-        f"acceptance-runner-at-head:{PHASE}-ac",
+        "work-items-done",
+        "protected-paths-match-blueprint",
     ]
-
-
-def test_gate_names_missing_runner_check_at_head(store: Path, cli: Cli) -> None:
-    phase = seed(store, cli, runner_check=False)
-    phase.check_run(revision=OTHER_HEAD)
-    result = _orchestra(store, "gate", PHASE, "--json")
-    assert result.returncode == 1
-    assert json.loads(result.stdout)["missing"] == [f"acceptance-runner-at-head:{PHASE}-ac"]
-
-
-def test_gate_names_missing_runner_check_when_pass_is_manual_record(store: Path, cli: Cli) -> None:
-    phase = seed(store, cli, runner_check=False)
-    phase.check_run(runner=False)
-    result = _orchestra(store, "gate", PHASE, "--json")
-    assert json.loads(result.stdout)["missing"] == [f"acceptance-runner-at-head:{PHASE}-ac"]
-
-
-def test_gate_names_missing_manual_signature(store: Path, cli: Cli) -> None:
-    phase = seed(store, cli, method="manual", runner_check=False)
-    phase.check_run(method="manual", runner=False, signed_by="")
-    result = _orchestra(store, "gate", PHASE, "--json")
-    assert result.returncode == 1
-    assert json.loads(result.stdout)["missing"] == [f"manual-check-signed:{PHASE}-ac"]
 
 
 def test_gate_names_missing_review(store: Path, cli: Cli) -> None:
     seed(store, cli, review=False)
     result = _orchestra(store, "gate", PHASE)
     assert result.returncode == 1
-    assert "check-at-head:review" in result.stdout
+    assert "reviewer-pass-at-head" in result.stdout
+    assert "no review check-run" in result.stdout
 
 
 def test_gate_names_missing_review_when_latest_review_fails(phase: Phase) -> None:
     phase.review("fail", revision=OTHER_HEAD)
-    assert "check-at-head:review" in phase.missing()
+    assert phase.missing() == ["reviewer-pass-at-head", "protected-paths-match-blueprint"]
+    assert "result is fail" in phase.term("reviewer-pass-at-head").detail
 
 
 def test_gate_names_missing_suite(phase: Phase) -> None:
     phase.set_suite_policy("required")
     result = _orchestra(phase.store, "gate", PHASE, "--json")
     assert result.returncode == 1
-    assert json.loads(result.stdout)["missing"] == ["check-at-head:suite"]
+    assert json.loads(result.stdout)["missing"] == [
+        "check-at-head:suite",
+        "protected-paths-match-blueprint",
+    ]
 
 
 def test_gate_names_missing_suite_at_a_stale_head(phase: Phase) -> None:
     phase.set_suite_policy("required")
     phase.suite_run(revision=OTHER_HEAD)
-    assert phase.missing() == ["check-at-head:suite"]
+    assert phase.missing() == ["check-at-head:suite", "protected-paths-match-blueprint"]
 
 
 @pytest.mark.parametrize(
@@ -205,21 +178,19 @@ def test_gate_terms_revision_policy_matrix(
 
     terms = {term.name: term for term in gate.gate_terms(open_store(phase.store), PHASE)}
 
-    assert terms[f"acceptance-runner-at-head:{PHASE}-ac"].holds is expected
     assert terms["check-at-head:suite"].holds is expected
 
 
 def test_gate_names_every_missing_term_at_once(store: Path, cli: Cli) -> None:
     phase = seed(store, cli, verification="planned", review=False, runner_check=False)
-    phase.finding()
+    phase.set_suite_policy("required")
     result = _orchestra(store, "gate", PHASE, "--json")
     assert result.returncode == 1
     assert json.loads(result.stdout)["missing"] == [
-        "verification-task-done",
-        f"acceptance-passes:{PHASE}-ac",
-        f"acceptance-runner-at-head:{PHASE}-ac",
-        "check-at-head:review",
-        "finding-needs-human:review-gate-phase-spec-gap",
+        "work-items-done",
+        "check-at-head:suite",
+        "reviewer-pass-at-head",
+        "protected-paths-match-blueprint",
     ]
 
 
@@ -230,14 +201,17 @@ def test_gate_names_missing_unknown_phase(phase: Phase) -> None:
 
 
 def test_gate_needs_human_finding_blocks_an_otherwise_green_gate(phase: Phase) -> None:
+    _green_worktree(phase)
     assert _orchestra(phase.store, "gate", PHASE).returncode == 0
     phase.finding()
     result = _orchestra(phase.store, "gate", PHASE)
     assert result.returncode == 1
-    assert "finding-needs-human:review-gate-phase-spec-gap" in result.stdout
+    assert "reviewer-pass-at-head" in result.stdout
+    assert "open human findings: review-gate-phase-spec-gap" in result.stdout
 
 
 def test_gate_needs_human_finding_clears_when_needs_is_none(phase: Phase) -> None:
+    _green_worktree(phase)
     finding = phase.finding()
     assert _orchestra(phase.store, "gate", PHASE).returncode == 1
     result = phase.cli(
@@ -256,11 +230,13 @@ def test_gate_needs_human_finding_clears_when_needs_is_none(phase: Phase) -> Non
 
 
 def test_gate_needs_human_finding_ignores_needs_none(phase: Phase) -> None:
+    _green_worktree(phase)
     phase.finding(needs="none")
     assert _orchestra(phase.store, "gate", PHASE).returncode == 0
 
 
 def test_gate_needs_human_finding_ignores_other_efforts(phase: Phase) -> None:
+    _green_worktree(phase)
     phase.create("score:effort", "other-effort", {"goal": "g", "kind": "deliver"})
     phase.create(
         "tuner:finding",
@@ -312,11 +288,11 @@ def test_code_commit_after_review_refuses(store: Path, cli: Cli) -> None:
     phase, worktree, _ = _worktree_phase(store, cli)
     _commit(worktree, "src/new.py")
     _commit(worktree, ".canon/config.json")
-    assert phase.missing() == ["head-descends-from-review"]
-    assert "src/new.py" in phase.term("head-descends-from-review").detail
+    assert phase.missing() == ["reviewer-pass-at-head"]
+    assert "src/new.py" in phase.term("reviewer-pass-at-head").detail
     result = _orchestra(store, "gate", PHASE)
     assert result.returncode == 1
-    assert "head-descends-from-review" in result.stdout
+    assert "reviewer-pass-at-head" in result.stdout
     assert "src/new.py" in result.stdout
 
 
@@ -329,61 +305,23 @@ def test_head_that_does_not_descend_from_review_refuses(store: Path, cli: Cli) -
     side = git(phase.repo, "rev-parse", "HEAD").stdout.strip()
     git(phase.repo, "checkout", "-q", "main")
     phase.review(revision=side)
-    assert "does not descend" in phase.term("head-descends-from-review").detail
-    assert not phase.term("head-descends-from-review").holds
+    assert "does not descend" in phase.term("reviewer-pass-at-head").detail
+    assert not phase.term("reviewer-pass-at-head").holds
 
 
-def test_no_worktree_adds_no_descent_term(phase: Phase) -> None:
-    names = [t.name for t in gate.gate_terms(open_store(phase.store), PHASE)]
-    assert "head-descends-from-review" not in names
-
-
-def test_latest_check_run_stable_and_skips_corrected(store: Path, cli: Cli) -> None:
-    phase = seed(store, cli, method="manual", runner_check=False)
-    unsigned = phase.check_run(method="manual", runner=False, signed_by="")
-    assert phase.missing() == [f"manual-check-signed:{PHASE}-ac"]
-    result = phase.cli(
-        "correct",
-        "--type",
-        "tuner:check-run",
-        "--id",
-        unsigned["id"],
-        "--payload",
-        json.dumps({"signed_by": "me"}),
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert phase.missing() == []
+def test_no_worktree_reviewer_holds_without_a_descent_term(phase: Phase) -> None:
+    terms = {t.name: t for t in gate.gate_terms(open_store(phase.store), PHASE)}
+    assert "head-descends-from-review" not in terms
+    assert terms["reviewer-pass-at-head"].holds
+    assert not terms["protected-paths-match-blueprint"].holds
+    assert terms["protected-paths-match-blueprint"].detail == "no phase worktree to diff"
 
 
 def test_gate_head_evidence_rejects_six_character_prefix(store: Path, cli: Cli) -> None:
-    phase = seed(store, cli, runner_check=False)
-    phase.check_run(revision=HEAD[:6])
+    phase = seed(store, cli)
     phase.set_suite_policy("required")
     phase.suite_run(revision=HEAD[:6])
-    assert phase.missing() == [f"acceptance-runner-at-head:{PHASE}-ac", "check-at-head:suite"]
-
-
-def test_gate_head_evidence_acceptance_subject_check_run_counts(store: Path, cli: Cli) -> None:
-    phase = seed(store, cli, runner_check=False)
-    phase.check_run(criterion=phase.acceptance["subject"])
-    assert phase.missing() == []
-
-
-def test_gate_head_evidence_corrected_check_run_is_not_evidence(store: Path, cli: Cli) -> None:
-    phase = seed(store, cli)
-    failed = phase.check_run("fail")
-    assert f"acceptance-passes:{PHASE}-ac" in phase.missing()
-    result = phase.cli(
-        "correct",
-        "--type",
-        "tuner:check-run",
-        "--id",
-        failed["id"],
-        "--payload",
-        json.dumps({"result": "pass"}),
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert phase.missing() == []
+    assert phase.missing() == ["check-at-head:suite", "protected-paths-match-blueprint"]
 
 
 def test_gate_head_evidence_suite_check_run_needs_the_check_name(phase: Phase) -> None:
@@ -391,46 +329,7 @@ def test_gate_head_evidence_suite_check_run_needs_the_check_name(phase: Phase) -
     phase.check_run(
         criterion=f"{PHASE}-other", subject=f"{PHASE}-other", evidence_kind="integration"
     )
-    assert phase.missing() == ["check-at-head:suite"]
-
-
-def test_gate_head_evidence_timestamp_tie_takes_the_later_written_record(
-    store: Path, cli: Cli, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    phase = seed(store, cli, runner_check=False)
-    earlier = phase.check_run("fail")
-    later = phase.check_run("pass")
-    stamp = "2026-11-01T00:00:00Z"
-    stored = {r["id"]: r for r in Workspace(root=store).open().records()}
-    others = [r for rid, r in stored.items() if rid not in {earlier["id"], later["id"]}]
-    tied = [
-        {**stored[earlier["id"]], "id": "rec-zzzz", "recorded_at": stamp},
-        {**stored[later["id"]], "id": "rec-aaaa", "recorded_at": stamp},
-    ]
-    records = [*others, *tied]
-
-    monkeypatch.setattr(Project, "records", lambda _self: records)
-    terms = {t.name: t for t in gate.gate_terms(open_store(store), PHASE)}
-    assert terms[f"acceptance-passes:{PHASE}-ac"].holds
-
-
-def test_verification_task_needs_depends_on(store: Path, cli: Cli) -> None:
-    phase = seed(store, cli, verification="absent")
-    item = {"phase": PHASE, "kind": "deliver", "assignee": "agent", "effort": EFFORT}
-    named = phase.create(
-        "score:work-item", f"verify-{PHASE}", {"title": "verify", **item}, "## Description\n\nd"
-    )
-    phase.advance(named, "in_progress", "done")
-    assert phase.term("verification-task-done").detail == "no verification task"
-    closing = phase.create(
-        "score:work-item",
-        f"{PHASE}-closing",
-        {"title": "close", "depends_on": [f"{PHASE}-impl", f"verify-{PHASE}"], **item},
-        "## Description\n\nd",
-    )
-    assert phase.term("verification-task-done").detail == "verification task is not done"
-    phase.advance(closing, "in_progress", "done")
-    assert phase.term("verification-task-done").holds
+    assert phase.missing() == ["check-at-head:suite", "protected-paths-match-blueprint"]
 
 
 def test_relative_worktree_resolves_like_repo(store: Path, cli: Cli) -> None:
@@ -457,9 +356,9 @@ def test_relative_worktree_resolves_like_repo(store: Path, cli: Cli) -> None:
         record["revision"],
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert phase.term("head-descends-from-review").holds
+    assert phase.term("reviewer-pass-at-head").holds
     _commit(worktree, "src/new.py")
-    assert not phase.term("head-descends-from-review").holds
+    assert not phase.term("reviewer-pass-at-head").holds
 
 
 def test_landing_parses_repo_and_worktree_lines() -> None:
@@ -486,18 +385,32 @@ def test_land_refuses_when_gate_fails_no_push(
     phase: Phase, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _packet(phase)
+    _review_repo_head(phase)
     phase.finding()
     assert cli_main(_land_args(phase)) == 5
-    assert "finding-needs-human" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "reviewer-pass-at-head" in err
+    assert "open human findings: review-gate-phase-spec-gap" in err
 
 
 def test_land_refuses_with_each_missing_term_once(
     phase: Phase, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _packet(phase)
-    phase.check_run("fail")
+    phase.create(
+        "score:work-item",
+        f"{PHASE}-open",
+        {
+            "title": "open",
+            "phase": PHASE,
+            "kind": "deliver",
+            "assignee": "agent",
+            "effort": EFFORT,
+        },
+        "## Description\n\nd",
+    )
     assert cli_main(_land_args(phase)) == 5
-    assert capsys.readouterr().err.count(f"acceptance-passes:{PHASE}-ac") == 1
+    assert capsys.readouterr().err.count("work-items-done") == 1
 
 
 def test_land_cwd_refuses_code_commit_after_review(
@@ -509,7 +422,7 @@ def test_land_cwd_refuses_code_commit_after_review(
     _packet(phase)
     assert cli_main(_land_args(phase)) == 5
     err = capsys.readouterr().err
-    assert "head-descends-from-review" in err
+    assert "reviewer-pass-at-head" in err
     assert "src/new.py" in err
 
 
@@ -521,9 +434,12 @@ def test_gate_cwd_checks_that_head(store: Path, cli: Cli) -> None:
     _commit(phase.repo, "src/new.py")
     result = _orchestra(store, *args)
     assert result.returncode == 1
-    assert "head-descends-from-review" in result.stdout
+    assert "reviewer-pass-at-head" in result.stdout
     assert "src/new.py" in result.stdout
-    assert _orchestra(store, "gate", PHASE).returncode == 0
+    bare = _orchestra(store, "gate", PHASE)
+    assert bare.returncode == 1
+    assert "no phase worktree to diff" in bare.stdout
+    assert "src/new.py" not in bare.stdout
 
 
 def test_gate_cwd_reads_suite_policy_from_that_worktree(store: Path, cli: Cli) -> None:
@@ -534,7 +450,8 @@ def test_gate_cwd_reads_suite_policy_from_that_worktree(store: Path, cli: Cli) -
     result = _orchestra(store, *args)
     assert result.returncode == 1
     assert json.loads(result.stdout)["missing"] == ["check-at-head:suite"]
-    assert _orchestra(store, "gate", PHASE).returncode == 0
+    bare = _orchestra(store, "gate", PHASE, "--json")
+    assert json.loads(bare.stdout)["missing"] == ["protected-paths-match-blueprint"]
     write_policy(phase.repo)
     phase.set_suite_policy("required")
     assert _orchestra(store, *args).returncode == 0
@@ -554,7 +471,6 @@ GOLDEN = Path(__file__).resolve().parent.parent / "fixtures" / "gate_terms_main.
 R10_PHASE = "r10-phase"
 R10_EFFORT = "r10-effort"
 R10_OTHER_EFFORT = "r10-other"
-MANUAL_DETAIL = "latest manual check-run has no signed_by"
 
 
 class _Clock:
@@ -661,35 +577,7 @@ def _r10_snapshot(root: Path) -> list[dict[str, object]]:
     return [{"name": term.name, "holds": term.holds, "detail": term.detail} for term, _ in ordered]
 
 
-def _r10_manual_term(root: Path, acceptance: Record) -> gate.Term:
-    terms = {term.name: term for term in gate.gate_terms(open_store(root), R10_PHASE)}
-    return terms[f"manual-check-signed:{acceptance['subject']}"]
-
-
 def test_r10_gate_terms_equal_the_golden_terms(tmp_path: Path, clock: None) -> None:
     _r10_gate_store(tmp_path)
 
     assert _r10_snapshot(tmp_path) == json.loads(GOLDEN.read_text())
-
-
-def test_r10_latest_unsigned_manual_run_names_the_unsigned_term(
-    tmp_path: Path, clock: None
-) -> None:
-    project = _r10_project(tmp_path)
-    acceptance = _r10_acceptance(project, "ac-one")
-    _r10_run(project, acceptance)
-
-    term = _r10_manual_term(tmp_path, acceptance)
-
-    assert term == gate.Term("manual-check-signed:ac-one", False, MANUAL_DETAIL)
-
-
-def test_r10_older_unsigned_run_followed_by_signed_run_holds(tmp_path: Path, clock: None) -> None:
-    project = _r10_project(tmp_path)
-    acceptance = _r10_acceptance(project, "ac-one")
-    _r10_run(project, acceptance)
-    _r10_run(project, acceptance, signed_by="me")
-
-    term = _r10_manual_term(tmp_path, acceptance)
-
-    assert term == gate.Term("manual-check-signed:ac-one", True, "")

@@ -6,16 +6,19 @@ from typing import Literal
 from orchestra.canon import record_payload
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, acceptance_latest
+from orchestra.score.facts.work_item_facts import record_phase
 from orchestra.score.lookups import (
     LIVE_WORK_ITEM_STATES,
+    active_acceptances,
     current_phases,
     latest_record,
     record_order,
 )
-from orchestra.score.planning.acceptance import Acceptance, read_acceptance
+from orchestra.score.planning.acceptance import Acceptance
 from orchestra.score.planning.requirements import (
     requirements_in_body,
 )
+from orchestra.score.planning.work_item import read_work_item, readable_work_items
 from orchestra.score.workflow.workflow_blockers import is_signed
 
 RequirementState = Literal["verified", "failed", "unverified"]
@@ -24,7 +27,6 @@ UNVERIFIED: RequirementState = "unverified"
 
 _WORK_ITEM = "score:work-item"
 _SPECIFICATION = "score:specification"
-_ACCEPTANCE = "score:acceptance"
 _ASSESSMENT = "conductor:assessment"
 
 
@@ -49,8 +51,17 @@ def _phase_work_items(records: list[Record], phase: str) -> list[Record]:
         for record in records
         if record["record_type"] == _WORK_ITEM
         and record["lifecycle_state"] in LIVE_WORK_ITEM_STATES
-        and _text(record, "phase") == phase
+        and read_work_item(record).phase == phase
     ]
+
+
+def _listed_requirements(source: Record) -> tuple[str, ...]:
+    if source["record_type"] == _WORK_ITEM:
+        return read_work_item(source).requirements
+    values = record_payload(source).get("requirements")
+    if not isinstance(values, list):
+        return ()
+    return tuple(value for value in values if isinstance(value, str))
 
 
 def _phase_requirement_ids(records: list[Record], phase: str, current: Record | None) -> list[str]:
@@ -67,11 +78,8 @@ def _phase_requirement_ids(records: list[Record], phase: str, current: Record | 
     sources = [specification] if specification is not None else _phase_work_items(records, phase)
     requirements: list[str] = []
     for source in sources:
-        values = record_payload(source).get("requirements")
-        if not isinstance(values, list):
-            continue
-        for value in values:
-            if isinstance(value, str) and value not in requirements:
+        for value in _listed_requirements(source):
+            if value not in requirements:
                 requirements.append(value)
     return requirements
 
@@ -88,25 +96,28 @@ class RequirementIndex:
         }
         self.acceptances: dict[tuple[str, str], list[Acceptance]] = {}
         self.assessments: dict[tuple[str, str], Record] = {}
-        for record in records:
+        for record in readable_work_items(records):
             self.by_id[record["id"]] = record
             record_type = record["record_type"]
-            phase = _text(record, "phase")
-            if record_type in (_SPECIFICATION, _WORK_ITEM) and phase is not None:
+            if record_type not in (_SPECIFICATION, _WORK_ITEM, _ASSESSMENT):
+                continue
+            phase = record_phase(record) or None
+            if record_type != _ASSESSMENT and phase is not None:
                 self.sources.setdefault(phase, []).append(record)
             if record["lifecycle_state"] != "active" or phase is None:
                 continue
-            if record_type == _ACCEPTANCE:
-                acceptance = read_acceptance(record)
-                for requirement in dict.fromkeys(acceptance.requirements):
-                    self.acceptances.setdefault((phase, requirement), []).append(acceptance)
-            elif record_type == _ASSESSMENT:
+            if record_type == _ASSESSMENT:
                 requirement = _text(record, "requirement")
                 if requirement is not None:
                     key = (phase, requirement)
                     previous = self.assessments.get(key)
                     if previous is None or record_order(record) > record_order(previous):
                         self.assessments[key] = record
+        for acceptance in active_acceptances(records):
+            if acceptance.phase is None:
+                continue
+            for requirement in dict.fromkeys(acceptance.requirements):
+                self.acceptances.setdefault((acceptance.phase, requirement), []).append(acceptance)
 
 
 def _derive_requirement(

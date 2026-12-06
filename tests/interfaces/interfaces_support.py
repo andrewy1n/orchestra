@@ -239,42 +239,23 @@ def build_landing_world(root: Path) -> Path:
     _git(tree, "add", "orchestra.toml")
     _git(tree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "policy")
     head = _git(tree, "rev-parse", "HEAD")
-    verify = create(
-        project,
-        "score:work-item",
-        f"verify-{PHASE}",
-        {
-            "title": "verify",
-            "phase": PHASE,
-            "kind": "deliver",
-            "assignee": "agent",
-            "effort": EFFORT,
-            "depends_on": [TASK],
-            "requirements": ["R1"],
-        },
-        "## Description\n\nd",
-    )
+    task = project.resolve("score:work-item", TASK)
     for state in ("in_progress", "done"):
-        verify = project.update(verify["id"], record_type="score:work-item", transition=state)
-    acceptance = project.resolve("score:acceptance", TASK)
-    for criterion, subject, method, extra in (
-        (acceptance["id"], TASK, "check", {"runner": "orchestra"}),
-        (f"{PHASE}-review", f"{PHASE}-review", "review", {"evidence_kind": "review"}),
-    ):
-        create(
-            project,
-            "tuner:check-run",
-            subject,
-            {
-                "criterion_id": criterion,
-                "revision": head,
-                "result": "pass",
-                "effort": EFFORT,
-                "method": method,
-                "signed_by": "",
-                **extra,
-            },
-        )
+        task = project.update(task["id"], record_type="score:work-item", transition=state)
+    create(
+        project,
+        "tuner:check-run",
+        f"{PHASE}-review",
+        {
+            "criterion_id": f"{PHASE}-review",
+            "revision": head,
+            "result": "pass",
+            "effort": EFFORT,
+            "method": "review",
+            "signed_by": "",
+            "evidence_kind": "review",
+        },
+    )
     create(
         project,
         "conductor:proof-packet",

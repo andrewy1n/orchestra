@@ -102,7 +102,16 @@ class Recorder:
     def update_pull_request(self, number: int, title: str, body: str) -> None:
         self.updates.append((number, title, body))
 
-    def create_pull_request(self, head: str, base: str, title: str, body: str) -> tuple[int, str]:
+    def pull_request_is_draft(self, number: int) -> bool:
+        del number
+        return False
+
+    def set_pull_request_draft(self, number: int, *, draft: bool) -> None:
+        del number, draft
+
+    def create_pull_request(
+        self, head: str, base: str, title: str, body: str, *, draft: bool = False
+    ) -> tuple[int, str]:
         del head, base
         self.title, self.body = title, body
         self.created = True

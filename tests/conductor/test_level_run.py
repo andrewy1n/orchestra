@@ -195,21 +195,6 @@ def test_level_awaiting_input_is_never_ok(
     assert _statuses(doc) == {"mine": "pass", "review": "awaiting-input"}
 
 
-@pytest.mark.parametrize("trigger", ["spec-approve", "design-approve", "plan-approve"])
-def test_record_check_level_is_refused_without_its_phase_records(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], trigger: str
-) -> None:
-    _catalog(
-        tmp_path,
-        _check("mine", "touch ran"),
-        ANALYZE,
-        _level("approval", ("mine", "analyze"), trigger=trigger, extra='gate = "advise"'),
-    )
-    code, doc, err = _level_run(tmp_path, "approval", capsys)
-    _assert_refused(code, doc, err, "analyze", "phase")
-    assert not (tmp_path / "ran").exists()
-
-
 @pytest.mark.parametrize(
     ("trigger", "extra"), [("edit", ""), ("land", ""), ("land", 'scope = ["src"]\n')]
 )

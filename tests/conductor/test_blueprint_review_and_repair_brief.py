@@ -412,12 +412,17 @@ def test_review_brief_for_blueprint_uses_locked_inputs_only(
         assert sentinel not in brief
 
 
-def test_review_brief_does_not_treat_unapproved_blueprint_protected_paths_as_declared(
+def test_review_brief_treats_blueprint_protected_paths_as_declared_except_always_human(
     tmp_path: Path,
 ) -> None:
     project = _project(tmp_path)
     _approve(project)
-    _blueprint(project, artifacts=[], constraints=[], protected=["config/app.toml"])
+    _blueprint(
+        project,
+        artifacts=[],
+        constraints=[],
+        protected=["config/app.toml", ".claude/gate-protected-paths.txt"],
+    )
     (tmp_path / ".git" / "info" / "exclude").write_text(".canon/\n")
     git = Git(tmp_path)
     git.text("branch", "-M", "main")
@@ -425,14 +430,21 @@ def test_review_brief_does_not_treat_unapproved_blueprint_protected_paths_as_dec
     base = _commit(tmp_path, ".claude/gate-protected-paths.txt", message="Pin the protected list")
     git.text("switch", "-c", "phase")
     _write(tmp_path, "config/app.toml", "protected = true\n")
-    head = _commit(tmp_path, "config/app.toml", message="Change protected config")
+    _write(tmp_path, ".claude/gate-protected-paths.txt", f"{PROTECTED_LIST}extra/*.toml\n")
+    head = _commit(
+        tmp_path,
+        "config/app.toml",
+        ".claude/gate-protected-paths.txt",
+        message="Change protected config and gate list",
+    )
     result = _review(tmp_path, base, head)
     assert result.code == 0, result.err
     protected = result.out.split("## Protected paths changed", 1)[1].split("## Phase diff", 1)[0]
     expected, needs_human = protected.split("### Needs human (undeclared)", 1)
     assert "### Expected (declared)" in expected
-    assert "config/app.toml" not in expected
-    assert "- config/app.toml" in needs_human
+    assert "- config/app.toml" in expected
+    assert ".claude/gate-protected-paths.txt" not in expected
+    assert "- .claude/gate-protected-paths.txt" in needs_human
 
 
 def test_review_brief_fails_when_a_pinned_artifact_is_missing(missing_artifact: Path) -> None:
@@ -477,7 +489,6 @@ def test_review_brief_fails_when_a_pinned_constraint_is_missing(tmp_path: Path) 
             base="main",
             phase_head="HEAD",
             phase=PHASE,
-            architecture_review=lambda *_args: "",
             architecture_context=lambda _records, _paths: ("", frozenset[str]()),
         )
 
@@ -655,7 +666,6 @@ def test_blueprint_repeat_review_appends_prior_findings(
         base=base,
         phase_head=head,
         phase=PHASE,
-        architecture_review=lambda *_args: f"{ARCH_REVIEW}\n",
         architecture_context=lambda _records, _paths: ("ARCH-CONTEXT-SENTINEL", frozenset[str]()),
     )
     assert "verdict: NEEDS_WORK" in brief
@@ -667,7 +677,6 @@ def test_blueprint_repeat_review_appends_prior_findings(
     repair_diff = brief.split("## Repair diff", 1)[1].split("## Affected callers", 1)[0]
     assert DIFF_LINE in repair_diff
     phase_diff_at = brief.index("## Phase diff")
-    assert brief.index(ARCH_REVIEW) > phase_diff_at
     assert brief.index("## Prior review") > phase_diff_at
     for sentinel in (
         IMPL_PLAN,

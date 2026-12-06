@@ -18,6 +18,22 @@ CONDUCTOR_SUITE_GATE = [
     ("analyze", "p1"),
     ("review-brief", "--phase", "p1"),
     ("repair-brief", "--phase", "p1"),
+    ("repair", "plan", "--phase", "p1"),
+    ("repair", "start", "--phase", "p1"),
+    (
+        "repair",
+        "end",
+        "--phase",
+        "p1",
+        "--round",
+        "1",
+        "--base-revision",
+        "HEAD",
+        "--lane",
+        "lane-1",
+        "--fingerprint",
+        "pytest::test_a",
+    ),
 ]
 
 CONDUCTOR_WAVE_TASK = [
@@ -31,7 +47,6 @@ CONDUCTOR_LAND_CLOSE = [
     ("land", "--phase", "p1"),
     ("close", "--phase", "p1"),
     ("merge-evidence", "--phase", "p1"),
-    ("close-batch", "--input", "close-request.json"),
 ]
 
 CONDUCTOR_WORKFLOW = [
@@ -76,7 +91,6 @@ LIGHT_COMPONENTS = [
 ]
 
 TUNER_CANON_STAGE = [
-    (("check", "--acceptance", "nope"), 4),
     (("store", "path"), 2),
     (("store", "path", "--json"), 2),
     (("store", "scan"), 2),
@@ -190,26 +204,3 @@ def test_tuner_canon_stage_store_ensure_creates_the_store_instead_of_refusing(
     assert result.code == 0, result.err
     assert "store_not_ready" not in result.out + result.err
     assert (bare_dir / ".canon").is_dir()
-
-
-def test_check_without_store_exits_4(bare_dir: Path) -> None:
-    from orchestra.conductor import cli as conductor_cli
-
-    commands = getattr(conductor_cli, "commands", None)
-    assert commands is not None
-    architecture = conductor_cli.ArchitectureChanges(
-        review=lambda *_: "",
-        proposed_constraint=lambda *_: None,
-        reconcile=lambda *_: False,
-        context=lambda _records, _paths: ("", frozenset[str]()),
-    )
-    registered = commands(
-        render_brief=lambda _subject, _records, root=None: "",
-        project_context=lambda *_: "",
-        architecture=architecture,
-    )
-    assert "check" in [command.name for command in registered]
-    result = invoke("orchestra", ["check", "--acceptance", "x"], bare_dir)
-    assert result.code == 4, result.err
-    assert result.err.startswith("orchestra check:")
-    assert "store_not_ready:" in result.err

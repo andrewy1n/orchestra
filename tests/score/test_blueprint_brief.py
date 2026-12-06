@@ -104,6 +104,7 @@ def _legacy_work_item() -> Record:
         "phase": PHASE,
         "kind": "deliver",
         "effort": "alpha",
+        "assignee": "agent-1",
     }
     body = "## Description\n\nBuild the thing.\n\n## Approach\n\nKeep the old brief.\n"
     return _record("score:work-item", "build-it", payload, body, state="in_progress")

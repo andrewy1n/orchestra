@@ -3,8 +3,8 @@ from __future__ import annotations
 import itertools
 
 from orchestra.canon.types import JsonObject, Record
+from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.requirements import (
-    acceptance_listed_requirements,
     acceptance_requirement_ids,
     phase_requirements,
     phase_weight,
@@ -65,22 +65,27 @@ def test_light_phase_requirements_source_ignores_a_specification() -> None:
     assert [rid for rid, _ in phase_requirements([phase, spec], "p")] == ["R1", "R2"]
 
 
+def _acceptance(subject: str, links: JsonObject) -> Record:
+    required: JsonObject = {"effort": "e", "method": "check", "verify_command": "true"}
+    return _record("score:acceptance", subject, {**required, **links})
+
+
 def test_acceptance_requirement_ids_prefers_the_list() -> None:
-    both = _record("score:acceptance", "a", {"requirements": ["R1", "R2"], "requirement": "R3"})
-    one = _record("score:acceptance", "b", {"requirement": "R3"})
-    none = _record("score:acceptance", "c", {})
+    both = _acceptance("a", {"requirements": ["R1", "R2"], "requirement": "R3"})
+    one = _acceptance("b", {"requirement": "R3"})
+    none = _acceptance("c", {})
     assert acceptance_requirement_ids(both) == ["R1", "R2"]
     assert acceptance_requirement_ids(one) == ["R3"]
     assert acceptance_requirement_ids(none) == []
 
 
 def test_acceptance_listed_requirements_is_none_without_the_list_field() -> None:
-    single = _record("score:acceptance", "a", {"requirement": "R1"})
-    listed = _record("score:acceptance", "b", {"requirements": ["R1", "R2"]})
-    empty = _record("score:acceptance", "c", {"requirements": [], "requirement": "R3"})
-    assert acceptance_listed_requirements(single) is None
-    assert acceptance_listed_requirements(listed) == ["R1", "R2"]
-    assert acceptance_listed_requirements(empty) == ["R3"]
+    single = _acceptance("a", {"requirement": "R1"})
+    listed = _acceptance("b", {"requirements": ["R1", "R2"]})
+    empty = _acceptance("c", {"requirements": [], "requirement": "R3"})
+    assert read_acceptance(single).listed_requirements is None
+    assert read_acceptance(listed).listed_requirements == ("R1", "R2")
+    assert read_acceptance(empty).listed_requirements == ("R3",)
 
 
 def test_requirements_in_body_reads_the_first_requirements_section_in_any_case() -> None:

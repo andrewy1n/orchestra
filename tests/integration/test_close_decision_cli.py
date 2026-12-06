@@ -99,7 +99,7 @@ def _orchestra(cwd: Path, *argv: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _task_land(project: Project, repo: Path) -> JsonObject:
+def _task_land(repo: Path) -> JsonObject:
     evidence = repo / "evidence.json"
     evidence.write_text(json.dumps(EVIDENCE))
     result = _orchestra(repo, "task", "land", "a", "--evidence", str(evidence), "--json")
@@ -108,66 +108,25 @@ def _task_land(project: Project, repo: Path) -> JsonObject:
     return landed
 
 
-def _close_batch(project: Project, repo: Path, elsewhere: Path) -> subprocess.CompletedProcess[str]:
-    item = project.resolve("score:work-item", "a")
-    acceptance = project.resolve("score:acceptance", "a")
-    green = max(
-        (
-            r
-            for r in project.list("tuner:check-run")
-            if r["payload"].get("criterion_id") == acceptance["id"]
-        ),
-        key=lambda r: r["recorded_at"],
-    )
-    request: JsonObject = {
-        "subject": "a",
-        "effort": EFFORT,
-        "work_item_id": item["id"],
-        "transition": "done",
-        "acceptance_ids": [acceptance["id"]],
-        "criteria": [
-            {
-                "criterion_id": acceptance["id"],
-                "method": acceptance["payload"]["method"],
-                "result": green["payload"]["result"],
-                "check_run_id": green["id"],
-            }
-        ],
-    }
-    path = elsewhere / "request.json"
-    path.write_text(json.dumps(request))
-    return _orchestra(elsewhere, "close-batch", "--input", str(path), "--store", str(repo))
-
-
-def test_task_land_and_close_batch_approve_the_same_records(tmp_path: Path) -> None:
+def test_task_land_approves_verified_check_acceptance(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    project = _world(repo, "check")
+    _world(repo, "check")
 
-    landed = _task_land(project, repo)
-    batch = _close_batch(project, repo, elsewhere)
+    landed = _task_land(repo)
 
     assert landed["state"] == "done"
-    assert batch.returncode == 0, batch.stderr
-    operations = [json.loads(line) for line in batch.stdout.splitlines()]
-    assert [op["op"] for op in operations] == ["update"]
+    assert landed["reasons"] == []
 
 
-def test_task_land_and_close_batch_refuse_with_the_same_reason(tmp_path: Path) -> None:
+def test_task_land_refuses_tdd_without_red_run(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    project = _world(repo, "tdd")
+    _world(repo, "tdd")
 
-    landed = _task_land(project, repo)
-    batch = _close_batch(project, repo, elsewhere)
+    landed = _task_land(repo)
 
     reasons = landed["reasons"]
     assert isinstance(reasons, list)
     assert landed["state"] == "in_progress"
-    assert batch.returncode == 2
-    assert batch.stdout == ""
     assert len(reasons) == 1
     assert isinstance(reasons[0], str)
-    assert batch.stderr.strip() == f"close refused: {reasons[0]}"
+    assert "red" in reasons[0].lower() or "tdd" in reasons[0].lower() or "R1" in reasons[0]

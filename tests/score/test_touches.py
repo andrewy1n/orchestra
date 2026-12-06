@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.validation import ValidationError
@@ -21,7 +22,7 @@ def project(store_template: Path, tmp_path: Path) -> Project:
 
 
 def _item(touches: JsonValue) -> Record:
-    payload: JsonObject = {"touches": touches}
+    payload: JsonObject = {"title": "t", "assignee": "", "effort": "e", "touches": touches}
     return {
         "id": "work-item",
         "record_type": "score:work-item",
@@ -136,14 +137,11 @@ def test_r8_invalid_declarations_name_the_task_and_declaration(
     assert message in result.issues[0].message
 
 
-def test_r8_invalid_field_shape_names_the_task_and_value() -> None:
-    result = validate_touches(_item(["src/a.py", 7]))
+def test_r8_invalid_field_shape_names_the_record_and_field() -> None:
+    with pytest.raises(RecordShapeError) as raised:
+        validate_touches(_item(["src/a.py", 7]))
 
-    assert len(result.patterns) == 1
-    assert result.patterns[0].declaration == "src/a.py"
-    assert result.issues[0].task == "build-feature"
-    assert result.issues[0].declaration == "7"
-    assert result.issues[0].message == "touches entries must be strings"
+    assert (raised.value.record_id, raised.value.field) == ("work-item", "touches")
 
 
 def test_r8_project_api_rejects_non_string_touches(project: Project) -> None:

@@ -4,17 +4,20 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.types import JsonObject, JsonValue, Record
-from orchestra.score.planning.work_item import (
-    WorkItem,
-    WorkItemShapeError,
-    current_work_item,
-    read_work_item,
-)
+from orchestra.score.lookups import current_work_item
+from orchestra.score.planning.work_item import WorkItem, read_work_item
 
 
 def _valid(**overrides: JsonValue) -> JsonObject:
-    return {"phase": "landing", "effort": "code-quality", **overrides}
+    return {
+        "title": "Task",
+        "assignee": "",
+        "phase": "landing",
+        "effort": "code-quality",
+        **overrides,
+    }
 
 
 def _record(
@@ -42,12 +45,7 @@ def _record(
 def test_r14_read_work_item_exposes_payload_fields() -> None:
     record = _record(
         "wi-1",
-        payload={
-            "phase": "landing",
-            "effort": "code-quality",
-            "write_root": "/work/tree",
-            "requirements": ["R1", "R2"],
-        },
+        payload=_valid(write_root="/work/tree", requirements=["R1", "R2"]),
     )
 
     item = read_work_item(record)
@@ -56,10 +54,23 @@ def test_r14_read_work_item_exposes_payload_fields() -> None:
         id="wi-1",
         subject="task",
         lifecycle_state="in_progress",
-        phase="landing",
+        title="Task",
+        assignee="",
         effort="code-quality",
-        write_root="/work/tree",
+        phase="landing",
+        kind=None,
+        executor=None,
         requirements=("R1", "R2"),
+        touches=(),
+        decisions=(),
+        source_reviews=(),
+        depends_on=(),
+        size=None,
+        estimate_minutes=None,
+        attempts=0,
+        write_root="/work/tree",
+        dispatch_id=None,
+        dispatch_started_at=None,
         record=record,
     )
 
@@ -71,6 +82,13 @@ def test_r14_read_work_item_reads_absent_write_root_and_requirements_as_empty() 
     assert item.requirements == ()
 
 
+def test_r14_read_work_item_reads_an_absent_phase_as_none() -> None:
+    payload = _valid()
+    del payload["phase"]
+
+    assert read_work_item(_record("wi-1", payload=payload)).phase is None
+
+
 def test_r14_read_work_item_accepts_an_empty_phase() -> None:
     item = read_work_item(_record("wi-1", payload=_valid(phase="")))
 
@@ -80,6 +98,8 @@ def test_r14_read_work_item_accepts_an_empty_phase() -> None:
 @pytest.mark.parametrize(
     ("field", "value"),
     [
+        ("title", None),
+        ("assignee", 3),
         ("phase", None),
         ("phase", 3),
         ("effort", None),
@@ -92,7 +112,7 @@ def test_r14_read_work_item_accepts_an_empty_phase() -> None:
 def test_r14_read_work_item_raises_naming_the_record_and_field(
     field: str, value: JsonValue
 ) -> None:
-    with pytest.raises(WorkItemShapeError) as raised:
+    with pytest.raises(RecordShapeError) as raised:
         read_work_item(_record("wi-1", payload=_valid(**{field: value})))
 
     assert raised.value.record_id == "wi-1"
@@ -101,19 +121,19 @@ def test_r14_read_work_item_raises_naming_the_record_and_field(
     assert field in str(raised.value)
 
 
-@pytest.mark.parametrize("field", ["phase", "effort"])
+@pytest.mark.parametrize("field", ["title", "assignee", "effort"])
 def test_r14_read_work_item_raises_for_a_missing_required_field(field: str) -> None:
     payload = _valid()
     del payload[field]
 
-    with pytest.raises(WorkItemShapeError) as raised:
+    with pytest.raises(RecordShapeError) as raised:
         read_work_item(_record("wi-1", payload=payload))
 
     assert raised.value.field == field
 
 
 def test_r14_current_work_item_raises_for_a_malformed_current_version() -> None:
-    with pytest.raises(WorkItemShapeError):
+    with pytest.raises(RecordShapeError):
         current_work_item("task", [_record("wi-1", payload=_valid(effort=1))])
 
 

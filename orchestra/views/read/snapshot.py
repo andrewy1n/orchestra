@@ -2,30 +2,33 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import orchestra.views.read.store as store
+from orchestra.canon.check_run import read_check_run
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.composer.records import (
+    AREA,
     IDEA,
     PLACEMENT,
     current_placements,
     home_area,
     idea_state,
+    is_retired_area,
     open_ideas,
     promoted_ideas,
+    read_area,
 )
 from orchestra.conductor.landing.landing import PROOF_PACKET
 from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.phases.progress.activity import activity_entries
 from orchestra.conductor.phases.progress.attention import LandingFact, attention_items
 from orchestra.conductor.phases.progress.effort_status import EffortStatus, effort_statuses
-from orchestra.conductor.phases.progress.phase_progress import phase_counts
 from orchestra.conductor.tasks.assignment import ASSIGNMENT
 from orchestra.conductor.tasks.task_detail import (
     ASSIGNMENT_AMENDMENT_TYPE,
@@ -56,6 +59,7 @@ from orchestra.score.lookups import LIVE_WORK_ITEM_STATES
 from orchestra.score.planning.effort import EFFORT, current_efforts
 from orchestra.score.planning.phase import structured_phases
 from orchestra.score.planning.requirements import SPECIFICATION
+from orchestra.score.planning.work_item import read_work_item
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE
 from orchestra.views.read.journal import JournalItem, load_journal
 from orchestra.views.read.journal import ordered as journal_ordered
@@ -184,6 +188,7 @@ class EffortView:
     backlog: list[BacklogItem] = field(default_factory=list)
     origin_ideas: list[IdeaOrigin] = field(default_factory=list)
     area: str = ""
+    area_title: str = ""
 
     @property
     def finished(self) -> bool:
@@ -219,6 +224,7 @@ _SNAPSHOT_TYPES = (
     RELEASE_TYPE,
     POSITION_TYPE,
     IDEA,
+    AREA,
     PLACEMENT,
 )
 
@@ -287,8 +293,7 @@ def _prefixed_owner(
 
 
 def _effort_matches(check: Record, task: Record) -> bool:
-    effort = record_payload(task).get("effort", "")
-    return record_payload(check).get("effort", effort) == effort
+    return read_check_run(check).effort == read_work_item(task).effort
 
 
 def _owns_against_live(
@@ -312,10 +317,7 @@ def _check_stamps(
     live: list[tuple[int, Record]] = []
     other: list[tuple[int, Record]] = []
     for index, task in enumerate(tasks):
-        if (
-            task["lifecycle_state"] in LIVE_WORK_ITEM_STATES
-            and record_payload(task).get("phase") == phase
-        ):
+        if task["lifecycle_state"] in LIVE_WORK_ITEM_STATES and read_work_item(task).phase == phase:
             live.append((index, task))
         elif task["id"] in member_ids:
             other.append((index, task))
@@ -338,8 +340,8 @@ def _max_check_stamp_by_phase(tasks: list[Record], checks: list[Record]) -> dict
     live_by_phase: dict[str, list[tuple[int, Record]]] = {}
     other_by_subject: dict[str, list[tuple[str, int, Record]]] = {}
     for index, task in enumerate(tasks):
-        phase_name = record_payload(task).get("phase")
-        if not isinstance(phase_name, str):
+        phase_name = read_work_item(task).phase
+        if phase_name is None:
             continue
         if task["lifecycle_state"] in LIVE_WORK_ITEM_STATES:
             live_by_phase.setdefault(phase_name, []).append((index, task))
@@ -421,7 +423,7 @@ def _phase_updated_at(
     check_stamps: dict[str, datetime] | None = None,
     work_stamps: dict[str, datetime] | None = None,
 ) -> datetime | None:
-    members = [task for task in tasks if record_payload(task).get("phase") == row.subject]
+    members = [task for task in tasks if read_work_item(task).phase == row.subject]
     names = {task["id"] for task in members} | {task["subject"] for task in members}
     stamps = [recorded_at(record) for record in phase_records if record["id"] == row.id]
     stamps.extend(recorded_at(task) for task in members)
@@ -509,12 +511,23 @@ def landing_facts(
     read_landing: Callable[[Path, str, str], Landing | None] = phase_landing,
 ) -> dict[str, LandingFact]:
     """Landing facts for the phases in one effort view."""
+    return phase_landing_facts(
+        root,
+        ((phase.subject, phase.body) for phase in view.phases),
+        read_landing,
+    )
+
+
+def phase_landing_facts(
+    root: Path,
+    phases: Iterable[tuple[str, str]],
+    read_landing: Callable[[Path, str, str], Landing | None] = phase_landing,
+) -> dict[str, LandingFact]:
     facts: dict[str, LandingFact] = {}
-    for phase in view.phases:
-        state = read_landing(root, phase.body, phase.subject)
-        if state is None:
-            continue
-        facts[phase.subject] = LandingFact(state.exists, state.merged, state.branch, state.ahead)
+    for subject, body in phases:
+        state = read_landing(root, body, subject)
+        if state is not None:
+            facts[subject] = LandingFact(state.exists, state.merged, state.branch, state.ahead)
     return facts
 
 
@@ -603,6 +616,7 @@ def _load_snapshot(
         structured,
     )
     positions = effort_positions(listed[POSITION_TYPE])
+    area_labels = _area_labels(listed[AREA])
     areas = current_placements(live_records(listed[PLACEMENT]))
     every_record = store.catalog_records(target)
     status_by_effort = effort_statuses(every_record, now)
@@ -644,12 +658,12 @@ def _load_snapshot(
             effort_checks,
             evidence_by_phase,
             settings=settings,
+            progress_by_phase=progress,
         )
         check_stamps = _max_check_stamp_by_phase(effort_tasks, effort_checks)
         phase_rows = [
             replace(
                 row,
-                progress=progress.get(row.subject),
                 updated_at=_phase_updated_at(
                     row,
                     phases.get(effort, []),
@@ -668,6 +682,7 @@ def _load_snapshot(
         summary = effort_summary(goal)
         kind = summary.kind
         ideas = backlog_by_effort.get(effort, [])
+        area = areas.get(effort, "")
         phase_states = {
             phase.subject: phase.record["lifecycle_state"]
             for phase in current_phase_models(phases.get(effort, []))
@@ -701,12 +716,25 @@ def _load_snapshot(
                 journal_open=journal_open,
                 backlog=_backlog_items(ideas, areas),
                 origin_ideas=_promoted_origins(ideas, phase_states),
-                area=areas.get(effort, ""),
+                area=area,
+                area_title=area_labels.get(area, _unavailable_area_label(area)),
                 status=status_by_effort[effort],
             )
         )
     efforts.sort(key=lambda view: view.finished)
     return Snapshot(efforts, token, now)
+
+
+def _area_labels(records: list[Record]) -> dict[str, str]:
+    labels = {"": "Unassigned"}
+    for record in live_records(records):
+        area = read_area(record)
+        labels[area.subject] = f"{area.title} (retired)" if is_retired_area(record) else area.title
+    return labels
+
+
+def _unavailable_area_label(area: str) -> str:
+    return f"{area} (area unavailable)"
 
 
 _WORK_TYPES = (
@@ -725,6 +753,7 @@ _WORK_TYPES = (
     INTEGRATION_REPORT_TYPE,
     RELEASE_TYPE,
     IDEA,
+    AREA,
     PLACEMENT,
 )
 
@@ -752,6 +781,7 @@ def load_work_snapshot(
         if effort.status != "closed"
     ]
     areas = current_placements(live_records(listed[PLACEMENT]))
+    area_labels = _area_labels(listed[AREA])
     status_by_effort = effort_statuses(every_record, now)
     work_stamps = _work_item_stamps([*listed[ASSIGNMENT], *listed[EXECUTION_REPORT_TYPE]])
     efforts: list[EffortView] = []
@@ -781,7 +811,6 @@ def load_work_snapshot(
             if current.record["lifecycle_state"] != "in_progress":
                 continue
             phase = current.subject
-            counts = phase_counts(tasks, phase)
             evidence = None
             if (effort, phase) in structured:
                 evidence = phase_evidence(
@@ -799,18 +828,12 @@ def load_work_snapshot(
                     phases,
                     progress.get(phase),
                 )
-            row = PhaseRow(
-                subject=phase,
-                title=current.title,
-                ordinal=current.ordinal,
-                state=current.record["lifecycle_state"],
-                done=counts.done,
-                total=counts.total,
-                id=current.id,
-                evidence=evidence,
-                body=current.body,
-                in_progress=counts.in_progress,
-                progress=progress.get(phase),
+            [row] = build_phase_rows(
+                [current.record],
+                tasks,
+                evidence_by_phase={phase: evidence} if evidence is not None else None,
+                settings=settings,
+                progress_by_phase=progress,
             )
             rows.append(
                 replace(
@@ -828,17 +851,30 @@ def load_work_snapshot(
                 )
             )
         rows.sort(key=lambda row: (row.ordinal, row.subject))
+        summary = effort_summary(goal)
+        area = areas.get(effort, "")
+        landing = phase_landing_facts(
+            target.project_root,
+            (
+                (phase.subject, phase.body)
+                for phase in phase_models
+                if phase.record["lifecycle_state"] == "done"
+            ),
+        )
         efforts.append(
             EffortView(
                 effort=effort,
-                goal=effort_summary(goal).goal,
+                goal=summary.goal,
+                kind=summary.kind,
+                area=area,
+                area_title=area_labels.get(area, _unavailable_area_label(area)),
                 status=status_by_effort[effort],
                 phases=rows,
                 tasks=task_rows(
                     active_tasks,
                     settings=settings,
                 ),
-                needs_you=_needs_you(every_record, effort, tasks, {}),
+                needs_you=_needs_you(every_record, effort, tasks, landing),
                 backlog=_backlog_items(grouped[IDEA].get(effort, []), areas),
             )
         )

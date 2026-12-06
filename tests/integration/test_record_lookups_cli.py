@@ -83,7 +83,7 @@ def test_record_lookups_gate_and_wave_find_the_phase_after_a_supersede(tmp_path:
     wave = _wave(tmp_path)
     assert gate.returncode == 1
     assert "not found" not in gate.stdout + gate.stderr
-    assert "missing verification-task-done" in gate.stdout
+    assert "missing reviewer-pass-at-head" in gate.stdout
     assert wave.returncode == 2
     assert "not found" not in wave.stderr
     assert "no ready work-item" in wave.stderr

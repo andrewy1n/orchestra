@@ -9,6 +9,7 @@
 export type RouteName =
 	| "home"
 	| "areas"
+	| "ideas"
 	| "task"
 	| "phase"
 	| "requirement"
@@ -31,6 +32,7 @@ export interface Route {
 const NAMES: ReadonlySet<string> = new Set<RouteName>([
 	"home",
 	"areas",
+	"ideas",
 	"task",
 	"phase",
 	"requirement",
@@ -47,7 +49,8 @@ const EFFORT_OVERLAYS: ReadonlySet<string> = new Set(["needs", "backlog"]);
 /** Parse a `location.hash` value into a route. */
 export function parseRoute(hash: string): Route {
 	const raw = hash.replace(/^#/, "").replace(/^\/+/, "");
-	const parts = raw
+	const path = raw.split("?", 1)[0] ?? "";
+	const parts = path
 		.split("/")
 		.filter((part) => part.length > 0)
 		.map((part) => {

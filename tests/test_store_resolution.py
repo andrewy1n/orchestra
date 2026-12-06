@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from conductor_support import _seed_acceptance, write_policy
+from conductor_support import write_policy
 from conftest import REPO_ROOT, copy_store, git, make_git_repo, run_cli
 from test_analyze import SLUG, seed_phase
 
@@ -197,44 +197,6 @@ def test_cwd_fallback_levels(store, cli, resolved_contract, home):
     assert [run["subject"] for run in _check_runs(store)] == [PHASE]
 
 
-def _check_args(acceptance: dict, code_repo: Path) -> list[str]:
-    return ["check", "--acceptance", acceptance["id"], "--cwd", str(code_repo)]
-
-
-def _seed_check(store: Path, cli, resolved_contract) -> dict:
-    return _seed_acceptance(
-        store, cli, resolved_contract, subject="resolve-check", verify_command="true"
-    )
-
-
-def test_check_store_flag(store, cli, resolved_contract, code_repo, home):
-    acceptance = _seed_check(store, cli, resolved_contract)
-    result = _orchestra(
-        *_check_args(acceptance, code_repo), "--store", str(store), cwd=code_repo, home=home
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert [run["subject"] for run in _check_runs(store)] == ["resolve-check"]
-
-
-def test_env_fallback_check(store, cli, resolved_contract, code_repo, home):
-    acceptance = _seed_check(store, cli, resolved_contract)
-    result = _orchestra(
-        *_check_args(acceptance, code_repo),
-        cwd=code_repo,
-        home=home,
-        extra_env={"ORCHESTRA_STORE": str(store)},
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert [run["subject"] for run in _check_runs(store)] == ["resolve-check"]
-
-
-def test_cwd_fallback_check(store, cli, resolved_contract, code_repo, home):
-    acceptance = _seed_check(store, cli, resolved_contract)
-    result = _orchestra(*_check_args(acceptance, code_repo), cwd=store, home=home)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert [run["subject"] for run in _check_runs(store)] == ["resolve-check"]
-
-
 def test_analyze_store_flag(store, cli, resolved_contract, code_repo, home):
     seed_phase(cli, resolved_contract)
     result = _orchestra(
@@ -300,15 +262,6 @@ def _do_analyze(via, store, third, cli, contract, repo, home) -> None:
     assert json.loads(result.stdout)["phase"] == SLUG
 
 
-def _do_check(via, store, third, cli, contract, repo, home) -> None:
-    acceptance = _seed_check(store, cli, contract)
-    args = _check_args(acceptance, repo)
-    result = _run_with_canon_store(args, via=via, store=store, third=third, repo=repo, home=home)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert [run["subject"] for run in _check_runs(store)] == ["resolve-check"]
-    assert _check_runs(third) == []
-
-
 def _do_gate(via, store, third, cli, contract, repo, home) -> None:
     seed_phase(cli, contract)
     write_policy(store)
@@ -331,7 +284,7 @@ def _do_land(via, store, third, cli, contract, repo, home) -> None:
         home=home,
     )
     assert result.returncode == 5, result.stdout + result.stderr
-    assert "verification-task-done" in result.stderr, result.stdout + result.stderr
+    assert "work-items-done" in result.stderr, result.stdout + result.stderr
     assert "not found" not in result.stderr
 
 
@@ -374,18 +327,6 @@ def test_canon_store_does_not_override_env_analyze(
     _do_analyze("env", store, third_store, cli, resolved_contract, code_repo, home)
 
 
-def test_canon_store_does_not_override_flag_check(
-    store, third_store, cli, resolved_contract, code_repo, home
-):
-    _do_check("flag", store, third_store, cli, resolved_contract, code_repo, home)
-
-
-def test_canon_store_does_not_override_env_check(
-    store, third_store, cli, resolved_contract, code_repo, home
-):
-    _do_check("env", store, third_store, cli, resolved_contract, code_repo, home)
-
-
 def test_canon_store_does_not_override_flag_gate(
     store, third_store, cli, resolved_contract, code_repo, home
 ):
@@ -422,31 +363,6 @@ def test_canon_store_does_not_override_env_levels_record(
     _do_levels_record("env", store, third_store, cli, resolved_contract, code_repo, home)
 
 
-def test_subprocess_keeps_canon_store_check(
-    store, third_store, cli, resolved_contract, code_repo, home, tmp_path
-):
-    seen = tmp_path / "seen.txt"
-    acceptance = _seed_acceptance(
-        store,
-        cli,
-        resolved_contract,
-        subject="resolve-check",
-        verify_command=f'printf %s "$CANON_STORE" > {seen}',
-    )
-    third = str(third_store / ".canon")
-    result = _orchestra(
-        *_check_args(acceptance, code_repo),
-        "--store",
-        str(store),
-        cwd=code_repo,
-        home=home,
-        extra_env={"CANON_STORE": third},
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert seen.read_text() == third
-    assert [run["subject"] for run in _check_runs(store)] == ["resolve-check"]
-
-
 def test_canon_store_still_applies_without_flag_or_env(
     store, cli, resolved_contract, code_repo, home
 ):
@@ -461,11 +377,3 @@ def test_canon_store_still_applies_without_flag_or_env(
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout)["phase"] == SLUG
-
-
-def test_check_help_names_process_cwd(home):
-    result = _orchestra("check", "--help", cwd=REPO_ROOT, home=home)
-    assert result.returncode == 0, result.stdout + result.stderr
-    text = " ".join(result.stdout.split())
-    assert "then resolve from the process cwd" in text
-    assert "then resolve from --cwd" not in text
