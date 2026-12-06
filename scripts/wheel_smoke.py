@@ -25,6 +25,7 @@ _WHEEL_NAME = re.compile(
 
 _PLUGIN_GROUPS = (
     "orchestra.tuner.verify",
+    "orchestra.tuner.profiles",
     "orchestra.conductor.land",
     "orchestra.conductor.merge_evidence",
     "orchestra.plugin_api",
