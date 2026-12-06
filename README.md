@@ -464,7 +464,7 @@ subcommands and shells to `canon` for store reads/writes:
 | `sessions` | Summarize Claude Code session transcripts. |
 | `analyze` | Check a phase's specification, work-items, and acceptances for consistency; exits 1 on errors. |
 | `review-brief` | Build the phase-end reviewer brief from records and a diff. |
-| `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, run one level by name, and check CI parity. |
+| `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, run one level by name, check CI parity, and propose a starting catalog. |
 | `gate` | Check the 4 phase-end terms against `--cwd`'s HEAD when given; exit 1 and name each missing term. |
 | `repair` | Plan, start, and conclude parallel repair rounds with convergence circuit-breaking. |
 | `land` | Run the phase gate (or publish a `--draft` PR with blockers), push the phase branch, open a PR with the proof packet and stabilize log, and wait for GitHub checks. |
@@ -662,6 +662,10 @@ uv run pytest -q -n auto --confcutdir=tests/tuner tests/tuner
 uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests --ignore=tests/canon --ignore=tests/tuner
 ```
 
+[tests/test_profile_seeded_repos.py](tests/test_profile_seeded_repos.py) needs
+`go`, `npm`, and `cargo` with `clippy` and `rustfmt` on `PATH`. It fails, and
+does not skip, without them.
+
 Run the full suite at phase end or when changing shared config, store code, or
 CLI entry points. Each tree has its own `conftest.py`. CI runs the three
 groups as parallel jobs on PRs, pushes to `main` and `phase/**`, and manually
@@ -701,6 +705,16 @@ needs `area`, the subject of a `composer:area`. Other levels refuse `area`. Ever
 a missing plugin, a crashed runner, or a timeout never passes.
 Loading fails with an error that names `[checks]` and `[levels]` when
 the retired stage, suite, or land-check sections are present.
+
+`orchestra levels init` prints a starting catalog for the Python, Node, Rust,
+and Go projects that git tracks, at the root and up to two directories below.
+It proposes only tools that the repo configures; `Cargo.toml` and `go.mod`
+count as configuring their standard commands. `--write` appends the proposal to
+`orchestra.toml` after you approve it. The command writes nothing when
+`[checks]` or `[levels]` exists, when it detects no check, or when the result
+does not load. A repo without Python gets a `[verify.unit]` runner that fails
+every acceptance test until you replace it. Other stacks plug in through the
+`orchestra.tuner.profiles` entry-point group.
 
 `orchestra levels start` returns a `run_id`. Pass `--run-id` to poll,
 collect, or cancel a specific run.
