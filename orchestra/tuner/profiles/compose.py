@@ -25,8 +25,7 @@ _EARLY_LEVELS: tuple[FirstLevel, ...] = ("commit", "task-close", "phase-verify")
 _PLACEHOLDER_RUNNER = ("false", "{tests}", "{report}")
 
 
-class CatalogExists(ProfileError):
-    """The project already declares checks or levels."""
+CATALOG_EXISTS = f"{CONFIG_PATH} already declares [checks] or [levels]"
 
 
 @dataclass(frozen=True)
@@ -40,8 +39,8 @@ class _Entry:
 def compose(discovery: Discovery, existing: str | None) -> str:
     """Return ``existing`` followed by the proposed sections."""
     declared = _declared(existing or "")
-    if "checks" in declared or "levels" in declared:
-        raise CatalogExists(f"{CONFIG_PATH} already declares [checks] or [levels]")
+    if _is_catalog(declared):
+        raise ProfileError(CATALOG_EXISTS)
     checks = tuple(check for p in discovery.profiles for check in p.detection.checks)
     if not checks:
         reasons = "; ".join(f"{s.directory or '.'}: {s.reason}" for s in discovery.skipped)
@@ -59,6 +58,14 @@ def compose(discovery: Discovery, existing: str | None) -> str:
     text = prefix + "\n".join(sections)
     _require_loadable(text)
     return text
+
+
+def has_catalog(existing: str) -> bool:
+    return _is_catalog(_declared(existing))
+
+
+def _is_catalog(declared: Mapping[str, object]) -> bool:
+    return "checks" in declared or "levels" in declared
 
 
 def _is_table(value: object) -> TypeGuard[Mapping[str, object]]:

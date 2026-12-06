@@ -12,6 +12,7 @@ from orchestra.canon.project import Record, StoreBindingError
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject, get_list
 from orchestra.canon.workspace import Access
+from orchestra.conductor.cli import levels_init
 from orchestra.conductor.cli.options import open_project, store_path, work_dir
 from orchestra.conductor.landing.landing import landing_base
 from orchestra.conductor.verification.levels import job, quarantine
@@ -523,6 +524,12 @@ def commands(extensions: tuple[Command, ...] = ()) -> list[Command]:
             "levels",
             "Level checks and CI parity",
             children=(
+                Command(
+                    "init",
+                    "Propose a starting check catalog for this repo",
+                    levels_init.configure,
+                    levels_init.handle,
+                ),
                 Command("run", "Run a trigger, a level, or one check inline", _configure_run, _run),
                 Command(
                     "baseline",

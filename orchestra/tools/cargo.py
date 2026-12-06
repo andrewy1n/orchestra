@@ -1,15 +1,24 @@
 from __future__ import annotations
 
+import shutil
+
 from orchestra.tools.cli_tool import CliTool
-from orchestra.tools.errors import ToolError
 
 
 class Cargo(CliTool):
     executable = "cargo"
 
     def has_clippy(self) -> bool:
-        try:
-            self._execute(["clippy", "--version"], None)
-        except ToolError:
+        if shutil.which(self.executable) is None:
             return False
-        return True
+        result = self._run(
+            [self.executable, "clippy", "--version"],
+            cwd=self._cwd,
+            input=None,
+            timeout=self._timeout,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=self._env,
+        )
+        return result.returncode == 0

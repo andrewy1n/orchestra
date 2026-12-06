@@ -261,6 +261,24 @@ canon validate
     `spec` then `tasks` when they want the current phase
     settled and tasked.
 
+14. Propose a check catalog. Skip when `orchestra.toml` already has
+   `[checks]` or `[levels]`. Run this from the work repo:
+
+```bash
+orchestra levels init
+```
+
+   Show the user the whole proposal and every `skipped` line.
+   Wait for the user to approve. Then, and only then, run:
+
+```bash
+orchestra levels init --write
+```
+
+   Write nothing when the user does not approve. When the command
+   reports no detected check, say so and continue. After a write, run
+   `orchestra install` to add the commit hook.
+
 ## Do not
 
 - Materialize future phases as work-items or full plans — a

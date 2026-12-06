@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from orchestra.canon.project_config import ProjectConfig, load_project_config
-from orchestra.tuner.profiles.compose import CatalogExists, compose
+from orchestra.tuner.profiles.compose import compose, has_catalog
 from orchestra.tuner.profiles.contract import (
     Detection,
     ProfileError,
@@ -117,7 +117,8 @@ def test_levels_are_appended_after_the_existing_text(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("existing", ["[checks]\n", "[levels]\n"])
 def test_an_existing_catalog_is_refused(existing: str) -> None:
-    with pytest.raises(CatalogExists):
+    assert has_catalog(existing)
+    with pytest.raises(ProfileError, match="already declares"):
         compose(_discovery(_go()), existing)
 
 
