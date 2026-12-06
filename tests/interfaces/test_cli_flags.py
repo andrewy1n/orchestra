@@ -84,7 +84,7 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     ),
     "verify trail": ("--claim", "--cwd", "--technique"),
     "verify bind": ("--base", "--claim", "--cwd", "--head", "--observation"),
-    "verify ingest": ("--bundle", "--cwd", "--store"),
+    "verify ingest": ("--bundle", "--commit", "--cwd", "--store"),
     "verify unbind": ("--cwd", "--id"),
     "verify recheck": ("--claim", "--cwd"),
     "verify assertion-red": (),
