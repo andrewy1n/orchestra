@@ -16,7 +16,10 @@ from skill_extraction import (
     skill_markdown_files,
 )
 
+from orchestra.conductor.briefs.render import SKILL_TABLE
+
 SKILLS_ROOT = REPO_ROOT / "skills"
+BRIEF_SECTIONS = REPO_ROOT / "orchestra" / "conductor" / "briefs" / "sections"
 DEFS = h.schema_defs()
 
 
@@ -80,8 +83,26 @@ def test_extractor_rejects_missing_required_key():
     )
 
 
+def test_extractor_rejects_retired_type():
+    violations = _violations(
+        "canon create --type score:constraint --subject c "
+        '--payload \'{"statement":"s","applies_to":"p","effort":"e"}\''
+    )
+    assert any("record type is retired" in item for item in violations)
+
+
+def test_installed_skill_briefs_permit_only_live_types():
+    names = {section.name for sections in SKILL_TABLE.values() for section in sections}
+    violations: list[str] = []
+    for name in sorted(names):
+        text = (BRIEF_SECTIONS / f"{name}.md").read_text(encoding="utf-8")
+        for item in check_skill_text(text, DEFS):
+            violations.append(f"{name}.md: {item}")
+    assert not violations, "\n".join(violations)
+
+
 def test_extractor_rejects_correct_on_current_type():
-    assert _violations("canon correct --type score:decision --id x")
+    assert _violations("canon correct --type score:effort --id x")
     assert (
         check_invocation(
             {

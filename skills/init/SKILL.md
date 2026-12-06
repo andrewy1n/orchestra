@@ -47,14 +47,15 @@ If the user already has this focus's work, use `deliver`.
 - Existing docs (README, git log, other project docs) are input.
   Confirm with the user before writing records. Do not ingest them
   as replicas.
-- Current-claims (`score:effort`, `score:constraint`) change via
-  `supersede` (new id), never `update` to `superseded`, never
-  payload-only `update`. `score:phase` is a different trait (staged
-  lifecycle) — it changes via `update --transition`, never `supersede`.
+- Current-claims (`score:effort`) change via `supersede` (new id),
+  never `update` to `superseded`, never payload-only `update`.
+  `score:phase` is a different trait (staged lifecycle) — it changes
+  via `update --transition`, never `supersede`. Do not write
+  `score:constraint`.
 - Parent writes records. Do not spawn subagents here.
 - Several live goals may exist. A new effort is a new `subject`, and
   needs a reason: no live goal covers this area. Never supersede
-  another subject's goal or position.
+  another subject's goal.
 
 ## Steps
 
@@ -182,21 +183,10 @@ canon supersede --type composer:idea --id <id> \
 
    Skip when the routing line has `idea: none`.
 
-9. For a confirmed constraint that is **not** a choice — no real
-   alternative existed — use `score:constraint`, with a `## Basis`
-   section:
-
-```bash
-canon create --type score:constraint \
-  --subject "<constraint-slug>" \
-  --payload '{"statement":"<the constraint>","applies_to":"<what it binds>","effort":"<effort-slug>"}' \
-  --body "## Basis
-
-<why this is confirmed, not a choice>"
-```
-
-   Write the product statement and the capability items only after
-   the user confirms them. Write nothing for text the user rejects:
+9. Write the product statement and the capability items only after
+   the user confirms them. A limit that is not a choice stays in the
+   confirmed phase outline. Do not write `score:constraint`. Write
+   nothing for text the user rejects:
 
 ```bash
 canon create --type composer:product --subject "product" \
@@ -207,7 +197,8 @@ canon create --type composer:product-item --subject "<item-slug>" \
 ```
 
 10. Do **not** create `work-item`, `acceptance`, `specification`,
-    `design`, `decision`, `continuity-question`, `position`, or `run`.
+    `design`, `decision`, `constraint`, `continuity-question`,
+    `position`, or `run`.
     `align` writes milestones and thin phase outlines. `deliver`
     writes the blueprint and the initial work-items.
 11. Validate:
@@ -226,8 +217,8 @@ canon validate
 - Materialize future phases as work-items or full plans — a
   placeholder Problem/Approach/Exit-criteria body is enough
 - Write `score:specification`, `score:design`, `score:acceptance`,
-  `score:step-review`, `score:decision`, `score:continuity-question`,
-  `score:position`, or `score:run`
+  `score:step-review`, `score:decision`, `score:constraint`,
+  `score:continuity-question`, `score:position`, or `score:run`
 - Write a roadmap document
 - Run research or planner subagents
 - Supersede another subject's live goal to "make room"

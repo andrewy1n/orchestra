@@ -94,10 +94,10 @@ def test_kinds_and_focus_documents_human_dismissible_clears():
     answered = [
         inv
         for inv in asserts
-        if inv["subcommand"] == "update"
-        and inv["type"] == "score:continuity-question"
-        and inv["transition"] == "answered"
+        if inv["subcommand"] == "update" and inv["type"] == "score:continuity-question"
     ]
+    assert not answered
+    assert "do not create or update that type" in text
     finding_clear = [
         inv
         for inv in asserts
@@ -112,7 +112,7 @@ def test_kinds_and_focus_documents_human_dismissible_clears():
         and inv["type"] == "tuner:check-run"
         and inv.get("payload", {}).get("signed_by")
     ]
-    assert answered and finding_clear and signed
+    assert finding_clear and signed
 
 
 def test_align_brief_keeps_human_dismissible_needs_you_rules():
