@@ -173,7 +173,7 @@ def phase_counts(records: Sequence[Record], phase: str) -> PhaseCounts:
 def execution_readiness(tasks: Sequence[TaskFact]) -> Readiness:
     if not tasks:
         return Readiness(False, "execution requires a nonempty task plan")
-    for task in tasks:
+    for task in sorted(tasks, key=lambda task: task.subject):
         if task.lifecycle_state != "done":
             return Readiness(False, f"task {task.subject!r} is not done")
         report = task.report
