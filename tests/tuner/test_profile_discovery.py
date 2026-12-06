@@ -15,7 +15,7 @@ def _repo(root: Path, *tracked: str, untracked: tuple[str, ...] = ()) -> Path:
     for name in (*tracked, *untracked):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("")
+        path.write_text("{}" if path.name == "package.json" else "")
     if tracked:
         subprocess.run(["git", "add", "--", *tracked], cwd=root, check=True)
     return root
