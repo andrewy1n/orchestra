@@ -4,8 +4,7 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
-from orchestra.canon import record_payload
-from orchestra.canon.check_run import check_run_signature
+from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.validation import ValidationError
@@ -68,9 +67,7 @@ def ingest_bundles(
     token = project.change_token()
     existing = project.list(CHECK_RUN_TYPE)
     known = {
-        signed_bytes(payload)
-        for payload in map(record_payload, existing)
-        if check_run_signature(payload)
+        signed_bytes(run.signed_payload()) for run in read_check_runs(existing) if run.signature
     }
     operations: list[JsonObject] = []
     for subject, payload in results:
@@ -93,8 +90,7 @@ def bundle_check_runs(project: Project, bundle: Path) -> list[Record]:
         signed_bytes(entry) for entry in _read_entries(bundle) if isinstance(entry, dict) and entry
     }
     return [
-        record
-        for record in project.list(CHECK_RUN_TYPE)
-        if check_run_signature(record_payload(record))
-        and signed_bytes(record_payload(record)) in bodies
+        run.record
+        for run in read_check_runs(project.list(CHECK_RUN_TYPE))
+        if run.signature and signed_bytes(run.signed_payload()) in bodies
     ]
