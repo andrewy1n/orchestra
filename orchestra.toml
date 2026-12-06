@@ -157,13 +157,48 @@ checks = [
   "ci-parity",
 ]
 
+[levels.post-merge]
+trigger = "post-merge"
+area = "engineering"
+budget = 1800
+checks = ["test-canon", "test-tuner", "semgrep-scan"]
+
+[levels.scheduled]
+trigger = "schedule"
+area = "engineering"
+budget = 3600
+checks = ["test-orchestra", "semgrep-assertion-baseline"]
+
 [ci]
 workflow = ".github/workflows/ci.yml"
 python = "3.10"
 
+[ci.workflows]
+post-merge = ".github/workflows/post-merge.yml"
+schedule = ".github/workflows/scheduled.yml"
+
 [[ci.only]]
 run = "uv sync --locked --group dev"
 reason = "installs dependencies for a job"
+
+[[ci.only]]
+run = "npm ci"
+reason = "installs frontend dependencies for the scheduled test run"
+
+[[ci.only]]
+run = "npm run build"
+reason = "builds the frontend the scheduled test run needs"
+
+[[ci.only]]
+run = '''
+if [ -z "$TUNER_SIGNING_KEY" ]; then
+  echo "::error::Repository secret TUNER_SIGNING_KEY is not set. The level runs, but its bundle cannot be signed."
+  exit 0
+fi
+umask 077
+printf '%s\n' "$TUNER_SIGNING_KEY" > "$RUNNER_TEMP/tuner-signing-key"
+'''
+reason = "writes the signing key from the repository secret for a level run"
 
 [[ci.only]]
 run = "npx playwright install --with-deps chromium"

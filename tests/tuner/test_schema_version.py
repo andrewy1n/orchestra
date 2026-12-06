@@ -10,7 +10,7 @@ from orchestra.canon.types import get_object
 METADATA = MetadataFiles(Path(__file__).resolve().parents[2] / ".canon")
 
 
-def test_tuner_module_snapshot_and_pin_are_at_1_2_0() -> None:
+def test_tuner_module_snapshot_and_pin_are_at_1_3_0() -> None:
     text = resources.files("orchestra.tuner.schemas").joinpath("tuner.json").read_text()
     snapshot = METADATA.read_snapshot("tuner")
     assert snapshot is not None
@@ -23,5 +23,5 @@ def test_tuner_module_snapshot_and_pin_are_at_1_2_0() -> None:
         "pin": pins["tuner"],
     }
 
-    assert versions == {"module": "1.2.0", "snapshot": "1.2.0", "pin": "1.2.0"}
+    assert versions == {"module": "1.3.0", "snapshot": "1.3.0", "pin": "1.3.0"}
     assert snapshot == text

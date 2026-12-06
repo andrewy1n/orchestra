@@ -15,6 +15,10 @@ from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, store_path, work_dir
 from orchestra.conductor.landing.landing import landing_base
 from orchestra.conductor.verification.levels import job, quarantine
+from orchestra.conductor.verification.levels.level_bundle import (
+    require_clean_head,
+    write_level_bundle,
+)
 from orchestra.conductor.verification.levels.records import RESULT_BY_STATUS, write_check_run
 from orchestra.conductor.verification.levels.runner import (
     AWAITING_INPUT,
@@ -25,12 +29,14 @@ from orchestra.conductor.verification.levels.runner import (
     CheckOutcome,
     run_single,
     run_trigger,
+    runnable_level,
 )
 from orchestra.conductor.verification.levels.sarif_check import rewrite_baseline
 from orchestra.conductor.verification.levels.worker import outcome_to_json, timing_to_json
 from orchestra.tools import Git
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 from orchestra.tuner.catalog.select import select_checks, validate_catalog
+from orchestra.tuner.evidence.level_stats import check_stats
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
 from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
 from orchestra.tuner.plugins.technique import validate_technique_result
@@ -76,6 +82,9 @@ def _configure_run(parser: argparse.ArgumentParser) -> None:
     selection = parser.add_mutually_exclusive_group(required=True)
     selection.add_argument("--trigger", help="Trigger whose levels run")
     selection.add_argument("--check", help="One catalog check to run without records")
+    selection.add_argument("--level", help="One level to run without a phase or records")
+    parser.add_argument("--bundle", default=None, help="Signed result bundle to write")
+    parser.add_argument("--key", default=None, help="SSH private key that signs the bundle")
     _diff_options(parser)
 
 
@@ -144,6 +153,22 @@ def _base(args: argparse.Namespace, root: Path) -> str | None:
         return landing_base(open_project(args, root, Access.READ), str(args.phase))
     except ValueError as exc:
         raise CommandError(str(exc)) from exc
+
+
+def _selection(args: argparse.Namespace, root: Path) -> tuple[str, str | None]:
+    if args.level is None:
+        return str(args.trigger), _base(args, root)
+    trigger = runnable_level(root, args.level).trigger
+    if trigger in BASE_DIFF_TRIGGERS and not args.base:
+        raise CommandError(f"--base is required for level {args.level}")
+    return trigger, args.base
+
+
+def _require_bundle_flags(args: argparse.Namespace) -> None:
+    if (args.bundle is None) != (args.key is None):
+        raise CommandError("levels run takes --bundle and --key together")
+    if args.bundle is not None and args.level is None:
+        raise CommandError("levels run --bundle needs --level")
 
 
 def _warnings(root: Path) -> list[str]:
@@ -241,23 +266,41 @@ def _quarantine(args: argparse.Namespace) -> int:
 
 
 def _run(args: argparse.Namespace) -> int:
+    _require_bundle_flags(args)
     if args.check:
         _refuse_ignored_flags(args)
+    if args.level is not None and args.phase is not None:
+        raise CommandError("levels run --level does not take --phase")
     root = work_dir(args)
     warnings = _warnings(root)
     if args.check:
         return _run_single(root, args.check, warnings)
     try:
+        trigger, base = _selection(args, root)
+        revision = _revision(args, root)
+        if args.bundle is not None:
+            revision = require_clean_head(root, revision)
         finished = run_trigger(
             root,
-            args.trigger,
-            _revision(args, root),
-            base=_base(args, root),
+            trigger,
+            revision,
+            base=base,
             quarantined=quarantine.read_quarantined(root, store_path(args)),
+            level=args.level,
         )
+        if args.bundle is not None:
+            write_level_bundle(
+                root,
+                finished,
+                level=str(args.level),
+                trigger=trigger,
+                revision=revision,
+                key=Path(args.key).expanduser(),
+                out=Path(args.bundle),
+            )
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
-    if args.trigger == COMMIT_TRIGGER:
+    if trigger == COMMIT_TRIGGER:
         for outcome in finished.outcomes:
             print(f"{outcome.check_id}: {outcome.status}", file=sys.stderr)
             if outcome.gate != "block" and outcome.status not in (PASS, SKIP):
@@ -266,17 +309,23 @@ def _run(args: argparse.Namespace) -> int:
                 )
     for outcome in finished.outcomes:
         _warn_stale(outcome, warnings)
+    awaiting = any(o.status == AWAITING_INPUT for o in finished.outcomes)
+    failed = finished.blocked or (args.level is not None and awaiting)
+    named = {} if args.level is None else {"level": args.level}
+    if args.bundle is not None:
+        named["bundle"] = args.bundle
     results = [outcome_to_json(o) for o in finished.outcomes]
     emit_json(
         {
-            "ok": not finished.blocked,
-            "trigger": args.trigger,
+            "ok": not failed,
+            "trigger": trigger,
+            **named,
             "results": results,
             "levels": [timing_to_json(t) for t in finished.levels],
             "warnings": warnings,
         }
     )
-    return 1 if finished.blocked else 0
+    return 1 if failed else 0
 
 
 def _start(args: argparse.Namespace) -> int:
@@ -316,6 +365,23 @@ def _cancel(args: argparse.Namespace) -> int:
         raise CommandError(str(exc)) from exc
     emit_json({"ok": True, "op": "levels-cancel", "run_id": args.run_id, "state": state})
     return 0
+
+
+def _stats(args: argparse.Namespace) -> int:
+    root = work_dir(args).resolve()
+    try:
+        config = load_project_config(root)
+        records = open_project(args, root, Access.READ).records()
+        found = check_stats(records, config, root)
+    except _FAILURES as exc:
+        raise CommandError(f"cannot read level stats: {type(exc).__name__}: {exc}") from exc
+    emit_json({"ok": True, "checks": {name: stats.to_json() for name, stats in found.items()}})
+    return 0
+
+
+def _configure_stats(parser: argparse.ArgumentParser) -> None:
+    _cwd(parser)
+    _store(parser)
 
 
 def _collected_gate(item: JsonObject, gates: dict[str, str], quarantined: frozenset[str]) -> str:
@@ -451,13 +517,13 @@ def _record(args: argparse.Namespace) -> int:
     return 0 if technique.verdict == "pass" else 1
 
 
-def commands() -> list[Command]:
+def commands(extensions: tuple[Command, ...] = ()) -> list[Command]:
     return [
         Command(
             "levels",
             "Level checks and CI parity",
             children=(
-                Command("run", "Run a trigger's checks or one check inline", _configure_run, _run),
+                Command("run", "Run a trigger, a level, or one check inline", _configure_run, _run),
                 Command(
                     "baseline",
                     "Rewrite a SARIF check's baseline from its latest run",
@@ -491,11 +557,18 @@ def commands() -> list[Command]:
                     _record,
                 ),
                 Command(
+                    "stats",
+                    "Report runtime, fail, flake and catch rates per check",
+                    _configure_stats,
+                    _stats,
+                ),
+                Command(
                     "parity",
                     "Fail when the CI workflow and the check catalog disagree",
                     configure=_configure_parity,
                     handle=_parity,
                 ),
+                *extensions,
             ),
         )
     ]

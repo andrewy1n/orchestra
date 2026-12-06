@@ -103,6 +103,7 @@ TUNER_CANON_STAGE = [
         2,
     ),
     (("verify", "unbind", "--id", "x"), 2),
+    (("verify", "ingest", "--bundle", "x"), 2),
 ]
 
 VIEWS = [

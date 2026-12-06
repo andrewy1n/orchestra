@@ -66,3 +66,16 @@ def observation_text(record: Record) -> str:
 
 def with_signature(payload: JsonObject, signature: str) -> JsonObject:
     return {**payload, "signature": signature}
+
+
+def check_run_level_subject(payload: JsonObject) -> str:
+    check = _optional_text(payload, "check")
+    criterion = _optional_text(payload, "criterion_id")
+    subject = criterion.removesuffix(f"-{check}")
+    if not check or not _optional_text(payload, "revision") or subject == criterion:
+        return ""
+    return subject
+
+
+def check_run_revision(payload: JsonObject) -> str:
+    return _optional_text(payload, "revision")
