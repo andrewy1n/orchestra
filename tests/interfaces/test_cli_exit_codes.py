@@ -13,7 +13,12 @@ from pathlib import Path
 import pytest
 from quarantine_support import temporary_key, trust
 
-from interfaces.interfaces_support import invoke, prove_requirement
+from interfaces.interfaces_support import (
+    invoke,
+    prove_requirement,
+    seed_signed_bundle,
+    seed_tune_runs,
+)
 from orchestra.canon.project import open_store
 from orchestra.conductor.verification.levels import quarantine
 
@@ -894,6 +899,35 @@ TUNER_CANON_STAGE = [
     ),
     orchestra("verify_bind_missing_args", "shared", 2, "verify", "bind", err=ARGS_REQUIRED),
     orchestra(
+        "verify_ingest_missing_args",
+        "shared",
+        2,
+        "verify",
+        "ingest",
+        err="one of the arguments --bundle --commit is required",
+    ),
+    orchestra(
+        "verify_ingest_refused",
+        "shared",
+        1,
+        "verify",
+        "ingest",
+        "--bundle",
+        "{root}/refused-bundle.json",
+        files=(("refused-bundle.json", "[]"),),
+        err="orchestra verify ingest: bundle refused",
+    ),
+    orchestra(
+        "verify_ingest_no_store",
+        "bare",
+        2,
+        "verify",
+        "ingest",
+        "--bundle",
+        "x",
+        err=NO_STORE,
+    ),
+    orchestra(
         "verify_attest_verify_missing_args",
         "shared",
         2,
@@ -1418,6 +1452,23 @@ COMMAND_WRITES_SUCCESS = [
         out=("ok", "op", "record"),
     ),
     orchestra(
+        "levels_stats_success",
+        "fresh",
+        0,
+        "levels",
+        "stats",
+        files=(LEVELS_CONFIG,),
+        out=("ok", "checks"),
+    ),
+    orchestra(
+        "levels_tune_success",
+        "fresh",
+        0,
+        "levels",
+        "tune",
+        out=("ok", "proposals"),
+    ),
+    orchestra(
         "levels_baseline_unknown_check",
         "fresh",
         2,
@@ -1645,6 +1696,16 @@ COMMAND_WRITES_SUCCESS = [
         out=(),
     ),
     orchestra(
+        "verify_ingest_success",
+        "fresh",
+        0,
+        "verify",
+        "ingest",
+        "--bundle",
+        "{root}/signed-bundle.json",
+        out=("findings", "written"),
+    ),
+    orchestra(
         "verify_unbind_success",
         "fresh",
         0,
@@ -1724,6 +1785,10 @@ def prepare(case: Case, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         trust(root, temporary_key(root / "keys"))
     if case.name == "levels_quarantine_success":
         monkeypatch.setattr(quarantine, "confirm_on_terminal", lambda check_id: None)
+    if case.name == "levels_tune_success":
+        seed_tune_runs(root)
+    if case.name == "verify_ingest_success":
+        seed_signed_bundle(root, root / "signed-bundle.json")
     for name, value in case.env:
         monkeypatch.setenv(name, format_text(value, root).replace("{path}", os.environ["PATH"]))
     for step in case.before:

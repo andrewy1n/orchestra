@@ -12,7 +12,7 @@ from orchestra.tuner.evidence.evidence_facts import finding_basis
 from orchestra.tuner.evidence.record_facts import RecordShapeError, finding_facts
 from orchestra.tuner.evidence.records import read_check_run
 
-CHECK_REQUIRED = ("criterion_id", "revision", "result", "effort", "method", "signed_by")
+CHECK_REQUIRED = ("criterion_id", "revision", "result", "method", "signed_by")
 FINDING_REQUIRED = ("claim", "basis", "needs")
 
 
@@ -56,6 +56,7 @@ def test_schema_marks_the_strict_check_run_fields_required() -> None:
     assert all(not fields[name].get("optional") for name in CHECK_REQUIRED)
     assert fields["requirement"]["optional"] is True
     assert fields["evidence_kind"]["optional"] is True
+    assert fields["effort"]["optional"] is True
 
 
 def test_schema_marks_the_strict_finding_fields_required() -> None:

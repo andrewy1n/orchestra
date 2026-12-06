@@ -17,10 +17,24 @@ __all__ = [
     "CheckRun",
     "EvidenceBinding",
     "Finding",
+    "LevelRun",
     "read_check_run",
     "read_evidence_binding",
     "read_finding",
+    "read_level_run",
 ]
+
+
+@dataclass(frozen=True)
+class LevelRun:
+    check: str
+    subject: str
+    trigger: str | None
+    result: CheckResult
+    revision: str
+    duration_s: float | None
+    flaky: bool
+    reused: bool
 
 
 @dataclass(frozen=True)
@@ -29,13 +43,14 @@ class Finding:
     claim: str
     basis: str
     invalidated_when: str
-    effort: str
+    effort: str | None
     needs: str
     phase: str | None
     resolution_note: str | None
     severity: str | None
     contradicted_by: tuple[str, ...]
     record: Record
+    area: str | None = None
 
 
 @dataclass(frozen=True)
@@ -50,6 +65,22 @@ class EvidenceBinding:
     record: Record
 
 
+def read_level_run(record: Record, write_order: int) -> LevelRun | None:
+    run = read_check_run(record, write_order)
+    if run.check is None:
+        return None
+    return LevelRun(
+        check=run.check,
+        subject=record["subject"],
+        trigger=run.trigger,
+        result=run.result,
+        revision=run.revision,
+        duration_s=run.duration_s,
+        flaky=run.flaky is True,
+        reused=run.reused_from is not None,
+    )
+
+
 def read_finding(record: Record) -> Finding:
     payload = record_payload(record)
     return Finding(
@@ -57,13 +88,14 @@ def read_finding(record: Record) -> Finding:
         claim=required_text(record, payload, "claim"),
         basis=required_text(record, payload, "basis"),
         invalidated_when=required_text(record, payload, "invalidated_when"),
-        effort=required_text(record, payload, "effort"),
+        effort=optional_blank_text(record, payload, "effort"),
         needs=required_text(record, payload, "needs"),
         phase=optional_blank_text(record, payload, "phase"),
         resolution_note=optional_blank_text(record, payload, "resolution_note"),
         severity=optional_blank_text(record, payload, "severity"),
         contradicted_by=optional_text_list(record, payload, "contradicted_by"),
         record=record,
+        area=optional_blank_text(record, payload, "area"),
     )
 
 

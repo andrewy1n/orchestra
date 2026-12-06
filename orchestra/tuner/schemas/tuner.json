@@ -26,7 +26,8 @@
           ]
         },
         "effort": {
-          "ref": "score:effort"
+          "ref": "score:effort",
+          "optional": true
         },
         "method": {
           "enum": [
@@ -249,7 +250,8 @@
           "type": "string"
         },
         "effort": {
-          "ref": "score:effort"
+          "ref": "score:effort",
+          "optional": true
         },
         "phase": {
           "ref": "score:phase",
@@ -272,6 +274,10 @@
         "severity": {
           "type": "string",
           "optional": true
+        },
+        "area": {
+          "type": "string",
+          "optional": true
         }
       },
       "sections": [
@@ -279,6 +285,34 @@
         "Consequence",
         "Follow-up"
       ]
+    },
+    "escape": {
+      "purpose": "A check that failed at a later level after earlier levels did not catch it",
+      "lifecycle": "event",
+      "fields": {
+        "check": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "earlier_levels": {
+          "list": {
+            "type": "string"
+          }
+        },
+        "effort": {
+          "ref": "score:effort",
+          "optional": true
+        },
+        "phase": {
+          "ref": "score:phase",
+          "optional": true
+        }
+      }
     },
     "oracle-amendment": {
       "purpose": "Approved change to a frozen oracle on an acceptance (requested until parent approves or rejects)",

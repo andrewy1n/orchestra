@@ -461,7 +461,7 @@ subcommands and shells to `canon` for store reads/writes:
 | `sessions` | Summarize Claude Code session transcripts. |
 | `analyze` | Check a phase's specification, work-items, and acceptances for consistency; exits 1 on errors. |
 | `review-brief` | Build the phase-end reviewer brief from records and a diff. |
-| `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, and check CI parity. |
+| `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, run one level by name, and check CI parity. |
 | `gate` | Check the 4 phase-end terms against `--cwd`'s HEAD when given; exit 1 and name each missing term. |
 | `repair` | Plan, start, and conclude parallel repair rounds with convergence circuit-breaking. |
 | `land` | Run the phase gate (or publish a `--draft` PR with blockers), push the phase branch, open a PR with the proof packet and stabilize log, and wait for GitHub checks. |
@@ -494,6 +494,7 @@ subcommand's `--help`:
 | `audit` | Advisory: label diff blocks; optional mutants and probes |
 | `trail` | List evidence-observations from the store |
 | `bind` | Attach an observation to a claim under pinned revisions |
+| `ingest` | Write check-runs from a bundle file or from the CI artifacts of a commit |
 | `unbind` | Retire a binding |
 | `recheck` | Re-judge a claim under its active binding pins |
 | `assertion-red` | Classify check-run JSON as assertion-level red (exit 0/1) |
@@ -600,6 +601,27 @@ phase verification result, required checks, and run links. Exit status 0
 means the evidence is ready for human merge approval. Exit status 1 means
 the evidence is blocked or unresolved. Exit status 2 means the command failed.
 
+### Signing key for post-merge and scheduled levels
+
+The `post-merge` and `scheduled` workflows run `orchestra levels run --level <name>`
+and upload the signed bundle as the artifact `tuner-bundle-<name>`. They sign with
+the repository secret `TUNER_SIGNING_KEY`. Without the secret, the level runs and the
+job fails with an error that names the secret. A pull request never runs these workflows.
+
+A human sets up the key once:
+
+```bash
+ssh-keygen -t ed25519 -N "" -C orchestra-ci -f ./orchestra-ci-key
+gh secret set TUNER_SIGNING_KEY < ./orchestra-ci-key
+printf 'orchestra-ci namespaces="tuner-check" %s\n' "$(cut -d' ' -f1,2 ./orchestra-ci-key.pub)" \
+  >> .tuner/allowed_signers
+rm ./orchestra-ci-key ./orchestra-ci-key.pub
+```
+
+Merge the `.tuner/allowed_signers` change to the default branch. Ingest trusts only
+the signers on that branch. Then run `orchestra verify ingest --commit <sha>` to
+read the bundles of a merged commit. `.tuner/allowed_signers` is a gate-protected file.
+
 ## Testing
 
 Run affected tests in the task worktree. For changes to
@@ -671,13 +693,109 @@ After closing verification, `deliver` runs the checks bound to
 | `ok_exit_codes` | integers | Exit codes of a `sarif` command that mean it ran. Required when `sarif` is true |
 
 `[levels.<name>]` fields: `trigger`, `budget` in seconds, `checks`, and an
-optional `gate` (default `block`). Every check fails closed: a config error,
+optional `gate` (default `block`). A `post-merge` or `schedule` level also
+needs `area`, the subject of a `composer:area`. Other levels refuse `area`. Every check fails closed: a config error,
 a missing plugin, a crashed runner, or a timeout never passes.
 Loading fails with an error that names `[checks]` and `[levels]` when
 the retired stage, suite, or land-check sections are present.
 
 `orchestra levels start` returns a `run_id`. Pass `--run-id` to poll,
 collect, or cancel a specific run.
+
+`orchestra levels run --level <name>` runs the checks of one level outside a
+phase, with the gates and the budget of that level. It writes no records. A
+store is optional. Without a readable store, no quarantine applies. A
+`task-close` or `phase-verify` level needs `--base`. The output is the
+`--trigger` output plus `level`. The command exits 1 when a blocking check does
+not pass, or when any check awaits input. It exits 2 and runs no check for:
+
+- an unknown level, or a level that lists no check;
+- a missing `--base`, or a `--phase` flag;
+- a plugin check in an approve-trigger level, because it needs phase records;
+- a `{files}` command that gets no files. Only a check with a `scope` in a
+  `commit`, `task-close`, or `phase-verify` level gets files.
+
+Add `--bundle <out> --key <ssh key>` to write a signed result bundle. The bundle
+is a JSON list of check-run payloads, each signed in the `tuner-check`
+namespace. The revision must be HEAD and the worktree must be clean, before and
+after the run. A signing failure writes no bundle.
+
+`orchestra verify ingest` writes check-runs from signed bundles. Give one of:
+
+- `--bundle <file>`: ingest one bundle file.
+- `--commit <full sha>`: use `gh` to find the finished runs of the
+  `[ci.workflows]` files for the commit. Download each `tuner-bundle*` artifact
+  into a temporary directory. Read only the regular `.json` files in it. Each
+  result revision must equal the commit.
+
+Each result needs a signature from a signer on the default branch. One refused
+result writes no record from any bundle. The command exits 1 for a refused
+bundle. It also exits 1 when there is no finished run or no artifact, when an
+artifact is expired or holds no `.json` file, or when `gh` fails.
+
+After the check-runs, `verify ingest` writes one `tuner:finding` for each failed
+blocking check-run of a `post-merge` or `schedule` level. It reads the gate and the area from
+`orchestra.toml` at the result revision. An unknown level or check blocks.
+
+- A `post-merge` finding goes to the phase that landed the commit. A successful
+  `conductor:landing` matches when the commit or a parent is its `head_sha`, or
+  both have the same tree. Without such a match, GitHub names the pull requests
+  of the commit.
+- With no matching phase or more than one, the finding goes to the level area
+  and has an empty effort.
+- A `schedule` finding always goes to the level area.
+
+The command exits 1 when it cannot write a finding, for example when the area
+record does not exist or GitHub fails. The check-runs stay written. Fix the
+cause and run the command again to write the missing findings.
+
+For each failing check, `verify ingest` also opens one `composer:idea` of kind
+`repair` with source `check:<check id>`. The idea carries the effort of the
+finding, or its area when the effort is empty. A later failure of the same check
+adds a line to the open idea and changes nothing else. After you promote or
+dismiss the idea, the next failure opens a new one. Run the command again to
+open an idea that is missing for an existing finding.
+
+When a `post-merge` failure belongs to a phase, `verify ingest` also writes a
+`tuner:escape` if every earlier level passed. It reads the check-runs of the
+phase at the triggers `task-close`, `phase-verify` and `land`. It counts the
+blocking checks whose `scope` overlaps the failing check; an empty scope overlaps
+all. The latest result of each such check at each level must be `pass` or `skip`,
+with at least one `pass`. A missing, failed or blocked result means no escape.
+The escape lists the passing levels in `earlier_levels`. `schedule` failures and
+failures with no phase write none. A repeat ingest writes none.
+
+`orchestra levels tune` proposes level changes as `composer:idea` records. It takes
+`--cwd` and `--store`. It never edits `orchestra.toml` or any other catalog file. It
+reads the stored check-runs, skipping skipped and reused runs, and the `tuner:escape`
+records. Each idea has kind `deliver`, label `tooling` and source `tune:<check id>`.
+A check in the catalog gets at most one proposal:
+
+- `remove`: at least 50 runs and no failure.
+- `later`: median runtime over 300 s, at least 20 runs, and no failure in its last 20 runs.
+- `earlier`: median runtime under 60 s over at least 5 timed runs, and the check appears in an escape.
+
+There is one open idea per check. A rerun updates its body. After you promote or
+dismiss the idea, the next proposal opens a new one. With too little data the
+command proposes nothing. The output lists each proposal with its check, action and idea.
+
+`orchestra levels stats` prints JSON statistics for each check id in the stored
+check-runs. It writes no records. It takes `--cwd` and `--store`. It exits
+non-zero when it cannot read the store.
+
+| Field | Meaning |
+|---|---|
+| `runs` | Check-runs that are not a skip and not reused. All other fields use only these |
+| `median_s`, `total_s` | Runtime in seconds |
+| `fail_rate` | `fail` results divided by `runs` |
+| `flake_rate` | Flaky runs divided by `runs`. A run is flaky when it passed after a retry, or when the check has both a pass and a fail at its revision |
+| `blocking_failures` | `fail` results of a check that the current catalog blocks on for the trigger of the run. Past quarantines do not count |
+| `caught` | Blocking failures with a fix. A commit between the failing revision and the next pass of the same subject touches the check scope |
+| `catch_rate` | `caught` divided by `blocking_failures` |
+| `unresolved` | Blocking failures with a next pass, where git cannot resolve one of the two revisions. They are not caught |
+
+A rate or runtime with no data is `null`. A pass that does not descend from the
+failing revision, or that has the same revision, catches nothing.
 
 A quarantine runs one check as advisory through a UTC date. A human creates it:
 
