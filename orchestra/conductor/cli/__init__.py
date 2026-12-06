@@ -38,6 +38,7 @@ def commands(
     render_brief: BriefRenderer,
     project_context: ProjectContext,
     architecture: ArchitectureChanges,
+    level_extensions: tuple[Command, ...] = (),
 ) -> list[Command]:
     return [
         *check.commands(architecture.proposed_constraint),
@@ -47,5 +48,5 @@ def commands(
         *merge_evidence.commands(),
         *close.commands(architecture.reconcile),
         *phase_commands.commands(architecture.review, architecture.context),
-        *levels_commands.commands(),
+        *levels_commands.commands(level_extensions),
     ]

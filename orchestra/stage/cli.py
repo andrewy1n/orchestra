@@ -4,11 +4,13 @@ import argparse
 from pathlib import Path
 
 from orchestra.canon.errors import StoreError
+from orchestra.canon.project_config import ProjectConfigError, load_project_config
 from orchestra.canon.store_commands import Recoverer, Scanner
 from orchestra.canon.workspace import Access, open_for_command
 from orchestra.stage import store_tools
 from orchestra.stage.after_merge import AfterMergeError
 from orchestra.stage.ingest import Commit, FetchError, ingest_results
+from orchestra.stage.level_tune import proposals, write_ideas
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 from orchestra.tuner.evidence.bundle import BundleError
 
@@ -162,6 +164,38 @@ def _ingest(args: argparse.Namespace) -> int:
         }
     )
     return 0
+
+
+def _configure_tune(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--cwd", default=None, help="Repository root (default: process cwd)")
+    parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
+
+
+def _tune(args: argparse.Namespace) -> int:
+    root = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    store = Path(args.store).expanduser() if args.store else None
+    project = open_for_command(root, Access.WRITE, store=store)
+    try:
+        config = load_project_config(root)
+        found = proposals(project.records(), config)
+        entries = write_ideas(project, found)
+    except ProjectConfigError as error:
+        raise CommandError(f"cannot read the check catalog: {error}") from error
+    except StoreError as error:
+        raise CommandError(f"store error: {error}") from error
+    emit_json({"ok": True, "proposals": entries})
+    return 0
+
+
+def level_commands() -> tuple[Command, ...]:
+    return (
+        Command(
+            "tune",
+            "Propose moving or removing checks as Composer ideas",
+            configure=_configure_tune,
+            handle=_tune,
+        ),
+    )
 
 
 def verify_commands() -> tuple[Command, ...]:

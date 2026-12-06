@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from quarantine_support import temporary_key, trust
 
-from interfaces.interfaces_support import invoke, seed_signed_bundle
+from interfaces.interfaces_support import invoke, seed_signed_bundle, seed_tune_runs
 from orchestra.canon.project import open_store
 from orchestra.conductor.verification.levels import quarantine
 
@@ -1456,6 +1456,14 @@ COMMAND_WRITES_SUCCESS = [
         out=("ok", "checks"),
     ),
     orchestra(
+        "levels_tune_success",
+        "fresh",
+        0,
+        "levels",
+        "tune",
+        out=("ok", "proposals"),
+    ),
+    orchestra(
         "levels_baseline_unknown_check",
         "fresh",
         2,
@@ -1801,6 +1809,8 @@ def prepare(case: Case, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         trust(root, temporary_key(root / "keys"))
     if case.name == "levels_quarantine_success":
         monkeypatch.setattr(quarantine, "confirm_on_terminal", lambda check_id: None)
+    if case.name == "levels_tune_success":
+        seed_tune_runs(root)
     if case.name == "verify_ingest_success":
         seed_signed_bundle(root, root / "signed-bundle.json")
     for name, value in case.env:

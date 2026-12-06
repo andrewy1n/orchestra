@@ -517,7 +517,7 @@ def _record(args: argparse.Namespace) -> int:
     return 0 if technique.verdict == "pass" else 1
 
 
-def commands() -> list[Command]:
+def commands(extensions: tuple[Command, ...] = ()) -> list[Command]:
     return [
         Command(
             "levels",
@@ -568,6 +568,7 @@ def commands() -> list[Command]:
                     configure=_configure_parity,
                     handle=_parity,
                 ),
+                *extensions,
             ),
         )
     ]

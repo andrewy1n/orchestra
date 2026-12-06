@@ -774,6 +774,20 @@ with at least one `pass`. A missing, failed or blocked result means no escape.
 The escape lists the passing levels in `earlier_levels`. `schedule` failures and
 failures with no phase write none. A repeat ingest writes none.
 
+`orchestra levels tune` proposes level changes as `composer:idea` records. It takes
+`--cwd` and `--store`. It never edits `orchestra.toml` or any other catalog file. It
+reads the stored check-runs, skipping skipped and reused runs, and the `tuner:escape`
+records. Each idea has kind `deliver`, label `tooling` and source `tune:<check id>`.
+A check in the catalog gets at most one proposal:
+
+- `remove`: at least 50 runs and no failure.
+- `later`: median runtime over 300 s, at least 20 runs, and no failure in its last 20 runs.
+- `earlier`: median runtime under 60 s over at least 5 timed runs, and the check appears in an escape.
+
+There is one open idea per check. A rerun updates its body. After you promote or
+dismiss the idea, the next proposal opens a new one. With too little data the
+command proposes nothing. The output lists each proposal with its check, action and idea.
+
 `orchestra levels stats` prints JSON statistics for each check id in the stored
 check-runs. It writes no records. It takes `--cwd` and `--store`. It exits
 non-zero when it cannot read the store.

@@ -37,6 +37,7 @@ def _build_parser() -> argparse.ArgumentParser:
     command_kit.mount(
         sub,
         conductor_cli.commands(
+            level_extensions=stage_cli.level_commands(),
             render_brief=views_cli.render_brief,
             project_context=views_cli.project_context,
             architecture=conductor_cli.ArchitectureChanges(

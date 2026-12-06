@@ -64,6 +64,7 @@ COMMAND_WRITES: dict[str, tuple[str, ...]] = {
     "levels collect": ("tuner:check-run",),
     "levels quarantine": ("tuner:quarantine",),
     "levels record": ("tuner:check-run",),
+    "levels tune": ("composer:idea",),
     "merge-evidence": ("conductor:ci-observation",),
     "place": ("composer:placement",),
     "task land": ("conductor:execution-report", "score:work-item", "tuner:check-run"),

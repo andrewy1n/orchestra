@@ -41,7 +41,7 @@ def check_stats(
     records: Iterable[Record], config: ProjectConfig, root: Path
 ) -> dict[str, CheckStats]:
     by_check: dict[str, list[LevelRun]] = {}
-    for run in _read_runs(records):
+    for run in level_runs(records):
         by_check.setdefault(run.check, []).append(run)
     history = _History(root)
     blocking = _blocking(config)
@@ -58,7 +58,7 @@ def check_stats(
     return found
 
 
-def _read_runs(records: Iterable[Record]) -> list[LevelRun]:
+def level_runs(records: Iterable[Record]) -> list[LevelRun]:
     ordered = sorted(
         (
             (_write_order(record), record)

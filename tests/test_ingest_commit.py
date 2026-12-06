@@ -170,9 +170,8 @@ class FakeGh:
     def _artifacts(self, call: tuple[str, ...]) -> str:
         path = next(argument for argument in call if "/actions/runs/" in argument)
         number = int(path.split("/actions/runs/")[1].split("/")[0])
-        artifacts = [
-            {"name": item.name, "expired": item.expired} for item in self._run(number).artifacts
-        ]
+        run = self._run(number)
+        artifacts = [{"name": item.name, "expired": item.expired} for item in run.artifacts]
         return json.dumps({"total_count": len(artifacts), "artifacts": artifacts})
 
     def _download(self, call: tuple[str, ...]) -> None:

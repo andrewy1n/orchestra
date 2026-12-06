@@ -95,6 +95,25 @@ NIGHTLY_CONFIG = (
 )
 
 
+def seed_tune_runs(root: Path) -> None:
+    config = root / "orchestra.toml"
+    config.write_text(config.read_text(encoding="utf-8") + NIGHTLY_CONFIG, encoding="utf-8")
+    project = open_store(root)
+    for number in range(50):
+        payload = build_check_run_payload(
+            subject="nightly",
+            check="ok",
+            kind="static",
+            trigger="schedule",
+            levels=("nightly",),
+            revision=f"{number:040x}",
+            result="pass",
+            effort="",
+            duration_s=1.0,
+        )
+        create(project, "tuner:check-run", "nightly", payload)
+
+
 def seed_signed_bundle(root: Path, bundle: Path) -> None:
     key = temporary_key(root / "keys")
     kind, blob = key.with_suffix(".pub").read_text(encoding="utf-8").split()[:2]

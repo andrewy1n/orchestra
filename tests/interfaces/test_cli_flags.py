@@ -182,6 +182,7 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     ),
     "levels parity": ("--cwd",),
     "levels stats": ("--cwd", "--store"),
+    "levels tune": ("--cwd", "--store"),
     "land": ("--base", "--cwd", "--phase", "--poll-interval", "--remote", "--store", "--timeout"),
     "merge-evidence": ("--cwd", "--phase", "--store"),
     "close": ("--all", "--cwd", "--phase", "--store"),
