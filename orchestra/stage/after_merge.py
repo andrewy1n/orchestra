@@ -25,7 +25,9 @@ from orchestra.stage.repair_ideas import open_repair_ideas
 from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
 from orchestra.tools.github import GitHubGh
+from orchestra.tuner.evidence.escapes import ESCAPE_TYPE, earlier_levels
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE, finding_basis
+from orchestra.tuner.evidence.records import read_finding
 
 POST_MERGE = "post-merge"
 
@@ -132,6 +134,42 @@ def _owner(
     return None if phase is None else _Owner(phase["subject"], read_phase(phase).effort)
 
 
+def _failure_owner(
+    failure: _Failure,
+    by_basis: dict[str, Record],
+    records: Sequence[Record],
+    root: Path,
+    configs: dict[str, ProjectConfig],
+) -> _Owner | None:
+    if failure.trigger != POST_MERGE:
+        return None
+    finding = by_basis.get(_basis(failure.run))
+    if finding is None:
+        return _owner(records, root, configs[failure.revision], failure.revision)
+    read = read_finding(finding)
+    return _Owner(read.phase, read.effort or "") if read.phase else None
+
+
+def _escape_key(record: Record) -> tuple[str, str, str]:
+    return (
+        record_required_text(record, "check"),
+        record_required_text(record, "level"),
+        record_required_text(record, "revision"),
+    )
+
+
+def _escape(failure: _Failure, owner: _Owner, levels: list[str]) -> JsonObject:
+    payload: JsonObject = {
+        "check": failure.check,
+        "level": failure.level,
+        "revision": failure.revision,
+        "earlier_levels": list[JsonValue](levels),
+        "effort": owner.effort,
+        "phase": owner.phase,
+    }
+    return {"op": "create", "type": ESCAPE_TYPE, "subject": owner.phase, "payload": payload}
+
+
 def _finding(failure: _Failure, owner: _Owner | None, area: str) -> JsonObject:
     claim = (
         f"Blocking {failure.trigger} check {failure.check} failed "
@@ -175,7 +213,9 @@ def failure_findings(project: Project, root: Path, check_runs: Sequence[Record])
     token = project.change_token()
     records = project.records()
     existing = [record for record in records if record["record_type"] == FINDING_TYPE]
-    recorded = {finding_basis(record) for record in existing}
+    by_basis = {finding_basis(record): record for record in existing}
+    recorded = set(by_basis)
+    escaped = {_escape_key(record) for record in records if record["record_type"] == ESCAPE_TYPE}
     configs: dict[str, ProjectConfig] = {}
     operations: list[JsonObject] = []
     problems: list[str] = []
@@ -186,13 +226,17 @@ def failure_findings(project: Project, root: Path, check_runs: Sequence[Record])
             if failure is None:
                 continue
             blocking.append(run)
+            owner = _failure_owner(failure, by_basis, records, root, configs)
+            if owner is not None:
+                key = (failure.check, failure.level, failure.revision)
+                levels = earlier_levels(
+                    records, configs[failure.revision], owner.phase, failure.check
+                )
+                if levels is not None and key not in escaped:
+                    escaped.add(key)
+                    operations.append(_escape(failure, owner, levels))
             if _basis(run) in recorded:
                 continue
-            owner = (
-                _owner(records, root, configs[failure.revision], failure.revision)
-                if failure.trigger == POST_MERGE
-                else None
-            )
             area = failure.area or ""
             if owner is None and current_area(records, area) is None:
                 problems.append(

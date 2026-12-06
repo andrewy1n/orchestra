@@ -89,7 +89,9 @@ def _git(root: Path, *args: str) -> str:
 
 NIGHTLY_CONFIG = (
     '\n[checks.ok]\nkind = "static"\ncommand = "true"\n\n'
-    '[levels.nightly]\ntrigger = "schedule"\narea = "levels"\nbudget = 60\nchecks = ["ok"]\n'
+    '[levels.nightly]\ntrigger = "schedule"\narea = "levels"\nbudget = 60\nchecks = ["ok"]\n\n'
+    '[levels.merged]\ntrigger = "post-merge"\narea = "levels"\nbudget = 60\nchecks = ["ok"]\n\n'
+    '[levels.closing]\ntrigger = "task-close"\nbudget = 60\nchecks = ["ok"]\n'
 )
 
 
@@ -104,13 +106,38 @@ def seed_signed_bundle(root: Path, bundle: Path) -> None:
     _git(root, "add", "-f", str(signers), str(config))
     _git(root, "commit", "-qm", "signers")
     create(open_store(root), "composer:area", "levels", {"title": "Levels"})
-    payload = build_check_run_payload(
-        subject="nightly",
+    head = _git(root, "rev-parse", "HEAD")
+    create(
+        open_store(root),
+        "conductor:landing",
+        PHASE,
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "number": 1,
+            "url": "https://github.com/o/r/pull/1",
+            "head_sha": head,
+            "result": "success",
+        },
+    )
+    earlier = build_check_run_payload(
+        subject=PHASE,
         check="ok",
         kind="static",
-        trigger="schedule",
-        levels=("nightly",),
-        revision=_git(root, "rev-parse", "HEAD"),
+        trigger="task-close",
+        levels=("closing",),
+        revision=head,
+        result="pass",
+        effort=EFFORT,
+    )
+    create(open_store(root), "tuner:check-run", PHASE, earlier)
+    payload = build_check_run_payload(
+        subject="merged",
+        check="ok",
+        kind="static",
+        trigger="post-merge",
+        levels=("merged",),
+        revision=head,
         result="fail",
         effort="",
     )

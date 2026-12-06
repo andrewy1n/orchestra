@@ -765,6 +765,15 @@ adds a line to the open idea and changes nothing else. After you promote or
 dismiss the idea, the next failure opens a new one. Run the command again to
 open an idea that is missing for an existing finding.
 
+When a `post-merge` failure belongs to a phase, `verify ingest` also writes a
+`tuner:escape` if every earlier level passed. It reads the check-runs of the
+phase at the triggers `task-close`, `phase-verify` and `land`. It counts the
+blocking checks whose `scope` overlaps the failing check; an empty scope overlaps
+all. The latest result of each such check at each level must be `pass` or `skip`,
+with at least one `pass`. A missing, failed or blocked result means no escape.
+The escape lists the passing levels in `earlier_levels`. `schedule` failures and
+failures with no phase write none. A repeat ingest writes none.
+
 `orchestra levels stats` prints JSON statistics for each check id in the stored
 check-runs. It writes no records. It takes `--cwd` and `--store`. It exits
 non-zero when it cannot read the store.
