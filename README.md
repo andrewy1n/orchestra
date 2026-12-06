@@ -342,7 +342,7 @@ gate holds. The Landing section names branch, worktree, base and repo
 only. `orchestra.toml` `[land]` configures the adapter and `[checks]` and
 `[levels]` configure the checks. Merge stays human. On a non-zero exit, stop and ask.
 Incidental work has no Landing section. A phase body that omits
-Landing is not ready for plan review.
+Landing is not ready for deliver.
 
 A one-shot that fits in one chat and is not an interrupt gets no
 records. An interrupt or a chore that may span chats gets

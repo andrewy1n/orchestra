@@ -35,10 +35,10 @@ phase worktree. Then run `orchestra land --phase {phase}`. Land
 runs `orchestra gate` first and runs the land adapter only when the
 gate holds. The Landing section names branch, worktree, base and repo
 only. `orchestra.toml` `[land]` configures the adapter and `[checks]` and
-`[levels]` configure the checks. Merge stays human. Follow the land brief for CI and failed landings.
+`[levels]` configure the checks. Merge stays human. Follow the deliver brief for CI and failed landings.
 Stop and ask when the brief gives no recovery path for a reported failure.
 Incidental work has no Landing section. A phase body that omits
-Landing is not ready for plan review.
+Landing is not ready for deliver.
 
 ## Focus
 
@@ -95,8 +95,8 @@ Hierarchy inside an effort:
 - **milestone** (`score:milestone`) — optional time-bounded outcome
   that groups phases (e.g. cutover, harden). Payload: `title`,
   `ordinal`, `effort`. Not a focus subject; focus stays the effort.
-- **phase** (`score:phase`) — one settle → plan → execute → verify
-  loop. Optional payload `milestone` references a milestone subject.
+- **phase** (`score:phase`) — one align → deliver → close
+  sequence. `align` is optional. Optional payload `milestone` references a milestone subject.
   Phase `ordinal` is effort-scoped (not reset per milestone).
 
 Skills stay phase-scoped. A milestone is a grouping and done-gate for

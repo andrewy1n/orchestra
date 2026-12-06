@@ -29,9 +29,9 @@ def _landing_paragraph(text: str) -> str:
     flat = _flat(text)
     start = flat.find("The phase body includes a `## Landing` section")
     assert start != -1
-    end = flat.find("for plan review.", start)
+    end = flat.find("for deliver.", start)
     assert end != -1
-    return flat[start : end + len("for plan review.")]
+    return flat[start : end + len("for deliver.")]
 
 
 def test_phase_body_names_landing_branch_worktree_base_and_close():
@@ -50,7 +50,7 @@ def test_shared_docs_name_the_same_landing():
         *KEEP,
         "Incidental work has no Landing section.",
         "A phase body that omits Landing is not ready",
-        "for plan review.",
+        "for deliver.",
     )
     for name, text in (
         ("kinds-and-focus.md", section_text("kinds-and-focus")),

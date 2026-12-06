@@ -86,6 +86,20 @@ def test_execute_phase_scopes_plan_review_questions_to_their_phase():
     assert "plan-review:" in _text("execute")
 
 
+def test_installed_shared_briefs_name_the_live_loop() -> None:
+    kinds = _kinds().lower()
+    store = section_text("ensure-store").lower()
+    assert "settle → plan → execute → verify" not in kinds
+    assert "plan review" not in kinds
+    assert "land brief" not in kinds
+    assert "align → deliver → close" in kinds
+    assert "orchestra check" not in store
+    assert "close-batch" not in store
+    assert "specification" not in store
+    assert "acceptances" not in store
+    assert "an acceptance id" not in store
+
+
 def test_kinds_and_focus_records_no_acceptance() -> None:
     text = _kinds()
     assert "work-item + acceptance" not in text
