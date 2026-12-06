@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from orchestra.canon.errors import StoreError
+from orchestra.canon.errors import RecordShapeError, StoreError
 from orchestra.canon.project_config import ProjectConfigError
 from orchestra.canon.types import Record
 from orchestra.canon.workspace import Access, open_for_command
@@ -14,16 +14,24 @@ from orchestra.conductor.phases.progress.phase_progress import (
     PhaseProgressError,
     open_phase_progress,
 )
+from orchestra.score.planning.artifacts import ArtifactError
 from orchestra.tools.command_kit import Command, CommandError
 from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
-from orchestra.views import architecture_proposal as architecture_proposal
 from orchestra.views import render as views
-from orchestra.views.architecture import architecture_view, render_architecture
+from orchestra.views.architecture import (
+    architecture_view,
+    render_architecture,
+    render_architecture_context_with_constraints,
+)
 from orchestra.views.project_context import project_context
+from orchestra.views.read.landing import require_branch_read
+from orchestra.views.read.store import ModelError
 from orchestra.views.render import render_brief
 
-__all__ = ["commands", "project_context", "render_brief"]
+architecture_context = render_architecture_context_with_constraints
+
+__all__ = ["architecture_context", "commands", "project_context", "render_brief"]
 
 
 def _configure_handoff(handoff: argparse.ArgumentParser) -> None:
@@ -59,11 +67,18 @@ def _handoff(args: argparse.Namespace) -> int:
             effort=args.effort,
             statuses=views.effort_statuses(records),
             landing=views.landing_facts(records, project.project_root),
-            progress=open_phase_progress(project, records),
+            progress=open_phase_progress(project, records, check_branch=require_branch_read),
             root=project.project_root,
             head_of=views.phase_head_of(records, project.project_root),
         )
-    except (StoreError, views.ViewError, ProjectConfigError, PhaseProgressError, ToolError) as exc:
+    except (
+        StoreError,
+        views.ViewError,
+        ModelError,
+        ProjectConfigError,
+        PhaseProgressError,
+        ToolError,
+    ) as exc:
         raise CommandError(str(exc), 1) from exc
     print(text)
     return 0
@@ -94,13 +109,20 @@ def _view(args: argparse.Namespace) -> int:
             effort=args.effort,
             statuses=None,
             landing=None,
-            progress=open_phase_progress(project, records),
+            progress=open_phase_progress(project, records, check_branch=require_branch_read),
             root=project.project_root,
             head_of=views.phase_head_of(records, project.project_root),
             delivered=args.delivered,
             dismissed=args.dismissed,
         )
-    except (StoreError, views.ViewError, ProjectConfigError, PhaseProgressError, ToolError) as exc:
+    except (
+        StoreError,
+        views.ViewError,
+        ModelError,
+        ProjectConfigError,
+        PhaseProgressError,
+        ToolError,
+    ) as exc:
         raise CommandError(str(exc), 1) from exc
     print(text)
     return 0
@@ -109,8 +131,16 @@ def _view(args: argparse.Namespace) -> int:
 def _brief(args: argparse.Namespace) -> int:
     project = open_for_command(Path.cwd(), Access.READ)
     try:
-        text = render_brief(args.subject, views.load_records(project))
-    except (StoreError, views.ViewError, ProjectConfigError, PhaseProgressError) as exc:
+        text = render_brief(args.subject, views.load_records(project), root=project.project_root)
+    except (
+        StoreError,
+        views.ViewError,
+        ProjectConfigError,
+        PhaseProgressError,
+        ArtifactError,
+        RecordShapeError,
+        ValueError,
+    ) as exc:
         raise CommandError(str(exc), 1) from exc
     print(text)
     return 0

@@ -1,17 +1,16 @@
 <script lang="ts">
-  import { areaRollup, startedIdeas } from "$lib/state/areas";
-  import { areas } from "$lib/state/areas.svelte";
   import { polling } from "$lib/state/polling.svelte";
+  import type { AreaView } from "../../api-types";
   import { effortHref } from "../../detail";
   import { scanNeeds } from "../../detailView";
-  import { renderMarkdown } from "../../markdown";
-  import EffortRow from "./EffortRow.svelte";
+  import { ideasHref } from "../../ideas";
+  import type { EffortView } from "../../types";
   import IdeaMeta from "./IdeaMeta.svelte";
 
-  const area = $derived(areas.current);
+  let { area, efforts }: { area: AreaView; efforts: EffortView[] } = $props();
   let kindFilter = $state("");
   let labelFilter = $state("");
-  const openIdeas = $derived(area?.ideas.filter((idea) => idea.status === "open") ?? []);
+  const openIdeas = $derived(area.ideas.filter((idea) => idea.status === "open"));
   const kinds = $derived([...new Set(openIdeas.map((idea) => idea.kind).filter(Boolean))].sort());
   const labels = $derived([...new Set(openIdeas.flatMap((idea) => idea.labels))].sort());
   const open = $derived(
@@ -22,12 +21,7 @@
     ),
   );
   let showDismissed = $state(false);
-  const dismissed = $derived(area?.ideas.filter((idea) => idea.status === "dismissed") ?? []);
-  const started = $derived(area ? startedIdeas(area) : []);
-  const efforts = $derived(
-    (polling.snapshot?.efforts ?? []).filter((view) => view.area === area?.subject),
-  );
-  const rollup = $derived(area ? areaRollup(polling.snapshot?.efforts ?? [], area) : null);
+  const dismissed = $derived(area.ideas.filter((idea) => idea.status === "dismissed"));
   const needs = $derived(
     efforts.flatMap((view) =>
       view.needs_you.map((item) => ({ effort: view.effort, item, scan: scanNeeds(item) })),
@@ -35,27 +29,14 @@
   );
 </script>
 
-<section class="area-screen" data-area-screen>
-  {#if areas.error}
-    <p class="error-note">{areas.error}</p>
-  {:else if !areas.loaded}
-    <p class="empty-note">Loading area…</p>
-  {:else if !area}
-    <p class="empty-note">No area named {areas.subject}.</p>
-  {:else}
-    <h1 class="text-xl font-semibold" data-area-title>{area.title || area.subject}</h1>
-    <div class="md" data-area-scope>{@html renderMarkdown(area.scope)}</div>
-
-    {#if rollup}
-      <p class="area-stats" data-area-stats>
-        <span>{rollup.efforts} {rollup.efforts === 1 ? "effort" : "efforts"}</span>
-        <span>{rollup.openIdeas} open {rollup.openIdeas === 1 ? "idea" : "ideas"}</span>
-        <span>{rollup.needs} needs you</span>
-      </p>
-    {/if}
-
+<div class="area-sections">
+  <section aria-label="Area attention">
     <h2 class="ptitle">Needs you <span class="count">{needs.length}</span></h2>
-    {#if needs.length === 0}
+    {#if polling.error}
+      <p class="empty-note">Needs you is unavailable.</p>
+    {:else if !polling.snapshot}
+      <p class="empty-note" role="status">Loading attention items…</p>
+    {:else if needs.length === 0}
       <p class="empty-note">Nothing needs you.</p>
     {:else}
       <div class="area-needs" data-area-needs>
@@ -77,18 +58,12 @@
       </div>
     {/if}
 
-    <h2 class="ptitle">Efforts <span class="count">{efforts.length}</span></h2>
-    {#if efforts.length === 0}
-      <p class="empty-note">No efforts in this area.</p>
-    {:else}
-      <div class="area-efforts" data-area-efforts>
-        {#each efforts as view (view.effort)}
-          <EffortRow {view} />
-        {/each}
-      </div>
-    {/if}
-
-    <h2 class="ptitle">Ideas <span class="count">{open.length}</span></h2>
+  </section>
+  <section aria-label="Area ideas">
+    <header class="area-ideas-head">
+      <h2 class="ptitle">Ideas <span class="count">{open.length}</span></h2>
+      <a class="explorer-link" href={ideasHref(area.subject)}>Browse all</a>
+    </header>
     {#if kinds.length > 0 || labels.length > 0}
       <div class="idea-filters" data-idea-filters>
         <select aria-label="Filter by kind" data-filter-kind bind:value={kindFilter}>
@@ -135,22 +110,5 @@
       {/if}
     {/if}
 
-    {#if started.length > 0}
-      <div class="area-started" data-area-started>
-        <h2 class="ptitle">Started as efforts <span class="count">{started.length}</span></h2>
-        {#each started as idea (idea.subject)}
-          <a
-            class="lrow clickable"
-            data-idea={idea.subject}
-            data-started-effort={idea.effort}
-            href={effortHref(idea.effort)}
-          >
-            <span class="state-chip" data-idea-state>{idea.state}</span>
-            <span class="text">{idea.text || idea.subject}</span>
-            <span class="meta">{idea.effort}</span>
-          </a>
-        {/each}
-      </div>
-    {/if}
-  {/if}
-</section>
+  </section>
+</div>

@@ -59,9 +59,11 @@ def collect_evidence(root: Path, pull_request_url: str, config: ProjectConfig) -
     name = config.merge_evidence_adapter
     if name is None:
         raise EvidenceError("merge_evidence.adapter must be configured")
-    registration = resolve_plugin("conductor.merge_evidence", name)
+    registration = resolve_plugin("conductor.merge_evidence", name, key="merge_evidence.adapter")
     parameters = config.merge_evidence_config
-    validate_plugin_config(name, registration.descriptor.config_shape, parameters)
+    validate_plugin_config(
+        name, registration.descriptor.config_shape, parameters, key="merge_evidence.config"
+    )
     try:
         factory = registration.load()
     except (ImportError, AttributeError) as error:

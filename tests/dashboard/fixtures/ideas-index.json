@@ -1,0 +1,28 @@
+{
+  "body": {
+    "areas": [],
+    "ideas": [
+      {
+        "area": "",
+        "backlog_available": true,
+        "effort": "alpha",
+        "id": "<composer:idea:park-me>",
+        "kind": "deliver",
+        "labels": [],
+        "subject": "park-me",
+        "text": "park-me"
+      },
+      {
+        "area": "",
+        "backlog_available": true,
+        "effort": "alpha",
+        "id": "<composer:idea:park-too>",
+        "kind": "deliver",
+        "labels": [],
+        "subject": "park-too",
+        "text": "park-too"
+      }
+    ]
+  },
+  "status": 200
+}

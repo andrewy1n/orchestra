@@ -86,6 +86,12 @@ def created(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[dict]:
     class _Project:
         project_root = tmp_path
 
+        def probe_records(self) -> None:
+            return None
+
+        def list(self, record_type: str) -> list[dict]:
+            return []
+
         def create(self, **kwargs):
             records.append(kwargs)
             return {"id": f"rec-{len(records)}", "subject": kwargs.get("subject")}
@@ -240,21 +246,22 @@ def test_run_warns_blocking_unreached(tmp_path: Path, capsys) -> None:
     _write_config(tmp_path, {"ok": "true"}, extra)
     code, doc, err = _run_phase_verify(tmp_path, capsys)
     assert code == 0
-    assert doc["warnings"] == ["blocking check stray is in no level bound to land or phase-verify"]
-    assert "blocking check stray is in no level bound to land or phase-verify" in err
+    warning = "blocking check stray is in no level bound to land or phase-verify"
+    assert doc["warnings"] == [warning]
+    assert warning in err
 
 
 def test_run_warns_unfired_trigger(tmp_path: Path, capsys) -> None:
-    extra = '[levels.hook]\ntrigger = "edit"\nbudget = 60\nchecks = ["ok"]\n\n'
+    extra = '[levels.hook]\ntrigger = "schedule"\narea = "levels"\nbudget = 60\nchecks = ["ok"]\n\n'
     _write_config(tmp_path, {"ok": "true"}, extra)
     code, doc, err = _run_phase_verify(tmp_path, capsys)
     assert code == 0
-    assert doc["warnings"] == ["level hook binds to trigger edit, which is not fired yet"]
-    assert "level hook binds to trigger edit, which is not fired yet" in err
+    assert doc["warnings"] == ["level hook binds to trigger schedule, which is not fired yet"]
+    assert "level hook binds to trigger schedule, which is not fired yet" in err
 
 
 def test_start_warns_unfired_trigger(tmp_path: Path, capsys) -> None:
-    extra = '[levels.hook]\ntrigger = "edit"\nbudget = 60\nchecks = ["ok"]\n\n'
+    extra = '[levels.hook]\ntrigger = "schedule"\narea = "levels"\nbudget = 60\nchecks = ["ok"]\n\n'
     _write_config(tmp_path, {"ok": "true"}, extra)
     code, doc, err = _run(
         [
@@ -272,14 +279,14 @@ def test_start_warns_unfired_trigger(tmp_path: Path, capsys) -> None:
         capsys,
     )
     assert code == 0
-    assert doc["warnings"] == ["level hook binds to trigger edit, which is not fired yet"]
-    assert "level hook binds to trigger edit, which is not fired yet" in err
+    assert doc["warnings"] == ["level hook binds to trigger schedule, which is not fired yet"]
+    assert "level hook binds to trigger schedule, which is not fired yet" in err
     _run(["levels", "cancel", "--cwd", str(tmp_path), "--run-id", doc["run_id"]], capsys)
 
 
 def test_parity_warns_unfired_trigger(tmp_path: Path, capsys) -> None:
-    extra = '[levels.hook]\ntrigger = "edit"\nbudget = 60\nchecks = ["ok"]\n\n'
+    extra = '[levels.hook]\ntrigger = "schedule"\narea = "levels"\nbudget = 60\nchecks = ["ok"]\n\n'
     _write_config(tmp_path, {"ok": "true"}, extra)
     _code, doc, err = _run(["levels", "parity", "--cwd", str(tmp_path)], capsys)
-    assert doc["warnings"] == ["level hook binds to trigger edit, which is not fired yet"]
-    assert "level hook binds to trigger edit, which is not fired yet" in err
+    assert doc["warnings"] == ["level hook binds to trigger schedule, which is not fired yet"]
+    assert "level hook binds to trigger schedule, which is not fired yet" in err

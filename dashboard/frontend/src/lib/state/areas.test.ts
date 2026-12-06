@@ -87,23 +87,40 @@ describe("areaRollup", () => {
 
 describe("railItems", () => {
 	it("has no items at the product level", () => {
-		expect(railItems(parseRoute(""), snapshot, areas)).toEqual({
+		expect(railItems(parseRoute(""), snapshot, areas, true)).toEqual({
 			level: "product",
 			items: [],
 		});
 	});
 
-	it("lists the areas on an area route and marks the current one", () => {
-		const rail = railItems(parseRoute(areaHref("growth")), snapshot, areas);
+	it("lists the areas and unassigned on an area route and marks the current one", () => {
+		const rail = railItems(
+			parseRoute(areaHref("growth")),
+			snapshot,
+			areas,
+			true,
+		);
 		expect(rail.level).toBe("area");
 		expect(rail.items.map((i) => [i.key, i.label, i.href, i.current])).toEqual([
 			["billing", "Billing", "#/area/billing", false],
 			["growth", "Growth", "#/area/growth", true],
+			["__unassigned__", "Unassigned", "#/areas/unassigned", false],
 		]);
 	});
 
+	it("skips Unassigned in the rail until areas have loaded", () => {
+		const rail = railItems(parseRoute("#/areas"), snapshot, [], false);
+		expect(rail.level).toBe("area");
+		expect(rail.items).toEqual([]);
+	});
+
 	it("lists the efforts of the area of the current effort", () => {
-		const rail = railItems(parseRoute(effortHref("refunds")), snapshot, areas);
+		const rail = railItems(
+			parseRoute(effortHref("refunds")),
+			snapshot,
+			areas,
+			true,
+		);
 		expect(rail.level).toBe("effort");
 		expect(rail.items.map((i) => [i.key, i.href, i.current, i.needs])).toEqual([
 			["invoices", "#/effort/invoices", false, 2],
@@ -116,7 +133,12 @@ describe("railItems", () => {
 			effort({ effort: "invoices", area: "billing" }),
 			effort({ effort: "refunds", area: "billing", dormant: true }),
 		]);
-		const rail = railItems(parseRoute(effortHref("invoices")), quiet, areas);
+		const rail = railItems(
+			parseRoute(effortHref("invoices")),
+			quiet,
+			areas,
+			true,
+		);
 		expect(rail.items.map((i) => [i.key, i.dormant])).toEqual([
 			["invoices", false],
 			["refunds", true],
@@ -124,17 +146,32 @@ describe("railItems", () => {
 	});
 
 	it("lists the efforts with no area when the current effort has none", () => {
-		const rail = railItems(parseRoute(effortHref("loose")), snapshot, areas);
+		const rail = railItems(
+			parseRoute(effortHref("loose")),
+			snapshot,
+			areas,
+			true,
+		);
 		expect(rail.items.map((i) => i.key)).toEqual(["loose", "ghost"]);
 	});
 
 	it("marks finished efforts", () => {
-		const rail = railItems(parseRoute(effortHref("signup")), snapshot, areas);
+		const rail = railItems(
+			parseRoute(effortHref("signup")),
+			snapshot,
+			areas,
+			true,
+		);
 		expect(rail.items.map((i) => i.finished)).toEqual([true]);
 	});
 
 	it("uses the effort level on routes that show an effort", () => {
-		const phase = railItems(parseRoute("#/phase/invoices/p1"), snapshot, areas);
+		const phase = railItems(
+			parseRoute("#/phase/invoices/p1"),
+			snapshot,
+			areas,
+			true,
+		);
 		expect(phase.level).toBe("effort");
 		expect(phase.items.find((i) => i.current)?.key).toBe("invoices");
 	});
@@ -147,6 +184,12 @@ describe("breadcrumbParts", () => {
 
 	it("shows nothing on the areas route, which the Areas tab names", () => {
 		expect(breadcrumbParts(parseRoute("#/areas"), snapshot, areas)).toEqual([]);
+	});
+
+	it("shows Areas and Unassigned on the unassigned route", () => {
+		expect(
+			breadcrumbParts(parseRoute("#/areas/unassigned"), snapshot, areas),
+		).toEqual([{ label: "Areas", href: "#/areas" }, { label: "Unassigned" }]);
 	});
 
 	it("shows Areas and the area title on an area route", () => {

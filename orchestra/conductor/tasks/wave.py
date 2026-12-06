@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,9 +26,10 @@ from orchestra.conductor.landing.landing import (
     task_worktree,
 )
 from orchestra.conductor.tasks.execution_cost import new_dispatch_markers
-from orchestra.conductor.tasks.plan_review import deliver_task_plan_review
+from orchestra.conductor.tasks.plan_review import gated_task_plan_review
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, acceptance_latest
+from orchestra.score.facts.work_item_facts import written_executor_task
 from orchestra.score.lookups import (
     acceptances_of,
     closing_work_item,
@@ -37,9 +38,9 @@ from orchestra.score.lookups import (
     live_work_items,
     record_order,
 )
-from orchestra.score.planning.executor import ExecutorTask, ExecutorWaveError, wave_executor
+from orchestra.score.planning.executor import ExecutorWaveError, wave_executor
 from orchestra.score.planning.phase import Phase, read_phase
-from orchestra.score.planning.work_item import WorkItemShapeError, read_work_item
+from orchestra.score.planning.work_item import read_work_item
 from orchestra.score.workflow.workflow_blockers import (
     WorkflowBlockerError,
     blocked_tasks,
@@ -88,10 +89,10 @@ class RunnerOutcome:
 def _mark_started(
     project: Project,
     updates: list[tuple[Record, JsonObject]],
-    review: JsonObject | None,
+    review: Sequence[JsonObject],
     token: str,
 ) -> None:
-    if review is None:
+    if not review:
         for item, payload in updates:
             project.update(
                 item["id"], record_type="score:work-item", transition="in_progress", payload=payload
@@ -100,7 +101,7 @@ def _mark_started(
     try:
         project.apply_at_snapshot(
             [
-                review,
+                *review,
                 *(
                     {
                         "op": "update",
@@ -162,7 +163,7 @@ def closing_task(records: list[Record], phase: str) -> Record | None:
     if closing is not None:
         return closing
     items = phase_items(records, phase)
-    if len(items) == 1 and record_payload(items[0]).get("assignee") == "runner":
+    if len(items) == 1 and read_work_item(items[0]).assignee == "runner":
         return items[0]
     return None
 
@@ -206,16 +207,12 @@ def _runner_start(
     phase: str,
     item: Record,
     items: list[Record],
-    review: JsonObject | None,
+    review: Sequence[JsonObject],
     token: str,
 ) -> RunnerOutcome:
     from orchestra.conductor.tasks import land_task, verification_run
     from orchestra.conductor.tasks.close import task_close
 
-    try:
-        read_work_item(item)
-    except WorkItemShapeError as exc:
-        raise WaveError(str(exc)) from exc
     others = [other for other in items if other["id"] != item["id"]]
     incomplete = [other["subject"] for other in others if other["lifecycle_state"] != "done"]
     if incomplete:
@@ -315,16 +312,7 @@ def select_wave(
 def check_executors(
     items: list[Record], settings: ExecutorSettings = DEFAULT_EXECUTOR_SETTINGS
 ) -> str:
-    tasks = [
-        ExecutorTask(
-            subject=item["subject"],
-            size=_optional_string(record_payload(item).get("size")),
-            estimate_minutes=_optional_integer(record_payload(item).get("estimate_minutes")),
-            executor=_optional_string(record_payload(item).get("executor")),
-            assignee=_optional_string(record_payload(item).get("assignee")),
-        )
-        for item in items
-    ]
+    tasks = [written_executor_task(item) for item in items]
     try:
         return wave_executor(
             tasks,
@@ -333,14 +321,6 @@ def check_executors(
         )
     except ExecutorWaveError as exc:
         raise WaveError(str(exc)) from exc
-
-
-def _optional_string(value: object) -> str | None:
-    return value if isinstance(value, str) else None
-
-
-def _optional_integer(value: object) -> int | None:
-    return value if type(value) is int else None
 
 
 def _executor_settings(project: Project) -> ExecutorSettings:
@@ -419,7 +399,7 @@ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None)
     derived = project.derived(records)
     phase_rec = _phase(records, phase)
     try:
-        review = deliver_task_plan_review(records, phase_rec)
+        review = gated_task_plan_review(project, records, phase_rec, token)
     except WorkflowReviewError as exc:
         raise WaveError(str(exc)) from exc
     landing = has_landing(phase_rec)

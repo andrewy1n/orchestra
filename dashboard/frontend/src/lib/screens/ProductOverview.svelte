@@ -4,17 +4,19 @@
 </script>
 
 {#snippet entries(title: string, key: string, items: ProductEntry[])}
-  <div data-product-section={key}>
-    <h2 class="ptitle">{title}</h2>
+  <div class="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4" data-product-section={key}>
+    <h2 class="ptitle mb-2 text-xs font-semibold tracking-wider uppercase text-muted-foreground">{title}</h2>
     {#if items.length === 0}
       <p class="empty-note" data-product-empty={key}>None recorded.</p>
     {:else}
-      <ul>
+      <ul class="grid gap-3">
         {#each items as item (item.subject)}
           <li data-product-item={item.subject}>
-            <span class="font-semibold" data-item-title>{item.title}</span>
-            <span class="chip" data-item-status>{item.status}</span>
-            <p data-item-description>{item.description}</p>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-semibold" data-item-title>{item.title}</span>
+              <span class="state-chip" data-item-status>{item.status}</span>
+            </div>
+            <p class="text-sm text-muted-foreground" data-item-description>{item.description}</p>
           </li>
         {/each}
       </ul>
@@ -36,8 +38,10 @@
     {:else}
       <p class="empty-note" data-product-no-statement>No product statement recorded.</p>
     {/if}
-    {@render entries("Capabilities", "capabilities", product.overview.capabilities)}
-    {@render entries("Goals", "goals", product.overview.goals)}
+    <div class="grid gap-4 sm:grid-cols-2">
+      {@render entries("Capabilities", "capabilities", product.overview.capabilities)}
+      {@render entries("Goals", "goals", product.overview.goals)}
+    </div>
   </section>
 {:else}
   <p class="empty-note" role="status">Loading product overview…</p>

@@ -17,12 +17,14 @@ test("R8 the area page h1 renders at 20px", async ({ page }) => {
 	await expect(page.locator("main h1")).toHaveCSS("font-size", "20px");
 });
 
-test("R9 the Areas directory has one h1 reading Areas", async ({ page }) => {
+test("R9 the Areas overview has one h1 reading Product overview", async ({
+	page,
+}) => {
 	await page.goto("/#/areas");
 	await expect(page.locator("[data-product-index]")).toBeVisible();
 	const headings = page.locator("main h1");
 	await expect(headings).toHaveCount(1);
-	await expect(headings).toHaveText("Areas");
+	await expect(headings).toHaveText("Product overview");
 });
 
 test("the area preview shows scope and work counts", async ({ page }) => {
@@ -30,8 +32,10 @@ test("the area preview shows scope and work counts", async ({ page }) => {
 	const preview = page.locator('[data-area-preview="e2e-area"]');
 	await expect(preview).toBeVisible();
 	await expect(preview.getByRole("heading")).toHaveText("E2E area");
-	await expect(preview.getByText(/effort/)).toBeVisible();
+	await expect(preview.getByText("1 effort", { exact: true })).toBeVisible();
 	await expect(
-		preview.getByRole("link", { name: "Open E2E area" }),
+		page
+			.getByRole("navigation", { name: "Areas" })
+			.locator('[data-rail-item="e2e-area"]'),
 	).toBeVisible();
 });

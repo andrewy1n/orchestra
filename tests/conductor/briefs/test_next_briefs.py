@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 import pytest
-from conductor_support import EFFORT, HEAD, PHASE, Cli, Phase, seed
+from conductor_support import EFFORT, HEAD, PHASE, Cli, Phase, green_worktree, seed
 
 from orchestra.canon.project import open_store
 from orchestra.cli import main
@@ -50,11 +50,11 @@ def _execution_reports(phase: Phase) -> None:
         )
 
 
-def _proof(phase: Phase) -> None:
+def _proof(phase: Phase, revision: str) -> None:
     phase.create(
         "conductor:proof-packet",
         PHASE,
-        {"phase": PHASE, "effort": EFFORT, "revision": HEAD, "base": "main", "kind": "claims"},
+        {"phase": PHASE, "effort": EFFORT, "revision": revision, "base": "main", "kind": "claims"},
         "## Look\nl\n\n## Machine\nm\n\n## Attention\nnone\n\n## Diff\nno tree change\n",
     )
 
@@ -82,7 +82,7 @@ def _make_ready(phase: Phase, step: str) -> None:
     if step in ("verify", "land"):
         _execution_reports(phase)
     if step == "land":
-        _proof(phase)
+        _proof(phase, green_worktree(phase))
 
 
 def _invoke(store: Path, capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:

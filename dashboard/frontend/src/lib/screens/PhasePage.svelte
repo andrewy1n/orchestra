@@ -12,17 +12,26 @@
   import type { Theme } from "../../theme";
   import type { StatusTab } from "../../types";
   import { chipVariant } from "./chipVariant";
+  import PhaseProgress from "./PhaseProgress.svelte";
 
   let { theme }: { theme: Theme } = $props();
+  const lifecycleTone = $derived(phase.state === "done" ? "ok" : phase.state === "in progress" ? "accent" : "");
 
   function reqTone(status: string): string {
     if (status === "pass" || status === "verified") {
-      return "border-[color-mix(in_srgb,var(--done)_50%,var(--border))] dark:border-[color-mix(in_srgb,var(--done)_50%,var(--border))]";
+      return "bg-[var(--ok-bg)] text-[var(--done)] border-[color-mix(in_srgb,var(--done)_50%,var(--border))] hover:bg-[color-mix(in_srgb,var(--ok-bg)_80%,var(--done))]";
     }
     if (status === "fail") {
-      return "border-[color-mix(in_srgb,var(--fail)_50%,var(--border))] dark:border-[color-mix(in_srgb,var(--fail)_50%,var(--border))]";
+      return "bg-[var(--fail-bg)] text-[var(--fail)] border-[color-mix(in_srgb,var(--fail)_50%,var(--border))] hover:bg-[color-mix(in_srgb,var(--fail-bg)_80%,var(--fail))]";
     }
     return "";
+  }
+
+  function reqStatusClass(status: string): string {
+    if (status === "pass" || status === "verified" || status === "fail") {
+      return "font-normal opacity-80";
+    }
+    return "font-normal text-muted-foreground";
   }
 
   function evidenceAccent(tone: string): string {
@@ -61,8 +70,45 @@
   {:else if phase.payload && phase.view}
     <header class="phase-head">
       <h1 class="phase-title" data-phase-title>{phase.view.who}</h1>
-      <span class="phase-state" data-phase-state>{phase.state}</span>
+      <Badge class="h-6 capitalize" variant={chipVariant(lifecycleTone)} data-phase-state>{phase.state}</Badge>
     </header>
+    <div class="flex flex-col gap-3 rounded-[10px] border bg-card p-3.5" data-phase-chrome>
+      <PhaseProgress progress={phase.payload.progress} />
+      {#if phase.phaseChrome}
+        <div class="flex flex-col gap-2 border-t border-[var(--line)] pt-2.5">
+          {#if phase.phaseChrome.chips.length}
+            <div class="flex flex-wrap gap-x-2 gap-y-1" data-detail-chips data-phase-chips>
+              {#each phase.phaseChrome.chips as chip (chip.label)}
+                <Badge class="h-6" variant={chipVariant(chip.tone)}>{chip.label}</Badge>
+              {/each}
+            </div>
+          {/if}
+          <p class="text-sm" data-phase-next title={phase.phaseChrome.nextAction}>
+            <span class="mr-1.5 font-semibold">Next</span>
+            {phase.phaseChrome.nextAction}
+          </p>
+          {#if phase.phaseChrome.requirements.length}
+            <div class="flex flex-wrap gap-1.5" data-phase-reqs>
+              {#each phase.phaseChrome.requirements as req (req.id)}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class={cn("h-6", reqTone(req.status))}
+                  data-phase-req={req.id}
+                  title={req.text || req.id}
+                  onclick={() => openRequirement(req.id)}
+                >
+                  <span class="font-semibold">{req.id}</span>
+                  <span class={reqStatusClass(req.status)}>{req.status}</span>
+                </Button>
+              {/each}
+            </div>
+          {:else}
+            <p class="text-xs text-muted-foreground" data-phase-reqs-empty>No requirements yet</p>
+          {/if}
+        </div>
+      {/if}
+    </div>
     {#if phase.phaseTabs.length}
       <Tabs.Root
         value={phase.activePhaseTab}
@@ -74,38 +120,6 @@
           {/each}
         </Tabs.List>
       </Tabs.Root>
-    {/if}
-    {#if phase.phaseChrome}
-      <div class="flex flex-col gap-2 rounded-md border bg-muted p-3" data-phase-chrome>
-        <div class="flex flex-wrap gap-x-2 gap-y-1" data-detail-chips data-phase-chips>
-          {#each phase.phaseChrome.chips as chip (chip.label)}
-            <Badge class="h-6" variant={chipVariant(chip.tone)}>{chip.label}</Badge>
-          {/each}
-        </div>
-        <p class="truncate text-sm" data-phase-next title={phase.phaseChrome.nextAction}>
-          <span class="mr-1.5 font-semibold">Next</span>
-          {phase.phaseChrome.nextAction}
-        </p>
-        {#if phase.phaseChrome.requirements.length}
-          <div class="flex flex-wrap gap-1.5" data-phase-reqs>
-            {#each phase.phaseChrome.requirements as req (req.id)}
-              <Button
-                variant="outline"
-                size="sm"
-                class={cn("h-6", reqTone(req.status))}
-                data-phase-req={req.id}
-                title={req.text || req.id}
-                onclick={() => openRequirement(req.id)}
-              >
-                <span class="font-semibold">{req.id}</span>
-                <span class="font-normal text-muted-foreground">{req.status}</span>
-              </Button>
-            {/each}
-          </div>
-        {:else}
-          <p class="text-xs text-muted-foreground" data-phase-reqs-empty>No requirements yet</p>
-        {/if}
-      </div>
     {/if}
     {#if phase.phaseTaskGraph?.show}
       <TaskGraphBoard

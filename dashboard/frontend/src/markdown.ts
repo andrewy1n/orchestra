@@ -37,6 +37,14 @@ function inline(text: string, ctx?: RefContext | null): string {
 	return out;
 }
 
+/** Render inline markdown (**bold**, `code`) to safe HTML. */
+export function renderInlineMarkdown(
+	src: string,
+	ctx?: RefContext | null,
+): string {
+	return inline(src || "", ctx);
+}
+
 /** Render a markdown-ish body to HTML for `{@html}` in the overlay. */
 export function renderMarkdown(src: string, ctx?: RefContext | null): string {
 	const lines = (src || "").split("\n");

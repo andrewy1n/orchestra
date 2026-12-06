@@ -3,19 +3,30 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
+from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.errors import StoreError
-from orchestra.canon.project_config import CheckSpec, load_project_config
+from orchestra.canon.project_config import (
+    DEFAULT_GATE,
+    CheckSpec,
+    LevelSpec,
+    load_project_config,
+)
 from orchestra.canon.types import Record
+from orchestra.conductor.verification.levels.sarif_check import (
+    SarifVerdict,
+    discard_report,
+    judge_sarif,
+)
 from orchestra.tools import Git, RunTimeout, run_subprocess
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks
+from orchestra.tuner.catalog.scope import FILES_PLACEHOLDER
 from orchestra.tuner.evidence.digests import execution_digest, scope_digest
 from orchestra.tuner.evidence.levels import TIMEOUT_EXIT_CODE
-from orchestra.tuner.evidence.record_facts import check_run_payload
 from orchestra.tuner.evidence.reuse import find_reusable
 
 PASS = "pass"
@@ -26,6 +37,7 @@ SKIP = "skip"
 LAND_TRIGGER = "land"
 COMMIT_TRIGGER = "commit"
 BASE_DIFF_TRIGGERS = frozenset({"task-close", "phase-verify"})
+CHANGED_PATH_TRIGGERS = BASE_DIFF_TRIGGERS | {COMMIT_TRIGGER}
 INPUT_KINDS = frozenset({"human", "review"})
 
 
@@ -55,6 +67,12 @@ class CheckOutcome:
     execution_digest: str | None = None
     scope_digest: str | None = None
     reused_from: str | None = None
+    output_tail: str = ""
+    new_findings: int | None = None
+    new_fingerprints: tuple[str, ...] = ()
+    stale_baseline: tuple[str, ...] = ()
+    attempts: int | None = None
+    flaky: bool = False
 
 
 class ReuseLookupError(RuntimeError):
@@ -107,8 +125,12 @@ def run_check(
     paths: Callable[[], Sequence[str] | Unavailable] | None = None,
     reuse: Reuse | None = None,
     revision: str = "",
+    edited: str | None = None,
 ) -> CheckOutcome:
     check = selected.check
+    exits: list[int] = []
+    verdicts: list[SarifVerdict] = []
+    tried: list[int] = []
 
     def outcome(
         status: str,
@@ -118,7 +140,9 @@ def run_check(
         reason: str = "",
         digests: tuple[str, str] | None = None,
         reused_from: str | None = None,
-    ):
+        output: str = "",
+    ) -> CheckOutcome:
+        verdict = verdicts[-1] if verdicts else None
         return CheckOutcome(
             check_id=check.id,
             status=status,
@@ -127,20 +151,30 @@ def run_check(
             exit_code=exit_code,
             duration_s=time.monotonic() - started,
             timed_out=timed_out,
-            reason=reason,
+            reason=verdict.reason if verdict else reason,
             execution_digest=digests[0] if digests else None,
             scope_digest=digests[1] if digests else None,
             reused_from=reused_from,
+            output_tail=output,
+            new_findings=verdict.new_findings if verdict else None,
+            new_fingerprints=verdict.new_fingerprints if verdict else (),
+            stale_baseline=verdict.stale_baseline if verdict else (),
+            attempts=len(tried) if check.retries and tried else None,
+            flaky=status == PASS and len(tried) > 1,
         )
 
     started = time.monotonic()
+    digests: tuple[str, str] | None = None
     if check.command is None:
         status = AWAITING_INPUT if check.kind in INPUT_KINDS else FAIL
         return outcome(status, None, started)
     command = check.command
+    files: Sequence[str] = () if edited is None else (edited,)
     if check.scope and paths is not None:
         changed = paths()
         if isinstance(changed, Unavailable):
+            if check.sarif:
+                discard_report(root, check.id)
             return outcome(
                 FAIL, None, started, reason=f"changed paths unavailable: {changed.reason}"
             )
@@ -148,23 +182,50 @@ def run_check(
         if not in_scope:
             scope = ", ".join(check.scope)
             return outcome(SKIP, None, started, reason=f"no changed path in scope: {scope}")
-        command = expand_files(command, in_scope)
-    digests: tuple[str, str] | None = None
+        files = in_scope
+    narrowed = bool(files) and FILES_PLACEHOLDER in command
     if reuse is not None and paths is None:
         found = _find_reuse(root, check, revision, reuse)
         digests, original = found
         if original is not None:
             return outcome(PASS, 0, started, digests=digests, reused_from=original)
     cwd = root / check.cwd if check.cwd else root
-    try:
-        result = runner(command, cwd=cwd, env=env, timeout=check.timeout)
-    except RunTimeout:
-        return outcome(TIMEOUT, TIMEOUT_EXIT_CODE, started, timed_out=True, digests=digests)
-    except Exception:
-        return outcome(FAIL, None, started, digests=digests)
-    return outcome(
-        PASS if result.returncode == 0 else FAIL, result.returncode, started, digests=digests
-    )
+
+    def expand(text: str) -> str:
+        return expand_files(text, files) if files else text
+
+    def execute(text: str) -> int:
+        exits.append(runner(text, cwd=cwd, env=env, timeout=check.timeout).returncode)
+        return exits[-1]
+
+    def attempt() -> tuple[str, int | None, str]:
+        if not check.sarif:
+            exit_code = execute(expand(command))
+            return PASS if exit_code == 0 else FAIL, exit_code, ""
+        verdict = judge_sarif(
+            root, check, command, expand=expand, execute=execute, partial=narrowed
+        )
+        verdicts.append(verdict)
+        return PASS if verdict.passed else FAIL, verdict.exit_code, ""
+
+    def judged() -> CheckOutcome:
+        try:
+            status, exit_code, output = attempt()
+        except RunTimeout:
+            return outcome(TIMEOUT, TIMEOUT_EXIT_CODE, started, timed_out=True, digests=digests)
+        except Exception as error:
+            reason = f"sarif check failed: {type(error).__name__}: {error}" if check.sarif else ""
+            exit_code = exits[-1] if exits and check.sarif else None
+            return outcome(FAIL, exit_code, started, reason=reason, digests=digests)
+        return outcome(status, exit_code, started, digests=digests, output=output)
+
+    while True:
+        tried.append(len(tried) + 1)
+        exits.clear()
+        verdicts.clear()
+        result = judged()
+        if result.status == PASS or len(tried) > check.retries:
+            return result
 
 
 def _find_reuse(
@@ -177,11 +238,8 @@ def _find_reuse(
         records = reuse.lookup(check.id)
     except (ToolError, StoreError, OSError, RuntimeError, ValueError) as error:
         raise ReuseLookupError(f"reuse lookup failed for {check.id}: {error}") from error
-    payloads = [check_run_payload(record) for record in records]
-    hit = find_reusable(payloads, check, digests[0], digests[1], reuse.signers)
-    if hit is None:
-        return digests, None
-    return digests, next(r["id"] for r, p in zip(records, payloads, strict=True) if p is hit)
+    hit = find_reusable(read_check_runs(records), check, digests[0], digests[1], reuse.signers)
+    return digests, None if hit is None else hit.id
 
 
 def _collect(outcome: CheckOutcome, sink: Callable[[CheckOutcome], None] | None) -> CheckOutcome:
@@ -215,6 +273,23 @@ def _path_source(
     return None
 
 
+def runnable_level(root: Path, name: str) -> LevelSpec:
+    config = load_project_config(root)
+    level = config.levels.get(name)
+    if level is None:
+        raise ValueError(f"unknown level: {name}")
+    if not level.checks:
+        raise ValueError(f"level {name} selects no check")
+    for check_id in level.checks:
+        check = config.checks[check_id]
+        filled = bool(check.scope) and level.trigger in CHANGED_PATH_TRIGGERS
+        if check.command is not None and FILES_PLACEHOLDER in check.command and not filled:
+            raise ValueError(
+                f"level {name}: check {check_id} gets no files for {FILES_PLACEHOLDER}"
+            )
+    return level
+
+
 def run_trigger(
     root: Path,
     trigger: str,
@@ -225,21 +300,42 @@ def run_trigger(
     base: str | None,
     on_outcome: Callable[[CheckOutcome], None] | None = None,
     reuse: Reuse | None = None,
+    phase: str | None = None,
+    records: Sequence[Record] | None = None,
+    quarantined: frozenset[str] = frozenset(),
+    level: str | None = None,
 ) -> TriggerRun:
+    del phase, records
     config = load_project_config(root)
+    if level is not None:
+        config = replace(config, levels={level: config.levels[level]})
     env = dict(os.environ)
     if trigger == LAND_TRIGGER and config.ci.python:
         env["UV_PYTHON"] = config.ci.python
     run = runner if runner is not None else _shell
     source = _path_source(root, trigger, changed_paths, base)
-    outcomes = tuple(
-        _collect(run_check(root, s, env, run, source, reuse, revision), on_outcome)
-        for s in select_checks(config, trigger)
-    )
+
+    def settle(selected: SelectedCheck) -> CheckOutcome:
+        return run_check(root, selected, env, run, source, reuse, revision)
+
+    selection = select_checks(config, trigger, quarantined)
+    outcomes = tuple(_collect(settle(s), on_outcome) for s in selection)
     timings: list[LevelTiming] = []
-    for level in config.levels.values():
-        if level.trigger != trigger:
+    for spec in config.levels.values():
+        if spec.trigger != trigger:
             continue
-        spent = sum(o.duration_s for o in outcomes if level.name in o.levels)
-        timings.append(LevelTiming(level.name, spent, level.budget, spent > level.budget))
+        spent = sum(o.duration_s for o in outcomes if spec.name in o.levels)
+        timings.append(LevelTiming(spec.name, spent, spec.budget, spent > spec.budget))
     return TriggerRun(outcomes=outcomes, levels=tuple(timings))
+
+
+def run_single(root: Path, check_id: str, *, runner: Runner | None = None) -> CheckOutcome:
+    config = load_project_config(root)
+    check = config.checks.get(check_id)
+    if check is None:
+        raise ValueError(f"unknown check: {check_id}")
+    env = dict(os.environ)
+    if config.ci.python:
+        env["UV_PYTHON"] = config.ci.python
+    selected = SelectedCheck(check, DEFAULT_GATE, ())
+    return run_check(root, selected, env, runner if runner is not None else _shell)

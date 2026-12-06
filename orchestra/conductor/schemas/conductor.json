@@ -1,6 +1,6 @@
 {
   "namespace": "conductor",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "types": {
     "failed-attempt": {
       "purpose": "An approach that should not be retried as-is",
@@ -353,6 +353,64 @@
           "optional": true
         }
       }
+    },
+    "repair-pass": {
+      "purpose": "One batched parallel repair round at phase HEAD: clustered failures, lanes, commits, and outcome",
+      "lifecycle": "event",
+      "fields": {
+        "phase": {
+          "ref": "score:phase"
+        },
+        "effort": {
+          "ref": "score:effort"
+        },
+        "round": {
+          "type": "integer"
+        },
+        "base_revision": {
+          "type": "string"
+        },
+        "result_revision": {
+          "type": "string"
+        },
+        "lanes": {
+          "list": {
+            "type": "string"
+          }
+        },
+        "commits": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
+        "failure_fingerprints": {
+          "list": {
+            "type": "string"
+          }
+        },
+        "addressed": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
+        "outcome": {
+          "enum": [
+            "repaired",
+            "partial",
+            "stalled",
+            "contract-contradiction"
+          ]
+        },
+        "duration_s": {
+          "type": "number",
+          "optional": true
+        }
+      },
+      "sections": [
+        "Summary"
+      ]
     }
   },
   "migrations": []

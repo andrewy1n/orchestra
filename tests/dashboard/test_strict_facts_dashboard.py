@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from dashboard.backend.approval import evidence_panels
 from dashboard.backend.server.app import create_app
+from orchestra.canon.errors import RecordShapeError as CheckRunShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.tuner.evidence.record_facts import RecordShapeError
@@ -88,7 +89,7 @@ def test_task_detail_http_reports_a_malformed_check_run_as_an_error_body(
     _inject_into_subject_listing(monkeypatch, _check_run(task["subject"], field))
     client = TestClient(create_app(project), raise_server_exceptions=False)
     response = client.get(f"/api/task?id={task['id']}")
-    assert response.status_code == 404, response.text
+    assert response.status_code == 500, response.text
     assert BAD_ID in response.json()["error"]
     assert field in response.json()["error"]
 
@@ -98,7 +99,7 @@ def test_load_task_detail_raises_record_shape_error_for_a_malformed_check_run(
 ) -> None:
     task = project.list("score:work-item")[0]
     _inject_into_subject_listing(monkeypatch, _check_run(task["subject"], "criterion_id"))
-    with pytest.raises(RecordShapeError, match="criterion_id"):
+    with pytest.raises(CheckRunShapeError, match="criterion_id"):
         load_task_detail(project, task["id"])
 
 
@@ -127,7 +128,7 @@ def test_approval_evidence_reports_a_malformed_check_run(
 ) -> None:
     record = _check_run("s", field)
     monkeypatch.setattr(store, "stored_record", lambda *_args, **_kwargs: record)
-    with pytest.raises(RecordShapeError) as caught:
+    with pytest.raises(CheckRunShapeError) as caught:
         evidence_panels(project, _needs_item(record), root=tmp_path, view=None)
     assert BAD_ID in str(caught.value)
     assert field in str(caught.value)

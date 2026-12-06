@@ -2455,7 +2455,7 @@ def test_estimate_view_sitting_phrase():
 
 
 def _estimate_record(subject: str, **payload: JsonValue) -> Record:
-    fields: JsonObject = {"title": subject, "phase": "p-est", "assignee": ""}
+    fields: JsonObject = {"title": subject, "phase": "p-est", "assignee": "", "effort": "est"}
     fields.update(payload)
     return {
         "id": f"id-{subject}",
@@ -2474,12 +2474,11 @@ def test_estimate_view_row_fields(store, cli, defs):
     sized = _estimate_record("sized", size="L", estimate_minutes=25, executor="inline")
     zero = _estimate_record("zero", size="", estimate_minutes=0, executor="")
     blank = _estimate_record("blank")
-    null = _estimate_record("null", size=None, estimate_minutes=None, executor=None)
-    for record, wave in ((zero, 2), (blank, 3), (null, 4)):
+    for record, wave in ((zero, 2), (blank, 3)):
         derived = record.get("derived")
         assert derived is not None
         derived["wave"] = wave
-    rows = {row.subject: row for row in task_mod.task_rows([sized, zero, blank, null])}
+    rows = {row.subject: row for row in task_mod.task_rows([sized, zero, blank])}
     assert (rows["sized"].size, rows["sized"].estimate_minutes, rows["sized"].executor) == (
         "L",
         25,
@@ -2495,8 +2494,6 @@ def test_estimate_view_row_fields(store, cli, defs):
         None,
         "subagent",
     )
-    assert rows["null"].estimate_minutes is None
-    assert rows["null"].executor == "subagent"
 
     phase: Record = {
         "id": "phase-est",

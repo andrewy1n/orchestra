@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from orchestra.canon import record_payload
+from orchestra.canon.check_run import read_check_run
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.fields import optional_text_list
 from orchestra.canon.types import Record
@@ -44,7 +45,7 @@ class ConstraintResult:
 def _run_outcome(holds: bool, run: Record) -> Outcome:
     if holds:
         return VERIFIED
-    return VIOLATED if run["payload"].get("result") == "fail" else INCONCLUSIVE
+    return VIOLATED if read_check_run(run).result == "fail" else INCONCLUSIVE
 
 
 def criterion_id(constraint_id: str) -> str:
@@ -142,15 +143,6 @@ def standing_constraint_status(
             )
         )
     return outcomes
-
-
-def proposed_constraint_outcome(
-    index: EvidenceIndex, rule_id: str, rule_revision: str, revision: str
-) -> Outcome:
-    answer = head_evidence.versioned_criterion_runner_at_head(
-        index, criterion_id(rule_id), revision, rule_revision
-    )
-    return UNVERIFIED if answer.run is None else _run_outcome(answer.holds, answer.run)
 
 
 def constraint_outcomes(

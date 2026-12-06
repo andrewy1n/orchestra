@@ -1,4 +1,4 @@
-import type { AreaIdea, AreaView } from "../../api-types";
+import type { AreaView } from "../../api-types";
 import { areaHref, effortHref, phaseHref } from "../../detail";
 import { areaSubject, type Route } from "../../router";
 import type { EffortView, Snapshot } from "../../types";
@@ -43,12 +43,6 @@ const EFFORT_ROUTES: ReadonlySet<string> = new Set([
 	"milestone",
 	"journal",
 ]);
-
-export function startedIdeas(area: AreaView): AreaIdea[] {
-	return area.ideas.filter(
-		(idea) => idea.status === "promoted" && idea.effort !== "",
-	);
-}
 
 export function groupByArea(
 	efforts: EffortView[],
@@ -124,22 +118,36 @@ export function railItems(
 	route: Route,
 	snapshot: Snapshot | null,
 	areas: AreaView[],
+	areasLoaded: boolean,
 	selected = "",
 ): Rail {
 	const efforts = snapshot?.efforts ?? [];
-	if (route.name === "area") {
-		const subject = areaSubject(route);
-		return {
-			level: "area",
-			items: areas.map((area) => ({
-				key: area.subject,
-				label: area.title,
-				href: areaHref(area.subject),
-				current: area.subject === subject,
+	if (route.name === "areas" || route.name === "area") {
+		const subject = route.name === "area" ? areaSubject(route) : "";
+		const { unplaced } = groupByArea(efforts, areas);
+		const items: RailItem[] = areas.map((area) => ({
+			key: area.subject,
+			label: area.title,
+			href: areaHref(area.subject),
+			current: route.name === "area" && area.subject === subject,
+			finished: false,
+			dormant: false,
+			needs: areaRollup(efforts, area).needs,
+		}));
+		if (areasLoaded && unplaced.length > 0) {
+			items.push({
+				key: "__unassigned__",
+				label: "Unassigned",
+				href: "#/areas/unassigned",
+				current: route.name === "areas" && route.parts[1] === "unassigned",
 				finished: false,
 				dormant: false,
-				needs: areaRollup(efforts, area).needs,
-			})),
+				needs: unplaced.reduce((sum, view) => sum + view.needs_you.length, 0),
+			});
+		}
+		return {
+			level: "area",
+			items,
 		};
 	}
 	const onPhase = routePhase(route, efforts);
@@ -198,12 +206,13 @@ export function breadcrumbParts(
 		parts.map((part, index) =>
 			index === parts.length - 1 ? { label: part.label } : part,
 		);
-	if (
-		route.name === "home" ||
-		route.name === "areas" ||
-		route.name === "architecture"
-	)
+	if (route.name === "home" || route.name === "ideas") return [];
+	if (route.name === "areas") {
+		if (route.parts[1] === "unassigned") {
+			return finish([directory, { label: "Unassigned" }]);
+		}
 		return [];
+	}
 	if (route.name === "area") {
 		const subject = areaSubject(route);
 		const title = areas.find((area) => area.subject === subject)?.title;

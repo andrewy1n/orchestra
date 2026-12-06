@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 from orchestra.canon.backend import Backend, open_backend
-from orchestra.canon.derive import compute_derived, with_write_order
+from orchestra.canon.derive import compute_derived, with_stored_id, with_write_order
 from orchestra.canon.errors import (
     ReadOnlyStoreError,
     StaleWriteError,
@@ -33,12 +33,12 @@ from orchestra.canon.validation import (
     ValidationError,
     check_transition,
     reject_event_mutation,
+    reject_retired_type,
     reject_supersede_via_update,
     validate_phase_effort,
     validate_record,
     validate_store,
 )
-from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
 
 Location = Literal["local", "global"]
@@ -89,6 +89,10 @@ class Project:
         """Return an opaque token that changes when stored records change."""
         return self._backend().change_token()
 
+    def probe_records(self) -> None:
+        """Raise `StoreError` when the first record cannot be read."""
+        self._backend().probe_records()
+
     def schemas(self) -> SchemaSet:
         return self._session()[1]
 
@@ -109,11 +113,14 @@ class Project:
         return store.list_records(schemas.resolve_type(record_type))
 
     def records(self) -> list[Record]:
-        """Return every stored record of every type, each with `derived.write_order`."""
+        """Return every stored record of every type, each with `derived.write_order`.
+
+        A damaged record whose `id` differs from its store key also has `derived.stored_id`.
+        """
         store, _ = self._session()
         return [
-            with_write_order(record, write_order)
-            for record, write_order in store.iter_ordered_records()
+            with_stored_id(with_write_order(record, write_order), record_id)
+            for record_id, record, write_order in store.iter_ordered_records()
         ]
 
     def derived(self, records: list[Record] | None = None) -> dict[str, DerivedValues]:
@@ -369,12 +376,8 @@ def _project_root(directory: str | Path) -> Path:
     directory = Path(directory)
     if not directory.is_dir():
         return directory.resolve()
-    try:
-        return Git(directory).root().resolve()
-    except ToolError as error:
-        if error.returncode is None or type(error) is not ToolError:
-            raise
-        return directory.resolve()
+    found = Git(directory).find_root()
+    return (directory if found is None else found).resolve()
 
 
 def _global_store(root: Path) -> Path:
@@ -416,7 +419,7 @@ def _read_binding(path: Path) -> Location:
         data: JsonValue = json.loads(path.read_text(encoding="utf-8"))
     except OSError as exc:
         raise StoreBindingError(f"Cannot read store binding {source}: {exc}") from exc
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise StoreBindingError(f"Invalid store binding JSON in {source}: {exc}") from exc
     if not isinstance(data, dict) or "store" not in data:
         raise StoreBindingError(
@@ -433,10 +436,14 @@ def _read_binding(path: Path) -> Location:
 def _open(root: Path, store: Path, binding: Binding, read_only: bool) -> Project:
     if not _has_config(store, read_only):
         raise StoreBindingError(f"Store selected by {binding.source} at {store} has no config.json")
-    if read_only and not open_backend(store, read_only=True).has_record_collection():
-        raise StoreNotInitializedError(
-            f"Store at {store} has no database file, and a read-only open does not create one"
-        )
+    if read_only:
+        reader = open_backend(store, read_only=True)
+        if not reader.has_record_collection():
+            raise StoreNotInitializedError(
+                f"Store at {store} has no database file, and a read-only open does not create one"
+            )
+        with reader.read_transaction():
+            pass
     return Project(
         project_root=root, store_path=store.resolve(), binding=binding, read_only=read_only
     )
@@ -532,6 +539,7 @@ def _create_record(
 ) -> Record:
     resolved = schemas.resolve_type(record_type)
     type_def = schemas.types[resolved]
+    reject_retired_type(type_def)
     if not isinstance(subject, str) or not subject:
         raise StoreError("missing subject")
     record = base_record(
@@ -567,6 +575,7 @@ def _expected_revision(op: JsonObject, old: Record) -> JsonValue | None:
 def _update_record(store: Backend, schemas: SchemaSet, op: JsonObject) -> Record:
     old = _read_for_update(store, schemas, op, verb="update")
     type_def = schemas.types[old["record_type"]]
+    reject_retired_type(type_def)
     src = old["lifecycle_state"]
     transition = op.get("transition")
     dest = transition or src
@@ -609,6 +618,7 @@ def _successor_payload(op: JsonObject, old: Record) -> JsonObject:
 def _supersede_record(store: Backend, schemas: SchemaSet, op: JsonObject) -> MutationResult:
     old = _read_for_update(store, schemas, op, verb="supersede")
     type_def = schemas.types[old["record_type"]]
+    reject_retired_type(type_def)
     reject_event_mutation(type_def)
     check_transition(type_def, old["lifecycle_state"], SUPERSEDED)
     stamp = now()
@@ -652,6 +662,7 @@ def _correct_record(store: Backend, schemas: SchemaSet, op: JsonObject) -> Mutat
         if expected != old["revision"]:
             raise StaleWriteError(f"expected {expected}, found {old['revision']}")
     type_def = schemas.types[old["record_type"]]
+    reject_retired_type(type_def)
     if not type_def.lifecycle.appends_only:
         raise ValidationError(
             f"{old['record_type']} does not use successor-record correction", "not_correctable"

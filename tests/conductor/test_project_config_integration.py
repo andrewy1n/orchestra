@@ -138,7 +138,7 @@ def test_exact_argv_reaches_the_configured_process(tmp_path: Path) -> None:
 
 
 def test_builtins_only_are_registered() -> None:
-    assert plugins.registered_plugin_ids() == ("review", "unit")
+    assert plugins.registered_plugin_ids() == ("analyze", "review", "unit")
 
 
 def test_github_lifecycle_uses_packet_waits_and_reports_without_merge(tmp_path: Path) -> None:
@@ -170,8 +170,14 @@ def test_github_lifecycle_uses_packet_waits_and_reports_without_merge(tmp_path: 
         def update_pull_request(self, number: int, title: str, body: str) -> None:
             self.events.append(f"update:{number}:{title}")
 
+        def pull_request_is_draft(self, number: int) -> bool:
+            return False
+
+        def set_pull_request_draft(self, number: int, *, draft: bool) -> None:
+            self.events.append(f"draft:{number}:{draft}")
+
         def create_pull_request(
-            self, head: str, base: str, title: str, body: str
+            self, head: str, base: str, title: str, body: str, *, draft: bool = False
         ) -> tuple[int, str]:
             self.events.append(f"create:{head}:{base}:{title}")
             self.body = body

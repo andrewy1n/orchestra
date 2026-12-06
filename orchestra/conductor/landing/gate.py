@@ -1,41 +1,37 @@
-"""Phase gate terms behind `orchestra gate` and the gate step of `orchestra land`.
+"""Four-term phase gate behind `orchestra gate` and the gate step of `orchestra land`.
 
-The gate binds to the reviewed revision: the revision of the latest review
-check-run for the phase. Terms bound to the head compare against it. The head
-worktree is the caller's worktree when it passes one; otherwise it is the
-Landing worktree when that exists (the phase body names a `Worktree`, or
-`<Repo>/.worktrees/<phase>` exists). Its HEAD must equal or descend from the
-reviewed revision, and the commits after it may touch only `.canon/`. The check
-catalog comes from the caller's worktree's `orchestra.toml` when it passes one,
-else from the store root. With no review check-run, no term bound to the head
-can hold. With no phase-verify checks configured, the gate does not hold.
-
-Each term is one line of the "Phase gate" list in verify's phase-end.md.
+The gate checks four terms:
+1. Initial `score:work-item` records are done (`work-items-done`).
+2. Blocking `phase-verify` checks pass at HEAD (`check-at-head:<id>`).
+3. Independent reviewer returned PASS at HEAD with no open human findings (`reviewer-pass-at-head`).
+4. Changed protected paths match the phase's Blueprint declarations (`protected-paths-match-blueprint`).
 """
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from orchestra.canon.field_values import field_value
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import CheckSpec, ProjectConfig, load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import LandingPlace, phase_place
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
-from orchestra.score.lookups import closing_work_item
+from orchestra.conductor.verification.review import protected_paths
+from orchestra.conductor.verification.review.path_match import is_protected, load_patterns
+from orchestra.score.lookups import direct_corrected_ids, live_work_items
+from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.phase import Phase, current_phase_model
-from orchestra.score.workflow.workflow_blockers import (
-    WorkflowBlockerError,
-    is_signed,
-    latest_manual_check,
-    phase_blockers,
-)
+from orchestra.score.workflow.workflow_blockers import is_open_finding
+from orchestra.score.workflow.workflow_reviews import protected_paths_approval
 from orchestra.tools import Git
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import select_checks
+from orchestra.tuner.evidence.quarantine import active_quarantines, utc_today
 
 METADATA_DIR = ".canon/"
 
@@ -50,7 +46,7 @@ class Term:
 def _changed_paths(git: Git, rev_range: str) -> set[str]:
     result = git.run("diff", "--name-only", "--no-renames", "-z", rev_range)
     if result.returncode != 0:
-        raise RuntimeError(f"git diff {rev_range} failed")
+        raise RuntimeError(f"git diff {rev_range} failed: {result.stderr.strip()}")
     return {path for path in result.stdout.split("\0") if path}
 
 
@@ -85,7 +81,7 @@ def _descent_term(
         return Term(name, False, f"worktree HEAD {head} does not descend from {reviewed}")
     diff = git.run("diff", "--name-only", "--no-renames", "-z", f"{reviewed}..{head}")
     if diff.returncode != 0:
-        return Term(name, False, f"git diff {reviewed}..{head} failed")
+        return Term(name, False, f"git diff {reviewed}..{head} failed: {diff.stderr.strip()}")
     changed = [path for path in diff.stdout.split("\0") if path]
     other = [path for path in changed if not path.startswith(METADATA_DIR)]
     if other:
@@ -107,18 +103,18 @@ def _descent_term(
 
 
 def _str(record: Record, key: str) -> str:
-    value = record["payload"].get(key)
+    value = field_value(record, key)
     return value if isinstance(value, str) else ""
 
 
-def _acceptance_terms(acceptance: Record, index: EvidenceIndex, head: str) -> list[Term]:
-    name = acceptance["subject"]
-    latest = head_evidence.acceptance_latest(index, acceptance, None)
-    terms = [Term(f"acceptance-passes:{name}", latest.holds, latest.reason)]
-    if _str(acceptance, "method") != "manual":
-        at_head = head_evidence.acceptance_runner_at_head(index, acceptance, head)
-        terms.append(Term(f"acceptance-runner-at-head:{name}", at_head.holds, at_head.reason))
-    return terms
+def _work_items_term(records: Sequence[Record], phase_slug: str) -> Term:
+    items = live_work_items(phase_slug, records)
+    if not items:
+        return Term("work-items-done", False, "no work-items for phase")
+    incomplete = sorted(item["subject"] for item in items if item["lifecycle_state"] != "done")
+    if incomplete:
+        return Term("work-items-done", False, f"work-items not done: {', '.join(incomplete)}")
+    return Term("work-items-done", True)
 
 
 def _check_term(
@@ -127,7 +123,7 @@ def _check_term(
     name = f"check-at-head:{check.id}"
     if not head:
         return Term(name, False, "no review check-run")
-    if check.plugin == "review":
+    if check.kind == "review":
         answer = head_evidence.review_at_head(index, phase_slug, effort, head)
         return Term(name, answer.holds, answer.reason)
     answer = head_evidence.check_at_head(index, check.id, f"{phase_slug}-{check.id}", head)
@@ -135,16 +131,129 @@ def _check_term(
 
 
 def _check_terms(
-    index: EvidenceIndex, phase: Phase, config: ProjectConfig | None, head: str
+    index: EvidenceIndex,
+    phase: Phase,
+    config: ProjectConfig | None,
+    head: str,
+    quarantined: frozenset[str],
 ) -> list[Term]:
-    selected = select_checks(config, "phase-verify") if config is not None else ()
+    if config is None:
+        return [Term("check-at-head:catalog", False, "no check catalog configured")]
+    selected = select_checks(config, "phase-verify", quarantined)
     if not selected:
-        return [Term("check-catalog", False, "no phase-verify checks configured")]
+        return [Term("check-at-head:catalog", False, "no phase-verify checks configured")]
     return [
         _check_term(index, phase.subject, phase.effort, item.check, head)
         for item in selected
-        if item.gate == "block"
+        if item.gate == "block" and item.check.kind != "review"
     ]
+
+
+def _open_human_findings(records: Sequence[Record], phase_slug: str, effort: str) -> list[str]:
+    corrected = direct_corrected_ids(records)
+    names: list[str] = []
+    for record in records:
+        if record["id"] in corrected or not is_open_finding(record):
+            continue
+        finding_phase = _str(record, "phase")
+        finding_effort = _str(record, "effort")
+        if finding_phase == phase_slug or (not finding_phase and finding_effort == effort):
+            names.append(record["subject"])
+    return sorted(names)
+
+
+def _reviewer_term(
+    records: Sequence[Record],
+    index: EvidenceIndex,
+    phase: Phase,
+    effective_head: str,
+    descent_detail: str,
+) -> Term:
+    name = "reviewer-pass-at-head"
+    if descent_detail:
+        return Term(name, False, descent_detail)
+    if not effective_head:
+        return Term(name, False, "no review check-run")
+    answer = head_evidence.review_at_head(index, phase.subject, phase.effort, effective_head)
+    if not answer.holds:
+        return Term(name, False, answer.reason)
+    findings = _open_human_findings(records, phase.subject, phase.effort)
+    if findings:
+        return Term(name, False, f"open human findings: {', '.join(findings)}")
+    return Term(name, True)
+
+
+def _protected_paths_term(
+    records: Sequence[Record],
+    phase: Phase,
+    place: LandingPlace,
+    worktree: Path | None,
+    git_at: Callable[[Path], Git],
+) -> Term:
+    name = "protected-paths-match-blueprint"
+    if worktree is None:
+        return Term(name, False, "no phase worktree to diff")
+    git = git_at(worktree)
+    if git.resolve(place.base) is None:
+        if (worktree / protected_paths.PROTECTED_PATHS_FILE).exists() or git.show_bytes(
+            "HEAD", protected_paths.PROTECTED_PATHS_FILE
+        ) is not None:
+            return Term(
+                name, False, f"cannot resolve base {place.base!r} to verify protected paths"
+            )
+        return Term(name, True)
+    raw_patterns = git.show_bytes(place.base, protected_paths.PROTECTED_PATHS_FILE)
+    if raw_patterns is None:
+        return Term(name, True)
+    patterns = load_patterns(raw_patterns.decode())
+    if not patterns:
+        return Term(name, True)
+    diff = git.run("diff", "--name-only", "--no-renames", "-z", f"{place.base}..HEAD")
+    if diff.returncode != 0:
+        return Term(
+            name, False, f"cannot list changed paths {place.base}..HEAD: {diff.stderr.strip()}"
+        )
+    changed = [
+        path
+        for path in diff.stdout.split("\0")
+        if path and (path == protected_paths.PROTECTED_PATHS_FILE or is_protected(path, patterns))
+    ]
+    if not changed:
+        return Term(name, True)
+    blueprint = current_blueprint(records, phase.subject)
+    if blueprint is not None:
+        narrow = [p for p in blueprint.protected_paths if not protected_paths.is_broad(p)]
+        approved = True
+    else:
+        # Legacy compatibility for pre-Blueprint phases; remove once all phases carry a score:blueprint.
+        narrow = protected_paths.effective_declared_paths(phase.body)
+        approved = protected_paths_approval(records, phase.subject).state == "current"
+    undeclared = [
+        path
+        for path in changed
+        if path in protected_paths.ALWAYS_HUMAN_PATHS
+        or not approved
+        or not is_protected(path, narrow)
+    ]
+    if undeclared:
+        return Term(name, False, f"undeclared protected paths: {', '.join(undeclared)}")
+    return Term(name, True)
+
+
+def _gate_quarantines(
+    records: list[Record], repo: Path, store: Path, git_at: Callable[[Path], Git]
+) -> frozenset[str]:
+    quarantined = active_quarantines(records, utc_today(), store)
+    if not quarantined:
+        return quarantined
+    try:
+        if git_at(repo).common_dir() == git_at(store).common_dir():
+            return quarantined
+        reason = f"the Landing repo {repo} is not the store repository {store}"
+    except ToolError as error:
+        reason = f"cannot compare the Landing repo with the store repository: {error}"
+    print(f"warning: no quarantine applied in the phase gate: {reason}", file=sys.stderr)
+    return frozenset()
 
 
 def gate_terms(
@@ -164,7 +273,9 @@ def gate_terms(
         raise LookupError(f"phase {phase_slug!r} not found")
     place = phase_place(phase, store)
     config = load_project_config(head_worktree if head_worktree is not None else store)
-    return gate_terms_for(records, phase, place, config=config, head_worktree=head_worktree)
+    return gate_terms_for(
+        records, phase, place, store=store, config=config, head_worktree=head_worktree
+    )
 
 
 def gate_terms_for(
@@ -172,83 +283,39 @@ def gate_terms_for(
     phase: Phase,
     place: LandingPlace,
     *,
+    store: Path,
     config: ProjectConfig | None,
     head_worktree: Path | None = None,
     git_at: Callable[[Path], Git] = Git,
 ) -> list[Term]:
-    """Every phase gate term for a phase over an in-memory record snapshot."""
+    """Four-term phase gate over an in-memory record snapshot."""
     phase_slug = phase.subject
     effort = phase.effort
 
-    def of_type(record_type: str) -> list[Record]:
-        return [r for r in records if r["record_type"] == record_type]
-
-    acceptances = [
-        r
-        for r in of_type("score:acceptance")
-        if _str(r, "phase") == phase_slug and r["lifecycle_state"] == "active"
-    ]
     index = EvidenceIndex(records)
     latest_review = head_evidence.latest_review(index, phase_slug, effort)
-    head = _str(latest_review, "revision") if latest_review else ""
+    reviewed = index.check_run(latest_review).revision if latest_review else ""
 
-    terms: list[Term] = []
+    worktree = (
+        head_worktree
+        if head_worktree is not None
+        else (place.worktree if place.worktree.is_dir() else None)
+    )
+    descent_detail = ""
+    effective_head = reviewed
+    if worktree is not None:
+        descent = _descent_term(worktree, reviewed, place.base, git_at)
+        if not descent.holds:
+            descent_detail = descent.detail
+            effective_head = git_at(worktree).resolve("HEAD") or ""
 
-    verification = closing_work_item(phase_slug, records)
-    verified = verification is not None and verification["lifecycle_state"] == "done"
-    if verification is None:
-        detail = "no verification task"
-    elif verified:
-        detail = ""
-    else:
-        detail = "verification task is not done"
-    terms.append(Term("verification-task-done", verified, detail))
-
-    for acceptance in acceptances:
-        terms.extend(_acceptance_terms(acceptance, index, head))
-
-    for acceptance in acceptances:
-        manual = latest_manual_check(acceptance, records)
-        if manual is not None:
-            signed = is_signed(manual)
-            terms.append(
-                Term(
-                    f"manual-check-signed:{acceptance['subject']}",
-                    signed,
-                    "" if signed else "latest manual check-run has no signed_by",
-                )
-            )
-
-    if head_worktree is not None:
-        terms.append(_descent_term(head_worktree, head, place.base, git_at))
-    else:
-        if place.worktree.is_dir():
-            terms.append(_descent_term(place.worktree, head, place.base, git_at))
-
-    terms.extend(_check_terms(index, phase, config, head))
-
-    try:
-        blockers = phase_blockers(records, phase_slug)
-    except WorkflowBlockerError as exc:
-        raise LookupError(str(exc)) from exc
-    if blockers:
-        for blocker in blockers:
-            record = blocker.record
-            if record["record_type"] == "tuner:finding":
-                name = f"finding-needs-human:{record['subject']}"
-                detail = _str(record, "claim")
-            else:
-                name = f"question-needs-human:{record['subject']}"
-                detail = _str(record, "scope")
-            terms.append(
-                Term(
-                    name,
-                    False,
-                    detail,
-                )
-            )
-    else:
-        terms.append(Term("no-human-findings", True))
+    quarantined = _gate_quarantines(records, place.repo, store, git_at)
+    terms: list[Term] = [
+        _work_items_term(records, phase_slug),
+        *_check_terms(index, phase, config, effective_head, quarantined),
+        _reviewer_term(records, index, phase, effective_head, descent_detail),
+        _protected_paths_term(records, phase, place, worktree, git_at),
+    ]
     return terms
 
 

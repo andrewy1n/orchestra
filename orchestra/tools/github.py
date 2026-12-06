@@ -29,6 +29,18 @@ class GitHubCheck:
     conclusion: str | None
 
 
+@dataclass(frozen=True)
+class GitHubRun:
+    number: int
+    status: str
+
+
+@dataclass(frozen=True)
+class GitHubArtifact:
+    name: str
+    expired: bool
+
+
 def git_error_message(error: ToolError) -> str:
     if isinstance(error, ToolNotFoundError):
         return "git executable not found"
@@ -36,6 +48,8 @@ def git_error_message(error: ToolError) -> str:
 
 
 _REPOSITORY = re.compile(r"[^/\s]+/[^/\s]+")
+
+_LIST_LIMIT = 100
 
 _BUCKET_STATES: dict[str, tuple[str, str | None]] = {
     "pass": ("completed", "success"),
@@ -101,7 +115,10 @@ class GitHubGh(CliTool):
             raise GitHubError("gh pr list returned an unexpected shape")
         return number, url
 
-    def create_pull_request(self, head: str, base: str, title: str, body: str) -> tuple[int, str]:
+    def create_pull_request(
+        self, head: str, base: str, title: str, body: str, *, draft: bool = False
+    ) -> tuple[int, str]:
+        draft_flags = ["--draft"] if draft else []
         output = self._text(
             "pr",
             "create",
@@ -113,6 +130,7 @@ class GitHubGh(CliTool):
             title,
             "--body-file",
             "-",
+            *draft_flags,
             *self._repository_flags(),
             input=body,
         )
@@ -133,6 +151,19 @@ class GitHubGh(CliTool):
             *self._repository_flags(),
             input=body,
         )
+
+    def pull_request_is_draft(self, number: int) -> bool:
+        data = self._json("pr", "view", str(number), "--json", "isDraft", *self._repository_flags())
+        is_draft = data.get("isDraft") if isinstance(data, dict) else None
+        if not isinstance(is_draft, bool):
+            raise GitHubError("gh pr view returned an unexpected shape")
+        return is_draft
+
+    def set_pull_request_draft(self, number: int, *, draft: bool) -> None:
+        if draft:
+            self._text("pr", "ready", "--undo", str(number), *self._repository_flags())
+        else:
+            self._text("pr", "ready", str(number), *self._repository_flags())
 
     def pull_request(self, ref: str) -> tuple[int, str]:
         data = self._json("pr", "view", ref, "--json", "number,url", *self._repository_flags())
@@ -192,3 +223,66 @@ class GitHubGh(CliTool):
             status, conclusion = _BUCKET_STATES[bucket]
             checks.append(GitHubCheck(name, status, conclusion))
         return tuple(checks)
+
+    def workflow_runs(self, workflow: str, commit: str) -> tuple[GitHubRun, ...]:
+        data = self._json(
+            "run",
+            "list",
+            "--workflow",
+            workflow,
+            "--commit",
+            commit,
+            "--limit",
+            str(_LIST_LIMIT),
+            "--json",
+            "databaseId,status",
+            *self._repository_flags(),
+        )
+        if not isinstance(data, list):
+            raise GitHubError("gh run list returned an unexpected shape")
+        if len(data) >= _LIST_LIMIT:
+            raise GitHubError(f"gh run list reached its limit of {_LIST_LIMIT} runs")
+        runs: list[GitHubRun] = []
+        for item in data:
+            number = item.get("databaseId") if isinstance(item, dict) else None
+            status = item.get("status") if isinstance(item, dict) else None
+            if (
+                isinstance(number, bool)
+                or not isinstance(number, int)
+                or not isinstance(status, str)
+            ):
+                raise GitHubError("gh run list returned an unexpected shape")
+            runs.append(GitHubRun(number, status))
+        return tuple(runs)
+
+    def run_artifacts(self, run_number: int) -> tuple[GitHubArtifact, ...]:
+        repository = self._repository or "{owner}/{repo}"
+        data = self._json(
+            "api", f"repos/{repository}/actions/runs/{run_number}/artifacts?per_page={_LIST_LIMIT}"
+        )
+        total = data.get("total_count") if isinstance(data, dict) else None
+        items = data.get("artifacts") if isinstance(data, dict) else None
+        if not isinstance(total, int) or not isinstance(items, list):
+            raise GitHubError("gh api returned an unexpected artifact list")
+        if total != len(items):
+            raise GitHubError(f"gh api returned {len(items)} of {total} artifacts")
+        artifacts: list[GitHubArtifact] = []
+        for item in items:
+            name = item.get("name") if isinstance(item, dict) else None
+            expired = item.get("expired") if isinstance(item, dict) else None
+            if not isinstance(name, str) or not isinstance(expired, bool):
+                raise GitHubError("gh api returned an unexpected artifact list")
+            artifacts.append(GitHubArtifact(name, expired))
+        return tuple(artifacts)
+
+    def download_artifact(self, run_number: int, name: str, directory: Path) -> None:
+        self._text(
+            "run",
+            "download",
+            str(run_number),
+            "--name",
+            name,
+            "--dir",
+            str(directory),
+            *self._repository_flags(),
+        )

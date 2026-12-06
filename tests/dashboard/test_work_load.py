@@ -167,12 +167,7 @@ def test_work_data_matches_the_full_snapshot_hub(project: Project) -> None:
         assert effort.backlog == source.backlog
     assert actual == expected
     assert {item.subject for item in actual.active_phases} == {"active"}
-    assert {item.effort for item in actual.open_ideas} == {
-        "alpha",
-        "empty",
-        "pending",
-        "withdrawn",
-    }
+    assert actual.work_next == actual.needs_you[:5]
 
 
 def test_work_request_avoids_full_snapshot_and_finished_phase_work(
@@ -306,6 +301,10 @@ def test_work_cache_renders_recency_at_the_current_request_time(
     project: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     reader = service.Reader(project)
+    running = next(
+        row for row in project.list("score:work-item") if row["subject"] == "running-task"
+    )
+    project.update(running["id"], transition="done")
     first = reader.hub()
     later = NOW + timedelta(days=1)
 
@@ -317,10 +316,12 @@ def test_work_cache_renders_recency_at_the_current_request_time(
     monkeypatch.setattr(service, "datetime", LaterClock)
     second = reader.hub()
     assert second.generated_at == later
-    assert [item.subject for item in second.open_ideas] == [
-        item.subject for item in first.open_ideas
+    assert [item.subject for item in second.active_phases] == [
+        item.subject for item in first.active_phases
     ]
-    assert [item.reason for item in second.open_ideas] != [item.reason for item in first.open_ideas]
+    assert [item.reason for item in second.active_phases] != [
+        item.reason for item in first.active_phases
+    ]
 
 
 def test_work_cache_refreshes_after_a_store_write(project: Project) -> None:
@@ -328,13 +329,14 @@ def test_work_cache_refreshes_after_a_store_write(project: Project) -> None:
     first = reader.hub()
     added = _create(
         project,
-        "composer:idea",
-        "new-idea",
-        {"effort": "alpha", "status": "open", "kind": "deliver"},
+        "score:effort",
+        "new-effort",
+        {"goal": "New Work", "kind": "deliver"},
     )
+    _phase(project, added["subject"], "new-phase")
     second = reader.hub()
-    assert added["id"] not in {item.subject for item in first.open_ideas}
-    assert added["id"] in {item.subject for item in second.open_ideas}
+    assert "new-phase" not in {item.subject for item in first.active_phases}
+    assert "new-phase" in {item.subject for item in second.active_phases}
 
 
 def test_concurrent_work_requests_share_one_compact_build(

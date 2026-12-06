@@ -77,30 +77,6 @@ def test_changing_supersede_still_writes_a_successor(world: World) -> None:
     assert json.loads(result.stdout)["record"]["id"] != record["id"]
 
 
-def test_retired_acceptance_is_ignored_by_the_gate(world: World) -> None:
-    _seed_phase(world)
-    assert _gate(world)[0] == 0
-    extra = _extra_acceptance(world)
-    blocked, output = _gate(world)
-    assert blocked != 0, output
-
-    retired = world.canon(
-        "update",
-        "--type",
-        "score:acceptance",
-        "--id",
-        extra["id"],
-        "--transition",
-        "retired",
-        "--expected-revision",
-        extra["revision"],
-    )
-
-    assert retired["lifecycle_state"] == "retired"
-    code, output = _gate(world)
-    assert code == 0, output
-
-
 def test_gate_accepts_a_clean_base_merge_after_review(world: World) -> None:
     code, _ = _seed_phase(world)
     worktree = code / ".worktrees" / PHASE

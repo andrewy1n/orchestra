@@ -280,6 +280,59 @@ describe("phase page", () => {
 		).toContain("Architecture");
 	});
 
+	it("shows the unavailable progress note inside the summary card when progress is unavailable", async () => {
+		const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.includes("/api/token")) return json({ token: snapshot.token });
+			if (url.includes("/api/areas")) return json([]);
+			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
+			if (url.includes("/api/phase")) {
+				return json({
+					...phasePayload,
+					progress: { available: false },
+				});
+			}
+			return json(snapshot);
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		window.location.hash = PAGE;
+		const module = await import("../../App.svelte");
+		mounted = mount(module.default as Component, { target: document.body });
+		await settle();
+
+		const chrome = document.querySelector("main [data-phase-chrome]");
+		expect(chrome).not.toBeNull();
+		const note = chrome?.querySelector("[data-progress-unavailable]");
+		expect(note?.textContent?.trim()).toBe("Phase progress is unavailable.");
+		expect(chrome?.querySelector("[data-phase-next]")).not.toBeNull();
+	});
+
+	it("shows the unavailable progress note inside the summary card when progress is omitted", async () => {
+		const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.includes("/api/token")) return json({ token: snapshot.token });
+			if (url.includes("/api/areas")) return json([]);
+			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
+			if (url.includes("/api/phase")) {
+				return json({
+					...phasePayload,
+					progress: null,
+				});
+			}
+			return json(snapshot);
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		window.location.hash = PAGE;
+		const module = await import("../../App.svelte");
+		mounted = mount(module.default as Component, { target: document.body });
+		await settle();
+
+		const chrome = document.querySelector("main [data-phase-chrome]");
+		expect(chrome).not.toBeNull();
+		const note = chrome?.querySelector("[data-progress-unavailable]");
+		expect(note?.textContent?.trim()).toBe("Phase progress is unavailable.");
+	});
+
 	it("R29 the page writes nothing to the store", async () => {
 		const fetchMock = await mountApp(PAGE);
 		for (const tab of phasePayload.tabs) {

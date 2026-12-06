@@ -9,6 +9,8 @@ from orchestra.canon import record_payload
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.types import Record
 from orchestra.score.lookups import current_phase, latest_record
+from orchestra.score.planning.acceptance import read_acceptance
+from orchestra.score.planning.blueprint import contract_requirements, current_blueprint
 
 SPECIFICATION = "score:specification"
 
@@ -22,18 +24,7 @@ def _text(record: Record, key: str) -> str | None:
 
 
 def acceptance_requirement_ids(record: Record) -> list[str]:
-    payload = record_payload(record)
-    listed = payload.get("requirements")
-    if isinstance(listed, list) and listed:
-        return [item for item in listed if isinstance(item, str) and item]
-    single = payload.get("requirement")
-    return [single] if isinstance(single, str) and single else []
-
-
-def acceptance_listed_requirements(record: Record) -> list[str] | None:
-    if "requirements" not in record_payload(record):
-        return None
-    return acceptance_requirement_ids(record)
+    return list(read_acceptance(record).requirements)
 
 
 def requirement_lines(text: str) -> dict[str, str]:
@@ -99,6 +90,9 @@ def phase_weight(records: Sequence[Record], phase: str) -> Literal["light", "ful
 
 
 def phase_requirements(records: Sequence[Record], phase: str) -> list[tuple[str, str]]:
+    blueprint = current_blueprint(records, phase)
+    if blueprint is not None:
+        return contract_requirements(blueprint.contract)
     if phase_weight(records, phase) == "light":
         record = current_phase(phase, records)
         return requirements_in_body(record.get("body", "")) if record is not None else []

@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from orchestra.canon.check_run import read_check_run, read_check_runs
 from orchestra.canon.types import Record
 from orchestra.score.lookups import (
     cached_records,
@@ -94,21 +95,21 @@ def _uncorrected_manual_checks(records: list[Record]) -> list[Record]:
     def build() -> list[Record]:
         corrected = corrected_ids(records)
         return [
-            record
-            for record in records_of_type(records, CHECK_RUN_TYPE)
-            if _payload_text(record, "method") == "manual" and record["id"] not in corrected
+            run.record
+            for run in read_check_runs(records_of_type(records, CHECK_RUN_TYPE))
+            if run.method == "manual" and run.id not in corrected
         ]
 
     return cached_records(records, "manual-checks", build)
 
 
 def is_signed(run: Record) -> bool:
-    return bool(_payload_text(run, "signed_by").strip())
+    return bool(read_check_run(run).signed_by.strip())
 
 
 def _latest_among(acceptance: Record, runs: list[Record]) -> Record | None:
     names = check_run_criteria(acceptance)
-    return latest_record(run for run in runs if _payload_text(run, "criterion_id") in names)
+    return latest_record(run for run in runs if read_check_run(run).criterion_id in names)
 
 
 def latest_manual_check(acceptance: Record, records: list[Record]) -> Record | None:
@@ -117,13 +118,14 @@ def latest_manual_check(acceptance: Record, records: list[Record]) -> Record | N
 
 def unsigned_manual_checks(records: list[Record]) -> list[Record]:
     runs = _uncorrected_manual_checks(records)
+    criteria = {run["id"]: read_check_run(run).criterion_id for run in runs}
     claimed: set[str] = set()
     latest_runs: list[Record] = []
     for acceptance in records:
         if acceptance["record_type"] != "score:acceptance":
             continue
         names = check_run_criteria(acceptance)
-        owned = [run for run in runs if _payload_text(run, "criterion_id") in names]
+        owned = [run for run in runs if criteria[run["id"]] in names]
         claimed.update(run["id"] for run in owned)
         deciding = latest_record(owned)
         if deciding is not None:
@@ -131,7 +133,7 @@ def unsigned_manual_checks(records: list[Record]) -> list[Record]:
     unowned: dict[str, list[Record]] = {}
     for run in runs:
         if run["id"] not in claimed:
-            unowned.setdefault(_payload_text(run, "criterion_id") or run["id"], []).append(run)
+            unowned.setdefault(criteria[run["id"]] or run["id"], []).append(run)
     latest_runs.extend(
         run for group in unowned.values() if (run := latest_record(group)) is not None
     )

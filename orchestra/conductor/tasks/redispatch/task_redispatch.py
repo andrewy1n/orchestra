@@ -3,12 +3,13 @@ from __future__ import annotations
 import re
 
 from orchestra.canon import record_payload
-from orchestra.canon.errors import StaleWriteError, StoreError
+from orchestra.canon.check_run import CheckRun, read_check_runs
+from orchestra.canon.errors import RecordShapeError, StaleWriteError, StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
 from orchestra.conductor.tasks.execution_cost import new_dispatch_markers
-from orchestra.conductor.tasks.plan_review import deliver_task_plan_review
+from orchestra.conductor.tasks.plan_review import gated_task_plan_review
 from orchestra.conductor.tasks.redispatch.failure_key import failure_key
 from orchestra.score.lookups import (
     current_phase,
@@ -17,17 +18,13 @@ from orchestra.score.lookups import (
     record_order,
 )
 from orchestra.score.planning.phase import current_phase_model
+from orchestra.score.planning.work_item import read_work_item
 from orchestra.score.workflow.workflow_blockers import (
     WorkflowBlockerError,
     blocked_tasks,
     phase_blockers,
 )
 from orchestra.score.workflow.workflow_reviews import WorkflowReviewError
-from orchestra.tuner.evidence.record_facts import (
-    RecordShapeError,
-    check_run_facts,
-    check_run_failing_nodes,
-)
 
 DEFAULT_MAX_REDISPATCHES = 2
 ATTEMPT_EVENT = "conductor:redispatch-attempt"
@@ -57,26 +54,19 @@ def latest_failure_key(records: list[Record], task: str) -> str | None:
         for record in records
         if record["record_type"] == "score:work-item" and record["lifecycle_state"] != "superseded"
     ]
-    failing: list[Record] = []
-    for record in records:
-        if record["record_type"] != "tuner:check-run":
-            continue
-        owner = owning_work_item(record["subject"], items)
-        if owner is None or owner["subject"] != task:
-            continue
-        try:
-            if check_run_facts(record).result == "fail":
-                failing.append(record)
-        except RecordShapeError as exc:
-            raise RedispatchError(str(exc)) from exc
-    if not failing:
-        return None
-    latest = max(failing, key=record_order)
     try:
-        nodes = check_run_failing_nodes(latest)
-        return failure_key(check_run_facts(latest).criterion_id, list(nodes))
+        runs = read_check_runs(records)
     except RecordShapeError as exc:
         raise RedispatchError(str(exc)) from exc
+    failing: list[CheckRun] = []
+    for run in runs:
+        owner = owning_work_item(run.record["subject"], items)
+        if owner is not None and owner["subject"] == task and run.result == "fail":
+            failing.append(run)
+    if not failing:
+        return None
+    latest = max(failing, key=lambda run: record_order(run.record))
+    return failure_key(latest.criterion_id, list(latest.failing_node_ids))
 
 
 def _used(records: list[Record], task: str, key: str) -> int:
@@ -104,10 +94,8 @@ def redispatch(project: Project, task: str, *, expected_revision: str) -> Record
     item = max(candidates, key=record_order)
     if item["lifecycle_state"] != "in_progress":
         raise RedispatchError(f"task {task!r} must be in_progress to redispatch")
-    payload = record_payload(item)
-    phase = payload.get("phase") or ""
-    if not isinstance(phase, str):
-        raise RedispatchError(f"task {task!r} has an invalid phase")
+    work = read_work_item(item)
+    phase = work.phase or ""
     if phase:
         try:
             blockers = phase_blockers(records, phase)
@@ -117,8 +105,8 @@ def redispatch(project: Project, task: str, *, expected_revision: str) -> Record
             live_work_items(phase, records), blockers
         ):
             raise RedispatchError(f"task {task!r} is blocked by a human decision")
-    attempts = payload.get("attempts", 0)
-    if not isinstance(attempts, int) or isinstance(attempts, bool) or attempts < 0:
+    attempts = work.attempts
+    if attempts < 0:
         raise RedispatchError(f"task {task!r} has invalid attempts")
     budget = _max_redispatches(records, phase)
     key = latest_failure_key(records, task)
@@ -136,10 +124,12 @@ def redispatch(project: Project, task: str, *, expected_revision: str) -> Record
     }
     current = current_phase_model(phase, records) if phase else None
     try:
-        review = deliver_task_plan_review(records, current) if current is not None else None
+        review = (
+            gated_task_plan_review(project, records, current, token) if current is not None else ()
+        )
     except WorkflowReviewError as exc:
         raise RedispatchError(str(exc)) from exc
-    if review is None:
+    if not review:
         updated = project.update(
             item["id"],
             record_type="score:work-item",
@@ -150,7 +140,7 @@ def redispatch(project: Project, task: str, *, expected_revision: str) -> Record
         try:
             project.apply_at_snapshot(
                 [
-                    review,
+                    *review,
                     {
                         "op": "update",
                         "type": "score:work-item",
@@ -172,9 +162,8 @@ def redispatch(project: Project, task: str, *, expected_revision: str) -> Record
             "failure_key": key,
             "dispatch_id": markers.dispatch_id,
         }
-        effort = payload.get("effort")
-        if isinstance(effort, str) and effort:
-            event["effort"] = effort
+        if work.effort:
+            event["effort"] = work.effort
         try:
             project.create(record_type=ATTEMPT_EVENT, subject=task, payload=event, body="")
         except (StoreError, ValidationError) as exc:

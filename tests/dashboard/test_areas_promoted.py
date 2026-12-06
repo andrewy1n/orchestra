@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -111,3 +112,126 @@ def test_open_idea_with_unplaced_effort_shows_in_no_area(store, cli):
     _area(cli, "search", "Search", "Ranking.")
     _idea(cli, "orphaned", effort="alpha")
     assert _idea_subjects(_areas(store)["search"]) == []
+
+
+def test_unplaced_effort_keeps_promoted_provenance_in_snapshot(store: Path) -> None:
+    project = open_store(store)
+    project.create(
+        record_type="score:effort",
+        subject="alpha",
+        payload={"goal": "Ship unplaced work.", "kind": "deliver"},
+    )
+    project.create(
+        record_type="composer:idea",
+        subject="original-idea",
+        payload={"status": "promoted", "effort": "alpha", "kind": "deliver"},
+        body="Original delivery idea.",
+    )
+    project.create(
+        record_type="composer:idea",
+        subject="still-open",
+        payload={"status": "open", "effort": "alpha", "kind": "deliver"},
+        body="Open idea.",
+    )
+    with TestClient(create_app(project)) as client:
+        response = client.get("/api/snapshot")
+    assert response.status_code == 200, response.text
+    [effort] = response.json()["efforts"]
+    assert effort["area"] == ""
+    assert effort["origin_ideas"] == [
+        {"subject": "original-idea", "text": "Original delivery idea.", "state": "promoted"}
+    ]
+    assert [item["subject"] for item in effort["backlog"]] == ["still-open"]
+
+
+def test_snapshot_origin_uses_current_phase_even_when_ids_sort_out_of_order(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = open_store(store)
+    project.create(
+        record_type="score:effort",
+        subject="alpha",
+        payload={"goal": "Ship alpha.", "kind": "deliver"},
+    )
+    phases = [
+        project.create(
+            record_type="score:phase",
+            subject="delivery",
+            payload={"effort": "alpha", "title": "Delivery", "ordinal": 1},
+            body=(
+                "## Problem\n\nShip the work.\n\n## Approach\n\nDeliver it."
+                "\n\n## Exit criteria\n\nThe work ships.\n"
+            ),
+        )
+        for _ in range(2)
+    ]
+    current_id = min(phase["id"] for phase in phases)
+    latest_creation = max(datetime.fromisoformat(phase["recorded_at"]) for phase in phases)
+    updated_at = latest_creation + timedelta(seconds=1)
+    with monkeypatch.context() as clock:
+        clock.setattr("orchestra.canon.project.now", updated_at.isoformat)
+        project.update(current_id, transition="in_progress")
+        project.update(current_id, transition="done")
+    project.create(
+        record_type="composer:idea",
+        subject="alpha-origin",
+        payload={
+            "effort": "alpha",
+            "phase": "delivery",
+            "status": "promoted",
+            "kind": "deliver",
+        },
+        body="Original idea for alpha.",
+    )
+    with TestClient(create_app(project)) as client:
+        response = client.get("/api/snapshot")
+    assert response.status_code == 200, response.text
+    [effort] = response.json()["efforts"]
+    assert [phase["state"] for phase in effort["phases"]] == ["done"]
+    assert [origin["state"] for origin in effort["origin_ideas"]] == ["delivered"]
+
+
+def test_snapshot_origin_keeps_own_phase_when_another_effort_reuses_its_subject(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = open_store(store)
+    for effort in ("alpha", "beta"):
+        project.create(
+            record_type="score:effort",
+            subject=effort,
+            payload={"goal": f"Ship {effort}.", "kind": "deliver"},
+        )
+    body = (
+        "## Problem\n\nShip the work.\n\n## Approach\n\nDeliver it."
+        "\n\n## Exit criteria\n\nThe work ships.\n"
+    )
+    alpha = project.create(
+        record_type="score:phase",
+        subject="delivery",
+        payload={"effort": "alpha", "title": "Delivery", "ordinal": 1},
+        body=body,
+    )
+    project.update(alpha["id"], transition="in_progress")
+    delivered = project.update(alpha["id"], transition="done")
+    project.create(
+        record_type="composer:idea",
+        subject="alpha-origin",
+        payload={"effort": "alpha", "phase": "delivery", "status": "promoted", "kind": "deliver"},
+        body="Original idea for alpha.",
+    )
+    newer = datetime.fromisoformat(delivered["recorded_at"]) + timedelta(seconds=1)
+    with monkeypatch.context() as clock:
+        clock.setattr("orchestra.canon.record.now", newer.isoformat)
+        project.create(
+            record_type="score:phase",
+            subject="delivery",
+            payload={"effort": "beta", "title": "Delivery", "ordinal": 1},
+            body=body,
+        )
+    assert project.validate() == []
+    with TestClient(create_app(project)) as client:
+        response = client.get("/api/snapshot")
+    assert response.status_code == 200, response.text
+    efforts = {effort["effort"]: effort for effort in response.json()["efforts"]}
+    assert [origin["state"] for origin in efforts["alpha"]["origin_ideas"]] == ["delivered"]
+    assert [phase["state"] for phase in efforts["beta"]["phases"]] == ["planned"]

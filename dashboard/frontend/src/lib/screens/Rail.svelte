@@ -4,12 +4,14 @@
   import { areas } from "$lib/state/areas.svelte";
   import { polling } from "$lib/state/polling.svelte";
   import { navigation } from "$lib/state/route.svelte";
+  import KindBadge from "./KindBadge.svelte";
 
   const rail = $derived(
     railItems(
       navigation.route,
       polling.snapshot,
       areas.items,
+      areas.loaded,
       polling.selectedEffort,
     ),
   );
@@ -22,6 +24,9 @@
     routePhase(navigation.route, polling.snapshot?.efforts ?? [])?.effort.effort,
   );
   let showDonePhases = $state(false);
+  const onProductOverview = $derived(
+    navigation.route.name === "areas" && navigation.route.parts[1] !== "unassigned",
+  );
   const heading = $derived(
     rail.level === "area"
       ? "Areas"
@@ -51,6 +56,28 @@
 
 {#if rail.level !== "product"}
   <nav class="rail" data-rail-level={rail.level} aria-label={heading}>
+    {#if rail.level === "area"}
+      <a
+        class={[
+          "mb-3 grid w-full grid-cols-[14px_1fr] items-baseline gap-2 rounded-md border border-transparent px-2 py-[7px] text-sm no-underline hover:bg-muted pointer-coarse:min-h-11",
+          onProductOverview &&
+            "border-border bg-muted shadow-[inset_2px_0_0_var(--brand)]",
+        ]}
+        data-rail-overview
+        href="#/areas"
+        aria-current={onProductOverview ? "page" : undefined}
+      >
+        <span
+          class={[
+            "mt-1 size-2 rounded-full",
+            onProductOverview ? "bg-[var(--brand)]" : "bg-[var(--faint)]",
+          ]}
+        ></span>
+        <span class={["name block text-sm", onProductOverview ? "font-semibold" : "font-medium"]}>
+          Product overview
+        </span>
+      </a>
+    {/if}
     <h2 class="rail-heading">{heading}</h2>
     {#if polling.loading}
       <p class="empty-note">Loading…</p>
@@ -84,14 +111,12 @@
               {item.label}
             </span>
             {#if rail.level === "effort"}
-              <span
-                class={[
-                  "block text-xs leading-snug",
-                  item.needs > 0 ? "text-[var(--warn)]" : "text-muted-foreground",
-                ]}
-              >
-                {kinds.get(item.key)}{#if item.finished} · finished{/if}{#if item.dormant} · dormant{/if}{#if item.needs}
-                  · {item.needs} needs you{/if}
+              {@const kind = kinds.get(item.key)}
+              <span class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-snug text-muted-foreground">
+                {#if kind}<KindBadge {kind} />{/if}
+                {#if item.finished}<span>finished</span>{/if}
+                {#if item.dormant}<span>dormant</span>{/if}
+                {#if item.needs}<span class="text-[var(--warn)]">{item.needs} needs you</span>{/if}
               </span>
             {:else if item.needs > 0}
               <span class="block text-xs leading-snug text-[var(--warn)]">

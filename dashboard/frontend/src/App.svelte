@@ -1,22 +1,21 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import Architecture from "$lib/screens/Architecture.svelte";
-  import Area from "$lib/screens/Area.svelte";
-  import Breadcrumb from "$lib/screens/Breadcrumb.svelte";
+  import AreasExplorer from "$lib/screens/AreasExplorer.svelte";
+  import CommandPalette from "$lib/screens/CommandPalette.svelte";
   import ConfirmModal from "$lib/screens/ConfirmModal.svelte";
   import Home from "$lib/screens/Home.svelte";
   import Hub from "$lib/screens/Hub.svelte";
+  import Ideas from "$lib/screens/Ideas.svelte";
   import Journal from "$lib/screens/Journal.svelte";
   import Overlay from "$lib/screens/Overlay.svelte";
   import PhasePage from "$lib/screens/PhasePage.svelte";
-  import ProductIndex from "$lib/screens/ProductIndex.svelte";
   import Rail from "$lib/screens/Rail.svelte";
-  import SideRail from "$lib/screens/SideRail.svelte";
   import StatusBar from "$lib/screens/StatusBar.svelte";
-  import TopTabs from "$lib/screens/TopTabs.svelte";
+  import TopBar from "$lib/screens/TopBar.svelte";
   import { railItems, routePhase } from "$lib/state/areas";
   import { areas, bindAreas } from "$lib/state/areas.svelte";
   import { bindHub } from "$lib/state/hub.svelte";
+  import { bindIdeas } from "$lib/state/ideas.svelte";
   import { bindJournal } from "$lib/state/journal.svelte";
   import { handleKey } from "$lib/state/keys";
   import { bindOverlay, overlay } from "$lib/state/overlay.svelte";
@@ -28,12 +27,14 @@
   import { applyTheme, loadTheme, saveTheme, type Theme, toggle } from "./theme";
 
   let theme: Theme = $state(loadTheme());
+  let paletteOpen = $state(false);
 
   bindPolling();
   bindJournal();
   bindAreas();
   bindProduct();
   bindHub();
+  bindIdeas();
   bindOverlay();
   bindPhase();
 
@@ -43,8 +44,9 @@
     navigation.route.name === "phase" ||
       routePhase(navigation.route, polling.snapshot?.efforts ?? []) !== null,
   );
+  const onAreas = $derived(navigation.route.name === "areas" || navigation.route.name === "area");
   const railLevel = $derived(
-    railItems(navigation.route, polling.snapshot, areas.items, polling.selectedEffort).level,
+    railItems(navigation.route, polling.snapshot, areas.items, areas.loaded, polling.selectedEffort).level,
   );
 
   $effect(() => {
@@ -58,44 +60,17 @@
     saveTheme(theme);
   }
 
-  onMount(() => {
-    const stopRoute = navigation.listen();
-
-    const onKey = (event: KeyboardEvent) => handleKey(event, onToggleTheme);
-    window.addEventListener("keydown", onKey, true);
-
-    return () => {
-      stopRoute();
-      window.removeEventListener("keydown", onKey, true);
-    };
-  });
+  onMount(() => navigation.listen());
 </script>
 
-<div class="app" inert={target || overlay.pendingWrite ? true : undefined}>
-  <header class="topbar">
-    <div class="brand">orchestra <span class="brand-sub">dashboard</span></div>
-    <TopTabs />
-    <div class="crumbs" aria-live="polite"><Breadcrumb /></div>
-    <div class="top-actions">
-      <button
-        type="button"
-        class="theme-switch"
-        data-act="theme"
-        role="switch"
-        aria-checked={theme === "dark"}
-        title="Theme (t)"
-        onclick={onToggleTheme}
-      >
-        <span class="theme-track" aria-hidden="true"><span class="theme-thumb"></span></span>
-        Dark
-      </button>
-    </div>
-  </header>
+<svelte:window onkeydowncapture={(event) => handleKey(event, onToggleTheme, () => (paletteOpen = true))} />
+
+<div class="app" inert={target || overlay.pendingWrite || paletteOpen ? true : undefined}>
+  <TopBar {theme} {onToggleTheme} onOpenSearch={() => (paletteOpen = true)} />
 
   <div
     class="layout"
     class:no-rail={railLevel === "product"}
-    class:no-side={railLevel !== "effort"}
   >
     {#if railLevel !== "product"}
       <input class="rail-toggle" id="rail-toggle" type="checkbox" />
@@ -107,12 +82,10 @@
         <Journal />
       {:else if navigation.route.name === "home"}
         <Hub />
-      {:else if navigation.route.name === "areas"}
-        <ProductIndex />
-      {:else if navigation.route.name === "architecture"}
-        <Architecture />
-      {:else if navigation.route.name === "area"}
-        <Area />
+      {:else if navigation.route.name === "ideas"}
+        <Ideas />
+      {:else if onAreas}
+        <AreasExplorer />
       {:else if onPhasePage}
         <PhasePage {theme} />
       {:else if navigation.route.name === "effort" && !effort}
@@ -126,9 +99,6 @@
       {/if}
     </main>
 
-    {#if railLevel === "effort"}
-      <SideRail />
-    {/if}
     {#if railLevel !== "product"}
       <label class="rail-toggle-label" for="rail-toggle"
         >{railLevel === "area"
@@ -145,3 +115,4 @@
 
 <Overlay />
 <ConfirmModal />
+<CommandPalette bind:open={paletteOpen} />

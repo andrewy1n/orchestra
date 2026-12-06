@@ -1,4 +1,4 @@
-"""Session hooks: inject the handoff at start, block on new validation errors at stop."""
+"""Host hooks: inject the handoff at start, block on new errors at stop, check each edit."""
 
 from __future__ import annotations
 
@@ -13,12 +13,14 @@ from typing import TextIO, TypeGuard
 
 from orchestra.canon.backend import open_backend
 from orchestra.canon.project import Project
+from orchestra.canon.project_config import CONFIG_PATH
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.workspace import Access, StoreNotReady, Workspace
-from orchestra.composer.architecture_change import reconcile_architecture
 from orchestra.conductor.landing.github_pr import github_client
 from orchestra.conductor.phases.progress import close
 from orchestra.conductor.phases.progress.phase_progress import open_phase_progress
+from orchestra.conductor.verification.levels.edit import run_edit
+from orchestra.conductor.verification.levels.runner import PASS, SKIP, CheckOutcome
 from orchestra.stage.handoff import hook_constraints, hook_handoff_sections
 from orchestra.tools.git import Git
 from orchestra.views import render as views
@@ -37,6 +39,7 @@ MAX_CONSTRAINT_STATEMENT_CHARS = 220
 
 CLAUDE = "--claude"
 CURSOR = "--cursor"
+OPENCODE = "--opencode"
 
 
 def _is_json_object(value: object) -> TypeGuard[JsonObject]:
@@ -160,11 +163,11 @@ def _assemble_start(
     )
 
 
-def _wrap_start(fmt: str, ctx: str) -> JsonObject:
+def _wrap_context(fmt: str, event: str, ctx: str) -> JsonObject:
     if fmt == CLAUDE:
         return {
             "hookSpecificOutput": {
-                "hookEventName": "SessionStart",
+                "hookEventName": event,
                 "additionalContext": ctx,
             }
         }
@@ -176,9 +179,7 @@ def _close_sweep(project: Project, root: Path) -> list[str]:
         if not close.landed_phases(project):
             return []
         repo = Git(root).primary_checkout()
-        results = close.close_all(
-            project, repo, github_client(repo), root, reconcile_architecture=reconcile_architecture
-        )
+        results = close.close_all(project, repo, github_client(repo), root)
     except Exception as exc:
         return [f"Close sweep failed: {exc}"]
     lines: list[str] = []
@@ -225,7 +226,7 @@ def cmd_start(fmt: str, data: JsonObject) -> JsonObject | None:
         ctx = _start_context(project, root, data, sweep)
     except Exception as exc:
         ctx = f"orchestra session-start failed: {exc}\n"
-    return _wrap_start(fmt, ctx)
+    return _wrap_context(fmt, "SessionStart", ctx)
 
 
 def cmd_stop(fmt: str, data: JsonObject) -> JsonObject | None:
@@ -275,6 +276,87 @@ def _block(fmt: str, message: str) -> JsonObject:
     if fmt == CLAUDE:
         return {"decision": "block", "reason": message}
     return {"followup_message": message}
+
+
+def _text_field(data: JsonObject, *keys: str) -> str:
+    for key in keys:
+        value = data.get(key)
+        if isinstance(value, str) and value:
+            return value
+    raise ValueError(f"hook input has no {' or '.join(keys)}")
+
+
+def _cursor_root(data: JsonObject) -> Path | None:
+    listed = data.get("workspace_roots")
+    if not isinstance(listed, list):
+        return None
+    roots = [Path(root).resolve() for root in listed if isinstance(root, str) and root]
+    if not roots:
+        return None
+    tool_input = data.get("tool_input")
+    if not _is_json_object(tool_input):
+        return roots[0]
+    edited = tool_input.get("file_path") or tool_input.get("path")
+    if not isinstance(edited, str) or not Path(edited).is_absolute():
+        return roots[0]
+    target = Path(edited).resolve()
+    holding = [root for root in roots if target.is_relative_to(root)]
+    return max(holding, key=lambda root: len(root.parts), default=roots[0])
+
+
+def _edit_start(fmt: str, data: JsonObject) -> Path:
+    if fmt == CURSOR:
+        root = _cursor_root(data)
+        if root is not None:
+            return root
+    return Path(_text_field(data, "cwd")).resolve()
+
+
+def _edit_root(start: Path) -> Path:
+    git = Git(start)
+    return git.root() if git.is_repository() else start
+
+
+def _edited_file(fmt: str, data: JsonObject) -> Path:
+    if fmt == OPENCODE:
+        return Path(_text_field(data, "file"))
+    tool_input = data.get("tool_input")
+    if not _is_json_object(tool_input):
+        raise ValueError("hook input has no tool_input object")
+    keys = ("file_path", "path") if fmt == CURSOR else ("file_path",)
+    return Path(_text_field(tool_input, *keys))
+
+
+def _edit_section(outcome: CheckOutcome) -> str:
+    heading = f"{outcome.check_id}: {outcome.status}"
+    if outcome.reason:
+        heading += f" ({outcome.reason})"
+    tail = outcome.output_tail.rstrip()
+    return f"{heading}\n{tail}" if tail else heading
+
+
+def _edit_feedback(fmt: str, stdin: TextIO) -> str | None:
+    data = read_hook_input(stdin)
+    start = _edit_start(fmt, data)
+    root = _edit_root(start)
+    if not (root / CONFIG_PATH).exists():
+        return None
+    run = run_edit(root, start / _edited_file(fmt, data))
+    sections = [_edit_section(o) for o in run.outcomes if o.status not in (PASS, SKIP)]
+    if not sections:
+        return None
+    return "\n\n".join(["orchestra edit checks did not pass:", *sections])
+
+
+def run_edit_hook(fmt: str, stdin: TextIO | None = None) -> int:
+    try:
+        text = _edit_feedback(fmt, stdin if stdin is not None else sys.stdin)
+    except Exception as exc:
+        text = f"orchestra edit checks did not pass: hook-edit failed: {type(exc).__name__}: {exc}"
+    if text is None:
+        return 0
+    print(text if fmt == OPENCODE else json.dumps(_wrap_context(fmt, "PostToolUse", text)))
+    return 0
 
 
 def run(command: str, fmt: str, stdin: TextIO | None = None) -> int:

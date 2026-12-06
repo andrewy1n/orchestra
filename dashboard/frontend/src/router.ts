@@ -9,7 +9,7 @@
 export type RouteName =
 	| "home"
 	| "areas"
-	| "architecture"
+	| "ideas"
 	| "task"
 	| "phase"
 	| "requirement"
@@ -32,7 +32,7 @@ export interface Route {
 const NAMES: ReadonlySet<string> = new Set<RouteName>([
 	"home",
 	"areas",
-	"architecture",
+	"ideas",
 	"task",
 	"phase",
 	"requirement",
@@ -49,7 +49,8 @@ const EFFORT_OVERLAYS: ReadonlySet<string> = new Set(["needs", "backlog"]);
 /** Parse a `location.hash` value into a route. */
 export function parseRoute(hash: string): Route {
 	const raw = hash.replace(/^#/, "").replace(/^\/+/, "");
-	const parts = raw
+	const path = raw.split("?", 1)[0] ?? "";
+	const parts = path
 		.split("/")
 		.filter((part) => part.length > 0)
 		.map((part) => {
@@ -60,6 +61,8 @@ export function parseRoute(hash: string): Route {
 			}
 		});
 	const first = parts[0] ?? "home";
+	if (first === "architecture")
+		return { name: "areas", parts: ["areas"], raw: "areas" };
 	const overlay = EFFORT_OVERLAYS.has(first) && parts.length >= 3;
 	const name = (
 		overlay ? "effort" : NAMES.has(first) ? first : "home"
@@ -71,7 +74,15 @@ export function parseRoute(hash: string): Route {
 export function currentRoute(): Route {
 	if (typeof window === "undefined")
 		return { name: "home", parts: [], raw: "" };
-	return parseRoute(window.location.hash);
+	const hash = window.location.hash;
+	const route = parseRoute(hash);
+	if (
+		route.name === "areas" &&
+		route.raw !== hash.replace(/^#/, "").replace(/^\/+/, "")
+	) {
+		window.history.replaceState(window.history.state, "", "#/areas");
+	}
+	return route;
 }
 
 /** Subject of an `#/area/<subject>` route, or an empty string. */
@@ -82,13 +93,4 @@ export function areaSubject(route: Route): string {
 /** Name of an `#/effort/<name>` route, or an empty string. */
 export function effortName(route: Route): string {
 	return route.name === "effort" ? (route.parts[1] ?? "") : "";
-}
-
-/** Scope of an `#/architecture/<area|component|interface>/<name>` route. */
-export function architectureScope(
-	route: Route,
-): { kind: string; name: string } | null {
-	if (route.name !== "architecture") return null;
-	const [, kind, name] = route.parts;
-	return kind && name ? { kind, name } : null;
 }

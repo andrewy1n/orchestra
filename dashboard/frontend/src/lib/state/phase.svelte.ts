@@ -1,5 +1,6 @@
 import { untrack } from "svelte";
 import { getJson } from "../../api";
+import type { PhaseResponse } from "../../api-types";
 import { detailTarget, openHash, phaseHref } from "../../detail";
 import { detailView, evidenceBoard, taskBoard } from "../../detailView";
 import { defaultStatusTab, filteredTasks, tabCounts } from "../../efforts";
@@ -13,7 +14,7 @@ import { linkContext } from "./refs";
 import { navigation } from "./route.svelte";
 
 class PhaseState {
-	payload: unknown = $state(null);
+	payload = $state<PhaseResponse | null>(null);
 	error = $state("");
 	loading = $state(false);
 	statusTab: StatusTab = $state("active");
@@ -232,7 +233,7 @@ export function bindPhase() {
 		phase.payload = null;
 		phase.error = "";
 		phase.loading = true;
-		void getJson<unknown>(path)
+		void getJson<PhaseResponse>(path)
 			.then((data) => {
 				if (!cancelled) {
 					phase.payload = data;

@@ -1,6 +1,6 @@
 {
   "namespace": "tuner",
-  "version": "1.1.0",
+  "version": "1.3.0",
   "types": {
     "check-run": {
       "purpose": "That this criterion was tested at a revision",
@@ -22,7 +22,8 @@
           ]
         },
         "effort": {
-          "ref": "score:effort"
+          "ref": "score:effort",
+          "optional": true
         },
         "method": {
           "enum": [
@@ -129,7 +130,56 @@
           "type": "string",
           "optional": true
         },
+        "attempt_count": {
+          "type": "integer",
+          "optional": true
+        },
+        "flaky": {
+          "type": "boolean",
+          "optional": true
+        },
+        "new_findings": {
+          "type": "integer",
+          "optional": true
+        },
+        "new_fingerprints": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
+        "stale_baseline": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
         "skip_reason": {
+          "type": "string",
+          "optional": true
+        }
+      }
+    },
+    "quarantine": {
+      "purpose": "A human approval that runs one check as advisory through a date",
+      "lifecycle": "current",
+      "fields": {
+        "check": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "approver": {
+          "type": "string"
+        },
+        "expires": {
+          "type": "string"
+        },
+        "signed_by": {
+          "type": "string"
+        },
+        "signature": {
           "type": "string",
           "optional": true
         }
@@ -196,7 +246,8 @@
           "type": "string"
         },
         "effort": {
-          "ref": "score:effort"
+          "ref": "score:effort",
+          "optional": true
         },
         "phase": {
           "ref": "score:phase",
@@ -219,6 +270,10 @@
         "severity": {
           "type": "string",
           "optional": true
+        },
+        "area": {
+          "type": "string",
+          "optional": true
         }
       },
       "sections": [
@@ -226,6 +281,34 @@
         "Consequence",
         "Follow-up"
       ]
+    },
+    "escape": {
+      "purpose": "A check that failed at a later level after earlier levels did not catch it",
+      "lifecycle": "event",
+      "fields": {
+        "check": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "earlier_levels": {
+          "list": {
+            "type": "string"
+          }
+        },
+        "effort": {
+          "ref": "score:effort",
+          "optional": true
+        },
+        "phase": {
+          "ref": "score:phase",
+          "optional": true
+        }
+      }
     },
     "oracle-amendment": {
       "purpose": "Approved change to a frozen oracle on an acceptance (requested until parent approves or rejects)",

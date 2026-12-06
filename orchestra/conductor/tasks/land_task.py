@@ -16,8 +16,8 @@ from orchestra.conductor.tasks.execution_cost import (
 from orchestra.conductor.tasks.wave import is_closing_task, task_acceptances
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.evidence.evidence import evidence_body, parse_evidence
-from orchestra.score.lookups import live_work_items
-from orchestra.score.planning.work_item import WorkItem, current_work_item
+from orchestra.score.lookups import current_work_item, live_work_items
+from orchestra.score.planning.work_item import WorkItem
 from orchestra.score.workflow.workflow_blockers import (
     WorkflowBlockerError,
     blocked_tasks,
@@ -57,6 +57,8 @@ def in_progress_item(project: Project, task: str) -> WorkItem:
     item = current_work_item(task, records)
     if item is None or item.lifecycle_state != "in_progress":
         raise LandError(f"no in_progress work-item {task!r}")
+    if item.phase is None:
+        raise LandError(f"task {task!r} has no phase")
     if item.phase:
         try:
             blockers = phase_blockers(records, item.phase)
@@ -85,14 +87,12 @@ def _verify_evidence_revision(tree: Path, claimed: object) -> None:
 
 def _commit(tree: Path, phase: str, task: str) -> str:
     git = Git(tree)
-    staged = git.run("diff", "--cached", "--name-only", "--", ".canon")
-    if staged.stdout.strip():
+    staged = git.text("diff", "--cached", "--name-only", "--", ".canon")
+    if staged:
         raise LandError(
-            f"staged .canon changes would enter the task commit; unstage them: "
-            f"{staged.stdout.split()[0]}"
+            f"staged .canon changes would enter the task commit; unstage them: {staged.split()[0]}"
         )
-    status = git.run("status", "--porcelain", "--", ".", ":!.canon")
-    if not status.stdout.strip():
+    if not git.text("status", "--porcelain", "--", ".", ":!.canon"):
         return ""
     added = git.run("add", "-A", "--", ".", ":!.canon")
     if added.returncode != 0:
@@ -113,7 +113,7 @@ def land(project: Project, repo: Path, task: str, evidence_path: Path) -> Landed
     if evidence["subject"] != task:
         raise LandError(f"evidence subject {evidence['subject']!r} is not {task!r}")
     item = in_progress_item(project, task)
-    phase = item.phase
+    phase = item.phase or ""
     try:
         cost_fields = landing_cost_fields(
             item.record,
@@ -123,6 +123,7 @@ def land(project: Project, repo: Path, task: str, evidence_path: Path) -> Landed
     except ExecutionCostError as exc:
         raise LandError(str(exc)) from exc
     tree = Path(item.write_root or str(repo))
+    acceptances = sorted(acceptances_for(project, task, phase), key=lambda r: r["subject"])
     closing = is_closing_task(project.records(), phase, item.record)
     if tree.is_dir():
         _verify_evidence_revision(tree, evidence.get("revision"))
@@ -157,7 +158,7 @@ def land(project: Project, repo: Path, task: str, evidence_path: Path) -> Landed
         )
     )
     checks: list[CheckResult] = []
-    for acceptance in sorted(acceptances_for(project, task, phase), key=lambda r: r["subject"]):
+    for acceptance in acceptances:
         outcome = run_check(
             acceptance_id=acceptance["id"],
             cwd=tree,

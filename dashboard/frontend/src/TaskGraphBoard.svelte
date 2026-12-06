@@ -81,7 +81,7 @@
     return () => observer.disconnect();
   });
 
-  const stacked = $derived(boardWidth > 0 && boardWidth < 800);
+  const stacked = $derived(boardWidth > 0 && boardWidth < 520);
   const nodeW = $derived(
     stacked ? Math.min(NODE_W, Math.max(160, boardWidth - 32)) : NODE_W,
   );
@@ -185,41 +185,43 @@
     {/if}
   </div>
   <div class="task-graph-board" bind:this={boardEl}>
-    <div class="task-graph-lanes" class:is-fitted={!stacked}>
+    <div class="task-graph-lanes is-fitted">
       {#each graph.lanes as lane (lane.wave)}
         <span data-graph-lane={lane.wave}>wave {lane.wave}</span>
       {/each}
     </div>
-    <SvelteFlow
-      bind:nodes
-      bind:edges
-      {nodeTypes}
-      class="task-graph-flow"
-      height={flowHeight}
-      fitView={!stacked}
-      {fitViewOptions}
-      minZoom={0.2}
-      maxZoom={2}
-      colorMode={colorMode}
-      nodesDraggable={false}
-      nodesConnectable={false}
-      elementsSelectable={false}
-      panOnDrag={true}
-      zoomOnScroll={false}
-      zoomOnPinch={true}
-      zoomOnDoubleClick={false}
-      preventScrolling={false}
-      deleteKey={null}
-      defaultMarkerColor={null}
-      proOptions={{ hideAttribution: true }}
-      onnodeclick={onNodeClick}
-    >
-      <Controls
-        showLock={false}
+    {#key stacked}
+      <SvelteFlow
+        bind:nodes
+        bind:edges
+        {nodeTypes}
+        class="task-graph-flow"
+        height={flowHeight}
+        fitView={true}
         {fitViewOptions}
-        position="bottom-right"
-        aria-label="Workflow view"
-      />
-    </SvelteFlow>
+        minZoom={0.2}
+        maxZoom={2}
+        colorMode={colorMode}
+        nodesDraggable={false}
+        nodesConnectable={false}
+        elementsSelectable={false}
+        panOnDrag={true}
+        zoomOnScroll={false}
+        zoomOnPinch={true}
+        zoomOnDoubleClick={false}
+        preventScrolling={false}
+        deleteKey={null}
+        defaultMarkerColor={null}
+        proOptions={{ hideAttribution: true }}
+        onnodeclick={onNodeClick}
+      >
+        <Controls
+          showLock={false}
+          {fitViewOptions}
+          position="bottom-right"
+          aria-label="Workflow view"
+        />
+      </SvelteFlow>
+    {/key}
   </div>
 </div>

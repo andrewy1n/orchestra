@@ -8,12 +8,13 @@ import pytest
 from canon_support import create, make_project
 
 from orchestra.canon import record_payload
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
-from orchestra.canon.types import JsonValue, Record
+from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.tasks.redispatch import task_redispatch
 from orchestra.conductor.tasks.redispatch.failure_key import failure_key
 from orchestra.conductor.tasks.redispatch.task_redispatch import RedispatchError
-from orchestra.tuner.evidence.record_facts import RecordShapeError, check_run_failing_nodes
+from orchestra.tuner.evidence.records import read_check_run
 
 PHASE = "budget-phase"
 EFFORT = "budget-effort"
@@ -251,12 +252,22 @@ def test_a_malformed_run_fact_budget_raises(tmp_path: Path) -> None:
         _retry(project)
 
 
+REQUIRED_RUN: JsonObject = {
+    "criterion_id": "crit",
+    "revision": "abc",
+    "result": "fail",
+    "effort": EFFORT,
+    "method": "check",
+    "signed_by": "",
+}
+
+
 def _check_run_with_nodes(value: JsonValue) -> Record:
     return {
         "id": "rec-run",
         "record_type": "tuner:check-run",
         "subject": TASK,
-        "payload": {"failing_node_ids": value},
+        "payload": {**REQUIRED_RUN, "failing_node_ids": value},
         "body": "",
         "lifecycle_state": "recorded",
         "relationships": {},
@@ -267,15 +278,15 @@ def _check_run_with_nodes(value: JsonValue) -> Record:
 
 def test_failing_node_ids_that_are_not_a_list_raise() -> None:
     with pytest.raises(RecordShapeError):
-        check_run_failing_nodes(_check_run_with_nodes("tests/test_a.py::test_one"))
+        read_check_run(_check_run_with_nodes("tests/test_a.py::test_one"))
 
 
 def test_failing_node_ids_with_a_non_string_item_raise() -> None:
     with pytest.raises(RecordShapeError):
-        check_run_failing_nodes(_check_run_with_nodes(["tests/test_a.py::test_one", 7]))
+        read_check_run(_check_run_with_nodes(["tests/test_a.py::test_one", 7]))
 
 
 def test_failing_node_ids_that_are_absent_give_no_nodes() -> None:
     record = _check_run_with_nodes([])
-    record["payload"] = {}
-    assert check_run_failing_nodes(record) == ()
+    record["payload"] = REQUIRED_RUN
+    assert read_check_run(record).failing_node_ids == ()

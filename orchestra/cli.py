@@ -32,18 +32,15 @@ def build_parser() -> argparse.ArgumentParser:
     command_kit.mount(sub, stage_cli.commands())
     command_kit.mount(sub, views_status.commands())
     command_kit.mount(sub, metrics_cli.commands())
-    command_kit.mount(sub, tuner_cli.commands())
+    command_kit.mount(sub, tuner_cli.commands(stage_cli.verify_commands()))
     command_kit.mount(sub, sessions_cli.commands())
     command_kit.mount(
         sub,
         conductor_cli.commands(
+            level_extensions=stage_cli.level_commands(),
             render_brief=views_cli.render_brief,
             project_context=views_cli.project_context,
-            architecture=conductor_cli.ArchitectureChanges(
-                review=views_cli.architecture_proposal.architecture_review,
-                proposed_constraint=composer_cli.architecture_change.proposed_constraint,
-                reconcile=composer_cli.architecture_change.reconcile_architecture,
-            ),
+            architecture_context=views_cli.architecture_context,
         ),
     )
     command_kit.mount(sub, score_cli.commands())

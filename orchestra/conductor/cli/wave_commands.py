@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol
 
-from orchestra.canon.errors import StaleWriteError, StoreError
+from orchestra.canon.errors import RecordShapeError, StaleWriteError, StoreError
 from orchestra.canon.project import StoreBindingError
 from orchestra.canon.types import Record
 from orchestra.canon.workspace import Access
@@ -18,11 +18,13 @@ from orchestra.conductor.tasks.redispatch.redispatch_facts import redispatch_fac
 from orchestra.conductor.tasks.resume import task_resume
 from orchestra.conductor.tasks.task_landing import land_and_close
 from orchestra.conductor.verification.evidence.evidence import EVIDENCE_SCHEMA, EvidenceError
-from orchestra.score.planning.work_item import WorkItemShapeError
+from orchestra.score.planning.artifacts import ArtifactError
 from orchestra.tools.command_kit import Command, CommandError, emit_json, fail
 from orchestra.tools.git import Git
 
-BriefRenderer = Callable[[str, list[Record]], str]
+
+class BriefRenderer(Protocol):
+    def __call__(self, subject: str, records: list[Record], *, root: Path | None = None) -> str: ...
 
 
 def _wave_start(args: argparse.Namespace, render_brief: BriefRenderer) -> int:
@@ -32,8 +34,19 @@ def _wave_start(args: argparse.Namespace, render_brief: BriefRenderer) -> int:
         repo = Git(start).primary_checkout()
         result = wave.start(project, repo, args.phase, Git(start).root())
         records = project.records()
-        briefs = {t.task: render_brief(t.task, records) for t in result.tasks}
-    except (wave.WaveError, OSError, RuntimeError, StoreBindingError, StoreError) as exc:
+        briefs = {
+            t.task: render_brief(t.task, records, root=project.project_root) for t in result.tasks
+        }
+    except (
+        wave.WaveError,
+        ArtifactError,
+        RecordShapeError,
+        OSError,
+        RuntimeError,
+        StoreBindingError,
+        StoreError,
+        ValueError,
+    ) as exc:
         raise CommandError(f"{args.phase}: {exc}") from exc
     if args.json:
         if result.runner is not None:
@@ -151,7 +164,6 @@ def _task_land(args: argparse.Namespace) -> int:
         RuntimeError,
         StoreBindingError,
         StoreError,
-        WorkItemShapeError,
     ) as exc:
         raise CommandError(f"{args.task}: {exc}") from exc
     landed, closure = landing.landed, landing.closure

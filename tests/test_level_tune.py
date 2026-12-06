@@ -1,0 +1,309 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from canon_support import create, make_project
+
+from orchestra import cli
+from orchestra.canon.project import Project, open_store
+from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.tools import Git
+from orchestra.tuner.evidence.levels import CheckResult, build_check_run_payload
+
+IDEA_TYPE = "composer:idea"
+SLOW = 400.0
+FAST = 10.0
+
+CONFIG = """\
+[verify.unit]
+runner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]
+
+[checks.slow]
+kind = "static"
+command = "true"
+
+[checks.cheap]
+kind = "static"
+command = "true"
+
+[checks.steady]
+kind = "static"
+command = "true"
+
+[levels.nightly]
+trigger = "commit"
+budget = 60
+checks = ["slow", "cheap", "steady"]
+"""
+
+
+@pytest.fixture(autouse=True)
+def _unpinned_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("CANON_STORE", "ORCHESTRA_STORE"):
+        monkeypatch.delenv(name, raising=False)
+
+
+class World:
+    def __init__(self, repo: Path, store: Path, project: Project) -> None:
+        self.repo = repo
+        self.store = store
+        self.project = project
+        self._count = 0
+
+    def run(self, check: str, result: CheckResult = "pass", duration: float = FAST) -> None:
+        self._count += 1
+        payload = build_check_run_payload(
+            subject="nightly",
+            check=check,
+            kind="static",
+            trigger="commit",
+            levels=("nightly",),
+            revision=f"{self._count:040x}",
+            result=result,
+            effort="",
+            duration_s=duration,
+            skip_reason="unchanged" if result == "skip" else None,
+        )
+        create(self.project, "tuner:check-run", "nightly", payload)
+
+    def runs(
+        self, check: str, count: int, result: CheckResult = "pass", duration: float = FAST
+    ) -> None:
+        for _ in range(count):
+            self.run(check, result, duration)
+
+    def escape(self, check: str) -> None:
+        payload: JsonObject = {
+            "check": check,
+            "level": "merged",
+            "revision": "f" * 40,
+            "earlier_levels": ["nightly"],
+        }
+        create(self.project, "tuner:escape", "p1", payload)
+
+    def tune(self, capsys: pytest.CaptureFixture[str]) -> JsonObject:
+        argv = ["levels", "tune", "--cwd", str(self.repo), "--store", str(self.store)]
+        assert cli.main(argv) == 0
+        out: JsonObject = json.loads(capsys.readouterr().out)
+        return out
+
+    def ideas(self, check: str) -> list[Record]:
+        return [
+            idea
+            for idea in open_store(self.store).list(IDEA_TYPE)
+            if idea["payload"].get("source") == f"tune:{check}"
+        ]
+
+
+@pytest.fixture
+def world(tmp_path: Path) -> World:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    Git(repo).text("init", "-q", "-b", "main")
+    (repo / "orchestra.toml").write_text(CONFIG, encoding="utf-8")
+    store = tmp_path / "store"
+    return World(repo, store, make_project(store))
+
+
+def _only(world: World, check: str) -> Record:
+    found = world.ideas(check)
+    assert len(found) == 1, found
+    return found[0]
+
+
+def test_propose_moving_a_slow_check_with_no_recent_failure_later(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("slow", 20, duration=SLOW)
+    world.tune(capsys)
+    idea = _only(world, "slow")
+    assert idea["payload"]["status"] == "open"
+    assert idea["payload"]["kind"] == "deliver"
+    assert idea["payload"]["labels"] == ["tooling"]
+    body = idea.get("body") or ""
+    for word in ("slow", "later", "400", "20"):
+        assert word in body, body
+    assert open_store(world.store).validate() == []
+
+
+def test_propose_names_each_proposal_in_the_command_output(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("slow", 20, duration=SLOW)
+    out = world.tune(capsys)
+    assert out["ok"] is True
+    assert out["proposals"] == [
+        {"check": "slow", "action": "later", "idea": _only(world, "slow")["id"]}
+    ]
+
+
+def test_propose_nothing_for_a_slow_check_that_failed_in_its_last_twenty_runs(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("slow", 3, duration=SLOW)
+    world.run("slow", "fail", SLOW)
+    world.runs("slow", 19, duration=SLOW)
+    world.tune(capsys)
+    assert world.ideas("slow") == []
+
+
+def test_propose_later_when_the_failure_is_older_than_twenty_runs(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.run("slow", "fail", SLOW)
+    world.runs("slow", 20, duration=SLOW)
+    world.tune(capsys)
+    assert len(world.ideas("slow")) == 1
+
+
+def test_propose_nothing_for_a_slow_check_with_too_little_data(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("slow", 19, duration=SLOW)
+    out = world.tune(capsys)
+    assert out["proposals"] == []
+    assert world.ideas("slow") == []
+
+
+def test_propose_nothing_for_a_check_that_is_not_slow(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("steady", 30, duration=300.0)
+    world.tune(capsys)
+    assert world.ideas("steady") == []
+
+
+def test_propose_moving_a_cheap_check_in_an_escape_earlier(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("cheap", 5, duration=FAST)
+    world.escape("cheap")
+    world.tune(capsys)
+    body = _only(world, "cheap").get("body") or ""
+    for word in ("cheap", "earlier", "escape"):
+        assert word in body, body
+
+
+def test_propose_nothing_for_a_cheap_check_in_no_escape(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("cheap", 10, duration=FAST)
+    world.escape("steady")
+    world.tune(capsys)
+    assert world.ideas("cheap") == []
+
+
+def test_propose_nothing_for_a_slow_check_in_an_escape(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("slow", 10, duration=SLOW)
+    world.escape("slow")
+    world.tune(capsys)
+    assert world.ideas("slow") == []
+
+
+def test_propose_removing_a_check_with_fifty_runs_and_no_failure(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("steady", 50)
+    world.tune(capsys)
+    body = _only(world, "steady").get("body") or ""
+    for word in ("steady", "remove", "50"):
+        assert word in body, body
+
+
+def test_propose_nothing_for_forty_nine_runs_or_a_failure(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("steady", 49)
+    world.runs("cheap", 49)
+    world.run("cheap", "fail")
+    world.tune(capsys)
+    assert world.ideas("steady") == []
+    assert world.ideas("cheap") == []
+
+
+def test_propose_ignores_skipped_runs(world: World, capsys: pytest.CaptureFixture[str]) -> None:
+    world.runs("steady", 49)
+    world.runs("steady", 5, result="skip")
+    world.tune(capsys)
+    assert world.ideas("steady") == []
+
+
+def test_propose_nothing_for_a_check_missing_from_the_catalog(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("retired", 50)
+    world.tune(capsys)
+    assert world.ideas("retired") == []
+
+
+def test_propose_keeps_one_open_idea_per_check_and_a_rerun_updates_it(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("steady", 50)
+    world.tune(capsys)
+    first = _only(world, "steady")
+    world.tune(capsys)
+    assert _only(world, "steady") == first
+    world.runs("steady", 5)
+    world.tune(capsys)
+    again = _only(world, "steady")
+    assert again["id"] == first["id"]
+    assert "55" in (again.get("body") or "")
+
+
+def test_propose_opens_a_new_idea_after_the_old_one_was_dismissed(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("steady", 50)
+    world.tune(capsys)
+    first = _only(world, "steady")
+    open_store(world.store).update(
+        first["id"], payload={"status": "dismissed", "dismissed_reason": "wont-do"}
+    )
+    world.tune(capsys)
+    ideas = world.ideas("steady")
+    assert len(ideas) == 2
+    assert len({idea["subject"] for idea in ideas}) == 2
+    assert [idea["payload"]["status"] for idea in ideas].count("open") == 1
+
+
+def proposals(out: JsonObject) -> list[JsonValue]:
+    found = out["proposals"]
+    assert isinstance(found, list)
+    return found
+
+
+def _bytes(root: Path) -> dict[str, bytes]:
+    return {
+        str(path.relative_to(root)): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file() and ".git" not in path.relative_to(root).parts
+    }
+
+
+def test_catalog_files_are_byte_identical_after_a_tune(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("steady", 50)
+    world.runs("slow", 20, duration=SLOW)
+    (world.repo / "extra.toml").write_text("[x]\n", encoding="utf-8")
+    before = _bytes(world.repo)
+    out = world.tune(capsys)
+    assert len(proposals(out)) == 2
+    assert _bytes(world.repo) == before
+    world.tune(capsys)
+    assert _bytes(world.repo) == before
+
+
+def test_catalog_is_read_even_when_orchestra_toml_is_read_only(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("steady", 50)
+    config = world.repo / "orchestra.toml"
+    config.chmod(0o444)
+    world.tune(capsys)
+    assert config.read_text(encoding="utf-8") == CONFIG

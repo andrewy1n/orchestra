@@ -40,7 +40,13 @@ def _record(
 
 
 def _work_item(**payload: JsonValue) -> Record:
-    base: JsonObject = {"title": "Build it", "phase": "p1", "kind": "deliver", "effort": "alpha"}
+    base: JsonObject = {
+        "title": "Build it",
+        "assignee": "",
+        "phase": "p1",
+        "kind": "deliver",
+        "effort": "alpha",
+    }
     base.update(payload)
     return _record(
         "score:work-item",

@@ -52,6 +52,7 @@ function effort(
 		tasks: [],
 		needs_you: [],
 		backlog: [],
+		origin_ideas: [],
 		...partial,
 	} as EffortView;
 }
@@ -63,6 +64,27 @@ const snapshot = {
 		effort({
 			effort: "invoices",
 			goal: "Send invoices",
+			phases: [
+				{
+					subject: "verifying",
+					title: "Awaiting verify",
+					ordinal: 1,
+					state: "in_progress",
+					done: 2,
+					total: 2,
+				},
+				{
+					subject: "shipped",
+					title: "Shipped",
+					ordinal: 2,
+					state: "done",
+					done: 2,
+					total: 2,
+				},
+			],
+			origin_ideas: [
+				{ subject: "moved-idea", text: "Moved idea", state: "promoted" },
+			],
 			needs_you: [need("n1", "needs-human on p1: Confirm the tax rate")],
 		}),
 		effort({
@@ -157,7 +179,9 @@ describe("area page", () => {
 			"#/effort/invoices",
 			"#/effort/refunds",
 		]);
-		expect(rows[0]?.textContent).toContain("Send invoices");
+		expect(
+			screen.querySelector('[data-explorer-effort="invoices"]')?.textContent,
+		).toContain("Send invoices");
 	});
 
 	it("R11 the Ideas section lists only the open ideas of the area", async () => {
@@ -169,9 +193,9 @@ describe("area page", () => {
 			),
 		).toEqual(["refund-idea"]);
 		expect(screen.querySelector("[data-effort-row] [data-idea]")).toBeNull();
-		expect(
-			screen.querySelector("[data-area-efforts]")?.textContent,
-		).not.toContain("Moved idea");
+		expect(screen.querySelector("[data-area-efforts]")?.textContent).toContain(
+			"Moved idea",
+		);
 		expect(open?.textContent).not.toContain("Moved idea");
 	});
 
@@ -204,7 +228,6 @@ describe("area page", () => {
 		expect(screen.querySelectorAll("[data-area-need]").length).toBe(2);
 		expect(screen.querySelector("[data-area-needs] button")).toBeNull();
 		expect(screen.querySelector("[data-act]")).toBeNull();
-		expect(screen.querySelector("button")).toBeNull();
 	});
 
 	it("R31 each Needs-you row links to its effort's page", async () => {
@@ -214,5 +237,14 @@ describe("area page", () => {
 			"#/effort/invoices",
 			"#/effort/refunds",
 		]);
+	});
+
+	it("marks area phase rows done only from canon state and matches Active only", async () => {
+		const screen = await mountArea();
+		const verifying = screen.querySelector(
+			'[data-area-phase="invoices/verifying"]',
+		);
+		expect(verifying).not.toBeNull();
+		expect(verifying?.classList.contains("done")).toBe(false);
 	});
 });

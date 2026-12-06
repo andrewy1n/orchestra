@@ -19,6 +19,8 @@ def _record(
     body: str = "",
     corrects: str | None = None,
 ) -> Record:
+    if record_type == "score:work-item":
+        payload = {"title": subject, "assignee": "", "effort": "e", **payload}
     n = next(_CLOCK)
     return {
         "id": f"<{record_type}:{subject}-{n}>",
@@ -75,6 +77,8 @@ def _run(
             "criterion_id": acceptance["id"],
             "result": result,
             "revision": revision,
+            "effort": "e",
+            "method": acceptance["payload"]["method"],
             "signed_by": signed_by,
         },
         "recorded",
@@ -150,6 +154,8 @@ def test_corrected_run_written_last_never_counts_as_latest() -> None:
             "criterion_id": "<other>",
             "result": "pass",
             "revision": HEAD,
+            "effort": "e",
+            "method": "check",
             "signed_by": "",
         },
         "recorded",

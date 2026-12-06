@@ -10,8 +10,16 @@ from orchestra.canon.project_config import (
     effective_gate,
 )
 
-FIRED_TRIGGERS: frozenset[str] = frozenset({"task-close", "phase-verify", "land", "commit"})
-GATING_TRIGGERS: frozenset[str] = frozenset({"land", "phase-verify"})
+FIRED_TRIGGERS: frozenset[str] = frozenset(
+    {
+        "edit",
+        "commit",
+        "task-close",
+        "phase-verify",
+        "land",
+    }
+)
+GATING_TRIGGERS: frozenset[str] = frozenset({"phase-verify", "land"})
 
 
 @dataclass(frozen=True)
@@ -25,7 +33,9 @@ def resolve_gate(check: CheckSpec, level: LevelSpec) -> str:
     return effective_gate(check, level)
 
 
-def select_checks(config: ProjectConfig, trigger: str) -> tuple[SelectedCheck, ...]:
+def select_checks(
+    config: ProjectConfig, trigger: str, quarantined: frozenset[str] = frozenset()
+) -> tuple[SelectedCheck, ...]:
     order: list[str] = []
     gates: dict[str, str] = {}
     levels: dict[str, list[str]] = {}
@@ -33,7 +43,11 @@ def select_checks(config: ProjectConfig, trigger: str) -> tuple[SelectedCheck, .
         if level.trigger != trigger:
             continue
         for check_id in level.checks:
-            gate = resolve_gate(config.checks[check_id], level)
+            gate = (
+                "advise"
+                if check_id in quarantined
+                else resolve_gate(config.checks[check_id], level)
+            )
             if check_id not in gates:
                 order.append(check_id)
                 gates[check_id] = gate

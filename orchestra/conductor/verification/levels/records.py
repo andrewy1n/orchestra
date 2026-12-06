@@ -1,11 +1,21 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+
 from orchestra.canon.project import Project, Record
 from orchestra.canon.project_config import CheckSpec
+from orchestra.conductor.verification.levels.runner import FAIL, PASS, SKIP, TIMEOUT
 from orchestra.tuner.evidence.levels import CheckKind, CheckResult, build_check_run_payload
 
+RESULT_BY_STATUS: Mapping[str, CheckResult] = {
+    PASS: "pass",
+    FAIL: "fail",
+    TIMEOUT: "fail",
+    SKIP: "skip",
+}
 
-def _kind(check: CheckSpec) -> CheckKind:
+
+def check_kind(check: CheckSpec) -> CheckKind:
     if check.kind in ("static", "dynamic", "review", "human"):
         return check.kind
     raise ValueError(f"unknown check kind: {check.kind}")
@@ -29,11 +39,16 @@ def write_check_run(
     execution_digest: str | None = None,
     scope_digest: str | None = None,
     reused_from: str | None = None,
+    new_findings: int | None = None,
+    new_fingerprints: Sequence[str] = (),
+    stale_baseline: Sequence[str] = (),
+    attempts: int | None = None,
+    flaky: bool = False,
 ) -> Record:
     payload = build_check_run_payload(
         subject=phase,
         check=check.id,
-        kind=_kind(check),
+        kind=check_kind(check),
         trigger=trigger,
         levels=levels,
         revision=revision,
@@ -46,5 +61,10 @@ def write_check_run(
         execution_digest=execution_digest,
         scope_digest=scope_digest,
         reused_from=reused_from,
+        new_findings=new_findings,
+        new_fingerprints=new_fingerprints,
+        stale_baseline=stale_baseline,
+        attempts=attempts,
+        flaky=flaky,
     )
     return project.create(record_type="tuner:check-run", subject=phase, payload=payload, body=body)

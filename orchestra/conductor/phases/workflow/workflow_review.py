@@ -100,12 +100,8 @@ def record_step_review(
     if not isinstance(effort, str):
         raise WorkflowReviewError("phase has no effort")
     subject = f"{phase}-{step}-{fingerprint[:16]}"
-    project.apply_at_snapshot(
-        [
-            step_review_operation(
-                phase, effort, step, current_artifact, sources, fingerprint, authority, basis
-            )
-        ],
-        token,
+    review = step_review_operation(
+        phase, effort, step, current_artifact, sources, fingerprint, authority, basis
     )
+    project.apply_at_snapshot([review], token)
     return project.resolve("score:step-review", subject)

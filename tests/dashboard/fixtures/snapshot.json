@@ -106,7 +106,7 @@
             "id": "<tuner:check-run:unsigned-check>",
             "kind": "unsigned-check",
             "next": "",
-            "phase": "",
+            "phase": "p-work",
             "record_type": "tuner:check-run",
             "requirement": "",
             "result": "",
@@ -131,6 +131,7 @@
             "text": "port-choice"
           }
         ],
+        "origin_ideas": [],
         "phases": [
           {
             "awaiting_signoff": false,
@@ -274,6 +275,7 @@
         "kind": "deliver",
         "milestones": [],
         "needs_you": [],
+        "origin_ideas": [],
         "phases": [
           {
             "awaiting_signoff": false,

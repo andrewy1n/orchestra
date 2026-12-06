@@ -1,10 +1,18 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
+from orchestra.canon.errors import StoreError
+from orchestra.canon.project_config import ProjectConfigError, load_project_config
 from orchestra.canon.store_commands import Recoverer, Scanner
+from orchestra.canon.workspace import Access, open_for_command
 from orchestra.stage import store_tools
-from orchestra.tools.command_kit import Command
+from orchestra.stage.after_merge import AfterMergeError
+from orchestra.stage.ingest import Commit, FetchError, ingest_results
+from orchestra.stage.level_tune import proposals, write_ideas
+from orchestra.tools.command_kit import Command, CommandError, emit_json
+from orchestra.tuner.evidence.bundle import BundleError
 
 
 def _configure_install(install: argparse.ArgumentParser) -> None:
@@ -88,6 +96,18 @@ def _configure_hook(hook: argparse.ArgumentParser) -> None:
     mode.add_argument("--cursor", action="store_true", help="Plain output (default)")
 
 
+def _configure_hook_edit(hook: argparse.ArgumentParser) -> None:
+    mode = hook.add_mutually_exclusive_group(required=True)
+    for flag, host in (
+        ("--claude", "Claude Code"),
+        ("--cursor", "Cursor"),
+        ("--opencode", "OpenCode"),
+    ):
+        mode.add_argument(
+            flag, dest="host", action="store_const", const=flag, help=f"{host} input and output"
+        )
+
+
 def _install(args: argparse.Namespace) -> int:
     from orchestra.stage.install import main as install_main
 
@@ -106,6 +126,87 @@ def _hook_start(args: argparse.Namespace) -> int:
 
 def _hook_stop(args: argparse.Namespace) -> int:
     return _hook("hook-stop", args)
+
+
+def _hook_edit(args: argparse.Namespace) -> int:
+    from orchestra.stage import hooks
+
+    return hooks.run_edit_hook(args.host)
+
+
+def _configure_ingest(parser: argparse.ArgumentParser) -> None:
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--bundle", help="Signed result bundle to ingest")
+    source.add_argument("--commit", help="Full commit sha whose CI bundles to fetch and ingest")
+    parser.add_argument("--cwd", default=None, help="Repository root (default: process cwd)")
+    parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
+
+
+def _ingest(args: argparse.Namespace) -> int:
+    root = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    store = Path(args.store).expanduser() if args.store else None
+    project = open_for_command(root, Access.WRITE, store=store)
+    source = Commit(args.commit) if args.bundle is None else Path(args.bundle).expanduser()
+    try:
+        ingested = ingest_results(project, root, source)
+    except FetchError as error:
+        raise CommandError(f"fetch failed: {error}", 1) from error
+    except BundleError as error:
+        raise CommandError(f"bundle refused: {error}", 1) from error
+    except AfterMergeError as error:
+        raise CommandError(f"check-runs written, findings incomplete: {error}", 1) from error
+    except StoreError as error:
+        raise CommandError(f"store error: {error}") from error
+    emit_json(
+        {
+            "written": [record["id"] for record in ingested.written],
+            "findings": [record["id"] for record in ingested.findings],
+        }
+    )
+    return 0
+
+
+def _configure_tune(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--cwd", default=None, help="Repository root (default: process cwd)")
+    parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
+
+
+def _tune(args: argparse.Namespace) -> int:
+    root = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    store = Path(args.store).expanduser() if args.store else None
+    project = open_for_command(root, Access.WRITE, store=store)
+    try:
+        config = load_project_config(root)
+        found = proposals(project.records(), config)
+        entries = write_ideas(project, found)
+    except ProjectConfigError as error:
+        raise CommandError(f"cannot read the check catalog: {error}") from error
+    except StoreError as error:
+        raise CommandError(f"store error: {error}") from error
+    emit_json({"ok": True, "proposals": entries})
+    return 0
+
+
+def level_commands() -> tuple[Command, ...]:
+    return (
+        Command(
+            "tune",
+            "Propose moving or removing checks as Composer ideas",
+            configure=_configure_tune,
+            handle=_tune,
+        ),
+    )
+
+
+def verify_commands() -> tuple[Command, ...]:
+    return (
+        Command(
+            "ingest",
+            "Write check-runs from signed result bundles",
+            configure=_configure_ingest,
+            handle=_ingest,
+        ),
+    )
 
 
 def commands() -> list[Command]:
@@ -127,5 +228,11 @@ def commands() -> list[Command]:
             "Stop hook: block on validation errors new this session",
             configure=_configure_hook,
             handle=_hook_stop,
+        ),
+        Command(
+            "hook-edit",
+            "PostToolUse hook: run the edit checks",
+            configure=_configure_hook_edit,
+            handle=_hook_edit,
         ),
     ]

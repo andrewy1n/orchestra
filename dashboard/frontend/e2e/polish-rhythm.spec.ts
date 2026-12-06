@@ -5,8 +5,8 @@ const PHASE_URL = "/#/phase/e2e-alpha/e2e-phase";
 
 const BLOCKS = [
 	["title row", "[data-phase-title]"],
+	["summary card", "[data-phase-chrome]"],
 	["phase tabs", "[data-phase-tabs]"],
-	["chrome box", "[data-phase-chrome]"],
 	["graph", "[data-task-graph]"],
 	["status tabs", "[data-status-tabs]"],
 	["task table", "[data-task-table]"],

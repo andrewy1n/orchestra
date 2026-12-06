@@ -92,6 +92,7 @@ def test_old_check_run_without_the_new_fields_stays_readable() -> None:
         "result": "pass",
         "signed_by": "",
         "method": "check",
+        "effort": "ef",
     }
     run = read_check_run(_record(old), 1)
     assert run.criterion_id == "acc-1"

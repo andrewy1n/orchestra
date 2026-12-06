@@ -6,6 +6,12 @@
         "command": "orchestra hook-start --cursor"
       }
     ],
+    "postToolUse": [
+      {
+        "matcher": "Write",
+        "command": "orchestra hook-edit --cursor"
+      }
+    ],
     "sessionEnd": [
       {
         "command": "orchestra hook-stop --cursor"

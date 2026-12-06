@@ -17,7 +17,8 @@ from orchestra.conductor.landing.github_pr import (
     wait_for_checks,
 )
 from orchestra.conductor.landing.land import LandingCheck, dispatch_land
-from orchestra.tools.github import GitHubCheck, GitHubGh
+from orchestra.tools import ToolError
+from orchestra.tools.github import GitHubCheck, GitHubError, GitHubGh
 
 
 class FakeGitHub:
@@ -27,6 +28,9 @@ class FakeGitHub:
         self.check_batches: deque[tuple[GitHubCheck, ...]] = deque()
         self.head = "abc"
         self.heads: deque[str] = deque()
+        self.existing: tuple[int, str] | None = None
+        self.is_draft = False
+        self.draft_sets: list[tuple[int, bool]] = []
 
     def head_sha(self, number: int) -> str:
         return self.heads.popleft() if self.heads else self.head
@@ -35,12 +39,22 @@ class FakeGitHub:
         self.events.append(f"push:{remote}:{branch}")
 
     def find_pull_request(self, head: str) -> tuple[int, str] | None:
-        return None
+        return self.existing
+
+    def pull_request_is_draft(self, number: int) -> bool:
+        return self.is_draft
+
+    def set_pull_request_draft(self, number: int, *, draft: bool) -> None:
+        self.draft_sets.append((number, draft))
+        self.is_draft = draft
 
     def update_pull_request(self, number: int, title: str, body: str) -> None:
         self.events.append(f"update:{number}:{title}")
+        self.body = body
 
-    def create_pull_request(self, head: str, base: str, title: str, body: str) -> tuple[int, str]:
+    def create_pull_request(
+        self, head: str, base: str, title: str, body: str, *, draft: bool = False
+    ) -> tuple[int, str]:
         self.events.append(f"create:{head}:{base}:{title}")
         self.body = body
         return 42, "https://github.com/owner/repo/pull/42"
@@ -510,3 +524,153 @@ def test_github_pr_publishes_without_polling_when_ci_evidence_is_configured(tmp_
     assert result.head_sha == client.head
     assert result.checks == ()
     assert all(not event.startswith("checks:") for event in client.events)
+
+
+def test_existing_draft_pull_request_is_marked_ready(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    _write_project(root)
+    github = _fake_with([(GitHubCheck("CI", "completed", "success"),)])
+    github.existing = (42, PR_URL)
+    github.is_draft = True
+    github.head = _git(root, "rev-parse", "HEAD")
+
+    result = open_pull_request(
+        root,
+        "proof packet",
+        description={"problem": "Ship the phase."},
+        client=github,
+        poll_interval_s=1,
+        timeout_s=10,
+        sleep=lambda _seconds: None,
+        monotonic=lambda: 0,
+    )
+
+    assert github.draft_sets == [(42, False)]
+    assert "Ship the phase." in github.body
+    assert any(event.startswith("update:") for event in github.events)
+    assert any(event.startswith("checks:") for event in github.events)
+    assert result.draft is False
+    assert result.result == "success"
+
+
+def test_existing_ready_pull_request_is_marked_draft(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    _write_project(root)
+    github = FakeGitHub()
+    github.existing = (42, PR_URL)
+    github.is_draft = False
+    github.head = _git(root, "rev-parse", "HEAD")
+
+    result = open_pull_request(
+        root,
+        "",
+        blocker_section="Circuit breaker tripped.",
+        client=github,
+        draft=True,
+        poll_interval_s=1,
+        timeout_s=10,
+        sleep=lambda _seconds: None,
+        monotonic=lambda: 0,
+    )
+
+    assert github.draft_sets == [(42, True)]
+    assert "Circuit breaker tripped." in github.body
+    assert all(not event.startswith("checks:") for event in github.events)
+    assert result.draft is True
+    assert result.result == "blocked"
+
+
+def test_existing_pull_request_matching_draft_state_is_left_unchanged(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    _write_project(root)
+    head = _git(root, "rev-parse", "HEAD")
+
+    ready = _fake_with([(GitHubCheck("CI", "completed", "success"),)])
+    ready.existing = (42, PR_URL)
+    ready.is_draft = False
+    ready.head = head
+    ready_result = open_pull_request(
+        root,
+        "proof packet",
+        description={"problem": "Ship the phase."},
+        client=ready,
+        poll_interval_s=1,
+        timeout_s=10,
+        sleep=lambda _seconds: None,
+        monotonic=lambda: 0,
+    )
+
+    assert ready.draft_sets == []
+    assert "Ship the phase." in ready.body
+    assert ready_result.draft is False
+    assert ready_result.result == "success"
+
+    draft = FakeGitHub()
+    draft.existing = (42, PR_URL)
+    draft.is_draft = True
+    draft.head = head
+    draft_result = open_pull_request(
+        root,
+        "",
+        blocker_section="still blocked",
+        client=draft,
+        draft=True,
+        poll_interval_s=1,
+        timeout_s=10,
+        sleep=lambda _seconds: None,
+        monotonic=lambda: 0,
+    )
+
+    assert draft.draft_sets == []
+    assert "still blocked" in draft.body
+    assert draft_result.draft is True
+    assert draft_result.result == "blocked"
+
+
+def test_pull_request_is_draft_reads_is_draft(tmp_path: Path) -> None:
+    run = ScriptedGh(responses={("gh", "pr", "view"): json.dumps({"isDraft": True})})
+
+    assert GitHubGh(tmp_path, run=run).pull_request_is_draft(42) is True
+    assert ("gh", "pr", "view", "42", "--json", "isDraft") in run.calls
+
+
+def test_pull_request_is_draft_reads_ready(tmp_path: Path) -> None:
+    run = ScriptedGh(responses={("gh", "pr", "view"): json.dumps({"isDraft": False})})
+
+    assert GitHubGh(tmp_path, run=run).pull_request_is_draft(7) is False
+    assert ("gh", "pr", "view", "7", "--json", "isDraft") in run.calls
+
+
+@pytest.mark.parametrize(
+    "payload",
+    ["[]", "null", "{}", '{"isDraft": "yes"}', '{"isDraft": 1}'],
+)
+def test_pull_request_is_draft_rejects_unexpected_shape(tmp_path: Path, payload: str) -> None:
+    run = ScriptedGh(responses={("gh", "pr", "view"): payload})
+
+    with pytest.raises(GitHubError, match="unexpected shape"):
+        GitHubGh(tmp_path, run=run).pull_request_is_draft(42)
+
+
+def test_pull_request_is_draft_rejects_malformed_json(tmp_path: Path) -> None:
+    run = ScriptedGh(responses={("gh", "pr", "view"): "{"})
+
+    with pytest.raises(ToolError, match="invalid JSON"):
+        GitHubGh(tmp_path, run=run).pull_request_is_draft(42)
+
+
+def test_set_pull_request_draft_marks_ready(tmp_path: Path) -> None:
+    run = ScriptedGh(responses={("gh", "pr", "ready"): ""})
+
+    GitHubGh(tmp_path, run=run).set_pull_request_draft(42, draft=False)
+
+    assert ("gh", "pr", "ready", "42") in run.calls
+    assert all("--undo" not in call for call in run.calls)
+
+
+def test_set_pull_request_draft_marks_draft(tmp_path: Path) -> None:
+    run = ScriptedGh(responses={("gh", "pr", "ready"): ""})
+
+    GitHubGh(tmp_path, run=run).set_pull_request_draft(42, draft=True)
+
+    assert ("gh", "pr", "ready", "--undo", "42") in run.calls

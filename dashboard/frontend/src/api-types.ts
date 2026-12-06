@@ -73,6 +73,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ideas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ideas */
+        get: operations["ideas_api_ideas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/journal": {
         parameters: {
             query?: never;
@@ -471,6 +488,8 @@ export interface components {
         };
         /** BlockerSummary */
         BlockerSummary: {
+            /** Items */
+            items: string[];
             /** More */
             more: number;
             /** Shown */
@@ -556,6 +575,8 @@ export interface components {
             milestones: components["schemas"]["MilestoneRow"][];
             /** Needs You */
             needs_you: components["schemas"]["NeedsYouSummary"][];
+            /** Origin Ideas */
+            origin_ideas: components["schemas"]["IdeaOrigin"][];
             /** Phases */
             phases: components["schemas"]["PhaseSummary"][];
             /** Position */
@@ -579,16 +600,16 @@ export interface components {
         HubItem: {
             /** Area */
             area: string;
+            /** Area Title */
+            area_title: string;
             /** Effort */
             effort: string;
+            /** Effort Kind */
+            effort_kind: string;
             /** Href */
             href: string;
-            /** Idea Kind */
-            idea_kind: string;
             /** Kind */
             kind: string;
-            /** Labels */
-            labels: string[];
             progress?: components["schemas"]["Progress"] | null;
             /** Reason */
             reason: string;
@@ -611,10 +632,31 @@ export interface components {
             generated_at: string;
             /** Needs You */
             needs_you: components["schemas"]["HubItem"][];
-            /** Open Ideas */
-            open_ideas: components["schemas"]["HubItem"][];
             /** Work Next */
             work_next: components["schemas"]["HubItem"][];
+        };
+        /** IdeaArea */
+        IdeaArea: {
+            /** Subject */
+            subject: string;
+            /** Title */
+            title: string;
+        };
+        /** IdeaOrigin */
+        IdeaOrigin: {
+            /** State */
+            state: string;
+            /** Subject */
+            subject: string;
+            /** Text */
+            text: string;
+        };
+        /** IdeasResponse */
+        IdeasResponse: {
+            /** Areas */
+            areas: components["schemas"]["IdeaArea"][];
+            /** Ideas */
+            ideas: components["schemas"]["OpenIdea"][];
         };
         /** IntegrationView */
         IntegrationView: {
@@ -747,6 +789,25 @@ export interface components {
             /** Ok */
             ok: boolean;
         };
+        /** OpenIdea */
+        OpenIdea: {
+            /** Area */
+            area: string;
+            /** Backlog Available */
+            backlog_available: boolean;
+            /** Effort */
+            effort: string;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Labels */
+            labels: string[];
+            /** Subject */
+            subject: string;
+            /** Text */
+            text: string;
+        };
         /** PhaseDetail */
         PhaseDetail: {
             /** Awaiting Signoff */
@@ -806,6 +867,7 @@ export interface components {
         PhaseResponse: {
             decisions: components["schemas"]["DecisionLog"];
             detail: components["schemas"]["PhaseDetail"];
+            progress?: components["schemas"]["Progress"] | null;
             /** Tabs */
             tabs: string[];
         };
@@ -878,6 +940,8 @@ export interface components {
         };
         /** Progress */
         Progress: {
+            /** Available */
+            available: boolean;
             blockers: components["schemas"]["BlockerSummary"];
             /** Current */
             current: string;
@@ -1210,6 +1274,9 @@ export type ErrorBody = components['schemas']['ErrorBody'];
 export type HttpValidationError = components['schemas']['HTTPValidationError'];
 export type HubItem = components['schemas']['HubItem'];
 export type HubResponse = components['schemas']['HubResponse'];
+export type IdeaArea = components['schemas']['IdeaArea'];
+export type IdeaOrigin = components['schemas']['IdeaOrigin'];
+export type IdeasResponse = components['schemas']['IdeasResponse'];
 export type IntegrationView = components['schemas']['IntegrationView'];
 export type JournalItem = components['schemas']['JournalItem'];
 export type JournalResponse = components['schemas']['JournalResponse'];
@@ -1219,6 +1286,7 @@ export type NeedsResponse = components['schemas']['NeedsResponse'];
 export type NeedsYouItem = components['schemas']['NeedsYouItem'];
 export type NeedsYouSummary = components['schemas']['NeedsYouSummary'];
 export type OkResponse = components['schemas']['OkResponse'];
+export type OpenIdea = components['schemas']['OpenIdea'];
 export type PhaseDetail = components['schemas']['PhaseDetail'];
 export type PhaseEvidence = components['schemas']['PhaseEvidence'];
 export type PhaseResponse = components['schemas']['PhaseResponse'];
@@ -1477,6 +1545,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HubResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    ideas_api_ideas_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdeasResponse"];
                 };
             };
             /** @description Bad Request */

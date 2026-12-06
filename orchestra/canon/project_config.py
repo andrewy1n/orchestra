@@ -21,17 +21,18 @@ PluginName = str
 TRIGGERS: tuple[str, ...] = (
     "edit",
     "commit",
-    "spec-approve",
-    "design-approve",
     "task-close",
     "phase-verify",
     "land",
     "post-merge",
     "schedule",
 )
+CI_WORKFLOW_TRIGGERS: tuple[str, ...] = ("post-merge", "schedule")
+AREA_TRIGGERS: tuple[str, ...] = ("post-merge", "schedule")
 CHECK_KINDS = ("static", "dynamic", "review", "human")
 CHECK_GATES = ("block", "advise")
 DEFAULT_CHECK_TIMEOUT_SECONDS = 1800
+DEFAULT_OK_EXIT_CODES: tuple[int, ...] = (0, 1)
 DEFAULT_GATE = "block"
 DEFAULT_RUNNER = (
     "python3",
@@ -68,6 +69,9 @@ class CheckSpec:
     gate: str | None = None
     scope: tuple[str, ...] = ()
     deterministic: bool = False
+    retries: int = 0
+    sarif: bool = False
+    ok_exit_codes: tuple[int, ...] = DEFAULT_OK_EXIT_CODES
 
 
 @dataclass(frozen=True)
@@ -77,6 +81,7 @@ class LevelSpec:
     budget: int
     checks: tuple[str, ...]
     gate: str | None = None
+    area: str | None = None
 
 
 @dataclass(frozen=True)
@@ -90,6 +95,7 @@ class CiSpec:
     workflow: str = ""
     python: str = ""
     only: tuple[CiOnly, ...] = ()
+    workflows: Mapping[str, str] = field(default_factory=lambda: {})
 
 
 def effective_gate(check: CheckSpec, level: LevelSpec) -> str:
@@ -233,7 +239,7 @@ def _parse_check(check_id: str, value: object) -> CheckSpec:
             resolve_plugin("tuner.verify", plugin)
         except PluginCatalogError as exc:
             raise ProjectConfigError(
-                f"{label} names a plugin that is not installed: {plugin}"
+                f"{label}.plugin names a plugin that is not installed: {plugin}"
             ) from exc
     gate = raw.get("gate")
     if gate is not None and (not isinstance(gate, str) or gate not in CHECK_GATES):
@@ -244,6 +250,12 @@ def _parse_check(check_id: str, value: object) -> CheckSpec:
     deterministic = raw.get("deterministic", False)
     if not isinstance(deterministic, bool):
         raise ProjectConfigError(f"{label}.deterministic must be a boolean")
+    retries = raw.get("retries", 0)
+    if not isinstance(retries, int) or isinstance(retries, bool) or retries < 0:
+        raise ProjectConfigError(f"{label}.retries must be a non-negative integer")
+    if retries and deterministic:
+        raise ProjectConfigError(f"{label}.retries needs a check that is not deterministic")
+    sarif, ok_exit_codes = _parse_sarif_fields(raw, command, plugin, label)
     return CheckSpec(
         id=check_id,
         kind=kind,
@@ -256,7 +268,40 @@ def _parse_check(check_id: str, value: object) -> CheckSpec:
         gate=gate,
         scope=scope,
         deterministic=deterministic,
+        retries=retries,
+        sarif=sarif,
+        ok_exit_codes=ok_exit_codes,
     )
+
+
+def _parse_sarif_fields(
+    raw: Mapping[str, object], command: str | None, plugin: str | None, label: str
+) -> tuple[bool, tuple[int, ...]]:
+    sarif = raw.get("sarif", False)
+    if not isinstance(sarif, bool):
+        raise ProjectConfigError(f"{label}.sarif must be a boolean")
+    if sarif and plugin is not None:
+        raise ProjectConfigError(f"{label} declares both sarif and a plugin")
+    has_placeholder = command is not None and "{sarif}" in command
+    if sarif and not has_placeholder:
+        raise ProjectConfigError(f"{label}.command must contain {{sarif}} when sarif is true")
+    if has_placeholder and not sarif:
+        raise ProjectConfigError(f"{label}.command contains {{sarif}} but sarif is not true")
+    if "ok_exit_codes" not in raw:
+        if sarif:
+            raise ProjectConfigError(f"{label}.ok_exit_codes is required when sarif is true")
+        return sarif, DEFAULT_OK_EXIT_CODES
+    if not sarif:
+        raise ProjectConfigError(f"{label}.ok_exit_codes requires sarif = true")
+    return sarif, _int_list(raw["ok_exit_codes"], f"{label}.ok_exit_codes")
+
+
+def _int_list(value: object, label: str) -> tuple[int, ...]:
+    if _is_object_list(value):
+        numbers = tuple(item for item in value if type(item) is int)
+        if len(numbers) == len(value):
+            return numbers
+    raise ProjectConfigError(f"{label} must be an array of integers")
 
 
 def _parse_levels(value: object, checks: Mapping[str, CheckSpec]) -> dict[str, LevelSpec]:
@@ -272,7 +317,7 @@ def _parse_levels(value: object, checks: Mapping[str, CheckSpec]) -> dict[str, L
         listed = _string_list(raw.get("checks"), f"{label}.checks")
         for check_id in listed:
             if check_id not in checks:
-                raise ProjectConfigError(f"{label} lists an unknown check: {check_id}")
+                raise ProjectConfigError(f"{label}.checks lists an unknown check: {check_id}")
         gate = raw.get("gate")
         if gate is not None and (not isinstance(gate, str) or gate not in CHECK_GATES):
             raise ProjectConfigError(f"{label}.gate must be block or advise, got {gate!r}")
@@ -282,8 +327,18 @@ def _parse_levels(value: object, checks: Mapping[str, CheckSpec]) -> dict[str, L
             budget=_positive_int(raw.get("budget"), f"{label}.budget"),
             checks=listed,
             gate=gate,
+            area=_parse_level_area(raw, trigger, label),
         )
     return levels
+
+
+def _parse_level_area(raw: Mapping[str, object], trigger: str, label: str) -> str | None:
+    area = _optional_string(raw, "area", label)
+    if trigger in AREA_TRIGGERS and area is None:
+        raise ProjectConfigError(f"{label}.area is required for the {trigger} trigger")
+    if trigger not in AREA_TRIGGERS and area is not None:
+        raise ProjectConfigError(f"{label}.area is only for {' or '.join(AREA_TRIGGERS)} levels")
+    return area
 
 
 def _parse_ci(value: object) -> CiSpec:
@@ -306,7 +361,24 @@ def _parse_ci(value: object) -> CiSpec:
         workflow=_optional_string(raw, "workflow", "ci") or "",
         python=_optional_string(raw, "python", "ci") or "",
         only=tuple(only),
+        workflows=_parse_ci_workflows(raw.get("workflows")),
     )
+
+
+def _parse_ci_workflows(value: object) -> dict[str, str]:
+    if value is None:
+        return {}
+    workflows: dict[str, str] = {}
+    for trigger, path in _table(value, "ci.workflows").items():
+        if trigger not in CI_WORKFLOW_TRIGGERS:
+            raise ProjectConfigError(
+                f"ci.workflows has an unknown key: {trigger}; "
+                f"use {' or '.join(CI_WORKFLOW_TRIGGERS)}"
+            )
+        if not isinstance(path, str) or not path.strip():
+            raise ProjectConfigError(f"ci.workflows.{trigger} must be a non-empty string")
+        workflows[trigger] = path
+    return workflows
 
 
 def _is_object_list(value: object) -> TypeGuard[list[object]]:

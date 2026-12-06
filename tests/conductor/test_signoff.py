@@ -21,14 +21,25 @@ def _record(record_type: str, subject: str, payload: JsonObject, state: str) -> 
 
 
 def _task(subject: str, state: str = "planned", phase: str = "p") -> Record:
-    return _record("score:work-item", subject, {"phase": phase, "effort": "e"}, state)
+    return _record(
+        "score:work-item",
+        subject,
+        {"title": subject, "assignee": "", "phase": phase, "effort": "e"},
+        state,
+    )
 
 
 def _acceptance(subject: str, state: str = "active") -> Record:
     return _record(
         "score:acceptance",
         subject,
-        {"phase": "p", "effort": "e", "method": "manual", "criterion": "c"},
+        {
+            "phase": "p",
+            "effort": "e",
+            "method": "manual",
+            "criterion": "c",
+            "verify_command": "true",
+        },
         state,
     )
 

@@ -1,18 +1,25 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from orchestra.canon import record_payload
-from orchestra.canon.types import JsonValue, Record
-from orchestra.score.lookups import current_version
+from orchestra.canon.errors import RecordShapeError
+from orchestra.canon.fields import optional_text_list, required_text
+from orchestra.canon.types import JsonObject, JsonValue, Record
 
+WORK_ITEM_TYPE = "score:work-item"
 
-class WorkItemShapeError(ValueError):
-    def __init__(self, record_id: str, field: str, expected: str) -> None:
-        super().__init__(f"work-item {record_id}: field {field!r} must be {expected}")
-        self.record_id = record_id
-        self.field = field
+_PLAN_FIELDS = (
+    "title",
+    "kind",
+    "executor",
+    "requirements",
+    "decisions",
+    "depends_on",
+    "size",
+    "estimate_minutes",
+)
 
 
 @dataclass(frozen=True)
@@ -20,43 +27,93 @@ class WorkItem:
     id: str
     subject: str
     lifecycle_state: str
-    phase: str
+    title: str
+    assignee: str
     effort: str
-    write_root: str
+    phase: str | None
+    kind: str | None
+    executor: str | None
     requirements: tuple[str, ...]
+    touches: tuple[str, ...]
+    decisions: tuple[str, ...]
+    source_reviews: tuple[str, ...]
+    depends_on: tuple[str, ...]
+    size: str | None
+    estimate_minutes: int | None
+    attempts: int
+    write_root: str
+    dispatch_id: str | None
+    dispatch_started_at: str | None
     record: Record
+
+    def plan_fields(self) -> dict[str, JsonValue]:
+        """The stored task-plan fields; an absent field stays absent so fingerprints hold."""
+        payload = record_payload(self.record)
+        return {key: payload[key] for key in _PLAN_FIELDS if key in payload}
 
 
 def read_work_item(record: Record) -> WorkItem:
     payload = record_payload(record)
-    record_id = record["id"]
+    attempts = _optional_integer(record, payload, "attempts")
     return WorkItem(
-        id=record_id,
+        id=record["id"],
         subject=record["subject"],
         lifecycle_state=record["lifecycle_state"],
-        phase=_text(record_id, "phase", payload.get("phase")),
-        effort=_text(record_id, "effort", payload.get("effort")),
-        write_root=_text(record_id, "write_root", payload.get("write_root", "")),
-        requirements=_strings(record_id, "requirements", payload.get("requirements", [])),
+        title=required_text(record, payload, "title"),
+        assignee=required_text(record, payload, "assignee"),
+        effort=required_text(record, payload, "effort"),
+        phase=_optional_string(record, payload, "phase"),
+        kind=_optional_string(record, payload, "kind"),
+        executor=_optional_string(record, payload, "executor"),
+        requirements=optional_text_list(record, payload, "requirements"),
+        touches=optional_text_list(record, payload, "touches"),
+        decisions=optional_text_list(record, payload, "decisions"),
+        source_reviews=optional_text_list(record, payload, "source_reviews"),
+        depends_on=optional_text_list(record, payload, "depends_on"),
+        size=_optional_string(record, payload, "size"),
+        estimate_minutes=_optional_integer(record, payload, "estimate_minutes"),
+        attempts=0 if attempts is None else attempts,
+        write_root=_optional_string(record, payload, "write_root") or "",
+        dispatch_id=_optional_string(record, payload, "dispatch_id"),
+        dispatch_started_at=_optional_string(record, payload, "dispatch_started_at"),
         record=record,
     )
 
 
-def current_work_item(subject: str, records: Sequence[Record]) -> WorkItem | None:
-    found = current_version("score:work-item", subject, records)
-    return None if found is None else read_work_item(found)
-
-
-def _text(record_id: str, field: str, value: JsonValue | None) -> str:
+def work_item_phase(record: Mapping[str, JsonValue] | Record) -> str | None:
+    """The phase alone, for a caller that may hold a work-item without its required fields."""
+    payload = record.get("payload")
+    if not isinstance(payload, dict) or "phase" not in payload:
+        return None
+    value = payload["phase"]
     if not isinstance(value, str):
-        raise WorkItemShapeError(record_id, field, "a string")
+        raise RecordShapeError(str(record.get("id")), "phase", "must be a string")
     return value
 
 
-def _strings(record_id: str, field: str, value: JsonValue | None) -> tuple[str, ...]:
-    if not isinstance(value, list):
-        raise WorkItemShapeError(record_id, field, "a list of strings")
-    strings = tuple(entry for entry in value if isinstance(entry, str))
-    if len(strings) != len(value):
-        raise WorkItemShapeError(record_id, field, "a list of strings")
-    return strings
+def readable_work_items(records: Iterable[Record]) -> list[Record]:
+    """`records` without bad superseded work-items; any other bad work-item raises."""
+    kept: list[Record] = []
+    for record in records:
+        if record["record_type"] == WORK_ITEM_TYPE:
+            try:
+                read_work_item(record)
+            except RecordShapeError:
+                if record["lifecycle_state"] != "superseded":
+                    raise
+                continue
+        kept.append(record)
+    return kept
+
+
+def _optional_string(record: Record, payload: JsonObject, field: str) -> str | None:
+    return required_text(record, payload, field) if field in payload else None
+
+
+def _optional_integer(record: Record, payload: JsonObject, field: str) -> int | None:
+    if field not in payload:
+        return None
+    value = payload[field]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise RecordShapeError(record["id"], field, "must be an integer")
+    return value

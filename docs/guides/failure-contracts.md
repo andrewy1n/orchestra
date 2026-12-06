@@ -11,10 +11,28 @@ A check that cannot read its record or the store returns outcome exit code 4 wit
 `orchestra check` and the task landing and verification runs report that outcome.
 They do not report a pass or a fail for the criterion.
 
+## List reads leave out a corrected bad check-run
+
+A list read leaves out a check-run that the typed reader rejects when a successor corrects it.
+Any other rejected check-run fails the command with the record id and field.
+A valid corrected check-run stays in the list.
+
+## List reads leave out a bad superseded work-item
+
+A list read leaves out a superseded work-item that the typed reader rejects.
+Any other rejected work-item fails the command with the record id and field.
+A valid superseded work-item stays in the list.
+
+## List reads leave out a bad replaced acceptance
+
+A list read leaves out a superseded or corrected acceptance that the typed reader rejects.
+Any other rejected acceptance fails the command with the record id and field.
+A valid superseded or corrected acceptance stays in the list.
+
 ## Scan reports a rejected record as a finding
 
 A scan that meets a record the typed reader rejects reports one finding with the record id, type, field, and message.
-`orchestra store scan` lists these findings for phase, effort, and composer records.
+`orchestra store scan` lists these findings for phase, work-item, acceptance, effort, and composer records.
 The scan continues with the next record.
 
 ## Rule plugin failure is a validation error
@@ -73,9 +91,20 @@ The record list read first asks for the declared record types.
 When the schema snapshots are unreadable, the answer is unknown and the list read still runs.
 That read then raises its own store error.
 
+## An unreadable store applies no quarantine
+
+A level run that cannot read the quarantine records prints a warning and applies no quarantine.
+Every check keeps its own gate. A failed read never makes a check advisory.
+
+## An unverifiable signature applies no quarantine
+
+An error while reading the trusted signer file or verifying a signature prints a warning.
+No quarantine applies, and every check keeps its own gate.
+
 ## Level runner records a crashed check as a failure
 
 A check whose runner raises an error is recorded with result fail and no exit code.
+A record check with no phase, records or plugin, or whose plugin raises, is also a failure.
 A check that runs past its timeout is recorded with result fail, `timed_out`, and exit code 124.
 A blocking check in either state stops the transition. A crashed runner never counts as a pass.
 

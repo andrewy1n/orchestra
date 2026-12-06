@@ -15,6 +15,8 @@ from typing import TypeAlias, TypedDict
 
 from orchestra.canon.types import JsonValue, Record
 from orchestra.conductor.verification.evidence.revision import revision_matches as revision_matches
+from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, acceptance_phase
+from orchestra.score.planning.work_item import WORK_ITEM_TYPE, work_item_phase
 from orchestra.tools import Git
 
 ReviewerRecord: TypeAlias = Record | Mapping[str, JsonValue]
@@ -75,7 +77,7 @@ class GradedReviewerOutput(TypedDict):
     integration: IntegrationFields
 
 
-# Kinds the reviewer must never see (builder self-grades / dispatch notes).
+# Kinds the reviewer must never see (builder self-grades, dispatch notes, repair chatter).
 EXCLUDED_KINDS = frozenset(
     {
         "execution-report",
@@ -83,6 +85,7 @@ EXCLUDED_KINDS = frozenset(
         "assessment",
         "assignment",
         "assignment-amendment",
+        "repair-pass",
     }
 )
 
@@ -168,6 +171,10 @@ def _record_text(record: ReviewerRecord) -> str:
 
 
 def _record_matches_phase(record: ReviewerRecord, phase: str) -> bool:
+    if record.get("record_type") == WORK_ITEM_TYPE:
+        return work_item_phase(record) == phase
+    if record.get("record_type") == ACCEPTANCE_TYPE:
+        return acceptance_phase(record) == phase
     payload = record.get("payload")
     return isinstance(payload, Mapping) and payload.get("phase") == phase
 
@@ -182,8 +189,8 @@ def build_reviewer_brief(
 ) -> str:
     """Compose the reviewer brief from allowed records plus the phase diff.
 
-    Strips execution-report, check-run, assessment, and assignment content
-    even if present in ``records``.
+    Strips execution-report, check-run, assessment, assignment, and repair-pass
+    content even if present in ``records``.
     """
     allowed = filter_reviewer_records(records)
     if phase is not None:

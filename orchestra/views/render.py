@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
+from orchestra.canon.check_run import read_check_run, readable_records
 from orchestra.canon.field_values import field_value, integer_field, named_fields
 from orchestra.canon.fields import with_fields
 from orchestra.canon.project import Project
@@ -35,7 +36,7 @@ from orchestra.composer.records import (
     is_retired_area,
     read_idea,
 )
-from orchestra.conductor.landing.landing import PROOF_PACKET, phase_place, place_of_body
+from orchestra.conductor.landing.landing import PROOF_PACKET, phase_place
 from orchestra.conductor.phases.progress.attention import (
     AttentionItem,
     LandingFact,
@@ -71,15 +72,31 @@ from orchestra.score.facts.work_item_facts import (
     work_item_facts,
 )
 from orchestra.score.facts.workspace_facts import DESIGN_TYPE
-from orchestra.score.lookups import current_phases
+from orchestra.score.lookups import current_phases, prepare_records, readable_acceptances
+from orchestra.score.planning.artifacts import (
+    ArtifactError,
+    PinnedArtifact,
+    load_verified_blueprint_artifacts,
+    render_pinned_artifacts,
+)
+from orchestra.score.planning.blueprint import (
+    Blueprint,
+    current_blueprint,
+    filter_contract_for_requirements,
+)
 from orchestra.score.planning.executor import task_executor
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.requirements import phase_requirements, requirement_lines
+from orchestra.score.planning.standing_constraint import (
+    read_standing_constraint,
+    render_standing_constraint,
+)
+from orchestra.score.planning.work_item import read_work_item, readable_work_items
 from orchestra.score.workflow.workflow_blockers import QUESTION_TYPE, human_gates
-from orchestra.tools import Merged, Unmerged, branch_state
 from orchestra.tools.git import Git
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE, OBSERVATION_TYPE
-from orchestra.tuner.evidence.record_facts import RecordShapeError, check_run_facts
+from orchestra.views.architecture import render_architecture_context_with_constraints
+from orchestra.views.read.landing import require_phase_landing
 
 FAILING_RESULT_VALUES = frozenset({"fail", "failed", "error"})
 SUPPRESSED_FIELDS = frozenset({"subject", "owner"})
@@ -415,6 +432,9 @@ def _group_key(record: Record, view: View, role: Role) -> str:
         return str(field_value(record, "scope", "default"))
     if group_by == "subject":
         return str(record.get("subject", "default"))
+    if group_by == "effort" and record["record_type"] == FINDING_TYPE and effort_of(record) is None:
+        area = field_value(record, "area")
+        return f"area {area}" if area else str(record.get("subject", "default"))
     if view.group_default is not None and _empty(field_value(record, group_by)):
         return view.group_default
     return str(field_value(record, group_by, record.get("subject", "default")))
@@ -611,13 +631,7 @@ def _status_bits(
         for candidate in tally:
             if not subject_related(subject, candidate.get("subject", "")):
                 continue
-            try:
-                value = check_run_facts(candidate).result
-            except RecordShapeError as exc:
-                raise ViewError(str(exc)) from exc
-            if not value:
-                continue
-            if value.lower() in FAILING_RESULT_VALUES:
+            if read_check_run(candidate).result in FAILING_RESULT_VALUES:
                 failed += 1
             else:
                 passed += 1
@@ -733,16 +747,10 @@ def landing_facts(records: list[Record], root: Path) -> dict[str, LandingFact]:
     for subject, phase in current_phases(records).items():
         if phase["lifecycle_state"] != "done":
             continue
-        place = place_of_body(subject, phase.get("body") or "", root)
-        if place is None:
+        found = require_phase_landing(root, phase.get("body") or "", subject)
+        if found is None:
             continue
-        state = branch_state(place.repo, place.branch, place.base)
-        facts[subject] = LandingFact(
-            exists=isinstance(state, (Merged, Unmerged)),
-            merged=isinstance(state, Merged),
-            branch=place.branch,
-            ahead=state.ahead if isinstance(state, Unmerged) else 0,
-        )
+        facts[subject] = LandingFact(found.exists, found.merged, found.branch, found.ahead)
     return facts
 
 
@@ -809,6 +817,9 @@ def render_view(
         if effort in (None, name):
             groups.setdefault(name, {})
 
+    with prepare_records(records):
+        attention = {name: attention_items(records, name, landing or {}) for name in labels}
+
     lines = [
         f"# {view.title}",
         "",
@@ -834,7 +845,7 @@ def render_view(
             head_of=head_of,
         )
         if name in labels:
-            items = attention_items(records, name, landing or {})
+            items = attention[name]
             for kind in dict.fromkeys(item.kind for item in items):
                 lines.append(f"### {_ATTENTION_TITLES.get(kind, _title(kind))}")
                 lines += [_attention_lines(i) for i in items if i.kind == kind]
@@ -981,7 +992,7 @@ def _orientation(work_item: Record, records: list[Record]) -> str:
     return "\n".join(lines)
 
 
-def render_brief(subject: str, records: list[Record]) -> str:
+def _brief_work_item(subject: str, records: list[Record]) -> Record:
     work_role = BRIEF_ROLES[0]
     work_item = next(
         (
@@ -995,6 +1006,23 @@ def render_brief(subject: str, records: list[Record]) -> str:
     )
     if work_item is None:
         raise ViewError(f"no work item found for subject {subject!r}")
+    return work_item
+
+
+def _brief_document(subject: str, sections: list[str]) -> str:
+    return "\n".join(
+        [
+            f"# Brief: {subject}",
+            "",
+            "> Derived brief — not authoritative. Composed on demand by "
+            "`orchestra brief`; edit records, not this output.",
+            "",
+            *sections,
+        ]
+    )
+
+
+def _render_legacy_brief(subject: str, work_item: Record, records: list[Record]) -> str:
     effort = record_scope(work_item).effort
     sections: list[str] = [_orientation(work_item, records)]
     for role in BRIEF_ROLES:
@@ -1015,22 +1043,177 @@ def render_brief(subject: str, records: list[Record]) -> str:
         else:
             lines += ["_None._", ""]
         sections.append("\n".join(lines))
+    return _brief_document(subject, sections)
+
+
+def _meta_lines(pairs: list[tuple[str, str]]) -> list[str]:
+    return [f"**{name}**: {value}" for name, value in pairs]
+
+
+def _task_scope(work_item: Record) -> str:
+    facts = work_item_facts(work_item)
+    item = read_work_item(work_item)
+    pairs: list[tuple[str, str]] = []
+    if item.title:
+        pairs.append(("title", item.title))
+    if facts.scope.phase:
+        pairs.append(("phase", facts.scope.phase))
+    if facts.scope.effort:
+        pairs.append(("effort", facts.scope.effort))
+    state = work_item.get("lifecycle_state")
+    if state:
+        pairs.append(("state", state))
+    if facts.assignee is not None:
+        pairs.append(("assignee", facts.assignee))
+    if facts.write_root is not None:
+        pairs.append(("write_root", facts.write_root))
+    if facts.requirements:
+        pairs.append(("requirements", ", ".join(facts.requirements)))
+    if item.touches:
+        pairs.append(("touches", ", ".join(item.touches)))
+    if item.depends_on:
+        pairs.append(("depends_on", ", ".join(item.depends_on)))
+    lines = ["## Task Scope", ""]
+    if pairs:
+        lines += [*_meta_lines(pairs), ""]
+    sections = body_sections(work_item.get("body") or "")
+    for name in ("Description", "Approach"):
+        text = sections.get(name)
+        if text:
+            lines += [f"### {name}", "", text, ""]
+    if len(lines) == 2:
+        lines += ["_None._", ""]
+    return "\n".join(lines)
+
+
+def _locked_contract(work_item: Record, blueprint: Blueprint) -> str:
+    filtered = filter_contract_for_requirements(
+        blueprint.contract, work_item_facts(work_item).requirements
+    )
+    lines = [
+        "## Locked Contract",
+        "",
+        (f"**domain**: {blueprint.domain}; **contract_sha256**: `{blueprint.contract_sha256}`"),
+        "",
+    ]
+    if filtered:
+        lines += [filtered, ""]
+    return "\n".join(lines)
+
+
+def _pinned_artifact_section(artifacts: tuple[PinnedArtifact, ...]) -> str | None:
+    if not artifacts:
+        return None
+    lines = ["## Pinned Artifacts", ""]
+    rendered = render_pinned_artifacts(artifacts)
+    if rendered:
+        lines.append(rendered)
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _implementation_plan(blueprint: Blueprint) -> str:
+    return "\n".join(["## Implementation Plan", "", blueprint.implementation_plan, ""])
+
+
+def _record_by_id(records: list[Record], record_id: str) -> Record | None:
+    return next((record for record in records if record["id"] == record_id), None)
+
+
+def _unrendered_constraints(
+    records: list[Record], blueprint: Blueprint, rendered_ids: frozenset[str]
+) -> list[Record]:
+    extras: list[Record] = []
+    seen: set[str] = set()
+    for constraint_id in blueprint.standing_constraints:
+        if constraint_id in rendered_ids or constraint_id in seen:
+            continue
+        seen.add(constraint_id)
+        record = _record_by_id(records, constraint_id)
+        if record is None:
+            raise ViewError(f"pinned standing constraint {constraint_id!r} was not found")
+        extras.append(record)
+    return extras
+
+
+def _architecture_section(
+    records: list[Record], work_item: Record, blueprint: Blueprint
+) -> str | None:
+    touches = read_work_item(work_item).touches
+    matched, rendered_ids = render_architecture_context_with_constraints(records, touches)
+    extras = _unrendered_constraints(records, blueprint, rendered_ids)
+    if not matched and not extras:
+        return None
+    lines = ["## Architecture Context", ""]
+    if matched:
+        lines += [matched, ""]
+    if extras:
+        heading = "### Pinned Standing Constraints" if matched else "### Standing Constraints"
+        lines += [
+            heading,
+            "",
+            "\n\n".join(
+                render_standing_constraint(read_standing_constraint(record)) for record in extras
+            ),
+            "",
+        ]
+    return "\n".join(lines)
+
+
+def _done_checklist() -> str:
     return "\n".join(
         [
-            f"# Brief: {subject}",
+            "## Done Checklist",
             "",
-            "> Derived brief — not authoritative. Composed on demand by "
-            "`orchestra brief`; edit records, not this output.",
+            "- Write or update tests matching the Locked Contract's proof intent.",
+            "- Run scoped verification checks (tests, typecheck, lint/format) before committing.",
+            "- Commit changes inside the assigned worktree and report exact commands and results.",
             "",
-            *sections,
         ]
     )
+
+
+def _render_blueprint_brief(
+    subject: str,
+    work_item: Record,
+    records: list[Record],
+    blueprint: Blueprint,
+    root: Path | None,
+) -> str:
+    if root is None:
+        raise ArtifactError(
+            "project root is required to verify blueprint contract and load pinned artifacts"
+        )
+    verified_artifacts = load_verified_blueprint_artifacts(root, blueprint)
+    sections = [_task_scope(work_item), _locked_contract(work_item, blueprint)]
+    pinned = _pinned_artifact_section(verified_artifacts)
+    if pinned is not None:
+        sections.append(pinned)
+    sections.append(_implementation_plan(blueprint))
+    architecture = _architecture_section(records, work_item, blueprint)
+    if architecture is not None:
+        sections.append(architecture)
+    sections.append(_done_checklist())
+    return _brief_document(subject, sections)
+
+
+def render_brief(subject: str, records: list[Record], *, root: Path | None = None) -> str:
+    work_item = _brief_work_item(subject, records)
+    phase = record_scope(work_item).phase
+    blueprint = current_blueprint(records, phase) if phase else None
+    if blueprint is None:
+        return _render_legacy_brief(subject, work_item, records)
+    return _render_blueprint_brief(subject, work_item, records, blueprint, root)
 
 
 def load_records(project: Project) -> list[Record]:
     from orchestra.canon.derive import attach_derived_all
 
-    return attach_derived_all(project.records(), project.derived())
+    return readable_acceptances(
+        readable_work_items(
+            readable_records(attach_derived_all(project.records(), project.derived()))
+        )
+    )
 
 
 def open_efforts(records: list[Record]) -> set[str]:

@@ -41,9 +41,10 @@ def create_app(target: Project) -> FastAPI:
     async def _model_error(_request: Request, exc: store.ModelError) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=404)
 
+    @app.exception_handler(CanonShapeError)
     @app.exception_handler(RecordShapeError)
-    async def _record_shape_error(_request: Request, exc: RecordShapeError) -> JSONResponse:
-        return JSONResponse({"error": str(exc)}, status_code=404)
+    async def _broken_record(_request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse({"error": str(exc)}, status_code=500)
 
     @app.exception_handler(WriteError)
     async def _write_error(_request: Request, exc: WriteError) -> JSONResponse:
@@ -60,6 +61,10 @@ def create_app(target: Project) -> FastAPI:
     @app.get("/api/areas", response_model=schemas.AreasResponse, responses=ERRORS)
     def areas() -> schemas.AreasResponse:
         return reader.areas()
+
+    @app.get("/api/ideas", response_model=schemas.IdeasResponse, responses=ERRORS)
+    def ideas() -> schemas.IdeasResponse:
+        return reader.ideas()
 
     @app.get("/api/product", response_model=schemas.ProductResponse, responses=ERRORS)
     def product() -> schemas.ProductResponse:
@@ -83,8 +88,6 @@ def create_app(target: Project) -> FastAPI:
             return reader.architecture(given[0] if given else None, revision)
         except UnknownScopeError as exc:
             raise WriteError(str(exc), 404) from exc
-        except CanonShapeError as exc:
-            raise WriteError(str(exc), 500) from exc
 
     @app.get("/api/hub", response_model=schemas.HubResponse, responses=ERRORS)
     def hub() -> schemas.HubResponse:

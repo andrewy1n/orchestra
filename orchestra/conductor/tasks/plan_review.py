@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.score.planning.analyze import task_plan_error
 from orchestra.score.planning.effort import current_effort
@@ -13,7 +14,17 @@ from orchestra.score.workflow.workflow_reviews import (
 )
 
 
-def deliver_task_plan_review(records: list[Record], phase: Phase) -> JsonObject | None:
+def gated_task_plan_review(
+    project: Project, records: list[Record], phase: Phase, token: str
+) -> tuple[JsonObject, ...]:
+    del project, token
+    review = _task_plan_review(records, phase)
+    if review is None:
+        return ()
+    return (review,)
+
+
+def _task_plan_review(records: list[Record], phase: Phase) -> JsonObject | None:
     run = deliver_run_for_task_plan(records, phase.subject, phase.effort)
     if run is None:
         return None

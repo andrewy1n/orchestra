@@ -5,7 +5,9 @@ from dataclasses import replace
 from pathlib import Path
 
 from orchestra.canon.project_config import CheckSpec
+from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.tuner.evidence import check_signing
+from orchestra.tuner.evidence.records import CheckRun, read_check_run
 from orchestra.tuner.evidence.reuse import find_reusable, is_reusable
 
 EXEC = "exec-digest-1"
@@ -28,15 +30,44 @@ def _allowlist(blob: str) -> bytes:
     return f'signer namespaces="tuner-check" {blob}\n'.encode()
 
 
-def _candidate(key: Path, **overrides: object) -> dict[str, object]:
-    body: dict[str, object] = {
+def _run(payload: JsonObject) -> CheckRun:
+    record: Record = {
+        "id": "rec-run",
+        "record_type": "tuner:check-run",
+        "subject": "lint",
+        "payload": payload,
+        "lifecycle_state": "recorded",
+        "relationships": {},
+        "revision": "sha256:0",
+        "recorded_at": "2026-11-01T00:00:00Z",
+    }
+    return read_check_run(record)
+
+
+def _body(**fields: JsonValue) -> JsonObject:
+    return {
+        "criterion_id": "lint",
+        "revision": "abc",
+        "effort": "e",
+        "method": "check",
+        "signed_by": "",
+        **fields,
+    }
+
+
+def _signed(key: Path, body: JsonObject) -> CheckRun:
+    return _run({**body, "signature": check_signing.sign_result(body, key)})
+
+
+def _candidate(key: Path, **overrides: JsonValue) -> CheckRun:
+    fields: JsonObject = {
         "check": "lint",
         "result": "pass",
         "execution_digest": EXEC,
         "scope_digest": SCOPE,
         **overrides,
     }
-    return {**body, "signature": check_signing.sign_result(body, key)}
+    return _signed(key, _body(**fields))
 
 
 def test_matching_candidate_outside_scope_change_is_reused(tmp_path: Path) -> None:
@@ -51,6 +82,13 @@ def test_unrelated_digest_change_outside_scope_is_reused(tmp_path: Path) -> None
     assert is_reusable(candidate, CHECK, EXEC, SCOPE, _allowlist(blob)) is True
 
 
+def test_matching_sarif_candidate_is_never_reused(tmp_path: Path) -> None:
+    key, blob = _generate_key(tmp_path, "k")
+    candidate = _candidate(key)
+    check = replace(CHECK, command="ruff check -o {sarif} .", sarif=True)
+    assert is_reusable(candidate, check, EXEC, SCOPE, _allowlist(blob)) is False
+
+
 def test_differing_scope_digest_tree_change_is_not_reused(tmp_path: Path) -> None:
     key, blob = _generate_key(tmp_path, "k")
     candidate = _candidate(key)
@@ -59,8 +97,7 @@ def test_differing_scope_digest_tree_change_is_not_reused(tmp_path: Path) -> Non
 
 def test_missing_scope_digest_tree_is_not_reused(tmp_path: Path) -> None:
     key, blob = _generate_key(tmp_path, "k")
-    body = {"check": "lint", "result": "pass", "execution_digest": EXEC}
-    candidate = {**body, "signature": check_signing.sign_result(body, key)}
+    candidate = _signed(key, _body(check="lint", result="pass", execution_digest=EXEC))
     assert is_reusable(candidate, CHECK, EXEC, SCOPE, _allowlist(blob)) is False
 
 
@@ -77,19 +114,13 @@ def test_execution_identity_differs_is_not_reused(tmp_path: Path) -> None:
 
 def test_missing_execution_identity_is_not_reused(tmp_path: Path) -> None:
     key, blob = _generate_key(tmp_path, "k")
-    body = {"check": "lint", "result": "pass", "scope_digest": SCOPE}
-    candidate = {**body, "signature": check_signing.sign_result(body, key)}
+    candidate = _signed(key, _body(check="lint", result="pass", scope_digest=SCOPE))
     assert is_reusable(candidate, CHECK, EXEC, SCOPE, _allowlist(blob)) is False
 
 
 def test_unsigned_candidate_is_not_reused(tmp_path: Path) -> None:
     _, blob = _generate_key(tmp_path, "k")
-    candidate = {
-        "check": "lint",
-        "result": "pass",
-        "execution_digest": EXEC,
-        "scope_digest": SCOPE,
-    }
+    candidate = _run(_body(check="lint", result="pass", execution_digest=EXEC, scope_digest=SCOPE))
     assert is_reusable(candidate, CHECK, EXEC, SCOPE, _allowlist(blob)) is False
 
 
@@ -120,3 +151,9 @@ def test_find_reusable_skips_failed_newest_and_none_when_empty(tmp_path: Path) -
     signers = _allowlist(blob)
     assert find_reusable([older, failed], CHECK, EXEC, SCOPE, signers) == older
     assert find_reusable([failed], CHECK, EXEC, SCOPE, signers) is None
+
+
+def test_flaky_candidate_is_never_reused(tmp_path: Path) -> None:
+    key, blob = _generate_key(tmp_path, "k")
+    assert is_reusable(_candidate(key, flaky=True), CHECK, EXEC, SCOPE, _allowlist(blob)) is False
+    assert is_reusable(_candidate(key, flaky=False), CHECK, EXEC, SCOPE, _allowlist(blob)) is True

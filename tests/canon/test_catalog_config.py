@@ -132,12 +132,10 @@ def test_level_gate_default_is_read(tmp_path: Path) -> None:
     assert config.levels["l"].gate == "advise"
 
 
-def test_trigger_set_is_the_nine_fixed_triggers() -> None:
+def test_trigger_set_is_the_seven_fixed_triggers() -> None:
     assert project_config.TRIGGERS == (
         "edit",
         "commit",
-        "spec-approve",
-        "design-approve",
         "task-close",
         "phase-verify",
         "land",
@@ -292,3 +290,58 @@ def test_old_sections_rejected(tmp_path: Path, section: str, text: str) -> None:
     assert section in message
     assert "[checks]" in message
     assert "[levels]" in message
+
+
+SARIF_CHECK = '[checks.c]\nkind = "static"\ncommand = "scan --sarif-output {sarif}"\n'
+
+
+def test_sarif_check_declares_its_output_path(tmp_path: Path) -> None:
+    config = load(tmp_path, SARIF_CHECK + "sarif = true\nok_exit_codes = [0, 1]\n")
+    assert config.checks["c"].sarif is True
+
+
+def test_sarif_defaults_to_off_with_exit_codes_zero_and_one(tmp_path: Path) -> None:
+    check = load(tmp_path, LEVEL_CHECK).checks["c"]
+    assert check.sarif is False
+    assert check.ok_exit_codes == (0, 1)
+
+
+def test_sarif_check_keeps_declared_ok_exit_codes(tmp_path: Path) -> None:
+    config = load(tmp_path, SARIF_CHECK + "sarif = true\nok_exit_codes = [0, 2, 3]\n")
+    assert config.checks["c"].ok_exit_codes == (0, 2, 3)
+
+
+@pytest.mark.parametrize("value", ['"yes"', "1"])
+def test_sarif_must_be_a_boolean(tmp_path: Path, value: str) -> None:
+    fails(tmp_path, SARIF_CHECK + f"sarif = {value}\n", r"checks\.c\.sarif must be a boolean")
+
+
+def test_sarif_command_needs_the_sarif_placeholder(tmp_path: Path) -> None:
+    fails(tmp_path, LEVEL_CHECK + "sarif = true\n", r"\{sarif\}")
+
+
+def test_sarif_rejects_a_plugin_check(tmp_path: Path) -> None:
+    fails(
+        tmp_path,
+        '[checks.c]\nkind = "dynamic"\nplugin = "unit"\nsarif = true\n',
+        r"checks\.c.*sarif.*plugin",
+    )
+
+
+@pytest.mark.parametrize("declared", ["", "sarif = false\n"])
+def test_sarif_placeholder_without_sarif_is_rejected(tmp_path: Path, declared: str) -> None:
+    fails(tmp_path, SARIF_CHECK + declared, r"\{sarif\}")
+
+
+@pytest.mark.parametrize("declared", ["", "sarif = false\n"])
+def test_ok_exit_codes_without_sarif_is_rejected(tmp_path: Path, declared: str) -> None:
+    fails(tmp_path, LEVEL_CHECK + declared + "ok_exit_codes = [0]\n", "ok_exit_codes.*sarif")
+
+
+@pytest.mark.parametrize("value", ['["0"]', "[0, 1.5]", "[true]", "0", '"0"'])
+def test_sarif_ok_exit_codes_must_be_integers(tmp_path: Path, value: str) -> None:
+    fails(
+        tmp_path,
+        SARIF_CHECK + f"sarif = true\nok_exit_codes = {value}\n",
+        r"checks\.c\.ok_exit_codes must be an array of integers",
+    )

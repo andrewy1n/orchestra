@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from orchestra.canon.project_config import ProjectConfig, load_project_config
+from orchestra.canon.project_config import AREA_TRIGGERS, ProjectConfig, load_project_config
 from orchestra.tuner.catalog import (
     FIRED_TRIGGERS,
     resolve_gate,
@@ -29,14 +29,22 @@ def _check(check_id: str, gate: str | None = None) -> str:
 def _level(name: str, trigger: str, checks: list[str], gate: str | None = None) -> str:
     listed = ", ".join(f'"{c}"' for c in checks)
     gate_line = f'gate = "{gate}"\n' if gate else ""
+    area_line = 'area = "levels"\n' if trigger in AREA_TRIGGERS else ""
     return (
-        f'[levels.{name}]\ntrigger = "{trigger}"\nbudget = 60\nchecks = [{listed}]\n{gate_line}\n'
+        f'[levels.{name}]\ntrigger = "{trigger}"\nbudget = 60\nchecks = [{listed}]\n'
+        f"{gate_line}{area_line}\n"
     )
 
 
-def test_fired_triggers_are_task_close_phase_verify_land_and_commit() -> None:
-    assert {"task-close", "phase-verify", "land", "commit"} == FIRED_TRIGGERS
-    assert "edit" not in FIRED_TRIGGERS
+def test_fired_triggers_are_edit_commit_task_close_phase_verify_and_land() -> None:
+    assert {
+        "edit",
+        "commit",
+        "task-close",
+        "phase-verify",
+        "land",
+    } == FIRED_TRIGGERS
+    assert "schedule" not in FIRED_TRIGGERS
 
 
 def test_blocking_unreached_check_warns(tmp_path: Path) -> None:
@@ -93,14 +101,17 @@ def test_unfired_trigger_level_warns(tmp_path: Path) -> None:
     assert any("nightly" in w and "schedule" in w for w in warnings)
 
 
-def test_unfired_trigger_edit_warns_and_fired_commit_does_not(tmp_path: Path) -> None:
+def test_unfired_trigger_schedule_warns_and_fired_edit_and_commit_do_not(tmp_path: Path) -> None:
     config = _config(
         tmp_path,
-        _check("a") + _level("hook", "commit", ["a"]) + _level("watch", "edit", ["a"]),
+        _check("a")
+        + _level("hook", "commit", ["a"])
+        + _level("typed", "edit", ["a"])
+        + _level("watch", "schedule", ["a"]),
     )
     warnings = validate_catalog(config)
-    assert any("watch" in w and "edit" in w for w in warnings)
-    assert not any("hook" in w for w in warnings)
+    assert any("watch" in w and "schedule" in w for w in warnings)
+    assert not any("hook" in w or "typed" in w for w in warnings)
 
 
 def test_unfired_trigger_not_reported_for_fired_levels(tmp_path: Path) -> None:

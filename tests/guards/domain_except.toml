@@ -13,6 +13,30 @@ index = 0
 reason = "kills the server process after the stop timeout"
 
 [[handler]]
+path = "orchestra/canon/check_run.py"
+function = "read_check_runs"
+catches = ["RecordShapeError"]
+index = 0
+reason = "leaves out a bad check-run that a successor corrects and raises for any other"
+contract = "docs/guides/failure-contracts.md#List reads leave out a corrected bad check-run"
+
+[[handler]]
+path = "orchestra/score/lookups.py"
+function = "_readable_acceptances"
+catches = ["RecordShapeError"]
+index = 0
+reason = "leaves out a bad superseded or corrected acceptance and raises for any other"
+contract = "docs/guides/failure-contracts.md#List reads leave out a bad replaced acceptance"
+
+[[handler]]
+path = "orchestra/score/planning/work_item.py"
+function = "readable_work_items"
+catches = ["RecordShapeError"]
+index = 0
+reason = "leaves out a bad superseded work-item and raises for any other"
+contract = "docs/guides/failure-contracts.md#List reads leave out a bad superseded work-item"
+
+[[handler]]
 path = "orchestra/canon/extensions.py"
 function = "_registrations"
 catches = ["KeyError"]
@@ -28,25 +52,11 @@ reason = "returns an error result with the error code and message for the failed
 contract = "docs/guides/failure-contracts.md#Apply returns an error result"
 
 [[handler]]
-path = "orchestra/canon/project.py"
-function = "_project_root"
-catches = ["ToolError"]
-index = 0
-reason = "returns the resolved directory when git reports no checkout root"
-
-[[handler]]
 path = "orchestra/canon/query.py"
 function = "_coerce_value"
 catches = ["JSONDecodeError"]
 index = 0
 reason = "returns the raw text when the value is not JSON"
-
-[[handler]]
-path = "orchestra/canon/sqlite_backend.py"
-function = "SqliteBackend.global_data_root"
-catches = ["ToolError"]
-index = 0
-reason = "falls back to the repository directory name when git cannot name the repository"
 
 [[handler]]
 path = "orchestra/canon/sqlite_backend.py"
@@ -69,13 +79,6 @@ function = "SqliteBackend.check_integrity"
 catches = ["KeyError", "TypeError", "ValueError"]
 index = 1
 reason = "appends a malformed history snapshot message to the integrity errors"
-
-[[handler]]
-path = "orchestra/canon/store_commands.py"
-function = "_checkout_root"
-catches = ["ToolError"]
-index = 0
-reason = "returns the resolved directory when git reports no checkout root"
 
 [[handler]]
 path = "orchestra/canon/store_commands.py"
@@ -153,25 +156,11 @@ index = 0
 reason = "prints each gate failure line and returns the gate-failed exit code"
 
 [[handler]]
-path = "orchestra/conductor/landing/ci_parity.py"
-function = "problems"
-catches = ["OSError"]
+path = "orchestra/conductor/landing/gate.py"
+function = "_gate_quarantines"
+catches = ["ToolError"]
 index = 0
-reason = "returns a problem line that names the unreadable workflow file, so the parity command fails"
-
-[[handler]]
-path = "orchestra/conductor/landing/ci_parity.py"
-function = "problems"
-catches = ["ProjectConfigError"]
-index = 0
-reason = "returns a problem line that carries the config error, so the parity command fails"
-
-[[handler]]
-path = "orchestra/conductor/landing/ci_parity.py"
-function = "workflow_problems"
-catches = ["ValueError", "YAMLError"]
-index = 0
-reason = "returns a problem line that names the unreadable workflow, so the parity command fails"
+reason = "applies no quarantine and warns when the Landing repo cannot be compared with the store repository"
 
 [[handler]]
 path = "orchestra/conductor/landing/gate.py"
@@ -202,18 +191,18 @@ index = 0
 reason = "returns a failed term carrying the runtime error message"
 
 [[handler]]
-path = "orchestra/conductor/landing/github_evidence.py"
-function = "GitHubActionsAdapter.read"
-catches = ["ToolError"]
-index = 0
-reason = "returns an unresolved snapshot on a timeout or a transient GitHub lookup failure and re-raises the rest"
-
-[[handler]]
 path = "orchestra/conductor/landing/land.py"
 function = "GitHubPRAdapter.run"
 catches = ["DirtyTreeError"]
 index = 0
 reason = "prints the dirty-tree message and returns a failed landing result"
+
+[[handler]]
+path = "orchestra/conductor/landing/land.py"
+function = "detect_contract_deviations"
+catches = ["ArtifactError"]
+index = 0
+reason = "records blueprint contract or artifact drift as a Contract Deviation entry on the PR"
 
 [[handler]]
 path = "orchestra/conductor/landing/land_levels.py"
@@ -258,27 +247,6 @@ function = "_action_for"
 catches = ["WorkflowBlockerError"]
 index = 0
 reason = "returns a blocked run action carrying the blocker message"
-
-[[handler]]
-path = "orchestra/conductor/tasks/close/close_batch.py"
-function = "main"
-catches = ["JSONDecodeError"]
-index = 0
-reason = "prints a malformed close-request message and returns exit code 1"
-
-[[handler]]
-path = "orchestra/conductor/tasks/close/close_batch.py"
-function = "main"
-catches = ["CloseRefused"]
-index = 0
-reason = "prints a close-refused message and returns exit code 2"
-
-[[handler]]
-path = "orchestra/conductor/tasks/close/close_batch.py"
-function = "main"
-catches = ["CloseRequestError"]
-index = 0
-reason = "prints a malformed close-request message and returns exit code 1"
 
 [[handler]]
 path = "orchestra/conductor/tasks/close/task_close.py"
@@ -363,14 +331,6 @@ contract = "docs/guides/failure-contracts.md#Check exits 4 on a store failure"
 
 [[handler]]
 path = "orchestra/conductor/verification/check.py"
-function = "run_proposed_constraint_check"
-catches = ["StoreError"]
-index = 0
-reason = "returns check outcome exit code 4 with the store message"
-contract = "docs/guides/failure-contracts.md#Check exits 4 on a store failure"
-
-[[handler]]
-path = "orchestra/conductor/verification/check.py"
 function = "_run_constraint"
 catches = ["StoreError"]
 index = 0
@@ -443,8 +403,31 @@ index = 0
 reason = "reports the run as completed because its worker process no longer exists"
 
 [[handler]]
+path = "orchestra/conductor/verification/levels/quarantine.py"
+function = "quarantined_from"
+catches = ["StoreError", "StoreBindingError", "StoreNotReady", "OSError"]
+index = 0
+reason = "prints a warning and applies no quarantine, so every check keeps its own gate"
+contract = "docs/guides/failure-contracts.md#An unreadable store applies no quarantine"
+
+[[handler]]
+path = "orchestra/tuner/evidence/quarantine.py"
+function = "active_quarantines"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "prints a warning and applies no quarantine, so every check keeps its own gate"
+contract = "docs/guides/failure-contracts.md#An unverifiable signature applies no quarantine"
+
+[[handler]]
+path = "orchestra/tuner/evidence/quarantine.py"
+function = "expiry_date"
+catches = ["ValueError"]
+index = 0
+reason = "returns no date for an impossible day, so the quarantine never takes effect and the command refuses it"
+
+[[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "run_check"
+function = "run_check.judged"
 catches = ["Exception"]
 index = 0
 reason = "records the check as failed, so a crashed runner never yields a pass and a blocking check stops the transition"
@@ -452,7 +435,7 @@ contract = "docs/guides/failure-contracts.md#Level runner records a crashed chec
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "run_check"
+function = "run_check.judged"
 catches = ["RunTimeout"]
 index = 0
 reason = "records the check as timed out with exit code 124, which stops the transition for a blocking check"
@@ -567,6 +550,13 @@ function = "run"
 catches = ["CommandError"]
 index = 0
 reason = "returns the command error through fail with its exit code"
+
+[[handler]]
+path = "orchestra/tools/command_kit.py"
+function = "run"
+catches = ["ToolError"]
+index = 0
+reason = "prints the failed tool message through fail and returns exit code 2"
 
 [[handler]]
 path = "orchestra/tools/git.py"

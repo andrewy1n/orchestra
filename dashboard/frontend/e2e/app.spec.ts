@@ -10,11 +10,13 @@ test("the Areas directory shows the seeded area", async ({ page }) => {
 	await expect(page.locator('[data-area-choice="e2e-area"]')).toBeVisible();
 });
 
-test("the area preview links to the full area page", async ({ page }) => {
+test("the directory selection opens the area detail view", async ({ page }) => {
 	await page.goto("/#/areas");
 	await page.locator('[data-area-choice="e2e-area"]').click();
-	await page.getByRole("link", { name: "Open E2E area" }).click();
 	await expect(page).toHaveURL(/#\/area\/e2e-area$/);
+	await expect(
+		page.getByRole("region", { name: "Efforts and phases" }),
+	).toBeVisible();
 });
 
 test("R30 a click on a phase row opens the phase page", async ({ page }) => {

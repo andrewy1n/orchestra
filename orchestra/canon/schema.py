@@ -17,7 +17,7 @@ NAME = re.compile(r"^[a-z][a-z0-9-]*$")
 QUALIFIED = re.compile(r"^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$")
 FIELD_NAME = re.compile(r"^[a-z_][a-z0-9_]*$")
 SEMVER = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
-MODULE_KEYS = {"namespace", "version", "types", "migrations", "enums"}
+MODULE_KEYS = {"namespace", "version", "types", "migrations", "enums", "retired_types"}
 TYPE_KEYS = {"purpose", "lifecycle", "fields", "sections", "supersede_only"}
 SCALARS = ("string", "integer", "number", "boolean")
 MIGRATION_KEYS = {"from", "to", "rename_type", "rename_field", "map_enum", "drop_field"}
@@ -36,6 +36,7 @@ class TypeDef:
     fields: dict[str, JsonObject]
     sections: tuple[str, ...]
     supersede_only: bool = False
+    retired: bool = False
 
     @property
     def namespace(self) -> str:
@@ -252,8 +253,31 @@ def validate_module(data: JsonValue, source: str = "module") -> JsonObject:
             sections is None or not all(isinstance(s, str) and s for s in sections)
         ):
             raise SchemaError(f"{where}: sections must be a list of headings")
+    _check_retired_types(module, types, source)
     check_migrations(module.get("migrations", []), f"{source}: migrations")
     return module
+
+
+def _check_retired_types(module: JsonObject, types: JsonObject, source: str) -> None:
+    if "retired_types" not in module:
+        return
+    names = get_list(module, "retired_types")
+    if names is None:
+        raise SchemaError(f"{source}: retired_types must be a list")
+    seen: set[str] = set()
+    for index, item in enumerate(names):
+        where = f"{source}: retired_types[{index}]"
+        if not isinstance(item, str):
+            raise SchemaError(f"{where}: retired type must be a string")
+        if not item:
+            raise SchemaError(f"{where}: retired type must be a non-empty string")
+        if not NAME.match(item):
+            raise SchemaError(f"{where}: retired type {item!r} must be a lowercase slug")
+        if item in seen:
+            raise SchemaError(f"{source}: retired type {item!r} is listed more than once")
+        if item not in types:
+            raise SchemaError(f"{source}: retired type {item!r} is not declared in types")
+        seen.add(item)
 
 
 def load_module(path: Path) -> JsonObject:
@@ -281,6 +305,8 @@ def type_defs(module: JsonObject) -> dict[str, TypeDef]:
     module_types = get_object(module, "types")
     if module_types is None:
         raise SchemaError("module types must be an object")
+    retired_names = get_list(module, "retired_types") or []
+    retired_set = {item for item in retired_names if isinstance(item, str)}
     defs: dict[str, TypeDef] = {}
     for name in module_types:
         spec = get_object(module_types, name)
@@ -307,6 +333,7 @@ def type_defs(module: JsonObject) -> dict[str, TypeDef]:
             lifecycle=lifecycle,
             fields=fields,
             supersede_only=spec.get("supersede_only") is True,
+            retired=name in retired_set,
             sections=tuple(
                 section
                 for section in (get_list(spec, "sections") or ())
@@ -372,6 +399,9 @@ class SchemaSet:
             return self.types[record_type]
         except KeyError:
             raise StoreError(f"unknown record type: {record_type!r}") from None
+
+    def is_retired(self, record_type: str) -> bool:
+        return self.get(record_type).retired
 
     def resolve_type(self, type_arg: object) -> str:
         if not isinstance(type_arg, str) or not type_arg:

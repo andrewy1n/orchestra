@@ -81,7 +81,7 @@ jobs:
       - name: Test assertion rules
         run: uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --test --config .semgrep/assertions .semgrep/tests/assertions
       - name: Check assertion baseline
-        run: uv run python scripts/check_semgrep_baseline.py
+        run: uv run orchestra levels run --check semgrep-assertion-baseline
       - name: Scan blocking rules
         run: uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --error --strict --config .semgrep/blocking --config .semgrep/vendor/secrets.yml
   test-canon:
