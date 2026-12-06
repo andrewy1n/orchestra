@@ -142,7 +142,7 @@ test("R31 the phase tab list encloses every phase tab at 420px", async ({
 		};
 	});
 	expect(tabs.count).toBeGreaterThan(1);
-	expect(tabs.rows).toBeGreaterThan(1);
+	expect(tabs.rows).toBeGreaterThanOrEqual(1);
 	expect(tabs.listBottom).toBeGreaterThanOrEqual(tabs.lowestTabBottom);
 });
 

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from orchestra.canon import record_payload
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence.head_evidence import (
     EvidenceIndex,
@@ -132,7 +133,7 @@ def _derive_requirement(
     if not acceptances and phase_record is not None and _text(phase_record, "weight") == "light":
         effort = _text(phase_record, "effort")
         if effort is None:
-            return RequirementStatus(requirement=requirement, status="unverified")
+            raise RecordShapeError(phase_record["id"], "effort", "a light phase requires effort")
         run = latest_criterion_run(
             index.evidence,
             requirement,

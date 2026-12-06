@@ -61,6 +61,7 @@ def _task(
 
 def _check(check_id: str, subject: str, minute: int, *, effort: str = "alpha") -> Record:
     payload: JsonObject = {
+        "phase": "p",
         "criterion_id": "<acc>",
         "revision": "abc",
         "result": "pass",

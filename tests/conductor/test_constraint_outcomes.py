@@ -46,6 +46,7 @@ def _run(project: Project, constraint_id: str, result: str, revision: str = HEAD
         record_type="tuner:check-run",
         subject=f"{NAME}-check",
         payload={
+            "phase": "p",
             "criterion_id": criterion_id(constraint_id),
             "revision": revision,
             "result": result,

@@ -99,6 +99,7 @@ def _check_run(project: Project, phase: str, effort: str) -> None:
         "tuner:check-run",
         f"{phase}-check",
         {
+            "phase": "p",
             "criterion_id": f"{phase}-check",
             "revision": "abc",
             "result": "pass",
@@ -182,6 +183,7 @@ def test_landing_time_falls_back_to_the_last_check_run(tmp_path: Path, clock: Cl
         "tuner:check-run",
         "ph-a-later",
         {
+            "phase": "p",
             "criterion_id": "ph-a-later",
             "revision": "abc",
             "result": "pass",

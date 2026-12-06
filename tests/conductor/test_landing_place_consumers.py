@@ -96,6 +96,7 @@ def _check_run(project: Project, acceptance: Record, revision: str, result: str)
         record_type="tuner:check-run",
         subject=acceptance["subject"],
         payload={
+            "phase": "p",
             "criterion_id": acceptance["id"],
             "revision": revision,
             "result": result,
@@ -140,6 +141,7 @@ def _review(world: World, revision: str) -> None:
         record_type="tuner:check-run",
         subject=f"{PHASE}-review",
         payload={
+            "phase": "p",
             "criterion_id": f"{PHASE}-review",
             "revision": revision,
             "result": "pass",
@@ -201,6 +203,7 @@ def test_r13_gate_without_a_landing_section_looks_in_the_default_worktree(tmp_pa
         "tuner:check-run",
         f"{PHASE}-review",
         {
+            "phase": "p",
             "criterion_id": f"{PHASE}-review",
             "revision": head,
             "result": "pass",

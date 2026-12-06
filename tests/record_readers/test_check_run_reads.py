@@ -130,6 +130,7 @@ def store(tmp_path: Path) -> Store:
 
 def _required(criterion: str) -> JsonObject:
     return {
+        "phase": PHASE,
         "criterion_id": criterion,
         "revision": "abc123",
         "result": "pass",

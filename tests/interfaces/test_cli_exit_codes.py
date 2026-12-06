@@ -1204,7 +1204,7 @@ COMMAND_WRITES_SUCCESS = [
             ("prove",),
             ("task", "land", "a", "--evidence", "{root}/evidence.json", "--json"),
         ),
-        out="conflict merging a; question",
+        out="conflict merging a",
     ),
     orchestra(
         "land_success",

@@ -84,6 +84,7 @@ def _check_run(project: Project, subject: str, criterion: str, head: str, **extr
             "runner": "orchestra",
             "signed_by": "",
             "effort": EFFORT,
+            "phase": SLUG,
             **extra,
         },
     )

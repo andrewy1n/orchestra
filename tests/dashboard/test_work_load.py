@@ -116,6 +116,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
         "tuner:check-run",
         "running-task",
         {
+            "phase": "p",
             "effort": "alpha",
             "criterion_id": "R1",
             "revision": "abc",
@@ -358,6 +359,7 @@ def test_compact_work_preserves_needs_records_and_task_event_timestamps(project:
                 "tuner:check-run",
                 subject,
                 {
+                    "phase": "p",
                     "effort": "alpha",
                     "criterion_id": subject,
                     "revision": "abc",

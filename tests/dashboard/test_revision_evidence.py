@@ -63,6 +63,7 @@ def test_evidence_label_uses_shared_revision_rule(
         record_type="tuner:check-run",
         subject="revision-evidence",
         payload={
+            "phase": "p",
             "criterion_id": " ",
             "revision": checked_revision,
             "result": "pass",

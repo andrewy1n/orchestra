@@ -14,8 +14,8 @@ from orchestra.canon.fields import (
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import Record
-from orchestra.conductor.verification.review.protected_paths import is_broad
 from orchestra.score.lookups import latest_record
+from orchestra.score.planning.protected_paths import is_broad
 
 BLUEPRINT_TYPE = "score:blueprint"
 BLUEPRINT_DOMAINS = ("ui", "api-data", "guard-security", "refactor", "general")

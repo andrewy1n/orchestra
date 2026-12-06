@@ -93,7 +93,7 @@ def test_dashboard_task_owns_acceptance_of_superseded_nested_sibling() -> None:
         "ck",
         "tuner:check-run",
         "foo-bar-x",
-        {"criterion_id": "acc", "effort": "alpha"},
+        {"phase": "p", "criterion_id": "acc", "effort": "alpha"},
         recorded_at=LATER,
     )
     rows = task_rows([foo, bar], [assignment], checks=[check])
@@ -105,7 +105,11 @@ def test_dashboard_task_leaves_acceptance_of_live_nested_item_to_it() -> None:
     bar = _item("w-bar", "foo-bar", "planned")
     assignment = _record("as", "conductor:assignment", "foo-a", {"work_item": "foo"})
     check = _record(
-        "ck", "tuner:check-run", "foo-bar-x", {"criterion_id": "acc"}, recorded_at=LATER
+        "ck",
+        "tuner:check-run",
+        "foo-bar-x",
+        {"phase": "p", "criterion_id": "acc"},
+        recorded_at=LATER,
     )
     rows = {row.subject: row for row in task_rows([foo, bar], [assignment], checks=[check])}
     assert rows["foo"].last_record_at == datetime(2026, 1, 1, tzinfo=timezone.utc)

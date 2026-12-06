@@ -63,6 +63,7 @@ def _world(tmp_path: Path, weight: str = "light") -> Project:
             "tuner:check-run",
             f"{PHASE}-{slug}",
             {
+                "phase": "p",
                 "criterion_id": f"{PHASE}-{slug}",
                 "revision": "abc",
                 "result": "pass",
@@ -88,6 +89,7 @@ def _review(project: Project, result: str = "pass") -> None:
         "tuner:check-run",
         f"{PHASE}-review",
         {
+            "phase": "p",
             "criterion_id": f"{PHASE}-review",
             "revision": "abc",
             "result": result,

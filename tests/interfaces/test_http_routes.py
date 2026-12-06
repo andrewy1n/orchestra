@@ -368,6 +368,7 @@ def _seed_phase_rows(root: Path) -> None:
         "tuner:check-run",
         "wait-a-run",
         {
+            "phase": "p",
             "criterion_id": "wait-a",
             "method": "manual",
             "signed_by": "",
@@ -381,6 +382,7 @@ def _seed_phase_rows(root: Path) -> None:
         "tuner:check-run",
         "p-live-suite",
         {
+            "phase": "p",
             "criterion_id": "suite",
             "method": "check",
             "signed_by": "",
@@ -395,6 +397,7 @@ def _seed_phase_rows(root: Path) -> None:
         "tuner:check-run",
         "p-plain-tier2",
         {
+            "phase": "p",
             "criterion_id": "suite",
             "method": "check",
             "signed_by": "",
@@ -409,6 +412,7 @@ def _seed_phase_rows(root: Path) -> None:
         "tuner:check-run",
         "p-wait-suite",
         {
+            "phase": "p",
             "criterion_id": "suite",
             "method": "check",
             "signed_by": "",
@@ -544,13 +548,19 @@ OTHER_PHASE_BODY = (
 
 
 def _evidence_check(
-    root: Path, subject: str, criterion: str, result: str, extra: dict[str, object] | None = None
+    root: Path,
+    subject: str,
+    criterion: str,
+    result: str,
+    phase: str,
+    extra: dict[str, object] | None = None,
 ) -> None:
     _create(
         root,
         "tuner:check-run",
         subject,
         {
+            "phase": phase,
             "criterion_id": criterion,
             "method": "check",
             "signed_by": "",
@@ -596,10 +606,10 @@ def _seed_phase_evidence(root: Path) -> None:
         if done:
             _transition(root, "score:work-item", subject, "in_progress")
             _transition(root, "score:work-item", subject, "done")
-    _evidence_check(root, "run-r1", "R1", "pass", {"evidence_kind": "unit"})
-    _evidence_check(root, "run-r2", "R2", "pass")
-    _evidence_check(root, "run-light", "R1", "pass")
-    _evidence_check(root, "run-other", "R1", "fail")
+    _evidence_check(root, "run-r1", "R1", "pass", "ev-full", {"evidence_kind": "unit"})
+    _evidence_check(root, "run-r2", "R2", "pass", "ev-full")
+    _evidence_check(root, "run-light", "R1", "pass", "ev-light")
+    _evidence_check(root, "run-other", "R1", "fail", "ev-other")
 
 
 def _check_view(check: dict[str, object] | None) -> dict[str, object] | None:

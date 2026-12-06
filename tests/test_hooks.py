@@ -314,6 +314,7 @@ def fill_effort(project, slug, tasks=4):
         "tuner:check-run",
         f"{slug}-manual-check",
         {
+            "phase": "p",
             "criterion_id": f"{slug}-manual-check",
             "revision": "r",
             "result": "pass",

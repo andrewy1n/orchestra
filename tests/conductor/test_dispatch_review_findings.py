@@ -37,7 +37,7 @@ def test_needs_human_evidence_does_not_open_a_continuity_question(tmp_path: Path
     evidence = _evidence_file(tmp_path, verdict="inconclusive", needs_human=True)
     result = _land_cli(repo, evidence)
     assert result.returncode != 0
-    assert "retired" in result.stderr
+    assert "needs_human" in f"{result.stdout}{result.stderr}"
     assert project.list("score:continuity-question") == []
     assert project.resolve("score:work-item", "a")["lifecycle_state"] == "in_progress"
 

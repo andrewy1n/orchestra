@@ -221,6 +221,7 @@ def _seed_blueprint_phase(
             "tuner:check-run",
             f"{PHASE}-tests",
             {
+                "phase": "p",
                 "criterion_id": f"{PHASE}-tests",
                 "check": "tests",
                 "revision": head,
@@ -237,6 +238,7 @@ def _seed_blueprint_phase(
             "tuner:check-run",
             f"{PHASE}-review",
             {
+                "phase": "p",
                 "criterion_id": f"{PHASE}-review",
                 "check": "review",
                 "revision": head,
@@ -256,6 +258,7 @@ def _record_head_passes(project: Project, revision: str) -> None:
         ("review", "review", {"evidence_kind": "review"}),
     ):
         payload: JsonObject = {
+            "phase": "p",
             "criterion_id": f"{PHASE}-{check_id}",
             "check": check_id,
             "revision": revision,

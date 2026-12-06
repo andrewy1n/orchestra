@@ -211,6 +211,9 @@ def run_check(
             message="Acceptance has an empty verify_command; nothing to run.",
         )
 
+    if not acceptance.phase:
+        return CheckOutcome(exit_code=4, stdout="", message="Acceptance has no phase.")
+
     return _execute(
         verify_command,
         work=work,
@@ -220,6 +223,7 @@ def run_check(
         criterion=acceptance.id,
         subject=acceptance.subject or acceptance.id,
         effort=acceptance.effort,
+        phase=acceptance.phase,
         method=acceptance.method,
         provenance_revision=acceptance.record["revision"],
         informed_by=[acceptance.id, *([execution_report] if execution_report else [])],
@@ -257,7 +261,7 @@ def run_standing_constraint_check(
             stdout="",
             message=f"Standing constraint {name!r} is not pinned by phase {phase!r}.",
         )
-    return _run_constraint(pinned, name, effort, cwd, project, allow_dirty, timeout)
+    return _run_constraint(pinned, name, effort, cwd, project, allow_dirty, timeout, phase=phase)
 
 
 def _run_constraint(
@@ -269,6 +273,7 @@ def _run_constraint(
     allow_dirty: bool,
     timeout: float,
     *,
+    phase: str,
     require_clean_revision: bool = False,
 ) -> CheckOutcome:
     try:
@@ -284,6 +289,7 @@ def _run_constraint(
         criterion=criterion_id(pinned["id"]),
         subject=f"{name}-check",
         effort=effort,
+        phase=phase,
         method="check",
         provenance_revision=pinned["revision"],
         informed_by=[],
@@ -303,6 +309,7 @@ def _execute(
     criterion: str,
     subject: str,
     effort: str,
+    phase: str,
     method: str,
     provenance_revision: str,
     informed_by: list[str],
@@ -379,6 +386,7 @@ def _execute(
         "revision": decision.revision,
         "result": result,
         "effort": effort,
+        "phase": phase,
         "method": method,
         "signed_by": "",
         "runner": RUNNER,

@@ -31,6 +31,7 @@ def _run(project: Project, subject: str, signed_by: str) -> Record:
         "tuner:check-run",
         subject,
         {
+            "phase": "p",
             "criterion_id": "R1",
             "revision": "abc123",
             "result": "pass",

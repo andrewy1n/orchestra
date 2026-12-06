@@ -554,6 +554,7 @@ def _passing_run(cli, defs, requirement: str) -> None:
         "tuner:check-run",
         f"run-{requirement}",
         {
+            "phase": "p",
             "criterion_id": requirement,
             "revision": "dirty",
             "result": "pass",

@@ -123,6 +123,7 @@ def test_evidence_alias_lookup_preserves_input_order_and_duplicate_records(
         record_type="tuner:check-run",
         subject="legacy-subject-run",
         payload={
+            "phase": "p",
             "criterion_id": acceptance["subject"],
             "revision": "benchmark-revision",
             "result": "pass",
@@ -295,6 +296,7 @@ def test_fixture_writes_ignore_parent_store_selection(
         record_type="tuner:check-run",
         subject="fixture-only-run",
         payload={
+            "phase": "p",
             "criterion_id": "fixture-isolation",
             "revision": "benchmark-revision",
             "result": "pass",

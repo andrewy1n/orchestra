@@ -276,6 +276,7 @@ def _verify(walk: Walk) -> None:
         "canon", "create", "--type", "tuner:check-run", "--subject", f"{PHASE}-review",
         "--payload", json.dumps(
             {"criterion_id": f"{PHASE}-review", "revision": head, "result": "pass",
+             "phase": PHASE,
              "effort": EFFORT, "method": "review", "signed_by": "", "evidence_kind": "review"}
         ),
         "--body", "PASS",

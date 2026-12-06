@@ -76,6 +76,7 @@ def project(tmp_path: Path) -> Project:
         "tuner:check-run",
         "done",
         {
+            "phase": "p",
             "effort": "e",
             "criterion_id": "R1",
             "revision": "abc",

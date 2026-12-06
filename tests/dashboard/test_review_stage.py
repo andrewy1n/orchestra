@@ -32,6 +32,7 @@ def _review_run(
         "tuner:check-run",
         f"{phase}-review",
         {
+            "phase": "p",
             "criterion_id": f"{phase}-review",
             "revision": revision,
             "result": result,

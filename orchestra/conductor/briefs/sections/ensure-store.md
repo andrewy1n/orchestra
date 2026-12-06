@@ -63,7 +63,9 @@ first. An empty string skips the check.
 
 Pinned fields take a record id instead: `informed_by` and
 `contradicted_by` (JSON arrays of ids). The check-run `criterion_id`
-is a plain string, such as `{phase}-review` or `{phase}-suite`.
+is a plain string, such as `{phase}-review` or `{phase}-suite`. A
+check-run payload also includes `phase`, set to the phase subject the
+run belongs to.
 
 List fields are JSON arrays: `requirements`, `decisions`, `test_ids`,
 `oracle_hashes`, `failing_node_ids`, `claim_ids`, `old_hashes`,

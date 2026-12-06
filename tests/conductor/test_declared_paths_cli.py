@@ -11,6 +11,7 @@ from orchestra.canon.project import open_store
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.conductor.verification.review.protected_paths import declared_paths
 from orchestra.score.planning.blueprint import compute_contract_sha256
+from orchestra.score.planning.protected_paths import is_broad
 
 BLUEPRINT_REASON = "the blueprint protected_paths cover the declared paths"
 
@@ -44,7 +45,8 @@ def _approve(root: Path) -> None:
     contract = "- **R1:** Preserve the contract."
     protected_paths: list[JsonValue] = []
     for pattern in declared_paths(str(phase.get("body") or "")):
-        protected_paths.append(pattern)
+        if not is_broad(pattern):
+            protected_paths.append(pattern)
     requirements: list[JsonValue] = ["R1"]
     payload: JsonObject = {
         "phase": "stripe",

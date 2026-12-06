@@ -78,6 +78,7 @@ def test_check_run_result_and_method_are_contract_enums(cli, resolved_contract):
         "--payload",
         json.dumps(
             {
+                "phase": "p",
                 "criterion_id": "R1",
                 "revision": "dirty",
                 "result": "tdd",
@@ -97,6 +98,7 @@ def test_check_run_result_and_method_are_contract_enums(cli, resolved_contract):
         "--payload",
         json.dumps(
             {
+                "phase": "p",
                 "criterion_id": "R1",
                 "revision": "dirty",
                 "result": "pass",
@@ -178,6 +180,7 @@ def test_light_phase_work_report_and_check_run_validate(cli, resolved_contract):
             "revision": "deadbeef",
             "result": "pass",
             "effort": EFFORT,
+            "phase": "light-phase",
             "method": "check",
             "signed_by": "",
         },

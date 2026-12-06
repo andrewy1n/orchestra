@@ -90,6 +90,7 @@ def test_real_hub_lists_unsigned_manual_check_until_signed(
         record_type="tuner:check-run",
         subject="alpha-check",
         payload={
+            "phase": "p",
             "criterion_id": "manual-check",
             "effort": "alpha",
             "method": "manual",

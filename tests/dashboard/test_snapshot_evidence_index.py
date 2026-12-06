@@ -62,6 +62,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
                     "tuner:check-run",
                     f"{name}-{requirement}-{result}",
                     {
+                        "phase": "p",
                         "criterion_id": requirement,
                         "revision": "abc",
                         "result": result,
@@ -148,6 +149,7 @@ def test_evidence_breaks_equal_timestamp_checks_by_write_order(
             "tuner:check-run",
             name,
             {
+                "phase": "p",
                 "criterion_id": criterion,
                 "revision": "abc",
                 "result": result,

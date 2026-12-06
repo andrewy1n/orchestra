@@ -67,6 +67,7 @@ def _pass_at(project: Project, acceptance_id: str, revision: str) -> None:
         "tuner:check-run",
         TASK,
         {
+            "phase": "p",
             "criterion_id": acceptance_id,
             "result": "pass",
             "method": "check",

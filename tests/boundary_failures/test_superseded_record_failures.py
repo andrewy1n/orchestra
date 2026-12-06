@@ -210,6 +210,7 @@ def test_a_bad_correction_does_not_revive_the_record_it_corrected(project: Proje
         "tuner:check-run",
         "criterion-a",
         {
+            "phase": "p",
             "criterion_id": "criterion-a",
             "revision": "abc",
             "result": "pass",

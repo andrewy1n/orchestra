@@ -133,6 +133,7 @@ def _add_run(cli, defs, requirement: str, result: str, name: str) -> None:
         "tuner:check-run",
         name,
         {
+            "phase": "p",
             "criterion_id": requirement,
             "revision": "dirty",
             "result": result,

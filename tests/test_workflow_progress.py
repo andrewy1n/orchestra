@@ -233,6 +233,7 @@ def test_review_check_run_moves_verify_past_analyze(tmp_path: Path) -> None:
         "tuner:check-run",
         "p1-review",
         {
+            "phase": "p",
             "criterion_id": "p1-review",
             "result": "pass",
             "revision": revision,

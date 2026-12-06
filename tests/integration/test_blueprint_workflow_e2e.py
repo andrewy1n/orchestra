@@ -170,6 +170,7 @@ def _record_gate(project: Project, phase: str, revision: str) -> None:
         "tuner:check-run",
         f"{phase}-tests",
         {
+            "phase": "p",
             "criterion_id": f"{phase}-tests",
             "check": "tests",
             "revision": revision,
@@ -185,6 +186,7 @@ def _record_gate(project: Project, phase: str, revision: str) -> None:
         "tuner:check-run",
         f"{phase}-review",
         {
+            "phase": "p",
             "criterion_id": f"{phase}-review",
             "check": "review",
             "revision": revision,

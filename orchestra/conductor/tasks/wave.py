@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.canon import record_payload
-from orchestra.canon.errors import StaleWriteError
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
     DEFAULT_EXECUTOR_SETTINGS,
@@ -17,7 +16,6 @@ from orchestra.canon.project_config import (
     executor_settings_at,
 )
 from orchestra.canon.types import DerivedValues, JsonObject, Record
-from orchestra.canon.validation import ValidationError
 from orchestra.conductor.landing.landing import (
     LandingPlace,
     parse_landing,
@@ -85,41 +83,11 @@ class RunnerOutcome:
     code: int
 
 
-def _mark_started(
-    project: Project,
-    updates: list[tuple[Record, JsonObject]],
-    review: Sequence[JsonObject],
-    token: str,
-) -> None:
-    if not review:
-        for item, payload in updates:
-            project.update(
-                item["id"], record_type="score:work-item", transition="in_progress", payload=payload
-            )
-        return
-    try:
-        project.apply_at_snapshot(
-            [
-                *review,
-                *(
-                    {
-                        "op": "update",
-                        "type": "score:work-item",
-                        "id": item["id"],
-                        "transition": "in_progress",
-                        "payload": payload,
-                    }
-                    for item, payload in updates
-                ),
-            ],
-            token,
+def _mark_started(project: Project, updates: list[tuple[Record, JsonObject]]) -> None:
+    for item, payload in updates:
+        project.update(
+            item["id"], record_type="score:work-item", transition="in_progress", payload=payload
         )
-    except StaleWriteError as exc:
-        raise WaveError(
-            "Canon changed while preparing the wave. Retry `orchestra wave start`."
-        ) from exc
-    except ValidationError as exc:
-        raise WaveError(str(exc)) from exc
 
 
 def _wave_error(error: ToolError) -> WaveError:
@@ -206,8 +174,6 @@ def _runner_start(
     phase: str,
     item: Record,
     items: list[Record],
-    review: Sequence[JsonObject],
-    token: str,
 ) -> RunnerOutcome:
     from orchestra.conductor.tasks import land_task, verification_run
     from orchestra.conductor.tasks.close import task_close
@@ -240,7 +206,7 @@ def _runner_start(
     updates: list[tuple[Record, JsonObject]] = []
     if item["lifecycle_state"] == "planned":
         updates.append((item, {"assignee": "runner", "write_root": str(place.worktree)}))
-    _mark_started(project, updates, review, token)
+    _mark_started(project, updates)
     tree = place.worktree
     try:
         revision = Git(tree).head()
@@ -356,7 +322,6 @@ def _prepare(place: LandingPlace, phase: str, item: Record, closing: bool) -> tu
 
 
 def start(project: Project, repo: Path, phase: str, workdir: Path | None = None) -> WaveStart:
-    token = project.change_token()
     records = project.records()
     try:
         blockers = phase_blockers(records, phase)
@@ -367,7 +332,6 @@ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None)
         raise WaveError(f"phase {phase!r} is blocked by human decision: {names}")
     derived = project.derived(records)
     phase_rec = _phase(records, phase)
-    review: tuple[JsonObject, ...] = ()
     landing = has_landing(phase_rec)
     place = phase_place(phase_rec, repo)
     items = phase_items(records, phase)
@@ -380,7 +344,7 @@ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None)
         and not blocked
         and all(item["lifecycle_state"] == "done" for item in items if item["id"] != closer["id"])
     ):
-        outcome = _runner_start(project, place, phase, closer, items, review, token)
+        outcome = _runner_start(project, place, phase, closer, items)
         return WaveStart(phase, None, (), "runner", outcome)
     wave, chosen = select_wave(records, derived, phase, blocked=frozenset(blocked))
     executor = check_executors(chosen, _executor_settings(project))
@@ -411,7 +375,7 @@ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None)
             )
         )
         started.append(StartedTask(item["subject"], item["id"], executor, write_root, branch))
-    _mark_started(project, updates, review, token)
+    _mark_started(project, updates)
     return WaveStart(phase, wave, tuple(started), "agent")
 
 

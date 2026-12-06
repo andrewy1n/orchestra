@@ -199,7 +199,13 @@ def test_collects_needs_you_items_and_drops_resolved_or_corrected_ones(store, cl
         extra_payload={"claim": "retracted claim", "needs": "human", "effort": "alpha"},
     )
     h.transition(cli, "tuner:finding", retracted, "retracted")
-    check_payload = {"method": "manual", "signed_by": "", "result": "pass", "effort": "alpha"}
+    check_payload = {
+        "method": "manual",
+        "signed_by": "",
+        "result": "pass",
+        "effort": "alpha",
+        "phase": "alpha",
+    }
     h.create_generic_record(
         cli,
         defs,
@@ -212,7 +218,12 @@ def test_collects_needs_you_items_and_drops_resolved_or_corrected_ones(store, cl
         defs,
         "tuner:check-run",
         subject="c-signed",
-        extra_payload={**check_payload, "signed_by": "ayin", "criterion_id": "c-signed"},
+        extra_payload={
+            "phase": "p",
+            **check_payload,
+            "signed_by": "ayin",
+            "criterion_id": "c-signed",
+        },
     )
     h.create_generic_record(
         cli,
@@ -254,6 +265,7 @@ def test_unsigned_check_reads_as_its_criterion_and_task_not_a_record_id(store, c
         "result": "pass",
         "revision": "r",
         "effort": "alpha",
+        "phase": "alpha",
     }
     _record(cli, defs, "tuner:check-run", "u-check", {**check_payload, "criterion_id": "u-check"})
     _record(
@@ -314,6 +326,7 @@ def test_needs_you_items_link_to_the_task_with_the_longest_matching_slug(store, 
             "result": "pass",
             "revision": "r",
             "effort": "alpha",
+            "phase": "a-one",
             "criterion_id": "u-check",
         },
     )
@@ -377,6 +390,7 @@ def test_approval_needs_you_items_carry_displayed_revision(store, cli, defs):
             "signed_by": "",
             "revision": "r",
             "effort": "alpha",
+            "phase": "a-one",
         },
     )
 
@@ -410,7 +424,13 @@ def test_recent_activity_lists_last_24h_newest_first_and_resolves_reports_to_the
         defs,
         "tuner:check-run",
         subject="a-check",
-        extra_payload={"method": "check", "signed_by": "", "result": "pass", "effort": "alpha"},
+        extra_payload={
+            "method": "check",
+            "signed_by": "",
+            "result": "pass",
+            "effort": "alpha",
+            "phase": "a-one",
+        },
     )
     h.run_cli_48h_ago(
         store,
@@ -426,6 +446,7 @@ def test_recent_activity_lists_last_24h_newest_first_and_resolves_reports_to_the
                 "signed_by": "",
                 "result": "pass",
                 "effort": "alpha",
+                "phase": "a-one",
                 "criterion_id": "c-1",
                 "revision": "r-1",
             }
@@ -464,7 +485,13 @@ def test_activity_marks_failed_check_runs_and_failed_reports_only(store, cli, de
             defs,
             "tuner:check-run",
             subject=subject,
-            extra_payload={"method": "check", "signed_by": "", "result": result, "effort": "alpha"},
+            extra_payload={
+                "method": "check",
+                "signed_by": "",
+                "result": result,
+                "effort": "alpha",
+                "phase": "a-one",
+            },
         )
 
     activity = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").activity
@@ -483,7 +510,13 @@ def test_activity_window_follows_the_supplied_clock(store, cli, defs):
         defs,
         "tuner:check-run",
         subject="a-check",
-        extra_payload={"method": "check", "signed_by": "", "result": "pass", "effort": "alpha"},
+        extra_payload={
+            "method": "check",
+            "signed_by": "",
+            "result": "pass",
+            "effort": "alpha",
+            "phase": "a-one",
+        },
     )
     later = datetime.now(timezone.utc) + timedelta(hours=25)
     assert _effort(snapshot_mod.load_snapshot(_target(store), now=later), "alpha").activity == []
@@ -685,6 +718,7 @@ def detail_store(store, cli, defs):
                 "signed_by": "",
                 "revision": "rev-early",
                 "effort": "alpha",
+                "phase": "a-two",
             }
         ),
     )
@@ -700,6 +734,7 @@ def detail_store(store, cli, defs):
             "signed_by": "ayin",
             "revision": "rev-late",
             "effort": "alpha",
+            "phase": "a-two",
         },
     )
     _record(
@@ -714,6 +749,7 @@ def detail_store(store, cli, defs):
             "signed_by": "",
             "revision": "r",
             "effort": "alpha",
+            "phase": "a-one",
         },
     )
     _record(
@@ -728,6 +764,7 @@ def detail_store(store, cli, defs):
             "signed_by": "",
             "revision": "r2",
             "effort": "beta",
+            "phase": "a-one",
         },
     )
     _record(
@@ -896,6 +933,7 @@ def _signoff_task(
                 "signed_by": manual_signed_by,
                 "revision": "r",
                 "effort": effort,
+                "phase": phase,
             },
         )
     return task
@@ -1218,7 +1256,14 @@ def _accept(
 
 
 def _check(
-    cli, defs, subject: str, acceptance_id: str, result: str, requirement: str, evidence_kind: str
+    cli,
+    defs,
+    subject: str,
+    acceptance_id: str,
+    result: str,
+    requirement: str,
+    evidence_kind: str,
+    phase: str,
 ) -> dict:
     return _record(
         cli,
@@ -1230,6 +1275,7 @@ def _check(
             "revision": "dirty",
             "result": result,
             "effort": "alpha",
+            "phase": phase,
             "method": "check",
             "signed_by": "ayin",
             "requirement": requirement,
@@ -1354,13 +1400,14 @@ def test_evidence_requirement_rows_join_by_phase_and_id(store, cli, defs):
                 "method": "check",
                 "signed_by": "ayin",
                 "requirement": "R2",
+                "phase": "p-rows",
                 "evidence_kind": "unit",
             }
         ),
     )
-    _check(cli, defs, "row-c-fail", own["id"], "fail", "R2", "integration")
+    _check(cli, defs, "row-c-fail", own["id"], "fail", "R2", "integration", "p-rows")
     other = _accept(cli, defs, "other-check", "p-other", "R2")
-    _check(cli, defs, "other-pass", other["id"], "pass", "R2", "unit")
+    _check(cli, defs, "other-pass", other["id"], "pass", "R2", "unit", "p-other")
 
     view = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha")
     phase = next(row for row in view.phases if row.subject == "p-rows")
@@ -1426,11 +1473,12 @@ def test_evidence_requirement_detail_includes_superseded_assessments(store, cli,
                 "method": "check",
                 "signed_by": "ayin",
                 "requirement": "R1",
+                "phase": "p-detail",
                 "evidence_kind": "integration",
             }
         ),
     )
-    _check(cli, defs, "trace-late", acceptance["id"], "pass", "R1", "unit")
+    _check(cli, defs, "trace-late", acceptance["id"], "pass", "R1", "unit", "p-detail")
 
     calls = []
     real = backend_store.list_records
@@ -1479,7 +1527,7 @@ def test_evidence_activity_marks_upstream_and_failed(store, cli, defs):
             "effort": "alpha",
         },
     )
-    _check(cli, defs, "act-check", "R1", "fail", "R1", "unit")
+    _check(cli, defs, "act-check", "R1", "fail", "R1", "unit", "act")
 
     activity = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").activity
     assert {item.kind for item in activity} <= {"check-run", "execution-report"}
@@ -1628,9 +1676,9 @@ def test_matrix_row_fields_tones_glyphs_blockers_and_release_line(store, cli, de
         confidence="high",
     )
     acc = _accept(cli, defs, "m-r2-acc", "p-matrix", "R2")
-    _check(cli, defs, "m-r2-fail", acc["id"], "fail", "R2", "integration")
+    _check(cli, defs, "m-r2-fail", acc["id"], "fail", "R2", "integration", "p-matrix")
     r1_acc = _accept(cli, defs, "m-r1-acc", "p-matrix", "R1")
-    _check(cli, defs, "m-r1-pass", r1_acc["id"], "pass", "R1", "unit")
+    _check(cli, defs, "m-r1-pass", r1_acc["id"], "pass", "R1", "unit", "p-matrix")
 
     evidence = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").phases[0].evidence
     assert evidence is not None
@@ -1850,7 +1898,14 @@ def test_evidence_release_ready_returns_each_rule(store, cli, defs):
     for requirement in ("R1", "R2"):
         proof = _accept(cli, defs, f"s-verified-{requirement}", "s-verified", requirement)
         _check(
-            cli, defs, f"s-verified-{requirement}-pass", proof["id"], "pass", requirement, "unit"
+            cli,
+            defs,
+            f"s-verified-{requirement}-pass",
+            proof["id"],
+            "pass",
+            requirement,
+            "unit",
+            "s-verified",
         )
     _release(cli, defs, "s-verified", "failed")
 
@@ -1886,7 +1941,7 @@ def test_evidence_release_ready_returns_each_rule(store, cli, defs):
     _design(cli, defs, "s-assess")
     _task(cli, defs, "s-assess-task", "s-assess", done=True)
     acceptance = _accept(cli, defs, "s-assess-acc", "s-assess", "R1")
-    _check(cli, defs, "s-assess-check", acceptance["id"], "pass", "R1", "unit")
+    _check(cli, defs, "s-assess-check", acceptance["id"], "pass", "R1", "unit", "s-assess")
 
     view = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha")
     integrate = [task for task in view.tasks if task.phase == "s-integrate"]
@@ -2710,6 +2765,7 @@ def test_suite_phase_row_from_snapshot(store, cli, defs):
             "revision": "abc1234deadbeef",
             "result": "pass",
             "effort": "alpha",
+            "phase": "sp",
             "method": "check",
             "signed_by": "",
             "evidence_kind": "integration",

@@ -146,18 +146,15 @@ def test_foreign_design_survives_native_install_and_upgrade(tmp_path: Path) -> N
     design = adapter.root / "skills" / "design"
     _plant_directory(design, "mine\n")
 
-    with pytest.raises(ValueError, match="foreign skill named design blocks install"):
-        adapter.apply(adapter.plan())
+    applied = adapter.apply(adapter.plan())
+    assert "design" in applied.note
     assert (design / "SKILL.md").read_text(encoding="utf-8") == "mine\n"
-    assert not (adapter.root / "skills" / "init").exists()
-    assert any("foreign skill named design" in problem for problem in adapter.verify().problems)
+    assert (adapter.root / "skills" / "init" / "SKILL.md").is_file()
+    verified = adapter.verify()
+    assert verified.ok, verified.problems
 
-    design.rename(tmp_path / "held-design")
-    assert adapter.apply(adapter.plan()).removed == ()
-    design.parent.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "held-design").rename(design)
-    with pytest.raises(ValueError, match="foreign skill named design blocks install"):
-        adapter.apply(adapter.plan())
+    again = adapter.apply(adapter.plan())
+    assert "design" in again.note
     assert (design / "SKILL.md").read_text(encoding="utf-8") == "mine\n"
     assert (adapter.root / "skills" / "init" / "SKILL.md").is_file()
 
@@ -218,11 +215,9 @@ def test_foreign_design_survives_skills_cli_upgrade(
     design = shared / "design"
     _plant_directory(design, "mine\n")
 
-    failed = adapter.verify()
-    assert any(
-        "foreign skill named design blocks install" in problem for problem in failed.problems
-    )
-    with pytest.raises(ValueError, match="foreign skill named design blocks install"):
-        adapter.apply(adapter.plan())
+    verified = adapter.verify()
+    assert verified.ok, verified.problems
+    upgraded = adapter.apply(adapter.plan())
+    assert "design" in upgraded.note
     assert (design / "SKILL.md").read_text(encoding="utf-8") == "mine\n"
     assert (shared / "init").is_symlink()

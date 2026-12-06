@@ -81,6 +81,7 @@ def _red(project: Project, acc: Record) -> tuple[str, str]:
         record_type="tuner:check-run",
         subject=acc["subject"],
         payload={
+            "phase": "p",
             "criterion_id": acc["id"],
             "informed_by": [acc["id"]],
             "method": "tdd",
@@ -102,6 +103,7 @@ def _suite(project: Project, revision: str, kind: str) -> Record:
         record_type="tuner:check-run",
         subject="gates-tier2",
         payload={
+            "phase": "p",
             "criterion_id": "gates-tier2",
             "method": "check",
             "effort": "quality",

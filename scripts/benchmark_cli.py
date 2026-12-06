@@ -111,6 +111,7 @@ def build_fixture(root: Path, size: int) -> Fixture:
             effort,
             {"goal": "Measure CLI planning reads", "kind": "deliver", "status": "open"},
         )
+        phase = "benchmark-phase-000"
         phase_count = max(1, size // 100)
         task_count = (size - 1 - phase_count * 2) // 4
         for phase_index in range(phase_count):
@@ -172,6 +173,7 @@ def build_fixture(root: Path, size: int) -> Fixture:
                         "revision": "benchmark-revision",
                         "result": "fail" if run == 0 else "pass",
                         "effort": effort,
+                        "phase": phase,
                         "method": "check",
                         "signed_by": "",
                         "requirement": requirement,
@@ -187,6 +189,7 @@ def build_fixture(root: Path, size: int) -> Fixture:
                     "revision": "benchmark-revision",
                     "result": "pass",
                     "effort": effort,
+                    "phase": phase,
                     "method": "check",
                     "signed_by": "",
                 },

@@ -17,6 +17,7 @@ HEAD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
 
 def _run(project: Project, acceptance: Record, name: str, result: str) -> Record:
     payload: JsonObject = {
+        "phase": "p",
         "criterion_id": acceptance["id"],
         "revision": HEAD,
         "result": result,

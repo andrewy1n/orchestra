@@ -60,16 +60,16 @@ SCENARIOS = (
     Scenario("failing", "unverified"),
     Scenario("corrected-to-pass", "verified"),
     Scenario("corrected-to-fail", "unverified"),
-    Scenario("stale-pass-then-fail", "verified"),
+    Scenario("stale-pass-then-fail", "unverified"),
     Scenario("stale-fail-then-pass", "verified"),
-    Scenario("equal-time-fail-written-last", "verified"),
+    Scenario("equal-time-fail-written-last", "unverified"),
     Scenario("equal-time-pass-written-last", "verified"),
     Scenario("manual-signed", "verified", method="manual"),
     Scenario("manual-unsigned", "verified", method="manual"),
     Scenario("missing-run", "unverified"),
     Scenario("no-acceptance", "unverified", acceptances=0),
     Scenario("pass-and-missing", "verified", acceptances=2),
-    Scenario("pass-and-fail", "verified", acceptances=2),
+    Scenario("pass-and-fail", "unverified", acceptances=2),
 )
 LANDED = "landed-pass"
 GATE_SCENARIOS = tuple(s for s in SCENARIOS if s.acceptances)
@@ -144,6 +144,7 @@ def _run(
     method: str,
     result: str,
     revision: str,
+    phase: str,
     *,
     signed_by: str = "",
 ) -> Record:
@@ -156,6 +157,7 @@ def _run(
             "result": result,
             "revision": revision,
             "effort": EFFORT,
+            "phase": phase,
             "method": method,
             "signed_by": signed_by,
         },
@@ -181,7 +183,14 @@ def _seed(
 
     def run(result: str, *, signed_by: str = "") -> Record:
         return _run(
-            project, first, requirement, scenario.method, result, revision, signed_by=signed_by
+            project,
+            first,
+            requirement,
+            scenario.method,
+            result,
+            revision,
+            phase,
+            signed_by=signed_by,
         )
 
     match scenario.name:
@@ -213,7 +222,7 @@ def _seed(
             run("pass")
         case "pass-and-fail":
             run("pass")
-            _run(project, subjects[1], requirement, scenario.method, "fail", revision)
+            _run(project, subjects[1], requirement, scenario.method, "fail", revision, phase)
         case _:
             pass
 
@@ -561,7 +570,7 @@ def test_r1_agreement_closing_task_close_follows_the_shared_operation(
 ) -> None:
     project, root, revision = _closing_world(tmp_path)
     if other_result is not None:
-        _run(project, "other", "R1", "check", other_result, revision)
+        _run(project, "other", "R1", "check", other_result, revision, CLOSING_PHASE)
 
     started = wave.start(project, root, CLOSING_PHASE)
 

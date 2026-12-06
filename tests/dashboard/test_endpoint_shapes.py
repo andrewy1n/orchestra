@@ -295,6 +295,7 @@ def _seed_alpha(cli, defs) -> dict[str, str]:
         "tuner:check-run",
         "unsigned-check",
         {
+            "phase": "p",
             "criterion_id": "manual-shape",
             "method": "manual",
             "signed_by": "",

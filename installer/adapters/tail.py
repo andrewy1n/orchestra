@@ -129,7 +129,6 @@ class SkillsCliAdapter(BaseAdapter):
         )
 
     def apply(self, plan: Plan) -> ApplyResult:
-        self._reject_foreign_retired_skills()
         self.base.mkdir(parents=True, exist_ok=True)
         completed = subprocess.run(
             self.command(),
@@ -148,11 +147,15 @@ class SkillsCliAdapter(BaseAdapter):
         self.root.mkdir(parents=True, exist_ok=True)
         removed = self._remove_retired_skills()
         self._write_marker(())
+        note = f"delegated to {self.delegate_label()}"
+        foreign = self._foreign_skill_note()
+        if foreign:
+            note = f"{note}; {foreign}"
         return ApplyResult(
             provider=self.provider,
             root=self.root,
             removed=removed,
-            note=f"delegated to {self.delegate_label()}",
+            note=note,
         )
 
     def verify(self) -> VerifyResult:

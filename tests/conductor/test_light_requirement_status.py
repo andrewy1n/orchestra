@@ -5,9 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from test_analyze import SLUG, Cli, add_check_run, seed_phase
+from test_analyze import EFFORT, SLUG, Cli, add_check_run, seed_phase
 
 from orchestra.canon.project import open_store
+from orchestra.canon.validation import ValidationError
 from orchestra.conductor.verification.requirements import requirement_status
 
 
@@ -60,13 +61,46 @@ def test_another_phases_pass_does_not_verify_this_requirement(
     assert statuses["R1"].status == "unverified"
 
 
+def test_a_store_check_run_verifies_a_light_requirement(
+    store: Path, cli: Cli, resolved_contract: object
+) -> None:
+    seed_phase(cli, resolved_contract, ids=("R1",))
+    project = open_store(store)
+    project.create(
+        record_type="tuner:check-run",
+        subject=f"{SLUG}-r1",
+        payload={
+            "criterion_id": "R1",
+            "revision": "deadbeef",
+            "result": "pass",
+            "effort": EFFORT,
+            "phase": SLUG,
+            "method": "check",
+            "signed_by": "",
+        },
+    )
+    statuses = requirement_status(project.records(), SLUG, "deadbeef")
+    assert statuses["R1"].status == "verified"
+
+
 def test_a_check_run_without_a_phase_is_refused(
     store: Path, cli: Cli, resolved_contract: object
 ) -> None:
     seed_phase(cli, resolved_contract, ids=("R1",))
-    add_check_run(store, cli, "R1", "pass", phase=None)
-    with pytest.raises(ValueError, match="has no phase"):
-        requirement_status(open_store(store).records(), SLUG, "deadbeef")
+    project = open_store(store)
+    with pytest.raises(ValidationError, match="phase"):
+        project.create(
+            record_type="tuner:check-run",
+            subject=f"{SLUG}-r1",
+            payload={
+                "criterion_id": "R1",
+                "revision": "deadbeef",
+                "result": "pass",
+                "effort": EFFORT,
+                "method": "check",
+                "signed_by": "",
+            },
+        )
 
 
 def test_blocked_check_run_does_not_verify_a_light_requirement(

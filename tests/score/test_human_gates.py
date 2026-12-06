@@ -164,6 +164,7 @@ def _run(
         "tuner:check-run",
         acceptance["subject"],
         {
+            "phase": "p",
             "criterion_id": criterion,
             "revision": "abc",
             "result": "pass",

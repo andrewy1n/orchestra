@@ -488,6 +488,7 @@ def test_repair_plan_and_start_from_primary_checkout_scope_to_phase_head(
             "tuner:check-run",
             subject,
             {
+                "phase": "p",
                 "criterion_id": subject,
                 "check": check,
                 "revision": revision,
@@ -868,6 +869,7 @@ def test_collect_store_failures_ignores_phase_prefix_and_includes_effort_finding
             "tuner:check-run",
             subject,
             {
+                "phase": "p",
                 "criterion_id": subject,
                 "check": check,
                 "revision": head,

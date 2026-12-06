@@ -40,6 +40,7 @@ def _run(project: Project, subject: str, requirement: str, result: str) -> None:
         "tuner:check-run",
         subject,
         {
+            "phase": "p",
             "criterion_id": requirement,
             "result": result,
             "revision": "abc",

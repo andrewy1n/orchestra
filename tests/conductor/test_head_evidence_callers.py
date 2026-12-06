@@ -76,6 +76,7 @@ def _run(
         "tuner:check-run",
         acceptance["subject"],
         {
+            "phase": "p",
             "criterion_id": acceptance["id"] if criterion is None else criterion,
             "result": result,
             "revision": revision,
@@ -160,6 +161,7 @@ def test_corrected_check_run_ignored_by_status_and_wave(tmp_path: Path) -> None:
         "tuner:check-run",
         "a1",
         {
+            "phase": "p",
             "criterion_id": acceptance["id"],
             "result": "pass",
             "revision": "f" * 40,
@@ -194,6 +196,7 @@ def test_timestamp_tie_resolves_by_write_order_in_status() -> None:
         "tuner:check-run",
         "a1",
         {
+            "phase": "p",
             "criterion_id": acceptance["id"],
             "result": "pass",
             "revision": HEAD,
@@ -208,6 +211,7 @@ def test_timestamp_tie_resolves_by_write_order_in_status() -> None:
         "tuner:check-run",
         "a1",
         {
+            "phase": "p",
             "criterion_id": acceptance["id"],
             "result": "fail",
             "revision": HEAD,
@@ -300,6 +304,7 @@ def test_workflow_readiness_ignores_corrected_runs() -> None:
         "tuner:check-run",
         "a1",
         {
+            "phase": "p",
             "criterion_id": acceptance["id"],
             "result": "pass",
             "revision": HEAD,

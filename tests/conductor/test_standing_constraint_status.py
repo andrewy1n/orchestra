@@ -95,6 +95,7 @@ def _run(
         record_type="tuner:check-run",
         subject=f"{NAME}-check",
         payload={
+            "phase": "p",
             "criterion_id": criterion_id(constraint_id),
             "revision": revision,
             "result": result,
@@ -116,6 +117,7 @@ def test_violated_constraint_reports_offending_import_while_feature_passes(
         record_type="tuner:check-run",
         subject="refunds-feature",
         payload={
+            "phase": "p",
             "criterion_id": "refunds-feature",
             "revision": HEAD,
             "result": "pass",

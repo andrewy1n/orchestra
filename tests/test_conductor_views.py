@@ -166,6 +166,7 @@ def test_handoff_lists_needs_human_findings_and_unsigned_manual_checks(project):
         "tuner:check-run",
         "ac-1",
         {
+            "phase": "p",
             "criterion_id": "ac-1",
             "revision": "r",
             "result": "pass",
@@ -247,6 +248,7 @@ def test_status_shows_state_ready_wave_and_check_tally(project):
             "tuner:check-run",
             subject,
             {
+                "phase": "p",
                 "criterion_id": subject,
                 "revision": "r",
                 "result": result,
@@ -291,6 +293,7 @@ def test_verification_groups_by_subject_with_checks_and_findings(project):
         "tuner:check-run",
         "ac-1",
         {
+            "phase": "p",
             "criterion_id": "R1",
             "revision": "rev1",
             "result": "pass",

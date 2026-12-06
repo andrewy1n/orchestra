@@ -99,6 +99,7 @@ def _acceptance(phase: str, method: str = "check") -> JsonObject:
 
 def _check_run(criterion: str, method: str = "check", result: str = "pass") -> JsonObject:
     return {
+        "phase": PHASE,
         "criterion_id": criterion,
         "revision": "abc123",
         "result": result,

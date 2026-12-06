@@ -164,6 +164,7 @@ def _review_pass(project: Project, phase: str, repo: Path) -> None:
         "tuner:check-run",
         f"{phase}-review",
         {
+            "phase": "p",
             "criterion_id": f"{phase}-review",
             "revision": head,
             "result": "pass",

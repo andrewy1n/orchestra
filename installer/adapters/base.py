@@ -189,7 +189,6 @@ class BaseAdapter:
         )
 
     def apply(self, plan: Plan) -> ApplyResult:
-        self._reject_foreign_retired_skills()
         self.root.mkdir(parents=True, exist_ok=True)
         previous = self.read_marker()
         previous_entries = tuple(self._marker_entries(previous)) if previous else ()
@@ -239,6 +238,7 @@ class BaseAdapter:
             applied=tuple(applied),
             unchanged=tuple(unchanged),
             removed=tuple(removed),
+            note=self._foreign_skill_note(),
         )
 
     def verify(self) -> VerifyResult:
@@ -463,19 +463,15 @@ class BaseAdapter:
                 foreign.append(destination)
         return tuple(owned), tuple(foreign)
 
-    def _foreign_retired_message(self, foreign: tuple[Path, ...]) -> str:
-        names = ", ".join(destination.name for destination in foreign)
-        return f"foreign skill named {names} blocks install, remove it or rename"
-
-    def _reject_foreign_retired_skills(self) -> None:
+    def _foreign_skill_note(self) -> str:
         _owned, foreign = self._retired_skill_groups()
-        if foreign:
-            raise ValueError(self._foreign_retired_message(foreign))
+        if not foreign:
+            return ""
+        names = ", ".join(sorted(destination.name for destination in foreign))
+        return f"left foreign skill named {names}"
 
     def _remove_retired_skills(self) -> tuple[str, ...]:
-        owned, foreign = self._retired_skill_groups()
-        if foreign:
-            raise ValueError(self._foreign_retired_message(foreign))
+        owned, _foreign = self._retired_skill_groups()
         removed: list[str] = []
         for destination in owned:
             self._discard_retired_skill(destination)
@@ -483,13 +479,11 @@ class BaseAdapter:
         return tuple(removed)
 
     def _retired_skill_problems(self) -> tuple[str, ...]:
-        owned, foreign = self._retired_skill_groups()
-        problems = [self._foreign_retired_message((destination,)) for destination in foreign]
-        problems.extend(
+        owned, _foreign = self._retired_skill_groups()
+        return tuple(
             f"retired skill remains: {self._retired_skill_label(destination)}"
             for destination in owned
         )
-        return tuple(problems)
 
     def _discard_retired_skill(self, destination: Path) -> None:
         if destination.name not in RETIRED_SKILLS or destination.parent.name != "skills":

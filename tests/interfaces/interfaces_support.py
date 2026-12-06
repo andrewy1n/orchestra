@@ -106,6 +106,7 @@ def seed_tune_runs(root: Path) -> None:
             revision=f"{number:040x}",
             result="pass",
             effort="",
+            phase="nightly",
             duration_s=1.0,
         )
         create(project, "tuner:check-run", "nightly", payload)
@@ -145,6 +146,7 @@ def seed_signed_bundle(root: Path, bundle: Path) -> None:
         revision=head,
         result="pass",
         effort=EFFORT,
+        phase=PHASE,
     )
     create(open_store(root), "tuner:check-run", PHASE, earlier)
     payload = build_check_run_payload(
@@ -156,6 +158,7 @@ def seed_signed_bundle(root: Path, bundle: Path) -> None:
         revision=head,
         result="fail",
         effort="",
+        phase="merged",
     )
     write_bundle(bundle, sign_bundle([payload], key))
 
@@ -266,6 +269,7 @@ def build_landing_world(root: Path) -> Path:
             "revision": head,
             "result": "pass",
             "effort": EFFORT,
+            "phase": PHASE,
             "method": "review",
             "signed_by": "",
             "evidence_kind": "review",

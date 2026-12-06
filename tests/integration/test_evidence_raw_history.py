@@ -52,6 +52,7 @@ def project(tmp_path: Path) -> Project:
 
 def _check_run_payload(result: str) -> JsonObject:
     return {
+        "phase": "p",
         "criterion_id": "acc-1",
         "method": "check",
         "effort": EFFORT,

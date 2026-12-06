@@ -93,6 +93,7 @@ def _seed(cli, defs) -> None:
         "tuner:check-run",
         subject="unsigned-check",
         extra_payload={
+            "phase": "p",
             "method": "manual",
             "signed_by": "",
             "result": "pass",

@@ -19,6 +19,7 @@ def _run(project: Project, subject: str, result: str, method: str = "check") -> 
         "tuner:check-run",
         subject,
         {
+            "phase": "p",
             "criterion_id": subject,
             "revision": "abc",
             "result": result,

@@ -75,6 +75,7 @@ def _failing_check(project: Project, root: Path) -> None:
         "tuner:check-run",
         TASK,
         {
+            "phase": "p",
             "criterion_id": "R1",
             "revision": revision,
             "result": "fail",

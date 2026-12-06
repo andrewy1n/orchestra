@@ -57,6 +57,7 @@ def _finding(project: Project, subject: str, needs: str) -> Record:
 
 def _run(project: Project, subject: str, criterion: str, signed_by: str) -> Record:
     payload: JsonObject = {
+        "phase": PHASE,
         "criterion_id": criterion,
         "revision": "abc",
         "result": "pass",
@@ -118,6 +119,7 @@ def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Project, dic
         "tuner:check-run",
         f"{PHASE}-review",
         {
+            "phase": PHASE,
             "criterion_id": f"{PHASE}-review",
             "revision": Git(tmp_path).head(),
             "result": "pass",

@@ -118,6 +118,7 @@ def _pass_at(acceptance: Record, revision: str, signed_by: str = "") -> Record:
         "tuner:check-run",
         "a1",
         {
+            "phase": "p",
             "criterion_id": acceptance["id"],
             "result": "pass",
             "revision": revision,

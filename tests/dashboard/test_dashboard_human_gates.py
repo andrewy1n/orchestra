@@ -79,6 +79,7 @@ def _run(target: Project, subject: str, criterion: str, signed_by: str) -> Recor
         "tuner:check-run",
         subject,
         {
+            "phase": "p",
             "criterion_id": criterion,
             "revision": "abc",
             "result": "pass",

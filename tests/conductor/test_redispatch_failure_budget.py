@@ -58,6 +58,7 @@ def _fail(project: Project, criterion: str, nodes: list[str], subject: str = TAS
         "tuner:check-run",
         subject,
         {
+            "phase": "p",
             "criterion_id": criterion,
             "result": "fail",
             "method": "tdd",
@@ -182,6 +183,7 @@ def test_a_malformed_run_fact_budget_raises(tmp_path: Path) -> None:
 
 
 REQUIRED_RUN: JsonObject = {
+    "phase": "p",
     "criterion_id": "crit",
     "revision": "abc",
     "result": "fail",

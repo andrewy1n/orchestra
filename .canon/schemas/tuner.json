@@ -30,8 +30,7 @@
           "optional": true
         },
         "phase": {
-          "type": "string",
-          "optional": true
+          "type": "string"
         },
         "method": {
           "enum": [

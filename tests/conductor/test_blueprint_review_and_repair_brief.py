@@ -184,6 +184,7 @@ def _noise(project: Project) -> None:
             "revision": "rev-fail-1",
             "result": "fail",
             "effort": EFFORT,
+            "phase": PHASE,
             "method": "check",
             "signed_by": "",
         },
@@ -198,6 +199,7 @@ def _noise(project: Project) -> None:
             "revision": "rev-pass-1",
             "result": "pass",
             "effort": EFFORT,
+            "phase": PHASE,
             "method": "check",
             "signed_by": "",
         },
@@ -212,6 +214,7 @@ def _noise(project: Project) -> None:
             "revision": "rev-other",
             "result": "fail",
             "effort": EFFORT,
+            "phase": PHASE,
             "method": "check",
             "signed_by": "",
         },
@@ -254,7 +257,7 @@ def blueprint_phase(tmp_path: Path) -> tuple[Path, str, str]:
     body = str(phase.get("body") or "")
     project.update(
         phase["id"],
-        body=f"{body.rstrip()}\n\n## Protected paths\nconfig/app.toml\nsrc/**\n",
+        body=f"{body.rstrip()}\n\n## Protected paths\nconfig/app.toml\nsrc/app.py\n",
     )
     _approve(project)
     project.create(
@@ -285,7 +288,7 @@ def blueprint_phase(tmp_path: Path) -> tuple[Path, str, str]:
         project,
         artifacts=[ARTIFACT],
         constraints=[constraint["id"]],
-        protected=["config/app.toml", "src/**"],
+        protected=["config/app.toml", "src/app.py"],
     )
     _noise(project)
     (tmp_path / ".git" / "info" / "exclude").write_text(".canon/\n")
@@ -357,7 +360,7 @@ def test_review_brief_for_blueprint_uses_locked_inputs_only(
     assert UNRELATED_COMPONENT not in brief
     protected = brief.split("## Protected paths changed", 1)[1].split("## Phase diff", 1)[0]
     assert "- config/app.toml" in protected.split("### Needs human", 1)[0]
-    assert "- `src/**`" in protected
+    assert "### Ignored declarations" not in protected
     for sentinel in (
         IMPL_PLAN,
         "## Implementation Plan",
@@ -614,6 +617,7 @@ def test_blueprint_repeat_review_appends_prior_findings(
         f"{PHASE}-review",
         {
             "criterion_id": f"{PHASE}-review",
+            "phase": PHASE,
             "revision": base,
             "result": "fail",
             "effort": EFFORT,

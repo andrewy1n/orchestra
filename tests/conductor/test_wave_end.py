@@ -195,6 +195,7 @@ def test_pass_at_task_tip_ignores_later_failure_on_ancestor(tmp_path: Path) -> N
         record_type="tuner:check-run",
         subject="a",
         payload={
+            "phase": "p",
             "criterion_id": "R1",
             "revision": base,
             "result": "fail",

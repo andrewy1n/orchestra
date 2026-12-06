@@ -351,6 +351,7 @@ def _attention_store(tmp_path: Path) -> Project:
         "tuner:check-run",
         "manual-run",
         {
+            "phase": "p",
             "criterion_id": "R1",
             "revision": "abc",
             "result": "pass",

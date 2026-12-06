@@ -31,6 +31,7 @@ def test_canon_revision_is_not_labeled_as_a_git_revision(
         record_type="tuner:check-run",
         subject="revision-evidence",
         payload={
+            "phase": "p",
             "criterion_id": " ",
             "revision": "sha256:abcdef0123456789",
             "result": "pass",
@@ -77,6 +78,7 @@ def test_missing_head_keeps_unknown_revision_label(
         record_type="tuner:check-run",
         subject="revision-evidence",
         payload={
+            "phase": "p",
             "criterion_id": " ",
             "revision": "abcdef0123456789",
             "result": "pass",

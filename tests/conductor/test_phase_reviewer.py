@@ -252,6 +252,7 @@ def test_parent_write_review_check_run_and_findings():
         criterion_id="rec-phase-review-accept",
         phase_head="abc1234deadbeef",
         effort="workflow-loop",
+        phase="align-deliver-close-skills",
         verdict=parsed["verdict"],
     )
     assert check["method"] == "review"
@@ -259,12 +260,14 @@ def test_parent_write_review_check_run_and_findings():
     assert check["revision"] == "abc1234deadbeef"
     assert check["result"] == "fail"
     assert check["effort"] == "workflow-loop"
+    assert check["phase"] == "align-deliver-close-skills"
     assert check["signed_by"] == ""
 
     pass_check = build_review_check_run_payload(
         criterion_id="rec-phase-review-accept",
         phase_head="abc1234deadbeef",
         effort="workflow-loop",
+        phase="align-deliver-close-skills",
         verdict="PASS",
     )
     assert pass_check["result"] == "pass"

@@ -89,6 +89,7 @@ class World:
             revision=revision,
             result=result,
             effort=EFFORT,
+            phase=subject,
             duration_s=duration_s,
             timed_out=timed_out,
             reused_from=reused_from,
@@ -224,6 +225,7 @@ def test_rates_ignore_records_without_a_check(
         record_type=CHECK_RUN_TYPE,
         subject="ph",
         payload={
+            "phase": "p",
             "criterion_id": "ph-manual",
             "revision": world.head(),
             "result": "fail",

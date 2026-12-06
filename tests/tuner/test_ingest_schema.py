@@ -32,6 +32,7 @@ def _check_run(**changes: JsonValue) -> JsonObject:
         "method": "check",
         "signed_by": "orchestra levels",
         "effort": "",
+        "phase": "p1",
         **changes,
     }
 

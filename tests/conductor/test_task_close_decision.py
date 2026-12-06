@@ -137,6 +137,7 @@ def _check_run(
     project: Project, criterion: str, method: str, over: JsonObject, body: str = ""
 ) -> Record:
     payload: JsonObject = {
+        "phase": PHASE,
         "criterion_id": criterion,
         "result": "pass",
         "effort": EFFORT,

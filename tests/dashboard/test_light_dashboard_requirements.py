@@ -102,6 +102,7 @@ def test_requirement_detail_reads_a_light_phase_body(tmp_path: Path) -> None:
         "tuner:check-run",
         "a",
         {
+            "phase": "p",
             "criterion_id": "R2",
             "revision": "abc",
             "result": "pass",

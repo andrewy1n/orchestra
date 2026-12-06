@@ -27,6 +27,7 @@ def project(tmp_path: Path) -> Project:
 
 def _check_run(subject: str, drop: str) -> Record:
     payload: JsonObject = {
+        "phase": "p",
         "criterion_id": "<acc:1>",
         "revision": "abcdef0123",
         "result": "pass",

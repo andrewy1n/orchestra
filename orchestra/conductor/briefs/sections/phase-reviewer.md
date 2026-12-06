@@ -31,7 +31,7 @@ Reviewer writes no store records. Parent creates them.
 ```bash
 canon create --type tuner:check-run \
   --subject "{phase}-review" \
-  --payload '{"criterion_id":"{phase}-review","revision":"<phase-head-sha>","result":"<pass|fail>","effort":"{effort}","method":"review","signed_by":"","evidence_kind":"review"}' \
+  --payload '{"criterion_id":"{phase}-review","revision":"<phase-head-sha>","result":"<pass|fail>","effort":"{effort}","phase":"{phase}","method":"review","signed_by":"","evidence_kind":"review"}' \
   --body "<reviewer output, verbatim>"
 
 canon create --type tuner:finding \

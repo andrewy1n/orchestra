@@ -74,6 +74,7 @@ def _acceptance(project: Project, subject: str = "acc") -> Record:
 
 def _check_run(project: Project, subject: str = "acc") -> Record:
     payload: JsonObject = {
+        "phase": "p",
         "criterion_id": subject,
         "revision": HEAD,
         "result": "pass",

@@ -100,6 +100,7 @@ def _seed(cli: Cli) -> None:
                 "tuner:check-run",
                 f"run-{requirement}",
                 {
+                    "phase": "p",
                     "criterion_id": requirement,
                     "revision": "dirty",
                     "result": "pass",

@@ -103,6 +103,7 @@ def _seed_landing_world(root: Path, catalog: str) -> None:
             "tuner:check-run",
             subject,
             {
+                "phase": PHASE,
                 "criterion_id": criterion,
                 "revision": head,
                 "result": "pass",

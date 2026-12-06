@@ -27,6 +27,7 @@ def _build(**extra: object) -> JsonObject:
         "revision": "abc123",
         "result": "pass",
         "effort": "e1",
+        "phase": "demo",
         **extra,
     }
     return build_check_run_payload(**args)  # type: ignore[arg-type]
@@ -142,6 +143,7 @@ def test_old_record_without_the_new_fields_still_validates() -> None:
         "revision": "abc123",
         "result": "pass",
         "effort": "e1",
+        "phase": "demo",
         "method": "check",
         "signed_by": "orchestra levels",
     }

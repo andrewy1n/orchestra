@@ -54,6 +54,7 @@ def write_check_run(
         revision=revision,
         result=result,
         effort=effort,
+        phase=phase,
         exit_code=exit_code,
         duration_s=duration_s,
         timed_out=timed_out,

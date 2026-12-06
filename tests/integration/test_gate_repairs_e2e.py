@@ -155,6 +155,7 @@ def _seed_phase(world: World) -> tuple[Path, str]:
         "tuner:check-run",
         f"{PHASE}-ac",
         {
+            "phase": "p",
             "criterion_id": "R1",
             "revision": head,
             "result": "pass",
@@ -169,6 +170,7 @@ def _seed_phase(world: World) -> tuple[Path, str]:
         "tuner:check-run",
         f"{PHASE}-review",
         {
+            "phase": "p",
             "criterion_id": f"{PHASE}-review",
             "revision": head,
             "result": "pass",

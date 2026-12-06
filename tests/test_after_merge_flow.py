@@ -46,6 +46,7 @@ def _history(world: World, check: str, count: int, duration: float) -> None:
             revision=f"{number:040x}",
             result="pass",
             effort="",
+            phase="nightly",
             duration_s=duration,
         )
         create(project, "tuner:check-run", "nightly", payload)
@@ -63,6 +64,7 @@ def _earlier_passes(world: World) -> None:
             revision="a" * 40,
             result="pass",
             effort="alpha",
+            phase="p1",
         )
         create(project, "tuner:check-run", "p1", payload)
 

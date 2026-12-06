@@ -83,6 +83,7 @@ def _task_payload() -> JsonObject:
 
 def _run_payload(result: str) -> JsonObject:
     return {
+        "phase": PHASE,
         "criterion_id": SUITE,
         "revision": "rev-1",
         "result": result,
