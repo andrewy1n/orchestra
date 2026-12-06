@@ -43,23 +43,6 @@ ENVELOPE_REQUIRED = (
 ENVELOPE_KEYS = frozenset(ENVELOPE_REQUIRED) | {"body", "time", "provenance"}
 RELATIONSHIP_KEYS = ("supersedes", "corrects")
 SUBJECT = re.compile(r"^\S+$")
-_R_CRITERION = re.compile(r"^R\d+$")
-
-
-def _check_run_write_errors(label: str, record: Record | JsonObject) -> list[str]:
-    """Require a non-empty phase on new R-criterion check-runs without breaking legacy stores."""
-    if record.get("record_type") != "tuner:check-run":
-        return []
-    payload = record.get("payload")
-    if not isinstance(payload, dict):
-        return []
-    criterion = payload.get("criterion_id")
-    if not isinstance(criterion, str) or not _R_CRITERION.match(criterion):
-        return []
-    phase = payload.get("phase")
-    if isinstance(phase, str) and phase.strip():
-        return []
-    return [f"{label}: payload field 'phase' is required for R-criterion check-run {criterion!r}"]
 
 
 def _scalar_ok(kind: JsonValue, value: JsonValue) -> bool:
@@ -254,7 +237,9 @@ def _rule_plugins() -> tuple[tuple[str, object], ...]:
     return tuple(loaded)
 
 
-def rule_errors(record: Record | JsonObject, index: RecordIndex | None) -> list[str]:
+def rule_errors(
+    record: Record | JsonObject, index: RecordIndex | None, *, for_write: bool = False
+) -> list[str]:
     label = record.get("id", "<record>")
     try:
         plugins = _rule_plugins()
@@ -284,9 +269,16 @@ def rule_errors(record: Record | JsonObject, index: RecordIndex | None) -> list[
             errors.append(f"{label}: rule plugin {plugin_id!r} is not callable")
             continue
         try:
-            takes_referrers = len(inspect.signature(plugin).parameters) >= 3
-            args = (resolve_subject, referrers) if takes_referrers else (resolve_subject,)
-            result = plugin(copy.deepcopy(record), *args)
+            params = inspect.signature(plugin).parameters
+            positional = [
+                param
+                for param in params.values()
+                if param.kind
+                in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+            ]
+            args = (resolve_subject, referrers) if len(positional) >= 3 else (resolve_subject,)
+            kwargs: dict[str, bool] = {"for_write": for_write} if "for_write" in params else {}
+            result = plugin(copy.deepcopy(record), *args, **kwargs)
             messages: list[str] = []
             if isinstance(result, (list, tuple)):
                 messages = [m for m in result if isinstance(m, str)]  # pyright: ignore[reportUnknownVariableType]  # plugin results are untyped until narrowed
@@ -304,6 +296,7 @@ def record_errors(
     index: RecordIndex | None,
     *,
     allow_retired: bool,
+    for_write: bool = False,
 ) -> list[str]:
     label = record.get("id", "<record>")
     missing = [key for key in ENVELOPE_REQUIRED if key not in record]
@@ -326,16 +319,14 @@ def record_errors(
     errors.extend(payload_errors(schemas, index, type_def, record, allow_retired=allow_retired))
     errors.extend(relationship_errors(type_def, index, record))
     errors.extend(section_errors(type_def, record))
-    errors.extend(rule_errors(record, index))
-    if not allow_retired:
-        errors.extend(_check_run_write_errors(str(label), record))
+    errors.extend(rule_errors(record, index, for_write=for_write))
     return errors
 
 
 def validate_record(
     schemas: SchemaSet, record: Record | JsonObject, index: RecordIndex | None = None
 ) -> None:
-    errors = record_errors(schemas, record, index, allow_retired=False)
+    errors = record_errors(schemas, record, index, allow_retired=False, for_write=True)
     if errors:
         raise ValidationError("; ".join(errors))
 
