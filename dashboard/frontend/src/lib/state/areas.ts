@@ -118,13 +118,13 @@ export function railItems(
 	route: Route,
 	snapshot: Snapshot | null,
 	areas: AreaView[],
+	areasLoaded: boolean,
 	selected = "",
 ): Rail {
 	const efforts = snapshot?.efforts ?? [];
 	if (route.name === "areas" || route.name === "area") {
 		const subject = route.name === "area" ? areaSubject(route) : "";
-		const known = new Set(areas.map((area) => area.subject));
-		const hasUnplaced = efforts.some((view) => !known.has(view.area));
+		const { unplaced } = groupByArea(efforts, areas);
 		const items: RailItem[] = areas.map((area) => ({
 			key: area.subject,
 			label: area.title,
@@ -134,7 +134,7 @@ export function railItems(
 			dormant: false,
 			needs: areaRollup(efforts, area).needs,
 		}));
-		if (hasUnplaced) {
+		if (areasLoaded && unplaced.length > 0) {
 			items.push({
 				key: "__unassigned__",
 				label: "Unassigned",
@@ -142,9 +142,7 @@ export function railItems(
 				current: route.name === "areas" && route.parts[1] === "unassigned",
 				finished: false,
 				dormant: false,
-				needs: efforts
-					.filter((view) => !known.has(view.area))
-					.reduce((sum, view) => sum + view.needs_you.length, 0),
+				needs: unplaced.reduce((sum, view) => sum + view.needs_you.length, 0),
 			});
 		}
 		return {

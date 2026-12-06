@@ -166,4 +166,115 @@ describe("effort page phase rows", () => {
 		expect(document.querySelector("[data-status-tabs]")).toBeNull();
 		expect(document.querySelector("main [data-tab]")).toBeNull();
 	});
+
+	it("marks a phase done only when canon state is done", async () => {
+		const mixed = {
+			token: "tok-1",
+			generated_at: "2026-01-01T00:00:00Z",
+			efforts: [
+				effort({
+					effort: "invoicing",
+					phases: [
+						{
+							subject: "verifying",
+							title: "Awaiting verify",
+							ordinal: 1,
+							state: "in_progress",
+							done: 2,
+							total: 2,
+						},
+						{
+							subject: "shipped",
+							title: "Shipped",
+							ordinal: 2,
+							state: "done",
+							done: 2,
+							total: 2,
+						},
+					],
+				}),
+			],
+		} as Snapshot;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) => {
+				const url = String(input);
+				if (url.includes("/api/token")) return json({ token: mixed.token });
+				if (url.includes("/api/areas")) return json([]);
+				if (url.includes("/api/journal")) return json({ open: [], rest: [] });
+				return json(mixed);
+			}),
+		);
+		window.location.hash = "#/effort/invoicing";
+		const module = await import("../../App.svelte");
+		mounted = mount(module.default as Component, { target: document.body });
+		await settle();
+
+		const verifying = document.querySelector('[data-phase-row="verifying"]');
+		const shipped = document.querySelector('[data-phase-row="shipped"]');
+		expect(verifying?.classList.contains("done")).toBe(false);
+		expect(shipped?.classList.contains("done")).toBe(true);
+	});
+
+	it("resets the phase filter when navigating to another effort", async () => {
+		const manyPhases = Array.from({ length: 9 }, (_, idx) => ({
+			subject: `p${idx + 1}`,
+			title: `Phase ${idx + 1}`,
+			ordinal: idx + 1,
+			state: "in_progress",
+			done: 0,
+			total: 1,
+		}));
+		const twoEfforts = {
+			token: "tok-1",
+			generated_at: "2026-01-01T00:00:00Z",
+			efforts: [
+				effort({ effort: "first", phases: manyPhases }),
+				effort({
+					effort: "second",
+					phases: [
+						{
+							subject: "alpha",
+							title: "Alpha",
+							ordinal: 1,
+							state: "in_progress",
+							done: 0,
+							total: 1,
+						},
+					],
+				}),
+			],
+		} as Snapshot;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) => {
+				const url = String(input);
+				if (url.includes("/api/token")) {
+					return json({ token: twoEfforts.token });
+				}
+				if (url.includes("/api/areas")) return json([]);
+				if (url.includes("/api/journal")) return json({ open: [], rest: [] });
+				return json(twoEfforts);
+			}),
+		);
+		window.location.hash = "#/effort/first";
+		const module = await import("../../App.svelte");
+		mounted = mount(module.default as Component, { target: document.body });
+		await settle();
+
+		const filter = document.querySelector<HTMLInputElement>(
+			'input[aria-label="Filter phases"]',
+		)!;
+		filter.value = "Phase 1";
+		filter.dispatchEvent(new Event("input", { bubbles: true }));
+		flushSync();
+		expect(rows().map((r) => r.getAttribute("data-phase-row"))).toEqual(["p1"]);
+
+		window.location.hash = "#/effort/second";
+		window.dispatchEvent(new HashChangeEvent("hashchange"));
+		await settle();
+		expect(rows().map((r) => r.getAttribute("data-phase-row"))).toEqual([
+			"alpha",
+		]);
+	});
 });

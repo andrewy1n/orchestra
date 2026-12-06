@@ -11,6 +11,7 @@
       navigation.route,
       polling.snapshot,
       areas.items,
+      areas.loaded,
       polling.selectedEffort,
     ),
   );

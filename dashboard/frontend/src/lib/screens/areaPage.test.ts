@@ -64,6 +64,24 @@ const snapshot = {
 		effort({
 			effort: "invoices",
 			goal: "Send invoices",
+			phases: [
+				{
+					subject: "verifying",
+					title: "Awaiting verify",
+					ordinal: 1,
+					state: "in_progress",
+					done: 2,
+					total: 2,
+				},
+				{
+					subject: "shipped",
+					title: "Shipped",
+					ordinal: 2,
+					state: "done",
+					done: 2,
+					total: 2,
+				},
+			],
 			origin_ideas: [
 				{ subject: "moved-idea", text: "Moved idea", state: "promoted" },
 			],
@@ -219,5 +237,14 @@ describe("area page", () => {
 			"#/effort/invoices",
 			"#/effort/refunds",
 		]);
+	});
+
+	it("marks area phase rows done only from canon state and matches Active only", async () => {
+		const screen = await mountArea();
+		const verifying = screen.querySelector(
+			'[data-area-phase="invoices/verifying"]',
+		);
+		expect(verifying).not.toBeNull();
+		expect(verifying?.classList.contains("done")).toBe(false);
 	});
 });

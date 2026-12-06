@@ -43,10 +43,6 @@
     return phase.total > 0 ? Math.round((phase.done / phase.total) * 100) : 0;
   }
 
-  function isPhaseDone(phase: PhaseRow): boolean {
-    return phase.state === "done" || (phase.total > 0 && phase.done >= phase.total);
-  }
-
   function matchesFilter(phase: PhaseRow, query: string, onlyActive: boolean): boolean {
     if (onlyActive && phase.state === "done") return false;
     if (!query) return true;
@@ -91,10 +87,9 @@
 </script>
 
 {#snippet areaPhaseRow(effortName: string, phase: PhaseRow)}
-  {@const done = isPhaseDone(phase)}
   <a
     class="area-phase-row"
-    class:done
+    class:done={phase.state === "done"}
     class:live={phase.state === "in_progress"}
     data-area-phase={`${effortName}/${phase.subject}`}
     href={phaseHref(effortName, phase.subject)}

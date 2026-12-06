@@ -48,7 +48,7 @@
   );
   const onAreas = $derived(navigation.route.name === "areas" || navigation.route.name === "area");
   const railLevel = $derived(
-    railItems(navigation.route, polling.snapshot, areas.items, polling.selectedEffort).level,
+    railItems(navigation.route, polling.snapshot, areas.items, areas.loaded, polling.selectedEffort).level,
   );
 
   $effect(() => {

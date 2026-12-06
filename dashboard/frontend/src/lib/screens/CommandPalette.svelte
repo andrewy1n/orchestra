@@ -27,16 +27,22 @@
   let extraSnapshot = $state<Snapshot | null>(null);
   let extraAreas = $state<AreasResponse | null>(null);
   let extraIdeas = $state<IdeasResponse | null>(null);
+  let fetchErrors = $state<string[]>([]);
   let inputEl = $state<HTMLInputElement | null>(null);
 
   const snapshotData = $derived(polling.snapshot ?? extraSnapshot);
   const areasData = $derived(areas.loaded ? areas.items : (extraAreas ?? []));
   const ideasData = $derived(ideas.data ?? extraIdeas);
 
+  function errorMessage(err: unknown): string {
+    return err instanceof Error ? err.message : String(err);
+  }
+
   $effect(() => {
     if (!open) {
       query = "";
       activeIndex = 0;
+      fetchErrors = [];
       return;
     }
     const needSnap = !polling.snapshot && !extraSnapshot;
@@ -44,13 +50,46 @@
     const needIdeas = !ideas.data && !extraIdeas;
     if (needSnap || needAreas || needIdeas) {
       loading = true;
+      fetchErrors = [];
+      let cancelled = false;
+      const errors: string[] = [];
       void Promise.all([
-        needSnap ? getJson<Snapshot>("snapshot").then((d) => (extraSnapshot = d)).catch(() => undefined) : Promise.resolve(),
-        needAreas ? getJson<AreasResponse>("areas").then((d) => (extraAreas = d)).catch(() => undefined) : Promise.resolve(),
-        needIdeas ? getJson<IdeasResponse>("ideas").then((d) => (extraIdeas = d)).catch(() => undefined) : Promise.resolve(),
+        needSnap
+          ? getJson<Snapshot>("snapshot")
+              .then((d) => {
+                if (!cancelled) extraSnapshot = d;
+              })
+              .catch((err: unknown) => {
+                errors.push(`Couldn't load snapshot: ${errorMessage(err)}`);
+              })
+          : Promise.resolve(),
+        needAreas
+          ? getJson<AreasResponse>("areas")
+              .then((d) => {
+                if (!cancelled) extraAreas = d;
+              })
+              .catch((err: unknown) => {
+                errors.push(`Couldn't load areas: ${errorMessage(err)}`);
+              })
+          : Promise.resolve(),
+        needIdeas
+          ? getJson<IdeasResponse>("ideas")
+              .then((d) => {
+                if (!cancelled) extraIdeas = d;
+              })
+              .catch((err: unknown) => {
+                errors.push(`Couldn't load ideas: ${errorMessage(err)}`);
+              })
+          : Promise.resolve(),
       ]).finally(() => {
+        if (cancelled) return;
+        fetchErrors = errors;
         loading = false;
       });
+      queueMicrotask(() => inputEl?.focus());
+      return () => {
+        cancelled = true;
+      };
     }
     queueMicrotask(() => inputEl?.focus());
   });
@@ -171,11 +210,22 @@
       />
     </div>
     <div class="max-h-96 overflow-y-auto p-1.5" role="listbox" aria-label="Search results">
+      {#if fetchErrors.length > 0}
+        <div
+          role="alert"
+          data-palette-error
+          class="mb-1 rounded-[var(--corner)] border border-[color-mix(in_srgb,var(--fail)_35%,transparent)] bg-[var(--fail-bg)] px-3 py-2 text-xs text-[var(--fail)]"
+        >
+          {#each fetchErrors as msg, i (i)}
+            <p class="m-0">{msg}</p>
+          {/each}
+        </div>
+      {/if}
       {#if loading && results.length === 0}
         <p class="px-3 py-4 text-xs text-muted-foreground">Loading index…</p>
-      {:else if results.length === 0}
+      {:else if results.length === 0 && fetchErrors.length === 0}
         <p class="px-3 py-4 text-xs text-muted-foreground">No matching items.</p>
-      {:else}
+      {:else if results.length > 0}
         {#each results as entry, idx (entry.id)}
           <button
             type="button"

@@ -6,15 +6,17 @@ import { leaveHref } from "./polling.svelte";
 export function handleKey(
 	event: KeyboardEvent,
 	toggleTheme: () => void,
-	openPalette?: () => void,
+	openPalette: () => void,
 ) {
 	if (
-		openPalette &&
 		(event.metaKey || event.ctrlKey) &&
+		!event.altKey &&
 		event.key.toLowerCase() === "k"
 	) {
-		event.preventDefault();
-		openPalette();
+		if (!overlay.pendingWrite && !leafTarget(currentRoute())) {
+			event.preventDefault();
+			openPalette();
+		}
 		return;
 	}
 	const target = event.target;
@@ -23,13 +25,7 @@ export function handleKey(
 		Boolean(
 			target.closest("input, textarea, select, [contenteditable='true']"),
 		);
-	if (
-		openPalette &&
-		event.key === "/" &&
-		!event.metaKey &&
-		!event.ctrlKey &&
-		!event.altKey
-	) {
+	if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey) {
 		if (!typing && !overlay.pendingWrite && !leafTarget(currentRoute())) {
 			event.preventDefault();
 			openPalette();

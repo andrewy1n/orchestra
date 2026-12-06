@@ -10,6 +10,11 @@
   let { effort }: { effort: EffortView } = $props();
   let phaseQuery = $state("");
 
+  $effect(() => {
+    effort.effort;
+    phaseQuery = "";
+  });
+
   const hasMilestones = $derived(polling.hasMilestones);
   const owner = $derived(
     effort.area ? areas.items.find((item) => item.subject === effort.area) : undefined,
@@ -72,7 +77,7 @@
   {#snippet phaseRow(phase: PhaseRow)}
     <a
       class="phase-row"
-      class:done={phase.state === "done" || (phase.total > 0 && phase.done >= phase.total)}
+      class:done={phase.state === "done"}
       class:live={phase.state === "in_progress"}
       data-phase={phase.subject}
       data-phase-row={phase.subject}

@@ -155,4 +155,135 @@ describe("CommandPalette", () => {
 		flushSync();
 		expect(window.location.hash).toContain("#/ideas?area=billing&kind=deliver");
 	});
+
+	it("opens on Cmd+K / Ctrl+K and ignores / while typing", async () => {
+		window.location.hash = "#/ideas";
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) => {
+				const url = String(input);
+				if (url.includes("/api/token")) return json({ token: "tok-1" });
+				if (url.includes("/api/areas")) return json(areas);
+				if (url.includes("/api/ideas")) return json(ideas);
+				return json(snapshot);
+			}),
+		);
+		const module = await import("../../App.svelte");
+		mounted = mount(module.default as Component, { target: document.body });
+		await settle();
+
+		const searchInput = document.querySelector<HTMLInputElement>(
+			"[data-ideas-search]",
+		);
+		expect(searchInput).not.toBeNull();
+		searchInput!.dispatchEvent(
+			new KeyboardEvent("keydown", {
+				key: "/",
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		await settle();
+		expect(document.querySelector("[data-command-palette]")).toBeNull();
+
+		window.dispatchEvent(
+			new KeyboardEvent("keydown", {
+				key: "k",
+				metaKey: true,
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		await settle();
+		expect(document.querySelector("[data-command-palette]")).not.toBeNull();
+	});
+
+	it("blocks Cmd+K while a leaf overlay or pending write is active", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) => {
+				const url = String(input);
+				if (url.includes("/api/token")) return json({ token: "tok-1" });
+				if (url.includes("/api/areas")) return json(areas);
+				if (url.includes("/api/ideas")) return json(ideas);
+				return json(snapshot);
+			}),
+		);
+		const module = await import("../../App.svelte");
+		const { overlay } = await import("$lib/state/overlay.svelte");
+		mounted = mount(module.default as Component, { target: document.body });
+		await settle();
+
+		overlay.pendingWrite = {
+			kind: "needs",
+			effort: "invoices",
+			id: "n1",
+			action: "approve",
+			label: "Approve",
+			noteRequired: false,
+		};
+		window.dispatchEvent(
+			new KeyboardEvent("keydown", {
+				key: "k",
+				ctrlKey: true,
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		await settle();
+		expect(document.querySelector("[data-command-palette]")).toBeNull();
+
+		overlay.pendingWrite = null;
+		window.location.hash = "#/task/t1";
+		window.dispatchEvent(new HashChangeEvent("hashchange"));
+		await settle();
+		window.dispatchEvent(
+			new KeyboardEvent("keydown", {
+				key: "k",
+				metaKey: true,
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		await settle();
+		expect(document.querySelector("[data-command-palette]")).toBeNull();
+	});
+
+	it("shows an alert in the listbox instead of No matching items when a fetch fails", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) => {
+				const url = String(input);
+				if (url.includes("/api/token")) return json({ token: "tok-1" });
+				if (url.includes("/api/hub")) return json(hub);
+				if (url.includes("/api/areas")) return json([]);
+				if (url.includes("/api/ideas")) {
+					return json({ areas: [], ideas: [] });
+				}
+				return new Response(JSON.stringify({ error: "db down" }), {
+					status: 500,
+					headers: { "content-type": "application/json" },
+				});
+			}),
+		);
+		const module = await import("../../App.svelte");
+		mounted = mount(module.default as Component, { target: document.body });
+		await settle();
+
+		window.dispatchEvent(
+			new KeyboardEvent("keydown", {
+				key: "/",
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		await settle();
+
+		const palette = document.querySelector("[data-command-palette]");
+		expect(palette).not.toBeNull();
+		const alert = palette?.querySelector('[role="alert"]');
+		expect(alert).not.toBeNull();
+		expect(alert?.textContent).toContain("Couldn't load snapshot:");
+		expect(palette?.textContent).not.toContain("No matching items.");
+	});
 });
