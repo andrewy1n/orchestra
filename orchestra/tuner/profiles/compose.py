@@ -139,9 +139,9 @@ def _catalog_sections(discovery: Discovery, checks: Sequence[ProposedCheck]) -> 
         guarded_id = _unique(f"{setup.stack}-install-missing", setup.directory, taken)
         entries.append(_Entry(guarded_id, "static", setup.guarded, setup.directory))
         # A blocking check outside phase-verify and land draws a catalog warning.
-        gating: FirstLevel = "phase-verify"
-        for level in {*early, gating}:
-            guarded[level].append(guarded_id)
+        for level in _EARLY_LEVELS:
+            if level in early or level == "phase-verify":
+                guarded[level].append(guarded_id)
     for level in _EARLY_LEVELS:
         members[level][:0] = guarded[level]
     members["land"][:0] = full
