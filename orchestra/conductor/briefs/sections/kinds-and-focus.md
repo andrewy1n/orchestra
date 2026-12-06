@@ -11,16 +11,15 @@ bugs, one-offs, or evals.
 
 | Kind | Unknown | Done | Records |
 |---|---|---|---|
-| `deliver` | how | change + binary check | work-item + acceptance + check-run |
-| `repair` | what is wrong | cause + repro gone | those, plus observation / finding |
+| `deliver` | how | change + binary check | work-item + check-run |
+| `repair` | what is wrong | cause + repro gone | those, plus a finding |
 | `evaluate` | whether it holds / which is better | campaign result | check-run if binary; finding if comparative or inconclusive |
 | `incidental` | usually nothing | change landed | none, or one work-item (see below) |
 
-`acceptance.method` stays `tdd` | `check` | `manual`; `verify_command`
-holds the literal command that backs it (empty string for a `manual`
-check with no script). Do not stuff a metric delta into
-`check-run.result`. Use `tuner:finding` (`claim`, `basis`,
-`invalidated_when`, `needs`).
+`check-run.method` is `tdd` | `check` | `manual` | `review`. Do not
+stuff a metric delta into `check-run.result`. Use `tuner:finding`
+(`claim`, `basis`, `invalidated_when`, `needs`). Do not write
+`score:acceptance`.
 
 Dispatch derives the executor from wave size, estimates, and project
 settings. A written work-item `executor` is an optional `inline` or
@@ -107,12 +106,12 @@ its phases, not a second chat focus.
 
 - Fits this chat and is not an interrupt of another live effort: **no
   records**. Do the work in this session.
-- May span chats, or it interrupts a live phase: one `work-item` +
-  `acceptance`, `kind=incidental`, `phase=""` (no phase record exists
+- May span chats, or it interrupts a live phase: one `work-item`,
+  `kind=incidental`, `phase=""` (no phase record exists
   for incidental work; canon checks a non-empty `phase` against
   real `score:phase` subjects and skips an empty string), `effort` = a **new** subject (not the interrupted effort).
   Work-item `subject` may equal that effort slug when there is only one
-  task. Do not supersede the main goal.
+  task. Do not write `score:acceptance`. Do not supersede the main goal.
 
 ## Needs-you clears
 

@@ -86,6 +86,14 @@ def test_execute_phase_scopes_plan_review_questions_to_their_phase():
     assert "plan-review:" in _text("execute")
 
 
+def test_kinds_and_focus_records_no_acceptance() -> None:
+    text = _kinds()
+    assert "work-item + acceptance" not in text
+    assert "acceptance.method" not in text
+    assert "+ `acceptance`" not in text
+    assert "Do not write `score:acceptance`." in text
+
+
 def test_kinds_and_focus_documents_human_dismissible_clears():
     text = _kinds().lower()
     for kind in ("blocking-question", "open-question", "needs-human", "unsigned-check"):
