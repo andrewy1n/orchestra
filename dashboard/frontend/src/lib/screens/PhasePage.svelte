@@ -19,12 +19,19 @@
 
   function reqTone(status: string): string {
     if (status === "pass" || status === "verified") {
-      return "border-[color-mix(in_srgb,var(--done)_50%,var(--border))] dark:border-[color-mix(in_srgb,var(--done)_50%,var(--border))]";
+      return "bg-[var(--ok-bg)] text-[var(--done)] border-[color-mix(in_srgb,var(--done)_50%,var(--border))] hover:bg-[color-mix(in_srgb,var(--ok-bg)_80%,var(--done))]";
     }
     if (status === "fail") {
-      return "border-[color-mix(in_srgb,var(--fail)_50%,var(--border))] dark:border-[color-mix(in_srgb,var(--fail)_50%,var(--border))]";
+      return "bg-[var(--fail-bg)] text-[var(--fail)] border-[color-mix(in_srgb,var(--fail)_50%,var(--border))] hover:bg-[color-mix(in_srgb,var(--fail-bg)_80%,var(--fail))]";
     }
     return "";
+  }
+
+  function reqStatusClass(status: string): string {
+    if (status === "pass" || status === "verified" || status === "fail") {
+      return "font-normal opacity-80";
+    }
+    return "font-normal text-muted-foreground";
   }
 
   function evidenceAccent(tone: string): string {
@@ -91,7 +98,7 @@
                 onclick={() => openRequirement(req.id)}
               >
                 <span class="font-semibold">{req.id}</span>
-                <span class="font-normal text-muted-foreground">{req.status}</span>
+                <span class={reqStatusClass(req.status)}>{req.status}</span>
               </Button>
             {/each}
           </div>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { areaHref, backlogHref, openHash } from "../../detail";
   import { ideaKind, ideasHref, readIdeaFilters } from "../../ideas";
+  import { renderInlineMarkdown } from "../../markdown";
   import { ideas } from "../state/ideas.svelte";
   import { navigation } from "../state/route.svelte";
   import KindBadge from "./KindBadge.svelte";
@@ -107,9 +108,9 @@
                         event.preventDefault();
                         openHash(href);
                       }}
-                    >{idea.text || idea.subject}</a>
+                    >{@html renderInlineMarkdown(idea.text || idea.subject)}</a>
                   {:else}
-                    <span class="idea-title">{idea.text || idea.subject}</span>
+                    <span class="idea-title">{@html renderInlineMarkdown(idea.text || idea.subject)}</span>
                   {/if}
                   {#if idea.labels.length}
                     <div class="idea-index-labels">

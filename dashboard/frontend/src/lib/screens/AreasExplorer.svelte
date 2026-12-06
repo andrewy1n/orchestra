@@ -5,7 +5,7 @@
   import { polling } from "$lib/state/polling.svelte";
   import { navigation } from "$lib/state/route.svelte";
   import { areaHref, effortHref, phaseHref } from "../../detail";
-  import { renderMarkdown } from "../../markdown";
+  import { renderInlineMarkdown, renderMarkdown } from "../../markdown";
   import Area from "./Area.svelte";
   import KindBadge from "./KindBadge.svelte";
   import ProductOverview from "./ProductOverview.svelte";
@@ -123,7 +123,7 @@
                 </a>
                 {#each effort.origin_ideas as idea (idea.subject)}
                   <p class="area-effort-origin" data-effort-origin={idea.subject} data-idea={idea.subject}>
-                    <span>From idea</span> {idea.text || idea.subject}
+                    <span>From idea</span> {@html renderInlineMarkdown(idea.text || idea.subject)}
                     {#if idea.state}<span class="state-chip" data-idea-state>{idea.state}</span>{/if}
                   </p>
                 {/each}

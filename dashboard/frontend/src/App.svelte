@@ -68,9 +68,10 @@
 <div class="app" inert={target || overlay.pendingWrite ? true : undefined}>
   <header class="topbar">
     <div class="brand">
-      <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none">
-        <path d="M2 6.5h20M2 12h20M2 17.5h20" stroke="currentColor" stroke-linecap="round" />
-        <path d="m13 7.5 4.5 4.5-4.5 4.5L8.5 12z" fill="currentColor" />
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none">
+        <path d="M2.5 7h19M2.5 12h19M2.5 17h19" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" opacity="0.38" />
+        <path d="M13 15.2V5c2.4.5 4 1.9 4.4 4.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        <ellipse cx="10.4" cy="15.8" rx="3" ry="2.2" transform="rotate(-20 10.4 15.8)" fill="currentColor" />
       </svg>
       <span>Orchestra</span>
     </div>
