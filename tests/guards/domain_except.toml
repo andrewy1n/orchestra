@@ -198,6 +198,13 @@ index = 0
 reason = "prints the dirty-tree message and returns a failed landing result"
 
 [[handler]]
+path = "orchestra/conductor/landing/land.py"
+function = "detect_contract_deviations"
+catches = ["ArtifactError"]
+index = 0
+reason = "records blueprint contract or artifact drift as a Contract Deviation entry on the PR"
+
+[[handler]]
 path = "orchestra/conductor/landing/land_levels.py"
 function = "run_land_levels"
 catches = ["DirtyTreeError"]
@@ -240,27 +247,6 @@ function = "_action_for"
 catches = ["WorkflowBlockerError"]
 index = 0
 reason = "returns a blocked run action carrying the blocker message"
-
-[[handler]]
-path = "orchestra/conductor/tasks/close/close_batch.py"
-function = "main"
-catches = ["JSONDecodeError"]
-index = 0
-reason = "prints a malformed close-request message and returns exit code 1"
-
-[[handler]]
-path = "orchestra/conductor/tasks/close/close_batch.py"
-function = "main"
-catches = ["CloseRefused"]
-index = 0
-reason = "prints a close-refused message and returns exit code 2"
-
-[[handler]]
-path = "orchestra/conductor/tasks/close/close_batch.py"
-function = "main"
-catches = ["CloseRequestError"]
-index = 0
-reason = "prints a malformed close-request message and returns exit code 1"
 
 [[handler]]
 path = "orchestra/conductor/tasks/close/task_close.py"
@@ -338,14 +324,6 @@ contract = "docs/guides/failure-contracts.md#Check exits 4 on a store failure"
 [[handler]]
 path = "orchestra/conductor/verification/check.py"
 function = "run_standing_constraint_check"
-catches = ["StoreError"]
-index = 0
-reason = "returns check outcome exit code 4 with the store message"
-contract = "docs/guides/failure-contracts.md#Check exits 4 on a store failure"
-
-[[handler]]
-path = "orchestra/conductor/verification/check.py"
-function = "run_proposed_constraint_check"
 catches = ["StoreError"]
 index = 0
 reason = "returns check outcome exit code 4 with the store message"

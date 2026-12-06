@@ -147,16 +147,31 @@ def _without_diff(markdown: str) -> str:
     return re.sub(r"(?ms)^## Diff\s*$.*?(?=^## |\Z)", "", markdown).strip()
 
 
-def pull_request_body(description: Mapping[str, str], packet: str) -> str:
-    """Say what the pull request is for, then include proof without its diff."""
+def pull_request_body(
+    description: Mapping[str, str],
+    packet: str,
+    *,
+    contract_deviations: Sequence[str] = (),
+    stabilize_log: str = "",
+    blocker_section: str = "",
+) -> str:
+    """Say what the pull request is for, surface deviations/blockers, and include proof."""
     parts: list[str] = []
+    if contract_deviations:
+        deviation_lines = "\n".join(f"- {item}" for item in contract_deviations)
+        parts.append(f"## Contract Deviations\n\n{deviation_lines}")
     if description.get("problem"):
         parts.append(f"## What this PR is for\n\n{description['problem']}")
     if description.get("approach"):
         parts.append(f"## Approach\n\n{description['approach']}")
     if description.get("exit_criteria"):
         parts.append(f"## Exit criteria\n\n{description['exit_criteria']}")
-    parts.append(f"## Proof packet\n\n{_demote(_without_diff(packet.strip()))}")
+    if blocker_section.strip():
+        parts.append(f"## Blockers & Options\n\n{blocker_section.strip()}")
+    if packet.strip():
+        parts.append(f"## Proof packet\n\n{_demote(_without_diff(packet.strip()))}")
+    if stabilize_log.strip():
+        parts.append(f"## Stabilize Log\n\n{stabilize_log.strip()}")
     return "\n\n".join(parts) + ("\n" if parts else "")
 
 
@@ -276,6 +291,28 @@ def task_worktree(place: LandingPlace, phase: str, task: str) -> Path:
 
 def task_branch(phase: str, task: str) -> str:
     return f"task/{phase}/{task}"
+
+
+def repair_branch(phase: str, round_number: int, lane: str) -> str:
+    return f"repair/{phase}/r{round_number}/{lane}"
+
+
+def repair_branch_prefix(phase: str) -> str:
+    return f"repair/{phase}/"
+
+
+def repair_worktree(place: LandingPlace, phase: str, round_number: int, lane: str) -> Path:
+    return place.repo / ".worktrees" / f"{phase}--r{round_number}-{lane}"
+
+
+def repair_worktrees(place: LandingPlace, phase: str) -> tuple[Path, ...]:
+    parent = place.repo / ".worktrees"
+    if not parent.is_dir():
+        return ()
+    prefix = f"{phase}--r"
+    return tuple(
+        sorted(path for path in parent.iterdir() if path.is_dir() and path.name.startswith(prefix))
+    )
 
 
 def _effort(record: Record) -> str | None:

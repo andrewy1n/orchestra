@@ -160,17 +160,19 @@ def _seed_phase(world: World) -> tuple[Path, str]:
             "requirement": "R1",
         },
     )
-    check = world.run(
-        "orchestra",
-        "check",
-        "--acceptance",
-        acceptance["id"],
-        "--cwd",
-        str(worktree),
-        "--store",
-        str(world.store),
+    world.create(
+        "tuner:check-run",
+        f"{PHASE}-ac",
+        {
+            "criterion_id": acceptance["id"],
+            "revision": head,
+            "result": "pass",
+            "effort": EFFORT,
+            "method": "check",
+            "signed_by": "",
+            "runner": "orchestra",
+        },
     )
-    assert check.returncode == 0, check.stdout + check.stderr
     (worktree / "orchestra.toml").write_text(POLICY)
     world.create(
         "tuner:check-run",
@@ -210,7 +212,8 @@ def test_land_refuses_while_a_needs_human_finding_is_open_then_proceeds(world: W
     land = ("orchestra", "land", "--phase", PHASE, "--cwd", str(worktree), "--store", store)
     refused = world.run(*land)
     assert refused.returncode == 5
-    assert "finding-needs-human:review-e2e-phase-spec-gap" in refused.stderr
+    assert "reviewer-pass-at-head" in refused.stderr
+    assert "review-e2e-phase-spec-gap" in refused.stderr
     assert '"op": "land"' not in refused.stdout
 
     world.canon(

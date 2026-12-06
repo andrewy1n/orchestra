@@ -122,12 +122,11 @@ def repo() -> Path:
 
 def brief(root: Path, project: FakeProject, *, base: str, head: str) -> str:
     return build_review_brief(
-        project,  # pyright: ignore[reportArgumentType]
+        project,  # pyright: ignore[reportArgumentType]  # FakeProject implements only the methods build_review_brief calls.
         root,
         base=base,
         phase_head=head,
         phase=PHASE,
-        architecture_review=lambda *_: "",
         architecture_context=lambda _records, _paths: ("", frozenset[str]()),
     )
 

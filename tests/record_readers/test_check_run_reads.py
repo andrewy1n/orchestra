@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -65,9 +65,9 @@ COMMANDS: tuple[tuple[str, ...], ...] = (
     ("gate", PHASE),
     ("analyze", PHASE, "--stage", "close"),
     ("metrics", "phases"),
-    ("review-brief", "--phase", PHASE, "--base", "HEAD"),
     ("store", "scan"),
 )
+REVIEW_BRIEF = ("review-brief", "--phase", PHASE, "--base", "HEAD")
 
 
 @dataclass(frozen=True)
@@ -258,6 +258,29 @@ def test_wrong_type_fails_each_command_and_names_record_and_field(
 
     _assert_names_record(result, bad)
     _assert_names_field(result, "runner")
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "missing"),
+    [("effort", None, True), ("runner", 5, False)],
+    ids=["missing", "wrong-type"],
+)
+def test_review_brief_fails_on_a_bad_review_check_run_and_names_record_and_field(
+    store: Store, field: str, value: JsonValue, missing: bool
+) -> None:
+    payload = _required(store.acceptance["id"])
+    if missing:
+        del payload[field]
+    else:
+        payload[field] = value
+    record = Record(**store.run)
+    record["subject"] = f"{PHASE}-review"
+    bad = _store_unvalidated(replace(store, run=record), payload)
+
+    result = _orchestra(store, *REVIEW_BRIEF)
+
+    _assert_names_record(result, bad)
+    _assert_names_field(result, field)
 
 
 @pytest.mark.parametrize("field", [name for name, _ in OPTIONAL_WRONG])

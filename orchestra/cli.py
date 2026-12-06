@@ -39,12 +39,7 @@ def _build_parser() -> argparse.ArgumentParser:
         conductor_cli.commands(
             render_brief=views_cli.render_brief,
             project_context=views_cli.project_context,
-            architecture=conductor_cli.ArchitectureChanges(
-                review=views_cli.architecture_proposal.architecture_review,
-                proposed_constraint=composer_cli.architecture_change.proposed_constraint,
-                reconcile=composer_cli.architecture_change.reconcile_architecture,
-                context=views_cli.architecture_context,
-            ),
+            architecture_context=views_cli.architecture_context,
         ),
     )
     command_kit.mount(sub, score_cli.commands())

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from canon_support import create
-from conductor_support import EFFORT, HEAD, PHASE, Cli, Phase, ready_for_verify
+from conductor_support import EFFORT, PHASE, Cli, Phase, green_worktree, ready_for_verify
 from conductor_support import seed as seed_phase
 from conftest import git
 from fastapi.testclient import TestClient
@@ -43,16 +43,26 @@ class Case:
     adapter: str = ""
 
 
+def _reviewed_head(phase: Phase) -> str:
+    return git(phase.repo / ".worktrees" / PHASE, "rev-parse", "HEAD").stdout.strip()
+
+
 def _proof(phase: Phase) -> None:
     phase.create(
         "conductor:proof-packet",
         PHASE,
-        {"phase": PHASE, "effort": EFFORT, "revision": HEAD, "base": "main", "kind": "claims"},
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "revision": _reviewed_head(phase),
+            "base": "main",
+            "kind": "claims",
+        },
         "## Look\nl\n\n## Machine\nm\n\n## Attention\nnone\n\n## Diff\nno tree change\n",
     )
 
 
-def _landing(phase: Phase, result: str, head: str = HEAD) -> None:
+def _landing(phase: Phase, result: str, head: str | None = None) -> None:
     phase.create(
         "conductor:landing",
         PHASE,
@@ -61,7 +71,7 @@ def _landing(phase: Phase, result: str, head: str = HEAD) -> None:
             "effort": EFFORT,
             "number": 7,
             "url": "https://github.com/o/r/pull/7",
-            "head_sha": head,
+            "head_sha": _reviewed_head(phase) if head is None else head,
             "result": result,
         },
     )
@@ -203,6 +213,7 @@ def _build(store: Path, cli: Cli, name: str, monkeypatch: pytest.MonkeyPatch) ->
     case = CASES[name]
     phase = seed_phase(store, cli, landing_lines=case.landing)
     ready_for_verify(phase)
+    green_worktree(phase)
     if case.adapter:
         _use_adapter(phase, case.adapter)
     case.build(phase)

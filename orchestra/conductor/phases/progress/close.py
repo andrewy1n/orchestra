@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -17,13 +16,13 @@ from orchestra.conductor.landing.landing import (
     LandingPlace,
     latest_landing,
     phase_place,
+    repair_branch_prefix,
+    repair_worktrees,
     task_branch,
     task_worktree,
 )
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.tools import Git, ToolError
-
-ReconcileArchitecture = Callable[[Project, str, str], bool]
 
 
 class CloseError(RuntimeError):
@@ -89,8 +88,6 @@ def close_phase(
     phase: str,
     states: PullRequestStates,
     cwd: Path | None = None,
-    *,
-    reconcile_architecture: ReconcileArchitecture,
 ) -> CloseResult:
     landing = latest_landing(project.records(), phase)
     if landing is None:
@@ -107,12 +104,7 @@ def close_phase(
     if refusals:
         message = f"pull request {number} is MERGED; close refused"
         return CloseResult(phase, number, url, state, head_sha, False, refusals, message)
-    actions: tuple[str, ...] = ()
-    if current.record["lifecycle_state"] != "done" and reconcile_architecture(
-        project, phase, head_sha
-    ):
-        actions = ("reconciled approved architecture changes",)
-    actions += _apply(project, place, current, number, head_sha)
+    actions = _apply(project, place, current, number, head_sha)
     if actions:
         message = f"pull request {number} is MERGED; phase {phase} closed"
     else:
@@ -141,10 +133,14 @@ def pending_close(project: Project, repo: Path, phase: str) -> bool:
     if current.record["lifecycle_state"] != "done":
         return True
     place = phase_place(current, repo)
-    if place.worktree.is_dir() or task_worktrees(place, phase):
+    if place.worktree.is_dir() or task_worktrees(place, phase) or repair_worktrees(place, phase):
         return True
     git = Git(place.repo)
-    return git.branch_tip(place.branch) is not None or bool(git.branches(task_branch(phase, "")))
+    return (
+        git.branch_tip(place.branch) is not None
+        or bool(git.branches(task_branch(phase, "")))
+        or bool(git.branches(repair_branch_prefix(phase)))
+    )
 
 
 def close_all(
@@ -152,8 +148,6 @@ def close_all(
     repo: Path,
     states: PullRequestStates,
     cwd: Path | None = None,
-    *,
-    reconcile_architecture: ReconcileArchitecture,
 ) -> tuple[CloseResult | str, ...]:
     """Close every landed phase that still has work to close; a failure becomes a message."""
     results: list[CloseResult | str] = []
@@ -161,16 +155,7 @@ def close_all(
         try:
             if not pending_close(project, repo, phase):
                 continue
-            results.append(
-                close_phase(
-                    project,
-                    repo,
-                    phase,
-                    states,
-                    cwd,
-                    reconcile_architecture=reconcile_architecture,
-                )
-            )
+            results.append(close_phase(project, repo, phase, states, cwd))
         except (
             CloseError,
             StoreError,
@@ -193,7 +178,7 @@ def task_worktrees(place: LandingPlace, phase: str) -> tuple[Path, ...]:
 
 def _refusals(place: LandingPlace, phase: str, head_sha: str, cwd: Path | None) -> tuple[str, ...]:
     refusals: list[str] = []
-    trees = [place.worktree, *task_worktrees(place, phase)]
+    trees = [place.worktree, *task_worktrees(place, phase), *repair_worktrees(place, phase)]
     here = cwd.resolve() if cwd is not None else None
     for tree in trees:
         if not tree.is_dir():
@@ -214,12 +199,16 @@ def _refusals(place: LandingPlace, phase: str, head_sha: str, cwd: Path | None) 
             f"the merged pull request head {head_sha[:12]}"
         )
     reference = tip or head_sha
-    for branch in git.branches(task_branch(phase, "")):
-        task_tip = git.branch_tip(branch)
-        if task_tip is None:
+    child_branches = [
+        *git.branches(task_branch(phase, "")),
+        *git.branches(repair_branch_prefix(phase)),
+    ]
+    for branch in child_branches:
+        child_tip = git.branch_tip(branch)
+        if child_tip is None:
             continue
         try:
-            contained = git.is_ancestor(task_tip, reference)
+            contained = git.is_ancestor(child_tip, reference)
         except ToolError as error:
             refusals.append(f"branch {branch} cannot be checked against {phase_branch}: {error}")
             continue
@@ -238,12 +227,15 @@ def _apply(
     phase = phase_model.subject
     git = Git(place.repo)
     actions: list[str] = []
-    trees = [*task_worktrees(place, phase), place.worktree]
+    trees = [*task_worktrees(place, phase), *repair_worktrees(place, phase), place.worktree]
     for tree in trees:
         if tree.is_dir():
             git.remove_worktree(tree)
             actions.append(f"removed worktree {tree}")
-    for branch in git.branches(task_branch(phase, "")):
+    for branch in [
+        *git.branches(task_branch(phase, "")),
+        *git.branches(repair_branch_prefix(phase)),
+    ]:
         git.delete_branch(branch)
         actions.append(f"deleted branch {branch}")
     if git.branch_tip(place.branch) is not None:

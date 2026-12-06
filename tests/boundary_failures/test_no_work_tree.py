@@ -169,7 +169,7 @@ def test_land_reaches_its_gate_at_a_bare_layout_root(tmp_path: Path) -> None:
     result = _run(root, "orchestra.cli", "land", "--phase", "p1")
 
     assert result.returncode == 5, result.stdout + result.stderr
-    assert "missing verification-task-done" in result.stderr
+    assert "missing work-items-done" in result.stderr
 
 
 def _inject_root_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

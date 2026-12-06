@@ -48,16 +48,6 @@ ITEM_BODY = "## Description\n\nR1: One.\n\n## Approach\n\nDo."
 CONFIG = """\
 [verify.unit]
 runner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]
-
-[checks.records]
-kind = "static"
-plugin = "analyze"
-gate = "block"
-
-[levels.spec]
-trigger = "spec-approve"
-budget = 60
-checks = ["records"]
 """
 
 ORCHESTRA_DIR = Path(orchestra.__file__).resolve().parent

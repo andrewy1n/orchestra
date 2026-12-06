@@ -14,12 +14,8 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project
-from close_store_support import project_holding
 from conductor_support import PHASE as GATE_PHASE
 from conductor_support import Cli, seed
-from test_approve_gate import STAGES, Check, _configure, _ready, _review, _reviewed
-from test_close_batch_levels import PHASE as CLOSE_PHASE
-from test_close_batch_levels import REQUEST, WORK_ITEM, _repo
 from test_gate_check_terms import _config as _gate_catalog
 from test_gate_check_terms import _terms
 from test_land_levels import _configure as _configure_land
@@ -43,10 +39,7 @@ from test_quarantine import (
 
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, Record
-from orchestra.conductor.tasks.close import close_batch
-from orchestra.conductor.tasks.close.task_close import CloseRefused
 from orchestra.conductor.verification.levels.quarantine import read_quarantined
-from orchestra.score.workflow.workflow_reviews import WorkflowReviewError
 from orchestra.tools import Git
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
 
@@ -565,39 +558,6 @@ def test_worker_and_collect_read_signers_from_the_code_root(
     code, doc, err = _run([*collect, "--phase", APPROVE_PHASE, "--effort", EFFORT], capsys)
     assert code == 1, err
     assert {item["check_id"]: item["gate"] for item in doc["results"]}[TYPES] == "advise"
-
-
-def test_approve_review_refuses_only_the_unsigned_check(tmp_path: Path, human: Key) -> None:
-    stage = STAGES[0]
-    root = tmp_path / "repo"
-    project = _ready(root, stage)
-    _configure(root, stage.trigger, Check("one", exit_code=1), Check("two", exit_code=1))
-    _trust(root, _line(human))
-    _hold(project, _signed(human, "one"))
-    _hold(project, _payload("two"))
-
-    with pytest.raises(WorkflowReviewError) as refused:
-        _review(project, stage.step)
-
-    assert "two (" in str(refused.value)
-    assert "one (" not in str(refused.value)
-    assert not _reviewed(project, stage.step)
-
-
-def test_task_close_refuses_only_the_unsigned_check(tmp_path: Path, human: Key) -> None:
-    root = tmp_path / "code"
-    root.mkdir()
-    _repo(root, {"signed-check": ("exit 3", "block"), "forged-check": ("exit 3", "block")})
-    _trust(root, _line(human))
-    project = project_holding([CLOSE_PHASE, WORK_ITEM])
-    _hold(project, _signed(human, "signed-check"))
-    _hold(project, _payload("forged-check"))
-
-    with pytest.raises(CloseRefused) as refused:
-        close_batch.build_batch(REQUEST, project, cwd=root)
-
-    assert "forged-check" in str(refused.value)
-    assert "signed-check" not in str(refused.value)
 
 
 def test_land_refuses_to_push_past_the_unsigned_check(

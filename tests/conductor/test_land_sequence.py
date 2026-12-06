@@ -32,12 +32,20 @@ class FakeGh:
     def find_pull_request(self, head: str) -> tuple[int, str] | None:
         return None
 
-    def create_pull_request(self, head: str, base: str, title: str, body: str) -> tuple[int, str]:
+    def create_pull_request(
+        self, head: str, base: str, title: str, body: str, *, draft: bool = False
+    ) -> tuple[int, str]:
         self.created.append((title, body))
         return 7, URL
 
     def update_pull_request(self, number: int, title: str, body: str) -> None:
         raise AssertionError("no pull request exists to update")
+
+    def pull_request_is_draft(self, number: int) -> bool:
+        return False
+
+    def set_pull_request_draft(self, number: int, *, draft: bool) -> None:
+        raise AssertionError("no pull request exists to change draft state")
 
     def head_sha(self, number: int) -> str:
         return self.head
@@ -201,7 +209,7 @@ def test_r17_a_failed_gate_raises_and_writes_no_record(phase: Phase) -> None:
     with pytest.raises(land.LandGateError) as raised:
         land_through(phase, gh)
 
-    assert any("finding-needs-human" in line for line in raised.value.lines)
+    assert any("reviewer-pass-at-head" in line for line in raised.value.lines)
     assert gh.pushed == []
     assert _landing_records(phase) == []
 
@@ -213,7 +221,7 @@ def test_r17_cli_exits_five_when_the_gate_fails(
     phase.finding()
 
     assert cli_main(_land_args(phase)) == 5
-    assert "finding-needs-human" in capsys.readouterr().err
+    assert "reviewer-pass-at-head" in capsys.readouterr().err
     assert _landing_records(phase) == []
 
 

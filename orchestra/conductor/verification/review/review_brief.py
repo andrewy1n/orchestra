@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
-from orchestra.canon.check_run import read_check_run, readable_records
+from orchestra.canon.check_run import read_check_run
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
@@ -24,8 +24,6 @@ from orchestra.score.planning.standing_constraint import render_standing_constra
 from orchestra.score.planning.work_item import readable_work_items
 from orchestra.score.workflow.workflow_reviews import protected_paths_approval
 from orchestra.tools import Git
-
-ArchitectureReview = Callable[[Sequence[Record], Path, str, str, str], str]
 
 _BLUEPRINT_NOTE = (
     "Inputs are limited to the Locked Contract, pinned artifacts, standing constraints, "
@@ -57,7 +55,6 @@ def build_review_brief(
     base: str,
     phase_head: str,
     phase: str | None,
-    architecture_review: ArchitectureReview,
     architecture_context: ArchitectureContext,
 ) -> str:
     if phase is not None:
@@ -72,7 +69,6 @@ def build_review_brief(
                 base=base,
                 phase_head=phase_head,
                 phase=phase,
-                architecture_review=architecture_review,
                 architecture_context=architecture_context,
             )
     records = load_review_records(project)
@@ -92,10 +88,6 @@ def build_review_brief(
         brief = f"{brief.rstrip()}\n\n{section}"
     if phase is None:
         return brief
-    stored = readable_acceptances(readable_work_items(readable_records(project.records())))
-    architecture = architecture_review(stored, work, phase, base, phase_head)
-    if architecture:
-        brief = f"{brief.rstrip()}\n\n{architecture}"
     prior = repeat_review.prior_failed_review(project, phase)
     if prior is None:
         return brief
@@ -112,7 +104,6 @@ def _blueprint_review_brief(
     base: str,
     phase_head: str,
     phase: str,
-    architecture_review: ArchitectureReview,
     architecture_context: ArchitectureContext,
 ) -> str:
     blocks = [
@@ -142,13 +133,11 @@ def _blueprint_review_brief(
     context = context.strip()
     if context:
         blocks.append(f"## Architecture Context\n\n{context}")
-    # score:blueprint.protected_paths is wired into the gate in Phase 52; Phase 51 enforces the approved phase-body ## Protected paths declaration.
     protected = protected_paths.changed_protected_paths(work, base=base, phase_head=phase_head)
     if protected:
-        declared = protected_paths.declared_paths(_phase_body(project, phase))
-        approval = protected_paths_approval(records, phase).state
+        declared = list(blueprint.protected_paths)
         blocks.append(
-            protected_paths.protected_paths_section(protected, declared, approval).rstrip("\n")
+            protected_paths.protected_paths_section(protected, declared, "current").rstrip("\n")
         )
     diff_label = reviewer.phase_diff_range(base, phase_head)
     phase_diff = reviewer.git_phase_diff(work, base=base, phase_head=phase_head)
@@ -165,9 +154,6 @@ def _blueprint_review_brief(
             ]
         )
     )
-    architecture = architecture_review(records, work, phase, base, phase_head)
-    if architecture:
-        blocks.append(architecture.rstrip("\n"))
     prior = repeat_review.prior_failed_review(project, phase)
     if prior is not None:
         blocks.append(_repeat_sections(work, prior, phase_head=phase_head).rstrip("\n"))

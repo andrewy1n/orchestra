@@ -11,9 +11,11 @@ from interfaces.interfaces_support import Result, invoke
 
 from orchestra.canon import field_values, fields, payload_view, record_payload
 from orchestra.canon.backend import open_backend
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.revision import with_revision
 from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.conductor.landing import repair_round
 from orchestra.conductor.verification.review import repair_brief
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.views import render
@@ -193,7 +195,7 @@ def generic_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
     helpers = (field_values, fields, payload_view)
     helper_files = {module.__file__ for module in helpers}
-    consumer_files = {render.__file__, repair_brief.__file__}
+    consumer_files = {render.__file__, repair_brief.__file__, repair_round.__file__}
 
     def spy(record: Record | JsonObject) -> JsonObject:
         frame = inspect.currentframe()
@@ -305,6 +307,37 @@ def test_repair_brief_output_for_valid_check_runs_is_unchanged(world: World) -> 
         "  - **result**: `fail`\n\n"
         f"{FAILURE_BODY}\n"
     )
+
+
+def _failures(world: World) -> list[str]:
+    found = repair_round.collect_store_failures(world.project.records(), PHASE, head="rev-1")
+    return [failure.fingerprint for failure in found]
+
+
+def test_repair_round_reads_the_check_run_only_through_its_owner(
+    world: World, generic_reads: list[str]
+) -> None:
+    assert _failures(world) == [f"check:{SUITE}"]
+    assert sorted(set(generic_reads)) == []
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "missing"),
+    [("result", None, True), ("result", "maybe", False), ("revision", 5, False)],
+    ids=["missing", "unknown-value", "wrong-type"],
+)
+def test_repair_round_fails_on_a_bad_live_check_run(
+    world: World, field: str, value: JsonValue, missing: bool
+) -> None:
+    bad = _insert(world, world.run, _changed(_run_payload("fail"), field, value, missing))
+    with pytest.raises(RecordShapeError, match=rf"record {bad['id']}: field {field}:"):
+        _failures(world)
+
+
+def test_repair_round_leaves_out_a_bad_corrected_check_run(world: World) -> None:
+    bad = _insert(world, world.run, _changed(_run_payload("fail"), "result", None, True))
+    _insert(world, world.run, _run_payload("pass"), corrects=bad["id"])
+    assert _failures(world) == [f"check:{SUITE}"]
 
 
 @pytest.mark.parametrize("subject", [PHASE, SUITE])

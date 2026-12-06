@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from canon_support import create, make_project
 from conductor_support import write_policy
+from conftest import git
 
 from orchestra.canon.errors import StaleWriteError
 from orchestra.canon.project import Project
@@ -611,8 +612,28 @@ def test_parallel_implementation_wave_needs_integration_report_at_verification(
     assert _integration(project) == "passing"
 
 
+def _phase_worktree(project: Project) -> Path:
+    return project.project_root / ".worktrees" / "p1"
+
+
+def _checkout_phase_worktree(project: Project) -> str:
+    root = project.project_root
+    git(root, "branch", "-M", "main")
+    worktree = _phase_worktree(project)
+    added = git(root, "worktree", "add", "-q", str(worktree), "HEAD")
+    assert added.returncode == 0, added.stderr
+    return _phase_head(project)
+
+
+def _phase_head(project: Project) -> str:
+    resolved = git(_phase_worktree(project), "rev-parse", "HEAD")
+    assert resolved.returncode == 0, resolved.stderr
+    return resolved.stdout.strip()
+
+
 def _landing_phase(project: Project, heading: str = "## Landing") -> None:
     write_policy(project.project_root)
+    head = _checkout_phase_worktree(project)
     create(
         project,
         "score:phase",
@@ -662,7 +683,7 @@ def _landing_phase(project: Project, heading: str = "## Landing") -> None:
         {
             "criterion_id": acceptance["id"],
             "result": "pass",
-            "revision": "deadbeef",
+            "revision": head,
             "method": "check",
             "runner": "orchestra",
             "signed_by": "",
@@ -679,7 +700,7 @@ def _review_at_head(project: Project) -> None:
         {
             "criterion_id": "p1-review",
             "result": "pass",
-            "revision": "deadbeef",
+            "revision": _phase_head(project),
             "method": "review",
             "evidence_kind": "review",
             "signed_by": "",
@@ -693,7 +714,13 @@ def _proof_packet(project: Project) -> None:
         project,
         "conductor:proof-packet",
         "p1",
-        {"phase": "p1", "effort": EFFORT, "revision": "deadbeef", "base": "abc", "kind": "claims"},
+        {
+            "phase": "p1",
+            "effort": EFFORT,
+            "revision": _phase_head(project),
+            "base": "abc",
+            "kind": "claims",
+        },
     )
 
 
@@ -745,7 +772,7 @@ def test_land_completes_at_a_successful_landing_at_the_proof_head(tmp_path: Path
     _landing_phase(project)
     _review_at_head(project)
     _proof_packet(project)
-    _landing(project, "deadbeef")
+    _landing(project, _phase_head(project))
     run = _start(project, "p1", "deliver")
 
     assert run_status(project, run["subject"]).complete is True

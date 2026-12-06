@@ -6,7 +6,7 @@ import hashlib
 import re
 import subprocess
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,8 +28,6 @@ from orchestra.score.planning.acceptance import Acceptance, read_acceptance
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.standing_constraint import read_standing_constraint
 from orchestra.tools import Git
-
-ProposedConstraintReader = Callable[[Sequence[Record], str, str], Record | None]
 
 RUNNER = "orchestra"
 DEFAULT_TIMEOUT_S = 600.0
@@ -260,35 +258,6 @@ def run_standing_constraint_check(
             message=f"Standing constraint {name!r} is not pinned by phase {phase!r}.",
         )
     return _run_constraint(pinned, name, effort, cwd, project, allow_dirty, timeout)
-
-
-def run_proposed_constraint_check(
-    *,
-    change_id: str,
-    phase: str,
-    cwd: Path,
-    project: Project,
-    reader: ProposedConstraintReader,
-    timeout: float = DEFAULT_TIMEOUT_S,
-) -> CheckOutcome:
-    records = project.records()
-    try:
-        pinned = reader(records, phase, change_id)
-        phase_model = current_phase_model(phase, records)
-    except StoreError as exc:
-        return CheckOutcome(4, "", str(exc))
-    if pinned is None or phase_model is None:
-        return CheckOutcome(4, "", f"No checkable proposed constraint {change_id!r} for {phase!r}.")
-    return _run_constraint(
-        pinned,
-        pinned["subject"],
-        phase_model.effort,
-        cwd,
-        project,
-        False,
-        timeout,
-        require_clean_revision=True,
-    )
 
 
 def _run_constraint(

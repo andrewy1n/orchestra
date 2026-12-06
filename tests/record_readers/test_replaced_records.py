@@ -82,11 +82,6 @@ gate = "block"
 trigger = "phase-verify"
 budget = 60
 checks = ["noop", "review"]
-
-[levels.spec]
-trigger = "spec-approve"
-budget = 60
-checks = ["noop"]
 """
 
 
@@ -409,14 +404,9 @@ def _copies(project: Project, replaced: Mapping[str, str], live_run: str) -> dic
 
 
 def _verify(project: Project, root: Path) -> None:
-    tree = root / ".worktrees" / PHASE
-    head = _git(tree, "rev-parse", "HEAD")
-    subprocess.run(
-        [sys.executable, "-m", "orchestra.cli", "levels", "run", "--trigger", "phase-verify"],
-        cwd=tree,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-    )
+    head = _git(root / ".worktrees" / PHASE, "rev-parse", "HEAD")
+    noop = {**_check_run(f"{PHASE}-noop"), "revision": head, "check": "noop"}
+    create(project, CHECK_RUN, f"{PHASE}-noop", noop)
     _landing(project, PHASE, head)
     create(
         project,
@@ -578,30 +568,6 @@ def _workflow_start(world: World) -> Outcome:
     )
 
 
-def _close_batch(world: World) -> Outcome:
-    criterion = {
-        "criterion_id": world.live[ACCEPTANCE],
-        "method": "check",
-        "result": "pass",
-        "check_run_id": world.live[CHECK_RUN],
-    }
-    request = world.base / "close.json"
-    request.write_text(
-        json.dumps(
-            {
-                "subject": "a",
-                "effort": EFFORT,
-                "work_item_id": world.live[WORK_ITEM],
-                "transition": "done",
-                "acceptance_ids": [world.live[ACCEPTANCE]],
-                "criteria": [criterion],
-            }
-        ),
-        encoding="utf-8",
-    )
-    return _run_main(world, ["close-batch", "--input", str(request)])
-
-
 def _client(world: World) -> TestClient:
     return TestClient(create_app(world.project), raise_server_exceptions=False)
 
@@ -690,13 +656,11 @@ CHECKS: tuple[Check, ...] = (
         "workflow review ph spec --artifact {spec} --authority user-approval --basis ok",
         "workflow amend-check {acceptance} --expected-revision {acceptance_revision}"
         " --basis same --equivalent-command 'true && true'",
-        "check --acceptance {acceptance} --cwd {tree}",
-        "levels run --trigger spec-approve --phase ph",
         "wave end ph",
     ),
     TASK_LAND,
     *_running("task resume a", "task redispatch a --expected-revision {item_revision}"),
-    Check("running", "close-batch", _close_batch),
+    *_running("repair plan --phase ph"),
     _command(LAND, code=5),
     *_running("close --phase pl", "close --all", "store recover-evidence"),
     *_running("effort autonomy ef gated"),

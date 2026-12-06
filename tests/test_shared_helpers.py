@@ -366,16 +366,6 @@ def test_r15_views_omits_getter() -> None:
     assert _record_payload_getters(ROOT / "orchestra" / "views" / "render.py") == []
 
 
-def test_r16_close_batch_omits_getter() -> None:
-    """R16: orchestra.conductor.tasks.close.close_batch does not define a record-payload getter."""
-    assert (
-        _record_payload_getters(
-            ROOT / "orchestra" / "conductor" / "tasks" / "close" / "close_batch.py"
-        )
-        == []
-    )
-
-
 def test_r17_model_omits_getter() -> None:
     """R17: the shared read model does not define a record-payload getter."""
     assert _record_payload_getters(ROOT / "orchestra" / "views" / "read" / "records.py") == []

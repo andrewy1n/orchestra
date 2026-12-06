@@ -78,7 +78,6 @@ READ_COMMANDS: tuple[tuple[str, ...], ...] = (
     ("view", "plan"),
     ("view", "verification"),
     ("brief", TASK),
-    ("gate", PHASE),
     ("analyze", PHASE, "--stage", "plan"),
     ("analyze", PHASE, "--stage", "close"),
     ("metrics", "phases"),
@@ -86,7 +85,6 @@ READ_COMMANDS: tuple[tuple[str, ...], ...] = (
     ("store", "scan"),
 )
 ACTION_COMMANDS: tuple[tuple[str, ...], ...] = (
-    ("check", "--acceptance", "{id}", "--allow-dirty"),
     (
         "workflow",
         "amend-check",
