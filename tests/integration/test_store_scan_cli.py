@@ -6,10 +6,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from canon_support import REPO, create, make_project
 
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.canon.validation import ValidationError
 
 EFFORT = "ef"
 HEAD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
@@ -266,9 +268,10 @@ def test_r15_evidence_scan_reports_a_malformed_acceptance_with_id_and_field(
     tmp_path: Path,
 ) -> None:
     project = _store(tmp_path)
-    acceptance = _malform(project, _acceptance(project), method="sometimes")
+    with pytest.raises(ValidationError, match="score:acceptance"):
+        _acceptance(project)
 
-    assert _reported(tmp_path) == {(acceptance["id"], "score:acceptance", "method")}
+    assert _reported(tmp_path) == set()
 
 
 def test_r15_evidence_scan_reports_a_malformed_finding_and_evidence_binding(
@@ -288,9 +291,10 @@ def test_r15_evidence_scan_reports_a_specification_with_a_malformed_requirement_
     tmp_path: Path,
 ) -> None:
     project = _store(tmp_path)
-    specification = _specification(project, "R1: first\nR1: again")
+    with pytest.raises(ValidationError, match="score:specification"):
+        _specification(project, "R1: first\nR1: again")
 
-    assert _reported(tmp_path) == {(specification["id"], "score:specification", "body")}
+    assert _reported(tmp_path) == set()
 
 
 def test_r15_evidence_scan_reports_a_light_phase_with_a_malformed_requirement_list(
@@ -311,11 +315,9 @@ def test_r15_evidence_scan_reports_a_light_phase_with_a_malformed_requirement_li
 
 def test_r15_evidence_scan_accepts_well_formed_evidence_records(tmp_path: Path) -> None:
     project = _store(tmp_path)
-    _acceptance(project)
     _check_run(project)
     _finding(project)
     _binding(project)
-    _specification(project, "R1: first")
 
     result = _orchestra(tmp_path, "store", "scan")
 
@@ -329,8 +331,6 @@ def test_r15_evidence_scan_skips_corrected_and_superseded_evidence_records(
     project = _store(tmp_path)
     check_run = _malform(project, _check_run(project), result="maybe")
     project.correct(check_run["id"], payload=dict(_check_run(project, "other")["payload"]))
-    acceptance = _malform(project, _acceptance(project), method="sometimes")
-    project.supersede(acceptance["id"], payload=dict(_acceptance(project, "other")["payload"]))
 
     assert _reported(tmp_path) == set()
 
@@ -338,7 +338,6 @@ def test_r15_evidence_scan_skips_corrected_and_superseded_evidence_records(
 def test_r15_evidence_scan_leaves_the_store_unchanged(tmp_path: Path) -> None:
     project = _store(tmp_path)
     _malform(project, _check_run(project), result="maybe")
-    _malform(project, _acceptance(project), method="sometimes")
     before = _snapshot(project)
 
     result = _orchestra(tmp_path, "store", "scan")

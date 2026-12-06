@@ -80,9 +80,9 @@ def test_triage_ideas_dismisses_via_supersede():
     assert len(dismiss) == 1
 
 
-def test_triage_ideas_names_engage_and_never_promotes():
+def test_triage_ideas_names_align_and_never_promotes():
     text = _text("triage-ideas")
-    assert "`engage`" in text
+    assert "`align`" in text
     invs = extract_invocations((SKILLS / "triage-ideas" / "SKILL.md").read_text())
     idea_supersedes = [
         inv for inv in invs if inv["subcommand"] == "supersede" and inv["type"] == "composer:idea"

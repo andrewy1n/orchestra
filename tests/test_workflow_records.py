@@ -37,40 +37,9 @@ def _phase(project: Project, effort: str, subject: str) -> str:
     )["subject"]
 
 
-def test_workflow_records_persist_and_legacy_work_items_remain_valid(project: Project) -> None:
+def test_retired_workflow_records_cannot_be_created(project: Project) -> None:
     effort = _effort(project, "workflow")
     phase = _phase(project, effort, "playbooks")
-    artifact = project.create(
-        record_type="score:acceptance",
-        subject="reviewed-contract",
-        payload={"method": "check", "effort": effort, "verify_command": "true"},
-    )
-    review = project.create(
-        record_type="score:step-review",
-        subject="design-review",
-        payload={
-            "effort": effort,
-            "phase": phase,
-            "step": "design",
-            "reviewed_artifact": artifact["id"],
-            "reviewed_revision": artifact["revision"],
-            "input_fingerprint": "inputs-v1",
-            "source_reviews": [],
-            "authority": "user-approval",
-            "basis": "Approved after review.",
-        },
-    )
-    run = project.create(
-        record_type="score:run",
-        subject="run-1",
-        payload={
-            "effort": effort,
-            "operation": "deliver",
-            "phases": [phase],
-            "requested_steps": ["execute", "verify"],
-            "definition_version": "1",
-        },
-    )
     legacy_task = project.create(
         record_type="score:work-item",
         subject="legacy-task",
@@ -79,40 +48,25 @@ def test_workflow_records_persist_and_legacy_work_items_remain_valid(project: Pr
             "kind": "deliver",
             "assignee": "parent",
             "effort": effort,
+            "phase": phase,
         },
         body="## Description\nExisting work item.",
     )
-
-    assert project.get(review["id"])["payload"]["source_reviews"] == []
-    assert project.get(run["id"])["payload"]["phases"] == [phase]
     assert "source_reviews" not in legacy_task["payload"]
+    for record_type in ("score:acceptance", "score:step-review", "score:run"):
+        with pytest.raises(ValidationError, match="is retired"):
+            project.create(record_type=record_type, subject="retired", payload={})
 
 
-def test_workflow_review_rejects_phase_from_another_effort(project: Project) -> None:
+def test_step_review_for_another_effort_is_retired(project: Project) -> None:
     effort = _effort(project, "workflow-a")
-    other_effort = _effort(project, "workflow-b")
-    phase = _phase(project, effort, "phase-a")
-    artifact = project.create(
-        record_type="score:acceptance",
-        subject="contract-a",
-        payload={"method": "check", "effort": effort, "verify_command": "true"},
-    )
-
-    with pytest.raises(ValidationError, match="belongs to a different effort"):
+    _effort(project, "workflow-b")
+    _phase(project, effort, "phase-a")
+    with pytest.raises(ValidationError, match="score:step-review"):
         project.create(
             record_type="score:step-review",
             subject="bad-review",
-            payload={
-                "effort": other_effort,
-                "phase": phase,
-                "step": "design",
-                "reviewed_artifact": artifact["id"],
-                "reviewed_revision": artifact["revision"],
-                "input_fingerprint": "inputs-v1",
-                "source_reviews": [],
-                "authority": "explicit-delegation",
-                "basis": "Delegated.",
-            },
+            payload={},
         )
 
 

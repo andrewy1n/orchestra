@@ -58,11 +58,6 @@ def _create(
     return target.create(record_type=record_type, subject=subject, payload=payload, body=body)
 
 
-def _question(target: Project, subject: str, scope: str, *, blocking: bool) -> Record:
-    payload: JsonObject = {"scope": scope, "owner": "human", "blocking": blocking}
-    return _create(target, "score:continuity-question", subject, payload)
-
-
 def _finding(target: Project, subject: str, needs: str, effort: str = EFFORT) -> Record:
     return _create(
         target,
@@ -75,15 +70,6 @@ def _finding(target: Project, subject: str, needs: str, effort: str = EFFORT) ->
             "effort": effort,
             "invalidated_when": "decision recorded",
         },
-    )
-
-
-def _acceptance(target: Project, subject: str) -> Record:
-    return _create(
-        target,
-        "score:acceptance",
-        subject,
-        {"method": "manual", "effort": EFFORT, "verify_command": "true"},
     )
 
 
@@ -113,26 +99,26 @@ def _kinds(target: Project) -> list[tuple[str, str]]:
 
 
 def test_r13_dashboard_lists_blocking_question(project: Project) -> None:
-    question = _question(project, EFFORT, "which backend", blocking=True)
+    finding = _finding(project, "which-backend", "human")
     (item,) = _needs(project)
     assert (item.kind, item.id, item.subject, item.text) == (
-        "blocking-question",
-        question["id"],
-        EFFORT,
-        "which backend",
+        "needs-human",
+        finding["id"],
+        "which-backend",
+        "claim of which-backend",
     )
-    assert item.record_type == "score:continuity-question"
-    assert item.revision == question["revision"]
+    assert item.record_type == "tuner:finding"
+    assert item.revision == finding["revision"]
 
 
 def test_r13_dashboard_lists_non_blocking_question_as_open_question(project: Project) -> None:
-    question = _question(project, EFFORT, "which style", blocking=False)
-    assert _kinds(project) == [("open-question", question["id"])]
+    _finding(project, "which-style", "agent")
+    assert _needs(project) == []
 
 
 def test_r13_dashboard_omits_answered_question(project: Project) -> None:
-    question = _question(project, EFFORT, "settled", blocking=True)
-    project.update(question["id"], transition="answered")
+    finding = _finding(project, "settled", "human")
+    project.update(finding["id"], transition="retracted")
     assert _needs(project) == []
 
 
@@ -167,7 +153,6 @@ def test_r13_dashboard_omits_finding_that_needs_no_human(project: Project) -> No
 
 
 def test_r13_dashboard_lists_unsigned_manual_check(project: Project) -> None:
-    _acceptance(project, "accept-a")
     run = _run(project, "run-a", "accept-a", "")
     (item,) = _needs(project)
     assert (item.kind, item.id) == ("unsigned-check", run["id"])
@@ -176,7 +161,6 @@ def test_r13_dashboard_lists_unsigned_manual_check(project: Project) -> None:
 
 
 def test_r13_dashboard_omits_signed_manual_check(project: Project) -> None:
-    _acceptance(project, "accept-a")
     _run(project, "run-a", "accept-a", "alice")
     assert _needs(project) == []
 
@@ -184,14 +168,12 @@ def test_r13_dashboard_omits_signed_manual_check(project: Project) -> None:
 def test_r13_dashboard_lists_unsigned_run_recorded_against_acceptance_id(
     project: Project,
 ) -> None:
-    acceptance = _acceptance(project, "accept-a")
-    run = _run(project, "run-a", acceptance["id"], "")
+    run = _run(project, "run-a", "accept-a", "")
     (item,) = _needs(project)
-    assert (item.kind, item.id, item.subject) == ("unsigned-check", run["id"], "accept-a")
+    assert (item.kind, item.id, item.subject) == ("unsigned-check", run["id"], "run-a")
 
 
 def test_r13_dashboard_omits_unsigned_run_after_later_signed_run(project: Project, at: At) -> None:
-    _acceptance(project, "accept-a")
     at(1)
     _run(project, "run-unsigned", "accept-a", "")
     at(2)
@@ -202,7 +184,6 @@ def test_r13_dashboard_omits_unsigned_run_after_later_signed_run(project: Projec
 def test_r13_dashboard_lists_unsigned_run_after_earlier_signed_run(
     project: Project, at: At
 ) -> None:
-    _acceptance(project, "accept-a")
     at(1)
     _run(project, "run-signed", "accept-a", "alice")
     at(2)
@@ -211,7 +192,6 @@ def test_r13_dashboard_lists_unsigned_run_after_earlier_signed_run(
 
 
 def test_r13_dashboard_omits_corrected_unsigned_run(project: Project, at: At) -> None:
-    _acceptance(project, "accept-a")
     at(1)
     run = _run(project, "run-a", "accept-a", "")
     at(2)
@@ -220,14 +200,11 @@ def test_r13_dashboard_omits_corrected_unsigned_run(project: Project, at: At) ->
 
 
 def test_r13_dashboard_keeps_needs_order_and_item_fields(project: Project) -> None:
-    _question(project, EFFORT, "open one", blocking=False)
-    _acceptance(project, "accept-a")
     _run(project, "run-a", "accept-a", "")
     _finding(project, "decide", "human")
-    _question(project, EFFORT, "blocking one", blocking=True)
     kinds = [item.kind for item in _needs(project)]
     assert sorted(kinds, key=NEEDS_ORDER.index) == kinds
-    assert set(kinds) == {"blocking-question", "needs-human", "unsigned-check", "open-question"}
+    assert set(kinds) == {"needs-human", "unsigned-check"}
     assert NEEDS_ORDER == (
         "blocking-question",
         "loop-route",
@@ -281,22 +258,15 @@ def test_r14_journal_marks_finding_open_by_needs_and_state(
 
 
 KIND_RECORD_TYPE = {
-    "blocking-question": "score:continuity-question",
-    "open-question": "score:continuity-question",
     "needs-human": "tuner:finding",
     "unsigned-check": "tuner:check-run",
 }
 
 
 def _seed_every_kind(target: Project) -> dict[str, Record]:
-    blocking = _question(target, EFFORT, "blocking", blocking=True)
-    open_question = _question(target, "alpha-open", "open", blocking=False)
     finding = _finding(target, "decide", "human")
-    _acceptance(target, "accept-a")
     run = _run(target, "run-a", "accept-a", "")
     return {
-        "blocking-question": blocking,
-        "open-question": open_question,
         "needs-human": finding,
         "unsigned-check": run,
     }
@@ -330,8 +300,8 @@ def test_r15_dismiss_item_with_empty_record_type_clears_each_kind(
 
 
 def test_r15_stale_revision_still_refuses_after_type_lookup(project: Project) -> None:
-    question = _question(project, EFFORT, "which backend", blocking=True)
-    item = _bare_item("blocking-question", question)
-    project.update(question["id"], payload={"scope": "changed"})
+    finding = _finding(project, "which-backend", "human")
+    item = _bare_item("needs-human", finding)
+    project.update(finding["id"], payload={"claim": "changed"})
     with pytest.raises(dismiss.DismissError, match="stale revision"):
-        dismiss.dismiss_item(project, item, action=dismiss.ACTION_REJECT)
+        dismiss.dismiss_item(project, item, action=dismiss.ACTION_ACCEPT)

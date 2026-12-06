@@ -34,29 +34,13 @@ def project(tmp_path: Path) -> Project:
     return project
 
 
-def _acceptance(project: Project, subject: str, requirements: list[str]) -> str:
-    record = create(
-        project,
-        "score:acceptance",
-        subject,
-        {
-            "phase": PHASE,
-            "effort": EFFORT,
-            "requirements": requirements,
-            "method": "check",
-            "verify_command": "true",
-        },
-    )
-    return record["id"]
-
-
-def _run(project: Project, subject: str, acceptance_id: str, result: str) -> None:
+def _run(project: Project, subject: str, requirement: str, result: str) -> None:
     create(
         project,
         "tuner:check-run",
         subject,
         {
-            "criterion_id": acceptance_id,
+            "criterion_id": requirement,
             "result": result,
             "revision": "abc",
             "effort": EFFORT,
@@ -86,32 +70,26 @@ def _detail_status(client: TestClient, requirement: str) -> str:
     return response.json()["detail"]["status"]
 
 
-def test_requirement_with_one_failed_acceptance_among_passes_shows_failed(
+def test_requirement_with_a_pass_and_a_fail_stays_unverified_on_the_phase_matrix(
     project: Project,
 ) -> None:
-    passing = _acceptance(project, "a-pass", ["R1"])
-    failing = _acceptance(project, "a-fail", ["R1"])
-    _run(project, "a-pass", passing, "pass")
-    _run(project, "a-fail", failing, "fail")
-    client = _client(project)
-    assert _statuses(client)["R1"] == "failed"
-    assert _detail_status(client, "R1") == "failed"
-
-
-def test_requirement_with_a_linked_acceptance_missing_run_shows_unverified(
-    project: Project,
-) -> None:
-    passing = _acceptance(project, "a-pass", ["R1"])
-    _acceptance(project, "a-open", ["R1"])
-    _run(project, "a-pass", passing, "pass")
+    _run(project, "a-pass", "R1", "pass")
+    _run(project, "a-fail", "R1", "fail")
     client = _client(project)
     assert _statuses(client)["R1"] == "unverified"
     assert _detail_status(client, "R1") == "unverified"
 
 
-def test_requirement_with_no_acceptance_shows_unverified(project: Project) -> None:
-    passing = _acceptance(project, "a-pass", ["R1"])
-    _run(project, "a-pass", passing, "pass")
+def test_requirement_with_only_a_failing_check_stays_unverified(project: Project) -> None:
+    _run(project, "a-fail", "R1", "fail")
     client = _client(project)
-    assert _statuses(client) == {"R1": "verified", "R2": "unverified"}
+    assert _statuses(client)["R1"] == "unverified"
+    assert _detail_status(client, "R1") == "unverified"
+
+
+def test_requirement_with_no_check_shows_unverified(project: Project) -> None:
+    _run(project, "a-pass", "R1", "pass")
+    client = _client(project)
+    assert _statuses(client) == {"R1": "unverified", "R2": "unverified"}
+    assert _detail_status(client, "R1") == "unverified"
     assert _detail_status(client, "R2") == "unverified"

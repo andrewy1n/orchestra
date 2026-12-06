@@ -111,36 +111,18 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
         {"title": "Run", "effort": "alpha", "kind": "repair", "assignee": "", "phase": "active"},
     )
     project.update(running["id"], transition="in_progress")
-    acceptance = _create(
-        project,
-        "score:acceptance",
-        "running-task",
-        {
-            "effort": "alpha",
-            "phase": "active",
-            "method": "check",
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
     _create(
         project,
         "tuner:check-run",
         "running-task",
         {
             "effort": "alpha",
-            "criterion_id": acceptance["id"],
+            "criterion_id": "R1",
             "revision": "abc",
             "result": "pass",
             "method": "check",
             "signed_by": "",
         },
-    )
-    _create(
-        project,
-        "score:continuity-question",
-        "alpha",
-        {"owner": "user", "blocking": True, "scope": "plan"},
     )
     _create(project, "composer:idea", "promoted-idea", {"effort": "alpha", "status": "promoted"})
     _create(
@@ -368,7 +350,6 @@ def test_concurrent_work_requests_share_one_compact_build(
 
 
 def test_compact_work_preserves_needs_records_and_task_event_timestamps(project: Project) -> None:
-    acceptance = project.resolve("score:acceptance", "running-task")
     unsigned: list[Record] = []
     for subject in ("unsigned", "corrected"):
         unsigned.append(
@@ -378,7 +359,7 @@ def test_compact_work_preserves_needs_records_and_task_event_timestamps(project:
                 subject,
                 {
                     "effort": "alpha",
-                    "criterion_id": acceptance["id"] if subject == "unsigned" else subject,
+                    "criterion_id": subject,
                     "revision": "abc",
                     "result": "pass",
                     "method": "manual",
@@ -399,31 +380,6 @@ def test_compact_work_preserves_needs_records_and_task_event_timestamps(project:
             "needs": "human",
         },
     )
-    _create(
-        project,
-        "conductor:assessment",
-        "active-R1",
-        {
-            "effort": "alpha",
-            "phase": "active",
-            "requirement": "R1",
-            "status": "blocked",
-            "next": "specify",
-            "confidence": "low",
-        },
-    )
-    _create(
-        project,
-        "conductor:integration-report",
-        "active",
-        {"effort": "alpha", "phase": "active", "result": "fail", "revision": "abc"},
-    )
-    _create(
-        project,
-        "conductor:assignment",
-        "assigned",
-        {"effort": "alpha", "work_item": "running-task", "executor": "agent"},
-    )
     report = _create(
         project,
         "conductor:execution-report",
@@ -442,11 +398,8 @@ def test_compact_work_preserves_needs_records_and_task_event_timestamps(project:
     work_effort = next(e for e in compact.efforts if e.effort == "alpha")
     assert work_effort.needs_you == full_effort.needs_you
     assert {need.kind for need in work_effort.needs_you} == {
-        "blocking-question",
         "needs-human",
         "unsigned-check",
-        "loop-route",
-        "integration",
     }
     assert unsigned[0]["id"] in {need.id for need in work_effort.needs_you}
     assert unsigned[1]["id"] not in {need.id for need in work_effort.needs_you}

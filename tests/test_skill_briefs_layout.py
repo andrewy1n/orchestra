@@ -7,7 +7,14 @@ from tests.conftest import REPO_ROOT
 
 SKILLS_DIR = REPO_ROOT / "skills"
 SKILL_FILES = sorted(SKILLS_DIR.glob("*/SKILL.md"))
-NON_STEP_SKILLS = {"init", "engage", "triage-ideas", "analyze-sessions"}
+NON_STEP_SKILLS = {
+    "init",
+    "triage-ideas",
+    "analyze-sessions",
+    "align",
+    "deliver",
+    "close",
+}
 NO_DO_NOT_SECTION = {"analyze-sessions"}
 DELETED_ROOT_COPIES = (
     "ensure-store.md",
@@ -40,7 +47,14 @@ def _ids(paths: list[Path]) -> list[str]:
 
 
 def test_skill_files_found() -> None:
-    assert len(SKILL_FILES) >= 11
+    assert [path.parent.name for path in SKILL_FILES] == [
+        "align",
+        "analyze-sessions",
+        "close",
+        "deliver",
+        "init",
+        "triage-ideas",
+    ]
 
 
 @pytest.mark.parametrize("path", SKILL_FILES, ids=_ids(SKILL_FILES))

@@ -18,9 +18,9 @@ SEEDS: dict[str, tuple[str, JsonObject]] = {
         "task-a",
         {"title": "a", "effort": "alpha", "phase": "p1", "kind": "repair", "assignee": ""},
     ),
-    "score:specification": (
-        "p1",
-        {"phase": "p1", "effort": "alpha", "weight": "full", "requirements": ["R1"]},
+    "score:standing-constraint": (
+        "isolate-sdk",
+        {"area": "payments", "rule": "Isolate the sdk.", "check": "true"},
     ),
     "tuner:finding": (
         "f1",
@@ -32,22 +32,16 @@ SEEDS: dict[str, tuple[str, JsonObject]] = {
             "invalidated_when": "x",
         },
     ),
-    "score:continuity-question": ("alpha", {"owner": "user", "blocking": True, "scope": "plan"}),
-    "conductor:assessment": (
-        "p1-r1",
+    "conductor:landing": (
+        "p1",
         {
             "phase": "p1",
             "effort": "alpha",
-            "requirement": "R1",
-            "status": "blocked",
-            "next": "design",
-            "level": "design",
-            "confidence": "low",
+            "number": 1,
+            "url": "https://example.com/1",
+            "head_sha": "abc",
+            "result": "success",
         },
-    ),
-    "conductor:integration-report": (
-        "p1",
-        {"phase": "p1", "effort": "alpha", "result": "fail", "revision": "abc"},
     ),
     "composer:idea": ("idea", {"effort": "alpha", "status": "open", "kind": "deliver"}),
     "composer:area": ("area", {"title": "Area"}),
@@ -128,20 +122,20 @@ def test_a_finding_claim_that_is_not_text_is_named(
 
 @pytest.mark.parametrize("route", ["snapshot", "hub", "needs", "backlog"])
 @pytest.mark.parametrize("phase", [["p1"], {"a": 1}], ids=["list", "object"])
-def test_a_specification_phase_that_is_not_scalar_is_named(
+def test_an_effort_goal_that_is_not_text_is_named(
     project: Project, route: str, phase: JsonValue
 ) -> None:
-    _assert_payload_field_is_named(project, route, "score:specification", "phase", phase)
+    _assert_payload_field_is_named(project, route, "score:effort", "goal", phase)
 
 
 @pytest.mark.parametrize(
     ("record_type", "key", "value"),
     [
-        pytest.param("conductor:assessment", "phase", ["p1"], id="assessment-phase"),
-        pytest.param("conductor:assessment", "requirement", ["R1"], id="assessment-requirement"),
-        pytest.param("conductor:assessment", "next", ["design"], id="assessment-next"),
-        pytest.param("conductor:integration-report", "phase", ["p1"], id="integration-phase"),
-        pytest.param("score:continuity-question", "scope", 5, id="question-scope"),
+        pytest.param("tuner:finding", "claim", ["x"], id="finding-claim"),
+        pytest.param("tuner:finding", "claim", {"a": 1}, id="finding-claim-object"),
+        pytest.param("score:phase", "title", ["Phase one"], id="phase-title"),
+        pytest.param("score:effort", "goal", ["g"], id="effort-goal"),
+        pytest.param("composer:idea", "kind", ["deliver"], id="idea-kind"),
     ],
 )
 def test_a_needs_you_source_field_of_the_wrong_type_is_named(
@@ -161,14 +155,14 @@ def test_every_route_names_a_phase_whose_payload_is_not_an_object(
 def test_the_record_route_names_a_payload_that_is_not_an_object(
     project: Project, payload: JsonValue
 ) -> None:
-    _assert_damage_is_named(project, "record", "score:position", "payload", payload)
+    _assert_damage_is_named(project, "record", "score:standing-constraint", "payload", payload)
 
 
 @pytest.mark.parametrize("route", list(ROUTES))
 def test_every_route_names_a_record_whose_relationships_are_not_an_object(
     project: Project, route: str
 ) -> None:
-    _assert_damage_is_named(project, route, "score:position", "relationships", ["x"])
+    _assert_damage_is_named(project, route, "score:standing-constraint", "relationships", ["x"])
 
 
 @pytest.mark.parametrize(
@@ -179,7 +173,9 @@ def test_every_route_names_a_record_whose_relationships_are_not_an_object(
 def test_a_relationships_value_of_the_wrong_type_is_named(
     project: Project, relationships: JsonValue
 ) -> None:
-    _assert_damage_is_named(project, "snapshot", "score:position", "relationships", relationships)
+    _assert_damage_is_named(
+        project, "snapshot", "score:standing-constraint", "relationships", relationships
+    )
 
 
 @pytest.mark.parametrize(
@@ -191,10 +187,10 @@ def test_a_relationships_value_of_the_wrong_type_is_named(
         ("score:phase", "hub"),
         ("score:phase", "phase"),
         ("score:work-item", "task"),
-        ("score:position", "record"),
+        ("score:standing-constraint", "record"),
         ("composer:area", "areas"),
         ("tuner:finding", "journal"),
-        ("conductor:assessment", "snapshot"),
+        ("conductor:landing", "snapshot"),
     ],
 )
 def test_a_subject_that_is_not_text_is_named(
@@ -209,7 +205,7 @@ def test_a_subject_that_is_not_text_is_named(
     ids=["revision-tamper", "non-json"],
 )
 def test_a_corrupt_stored_row_stays_not_found(project: Project, stored: str) -> None:
-    record = _seeded(project, "score:position")
+    record = _seeded(project, "score:standing-constraint")
     with closing(sqlite3.connect(project.store_path / "canon.db")) as connection, connection:
         connection.execute(
             f"UPDATE records SET record_json={stored} WHERE record_id=?", (record["id"],)

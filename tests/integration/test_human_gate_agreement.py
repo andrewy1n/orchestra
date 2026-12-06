@@ -19,9 +19,8 @@ from orchestra.views import render as views
 EFFORT = "alpha"
 PHASE = "p1"
 NOW = datetime(2030, 1, 2, tzinfo=timezone.utc)
-SHARED_KINDS = ("blocking-question", "needs-human", "unsigned-check")
+SHARED_KINDS = ("needs-human", "unsigned-check")
 HANDOFF_ROLES = {
-    "blocking-question": "Blocking Question",
     "needs-human": "Needs Human",
     "unsigned-check": "Unsigned Manual Check",
 }
@@ -45,11 +44,6 @@ def _create(project: Project, record_type: str, subject: str, payload: JsonObjec
     return project.create(record_type=record_type, subject=subject, payload=payload, body=body)
 
 
-def _question(project: Project, subject: str, *, blocking: bool) -> Record:
-    payload: JsonObject = {"scope": subject, "owner": "human", "blocking": blocking}
-    return _create(project, "score:continuity-question", subject, payload)
-
-
 def _finding(project: Project, subject: str, needs: str) -> Record:
     payload: JsonObject = {
         "claim": f"claim of {subject}",
@@ -59,16 +53,6 @@ def _finding(project: Project, subject: str, needs: str) -> Record:
         "invalidated_when": "decision recorded",
     }
     return _create(project, "tuner:finding", subject, payload)
-
-
-def _acceptance(project: Project, subject: str) -> Record:
-    payload: JsonObject = {
-        "method": "manual",
-        "effort": EFFORT,
-        "phase": PHASE,
-        "verify_command": "true",
-    }
-    return _create(project, "score:acceptance", subject, payload)
 
 
 def _run(project: Project, subject: str, criterion: str, signed_by: str) -> Record:
@@ -143,24 +127,17 @@ def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Project, dic
             "evidence_kind": "review",
         },
     )
-    ids = {
-        "blocking": _question(project, EFFORT, blocking=True)["id"],
-        "open": _question(project, EFFORT, blocking=False)["id"],
-        "finding": _finding(project, "needs-human-f", "human")["id"],
-    }
-    _finding(project, "agent-f", "agent")
-    _acceptance(project, "unsigned-a")
-    ids["unsigned"] = _run(project, "unsigned-run", "unsigned-a", "")["id"]
-    _acceptance(project, "signed-later-a")
+    ids = {"finding": _finding(project, "needs-human-f", "human")["id"]}
+    ids["agent"] = _finding(project, "agent-f", "agent")["id"]
+    ids["unsigned"] = _run(project, "unsigned-a", "unsigned-a", "")["id"]
     ids["stale"] = _run(project, "stale-run", "signed-later-a", "")["id"]
     _run(project, "signed-run", "signed-later-a", "alice")
     subject_ids = {
-        EFFORT: ids["blocking"],
         "needs-human-f": ids["finding"],
         "unsigned-a": ids["unsigned"],
     }
     project_ids = dict(subject_ids)
-    project_ids["open"] = ids["open"]
+    project_ids["agent"] = ids["agent"]
     project_ids["stale"] = ids["stale"]
     return project, project_ids
 
@@ -169,10 +146,8 @@ def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Project, dic
     "kinds",
     [
         SHARED_KINDS,
-        ("blocking-question",),
         ("needs-human",),
         ("unsigned-check",),
-        ("blocking-question", "unsigned-check"),
     ],
 )
 def test_r8_agreement_across_gate_handoff_and_dashboard(
@@ -180,7 +155,6 @@ def test_r8_agreement_across_gate_handoff_and_dashboard(
 ) -> None:
     project, ids = store
     expected_by_kind = {
-        "blocking-question": ids[EFFORT],
         "needs-human": ids["needs-human-f"],
         "unsigned-check": ids["unsigned-a"],
     }
@@ -196,12 +170,14 @@ def test_r8_agreement_across_gate_handoff_and_dashboard(
     assert ids["stale"] not in from_gate | from_handoff | from_dashboard
 
 
-def test_r8_dashboard_alone_lists_the_open_question(
+def test_r8_agent_finding_is_absent_from_every_surface(
     store: tuple[Project, dict[str, str]],
 ) -> None:
     project, ids = store
-    everything = _dashboard_ids(project, (*SHARED_KINDS, "open-question"))
+    surfaces = (
+        _dashboard_ids(project, SHARED_KINDS)
+        | _handoff_ids(project, SHARED_KINDS)
+        | _gate_ids(project, ids, SHARED_KINDS)
+    )
 
-    assert ids["open"] in everything
-    assert ids["open"] not in _gate_ids(project, ids, SHARED_KINDS)
-    assert ids["open"] not in _handoff_ids(project, SHARED_KINDS)
+    assert ids["agent"] not in surfaces

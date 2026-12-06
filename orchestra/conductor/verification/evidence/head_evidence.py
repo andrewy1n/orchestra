@@ -198,6 +198,11 @@ def acceptance_runner_at_head(index: EvidenceIndex, acceptance: Record, head: st
     return Answer(True, deciding)
 
 
+def passing_check_runs(index: EvidenceIndex, criterion: str, head: str | None) -> list[Record]:
+    owned = [run for run in index.check_runs if _text(run, "criterion_id") == criterion]
+    return [run for run in _at_head(owned, head) if _text(run, "result") == "pass"]
+
+
 def criterion_runner_at_head(index: EvidenceIndex, criterion: str, head: str | None) -> Answer:
     owned = [run for run in index.check_runs if _text(run, "criterion_id") == criterion]
     runner_runs = [run for run in owned if _text(run, "runner") == RUNNER]

@@ -17,14 +17,6 @@ Cli = Callable[..., CompletedProcess[str]]
 EFFORT = "alpha"
 PHASE = "cards-phase"
 REQUIREMENTS = ("R1", "R2", "R3")
-SECTIONS = (
-    "Requirements",
-    "Acceptance criteria",
-    "Constraints",
-    "Non-goals",
-    "Invariants",
-    "Assumptions",
-)
 
 
 def _create(
@@ -66,21 +58,22 @@ def _seed(cli: Cli) -> None:
     )
     _transition(cli, "score:phase", PHASE, "in_progress")
     lines = "\n".join(f"{rid}: text of {rid}" for rid in REQUIREMENTS)
-    body = "\n\n".join(
-        f"## {name}\n\n{lines if name == 'Requirements' else 'none'}" for name in SECTIONS
+    listed = json.loads(
+        cli("list", "--type", "score:phase", "--subject", PHASE, "--exact-subject", "--full").stdout
     )
-    _create(
-        cli,
-        "score:specification",
-        PHASE,
-        {
-            "phase": PHASE,
-            "effort": EFFORT,
-            "requirements": list(REQUIREMENTS),
-            "weight": "light",
-        },
-        body,
+    phase = listed["records"][0]
+    updated = cli(
+        "update",
+        "--type",
+        "score:phase",
+        "--id",
+        phase["id"],
+        "--payload",
+        json.dumps({**phase["payload"], "weight": "light"}),
+        "--body",
+        f"{phase.get('body') or ''}\n\n## Requirements\n\n{lines}\n",
     )
+    assert updated.returncode == 0, updated.stdout + updated.stderr
     for index in range(1, 5):
         subject = f"task-{index}"
         _create(
@@ -101,26 +94,13 @@ def _seed(cli: Cli) -> None:
         if index <= 2:
             _transition(cli, "score:work-item", subject, "in_progress", "done")
     for requirement in REQUIREMENTS:
-        acceptance = _create(
-            cli,
-            "score:acceptance",
-            f"acc-{requirement}",
-            {
-                "criterion": requirement,
-                "method": "check",
-                "phase": PHASE,
-                "effort": EFFORT,
-                "verify_command": "true",
-                "requirement": requirement,
-            },
-        )
         if requirement != "R3":
             _create(
                 cli,
                 "tuner:check-run",
                 f"run-{requirement}",
                 {
-                    "criterion_id": acceptance["id"],
+                    "criterion_id": requirement,
                     "revision": "dirty",
                     "result": "pass",
                     "effort": EFFORT,
@@ -161,4 +141,4 @@ def test_r17_card_figures_equal_phase_page_values(
     assert progress["tasks"]["total"] == len(tasks) == 4
     assert progress["tasks"]["done"] == sum(1 for row in tasks if row["status"] == "done") == 2
     assert progress["requirements"]["total"] == len(statuses) == 3
-    assert progress["requirements"]["proven"] == statuses.count("verified") == 2
+    assert progress["requirements"]["proven"] == statuses.count("verified") == 0

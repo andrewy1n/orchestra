@@ -78,22 +78,12 @@ def step_review_operation(
     authority: Authority,
     basis: str,
 ) -> JsonObject:
-    return {
-        "op": "create",
-        "type": "score:step-review",
-        "subject": f"{phase}-{step}-{fingerprint[:16]}",
-        "payload": {
-            "effort": effort,
-            "phase": phase,
-            "step": step,
-            "reviewed_artifact": artifact["id"],
-            "reviewed_revision": artifact["revision"],
-            "input_fingerprint": fingerprint,
-            "source_reviews": [record["id"] for record in sources],
-            "authority": authority,
-            "basis": basis,
-        },
-    }
+    raise WorkflowReviewError(
+        "score:step-review is retired"
+        f" (phase {phase}, effort {effort}, step {step}, artifact {artifact['id']},"
+        f" sources {len(list(sources))}, fingerprint {fingerprint},"
+        f" authority {authority}, basis {basis})"
+    )
 
 
 def _fingerprint(value: str) -> str:

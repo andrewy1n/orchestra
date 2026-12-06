@@ -122,14 +122,9 @@ def landing_surfaces() -> list[tuple[str, str]]:
             _phase_end_brief(),
         ),
         (
-            "skills/verify/SKILL.md",
-            _included("verify", "skills/verify/SKILL.md"),
-        ),
-        (
             "execute brief",
             brief_text("execute"),
         ),
-        ("skills/tasks/SKILL.md", _included("tasks", "skills/tasks/SKILL.md")),
         ("orchestra/conductor/briefs/sections/kinds-and-focus.md", _landing_paragraph(shared)),
         ("tasks brief", _landing_paragraph(_included("tasks", plan_kinds))),
         ("README.md", _landing_paragraph(readme)),

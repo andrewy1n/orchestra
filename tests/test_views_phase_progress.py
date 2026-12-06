@@ -9,6 +9,7 @@ from canon_support import create, make_project, seed_effort
 from orchestra import cli
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
+from orchestra.canon.validation import ValidationError
 from orchestra.conductor.landing.landing import LandingProofState
 from orchestra.conductor.phases.progress import phase_progress
 from orchestra.conductor.phases.progress.phase_progress import (
@@ -134,7 +135,7 @@ def test_cli_handoff_shows_the_stage_of_an_in_progress_phase(
     assert "stage: spec" in capsys.readouterr().out
 
 
-def test_cli_handoff_attention_lists_blocking_questions_before_other_items(
+def test_cli_handoff_lists_needs_human_without_a_blocking_question(
     project: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     create(
@@ -149,19 +150,21 @@ def test_cli_handoff_attention_lists_blocking_questions_before_other_items(
             "needs": "human",
         },
     )
-    create(
-        project,
-        "score:continuity-question",
-        "alpha",
-        {"owner": "human", "blocking": True, "scope": "alpha"},
-    )
+    with pytest.raises(ValidationError, match="score:continuity-question"):
+        create(
+            project,
+            "score:continuity-question",
+            "alpha",
+            {"owner": "human", "blocking": True, "scope": "alpha"},
+        )
     monkeypatch.chdir(project.project_root)
     monkeypatch.delenv("CANON_STORE", raising=False)
 
     assert cli.main(["handoff"]) == 0
     text = capsys.readouterr().out
 
-    assert text.index("### Blocking Question") < text.index("### Needs Human")
+    assert "### Needs Human" in text
+    assert "### Blocking Question" not in text
 
 
 def test_cli_handoff_marks_one_unavailable_phase_and_renders_the_others(

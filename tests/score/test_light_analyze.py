@@ -55,9 +55,9 @@ def test_light_phase_passes_without_specification_or_design() -> None:
     assert _codes(records) == set()
 
 
-def test_light_phase_reports_a_requirement_with_no_acceptance() -> None:
+def test_light_phase_does_not_require_an_acceptance_per_requirement() -> None:
     records = [_phase("light"), _item("R1", "R2"), _acceptance(requirement="R1")]
-    assert _codes(records) == {"requirement-no-acceptance"}
+    assert "requirement-no-acceptance" not in _codes(records)
 
 
 def test_light_phase_reports_an_unknown_acceptance_id() -> None:

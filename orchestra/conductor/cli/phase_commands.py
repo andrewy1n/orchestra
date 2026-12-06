@@ -21,6 +21,7 @@ from orchestra.conductor.verification.review.protected_paths import (
     ALWAYS_HUMAN_PATHS,
     allowed_paths,
     effective_declared_paths,
+    is_broad,
 )
 from orchestra.conductor.verification.review.repair_brief import (
     ArchitectureContext,
@@ -29,6 +30,7 @@ from orchestra.conductor.verification.review.repair_brief import (
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.score.lookups import current_phase
 from orchestra.score.planning.artifacts import ArtifactError
+from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.workflow.workflow_reviews import protected_paths_approval
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 
@@ -192,16 +194,23 @@ def _declared_paths(args: argparse.Namespace) -> int:
         raise CommandError(f"{phase}: {exc}", 1) from exc
     if record is None:
         raise CommandError(f"phase {phase!r} not found", 1)
-    declared = effective_declared_paths(str(record.get("body") or ""))
-    approval_state = protected_paths_approval(records, phase)
-    approval = approval_state.state
+    blueprint = current_blueprint(records, phase)
+    if blueprint is not None:
+        declared = [item for item in blueprint.protected_paths if not is_broad(item)]
+        approval = "current"
+        reason = "the blueprint protected_paths cover the declared paths"
+    else:
+        declared = effective_declared_paths(str(record.get("body") or ""))
+        approval_state = protected_paths_approval(records, phase)
+        approval = approval_state.state
+        reason = approval_state.reason
     allowed = allowed_paths(declared) if approval == "current" else []
     if args.json:
         emit_json(
             {
                 "phase": phase,
                 "approval": approval,
-                "reason": approval_state.reason,
+                "reason": reason,
                 "declared": declared,
                 "allowed": allowed,
                 "always_human": sorted(ALWAYS_HUMAN_PATHS),

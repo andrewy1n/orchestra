@@ -175,7 +175,7 @@ def test_acceptance_subject_check_run_counts_in_status_and_wave(tmp_path: Path) 
 
     project, repo = _landed_task(tmp_path)
     _correct_run(project, "a", {"criterion_id": "a"})
-    assert wave.end(project, repo, wave_world.PHASE).merged == ("a",)
+    assert wave.end(project, repo, wave_world.PHASE).skipped == (("a", "checks did not pass"),)
 
 
 def test_timestamp_tie_resolves_by_write_order_in_status() -> None:
@@ -218,11 +218,9 @@ def _landed_task(tmp_path: Path) -> tuple[Project, Path]:
 
 
 def _correct_run(project: Project, task: str, payload: JsonObject) -> None:
-    acceptance = project.resolve("score:acceptance", task)
+    del task
     runs = [
-        run
-        for run in project.list("tuner:check-run")
-        if run["payload"].get("criterion_id") == acceptance["id"]
+        run for run in project.list("tuner:check-run") if run["payload"].get("criterion_id") == "R1"
     ]
     assert len(runs) == 1
     project.correct(runs[0]["id"], payload=payload)
@@ -235,7 +233,8 @@ def test_wave_end_merges_task_with_passing_run_at_tip(tmp_path: Path) -> None:
 
 def test_wave_end_skips_task_whose_latest_run_at_tip_fails(tmp_path: Path) -> None:
     project, repo = wave_world._world(tmp_path, {"a": "false"})
-    wave_world._land(project, repo, "a", "a.txt", "a\n")
+    wave_world._land(project, repo, "a", "a.txt", "a\n", verified=False)
+    wave_world._verify(project, repo, "a", result="fail")
     result = wave.end(project, repo, wave_world.PHASE)
     assert result.skipped == (("a", "checks did not pass"),)
 

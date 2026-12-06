@@ -14,13 +14,9 @@ def flat(relative: str) -> str:
 
 
 def test_execute_phase_asks_the_user_for_competing_behavior() -> None:
-    for relative in (
-        "skills/execute/SKILL.md",
-        "execute brief",
-    ):
-        text = flat(relative)
-        assert "need competing behavior" in text
-        assert "leave the question open and ask the user" in text
+    text = flat("execute brief")
+    assert "need competing behavior" in text
+    assert "leave the question open and ask the user" in text
 
 
 def test_execute_phase_allows_resolve_only_through_the_command() -> None:

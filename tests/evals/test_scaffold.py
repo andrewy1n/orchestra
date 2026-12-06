@@ -17,8 +17,6 @@ from orchestra.canon.project import open_store
 from orchestra.tools.git import Git, GitResult
 
 PHASE = "demo"
-PASSING = "test -f feature.txt"
-FAILING = "test -f missing.txt"
 FILLER = "".join(f"line {n}\n" for n in range(20))
 BASE_CALC = f"def add(a, b):\n    return a + b\n{FILLER}def sub(a, b):\n    return a - b\n"
 LANDED_CALC = f"def add(a, b):\n    return b + a\n{FILLER}def sub(a, b):\n    return a + -b\n"
@@ -27,10 +25,6 @@ LANDED_TESTS = (
     "def test_add():\n    assert add(1, 2) == 3\n\n\n"
     "def test_sub():\n    assert sub(3, 1) == 2\n"
 )
-SECTIONS = {
-    "score:specification": "## Requirements\n\nR1 adds.\n\n## Acceptance criteria\n\nA\n\n"
-    "## Constraints\n\nC\n\n## Non-goals\n\nN\n\n## Invariants\n\nI\n\n## Assumptions\n\nS\n",
-}
 
 
 def git(repo: Path, *args: str) -> str:
@@ -88,25 +82,6 @@ def env(tmp_path: Path) -> Env:
         },
         body="## Description\n\nBuild the calculator.\n",
     )
-    for subject, command in (("passes", PASSING), ("fails", FAILING)):
-        project.create(
-            record_type="score:acceptance",
-            subject=subject,
-            payload={
-                "method": "tdd",
-                "phase": PHASE,
-                "effort": "e",
-                "verify_command": command,
-                "criterion": f"criterion {subject}",
-            },
-            body=None,
-        )
-    project.create(
-        record_type="score:specification",
-        subject="spec",
-        payload={"weight": "light", "phase": PHASE, "effort": "e", "requirements": ["R1"]},
-        body=SECTIONS["score:specification"],
-    )
     return Env(repo, landing, store, tmp_path / "cases")
 
 
@@ -163,19 +138,17 @@ def test_freezes_phase_records_as_reviewer_list(env: Env) -> None:
     records = json.loads((folder(env) / "records.json").read_text())
     assert isinstance(records, list)
     by_type = {r["record_type"]: r for r in records}
-    assert set(by_type) == {"work-item", "acceptance", "specification"}
+    assert set(by_type) == {"work-item"}
     assert by_type["work-item"]["subject"] == "build"
     assert by_type["work-item"]["title"] == "Build it"
     assert "Build the calculator." in by_type["work-item"]["body"]
-    assert "R1 adds." in by_type["specification"]["body"]
 
 
-def test_acceptance_records_carry_verify_command(env: Env) -> None:
+def test_frozen_records_have_no_acceptance_verify_command(env: Env) -> None:
     assert scaffold(env, "control") == 0
     records = json.loads((folder(env) / "records.json").read_text())
-    acceptances = {r["subject"]: r for r in records if r["record_type"] == "acceptance"}
-    assert acceptances["passes"]["verify_command"] == PASSING
-    assert acceptances["passes"]["criterion"] == "criterion passes"
+    assert [r for r in records if r["record_type"] == "acceptance"] == []
+    assert all("verify_command" not in r for r in records)
 
 
 def test_reverted_change_patch_reverses_one_landed_hunk(env: Env) -> None:
@@ -217,7 +190,7 @@ def test_control_writes_no_patch(env: Env) -> None:
 def test_baseline_maps_each_verify_command_to_clean_tree_result(env: Env) -> None:
     assert scaffold(env, "control") == 0
     baseline = json.loads((folder(env) / "baseline.json").read_text())
-    assert baseline == {PASSING: "pass", FAILING: "fail"}
+    assert baseline == {}
 
 
 def test_case_json_records_diff_bytes_of_landed_diff(env: Env) -> None:

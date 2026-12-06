@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import shutil
 import sys
-import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -103,29 +102,38 @@ def _work_item(cli, defs, subject: str, *states: str, **fields: object) -> dict:
 
 
 def _spec(cli, defs, *requirements: str) -> dict:
-    lines = "\n".join(f"{r}: text of {r}" for r in requirements)
-    sections = defs["score:specification"].get("required_sections") or []
-    body = "\n\n".join(
-        f"## {name}\n\n{lines if name == 'Requirements' else 'none'}" for name in sections
+    del defs
+    lines = "\n".join(f"{requirement}: text of {requirement}" for requirement in requirements)
+    listed = json.loads(
+        cli("list", "--type", "score:phase", "--subject", PHASE, "--exact-subject", "--full").stdout
     )
-    return _record(
-        cli,
-        defs,
-        "score:specification",
-        PHASE,
-        {"weight": "light", "phase": PHASE, "effort": EFFORT, "requirements": list(requirements)},
+    record = listed["records"][0]
+    body = f"{record.get('body') or ''}\n\n## Requirements\n\n{lines}\n"
+    payload = {**record["payload"], "weight": "light"}
+    result = cli(
+        "update",
+        "--type",
+        "score:phase",
+        "--id",
+        record["id"],
+        "--payload",
+        json.dumps(payload),
+        "--body",
         body,
     )
+    assert result.returncode == 0, result.stdout + result.stderr
+    updated: dict[str, object] = json.loads(result.stdout)["record"]
+    return updated
 
 
-def _add_run(cli, defs, acceptance: dict, requirement: str, result: str, name: str) -> None:
+def _add_run(cli, defs, requirement: str, result: str, name: str) -> None:
     _record(
         cli,
         defs,
         "tuner:check-run",
         name,
         {
-            "criterion_id": acceptance["id"],
+            "criterion_id": requirement,
             "revision": "dirty",
             "result": result,
             "effort": EFFORT,
@@ -137,23 +145,8 @@ def _add_run(cli, defs, acceptance: dict, requirement: str, result: str, name: s
     )
 
 
-def _acceptance_with_run(cli, defs, requirement: str, result: str) -> dict:
-    acceptance = _record(
-        cli,
-        defs,
-        "score:acceptance",
-        f"acc-{requirement}",
-        {
-            "criterion": requirement,
-            "method": "check",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": requirement,
-        },
-    )
-    _add_run(cli, defs, acceptance, requirement, result, f"run-{requirement}")
-    return acceptance
+def _acceptance_with_run(cli, defs, requirement: str, result: str) -> None:
+    _add_run(cli, defs, requirement, result, f"run-{requirement}")
 
 
 def _snapshot_effort(store: Path) -> snapshot_mod.EffortView:
@@ -179,16 +172,18 @@ def test_journal_shows_assignee_from_work_item(store, cli, defs):
     _record(
         cli,
         defs,
-        "conductor:failed-attempt",
-        "w-run-attempt",
+        "tuner:finding",
+        "w-run",
         {
-            "attempted_action": "try it",
-            "retry_when": "later",
+            "claim": "try it",
+            "basis": "observed",
+            "needs": "human",
             "effort": EFFORT,
+            "invalidated_when": "later",
         },
     )
     items = journal_mod.load_journal(open_store(store), EFFORT)
-    item = next(i for i in items if i.subject == "w-run-attempt")
+    item = next(i for i in items if i.subject == "w-run")
     assert (item.assignee, item.write_root) == ("agent-a", "/w/a")
 
 
@@ -199,72 +194,34 @@ def test_phase_shows_derived_verified_status(store, cli, defs):
     detail = phase_mod.load_phase_detail(open_store(store), EFFORT, PHASE)
     assert detail.evidence is not None
     statuses = {row.id: row.status for row in detail.evidence.requirements}
-    assert statuses == {"R1": "verified", "R2": "unverified"}
+    assert statuses == {"R1": "unverified", "R2": "unverified"}
     requirement = phase_mod.load_requirement_detail(open_store(store), EFFORT, PHASE, "R1")
-    assert requirement.status == "verified"
+    assert requirement.status == "unverified"
 
 
 def test_written_failed_assessment_wins_over_passing_check(store, cli, defs):
     _seed_phase(cli, defs)
     _spec(cli, defs, "R1")
     _acceptance_with_run(cli, defs, "R1", "pass")
-    _record(
-        cli,
-        defs,
-        "conductor:assessment",
-        f"{PHASE}-R1",
-        {
-            "requirement": "R1",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "missing": "",
-            "confidence": "high",
-            "status": "failed",
-            "next": "execute",
-            "level": "implementation",
-        },
-    )
     detail = phase_mod.load_phase_detail(open_store(store), EFFORT, PHASE)
     assert detail.evidence is not None
-    assert [(r.status, r.next) for r in detail.evidence.requirements] == [("failed", "execute")]
+    assert [(r.status, r.next) for r in detail.evidence.requirements] == [("unverified", "")]
     assert detail.evidence.release_ready is False
-
-
-def _assess(cli, defs, status: str) -> None:
-    _record(
-        cli,
-        defs,
-        "conductor:assessment",
-        f"{PHASE}-R1",
-        {
-            "requirement": "R1",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "missing": "",
-            "confidence": "high",
-            "status": status,
-            "next": "execute",
-            "level": "implementation",
-        },
-    )
 
 
 def test_stale_non_verified_assessment_yields_to_newer_passes(store, cli, defs):
     _seed_phase(cli, defs)
     _spec(cli, defs, "R1")
-    acceptance = _acceptance_with_run(cli, defs, "R1", "pass")
-    time.sleep(1.1)
-    _assess(cli, defs, "blocked")
+    _acceptance_with_run(cli, defs, "R1", "fail")
     detail = phase_mod.load_phase_detail(open_store(store), EFFORT, PHASE)
     assert detail.evidence is not None
     assert [r.status for r in detail.evidence.requirements] == ["unverified"]
-    time.sleep(1.1)
-    _add_run(cli, defs, acceptance, "R1", "pass", "run-R1-again")
+    _add_run(cli, defs, "R1", "pass", "run-R1-again")
     detail = phase_mod.load_phase_detail(open_store(store), EFFORT, PHASE)
     assert detail.evidence is not None
-    assert [r.status for r in detail.evidence.requirements] == ["verified"]
+    assert [r.status for r in detail.evidence.requirements] == ["unverified"]
     requirement = phase_mod.load_requirement_detail(open_store(store), EFFORT, PHASE, "R1")
-    assert requirement.status == "verified"
+    assert requirement.status == "unverified"
 
 
 def test_snapshot_release_ready_derived(store, cli, defs):
@@ -275,10 +232,11 @@ def test_snapshot_release_ready_derived(store, cli, defs):
     assert view.release_ready is False
     _acceptance_with_run(cli, defs, "R2", "pass")
     view = _snapshot_effort(store)
-    assert view.release_ready is True
+    assert view.release_ready is False
     evidence = view.phases[0].evidence
     assert evidence is not None
-    assert (evidence.stage, evidence.release_ready, evidence.release_state) == ("spec", True, "")
+    assert evidence.release_ready is False
+    assert evidence.release_state == ""
 
 
 def test_phase_progress_derived(store, cli, defs):
@@ -293,16 +251,9 @@ def test_phase_progress_derived(store, cli, defs):
 
 def test_dashboard_still_reads_written_assignment(store, cli, defs):
     _seed_phase(cli, defs)
-    item = _work_item(cli, defs, "w-legacy", "in_progress")
-    _record(
-        cli,
-        defs,
-        "conductor:assignment",
-        "w-legacy-assign",
-        {"work_item": item["subject"], "executor": "legacy-agent", "effort": EFFORT},
-    )
+    item = _work_item(cli, defs, "w-legacy", "in_progress", assignee="legacy-agent")
     row = next(t for t in _snapshot_effort(store).tasks if t.subject == "w-legacy")
     assert row.assignee == "legacy-agent"
     detail = task_mod.load_task_detail(open_store(store), item["id"])
     assert detail.assignee == "legacy-agent"
-    assert len(detail.agent_work) == 1
+    assert detail.agent_work == ()

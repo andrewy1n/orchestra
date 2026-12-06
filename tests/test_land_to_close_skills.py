@@ -8,7 +8,8 @@ from pathlib import Path
 from conftest import REPO_ROOT
 from helpers import phase_end_text
 
-VERIFY = REPO_ROOT / "skills/verify/SKILL.md"
+DELIVER = REPO_ROOT / "skills/deliver/SKILL.md"
+CLOSE = REPO_ROOT / "skills/close/SKILL.md"
 PHASE_END = phase_end_text()
 
 
@@ -26,27 +27,28 @@ def _land_section() -> str:
     return re.sub(r"\s+", " ", text[start:end]).strip()
 
 
-def test_verify_ends_at_gate() -> None:
-    flat = _flat(VERIFY)
+def test_deliver_lands_after_review() -> None:
+    flat = _flat(DELIVER)
 
-    assert "With a Landing section, verify ends here" in flat
-    assert "Run `orchestra gate`" in flat
-    assert flat.index("Run `orchestra gate`") < flat.index("verify ends here")
-
-
-def test_verify_writes_proof_packet() -> None:
-    flat = _flat(VERIFY)
-
-    assert "write the proof packet at the phase head" in flat
-    assert "verify ends here" in flat
-    assert flat.index("write the proof packet at the phase head") < flat.index("verify ends here")
+    assert "independent reviewer" in flat
+    assert "orchestra land --phase <phase-slug>" in flat
+    assert flat.index("independent reviewer") < flat.index("orchestra land --phase <phase-slug>")
 
 
-def test_verify_does_not_run_land() -> None:
-    text = VERIFY.read_text(encoding="utf-8")
+def test_close_runs_after_merge_from_the_primary_checkout() -> None:
+    flat = _flat(CLOSE)
 
-    assert "Verify does not commit, push, or run land" in _flat(VERIFY)
-    assert "orchestra land" not in text
+    assert "after the pull request merges" in flat
+    assert "primary checkout" in flat
+    assert "orchestra close --phase <phase-slug>" in flat
+    assert flat.index("primary checkout") < flat.index("orchestra close --phase <phase-slug>")
+
+
+def test_close_does_not_write_position() -> None:
+    text = CLOSE.read_text(encoding="utf-8")
+
+    assert "Do not write `score:position`" in text
+    assert "canon create --type score:position" not in text
 
 
 def test_land_is_separate_phase_end_step() -> None:
@@ -55,7 +57,7 @@ def test_land_is_separate_phase_end_step() -> None:
     assert "\n## Land\n" in phase_end
     assert "## Commit the phase branch and stop" not in phase_end
     assert phase_end.find("\n## Proof packet\n") < phase_end.find("\n## Land\n")
-    assert "Land section" in _flat(VERIFY)
+    assert "orchestra land --phase <phase-slug>" in _flat(DELIVER)
 
 
 def test_land_requires_landing_section() -> None:

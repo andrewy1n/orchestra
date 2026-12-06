@@ -72,17 +72,34 @@ def _item(
     )
 
 
-def _acceptance(project: Project, subject: str, *, phase: str = "feature") -> Record:
-    return project.create(
-        record_type="score:acceptance",
-        subject=subject,
-        payload={
+_ACCEPTANCES: list[Record] = []
+
+
+@pytest.fixture(autouse=True)
+def _clear_acceptances() -> None:
+    _ACCEPTANCES.clear()
+
+
+def _acceptance(
+    _project: Project, subject: str, *, phase: str = "feature", state: str = "active"
+) -> Record:
+    record: Record = {
+        "id": f"acceptance-{subject}-{len(_ACCEPTANCES) + 1}",
+        "record_type": "score:acceptance",
+        "subject": subject,
+        "payload": {
             "method": "tdd",
             "phase": phase,
             "effort": "workflow",
             "verify_command": "true",
         },
-    )
+        "lifecycle_state": state,
+        "relationships": {},
+        "revision": f"r{len(_ACCEPTANCES) + 1}",
+        "recorded_at": "2026-11-01T00:00:00Z",
+    }
+    _ACCEPTANCES.append(record)
+    return record
 
 
 def _read(project: Project, record_type: str) -> list[Record]:
@@ -283,7 +300,7 @@ def test_r9_single_live_item_among_withdrawn_has_no_closing_item(project: Projec
 
 def _owned(project: Project, item: Record) -> list[str]:
     items = live_work_items("feature", _read(project, "score:work-item"))
-    acceptances = _read(project, "score:acceptance")
+    acceptances = list(_ACCEPTANCES)
     return sorted(a["subject"] for a in acceptances_of("feature", item, items, acceptances))
 
 
@@ -319,7 +336,8 @@ def test_r10_superseded_acceptance_does_not_match(project: Project) -> None:
     _phase(project, "feature")
     foo = _item(project, "foo")
     old = _acceptance(project, "foo")
-    project.supersede(old["id"], payload={"verify_command": "false"})
+    old["lifecycle_state"] = "superseded"
+    _acceptance(project, "foo")
 
     assert _owned(project, foo) == ["foo"]
 

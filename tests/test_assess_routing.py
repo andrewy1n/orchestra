@@ -186,69 +186,41 @@ def test_assessment_examples_carry_required_fields_and_sections():
             assert section in inv["raw"]
 
 
-def test_engage_does_not_name_score_feedback():
-    text = _text("engage")
+def test_align_does_not_name_score_feedback():
+    text = _text("align")
     retired = ":".join(("score", "feedback"))
     assert retired not in text
 
 
-def test_engage_documents_idea_list_create_supersede():
-    text = _text("engage")
-    assert "composer:idea" in text
-    assert "**Park**" in text or "Park" in text
-    assert "promoted" in text and "dismissed" in text
+def test_align_writes_milestone_and_phase_outlines_on_go():
+    text = _text("align")
     invs = extract_invocations(text)
-    idea_lists = [
-        inv for inv in invs if inv["subcommand"] == "list" and inv["type"] == "composer:idea"
-    ]
-    assert len(idea_lists) == 2
-    by_subject = {inv["raw"] for inv in idea_lists}
-    assert any("payload.status=open" in raw for raw in by_subject)
-    assert any(
-        "--exact-subject" in raw and "--full" in raw and "<idea-subject>" in raw
-        for raw in by_subject
-    )
-    creates = [
-        inv for inv in invs if inv["subcommand"] == "create" and inv["type"] == "composer:idea"
-    ]
-    assert len(creates) == 1
-    assert creates[0]["payload"]["status"] == "open"
-    assert creates[0]["payload"]["effort"]
-    supersedes = [
-        inv for inv in invs if inv["subcommand"] == "supersede" and inv["type"] == "composer:idea"
-    ]
-    statuses = {inv["payload"]["status"] for inv in supersedes if inv["payload"]}
-    assert statuses == {"dismissed"}
+    creates = {inv["type"] for inv in invs if inv["subcommand"] == "create" and inv["type"]}
+    assert "score:milestone" in creates
+    assert "score:phase" in creates
+    for forbidden in (
+        "score:specification",
+        "score:design",
+        "score:acceptance",
+        "score:step-review",
+        "score:decision",
+        "score:continuity-question",
+        "score:position",
+        "score:run",
+    ):
+        assert forbidden not in creates
     retired = ":".join(("score", "feedback"))
     assert retired not in text
 
 
-def test_engage_idea_input():
-    text = _text("engage")
+def test_align_ends_with_a_readiness_summary_before_go():
+    text = _text("align")
     flat = _normalized(text)
-    assert "triaged `composer:idea` subject" in flat
-    assert "names the subject of an open" in flat
-    assert "start from an idea" in flat
-    assert "orchestra view roadmap" in text
-    assert "grouped by area" in flat
-    assert "--exact-subject" in text
-    assert "payload.status" in text and "not `open`" in flat
-    assert "payload.effort" in text
-    assert "spec" in text and "phase: new" in text
-    assert "route to `init`" in flat or "routes to `init`" in flat
-    assert "idea: <subject> | none" in text
-    assert "Promote an idea from engage" in text
-    assert "stays `open` until" in flat
-    assert "stops before an effort or phase exists" in flat
-    idea_reads = [
-        inv
-        for inv in extract_invocations(text)
-        if inv["subcommand"] == "list"
-        and inv["type"] == "composer:idea"
-        and "--exact-subject" in inv["raw"]
-    ]
-    assert len(idea_reads) == 1
-    assert idea_reads[0]["type"] == "composer:idea"
+    assert "settled decisions" in flat
+    assert "artifacts" in flat
+    assert "assumptions" in flat
+    assert "until the user says go" in flat
+    assert "prototype" in flat or "diagram" in flat
 
 
 def test_verify_work_documents_enforced_red_first_close():
@@ -270,7 +242,7 @@ def test_verify_work_documents_enforced_red_first_close():
     assert '"revision": "<green-sha>"' in text
 
 
-@pytest.mark.parametrize("skill_name", ["verify", "engage"])
+@pytest.mark.parametrize("skill_name", ["align", "deliver", "close", "init"])
 def test_documented_invocations_are_contract_legal(contract_indexes, skill_name):
     defs, _ = contract_indexes
     violations = check_skill_text(_text(skill_name), defs)
@@ -310,14 +282,12 @@ def test_assessment_and_check_run_enums_match_the_contract(contract_indexes):
         assert inv["payload"]["state"] == "ready"
 
 
-def test_engage_idea_path_skips_focus_naming_and_always_promotes_through_init_or_settle_phase():
-    text = _text("engage")
-    assert "skip this step and use step 4" in text
-    assert "Set `idea: <idea-subject>` on the routing line." in text
-    assert "reopen it first" in text
-    assert "always routes through `spec` with" in text
+def test_align_points_at_init_and_deliver():
+    text = _text("align")
+    assert "`init`" in text
+    assert "`deliver`" in text
+    assert "until the user says go" in text
 
 
-def test_init_and_settle_phase_promote_only_open_ideas():
-    for name in ("init", "spec"):
-        assert "Promote only when the idea's `payload.status` is `open`" in _text(name)
+def test_init_promotes_only_open_ideas():
+    assert "Promote only when the idea's `payload.status` is `open`" in _text("init")

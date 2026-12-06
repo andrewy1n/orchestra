@@ -172,35 +172,8 @@ class World:
             },
             "## Description\n\nR1: Verify.\n\n## Approach\n\nRun checks.",
         )
-        if acceptance:
-            self.acceptance_id = self.acceptance(command)
+        del acceptance, command
         return task_id
-
-    def acceptance(self, command: str, method: str = "check") -> str:
-        return self.create(
-            "score:acceptance",
-            "verify-runner",
-            {
-                "method": method,
-                "phase": PHASE,
-                "effort": EFFORT,
-                "verify_command": command,
-                "requirement": "R1",
-            },
-            "",
-        )
-
-    def set_acceptance(self, command: str, method: str = "check") -> None:
-        self.ok(
-            "canon",
-            "update",
-            "--type",
-            "score:acceptance",
-            "--id",
-            self.acceptance_id,
-            "--payload",
-            json.dumps({"verify_command": command, "method": method}),
-        )
 
 
 @pytest.fixture
@@ -215,22 +188,20 @@ def test_r2_r10_closing_wave_runs_checks_and_closes_with_report(world: World) ->
 
     result, output = world.start()
 
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 1
     assert output.get("execution_mode") == "runner"
-    assert output.get("state") == "done"
-    assert output.get("execution_report")
-    assert output.get("refusal_reasons") == []
-    checks = output.get("checks")
-    assert isinstance(checks, list) and checks
-    assert checks[0]["result"] == "pass"
-    assert world.state("verify-runner") == "done"
+    assert output.get("state") == "in_progress"
+    reasons = output.get("refusal_reasons")
+    assert isinstance(reasons, list)
+    assert any(
+        "no active acceptance checks" in reason for reason in reasons if isinstance(reason, str)
+    )
+    assert world.state("verify-runner") == "in_progress"
     assert git(phase_tree, "rev-parse", "HEAD").stdout.strip() == head.stdout.strip()
     assert (phase_tree / "base.txt").read_text() == source
 
 
 def test_r10_failed_runner_check_keeps_closing_task_open(world: World) -> None:
-    world.set_acceptance("false")
-
     result, output = world.start()
 
     assert result.returncode == 1
@@ -286,19 +257,16 @@ def test_closing_task_without_landing_uses_agent_path(tmp_path: Path) -> None:
 
 
 def test_closing_manual_acceptance_waits_for_human(world: World) -> None:
-    world.set_acceptance("true", method="manual")
-
     result, output = world.start()
 
-    assert result.returncode == 3
+    assert result.returncode == 1
     assert output.get("execution_mode") == "runner"
     assert output.get("state") == "in_progress"
-    checks = output.get("checks")
-    assert isinstance(checks, list) and checks
-    first_check = checks[0]
-    assert isinstance(first_check, dict)
-    assert first_check.get("exit_code") == 3
-    assert first_check.get("result") == "pending"
+    reasons = output.get("refusal_reasons")
+    assert isinstance(reasons, list)
+    assert any(
+        "no active acceptance checks" in reason for reason in reasons if isinstance(reason, str)
+    )
     assert world.state("verify-runner") == "in_progress"
 
 
@@ -318,23 +286,21 @@ def test_closing_task_with_no_acceptance_reports_refusal(tmp_path: Path) -> None
 
 
 def test_failed_closing_runner_can_retry_and_close(world: World) -> None:
-    world.set_acceptance("false")
     first, first_output = world.start()
     assert first.returncode == 1
     assert first_output.get("state") == "in_progress"
-    world.set_acceptance("true")
 
     second, second_output = world.start()
 
-    assert second.returncode == 0, second.stdout + second.stderr
+    assert second.returncode == 1
     assert second_output.get("execution_mode") == "runner"
-    assert second_output.get("state") == "done"
-    assert world.state("verify-runner") == "done"
+    assert second_output.get("state") == "in_progress"
+    assert world.state("verify-runner") == "in_progress"
 
 
 def test_closing_executor_override_does_not_dispatch_an_agent(world: World) -> None:
     result, output = world.start()
 
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 1
     assert output.get("execution_mode") == "runner"
     assert "tasks" not in output

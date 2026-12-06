@@ -12,12 +12,13 @@ from interfaces.interfaces_support import build_world, invoke, seed_view_records
 BANNER = "> Derived view — not authoritative. Edit underlying records, not this file.\n"
 ID = "_(id: rec-<id>)_"
 WORK_A = (
-    "- **a**: Task a; p1; deliver; alpha; assignee: inline; write root: <root>/.worktrees/p1--a"
+    "- **a**: Task a; p1; deliver; alpha; assignee: inline; "
+    "write root: <root>/.worktrees/p1--a; executor: inline"
 )
 PROGRESS = (
     "### Progress\n- 0/2 done (planned: 1, in_progress: 1, done: 0)\n- in progress: a\n\n"
-    "### Requirements\n- **R1**: unverified\n\n"
-    "### Stage\n- spec (approval review is missing)\n"
+    "### Requirements\n- **R1**: verified\n\n"
+    "### Stage\n- execute (task 'a' is not done)\n"
 )
 
 HANDOFF = f"""# Project Handoff
@@ -28,16 +29,8 @@ HANDOFF = f"""# Project Handoff
 ### Goal
 - **alpha**: Goal of alpha; deliver {ID}
 
-### Position
-- **alpha**: midway; effort {ID}
-
 ### In Progress
-{WORK_A} {ID}
-
-## which-store
-
-### Blocking Question
-- **which-store**: True; alpha {ID}
+- **a**: Task a; p1; deliver; alpha; assignee: inline; write root: <root>/.worktrees/p1--a {ID}
 
 """
 
@@ -50,11 +43,8 @@ PLAN = f"""# Project Plan
 - **p1**: Phase one; 1; alpha {ID}
 
 ### Work
-{WORK_A}; executor: inline {ID}
+{WORK_A} {ID}
 - **b**: Task b; p1; deliver; alpha; executor: inline {ID}
-
-### Acceptance
-- **a**: R1; check; alpha; true {ID}
 
 {PROGRESS}
 """
@@ -74,14 +64,11 @@ STATUS = f"""# Project Status
 VERIFICATION = f"""# Project Verification
 
 {BANNER}
-## a
+## p1-r1-<rev>
 
-### Acceptance
-- **a**: R1; check; alpha; true {ID}
+### Check
+- **p1-r1-<rev>**: R1; <sha>; pass; check {ID}
 
-## Phase p1
-
-{PROGRESS}
 """
 
 ROADMAP = f"""# Project Roadmap
@@ -137,7 +124,10 @@ def view_world(isolated_home: Path, tmp_path_factory: pytest.TempPathFactory) ->
 
 
 def normalized(text: str, root: Path) -> str:
-    return re.sub(r"rec-[0-9a-f-]{36}", "rec-<id>", text.replace(str(root), "<root>"))
+    text = text.replace(str(root), "<root>")
+    text = re.sub(r"rec-[0-9a-f-]{36}", "rec-<id>", text)
+    text = re.sub(r"\b[0-9a-f]{40}\b", "<sha>", text)
+    return re.sub(r"p1-r1-[0-9a-f]{12}", "p1-r1-<rev>", text)
 
 
 @pytest.mark.parametrize(

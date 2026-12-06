@@ -41,7 +41,6 @@ def _git(root: Path, *args: str) -> str:
 def _world(
     tmp_path: Path,
     *,
-    verify_command: str = "true",
     dispatch_id: str | None = None,
     dispatch_started_at: str | None = None,
 ) -> tuple[Project, Path, Path]:
@@ -84,18 +83,6 @@ def _world(
         "cost-task",
         item_payload,
         "## Description\n\nMeasure landing cost.\n\n## Approach\n\nDo it.",
-    )
-    create(
-        project,
-        "score:acceptance",
-        "cost-task",
-        {
-            "method": "check",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": verify_command,
-            "requirement": "R1",
-        },
     )
     tree = worktrees / f"{PHASE}--cost-task"
     _git(tmp_path, "branch", f"task/{PHASE}/cost-task", f"phase/{PHASE}")

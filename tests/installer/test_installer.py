@@ -44,7 +44,7 @@ done
 exit "${ORCHESTRA_NPX_EXIT:-0}"
 """
 
-SKILLS = "init tasks"
+SKILLS = "init notes"
 
 HOOKS_PAYLOAD = {
     "hooks": {
@@ -91,7 +91,7 @@ Fixture reviewer body. Read-only and no store writes.
 def source(tmp_path: Path) -> Path:
     """A repository-shaped tree with allowlisted and forbidden payloads."""
     root = tmp_path / "source"
-    for skill in ("init", "tasks"):
+    for skill in ("init", "notes"):
         skill_dir = root / "skills" / skill
         skill_dir.mkdir(parents=True)
         (skill_dir / "SKILL.md").write_text(
@@ -441,16 +441,16 @@ def test_idempotent_prunes_entries_removed_from_source(source, project, home):
         ).returncode
         == 0
     )
-    assert (home / ".claude" / "skills" / "tasks").is_dir()
+    assert (home / ".claude" / "skills" / "notes").is_dir()
 
-    shutil.rmtree(source / "skills" / "tasks")
+    shutil.rmtree(source / "skills" / "notes")
     rerun = run_install(
         "--only", "claude", "--home", str(home), "--copy", project=project, source=source
     )
     assert rerun.returncode == 0, rerun.stdout + rerun.stderr
-    assert not (home / ".claude" / "skills" / "tasks").exists()
+    assert not (home / ".claude" / "skills" / "notes").exists()
     payload = json.loads((home / ".claude" / MARKER).read_text())
-    assert "skills/tasks" not in payload["entries"]
+    assert "skills/notes" not in payload["entries"]
     assert len(markers(home)) == 1
 
 
@@ -893,7 +893,7 @@ def test_tail_symlink_mode_links_installed_skills_to_the_source(source, project,
     installed = home / ".agents" / "skills"
     assert (installed / "init").is_symlink()
     assert (installed / "init").resolve() == (source / "skills" / "init").resolve()
-    assert (installed / "tasks").is_symlink()
+    assert (installed / "notes").is_symlink()
     assert not (installed / "other").is_symlink()
 
 
@@ -927,7 +927,7 @@ def test_tail_fails_when_the_delegate_did_not_install_every_skill(source, projec
         npx_install="init",
     )
     assert proc.returncode != 0
-    assert "tasks" in proc.stderr
+    assert "notes" in proc.stderr
     assert str(home / ".agents" / "skills") in proc.stderr
     assert not (home / ".codex" / MARKER).exists()
 
@@ -955,9 +955,9 @@ def test_tail_symlink_mode_links_installed_skills_at_project_scope(source, proje
         "--only", "gemini", "--yes", project=project, source=source, npx_install=SKILLS
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    linked = project / ".agents" / "skills" / "tasks"
+    linked = project / ".agents" / "skills" / "notes"
     assert linked.is_symlink()
-    assert linked.resolve() == (source / "skills" / "tasks").resolve()
+    assert linked.resolve() == (source / "skills" / "notes").resolve()
 
 
 def test_tail_dry_run_reports_the_profile_without_delegating(source, project, home):

@@ -14,7 +14,8 @@ from conftest import REPO_ROOT, git, make_git_repo
 PHASE = "dc-phase"
 EFFORT = "dc-effort"
 PHASE_BODY = (
-    "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n\n"
+    "## Problem\n\np\n\n## Requirements\n\nR1: Land the wave.\n\n## Approach\n\na\n\n"
+    "## Exit criteria\n\ne\n\n"
     f"## Landing\n\nbranch: phase/{PHASE}\nbase: main\n"
 )
 
@@ -70,10 +71,9 @@ class World:
             "effort": EFFORT,
             "executor": "inline",
             "depends_on": depends_on,
+            "requirements": ["R1"],
         }
         self.create("score:work-item", slug, payload, "## Description\n\nd\n\n## Approach\n\na")
-        accept = {"method": "check", "phase": PHASE, "effort": EFFORT, "verify_command": "true"}
-        self.create("score:acceptance", slug, accept, "")
 
     def land(self, slug: str) -> dict[str, object]:
         evidence = self.repo / f"{slug}.evidence.json"
@@ -105,7 +105,7 @@ def world(tmp_path: Path) -> World:
     world = World(tmp_path)
     world.ok("canon", "init", "--schemas", "score,conductor,tuner,composer")
     world.create("score:effort", EFFORT, {"goal": "g", "kind": "deliver"}, "")
-    phase = {"title": PHASE, "ordinal": 1, "effort": EFFORT}
+    phase = {"title": PHASE, "ordinal": 1, "effort": EFFORT, "weight": "light"}
     world.create("score:phase", PHASE, phase, PHASE_BODY)
     git(world.repo, "branch", f"phase/{PHASE}", "main")
     git(
@@ -125,18 +125,42 @@ def test_two_wave_phase_runs_through_the_three_verbs(world: World) -> None:
     first = json.loads(world.ok("orchestra", "wave", "start", PHASE, "--json"))
     assert [t["task"] for t in first["tasks"]] == ["t1", "t2"]
     for task in first["tasks"]:
-        (Path(task["write_root"]) / f"{task['task']}.txt").write_text("work\n")
-        landed = world.land(task["task"])
+        tree = Path(str(task["write_root"]))
+        (tree / f"{task['task']}.txt").write_text("work\n")
+        git(tree, "add", "-A")
+        git(tree, "commit", "-qm", task["task"])
+        revision = git(tree, "rev-parse", "HEAD").stdout.strip()
+        world.create(
+            "tuner:check-run",
+            str(task["task"]),
+            {
+                "criterion_id": "R1",
+                "revision": revision,
+                "result": "pass",
+                "effort": EFFORT,
+                "method": "check",
+                "signed_by": "",
+            },
+            "PASS",
+        )
+        landed = world.land(str(task["task"]))
         assert landed["state"] == "done"
-        assert landed["commit"]
     ended = json.loads(world.ok("orchestra", "wave", "end", PHASE, "--json"))
     assert ended["merged"] == ["t1", "t2"]
-    second = json.loads(world.ok("orchestra", "wave", "start", PHASE, "--json"))
+    second_run = world.run("orchestra", "wave", "start", PHASE, "--json")
+    assert second_run.returncode == 1, second_run.stdout + second_run.stderr
+    second = json.loads(second_run.stdout)
     assert second["execution_mode"] == "runner"
     assert second["task"] == "verify-dc"
-    assert second["state"] == "done"
-    assert second["checks"][0]["result"] == "pass"
+    assert second["state"] == "in_progress"
+    assert second["checks"] == []
+    reasons = second["refusal_reasons"]
+    assert isinstance(reasons, list)
+    assert any(
+        "no active acceptance checks" in reason for reason in reasons if isinstance(reason, str)
+    )
     tree = world.repo / ".worktrees" / PHASE
     assert (tree / "t1.txt").exists() and (tree / "t2.txt").exists()
-    for slug in ("t1", "t2", "verify-dc"):
+    for slug in ("t1", "t2"):
         assert world.state(slug) == "done"
+    assert world.state("verify-dc") == "in_progress"

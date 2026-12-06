@@ -47,23 +47,19 @@ def test_r9_hub_and_phase_return_the_same_progress(store: Path) -> None:
         body="## Description\n\nCorrect issuance.",
     )
     project.create(
-        record_type="conductor:integration-report",
-        subject="issue-invoices",
+        record_type="tuner:finding",
+        subject="tax-rule",
         payload={
+            "claim": "Confirm the tax rule.",
+            "basis": "observed",
+            "needs": "human",
             "effort": "invoices",
-            "phase": "issue-invoices",
-            "result": "fail",
-            "revision": "abc",
+            "invalidated_when": "a person decides",
         },
         body=(
-            "## Interfaces\n\nInvoice API.\n\n## Assumptions\n\nTax rule is known."
-            "\n\n## Invariants\n\nInvoices use one tax rate.\n\n## Conflicts\n\nInvoicing is blocked."
+            "## Evidence\n\nThe tax rule is unset.\n\n## Consequence\n\nInvoices wait."
+            "\n\n## Follow-up\n\nConfirm the tax rule."
         ),
-    )
-    project.create(
-        record_type="score:continuity-question",
-        subject="invoices",
-        payload={"scope": "Confirm the tax rule.", "owner": "user", "blocking": True},
     )
     with TestClient(create_app(project)) as client:
         hub = client.get("/api/hub")
@@ -74,12 +70,8 @@ def test_r9_hub_and_phase_return_the_same_progress(store: Path) -> None:
     assert "progress" in detail.json()
     assert detail.json()["progress"] == card["progress"]
     assert card["progress"]["tasks"]["total"] == 1
-    assert {"issue-invoices fail", "Confirm the tax rule."} <= set(
-        card["progress"]["blockers"]["items"]
-    )
-    assert {"issue-invoices fail", "Confirm the tax rule."} <= {
-        row["title"] for row in hub.json()["needs_you"]
-    }
+    assert "Confirm the tax rule." in card["progress"]["blockers"]["items"]
+    assert "Confirm the tax rule." in {row["title"] for row in hub.json()["needs_you"]}
     assert card["area"] == "billing"
     assert card["effort_kind"] == "repair"
 
@@ -94,22 +86,11 @@ def test_real_hub_lists_unsigned_manual_check_until_signed(
         subject="alpha",
         payload={"goal": "Ship alpha.", "kind": "deliver"},
     )
-    acceptance = project.create(
-        record_type="score:acceptance",
-        subject="manual-check",
-        payload={
-            "method": "manual",
-            "effort": "alpha",
-            "criterion": "Review alpha.",
-            "verify_command": "",
-        },
-        body="Review the release.",
-    )
     check = project.create(
         record_type="tuner:check-run",
         subject="alpha-check",
         payload={
-            "criterion_id": acceptance["id"],
+            "criterion_id": "manual-check",
             "effort": "alpha",
             "method": "manual",
             "result": "pass",
@@ -147,14 +128,6 @@ def test_real_hub_lists_continuity_and_finding_actions_until_resolved(
         subject="alpha",
         payload={"goal": "Ship alpha.", "kind": "deliver"},
     )
-    questions = [
-        project.create(
-            record_type="score:continuity-question",
-            subject="alpha",
-            payload={"scope": scope, "owner": "user", "blocking": blocking},
-        )
-        for scope, blocking in (("blocking choice", True), ("open choice", False))
-    ]
     finding = project.create(
         record_type="tuner:finding",
         subject="human-finding",
@@ -171,11 +144,7 @@ def test_real_hub_lists_continuity_and_finding_actions_until_resolved(
             "\n\n## Follow-up\n\nReview the finding."
         ),
     )
-    expected = {
-        questions[0]["id"]: ("blocking-question", "approve"),
-        questions[1]["id"]: ("open-question", "approve"),
-        finding["id"]: ("needs-human", "accept"),
-    }
+    expected = {finding["id"]: ("needs-human", "accept")}
     with TestClient(create_app(project)) as client:
         hub = client.get("/api/hub")
         assert hub.is_success, hub.text

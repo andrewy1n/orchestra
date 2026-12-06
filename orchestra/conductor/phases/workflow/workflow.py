@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
-from uuid import uuid4
 
 from orchestra.canon.errors import RecordShapeError, StaleWriteError
 from orchestra.canon.project import Project
@@ -32,7 +31,6 @@ Operation = Literal["phase", "prepare", "deliver", "single-step"]
 ActionState = Literal["ready", "blocked"]
 ProjectContext = Callable[[Sequence[Record], str, Sequence[str]], str]
 
-_VERSION = "1"
 _PHASE_STEPS: tuple[Step, ...] = ("spec", "design", "tasks", "execute", "verify", "land")
 _STEPS_BY_OPERATION: dict[Operation, tuple[Step, ...]] = {
     "phase": _PHASE_STEPS,
@@ -166,25 +164,8 @@ def start_run(project: Project, preview: RunPreview) -> Record:
     if operation == "deliver" and (questions := open_plan_reviews(records, preview.phases)):
         ids = ", ".join(question["id"] for question in questions)
         raise WorkflowRunError(f"resolve existing task plan review questions before deliver: {ids}")
-    subject = f"{preview.effort}-{preview.operation}-{uuid4().hex[:12]}"
-    project.apply_at_snapshot(
-        [
-            {
-                "op": "create",
-                "type": "score:run",
-                "subject": subject,
-                "payload": {
-                    "effort": preview.effort,
-                    "operation": preview.operation,
-                    "phases": list(preview.phases),
-                    "requested_steps": list(preview.requested_steps),
-                    "definition_version": _VERSION,
-                },
-            }
-        ],
-        preview.change_token,
-    )
-    return project.resolve("score:run", subject)
+    del project
+    raise WorkflowRunError("score:run is retired")
 
 
 def _text(record: Record, field: str) -> str:

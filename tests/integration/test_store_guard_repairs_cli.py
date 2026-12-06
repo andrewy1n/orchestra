@@ -23,21 +23,6 @@ def _gate(world: World) -> tuple[int, str]:
     return result.returncode, result.stdout + result.stderr
 
 
-def _extra_acceptance(world: World) -> dict:
-    return world.create(
-        "score:acceptance",
-        f"{PHASE}-extra",
-        {
-            "criterion": "unchecked",
-            "method": "check",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": "R2",
-        },
-    )
-
-
 def test_noop_supersede_is_refused_and_writes_nothing(world: World) -> None:
     record = world.create("score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
     before = world.run("canon", "get", "--type", "score:effort", "--id", record["id"])

@@ -1,9 +1,6 @@
 from __future__ import annotations
 
-import hashlib
 import json
-import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -19,69 +16,30 @@ from orchestra.tools.git import Git
 NO_LANDING_BODY = "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n"
 
 
-def _set_acceptance(project, **payload: object) -> None:
-    record = project.resolve("score:acceptance", "a")
-    project.update(record["id"], record_type="score:acceptance", payload=payload)
-
-
-def test_pass_only_tdd_acceptance_does_not_close_the_task(tmp_path: Path) -> None:
+def test_a_verified_requirement_closes_without_an_acceptance(tmp_path: Path) -> None:
     project, repo, _ = _world(tmp_path)
-    _set_acceptance(project, method="tdd")
     result = _land_cli(repo, _evidence_file(tmp_path))
-    assert result.returncode == 1
-    out = json.loads(result.stdout)
-    assert out["state"] == "in_progress"
-    assert any("red_check_run_id" in reason for reason in out["reasons"])
-    assert project.resolve("score:work-item", "a")["lifecycle_state"] == "in_progress"
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout)["state"] == "done"
+    assert project.list("score:acceptance") == []
+    assert project.resolve("score:work-item", "a")["lifecycle_state"] == "done"
 
 
-def test_frozen_tdd_without_freeze_metadata_does_not_close_after_red(
-    tmp_path: Path,
-) -> None:
-    project, repo, tree = _world(tmp_path, verify_command="false")
-    _set_acceptance(project, method="tdd", oracle_policy="frozen")
-    acceptance = project.resolve("score:acceptance", "a")
-    assert (
-        run_check(acceptance_id=acceptance["id"], cwd=tree, project=open_store(repo)).exit_code != 0
-    )
-    time.sleep(1.1)
-    _set_acceptance(project, verify_command="true")
-    result = _land_cli(repo, _evidence_file(tmp_path))
-    assert result.returncode == 1
-    out = json.loads(result.stdout)
-    assert out["state"] == "in_progress"
-    assert any("oracle" in reason.lower() for reason in out["reasons"])
+def test_run_check_refuses_a_missing_acceptance(tmp_path: Path) -> None:
+    _project, repo, tree = _world(tmp_path)
+    result = run_check(acceptance_id="missing", cwd=tree, project=open_store(repo))
+    assert result.exit_code == 4
+    assert open_store(repo).list("score:acceptance") == []
 
 
-def test_tdd_acceptance_with_a_drifted_oracle_hash_does_not_close_the_task(tmp_path: Path) -> None:
-    project, repo, tree = _world(tmp_path, verify_command="false")
-    (tree / "oracle.py").write_text("x = 1\n")
-    _set_acceptance(
-        project,
-        method="tdd",
-        test_ids=["oracle.py::test_x"],
-        oracle_hashes=["oracle.py:sha256:" + "0" * 64],
-    )
-    acceptance = project.resolve("score:acceptance", "a")
-    run_check(acceptance_id=acceptance["id"], cwd=tree, project=open_store(repo), allow_dirty=True)
-    _set_acceptance(project, verify_command="true")
-    result = _land_cli(repo, _evidence_file(tmp_path))
-    assert result.returncode == 1
-    assert json.loads(result.stdout)["state"] == "in_progress"
-
-
-def test_needs_human_evidence_stops_the_close_and_opens_a_blocking_question(
-    tmp_path: Path,
-) -> None:
+def test_needs_human_evidence_does_not_open_a_continuity_question(tmp_path: Path) -> None:
     project, repo, _ = _world(tmp_path)
     evidence = _evidence_file(tmp_path, verdict="inconclusive", needs_human=True)
     result = _land_cli(repo, evidence)
-    assert result.returncode == 3
-    out = json.loads(result.stdout)
-    assert out["state"] == "in_progress"
-    assert out["question"]
-    question = project.get(out["question"], "score:continuity-question")
-    assert question["payload"]["scope"] == "human:a"
+    assert result.returncode != 0
+    assert "retired" in result.stderr
+    assert project.list("score:continuity-question") == []
+    assert project.resolve("score:work-item", "a")["lifecycle_state"] == "in_progress"
 
 
 def test_a_non_pass_verdict_does_not_close_the_task(tmp_path: Path) -> None:
@@ -91,28 +49,19 @@ def test_a_non_pass_verdict_does_not_close_the_task(tmp_path: Path) -> None:
     assert project.resolve("score:work-item", "a")["lifecycle_state"] == "in_progress"
 
 
-def test_manual_acceptance_exits_as_pending_human_action(tmp_path: Path) -> None:
-    project, repo, _ = _world(tmp_path)
-    _set_acceptance(project, method="manual")
-    result = _land_cli(repo, _evidence_file(tmp_path))
-    assert result.returncode == 3
-    assert json.loads(result.stdout)["state"] == "in_progress"
-
-
-def test_check_runner_receives_the_selected_store(
+def test_land_does_not_call_the_check_runner_without_an_acceptance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project, repo, _ = _world(tmp_path)
-    seen: dict[str, object] = {}
-    real = land_task.run_check
+    calls: list[str] = []
 
-    def spy(**kwargs: object):
-        seen.update(kwargs)
-        return real(**kwargs)  # type: ignore[arg-type]
+    def spy(**_kwargs: object) -> None:
+        calls.append("run")
 
     monkeypatch.setattr(land_task, "run_check", spy)
-    land_task.land(project, repo, "a", _evidence_file(tmp_path))
-    assert seen["project"] is project
+    landed = land_task.land(project, repo, "a", _evidence_file(tmp_path))
+    assert calls == []
+    assert landed.checks == ()
 
 
 def test_staged_canon_changes_refuse_the_task_commit(tmp_path: Path) -> None:
@@ -202,36 +151,8 @@ def test_wave_end_skips_a_task_that_is_not_closed(tmp_path: Path) -> None:
 
 def test_a_retried_land_at_the_same_revision_reuses_the_execution_report(tmp_path: Path) -> None:
     project, repo, _ = _world(tmp_path)
-    _set_acceptance(project, method="tdd")
     evidence = _evidence_file(tmp_path)
     land_task.land(project, repo, "a", evidence)
     land_task.land(project, repo, "a", evidence)
     reports = [r for r in project.list("conductor:execution-report") if r["subject"] == "a"]
     assert len(reports) == 1
-
-
-def test_oracle_backed_tdd_with_a_red_run_and_a_frozen_oracle_closes_the_task(
-    tmp_path: Path,
-) -> None:
-    oracle = "def test_x():\n    from pathlib import Path\n    assert Path('impl.txt').exists()\n"
-    command = f"{sys.executable} -m pytest -q test_oracle.py"
-    project, repo, tree = _world(tmp_path, verify_command=command)
-    (tree / "test_oracle.py").write_text(oracle)
-    _git(tree, "add", "test_oracle.py")
-    _git(tree, "commit", "-qm", "freeze oracle")
-    digest = hashlib.sha256(oracle.encode()).hexdigest()
-    _set_acceptance(
-        project,
-        method="tdd",
-        test_ids=["test_oracle.py::test_x"],
-        oracle_hashes=[f"test_oracle.py:sha256:{digest}"],
-    )
-    acceptance = project.resolve("score:acceptance", "a")
-    red = run_check(acceptance_id=acceptance["id"], cwd=tree, project=open_store(repo))
-    assert red.exit_code != 0
-    time.sleep(1.1)
-    (tree / "impl.txt").write_text("done\n")
-    result = _land_cli(repo, _evidence_file(tmp_path))
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert json.loads(result.stdout)["state"] == "done"
-    assert project.resolve("score:work-item", "a")["lifecycle_state"] == "done"

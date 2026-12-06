@@ -46,10 +46,8 @@ def test_triage_dismiss_asks_reason_and_replaced_by():
     _assert_dismiss_rule(_flat("triage-ideas"))
 
 
-def test_engage_dismiss_asks_reason_and_replaced_by():
-    text = _flat("engage")
-    start = text.index("**Dismiss**")
-    _assert_dismiss_rule(text[start : start + 1500])
+def test_align_does_not_dismiss_ideas():
+    assert "dismissed_reason" not in _flat("align")
 
 
 def test_triage_places_the_effort_of_an_unplaced_idea():

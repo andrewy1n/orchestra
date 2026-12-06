@@ -196,18 +196,6 @@ def test_landing_time_falls_back_to_the_last_check_run(tmp_path: Path, clock: Cl
     assert row.landing_time == "2026-11-05T00:00:00+00:00"
 
 
-def test_elapsed_runs_from_the_first_specification_to_landing(tmp_path: Path, clock: Clock) -> None:
-    project = _world(tmp_path)
-    _phase(project, "ph-a", "ef", weight="full")
-    clock.at("2026-11-02T00:00:00+00:00")
-    _specification(project, "ph-a", "ef")
-    clock.at("2026-11-02T06:00:00+00:00")
-    _landing(project, "ph-a")
-    row = _row(build_phase_rows(tmp_path), "ph-a")
-    assert row.elapsed_seconds == 6 * 3600
-    assert "elapsed_seconds" not in row.missing
-
-
 def test_null_with_reason_when_the_phase_has_no_landing_source(tmp_path: Path) -> None:
     project = _world(tmp_path)
     _phase(project, "ph-a", "ef")

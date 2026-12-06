@@ -5,6 +5,18 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+#: Skill directory names install and upgrade delete even when the marker omitted them.
+RETIRED_SKILLS: tuple[str, ...] = (
+    "engage",
+    "spec",
+    "design",
+    "tasks",
+    "execute",
+    "verify",
+    "land",
+    "run",
+)
+
 
 @dataclass(frozen=True)
 class Provider:

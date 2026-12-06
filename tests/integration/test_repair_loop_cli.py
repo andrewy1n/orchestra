@@ -16,7 +16,6 @@ from conftest import REPO_ROOT, git
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject
 from orchestra.cli import main as cli_main
-from orchestra.conductor.verification.check import run_check
 
 PHASE = "repair-phase"
 EFFORT = "repair-effort"
@@ -43,9 +42,9 @@ def _world(root: Path) -> tuple[Project, Path]:
         project,
         "score:phase",
         PHASE,
-        {"title": "Repair loop", "ordinal": 1, "effort": EFFORT},
-        "## Problem\n\nProblem.\n\n## Approach\n\nApproach.\n\n"
-        "## Exit criteria\n\nCriteria.\n\n## Landing\n\n"
+        {"title": "Repair loop", "ordinal": 1, "effort": EFFORT, "weight": "light"},
+        "## Problem\n\nProblem.\n\n## Requirements\n\nR1: Repair the task.\n\n"
+        "## Approach\n\nApproach.\n\n## Exit criteria\n\nCriteria.\n\n## Landing\n\n"
         f"branch: phase/{PHASE}\nbase: main\n",
     )
     _git(root, "branch", f"phase/{PHASE}", "main")
@@ -66,19 +65,24 @@ def _world(root: Path) -> tuple[Project, Path]:
         },
         "## Description\n\nRepair.\n\n## Approach\n\nDo it.",
     )
+    return project, root
+
+
+def _failing_check(project: Project, root: Path) -> None:
+    revision = _git(root, "rev-parse", "HEAD")
     create(
         project,
-        "score:acceptance",
+        "tuner:check-run",
         TASK,
         {
-            "method": "check",
-            "phase": PHASE,
+            "criterion_id": "R1",
+            "revision": revision,
+            "result": "fail",
             "effort": EFFORT,
-            "verify_command": "false",
-            "requirement": "R1",
+            "method": "check",
+            "signed_by": "",
         },
     )
-    return project, root
 
 
 def _invoke(
@@ -122,10 +126,7 @@ def test_rerun_consumes_no_repair_attempt(
     project, root = _world(tmp_path)
     code, _, err = _invoke(root, ["wave", "start", PHASE], capsys)
     assert code == 0, err
-    acceptance = project.resolve("score:acceptance", TASK)["id"]
-
-    first_run = run_check(project=project, acceptance_id=acceptance, cwd=root, allow_dirty=True)
-    assert first_run.exit_code != 0
+    _failing_check(project, root)
     assert _payload(project).get("attempts", 0) == 0
     assert _counts(project) == {}
 
@@ -133,17 +134,17 @@ def test_rerun_consumes_no_repair_attempt(
     key = first["failure_key"]
     assert first["attempts"] == 1
     assert key
-    assert _counts(project) == {key: 1}
+    assert _counts(project) == {}
 
-    run_check(project=project, acceptance_id=acceptance, cwd=root, allow_dirty=True)
+    _failing_check(project, root)
     payload = _payload(project)
     assert payload["attempts"] == 1
-    assert _counts(project) == {key: 1}
+    assert _counts(project) == {}
 
     _, second = _redispatch(project, root, capsys)
     assert second["failure_key"] == key
     assert second["attempts"] == 2
-    assert _counts(project) == {key: 2}
+    assert _counts(project) == {}
 
     before = _payload(project)
     events_before = _counts(project)

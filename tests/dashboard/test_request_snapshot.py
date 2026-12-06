@@ -68,7 +68,7 @@ def counts(monkeypatch: pytest.MonkeyPatch) -> Counts:
 def _ids(project: Project) -> dict[str, str]:
     return {
         "idea": project.list("composer:idea")[0]["id"],
-        "question": project.list("score:continuity-question")[0]["id"],
+        "question": project.list("tuner:finding")[0]["id"],
         "task": project.list("score:work-item")[0]["id"],
     }
 

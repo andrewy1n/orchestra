@@ -23,7 +23,8 @@ from orchestra.conductor.verification.evidence.evidence import EVIDENCE_SCHEMA
 PHASE = "ph"
 EFFORT = "ef"
 PHASE_BODY = (
-    "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n\n"
+    "## Problem\n\np\n\n## Requirements\n\nR1: It works.\n\n## Approach\n\na\n\n"
+    "## Exit criteria\n\ne\n\n"
     "## Landing\n\nbranch: phase/ph\nworktree: <repo>/.worktrees/ph\nbase: main\n"
 )
 SPEC_BODY = (
@@ -56,7 +57,7 @@ def _git(root: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-def _world(tmp_path: Path, verify_command: str) -> Path:
+def _world(tmp_path: Path, *, verified: bool) -> Path:
     project = make_project(tmp_path)
     _git(tmp_path, "config", "user.email", "t@example.com")
     _git(tmp_path, "config", "user.name", "t")
@@ -66,14 +67,11 @@ def _world(tmp_path: Path, verify_command: str) -> Path:
     _git(tmp_path, "branch", "-M", "main")
     create(project, "score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
     create(
-        project, "score:phase", PHASE, {"title": "Ph", "ordinal": 1, "effort": EFFORT}, PHASE_BODY
-    )
-    create(
         project,
-        "score:specification",
+        "score:phase",
         PHASE,
-        {"weight": "full", "phase": PHASE, "effort": EFFORT, "requirements": ["R1"]},
-        SPEC_BODY,
+        {"title": "Ph", "ordinal": 1, "effort": EFFORT, "weight": "light"},
+        PHASE_BODY,
     )
     _git(tmp_path, "branch", f"phase/{PHASE}", "main")
     (tmp_path / ".worktrees").mkdir()
@@ -93,19 +91,24 @@ def _world(tmp_path: Path, verify_command: str) -> Path:
         },
         "## Description\n\nR1: It works.\n\n## Approach\n\nDo it.",
     )
-    create(
-        project,
-        "score:acceptance",
-        "a",
-        {
-            "method": "check",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": verify_command,
-            "requirement": "R1",
-        },
-    )
     wave.start(project, tmp_path, PHASE)
+    if verified:
+        item = project.resolve("score:work-item", "a")
+        root = Path(str(item["payload"].get("write_root") or tmp_path))
+        revision = _git(root, "rev-parse", "HEAD")
+        create(
+            project,
+            "tuner:check-run",
+            "a",
+            {
+                "criterion_id": "R1",
+                "revision": revision,
+                "result": "pass",
+                "effort": EFFORT,
+                "method": "check",
+                "signed_by": "",
+            },
+        )
     return tmp_path
 
 
@@ -132,7 +135,7 @@ def _normalised(text: str) -> str:
 
 
 def test_r5_passing_landing_prints_the_json_fields(tmp_path: Path) -> None:
-    repo = _world(tmp_path, "true")
+    repo = _world(tmp_path, verified=True)
     result = _orchestra(repo, "task", "land", "a", "--evidence", str(_evidence(tmp_path)), "--json")
     assert result.returncode == 0, result.stderr
     assert list(json.loads(result.stdout)) == JSON_FIELDS
@@ -141,7 +144,7 @@ def test_r5_passing_landing_prints_the_json_fields(tmp_path: Path) -> None:
         "commit": "",
         "revision": "<sha>",
         "execution_report": "<id>",
-        "check_runs": ["<id>"],
+        "check_runs": [],
         "state": "done",
         "reasons": [],
         "question": "",
@@ -149,7 +152,7 @@ def test_r5_passing_landing_prints_the_json_fields(tmp_path: Path) -> None:
 
 
 def test_r5_refused_landing_prints_the_json_fields(tmp_path: Path) -> None:
-    repo = _world(tmp_path, "false")
+    repo = _world(tmp_path, verified=False)
     result = _orchestra(repo, "task", "land", "a", "--evidence", str(_evidence(tmp_path)), "--json")
     assert result.returncode == 1, result.stderr
     assert list(json.loads(result.stdout)) == JSON_FIELDS
@@ -158,15 +161,15 @@ def test_r5_refused_landing_prints_the_json_fields(tmp_path: Path) -> None:
         "commit": "",
         "revision": "<sha>",
         "execution_report": "<id>",
-        "check_runs": ["<id>"],
+        "check_runs": [],
         "state": "in_progress",
-        "reasons": ["a: check-run <id> result=fail revision=<sha>"],
+        "reasons": ["requirements not verified: R1"],
         "question": "",
     }
 
 
 def test_r6_passing_landing_prints_the_text_line(tmp_path: Path) -> None:
-    repo = _world(tmp_path, "true")
+    repo = _world(tmp_path, verified=True)
     result = _orchestra(repo, "task", "land", "a", "--evidence", str(_evidence(tmp_path)))
     assert result.returncode == 0, result.stderr
     assert _normalised(result.stdout) == "a: done (report <id>, revision <sha>)\n"
@@ -174,15 +177,15 @@ def test_r6_passing_landing_prints_the_text_line(tmp_path: Path) -> None:
 
 
 def test_r6_refused_landing_prints_the_text_line_and_reasons(tmp_path: Path) -> None:
-    repo = _world(tmp_path, "false")
+    repo = _world(tmp_path, verified=False)
     result = _orchestra(repo, "task", "land", "a", "--evidence", str(_evidence(tmp_path)))
     assert result.returncode == 1
     assert _normalised(result.stdout) == "a: in_progress (report <id>, revision <sha>)\n"
-    assert _normalised(result.stderr) == "  a: check-run <id> result=fail revision=<sha>\n"
+    assert result.stderr == "  requirements not verified: R1\n"
 
 
 def test_r7_unknown_work_item_exits_2_naming_the_task(tmp_path: Path) -> None:
-    repo = _world(tmp_path, "true")
+    repo = _world(tmp_path, verified=True)
     result = _orchestra(repo, "task", "land", "nope", "--evidence", str(_evidence(tmp_path)))
     assert result.returncode == 2
     assert result.stderr.startswith("orchestra task land: nope: ")
@@ -190,7 +193,7 @@ def test_r7_unknown_work_item_exits_2_naming_the_task(tmp_path: Path) -> None:
 
 
 def test_r7_unreadable_evidence_exits_2_naming_the_task(tmp_path: Path) -> None:
-    repo = _world(tmp_path, "true")
+    repo = _world(tmp_path, verified=True)
     result = _orchestra(repo, "task", "land", "a", "--evidence", str(tmp_path / "missing.json"))
     assert result.returncode == 2
     assert result.stderr.startswith("orchestra task land: ")
@@ -235,7 +238,7 @@ def _malform_work_item(repo: Path, field: str, value: JsonValue) -> str:
 def test_r19_malformed_work_item_exits_2_naming_the_id_and_field(
     tmp_path: Path, field: str, value: JsonValue
 ) -> None:
-    repo = _world(tmp_path, "true")
+    repo = _world(tmp_path, verified=True)
     record_id = _malform_work_item(repo, field, value)
     result = _orchestra(repo, "task", "land", "a", "--evidence", str(_evidence(tmp_path)))
     assert result.returncode == 2
@@ -246,7 +249,7 @@ def test_r19_malformed_work_item_exits_2_naming_the_id_and_field(
 
 
 def test_r19_malformed_work_item_writes_no_execution_report(tmp_path: Path) -> None:
-    repo = _world(tmp_path, "true")
+    repo = _world(tmp_path, verified=True)
     _malform_work_item(repo, "effort", 7)
     _orchestra(repo, "task", "land", "a", "--evidence", str(_evidence(tmp_path)))
     assert open_store(repo).list("conductor:execution-report") == []
@@ -255,7 +258,7 @@ def test_r19_malformed_work_item_writes_no_execution_report(tmp_path: Path) -> N
 def test_r13_handler_delegates_to_land_and_close_and_renders_its_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo = _world(tmp_path, "true")
+    repo = _world(tmp_path, verified=True)
     evidence = _evidence(tmp_path)
     calls: list[tuple[str, Path, Path]] = []
     landing = TaskLanding(

@@ -121,7 +121,7 @@ def _work_item(project: Project, subject: str) -> Record:
     )
 
 
-def _recovery_bucket(tmp_path: Path) -> str:
+def _recovery_bucket(tmp_path: Path) -> None:
     project = make_project(tmp_path / "repo")
     create(project, "score:effort", "alpha", {"goal": "Goal", "kind": "deliver"})
     create(project, "score:phase", "p1", {"title": "p1", "ordinal": 1, "effort": "alpha"})
@@ -130,19 +130,13 @@ def _recovery_bucket(tmp_path: Path) -> str:
     successor = project.supersede(first["id"], payload={"title": "again"})["record"]
     project.update(successor["id"], transition="in_progress")
     project.update(successor["id"], transition="done")
-    acceptance = create(
-        project,
-        "score:acceptance",
-        "foo-bar-x",
-        {"phase": "p1", "effort": "alpha", "method": "tdd", "verify_command": "true"},
-    )
     report = recover_evidence(project)
-    return next(
-        name
-        for name in ("historical", "fresh_proof_required", "recoverable")
-        if acceptance["id"] in report[name]
-    )
+    assert report["historical"] == []
+    assert report["fresh_proof_required"] == []
+    assert report["recoverable"] == []
 
 
-def test_evidence_recovery_gives_nested_acceptance_to_the_longest_subject(tmp_path: Path) -> None:
-    assert _recovery_bucket(tmp_path) == "historical"
+def test_evidence_recovery_writes_no_acceptance_buckets_without_acceptances(
+    tmp_path: Path,
+) -> None:
+    _recovery_bucket(tmp_path)

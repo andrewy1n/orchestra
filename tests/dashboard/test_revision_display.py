@@ -27,22 +27,11 @@ def test_canon_revision_is_not_labeled_as_a_git_revision(
         payload={"title": "Compare revisions", "ordinal": 1, "effort": "revision-evidence"},
         body="## Problem\n\nCompare revisions.\n\n## Approach\n\nUse one rule.\n\n## Exit criteria\n\nLabels match.",
     )
-    acceptance = target.create(
-        record_type="score:acceptance",
-        subject="revision-evidence",
-        payload={
-            "criterion": "The evidence label excludes Canon revisions",
-            "method": "check",
-            "phase": "revision-evidence",
-            "effort": "revision-evidence",
-            "verify_command": "true",
-        },
-    )
     check = target.create(
         record_type="tuner:check-run",
         subject="revision-evidence",
         payload={
-            "criterion_id": acceptance["id"],
+            "criterion_id": " ",
             "revision": "sha256:abcdef0123456789",
             "result": "pass",
             "effort": "revision-evidence",
@@ -84,22 +73,11 @@ def test_missing_head_keeps_unknown_revision_label(
         payload={"title": "Compare revisions", "ordinal": 1, "effort": "revision-evidence"},
         body="## Problem\n\nCompare revisions.\n\n## Approach\n\nUse one rule.\n\n## Exit criteria\n\nLabels match.",
     )
-    acceptance = target.create(
-        record_type="score:acceptance",
-        subject="revision-evidence",
-        payload={
-            "criterion": "The evidence label preserves unknown HEAD",
-            "method": "check",
-            "phase": "revision-evidence",
-            "effort": "revision-evidence",
-            "verify_command": "true",
-        },
-    )
     check = target.create(
         record_type="tuner:check-run",
         subject="revision-evidence",
         payload={
-            "criterion_id": acceptance["id"],
+            "criterion_id": " ",
             "revision": "abcdef0123456789",
             "result": "pass",
             "effort": "revision-evidence",

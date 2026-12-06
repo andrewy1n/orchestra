@@ -212,20 +212,6 @@ def _report(project: Project, slug: str, duration_s: float) -> None:
 
 def test_brief_shows_bands_medians_and_no_data(tmp_path: Path) -> None:
     project, repo = _repo(tmp_path)
-    specification = project.create(
-        record_type="score:specification",
-        subject="right-size-spec",
-        payload={"weight": "full", "phase": PHASE, "effort": EFFORT, "requirements": ["R1"]},
-        body=SPEC_BODY,
-    )
-    _approve_spec(project, specification)
-    design = project.create(
-        record_type="score:design",
-        subject="right-size-design",
-        payload={"phase": PHASE, "effort": EFFORT, "decisions": []},
-        body=DESIGN_BODY,
-    )
-    _approve_design(project, design)
     _item(project, "small-a", size="S")
     _item(project, "small-b", size="S")
     _report(project, "small-a", 120)
@@ -233,7 +219,5 @@ def test_brief_shows_bands_medians_and_no_data(tmp_path: Path) -> None:
 
     result = _orchestra(repo, "workflow", "brief", PHASE, "tasks")
 
-    assert result.returncode == 0, result.stderr
-    assert "XS 1–2, S 2–5, M 5–10, L 10–20, XL 20–40" in result.stdout
-    assert "- S: 4.0 min median, 2 samples" in result.stdout
-    assert "- XL: no data" in result.stdout
+    assert result.returncode != 0
+    assert "spec prerequisite is incomplete" in result.stderr

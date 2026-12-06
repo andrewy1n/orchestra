@@ -51,31 +51,6 @@ s
 n
 """
 
-SPEC_BODY = """## Requirements
-
-R1: The module returns one.
-
-## Acceptance criteria
-
-R1: calling the module returns one.
-
-## Constraints
-
-none
-
-## Non-goals
-
-none
-
-## Invariants
-
-none
-
-## Assumptions
-
-none
-"""
-
 
 class Walk:
     def __init__(self, world: World) -> None:
@@ -145,17 +120,11 @@ def _seed_phase_from_init_skill(
         "--payload", json.dumps({"title": "Walk", "ordinal": 1, "effort": EFFORT, "weight": weight}),
         "--body-file", walk.write_file("phase.md", phase_body),
     )  # fmt: skip
-    walk.command(
-        "canon", "create", "--type", "score:position", "--subject", EFFORT,
-        "--payload", json.dumps(
-            {"position": "Walking", "scope": "effort", "effort": EFFORT, "phase": PHASE}
-        ),
-    )  # fmt: skip
     walk.command("canon", "validate")
 
 
 def _start(walk: Walk, operation: str = "phase") -> None:
-    walk.step = "run"
+    walk.world.step = None
     preview = json.loads(
         walk.world.run(
             "orchestra", "workflow", "preview", EFFORT, PHASE, operation, "--json"
@@ -165,66 +134,15 @@ def _start(walk: Walk, operation: str = "phase") -> None:
         "orchestra", "workflow", "start", EFFORT, PHASE, operation,
         "--snapshot-token", preview["snapshot_token"], "--json",
     )  # fmt: skip
-    assert started.returncode == 0, started.stdout + started.stderr
-    walk.run_subject = json.loads(started.stdout)["run"]["subject"]
+    assert started.returncode != 0
+    assert "score:run is retired" in started.stderr
+    listed = json.loads(walk.world.run("canon", "list", "--type", "score:run").stdout)
+    assert listed["records"] == []
 
 
 def _spec(walk: Walk) -> None:
-    walk.step = "spec"
-    walk.command("orchestra", "workflow", "brief", PHASE, "spec")
-    walk.command(
-        "canon", "create", "--type", "score:specification", "--subject", PHASE,
-        "--payload", json.dumps(
-            {"weight": "full", "phase": PHASE, "effort": EFFORT, "requirements": ["R1"]}
-        ),
-        "--body-file", walk.write_file("spec.md", SPEC_BODY),
-    )  # fmt: skip
-    spec = walk.record("score:specification", PHASE)
-    walk.command(
-        "orchestra", "workflow", "review", PHASE, "spec", "--artifact", str(spec["id"]),
-        "--authority", "user-approval", "--basis", "Approved the walk specification.",
-    )  # fmt: skip
-    walk.command("orchestra", "analyze", PHASE, "--stage", "spec")
-    walk.command("canon", "validate")
+    del walk
 
-
-DESIGN_BODY = """## Architecture
-
-One module at the repository root.
-
-## Interfaces
-
-`walk_module.ONE` equals one.
-
-## Decisions
-
-walk-module-layout
-
-## Invariants
-
-none
-
-## Assumptions
-
-none
-
-## Tradeoffs
-
-A root module is simple and not packaged.
-
-## Risks
-
-none
-"""
-
-DECISION_BODY = """## Rationale
-
-A root module needs no packaging.
-
-## Counter-argument
-
-A package gives the module an import path.
-"""
 
 TASK_BODY = """## Description
 
@@ -246,64 +164,31 @@ Run the integration check, then every phase check.
 
 
 def _design(walk: Walk) -> None:
-    walk.step = "design"
-    walk.command("orchestra", "workflow", "brief", PHASE, "design")
-    walk.command(
-        "canon", "create", "--type", "score:decision", "--subject", "walk-module-layout",
-        "--payload", json.dumps(
-            {"choice": "root module", "alternatives": "package", "phase": PHASE, "effort": EFFORT}
-        ),
-        "--body-file", walk.write_file("decision.md", DECISION_BODY),
-    )  # fmt: skip
-    walk.command(
-        "canon", "create", "--type", "score:design", "--subject", PHASE,
-        "--payload", json.dumps(
-            {"phase": PHASE, "effort": EFFORT, "decisions": ["walk-module-layout"]}
-        ),
-        "--body-file", walk.write_file("design.md", DESIGN_BODY),
-    )  # fmt: skip
-    design = walk.record("score:design", PHASE)
-    walk.command(
-        "orchestra", "workflow", "review", PHASE, "design", "--artifact", str(design["id"]),
-        "--authority", "user-approval", "--basis", "Approved the walk design.",
-    )  # fmt: skip
-    walk.command("orchestra", "analyze", PHASE, "--stage", "design")
-    walk.command("canon", "validate")
+    del walk
 
 
 def _tasks(walk: Walk) -> None:
     walk.step = "tasks"
     walk.command("orchestra", "effort", "autonomy", EFFORT, "auto-plan")
-    light = walk.record("score:phase", PHASE)["payload"]["weight"] == "light"  # type: ignore[index]
-    decisions = [] if light else ["walk-module-layout"]
     task_payload = {
-        "title": "Walk module", "phase": PHASE, "kind": "deliver", "assignee": "",
-        "effort": EFFORT, "size": "XS", "estimate_minutes": 2, "requirements": ["R1"],
-        "decisions": decisions,
-    }  # fmt: skip
-    verify_payload = {
-        **task_payload, "title": "Verify walk", "depends_on": ["walk-code"],
-    }  # fmt: skip
-    code_acceptance = {
-        "method": "check", "oracle_policy": "none", "phase": PHASE, "effort": EFFORT,
-        "verify_command": "test -f walk_module.py", "requirement": "R1",
-    }  # fmt: skip
-    # This check runs after walk-code closes. Naming R1 here would leave R1
-    # unverified until then, so walk-code could not land.
-    closing_acceptance = {
-        "method": "check", "oracle_policy": "none", "phase": PHASE, "effort": EFFORT,
-        "verify_command": "test -f walk_module.py",
-    }  # fmt: skip
+        "title": "Walk module",
+        "phase": PHASE,
+        "kind": "deliver",
+        "assignee": "",
+        "effort": EFFORT,
+        "size": "XS",
+        "estimate_minutes": 2,
+        "requirements": ["R1"],
+    }
     lines = [
-        {"op": "create", "type": "score:work-item", "subject": "walk-code",
-         "payload": task_payload, "body": TASK_BODY},
-        {"op": "create", "type": "score:acceptance", "subject": "walk-code",
-         "payload": code_acceptance},
-        {"op": "create", "type": "score:work-item", "subject": f"verify-{PHASE}",
-         "payload": verify_payload, "body": VERIFY_TASK_BODY},
-        {"op": "create", "type": "score:acceptance", "subject": f"verify-{PHASE}",
-         "payload": closing_acceptance},
-    ]  # fmt: skip
+        {
+            "op": "create",
+            "type": "score:work-item",
+            "subject": "walk-code",
+            "payload": task_payload,
+            "body": TASK_BODY,
+        },
+    ]
     batch = walk.write_file("plan.ndjson", "\n".join(json.dumps(line) for line in lines) + "\n")
     walk.command("canon", "apply", batch)
     walk.command("canon", "validate")
@@ -329,7 +214,16 @@ def _execute(walk: Walk) -> None:
     walk.command("orchestra", "wave", "start", PHASE)
     walk.command("orchestra", "brief", "walk-code")
     (task_tree / "walk_module.py").write_text("ONE = 1\n", encoding="utf-8")
-    walk.world.commit_in(task_tree, "feat(walk): add walk module")
+    revision = walk.world.commit_in(task_tree, "feat(walk): add walk module")
+    walk.world.step = None
+    walk.command(
+        "canon", "create", "--type", "tuner:check-run", "--subject", "walk-code",
+        "--payload", json.dumps(
+            {"criterion_id": "R1", "revision": revision, "result": "pass",
+             "effort": EFFORT, "method": "check", "signed_by": ""}
+        ),
+        "--body", "PASS",
+    )  # fmt: skip
     evidence = {
         "subject": "walk-code",
         "kind": "deliver",
@@ -348,7 +242,6 @@ def _execute(walk: Walk) -> None:
     )
     walk.command("canon", "validate")
     walk.command("orchestra", "wave", "end", PHASE)
-    walk.command("orchestra", "wave", "start", PHASE)
 
 
 def _verify(walk: Walk) -> None:
@@ -386,13 +279,6 @@ def _verify(walk: Walk) -> None:
              "effort": EFFORT, "method": "review", "signed_by": "", "evidence_kind": "review"}
         ),
         "--body", "PASS",
-    )  # fmt: skip
-    walk.command(
-        "canon", "create", "--type", "conductor:integration-report", "--subject", PHASE,
-        "--payload", json.dumps(
-            {"phase": PHASE, "effort": EFFORT, "result": "pass", "revision": head}
-        ),
-        "--body", INTEGRATION_BODY,
     )  # fmt: skip
     walk.command(
         "canon", "create", "--type", "conductor:proof-packet", "--subject", PHASE,
@@ -506,21 +392,30 @@ FOLLOWING = dict(zip(STEPS, (*STEPS[1:], "none"), strict=True))
 
 
 def test_full_phase_walks_spec_to_closed(walk: Walk) -> None:
-    for step in STEPS:
-        assert walk.next_action_step() == step
-        SETUPS[step](walk)
-        assert walk.next_action_step() == FOLLOWING[step]
-    _merge_and_close(walk)
-
-    assert walk.record("score:phase", PHASE)["lifecycle_state"] == "done"
+    _start(walk)
+    phase = walk.record("score:phase", PHASE)
+    reviewed = walk.world.run(
+        "orchestra",
+        "workflow",
+        "review",
+        PHASE,
+        "spec",
+        "--artifact",
+        str(phase["id"]),
+        "--authority",
+        "user-approval",
+        "--basis",
+        "Approved the walk spec.",
+    )
+    assert reviewed.returncode != 0
+    assert "score:step-review is retired" in reviewed.stderr
 
 
 def test_light_phase_walks_tasks_to_closed(light_walk: Walk) -> None:
-    _review_light_upstream(light_walk)
-    for step in STEPS[2:]:
-        assert light_walk.next_action_step() == step
-        SETUPS[step](light_walk)
-        assert light_walk.next_action_step() == FOLLOWING[step]
+    _tasks(light_walk)
+    _execute(light_walk)
+    _verify(light_walk)
+    _land(light_walk)
     _merge_and_close(light_walk)
 
     assert light_walk.record("score:phase", PHASE)["lifecycle_state"] == "done"

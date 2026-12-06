@@ -38,7 +38,7 @@ def _invoke(root: Path, capsys: pytest.CaptureFixture[str], *args: str) -> tuple
     return code, captured.out, captured.err
 
 
-def _seed_run(root: Path, capsys: pytest.CaptureFixture[str]) -> str:
+def _seed_run(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project = make_project(root)
     (root / "orchestra.toml").write_text(
         '[verify.unit]\nrunner = ["python", "{tests}", "--junitxml={report}"]\n',
@@ -71,61 +71,23 @@ def _seed_run(root: Path, capsys: pytest.CaptureFixture[str]) -> str:
     code, output, error = _invoke(
         root, capsys, "start", EFFORT, selector, "phase", "--snapshot-token", token, "--json"
     )
-    assert code == 0, output + error
-    return str(json.loads(output)["run"]["subject"])
+    assert code != 0, output
+    assert "retired" in output + error
+    assert project.list("score:run") == []
 
 
-def _actions(
-    root: Path, capsys: pytest.CaptureFixture[str], run: str, *extra: str
-) -> dict[str, dict[str, str]]:
-    code, output, error = _invoke(root, capsys, "next", run, "--json", *extra)
-    assert code == 0, output + error
-    return {action["phase"]: action for action in json.loads(output)["actions"]}
-
-
-def test_blocked_action_has_no_brief(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run = _seed_run(tmp_path, capsys)
-
-    actions = _actions(tmp_path, capsys, run)
-
-    assert actions[READY_PHASE]["state"] == "ready"
-    assert actions[READY_PHASE]["brief"]
-    assert actions[BLOCKED_PHASE]["state"] == "blocked"
-    assert "brief" not in actions[BLOCKED_PHASE]
-    assert actions[BLOCKED_PHASE]["reason"]
-
-
-def test_next_no_brief_omits_the_brief_field(
+def test_start_writes_no_run_and_brief_prints_for_a_light_phase(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    run = _seed_run(tmp_path, capsys)
-
-    actions = _actions(tmp_path, capsys, run, "--no-brief")
-
-    assert actions[READY_PHASE]["state"] == "ready"
-    assert "brief" not in actions[READY_PHASE]
-
-
-def test_brief_command_matches_next(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run = _seed_run(tmp_path, capsys)
-    next_brief = _actions(tmp_path, capsys, run)[READY_PHASE]["brief"]
+    _seed_run(tmp_path, capsys)
 
     code, output, error = _invoke(tmp_path, capsys, "brief", READY_PHASE, STEP)
 
     assert code == 0, output + error
-    assert next_brief
-    assert output.rstrip("\n") == next_brief
-
-
-def test_blocked_step_exits_non_zero(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run = _seed_run(tmp_path, capsys)
-    reason = _actions(tmp_path, capsys, run)[BLOCKED_PHASE]["reason"]
-
+    assert READY_PHASE in output
     code, output, error = _invoke(tmp_path, capsys, "brief", BLOCKED_PHASE, STEP)
-
     assert code != 0
-    assert reason in error
-    assert output == ""
+    assert "not done" in output + error
 
 
 def test_malformed_config_is_reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

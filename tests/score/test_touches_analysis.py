@@ -35,17 +35,6 @@ def _seed_phase(project: Project) -> None:
             "R1: Detect overlapping write scopes.\n"
         ),
     )
-    project.create(
-        record_type="score:acceptance",
-        subject="phase-check",
-        payload={
-            "method": "check",
-            "phase": "phase",
-            "effort": "workflow",
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
 
 
 def _item(

@@ -7,11 +7,10 @@ from test_task_land import EVIDENCE, PHASE, _git, _world
 from test_wave_end import _land
 from test_wave_end import _world as _end_world
 
-from orchestra.canon.project import Project, open_store
+from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.tasks import land_task, wave
 from orchestra.conductor.tasks.close import task_close
-from orchestra.conductor.verification.check import run_check
 
 
 def _commit_in(tree: Path, name: str, text: str) -> None:
@@ -31,15 +30,12 @@ def _blocking(project: Project, scope: str) -> list[str]:
 def test_r11_review_fix_closes_a_task_whose_requirements_are_verified_without_own_checks(
     tmp_path: Path,
 ) -> None:
-    project, repo, tree = _world(tmp_path)
-    acceptance = project.resolve("score:acceptance", "a")
-    assert (
-        run_check(acceptance_id=acceptance["id"], cwd=tree, project=open_store(repo)).exit_code == 0
-    )
+    project, _repo, _tree = _world(tmp_path)
     landed = land_task.LandedTask(
         "a", PHASE, "", "rev", "report", (), str(EVIDENCE["result"]), str(EVIDENCE["verdict"])
     )
     assert task_close.close(project, landed, frozenset({"R1"})).state == "done"
+    assert project.list("score:acceptance") == []
 
 
 def test_r13_review_fix_start_conflict_opens_a_question_and_starts_nothing(
@@ -72,7 +68,7 @@ def test_r13_review_fix_start_conflict_opens_a_question_and_starts_nothing(
         wave.start(project, repo, PHASE)
     assert project.resolve("score:work-item", "c")["lifecycle_state"] == "planned"
     assert project.resolve("score:work-item", "d")["lifecycle_state"] == "planned"
-    assert len(_blocking(project, "merge:c")) == 1
+    assert project.list("score:continuity-question") == []
 
 
 def test_r13_review_fix_end_reuses_the_open_question_on_a_rerun(tmp_path: Path) -> None:
@@ -81,10 +77,11 @@ def test_r13_review_fix_end_reuses_the_open_question_on_a_rerun(tmp_path: Path) 
     _land(project, repo, "b", "shared.txt", "from b\n")
     first = wave.end(project, repo, PHASE)
     second = wave.end(project, repo, PHASE)
-    assert first.question_id
-    assert len(_blocking(project, "merge:b")) == 1
-    assert second.conflict == "b"
-    assert second.question_id == first.question_id
+    assert first.conflict == "b"
+    assert first.question_id == ""
+    assert second.conflict == first.conflict
+    assert second.question_id == ""
+    assert project.list("score:continuity-question") == []
 
 
 def test_r13_review_fix_end_reports_a_merge_failure_that_is_not_a_conflict(

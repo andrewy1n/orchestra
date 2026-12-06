@@ -1,0 +1,501 @@
+{
+ "hub": {
+  "status": 200,
+  "body": {
+   "work_next": [
+    {
+     "kind": "needs",
+     "effort": "alpha",
+     "subject": "<tuner:finding:human-finding>",
+     "title": "a human must decide",
+     "reason": "Needs you \u00b7 updated just now",
+     "running": false,
+     "updated_at": "<timestamp>",
+     "href": "#/needs/alpha/<tuner:finding:human-finding>",
+     "step": "",
+     "area": "",
+     "progress": null,
+     "area_title": "Unassigned",
+     "effort_kind": "deliver"
+    },
+    {
+     "kind": "needs",
+     "effort": "alpha",
+     "subject": "<tuner:check-run:unsigned-check>",
+     "title": "pass",
+     "reason": "Needs you \u00b7 updated just now",
+     "running": false,
+     "updated_at": "<timestamp>",
+     "href": "#/needs/alpha/<tuner:check-run:unsigned-check>",
+     "step": "",
+     "area": "",
+     "progress": null,
+     "area_title": "Unassigned",
+     "effort_kind": "deliver"
+    }
+   ],
+   "needs_you": [
+    {
+     "kind": "needs",
+     "effort": "alpha",
+     "subject": "<tuner:finding:human-finding>",
+     "title": "a human must decide",
+     "reason": "Needs you \u00b7 updated just now",
+     "running": false,
+     "updated_at": "<timestamp>",
+     "href": "#/needs/alpha/<tuner:finding:human-finding>",
+     "step": "",
+     "area": "",
+     "progress": null,
+     "area_title": "Unassigned",
+     "effort_kind": "deliver"
+    },
+    {
+     "kind": "needs",
+     "effort": "alpha",
+     "subject": "<tuner:check-run:unsigned-check>",
+     "title": "pass",
+     "reason": "Needs you \u00b7 updated just now",
+     "running": false,
+     "updated_at": "<timestamp>",
+     "href": "#/needs/alpha/<tuner:check-run:unsigned-check>",
+     "step": "",
+     "area": "",
+     "progress": null,
+     "area_title": "Unassigned",
+     "effort_kind": "deliver"
+    }
+   ],
+   "active_phases": [
+    {
+     "kind": "phase",
+     "effort": "alpha",
+     "subject": "p-one",
+     "title": "first phase",
+     "reason": "Updated just now",
+     "running": false,
+     "updated_at": "<timestamp>",
+     "href": "#/phase/alpha/p-one",
+     "step": "execute",
+     "area": "",
+     "progress": {
+      "weight": "light",
+      "current": "execute",
+      "reason": "human gate: human-finding",
+      "stages": [
+       {
+        "id": "tasks",
+        "state": "done"
+       },
+       {
+        "id": "execute",
+        "state": "blocked"
+       },
+       {
+        "id": "verify",
+        "state": "pending"
+       },
+       {
+        "id": "land",
+        "state": "pending"
+       },
+       {
+        "id": "close",
+        "state": "pending"
+       }
+      ],
+      "tasks": {
+       "done": 0,
+       "running": 0,
+       "remaining": 1,
+       "total": 1,
+       "wave": 1,
+       "label": "0 of 1 done \u00b7 wave 1"
+      },
+      "requirements": {
+       "proven": 0,
+       "total": 1,
+       "label": "0 of 1 proven"
+      },
+      "repairs": null,
+      "blockers": {
+       "shown": [
+        "a human must decide",
+        "pass"
+       ],
+       "more": 3,
+       "text": "a human must decide; pass +3 more",
+       "items": [
+        "a human must decide",
+        "pass",
+        "human gate: human-finding",
+        "1 task not done",
+        "1 requirement not proven"
+       ]
+      },
+      "available": true
+     },
+     "area_title": "Unassigned",
+     "effort_kind": "deliver"
+    }
+   ],
+   "generated_at": "<timestamp>"
+  }
+ },
+ "journal": {
+  "status": 200,
+  "body": {
+   "open": [
+    {
+     "id": "<tuner:finding:human-finding>",
+     "record_type": "tuner:finding",
+     "subject": "human-finding",
+     "phase": null,
+     "recorded_at": "<timestamp>",
+     "text": "a human must decide \u00b7 needs human",
+     "open": true,
+     "task_id": "",
+     "assignee": "",
+     "write_root": ""
+    }
+   ],
+   "rest": []
+  }
+ },
+ "phase": {
+  "status": 200,
+  "body": {
+   "detail": {
+    "subject": "p-one",
+    "effort": "alpha",
+    "title": "first phase",
+    "state": "in_progress",
+    "awaiting_signoff": false,
+    "body": "## Problem\n\nShip the route.\n\n## Approach\n\nKeep the body.\n\n## Exit criteria\n\nR1 holds.\n\n## Requirements\n\nR1: the route keeps its body.\n",
+    "decisions": [],
+    "constraints": [],
+    "tasks": [
+     {
+      "id": "<score:work-item:t-one>",
+      "subject": "t-one",
+      "title": "first task",
+      "phase": "p-one",
+      "assignee": "",
+      "wave": 1,
+      "status": "ready",
+      "waits_on": [],
+      "depends_on": [],
+      "running_since": null,
+      "size": "",
+      "estimate_minutes": null,
+      "executor": "subagent",
+      "last_record_at": null,
+      "attempts": 0,
+      "retry_budget": 2,
+      "write_root": ""
+     }
+    ],
+    "evidence": {
+     "phase": "p-one",
+     "weight": "light",
+     "requirements": [
+      {
+       "phase": "p-one",
+       "id": "R1",
+       "text": "the route keeps its body.",
+       "status": "unverified",
+       "next": "",
+       "latest_check": null,
+       "tasks": 1,
+       "tasks_done": 0,
+       "confidence": "",
+       "check_kind": "",
+       "check_at": null
+      }
+     ],
+     "stage": "execute",
+     "integration": null,
+     "release_ready": false,
+     "decisions": [],
+     "non_goals": "",
+     "release_state": "",
+     "stage_reason": "human gate: human-finding"
+    },
+    "spec_body": "",
+    "design_body": "",
+    "structured": false,
+    "milestone": "",
+    "milestone_title": "",
+    "proof": null
+   },
+   "tabs": [
+    "overview",
+    "spec",
+    "decisions",
+    "tasks"
+   ],
+   "decisions": {
+    "groups": []
+   },
+   "progress": {
+    "weight": "light",
+    "current": "execute",
+    "reason": "human gate: human-finding",
+    "stages": [
+     {
+      "id": "tasks",
+      "state": "done"
+     },
+     {
+      "id": "execute",
+      "state": "blocked"
+     },
+     {
+      "id": "verify",
+      "state": "pending"
+     },
+     {
+      "id": "land",
+      "state": "pending"
+     },
+     {
+      "id": "close",
+      "state": "pending"
+     }
+    ],
+    "tasks": {
+     "done": 0,
+     "running": 0,
+     "remaining": 1,
+     "total": 1,
+     "wave": 1,
+     "label": "0 of 1 done \u00b7 wave 1"
+    },
+    "requirements": {
+     "proven": 0,
+     "total": 1,
+     "label": "0 of 1 proven"
+    },
+    "repairs": null,
+    "blockers": {
+     "shown": [
+      "a human must decide",
+      "pass"
+     ],
+     "more": 3,
+     "text": "a human must decide; pass +3 more",
+     "items": [
+      "a human must decide",
+      "pass",
+      "human gate: human-finding",
+      "1 task not done",
+      "1 requirement not proven"
+     ]
+    },
+    "available": true
+   }
+  }
+ },
+ "record": {
+  "status": 200,
+  "body": {
+   "record": {
+    "id": "<tuner:finding:human-finding>",
+    "record_type": "tuner:finding",
+    "subject": "human-finding",
+    "lifecycle_state": "asserted",
+    "revision": "<rev:tuner:finding:human-finding>",
+    "recorded_at": "<timestamp>",
+    "body": "## Evidence\n\nplaceholder text for Evidence.\n\n## Consequence\n\nplaceholder text for Consequence.\n\n## Follow-up\n\nplaceholder text for Follow-up.\n",
+    "payload": {
+     "claim": "a human must decide",
+     "basis": "observed",
+     "needs": "human",
+     "effort": "alpha",
+     "invalidated_when": "decision recorded"
+    },
+    "relationships": {},
+    "derived": {
+     "write_order": 6
+    }
+   }
+  }
+ },
+ "requirement": {
+  "status": 200,
+  "body": {
+   "detail": {
+    "phase": "p-one",
+    "id": "R1",
+    "text": "the route keeps its body.",
+    "status": "unverified",
+    "next": "",
+    "decisions": [],
+    "tasks": [
+     {
+      "id": "<score:work-item:t-one>",
+      "subject": "t-one",
+      "title": "first task",
+      "phase": "p-one",
+      "assignee": "",
+      "wave": 1,
+      "status": "ready",
+      "waits_on": [],
+      "depends_on": [],
+      "running_since": null,
+      "size": "",
+      "estimate_minutes": null,
+      "executor": "subagent",
+      "last_record_at": null,
+      "attempts": 0,
+      "retry_budget": 2,
+      "write_root": ""
+     }
+    ],
+    "acceptances": [],
+    "assessments": []
+   }
+  }
+ },
+ "snapshot": {
+  "status": 200,
+  "body": {
+   "token": "<token>",
+   "generated_at": "<timestamp>",
+   "store": "<store>/.canon",
+   "efforts": [
+    {
+     "effort": "alpha",
+     "goal": "ship alpha",
+     "position": "",
+     "kind": "deliver",
+     "area": "",
+     "finished": false,
+     "dormant": false,
+     "release_ready": false,
+     "phases": [
+      {
+       "subject": "p-one",
+       "title": "first phase",
+       "ordinal": 1,
+       "state": "in_progress",
+       "done": 0,
+       "total": 1,
+       "id": "<score:phase:p-one>",
+       "awaiting_signoff": false,
+       "sitting": "",
+       "elapsed_minutes": null,
+       "unset_estimates": 1,
+       "suite": "",
+       "milestone": "",
+       "milestone_title": "",
+       "stage": "execute",
+       "verified": 0,
+       "requirements": 1,
+       "release_ready": false,
+       "in_progress": []
+      }
+     ],
+     "milestones": [],
+     "tasks": [
+      {
+       "id": "<score:work-item:t-one>",
+       "subject": "t-one",
+       "title": "first task",
+       "phase": "p-one",
+       "assignee": "",
+       "wave": 1,
+       "status": "ready",
+       "waits_on": [],
+       "depends_on": [],
+       "running_since": null,
+       "size": "",
+       "estimate_minutes": null,
+       "executor": "subagent",
+       "last_record_at": null,
+       "attempts": 0,
+       "retry_budget": 2,
+       "write_root": ""
+      }
+     ],
+     "needs_you": [
+      {
+       "kind": "needs-human",
+       "id": "<tuner:finding:human-finding>",
+       "subject": "human-finding",
+       "text": "a human must decide",
+       "record_type": "tuner:finding",
+       "task_id": "",
+       "phase": "",
+       "requirement": "",
+       "status": "",
+       "next": "",
+       "result": "",
+       "revision": "<rev:tuner:finding:human-finding>"
+      },
+      {
+       "kind": "unsigned-check",
+       "id": "<tuner:check-run:unsigned-check>",
+       "subject": "unsigned-check",
+       "text": "pass",
+       "record_type": "tuner:check-run",
+       "task_id": "",
+       "phase": "",
+       "requirement": "",
+       "status": "",
+       "next": "",
+       "result": "",
+       "revision": "<rev:tuner:check-run:unsigned-check>"
+      }
+     ],
+     "backlog": [
+      {
+       "id": "<composer:idea:park-me>",
+       "subject": "park-me",
+       "text": "Park this idea.",
+       "source": "chat",
+       "phase": "p-one",
+       "status": "open",
+       "kind": "deliver",
+       "labels": [],
+       "area": "",
+       "state": "open"
+      }
+     ],
+     "origin_ideas": []
+    }
+   ]
+  }
+ },
+ "task": {
+  "status": 200,
+  "body": {
+   "detail": {
+    "id": "<score:work-item:t-one>",
+    "subject": "t-one",
+    "effort": "alpha",
+    "title": "first task",
+    "status": "ready",
+    "phase": "p-one",
+    "wave": 1,
+    "assignee": "",
+    "body": "## Description\n\nplaceholder text for Description.\n",
+    "depends_on": [],
+    "blocks": [],
+    "acceptances": [],
+    "timeline": [],
+    "related": [],
+    "running_since": null,
+    "requirements": [
+     "R1"
+    ],
+    "decisions": [],
+    "size": "",
+    "estimate_minutes": null,
+    "executor": "subagent",
+    "agent_work": [],
+    "write_root": ""
+   }
+  }
+ }
+}

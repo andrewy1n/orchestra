@@ -29,6 +29,7 @@ from orchestra.conductor.tasks.execution_cost import new_dispatch_markers
 from orchestra.conductor.tasks.plan_review import gated_task_plan_review
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, acceptance_latest
+from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
 from orchestra.score.lookups import (
     acceptances_of,
     closing_work_item,
@@ -376,34 +377,11 @@ def _prepare(place: LandingPlace, phase: str, item: Record, closing: bool) -> tu
     return tree, branch
 
 
-def _open_question(project: Project, effort: str, phase: str, scope: str) -> Record | None:
-    for record in project.list("score:continuity-question"):
-        payload = record_payload(record)
-        if (
-            record["subject"] == effort
-            and payload.get("scope") == scope
-            and payload.get("phase") == phase
-            and payload.get("blocking") is True
-            and record["lifecycle_state"] == "open"
-        ):
-            return record
-    return None
-
-
-def _block(project: Project, phase_rec: Phase, phase: str, scope: str) -> Record:
-    effort = phase_rec.effort
-    existing = _open_question(project, effort, phase, scope)
-    if existing is not None:
-        return existing
-    return project.create(
-        record_type="score:continuity-question",
-        subject=effort,
-        payload={"owner": "user", "blocking": True, "scope": scope, "phase": phase},
-    )
-
-
 def block(project: Project, phase: str, scope: str) -> Record:
-    return _block(project, _phase(project.records(), phase), phase, scope)
+    del project
+    raise WaveError(
+        f"phase {phase!r} cannot open continuity question {scope!r}; that type is retired"
+    )
 
 
 def start(project: Project, repo: Path, phase: str, workdir: Path | None = None) -> WaveStart:
@@ -444,7 +422,6 @@ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None)
             try:
                 tree, branch = _prepare(place, phase, item, is_closing_task(records, phase, item))
             except WaveError as exc:
-                _block(project, phase_rec, phase, f"merge:{item['subject']}")
                 started_names = ", ".join(i["subject"] for i, _, _ in prepared) or "none"
                 raise WaveError(f"{exc}; prepared before the conflict: {started_names}") from exc
             prepared.append((item, str(tree), branch))
@@ -483,6 +460,34 @@ class WaveEnd:
         return 1 if self.conflict else 0
 
 
+def _requirement_names(item: Record) -> list[str] | None:
+    values = record_payload(item).get("requirements")
+    if not isinstance(values, list) or not values:
+        return None
+    names = [value for value in values if isinstance(value, str)]
+    if len(names) != len(values):
+        return None
+    return names
+
+
+def _checks_hold(records: list[Record], phase: str, task: str, tip: str) -> bool:
+    acceptances = task_acceptances(records, task, phase)
+    if acceptances:
+        index = EvidenceIndex(records)
+        return all(acceptance_latest(index, acceptance, tip).holds for acceptance in acceptances)
+    item = next(
+        (candidate for candidate in phase_items(records, phase) if candidate["subject"] == task),
+        None,
+    )
+    if item is None:
+        return False
+    names = _requirement_names(item)
+    if names is None:
+        return False
+    verified = verified_requirements(requirement_status(records, phase, head=tip))
+    return all(name in verified for name in names)
+
+
 def task_acceptances(records: list[Record], task: str, phase: str) -> list[Record]:
     item = next((i for i in live_work_items(phase, records) if i["subject"] == task), None)
     if item is None:
@@ -492,7 +497,6 @@ def task_acceptances(records: list[Record], task: str, phase: str) -> list[Recor
 
 def end(project: Project, repo: Path, phase: str) -> WaveEnd:
     records = project.records()
-    index = EvidenceIndex(records)
     items = phase_items(records, phase)
     try:
         blocked = blocked_tasks(items, phase_blockers(records, phase))
@@ -521,19 +525,17 @@ def end(project: Project, repo: Path, phase: str) -> WaveEnd:
             raise _wave_error(error) from error
         if landed:
             continue
-        acceptances = task_acceptances(records, task, phase)
         tip = Git(place.repo).resolve(branch)
         if tip is None:
             raise WaveError(f"cannot resolve task branch {branch}")
-        if not acceptances or not all(acceptance_latest(index, a, tip).holds for a in acceptances):
+        if not _checks_hold(records, phase, task, tip):
             skipped.append((task, "checks did not pass"))
             continue
         result = Git(phase_tree).merge(branch)
         if not result.clean:
             if not result.unmerged:
                 raise WaveError(f"git merge {branch} failed: {result.output.strip()}")
-            question = _block(project, phase_rec, phase, f"merge:{task}")
-            return WaveEnd(phase, tuple(merged), tuple(skipped), task, question["id"])
+            return WaveEnd(phase, tuple(merged), tuple(skipped), task, "")
         merged.append(task)
     return WaveEnd(phase, tuple(merged), tuple(skipped), "", "")
 
@@ -574,13 +576,8 @@ def _marker_paths(tree: Path, paths: list[str]) -> list[str]:
     return found
 
 
-def _guard_refusals(
-    project: Project, phase_rec: Phase, phase: str, task: str, tree: Path
-) -> list[str]:
+def _guard_refusals(tree: Path) -> list[str]:
     refusals: list[str] = []
-    scope = f"merge:{task}"
-    if _open_question(project, phase_rec.effort, phase, scope) is None:
-        refusals.append(f"no open {scope} question")
     unmerged = _lines(_git_text(tree, "diff", "--name-only", "--diff-filter=U"))
     if unmerged:
         refusals.append(
@@ -615,7 +612,7 @@ def resolve(project: Project, repo: Path, phase: str, task: str) -> WaveResolve:
     tree = place.worktree
     from orchestra.conductor.tasks.land_task import acceptances_for
 
-    refusals = _guard_refusals(project, phase_rec, phase, task, tree)
+    refusals = _guard_refusals(tree)
     if refusals:
         return WaveResolve(phase, task, tuple(refusals))
     _git_text(tree, "add", "-A", "--", ".", ":!.canon")
@@ -657,9 +654,4 @@ def resolve(project: Project, repo: Path, phase: str, task: str) -> WaveResolve:
         return WaveResolve(phase, task, (reason,), commit, tuple(outcomes))
     _git_text(tree, "merge", "--quit")
     _git_text(tree, "reset", "--soft", commit)
-    question = _open_question(project, phase_rec.effort, phase, f"merge:{task}")
-    if question is not None:
-        project.update(
-            question["id"], record_type="score:continuity-question", transition="answered"
-        )
     return WaveResolve(phase, task, (), commit, tuple(outcomes))

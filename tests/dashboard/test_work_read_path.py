@@ -71,25 +71,13 @@ def project(tmp_path: Path) -> Project:
         )
         for state in states:
             task = project.update(task["id"], transition=state)
-    acceptance = _create(
-        project,
-        "score:acceptance",
-        "done",
-        {
-            "effort": "e",
-            "phase": "p",
-            "method": "check",
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
     _create(
         project,
         "tuner:check-run",
         "done",
         {
             "effort": "e",
-            "criterion_id": acceptance["id"],
+            "criterion_id": "R1",
             "revision": "abc",
             "result": "pass",
             "method": "check",
@@ -97,12 +85,6 @@ def project(tmp_path: Path) -> Project:
         },
     )
     _create(project, "composer:idea", "idea", {"effort": "e", "status": "open", "kind": "deliver"})
-    _create(
-        project,
-        "score:continuity-question",
-        "e",
-        {"owner": "user", "blocking": True, "scope": "plan"},
-    )
     return project
 
 

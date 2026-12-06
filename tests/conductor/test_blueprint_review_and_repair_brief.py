@@ -12,14 +12,12 @@ from interfaces.interfaces_support import Result, invoke
 
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, Record
-from orchestra.conductor.phases.workflow import workflow_review
 from orchestra.conductor.verification.review.repair_brief import (
     build_repair_brief,
     read_pinned_constraints,
 )
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.score.planning.blueprint import compute_contract_sha256
-from orchestra.score.workflow.workflow_reviews import Step
 from orchestra.tools import Git
 
 PHASE = "stripe"
@@ -81,20 +79,6 @@ def _approve(project: Project) -> None:
     if "## Requirements" not in body:
         body = f"## Requirements\n\nR1: Preserve the contract.\n\n{body}"
     project.update(phase["id"], record_type="score:phase", payload={"weight": "light"}, body=body)
-    reviews: list[Record] = []
-    steps: tuple[Step, ...] = ("spec", "design")
-    for step in steps:
-        reviews.append(
-            workflow_review.record_step_review(
-                project,
-                phase=PHASE,
-                step=step,
-                artifact=project.resolve("score:phase", PHASE),
-                authority="user-approval",
-                basis="Approved in the test fixture.",
-                source_reviews=list(reviews),
-            )
-        )
 
 
 def _contract_sha256(root: Path, artifacts: list[str]) -> str:
@@ -156,27 +140,6 @@ def _noise(project: Project) -> None:
             "revision": "rev-exec",
         },
         EXEC_REPORT,
-    )
-    create(
-        project,
-        "conductor:assignment",
-        "gateway-task",
-        {"work_item": "gateway-task", "executor": "inline", "effort": EFFORT},
-        f"## Orientation\n\n{ASSIGNMENT}\n",
-    )
-    create(
-        project,
-        "conductor:assessment",
-        "R1",
-        {
-            "requirement": "R1",
-            "status": "failed",
-            "next": "execute",
-            "confidence": "high",
-            "phase": PHASE,
-            "effort": EFFORT,
-        },
-        f"## Evidence\n\n{ASSESSMENT}\n\n## Missing\n\nnone\n\n## Reason\n\nbecause\n",
     )
     create(
         project,

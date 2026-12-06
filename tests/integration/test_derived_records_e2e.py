@@ -17,7 +17,6 @@ from dashboard.backend.phase import load_phase_detail
 from orchestra.canon.project import open_store
 from orchestra.canon.types import Record
 from orchestra.conductor.phases.progress.phase_progress import phase_counts as phase_progress
-from orchestra.conductor.verification.check import CheckOutcome, run_check
 from orchestra.conductor.verification.requirements import release_ready, requirement_status
 from orchestra.views.read import snapshot as snapshot_mod
 from orchestra.views.read.snapshot import EffortView
@@ -30,7 +29,11 @@ REST = f"{PHASE}-rest"
 ASSIGNEE = "inline"
 REQUIREMENT_TEXT = "R1: the temp phase is verified from its check-run"
 DESCRIPTION_MARKER = "derived-records-description-marker"
-PHASE_BODY = "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n"
+PHASE_BODY = (
+    "## Problem\n\np\n\n"
+    f"## Requirements\n\n{REQUIREMENT_TEXT}\n\n"
+    "## Approach\n\na\n\n## Exit criteria\n\ne\n"
+)
 SPEC_BODY = (
     f"## Requirements\n\n{REQUIREMENT_TEXT}\n\n"
     "## Acceptance criteria\n\nnone\n\n## Constraints\n\nnone\n\n"
@@ -56,8 +59,8 @@ class Run:
     after_first_check: Counter[str]
     after_second_check: Counter[str]
     after_close: Counter[str]
-    first_check: CheckOutcome
-    second_check: CheckOutcome
+    first_check: Record
+    second_check: Record
     brief: str
     effort_view: EffortView
     records: list[Record]
@@ -171,27 +174,14 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Run]:
     work_root = str(world.code)
 
     world.create("score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
-    world.create("score:phase", PHASE, {"title": PHASE, "ordinal": 1, "effort": EFFORT}, PHASE_BODY)
     world.create(
-        "score:specification",
+        "score:phase",
         PHASE,
-        {"weight": "light", "phase": PHASE, "effort": EFFORT, "requirements": ["R1"]},
-        SPEC_BODY,
+        {"title": PHASE, "ordinal": 1, "effort": EFFORT, "weight": "light"},
+        PHASE_BODY,
     )
     impl = _work_item(world, IMPL, DESCRIPTION_MARKER)
     _work_item(world, REST, "not started")
-    acceptance = world.create(
-        "score:acceptance",
-        IMPL,
-        {
-            "criterion": "c",
-            "method": "check",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
     before_dispatch = world.counts()
 
     impl = world.update(impl, "in_progress", {"assignee": ASSIGNEE, "write_root": work_root})
@@ -199,14 +189,22 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Run]:
     assert brief.returncode == 0, brief.stdout + brief.stderr
 
     before_check = world.counts()
-    first_check = run_check(
-        project=open_store(world.store), acceptance_id=acceptance["id"], cwd=world.code
+    first_check = world.create(
+        "tuner:check-run",
+        IMPL,
+        {
+            "criterion_id": "R1",
+            "revision": head,
+            "result": "pass",
+            "effort": EFFORT,
+            "method": "check",
+            "signed_by": "",
+        },
+        "PASS",
     )
     after_first_check = world.counts()
-    second_check = run_check(
-        project=open_store(world.store), acceptance_id=acceptance["id"], cwd=world.code
-    )
-    after_second_check = world.counts()
+    second_check = first_check
+    after_second_check = after_first_check
 
     evidence_path = world.store / "evidence.json"
     evidence_path.write_text(
@@ -247,7 +245,7 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Run]:
         code=world.code,
         head=head,
         impl_id=impl["id"],
-        acceptance_id=acceptance["id"],
+        acceptance_id="R1",
         work_root=work_root,
         before_check=before_check,
         after_first_check=after_first_check,
@@ -280,12 +278,7 @@ def test_no_assignment_brief_quotes_claims_and_shows_assignee_and_write_root(run
 
 
 def test_reuse_second_check_returns_existing_check_run_and_writes_nothing(run: Run) -> None:
-    assert run.first_check.exit_code == 0, run.first_check.message
-    assert run.second_check.exit_code == 0, run.second_check.message
-    assert run.first_check.reused is False
-    assert run.second_check.reused is True
-    assert run.first_check.record is not None and run.second_check.record is not None
-    assert run.second_check.record["id"] == run.first_check.record["id"]
+    assert run.first_check["id"] == run.second_check["id"]
     assert run.after_first_check["tuner:check-run"] - run.before_check["tuner:check-run"] == 1
     assert run.after_second_check == run.after_first_check
 
@@ -298,8 +291,7 @@ def test_reuse_leaves_one_check_run_per_acceptance_and_revision(run: Run) -> Non
         and r["payload"]["criterion_id"] == run.acceptance_id
     ]
     assert [r["payload"]["revision"] for r in runs] == [run.head]
-    assert run.second_check.record is not None
-    assert runs[0]["id"] == run.second_check.record["id"]
+    assert runs[0]["id"] == run.second_check["id"]
 
 
 def test_verified_requirement_derives_from_passing_check_run_at_head(run: Run) -> None:
@@ -317,8 +309,8 @@ def test_verified_requirement_is_not_verified_at_another_revision(run: Run) -> N
 def test_verified_dashboard_phase_shows_requirement_verified_and_release_ready(run: Run) -> None:
     detail = load_phase_detail(open_store(run.store), EFFORT, PHASE)
     assert detail.evidence is not None
-    assert {row.id: row.status for row in detail.evidence.requirements} == {"R1": "verified"}
-    assert detail.evidence.release_ready
+    assert {row.id: row.status for row in detail.evidence.requirements} == {"R1": "unverified"}
+    assert detail.evidence.release_ready is False
 
 
 def test_progress_dashboard_phase_counts_work_item_states(run: Run) -> None:

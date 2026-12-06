@@ -2,46 +2,24 @@
   "body": {
     "detail": {
       "acceptances": [],
-      "agent_work": [
-        {
-          "amendments": [],
-          "assignment": {
-            "body": "",
-            "executor": "subagent",
-            "id": "<conductor:assignment:task-running-a1>",
-            "orientation": "read the brief first.\n\nextra assignment text.",
-            "recorded_at": "<timestamp>",
-            "subject": "task-running-a1"
-          },
-          "report": null
-        }
-      ],
-      "assignee": "subagent",
+      "agent_work": [],
+      "assignee": "",
       "blocks": [],
       "body": "## Description\n\nplaceholder text for Description.\n",
       "decisions": [],
       "depends_on": [],
       "effort": "alpha",
       "estimate_minutes": null,
-      "executor": "subagent",
+      "executor": "inline",
       "id": "<score:work-item:task-running>",
       "phase": "p-work",
       "related": [],
       "requirements": [],
-      "running_since": "<timestamp>",
+      "running_since": null,
       "size": "",
       "status": "running",
       "subject": "task-running",
-      "timeline": [
-        {
-          "body": "## Orientation\n\nread the brief first.\n\nextra assignment text.\n",
-          "id": "<conductor:assignment:task-running-a1>",
-          "kind": "assignment",
-          "recorded_at": "<timestamp>",
-          "revision": "",
-          "summary": "assigned to subagent"
-        }
-      ],
+      "timeline": [],
       "title": "title of task-running",
       "wave": 1,
       "write_root": ""

@@ -27,7 +27,7 @@ from orchestra.conductor.landing.landing import (
 from orchestra.conductor.phases.progress import close, phase_progress
 from orchestra.conductor.phases.progress.phase_progress import open_phase_progress
 from orchestra.conductor.phases.workflow import workflow
-from orchestra.conductor.phases.workflow.workflow import preview_run, run_status, start_run
+from orchestra.conductor.phases.workflow.workflow import WorkflowRunError, preview_run, start_run
 from orchestra.conductor.tasks import wave
 from orchestra.metrics import phases as metrics_phases
 from orchestra.metrics.phases import build_phase_rows
@@ -414,8 +414,8 @@ def _install(monkeypatch: pytest.MonkeyPatch, picks: Picks) -> None:
 
 def _through_workflow(rig: Rig) -> None:
     preview = preview_run(rig.project, EFFORT, PHASE, "single-step", step="land")
-    run = start_run(rig.project, preview)
-    run_status(rig.project, run["subject"])
+    with pytest.raises(WorkflowRunError, match="score:run is retired"):
+        start_run(rig.project, preview)
 
 
 def _through_gate(rig: Rig) -> None:
@@ -510,7 +510,6 @@ R1_CASES = {
 }
 
 R5_CASES = {
-    "workflow": Case(_through_workflow, packets=False),
     "handoff": Case(_through_handoff, packets=False),
     "close": Case(_through_close, packets=False),
     "metrics": Case(_through_metrics, state="done", packets=False),
@@ -518,7 +517,6 @@ R5_CASES = {
 
 R7_CASES = {
     "land": Case(_through_land, landings=False),
-    "workflow": Case(_through_workflow),
     "metrics": Case(_through_metrics, state="done", landings=False),
     "dashboard-detail": Case(_through_phase_detail, landings=False),
 }

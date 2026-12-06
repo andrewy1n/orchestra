@@ -43,9 +43,14 @@ READ_ONLY: frozenset[str] = frozenset(
         "verify runner-template",
         "verify trail",
         "view",
+        "wave end",
+        "wave resolve",
+        "workflow amend-check",
         "workflow brief",
         "workflow next",
         "workflow preview",
+        "workflow review",
+        "workflow start",
         "workflow status",
     }
 )
@@ -55,9 +60,9 @@ WRITES_ANY_RECORD_TYPE: frozenset[str] = frozenset({"store run"})
 WRITES_ONLY_ON_APPLY_AGAINST_LEGACY_EVIDENCE: frozenset[str] = frozenset({"store recover-evidence"})
 
 COMMAND_WRITES: dict[str, tuple[str, ...]] = {
-    "close": ("score:phase", "score:position"),
+    "close": ("score:phase",),
     "effort autonomy": ("score:effort",),
-    "hook-start": ("score:phase", "score:position"),
+    "hook-start": ("score:phase",),
     "idea": ("composer:idea",),
     "land": ("conductor:landing",),
     "levels collect": ("tuner:check-run",),
@@ -66,20 +71,11 @@ COMMAND_WRITES: dict[str, tuple[str, ...]] = {
     "merge-evidence": ("conductor:ci-observation",),
     "place": ("composer:placement",),
     "repair end": ("conductor:repair-pass",),
-    "task land": ("conductor:execution-report", "score:work-item", "tuner:check-run"),
-    "task redispatch": ("score:step-review", "score:work-item"),
+    "task land": ("conductor:execution-report", "score:work-item"),
+    "task redispatch": ("score:work-item",),
     "verify audit": ("tuner:evidence-observation",),
     "verify bind": ("tuner:evidence-binding",),
     "verify unbind": ("tuner:evidence-binding",),
     "verify verdict": ("tuner:evidence-observation",),
-    "wave end": ("score:continuity-question",),
-    "wave resolve": ("score:continuity-question", "tuner:check-run"),
-    "wave start": (
-        "score:continuity-question",
-        "score:step-review",
-        "score:work-item",
-    ),
-    "workflow amend-check": ("conductor:assignment-amendment", "score:acceptance"),
-    "workflow review": ("score:step-review",),
-    "workflow start": ("score:run",),
+    "wave start": ("score:work-item",),
 }

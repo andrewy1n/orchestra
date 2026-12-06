@@ -50,8 +50,8 @@ def _project(tmp_path: Path) -> Project:
     initialized = init_store(open_backend(store), ["score", "conductor"])
     pinned = initialized["schemas"]
     assert isinstance(pinned, dict)
-    assert pinned.get("score") == "2.7.0"
-    assert pinned.get("conductor") == "1.4.0"
+    assert pinned.get("score") == "2.8.0"
+    assert pinned.get("conductor") == "1.5.0"
     project = open_store(repo, store=store)
     assert project.store_path.resolve().is_relative_to(tmp_path.resolve())
     return project

@@ -156,7 +156,7 @@ def test_module_version(tmp_path: Path):
     _, _, initialized = _init_store_with_composer(tmp_path)
     schemas = initialized.get("schemas")
     assert isinstance(schemas, dict)
-    assert schemas.get("composer") == "1.8.0"
+    assert schemas.get("composer") == "1.9.0"
 
 
 def test_area_purpose_states_the_area_rule():

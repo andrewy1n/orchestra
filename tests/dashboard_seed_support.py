@@ -41,21 +41,28 @@ def seed_project(root: Path) -> Project:
     project.update(task["id"], transition="in_progress")
     _create(
         project,
-        "score:acceptance",
-        "task-a",
+        "tuner:check-run",
+        "task-a-r1",
         {
+            "criterion_id": "R1",
+            "revision": "abc1234",
+            "result": "pass",
             "effort": "e",
-            "phase": "p",
             "method": "check",
-            "verify_command": "true",
-            "requirement": "R1",
+            "signed_by": "",
         },
     )
     _create(project, "composer:idea", "idea", {"effort": "e", "status": "open", "kind": "deliver"})
     _create(
         project,
-        "score:continuity-question",
-        "e",
-        {"owner": "user", "blocking": True, "scope": "plan"},
+        "tuner:finding",
+        "e-needs-human",
+        {
+            "claim": "Pick a direction",
+            "basis": "observed",
+            "invalidated_when": "a person decides",
+            "effort": "e",
+            "needs": "human",
+        },
     )
     return project

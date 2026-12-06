@@ -22,19 +22,13 @@ def _flat(text: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
-def _park_step() -> str:
-    text = skill_text("engage")
-    start = text.index("**Park**")
-    end = text.index("**Start**", start)
-    return _flat(text[start:end]) + " " + _flat(text[end : text.index("4. Idea input", end)])
-
-
-def test_engage_park_proposes_kind():
-    park = _park_step().lower()
-    assert "propose a kind" in park
-    assert "confirm" in park
-    assert "orchestra idea --kind" in park
-    assert '"kind":"<kind>"' in park.replace(" ", "")
+def test_align_grills_with_domain_probes_and_waits_for_go():
+    text = _flat(skill_text("align")).lower()
+    for probe in ("ui", "api-data", "guard-security", "refactor"):
+        assert f"`{probe}`" in text
+    assert "until the user says go" in text
+    assert "score:milestone" in text
+    assert "score:phase" in text
 
 
 def test_triage_lists_ideas_without_area_or_kind():

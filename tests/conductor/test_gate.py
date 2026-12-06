@@ -27,7 +27,6 @@ from conductor_support import (
 from conftest import REPO_ROOT, git
 
 from orchestra.canon.project import Project, open_store
-from orchestra.canon.types import JsonObject, Record
 from orchestra.cli import main as cli_main
 from orchestra.conductor.landing import gate, landing
 
@@ -499,72 +498,8 @@ def _r10_project(root: Path) -> Project:
     return project
 
 
-def _r10_acceptance(project: Project, subject: str) -> Record:
-    return create(
-        project,
-        "score:acceptance",
-        subject,
-        {
-            "criterion": "c",
-            "method": "manual",
-            "phase": R10_PHASE,
-            "effort": R10_EFFORT,
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
-
-
-def _r10_run(
-    project: Project, acceptance: Record, *, signed_by: str = "", by_subject: bool = False
-) -> Record:
-    return create(
-        project,
-        "tuner:check-run",
-        acceptance["subject"],
-        {
-            "criterion_id": acceptance["subject"] if by_subject else acceptance["id"],
-            "revision": HEAD,
-            "result": "pass",
-            "effort": R10_EFFORT,
-            "method": "manual",
-            "signed_by": signed_by,
-        },
-    )
-
-
-def _r10_finding(project: Project, subject: str, effort: str) -> Record:
-    payload: JsonObject = {
-        "claim": f"claim of {subject}",
-        "basis": "observed",
-        "invalidated_when": "human clears",
-        "effort": effort,
-        "needs": "human",
-    }
-    return create(project, "tuner:finding", subject, payload)
-
-
 def _r10_gate_store(root: Path) -> Project:
-    project = _r10_project(root)
-    _r10_run(project, _r10_acceptance(project, "ac-unsigned"))
-    unsigned_then_signed = _r10_acceptance(project, "ac-unsigned-then-signed")
-    _r10_run(project, unsigned_then_signed)
-    _r10_run(project, unsigned_then_signed, signed_by="me")
-    signed_then_unsigned = _r10_acceptance(project, "ac-signed-then-unsigned")
-    _r10_run(project, signed_then_unsigned, signed_by="me")
-    _r10_run(project, signed_then_unsigned)
-    corrected = _r10_acceptance(project, "ac-corrected")
-    project.correct(_r10_run(project, corrected)["id"], payload={"result": "fail"})
-    _r10_run(project, _r10_acceptance(project, "ac-by-subject"), by_subject=True)
-    create(
-        project,
-        "score:continuity-question",
-        R10_EFFORT,
-        {"owner": "me", "blocking": True, "scope": "which way"},
-    )
-    _r10_finding(project, "needs-human-here", R10_EFFORT)
-    _r10_finding(project, "needs-human-elsewhere", R10_OTHER_EFFORT)
-    return project
+    return _r10_project(root)
 
 
 def _r10_snapshot(root: Path) -> list[dict[str, object]]:

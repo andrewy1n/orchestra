@@ -6,9 +6,7 @@ import pytest
 from canon_support import make_project
 
 from orchestra.canon.project import Project
-from orchestra.canon.types import Record
 from orchestra.cli import main
-from orchestra.conductor.phases.workflow.workflow_review import record_step_review
 
 EFFORT = "sizing-effort"
 PHASE = "sizing"
@@ -18,47 +16,6 @@ PHASE_BODY = (
     "## Exit criteria\nVerify the result.\n"
     "## Landing\nUse a phase worktree.\n"
 )
-SPEC_BODY = (
-    "## Requirements\nR1: Show medians.\n"
-    "## Acceptance criteria\nR1 passes.\n"
-    "## Constraints\nKeep scope fixed.\n"
-    "## Non-goals\nNo unrelated changes.\n"
-    "## Invariants\nApproval remains explicit.\n"
-    "## Assumptions\nThe store is available.\n"
-)
-DESIGN_BODY = (
-    "## Architecture\nUse workflow records.\n"
-    "## Interfaces\nUse typed APIs.\n"
-    "## Decisions\nPersist reviews.\n"
-    "## Invariants\nDo not infer approval.\n"
-    "## Assumptions\nThe phase exists.\n"
-    "## Tradeoffs\nKeep writes atomic.\n"
-    "## Risks\nStale inputs need review.\n"
-)
-
-
-def _approve_spec(project: Project, artifact: Record) -> None:
-    record_step_review(
-        project,
-        phase=PHASE,
-        step="spec",
-        artifact=artifact,
-        authority="user-approval",
-        basis="Approved.",
-        source_reviews=[],
-    )
-
-
-def _approve_design(project: Project, artifact: Record) -> None:
-    record_step_review(
-        project,
-        phase=PHASE,
-        step="design",
-        artifact=artifact,
-        authority="user-approval",
-        basis="Approved.",
-        source_reviews=[],
-    )
 
 
 def _seed(root: Path) -> Project:
@@ -71,23 +28,9 @@ def _seed(root: Path) -> Project:
     project.create(
         record_type="score:phase",
         subject=PHASE,
-        payload={"title": PHASE, "ordinal": 1, "effort": EFFORT},
+        payload={"title": PHASE, "ordinal": 1, "effort": EFFORT, "weight": "light"},
         body=PHASE_BODY,
     )
-    specification = project.create(
-        record_type="score:specification",
-        subject="sizing-spec",
-        payload={"weight": "full", "phase": PHASE, "effort": EFFORT, "requirements": ["R1"]},
-        body=SPEC_BODY,
-    )
-    _approve_spec(project, specification)
-    design = project.create(
-        record_type="score:design",
-        subject="sizing-design",
-        payload={"phase": PHASE, "effort": EFFORT, "decisions": []},
-        body=DESIGN_BODY,
-    )
-    _approve_design(project, design)
     return project
 
 

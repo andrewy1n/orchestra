@@ -9,7 +9,7 @@ import pytest
 from canon_support import REPO, create, make_project
 
 from orchestra.canon.project import Project
-from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.types import JsonObject
 
 EFFORT = "ef"
 
@@ -77,7 +77,9 @@ def test_r17_get_and_list_return_corrected_check_run_chain_unchanged(project: Pr
     assert listed[corrected["id"]]["relationships"] == {"corrects": [original["id"]]}
 
 
-def test_r17_get_and_list_return_superseded_acceptance_unchanged(project: Project) -> None:
+def test_r17_acceptance_create_is_refused_and_list_stays_empty(project: Project) -> None:
+    from orchestra.canon.validation import ValidationError
+
     payload: JsonObject = {
         "effort": EFFORT,
         "phase": "ph",
@@ -85,15 +87,7 @@ def test_r17_get_and_list_return_superseded_acceptance_unchanged(project: Projec
         "verify_command": "true",
         "requirement": "R1",
     }
-    old: Record = create(project, "score:acceptance", "acc-1", payload)
-    new = project.supersede(old["id"], payload={"verify_command": "false"})["record"]
+    with pytest.raises(ValidationError, match="score:acceptance"):
+        create(project, "score:acceptance", "acc-1", payload)
 
-    got = _without_derived(_canon(project, "get", "--id", old["id"]))
-
-    assert got == _stored(project, old["id"])
-    assert got["lifecycle_state"] == "superseded"
-    assert got["payload"] == payload
-    listed = _listed(project, "score:acceptance")
-    assert set(listed) == {old["id"], new["id"]}
-    for record_id, row in listed.items():
-        assert row == _stored(project, record_id)
+    assert _listed(project, "score:acceptance") == {}

@@ -92,28 +92,9 @@ def _landed_task(project: Project, tmp_path: Path) -> tuple[land_task.LandedTask
             "assignee": "",
             "effort": EFFORT,
             "executor": "inline",
+            "requirements": ["R1"],
         },
         body="## Description\n\nd\n\n## Approach\n\na",
-    )
-    acceptance = create(
-        project,
-        "score:acceptance",
-        "t",
-        {"method": "check", "phase": PHASE, "effort": EFFORT, "verify_command": "true"},
-    )
-    green = project.create(
-        record_type="tuner:check-run",
-        subject="t",
-        payload={
-            "criterion_id": acceptance["id"],
-            "revision": "a" * 40,
-            "result": "pass",
-            "effort": EFFORT,
-            "method": "check",
-            "signed_by": "",
-            "runner": "orchestra",
-            "exit_code": 0,
-        },
     )
     landed = land_task.LandedTask(
         task="t",
@@ -121,7 +102,7 @@ def _landed_task(project: Project, tmp_path: Path) -> tuple[land_task.LandedTask
         commit="a" * 40,
         revision="a" * 40,
         report_id="",
-        checks=(land_task.CheckResult(acceptance["id"], "t", green["id"], 0),),
+        checks=(),
         evidence_result="pass",
     )
     return landed, item
@@ -145,7 +126,10 @@ def test_r12_task_close_ignores_superseded_phase(tmp_path: Path) -> None:
     landed, item = _landed_task(project, tmp_path)
     project.update(item["id"], record_type="score:work-item", transition="in_progress")
 
-    assert task_close.close(project, replace(landed, verdict="pass"), frozenset()).state == "done"
+    assert (
+        task_close.close(project, replace(landed, verdict="pass"), frozenset({"R1"})).state
+        == "done"
+    )
 
 
 def test_r13_workflow_all_superseded_phase_not_found(tmp_path: Path) -> None:
@@ -177,7 +161,7 @@ def test_r13_workflow_review_all_superseded_phase_not_found(tmp_path: Path) -> N
         project, phase, payload={"title": "Next", "ordinal": 1, "effort": EFFORT}
     )
 
-    with pytest.raises(WorkflowReviewError, match="unknown phase 'ph'"):
+    with pytest.raises(WorkflowReviewError, match="score:step-review is retired"):
         record_step_review(
             project, phase=PHASE, step="spec", artifact=retired[0], authority=None, basis=None
         )

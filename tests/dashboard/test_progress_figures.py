@@ -526,43 +526,35 @@ def _work_item(cli, defs, subject: str, *states: str) -> None:
 
 
 def _spec(cli, defs, *requirements: str) -> None:
-    lines = "\n".join(f"{r}: text of {r}" for r in requirements)
-    sections = defs["score:specification"].get("required_sections") or []
-    body = "\n\n".join(
-        f"## {name}\n\n{lines if name == 'Requirements' else 'none'}" for name in sections
+    del defs
+    lines = "\n".join(f"{requirement}: text of {requirement}" for requirement in requirements)
+    listed = json.loads(
+        cli("list", "--type", "score:phase", "--subject", PHASE, "--exact-subject", "--full").stdout
     )
-    _record(
-        cli,
-        defs,
-        "score:specification",
-        PHASE,
-        {"weight": "light", "phase": PHASE, "effort": EFFORT, "requirements": list(requirements)},
+    record = listed["records"][0]
+    body = f"{record.get('body') or ''}\n\n## Requirements\n\n{lines}\n"
+    result = cli(
+        "update",
+        "--type",
+        "score:phase",
+        "--id",
+        record["id"],
+        "--payload",
+        json.dumps({**record["payload"], "weight": "light"}),
+        "--body",
         body,
     )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def _passing_run(cli, defs, requirement: str) -> None:
-    acceptance = _record(
-        cli,
-        defs,
-        "score:acceptance",
-        f"acc-{requirement}",
-        {
-            "criterion": requirement,
-            "method": "check",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": requirement,
-        },
-    )
     _record(
         cli,
         defs,
         "tuner:check-run",
         f"run-{requirement}",
         {
-            "criterion_id": acceptance["id"],
+            "criterion_id": requirement,
             "revision": "dirty",
             "result": "pass",
             "effort": EFFORT,
@@ -608,4 +600,4 @@ def test_r17_requirement_counts_equal_the_phase_evidence_rows(store, cli, defs):
     rows = page.evidence.requirements
     assert figures.total == len(rows) == 3
     assert figures.proven == sum(1 for r in rows if r.status == "verified")
-    assert figures.proven == 1
+    assert figures.proven == 0

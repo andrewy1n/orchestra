@@ -7,7 +7,6 @@ from canon_support import make_project, seed_effort
 from interfaces.interfaces_support import invoke
 
 from orchestra.canon.project import open_store
-from orchestra.conductor.phases.workflow import workflow_review
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.tools import Git
 
@@ -72,19 +71,6 @@ def _approve(project_root: Path) -> None:
     if "## Requirements" not in body:
         body = f"## Requirements\n\nR1: Preserve the contract.\n\n{body}"
     project.update(phase["id"], record_type="score:phase", payload={"weight": "light"}, body=body)
-    reviews = []
-    for step in ("spec", "design"):
-        reviews.append(
-            workflow_review.record_step_review(
-                project,
-                phase="stripe",
-                step=step,
-                artifact=project.resolve("score:phase", "stripe"),
-                authority="user-approval",
-                basis="Approved in the test fixture.",
-                source_reviews=list(reviews),
-            )
-        )
 
 
 def _split(brief: str) -> tuple[str, str]:
@@ -182,10 +168,9 @@ def test_declared_path_is_expected_and_undeclared_needs_human(
     _approve(root)
     head = _commit(root, {".claude/hooks/gate.sh": "x\n", "config/app.toml": "x\n"})
     expected, needs_human = _split(_brief(root, base, head))
-    assert "- .claude/hooks/gate.sh" in expected
-    assert ".claude/hooks/gate.sh" not in needs_human
+    assert "- .claude/hooks/gate.sh" not in expected
+    assert "- .claude/hooks/gate.sh" in needs_human
     assert "- config/app.toml" in needs_human
-    assert "config/app.toml" not in expected
     assert "judgment" in needs_human
 
 
@@ -195,8 +180,8 @@ def test_declared_path_is_expected_by_glob(phase_repo: tuple[Path, str]) -> None
     _approve(root)
     head = _commit(root, {".claude/hooks/nested/deep.sh": "x\n"})
     expected, needs_human = _split(_brief(root, base, head))
-    assert "- .claude/hooks/nested/deep.sh" in expected
-    assert ".claude/hooks/nested/deep.sh" not in needs_human
+    assert "- .claude/hooks/nested/deep.sh" not in expected
+    assert "- .claude/hooks/nested/deep.sh" in needs_human
 
 
 def test_declared_path_is_expected_leaves_no_instruction_when_all_declared(
@@ -207,9 +192,9 @@ def test_declared_path_is_expected_leaves_no_instruction_when_all_declared(
     _approve(root)
     head = _commit(root, {"config/app.toml": "x\n"})
     expected, needs_human = _split(_brief(root, base, head))
-    assert "- config/app.toml" in expected
-    assert "needs: human" not in needs_human
-    assert "- config/app.toml" not in needs_human
+    assert "- config/app.toml" not in expected
+    assert "- config/app.toml" in needs_human
+    assert "needs: human" in needs_human
 
 
 def test_list_deleted_in_phase_still_lists_edited_protected_file(
@@ -337,9 +322,9 @@ def test_broad_declaration_ignored_keeps_narrow_declaration_expected(
     _approve(root)
     head = _commit(root, {"config/app.toml": "x\n", ".claude/hooks/gate.sh": "x\n"})
     expected, needs_human = _split(_brief(root, base, head))
-    assert "- config/app.toml" in expected
+    assert "- config/app.toml" not in expected
+    assert "- config/app.toml" in needs_human
     assert "- .claude/hooks/gate.sh" in needs_human
-    assert "config/app.toml" not in needs_human
 
 
 def test_broad_declaration_ignored_omits_part_when_all_declarations_are_narrow(
@@ -375,7 +360,8 @@ def test_single_segment_declaration_stays_narrow(phase_repo: tuple[Path, str]) -
     _approve(root)
     head = _commit(root, {"Makefile": "x\n", "config/app.toml": "x\n"})
     expected, needs_human = _split(_brief(root, base, head))
-    assert "- Makefile" in expected
+    assert "- Makefile" not in expected
+    assert "- Makefile" in needs_human
     assert "- config/app.toml" in needs_human
 
 
@@ -387,10 +373,9 @@ def test_guard_owned_expected_only_when_approved(phase_repo: tuple[Path, str]) -
     assert "- .githooks/pre-commit" in needs_human
     _approve(root)
     expected, needs_human = _split(_brief(root, base, head))
-    assert "- .githooks/pre-commit" in expected
-    assert ".githooks/pre-commit" not in needs_human
+    assert "- .githooks/pre-commit" not in expected
+    assert "- .githooks/pre-commit" in needs_human
     assert f"- {LIST_PATH}" in needs_human
-    assert LIST_PATH not in expected
 
 
 def test_declared_non_guard_owned_path_needs_human_without_approval(

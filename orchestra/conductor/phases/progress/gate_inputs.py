@@ -14,31 +14,22 @@ class GateInput:
 
 
 GATE_INPUTS: Mapping[str, GateInput] = {
-    "spec": GateInput("spec", frozenset({"score:phase", "score:step-review"})),
-    "design": GateInput("design", frozenset({"score:phase", "score:step-review"})),
-    "tasks_review": GateInput(
-        "tasks",
-        frozenset({"score:phase", "score:step-review", "score:work-item", "score:acceptance"}),
-    ),
-    "plan": GateInput("tasks", frozenset({"score:phase", "score:work-item", "score:acceptance"})),
+    "spec": GateInput("spec", frozenset({"score:phase"})),
+    "design": GateInput("design", frozenset({"score:phase"})),
+    "tasks_review": GateInput("tasks", frozenset({"score:phase", "score:work-item"})),
+    "plan": GateInput("tasks", frozenset({"score:phase", "score:work-item"})),
     "tasks": GateInput(
         "execute",
         frozenset({"score:phase", "score:work-item", "conductor:execution-report"}),
     ),
-    "acceptances": GateInput(
-        "verify", frozenset({"score:phase", "score:acceptance", "tuner:check-run"}), "analyze"
-    ),
-    "integration": GateInput(
-        "verify", frozenset({"score:phase", "conductor:integration-report"}), "reviewer"
-    ),
+    "acceptances": GateInput("verify", frozenset({"score:phase", "tuner:check-run"}), "analyze"),
+    "integration": GateInput("verify", frozenset({"score:phase"}), "reviewer"),
     "verify": GateInput(
         "verify",
         frozenset(
             {
                 "score:phase",
-                "score:step-review",
                 "score:work-item",
-                "score:acceptance",
                 "conductor:execution-report",
                 "conductor:proof-packet",
                 "tuner:check-run",
@@ -56,9 +47,7 @@ GATE_INPUTS: Mapping[str, GateInput] = {
         frozenset(
             {
                 "score:phase",
-                "score:step-review",
                 "score:work-item",
-                "score:acceptance",
                 "conductor:execution-report",
                 "conductor:landing",
                 "conductor:proof-packet",

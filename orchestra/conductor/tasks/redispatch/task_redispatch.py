@@ -3,10 +3,9 @@ from __future__ import annotations
 import re
 
 from orchestra.canon import record_payload
-from orchestra.canon.errors import StaleWriteError, StoreError
+from orchestra.canon.errors import StaleWriteError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
-from orchestra.canon.validation import ValidationError
 from orchestra.conductor.tasks.execution_cost import new_dispatch_markers
 from orchestra.conductor.tasks.plan_review import gated_task_plan_review
 from orchestra.conductor.tasks.redispatch.failure_key import failure_key
@@ -168,19 +167,4 @@ def redispatch(project: Project, task: str, *, expected_revision: str) -> Record
                 f"Canon changed before redispatch. Reread task {task!r} and retry."
             ) from exc
         updated = project.get(item["id"], record_type="score:work-item")
-    if key is not None:
-        event: JsonObject = {
-            "work_item": task,
-            "failure_key": key,
-            "dispatch_id": markers.dispatch_id,
-        }
-        effort = payload.get("effort")
-        if isinstance(effort, str) and effort:
-            event["effort"] = effort
-        try:
-            project.create(record_type=ATTEMPT_EVENT, subject=task, payload=event, body="")
-        except (StoreError, ValidationError) as exc:
-            raise RedispatchError(
-                f"task {task!r} was re-dispatched but its attempt event failed: {exc}"
-            ) from exc
     return updated

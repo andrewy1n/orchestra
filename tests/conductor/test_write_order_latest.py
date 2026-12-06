@@ -58,16 +58,17 @@ def _acceptance(project: Project) -> Record:
         "## Requirements\n\nR1: First.\n",
     )
     return project.create(
-        record_type="score:acceptance",
+        record_type="score:work-item",
         subject="p-R1",
         payload={
-            "method": "check",
+            "title": "p-R1",
             "phase": "p",
             "effort": "e",
-            "verify_command": "true",
-            "requirement": "R1",
+            "assignee": "",
+            "kind": "deliver",
+            "requirements": ["R1"],
         },
-        body=_sectioned(project, "score:acceptance"),
+        body=_sectioned(project, "score:work-item"),
     )
 
 

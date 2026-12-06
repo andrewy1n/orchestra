@@ -31,12 +31,6 @@ FINDING_PATH = {
     "refuted": ["refuted"],
     "retracted": ["retracted"],
 }
-QUESTION_PATH = {
-    "open": [],
-    "answered": ["answered"],
-    "deferred": ["deferred"],
-    "closed": ["closed"],
-}
 
 
 @pytest.fixture
@@ -96,33 +90,61 @@ def _without_effort(record: Record) -> Record:
     return _without_payload_key(record, "effort")
 
 
+_HELD: list[Record] = []
+_HELD_IDS = 0
+
+
+@pytest.fixture(autouse=True)
+def _clear_held_records() -> None:
+    _HELD.clear()
+
+
+def _held_id(prefix: str) -> str:
+    global _HELD_IDS
+    _HELD_IDS += 1
+    return f"{prefix}-{_HELD_IDS}"
+
+
 def _question(
-    project: Project,
+    _project: Project,
     subject: str,
     *,
     blocking: bool | None,
     state: str = "open",
     phase: str | None = None,
 ) -> Record:
-    payload: dict[str, object] = {"owner": "me", "blocking": bool(blocking), "scope": "all"}
+    payload: JsonObject = {"owner": "me", "scope": "all"}
+    if blocking is not None:
+        payload["blocking"] = blocking
     if phase is not None:
         payload["phase"] = phase
-    record = create(project, "score:continuity-question", subject, payload)
-    for step in QUESTION_PATH[state]:
-        project.update(record["id"], transition=step)
-    stored = _find(project, record)
-    if blocking is None:
-        return _without_payload_key(stored, "blocking")
-    return stored
+    record: Record = {
+        "id": _held_id("question"),
+        "record_type": "score:continuity-question",
+        "subject": subject,
+        "payload": payload,
+        "lifecycle_state": state,
+        "relationships": {},
+        "revision": "held",
+        "recorded_at": "2026-11-01T00:00:00+00:00",
+    }
+    _HELD.append(record)
+    return record
 
 
-def _acceptance(project: Project, subject: str = "accept-one") -> Record:
-    return create(
-        project,
-        "score:acceptance",
-        subject,
-        {"method": "manual", "effort": EFFORT, "verify_command": "true"},
-    )
+def _acceptance(_project: Project, subject: str = "accept-one") -> Record:
+    record: Record = {
+        "id": _held_id("acceptance"),
+        "record_type": "score:acceptance",
+        "subject": subject,
+        "payload": {"method": "manual", "effort": EFFORT, "verify_command": "true"},
+        "lifecycle_state": "active",
+        "relationships": {},
+        "revision": "held",
+        "recorded_at": "2026-11-01T00:00:00+00:00",
+    }
+    _HELD.append(record)
+    return record
 
 
 _STAMPS: dict[str, str] = {}
@@ -176,6 +198,7 @@ def _stored(project: Project) -> list[Record]:
             record = record.copy()
             record["recorded_at"] = stamp
         stored.append(record)
+    stored.extend(_HELD)
     return stored
 
 

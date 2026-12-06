@@ -9,8 +9,21 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW_SKILLS = ("spec", "design", "tasks", "execute", "verify", "run")
-RETIRED_SKILLS = ("settle-phase", "plan-phase", "execute-phase", "verify-work")
+WORKFLOW_SKILLS = ("align", "deliver", "close")
+RETIRED_SKILLS = (
+    "settle-phase",
+    "plan-phase",
+    "execute-phase",
+    "verify-work",
+    "engage",
+    "spec",
+    "design",
+    "tasks",
+    "execute",
+    "verify",
+    "land",
+    "run",
+)
 
 
 @pytest.fixture()
@@ -91,7 +104,9 @@ def test_current_routes_resolve_installed_skills(roots: tuple[Path, Path]) -> No
     assert result.returncode == 0, result.stdout + result.stderr
 
     skills = roots[1] / ".claude" / "skills"
-    routes = (skills / "engage" / "SKILL.md").read_text(encoding="utf-8")
-    playbook = (skills / "run" / "SKILL.md").read_text(encoding="utf-8")
-    assert all(f"`{name}`" in playbook for name in WORKFLOW_SKILLS[:-1])
-    assert all(f"`{name}`" in routes for name in ("spec", "tasks", "execute", "verify"))
+    align = (skills / "align" / "SKILL.md").read_text(encoding="utf-8")
+    deliver = (skills / "deliver" / "SKILL.md").read_text(encoding="utf-8")
+    close = (skills / "close" / "SKILL.md").read_text(encoding="utf-8")
+    assert "`deliver`" in align
+    assert "`align`" in deliver and "`close`" in deliver
+    assert "orchestra close --phase <phase-slug>" in close

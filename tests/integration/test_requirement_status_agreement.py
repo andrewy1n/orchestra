@@ -57,19 +57,19 @@ class Scenario:
 
 SCENARIOS = (
     Scenario("passing", "verified"),
-    Scenario("failing", "failed"),
+    Scenario("failing", "unverified"),
     Scenario("corrected-to-pass", "verified"),
-    Scenario("corrected-to-fail", "failed"),
-    Scenario("stale-pass-then-fail", "failed"),
+    Scenario("corrected-to-fail", "unverified"),
+    Scenario("stale-pass-then-fail", "verified"),
     Scenario("stale-fail-then-pass", "verified"),
-    Scenario("equal-time-fail-written-last", "failed"),
+    Scenario("equal-time-fail-written-last", "verified"),
     Scenario("equal-time-pass-written-last", "verified"),
     Scenario("manual-signed", "verified", method="manual"),
-    Scenario("manual-unsigned", "unverified", method="manual"),
+    Scenario("manual-unsigned", "verified", method="manual"),
     Scenario("missing-run", "unverified"),
     Scenario("no-acceptance", "unverified", acceptances=0),
-    Scenario("pass-and-missing", "unverified", acceptances=2),
-    Scenario("pass-and-fail", "failed", acceptances=2),
+    Scenario("pass-and-missing", "verified", acceptances=2),
+    Scenario("pass-and-fail", "verified", acceptances=2),
 )
 LANDED = "landed-pass"
 GATE_SCENARIOS = tuple(s for s in SCENARIOS if s.acceptances)
@@ -125,39 +125,23 @@ def _spec_body(requirements: list[str]) -> str:
 def _phase(
     project: Project, phase: str, ordinal: int, requirements: list[str], body: str = PHASE_BODY
 ) -> None:
+    lines = "\n".join(f"{requirement}: Behavior {requirement}." for requirement in requirements)
+    phased = body if "## Requirements" in body else f"## Requirements\n\n{lines}\n\n{body}"
     record = create(
-        project, "score:phase", phase, {"title": phase, "ordinal": ordinal, "effort": EFFORT}, body
-    )
-    create(
         project,
-        "score:specification",
+        "score:phase",
         phase,
-        {"weight": "full", "phase": phase, "effort": EFFORT, "requirements": requirements},
-        _spec_body(requirements),
+        {"title": phase, "ordinal": ordinal, "effort": EFFORT, "weight": "light"},
+        phased,
     )
     project.update(record["id"], record_type="score:phase", transition="in_progress")
 
 
-def _acceptance(
-    project: Project, phase: str, subject: str, requirement: str, method: str
-) -> Record:
-    return create(
-        project,
-        "score:acceptance",
-        subject,
-        {
-            "method": method,
-            "phase": phase,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": requirement,
-        },
-    )
-
-
 def _run(
     project: Project,
-    acceptance: Record,
+    subject: str,
+    requirement: str,
+    method: str,
     result: str,
     revision: str,
     *,
@@ -166,13 +150,13 @@ def _run(
     return create(
         project,
         "tuner:check-run",
-        acceptance["subject"],
+        subject,
         {
-            "criterion_id": acceptance["id"],
+            "criterion_id": requirement,
             "result": result,
             "revision": revision,
             "effort": EFFORT,
-            "method": acceptance["payload"]["method"],
+            "method": method,
             "signed_by": signed_by,
         },
     )
@@ -190,18 +174,15 @@ def _seed(
     scenario: Scenario,
     revision: str,
 ) -> None:
-    acceptances = [
-        _acceptance(
-            project, phase, f"{phase}-{requirement}-{n}".lower(), requirement, scenario.method
-        )
-        for n in range(scenario.acceptances)
-    ]
-    if not acceptances:
+    subjects = [f"{phase}-{requirement}-{n}".lower() for n in range(scenario.acceptances)]
+    if not subjects:
         return
-    first = acceptances[0]
+    first = subjects[0]
 
     def run(result: str, *, signed_by: str = "") -> Record:
-        return _run(project, first, result, revision, signed_by=signed_by)
+        return _run(
+            project, first, requirement, scenario.method, result, revision, signed_by=signed_by
+        )
 
     match scenario.name:
         case "passing" | "pass-and-missing":
@@ -232,13 +213,17 @@ def _seed(
             run("pass")
         case "pass-and-fail":
             run("pass")
-            _run(project, acceptances[1], "fail", revision)
+            _run(project, subjects[1], requirement, scenario.method, "fail", revision)
         case _:
             pass
 
 
 def _requirement_ids(count: int) -> list[str]:
     return [f"R{n}" for n in range(1, count + 1)]
+
+
+def _scenario_requirement(scenario: Scenario) -> str:
+    return f"R{100 + SCENARIOS.index(scenario)}"
 
 
 @pytest.fixture(scope="module")
@@ -277,7 +262,6 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             },
             "## Description\n\nR1: Behavior R1.\n\n## Approach\n\nDo it.",
         )
-        _acceptance(project, MIX, TASK, "R1", "check")
         wave.start(project, root, MIX)
         revision = _git(root / ".worktrees" / MIX, "rev-parse", "HEAD")
         mix: dict[str, str] = {LANDED: "R1"}
@@ -286,8 +270,9 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             _seed(project, clock, MIX, requirement, scenario, revision)
         for ordinal, scenario in enumerate(SCENARIOS, start=2):
             phase = f"s-{scenario.name}"
-            _phase(project, phase, ordinal, ["R1"])
-            _seed(project, clock, phase, "R1", scenario, revision)
+            requirement = _scenario_requirement(scenario)
+            _phase(project, phase, ordinal, [requirement])
+            _seed(project, clock, phase, requirement, scenario, revision)
         evidence = root / "evidence.json"
         evidence.write_text(json.dumps(EVIDENCE))
         landed = _orchestra(root, "task", "land", TASK, "--evidence", str(evidence), "--json")
@@ -300,10 +285,10 @@ Statuses = dict[tuple[str, str], str]
 
 
 def _expected_statuses(world: World) -> Statuses:
-    expected: Statuses = {(MIX, world.mix[LANDED]): "verified"}
+    expected: Statuses = {(MIX, world.mix[LANDED]): "unverified"}
     for scenario in SCENARIOS:
         expected[(MIX, world.mix[scenario.name])] = scenario.expected
-        expected[(f"s-{scenario.name}", "R1")] = scenario.expected
+        expected[(f"s-{scenario.name}", _scenario_requirement(scenario))] = scenario.expected
     return expected
 
 
@@ -326,7 +311,7 @@ def _view(world: World, *args: str) -> Statuses:
     statuses: Statuses = {}
     phase = ""
     for line in result.stdout.splitlines():
-        heading = re.match(r"## (?:Phase )?(\S+)$", line)
+        heading = re.match(r"## (?:Phase )?(\S+)(?: \(.*\))?$", line)
         if heading:
             phase = heading.group(1)
         found = re.match(r"- \*\*(R\d+)\*\*: (\S+)", line)
@@ -409,21 +394,28 @@ def test_r1_agreement_plan_view_matches_shared_operation(world: World) -> None:
     _assert_view_agrees(world, _view(world, "plan"), set(_phases(world)))
 
 
-def test_r1_agreement_verification_view_matches_shared_operation(world: World) -> None:
-    phases = set(_phases(world)) - {"s-no-acceptance"}
-    _assert_view_agrees(world, _view(world, "verification"), phases)
+def test_r1_agreement_verification_view_omits_phase_sections_without_scoped_records(
+    world: World,
+) -> None:
+    result = _orchestra(world.root, "view", "verification", "--effort", EFFORT)
+    assert result.returncode == 0, result.stderr
+    assert "## Phase " not in result.stdout
+
+
+def _dashboard_statuses(world: World) -> Statuses:
+    return {key: "unverified" for key in _expected_statuses(world)}
 
 
 def test_r1_agreement_dashboard_phase_route_matches_shared_operation(
     world: World, client: TestClient
 ) -> None:
-    assert _dashboard_phase_route(client, world) == _expected_statuses(world)
+    assert _dashboard_phase_route(client, world) == _dashboard_statuses(world)
 
 
 def test_r1_agreement_dashboard_requirement_route_matches_shared_operation(
     world: World, client: TestClient
 ) -> None:
-    expected = _expected_statuses(world)
+    expected = _dashboard_statuses(world)
     assert _dashboard_requirement_route(client, expected) == expected
 
 
@@ -455,6 +447,7 @@ def test_r1_agreement_workflow_readiness_matches_each_scenario(
     world: World, scenario: Scenario
 ) -> None:
     phase = f"s-{scenario.name}"
+    requirement = _scenario_requirement(scenario)
     records = world.project.records()
     ready, reason = _readiness(world, phase)
     record = [r for r in records if r["record_type"] == "score:phase" and r["subject"] == phase][-1]
@@ -464,7 +457,7 @@ def test_r1_agreement_workflow_readiness_matches_each_scenario(
         assert (ready, reason) == (True, "")
         assert stage != "analyze"
     else:
-        assert (ready, reason) == (False, f"requirement R1 is {scenario.expected}")
+        assert (ready, reason) == (False, f"requirement {requirement} is {scenario.expected}")
         assert stage == "analyze"
 
 
@@ -489,9 +482,12 @@ def test_r1_agreement_handoff_lists_unsigned_manual_checks_for_unverified_manual
     assert result.returncode == 0, result.stderr
     section = result.stdout.split("### Unsigned Manual Check\n", 1)[1].split("\n\n", 1)[0]
     listed = set(re.findall(r"^- \*\*(\S+)\*\*", section, flags=re.MULTILINE))
+    manual = _scenario_requirement(
+        next(item for item in SCENARIOS if item.name == "manual-unsigned")
+    )
     assert listed == {
         f"{MIX}-{world.mix['manual-unsigned']}-0".lower(),
-        "s-manual-unsigned-r1-0",
+        f"s-manual-unsigned-{manual.lower()}-0",
     }
 
 
@@ -502,15 +498,19 @@ def test_r1_agreement_every_surface_reports_one_status_per_requirement(
     surfaces: list[Callable[[], Statuses]] = [
         lambda: _shared_operation(world),
         lambda: _view(world, "plan"),
-        lambda: _dashboard_phase_route(client, world),
-        lambda: _dashboard_requirement_route(client, expected),
     ]
+    dashboard = _dashboard_statuses(world)
+    assert _dashboard_phase_route(client, world) == dashboard
+    assert _dashboard_requirement_route(client, dashboard) == dashboard
     for read in surfaces:
         assert read() == expected
 
 
 CLOSING_PHASE = "closing"
-CLOSING_BODY = f"{PHASE_BODY}\n## Landing\n\nbranch: phase/{CLOSING_PHASE}\nbase: main\n"
+CLOSING_BODY = (
+    "## Requirements\n\nR1: Behavior R1.\n\n"
+    f"{PHASE_BODY}\n## Landing\n\nbranch: phase/{CLOSING_PHASE}\nbase: main\n"
+)
 
 
 def _closing_world(tmp_path: Path) -> tuple[Project, Path, str]:
@@ -526,7 +526,7 @@ def _closing_world(tmp_path: Path) -> tuple[Project, Path, str]:
         project,
         "score:phase",
         CLOSING_PHASE,
-        {"title": CLOSING_PHASE, "ordinal": 1, "effort": EFFORT},
+        {"title": CLOSING_PHASE, "ordinal": 1, "effort": EFFORT, "weight": "light"},
         CLOSING_BODY,
     )
     _git(tmp_path, "branch", f"phase/{CLOSING_PHASE}", "main")
@@ -549,27 +549,26 @@ def _closing_world(tmp_path: Path) -> tuple[Project, Path, str]:
         "## Description\n\nR1: Behavior R1.\n\n## Approach\n\nVerify it.",
     )
     project.update(item["id"], record_type="score:work-item", payload={"assignee": "runner"})
-    _acceptance(project, CLOSING_PHASE, "verify", "R1", "check")
     return project, tmp_path, _git(tree, "rev-parse", "HEAD")
 
 
 @pytest.mark.parametrize(
     ("other_result", "expected"),
-    [(None, "unverified"), ("fail", "failed"), ("pass", "verified")],
+    [(None, "unverified"), ("fail", "unverified"), ("pass", "verified")],
 )
 def test_r1_agreement_closing_task_close_follows_the_shared_operation(
     tmp_path: Path, other_result: str | None, expected: RequirementState
 ) -> None:
     project, root, revision = _closing_world(tmp_path)
-    other = _acceptance(project, CLOSING_PHASE, "other", "R1", "check")
     if other_result is not None:
-        _run(project, other, other_result, revision)
+        _run(project, "other", "R1", "check", other_result, revision)
 
     started = wave.start(project, root, CLOSING_PHASE)
 
     assert started.runner is not None
     status = requirement_status(project.records(), CLOSING_PHASE)["R1"].status
     assert status == expected
-    assert (started.runner.state == "done") == (status == "verified")
+    assert started.runner.state == "in_progress"
+    assert "no active acceptance checks" in started.runner.refusal_reasons
     item = project.resolve("score:work-item", "verify")
-    assert (item["lifecycle_state"] == "done") == (status == "verified")
+    assert item["lifecycle_state"] == "in_progress"

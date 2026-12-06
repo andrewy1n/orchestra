@@ -4,28 +4,23 @@ import json
 import os
 import subprocess
 import sys
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from canon_support import REPO, create, make_project
-from close_store_support import commit_claim_manifest
 
 from orchestra.canon.project import Project
-from orchestra.canon.types import JsonObject
 from orchestra.conductor.tasks import land_task
 from orchestra.conductor.tasks.close import task_close
-from orchestra.conductor.tasks.close.task_close import CloseApproval, CloseRefusal, CriterionRequest
+from orchestra.conductor.tasks.close.task_close import CloseApproval, CloseRefusal
+from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
 
 PHASE = "ph"
 EFFORT = "ef"
 PHASE_BODY = (
-    "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n\n"
+    "## Problem\n\np\n\n## Requirements\n\nR1: It works.\n\n## Approach\n\na\n\n"
+    "## Exit criteria\n\ne\n\n"
     "## Landing\n\nbranch: phase/ph\nworktree: <repo>/.worktrees/ph\nbase: main\n"
-)
-SPEC_BODY = (
-    "## Requirements\n\nR1: It works.\n\n## Acceptance criteria\n\nx\n\n## Constraints\n\nx\n\n"
-    "## Non-goals\n\nx\n\n## Invariants\n\nx\n\n## Assumptions\n\nx"
 )
 EVIDENCE = {
     "subject": "a",
@@ -36,11 +31,14 @@ EVIDENCE = {
 }
 
 
-def _git(root: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True)
+def _git(root: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True, check=True
+    )
+    return result.stdout.strip()
 
 
-def _world(tmp_path: Path, acceptance: JsonObject | None = None) -> tuple[Project, Path]:
+def _world(tmp_path: Path, *, verified: bool = True) -> tuple[Project, Path]:
     from orchestra.conductor.tasks import wave
 
     project = make_project(tmp_path)
@@ -52,14 +50,11 @@ def _world(tmp_path: Path, acceptance: JsonObject | None = None) -> tuple[Projec
     _git(tmp_path, "branch", "-M", "main")
     create(project, "score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
     create(
-        project, "score:phase", PHASE, {"title": "Ph", "ordinal": 1, "effort": EFFORT}, PHASE_BODY
-    )
-    create(
         project,
-        "score:specification",
+        "score:phase",
         PHASE,
-        {"weight": "full", "phase": PHASE, "effort": EFFORT, "requirements": ["R1"]},
-        SPEC_BODY,
+        {"title": "Ph", "ordinal": 1, "effort": EFFORT, "weight": "light"},
+        PHASE_BODY,
     )
     _git(tmp_path, "branch", f"phase/{PHASE}", "main")
     (tmp_path / ".worktrees").mkdir()
@@ -79,16 +74,23 @@ def _world(tmp_path: Path, acceptance: JsonObject | None = None) -> tuple[Projec
         },
         "## Description\n\nR1: It works.\n\n## Approach\n\nDo it.",
     )
-    payload: JsonObject = {
-        "method": "check",
-        "phase": PHASE,
-        "effort": EFFORT,
-        "verify_command": "true",
-        "requirement": "R1",
-    }
-    payload.update(acceptance or {})
-    create(project, "score:acceptance", "a", payload)
     wave.start(project, tmp_path, PHASE)
+    if verified:
+        tree = tmp_path / ".worktrees" / "ph--a"
+        create(
+            project,
+            "tuner:check-run",
+            "a",
+            {
+                "criterion_id": "R1",
+                "revision": _git(tree, "rev-parse", "HEAD"),
+                "result": "pass",
+                "effort": EFFORT,
+                "method": "check",
+                "signed_by": "",
+                "runner": "orchestra",
+            },
+        )
     return project, tmp_path
 
 
@@ -98,20 +100,12 @@ def _evidence(tmp_path: Path) -> Path:
     return path
 
 
-def _land(
-    project: Project, repo: Path, tmp_path: Path, *, runner: str | None = None
-) -> task_close.Closure:
+def _land(project: Project, repo: Path, tmp_path: Path) -> task_close.Closure:
     landed = land_task.land(project, repo, "a", _evidence(tmp_path))
-    if runner is not None:
-        check = landed.checks[0]
-        stored = project.get(check.check_run_id, "tuner:check-run")
-        forged = project.create(
-            record_type="tuner:check-run",
-            subject="a",
-            payload={**stored["payload"], "runner": runner},
-        )
-        landed = replace(landed, checks=(replace(check, check_run_id=forged["id"]),))
-    return task_close.close(project, landed, frozenset({"R1"}))
+    verified = verified_requirements(
+        requirement_status(project.records(), landed.phase, head=landed.revision)
+    )
+    return task_close.close(project, landed, verified)
 
 
 def _state(project: Project) -> str:
@@ -147,33 +141,22 @@ def test_r16_closes_the_task_through_the_cli_when_the_decision_approves(tmp_path
     assert _state(project) == "done"
 
 
-def test_r16_asks_the_close_decision_with_the_project_and_the_landed_criteria(
+def test_r16_closes_from_the_requirement_check_without_asking_decide_close(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project, repo = _world(tmp_path)
-    calls: list[tuple[Project, list[CriterionRequest], list[str]]] = []
+    calls: list[object] = []
 
-    def approve(
-        asked: Project,
-        criteria: list[CriterionRequest],
-        *,
-        acceptance_ids: list[str],
-        cwd: Path,
-        transition: str = "done",
-        has_finding: bool = False,
-    ) -> CloseApproval:
-        calls.append((asked, criteria, acceptance_ids))
+    def approve(*args: object, **kwargs: object) -> CloseApproval:
+        calls.append((args, kwargs))
         return CloseApproval()
 
     monkeypatch.setattr(task_close, "decide_close", approve)
     closure = _land(project, repo, tmp_path)
     assert closure.state == "done"
-    assert len(calls) == 1
-    asked, criteria, acceptance_ids = calls[0]
-    assert asked is project
-    assert [c["criterion_id"] for c in criteria] == acceptance_ids
-    assert [c["method"] for c in criteria] == ["check"]
-    assert criteria[0]["check_run_id"]
+    assert calls == []
+    assert project.list("score:acceptance") == []
+    assert _state(project) == "done"
 
 
 def test_r16_leaves_no_second_copy_of_the_gates_in_task_close() -> None:
@@ -181,7 +164,15 @@ def test_r16_leaves_no_second_copy_of_the_gates_in_task_close() -> None:
     assert not hasattr(task_close, "_red_check_run")
 
 
-def test_r17_reports_a_refusal_of_the_close_decision_and_keeps_the_task_in_progress(
+def test_r17_an_unverified_requirement_keeps_the_task_in_progress(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, verified=False)
+    closure = _land(project, repo, tmp_path)
+    assert closure.state == "in_progress"
+    assert closure.reasons == ("requirements not verified: R1",)
+    assert _state(project) == "in_progress"
+
+
+def test_r17_a_refusing_decide_close_is_not_consulted_without_acceptance_checks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project, repo = _world(tmp_path)
@@ -191,56 +182,6 @@ def test_r17_reports_a_refusal_of_the_close_decision_and_keeps_the_task_in_progr
 
     monkeypatch.setattr(task_close, "decide_close", refuse)
     closure = _land(project, repo, tmp_path)
-    assert closure.state == "in_progress"
-    assert closure.reasons == ("the decision says no",)
-    assert _state(project) == "in_progress"
-
-
-def test_r17_refuses_a_check_run_the_runner_did_not_produce(tmp_path: Path) -> None:
-    project, repo = _world(tmp_path)
-    closure = _land(project, repo, tmp_path, runner="hand")
-    assert closure.state == "in_progress"
-    assert len(closure.reasons) == 1
-    assert closure.reasons[0].endswith(
-        "check-run is not runner-produced (runner must be 'orchestra', got 'hand')"
-    )
-    assert _state(project) == "in_progress"
-
-
-def test_r17_refuses_a_tdd_task_with_no_red_check_run(tmp_path: Path) -> None:
-    project, repo = _world(tmp_path, {"method": "tdd"})
-    closure = _land(project, repo, tmp_path)
-    assert closure.state == "in_progress"
-    assert len(closure.reasons) == 1
-    assert closure.reasons[0].endswith(
-        "tdd done close requires red_check_run_id (runner-produced fail preceding the green)"
-    )
-    assert _state(project) == "in_progress"
-
-
-def test_r17_refuses_an_incomplete_oracle_freeze(tmp_path: Path) -> None:
-    project, repo = _world(tmp_path, {"oracle_hashes": ["tests/t.py:sha256:" + "a" * 64]})
-    closure = _land(project, repo, tmp_path)
-    assert closure.state == "in_progress"
-    assert len(closure.reasons) == 1
-    assert "incomplete oracle freeze or invalid policy" in closure.reasons[0]
-    assert _state(project) == "in_progress"
-
-
-def test_r17_refuses_a_claim_when_the_manifest_is_missing(tmp_path: Path) -> None:
-    project, repo = _world(tmp_path, {"claim": "claim-widget"})
-    closure = _land(project, repo, tmp_path)
-    assert closure.state == "in_progress"
-    assert closure.reasons == ("claim manifest is missing",)
-    assert _state(project) == "in_progress"
-
-
-def test_r17_refuses_a_claim_the_manifest_does_not_list(tmp_path: Path) -> None:
-    project, repo = _world(tmp_path, {"claim": "claim-widget"})
-    tree = Path(str(project.resolve("score:work-item", "a")["payload"].get("write_root") or repo))
-    commit_claim_manifest(tree, ("other",))
-    closure = _land(project, repo, tmp_path)
-    assert closure.state == "in_progress"
-    assert len(closure.reasons) == 1
-    assert closure.reasons[0].endswith("claim 'claim-widget' is not listed in .tuner/manifest.json")
-    assert _state(project) == "in_progress"
+    assert closure.state == "done"
+    assert closure.reasons == ()
+    assert _state(project) == "done"

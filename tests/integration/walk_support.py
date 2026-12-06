@@ -21,7 +21,7 @@ from orchestra.conductor.briefs.producers import (
 
 WORD = re.compile(r"[a-z][a-z-]*")
 SKILLS = Path(__file__).parents[2] / "skills"
-SKILL_STEPS = frozenset({"init", "run"})
+SKILL_STEPS = frozenset({"init", "align", "deliver", "close"})
 
 GITIGNORE = """.write.lock
 /.canon/log/
@@ -92,8 +92,10 @@ def _type(argv: tuple[str, ...]) -> str | None:
 
 def step_commands(step: str) -> tuple[BriefCommand, ...]:
     if step in SKILL_STEPS:
-        text = (SKILLS / step / "SKILL.md").read_text(encoding="utf-8")
-        return extract_commands(text, step).commands
+        path = SKILLS / step / "SKILL.md"
+        if path.is_file():
+            text = path.read_text(encoding="utf-8")
+            return extract_commands(text, step).commands
     return brief_commands(step)
 
 
