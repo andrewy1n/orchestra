@@ -26,6 +26,7 @@ DECLARATIONS = {
     "tuner/evidence": OPERATION,
     "tuner/evidence/signing": OPERATION,
     "tuner/plugins": OPERATION,
+    "tuner/profiles": OPERATION,
     "tuner/schemas": MODEL,
     "conductor": MODEL,
     "conductor/briefs": OPERATION,

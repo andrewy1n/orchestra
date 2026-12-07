@@ -12,6 +12,7 @@ READ_ONLY: frozenset[str] = frozenset(
         "install",
         "levels baseline",
         "levels cancel",
+        "levels init",
         "levels parity",
         "levels poll",
         "levels run",
