@@ -12,6 +12,7 @@ from orchestra.tuner.profiles.contract import (
     ProfileError,
     ProposedCheck,
     Repository,
+    Setup,
     Skip,
     join,
 )
@@ -19,6 +20,7 @@ from orchestra.tuner.profiles.contract import (
 _LOCKFILES = {"uv.lock": "uv", "poetry.lock": "poetry"}
 _PYTEST_ARGS = ("-m", "pytest", "-o", "junit_family=xunit1", "{tests}", "--junitxml={report}")
 _MYPY_TARGET_KEYS = ("files", "packages", "modules")
+_POETRY_INSTALL = "poetry install --no-interaction"
 
 
 class PythonDetector:
@@ -30,17 +32,18 @@ class PythonDetector:
             for directory in directories
             for check in _checks(repository, directory, directories)
         )
-        skipped = tuple(
+        installs = dict.fromkeys(c.setup_dir for c in checks if c.setup_dir is not None)
+        setups = tuple(Setup("python", d, _POETRY_INSTALL, _POETRY_INSTALL) for d in installs)
+        skipped = [
             Skip(directory, "python: pytest is configured but no test file is found")
             for directory in directories
             if _configures_pytest(repository, directory)
             and not _has_tests(repository, directory, directories)
-        )
-        return Detection(
-            checks=checks,
-            skipped=skipped,
-            unit_runner=_unit_runner(repository, directories),
-        )
+        ]
+        unit_runner = _unit_runner(repository, directories)
+        if unit_runner is None:
+            skipped.append(_no_runner(directories))
+        return Detection(checks, setups, tuple(skipped), unit_runner)
 
 
 def _checks(
@@ -50,10 +53,13 @@ def _checks(
     setup_cfg = _ini(repository, directory, "setup.cfg")
     lock = repository.nearest(directory, tuple(_LOCKFILES))
     prefix = f"{_LOCKFILES[lock[1]]} run " if lock else ""
+    setup_dir = lock[0] if lock and _LOCKFILES[lock[1]] == "poetry" else None
     found: list[ProposedCheck] = []
 
     def add(name: str, level: FirstLevel, command: str, kind: CheckKind = "static") -> None:
-        found.append(ProposedCheck("python", name, directory, kind, prefix + command, level))
+        found.append(
+            ProposedCheck("python", name, directory, kind, prefix + command, level, setup_dir)
+        )
 
     if "ruff" in tools or any(repository.has(directory, n) for n in ("ruff.toml", ".ruff.toml")):
         add("ruff-check", "commit", "ruff check .")
@@ -132,6 +138,14 @@ def _has_tests(repository: Repository, directory: str, directories: tuple[str, .
         if is_test and path.startswith(prefix) and not path.startswith(nested):
             return True
     return False
+
+
+def _no_runner(projects: tuple[str, ...]) -> Skip:
+    if len(projects) != 1:
+        reason = "several projects and none at the root"
+        return Skip("", f"python: {reason}, so no unit runner is chosen")
+    reason = "the Poetry lock is not at the root"
+    return Skip(projects[0], f"python: {reason}, so no unit runner is chosen")
 
 
 def _unit_runner(repository: Repository, projects: tuple[str, ...]) -> tuple[str, ...] | None:

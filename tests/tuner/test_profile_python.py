@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.tuner.profiles.contract import Detection, Repository
+from orchestra.tuner.profiles.contract import Detection, Repository, Setup, Skip
 from orchestra.tuner.profiles.python import PythonDetector
 
 PYTEST_ARGS = ("-m", "pytest", "-o", "junit_family=xunit1", "{tests}", "--junitxml={report}")
@@ -133,3 +133,45 @@ def test_a_nested_project_without_checks_still_counts_for_the_runner(tmp_path: P
     detection = _detect(tmp_path, files, "a", "b")
 
     assert detection.unit_runner is None
+
+
+def test_a_poetry_project_installs_before_its_checks(tmp_path: Path) -> None:
+    files = {"api/pyproject.toml": "[tool.ruff]\n", "api/poetry.lock": ""}
+
+    detection = _detect(tmp_path, files, "api")
+
+    install = "poetry install --no-interaction"
+    assert detection.setups == (Setup("python", "api", install, install),)
+    assert {check.setup_dir for check in detection.checks} == {"api"}
+
+
+def test_a_uv_project_needs_no_install_step(tmp_path: Path) -> None:
+    detection = _detect(tmp_path, {"pyproject.toml": "[tool.ruff]\n", "uv.lock": ""})
+
+    assert detection.setups == ()
+
+
+@pytest.mark.parametrize(
+    ("files", "directories", "skip"),
+    [
+        (
+            {"a/pyproject.toml": "", "b/pyproject.toml": ""},
+            ("a", "b"),
+            ("", "python: several projects and none at the root, so no unit runner is chosen"),
+        ),
+        (
+            {"api/pyproject.toml": "", "api/poetry.lock": ""},
+            ("api",),
+            ("api", "python: the Poetry lock is not at the root, so no unit runner is chosen"),
+        ),
+    ],
+)
+def test_a_missing_unit_runner_is_reported_with_its_reason(
+    tmp_path: Path,
+    files: dict[str, str],
+    directories: tuple[str, ...],
+    skip: tuple[str, str],
+) -> None:
+    detection = _detect(tmp_path, files, *directories)
+
+    assert detection.skipped == (Skip(*skip),)

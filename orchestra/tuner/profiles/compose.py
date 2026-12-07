@@ -143,8 +143,10 @@ def _catalog_sections(discovery: Discovery, checks: Sequence[ProposedCheck]) -> 
         early = [level for level in _EARLY_LEVELS if level in users]
         if not early:
             continue
-        guarded_id = _unique(f"{setup.stack}-install-missing", setup.directory, taken)
-        entries.append(_Entry(guarded_id, "static", setup.guarded, setup.directory))
+        guarded_id = full_id
+        if setup.guarded != setup.full:
+            guarded_id = _unique(f"{setup.stack}-install-missing", setup.directory, taken)
+            entries.append(_Entry(guarded_id, "static", setup.guarded, setup.directory))
         # A blocking check outside phase-verify and land draws a catalog warning.
         for level in _EARLY_LEVELS:
             if level in early or level == "phase-verify":

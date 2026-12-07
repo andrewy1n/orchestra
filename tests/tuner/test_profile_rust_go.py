@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from orchestra.tuner.profiles.contract import Detection, Repository
 from orchestra.tuner.profiles.go import GoDetector
 from orchestra.tuner.profiles.rust import RustDetector
@@ -73,6 +75,18 @@ def test_a_nested_workspace_gets_its_own_checks(tmp_path: Path) -> None:
     detection = RustDetector(has_clippy=lambda _: True).detect(repository, ("", "fuzz", "fuzz/a"))
 
     assert sorted({check.directory for check in detection.checks}) == ["", "fuzz"]
+
+
+@pytest.mark.parametrize("entry", ["tools/x/", "./tools/x", "./tools/"])
+def test_an_excluded_crate_is_matched_in_any_spelling(tmp_path: Path, entry: str) -> None:
+    repository = _repository(
+        tmp_path,
+        {"Cargo.toml": f'[workspace]\nexclude = ["{entry}"]\n', "tools/x/Cargo.toml": PACKAGE},
+    )
+
+    detection = RustDetector(has_clippy=lambda _: True).detect(repository, ("", "tools/x"))
+
+    assert sorted({check.directory for check in detection.checks}) == ["", "tools/x"]
 
 
 def test_each_go_module_gets_the_standard_commands(tmp_path: Path) -> None:

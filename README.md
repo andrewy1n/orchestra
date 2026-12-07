@@ -709,8 +709,10 @@ It proposes only tools that the repo configures; `Cargo.toml` and `go.mod`
 count as configuring their standard commands. `--write` appends the proposal to
 `orchestra.toml` after you approve it. The command writes nothing when
 `[checks]` or `[levels]` exists, when it detects no check, or when the result
-does not load. A repo without Python gets a `[verify.unit]` runner that fails
-every acceptance test until you replace it. Other stacks plug in through the
+does not load. A Poetry project also gets a `poetry install` check. When no
+Python unit runner can be chosen (no Python, several projects with none at the
+root, or a nested Poetry lock), the `[verify.unit]` runner fails every
+acceptance test until you replace it. Other stacks plug in through the
 `orchestra.tuner.profiles` entry-point group.
 
 `orchestra levels start` returns a `run_id`. Pass `--run-id` to poll,

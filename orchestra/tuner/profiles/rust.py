@@ -88,7 +88,8 @@ def _is_member(directory: str, workspaces: Mapping[str, Mapping[str, object]]) -
         if not directory.startswith(prefix):
             continue
         excluded = workspace.get("exclude")
-        names = [str(item) for item in excluded] if _is_list(excluded) else []
+        entries = excluded if _is_list(excluded) else []
+        names = [str(item).removeprefix("./").rstrip("/") for item in entries]
         relative = directory.removeprefix(prefix)
         if not any(relative == name or relative.startswith(f"{name}/") for name in names):
             return True

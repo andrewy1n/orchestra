@@ -133,3 +133,21 @@ def test_a_discovery_without_checks_is_refused_with_the_reasons() -> None:
 def test_a_result_that_cannot_load_is_refused(existing: str) -> None:
     with pytest.raises(ProfileError):
         compose(_discovery(_go()), existing)
+
+
+def test_levels_reuse_one_install_check_when_it_needs_no_guard(tmp_path: Path) -> None:
+    install = "poetry install --no-interaction"
+    detection = Detection(
+        checks=(ProposedCheck("python", "ruff", "", "static", "ruff check .", "commit", ""),),
+        setups=(Setup("python", "", install, install),),
+    )
+
+    config = _load(tmp_path, compose(_discovery(detection), None))
+
+    assert sorted(config.checks) == ["python-install", "python-ruff"]
+    assert {name: level.checks for name, level in config.levels.items()} == {
+        "commit": ("python-install", "python-ruff"),
+        "task-close": (),
+        "phase-verify": ("python-install",),
+        "land": ("python-install", "python-ruff"),
+    }
