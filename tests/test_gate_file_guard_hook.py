@@ -8,8 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.conductor.landing.landing import repair_branch
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SOURCE_HOOK = REPO_ROOT / ".claude" / "hooks" / "gate_file_guard.py"
 HOOK = SOURCE_HOOK
@@ -415,7 +413,7 @@ def test_declared_path_without_approval_is_denied(tmp_path: Path) -> None:
 
 
 def test_declared_approved_path_is_allowed_on_a_repair_branch(tmp_path: Path) -> None:
-    branch = repair_branch("stripe", 1, "lane-1")
+    branch = "repair/stripe/r1/lane-1"
     switch_branch(branch)
     env = fake_orchestra(tmp_path / "bin", branch, approval("current", [PROTECTED]))
     assert decision_with(file_tool("Edit", PROTECTED), env) is None
