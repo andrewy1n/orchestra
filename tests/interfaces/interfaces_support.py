@@ -19,8 +19,10 @@ from quarantine_support import temporary_key
 
 from orchestra.canon.cli import main as canon_main
 from orchestra.canon.project import open_store
+from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject
 from orchestra.cli import main as orchestra_main
+from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.tuner.evidence.bundle import sign_bundle, write_bundle
 from orchestra.tuner.evidence.levels import build_check_run_payload
 
@@ -246,16 +248,60 @@ LAND_POLICY = (
 PROOF_PACKET = "## Look\nl\n\n## Machine\nm\n\n## Attention\nnone\n\n## Diff\n1 file changed\n"
 
 
-def build_landing_world(root: Path) -> Path:
+TASK_POLICY = (
+    '[checks.ok]\nkind = "static"\ncommand = "true"\n\n'
+    '[levels.task]\ntrigger = "task-close"\nbudget = 60\nchecks = ["ok"]\n'
+)
+LAND_CHECK_POLICY = (
+    '\n[checks.ok]\nkind = "static"\ncommand = "true"\n\n'
+    '[levels.land]\ntrigger = "land"\nbudget = 60\nchecks = ["ok"]\n'
+)
+
+
+def _add_blueprint(root: Path) -> None:
+    body = "## Contract\n\n- **R1:** It works.\n\n## Implementation Plan\n\nBuild it.\n"
+    create(
+        open_store(root),
+        "score:blueprint",
+        PHASE,
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "domain": "general",
+            "requirements": ["R1"],
+            "protected_paths": [],
+            "contract_sha256": compute_contract_sha256(body_sections(body)["Contract"]),
+        },
+        body,
+    )
+
+
+def _commit_policy(tree: Path, policy: str) -> None:
+    (tree / "orchestra.toml").write_text(policy)
+    _git(tree, "add", "orchestra.toml")
+    _git(tree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "policy")
+
+
+def build_blueprint_wave_world(root: Path) -> Path:
     build_world(root)
+    _add_blueprint(root)
+    runner = '[verify.unit]\nrunner = ["true", "{tests}", "{report}"]\n\n'
+    _commit_policy(root / ".worktrees" / PHASE, runner + TASK_POLICY)
+    started = invoke("orchestra", ["wave", "start", PHASE], root)
+    assert started.code == 0, started.err
+    return root
+
+
+def build_landing_world(root: Path, *, blueprint: bool = False) -> Path:
+    build_world(root)
+    if blueprint:
+        _add_blueprint(root)
     project = open_store(root)
     tree = root / ".worktrees" / PHASE
     origin = root.parent / f"{root.name}-origin.git"
     subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
     _git(root, "remote", "add", "origin", str(origin))
-    (tree / "orchestra.toml").write_text(LAND_POLICY)
-    _git(tree, "add", "orchestra.toml")
-    _git(tree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "policy")
+    _commit_policy(tree, LAND_POLICY + (LAND_CHECK_POLICY if blueprint else ""))
     head = _git(tree, "rev-parse", "HEAD")
     task = project.resolve("score:work-item", TASK)
     for state in ("in_progress", "done"):
@@ -275,13 +321,14 @@ def build_landing_world(root: Path) -> Path:
             "evidence_kind": "review",
         },
     )
-    create(
-        project,
-        "conductor:proof-packet",
-        PHASE,
-        {"phase": PHASE, "effort": EFFORT, "revision": head, "base": "main", "kind": "claims"},
-        PROOF_PACKET,
-    )
+    if not blueprint:
+        create(
+            project,
+            "conductor:proof-packet",
+            PHASE,
+            {"phase": PHASE, "effort": EFFORT, "revision": head, "base": "main", "kind": "claims"},
+            PROOF_PACKET,
+        )
     return root
 
 

@@ -9,6 +9,7 @@ from orchestra.canon.check_run import CheckRun, read_check_runs
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import ProofPacket, read_proof_packet
+from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, latest_review
 from orchestra.score.lookups import direct_corrected_ids, record_order
 from orchestra.score.planning.blueprint import Blueprint, contract_requirements
 from orchestra.score.planning.phase import Phase
@@ -45,9 +46,15 @@ def create_proof_packet(
         f"- {requirement}: {text}"
         for requirement, text in contract_requirements(blueprint.contract)
     )
+    records = project.records()
+    runs = _latest_checks(records, phase.subject)
+    index = EvidenceIndex(records)
+    review = latest_review(index, phase.subject, phase.effort)
+    if review is not None and review["id"] not in {run.id for run in runs}:
+        runs.append(index.check_run(review))
     checks = "\n".join(
-        f"- {run.check}: {run.result} at {run.revision[:12]} ({run.id})"
-        for run in _latest_checks(project.records(), phase.subject)
+        f"- {run.check or run.criterion_id}: {run.result} at {run.revision[:12]} ({run.id})"
+        for run in runs
     )
     attention = "\n".join(f"- {deviation}" for deviation in deviations) or "None."
     stat = git.text("diff", "--stat", f"{fork}..{head}") or "no tree change"

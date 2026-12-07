@@ -8,7 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from interfaces.interfaces_support import build_landing_world, build_world, invoke
+from interfaces.interfaces_support import (
+    build_blueprint_wave_world,
+    build_landing_world,
+    build_world,
+    invoke,
+)
 from interfaces.test_cli_exit_codes import GROUPS, Case, format_text, orchestra, prepare
 from orchestra.canon.project import open_store
 from orchestra.cli import _build_parser
@@ -74,6 +79,10 @@ class Worlds:
             return self._shared
         if world == "landing":
             return build_landing_world(self._factory.mktemp(world))
+        if world == "blueprint_wave":
+            return build_blueprint_wave_world(self._factory.mktemp(world))
+        if world == "blueprint_landing":
+            return build_landing_world(self._factory.mktemp(world), blueprint=True)
         return build_world(self._factory.mktemp(world), wave_started=world == "wave")
 
 
@@ -113,7 +122,7 @@ def test_every_declared_command_matches_its_writes(
 
 
 def test_undeclared_write_fails(tmp_path_factory: pytest.TempPathFactory) -> None:
-    case = next(case for case in _cases() if case.name == "task_land_success")
+    case = next(case for case in _cases() if case.name == "task_land_blueprint_success")
     path = _command_path(case.argv)
     observed = _observe([case], tmp_path_factory)
     assert observed.get(path)
@@ -184,6 +193,7 @@ def test_read_only_commands_write_no_records_in_any_case(
 
 STATICALLY_READ_ONLY_WITHOUT_A_CASE = frozenset(
     {
+        "blueprint-hash",
         "declared-paths",
         "task resume",
         "verify attest emit",

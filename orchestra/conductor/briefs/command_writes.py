@@ -3,6 +3,7 @@ from __future__ import annotations
 READ_ONLY: frozenset[str] = frozenset(
     {
         "analyze",
+        "blueprint-hash",
         "brief",
         "declared-paths",
         "gate",

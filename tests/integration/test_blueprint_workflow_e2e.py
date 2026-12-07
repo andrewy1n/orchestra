@@ -171,7 +171,12 @@ def _compile_blueprint(project: Project, phase: str) -> str:
         "## Implementation Plan\n\n"
         "Build one work item, repair in parallel, then land.\n"
     )
-    digest = compute_contract_sha256(body_sections(body)["Contract"])
+    source = project.project_root.parent / f"{phase}-blueprint.md"
+    source.write_text(body, encoding="utf-8")
+    hashed = invoke("orchestra", ["blueprint-hash", str(source)], project.project_root)
+    assert hashed.code == 0, hashed.err
+    digest = hashed.out.strip()
+    assert digest == compute_contract_sha256(body_sections(body)["Contract"])
     create(
         project,
         "score:blueprint",
