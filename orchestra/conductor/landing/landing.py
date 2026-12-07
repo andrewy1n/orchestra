@@ -58,6 +58,12 @@ def _result(
     raise RecordShapeError(record["id"], "result", "must be success, fail, blocked or skipped")
 
 
+def _recorded_head(record: Record, payload: JsonObject) -> str | None:
+    if "head_sha" not in payload:
+        return None
+    return required_text(record, payload, "head_sha") or None
+
+
 def read_landing(record: Record) -> Landing:
     payload = record_payload(record)
     result = _result(record, payload)
@@ -70,7 +76,7 @@ def read_landing(record: Record) -> Landing:
         head_sha=(
             required_text(record, payload, "head_sha")
             if result == "success"
-            else optional_text(record, payload, "head_sha")
+            else _recorded_head(record, payload)
         ),
         result=result,
         recorded_at=record.get("recorded_at", ""),
@@ -99,6 +105,20 @@ def latest_landing(records: Sequence[Record], phase: str) -> Landing | None:
             record
             for record in records
             if record["record_type"] == LANDING and record_payload(record).get("phase") == phase
+        ]
+    )
+    return read_landing(record) if record is not None else None
+
+
+def latest_pull_request(records: Sequence[Record], phase: str) -> Landing | None:
+    """Return the newest landing of a phase that opened a pull request, or None."""
+    record = latest_record(
+        [
+            record
+            for record in records
+            if record["record_type"] == LANDING
+            and record_payload(record).get("phase") == phase
+            and record_payload(record).get("number") != 0
         ]
     )
     return read_landing(record) if record is not None else None

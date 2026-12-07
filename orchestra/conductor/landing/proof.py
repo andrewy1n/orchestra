@@ -1,0 +1,72 @@
+"""Build the proof packet of a blueprint phase from its recorded evidence."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+
+from orchestra.canon.check_run import CheckRun, read_check_runs
+from orchestra.canon.project import Project
+from orchestra.canon.types import Record
+from orchestra.conductor.landing.landing import ProofPacket, read_proof_packet
+from orchestra.score.lookups import direct_corrected_ids, record_order
+from orchestra.score.planning.blueprint import Blueprint, contract_requirements
+from orchestra.score.planning.phase import Phase
+from orchestra.tools import Git
+
+PROOF_PACKET = "conductor:proof-packet"
+VERIFY_TRIGGER = "phase-verify"
+
+
+def _latest_checks(records: Sequence[Record], phase: str) -> list[CheckRun]:
+    corrected = direct_corrected_ids(records)
+    latest: dict[str, CheckRun] = {}
+    for run in sorted(read_check_runs(records), key=lambda run: record_order(run.record)):
+        if run.id in corrected or run.record["subject"] != phase:
+            continue
+        if run.trigger == VERIFY_TRIGGER and run.check:
+            latest[run.check] = run
+    return [latest[check] for check in sorted(latest)]
+
+
+def create_proof_packet(
+    project: Project,
+    work: Path,
+    phase: Phase,
+    blueprint: Blueprint,
+    *,
+    head: str,
+    base: str,
+    deviations: Sequence[str],
+) -> ProofPacket:
+    git = Git(work)
+    fork = git.merge_base(head, base)
+    requirements = "\n".join(
+        f"- {requirement}: {text}"
+        for requirement, text in contract_requirements(blueprint.contract)
+    )
+    checks = "\n".join(
+        f"- {run.check}: {run.result} at {run.revision[:12]} ({run.id})"
+        for run in _latest_checks(project.records(), phase.subject)
+    )
+    attention = "\n".join(f"- {deviation}" for deviation in deviations) or "None."
+    stat = git.text("diff", "--stat", f"{fork}..{head}") or "no tree change"
+    body = (
+        f"## Look\n\nCompare the diff with the contract.\n\n{requirements}\n\n"
+        f"## Machine\n\n{checks}\n\n"
+        f"## Attention\n\n{attention}\n\n"
+        f"## Diff\n\n```\n{stat}\n```\n"
+    )
+    record = project.create(
+        record_type=PROOF_PACKET,
+        subject=phase.subject,
+        payload={
+            "phase": phase.subject,
+            "effort": phase.effort,
+            "revision": head,
+            "base": fork,
+            "kind": "commands",
+        },
+        body=body,
+    )
+    return read_proof_packet(record)

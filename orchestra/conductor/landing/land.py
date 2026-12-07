@@ -28,6 +28,7 @@ from orchestra.conductor.landing.landing import (
     proof_packet,
     pull_request_title,
 )
+from orchestra.conductor.landing.proof import create_proof_packet
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
 from orchestra.score.planning.artifacts import ArtifactError, load_verified_blueprint_artifacts
 from orchestra.score.planning.blueprint import current_blueprint
@@ -360,7 +361,18 @@ def land_phase(
         return _record_landing(project, phase, effort, result)
 
     if packet is None:
-        raise ValueError(f"no proof packet for phase {phase!r} at HEAD {head}")
+        blueprint = current_blueprint(records, phase)
+        if blueprint is None:
+            raise ValueError(f"no proof packet for phase {phase!r} at HEAD {head}")
+        packet = create_proof_packet(
+            project,
+            work,
+            current,
+            blueprint,
+            head=head,
+            base=base,
+            deviations=deviations,
+        )
     body = packet.record.get("body")
     if not isinstance(body, str):
         raise ValueError("phase proof packet has no body")
@@ -370,7 +382,7 @@ def land_phase(
             "fail",
             0,
             "",
-            "",
+            head,
             tuple(LandingCheck(name, "completed", "failure") for name in failed),
             (),
         )
