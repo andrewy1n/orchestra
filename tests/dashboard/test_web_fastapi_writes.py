@@ -84,20 +84,26 @@ def test_r2_needs_clear(store, cli, defs):
     h.create_generic_record(
         cli,
         defs,
-        "score:continuity-question",
-        subject="alpha",
-        extra_payload={"blocking": True, "scope": "which backend"},
+        "tuner:finding",
+        subject="which-backend",
+        extra_payload={
+            "claim": "which backend",
+            "basis": "observed",
+            "needs": "human",
+            "effort": "alpha",
+            "invalidated_when": "a person decides",
+        },
     )
     client = _client(store)
     raw = next(
         item
         for view in _snapshot(client)["efforts"]
         for item in view["needs_you"]
-        if item["kind"] == "blocking-question"
+        if item["kind"] == "needs-human"
     )
     response = client.post(
         "/api/needs",
-        json={"id": raw["id"], "action": "approve", "revision": raw["revision"]},
+        json={"id": raw["id"], "action": "accept", "revision": raw["revision"], "note": "accepted"},
     )
     assert 200 <= response.status_code < 300, response.text
     remaining = [

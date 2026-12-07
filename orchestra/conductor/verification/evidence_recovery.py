@@ -145,15 +145,7 @@ def recover_evidence(project: Project, *, apply: bool = False) -> RecoveryReport
         if freeze is None:
             report["fresh_proof_required"].append(acc["id"])
             continue
-        ops.append(
-            {
-                "op": "update",
-                "id": acc["id"],
-                "type": acc["record_type"],
-                "expected_revision": acc["revision"],
-                "payload": freeze,
-            }
-        )
+        report["historical"].append(acc["id"])
     for run in sorted(runs, key=lambda run: record_order(run.record)):
         subject = run.record["subject"]
         if not subject.endswith("-tier2"):

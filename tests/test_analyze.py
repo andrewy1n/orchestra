@@ -1,4 +1,4 @@
-"""Oracle tests for the analyze checks (spec-analyze phase), driven through `orchestra analyze`."""
+"""Oracle tests for analyze checks, driven through `orchestra analyze`."""
 
 from __future__ import annotations
 
@@ -6,7 +6,9 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from subprocess import CompletedProcess
 
 import helpers as h
 from conftest import REPO_ROOT
@@ -14,18 +16,9 @@ from conftest import REPO_ROOT
 ORCHESTRA_CMD = [sys.executable, "-m", "orchestra.cli"]
 SLUG = "analyze-phase"
 EFFORT = "analyze-effort"
+Cli = Callable[..., CompletedProcess[str]]
 
 PHASE_BODY = "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne"
-DESIGN_SECTIONS = (
-    "Architecture",
-    "Interfaces",
-    "Decisions",
-    "Invariants",
-    "Assumptions",
-    "Tradeoffs",
-    "Risks",
-)
-SPEC_TAIL = ("Constraints", "Non-goals", "Invariants")
 
 
 def _orchestra_env() -> dict[str, str]:
@@ -51,80 +44,94 @@ def run_analyze(store: Path, *args: str, slug: str = SLUG) -> subprocess.Complet
     return run_orchestra(store, "analyze", slug, *args)
 
 
-def analyze_json(store: Path, *args: str, slug: str = SLUG) -> tuple[int, dict]:
+def analyze_json(store: Path, *args: str, slug: str = SLUG) -> tuple[int, dict[str, object]]:
     result = run_analyze(store, "--json", *args, slug=slug)
     assert result.stdout.strip(), result.stdout + result.stderr
-    return result.returncode, json.loads(result.stdout)
+    loaded = json.loads(result.stdout)
+    assert isinstance(loaded, dict)
+    return result.returncode, loaded
 
 
-def codes(report: dict, severity: str | None = None) -> set[str]:
-    return {f["code"] for f in report["findings"] if severity is None or f["severity"] == severity}
+def findings(report: Mapping[str, object]) -> list[Mapping[str, object]]:
+    raw = report["findings"]
+    assert isinstance(raw, list)
+    items: list[Mapping[str, object]] = []
+    for finding in raw:
+        assert isinstance(finding, dict)
+        items.append(finding)
+    return items
 
 
-def _create(cli, record_type: str, subject: str, payload: dict, body: str | None = None) -> dict:
-    args = ["create", "--type", record_type, "--subject", subject, "--payload", json.dumps(payload)]
-    if body is not None:
-        args.extend(["--body", body])
-    result = cli(*args)
-    assert result.returncode == 0, result.stdout + result.stderr
-    return json.loads(result.stdout)["record"]
+def codes(report: Mapping[str, object], severity: str | None = None) -> set[str]:
+    findings = report["findings"]
+    assert isinstance(findings, list)
+    found: set[str] = set()
+    for finding in findings:
+        assert isinstance(finding, dict)
+        if severity is None or finding["severity"] == severity:
+            code = finding["code"]
+            assert isinstance(code, str)
+            found.add(code)
+    return found
 
 
-def spec_body(body_ids, *, texts: dict[str, str] | None = None, assumptions: str = "none") -> str:
-    texts = texts or {}
-    lines = "\n".join(f"{i}: {texts.get(i, 'Behave as stated')}" for i in body_ids)
-    return (
-        f"## Requirements\n\n{lines}\n\n## Acceptance criteria\n\nSee acceptance records\n\n"
-        + "\n\n".join(f"## {name}\n\nnone" for name in SPEC_TAIL)
-        + f"\n\n## Assumptions\n\n{assumptions}"
+def _create(
+    cli: Cli, record_type: str, subject: str, payload: Mapping[str, object], body: str
+) -> dict[str, object]:
+    result = cli(
+        "create",
+        "--type",
+        record_type,
+        "--subject",
+        subject,
+        "--payload",
+        json.dumps(payload),
+        "--body",
+        body,
     )
+    assert result.returncode == 0, result.stdout + result.stderr
+    record = json.loads(result.stdout)["record"]
+    assert isinstance(record, dict)
+    return record
 
 
-def design_body(*, risks: str = "none") -> str:
-    return "\n\n".join(
-        f"## {name}\n\n{risks if name == 'Risks' else 'none'}" for name in DESIGN_SECTIONS
+def phase_body(ids: Sequence[str], texts: Mapping[str, str] | None = None) -> str:
+    written = texts or {}
+    lines = "\n".join(f"{item}: {written.get(item, 'Behave as stated')}" for item in ids)
+    return (
+        "## Problem\n\np\n\n"
+        f"## Requirements\n\n{lines}\n\n"
+        "## Approach\n\na\n\n"
+        "## Exit criteria\n\ne"
     )
 
 
 def seed_phase(
-    cli,
-    resolved_contract,
+    cli: Cli,
+    resolved_contract: object,
     *,
-    ids=("R1", "R2"),
-    body_ids=None,
-    item_ids=None,
-    acceptance_ids=None,
-    texts: dict[str, str] | None = None,
-    spec_assumptions: str = "none",
-    design_risks: str = "none",
-    with_spec: bool = True,
-    with_design: bool = True,
+    ids: Sequence[str] = ("R1", "R2"),
+    body_ids: Sequence[str] | None = None,
+    item_ids: Sequence[str] | None = None,
+    texts: Mapping[str, str] | None = None,
+    weight: str = "light",
     slug: str = SLUG,
-) -> dict:
-    body_ids = ids if body_ids is None else body_ids
-    item_ids = ids if item_ids is None else item_ids
-    acceptance_ids = ids if acceptance_ids is None else acceptance_ids
+    body: str | None = None,
+) -> dict[str, dict[str, object]]:
+    listed = ids if body_ids is None else body_ids
+    carried = ids if item_ids is None else item_ids
+    assert isinstance(resolved_contract, dict)
     defs = h.record_defs_by_id(resolved_contract)
     h.create_generic_record(cli, defs, "score:effort", subject=EFFORT)
-    _create(cli, "score:phase", slug, {"title": slug, "ordinal": 1, "effort": EFFORT}, PHASE_BODY)
-    if with_spec:
-        _create(
-            cli,
-            "score:specification",
-            f"{slug}-spec",
-            {"weight": "full", "phase": slug, "effort": EFFORT, "requirements": list(ids)},
-            spec_body(body_ids, texts=texts, assumptions=spec_assumptions),
-        )
-    if with_design:
-        _create(
-            cli,
-            "score:design",
-            f"{slug}-design",
-            {"phase": slug, "effort": EFFORT, "decisions": []},
-            design_body(risks=design_risks),
-        )
-    items = {}
-    for rid in item_ids:
+    _create(
+        cli,
+        "score:phase",
+        slug,
+        {"title": slug, "ordinal": 1, "effort": EFFORT, "weight": weight},
+        body if body is not None else phase_body(listed, texts),
+    )
+    items: dict[str, dict[str, object]] = {}
+    for rid in carried:
         items[rid] = _create(
             cli,
             "score:work-item",
@@ -139,246 +146,185 @@ def seed_phase(
             },
             "## Description\n\nd",
         )
-    acceptances = {}
-    for rid in acceptance_ids:
-        acceptances[rid] = _create(
-            cli,
-            "score:acceptance",
-            f"{slug}-ac-{rid.lower()}",
-            {
-                "criterion": f"criterion {rid}",
-                "method": "check",
-                "phase": slug,
-                "effort": EFFORT,
-                "verify_command": "true",
-                "requirement": rid,
-            },
-        )
-    return {"items": items, "acceptances": acceptances}
+    return items
 
 
-def withdraw(cli, record: dict) -> None:
+def withdraw(cli: Cli, record: Mapping[str, object]) -> None:
     result = cli(
         "update",
         "--type",
         "score:work-item",
         "--id",
-        record["id"],
+        str(record["id"]),
         "--transition",
         "withdrawn",
         "--expected-revision",
-        record["revision"],
+        str(record["revision"]),
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
 
 def add_check_run(
-    store: Path, cli, acceptance: dict, result: str, *, earlier: bool = False
-) -> dict:
+    store: Path,
+    cli: Cli,
+    requirement: str,
+    result: str,
+    *,
+    earlier: bool = False,
+    phase: str | None = SLUG,
+) -> dict[str, object]:
     payload = {
-        "criterion_id": acceptance["id"],
+        "criterion_id": requirement,
         "revision": "deadbeef",
         "result": result,
         "effort": EFFORT,
         "method": "check",
         "signed_by": "",
-        "informed_by": [acceptance["id"]],
     }
+    if phase is not None:
+        payload["phase"] = phase
+    subject = f"{SLUG}-{requirement.lower()}-{result}-{int(earlier)}"
     if earlier:
-        return h.run_cli_48h_ago(
+        record = h.run_cli_48h_ago(
             store,
             "create",
             "--type",
             "tuner:check-run",
             "--subject",
-            acceptance["subject"],
+            subject,
             "--payload",
             json.dumps(payload),
         )
-    return _create(cli, "tuner:check-run", acceptance["subject"], payload)
+        assert isinstance(record, dict)
+        return record
+    return _create(cli, "tuner:check-run", subject, payload, "")
 
 
-def test_phase_without_active_specification_refuses_analysis(store, cli, resolved_contract):
-    seed_phase(cli, resolved_contract, with_spec=False)
+def test_full_phase_without_active_specification_refuses_analysis(store, cli, resolved_contract):
+    seed_phase(cli, resolved_contract, weight="full", item_ids=(), body=PHASE_BODY)
     code, report = analyze_json(store)
     assert code == 1
     assert codes(report, "error") == {"active-specification-required"}
 
 
-def test_r8_spec_id_missing_from_body_is_error(store, cli, resolved_contract):
-    seed_phase(cli, resolved_contract, ids=("R1", "R2", "R3"), body_ids=("R1", "R2"))
+def test_specification_design_and_acceptance_cannot_be_created(cli):
+    for record_type in ("score:specification", "score:design", "score:acceptance"):
+        result = cli(
+            "create",
+            "--type",
+            record_type,
+            "--subject",
+            "retired",
+            "--payload",
+            "{}",
+        )
+        assert result.returncode != 0
+        assert "retired" in result.stdout + result.stderr
+
+
+def test_light_phase_without_requirements_is_invalid(store, cli, resolved_contract):
+    seed_phase(cli, resolved_contract, item_ids=(), body=PHASE_BODY)
     code, report = analyze_json(store)
     assert code == 1
-    assert codes(report, "error") == {"spec-id-not-in-body"}
-    assert any("R3" in json.dumps(f) for f in report["findings"])
+    assert "light-requirements-invalid" in codes(report, "error")
 
 
-def test_r9_body_id_missing_from_spec_is_error(store, cli, resolved_contract):
-    seed_phase(cli, resolved_contract, ids=("R1", "R2"), body_ids=("R1", "R2", "R3"))
-    code, report = analyze_json(store)
-    assert code == 1
-    assert codes(report, "error") == {"body-id-not-in-spec"}
-    assert any("R3" in json.dumps(f) for f in report["findings"])
-
-
-def test_r10_requirement_without_work_item_is_error(store, cli, resolved_contract):
+def test_requirement_without_work_item_is_error(store, cli, resolved_contract):
     seed_phase(cli, resolved_contract, item_ids=("R1",))
     code, report = analyze_json(store)
     assert code == 1
     assert codes(report, "error") == {"requirement-no-work-item"}
-    assert any("R2" in json.dumps(f) for f in report["findings"])
+    assert any("R2" in json.dumps(finding) for finding in findings(report))
 
 
-def test_r10_withdrawn_work_item_does_not_carry_requirement(store, cli, resolved_contract):
-    seeded = seed_phase(cli, resolved_contract)
-    withdraw(cli, seeded["items"]["R2"])
+def test_withdrawn_work_item_does_not_carry_requirement(store, cli, resolved_contract):
+    items = seed_phase(cli, resolved_contract)
+    withdraw(cli, items["R2"])
     code, report = analyze_json(store)
     assert code == 1
     assert codes(report, "error") == {"requirement-no-work-item"}
 
 
-def test_r11_requirement_without_acceptance_is_error(store, cli, resolved_contract):
-    seed_phase(cli, resolved_contract, acceptance_ids=("R1",))
+def test_light_requirement_without_acceptance_is_not_an_error(store, cli, resolved_contract):
+    seed_phase(cli, resolved_contract)
     code, report = analyze_json(store)
-    assert code == 1
-    assert codes(report, "error") == {"requirement-no-acceptance"}
-    assert any("R2" in json.dumps(f) for f in report["findings"])
+    assert code == 0, report
+    assert "requirement-no-acceptance" not in codes(report)
 
 
-def test_r12_work_item_with_unlisted_requirement_is_error(store, cli, resolved_contract):
+def test_work_item_with_unlisted_requirement_is_error(store, cli, resolved_contract):
     seed_phase(cli, resolved_contract, item_ids=("R1", "R2", "R9"))
     code, report = analyze_json(store)
     assert code == 1
     assert codes(report, "error") == {"work-item-unknown-requirement"}
-    assert any("R9" in json.dumps(f) for f in report["findings"])
+    assert any("R9" in json.dumps(finding) for finding in findings(report))
 
 
-def test_r12_withdrawn_work_item_with_unlisted_requirement_is_ignored(
-    store, cli, resolved_contract
-):
-    seeded = seed_phase(cli, resolved_contract, item_ids=("R1", "R2", "R9"))
-    withdraw(cli, seeded["items"]["R9"])
+def test_withdrawn_work_item_with_unlisted_requirement_is_ignored(store, cli, resolved_contract):
+    items = seed_phase(cli, resolved_contract, item_ids=("R1", "R2", "R9"))
+    withdraw(cli, items["R9"])
     code, report = analyze_json(store)
     assert code == 0, report
     assert report["findings"] == []
 
 
-def test_r13_acceptance_with_unlisted_requirement_is_error(store, cli, resolved_contract):
-    seed_phase(cli, resolved_contract, acceptance_ids=("R1", "R2", "R9"))
-    code, report = analyze_json(store)
-    assert code == 1
-    assert codes(report, "error") == {"acceptance-unknown-requirement"}
-    assert any("R9" in json.dumps(f) for f in report["findings"])
-
-
-def test_r14_clarification_marker_in_specification_is_error(store, cli, resolved_contract):
-    seed_phase(cli, resolved_contract, spec_assumptions="[NEEDS CLARIFICATION: which format?]")
+def test_clarification_marker_in_phase_body_is_error(store, cli, resolved_contract):
+    seed_phase(
+        cli,
+        resolved_contract,
+        texts={"R1": "Behave as stated [NEEDS CLARIFICATION: which format?]"},
+    )
     code, report = analyze_json(store)
     assert code == 1
     assert codes(report, "error") == {"clarification-marker"}
 
 
-def test_r15_clarification_marker_in_design_is_error(store, cli, resolved_contract):
-    seed_phase(cli, resolved_contract, design_risks="[NEEDS CLARIFICATION: which store?]")
-    code, report = analyze_json(store)
-    assert code == 1
-    assert codes(report, "error") == {"clarification-marker"}
-
-
-def test_r16_compound_requirement_with_and_is_warning_only(store, cli, resolved_contract):
+def test_compound_requirement_with_and_is_warning_only(store, cli, resolved_contract):
     seed_phase(cli, resolved_contract, texts={"R1": "Read the file and write the report"})
     code, report = analyze_json(store)
     assert code == 0, report
     assert codes(report, "warning") == {"compound-requirement"}
     assert codes(report, "error") == set()
-    assert any("R1" in json.dumps(f) for f in report["findings"])
 
 
-def test_r16_compound_requirement_with_semicolon_is_warning_only(store, cli, resolved_contract):
+def test_compound_requirement_with_semicolon_is_warning_only(store, cli, resolved_contract):
     seed_phase(cli, resolved_contract, texts={"R2": "Read the file; write the report"})
     code, report = analyze_json(store)
     assert code == 0, report
     assert codes(report, "warning") == {"compound-requirement"}
 
 
-def test_r16_warning_is_printed_in_text_output(store, cli, resolved_contract):
+def test_warning_is_printed_in_text_output(store, cli, resolved_contract):
     seed_phase(cli, resolved_contract, texts={"R1": "Read the file and write the report"})
     result = run_analyze(store)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "compound-requirement" in result.stdout
 
 
-def test_r17_acceptance_without_check_run_is_error_in_close_stage(store, cli, resolved_contract):
-    seeded = seed_phase(cli, resolved_contract)
-    add_check_run(store, cli, seeded["acceptances"]["R1"], "pass")
-    code, report = analyze_json(store, "--stage", "close")
-    assert code == 1
-    assert codes(report, "error") == {"acceptance-no-check-run"}
-    assert any(
-        "R2" in json.dumps(f) or seeded["acceptances"]["R2"]["id"] in json.dumps(f)
-        for f in report["findings"]
-    )
-
-
-def test_r18_acceptance_with_failing_latest_check_run_is_error_in_close_stage(
-    store, cli, resolved_contract
-):
-    seeded = seed_phase(cli, resolved_contract)
-    add_check_run(store, cli, seeded["acceptances"]["R1"], "pass")
-    add_check_run(store, cli, seeded["acceptances"]["R2"], "fail")
-    code, report = analyze_json(store, "--stage", "close")
-    assert code == 1
-    assert codes(report, "error") == {"acceptance-not-passing"}
-
-
-def test_r18_latest_check_run_decides_a_pass_after_a_fail(store, cli, resolved_contract):
-    seeded = seed_phase(cli, resolved_contract)
-    add_check_run(store, cli, seeded["acceptances"]["R1"], "pass")
-    add_check_run(store, cli, seeded["acceptances"]["R2"], "fail", earlier=True)
-    add_check_run(store, cli, seeded["acceptances"]["R2"], "pass")
+def test_close_stage_without_acceptances_has_no_check_run_error(store, cli, resolved_contract):
+    seed_phase(cli, resolved_contract)
     code, report = analyze_json(store, "--stage", "close")
     assert code == 0, report
-    assert report["findings"] == []
+    assert "acceptance-no-check-run" not in codes(report)
+    assert "acceptance-not-passing" not in codes(report)
 
 
-def test_r18_latest_check_run_decides_a_fail_after_a_pass(store, cli, resolved_contract):
-    seeded = seed_phase(cli, resolved_contract)
-    add_check_run(store, cli, seeded["acceptances"]["R1"], "pass")
-    add_check_run(store, cli, seeded["acceptances"]["R2"], "pass", earlier=True)
-    add_check_run(store, cli, seeded["acceptances"]["R2"], "fail")
-    code, report = analyze_json(store, "--stage", "close")
-    assert code == 1
-    assert codes(report, "error") == {"acceptance-not-passing"}
-
-
-def test_r18_blocked_latest_check_run_is_not_passing(store, cli, resolved_contract):
-    seeded = seed_phase(cli, resolved_contract)
-    add_check_run(store, cli, seeded["acceptances"]["R1"], "pass")
-    add_check_run(store, cli, seeded["acceptances"]["R2"], "blocked")
-    code, report = analyze_json(store, "--stage", "close")
-    assert code == 1
-    assert codes(report, "error") == {"acceptance-not-passing"}
-
-
-def test_r22_clarification_marker_in_code_span_is_not_a_finding(store, cli, resolved_contract):
+def test_clarification_marker_in_code_span_is_not_a_finding(store, cli, resolved_contract):
     seed_phase(
         cli,
         resolved_contract,
-        spec_assumptions="The marker is written `[NEEDS CLARIFICATION: <question>]` in bodies",
-        design_risks="Use `[NEEDS CLARIFICATION: <question>]` to flag gaps",
+        texts={"R1": "The marker is written `[NEEDS CLARIFICATION: <question>]` in bodies"},
     )
     code, report = analyze_json(store)
     assert code == 0, report
     assert report["findings"] == []
 
 
-def test_r22_marker_outside_code_span_on_same_line_is_still_a_finding(
-    store, cli, resolved_contract
-):
+def test_marker_outside_code_span_on_same_line_is_still_a_finding(store, cli, resolved_contract):
     seed_phase(
         cli,
         resolved_contract,
-        spec_assumptions="Written `[NEEDS CLARIFICATION: a]` here and [NEEDS CLARIFICATION: b] there",
+        texts={"R1": "Written `[NEEDS CLARIFICATION: a]` here and [NEEDS CLARIFICATION: b] there"},
     )
     code, report = analyze_json(store)
     assert code == 1

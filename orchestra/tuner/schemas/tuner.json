@@ -1,6 +1,10 @@
 {
   "namespace": "tuner",
   "version": "1.3.0",
+  "retired_types": [
+    "investigation-observation",
+    "oracle-amendment"
+  ],
   "types": {
     "check-run": {
       "purpose": "That this criterion was tested at a revision",
@@ -23,6 +27,10 @@
         },
         "effort": {
           "ref": "score:effort",
+          "optional": true
+        },
+        "phase": {
+          "type": "string",
           "optional": true
         },
         "method": {

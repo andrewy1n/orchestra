@@ -8,7 +8,12 @@ from canon_support import make_project, seed_effort
 from interfaces.interfaces_support import invoke
 
 from orchestra.canon.project import open_store
-from orchestra.conductor.phases.workflow import workflow_review
+from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.conductor.verification.review.protected_paths import declared_paths
+from orchestra.score.planning.blueprint import compute_contract_sha256
+from orchestra.score.planning.protected_paths import is_broad
+
+BLUEPRINT_REASON = "the blueprint protected_paths cover the declared paths"
 
 ALWAYS_HUMAN = [
     ".claude/gate-protected-paths.txt",
@@ -33,23 +38,30 @@ def _declare(root: Path, *lines: str) -> None:
 def _approve(root: Path) -> None:
     project = open_store(root)
     phase = project.resolve("score:phase", "stripe")
-    body = str(phase.get("body", ""))
-    if "## Requirements" not in body:
-        body = f"## Requirements\n\nR1: Preserve the contract.\n\n{body}"
-    project.update(phase["id"], record_type="score:phase", payload={"weight": "light"}, body=body)
-    reviews = []
-    for step in ("spec", "design"):
-        reviews.append(
-            workflow_review.record_step_review(
-                project,
-                phase="stripe",
-                step=step,
-                artifact=project.resolve("score:phase", "stripe"),
-                authority="user-approval",
-                basis="Approved in the test fixture.",
-                source_reviews=list(reviews),
-            )
-        )
+    payload = phase["payload"]
+    assert isinstance(payload, dict)
+    effort = payload.get("effort")
+    assert isinstance(effort, str)
+    contract = "- **R1:** Preserve the contract."
+    protected_paths: list[JsonValue] = []
+    for pattern in declared_paths(str(phase.get("body") or "")):
+        if not is_broad(pattern):
+            protected_paths.append(pattern)
+    requirements: list[JsonValue] = ["R1"]
+    payload: JsonObject = {
+        "phase": "stripe",
+        "effort": effort,
+        "domain": "general",
+        "requirements": requirements,
+        "protected_paths": protected_paths,
+        "contract_sha256": compute_contract_sha256(contract),
+    }
+    project.create(
+        record_type="score:blueprint",
+        subject="stripe-blueprint",
+        payload=payload,
+        body=f"## Contract\n\n{contract}\n\n## Implementation Plan\n\nShip it.\n",
+    )
 
 
 def _json(root: Path, *argv: str) -> dict:
@@ -112,7 +124,7 @@ def test_declared_paths_json_current_approval_lists_allowed_paths(root: Path) ->
     assert _json(root, "stripe") == {
         "phase": "stripe",
         "approval": "current",
-        "reason": "design review covers the protected paths",
+        "reason": BLUEPRINT_REASON,
         "declared": ["config/app.toml", ".githooks/pre-commit"],
         "allowed": ["config/app.toml", ".githooks/pre-commit"],
         "always_human": ALWAYS_HUMAN,
@@ -127,15 +139,21 @@ def test_declared_paths_json_missing_approval_has_empty_allowed(root: Path) -> N
     assert data["allowed"] == []
 
 
-def test_declared_paths_json_stale_approval_has_empty_allowed(root: Path) -> None:
-    _declare(root, "config/app.toml")
+def test_declared_paths_json_blueprint_is_current_without_step_review(root: Path) -> None:
+    _declare(root, "config/app.toml", "**")
     _approve(root)
     project = open_store(root)
+    assert project.list("score:step-review") == []
     phase = project.resolve("score:phase", "stripe")
     project.update(phase["id"], body=f"{str(phase.get('body', '')).rstrip()}\nconfig/other.toml\n")
-    data = _json(root, "stripe")
-    assert data["approval"] == "stale"
-    assert data["allowed"] == []
+    assert _json(root, "stripe") == {
+        "phase": "stripe",
+        "approval": "current",
+        "reason": BLUEPRINT_REASON,
+        "declared": ["config/app.toml"],
+        "allowed": ["config/app.toml"],
+        "always_human": ALWAYS_HUMAN,
+    }
 
 
 def test_declared_paths_json_always_human_declared_is_not_allowed(root: Path) -> None:
@@ -172,4 +190,4 @@ def test_declared_paths_json_missing_approval_carries_its_reason(root: Path) -> 
     data = _json(root, "stripe")
     assert isinstance(data["reason"], str)
     assert data["reason"]
-    assert data["reason"] != "design review covers the protected paths"
+    assert data["reason"] != BLUEPRINT_REASON

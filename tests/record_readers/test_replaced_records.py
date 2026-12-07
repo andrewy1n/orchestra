@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project
+from record_readers.plant import plant, succeed
 
 pytest.importorskip("fastapi")
 
@@ -30,11 +31,10 @@ from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.cli import main
 from orchestra.conductor.cli import close as close_cli
 from orchestra.conductor.landing import merge_evidence
-from orchestra.conductor.phases.workflow.workflow import preview_run, start_run
-from orchestra.conductor.phases.workflow.workflow_review import record_step_review
+from orchestra.conductor.phases.workflow.workflow import preview_run
 from orchestra.conductor.tasks import wave
 from orchestra.conductor.tasks.task_landing import land_and_close
-from orchestra.score.workflow.workflow_reviews import Step
+from orchestra.score.workflow.workflow_reviews import Step, step_input_fingerprint
 from orchestra.views.read import store as view_store
 
 WORK_ITEM = "score:work-item"
@@ -111,6 +111,7 @@ def _acceptance(phase: str, method: str = "check") -> JsonObject:
 
 def _check_run(criterion: str, method: str = "check") -> JsonObject:
     return {
+        "phase": PHASE,
         "criterion_id": criterion,
         "revision": "abc123",
         "result": "pass",
@@ -307,6 +308,36 @@ def _landing(project: Project, phase: str, head: str) -> None:
     )
 
 
+def _plant_reviews(project: Project, spec: Record, design: Record) -> None:
+    sources: list[Record] = []
+    steps: tuple[tuple[Step, Record], ...] = (
+        ("spec", spec),
+        ("design", design),
+        ("tasks", design),
+    )
+    for step, artifact in steps:
+        current = project.get(artifact["id"])
+        fingerprint = step_input_fingerprint(step, current, sources, project.records(), phase=PHASE)
+        review = plant(
+            project,
+            "score:step-review",
+            f"{PHASE}-{step}-{fingerprint[:16]}",
+            {
+                "effort": EFFORT,
+                "phase": PHASE,
+                "step": step,
+                "reviewed_artifact": current["id"],
+                "reviewed_revision": current["revision"],
+                "input_fingerprint": fingerprint,
+                "source_reviews": [source["id"] for source in sources],
+                "authority": "user-approval",
+                "basis": "Approved in the fixture.",
+            },
+        )
+        if step != "tasks":
+            sources.append(review)
+
+
 def _seed(project: Project, root: Path) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
     create(
         project,
@@ -315,12 +346,12 @@ def _seed(project: Project, root: Path) -> tuple[dict[str, str], dict[str, str],
         {"goal": "g", "kind": "deliver", "autonomy": "auto-plan"},
     )
     position: JsonObject = {"position": "midway", "scope": "effort", "effort": EFFORT}
-    create(project, "score:position", EFFORT, position)
+    plant(project, "score:position", EFFORT, position)
     _phase(project, DONE_PHASE, 0, "in_progress", "done")
     _phase(project, PHASE, 1, "in_progress")
     _phase(project, MANUAL_PHASE, 2, "in_progress")
     _phase(project, LANDED_PHASE, 3, "in_progress")
-    spec = create(
+    spec = plant(
         project,
         "score:specification",
         PHASE,
@@ -329,48 +360,33 @@ def _seed(project: Project, root: Path) -> tuple[dict[str, str], dict[str, str],
     )
     idea: JsonObject = {"status": "open", "effort": EFFORT, "kind": "deliver"}
     create(project, "composer:idea", "later", idea)
-    design = create(
+    design = plant(
         project, "score:design", PHASE, {"phase": PHASE, "effort": EFFORT, "decisions": []}
     )
 
     done = create(project, WORK_ITEM, "t0", _work_item(DONE_PHASE), ITEM_BODY)
     for state in ("in_progress", "done"):
         done = project.update(done["id"], record_type=WORK_ITEM, transition=state)
-    finished = create(project, ACCEPTANCE, "t0", _acceptance(DONE_PHASE))
+    finished = plant(project, ACCEPTANCE, "t0", _acceptance(DONE_PHASE))
     create(project, CHECK_RUN, "t0", _check_run(finished["id"]))
 
     old_item = create(project, WORK_ITEM, "a", {**_work_item(PHASE), "title": "First"}, ITEM_BODY)
     item = project.supersede(old_item["id"], record_type=WORK_ITEM, payload={"title": "Task"})
     closing = _work_item(PHASE, depends_on=["a"], requirements=["R2"])
     closer = create(project, WORK_ITEM, "z", closing, ITEM_BODY.replace("R1", "R2"))
-    old_acceptance = create(project, ACCEPTANCE, "a", {**_acceptance(PHASE), "criterion": "first"})
-    acceptance = project.supersede(
-        old_acceptance["id"], record_type=ACCEPTANCE, payload={"criterion": "R1 holds"}
-    )["record"]
-    create(project, ACCEPTANCE, "z", {**_acceptance(PHASE), "requirement": "R2"})
+    old_acceptance = plant(project, ACCEPTANCE, "a", {**_acceptance(PHASE), "criterion": "first"})
+    _predecessor, acceptance = succeed(project, old_acceptance, {"criterion": "R1 holds"})
+    plant(project, ACCEPTANCE, "z", {**_acceptance(PHASE), "requirement": "R2"})
     first = {**_check_run(acceptance["id"]), "revision": "first", "runner": "orchestra"}
     old_run = create(project, CHECK_RUN, "a", first)
     run = project.correct(old_run["id"], payload={"revision": "abc123"})["record"]
 
     manual_item = create(project, WORK_ITEM, "m", _work_item(MANUAL_PHASE), ITEM_BODY)
     project.update(manual_item["id"], record_type=WORK_ITEM, transition="in_progress")
-    manual = create(project, ACCEPTANCE, "m", _acceptance(MANUAL_PHASE, "manual"))
+    manual = plant(project, ACCEPTANCE, "m", _acceptance(MANUAL_PHASE, "manual"))
     create(project, CHECK_RUN, "m", _check_run(manual["id"], "manual"))
     _landing(project, LANDED_PHASE, _git(root, "rev-parse", "HEAD"))
-    reviews: tuple[tuple[Step, Record], ...] = (
-        ("spec", spec),
-        ("design", design),
-        ("tasks", design),
-    )
-    for step, artifact in reviews:
-        record_step_review(
-            project,
-            phase=PHASE,
-            step=step,
-            artifact=project.get(artifact["id"]),
-            authority="user-approval",
-            basis="Approved in the fixture.",
-        )
+    _plant_reviews(project, spec, design)
     replaced = {
         WORK_ITEM: old_item["id"],
         ACCEPTANCE: old_acceptance["id"],
@@ -445,7 +461,19 @@ def _build(base: Path) -> dict[str, World]:
         _git(root, "worktree", "add", "-q", "-b", f"phase/{slug}", str(root / ".worktrees" / slug))
     _transcripts(base)
     replaced, live, tasks = _seed(project, root)
-    run = start_run(project, preview_run(project, EFFORT, PHASE, "phase"))
+    preview = preview_run(project, EFFORT, PHASE, "phase")
+    run = plant(
+        project,
+        "score:run",
+        f"{EFFORT}-phase-fixture",
+        {
+            "effort": preview.effort,
+            "operation": preview.operation,
+            "phases": list(preview.phases),
+            "requested_steps": list(preview.requested_steps),
+            "definition_version": "1",
+        },
+    )
     broken = _copies(project, replaced, live[CHECK_RUN])
     landed_head = _git(root, "rev-parse", f"phase/{LANDED_PHASE}")
     seeded = World("", base, replaced, broken, live, tasks, run["subject"], landed_head)
@@ -558,16 +586,6 @@ def _cli(*args: str) -> Surface:
     return surface
 
 
-def _workflow_start(world: World) -> Outcome:
-    preview = _run_main(world, ["workflow", "preview", EFFORT, PHASE, "phase", "--json"])
-    if preview.code != 0:
-        return preview
-    token = json.loads(preview.text)["snapshot_token"]
-    return _run_main(
-        world, ["workflow", "start", EFFORT, PHASE, "phase", "--snapshot-token", token]
-    )
-
-
 def _client(world: World) -> TestClient:
     return TestClient(create_app(world.project), raise_server_exceptions=False)
 
@@ -651,13 +669,7 @@ CHECKS: tuple[Check, ...] = (
     *_running("workflow brief ph tasks", "workflow brief ph execute"),
     _command("workflow brief ph verify", code=2),
     _command("workflow brief ph land", code=2),
-    Check("running", "workflow start", _workflow_start),
-    *_running(
-        "workflow review ph spec --artifact {spec} --authority user-approval --basis ok",
-        "workflow amend-check {acceptance} --expected-revision {acceptance_revision}"
-        " --basis same --equivalent-command 'true && true'",
-        "wave end ph",
-    ),
+    _command("wave end ph"),
     TASK_LAND,
     *_running("task resume a", "task redispatch a --expected-revision {item_revision}"),
     *_running("repair plan --phase ph"),

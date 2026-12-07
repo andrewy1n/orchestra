@@ -18,9 +18,9 @@ def _kinds() -> str:
     return section_text("kinds-and-focus")
 
 
-def test_settle_phase_skill_is_discoverable():
-    text = _text("spec")
-    assert text.startswith("---\nname: spec\n")
+def test_align_skill_is_discoverable():
+    text = _text("align")
+    assert text.startswith("---\nname: align\n")
     assert "description:" in text.split("---")[1]
 
 
@@ -64,8 +64,8 @@ def test_settle_phase_promotes_idea_after_new_phase():
     assert payload["phase"] == "<phase-slug>"
 
 
-def test_engage_routes_new_phases_through_settle_phase():
-    assert "`spec`" in _text("engage")
+def test_align_hands_a_settled_phase_to_deliver():
+    assert "`deliver`" in _text("align")
 
 
 def test_plan_phase_opens_a_blocking_plan_review_question():
@@ -86,6 +86,28 @@ def test_execute_phase_scopes_plan_review_questions_to_their_phase():
     assert "plan-review:" in _text("execute")
 
 
+def test_installed_shared_briefs_name_the_live_loop() -> None:
+    kinds = _kinds().lower()
+    store = section_text("ensure-store").lower()
+    assert "settle → plan → execute → verify" not in kinds
+    assert "plan review" not in kinds
+    assert "land brief" not in kinds
+    assert "align → deliver → close" in kinds
+    assert "orchestra check" not in store
+    assert "close-batch" not in store
+    assert "specification" not in store
+    assert "acceptances" not in store
+    assert "an acceptance id" not in store
+
+
+def test_kinds_and_focus_records_no_acceptance() -> None:
+    text = _kinds()
+    assert "work-item + acceptance" not in text
+    assert "acceptance.method" not in text
+    assert "+ `acceptance`" not in text
+    assert "Do not write `score:acceptance`." in text
+
+
 def test_kinds_and_focus_documents_human_dismissible_clears():
     text = _kinds().lower()
     for kind in ("blocking-question", "open-question", "needs-human", "unsigned-check"):
@@ -94,10 +116,10 @@ def test_kinds_and_focus_documents_human_dismissible_clears():
     answered = [
         inv
         for inv in asserts
-        if inv["subcommand"] == "update"
-        and inv["type"] == "score:continuity-question"
-        and inv["transition"] == "answered"
+        if inv["subcommand"] == "update" and inv["type"] == "score:continuity-question"
     ]
+    assert not answered
+    assert "do not create or update that type" in text
     finding_clear = [
         inv
         for inv in asserts
@@ -112,16 +134,13 @@ def test_kinds_and_focus_documents_human_dismissible_clears():
         and inv["type"] == "tuner:check-run"
         and inv.get("payload", {}).get("signed_by")
     ]
-    assert answered and finding_clear and signed
+    assert finding_clear and signed
 
 
-def test_engage_lists_human_dismissible_needs_you_without_blocking_route():
-    text = _text("engage")
+def test_align_brief_keeps_human_dismissible_needs_you_rules():
+    text = _text("align")
     lower = text.lower()
-    assert "human-dismissible" in lower or "needs-you" in lower or "needs you" in lower
-    assert "remind" in lower
-    assert "do not refuse" in lower or "does not refuse" in lower or "without blocking" in lower
-    assert "route" in lower
+    assert "human-dismissible" in lower or "needs-you" in lower
     for token in ("continuity-question", "finding", "check-run", "signed_by"):
         assert (
             token in lower or token.replace("-", " ") in lower or token.replace("_", " ") in lower

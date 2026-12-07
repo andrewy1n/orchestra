@@ -80,8 +80,16 @@ def test_extractor_rejects_missing_required_key():
     )
 
 
+def test_extractor_rejects_retired_type():
+    violations = _violations(
+        "canon create --type score:constraint --subject c "
+        '--payload \'{"statement":"s","applies_to":"p","effort":"e"}\''
+    )
+    assert any("record type is retired" in item for item in violations)
+
+
 def test_extractor_rejects_correct_on_current_type():
-    assert _violations("canon correct --type score:decision --id x")
+    assert _violations("canon correct --type score:effort --id x")
     assert (
         check_invocation(
             {

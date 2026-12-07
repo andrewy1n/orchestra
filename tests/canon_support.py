@@ -81,12 +81,6 @@ def seed_effort(project, effort: str = "alpha", phase: str = "p1") -> None:
     create(project, "score:effort", effort, {"goal": f"Goal of {effort}", "kind": "deliver"})
     create(
         project,
-        "score:position",
-        effort,
-        {"position": "midway", "scope": "effort", "effort": effort},
-    )
-    create(
-        project,
         "score:phase",
         phase,
         {"title": "Phase one", "ordinal": 1, "effort": effort},

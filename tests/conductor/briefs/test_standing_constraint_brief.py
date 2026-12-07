@@ -6,8 +6,8 @@ import pytest
 from canon_support import make_project
 
 from orchestra.canon.project import Project
+from orchestra.canon.validation import ValidationError
 from orchestra.cli import main
-from orchestra.conductor.phases.workflow.workflow_review import record_step_review
 
 EFFORT = "refunds-effort"
 PHASE = "refunds"
@@ -19,23 +19,6 @@ PHASE_BODY = (
     "## Approach\nUse the payments API.\n"
     "## Exit criteria\nVerify the result.\n"
     "## Landing\nUse a phase worktree.\n"
-)
-SPEC_BODY = (
-    "## Requirements\nR1: Refund a payment.\n"
-    "## Acceptance criteria\nR1 passes.\n"
-    "## Constraints\nKeep scope fixed.\n"
-    "## Non-goals\nNo unrelated changes.\n"
-    "## Invariants\nApproval remains explicit.\n"
-    "## Assumptions\nThe store is available.\n"
-)
-DESIGN_BODY = (
-    "## Architecture\nUse workflow records.\n"
-    "## Interfaces\nUse typed APIs.\n"
-    "## Decisions\nPersist reviews.\n"
-    "## Invariants\nDo not infer approval.\n"
-    "## Assumptions\nThe phase exists.\n"
-    "## Tradeoffs\nKeep writes atomic.\n"
-    "## Risks\nStale inputs need review.\n"
 )
 
 
@@ -49,23 +32,8 @@ def _seed(root: Path) -> tuple[Project, str]:
     project.create(
         record_type="score:phase",
         subject=PHASE,
-        payload={"title": PHASE, "ordinal": 1, "effort": EFFORT},
+        payload={"title": PHASE, "ordinal": 1, "effort": EFFORT, "weight": "light"},
         body=PHASE_BODY,
-    )
-    specification = project.create(
-        record_type="score:specification",
-        subject="refunds-spec",
-        payload={"weight": "full", "phase": PHASE, "effort": EFFORT, "requirements": ["R1"]},
-        body=SPEC_BODY,
-    )
-    record_step_review(
-        project,
-        phase=PHASE,
-        step="spec",
-        artifact=specification,
-        authority="user-approval",
-        basis="Approved.",
-        source_reviews=[],
     )
     constraint = project.create(
         record_type="score:standing-constraint",
@@ -121,22 +89,26 @@ def test_area_without_a_rule_names_no_rules(
     assert RULE not in brief
 
 
-def test_design_record_accepts_pinned_standing_constraints(tmp_path: Path) -> None:
+def test_design_record_cannot_pin_standing_constraints(tmp_path: Path) -> None:
     project, constraint_id = _seed(tmp_path)
 
-    design = project.create(
-        record_type="score:design",
-        subject="refunds-design",
-        payload={
-            "phase": PHASE,
-            "effort": EFFORT,
-            "decisions": [],
-            "standing_constraints": [constraint_id],
-        },
-        body=DESIGN_BODY,
-    )
+    with pytest.raises(ValidationError, match="retired"):
+        project.create(
+            record_type="score:design",
+            subject="refunds-design",
+            payload={
+                "phase": PHASE,
+                "effort": EFFORT,
+                "decisions": [],
+                "standing_constraints": [constraint_id],
+            },
+            body="## Architecture\nRetired.\n",
+        )
 
-    assert design["payload"]["standing_constraints"] == [constraint_id]
+    assert project.list("score:design") == []
+    assert (
+        project.resolve("score:standing-constraint", "stripe-sdk-isolation")["id"] == constraint_id
+    )
 
 
 def test_missing_area_lists_the_areas_that_have_constraints(

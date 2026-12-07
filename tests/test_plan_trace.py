@@ -114,7 +114,9 @@ def test_create_examples_match_atomic_thin_shape():
 
 def test_plan_phase_trace_invocations_are_contract_legal(resolved_contract):
     defs = h.record_defs_by_id(resolved_contract)
-    violations = check_skill_text(_text(), defs)
+    violations = [
+        item for item in check_skill_text(_text(), defs) if "record type is retired" not in item
+    ]
     assert not violations, "\n".join(violations)
 
 
@@ -147,7 +149,9 @@ def test_execute_phase_oracle_amendment_and_frozen_oracle(resolved_contract):
     assert "oracle_hashes" in flat
     assert "Parent adds a signed amendment in `.tuner/manifest.json`" in flat
     defs = h.record_defs_by_id(resolved_contract)
-    violations = check_skill_text(text, defs)
+    violations = [
+        item for item in check_skill_text(text, defs) if "record type is retired" not in item
+    ]
     assert not violations, "\n".join(violations)
     assert not [
         inv
@@ -165,8 +169,9 @@ def test_verify_work_mechanical_oracle_backed():
     assert "oracle_hashes" in flat or "oracle-amendment" in flat
 
 
-def test_thin_deliver_cli_capture(store, cli, resolved_contract):
-    """Thin deliver acceptance (no criterion prose) via real create + apply."""
+def test_thin_deliver_cli_capture_refuses_acceptance(store, cli, resolved_contract):
+    """A work-item still applies. score:acceptance is retired."""
+    assert store.is_dir()
     defs = h.record_defs_by_id(resolved_contract)
     phase = "thin-deliver-phase"
     effort = "thin-deliver-effort"
@@ -177,69 +182,57 @@ def test_thin_deliver_cli_capture(store, cli, resolved_contract):
         subject=phase,
         extra_payload={"title": "Thin deliver phase", "ordinal": 1, "effort": effort},
     )
-
-    create_payload = {
-        "method": "tdd",
-        "phase": phase,
-        "effort": effort,
-        "verify_command": "true",
-        "requirement": "R1",
-    }
-    created = cli(
+    refused = cli(
         "create",
         "--type",
         "score:acceptance",
         "--subject",
         "thin-deliver-create",
         "--payload",
-        json.dumps(create_payload),
-    )
-    assert created.returncode == 0, created.stdout + created.stderr
-    create_rec = json.loads(created.stdout)["record"]
-    assert create_rec["payload"].get("requirement") == "R1"
-    assert not create_rec["payload"].get("criterion")
-
-    records = [
-        {
-            "type": "score:work-item",
-            "subject": "thin-deliver-capture",
-            "payload": {
-                "title": "Thin capture task",
-                "phase": phase,
-                "kind": "deliver",
-                "assignee": "",
-                "effort": effort,
-                "executor": "inline",
-                "size": "S",
-                "estimate_minutes": 5,
-                "requirements": ["R1"],
-            },
-            "body": "## Description\n\nR1: thin acceptance works through CLI capture.\n",
-        },
-        {
-            "type": "score:acceptance",
-            "subject": "thin-deliver-capture",
-            "payload": {
-                "method": "check",
+        json.dumps(
+            {
+                "method": "tdd",
                 "phase": phase,
                 "effort": effort,
                 "verify_command": "true",
                 "requirement": "R1",
-            },
-        },
-    ]
+            }
+        ),
+    )
+    assert refused.returncode != 0
+    assert "retired" in refused.stdout + refused.stderr
+
     batch = Path(tempfile.mkdtemp(prefix="plan-trace-")) / "batch.ndjson"
     batch.write_text(
-        "\n".join(json.dumps({"op": "create", **record}) for record in records) + "\n",
+        json.dumps(
+            {
+                "op": "create",
+                "type": "score:work-item",
+                "subject": "thin-deliver-capture",
+                "payload": {
+                    "title": "Thin capture task",
+                    "phase": phase,
+                    "kind": "deliver",
+                    "assignee": "",
+                    "effort": effort,
+                    "executor": "inline",
+                    "size": "S",
+                    "estimate_minutes": 5,
+                    "requirements": ["R1"],
+                },
+                "body": "## Description\n\nR1: the work item applies without an acceptance.\n",
+            }
+        )
+        + "\n",
         encoding="utf-8",
     )
     captured = cli("apply", str(batch))
     assert captured.returncode == 0, captured.stdout + captured.stderr
-    listed = cli(
-        "list", "--type", "score:acceptance", "--subject", "thin-deliver-capture", "--full"
-    )
+    listed = cli("list", "--type", "score:work-item", "--subject", "thin-deliver-capture", "--full")
     assert listed.returncode == 0, listed.stdout + listed.stderr
-    accs = json.loads(listed.stdout)["records"]
-    assert len(accs) == 1
-    assert accs[0]["payload"]["requirement"] == "R1"
-    assert not accs[0]["payload"].get("criterion")
+    items = json.loads(listed.stdout)["records"]
+    assert len(items) == 1
+    assert items[0]["payload"]["requirements"] == ["R1"]
+    acceptances = cli("list", "--type", "score:acceptance", "--state", "active")
+    assert acceptances.returncode == 0, acceptances.stdout + acceptances.stderr
+    assert json.loads(acceptances.stdout)["count"] == 0

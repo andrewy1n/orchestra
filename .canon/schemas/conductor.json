@@ -1,6 +1,16 @@
 {
   "namespace": "conductor",
-  "version": "1.4.0",
+  "version": "1.5.0",
+  "retired_types": [
+    "assessment",
+    "assignment",
+    "assignment-amendment",
+    "failed-attempt",
+    "integration-report",
+    "redispatch-attempt",
+    "release",
+    "repair-link"
+  ],
   "types": {
     "failed-attempt": {
       "purpose": "An approach that should not be retried as-is",

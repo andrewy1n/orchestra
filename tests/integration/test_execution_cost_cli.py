@@ -44,9 +44,9 @@ def _world(root: Path) -> tuple[Project, Path, Path]:
         project,
         "score:phase",
         PHASE,
-        {"title": "Execution cost", "ordinal": 1, "effort": EFFORT},
-        "## Problem\n\nProblem.\n\n## Approach\n\nApproach.\n\n"
-        "## Exit criteria\n\nCriteria.\n\n## Landing\n\n"
+        {"title": "Execution cost", "ordinal": 1, "effort": EFFORT, "weight": "light"},
+        "## Problem\n\nProblem.\n\n## Requirements\n\nR1: Measure the dispatch.\n\n"
+        "## Approach\n\nApproach.\n\n## Exit criteria\n\nCriteria.\n\n## Landing\n\n"
         "branch: phase/cost-phase\nbase: main\n",
     )
     _git(root, "branch", f"phase/{PHASE}", "main")
@@ -68,18 +68,6 @@ def _world(root: Path) -> tuple[Project, Path, Path]:
             "requirements": ["R1"],
         },
         "## Description\n\nMeasure dispatch cost.\n\n## Approach\n\nDo it.",
-    )
-    create(
-        project,
-        "score:acceptance",
-        "cost-task",
-        {
-            "method": "check",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": "R1",
-        },
     )
     evidence_path = root / "evidence.json"
     return project, root, evidence_path
@@ -131,6 +119,21 @@ def test_cli_start_landing_redispatch_and_second_landing_keep_dispatches_distinc
     assert first_report["payload"]["duration_s"] == 12
     task = project.resolve("score:work-item", "cost-task")
     assert task["lifecycle_state"] == "in_progress"
+    write_root = Path(str(task["payload"]["write_root"]))
+    create(
+        project,
+        "tuner:check-run",
+        "cost-task",
+        {
+            "criterion_id": "R1",
+            "revision": _git(write_root, "rev-parse", "HEAD"),
+            "result": "pass",
+            "effort": EFFORT,
+            "phase": PHASE,
+            "method": "check",
+            "signed_by": "",
+        },
+    )
 
     clock[0] += timedelta(seconds=1)
     code, output, error = _invoke(

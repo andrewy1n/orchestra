@@ -16,8 +16,8 @@ from orchestra.conductor.verification.evidence.evidence import EvidenceError, pa
 PHASE = "ph"
 EFFORT = "ef"
 PHASE_BODY = (
-    "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n\n"
-    "## Landing\n\nbranch: phase/ph\nbase: main\n"
+    "## Problem\n\np\n\n## Requirements\n\nR1: It works.\n\n## Approach\n\na\n\n"
+    "## Exit criteria\n\ne\n\n## Landing\n\nbranch: phase/ph\nbase: main\n"
 )
 EVIDENCE = {
     "subject": "a",
@@ -35,7 +35,7 @@ def _git(root: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-def _world(tmp_path: Path, verify_command: str = "true") -> tuple[Project, Path, Path]:
+def _world(tmp_path: Path, *, verified: bool = True) -> tuple[Project, Path, Path]:
     project = make_project(tmp_path)
     _git(tmp_path, "config", "user.email", "t@example.com")
     _git(tmp_path, "config", "user.name", "t")
@@ -45,15 +45,11 @@ def _world(tmp_path: Path, verify_command: str = "true") -> tuple[Project, Path,
     _git(tmp_path, "branch", "-M", "main")
     create(project, "score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
     create(
-        project, "score:phase", PHASE, {"title": "Ph", "ordinal": 1, "effort": EFFORT}, PHASE_BODY
-    )
-    spec = {"weight": "full", "phase": PHASE, "effort": EFFORT, "requirements": ["R1"]}
-    create(
         project,
-        "score:specification",
+        "score:phase",
         PHASE,
-        spec,
-        "## Requirements\n\nR1: It works.\n\n## Acceptance criteria\n\nx\n\n## Constraints\n\nx\n\n## Non-goals\n\nx\n\n## Invariants\n\nx\n\n## Assumptions\n\nx",
+        {"title": "Ph", "ordinal": 1, "effort": EFFORT, "weight": "light"},
+        PHASE_BODY,
     )
     _git(tmp_path, "branch", f"phase/{PHASE}", "main")
     (tmp_path / ".worktrees").mkdir()
@@ -73,20 +69,24 @@ def _world(tmp_path: Path, verify_command: str = "true") -> tuple[Project, Path,
         },
         "## Description\n\nR1: It works.\n\n## Approach\n\nDo it.",
     )
-    create(
-        project,
-        "score:acceptance",
-        "a",
-        {
-            "method": "check",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": verify_command,
-            "requirement": "R1",
-        },
-    )
     wave.start(project, tmp_path, PHASE)
     tree = tmp_path / ".worktrees" / "ph--a"
+    if verified:
+        create(
+            project,
+            "tuner:check-run",
+            "a",
+            {
+                "criterion_id": "R1",
+                "revision": _git(tree, "rev-parse", "HEAD"),
+                "result": "pass",
+                "effort": EFFORT,
+                "phase": PHASE,
+                "method": "check",
+                "signed_by": "",
+                "runner": "orchestra",
+            },
+        )
     return project, tmp_path, tree
 
 
@@ -163,25 +163,15 @@ def test_r09_writes_the_execution_report_with_evidence_and_revision(tmp_path: Pa
     assert "evidence: ran the acceptance" in report.get("body", "")
 
 
-def test_r10_runs_every_active_acceptance_at_the_landed_revision(tmp_path: Path) -> None:
+def test_r10_runs_no_acceptance_checks_when_none_are_recorded(tmp_path: Path) -> None:
     project, repo, tree = _world(tmp_path)
-    create(
-        project,
-        "score:acceptance",
-        "a-extra",
-        {
-            "method": "check",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
     (tree / "work.txt").write_text("work\n")
     landed = land_task.land(project, repo, "a", _evidence_file(tmp_path))
-    assert [c.subject for c in landed.checks] == ["a", "a-extra"]
-    runs = project.list("tuner:check-run")
-    assert [r["payload"]["revision"] for r in runs] == [landed.revision] * len(runs)
+    assert landed.checks == ()
+    assert project.list("score:acceptance") == []
+    assert (
+        project.get(landed.report_id, "conductor:execution-report")["payload"]["work_item"] == "a"
+    )
 
 
 def test_r11_closes_the_task_when_its_requirements_are_verified(tmp_path: Path) -> None:
@@ -192,9 +182,14 @@ def test_r11_closes_the_task_when_its_requirements_are_verified(tmp_path: Path) 
     assert project.resolve("score:work-item", "a")["lifecycle_state"] == "done"
 
 
-def test_r11_leaves_the_task_in_progress_when_a_check_fails(tmp_path: Path) -> None:
-    project, repo, _ = _world(tmp_path, verify_command="false")
+def test_r11_leaves_the_task_in_progress_when_a_requirement_is_unverified(
+    tmp_path: Path,
+) -> None:
+    project, repo, _ = _world(tmp_path, verified=False)
     result = _land_cli(repo, _evidence_file(tmp_path))
     assert result.returncode == 1, result.stderr
-    assert json.loads(result.stdout)["state"] == "in_progress"
+    payload = json.loads(result.stdout)
+    assert payload["state"] == "in_progress"
+    assert payload["check_runs"] == []
+    assert "requirements not verified: R1" in payload["reasons"]
     assert project.resolve("score:work-item", "a")["lifecycle_state"] == "in_progress"

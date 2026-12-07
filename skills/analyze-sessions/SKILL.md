@@ -10,6 +10,8 @@ Read session metrics, find patterns, and propose fixes. Propose only. Edit nothi
 
 Get the shared rules with `orchestra workflow brief --skill analyze-sessions`. If `orchestra` is not on PATH, stop and tell the user to install orchestra.
 
+The installed workflow skills are `align`, `deliver`, `close`, `init`, `triage-ideas`, and `analyze-sessions`. Point a skill edit at one of those. Do not propose writes of `score:specification`, `score:design`, `score:acceptance`, `score:step-review`, `score:decision`, `score:continuity-question`, `score:position`, or `score:run`.
+
 ## Steps
 
 1. Run both report steps. Create the temp directory first and write the report into it.

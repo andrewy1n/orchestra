@@ -14,15 +14,15 @@
       "id": "<tuner:check-run:unsigned-check>",
       "kind": "unsigned-check",
       "next": "",
-      "phase": "p-work",
+      "phase": "",
       "record_type": "tuner:check-run",
       "requirement": "",
       "result": "",
       "revision": "<rev:tuner:check-run:unsigned-check>",
       "status": "",
-      "subject": "task-ready-acc",
-      "task_id": "<score:work-item:task-ready>",
-      "text": "the endpoint keeps its shape pass"
+      "subject": "unsigned-check",
+      "task_id": "",
+      "text": "pass"
     }
   },
   "status": 200

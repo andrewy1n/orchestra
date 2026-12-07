@@ -333,9 +333,7 @@ test("@r10 phase navigation retains tasks, requirements, and evidence", async ({
 	page,
 }) => {
 	await page.goto("/#/phase/e2e-alpha/e2e-phase");
-	await page.getByRole("tab", { name: "Evidence", exact: false }).click();
-	await expect(page.locator("[data-evidence-board]")).toBeVisible();
-	await page.locator("[data-evidence-req]").first().click();
+	await page.locator("[data-phase-req='R1']").click();
 	await expect(page).toHaveURL(/#\/requirement\/e2e-alpha\/e2e-phase\//);
 	await page.getByRole("button", { name: "Back", exact: true }).click();
 	await page.getByRole("tab", { name: "tasks", exact: true }).click();

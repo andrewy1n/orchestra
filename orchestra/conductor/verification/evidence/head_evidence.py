@@ -193,6 +193,29 @@ def acceptance_runner_at_head(index: EvidenceIndex, acceptance: Record, head: st
     return Answer(True, deciding)
 
 
+def latest_criterion_run(
+    index: EvidenceIndex,
+    criterion: str,
+    *,
+    phase: str,
+    effort: str,
+    head: str | None,
+) -> Record | None:
+    """Latest at-head run for one phase's criterion.
+
+    A run that names another phase, another effort, or no phase is not evidence
+    for this one. New R-criterion check-runs must name a phase; write validation
+    rejects an R-criterion write that omits it.
+    """
+    owned = [run for run in index.check_runs if index.check_run(run).criterion_id == criterion]
+    matched: list[Record] = []
+    for run in _at_head(index, owned, head):
+        parsed = index.check_run(run)
+        if parsed.phase == phase and parsed.effort == effort:
+            matched.append(run)
+    return latest(matched)
+
+
 def criterion_runner_at_head(index: EvidenceIndex, criterion: str, head: str | None) -> Answer:
     owned = [run for run in index.check_runs if index.check_run(run).criterion_id == criterion]
     runner_runs = [run for run in owned if index.check_run(run).runner == RUNNER]

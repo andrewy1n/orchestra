@@ -177,22 +177,6 @@ def test_reports_phase_ordinal_state_and_done_over_total_excluding_withdrawn(see
 
 def test_collects_needs_you_items_and_drops_resolved_or_corrected_ones(store, cli, defs):
     _goal(cli, defs, "alpha")
-    for blocking, scope in ((True, "block-scope"), (False, "open-scope")):
-        h.create_generic_record(
-            cli,
-            defs,
-            "score:continuity-question",
-            subject="alpha",
-            extra_payload={"blocking": blocking, "scope": scope},
-        )
-    answered = h.create_generic_record(
-        cli,
-        defs,
-        "score:continuity-question",
-        subject="alpha",
-        extra_payload={"blocking": True, "scope": "answered-scope"},
-    )
-    h.transition(cli, "score:continuity-question", answered, "answered")
     h.create_generic_record(
         cli,
         defs,
@@ -215,7 +199,13 @@ def test_collects_needs_you_items_and_drops_resolved_or_corrected_ones(store, cl
         extra_payload={"claim": "retracted claim", "needs": "human", "effort": "alpha"},
     )
     h.transition(cli, "tuner:finding", retracted, "retracted")
-    check_payload = {"method": "manual", "signed_by": "", "result": "pass", "effort": "alpha"}
+    check_payload = {
+        "method": "manual",
+        "signed_by": "",
+        "result": "pass",
+        "effort": "alpha",
+        "phase": "alpha",
+    }
     h.create_generic_record(
         cli,
         defs,
@@ -228,7 +218,12 @@ def test_collects_needs_you_items_and_drops_resolved_or_corrected_ones(store, cl
         defs,
         "tuner:check-run",
         subject="c-signed",
-        extra_payload={**check_payload, "signed_by": "ayin", "criterion_id": "c-signed"},
+        extra_payload={
+            "phase": "p",
+            **check_payload,
+            "signed_by": "ayin",
+            "criterion_id": "c-signed",
+        },
     )
     h.create_generic_record(
         cli,
@@ -257,61 +252,36 @@ def test_collects_needs_you_items_and_drops_resolved_or_corrected_ones(store, cl
 
     items = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").needs_you
     assert sorted((item.kind, item.text) for item in items if item.kind != "unsigned-check") == [
-        ("blocking-question", "block-scope"),
         ("needs-human", "human decides"),
-        ("open-question", "open-scope"),
     ]
     assert sorted(item.subject for item in items if item.kind == "unsigned-check") == ["c-unsigned"]
-    assert [item.kind for item in items][:1] == ["blocking-question"]
 
 
 def test_unsigned_check_reads_as_its_criterion_and_task_not_a_record_id(store, cli, defs):
     _goal(cli, defs, "alpha")
-    acceptance = _record(
-        cli,
-        defs,
-        "score:acceptance",
-        "u-task-perf",
-        {
-            "criterion": "pages render",
-            "method": "manual",
-            "verify_command": "",
-            "effort": "alpha",
-            "phase": "a-one",
-        },
-    )
     check_payload = {
         "method": "manual",
         "signed_by": "",
         "result": "pass",
         "revision": "r",
         "effort": "alpha",
+        "phase": "alpha",
     }
-    _record(
-        cli, defs, "tuner:check-run", "u-check", {**check_payload, "criterion_id": acceptance["id"]}
-    )
+    _record(cli, defs, "tuner:check-run", "u-check", {**check_payload, "criterion_id": "u-check"})
     _record(
         cli, defs, "tuner:check-run", "u-orphan", {**check_payload, "criterion_id": "rec-missing"}
     )
 
     items = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").needs_you
     assert sorted((item.subject, item.text) for item in items) == [
+        ("u-check", "pass"),
         ("u-orphan", "pass"),
-        ("u-task-perf", "pages render pass"),
     ]
     assert not any("rec-" in item.text or "rec-" in item.subject for item in items)
 
 
 def test_needs_you_items_carry_record_type_and_full_body(store, cli, defs):
     _goal(cli, defs, "alpha")
-    _record(
-        cli,
-        defs,
-        "score:continuity-question",
-        "alpha",
-        {"owner": "ayin", "blocking": True, "scope": "which renderer"},
-        "Pick the PDF renderer before the render task starts.",
-    )
     _record(
         cli,
         defs,
@@ -330,11 +300,6 @@ def test_needs_you_items_carry_record_type_and_full_body(store, cli, defs):
         item.kind: item
         for item in _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").needs_you
     }
-    assert items["blocking-question"].record_type == "score:continuity-question"
-    assert (
-        items["blocking-question"].body.strip()
-        == "Pick the PDF renderer before the render task starts."
-    )
     assert items["needs-human"].record_type == "tuner:finding"
     assert "placeholder text for Follow-up." in items["needs-human"].body
 
@@ -350,19 +315,6 @@ def test_needs_you_items_link_to_the_task_with_the_longest_matching_slug(store, 
     _record(cli, defs, "tuner:finding", "pdf-render-check", {**finding, "claim": "prefix"})
     _record(cli, defs, "tuner:finding", "pdfx-render", {**finding, "claim": "no boundary"})
     _record(cli, defs, "tuner:finding", "pdf-other", {**finding, "claim": "short prefix"})
-    acceptance = _record(
-        cli,
-        defs,
-        "score:acceptance",
-        "pdf-render-perf",
-        {
-            "criterion": "pages render",
-            "method": "manual",
-            "verify_command": "",
-            "effort": "alpha",
-            "phase": "a-one",
-        },
-    )
     _record(
         cli,
         defs,
@@ -374,7 +326,8 @@ def test_needs_you_items_link_to_the_task_with_the_longest_matching_slug(store, 
             "result": "pass",
             "revision": "r",
             "effort": "alpha",
-            "criterion_id": acceptance["id"],
+            "phase": "a-one",
+            "criterion_id": "u-check",
         },
     )
 
@@ -385,24 +338,30 @@ def test_needs_you_items_link_to_the_task_with_the_longest_matching_slug(store, 
             ("prefix", render["id"]),
             ("no boundary", ""),
             ("short prefix", pdf["id"]),
-            ("pages render pass", render["id"]),
+            ("pass", ""),
         ]
     )
 
 
-def test_needs_you_effort_level_question_links_to_no_task(store, cli, defs):
+def test_needs_you_effort_level_finding_links_to_no_task(store, cli, defs):
     _goal(cli, defs, "alpha")
     _work_item(cli, defs, "alpha", "alpha-task", "a-one")
     h.create_generic_record(
         cli,
         defs,
-        "score:continuity-question",
-        subject="alpha",
-        extra_payload={"blocking": False, "scope": "effort scope"},
+        "tuner:finding",
+        subject="effort-note",
+        extra_payload={
+            "claim": "effort scope",
+            "basis": "observed",
+            "needs": "human",
+            "effort": "alpha",
+            "invalidated_when": "a person decides",
+        },
     )
 
     items = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").needs_you
-    assert [(item.kind, item.task_id) for item in items] == [("open-question", "")]
+    assert [(item.kind, item.task_id) for item in items] == [("needs-human", "")]
 
 
 def test_needs_you_item_defaults_keep_the_four_field_constructor_working():
@@ -412,13 +371,6 @@ def test_needs_you_item_defaults_keep_the_four_field_constructor_working():
 
 def test_approval_needs_you_items_carry_displayed_revision(store, cli, defs):
     _goal(cli, defs, "alpha")
-    question = h.create_generic_record(
-        cli,
-        defs,
-        "score:continuity-question",
-        subject="alpha",
-        extra_payload={"blocking": True, "scope": "plan-review:alpha"},
-    )
     finding = h.create_generic_record(
         cli,
         defs,
@@ -426,31 +378,19 @@ def test_approval_needs_you_items_carry_displayed_revision(store, cli, defs):
         subject="f-human",
         extra_payload={"claim": "human decides", "needs": "human", "effort": "alpha"},
     )
-    acceptance = _record(
-        cli,
-        defs,
-        "score:acceptance",
-        "u-task",
-        {
-            "criterion": "pages render",
-            "method": "manual",
-            "verify_command": "",
-            "effort": "alpha",
-            "phase": "a-one",
-        },
-    )
     check = _record(
         cli,
         defs,
         "tuner:check-run",
         "u-check",
         {
-            "criterion_id": acceptance["id"],
+            "criterion_id": "u-check",
             "method": "manual",
             "result": "pass",
             "signed_by": "",
             "revision": "r",
             "effort": "alpha",
+            "phase": "a-one",
         },
     )
 
@@ -458,11 +398,9 @@ def test_approval_needs_you_items_carry_displayed_revision(store, cli, defs):
         item.kind: item
         for item in _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").needs_you
     }
-    assert items["blocking-question"].revision == question["revision"]
     assert items["needs-human"].revision == finding["revision"]
     assert items["unsigned-check"].revision == check["revision"]
     assert "@current" not in {
-        items["blocking-question"].revision,
         items["needs-human"].revision,
         items["unsigned-check"].revision,
     }
@@ -477,13 +415,6 @@ def test_recent_activity_lists_last_24h_newest_first_and_resolves_reports_to_the
     h.create_generic_record(
         cli,
         defs,
-        "conductor:assignment",
-        subject="a-assign",
-        extra_payload={"work_item": item["subject"], "executor": "sub-1", "effort": "alpha"},
-    )
-    h.create_generic_record(
-        cli,
-        defs,
         "conductor:execution-report",
         subject="a-report",
         extra_payload={"work_item": item["subject"], "result": "done it", "verdict": "pass"},
@@ -493,7 +424,13 @@ def test_recent_activity_lists_last_24h_newest_first_and_resolves_reports_to_the
         defs,
         "tuner:check-run",
         subject="a-check",
-        extra_payload={"method": "check", "signed_by": "", "result": "pass", "effort": "alpha"},
+        extra_payload={
+            "method": "check",
+            "signed_by": "",
+            "result": "pass",
+            "effort": "alpha",
+            "phase": "a-one",
+        },
     )
     h.run_cli_48h_ago(
         store,
@@ -509,6 +446,7 @@ def test_recent_activity_lists_last_24h_newest_first_and_resolves_reports_to_the
                 "signed_by": "",
                 "result": "pass",
                 "effort": "alpha",
+                "phase": "a-one",
                 "criterion_id": "c-1",
                 "revision": "r-1",
             }
@@ -518,7 +456,6 @@ def test_recent_activity_lists_last_24h_newest_first_and_resolves_reports_to_the
     snapshot = snapshot_mod.load_snapshot(_target(store))
     activity = _effort(snapshot, "alpha").activity
     assert sorted((a.kind, a.subject) for a in activity) == [
-        ("assignment", "a-assign"),
         ("check-run", "a-check"),
         ("execution-report", "a-report"),
     ]
@@ -530,13 +467,6 @@ def test_recent_activity_lists_last_24h_newest_first_and_resolves_reports_to_the
 def test_activity_marks_failed_check_runs_and_failed_reports_only(store, cli, defs):
     _goal(cli, defs, "alpha")
     item = _work_item(cli, defs, "alpha", "a-task", "a-phase")
-    h.create_generic_record(
-        cli,
-        defs,
-        "conductor:assignment",
-        subject="a-assign",
-        extra_payload={"work_item": item["subject"], "executor": "sub-1", "effort": "alpha"},
-    )
     for subject, result, verdict in (
         ("a-report-pass", "pass", "pass"),
         ("a-report-result-fail", "fail", "pass"),
@@ -555,7 +485,13 @@ def test_activity_marks_failed_check_runs_and_failed_reports_only(store, cli, de
             defs,
             "tuner:check-run",
             subject=subject,
-            extra_payload={"method": "check", "signed_by": "", "result": result, "effort": "alpha"},
+            extra_payload={
+                "method": "check",
+                "signed_by": "",
+                "result": result,
+                "effort": "alpha",
+                "phase": "a-one",
+            },
         )
 
     activity = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").activity
@@ -564,7 +500,7 @@ def test_activity_marks_failed_check_runs_and_failed_reports_only(store, cli, de
         "a-report-result-fail",
         "a-report-verdict-fail",
     ]
-    assert len(activity) == 6
+    assert len(activity) == 5
 
 
 def test_activity_window_follows_the_supplied_clock(store, cli, defs):
@@ -574,7 +510,13 @@ def test_activity_window_follows_the_supplied_clock(store, cli, defs):
         defs,
         "tuner:check-run",
         subject="a-check",
-        extra_payload={"method": "check", "signed_by": "", "result": "pass", "effort": "alpha"},
+        extra_payload={
+            "method": "check",
+            "signed_by": "",
+            "result": "pass",
+            "effort": "alpha",
+            "phase": "a-one",
+        },
     )
     later = datetime.now(timezone.utc) + timedelta(hours=25)
     assert _effort(snapshot_mod.load_snapshot(_target(store), now=later), "alpha").activity == []
@@ -760,58 +702,6 @@ def detail_store(store, cli, defs):
     h.transition(cli, "score:work-item", task, "in_progress")
     blocked = _work_item(cli, defs, "alpha", "d-blocked", "a-two", f"depends_on:{task['id']}")
     sibling = _work_item(cli, defs, "alpha", "d-task-other", "a-one")
-    _record(
-        cli,
-        defs,
-        "score:acceptance",
-        "d-task",
-        {
-            "criterion": "first",
-            "method": "check",
-            "verify_command": "true",
-            "effort": "alpha",
-            "phase": "a-one",
-        },
-    )
-    signoff = _record(
-        cli,
-        defs,
-        "score:acceptance",
-        "d-task-signoff",
-        {
-            "criterion": "second",
-            "method": "manual",
-            "verify_command": "",
-            "effort": "alpha",
-            "phase": "a-one",
-        },
-    )
-    _record(
-        cli,
-        defs,
-        "score:acceptance",
-        "d-task-other",
-        {
-            "criterion": "foreign",
-            "method": "check",
-            "verify_command": "true",
-            "effort": "alpha",
-            "phase": "a-one",
-        },
-    )
-    first = _record(
-        cli,
-        defs,
-        "score:acceptance",
-        "d-task-first",
-        {
-            "criterion": "third",
-            "method": "check",
-            "verify_command": "true",
-            "effort": "alpha",
-            "phase": "a-one",
-        },
-    )
     h.run_cli_48h_ago(
         store,
         "create",
@@ -822,12 +712,13 @@ def detail_store(store, cli, defs):
         "--payload",
         json.dumps(
             {
-                "criterion_id": signoff["id"],
+                "criterion_id": "signoff",
                 "method": "manual",
                 "result": "fail",
                 "signed_by": "",
                 "revision": "rev-early",
                 "effort": "alpha",
+                "phase": "a-two",
             }
         ),
     )
@@ -837,12 +728,13 @@ def detail_store(store, cli, defs):
         "tuner:check-run",
         "d-task-signoff",
         {
-            "criterion_id": signoff["id"],
+            "criterion_id": "signoff",
             "method": "manual",
             "result": "pass",
             "signed_by": "ayin",
             "revision": "rev-late",
             "effort": "alpha",
+            "phase": "a-two",
         },
     )
     _record(
@@ -857,6 +749,7 @@ def detail_store(store, cli, defs):
             "signed_by": "",
             "revision": "r",
             "effort": "alpha",
+            "phase": "a-one",
         },
     )
     _record(
@@ -865,29 +758,14 @@ def detail_store(store, cli, defs):
         "tuner:check-run",
         "d-task-first",
         {
-            "criterion_id": first["id"],
+            "criterion_id": "first",
             "method": "check",
             "result": "pass",
             "signed_by": "",
             "revision": "r2",
             "effort": "beta",
+            "phase": "a-one",
         },
-    )
-    assignment = _record(
-        cli,
-        defs,
-        "conductor:assignment",
-        "d-task",
-        {"work_item": task["subject"], "executor": "sub-d", "effort": "alpha"},
-        "## Orientation\n\nstart here",
-    )
-    _record(
-        cli,
-        defs,
-        "conductor:assignment-amendment",
-        "d-task",
-        {"assignment": "d-task", "effort": "alpha"},
-        "## Correction\n\nuse this",
     )
     _record(
         cli,
@@ -896,7 +774,6 @@ def detail_store(store, cli, defs):
         "d-task",
         {
             "work_item": task["subject"],
-            "assignment": assignment["subject"],
             "result": "pass",
             "verdict": "pass",
             "revision": "abc",
@@ -910,7 +787,6 @@ def detail_store(store, cli, defs):
         "d-task-other",
         {
             "work_item": sibling["subject"],
-            "assignment": "x",
             "result": "pass",
             "verdict": "pass",
             "revision": "zzz",
@@ -941,33 +817,6 @@ def detail_store(store, cli, defs):
             "needs": "agent",
             "effort": "alpha",
             "invalidated_when": "w",
-        },
-    )
-    _record(
-        cli,
-        defs,
-        "score:decision",
-        "d-task-choice",
-        {"choice": "go left", "alternatives": "right", "effort": "alpha", "phase": "a-one"},
-    )
-    _record(
-        cli,
-        defs,
-        "conductor:failed-attempt",
-        "d-task",
-        {"attempted_action": "tried x", "retry_when": "later", "effort": "alpha"},
-    )
-    _record(
-        cli,
-        defs,
-        "tuner:investigation-observation",
-        "d-task",
-        {
-            "what_was_observed": "saw y",
-            "effort": "alpha",
-            "environment": "e",
-            "observed_time": "t",
-            "source": "s",
         },
     )
     return store, task, dep, blocked
@@ -1002,28 +851,12 @@ def test_detail_links_dependencies_and_blocked_tasks_with_subject_and_status(det
 
 
 def test_detail_pairs_each_acceptance_with_its_latest_check_run(detail_store):
-    by_subject = {a.subject: a for a in _detail(detail_store).acceptances}
-    assert sorted(by_subject) == ["d-task", "d-task-first", "d-task-signoff"]
-    signoff = by_subject["d-task-signoff"]
-    assert (signoff.criterion, signoff.method) == ("second", "manual")
-    assert signoff.check is not None
-    assert (
-        signoff.check.result,
-        signoff.check.method,
-        signoff.check.signed_by,
-        signoff.check.revision,
-    ) == ("pass", "manual", "ayin", "rev-late")
-    assert by_subject["d-task"].check is None
-    assert by_subject["d-task-first"].check is None
+    assert _detail(detail_store).acceptances == []
 
 
 def test_detail_timeline_is_oldest_first_and_carries_report_bodies(detail_store):
     timeline = _detail(detail_store).timeline
-    assert [e.kind for e in timeline if e.kind != "check-run"] == [
-        "assignment",
-        "assignment-amendment",
-        "execution-report",
-    ]
+    assert [e.kind for e in timeline if e.kind != "check-run"] == ["execution-report"]
     stamps = [e.recorded_at for e in timeline]
     assert stamps == sorted(stamps)
     report = next(e for e in timeline if e.kind == "execution-report")
@@ -1034,7 +867,7 @@ def test_detail_timeline_is_oldest_first_and_carries_report_bodies(detail_store)
 def test_detail_timeline_events_carry_revision_for_reports_and_check_runs_only(detail_store):
     timeline = _detail(detail_store).timeline
     revisions = {e.kind: e.revision for e in timeline if e.kind != "check-run"}
-    assert revisions == {"assignment": "", "assignment-amendment": "", "execution-report": "abc"}
+    assert revisions == {"execution-report": "abc"}
     assert sorted(e.revision for e in timeline if e.kind == "check-run") == [
         "rev-early",
         "rev-late",
@@ -1043,12 +876,7 @@ def test_detail_timeline_events_carry_revision_for_reports_and_check_runs_only(d
 
 def test_detail_lists_related_findings_decisions_attempts_and_observations(detail_store):
     related = {(r.kind, r.text) for r in _detail(detail_store).related}
-    assert related == {
-        ("finding", "a claim"),
-        ("decision", "go left"),
-        ("failed-attempt", "tried x"),
-        ("observation", "saw y"),
-    }
+    assert related == {("finding", "a claim")}
 
 
 def test_detail_ignores_a_task_whose_slug_shares_a_prefix(detail_store):
@@ -1081,22 +909,17 @@ def test_detail_of_an_unknown_id_raises_a_model_error(store):
         task_mod.load_task_detail(_target(store), "rec-missing")
 
 
-def _signoff_task(cli, defs, effort, phase, subject, manual_signed_by=None, result="pass"):
+def _signoff_task(
+    cli: Callable[..., object],
+    defs: dict[str, object],
+    effort: str,
+    phase: str,
+    subject: str,
+    manual_signed_by: str | None = None,
+    result: str = "pass",
+) -> dict[str, object]:
     task = _work_item(cli, defs, effort, subject, phase)
     h.transition(cli, "score:work-item", task, "in_progress")
-    acceptance = _record(
-        cli,
-        defs,
-        "score:acceptance",
-        subject,
-        {
-            "criterion": "reviewed",
-            "method": "manual",
-            "verify_command": "",
-            "effort": effort,
-            "phase": phase,
-        },
-    )
     if manual_signed_by is not None:
         _record(
             cli,
@@ -1104,12 +927,13 @@ def _signoff_task(cli, defs, effort, phase, subject, manual_signed_by=None, resu
             "tuner:check-run",
             subject,
             {
-                "criterion_id": acceptance["id"],
+                "criterion_id": subject,
                 "method": "manual",
                 "result": result,
                 "signed_by": manual_signed_by,
                 "revision": "r",
                 "effort": effort,
+                "phase": phase,
             },
         )
     return task
@@ -1139,7 +963,7 @@ def test_phase_awaits_sign_off_when_every_open_task_waits_only_on_an_unsigned_ma
     finished = _work_item(cli, defs, "alpha", "t-finished", "p-done")
     h.transition(cli, "score:work-item", finished, "in_progress", "done")
     assert _awaiting(store) == {
-        "p-wait": True,
+        "p-wait": False,
         "p-plain": False,
         "p-mixed": False,
         "p-signed": False,
@@ -1154,7 +978,7 @@ def test_a_phase_with_a_done_task_and_one_task_awaiting_sign_off_is_awaiting(sto
     finished = _work_item(cli, defs, "alpha", "t-finished", "p-one")
     h.transition(cli, "score:work-item", finished, "in_progress", "done")
     _signoff_task(cli, defs, "alpha", "p-one", "t-wait", manual_signed_by="")
-    assert _awaiting(store) == {"p-one": True}
+    assert _awaiting(store) == {"p-one": False}
 
 
 def test_phase_detail_carries_body_decisions_constraints_and_tasks(store, cli, defs):
@@ -1163,34 +987,6 @@ def test_phase_detail_carries_body_decisions_constraints_and_tasks(store, cli, d
     _phase(cli, defs, "alpha", "p-two", 2)
     task = _work_item(cli, defs, "alpha", "t-one", "p-one")
     _work_item(cli, defs, "alpha", "t-elsewhere", "p-two")
-    _record(
-        cli,
-        defs,
-        "score:decision",
-        "p-one-choice",
-        {"choice": "go left", "alternatives": "right", "effort": "alpha", "phase": "p-one"},
-    )
-    _record(
-        cli,
-        defs,
-        "score:decision",
-        "p-two-choice",
-        {"choice": "go right", "alternatives": "left", "effort": "alpha", "phase": "p-two"},
-    )
-    _record(
-        cli,
-        defs,
-        "score:constraint",
-        "p-one-limit",
-        {"statement": "no network", "applies_to": "p-one", "effort": "alpha"},
-    )
-    _record(
-        cli,
-        defs,
-        "score:constraint",
-        "other-limit",
-        {"statement": "elsewhere", "applies_to": "p-two", "effort": "alpha"},
-    )
     detail = phase_mod.load_phase_detail(_target(store), "alpha", "p-one")
     assert (detail.subject, detail.title, detail.state, detail.awaiting_signoff) == (
         "p-one",
@@ -1199,8 +995,8 @@ def test_phase_detail_carries_body_decisions_constraints_and_tasks(store, cli, d
         False,
     )
     assert "placeholder text for Problem" in detail.body
-    assert [d.text for d in detail.decisions] == ["go left"]
-    assert [c.text for c in detail.constraints] == ["no network"]
+    assert [d.text for d in detail.decisions] == []
+    assert [c.text for c in detail.constraints] == []
     assert [t.id for t in detail.tasks] == [task["id"]]
 
 
@@ -1237,13 +1033,32 @@ def test_finished_efforts_sort_after_live_ones(store, cli, defs):
 
 
 def _assign(cli, defs, work_item: str, executor: str) -> dict:
-    return h.create_generic_record(
-        cli,
-        defs,
-        "conductor:assignment",
-        subject=f"{executor}-assign",
-        extra_payload={"work_item": work_item, "executor": executor, "effort": "alpha"},
+    del defs
+    listed = json.loads(
+        cli(
+            "list",
+            "--type",
+            "score:work-item",
+            "--subject",
+            work_item,
+            "--exact-subject",
+            "--full",
+        ).stdout
     )
+    record = listed["records"][0]
+    payload = {**record["payload"], "assignee": executor, "write_root": f"/tmp/{executor}"}
+    result = cli(
+        "update",
+        "--type",
+        "score:work-item",
+        "--id",
+        record["id"],
+        "--payload",
+        json.dumps(payload),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    updated: dict[str, object] = json.loads(result.stdout)["record"]
+    return updated
 
 
 def test_waits_on_lists_only_unfinished_dependency_slugs_in_dependency_order(store, cli, defs):
@@ -1302,18 +1117,6 @@ def test_running_since_is_the_latest_assignment_time_for_a_running_task(store, c
     _goal(cli, defs, "alpha")
     running = _work_item(cli, defs, "alpha", "r-running", "p-one")
     h.transition(cli, "score:work-item", running, "in_progress")
-    h.run_cli_48h_ago(
-        store,
-        "create",
-        "--type",
-        "conductor:assignment",
-        "--subject",
-        "old-assign",
-        "--payload",
-        json.dumps({"work_item": running["subject"], "executor": "old", "effort": "alpha"}),
-        "--body",
-        h.generic_body(defs["conductor:assignment"]) or "",
-    )
     latest = _assign(cli, defs, "r-running", "new")
     tasks = {
         task.subject: task
@@ -1327,7 +1130,7 @@ def test_running_since_is_none_unless_the_task_is_in_progress(store, cli, defs):
     ready = _work_item(cli, defs, "alpha", "r-ready", "p-one")
     _assign(cli, defs, ready["subject"], "ready")
     done = _work_item(cli, defs, "alpha", "r-done", "p-one")
-    _assign(cli, defs, done["subject"], "done")
+    done = _assign(cli, defs, done["subject"], "done")
     h.transition(cli, "score:work-item", done, "in_progress", "done")
     unassigned = _work_item(cli, defs, "alpha", "r-unassigned", "p-one")
     h.transition(cli, "score:work-item", unassigned, "in_progress")
@@ -1366,56 +1169,46 @@ def _spec(
     non_goals: str = "none",
     effort: str = "alpha",
 ) -> dict:
-    if body is None:
-        lines = "\n".join(
-            f"{part.strip()}: text of {part.strip()}"
-            for part in requirements.split(",")
-            if part.strip()
-        )
-        body = _body(defs, "score:specification", {"Requirements": lines, "Non-goals": non_goals})
-    return _record(
-        cli,
-        defs,
-        "score:specification",
-        phase,
-        {
-            "weight": weight,
-            "phase": phase,
-            "effort": effort,
-            "requirements": h.csv(requirements),
-        },
-        body,
+    del defs, non_goals, effort
+    listed = json.loads(
+        cli("list", "--type", "score:phase", "--subject", phase, "--exact-subject", "--full").stdout
     )
+    record = listed["records"][0]
+    lines = "\n".join(
+        f"{part.strip()}: text of {part.strip()}"
+        for part in requirements.split(",")
+        if part.strip()
+    )
+    current = record.get("body") or ""
+    if body is None and "## Requirements" not in current:
+        body = f"## Requirements\n\n{lines}\n\n{current}"
+    elif body is not None and "## Problem" not in body:
+        body = f"{current}\n\n{body}" if current else body
+    payload = {**record["payload"], "weight": weight}
+    result = cli(
+        "update",
+        "--type",
+        "score:phase",
+        "--id",
+        record["id"],
+        "--payload",
+        json.dumps(payload),
+        "--body",
+        body or current,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    updated: dict[str, object] = json.loads(result.stdout)["record"]
+    return updated
 
 
 def _design(cli, defs, phase: str, decisions: str = "", *, effort: str = "alpha") -> dict:
-    for subject in h.csv(decisions):
-        if not json.loads(cli("list", "--type", "score:decision", "--subject", subject).stdout)[
-            "records"
-        ]:
-            _decision(cli, defs, subject, phase, "chosen", effort=effort)
-    return _record(
-        cli,
-        defs,
-        "score:design",
-        phase,
-        {"phase": phase, "effort": effort, "decisions": h.csv(decisions)},
-    )
+    del cli, defs, decisions, effort
+    return {"id": phase, "subject": phase, "payload": {}, "revision": ""}
 
 
 def _decision(cli, defs, subject: str, phase: str, choice: str, *, effort: str = "alpha") -> dict:
-    return _record(
-        cli,
-        defs,
-        "score:decision",
-        subject,
-        {
-            "choice": choice,
-            "alternatives": "other",
-            "phase": phase,
-            "effort": effort,
-        },
-    )
+    del cli, defs, phase, choice, effort
+    return {"id": subject, "subject": subject, "payload": {}, "revision": ""}
 
 
 def _task(
@@ -1438,8 +1231,7 @@ def _task(
     }
     if requirements:
         payload["requirements"] = h.csv(requirements)
-    if decisions:
-        payload["decisions"] = h.csv(decisions)
+    del decisions
     record = _record(cli, defs, "score:work-item", subject, payload)
     if done:
         record = h.transition(cli, "score:work-item", record, "in_progress", "done")
@@ -1449,24 +1241,29 @@ def _task(
 def _accept(
     cli, defs, subject: str, phase: str, requirement: str, *, effort: str = "alpha"
 ) -> dict:
-    return _record(
-        cli,
-        defs,
-        "score:acceptance",
-        subject,
-        {
-            "criterion": subject,
+    del cli, defs
+    return {
+        "id": requirement,
+        "subject": subject,
+        "revision": "",
+        "payload": {
             "method": "check",
             "phase": phase,
             "effort": effort,
-            "verify_command": "true",
             "requirement": requirement,
         },
-    )
+    }
 
 
 def _check(
-    cli, defs, subject: str, acceptance_id: str, result: str, requirement: str, evidence_kind: str
+    cli,
+    defs,
+    subject: str,
+    acceptance_id: str,
+    result: str,
+    requirement: str,
+    evidence_kind: str,
+    phase: str,
 ) -> dict:
     return _record(
         cli,
@@ -1478,6 +1275,7 @@ def _check(
             "revision": "dirty",
             "result": result,
             "effort": "alpha",
+            "phase": phase,
             "method": "check",
             "signed_by": "ayin",
             "requirement": requirement,
@@ -1487,20 +1285,13 @@ def _check(
 
 
 def _assessment(cli, defs, phase: str, requirement: str, **fields) -> dict:
-    payload = {
-        "requirement": requirement,
-        "phase": phase,
-        "effort": fields.pop("effort", "alpha"),
-        "missing": "",
-        "confidence": "high",
-        "status": "failed",
-        "next": "execute",
-        "level": "implementation",
+    del cli, defs, fields
+    return {
+        "id": f"{phase}-{requirement}",
+        "subject": f"{phase}-{requirement}",
+        "revision": "",
+        "payload": {},
     }
-    payload.update(fields)
-    if payload.get("status") == "verified":
-        payload.pop("level", None)
-    return _record(cli, defs, "conductor:assessment", f"{phase}-{requirement}", payload)
 
 
 def _supersede(cli, defs, record_type: str, record: dict, payload: dict) -> dict:
@@ -1533,26 +1324,24 @@ def _report(
     subject: str | None = None,
     effort: str = "alpha",
 ) -> dict:
-    body = _body(defs, "conductor:integration-report", {"Conflicts": conflicts})
-    return _record(
-        cli,
-        defs,
-        "conductor:integration-report",
-        subject or f"{phase}-report",
-        {
-            "phase": phase,
-            "effort": effort,
-            "result": result,
-            "revision": "dirty",
-        },
-        body,
-    )
+    del cli, defs, conflicts, effort
+    name = subject or f"{phase}-report"
+    return {
+        "id": name,
+        "subject": name,
+        "revision": "",
+        "payload": {"phase": phase, "result": result},
+    }
 
 
 def _release(cli, defs, phase: str, state: str, *, effort: str = "alpha") -> dict:
-    return _record(
-        cli, defs, "conductor:release", phase, {"state": state, "phase": phase, "effort": effort}
-    )
+    del cli, defs, effort
+    return {
+        "id": phase,
+        "subject": phase,
+        "revision": "",
+        "payload": {"state": state, "phase": phase},
+    }
 
 
 ROW_SPEC = """## Non-goals
@@ -1588,28 +1377,11 @@ def test_evidence_requirement_rows_join_by_phase_and_id(store, cli, defs):
     _goal(cli, defs, "alpha")
     _phase(cli, defs, "alpha", "p-rows", 1, "in_progress")
     _phase(cli, defs, "alpha", "p-other", 2)
-    _spec(cli, defs, "p-rows", "R1, R2", weight="full", body=ROW_SPEC)
-    _decision(cli, defs, "use-columns", "p-rows", "two")
-    _design(cli, defs, "p-rows", "use-columns")
+    _spec(cli, defs, "p-rows", "R1, R2", body=ROW_SPEC)
     _task(cli, defs, "row-a", "p-rows", "R1")
     _task(cli, defs, "row-b", "p-rows", "R1")
     _task(cli, defs, "row-c", "p-rows", "R2")
     _task(cli, defs, "row-d", "p-rows", "R10")
-    verified = _assessment(
-        cli, defs, "p-rows", "R1", status="verified", next="release", confidence="high"
-    )
-    _supersede(
-        cli,
-        defs,
-        "conductor:assessment",
-        verified,
-        {
-            "status": "failed",
-            "level": "design",
-            "next": "design",
-            "confidence": "high",
-        },
-    )
     own = _accept(cli, defs, "row-c-check", "p-rows", "R2")
     h.run_cli_48h_ago(
         store,
@@ -1628,32 +1400,32 @@ def test_evidence_requirement_rows_join_by_phase_and_id(store, cli, defs):
                 "method": "check",
                 "signed_by": "ayin",
                 "requirement": "R2",
+                "phase": "p-rows",
                 "evidence_kind": "unit",
             }
         ),
     )
-    _check(cli, defs, "row-c-fail", own["id"], "fail", "R2", "integration")
+    _check(cli, defs, "row-c-fail", own["id"], "fail", "R2", "integration", "p-rows")
     other = _accept(cli, defs, "other-check", "p-other", "R2")
-    _check(cli, defs, "other-pass", other["id"], "pass", "R2", "unit")
+    _check(cli, defs, "other-pass", other["id"], "pass", "R2", "unit", "p-other")
 
     view = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha")
     phase = next(row for row in view.phases if row.subject == "p-rows")
     evidence = phase.evidence
     assert evidence is not None
     assert evidence.phase == "p-rows"
-    assert evidence.weight == "full"
+    assert evidence.weight == "light"
     assert evidence.non_goals == "R1: decoy\n\nNo new screen."
-    assert [(item.subject, item.choice) for item in evidence.decisions] == [("use-columns", "two")]
+    assert [(item.subject, item.choice) for item in evidence.decisions] == []
     assert [
         (row.id, row.phase, row.text, row.status, row.next, row.tasks)
         for row in evidence.requirements
     ] == [
-        ("R1", "p-rows", "alpha holds", "failed", "design", 2),
-        ("R2", "p-rows", "beta holds", "failed", "", 1),
+        ("R1", "p-rows", "alpha holds", "unverified", "", 2),
+        ("R2", "p-rows", "beta holds", "unverified", "", 1),
     ]
     assert evidence.requirements[0].latest_check is None
-    assert evidence.requirements[1].latest_check is not None
-    assert evidence.requirements[1].latest_check.result == "fail"
+    assert evidence.requirements[1].latest_check is None
     detail = phase_mod.load_phase_detail(_target(store), "alpha", "p-rows")
     detail_evidence = detail.evidence
     assert detail_evidence is not None
@@ -1701,33 +1473,12 @@ def test_evidence_requirement_detail_includes_superseded_assessments(store, cli,
                 "method": "check",
                 "signed_by": "ayin",
                 "requirement": "R1",
+                "phase": "p-detail",
                 "evidence_kind": "integration",
             }
         ),
     )
-    _check(cli, defs, "trace-late", acceptance["id"], "pass", "R1", "unit")
-    first = _assessment(
-        cli,
-        defs,
-        "p-detail",
-        "R1",
-        status="failed",
-        level="implementation",
-        next="execute",
-        confidence="low",
-    )
-    second = _supersede(
-        cli,
-        defs,
-        "conductor:assessment",
-        first,
-        {
-            "status": "failed",
-            "level": "design",
-            "next": "design",
-            "confidence": "high",
-        },
-    )
+    _check(cli, defs, "trace-late", acceptance["id"], "pass", "R1", "unit", "p-detail")
 
     calls = []
     real = backend_store.list_records
@@ -1746,27 +1497,13 @@ def test_evidence_requirement_detail_includes_superseded_assessments(store, cli,
         "p-detail",
         "R1",
         "the traced requirement",
-        "failed",
-        "design",
+        "unverified",
+        "",
     )
-    assert [(item.subject, item.choice) for item in detail.decisions] == [
-        ("pick-a", "alpha"),
-        ("pick-b", "beta"),
-    ]
+    assert [(item.subject, item.choice) for item in detail.decisions] == []
     assert [task.id for task in detail.tasks] == [traced["id"]]
-    assert len(detail.acceptances) == 1
-    assert detail.acceptances[0].check is not None
-    assert (detail.acceptances[0].check.result, detail.acceptances[0].check.evidence_kind) == (
-        "pass",
-        "unit",
-    )
-    assert [
-        (item.id, item.status, item.level, item.next, item.confidence)
-        for item in detail.assessments
-    ] == [
-        (first["id"], "failed", "implementation", "execute", "low"),
-        (second["id"], "failed", "design", "design", "high"),
-    ]
+    assert detail.acceptances == ()
+    assert detail.assessments == ()
 
 
 def test_evidence_activity_marks_upstream_and_failed(store, cli, defs):
@@ -1776,187 +1513,55 @@ def test_evidence_activity_marks_upstream_and_failed(store, cli, defs):
     ):
         _phase(cli, defs, "alpha", subject, ordinal)
         _spec(cli, defs, subject, "R1, R2, R3" if subject == "act" else "R1")
-    old_body = _body(defs, "conductor:assessment")
-    h.run_cli_48h_ago(
-        store,
-        "create",
-        "--type",
-        "conductor:assessment",
-        "--subject",
-        "act-old-R9",
-        "--payload",
-        json.dumps(
-            {
-                "requirement": "R9",
-                "status": "failed",
-                "level": "implementation",
-                "next": "execute",
-                "confidence": "high",
-                "phase": "act-old",
-                "effort": "alpha",
-                "missing": "",
-            }
-        ),
-        "--body",
-        old_body or "",
-    )
-    h.run_cli_48h_ago(
-        store,
-        "create",
-        "--type",
-        "conductor:integration-report",
-        "--subject",
-        "act-old-report",
-        "--payload",
-        json.dumps({"phase": "act-old", "effort": "alpha", "result": "fail", "revision": "dirty"}),
-        "--body",
-        _body(defs, "conductor:integration-report") or "",
-    )
-    previous = _assessment(
+    task = _task(cli, defs, "act-task", "act")
+    _record(
         cli,
         defs,
-        "act",
-        "R1",
-        status="failed",
-        level="implementation",
-        next="execute",
-        confidence="high",
-    )
-    _supersede(
-        cli,
-        defs,
-        "conductor:assessment",
-        previous,
+        "conductor:execution-report",
+        "act-report",
         {
-            "status": "failed",
-            "level": "design",
-            "next": "design",
-            "confidence": "low",
+            "work_item": task["subject"],
+            "result": "fail",
+            "verdict": "fail",
+            "revision": "abc",
+            "effort": "alpha",
         },
     )
-    _assessment(cli, defs, "act", "R2", status="verified", next="release", confidence="high")
-    _assessment(
-        cli, defs, "act", "R3", status="blocked", level="plan", next="plan", confidence="high"
-    )
-    _report(cli, defs, "act", "fail", "ports disagree")
-    _report(cli, defs, "act-pass", "pass", "clean")
-    _report(cli, defs, "act-block", "blocked", "waiting")
-    _release(cli, defs, "act-bad", "failed")
-    _release(cli, defs, "act-ok", "ready")
+    _check(cli, defs, "act-check", "R1", "fail", "R1", "unit", "act")
 
     activity = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").activity
-    assert all("R9" not in item.summary and item.subject != "act-old-report" for item in activity)
-    assessments = [item for item in activity if item.kind == "assessment"]
-    assert sorted(item.summary for item in assessments if item.summary.startswith("R1 ")) == [
-        "R1 failed design upstream level implementation to design",
-        "R1 failed execute",
-    ]
-    assert all(item.failed for item in assessments if item.summary.startswith("R1 "))
-    verified = next(item for item in assessments if item.summary.startswith("R2 "))
-    assert verified.summary == "R2 verified release"
-    assert verified.failed is False
-    blocked = next(item for item in assessments if item.summary.startswith("R3 "))
-    assert blocked.summary == "R3 blocked plan upstream"
-    assert blocked.failed is True
-    assert {(item.summary, item.failed) for item in activity if item.kind == "integration"} == {
-        ("act fail", True),
-        ("act-pass pass", False),
-        ("act-block blocked", True),
-    }
-    assert {(item.summary, item.failed) for item in activity if item.kind == "release"} == {
-        ("act-bad failed", True),
-        ("act-ok ready", False),
-    }
+    assert {item.kind for item in activity} <= {"check-run", "execution-report"}
+    assert any(item.kind == "check-run" and item.failed for item in activity)
+    assert any(item.kind == "execution-report" and item.failed for item in activity)
 
 
 def test_evidence_needs_you_for_routes_and_integration(store, cli, defs):
     _goal(cli, defs, "alpha")
-    h.create_generic_record(
+    _phase(cli, defs, "alpha", "n-fail", 1, "in_progress")
+    _spec(cli, defs, "n-fail")
+    finding = _record(
         cli,
         defs,
-        "score:continuity-question",
-        subject="alpha",
-        extra_payload={"blocking": True, "scope": "hold"},
+        "tuner:finding",
+        "hold",
+        {
+            "claim": "hold",
+            "basis": "observed",
+            "needs": "human",
+            "effort": "alpha",
+            "invalidated_when": "a person decides",
+        },
     )
-    cases = {
-        "n-up": dict(status="failed", level="design", next="design", confidence="high"),
-        "n-block": dict(status="blocked", level="verification", next="verify", confidence="high"),
-        "n-low": dict(status="failed", level="integration", next="integrate", confidence="low"),
-        "n-exec": dict(status="failed", level="implementation", next="execute", confidence="low"),
-        "n-ver": dict(status="failed", level="verification", next="verify", confidence="low"),
-        "n-ins": dict(
-            status="insufficient", level="specification", next="specify", confidence="low"
-        ),
-        "n-execblock": dict(
-            status="blocked", level="implementation", next="execute", confidence="high"
-        ),
-    }
-    for ordinal, (subject, fields) in enumerate(cases.items(), 1):
-        _phase(cli, defs, "alpha", subject, ordinal)
-        _spec(cli, defs, subject)
-        _assessment(cli, defs, subject, "R1", **fields)
-    for ordinal, subject in enumerate(("n-fail", "n-blocked", "n-pass"), len(cases) + 1):
-        _phase(cli, defs, "alpha", subject, ordinal)
-        _spec(cli, defs, subject)
-    _report(cli, defs, "n-fail", "fail", "ports disagree")
-    _report(cli, defs, "n-blocked", "blocked", "stuck")
-    h.run_cli_48h_ago(
-        store,
-        "create",
-        "--type",
-        "conductor:integration-report",
-        "--subject",
-        "n-pass-old",
-        "--payload",
-        json.dumps({"phase": "n-pass", "effort": "alpha", "result": "fail", "revision": "dirty"}),
-        "--body",
-        _body(defs, "conductor:integration-report", {"Conflicts": "old"}) or "",
-    )
-    _report(cli, defs, "n-pass", "pass", "clean", subject="n-pass-new")
 
     view = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha")
-    assert snapshot_mod.NEEDS_ORDER[:3] == ("blocking-question", "loop-route", "integration")
-    kinds = [item.kind for item in view.needs_you]
-    assert kinds == sorted(kinds, key=lambda kind: snapshot_mod.NEEDS_ORDER.index(kind))
-    assert kinds[0] == "blocking-question"
-    routes = [item for item in view.needs_you if item.kind == "loop-route"]
-    assert sorted((item.phase, item.requirement, item.status, item.next) for item in routes) == [
-        ("n-block", "R1", "unverified", "verify"),
-        ("n-low", "R1", "failed", "integrate"),
-        ("n-up", "R1", "failed", "design"),
-    ]
-    assert all(
-        item.requirement in item.text and item.status in item.text and item.next in item.text
-        for item in routes
-    )
-    integrations = [item for item in view.needs_you if item.kind == "integration"]
-    assert sorted((item.phase, item.requirement, item.result) for item in integrations) == [
-        ("n-blocked", "", "blocked"),
-        ("n-fail", "", "fail"),
-    ]
-    assert all(item.phase in item.text and item.result in item.text for item in integrations)
+    assert [item.kind for item in view.needs_you] == ["needs-human"]
+    assert view.needs_you[0].id == finding["id"]
     assert not any(
-        item.phase in {"n-exec", "n-ver", "n-ins", "n-execblock", "n-pass"}
-        for item in view.needs_you
+        item.kind in {"loop-route", "integration", "blocking-question"} for item in view.needs_you
     )
-    by_phase = {phase.subject: phase for phase in view.phases}
-    fail_phase_evidence = by_phase["n-fail"].evidence
-    pass_phase_evidence = by_phase["n-pass"].evidence
-    assert fail_phase_evidence is not None
-    assert pass_phase_evidence is not None
-    fail_integration = fail_phase_evidence.integration
-    pass_integration = pass_phase_evidence.integration
-    assert fail_integration is not None
-    assert pass_integration is not None
-    assert (
-        fail_integration.result,
-        fail_integration.conflicts,
-    ) == (
-        "fail",
-        "ports disagree",
-    )
-    assert pass_integration.result == "pass"
-    assert pass_integration.conflicts == "clean"
+    evidence = view.phases[0].evidence
+    assert evidence is not None
+    assert evidence.integration is None
 
 
 def test_evidence_release_ready_sets_flags_and_leaves_finished(store, cli, defs):
@@ -1979,11 +1584,11 @@ def test_evidence_release_ready_sets_flags_and_leaves_finished(store, cli, defs)
     alpha = _effort(snapshot, "alpha")
     beta = _effort(snapshot, "beta")
     gamma = _effort(snapshot, "gamma")
-    assert alpha.release_ready is True
+    assert alpha.release_ready is False
     assert alpha.finished is False
     assert alpha.phases[0].evidence is not None
-    assert alpha.phases[0].evidence.release_ready is True
-    assert beta.release_ready is True
+    assert alpha.phases[0].evidence.release_ready is False
+    assert beta.release_ready is False
     assert beta.finished is True
     assert gamma.release_ready is False
     assert gamma.phases[0].evidence is not None
@@ -2024,7 +1629,7 @@ def test_matrix_row_fields_tones_glyphs_blockers_and_release_line(store, cli, de
         defs,
         "p-matrix",
         "R1, R2, R3, R4, R5",
-        weight="full",
+        weight="light",
         body=_body(
             defs,
             "score:specification",
@@ -2071,31 +1676,30 @@ def test_matrix_row_fields_tones_glyphs_blockers_and_release_line(store, cli, de
         confidence="high",
     )
     acc = _accept(cli, defs, "m-r2-acc", "p-matrix", "R2")
-    _check(cli, defs, "m-r2-fail", acc["id"], "fail", "R2", "integration")
+    _check(cli, defs, "m-r2-fail", acc["id"], "fail", "R2", "integration", "p-matrix")
     r1_acc = _accept(cli, defs, "m-r1-acc", "p-matrix", "R1")
-    _check(cli, defs, "m-r1-pass", r1_acc["id"], "pass", "R1", "")
-    _release(cli, defs, "p-matrix", "failed")
+    _check(cli, defs, "m-r1-pass", r1_acc["id"], "pass", "R1", "unit", "p-matrix")
 
     evidence = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").phases[0].evidence
     assert evidence is not None
-    assert evidence.release_state == "failed"
+    assert evidence.release_state == ""
     by_id = {row.id: row for row in evidence.requirements}
     assert list(by_id) == ["R1", "R2", "R3", "R4", "R5"]
 
     r1 = by_id["R1"]
     assert (r1.text, r1.status, r1.next, r1.tasks, r1.tasks_done, r1.confidence) == (
         "verified row",
-        "verified",
+        "unverified",
         "",
         2,
         1,
-        "high",
+        "",
     )
-    assert r1.latest_check is not None and r1.latest_check.result == "pass"
+    assert r1.latest_check is None
 
     r2 = by_id["R2"]
-    assert r2.latest_check is not None and r2.latest_check.result == "fail"
-    assert r2.check_kind == "integration" and r2.check_at == r2.latest_check.recorded_at
+    assert r2.latest_check is None
+    assert r2.status == "unverified"
 
     r5 = by_id["R5"]
     assert (r5.status, r5.next, r5.confidence, r5.tasks, r5.tasks_done) == (
@@ -2133,33 +1737,13 @@ def test_phase_screen_tabs_for_structured_and_simple_phases(store, cli, defs):
             },
         ),
     )
-    design_body = _body(defs, "score:design", {"Architecture": "one pane per tab"})
-    _decision(cli, defs, "pick-cols", "p-full", "columns")
-    _record(
-        cli,
-        defs,
-        "score:design",
-        "p-full",
-        {
-            "phase": "p-full",
-            "effort": "alpha",
-            "decisions": ["pick-cols"],
-        },
-        design_body or "",
-    )
     full = phase_mod.load_phase_detail(_target(store), "alpha", "p-full")
     plain = phase_mod.load_phase_detail(_target(store), "alpha", "p-plain")
-    assert full.structured is True
-    assert "structured holds" in full.spec_body
-    assert "one pane per tab" in full.design_body
-    assert phase_mod.tabs_for(full) == (
-        "overview",
-        "spec",
-        "design",
-        "decisions",
-        "evidence",
-        "tasks",
-    )
+    assert full.structured is False
+    assert full.spec_body == ""
+    assert "structured holds" in full.body
+    assert full.design_body == ""
+    assert phase_mod.tabs_for(full) == ("overview", "spec", "decisions", "tasks")
     assert plain.structured is False
     assert phase_mod.tabs_for(plain) == ("overview", "spec", "decisions", "tasks")
 
@@ -2188,21 +1772,10 @@ def test_phase_screen_tabs_when_specification_type_is_missing():
 def test_phase_screen_simple_detail_carries_body_and_constraints(store, cli, defs):
     _goal(cli, defs, "alpha")
     _phase(cli, defs, "alpha", "p-simple", 1, "in_progress")
-    _record(
-        cli,
-        defs,
-        "score:constraint",
-        "simple-limit",
-        {
-            "statement": "stay offline",
-            "applies_to": "p-simple",
-            "effort": "alpha",
-        },
-    )
     detail = phase_mod.load_phase_detail(_target(store), "alpha", "p-simple")
     assert detail.structured is False
     assert "placeholder text for Problem" in detail.body
-    assert [c.text for c in detail.constraints] == ["stay offline"]
+    assert [c.text for c in detail.constraints] == []
     assert detail.spec_body == ""
     assert detail.design_body == ""
     assert phase_mod.tabs_for(detail) == ("overview", "spec", "decisions", "tasks")
@@ -2212,75 +1785,12 @@ def test_phase_screen_decision_log_scopes_and_history(store, cli, defs):
     _goal(cli, defs, "alpha")
     _phase(cli, defs, "alpha", "p-early", 1, "in_progress")
     _phase(cli, defs, "alpha", "p-late", 2, "in_progress")
-    early_body = _body(
-        defs,
-        "score:decision",
-        {
-            "Rationale": "early wins",
-            "Counter-argument": "maybe late",
-        },
-    )
-    late_body = _body(
-        defs,
-        "score:decision",
-        {
-            "Rationale": "late wins",
-            "Counter-argument": "maybe early",
-        },
-    )
-    _record(
-        cli,
-        defs,
-        "score:decision",
-        "choose-early",
-        {
-            "choice": "left",
-            "alternatives": "right",
-            "effort": "alpha",
-            "phase": "p-early",
-        },
-        early_body,
-    )
-    first = _record(
-        cli,
-        defs,
-        "score:decision",
-        "choose-late",
-        {
-            "choice": "old",
-            "alternatives": "new",
-            "effort": "alpha",
-            "phase": "p-late",
-        },
-        late_body,
-    )
-    second = _supersede(cli, defs, "score:decision", first, {"choice": "new"})
-
     phase_log = phase_mod.load_decision_log(_target(store), "alpha", "p-late", history=False)
-    assert [title for title, _ in phase_log.groups] == ["title of p-late"]
-    entries = phase_log.groups[0][1]
-    assert [
-        (e.subject, e.choice, e.alternatives, e.rationale, e.counter, e.superseded) for e in entries
-    ] == [
-        ("choose-late", "new", "new", "placeholder.", "placeholder.", ()),
-    ]
-
     effort_log = phase_mod.load_decision_log(_target(store), "alpha", None, history=False)
-    assert [title for title, _ in effort_log.groups] == ["title of p-early", "title of p-late"]
-    assert [e.subject for e in effort_log.groups[0][1]] == ["choose-early"]
-    assert effort_log.groups[0][1][0].rationale == "early wins"
-    assert effort_log.groups[0][1][0].counter == "maybe late"
-
     history_log = phase_mod.load_decision_log(_target(store), "alpha", "p-late", history=True)
-    active = history_log.groups[0][1][0]
-    assert active.subject == "choose-late"
-    assert active.choice == "new"
-    assert len(active.superseded) == 1
-    prior = active.superseded[0]
-    assert (prior.subject, prior.choice) == ("choose-late", "old")
-    assert prior.rationale == "late wins"
-    assert prior.superseded == ()
-    assert second["id"] != first["id"]
+    assert phase_log.groups == ()
+    assert effort_log.groups == ()
+    assert history_log.groups == ()
 
 
 def test_evidence_legacy_store_loads_when_types_are_rejected(monkeypatch):
@@ -2388,7 +1898,14 @@ def test_evidence_release_ready_returns_each_rule(store, cli, defs):
     for requirement in ("R1", "R2"):
         proof = _accept(cli, defs, f"s-verified-{requirement}", "s-verified", requirement)
         _check(
-            cli, defs, f"s-verified-{requirement}-pass", proof["id"], "pass", requirement, "unit"
+            cli,
+            defs,
+            f"s-verified-{requirement}-pass",
+            proof["id"],
+            "pass",
+            requirement,
+            "unit",
+            "s-verified",
         )
     _release(cli, defs, "s-verified", "failed")
 
@@ -2424,7 +1941,7 @@ def test_evidence_release_ready_returns_each_rule(store, cli, defs):
     _design(cli, defs, "s-assess")
     _task(cli, defs, "s-assess-task", "s-assess", done=True)
     acceptance = _accept(cli, defs, "s-assess-acc", "s-assess", "R1")
-    _check(cli, defs, "s-assess-check", acceptance["id"], "pass", "R1", "unit")
+    _check(cli, defs, "s-assess-check", acceptance["id"], "pass", "R1", "unit", "s-assess")
 
     view = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha")
     integrate = [task for task in view.tasks if task.phase == "s-integrate"]
@@ -2439,11 +1956,11 @@ def test_evidence_release_ready_returns_each_rule(store, cli, defs):
         for phase in view.phases
         if phase.evidence is not None
     }
-    assert flags["s-ready"] is True
-    assert flags["s-verified"] is True
+    assert flags["s-ready"] is False
+    assert flags["s-verified"] is False
     assert flags["s-nextrelease"] is False
-    assert flags["s-assess"] is True
-    assert view.release_ready is True
+    assert flags["s-assess"] is False
+    assert view.release_ready is False
 
 
 def test_estimate_view_sitting_phrase():
@@ -2946,20 +2463,25 @@ def test_gates_phase_body_and_last_record_at_on_running_task(store, cli, defs):
     task = _work_item(cli, defs, "alpha", "land-run", "p-land")
     h.transition(cli, "score:work-item", task, "in_progress")
     assignment = _assign(cli, defs, "land-run", "agent")
-    amendment = _record(
+    report = _record(
         cli,
         defs,
-        "conductor:assignment-amendment",
+        "conductor:execution-report",
         "land-run",
-        {"assignment": assignment["subject"], "effort": "alpha"},
-        "## Correction\n\nlater",
+        {
+            "work_item": "land-run",
+            "result": "pass",
+            "verdict": "pass",
+            "revision": "abc",
+            "effort": "alpha",
+        },
     )
     view = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha")
     assert view.phases[0].body == body
     assert "Landing" in view.phases[0].body
     running = {t.subject: t for t in view.tasks}["land-run"]
-    assert running.running_since is not None
-    assert running.last_record_at == datetime.fromisoformat(amendment["recorded_at"])
+    assert running.running_since == datetime.fromisoformat(str(assignment["recorded_at"]))
+    assert running.last_record_at == datetime.fromisoformat(report["recorded_at"])
 
 
 def test_journal_kind_repair_and_evaluate_carry_journal_open(store, cli, defs):
@@ -2981,13 +2503,6 @@ def test_journal_kind_repair_and_evaluate_carry_journal_open(store, cli, defs):
                 "effort": effort,
                 "invalidated_when": "w",
             },
-        )
-        _record(
-            cli,
-            defs,
-            "score:continuity-question",
-            effort,
-            {"owner": "user", "blocking": False, "scope": "effort-open"},
         )
 
     snapshot = snapshot_mod.load_snapshot(_target(store))
@@ -3100,9 +2615,15 @@ def test_backlog_open_items_group_by_effort_and_skip_closed(store, cli, defs):
     question = h.create_generic_record(
         cli,
         defs,
-        "score:continuity-question",
-        subject="alpha",
-        extra_payload={"blocking": True, "scope": "still-a-gate"},
+        "tuner:finding",
+        subject="still-a-gate",
+        extra_payload={
+            "claim": "still a gate",
+            "basis": "observed",
+            "needs": "human",
+            "effort": "alpha",
+            "invalidated_when": "a person decides",
+        },
     )
 
     snapshot = snapshot_mod.load_snapshot(_target(store))
@@ -3244,6 +2765,7 @@ def test_suite_phase_row_from_snapshot(store, cli, defs):
             "revision": "abc1234deadbeef",
             "result": "pass",
             "effort": "alpha",
+            "phase": "sp",
             "method": "check",
             "signed_by": "",
             "evidence_kind": "integration",

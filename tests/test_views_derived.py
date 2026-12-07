@@ -8,6 +8,7 @@ import pytest
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.validation import ValidationError
 from orchestra.sessions.record_reader import read_project_records
 from orchestra.views.render import STATUS, VERIFICATION, render_view
 
@@ -57,6 +58,7 @@ def _check_run(acceptance: Record, result: str) -> Record:
         "tuner:check-run",
         acceptance["subject"],
         {
+            "phase": "p",
             "criterion_id": acceptance["id"],
             "result": result,
             "revision": "abc",
@@ -260,17 +262,16 @@ def test_views_still_read_written_assignment():
     assert "write root: /wt/legacy" in out
 
 
-def test_session_reader_still_reads_written_assignment(store: Path):
+def test_session_reader_refuses_a_new_assignment(store: Path):
     project = _store_project(store)
     _store_work_item(project, "t1")
-    project.create(
-        record_type="conductor:assignment",
-        subject="t1",
-        payload={"work_item": "t1", "executor": "legacy-exec", "effort": "e"},
-        body="## Orientation\nO",
-    )
-    rows = [r for r in read_project_records(project) if r["record_type"] == "score:work-item"]
-    assert rows[0].get("assignee") == "legacy-exec"
+    with pytest.raises(ValidationError, match="conductor:assignment"):
+        project.create(
+            record_type="conductor:assignment",
+            subject="t1",
+            payload={"work_item": "t1", "executor": "legacy-exec", "effort": "e"},
+            body="## Orientation\nO",
+        )
 
 
 def test_status_view_reports_a_check_run_missing_a_required_field():

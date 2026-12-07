@@ -63,8 +63,6 @@ def world(tmp_path: Path) -> World:
     assert init.returncode == 0, init.stdout + init.stderr
     for effort in ("active-one", "quiet-one"):
         world.create("score:effort", effort, {"goal": f"goal {effort}", "kind": "deliver"}, "")
-        position = {"position": f"{effort} position", "scope": "effort", "effort": effort}
-        world.create("score:position", effort, position, "")
     phase = {"title": "Next", "ordinal": 1, "effort": "active-one"}
     world.create("score:phase", "next-phase", phase, PHASE_BODY)
     return world
@@ -91,4 +89,4 @@ def test_handoff_shows_the_dormant_effort_in_full(world: World) -> None:
     later = (datetime.now(timezone.utc) + timedelta(days=10)).isoformat()
     result = world.run("orchestra", "handoff", extra_env={"ORCHESTRA_NOW": later})
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "quiet-one position" in result.stdout
+    assert "goal quiet-one" in result.stdout

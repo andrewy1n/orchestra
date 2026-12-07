@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 import pytest
-from test_metrics_phases import Clock, _check_run, _landing, _phase, _specification, _world
+from test_metrics_phases import Clock, _check_run, _landing, _phase, _world
 
 from orchestra.canon.project import Project
 from orchestra.cli import main
@@ -30,13 +30,10 @@ def _land(
     *,
     weight: str | None = "light",
     tasks: int = 1,
-    spec_day: int | None = None,
     checks: int = 0,
 ) -> None:
-    clock.at(f"2026-11-{spec_day or 1:02d}T00:00:00+00:00")
+    clock.at("2026-11-01T00:00:00+00:00")
     _phase(project, name, "ef", weight=weight, tasks=tasks)
-    if spec_day is not None:
-        _specification(project, name, "ef")
     for _ in range(checks):
         _check_run(project, name, "ef")
     clock.at(f"2026-11-{day:02d}T00:00:00+00:00")
@@ -77,14 +74,16 @@ def test_median_and_sample_size_exclude_the_boundary_phase(tmp_path: Path, clock
     assert _column(comparison, "after", "light", "tasks")["n"] == 1
 
 
-def test_median_and_sample_size_leave_null_values_out_of_both(tmp_path: Path, clock: Clock) -> None:
+def test_elapsed_stays_out_when_requirements_live_on_the_phase(
+    tmp_path: Path, clock: Clock
+) -> None:
     project = _world_with_boundary(tmp_path, clock)
-    _land(project, clock, "b1", 3, spec_day=1)
-    _land(project, clock, "b2", 5, spec_day=1)
+    _land(project, clock, "b1", 3)
+    _land(project, clock, "b2", 5)
     _land(project, clock, "b3", 6)
     comparison = compare_phases(tmp_path, "ph-boundary")
     elapsed = _column(comparison, "before", "light", "elapsed_seconds")
-    assert elapsed == {"median": 3 * 86400, "n": 2}
+    assert elapsed == {"median": None, "n": 0}
     assert _column(comparison, "before", "light", "tasks")["n"] == 3
 
 
@@ -130,8 +129,8 @@ def test_median_and_sample_size_appear_in_text_output(tmp_path: Path, clock: Clo
 
 def test_no_verdict_words_in_text_or_json_output(tmp_path: Path, clock: Clock) -> None:
     project = _world_with_boundary(tmp_path, clock)
-    _land(project, clock, "b1", 3, tasks=9, spec_day=1)
-    _land(project, clock, "a1", 12, tasks=1, spec_day=11)
+    _land(project, clock, "b1", 3, tasks=9)
+    _land(project, clock, "a1", 12, tasks=1)
     _land(project, clock, "a2", 13, weight=None, tasks=2)
     comparison = compare_phases(tmp_path, "ph-boundary")
     for output in (render_text(comparison), json.dumps(comparison)):

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -9,7 +11,9 @@ from typing import Protocol
 from orchestra.canon import record_payload
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
-from orchestra.canon.types import Record
+from orchestra.canon.record import normalize_body
+from orchestra.canon.sections import body_sections
+from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.validation import ValidationError
 from orchestra.conductor.landing.landing import (
     LANDING,
@@ -21,6 +25,7 @@ from orchestra.conductor.landing.landing import (
     task_branch,
     task_worktree,
 )
+from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.tools import Git, ToolError
 
@@ -104,7 +109,7 @@ def close_phase(
     if refusals:
         message = f"pull request {number} is MERGED; close refused"
         return CloseResult(phase, number, url, state, head_sha, False, refusals, message)
-    actions = _apply(project, place, current, number, head_sha)
+    actions = _apply(project, place, current, repo)
     if actions:
         message = f"pull request {number} is MERGED; phase {phase} closed"
     else:
@@ -218,13 +223,48 @@ def _refusals(place: LandingPlace, phase: str, head_sha: str, cwd: Path | None) 
 
 
 _TRANSITIONS = {"planned": ("in_progress", "done"), "in_progress": ("done",)}
+_ARCHITECTURE_SECTION = "Architecture Updates"
+_ARCHITECTURE_TYPES = frozenset(
+    {
+        "composer:component",
+        "composer:interface",
+        "composer:architecture-decision",
+        "score:standing-constraint",
+    }
+)
+_ARCHITECTURE_OPS = frozenset({"create", "supersede"})
+_UPDATE_FIELDS = frozenset({"op", "type", "subject", "payload", "body"})
+
+
+@dataclass(frozen=True)
+class _ArchitectureUpdate:
+    op: str
+    record_type: str
+    subject: str
+    payload: JsonObject
+    body: str
+
+
+@dataclass(frozen=True)
+class _RecordState:
+    payload: JsonObject
+    body: str
+    record_id: str | None
+
+
+@dataclass(frozen=True)
+class _PlannedWrite:
+    op: str
+    update: _ArchitectureUpdate
+    record_id: str | None
 
 
 def _apply(
-    project: Project, place: LandingPlace, phase_model: Phase, number: int, head_sha: str
+    project: Project, place: LandingPlace, phase_model: Phase, repo: Path
 ) -> tuple[str, ...]:
-    record = phase_model.record
     phase = phase_model.subject
+    planned = _plan_architecture_updates(project, phase)
+    record = phase_model.record
     git = Git(place.repo)
     actions: list[str] = []
     trees = [*task_worktrees(place, phase), *repair_worktrees(place, phase), place.worktree]
@@ -241,43 +281,181 @@ def _apply(
     if git.branch_tip(place.branch) is not None:
         git.delete_branch(place.branch)
         actions.append(f"deleted branch {place.branch}")
+    actions.extend(_apply_architecture_writes(project, planned))
+    actions.extend(_delete_phase_artifacts(repo, phase))
     steps = _TRANSITIONS.get(record["lifecycle_state"], ())
-    if not steps:
-        return tuple(actions)
-    if phase_model.effort:
-        actions.extend(
-            _update_effort_position(project, phase_model.effort, phase, number, head_sha)
-        )
-    actions.extend(_close_phase_position(project, phase))
     for step in steps:
         record = project.update(record["id"], transition=step)
-    actions.append(f"closed phase {phase}")
+    if steps:
+        actions.append(f"closed phase {phase}")
     return tuple(actions)
 
 
-def _find_position(project: Project, subject: str, scope: str) -> Record | None:
-    position = project.find("score:position", subject)
-    if position is None:
+def _plan_architecture_updates(project: Project, phase: str) -> tuple[_PlannedWrite, ...]:
+    planned: list[_PlannedWrite] = []
+    simulated: dict[tuple[str, str], _RecordState] = {}
+    for update in _architecture_updates(project, phase):
+        key = (update.record_type, update.subject)
+        state = simulated.get(key)
+        if key not in simulated:
+            state = _stored_state(project, update.record_type, update.subject)
+        if update.op == "create":
+            if state is None:
+                planned.append(_PlannedWrite("create", update, None))
+                simulated[key] = _RecordState(update.payload, update.body, None)
+            elif _same_content(state, update):
+                simulated[key] = state
+            else:
+                raise CloseError(
+                    f"architecture update cannot create {update.record_type} "
+                    f"{update.subject!r}; an active record already has different contents"
+                )
+            continue
+        if state is None:
+            raise CloseError(
+                f"architecture update cannot supersede {update.record_type} "
+                f"{update.subject!r}; no active record"
+            )
+        if _supersede_changes(state, update):
+            planned.append(_PlannedWrite("supersede", update, state.record_id))
+            simulated[key] = _RecordState(
+                {**state.payload, **update.payload}, update.body, state.record_id
+            )
+    return tuple(planned)
+
+
+def _architecture_updates(project: Project, phase: str) -> tuple[_ArchitectureUpdate, ...]:
+    blueprint = current_blueprint(project.records(), phase)
+    if blueprint is None:
+        return ()
+    sections = body_sections(blueprint.record.get("body") or "")
+    if _ARCHITECTURE_SECTION not in sections:
+        return ()
+    return _parse_architecture_updates(sections[_ARCHITECTURE_SECTION])
+
+
+def _parse_architecture_updates(text: str) -> tuple[_ArchitectureUpdate, ...]:
+    if text in {"", "none"}:
+        return ()
+    try:
+        parsed: JsonValue = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise CloseError(f"architecture updates are not valid JSON: {error}") from error
+    if not isinstance(parsed, list):
+        raise CloseError("architecture updates must be a JSON list")
+    return tuple(_architecture_update(index, item) for index, item in enumerate(parsed, start=1))
+
+
+def _architecture_update(index: int, item: JsonValue) -> _ArchitectureUpdate:
+    if not isinstance(item, dict):
+        raise CloseError(f"architecture update {index} must be an object")
+    if frozenset(item) != _UPDATE_FIELDS:
+        raise CloseError(
+            f"architecture update {index} must have op, type, subject, payload, and body"
+        )
+    op = _required_text(item, "op", index)
+    record_type = _required_text(item, "type", index)
+    subject = _required_text(item, "subject", index)
+    if op not in _ARCHITECTURE_OPS:
+        raise CloseError(f"architecture update {index} has unknown op {op!r}")
+    if record_type not in _ARCHITECTURE_TYPES:
+        raise CloseError(f"architecture update {index} has unknown type {record_type!r}")
+    payload = item["payload"]
+    if not isinstance(payload, dict):
+        raise CloseError(f"architecture update {index} payload must be an object")
+    body = item["body"]
+    if not isinstance(body, str):
+        raise CloseError(f"architecture update {index} field 'body' must be a string")
+    return _ArchitectureUpdate(op, record_type, subject, payload, body)
+
+
+def _required_text(item: JsonObject, field: str, index: int) -> str:
+    value = item[field]
+    if not isinstance(value, str) or not value:
+        raise CloseError(f"architecture update {index} field {field!r} must be a non-empty string")
+    return value
+
+
+def _stored_state(project: Project, record_type: str, subject: str) -> _RecordState | None:
+    found = project.find(record_type, subject)
+    if found is None or found["lifecycle_state"] != "active":
         return None
-    return position if record_payload(position).get("scope") == scope else None
+    return _RecordState(record_payload(found), found.get("body") or "", found["id"])
 
 
-def _update_effort_position(
-    project: Project, effort: str, phase: str, number: int, head_sha: str
-) -> list[str]:
-    position = _find_position(project, effort, "effort")
-    if position is None:
+def _same_content(state: _RecordState, update: _ArchitectureUpdate) -> bool:
+    return state.payload == update.payload and _same_body(state.body, update.body)
+
+
+def _supersede_changes(state: _RecordState, update: _ArchitectureUpdate) -> bool:
+    # Supersede merges payload keys, so a later close writes only when that merge would change
+    # the active record.
+    merged: JsonObject = {**state.payload, **update.payload}
+    return merged != state.payload or not _same_body(state.body, update.body)
+
+
+def _same_body(current: str, proposed: str) -> bool:
+    return normalize_body(current) == normalize_body(proposed)
+
+
+def _apply_architecture_writes(project: Project, planned: tuple[_PlannedWrite, ...]) -> list[str]:
+    actions: list[str] = []
+    created: dict[tuple[str, str], str] = {}
+    for write in planned:
+        update = write.update
+        key = (update.record_type, update.subject)
+        if write.op == "create":
+            record = project.create(
+                record_type=update.record_type,
+                subject=update.subject,
+                payload=update.payload,
+                body=update.body,
+            )
+            created[key] = record["id"]
+            actions.append(f"created {update.record_type} {update.subject}")
+            continue
+        record_id = created[key] if write.record_id is None else write.record_id
+        project.supersede(record_id, payload=update.payload, body=update.body)
+        actions.append(f"superseded {update.record_type} {update.subject}")
+    return actions
+
+
+def _delete_phase_artifacts(repo: Path, phase: str) -> list[str]:
+    primary = Git(repo).primary_checkout().resolve()
+    target = _phase_artifact_dir(primary, phase)
+    if not target.exists():
         return []
-    narrative = f"{phase} merged as PR {number} ({head_sha[:12]}); phase closed."
-    if record_payload(position).get("position") == narrative:
-        return []
-    project.supersede(position["id"], payload={"position": narrative})
-    return [f"updated the position of effort {effort}"]
+    if target.is_symlink() or not target.is_dir():
+        raise CloseError(f"{target} is not an artifact directory")
+    relative = target.relative_to(primary).as_posix()
+    git = Git(primary)
+    if _tracked(git, relative):
+        raise CloseError(f"artifacts are tracked on main; remove {relative} in the pull request")
+    shutil.rmtree(target)
+    return [f"removed artifacts {relative}"]
 
 
-def _close_phase_position(project: Project, phase: str) -> list[str]:
-    position = _find_position(project, phase, "phase")
-    if position is None or record_payload(position).get("status") == "closed":
-        return []
-    project.supersede(position["id"], payload={"status": "closed"})
-    return [f"closed the position of phase {phase}"]
+def _phase_artifact_dir(primary: Path, phase: str) -> Path:
+    phase_path = Path(phase)
+    if phase_path.is_absolute() or not phase_path.parts:
+        raise CloseError(f"phase {phase!r} does not name a directory under .orchestra/artifacts")
+    root = (primary / ".orchestra" / "artifacts").resolve()
+    docs = (primary / "docs").resolve()
+    cursor = root
+    for part in phase_path.parts:
+        if part in {"", ".", ".."}:
+            raise CloseError(
+                f"phase {phase!r} does not name a directory under .orchestra/artifacts"
+            )
+        cursor = cursor / part
+        if cursor.is_symlink():
+            raise CloseError(f"refusing to delete symlink {cursor}")
+    if not cursor.is_relative_to(primary) or not cursor.is_relative_to(root) or cursor == root:
+        raise CloseError(f"phase {phase!r} does not name a directory under .orchestra/artifacts")
+    if cursor == docs or docs in cursor.parents or cursor in docs.parents:
+        raise CloseError("close does not delete docs/")
+    return cursor
+
+
+def _tracked(git: Git, relative: str) -> bool:
+    return bool(git.text("ls-files", "--", relative))

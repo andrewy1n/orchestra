@@ -77,13 +77,6 @@ def _seed(cli, defs) -> None:
     h.create_generic_record(
         cli,
         defs,
-        "score:continuity-question",
-        subject="alpha",
-        extra_payload={"blocking": True, "scope": "which backend"},
-    )
-    h.create_generic_record(
-        cli,
-        defs,
         "tuner:finding",
         subject="human-finding",
         extra_payload={
@@ -100,51 +93,12 @@ def _seed(cli, defs) -> None:
         "tuner:check-run",
         subject="unsigned-check",
         extra_payload={
+            "phase": "p",
             "method": "manual",
             "signed_by": "",
             "result": "pass",
             "effort": "alpha",
             "revision": "abc",
-        },
-    )
-    h.create_generic_record(
-        cli,
-        defs,
-        "score:specification",
-        subject="route-spec",
-        extra_payload={
-            "phase": "route-phase",
-            "effort": "alpha",
-            "requirements": ["R1"],
-            "weight": "light",
-        },
-    )
-    h.create_generic_record(
-        cli,
-        defs,
-        "conductor:assessment",
-        subject="route-phase-R1",
-        extra_payload={
-            "requirement": "R1",
-            "phase": "route-phase",
-            "effort": "alpha",
-            "missing": "",
-            "confidence": "high",
-            "status": "failed",
-            "next": "design",
-            "level": "design",
-        },
-    )
-    h.create_generic_record(
-        cli,
-        defs,
-        "conductor:integration-report",
-        subject="route-phase-report",
-        extra_payload={
-            "phase": "route-phase",
-            "effort": "alpha",
-            "result": "fail",
-            "revision": "dirty",
         },
     )
     h.create_generic_record(
@@ -250,11 +204,8 @@ def test_r3_snapshot(store, cli, defs):
     _seed(cli, defs)
     snap = _snapshot(open_store(store))
     assert {item.kind for view in snap.efforts for item in view.needs_you} >= {
-        "blocking-question",
         "needs-human",
         "unsigned-check",
-        "loop-route",
-        "integration",
     }
     assert any(view.phases for view in snap.efforts)
     assert any(view.tasks for view in snap.efforts)
@@ -275,7 +226,7 @@ def test_r4_token(store, cli, defs):
 def test_r21_approve(store, cli, defs, monkeypatch):
     _seed(cli, defs)
     snap = _snapshot(open_store(store))
-    question = _model_item(snap, "blocking-question")
+    question = _model_item(snap, "needs-human")
     assert question.revision and question.revision != "@current"
     calls = []
 
@@ -286,27 +237,33 @@ def test_r21_approve(store, cli, defs, monkeypatch):
 
     monkeypatch.setattr(dismiss_module, "dismiss_item", spy)
     with _running(store) as (client, target):
-        page = _page_needs(_get_json(client, "/api/snapshot"), "blocking-question")
+        page = _page_needs(_get_json(client, "/api/snapshot"), "needs-human")
         assert page["id"] == question.id
         assert page["revision"] == question.revision
         status = _post(
             client,
             "/api/needs",
-            {"id": page["id"], "action": "approve", "revision": page["revision"]},
+            {
+                "id": page["id"],
+                "action": "accept",
+                "revision": page["revision"],
+                "note": "accepted",
+            },
         )
     assert 200 <= status < 300, status
     assert len(calls) == 1
-    assert calls[0]["action"] == "approve"
+    assert calls[0]["action"] == "accept"
+    assert calls[0]["note"] == "accepted"
     assert isinstance(calls[0]["item"], snapshot_mod.NeedsYouItem)
     assert calls[0]["item"].id == question.id
-    assert calls[0]["item"].kind == "blocking-question"
+    assert calls[0]["item"].kind == "needs-human"
     assert calls[0]["item"].revision == page["revision"]
     assert Path(calls[0]["target"].store_path).resolve() == Path(target.store_path).resolve()
 
 
 def test_r22_reject_note(store, cli, defs, monkeypatch):
     _seed(cli, defs)
-    question = _model_item(_snapshot(open_store(store)), "blocking-question")
+    question = _model_item(_snapshot(open_store(store)), "needs-human")
     assert question.revision and question.revision != "@current"
     calls = []
 
@@ -315,7 +272,7 @@ def test_r22_reject_note(store, cli, defs, monkeypatch):
 
     monkeypatch.setattr(dismiss_module, "dismiss_item", spy)
     with _running(store) as (client, _target):
-        page = _page_needs(_get_json(client, "/api/snapshot"), "blocking-question")
+        page = _page_needs(_get_json(client, "/api/snapshot"), "needs-human")
         assert page["revision"] == question.revision
         missing = _post(
             client,
@@ -474,22 +431,14 @@ def test_r25_accept_note(store, cli, defs, monkeypatch):
 def test_r26_refused(store, cli, defs):
     _seed(cli, defs)
     target = open_store(store)
-    snap = _snapshot(target)
-    loop = _model_item(snap, "loop-route")
-    integration = _model_item(snap, "integration")
     before = snapshot_mod.change_token(target)
-    loop_rev = _revision(cli, loop.record_type, loop.id)
-    integration_rev = _revision(cli, integration.record_type, integration.id)
     with _running(store) as (client, _served):
-        page = _get_json(client, "/api/snapshot")
-        for kind in ("loop-route", "integration"):
-            item = _page_needs(page, kind)
-            status = _post(
-                client,
-                "/api/needs",
-                {"id": item["id"], "action": "approve", "revision": item["revision"]},
-            )
-            assert status >= 400, (kind, status)
+        status = _post(
+            client,
+            "/api/needs",
+            {"id": "rec-missing", "action": "approve", "revision": "sha256:" + "a" * 64},
+        )
+        assert status >= 400, status
         merge = _post(
             client,
             "/api/needs",
@@ -502,8 +451,6 @@ def test_r26_refused(store, cli, defs):
         )
         assert merge >= 400, merge
     assert snapshot_mod.change_token(target) == before
-    assert _revision(cli, loop.record_type, loop.id) == loop_rev
-    assert _revision(cli, integration.record_type, integration.id) == integration_rev
 
 
 def test_r28_backlog_dismiss(store, cli, defs, monkeypatch):
@@ -559,7 +506,7 @@ def test_r29_backlog_promote(store, cli, defs, monkeypatch):
 
 def test_r34_stale(store, cli, defs, monkeypatch):
     _seed(cli, defs)
-    question = _model_item(_snapshot(open_store(store)), "blocking-question")
+    question = _model_item(_snapshot(open_store(store)), "needs-human")
     displayed = question.revision
     assert displayed and displayed != "@current"
 
@@ -568,14 +515,14 @@ def test_r34_stale(store, cli, defs, monkeypatch):
 
     monkeypatch.setattr(dismiss_module, "dismiss_item", boom)
     with _running(store) as (client, target):
-        page = _page_needs(_get_json(client, "/api/snapshot"), "blocking-question")
+        page = _page_needs(_get_json(client, "/api/snapshot"), "needs-human")
         assert page["id"] == question.id
         assert page["revision"] == displayed
         before = snapshot_mod.change_token(target)
         status = _post(
             client,
             "/api/needs",
-            {"id": page["id"], "action": "approve", "revision": page["revision"]},
+            {"id": page["id"], "action": "accept", "revision": page["revision"]},
         )
         assert status >= 400, status
         assert snapshot_mod.change_token(target) == before
@@ -621,12 +568,9 @@ def test_structured_dismiss(
     note = 'Review "--payload" on line one.\nKeep the second line.'
     with _running(store) as (client, target):
         snap = _snapshot(target)
-        question = _model_item(snap, "blocking-question")
         finding = _model_item(snap, "needs-human")
         check = _model_item(snap, "unsigned-check")
         for item, action in (
-            (question, "reject"),
-            (question, "approve"),
             (finding, "accept"),
             (check, "sign"),
         ):
@@ -635,16 +579,6 @@ def test_structured_dismiss(
                 json={"id": item.id, "action": action, "revision": item.revision, "note": note},
             )
             assert response.is_success, response.text
-        (routed,) = (
-            row
-            for row in target.list("tuner:finding")
-            if row["subject"].startswith("plan-rejected:")
-        )
-        assert routed["payload"]["basis"] == note
-        assert note in routed.get("body", "")
-        answered = target.get(question.id, question.record_type)
-        assert answered["lifecycle_state"] == "answered"
-        assert answered["payload"]["answer"] == note
         accepted = target.get(finding.id, finding.record_type)
         assert accepted["payload"]["needs"] == "none"
         assert accepted["payload"]["resolution_note"] == note
@@ -662,10 +596,10 @@ def test_structured_dismiss_refuses_stale_revision(
 ) -> None:
     _seed(cli, defs)
     with _running(store) as (client, target):
-        item = _model_item(_snapshot(target), "blocking-question")
+        item = _model_item(_snapshot(target), "needs-human")
         response = client.post(
             "/api/needs",
-            json={"id": item.id, "action": "approve", "revision": "outdated"},
+            json={"id": item.id, "action": "accept", "revision": "outdated", "note": "accepted"},
         )
         assert response.status_code == 409
         assert target.get(item.id, item.record_type)["revision"] == item.revision

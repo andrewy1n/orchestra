@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 from conftest import REPO_ROOT
 from helpers import brief_text, section_text, skill_text
 from skill_extraction import extract_invocations
@@ -69,16 +67,11 @@ def test_policy_covers_the_automated_method_policy_matrix() -> None:
 
 
 def test_all_workflow_stages_reference_the_same_policy() -> None:
-    for name in ("spec", "tasks", "execute", "verify"):
-        path: Path = REPO_ROOT / "skills" / name / "SKILL.md"
-        if name == "execute":
-            assert "orchestra workflow brief <phase> execute" in path.read_text()
-        elif name == "verify":
-            assert "# Verification method and oracle policy" in skill_text(name)
-        else:
-            assert "# Verification method and oracle policy" in skill_text(name)
-        if name != "execute":
-            assert section_text("verification-policy") in brief_text(name)
+    for name in ("spec", "tasks", "verify"):
+        assert "# Verification method and oracle policy" in skill_text(name)
+        assert section_text("verification-policy") in brief_text(name)
+    deliver = (REPO_ROOT / "skills" / "deliver" / "SKILL.md").read_text()
+    assert "phase-verify" in deliver
 
 
 def test_all_frozen_changes_keep_parent_amendment_approval() -> None:

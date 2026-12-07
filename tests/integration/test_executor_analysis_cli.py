@@ -83,18 +83,6 @@ def test_cli_derives_override_against_configured_wave_budget(
     project, repo = _repo(tmp_path, budget=budget)
     _item(project, "first", executor="subagent")
     _item(project, "second")
-    create(
-        project,
-        "score:acceptance",
-        "R1",
-        {
-            "phase": PHASE,
-            "effort": "effort",
-            "requirement": "R1",
-            "method": "tdd",
-            "verify_command": "true",
-        },
-    )
 
     result = _analyze(repo)
 
@@ -105,18 +93,6 @@ def test_cli_derives_override_against_configured_wave_budget(
 def test_cli_solo_subagent_task_has_no_retired_warning(tmp_path: Path) -> None:
     project, repo = _repo(tmp_path, budget=15)
     _item(project, "solo", executor="subagent", size="S", estimate_minutes=10)
-    create(
-        project,
-        "score:acceptance",
-        "R1",
-        {
-            "phase": PHASE,
-            "effort": "effort",
-            "requirement": "R1",
-            "method": "tdd",
-            "verify_command": "true",
-        },
-    )
 
     result = _analyze(repo)
 

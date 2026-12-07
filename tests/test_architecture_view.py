@@ -80,6 +80,7 @@ def _run(project: Project, constraint: Record, result: str) -> Record:
         record_type="tuner:check-run",
         subject=f"{constraint['subject']}-check",
         payload={
+            "phase": "p",
             "criterion_id": criterion_id(constraint["id"]),
             "revision": HEAD,
             "result": result,

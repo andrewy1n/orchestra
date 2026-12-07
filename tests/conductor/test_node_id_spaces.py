@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import subprocess
 import time
 from pathlib import Path
 
-from canon_support import create, make_project
+from canon_support import make_project
 
 from orchestra.canon.project import open_store
 from orchestra.conductor.verification.check import parse_failing_node_ids, run_check
@@ -43,42 +42,18 @@ def test_parse_still_reads_unspaced_ids_in_order_without_duplicates() -> None:
     ]
 
 
-def test_check_run_stores_the_whole_spaced_node_id(tmp_path: Path) -> None:
+def test_check_run_refuses_a_missing_acceptance_and_writes_nothing(tmp_path: Path) -> None:
     project = make_project(tmp_path)
-    subprocess.run(
-        [
-            "git",
-            "-C",
-            str(tmp_path),
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@example.com",
-            "commit",
-            "--allow-empty",
-            "-qm",
-            "base",
-        ],
-        check=True,
-    )
-    create(project, "score:effort", "ef", {"goal": "g", "kind": "deliver"})
-    acceptance = create(
-        project,
-        "score:acceptance",
-        "spaced",
-        {
-            "method": "check",
-            "phase": "",
-            "effort": "ef",
-            "verify_command": f"printf 'FAILED {SPACED} - AssertionError\\n'; exit 1",
-        },
-    )
     outcome = run_check(
-        acceptance_id=acceptance["id"], cwd=tmp_path, project=open_store(tmp_path), allow_dirty=True
+        acceptance_id="missing",
+        cwd=tmp_path,
+        project=open_store(tmp_path),
+        allow_dirty=True,
     )
-    assert outcome.exit_code == 1
-    assert outcome.record is not None
-    assert outcome.record["payload"]["failing_node_ids"] == [SPACED]
+    assert outcome.exit_code == 4
+    assert outcome.record is None
+    assert project.list("score:acceptance") == []
+    assert project.list("tuner:check-run") == []
 
 
 def test_harden_unspaced_ids_parse_on_crlf_and_trailing_blank_lines() -> None:

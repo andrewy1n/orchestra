@@ -137,7 +137,7 @@ def composer_flow(installed, tmp_path_factory) -> ComposerFlow:  # noqa: F811
     )
     assert effort.returncode == 0, effort.stdout + effort.stderr
 
-    position = run_canon(
+    refused_position = run_canon(
         env,
         repo,
         "create",
@@ -154,7 +154,8 @@ def composer_flow(installed, tmp_path_factory) -> ComposerFlow:  # noqa: F811
             }
         ),
     )
-    assert position.returncode == 0, position.stdout + position.stderr
+    assert refused_position.returncode != 0
+    assert "retired" in refused_position.stdout + refused_position.stderr
 
     idea = _active_idea(env, repo)
     promoted = run_canon(
@@ -270,8 +271,7 @@ def test_r5_effort_created_via_init_calls(composer_flow: ComposerFlow):
         "active",
     )
     pos_data = _parse_json(position)
-    assert pos_data["count"] == 1
-    assert pos_data["records"][0]["payload"]["effort"] == composer_flow.effort_subject
+    assert pos_data["count"] == 0
 
 
 def test_r6_idea_promoted_with_effort(composer_flow: ComposerFlow):

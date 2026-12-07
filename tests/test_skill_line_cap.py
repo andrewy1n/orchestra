@@ -5,15 +5,11 @@ from conftest import REPO_ROOT
 
 LINE_CAP = 150
 CAPPED_SKILLS = (
-    "execute",
-    "tasks",
-    "verify",
-    "tasks",
-    "execute",
-    "verify",
-    "run",
+    "align",
+    "deliver",
+    "close",
 )
-EXECUTE = REPO_ROOT / "skills" / "execute" / "SKILL.md"
+DELIVER = REPO_ROOT / "skills" / "deliver" / "SKILL.md"
 
 
 def line_count(text: str) -> int:
@@ -35,9 +31,11 @@ def test_r16_line_cap_flags_an_over_long_skill() -> None:
     assert not exceeds_cap("line\n" * 150)
 
 
-def test_r17_execute_phase_calls_the_three_verbs() -> None:
-    text = EXECUTE.read_text()
-    for verb in ("orchestra wave start", "orchestra task land", "orchestra wave end"):
+def test_r17_deliver_calls_repair_and_land() -> None:
+    text = DELIVER.read_text()
+    for verb in ("orchestra repair plan", "orchestra repair start", "orchestra repair end"):
         assert verb in text
+    assert "orchestra land --phase <phase-slug> --cwd <phase-worktree>" in text
+    assert "orchestra land --phase <phase-slug> --draft --cwd <phase-worktree>" in text
     assert "git branch task/" not in text and "git merge task/" not in text
     assert "git worktree add" not in text

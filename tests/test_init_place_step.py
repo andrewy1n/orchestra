@@ -5,7 +5,6 @@ import re
 from conftest import REPO_ROOT
 
 CREATE_EFFORT = "canon create --type score:effort"
-ROUTING_BLOCK = re.compile(r"Show the routing line.*?```\n(.*?)```", re.S)
 
 
 def test_init_skill_runs_orchestra_place_after_creating_effort():
@@ -19,8 +18,7 @@ def test_init_skill_runs_orchestra_place_after_creating_effort():
     assert re.search(r"routing line[\s\S]{0,300}area", window), window
 
 
-def test_engage_routing_line_carries_area():
-    text = (REPO_ROOT / "skills" / "engage" / "SKILL.md").read_text()
-    block = ROUTING_BLOCK.search(text)
-    assert block, "engage skill has no routing line block"
-    assert re.search(r"^\s*area: ", block.group(1), re.M), block.group(1)
+def test_align_reads_the_routing_line_init_uses_for_area():
+    text = (REPO_ROOT / "skills" / "init" / "SKILL.md").read_text()
+    assert "routing line from `align`" in text
+    assert "names an area" in text

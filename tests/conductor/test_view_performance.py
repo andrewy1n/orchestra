@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from orchestra.canon.project import Project, open_store
-from orchestra.canon.types import Record
+from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.verification.evidence.head_evidence import (
     EvidenceIndex,
     acceptance_latest,
@@ -54,7 +54,7 @@ def test_requirement_derivation_bounds_full_record_visits(fixture: Fixture) -> N
     records = CountedRecords(_project(fixture, read_only=True).records())
     statuses = requirement_status(records, "benchmark-phase-000")
     assert len(statuses) == 5
-    assert all(status.status == "verified" for status in statuses.values())
+    assert all(status.status == "unverified" for status in statuses.values())
     assert records.visits <= 6 * len(records)
 
 
@@ -71,45 +71,59 @@ def test_render_derives_each_phase_requirement_status_once(
         for entry in profiler.getstats()
         if entry.code is requirement_status.__code__
     )
-    assert "**R1**: verified" in text
-    assert calls == 1
+    assert text
+    if name == "verification":
+        assert calls == 0
+    else:
+        assert "**R1**: unverified" in text
+        assert calls == 1
+
+
+def _light_phase(project: Project) -> None:
+    phase = project.resolve("score:phase", "benchmark-phase-000")
+    payload = dict(phase["payload"])
+    payload["weight"] = "light"
+    body = str(phase.get("body") or "")
+    project.update(
+        phase["id"],
+        record_type="score:phase",
+        payload=payload,
+        body=body + "\n## Requirements\n\nR1: Task 1 produces its result.\n",
+    )
 
 
 def test_render_reads_a_new_snapshot_after_evidence_changes(fixture: Fixture) -> None:
     project = _project(fixture)
-    records = views.load_records(project)
-    before = views.render_view(views.VIEWS["status"], records)
-    acceptance = next(
-        r
-        for r in records
-        if r["record_type"] == "score:acceptance" and r["payload"].get("requirement") == "R1"
-    )
+    _light_phase(project)
+    before = views.render_view(views.VIEWS["status"], views.load_records(project))
     project.create(
         record_type="tuner:check-run",
-        subject="later-failing-run",
+        subject="later-passing-run",
         payload={
-            "criterion_id": acceptance["id"],
+            "criterion_id": "R1",
             "revision": "benchmark-revision",
-            "result": "fail",
+            "result": "pass",
             "effort": "benchmark-effort",
+            "phase": "benchmark-phase-000",
             "method": "check",
             "signed_by": "",
         },
     )
     after = views.render_view(views.VIEWS["status"], views.load_records(project))
-    assert "**R1**: verified" in before
-    assert "**R1**: failed" in after
+    assert "**R1**: unverified" in before
+    assert "**R1**: verified" in after
 
 
 def test_evidence_alias_lookup_preserves_input_order_and_duplicate_records(
     fixture: Fixture,
 ) -> None:
     project = _project(fixture)
-    acceptance = next(r for r in project.records() if r["record_type"] == "score:acceptance")
+    acceptance = next(r for r in project.records() if r["record_type"] == "score:work-item")
     project.create(
         record_type="tuner:check-run",
         subject="legacy-subject-run",
         payload={
+            "phase": "p",
             "criterion_id": acceptance["subject"],
             "revision": "benchmark-revision",
             "result": "pass",
@@ -141,35 +155,64 @@ def test_effort_filtered_render_ignores_another_efforts_correction(fixture: Fixt
         subject="other-effort",
         payload={"goal": "Other work", "kind": "deliver"},
     )
-    records = project.records()
-    acceptance = next(
-        r
-        for r in records
-        if r["record_type"] == "score:acceptance" and r["payload"].get("requirement") == "R1"
+    _light_phase(project)
+    passed = project.create(
+        record_type="tuner:check-run",
+        subject="r1-pass",
+        payload={
+            "criterion_id": "R1",
+            "revision": "benchmark-revision",
+            "result": "pass",
+            "effort": "benchmark-effort",
+            "phase": "benchmark-phase-000",
+            "method": "check",
+            "signed_by": "",
+        },
     )
-    latest = acceptance_latest(EvidenceIndex(records), acceptance, None).run
-    assert latest is not None
-    project.correct(latest["id"], payload={"effort": "other-effort", "result": "fail"})
+    project.correct(
+        passed["id"],
+        payload={
+            "criterion_id": "R1",
+            "revision": "benchmark-revision",
+            "result": "fail",
+            "effort": "other-effort",
+            "phase": "benchmark-phase-000",
+            "method": "check",
+            "signed_by": "",
+        },
+    )
     records = views.load_records(project)
     scoped = views.render_view(views.VIEWS["status"], records, effort="benchmark-effort")
     unscoped = views.render_view(views.VIEWS["status"], records)
-    assert "**R1**: verified" in scoped
-    assert "**R1**: failed" in unscoped
+    assert "**R1**: unverified" in scoped
+    assert "**R1**: unverified" in unscoped
+
+
+def _specification(record_id: str, requirements: list[str]) -> Record:
+    requirement_ids: list[JsonValue] = []
+    for requirement in requirements:
+        requirement_ids.append(requirement)
+    payload: JsonObject = {
+        "phase": "benchmark-phase-000",
+        "effort": "benchmark-effort",
+        "requirements": requirement_ids,
+    }
+    return {
+        "id": record_id,
+        "record_type": "score:specification",
+        "subject": "benchmark-spec",
+        "payload": payload,
+        "lifecycle_state": "active",
+        "relationships": {},
+        "revision": "1",
+        "recorded_at": "2026-12-01T00:00:00+00:00",
+    }
 
 
 def test_specification_timestamp_ties_follow_record_id(fixture: Fixture) -> None:
     records = _project(fixture, read_only=True).records()
-    specification = next(r for r in records if r["record_type"] == "score:specification")
-    first: Record = {
-        **specification,
-        "id": "z-specification",
-        "payload": {**specification["payload"], "requirements": ["R7"]},
-    }
-    second: Record = {
-        **specification,
-        "id": "a-specification",
-        "payload": {**specification["payload"], "requirements": ["R8"]},
-    }
+    first = _specification("z-specification", ["R7"])
+    second = _specification("a-specification", ["R8"])
     remaining = [r for r in records if r["record_type"] != "score:specification"]
     assert list(requirement_status([*remaining, first, second], "benchmark-phase-000")) == ["R7"]
     assert list(requirement_status([*remaining, second, first], "benchmark-phase-000")) == ["R7"]
@@ -184,22 +227,22 @@ def test_assessment_timestamp_ties_follow_record_id(fixture: Fixture) -> None:
         "next": "execute",
         "confidence": "high",
     }
-    body = "## Evidence\n\nWritten assessment.\n\n## Missing\n\nA passing check.\n\n## Reason\n\nFollow up."
-    first: Record = project.create(
-        record_type="conductor:assessment",
-        subject="first-assessment",
-        payload={**payload, "status": "failed"},
-        body=body,
-    )
-    second: Record = project.create(
-        record_type="conductor:assessment",
-        subject="second-assessment",
-        payload={**payload, "status": "blocked"},
-        body=body,
-    )
     stamp = "2026-12-01T00:00:00+00:00"
-    first = {**first, "id": "a-assessment", "recorded_at": stamp}
-    second = {**second, "id": "z-assessment", "recorded_at": stamp}
+
+    def assessment(record_id: str, status: str) -> Record:
+        return {
+            "id": record_id,
+            "record_type": "conductor:assessment",
+            "subject": record_id,
+            "payload": {**payload, "status": status},
+            "lifecycle_state": "active",
+            "relationships": {},
+            "revision": record_id,
+            "recorded_at": stamp,
+        }
+
+    first = assessment("a-assessment", "failed")
+    second = assessment("z-assessment", "blocked")
     remaining = [r for r in project.records() if r["record_type"] != "conductor:assessment"]
     assert (
         requirement_status([*remaining, first, second], "benchmark-phase-000")["R1"].assessed
@@ -229,8 +272,10 @@ def test_requirement_index_uses_current_phase_from_full_snapshot(
         "lifecycle_state": "superseded" if excluded == "superseded" else "in_progress",
         "body": "## Requirements\nR8: Excluded requirement",
     }
+    template = next(r for r in records if r["record_type"] == "tuner:check-run")
     correction: Record = {
-        **next(r for r in records if r["record_type"] == "score:specification"),
+        **template,
+        "id": "mem-correction",
         "relationships": {"corrects": [second["id"]]} if excluded == "corrected" else {},
     }
     remaining = [r for r in records if r["id"] not in (phase["id"], correction["id"])]
@@ -251,6 +296,7 @@ def test_fixture_writes_ignore_parent_store_selection(
         record_type="tuner:check-run",
         subject="fixture-only-run",
         payload={
+            "phase": "p",
             "criterion_id": "fixture-isolation",
             "revision": "benchmark-revision",
             "result": "pass",

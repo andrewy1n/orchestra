@@ -394,10 +394,10 @@ def test_wheel_installs_claude_payload(wheel_venv: Path, tmp_path: Path) -> None
     assert REPO_ROOT.resolve() not in init_skill.resolve().parents
     expected = (REPO_ROOT / "skills" / "init" / "SKILL.md").read_text(encoding="utf-8")
     assert init_skill.read_text(encoding="utf-8") == expected
-    engage = home / ".claude" / "skills" / "engage" / "SKILL.md"
-    assert engage.is_file(), output
-    assert engage.read_text(encoding="utf-8") == (
-        REPO_ROOT / "skills" / "engage" / "SKILL.md"
+    align = home / ".claude" / "skills" / "align" / "SKILL.md"
+    assert align.is_file(), output
+    assert align.read_text(encoding="utf-8") == (
+        REPO_ROOT / "skills" / "align" / "SKILL.md"
     ).read_text(encoding="utf-8")
     hooks = home / ".claude" / "hooks" / "hooks.json"
     assert hooks.is_file(), output

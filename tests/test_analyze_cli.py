@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from test_analyze import SLUG, add_check_run, analyze_json, codes, run_analyze, seed_phase
+from test_analyze import SLUG, add_check_run, analyze_json, codes, findings, run_analyze, seed_phase
 
 CHECK_RUN_CODES = {"acceptance-no-check-run", "acceptance-not-passing"}
 
@@ -60,8 +60,9 @@ def test_r4_json_output_is_one_object_with_phase_stage_and_findings(store, cli, 
 def test_r4_each_finding_carries_severity_code_subject_and_message(store, cli, resolved_contract):
     seed_phase(cli, resolved_contract, item_ids=("R1",))
     _, report = analyze_json(store)
-    assert report["findings"]
-    for finding in report["findings"]:
+    reported = findings(report)
+    assert reported
+    for finding in reported:
         assert {"severity", "code", "subject", "message"} <= set(finding)
         assert finding["severity"] in {"error", "warning"}
 
@@ -100,20 +101,21 @@ def test_r6_close_stage_on_consistent_store_with_passing_check_runs_exits_zero(
     store, cli, resolved_contract
 ):
     seeded = seed_phase(cli, resolved_contract)
-    for acceptance in seeded["acceptances"].values():
-        add_check_run(store, cli, acceptance, "pass")
+    for requirement in seeded:
+        add_check_run(store, cli, requirement, "pass")
     code, report = analyze_json(store, "--stage", "close")
     assert code == 0, report
     assert report["stage"] == "close"
     assert report["findings"] == []
 
 
-def test_r6_close_stage_runs_plan_checks_and_check_run_checks(store, cli, resolved_contract):
+def test_r6_close_stage_includes_the_plan_error(store, cli, resolved_contract):
     seed_phase(cli, resolved_contract, item_ids=("R1",))
     code, report = analyze_json(store, "--stage", "close")
     assert code == 1
     assert report["stage"] == "close"
-    assert {"requirement-no-work-item", "acceptance-no-check-run"} <= codes(report, "error")
+    assert "requirement-no-work-item" in codes(report, "error")
+    assert "acceptance-no-check-run" not in codes(report)
 
 
 def test_r6_plan_stage_on_the_same_store_omits_check_run_checks(store, cli, resolved_contract):

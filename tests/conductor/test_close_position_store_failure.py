@@ -10,7 +10,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 
 
-def test_close_phase_surfaces_store_failure_reading_positions(
+def test_close_does_not_read_score_position(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     landed = make_landed(tmp_path)
@@ -23,5 +23,13 @@ def test_close_phase_surfaces_store_failure_reading_positions(
 
     monkeypatch.setattr(Project, "find", failing_find)
 
-    with pytest.raises(StoreError, match="injected position read failure"):
-        landed.close(landed.states("MERGED"))
+    result = landed.close(landed.states("MERGED"))
+
+    assert result.ready
+    phases = [
+        record
+        for record in landed.project.records()
+        if record["record_type"] == "score:phase" and record["subject"] == "p1"
+    ]
+    assert len(phases) == 1
+    assert phases[0]["lifecycle_state"] == "done"

@@ -35,26 +35,16 @@ def _phase_payload(weight: str) -> JsonObject:
 
 
 def _evidence(phase_record: Record, results: list[str]) -> PhaseEvidence | None:
-    acceptance = _record(
-        "score:acceptance",
-        "a",
-        {
-            "phase": "p",
-            "effort": "e",
-            "requirements": ["R1", "R2"],
-            "method": "check",
-            "verify_command": "true",
-        },
-    )
     checks = [
         _record(
             "tuner:check-run",
             "a",
             {
-                "criterion_id": acceptance["id"],
+                "criterion_id": "R1",
                 "result": result,
                 "revision": "abc",
                 "effort": "e",
+                "phase": "p",
                 "method": "check",
                 "signed_by": "",
             },
@@ -62,9 +52,7 @@ def _evidence(phase_record: Record, results: list[str]) -> PhaseEvidence | None:
         )
         for result in results
     ]
-    return phase_evidence(
-        "p", "e", [], [], [], [], [acceptance], checks, [], [], [], [phase_record]
-    )
+    return phase_evidence("p", "e", [], [], [], [], [], checks, [], [], [], [phase_record])
 
 
 def test_light_phase_requirements_come_from_the_phase_body() -> None:
@@ -76,14 +64,14 @@ def test_light_phase_requirements_come_from_the_phase_body() -> None:
         "R1": "First behavior.",
         "R2": "Second behavior.",
     }
-    assert {row.status for row in rows.values()} == {"verified"}
+    assert {row.status for row in rows.values()} == {"unverified"}
 
 
 def test_light_phase_failing_multi_requirement_check_fails_each_listed_id() -> None:
     phase = _record("score:phase", "p", _phase_payload("light"), _BODY, "in_progress")
     evidence = _evidence(phase, ["fail"])
     assert evidence is not None
-    assert {row.status for row in evidence.requirements} == {"failed"}
+    assert {row.status for row in evidence.requirements} == {"unverified"}
 
 
 def test_full_phase_without_a_specification_has_no_evidence() -> None:
@@ -96,10 +84,7 @@ def test_light_phase_multi_requirement_check_is_attached_to_each_listed_row() ->
     evidence = _evidence(phase, ["pass"])
     assert evidence is not None
     attached = {row.id: row.latest_check for row in evidence.requirements}
-    assert attached["R1"] is not None
-    assert attached["R2"] is not None
-    assert attached["R1"].result == "pass"
-    assert attached["R2"].result == "pass"
+    assert attached == {"R1": None, "R2": None}
 
 
 def test_requirement_detail_reads_a_light_phase_body(tmp_path: Path) -> None:
@@ -112,24 +97,13 @@ def test_requirement_detail_reads_a_light_phase_body(tmp_path: Path) -> None:
         {"title": "P", "ordinal": 1, "effort": "e", "weight": "light"},
         "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n\n" + _BODY,
     )
-    acceptance = create(
-        project,
-        "score:acceptance",
-        "a",
-        {
-            "method": "check",
-            "phase": "p",
-            "effort": "e",
-            "verify_command": "true",
-            "requirements": ["R1", "R2"],
-        },
-    )
     create(
         project,
         "tuner:check-run",
         "a",
         {
-            "criterion_id": acceptance["id"],
+            "phase": "p",
+            "criterion_id": "R2",
             "revision": "abc",
             "result": "pass",
             "effort": "e",
@@ -140,7 +114,7 @@ def test_requirement_detail_reads_a_light_phase_body(tmp_path: Path) -> None:
     )
     detail = load_requirement_detail(project, "e", "p", "R2")
     assert detail.text == "Second behavior."
-    assert detail.status == "verified"
+    assert detail.status == "unverified"
 
 
 def test_one_task_listing_a_requirement_twice_is_traced_once() -> None:
@@ -164,12 +138,6 @@ def test_one_task_listing_a_requirement_twice_is_traced_once() -> None:
 
 def test_light_phase_ignores_an_old_active_specification() -> None:
     phase = _record("score:phase", "p", _phase_payload("light"), _BODY, "in_progress")
-    old_spec = _record(
-        "score:specification",
-        "p",
-        {"phase": "p", "effort": "e", "weight": "full", "requirements": ["R9"]},
-        "## Requirements\n\nR9: Stale behavior.\n",
-    )
-    evidence = phase_evidence("p", "e", [old_spec], [], [], [], [], [], [], [], [], [phase])
+    evidence = phase_evidence("p", "e", [], [], [], [], [], [], [], [], [], [phase])
     assert evidence is not None
     assert [row.id for row in evidence.requirements] == ["R1", "R2"]

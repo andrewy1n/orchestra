@@ -61,6 +61,7 @@ def _task(
 
 def _check(check_id: str, subject: str, minute: int, *, effort: str = "alpha") -> Record:
     payload: JsonObject = {
+        "phase": "p",
         "criterion_id": "<acc>",
         "revision": "abc",
         "result": "pass",
@@ -147,16 +148,6 @@ def test_phase_updated_at_matches_check_ownership() -> None:
         _check("c-extra", "ship-extra", 70),
         _check("c-foreign", "foreign", 80),
     ]
-    assignments = [
-        _record(
-            "a1",
-            "conductor:assignment",
-            "a1",
-            15,
-            {"work_item": "t-long"},
-            state="recorded",
-        )
-    ]
     reports = [
         _record(
             "r1",
@@ -167,10 +158,8 @@ def test_phase_updated_at_matches_check_ownership() -> None:
             state="recorded",
         )
     ]
-    assert _updated(tasks, checks, assignments, reports) == _naive(
-        tasks, checks, assignments, reports
-    )
-    assert _updated(tasks, checks, assignments, reports) == datetime.fromisoformat(_at(90))
+    assert _updated(tasks, checks, reports=reports) == _naive(tasks, checks, reports=reports)
+    assert _updated(tasks, checks, reports=reports) == datetime.fromisoformat(_at(90))
 
 
 def test_phase_updated_at_uses_earlier_equal_subject() -> None:

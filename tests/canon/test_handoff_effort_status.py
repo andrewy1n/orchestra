@@ -18,8 +18,6 @@ PHASE_BODY = "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne"
 
 def _effort(project: Project, name: str) -> None:
     create(project, "score:effort", name, {"goal": f"goal of {name}", "kind": "deliver"})
-    position = {"position": f"{name} position", "scope": "effort", "effort": name}
-    create(project, "score:position", name, position)
 
 
 def _phase(project: Project, name: str, effort: str) -> str:

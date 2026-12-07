@@ -61,29 +61,13 @@ def _world(
     return project
 
 
-def _acceptance(project: Project, subject: str) -> str:
-    record = create(
-        project,
-        "score:acceptance",
-        subject,
-        {
-            "method": "check",
-            "oracle_policy": "none",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
-    return record["id"]
-
-
 def _pass_at(project: Project, acceptance_id: str, revision: str) -> None:
     create(
         project,
         "tuner:check-run",
         TASK,
         {
+            "phase": "p",
             "criterion_id": acceptance_id,
             "result": "pass",
             "method": "check",
@@ -115,36 +99,32 @@ def test_resume_names_land_when_the_worktree_has_uncommitted_work(tmp_path: Path
     assert report.dirty is True
 
 
-def test_resume_names_check_when_a_committed_acceptance_has_no_check_run_at_head(
-    tmp_path: Path,
-) -> None:
+def test_resume_names_close_when_a_commit_has_no_acceptance(tmp_path: Path) -> None:
     project = _world(tmp_path)
-    acceptance = _acceptance(project, TASK)
     _commit(tmp_path, "work.txt")
     report = resume(project, TASK, list_processes=_idle)
-    assert report.step == "check"
+    assert report.step == "close"
     assert report.commits_ahead == 1
-    assert report.pending_acceptances == (acceptance,)
+    assert report.pending_acceptances == ()
+    assert project.list("score:acceptance") == []
 
 
-def test_resume_names_check_when_the_only_check_run_is_at_an_older_revision(
+def test_resume_names_close_when_the_only_check_run_is_at_an_older_revision(
     tmp_path: Path,
 ) -> None:
     project = _world(tmp_path)
-    acceptance = _acceptance(project, TASK)
     older = _commit(tmp_path, "first.txt")
-    _pass_at(project, acceptance, older)
+    _pass_at(project, "R1", older)
     _commit(tmp_path, "second.txt")
     report = resume(project, TASK, list_processes=_idle)
-    assert report.step == "check"
-    assert report.pending_acceptances == (acceptance,)
+    assert report.step == "close"
+    assert report.pending_acceptances == ()
 
 
-def test_resume_names_close_when_every_acceptance_passed_at_head(tmp_path: Path) -> None:
+def test_resume_names_close_when_a_check_run_passed_at_head(tmp_path: Path) -> None:
     project = _world(tmp_path)
-    acceptance = _acceptance(project, TASK)
     head = _commit(tmp_path, "work.txt")
-    _pass_at(project, acceptance, head)
+    _pass_at(project, "R1", head)
     report = resume(project, TASK, list_processes=_idle)
     assert report.step == "close"
     assert report.pending_acceptances == ()
@@ -224,10 +204,7 @@ def test_resume_ignores_acceptances_of_a_sibling_task_with_a_shared_prefix(tmp_p
         {"title": "Sibling", "phase": PHASE, "kind": "deliver", "assignee": "", "effort": EFFORT},
         "## Description\n\nDo it.\n\n## Approach\n\nJust do it.",
     )
-    _acceptance(project, f"{TASK}-two-proof")
-    own = _acceptance(project, TASK)
-    head = _commit(tmp_path, "work.txt")
-    _pass_at(project, own, head)
+    _commit(tmp_path, "work.txt")
 
     report = resume(project, TASK, list_processes=_idle)
 

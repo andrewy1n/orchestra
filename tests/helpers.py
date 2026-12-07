@@ -90,6 +90,8 @@ def skill_text(name: str) -> str:
     parts: list[str] = []
     seen: set[str] = set()
     for path in paths:
+        if not path.is_file():
+            continue
         content = path.read_text()
         if content not in seen:
             parts.append(content)
@@ -125,6 +127,12 @@ def schema_defs() -> dict[str, dict]:
     for module in discover().values():
         from orchestra.canon.schema import type_defs
 
+        retired_raw = module.module.get("retired_types")
+        retired_names = (
+            {name for name in retired_raw if isinstance(name, str)}
+            if isinstance(retired_raw, list)
+            else set()
+        )
         for record_type, type_def in type_defs(module.module).items():
             fields = type_def.fields
             required = {n: f for n, f in fields.items() if not f.get("optional")}
@@ -152,6 +160,7 @@ def schema_defs() -> dict[str, dict]:
                     "initial": lifecycle.initial,
                     "transitions": {k: list(v) for k, v in lifecycle.transitions.items()},
                 },
+                "retired": record_type.split(":", 1)[1] in retired_names,
             }
     return defs
 

@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from canon_support import create, make_project, seed_effort
 
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
+from orchestra.canon.validation import ValidationError
 from orchestra.stage.handoff import hook_handoff_sections
 from orchestra.views import render as views
 
@@ -23,28 +25,14 @@ def _store(tmp_path: Path) -> Project:
     return project
 
 
-def _acceptance(project: Project, subject: str = "ac-1") -> Record:
-    return create(
-        project,
-        "score:acceptance",
-        subject,
-        {
-            "requirement": "R1",
-            "method": "manual",
-            "phase": "p1",
-            "effort": EFFORT,
-            "verify_command": "true",
-        },
-    )
-
-
-def _run(project: Project, acceptance: Record, signed_by: str) -> Record:
+def _run(project: Project, subject: str, signed_by: str) -> Record:
     return create(
         project,
         "tuner:check-run",
-        acceptance["subject"],
+        subject,
         {
-            "criterion_id": acceptance["subject"],
+            "phase": "p",
+            "criterion_id": "R1",
             "revision": "abc123",
             "result": "pass",
             "effort": EFFORT,
@@ -69,13 +57,14 @@ def _finding(project: Project, subject: str, effort: str) -> Record:
     )
 
 
-def _question(project: Project) -> Record:
-    return create(
-        project,
-        "score:continuity-question",
-        EFFORT,
-        {"owner": "human", "blocking": True, "scope": EFFORT},
-    )
+def _question(project: Project) -> None:
+    with pytest.raises(ValidationError, match="score:continuity-question"):
+        create(
+            project,
+            "score:continuity-question",
+            EFFORT,
+            {"owner": "human", "blocking": True, "scope": EFFORT},
+        )
 
 
 def _stamped(project: Project, stamps: dict[str, str]) -> list[Record]:
@@ -96,14 +85,14 @@ def _hook_text(records: list[Record]) -> str:
 
 def test_r11_handoff_lists_each_gate_kind_under_its_heading(tmp_path: Path) -> None:
     project = _store(tmp_path)
-    question = _question(project)
+    _question(project)
     finding = _finding(project, "needs-answer", EFFORT)
-    run = _run(project, _acceptance(project), "")
+    run = _run(project, "manual-check", "")
     text = _handoff(views.load_records(project))
 
     assert "## alpha" in text
+    assert "### Blocking Question" not in text
     for heading, record in (
-        ("### Blocking Question", question),
         ("### Needs Human", finding),
         ("### Unsigned Manual Check", run),
     ):
@@ -116,10 +105,10 @@ def test_r11_hook_sections_list_each_gate_kind_under_its_heading(tmp_path: Path)
     project = _store(tmp_path)
     _question(project)
     _finding(project, "needs-answer", EFFORT)
-    _run(project, _acceptance(project), "")
+    _run(project, "manual-check", "")
     text = _hook_text(views.load_records(project))
 
-    assert "### Blocking Question" in text
+    assert "### Blocking Question" not in text
     assert "### Needs Human" in text
     assert "### Unsigned Manual Check" in text
     assert "needs-answer" in text
@@ -127,7 +116,7 @@ def test_r11_hook_sections_list_each_gate_kind_under_its_heading(tmp_path: Path)
 
 def test_r11_handoff_omits_signed_gate_kinds(tmp_path: Path) -> None:
     project = _store(tmp_path)
-    _run(project, _acceptance(project), "alice")
+    _run(project, "manual-check", "alice")
     text = _handoff(views.load_records(project))
 
     assert "### Unsigned Manual Check" not in text
@@ -135,9 +124,8 @@ def test_r11_handoff_omits_signed_gate_kinds(tmp_path: Path) -> None:
 
 def test_r11_handoff_omits_unsigned_run_after_later_signed_run(tmp_path: Path) -> None:
     project = _store(tmp_path)
-    acceptance = _acceptance(project)
-    unsigned = _run(project, acceptance, "")
-    signed = _run(project, acceptance, "alice")
+    unsigned = _run(project, "manual-open", "")
+    signed = _run(project, "manual-signed", "alice")
     records = _stamped(project, {unsigned["id"]: STAMPS["first"], signed["id"]: STAMPS["second"]})
 
     assert "### Unsigned Manual Check" not in _handoff(records)
@@ -148,9 +136,8 @@ def test_r11_handoff_lists_unsigned_run_after_later_signed_run_is_reversed(
     tmp_path: Path,
 ) -> None:
     project = _store(tmp_path)
-    acceptance = _acceptance(project)
-    signed = _run(project, acceptance, "alice")
-    unsigned = _run(project, acceptance, "")
+    signed = _run(project, "manual-signed", "alice")
+    unsigned = _run(project, "manual-open", "")
     records = _stamped(project, {signed["id"]: STAMPS["first"], unsigned["id"]: STAMPS["second"]})
     text = _handoff(records)
 
@@ -161,8 +148,7 @@ def test_r11_handoff_lists_unsigned_run_after_later_signed_run_is_reversed(
 
 def test_r11_handoff_omits_corrected_unsigned_run(tmp_path: Path) -> None:
     project = _store(tmp_path)
-    acceptance = _acceptance(project)
-    unsigned = _run(project, acceptance, "")
+    unsigned = _run(project, "manual-check", "")
     project.correct(unsigned["id"], payload={**unsigned["payload"], "signed_by": "alice"})
     text = _handoff(views.load_records(project))
 

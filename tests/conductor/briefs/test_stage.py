@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from conductor_support import EFFORT, HEAD, PHASE, Cli, Phase, green_worktree, ready_for_verify
+from conductor_support import EFFORT, PHASE, Cli, Phase, green_worktree, ready_for_verify
 from conductor_support import seed as seed_phase
 from conftest import git
 
@@ -17,7 +17,10 @@ def seed(store: Path, cli: Cli, *, review: bool = True, runner_check: bool = Tru
     phase = seed_phase(store, cli, review=review, runner_check=runner_check)
     ready_for_verify(phase)
     if review and runner_check:
-        green_worktree(phase)
+        head = green_worktree(phase)
+        phase.check_run(criterion="R1", revision=head)
+    elif runner_check:
+        phase.check_run(criterion="R1")
     return phase
 
 
@@ -81,14 +84,14 @@ def test_verify_stage_is_reviewer_without_a_passing_review(store: Path, cli: Cli
 
 def test_verify_stage_is_reviewer_when_the_latest_review_failed(store: Path, cli: Cli) -> None:
     phase = seed(store, cli)
-    phase.review("fail", HEAD)
+    phase.review("fail", _worktree_head(phase))
 
     assert _stage(phase, "verify") == "reviewer"
 
 
 def test_verify_stage_is_gate_while_a_gate_term_is_missing(store: Path, cli: Cli) -> None:
     phase = seed(store, cli)
-    phase.finding()
+    phase.set_suite_policy("required")
 
     assert _stage(phase, "verify") == "gate"
 

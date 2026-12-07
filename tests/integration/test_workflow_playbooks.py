@@ -32,13 +32,6 @@ def _string(record: Mapping[str, object], key: str) -> str:
     return value
 
 
-def _first_action(record: Mapping[str, object]) -> dict[str, object]:
-    actions = record.get("actions")
-    if not isinstance(actions, list) or not actions:
-        raise AssertionError("expected at least one action")
-    return _object(actions[0])
-
-
 class World:
     def __init__(self, root: Path) -> None:
         self.repo = make_git_repo()
@@ -123,120 +116,81 @@ def world(tmp_path: Path) -> World:
         },
         "## Description\n\nImplement R1.",
     )
-    result.create(
-        "score:acceptance",
-        "acceptance-one",
-        {
-            "method": "check",
-            "phase": "phase-one",
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
     return result
 
 
-def _review(world: World, phase: str, step: str) -> None:
-    phase_record = _object(
-        json.loads(
-            world.ok(
-                "canon",
-                "list",
-                "--type",
-                "score:phase",
-                "--subject",
-                phase,
-                "--exact-subject",
-                "--full",
-            )
-        )["records"][0]
-    )
-    world.invoke(
+def test_phase_playbook_preview_is_read_only_and_start_refuses(world: World) -> None:
+    preview = world.invoke("workflow", "preview", EFFORT, "phase-one", "phase", "--json")
+    assert preview["phases"] == ["phase-one"]
+    before = world.ok("canon", "list", "--type", "score:run")
+
+    refused = world.run(
+        "orchestra",
         "workflow",
-        "review",
-        phase,
-        step,
-        "--artifact",
-        _string(phase_record, "id"),
-        "--authority",
-        "user-approval",
-        "--basis",
-        f"Approved {step}.",
+        "start",
+        EFFORT,
+        "phase-one",
+        "phase",
+        "--snapshot-token",
+        _string(preview, "snapshot_token"),
         "--json",
     )
 
+    assert refused.returncode != 0
+    assert "invalid choice" in refused.stderr
+    assert world.ok("canon", "list", "--type", "score:run") == before
 
-def test_phase_playbook_resumes_from_records_and_advances_after_each_review(world: World) -> None:
-    preview = world.invoke("workflow", "preview", EFFORT, "phase-one", "phase", "--json")
-    run = _object(
-        world.invoke(
-            "workflow",
-            "start",
-            EFFORT,
+
+def test_workflow_review_refuses_without_a_step_review(world: World) -> None:
+    listed = json.loads(
+        world.ok(
+            "canon",
+            "list",
+            "--type",
+            "score:phase",
+            "--subject",
             "phase-one",
-            "phase",
-            "--snapshot-token",
-            _string(preview, "snapshot_token"),
-            "--json",
-        )["run"]
+            "--exact-subject",
+            "--full",
+        )
+    )
+    phase_id = _string(_object(listed["records"][0]), "id")
+    refused = world.run(
+        "orchestra",
+        "workflow",
+        "review",
+        "phase-one",
+        "spec",
+        "--artifact",
+        phase_id,
+        "--authority",
+        "user-approval",
+        "--basis",
+        "Approved spec.",
+        "--json",
     )
 
-    assert (
-        _string(
-            _first_action(world.invoke("workflow", "next", _string(run, "subject"), "--json")),
-            "step",
-        )
-        == "spec"
-    )
-    _review(world, "phase-one", "spec")
-    assert (
-        _string(
-            _first_action(world.invoke("workflow", "status", _string(run, "subject"), "--json")),
-            "step",
-        )
-        == "design"
-    )
-    _review(world, "phase-one", "design")
-    assert (
-        _string(
-            _first_action(world.invoke("workflow", "next", _string(run, "subject"), "--json")),
-            "step",
-        )
-        == "tasks"
-    )
-    _review(world, "phase-one", "tasks")
-
-    assert (
-        _string(
-            _first_action(world.invoke("workflow", "next", _string(run, "subject"), "--json")),
-            "step",
-        )
-        == "execute"
-    )
-    status = world.invoke("workflow", "status", _string(run, "subject"), "--json")
-    assert status["status"] == "incomplete"
-    assert _string(_first_action(status), "step") == "execute"
+    assert refused.returncode != 0
+    assert "invalid choice" in refused.stderr
+    assert json.loads(world.ok("canon", "list", "--type", "score:step-review"))["records"] == []
 
 
 def test_deliver_playbook_keeps_external_prerequisite_out_of_scope(world: World) -> None:
     preview = world.invoke("workflow", "preview", EFFORT, "phase-two", "deliver", "--json")
-    assert preview["phases"] == ["phase-two"]
-    assert preview["external_dependencies"] == ["phase-one"]
-    run = _object(
-        world.invoke(
-            "workflow",
-            "start",
-            EFFORT,
-            "phase-two",
-            "deliver",
-            "--snapshot-token",
-            _string(preview, "snapshot_token"),
-            "--json",
-        )["run"]
+    refused = world.run(
+        "orchestra",
+        "workflow",
+        "start",
+        EFFORT,
+        "phase-two",
+        "deliver",
+        "--snapshot-token",
+        _string(preview, "snapshot_token"),
+        "--json",
     )
 
-    action = _first_action(world.invoke("workflow", "next", _string(run, "subject"), "--json"))
-
-    assert _string(action, "state") == "blocked"
-    assert "phase-one" in _string(action, "reason")
+    assert preview["phases"] == ["phase-two"]
+    assert preview["external_dependencies"] == ["phase-one"]
+    assert refused.returncode != 0
+    assert "invalid choice" in refused.stderr
+    assert json.loads(world.ok("canon", "list", "--type", "score:run"))["records"] == []

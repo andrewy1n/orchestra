@@ -15,14 +15,12 @@ from orchestra.canon.project_config import (
     ProjectConfigError,
     load_project_config,
 )
-from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.types import JsonObject
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing import gate, land
 from orchestra.conductor.landing.github_pr import GitHubPRError
-from orchestra.conductor.phases.workflow import workflow_review
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.score.planning.blueprint import compute_contract_sha256
-from orchestra.score.workflow.workflow_reviews import Step
 from orchestra.tools.github import GitHubCheck
 from orchestra.tuner.catalog.select import FIRED_TRIGGERS, GATING_TRIGGERS
 
@@ -223,6 +221,7 @@ def _seed_blueprint_phase(
             "tuner:check-run",
             f"{PHASE}-tests",
             {
+                "phase": "p",
                 "criterion_id": f"{PHASE}-tests",
                 "check": "tests",
                 "revision": head,
@@ -239,6 +238,7 @@ def _seed_blueprint_phase(
             "tuner:check-run",
             f"{PHASE}-review",
             {
+                "phase": "p",
                 "criterion_id": f"{PHASE}-review",
                 "check": "review",
                 "revision": head,
@@ -258,6 +258,7 @@ def _record_head_passes(project: Project, revision: str) -> None:
         ("review", "review", {"evidence_kind": "review"}),
     ):
         payload: JsonObject = {
+            "phase": "p",
             "criterion_id": f"{PHASE}-{check_id}",
             "check": check_id,
             "revision": revision,
@@ -284,33 +285,13 @@ def _declare_phase_paths(project: Project, *paths: str) -> None:
 
 
 def _approve_design(project: Project) -> None:
-    reviews: list[Record] = []
-    steps: tuple[Step, ...] = ("spec", "design")
-    for step in steps:
-        reviews.append(
-            workflow_review.record_step_review(
-                project,
-                phase=PHASE,
-                step=step,
-                artifact=project.resolve("score:phase", PHASE),
-                authority="user-approval",
-                basis="Approved in the test fixture.",
-                source_reviews=list(reviews),
-            )
-        )
+    del project
 
 
 def test_four_term_gate_holds_without_acceptance_verify_task_or_continuity_question(
     tmp_path: Path,
 ) -> None:
     project, _root, worktree, _head = _seed_blueprint_phase(tmp_path)
-    # Blocking continuity question no longer blocks the 4-term gate.
-    create(
-        project,
-        "score:continuity-question",
-        "legacy-q",
-        {"owner": "human", "blocking": True, "scope": EFFORT, "phase": PHASE},
-    )
 
     terms = gate.gate_terms(project, PHASE, head_worktree=worktree)
     assert [t.name for t in terms] == [
@@ -365,15 +346,15 @@ def test_protected_paths_term_rejects_broad_patterns_and_always_human_paths(
 
     missing = gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree))
     assert [term.name for term in missing] == ["protected-paths-match-blueprint"]
-    assert "config/gate.toml" in missing[0].detail
-    assert ".claude/gate-protected-paths.txt" in missing[0].detail
+    assert "broad paths are not allowed" in missing[0].detail
+    assert "config/*" in missing[0].detail
 
     blueprint = project.resolve("score:blueprint", f"{PHASE}-blueprint")
     project.update(blueprint["id"], payload={"protected_paths": ["*"]})
     starred = gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree))
     assert [term.name for term in starred] == ["protected-paths-match-blueprint"]
-    assert "config/gate.toml" in starred[0].detail
-    assert ".claude/gate-protected-paths.txt" in starred[0].detail
+    assert "broad paths are not allowed" in starred[0].detail
+    assert "*" in starred[0].detail
 
     project.update(
         blueprint["id"],
@@ -397,7 +378,9 @@ def test_protected_paths_term_falls_back_to_approved_phase_body_without_blueprin
     assert "config/gate.toml" in missing[0].detail
 
     _approve_design(project)
-    assert gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree)) == []
+    still = gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree))
+    assert [term.name for term in still] == ["protected-paths-match-blueprint"]
+    assert "config/gate.toml" in still[0].detail
 
 
 def test_reviewer_pass_holds_after_clean_merge_of_base(tmp_path: Path) -> None:

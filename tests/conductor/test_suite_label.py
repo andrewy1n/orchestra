@@ -15,6 +15,7 @@ def _check(
     at: str = "2026-01-01T12:00:00+00:00",
 ) -> Record:
     payload: JsonObject = {
+        "phase": "p",
         "criterion_id": "suite",
         "revision": revision,
         "result": result,

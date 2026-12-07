@@ -53,6 +53,7 @@ def _requirement_records() -> list[Record]:
         "tuner:check-run",
         "refund-api",
         {
+            "phase": "p",
             "criterion_id": acceptance["id"],
             "result": "pass",
             "revision": "abc",
@@ -105,6 +106,7 @@ def _constraint_run(constraint: Record, result: str, body: str | None = None) ->
         "tuner:check-run",
         f"{constraint['subject']}-check",
         {
+            "phase": "p",
             "criterion_id": f"standing-constraint:{constraint['id']}",
             "result": result,
             "revision": "abc",

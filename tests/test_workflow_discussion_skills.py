@@ -16,58 +16,56 @@ def _text(name: str) -> str:
 
 
 def _own(name: str) -> str:
-    return (SKILLS / name / "SKILL.md").read_text() + "\n" + brief_text(name)
+    path = SKILLS / name / "SKILL.md"
+    body = path.read_text() if path.is_file() else ""
+    return body + "\n" + brief_text(name)
 
 
-def test_spec_writes_only_the_behavioral_contract() -> None:
-    text = _own("spec")
+def test_align_writes_outlines_and_not_the_old_contract_records() -> None:
+    text = _own("align")
     written = {
         inv["type"]
         for inv in extract_invocations(text)
         if inv["subcommand"] in {"create", "supersede", "update", "apply"}
     }
 
-    assert "score:specification" in written
+    assert "score:phase" in written
+    assert "score:milestone" in written
+    assert "score:specification" not in written
     assert "score:design" not in written
     assert "score:decision" not in written
-    assert "observable behavior" in text
-    assert "Do not write technical design" in text
-    assert "Do not write" in text and "work-items" in text
 
 
-def test_design_compares_only_viable_contract_satisfying_options() -> None:
-    text = _own("design")
-    process = section_text("design-process")
+def test_deliver_writes_one_blueprint_and_initial_work_items() -> None:
+    text = _own("deliver")
     written = {
         inv["type"]
-        for inv in extract_invocations(process)
+        for inv in extract_invocations(text)
         if inv["subcommand"] in {"create", "supersede", "update", "apply"}
     }
 
-    assert written == {"score:decision", "score:design"}
-    assert "active approved specification" in text
-    assert "only approaches that satisfy the specification" in text
-    assert "Do not write work-items" in text
+    assert written == {"score:blueprint", "score:work-item"}
+    assert "score:acceptance" not in written
+    assert "fix-*" in text
+    assert "verify-*" in text
 
 
-def test_design_uses_current_contract_without_creating_tasks() -> None:
-    text = _own("design")
+def test_deliver_does_not_create_fix_or_verify_work_items() -> None:
+    text = _own("deliver")
 
-    assert "active approved specification" in text
-    assert "Refuse to design" in text
-    assert "Do not write work-items" in text
+    assert "initial `score:work-item` records only" in text
+    assert "Do not create" in text
+    assert "step-reviews" in text
 
 
-def test_context_read_precedes_clarification() -> None:
-    for name in ("spec", "design"):
-        text = _own(name)
-        assert "intent Q&A" in text
-        assert text.index("1. Resolve") < text.index("Apply the shared intent Q&A")
-        assert "explicit user approval or delegation" in text
+def test_align_grills_before_it_writes() -> None:
+    text = _own("align")
+    assert "until the user says go" in text
+    assert text.index("Grill") < text.index("canon create --type score:phase")
 
 
 def test_canon_invocations_match_the_schema_modules() -> None:
-    for name in ("spec", "design"):
+    for name in ("align", "deliver", "close", "init"):
         violations = check_skill_text((SKILLS / name / "SKILL.md").read_text(), DEFS)
         assert not violations, "\n".join(violations)
 

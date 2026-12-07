@@ -37,6 +37,7 @@ def test_subset_index_does_not_reuse_the_prepared_catalog() -> None:
         "tuner:check-run",
         "p-suite",
         {
+            "phase": "p",
             "criterion_id": "p-suite",
             "evidence_kind": "integration",
             "result": "pass",
@@ -61,7 +62,7 @@ def test_subset_index_does_not_reuse_the_prepared_catalog() -> None:
 
 
 def test_wrong_evidence_cache_type_raises() -> None:
-    check = _bare("check-1", "tuner:check-run", "p-suite", {"result": "pass"})
+    check = _bare("check-1", "tuner:check-run", "p-suite", {"phase": "p", "result": "pass"})
     with prepare_records([check]):
         cached_object([check], "evidence-index", lambda: object())
         with pytest.raises(TypeError, match="evidence-index"):

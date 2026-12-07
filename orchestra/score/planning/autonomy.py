@@ -145,17 +145,6 @@ def apply_migration(project: Project, mappings: list[Mapping]) -> dict[str, str]
         current = _effort(project, effort).autonomy or "gated"
         if LEVELS.index(level) > LEVELS.index(current):
             set_autonomy(project, effort, level)
-    for mapping in mappings:
-        project.supersede(
-            mapping.constraint_id,
-            record_type="score:constraint",
-            payload={
-                "statement": (
-                    f"Retired: replaced by the effort field autonomy={levels[mapping.effort]} "
-                    f"on {mapping.effort}."
-                )
-            },
-        )
     return levels
 
 

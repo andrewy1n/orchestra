@@ -7,8 +7,8 @@ import pytest
 from orchestra.cli import main
 from orchestra.conductor.briefs import render
 
-SKILLS = ("init", "engage", "triage-ideas", "analyze-sessions")
-KINDS_AND_FOCUS_SKILLS = ("init", "engage", "triage-ideas")
+SKILLS = ("init", "triage-ideas", "analyze-sessions", "align", "deliver", "close")
+KINDS_AND_FOCUS_SKILLS = ("init", "triage-ideas", "align", "deliver", "close")
 SECTIONS = Path(render.__file__).parent / "sections"
 
 

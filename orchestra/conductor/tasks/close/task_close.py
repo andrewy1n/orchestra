@@ -851,8 +851,6 @@ def close(
         reasons.append(f"evidence result is {landed.evidence_result}")
         failed = True
     if landed.needs_human:
-        question = wave.block(project, landed.phase, f"human:{landed.task}")
-        question_id = question["id"]
         reasons.append("the executor reported needs_human; record and resolve the decision")
         pending = True
     elif landed.verdict != "pass":

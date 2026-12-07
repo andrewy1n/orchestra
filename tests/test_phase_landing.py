@@ -104,9 +104,9 @@ def _landing_paragraph(text: str) -> str:
     flat = _flat(text)
     start = flat.find("The phase body includes a `## Landing` section")
     assert start != -1
-    end = flat.find("for plan review.", start)
+    end = flat.find("for deliver.", start)
     assert end != -1
-    return flat[start : end + len("for plan review.")]
+    return flat[start : end + len("for deliver.")]
 
 
 def landing_surfaces() -> list[tuple[str, str]]:
@@ -122,14 +122,9 @@ def landing_surfaces() -> list[tuple[str, str]]:
             _phase_end_brief(),
         ),
         (
-            "skills/verify/SKILL.md",
-            _included("verify", "skills/verify/SKILL.md"),
-        ),
-        (
             "execute brief",
             brief_text("execute"),
         ),
-        ("skills/tasks/SKILL.md", _included("tasks", "skills/tasks/SKILL.md")),
         ("orchestra/conductor/briefs/sections/kinds-and-focus.md", _landing_paragraph(shared)),
         ("tasks brief", _landing_paragraph(_included("tasks", plan_kinds))),
         ("README.md", _landing_paragraph(readme)),

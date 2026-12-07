@@ -7,10 +7,12 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
-def test_tasks_skill_calls_for_write_scope_planning() -> None:
-    text = _flat((REPO_ROOT / "skills/tasks/SKILL.md").read_text())
+def test_planning_section_calls_for_write_scope_planning() -> None:
+    text = _flat(
+        (REPO_ROOT / "orchestra/conductor/briefs/sections/planning-mechanics.md").read_text()
+    )
 
-    assert "Declare known task write scopes and review overlap warnings during planning." in text
+    assert "repository-relative paths or patterns in `payload.touches`" in text
 
 
 def test_planning_mechanics_explains_touch_scope_rules() -> None:

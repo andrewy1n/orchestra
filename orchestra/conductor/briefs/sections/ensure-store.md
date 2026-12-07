@@ -38,10 +38,8 @@ These are named commands, not files inside a checkout:
 - `orchestra handoff`, `orchestra view plan|status|verification`, and
   `orchestra brief <work-item>` print derived views. They write no
   files.
-- `orchestra check` and `orchestra close-batch` run acceptance and
-  close work.
-- `orchestra analyze {phase}` checks a phase's specification,
-  work-items, and acceptances for consistency. It writes no files.
+- `orchestra analyze {phase}` checks a phase's work-items for consistency. It writes no files.
+- `orchestra gate`, `orchestra land`, and `orchestra close` are the phase-end commands. `land` publishes from the phase worktree. `close` runs after the merge.
 - `orchestra review-brief` builds the phase-end reviewer brief.
   `orchestra levels run`, `start`, `poll`, `collect`, `cancel`, and `record`
   run the checks that `[levels]` binds to a trigger and write their check-runs.
@@ -65,8 +63,9 @@ first. An empty string skips the check.
 
 Pinned fields take a record id instead: `informed_by` and
 `contradicted_by` (JSON arrays of ids). The check-run `criterion_id`
-is a plain string: an acceptance id, or a phase-level criterion such
-as `{phase}-review` or `{phase}-suite`.
+is a plain string, such as `{phase}-review` or `{phase}-suite`. A
+check-run payload also includes `phase`, set to the phase subject the
+run belongs to.
 
 List fields are JSON arrays: `requirements`, `decisions`, `test_ids`,
 `oracle_hashes`, `failing_node_ids`, `claim_ids`, `old_hashes`,

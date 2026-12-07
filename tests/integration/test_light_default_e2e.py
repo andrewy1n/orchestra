@@ -90,18 +90,6 @@ def _seed_light_phase(world: World) -> None:
         },
         "## Description\n\nR1: First behavior.\nR2: Second behavior.",
     )
-    world.create(
-        "score:acceptance",
-        "light-impl",
-        {
-            "method": "check",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirements": ["R1", "R2"],
-        },
-        "",
-    )
 
 
 def test_light_phase_analyzes_clean_with_no_specification_or_design(world: World) -> None:
