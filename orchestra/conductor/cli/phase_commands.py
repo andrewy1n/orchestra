@@ -162,7 +162,7 @@ def _configure_declared_paths(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--branch",
         default=None,
-        help="Branch name: phase/<slug> or task/<slug>/<name>",
+        help="Branch name: phase/<slug>, task/<slug>/<name> or repair/<slug>/r<n>/<lane>",
     )
     parser.add_argument("--json", action="store_true", help="Emit JSON")
     parser.add_argument(
@@ -178,10 +178,16 @@ def _phase_from_args(args: argparse.Namespace) -> str:
         raise CommandError("give exactly one of PHASE or --branch", 1)
     if args.phase is not None:
         return str(args.phase)
-    match = re.fullmatch(r"(?:phase/([^/]+)|task/([^/]+)/[^/]+)", args.branch)
+    match = re.fullmatch(
+        r"(?:phase/([^/]+)|task/([^/]+)/[^/]+|repair/([^/]+)/r\d+/[^/]+)", args.branch
+    )
     if match is None:
-        raise CommandError(f"branch {args.branch!r} is not phase/<slug> or task/<slug>/<name>", 1)
-    return match.group(1) or match.group(2)
+        raise CommandError(
+            f"branch {args.branch!r} is not phase/<slug>, task/<slug>/<name> "
+            "or repair/<slug>/r<n>/<lane>",
+            1,
+        )
+    return match.group(1) or match.group(2) or match.group(3)
 
 
 def _declared_paths(args: argparse.Namespace) -> int:

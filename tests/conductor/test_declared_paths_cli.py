@@ -164,7 +164,9 @@ def test_declared_paths_json_always_human_declared_is_not_allowed(root: Path) ->
     assert data["allowed"] == ["config/app.toml"]
 
 
-@pytest.mark.parametrize("branch", ["phase/stripe", "task/stripe/approval-command"])
+@pytest.mark.parametrize(
+    "branch", ["phase/stripe", "task/stripe/approval-command", "repair/stripe/r1/lane-1"]
+)
 def test_declared_paths_json_branch_resolves_phase(root: Path, branch: str) -> None:
     _declare(root, "config/app.toml")
     _approve(root)

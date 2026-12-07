@@ -10,7 +10,7 @@ import types
 
 LIST_PATH = ".claude/gate-protected-paths.txt"
 MATCHER_PATH = "orchestra/conductor/verification/review/path_match.py"
-BRANCH = re.compile(r"(?:phase/(?P<phase>[^/]+)|task/(?P<task>[^/]+)/[^/]+)")
+BRANCH = re.compile(r"(?:phase/[^/]+|task/[^/]+/[^/]+|repair/[^/]+/r\d+/[^/]+)")
 APPROVAL = "Protected gate file. Ask the user to approve this change."
 ALWAYS_HUMAN = frozenset(
     {".claude/gate-protected-paths.txt", ".claude/hooks/gate_file_guard.py", ".claude/settings.json"}

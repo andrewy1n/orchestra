@@ -86,7 +86,7 @@ def fake_orchestra(
     script = (
         "#!/bin/sh\n"
         'if [ "$1" = declared-paths ] && [ "$2" = --branch ] && [ "$4" = --json ] '
-        f'&& {{ [ "$3" = phase/{slug} ] || case "$3" in task/{slug}/*) true;; *) false;; esac; }}; then\n'
+        f'&& {{ [ "$3" = phase/{slug} ] || case "$3" in task/{slug}/*|repair/{slug}/*) true;; *) false;; esac; }}; then\n'
         f"printf '%s\\n' '{payload}'\n"
         "else\n"
         "echo 'unexpected arguments' >&2\n"
@@ -141,7 +141,7 @@ def test_nothing_staged_allowed(repo: Path, bare_path: Path) -> None:
     assert commit(repo, bare_path).returncode == 0
 
 
-@pytest.mark.parametrize("branch", ["phase/x", "task/x/t"])
+@pytest.mark.parametrize("branch", ["phase/x", "task/x/t", "repair/x/r1/lane-1"])
 def test_declared_protected_file_allowed(repo: Path, bare_path: Path, branch: str) -> None:
     git(repo, "switch", "-c", branch)
     fake_orchestra(bare_path, "x", declared=[PROTECTED], allowed=[PROTECTED])
