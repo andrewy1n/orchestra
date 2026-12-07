@@ -79,7 +79,7 @@ LIGHT_COMPONENTS_COMPOSER = Group(
 LIGHT_COMPONENTS_SCORE = Group(
     "light_components_score",
     "orchestra.score.cli",
-    ("effort",),
+    ("blueprint-hash", "effort"),
     ("_cmd_effort_autonomy",),
 )
 

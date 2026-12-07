@@ -61,17 +61,15 @@ def _result(
 def read_landing(record: Record) -> Landing:
     payload = record_payload(record)
     result = _result(record, payload)
+    recorded = result == "success" or "head_sha" in payload
+    head = required_text(record, payload, "head_sha") if recorded else None
     return Landing(
         id=record["id"],
         phase=required_text(record, payload, "phase"),
         effort=optional_text(record, payload, "effort"),
         number=required_int(record, payload, "number"),
         url=required_text(record, payload, "url"),
-        head_sha=(
-            required_text(record, payload, "head_sha")
-            if result == "success"
-            else optional_text(record, payload, "head_sha")
-        ),
+        head_sha=head if result == "success" else head or None,
         result=result,
         recorded_at=record.get("recorded_at", ""),
         record=record,
@@ -92,15 +90,28 @@ def read_proof_packet(record: Record) -> ProofPacket:
     )
 
 
+def _landing_records(records: Sequence[Record], phase: str) -> list[Record]:
+    return [
+        record
+        for record in records
+        if record["record_type"] == LANDING and record_payload(record).get("phase") == phase
+    ]
+
+
 def latest_landing(records: Sequence[Record], phase: str) -> Landing | None:
     """Return the newest landing for a phase, or None."""
-    record = latest_record(
-        [
-            record
-            for record in records
-            if record["record_type"] == LANDING and record_payload(record).get("phase") == phase
-        ]
-    )
+    record = latest_record(_landing_records(records, phase))
+    return read_landing(record) if record is not None else None
+
+
+def latest_pull_request(records: Sequence[Record], phase: str) -> Landing | None:
+    """Return the newest landing of a phase that opened a pull request, or None."""
+    opened = [
+        landing.record
+        for landing in map(read_landing, _landing_records(records, phase))
+        if landing.number
+    ]
+    record = latest_record(opened)
     return read_landing(record) if record is not None else None
 
 

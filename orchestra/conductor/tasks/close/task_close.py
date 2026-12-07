@@ -15,8 +15,10 @@ from orchestra.canon.project import Project, StoreBindingError
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.model_types import planning_payload
 from orchestra.conductor.tasks import land_task, wave
+from orchestra.conductor.tasks.task_checks import run_task_checks
 from orchestra.score.lookups import current_phase, latest_record, record_order
 from orchestra.score.planning.acceptance import Acceptance, read_acceptance
+from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.oracle_policy import (
     OraclePolicy,
     parse_freeze,
@@ -864,15 +866,28 @@ def close(
             reasons.append(f"{check.subject}: {check.message or 'check failed'}")
             failed = True
 
+    blueprint = current_blueprint(project.records(), landed.phase)
     required = item.requirements
-    if not landed.checks and not required:
-        reasons.append("no acceptance check ran and the task names no requirement")
-        failed = True
-    if not failed and not pending:
-        unverified = [r for r in required if r not in verified]
-        if unverified:
-            reasons.append(f"requirements not verified: {', '.join(unverified)}")
+    if blueprint is None:
+        if not landed.checks and not required:
+            reasons.append("no acceptance check ran and the task names no requirement")
             failed = True
+        if not failed and not pending:
+            unverified = [r for r in required if r not in verified]
+            if unverified:
+                reasons.append(f"requirements not verified: {', '.join(unverified)}")
+                failed = True
+    elif not failed and not pending:
+        broken = run_task_checks(
+            project,
+            tree,
+            phase=landed.phase,
+            effort=blueprint.effort,
+            base=wave.phase_branch(project, landed.phase),
+            revision=landed.revision,
+        )
+        reasons.extend(broken)
+        failed = bool(broken)
     if not failed and not pending and landed.checks:
         decision = decide_close(
             project,

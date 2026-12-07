@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 
 from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.conductor.verification.levels.suite_dir import ignore_run_files
 from orchestra.conductor.verification.levels.worker import write_json
 from orchestra.tools import CliTool
 
@@ -44,6 +45,7 @@ def start(
     root: Path, trigger: str, revision: str, base: str | None, store: Path | None = None
 ) -> str:
     run_id = uuid.uuid4().hex
+    ignore_run_files(root)
     directory = _runs_dir(root) / run_id
     directory.mkdir(parents=True)
     write_json(

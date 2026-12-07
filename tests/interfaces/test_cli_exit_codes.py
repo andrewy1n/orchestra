@@ -1110,6 +1110,57 @@ CONFLICT = (
 
 COMMAND_WRITES_SUCCESS = [
     orchestra(
+        "task_land_blueprint_success",
+        "blueprint_wave",
+        0,
+        "task",
+        "land",
+        "a",
+        "--evidence",
+        "{root}/evidence.json",
+        "--json",
+        files=(("evidence.json", EVIDENCE),),
+        out=(),
+    ),
+    orchestra(
+        "wave_resolve_blueprint_success",
+        "blueprint_wave",
+        0,
+        "wave",
+        "resolve",
+        "p1",
+        "a",
+        files=(
+            (".worktrees/p1/x.txt", "phase\n"),
+            (".worktrees/p1--a/x.txt", "task\n"),
+            ("evidence.json", EVIDENCE),
+        ),
+        before=(
+            *CONFLICT,
+            ("task", "land", "a", "--evidence", "{root}/evidence.json", "--json"),
+            ("exit", "1", "wave", "end", "p1"),
+            ("write", "{root}/.worktrees/p1/x.txt", "merged\n"),
+            ("git", "-C", "{root}/.worktrees/p1", "add", "x.txt"),
+        ),
+        out="resolved a: merge commit ",
+    ),
+    orchestra(
+        "land_blueprint_success",
+        "blueprint_landing",
+        0,
+        "land",
+        "--phase",
+        "p1",
+        "--cwd",
+        "{root}/.worktrees/p1",
+        "--store",
+        "{root}",
+        files=(FAKE_GH_LAND,),
+        env=FAKE_GH_ENV,
+        out=("ok", "op", "draft", "pull_request", "checks", "statuses", "result"),
+        err="reuse disabled: no allowed_signers at main\nsigning disabled: no signing key\n",
+    ),
+    orchestra(
         "wave_start_delivery_review_success",
         "fresh",
         0,
@@ -1632,6 +1683,8 @@ def worlds(
     fresh_world: Path,
     wave_world: Path,
     landing_world: Path,
+    blueprint_wave_world: Path,
+    blueprint_landing_world: Path,
     bare_dir: Path,
 ) -> dict[str, Path]:
     return {
@@ -1639,6 +1692,8 @@ def worlds(
         "fresh": fresh_world,
         "wave": wave_world,
         "landing": landing_world,
+        "blueprint_wave": blueprint_wave_world,
+        "blueprint_landing": blueprint_landing_world,
         "bare": bare_dir,
     }
 

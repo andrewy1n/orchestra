@@ -28,7 +28,7 @@ UNAVAILABLE = "unavailable"
 
 Observe = Callable[[PhaseFacts], object]
 
-NON_GATE_FIELDS = frozenset({"phase", "lifecycle", "has_landing"})
+NON_GATE_FIELDS = frozenset({"phase", "lifecycle", "has_landing", "blueprint"})
 
 
 def _holds(facts: PhaseFacts) -> bool:

@@ -1,9 +1,10 @@
-"""Compile one blueprint, build, repair, land Ready and Draft, then close."""
+"""Compile one blueprint, build, repair, verify, land Ready and Draft, then close."""
 
 from __future__ import annotations
 
 import json
 import subprocess
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -31,6 +32,16 @@ ITEM = "build-workflow"
 CONTRACT = "R1: The workflow lands through the CLI."
 READY_URL = "https://github.com/o/r/pull/7"
 DRAFT_URL = "https://github.com/o/r/pull/8"
+ARTIFACT = f".orchestra/artifacts/{READY}/note.txt"
+REVIEW_PASS = """\
+verdict: PASS
+findings: []
+integration:
+  interfaces: cli
+  assumptions: none
+  invariants: parent writes records
+  conflicts:
+"""
 
 POLICY = """\
 [verify.unit]
@@ -59,6 +70,20 @@ gate = "block"
 trigger = "phase-verify"
 budget = 60
 checks = ["tests", "lint", "review"]
+
+[checks.unblocked]
+kind = "static"
+command = "test ! -e @BLOCK@"
+
+[levels.task]
+trigger = "task-close"
+budget = 60
+checks = ["lint"]
+
+[levels.land]
+trigger = "land"
+budget = 60
+checks = ["unblocked"]
 """
 
 
@@ -146,7 +171,12 @@ def _compile_blueprint(project: Project, phase: str) -> str:
         "## Implementation Plan\n\n"
         "Build one work item, repair in parallel, then land.\n"
     )
-    digest = compute_contract_sha256(body_sections(body)["Contract"])
+    source = project.project_root.parent / f"{phase}-blueprint.md"
+    source.write_text(body, encoding="utf-8")
+    hashed = invoke("orchestra", ["blueprint-hash", str(source)], project.project_root)
+    assert hashed.code == 0, hashed.err
+    digest = hashed.out.strip()
+    assert digest == compute_contract_sha256(body_sections(body)["Contract"])
     create(
         project,
         "score:blueprint",
@@ -164,53 +194,87 @@ def _compile_blueprint(project: Project, phase: str) -> str:
     return digest
 
 
-def _record_gate(project: Project, phase: str, revision: str) -> None:
-    create(
-        project,
-        "tuner:check-run",
-        f"{phase}-tests",
-        {
-            "phase": "p",
-            "criterion_id": f"{phase}-tests",
-            "check": "tests",
-            "revision": revision,
-            "result": "pass",
-            "effort": EFFORT,
-            "method": "check",
-            "signed_by": "",
-            "runner": "orchestra",
-        },
+def _wait_for_levels(tree: Path, run_id: str) -> None:
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        polled = invoke(
+            "orchestra", ["levels", "poll", "--cwd", str(tree), "--run-id", run_id], tree
+        )
+        if polled.code != 3:
+            assert polled.code == 0, polled.err + polled.out
+            return
+        time.sleep(0.1)
+    pytest.fail("levels run did not finish")
+
+
+def _verify_and_review(root: Path, tree: Path, phase: str, scratch: Path) -> None:
+    started = _json_object(
+        _orchestra(
+            tree,
+            root,
+            "levels",
+            "start",
+            "--trigger",
+            "phase-verify",
+            "--phase",
+            phase,
+            "--cwd",
+            str(tree),
+        )
     )
-    create(
-        project,
-        "tuner:check-run",
-        f"{phase}-review",
-        {
-            "phase": "p",
-            "criterion_id": f"{phase}-review",
-            "check": "review",
-            "revision": revision,
-            "result": "pass",
-            "effort": EFFORT,
-            "method": "review",
-            "signed_by": "",
-            "evidence_kind": "review",
-        },
-    )
-    create(
-        project,
-        "conductor:proof-packet",
+    run_id = _text(started, "run_id")
+    _wait_for_levels(tree, run_id)
+    collected = _orchestra(
+        tree,
+        root,
+        "levels",
+        "collect",
+        "--run-id",
+        run_id,
+        "--phase",
         phase,
-        {
-            "phase": phase,
-            "effort": EFFORT,
-            "revision": revision,
-            "base": "main",
-            "kind": "claims",
-        },
-        "## Look\n\nAll green.\n\n## Machine\n\n- tests: pass\n\n"
-        "## Attention\n\nNone.\n\n## Diff\n\n1 file.\n",
+        "--effort",
+        EFFORT,
+        "--cwd",
+        str(tree),
     )
+    assert collected.code == 1, collected.err + collected.out
+    head = _git(tree, "rev-parse", "HEAD")
+    brief = _orchestra(
+        tree,
+        root,
+        "review-brief",
+        "--phase",
+        phase,
+        "--base",
+        "main",
+        "--phase-head",
+        head,
+        "--cwd",
+        str(tree),
+    )
+    assert brief.code == 0, brief.err
+    review = scratch / "review.yaml"
+    review.write_text(REVIEW_PASS, encoding="utf-8")
+    recorded = _orchestra(
+        tree,
+        root,
+        "levels",
+        "record",
+        "--check",
+        "review",
+        "--trigger",
+        "phase-verify",
+        "--phase",
+        phase,
+        "--effort",
+        EFFORT,
+        "--input",
+        str(review),
+        "--cwd",
+        str(tree),
+    )
+    assert recorded.code == 0, recorded.err + recorded.out
 
 
 class _ScriptedGh:
@@ -337,8 +401,10 @@ def test_blueprint_compiles_repairs_lands_and_closes(
     root = tmp_path / "repo"
     project = make_project(root)
     assert project.project_root.resolve() == root.resolve()
-    (root / "orchestra.toml").write_text(POLICY, encoding="utf-8")
-    _git(root, "add", "orchestra.toml")
+    block = tmp_path / "block-land"
+    (root / "orchestra.toml").write_text(POLICY.replace("@BLOCK@", str(block)), encoding="utf-8")
+    (root / ".gitignore").write_text(".worktrees/\n", encoding="utf-8")
+    _git(root, "add", "orchestra.toml", ".gitignore")
     _git(root, "commit", "-qm", "land policy")
     _commit_file(root, "src/a.py", "A = 1\n", "init a")
     _commit_file(root, "src/b.py", "B = 1\n", "init b")
@@ -400,6 +466,27 @@ def test_blueprint_compiles_repairs_lands_and_closes(
     task = tasks[0]
     assert isinstance(task, dict)
     assert task["task"] == ITEM
+    write_root = Path(_text(task, "write_root"))
+    note = write_root / ARTIFACT
+    note.parent.mkdir(parents=True)
+    note.write_text("note\n", encoding="utf-8")
+    evidence = tmp_path / "evidence.json"
+    evidence.write_text(
+        json.dumps(
+            {
+                "subject": ITEM,
+                "kind": "deliver",
+                "result": "pass",
+                "verdict": "pass",
+                "evidence": "built",
+            }
+        ),
+        encoding="utf-8",
+    )
+    landed = _orchestra(root, root, "task", "land", ITEM, "--evidence", str(evidence))
+    assert landed.code == 0, landed.err + landed.out
+    merged_wave = _orchestra(root, root, "wave", "end", READY)
+    assert merged_wave.code == 0, merged_wave.err + merged_wave.out
 
     failures = tmp_path / "failures.json"
     failures.write_text(
@@ -470,31 +557,34 @@ def test_blueprint_compiles_repairs_lands_and_closes(
     assert repair_passes[0]["payload"]["outcome"] == "repaired"
     assert repair_passes[0]["payload"]["round"] == 1
 
-    item = project.resolve("score:work-item", ITEM)
-    assert item["lifecycle_state"] == "in_progress"
-    project.update(item["id"], transition="done")
+    assert project.resolve("score:work-item", ITEM)["lifecycle_state"] == "done"
+    _verify_and_review(root, ready_tree, READY, tmp_path)
     head = _git(ready_tree, "rev-parse", "HEAD")
-    _record_gate(project, READY, head)
+    gate = _orchestra(ready_tree, root, "gate", READY)
+    assert gate.code == 0, gate.err + gate.out
 
     scripts = _ScriptedGh()
     monkeypatch.setattr("orchestra.conductor.landing.github_pr.GitHubGh", scripts)
     ready_run = _ready_responses(head)
     scripts.run = ready_run
-    ready_land = _json_object(
-        _orchestra(
-            ready_tree,
-            root,
-            "land",
-            "--phase",
-            READY,
-            "--cwd",
-            str(ready_tree),
-            "--poll-interval",
-            "1",
-            "--timeout",
-            "10",
-        )
+    land_args = (
+        "land",
+        "--phase",
+        READY,
+        "--cwd",
+        str(ready_tree),
+        "--poll-interval",
+        "1",
+        "--timeout",
+        "10",
     )
+    block.write_text("", encoding="utf-8")
+    refused_land = _orchestra(ready_tree, root, *land_args)
+    assert refused_land.code == 1, refused_land.err + refused_land.out
+    block.unlink()
+    ready_land = _json_object(_orchestra(ready_tree, root, *land_args))
+    [packet] = _for_phase(project, "conductor:proof-packet", READY)
+    assert packet["payload"]["revision"] == head
     assert ready_land["draft"] is False
     assert ready_land["result"] == "success"
     ready_pull = _object(ready_land["pull_request"])
@@ -502,9 +592,10 @@ def test_blueprint_compiles_repairs_lands_and_closes(
     [ready_create] = _create_calls(ready_run)
     assert "--draft" not in ready_create
     ready_landing = _for_phase(project, "conductor:landing", READY)
-    assert len(ready_landing) == 1
-    assert ready_landing[0]["payload"]["result"] == "success"
-    assert ready_landing[0]["payload"]["number"] == 7
+    landings = {record["payload"]["result"]: record["payload"] for record in ready_landing}
+    assert len(ready_landing) == 2
+    assert landings["success"]["number"] == 7
+    assert landings["fail"]["head_sha"] == head
 
     draft_phase_body = _phase_body(root, DRAFT)
     create(
@@ -527,6 +618,7 @@ def test_blueprint_compiles_repairs_lands_and_closes(
         },
         "## Description\n\nNot done.\n",
     )
+    _compile_blueprint(project, DRAFT)
     draft_tree = _add_worktree(root, DRAFT)
     draft_run = _draft_responses()
     scripts.run = draft_run
@@ -555,15 +647,10 @@ def test_blueprint_compiles_repairs_lands_and_closes(
     draft_landing = _for_phase(project, "conductor:landing", DRAFT)
     assert len(draft_landing) == 1
     assert draft_landing[0]["payload"]["result"] == "blocked"
+    assert _for_phase(project, "conductor:proof-packet", DRAFT) == []
 
-    artifact = root / ".orchestra" / "artifacts" / READY / "note.txt"
-    docs = root / "docs" / "guide.md"
-    artifact.parent.mkdir(parents=True, exist_ok=True)
-    artifact.write_text("note\n", encoding="utf-8")
-    docs.parent.mkdir(parents=True, exist_ok=True)
-    docs.write_text("guide\n", encoding="utf-8")
-    assert artifact.is_file()
-
+    _git(root, "merge", "--squash", f"phase/{READY}")
+    _git(root, "commit", "-qm", "merge ready")
     merged_run = _merged_responses(head)
     scripts.run = merged_run
     closed = _json_object(_orchestra(root, root, "close", "--phase", READY, "--cwd", str(root)))
@@ -572,9 +659,8 @@ def test_blueprint_compiles_repairs_lands_and_closes(
     assert project.resolve("score:phase", READY)["lifecycle_state"] == "done"
     assert project.resolve("score:phase", DRAFT)["lifecycle_state"] == "planned"
     assert project.list("score:position") == []
-    assert not artifact.exists()
-    assert not artifact.parent.exists()
-    assert docs.read_text(encoding="utf-8") == "guide\n"
+    assert (root / ARTIFACT).read_text(encoding="utf-8") == "note\n"
+    assert not ready_tree.exists()
     assert {call[0] for call in [*ready_run.calls, *draft_run.calls, *merged_run.calls]} == {"gh"}
 
     with pytest.raises(ValidationError, match="retired") as refused:

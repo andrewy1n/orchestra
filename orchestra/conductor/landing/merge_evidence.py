@@ -10,7 +10,12 @@ from orchestra.canon.project import Project
 from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.landing import gate
-from orchestra.conductor.landing.landing import latest_landing, phase_place, proof_packet
+from orchestra.conductor.landing.landing import (
+    latest_landing,
+    latest_pull_request,
+    phase_place,
+    proof_packet,
+)
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.tools import Git
 
@@ -152,6 +157,8 @@ def refresh_recommendation(project: Project, phase_slug: str) -> JsonObject:
     if phase is None:
         raise EvidenceError(f"unknown phase {phase_slug!r}")
     landing = latest_landing(records, phase_slug)
+    if landing is not None and not landing.number:
+        landing = latest_pull_request(records, phase_slug)
     if landing is None or not landing.url:
         raise EvidenceError(f"no pull request recorded for {phase_slug!r}")
 

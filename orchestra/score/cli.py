@@ -1,4 +1,4 @@
-"""CLI wiring for `orchestra effort`."""
+"""CLI wiring for `orchestra effort` and `orchestra blueprint-hash`."""
 
 from __future__ import annotations
 
@@ -7,8 +7,10 @@ from pathlib import Path
 
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import StoreBindingError
+from orchestra.canon.sections import body_sections
 from orchestra.canon.workspace import Access, open_for_command
 from orchestra.score.planning import autonomy
+from orchestra.score.planning.artifacts import ArtifactError, compute_blueprint_contract_sha256
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 
 
@@ -72,8 +74,37 @@ def _autonomy(args: argparse.Namespace) -> int:
     return 0
 
 
+def _configure_blueprint_hash(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("body_file", help="Blueprint body with a ## Contract section")
+    parser.add_argument(
+        "--artifact", action="append", default=[], help="Pinned artifact path (repeatable)"
+    )
+    parser.add_argument(
+        "--cwd", default=None, help="Directory the artifact paths start from (default: cwd)"
+    )
+
+
+def _blueprint_hash(args: argparse.Namespace) -> int:
+    root = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    try:
+        body = Path(args.body_file).expanduser().read_text(encoding="utf-8")
+        contract = body_sections(body).get("Contract")
+        if not contract:
+            raise CommandError(f"{args.body_file} has no ## Contract section")
+        print(compute_blueprint_contract_sha256(root, contract, args.artifact))
+    except (OSError, ArtifactError) as exc:
+        raise CommandError(str(exc)) from exc
+    return 0
+
+
 def commands() -> list[Command]:
     return [
+        Command(
+            "blueprint-hash",
+            "Print the contract_sha256 of a blueprint body",
+            configure=_configure_blueprint_hash,
+            handle=_blueprint_hash,
+        ),
         Command(
             "effort",
             "Effort settings",
@@ -85,5 +116,5 @@ def commands() -> list[Command]:
                     handle=_autonomy,
                 ),
             ),
-        )
+        ),
     ]

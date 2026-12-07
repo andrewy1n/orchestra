@@ -56,6 +56,7 @@ def test_orchestra_command_writes_are_producers(tmp_path: Path) -> None:
     assert step_producers("seed", table=table, source=source) == {
         "conductor:execution-report",
         "score:work-item",
+        "tuner:check-run",
         "tuner:evidence-binding",
     }
 

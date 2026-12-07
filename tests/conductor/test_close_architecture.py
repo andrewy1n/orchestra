@@ -368,64 +368,19 @@ def test_close_rejects_bad_architecture_updates(merged: Landed, section: str, ma
     assert merged.project.resolve("score:phase", PHASE)["lifecycle_state"] != "done"
 
 
-def test_close_refuses_tracked_artifacts_without_changing_the_checkout(
-    merged: Landed,
-) -> None:
+@pytest.mark.parametrize("tracked", [True, False], ids=["tracked", "untracked"])
+def test_close_keeps_phase_artifacts(merged: Landed, tracked: bool) -> None:
     repo = merged.repo
     artifact = _artifact(repo)
-    docs = repo / "docs" / "guide.md"
     _write(artifact, "note")
-    _write(docs, "guide")
-    _git(repo, "add", ".orchestra", "docs")
-    _git(repo, "commit", "-qm", "track artifacts and docs")
-    head = _git(repo, "rev-parse", "HEAD")
+    if tracked:
+        _git(repo, "add", "-A", "--", ".orchestra")
+        _git(repo, "commit", "-qm", "track artifacts")
 
-    with pytest.raises(close.CloseError, match="artifacts are tracked on main"):
-        _close(merged)
+    result = _close(merged)
 
+    assert result.ready
     assert artifact.read_text(encoding="utf-8") == "note"
-    assert docs.read_text(encoding="utf-8") == "guide"
-    assert _git(repo, "rev-parse", "HEAD") == head
-    assert _git(repo, "diff", "--cached", "--name-only") == ""
-    assert _git(repo, "diff", "--name-only") == ""
-
-
-def test_close_refuses_tracked_artifacts_when_the_index_has_other_changes(
-    merged: Landed,
-) -> None:
-    repo = merged.repo
-    artifact = _artifact(repo)
-    _write(artifact, "note")
-    _git(repo, "add", ".orchestra")
-    _git(repo, "commit", "-qm", "track artifacts")
-    _write(repo / "staged.txt", "staged")
-    _git(repo, "add", "staged.txt")
-
-    with pytest.raises(close.CloseError, match="artifacts are tracked on main"):
-        _close(merged)
-
-    assert artifact.read_text(encoding="utf-8") == "note"
-    assert _git(repo, "diff", "--cached", "--name-only").splitlines() == ["staged.txt"]
-
-
-def test_close_deletes_untracked_artifacts_and_keeps_docs(merged: Landed) -> None:
-    repo = merged.repo
-    artifact = _artifact(repo)
-    docs = repo / "docs" / "guide.md"
-    other = _artifact(repo, "other")
-    _write(artifact, "note")
-    _write(docs, "guide")
-    _write(other, "keep")
-    head = _git(repo, "rev-parse", "HEAD")
-
-    _close(merged)
-
-    assert not artifact.exists()
-    assert not artifact.parent.exists()
-    assert docs.read_text(encoding="utf-8") == "guide"
-    assert other.read_text(encoding="utf-8") == "keep"
-    assert _git(repo, "rev-parse", "HEAD") == head
-    assert _git(repo, "diff", "--cached", "--name-only") == ""
 
 
 def test_refused_close_keeps_artifacts(merged: Landed) -> None:

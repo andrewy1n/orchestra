@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -19,6 +18,7 @@ from orchestra.conductor.landing.landing import (
     LANDING,
     LandingPlace,
     latest_landing,
+    latest_pull_request,
     phase_place,
     repair_branch_prefix,
     repair_worktrees,
@@ -94,7 +94,10 @@ def close_phase(
     states: PullRequestStates,
     cwd: Path | None = None,
 ) -> CloseResult:
-    landing = latest_landing(project.records(), phase)
+    records = project.records()
+    landing = latest_landing(records, phase)
+    if landing is not None and not landing.number:
+        landing = latest_pull_request(records, phase)
     if landing is None:
         raise CloseError(f"no landing record for phase {phase!r}; run orchestra land first")
     number = landing.number
@@ -282,7 +285,6 @@ def _apply(
         git.delete_branch(place.branch)
         actions.append(f"deleted branch {place.branch}")
     actions.extend(_apply_architecture_writes(project, planned))
-    actions.extend(_delete_phase_artifacts(repo, phase))
     steps = _TRANSITIONS.get(record["lifecycle_state"], ())
     for step in steps:
         record = project.update(record["id"], transition=step)
@@ -418,44 +420,3 @@ def _apply_architecture_writes(project: Project, planned: tuple[_PlannedWrite, .
         project.supersede(record_id, payload=update.payload, body=update.body)
         actions.append(f"superseded {update.record_type} {update.subject}")
     return actions
-
-
-def _delete_phase_artifacts(repo: Path, phase: str) -> list[str]:
-    primary = Git(repo).primary_checkout().resolve()
-    target = _phase_artifact_dir(primary, phase)
-    if not target.exists():
-        return []
-    if target.is_symlink() or not target.is_dir():
-        raise CloseError(f"{target} is not an artifact directory")
-    relative = target.relative_to(primary).as_posix()
-    git = Git(primary)
-    if _tracked(git, relative):
-        raise CloseError(f"artifacts are tracked on main; remove {relative} in the pull request")
-    shutil.rmtree(target)
-    return [f"removed artifacts {relative}"]
-
-
-def _phase_artifact_dir(primary: Path, phase: str) -> Path:
-    phase_path = Path(phase)
-    if phase_path.is_absolute() or not phase_path.parts:
-        raise CloseError(f"phase {phase!r} does not name a directory under .orchestra/artifacts")
-    root = (primary / ".orchestra" / "artifacts").resolve()
-    docs = (primary / "docs").resolve()
-    cursor = root
-    for part in phase_path.parts:
-        if part in {"", ".", ".."}:
-            raise CloseError(
-                f"phase {phase!r} does not name a directory under .orchestra/artifacts"
-            )
-        cursor = cursor / part
-        if cursor.is_symlink():
-            raise CloseError(f"refusing to delete symlink {cursor}")
-    if not cursor.is_relative_to(primary) or not cursor.is_relative_to(root) or cursor == root:
-        raise CloseError(f"phase {phase!r} does not name a directory under .orchestra/artifacts")
-    if cursor == docs or docs in cursor.parents or cursor in docs.parents:
-        raise CloseError("close does not delete docs/")
-    return cursor
-
-
-def _tracked(git: Git, relative: str) -> bool:
-    return bool(git.text("ls-files", "--", relative))
