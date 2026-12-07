@@ -17,6 +17,7 @@ from orchestra.canon.validation import ValidationError
 from orchestra.conductor.landing.landing import (
     LANDING,
     LandingPlace,
+    latest_landing,
     latest_pull_request,
     phase_place,
     repair_branch_prefix,
@@ -93,7 +94,10 @@ def close_phase(
     states: PullRequestStates,
     cwd: Path | None = None,
 ) -> CloseResult:
-    landing = latest_pull_request(project.records(), phase)
+    records = project.records()
+    landing = latest_landing(records, phase)
+    if landing is not None and not landing.number:
+        landing = latest_pull_request(records, phase)
     if landing is None:
         raise CloseError(f"no landing record for phase {phase!r}; run orchestra land first")
     number = landing.number

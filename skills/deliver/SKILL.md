@@ -47,8 +47,9 @@ canon create --type score:blueprint \
   --body-file "<blueprint-body.md>"
 ```
 
-3. Create the initial `score:work-item` records only. Order them with
-   `depends_on`.
+3. Create the initial `score:work-item` records only. Do not create
+   `fix-*` or `verify-*` work items, acceptances, or step-reviews. Order
+   them with `depends_on`.
 
 ```bash
 canon create --type score:work-item \

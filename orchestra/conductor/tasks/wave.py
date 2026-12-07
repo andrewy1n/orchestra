@@ -158,6 +158,12 @@ def _execution_report(records: list[Record], task: str) -> Record | None:
     return max(reports, key=record_order) if reports else None
 
 
+def _report_revision(records: list[Record], task: str) -> str | None:
+    report = _execution_report(records, task)
+    revision = record_payload(report).get("revision") if report is not None else None
+    return revision if isinstance(revision, str) and revision else None
+
+
 def _integrated(place: LandingPlace, phase: str, item: Record, records: list[Record]) -> bool:
     phase_branch = place.branch
     branch = task_branch(phase, item["subject"])
@@ -167,9 +173,8 @@ def _integrated(place: LandingPlace, phase: str, item: Record, records: list[Rec
         raise WaveError(f"phase branch {phase_branch!r} could not be read")
     if git.resolve(f"refs/heads/{branch}") is not None:
         return git.is_ancestor(branch, phase_head)
-    report = _execution_report(records, item["subject"])
-    revision = record_payload(report).get("revision") if report is not None else None
-    if not isinstance(revision, str) or not revision:
+    revision = _report_revision(records, item["subject"])
+    if revision is None:
         raise WaveError(f"completed dependency {item['subject']!r} has no execution revision")
     if git.resolve(revision) is None:
         raise WaveError(f"execution revision for {item['subject']!r} could not be read")
@@ -412,8 +417,7 @@ def _requirement_names(item: Record) -> list[str] | None:
 
 def _checks_hold(records: list[Record], phase: str, task: str, tip: str) -> bool:
     if current_blueprint(records, phase) is not None:
-        report = _execution_report(records, task)
-        return report is not None and record_payload(report).get("revision") == tip
+        return _report_revision(records, task) == tip
     acceptances = task_acceptances(records, task, phase)
     if acceptances:
         index = EvidenceIndex(records)
