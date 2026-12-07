@@ -17,6 +17,7 @@ HEAD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
 
 def _run(project: Project, acceptance: Record, name: str, result: str) -> Record:
     payload: JsonObject = {
+        "phase": "p",
         "criterion_id": acceptance["id"],
         "revision": HEAD,
         "result": result,
@@ -58,16 +59,17 @@ def _acceptance(project: Project) -> Record:
         "## Requirements\n\nR1: First.\n",
     )
     return project.create(
-        record_type="score:acceptance",
+        record_type="score:work-item",
         subject="p-R1",
         payload={
-            "method": "check",
+            "title": "p-R1",
             "phase": "p",
             "effort": "e",
-            "verify_command": "true",
-            "requirement": "R1",
+            "assignee": "",
+            "kind": "deliver",
+            "requirements": ["R1"],
         },
-        body=_sectioned(project, "score:acceptance"),
+        body=_sectioned(project, "score:work-item"),
     )
 
 

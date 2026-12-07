@@ -43,6 +43,7 @@ def _records() -> list[Record]:
         "tuner:check-run",
         "a-one",
         {
+            "phase": "p",
             "criterion_id": acceptance["id"],
             "result": "pass",
             "revision": HEAD,

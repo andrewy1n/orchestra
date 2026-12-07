@@ -44,8 +44,8 @@ SKIPPED = [
 ]
 
 REPLACEMENTS: dict[str, tuple[str, JsonObject]] = {
-    "supersede": ("score:position", {"position": "later"}),
-    "correct": ("conductor:integration-report", {"revision": "def"}),
+    "supersede": ("score:standing-constraint", {"rule": "later"}),
+    "correct": ("conductor:landing", {"head_sha": "def"}),
 }
 
 

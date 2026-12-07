@@ -8,6 +8,7 @@ from canon_support import create, make_project
 
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.validation import ValidationError
 from orchestra.composer.placement import PlacementError, place
 from orchestra.score.planning import autonomy
 from orchestra.score.planning.effort import current_efforts
@@ -96,22 +97,23 @@ def test_record_belongs_to_effort_only_through_its_field() -> None:
     assert autonomy.resolve_effort(applies_on_phase, known) == ""
 
 
-def test_autonomy_migration_leaves_unmatched_constraint_with_a_note(tmp_path: Path) -> None:
+def test_autonomy_migration_does_not_write_retired_constraints(tmp_path: Path) -> None:
     project = make_project(tmp_path)
     create(project, "score:effort", "alpha", {"goal": "g", "kind": "deliver"})
     create(project, "score:effort", "other", {"goal": "g", "kind": "deliver"})
-    create(
-        project,
-        "score:constraint",
-        "gates-other",
-        {"statement": GRANT, "applies_to": "alpha", "effort": "alpha"},
-    )
-    mappings, notes = autonomy.plan_migration(_stale(project, "score:effort", "alpha"))
+    with pytest.raises(ValidationError, match="score:constraint"):
+        create(
+            project,
+            "score:constraint",
+            "gates-other",
+            {"statement": GRANT, "applies_to": "alpha", "effort": "alpha"},
+        )
+    mappings, notes = autonomy.plan_migration(project)
     assert mappings == []
-    assert notes == ["gates-other: grants autonomy but covers no known effort; left alone"]
-    constraint = project.resolve("score:constraint", "gates-other")
-    assert constraint["lifecycle_state"] == "active"
-    assert constraint["payload"]["statement"] == GRANT
+    assert notes == []
+    levels = autonomy.apply_migration(project, mappings)
+    assert levels == {}
+    assert project.list("score:constraint") == []
 
 
 def test_set_autonomy_to_the_current_level_keeps_the_record(tmp_path: Path) -> None:

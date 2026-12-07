@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
-from uuid import uuid4
 
 from orchestra.canon.errors import RecordShapeError, StaleWriteError
 from orchestra.canon.project import Project
@@ -22,7 +21,6 @@ from orchestra.score.planning.standing_constraint import declared_areas
 from orchestra.score.workflow.workflow_blockers import (
     WorkflowBlockerError,
     blocked_tasks,
-    open_plan_reviews,
     phase_blockers,
 )
 from orchestra.score.workflow.workflow_reviews import Step, step_readiness
@@ -32,7 +30,6 @@ Operation = Literal["phase", "prepare", "deliver", "single-step"]
 ActionState = Literal["ready", "blocked"]
 ProjectContext = Callable[[Sequence[Record], str, Sequence[str]], str]
 
-_VERSION = "1"
 _PHASE_STEPS: tuple[Step, ...] = ("spec", "design", "tasks", "execute", "verify", "land")
 _STEPS_BY_OPERATION: dict[Operation, tuple[Step, ...]] = {
     "phase": _PHASE_STEPS,
@@ -140,51 +137,6 @@ def preview_run(
         requested_steps,
         token,
     )
-
-
-def start_previewed_run(project: Project, preview: RunPreview, snapshot_token: str) -> Record:
-    if preview.change_token != snapshot_token:
-        raise StaleWriteError("snapshot changed; preview again before starting")
-    return start_run(project, preview)
-
-
-def start_run(project: Project, preview: RunPreview) -> Record:
-    operation = _operation(preview.operation)
-    steps = _requested_steps(
-        operation,
-        preview.requested_steps[0]
-        if operation == "single-step" and preview.requested_steps
-        else None,
-    )
-    if steps != preview.requested_steps or not preview.phases:
-        raise WorkflowRunError("run preview is invalid")
-    records = project.records()
-    for subject in preview.phases:
-        phase = _current_phase(records, subject)
-        if phase.effort != preview.effort:
-            raise WorkflowRunError(f"phase {subject!r} belongs to another effort")
-    if operation == "deliver" and (questions := open_plan_reviews(records, preview.phases)):
-        ids = ", ".join(question["id"] for question in questions)
-        raise WorkflowRunError(f"resolve existing task plan review questions before deliver: {ids}")
-    subject = f"{preview.effort}-{preview.operation}-{uuid4().hex[:12]}"
-    project.apply_at_snapshot(
-        [
-            {
-                "op": "create",
-                "type": "score:run",
-                "subject": subject,
-                "payload": {
-                    "effort": preview.effort,
-                    "operation": preview.operation,
-                    "phases": list(preview.phases),
-                    "requested_steps": list(preview.requested_steps),
-                    "definition_version": _VERSION,
-                },
-            }
-        ],
-        preview.change_token,
-    )
-    return project.resolve("score:run", subject)
 
 
 def _text(record: Record, field: str) -> str:

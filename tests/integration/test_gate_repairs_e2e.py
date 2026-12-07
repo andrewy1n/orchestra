@@ -131,7 +131,10 @@ def _seed_phase(world: World) -> tuple[Path, str]:
     landing = f"\n## Landing\n\n- Repo: `{code}`\n- Base: main\n"
     world.create("score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
     world.create(
-        "score:phase", PHASE, {"title": PHASE, "ordinal": 1, "effort": EFFORT}, PHASE_BODY + landing
+        "score:phase",
+        PHASE,
+        {"title": PHASE, "ordinal": 1, "effort": EFFORT, "weight": "light"},
+        PHASE_BODY + "## Requirements\n\nR1: Landing stays reviewed.\n" + landing,
     )
     item = {"phase": PHASE, "kind": "deliver", "assignee": "agent", "effort": EFFORT}
     impl = world.create(
@@ -148,23 +151,12 @@ def _seed_phase(world: World) -> tuple[Path, str]:
         "## Description\n\nd",
     )
     world.advance(verify, "in_progress", "done")
-    acceptance = world.create(
-        "score:acceptance",
-        f"{PHASE}-ac",
-        {
-            "criterion": "c",
-            "method": "check",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
     world.create(
         "tuner:check-run",
         f"{PHASE}-ac",
         {
-            "criterion_id": acceptance["id"],
+            "phase": "p",
+            "criterion_id": "R1",
             "revision": head,
             "result": "pass",
             "effort": EFFORT,
@@ -178,6 +170,7 @@ def _seed_phase(world: World) -> tuple[Path, str]:
         "tuner:check-run",
         f"{PHASE}-review",
         {
+            "phase": "p",
             "criterion_id": f"{PHASE}-review",
             "revision": head,
             "result": "pass",

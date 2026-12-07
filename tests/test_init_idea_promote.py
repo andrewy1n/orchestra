@@ -18,7 +18,7 @@ def test_init_documents_idea_routing_and_skip():
     lower = text.lower()
     assert "idea: <subject>" in text or "idea:" in lower
     assert "idea: none" in lower or "`none`" in text
-    assert "engage" in lower
+    assert "align" in lower
 
 
 def test_init_promotes_idea_after_effort_and_position():

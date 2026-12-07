@@ -26,9 +26,8 @@ def test_fixture_has_fixed_data_and_valid_event_history(tmp_path: Path) -> None:
     assert project.get(first.record_id)["subject"] == first.task
     assert {record["record_type"] for record in project.records()} >= {
         "score:phase",
-        "score:specification",
+        "score:blueprint",
         "score:work-item",
-        "score:acceptance",
         "tuner:check-run",
     }
 

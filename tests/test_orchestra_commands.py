@@ -15,16 +15,12 @@ from conftest import REPO_ROOT
 from helpers import skill_text
 
 SKILLS = REPO_ROOT / "skills"
-EXECUTE = SKILLS / "execute" / "SKILL.md"
-VERIFY = SKILLS / "verify" / "SKILL.md"
-PLAN = SKILLS / "tasks" / "SKILL.md"
+DELIVER = SKILLS / "deliver" / "SKILL.md"
 
 # Command tokens, including a line break between the words and `bin/aff check`.
 # `aff check-run` names the record, not the command. `aff verdict` stays.
 _AFF_CHECK = re.compile(r"(?<![\w.-])aff\s+check\b(?!-)")
 _AFF_CLOSE = re.compile(r"(?<![\w.-])aff\s+close-batch\b")
-
-_NOT_DONE = "A non-zero exit means the acceptance is not done."
 
 
 def command_violations(text: str) -> list[str]:
@@ -63,21 +59,14 @@ def test_fixture_old_aff_commands_fail_and_record_names_do_not():
 def test_skills_run_orchestra_check_and_close_batch():
     violations = scan_skills(SKILLS)
     assert not violations, "\n".join(violations)
-    assert "orchestra task land" in EXECUTE.read_text()
-    assert "orchestra check" in VERIFY.read_text()
-    assert "orchestra check" not in PLAN.read_text()
+    assert "orchestra land --phase" in DELIVER.read_text()
     verify = skill_text("verify")
     assert "orchestra close-batch" in verify
     assert "orchestra verify verdict" in verify
 
 
-def test_execute_phase_and_verify_work_run_verify_verdict_for_a_manifest_claim():
-    for path, not_done in (
-        (EXECUTE, _NOT_DONE),
-        (VERIFY, "run `orchestra verify verdict`; non-zero → not done."),
-    ):
-        text = skill_text(path.parent.name)
-        assert "orchestra verify verdict" in text, path
-        assert ".tuner/manifest.json" in text, path
-        assert not_done in " ".join(text.split()), path
-        assert re.search(r"orchestra verify verdict\b[^\n]*<claim-id>", text), path
+def test_verify_brief_runs_verify_verdict_for_a_manifest_claim():
+    text = skill_text("verify")
+    assert "orchestra verify verdict" in text
+    assert ".tuner/manifest.json" in text
+    assert re.search(r"orchestra verify verdict\b[^\n]*<claim-id>", text)

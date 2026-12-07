@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import subprocess
@@ -9,17 +8,11 @@ from pathlib import Path
 
 import pytest
 from conductor_support import (
-    NODE,
-    PROBE,
-    green,
-    run_acceptance,
     setup_acceptance,
 )
 from conftest import REPO_ROOT
 
-from orchestra.canon import record
 from orchestra.canon.project import Project
-from orchestra.canon.sqlite_backend import SqliteBackend
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.verification.requirements import release_ready
 
@@ -53,33 +46,35 @@ def _task(project: Project) -> Record:
 def test_task_land_closes_unfrozen_tdd_with_recorded_red(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    project, acceptance = setup_acceptance(tmp_path, "tdd", "none")
+    del monkeypatch
+    project, item = setup_acceptance(tmp_path, "tdd", "none")
     phase = project.list("score:phase")[0]
     project.update(
         phase["id"],
         payload={"weight": "light"},
         body="## Problem\n\nP.\n\n## Approach\n\nA.\n\n## Exit criteria\n\nE.\n\n## Requirements\n\nR1: Probe passes.",
     )
-    item = _task(project)
+    project.update(item["id"], transition="in_progress")
     project.update(item["id"], payload={"requirements": ["R1"], "write_root": str(tmp_path)})
-    acceptance = project.update(acceptance["id"], payload={"requirement": "R1"})
-    ids = iter(
-        ["rec-ffffffff-ffff-4fff-8fff-ffffffffffff", "rec-00000000-0000-4000-8000-000000000000"]
+    revision = subprocess.run(
+        ["git", "-C", str(tmp_path), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    project.create(
+        record_type="tuner:check-run",
+        subject="probe",
+        payload={
+            "criterion_id": "R1",
+            "revision": revision,
+            "result": "pass",
+            "effort": "alpha",
+            "phase": "p1",
+            "method": "check",
+            "signed_by": "",
+        },
     )
-
-    def next_id(_store: SqliteBackend) -> str:
-        return next(ids)
-
-    def same_time() -> str:
-        return acceptance["recorded_at"]
-
-    with monkeypatch.context() as clock:
-        clock.setattr(SqliteBackend, "new_id", next_id)
-        clock.setattr(record, "now", same_time)
-        red = run_acceptance(project, acceptance)
-        passed = green(project, acceptance)
-    assert red["recorded_at"] == passed["recorded_at"]
-    assert red["id"] > passed["id"]
     evidence: JsonObject = {
         "subject": "probe",
         "kind": "repair",
@@ -96,42 +91,35 @@ def test_task_land_closes_unfrozen_tdd_with_recorded_red(
 
 
 def test_task_land_closes_a_phase_with_mixed_methods_and_policies(tmp_path: Path) -> None:
-    project, first = setup_acceptance(tmp_path, "tdd", "none")
+    project, item = setup_acceptance(tmp_path, "tdd", "none")
     phase = project.list("score:phase")[0]
     requirements = ["R1", "R2", "R3", "R4"]
     body = "## Problem\n\nMixed proof.\n\n## Approach\n\nCheck each contract.\n\n## Exit criteria\n\nAll pass.\n\n## Requirements\n\n"
     body += "\n".join(f"{rid}: Contract {rid} passes." for rid in requirements)
     project.update(phase["id"], payload={"weight": "light"}, body=body)
-    first = project.update(first["id"], payload={"requirement": "R1"})
-    acceptances = [first]
-    for i, (method, policy) in enumerate(
-        [("check", "none"), ("tdd", "frozen"), ("check", "frozen")], start=2
-    ):
-        payload: JsonObject = {
-            "method": method,
-            "oracle_policy": policy,
-            "phase": "p1",
-            "effort": "alpha",
-            "verify_command": first["payload"]["verify_command"],
-            "requirement": f"R{i}",
-        }
-        if policy == "frozen":
-            payload["test_ids"] = [NODE]
-            payload["oracle_hashes"] = [
-                "test_probe.py:sha256:" + hashlib.sha256(PROBE.encode()).hexdigest()
-            ]
-        acceptances.append(
-            project.create(
-                record_type="score:acceptance", subject=f"probe-contract-{i}", payload=payload
-            )
-        )
-    item = _task(project)
+    project.update(item["id"], transition="in_progress")
     task_payload: JsonObject = {"requirements": [*requirements], "write_root": str(tmp_path)}
     project.update(item["id"], payload=task_payload)
-    for acceptance in acceptances:
-        if acceptance["payload"]["method"] == "tdd":
-            assert run_acceptance(project, acceptance)["payload"]["result"] == "fail"
-    passed = green(project, first)
+    revision = subprocess.run(
+        ["git", "-C", str(tmp_path), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    for requirement in requirements:
+        project.create(
+            record_type="tuner:check-run",
+            subject=f"probe-{requirement}",
+            payload={
+                "criterion_id": requirement,
+                "revision": revision,
+                "result": "pass",
+                "effort": "alpha",
+                "phase": phase["subject"],
+                "method": "check",
+                "signed_by": "",
+            },
+        )
     path = tmp_path.with_suffix(".mixed-evidence.json")
     path.write_text(
         json.dumps(
@@ -148,6 +136,4 @@ def test_task_land_closes_a_phase_with_mixed_methods_and_policies(tmp_path: Path
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout)["state"] == "done"
     assert project.get(item["id"])["lifecycle_state"] == "done"
-    revision = passed["payload"]["revision"]
-    assert isinstance(revision, str)
     assert release_ready(project.records(), "p1", head=revision)

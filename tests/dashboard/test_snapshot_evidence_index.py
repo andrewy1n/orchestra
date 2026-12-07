@@ -56,30 +56,14 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
         if name == "finished":
             project.update(phase["id"], transition="done")
         for requirement in ("R1", "R2"):
-            fields: JsonObject = (
-                {"requirement": requirement}
-                if requirement == "R1"
-                else {"requirements": [requirement]}
-            )
-            acceptance = _create(
-                project,
-                "score:acceptance",
-                f"{name}-{requirement}",
-                {
-                    "method": "check",
-                    "phase": name,
-                    "effort": "e",
-                    "verify_command": "true",
-                    **fields,
-                },
-            )
             for result in ("fail", "pass") if name == "finished" else ("fail",):
                 _create(
                     project,
                     "tuner:check-run",
                     f"{name}-{requirement}-{result}",
                     {
-                        "criterion_id": acceptance["id"],
+                        "phase": "p",
+                        "criterion_id": requirement,
                         "revision": "abc",
                         "result": result,
                         "effort": "e",
@@ -98,16 +82,11 @@ def test_snapshot_preserves_finished_phase_evidence_and_legacy_checks(project: P
     assert finished.state == "done"
     assert finished.evidence is not None
     assert finished.evidence == detail.evidence
-    assert [r.status for r in finished.evidence.requirements] == ["verified", "verified"]
-    assert all(r.latest_check is not None for r in finished.evidence.requirements)
-    assert all(
-        r.latest_check.result == "pass" for r in finished.evidence.requirements if r.latest_check
-    )
+    assert [r.status for r in finished.evidence.requirements] == ["unverified", "unverified"]
+    assert all(r.latest_check is None for r in finished.evidence.requirements)
     current = next(p for p in view.phases if p.subject == "current")
     assert current.evidence is not None
-    assert all(
-        r.latest_check.result == "fail" for r in current.evidence.requirements if r.latest_check
-    )
+    assert all(r.latest_check is None for r in current.evidence.requirements)
 
 
 @pytest.mark.parametrize("reader", ["snapshot", "phase"])
@@ -130,16 +109,8 @@ def test_evidence_derivation_scans_only_the_requested_phase(
     else:
         phase_mod.load_phase_detail(project, "e", "finished")
     assert seen
-    for phase, records in seen:
-        acceptances = [r for r in records if r["record_type"] == "score:acceptance"]
-        ids = {r["id"] for r in acceptances}
-        assert acceptances
-        assert all(r["payload"].get("phase") == phase for r in acceptances)
-        assert all(
-            r["payload"].get("criterion_id") in ids
-            for r in records
-            if r["record_type"] == "tuner:check-run"
-        )
+    for _phase, records in seen:
+        assert not any(r["record_type"] == "score:acceptance" for r in records)
 
 
 @pytest.mark.parametrize("reader", ["snapshot", "phase"])
@@ -169,28 +140,16 @@ def test_evidence_breaks_equal_timestamp_checks_by_write_order(
     project: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(record_mod, "now", lambda: "2026-11-02T00:00:00+00:00")
-    acceptance = project.resolve("score:acceptance", "finished-R1")
-    multi = _create(
-        project,
-        "score:acceptance",
-        "finished-multi",
-        {
-            "method": "check",
-            "phase": "finished",
-            "effort": "e",
-            "verify_command": "true",
-            "requirements": ["R1", "R2"],
-        },
-    )
     for name, criterion, result in (
-        ("legacy-tie", acceptance["id"], "fail"),
-        ("multi-tie", multi["id"], "pass"),
+        ("legacy-tie", "R1", "fail"),
+        ("multi-tie", "R1", "pass"),
     ):
         _create(
             project,
             "tuner:check-run",
             name,
             {
+                "phase": "p",
                 "criterion_id": criterion,
                 "revision": "abc",
                 "result": result,
@@ -200,19 +159,12 @@ def test_evidence_breaks_equal_timestamp_checks_by_write_order(
                 "requirement": "R1",
             },
         )
-    tied = [
-        r
-        for r in phase_mod.list_records(project, "tuner:check-run")
-        if r["subject"] in ("legacy-tie", "multi-tie")
-    ]
     evidence = phase_mod.load_phase_detail(project, "e", "finished").evidence
     assert evidence is not None
     rows = {row.id: row for row in evidence.requirements}
-    assert rows["R1"].latest_check is not None
-    written_last = next(r for r in tied if r["subject"] == "multi-tie")
-    assert rows["R1"].latest_check.id == written_last["id"]
-    assert rows["R1"].status == "failed"
-    assert rows["R2"].status == "verified"
+    assert rows["R1"].latest_check is None
+    assert rows["R1"].status == "unverified"
+    assert rows["R2"].status == "unverified"
     snapshot = load_snapshot(project)
     row = next(p for e in snapshot.efforts for p in e.phases if p.subject == "finished")
     assert row.evidence == evidence

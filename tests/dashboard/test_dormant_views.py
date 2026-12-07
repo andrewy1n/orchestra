@@ -19,8 +19,6 @@ def _world(tmp_path: Path) -> tuple[Project, datetime]:
     project = make_project(tmp_path)
     for effort in ("busy", "quiet"):
         create(project, "score:effort", effort, {"goal": f"goal of {effort}", "kind": "deliver"})
-        position = {"position": f"{effort} position", "scope": "effort", "effort": effort}
-        create(project, "score:position", effort, position)
     create(
         project,
         "score:phase",
@@ -62,14 +60,14 @@ def test_r11_handoff_lists_a_dormant_effort_in_full_with_its_label(tmp_path: Pat
     _, later = _world(tmp_path)
     result = _run(tmp_path, later, "handoff")
     assert "## quiet (dormant)" in result.stdout
-    assert "quiet position" in result.stdout
+    assert "goal of quiet" in result.stdout
     assert "Dormant:" not in result.stdout
 
 
 def test_r11_handoff_for_one_effort_shows_it_even_when_dormant(tmp_path: Path) -> None:
     _, later = _world(tmp_path)
     result = _run(tmp_path, later, "handoff", "--effort", "quiet")
-    assert "quiet position" in result.stdout
+    assert "goal of quiet" in result.stdout
 
 
 def test_r12_the_dashboard_snapshot_marks_a_dormant_effort(tmp_path: Path) -> None:

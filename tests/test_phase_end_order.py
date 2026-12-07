@@ -6,7 +6,7 @@ from helpers import phase_end_text
 
 ROOT = Path(__file__).resolve().parent.parent
 PHASE_END = phase_end_text()
-EXECUTE = (ROOT / "skills/verify/SKILL.md").read_text(encoding="utf-8")
+DELIVER = (ROOT / "skills/deliver/SKILL.md").read_text(encoding="utf-8")
 
 
 def test_order_line_runs_phase_checks_before_reviewer() -> None:
@@ -18,11 +18,11 @@ def test_order_phase_checks_section_precedes_reviewer_section() -> None:
     assert PHASE_END.index("\n## Phase checks\n") < PHASE_END.index("\n## Reviewer\n")
 
 
-def test_order_verify_steps_lists_phase_checks_before_reviewer() -> None:
-    flat = " ".join(EXECUTE.split())
-    assert flat.index("orchestra analyze") < flat.index("orchestra levels start")
-    assert flat.index("orchestra levels start") < flat.index("phase reviewer")
-    assert flat.index("phase reviewer") < flat.index("integration report")
+def test_order_deliver_runs_phase_verify_before_reviewer_and_land() -> None:
+    flat = " ".join(DELIVER.split())
+    assert flat.index("phase-verify") < flat.index("independent reviewer")
+    assert flat.index("independent reviewer") < flat.index("orchestra repair plan")
+    assert flat.index("orchestra repair plan") < flat.index("orchestra land --phase")
 
 
 def test_order_failing_blocking_check_creates_fix_tasks_before_reviewer() -> None:

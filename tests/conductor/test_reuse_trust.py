@@ -142,6 +142,7 @@ class World:
             revision=revision,
             result="pass",
             effort=EFFORT,
+            phase=PHASE,
             exit_code=0,
             execution_digest=execution_digest(spec, python),
             scope_digest=scope_digest(self.repo, spec.scope, revision),

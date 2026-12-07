@@ -64,18 +64,6 @@ def world(tmp_path: Path) -> World:
         "## Exit criteria\n\nDetect scope conflicts.\n\n"
         "## Requirements\n\nR1: Detect overlapping write scopes.\n",
     )
-    world.create(
-        "score:acceptance",
-        "touches-cli-check",
-        {
-            "method": "check",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-        "",
-    )
     return world
 
 

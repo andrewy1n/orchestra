@@ -175,6 +175,7 @@ def test_a_check_run_that_breaks_its_schema_is_a_server_error(project: Project, 
         "tuner:check-run",
         "unsigned",
         {
+            "phase": "p",
             "criterion_id": "c",
             "method": "manual",
             "signed_by": "",

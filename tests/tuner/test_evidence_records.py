@@ -175,6 +175,7 @@ def test_r14_check_run_reads_required_fields_and_write_order_without_optional_fi
         result="pass",
         revision="abc123",
         effort="ef",
+        phase=None,
         method="tdd",
         signed_by="",
         requirement=None,

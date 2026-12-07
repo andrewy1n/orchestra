@@ -130,11 +130,19 @@ def test_redispatch_refuses_held_work_without_consuming_an_attempt(
     _item(project, "task")
     wave.start(project, repo, PHASE)
     task = project.resolve("score:work-item", "task")
+    del scope
     create(
         project,
-        "score:continuity-question",
-        EFFORT,
-        {"owner": "user", "blocking": True, "phase": PHASE, "scope": scope},
+        "tuner:finding",
+        "hold",
+        {
+            "claim": "hold the task",
+            "basis": "observed",
+            "invalidated_when": "human clears",
+            "effort": EFFORT,
+            "phase": PHASE,
+            "needs": "human",
+        },
     )
 
     with pytest.raises(task_redispatch.RedispatchError, match="task 'task' is blocked"):

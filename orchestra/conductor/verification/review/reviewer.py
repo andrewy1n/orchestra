@@ -57,6 +57,7 @@ class ReviewCheckRunPayload(TypedDict):
     revision: str
     result: str
     effort: str
+    phase: str
     method: str
     signed_by: str
     evidence_kind: str
@@ -424,6 +425,7 @@ def build_review_check_run_payload(
     criterion_id: str,
     phase_head: str,
     effort: str,
+    phase: str,
     verdict: str,
 ) -> ReviewCheckRunPayload:
     """Parent-only payload for the phase-end review check-run."""
@@ -432,6 +434,7 @@ def build_review_check_run_payload(
         "revision": phase_head,
         "result": verdict_to_result(verdict),
         "effort": effort,
+        "phase": phase,
         "method": "review",
         "signed_by": "",
         "evidence_kind": "review",

@@ -99,6 +99,10 @@ def task_plan_error(records: Sequence[Record], phase: str) -> str | None:
     errors = [finding.message for finding in report.findings if finding.severity == "error"]
     if errors:
         return "; ".join(errors)
+    if phase_weight(list(records), phase) == "light":
+        if not live_work_items(phase, records):
+            return "analyzed task plan requires work-items"
+        return None
     if not live_work_items(phase, records) or not live_acceptances(phase, records):
         return "analyzed task plan requires work-items and active acceptances"
     return None
@@ -203,7 +207,7 @@ def analyze_phase(
                     subject,
                     f"{rid} is carried by no work-item",
                 )
-            if rid not in named:
+            if rid not in named and not light:
                 add(
                     "error",
                     "requirement-no-acceptance",

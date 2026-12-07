@@ -4,8 +4,13 @@ from dataclasses import dataclass
 from typing import Literal
 
 from orchestra.canon import record_payload
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.types import Record
-from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, acceptance_latest
+from orchestra.conductor.verification.evidence.head_evidence import (
+    EvidenceIndex,
+    acceptance_latest,
+    latest_criterion_run,
+)
 from orchestra.score.facts.work_item_facts import record_phase
 from orchestra.score.lookups import (
     LIVE_WORK_ITEM_STATES,
@@ -124,6 +129,25 @@ def _derive_requirement(
     index: RequirementIndex, phase: str, requirement: str, head: str | None
 ) -> RequirementStatus:
     acceptances = index.acceptances.get((phase, requirement), [])
+    phase_record = index.phases.get(phase)
+    if not acceptances and phase_record is not None and _text(phase_record, "weight") == "light":
+        effort = _text(phase_record, "effort")
+        if effort is None:
+            raise RecordShapeError(phase_record["id"], "effort", "a light phase requires effort")
+        run = latest_criterion_run(
+            index.evidence,
+            requirement,
+            phase=phase,
+            effort=effort,
+            head=head,
+        )
+        if run is None or index.evidence.check_run(run).result != "pass":
+            return RequirementStatus(requirement=requirement, status="unverified")
+        return RequirementStatus(
+            requirement=requirement,
+            status="verified",
+            check_run_ids=(run["id"],),
+        )
     acceptance_ids = tuple(acceptance.id for acceptance in acceptances)
     latest_runs: list[Record] = []
     results: list[str] = []

@@ -192,8 +192,9 @@ def dispatched(tmp_path: Path) -> Project:
         project,
         "score:phase",
         "ph",
-        {"title": "Ph", "ordinal": 1, "effort": "ef"},
+        {"title": "Ph", "ordinal": 1, "effort": "ef", "weight": "light"},
         "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n\n"
+        "## Requirements\n\nR1: It works.\n\n"
         "## Landing\n\nbranch: phase/ph\nbase: main\n",
     )
     create(
@@ -207,14 +208,9 @@ def dispatched(tmp_path: Path) -> Project:
             "assignee": "",
             "effort": "ef",
             "executor": "inline",
+            "requirements": ["R1"],
         },
         "## Description\n\nd\n\n## Approach\n\na",
-    )
-    create(
-        project,
-        "score:acceptance",
-        "a",
-        {"method": "check", "phase": "ph", "effort": "ef", "verify_command": "true"},
     )
     wave.start(project, root, "ph")
     (root / ".worktrees/ph--a/a.txt").write_text("a\n")
@@ -252,6 +248,24 @@ def test_task_land_reports_git_stderr_and_records_no_report(
 def test_wave_end_reports_git_stderr_when_a_task_branch_cannot_be_read(
     dispatched: Project, fail_tool: Inject, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    task_tree = dispatched.project_root / ".worktrees/ph--a"
+    git(task_tree, "add", "a.txt")
+    git(task_tree, "commit", "-qm", "task")
+    head = git(task_tree, "rev-parse", "HEAD").stdout.strip()
+    create(
+        dispatched,
+        "tuner:check-run",
+        "a-r1",
+        {
+            "criterion_id": "R1",
+            "revision": head,
+            "result": "pass",
+            "effort": "ef",
+            "phase": "ph",
+            "method": "check",
+            "signed_by": "",
+        },
+    )
     assert _task_land(dispatched) == 0
     capsys.readouterr()
     fail_tool("git", "rev-parse --verify --quiet refs/heads/task/ph/a", GIT_STDERR)

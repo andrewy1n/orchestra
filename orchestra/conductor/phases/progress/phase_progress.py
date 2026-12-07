@@ -173,7 +173,7 @@ def phase_counts(records: Sequence[Record], phase: str) -> PhaseCounts:
 def execution_readiness(tasks: Sequence[TaskFact]) -> Readiness:
     if not tasks:
         return Readiness(False, "execution requires a nonempty task plan")
-    for task in tasks:
+    for task in sorted(tasks, key=lambda task: task.subject):
         if task.lifecycle_state != "done":
             return Readiness(False, f"task {task.subject!r} is not done")
         report = task.report
@@ -332,6 +332,13 @@ def plan_readiness(records: Sequence[Record], phase: str) -> Readiness:
 def review_readiness(records: Sequence[Record], phase: Phase, step: Step) -> Readiness:
     if step == "tasks" and task_plan_preauthorized(records, phase.subject, phase.effort):
         return Readiness(True)
+    if phase.weight == "light":
+        if step in ("spec", "design"):
+            return Readiness(True)
+        if step == "tasks" and live_work_items(phase.subject, records):
+            return Readiness(True)
+        if step == "tasks":
+            return Readiness(False, "tasks review requires work-items")
     readiness = step_readiness(list(records), phase.subject, step)
     if readiness.status != "ready":
         return Readiness(False, readiness.reason or f"{step} review is {readiness.status}")
@@ -387,8 +394,6 @@ def requires_integration_report(records: Sequence[Record], phase: str) -> bool:
 
 
 def integration_state(records: Sequence[Record], phase: Phase) -> IntegrationState:
-    if not requires_integration_report(records, phase.subject):
-        return "not-required"
     reports = [
         record
         for record in records
@@ -396,6 +401,10 @@ def integration_state(records: Sequence[Record], phase: Phase) -> IntegrationSta
         and record["payload"].get("phase") == phase.subject
         and record["payload"].get("effort") == phase.effort
     ]
+    if not reports and (
+        phase.weight == "light" or not requires_integration_report(records, phase.subject)
+    ):
+        return "not-required"
     if not reports:
         return "missing"
     newest = max(reports, key=record_order)

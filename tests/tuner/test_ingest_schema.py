@@ -32,6 +32,7 @@ def _check_run(**changes: JsonValue) -> JsonObject:
         "method": "check",
         "signed_by": "orchestra levels",
         "effort": "",
+        "phase": "p1",
         **changes,
     }
 
@@ -60,6 +61,13 @@ def _escape(**changes: JsonValue) -> JsonObject:
 def test_check_run_accepts_an_empty_effort(project: Project) -> None:
     record = _create(project, "tuner:check-run", "nightly", _check_run())
     assert record["payload"]["effort"] == ""
+    assert project.validate() == []
+
+
+def test_check_run_accepts_omitted_phase_for_non_r_criterion(project: Project) -> None:
+    payload = {k: v for k, v in _check_run().items() if k != "phase"}
+    record = _create(project, "tuner:check-run", "nightly", payload)
+    assert "phase" not in record["payload"]
     assert project.validate() == []
 
 

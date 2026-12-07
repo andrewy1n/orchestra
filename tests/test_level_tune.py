@@ -63,6 +63,7 @@ class World:
             revision=f"{self._count:040x}",
             result=result,
             effort="",
+            phase="nightly",
             duration_s=duration,
             skip_reason="unchanged" if result == "skip" else None,
         )

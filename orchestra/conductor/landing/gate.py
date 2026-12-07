@@ -14,6 +14,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.field_values import field_value
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import CheckSpec, ProjectConfig, load_project_config
@@ -220,9 +221,12 @@ def _protected_paths_term(
     ]
     if not changed:
         return Term(name, True)
-    blueprint = current_blueprint(records, phase.subject)
+    try:
+        blueprint = current_blueprint(records, phase.subject)
+    except RecordShapeError as exc:
+        return Term(name, False, str(exc))
     if blueprint is not None:
-        narrow = [p for p in blueprint.protected_paths if not protected_paths.is_broad(p)]
+        narrow = list(blueprint.protected_paths)
         approved = True
     else:
         # Legacy compatibility for pre-Blueprint phases; remove once all phases carry a score:blueprint.

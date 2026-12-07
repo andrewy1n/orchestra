@@ -15,12 +15,9 @@ from orchestra.conductor.tasks import wave
 PHASE = "ph"
 EFFORT = "ef"
 PHASE_BODY = (
-    "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n\n"
+    "## Problem\n\np\n\n## Requirements\n\nR1: It works.\n\n## Approach\n\na\n\n"
+    "## Exit criteria\n\ne\n\n"
     "## Landing\n\nbranch: phase/ph\nworktree: <repo>/.worktrees/ph\nbase: main\n"
-)
-SPEC_BODY = (
-    "## Requirements\n\nR1: It works.\n\n## Acceptance criteria\n\nx\n\n## Constraints\n\nx\n\n"
-    "## Non-goals\n\nx\n\n## Invariants\n\nx\n\n## Assumptions\n\nx"
 )
 EVIDENCE = {
     "subject": "a",
@@ -35,7 +32,7 @@ def _git(root: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True)
 
 
-def _world(tmp_path: Path, method: str) -> Project:
+def _world(tmp_path: Path, *, verified: bool) -> Project:
     project = make_project(tmp_path)
     _git(tmp_path, "config", "user.email", "t@example.com")
     _git(tmp_path, "config", "user.name", "t")
@@ -45,14 +42,11 @@ def _world(tmp_path: Path, method: str) -> Project:
     _git(tmp_path, "branch", "-M", "main")
     create(project, "score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
     create(
-        project, "score:phase", PHASE, {"title": "Ph", "ordinal": 1, "effort": EFFORT}, PHASE_BODY
-    )
-    create(
         project,
-        "score:specification",
+        "score:phase",
         PHASE,
-        {"weight": "full", "phase": PHASE, "effort": EFFORT, "requirements": ["R1"]},
-        SPEC_BODY,
+        {"title": "Ph", "ordinal": 1, "effort": EFFORT, "weight": "light"},
+        PHASE_BODY,
     )
     _git(tmp_path, "branch", f"phase/{PHASE}", "main")
     (tmp_path / ".worktrees").mkdir()
@@ -72,19 +66,30 @@ def _world(tmp_path: Path, method: str) -> Project:
         },
         "## Description\n\nR1: It works.\n\n## Approach\n\nDo it.",
     )
-    create(
-        project,
-        "score:acceptance",
-        "a",
-        {
-            "method": method,
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
     wave.start(project, tmp_path, PHASE)
+    if verified:
+        item = project.resolve("score:work-item", "a")
+        root = Path(str(item["payload"].get("write_root") or tmp_path))
+        revision = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        create(
+            project,
+            "tuner:check-run",
+            "a",
+            {
+                "criterion_id": "R1",
+                "revision": revision,
+                "result": "pass",
+                "effort": EFFORT,
+                "phase": PHASE,
+                "method": "check",
+                "signed_by": "",
+            },
+        )
     return project
 
 
@@ -110,7 +115,7 @@ def _task_land(repo: Path) -> JsonObject:
 
 def test_task_land_approves_verified_check_acceptance(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
-    _world(repo, "check")
+    _world(repo, verified=True)
 
     landed = _task_land(repo)
 
@@ -120,13 +125,9 @@ def test_task_land_approves_verified_check_acceptance(tmp_path: Path) -> None:
 
 def test_task_land_refuses_tdd_without_red_run(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
-    _world(repo, "tdd")
+    _world(repo, verified=False)
 
     landed = _task_land(repo)
 
-    reasons = landed["reasons"]
-    assert isinstance(reasons, list)
     assert landed["state"] == "in_progress"
-    assert len(reasons) == 1
-    assert isinstance(reasons[0], str)
-    assert "red" in reasons[0].lower() or "tdd" in reasons[0].lower() or "R1" in reasons[0]
+    assert landed["reasons"] == ["requirements not verified: R1"]

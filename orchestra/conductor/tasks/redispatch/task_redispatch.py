@@ -4,12 +4,10 @@ import re
 
 from orchestra.canon import record_payload
 from orchestra.canon.check_run import CheckRun, read_check_runs
-from orchestra.canon.errors import RecordShapeError, StaleWriteError, StoreError
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
-from orchestra.canon.validation import ValidationError
 from orchestra.conductor.tasks.execution_cost import new_dispatch_markers
-from orchestra.conductor.tasks.plan_review import gated_task_plan_review
 from orchestra.conductor.tasks.redispatch.failure_key import failure_key
 from orchestra.score.lookups import (
     current_phase,
@@ -17,14 +15,12 @@ from orchestra.score.lookups import (
     owning_work_item,
     record_order,
 )
-from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.work_item import read_work_item
 from orchestra.score.workflow.workflow_blockers import (
     WorkflowBlockerError,
     blocked_tasks,
     phase_blockers,
 )
-from orchestra.score.workflow.workflow_reviews import WorkflowReviewError
 
 DEFAULT_MAX_REDISPATCHES = 2
 ATTEMPT_EVENT = "conductor:redispatch-attempt"
@@ -80,7 +76,6 @@ def _used(records: list[Record], task: str, key: str) -> int:
 
 
 def redispatch(project: Project, task: str, *, expected_revision: str) -> Record:
-    token = project.change_token()
     records = project.records()
     candidates = [
         record
@@ -122,52 +117,9 @@ def redispatch(project: Project, task: str, *, expected_revision: str) -> Record
         "dispatch_id": markers.dispatch_id,
         "dispatch_started_at": markers.dispatch_started_at,
     }
-    current = current_phase_model(phase, records) if phase else None
-    try:
-        review = (
-            gated_task_plan_review(project, records, current, token) if current is not None else ()
-        )
-    except WorkflowReviewError as exc:
-        raise RedispatchError(str(exc)) from exc
-    if not review:
-        updated = project.update(
-            item["id"],
-            record_type="score:work-item",
-            payload=updates,
-            expected_revision=expected_revision,
-        )
-    else:
-        try:
-            project.apply_at_snapshot(
-                [
-                    *review,
-                    {
-                        "op": "update",
-                        "type": "score:work-item",
-                        "id": item["id"],
-                        "payload": updates,
-                        "expected_revision": expected_revision,
-                    },
-                ],
-                token,
-            )
-        except StaleWriteError as exc:
-            raise RedispatchError(
-                f"Canon changed before redispatch. Reread task {task!r} and retry."
-            ) from exc
-        updated = project.get(item["id"], record_type="score:work-item")
-    if key is not None:
-        event: JsonObject = {
-            "work_item": task,
-            "failure_key": key,
-            "dispatch_id": markers.dispatch_id,
-        }
-        if work.effort:
-            event["effort"] = work.effort
-        try:
-            project.create(record_type=ATTEMPT_EVENT, subject=task, payload=event, body="")
-        except (StoreError, ValidationError) as exc:
-            raise RedispatchError(
-                f"task {task!r} was re-dispatched but its attempt event failed: {exc}"
-            ) from exc
-    return updated
+    return project.update(
+        item["id"],
+        record_type="score:work-item",
+        payload=updates,
+        expected_revision=expected_revision,
+    )

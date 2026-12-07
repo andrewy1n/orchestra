@@ -183,7 +183,7 @@ orchestra verify verdict --cwd <repo-or-worktree> --at <revision> <claim-id>
 ```bash
 canon create --type tuner:check-run \
   --subject "<task-slug>" \
-  --payload '{"criterion_id":"<acceptance-record-id>","revision":"<git sha or dirty>","result":"pass","effort":"{effort}","method":"manual","signed_by":"","informed_by":["<acceptance-record-id>","<execution-report-id>"]}'
+  --payload '{"criterion_id":"<acceptance-record-id>","revision":"<git sha or dirty>","result":"pass","effort":"{effort}","phase":"{phase}","method":"manual","signed_by":"","informed_by":["<acceptance-record-id>","<execution-report-id>"]}'
 ```
 
    Prefer `git rev-parse HEAD` after a commit. Leave `signed_by` `""`
@@ -275,7 +275,7 @@ canon update --type score:work-item --id <id> \
 ```bash
 cat > /tmp/verify-batch.ndjson <<'EOF'
 {"op":"create","type":"tuner:finding","subject":"<task-slug>","payload":{"claim":"<cause>","basis":"<evidence>","invalidated_when":"<what would undo this>","effort":"{effort}","needs":"none"},"body":"## Evidence\n\n<output>\n\n## Consequence\n\n<meaning>\n\n## Follow-up\n\nnone"}
-{"op":"create","type":"tuner:check-run","subject":"<task-slug>","payload":{"criterion_id":"<acceptance-record-id>","revision":"<git sha>","result":"pass","effort":"{effort}","method":"manual","signed_by":"","informed_by":["<acceptance-record-id>","<execution-report-id>"]}}
+{"op":"create","type":"tuner:check-run","subject":"<task-slug>","payload":{"criterion_id":"<acceptance-record-id>","revision":"<git sha>","result":"pass","effort":"{effort}","phase":"{phase}","method":"manual","signed_by":"","informed_by":["<acceptance-record-id>","<execution-report-id>"]}}
 {"op":"update","type":"score:work-item","id":"<work-item-id>","transition":"done","expected_revision":"@current"}
 EOF
 canon apply /tmp/verify-batch.ndjson

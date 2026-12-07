@@ -24,28 +24,15 @@ TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\
 ELAPSED = re.compile(r"\d+ (?:day|hour|minute|second)s? ago")
 CHANGE_TOKEN = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 
-SPEC_BODY = (
-    "## Requirements\n\n- R1: the route keeps its body.\n\n"
-    + "\n\n".join(
-        f"## {name}\n\nplaceholder text."
-        for name in (
-            "Acceptance criteria",
-            "Constraints",
-            "Non-goals",
-            "Invariants",
-            "Assumptions",
-        )
-    )
-    + "\n"
+PHASE_BODY = (
+    "## Problem\n\nShip the route.\n\n## Approach\n\nKeep the body.\n\n"
+    "## Exit criteria\n\nR1 holds.\n\n## Requirements\n\nR1: the route keeps its body.\n"
 )
 
 LISTED_TYPES = (
     "score:effort",
     "score:phase",
     "score:work-item",
-    "score:acceptance",
-    "score:specification",
-    "score:continuity-question",
     "tuner:check-run",
     "tuner:finding",
     "composer:idea",
@@ -73,8 +60,6 @@ def _ids(root: Path) -> Seed:
         assert result.returncode == 0, result.stdout + result.stderr
         for record in json.loads(result.stdout)["records"]:
             label = f"{record_type}:{record['subject']}"
-            if record_type == "score:continuity-question":
-                label += f":{record['payload']['scope']}"
             labels[record["id"]] = label
             labels[record["revision"]] = f"rev:{label}"
     return labels
@@ -92,7 +77,8 @@ def _seed(root: Path) -> None:
         root,
         "score:phase",
         "p-one",
-        {"title": "first phase", "ordinal": 1, "effort": "alpha"},
+        {"title": "first phase", "ordinal": 1, "effort": "alpha", "weight": "light"},
+        PHASE_BODY,
     )
     phase = json.loads(run_cli("list", "--type", "score:phase", root=root).stdout)["records"][0]
     transition = run_cli(
@@ -123,37 +109,15 @@ def _seed(root: Path) -> None:
     )
     _create(
         root,
-        "score:specification",
-        "p-one-spec",
-        {"weight": "full", "phase": "p-one", "effort": "alpha", "requirements": ["R1"]},
-        SPEC_BODY,
-    )
-    _create(
-        root,
-        "score:acceptance",
-        "t-one-acc",
-        {
-            "criterion": "the route keeps its body",
-            "method": "check",
-            "phase": "p-one",
-            "effort": "alpha",
-            "verify_command": "uv run pytest -q",
-            "requirement": "R1",
-        },
-    )
-    acceptance = json.loads(run_cli("list", "--type", "score:acceptance", root=root).stdout)[
-        "records"
-    ][0]
-    _create(
-        root,
         "tuner:check-run",
         "unsigned-check",
         {
-            "criterion_id": acceptance["id"],
+            "criterion_id": "R1",
             "method": "manual",
             "signed_by": "",
             "result": "pass",
             "effort": "alpha",
+            "phase": "p-one",
             "revision": "abc",
         },
     )
@@ -169,13 +133,6 @@ def _seed(root: Path) -> None:
             "effort": "alpha",
             "invalidated_when": "decision recorded",
         },
-    )
-    _wait_for_next_second()
-    _create(
-        root,
-        "score:continuity-question",
-        "alpha",
-        {"blocking": False, "scope": "port-choice", "owner": "andrew", "question": "pick a port"},
     )
     _create(root, "composer:area", "billing", {"title": "Billing"}, "## Scope\n\nInvoices.")
     _wait_for_next_second()
@@ -277,12 +234,24 @@ CASES: dict[str, tuple[str, Callable[[Seed], dict[str, str]]]] = {
     "error-phase-missing-param": ("/api/phase", lambda _l: {"effort": "alpha"}),
 }
 
-EXPECTED: dict[str, object] = json.loads(
-    (
-        Path(__file__).resolve().parents[2]
-        / "dashboard/frontend/src/testing/fixtures/http_pins.json"
-    ).read_text(encoding="utf-8")
+
+def _pins(path: Path) -> dict[str, object]:
+    loaded = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(loaded, dict):
+        raise TypeError(f"{path} must contain an object")
+    pins: dict[str, object] = {}
+    for key, value in loaded.items():
+        if not isinstance(key, str):
+            raise TypeError(f"{path} keys must be strings")
+        pins[key] = value
+    return pins
+
+
+_PIN_DIR = Path(__file__).resolve().parent
+EXPECTED: dict[str, object] = _pins(
+    _PIN_DIR.parents[1] / "dashboard/frontend/src/testing/fixtures/http_pins.json"
 )
+EXPECTED.update(_pins(_PIN_DIR / "fixtures/http_pins.json"))
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
@@ -394,32 +363,13 @@ def _seed_phase_rows(root: Path) -> None:
     for state in ("in_progress", "done"):
         _transition(root, "score:work-item", "done-a", state)
     _transition(root, "score:phase", "p-done", "done")
-    for subject, acceptance_phase in (("wait-a", "p-wait"), ("live-a", "p-live")):
-        _create(
-            root,
-            "score:acceptance",
-            f"{subject}-acc",
-            {
-                "criterion": "signed off by a person",
-                "method": "manual",
-                "phase": acceptance_phase,
-                "effort": "alpha",
-                "verify_command": "true",
-                "requirement": "R1",
-            },
-        )
-    acceptances = {
-        item["subject"]: item["id"]
-        for item in json.loads(run_cli("list", "--type", "score:acceptance", root=root).stdout)[
-            "records"
-        ]
-    }
     _create(
         root,
         "tuner:check-run",
         "wait-a-run",
         {
-            "criterion_id": acceptances["wait-a-acc"],
+            "phase": "p",
+            "criterion_id": "wait-a",
             "method": "manual",
             "signed_by": "",
             "result": "pass",
@@ -432,6 +382,7 @@ def _seed_phase_rows(root: Path) -> None:
         "tuner:check-run",
         "p-live-suite",
         {
+            "phase": "p",
             "criterion_id": "suite",
             "method": "check",
             "signed_by": "",
@@ -446,6 +397,7 @@ def _seed_phase_rows(root: Path) -> None:
         "tuner:check-run",
         "p-plain-tier2",
         {
+            "phase": "p",
             "criterion_id": "suite",
             "method": "check",
             "signed_by": "",
@@ -460,6 +412,7 @@ def _seed_phase_rows(root: Path) -> None:
         "tuner:check-run",
         "p-wait-suite",
         {
+            "phase": "p",
             "criterion_id": "suite",
             "method": "check",
             "signed_by": "",
@@ -522,7 +475,7 @@ def _phase_row(
 PHASE_ROWS_EXPECTED = [
     _phase_row("p-plain", 3, "in_progress", 0, 2, False, 30, 0, "suite fail@deadbee", "", ""),
     _phase_row(
-        "p-wait", 4, "in_progress", 0, 1, True, 40, 0, "suite running", "m-two", "Milestone two"
+        "p-wait", 4, "in_progress", 0, 1, False, 40, 0, "suite running", "m-two", "Milestone two"
     ),
     _phase_row(
         "p-live", 1, "in_progress", 0, 3, False, 25, 1, "suite ok@abcdef0", "m-one", "Milestone one"
@@ -580,50 +533,34 @@ def test_phase_rows_and_milestones_route_pins() -> None:
         shutil.rmtree(root, ignore_errors=True)
 
 
-def _spec_body(texts: dict[str, str]) -> str:
-    lines = "\n".join(f"{rid}: {text}" for rid, text in texts.items())
-    sections = "\n\n".join(
-        f"## {name}\n\n{'keep display only.' if name == 'Non-goals' else 'placeholder text.'}"
-        for name in ("Acceptance criteria", "Constraints", "Non-goals", "Invariants", "Assumptions")
-    )
-    return f"## Requirements\n\n{lines}\n\n{sections}\n"
-
-
 LIGHT_PHASE_BODY = (
     "## Problem\n\np.\n\n## Approach\n\na.\n\n## Exit criteria\n\ne.\n\n"
     "## Requirements\n\nR1: light one.\nR2: light two.\n"
 )
-
-
-def _acceptance_ids(root: Path) -> dict[str, str]:
-    listed = json.loads(run_cli("list", "--type", "score:acceptance", root=root).stdout)["records"]
-    return {item["subject"]: item["id"] for item in listed}
-
-
-def _evidence_acceptance(root: Path, subject: str, phase: str, payload: dict[str, object]) -> None:
-    _create(
-        root,
-        "score:acceptance",
-        subject,
-        {
-            "criterion": f"{subject} holds",
-            "method": "check",
-            "phase": phase,
-            "effort": "alpha",
-            "verify_command": "true",
-            **payload,
-        },
-    )
+FULL_PHASE_BODY = (
+    "## Problem\n\np.\n\n## Approach\n\na.\n\n## Exit criteria\n\ne.\n\n"
+    "## Requirements\n\nR1: first text.\nR2: second text.\nR3: third text.\n"
+)
+OTHER_PHASE_BODY = (
+    "## Problem\n\np.\n\n## Approach\n\na.\n\n## Exit criteria\n\ne.\n\n"
+    "## Requirements\n\nR1: other text.\n"
+)
 
 
 def _evidence_check(
-    root: Path, subject: str, criterion: str, result: str, extra: dict[str, object] | None = None
+    root: Path,
+    subject: str,
+    criterion: str,
+    result: str,
+    phase: str,
+    extra: dict[str, object] | None = None,
 ) -> None:
     _create(
         root,
         "tuner:check-run",
         subject,
         {
+            "phase": phase,
             "criterion_id": criterion,
             "method": "check",
             "signed_by": "",
@@ -635,29 +572,12 @@ def _evidence_check(
     )
 
 
-def _evidence_assessment(root: Path, subject: str, requirement: str, status: str, nxt: str) -> None:
-    _create(
-        root,
-        "conductor:assessment",
-        subject,
-        {
-            "phase": "ev-full",
-            "effort": "alpha",
-            "requirement": requirement,
-            "status": status,
-            "next": nxt,
-            "confidence": "low" if status == "failed" else "high",
-            "level": "design",
-        },
-    )
-
-
 def _seed_phase_evidence(root: Path) -> None:
     _create(root, "score:effort", "alpha", {"goal": "ship alpha", "kind": "deliver"})
     phases: tuple[tuple[str, int, dict[str, object], str], ...] = (
-        ("ev-full", 1, {}, ""),
+        ("ev-full", 1, {"weight": "light"}, FULL_PHASE_BODY),
         ("ev-light", 2, {"weight": "light"}, LIGHT_PHASE_BODY),
-        ("ev-other", 3, {}, ""),
+        ("ev-other", 3, {"weight": "light"}, OTHER_PHASE_BODY),
     )
     for subject, ordinal, payload, body in phases:
         _create(
@@ -668,31 +588,6 @@ def _seed_phase_evidence(root: Path) -> None:
             body,
         )
         _transition(root, "score:phase", subject, "in_progress")
-    _create(
-        root,
-        "score:specification",
-        "ev-full-spec",
-        {
-            "weight": "full",
-            "phase": "ev-full",
-            "effort": "alpha",
-            "requirements": ["R1", "R2", "R3"],
-        },
-        _spec_body({"R1": "first text.", "R2": "second text.", "R3": "third text."}),
-    )
-    for subject, choice in (("d-one", "use owners"), ("d-two", "keep routes")):
-        _create(
-            root,
-            "score:decision",
-            subject,
-            {"choice": choice, "alternatives": "none", "phase": "ev-full", "effort": "alpha"},
-        )
-    _create(
-        root,
-        "score:design",
-        "ev-full-design",
-        {"phase": "ev-full", "effort": "alpha", "decisions": ["d-one", "d-two"]},
-    )
     for subject, phase, requirements, done in (
         ("t-a", "ev-full", ["R1", "R1", "R2"], True),
         ("t-b", "ev-full", ["R1"], False),
@@ -707,44 +602,14 @@ def _seed_phase_evidence(root: Path) -> None:
             "effort": "alpha",
             "requirements": requirements,
         }
-        if subject == "t-a":
-            payload["decisions"] = ["d-two", "d-one"]
         _create(root, "score:work-item", subject, payload)
         if done:
             _transition(root, "score:work-item", subject, "in_progress")
             _transition(root, "score:work-item", subject, "done")
-    _evidence_acceptance(root, "a-r1", "ev-full", {"requirement": "R1"})
-    _evidence_acceptance(root, "a-r2", "ev-full", {"requirements": ["R2", "R3"]})
-    _evidence_acceptance(root, "a-light", "ev-light", {"requirement": "R1"})
-    _evidence_acceptance(root, "a-other", "ev-other", {"requirement": "R1"})
-    ids = _acceptance_ids(root)
-    _evidence_check(
-        root, "run-r1", ids["a-r1"], "pass", {"requirement": "R1", "evidence_kind": "unit"}
-    )
-    _evidence_check(root, "run-r2", ids["a-r2"], "pass")
-    _evidence_check(root, "run-light", ids["a-light"], "pass")
-    _evidence_check(root, "run-other", ids["a-other"], "fail")
-    _wait_for_next_second()
-    _evidence_assessment(root, "as-r3-first", "R3", "insufficient", "plan")
-    _wait_for_next_second()
-    _evidence_assessment(root, "as-r3-second", "R3", "failed", "execute")
-    _evidence_assessment(root, "as-r2", "R2", "verified", "release")
-    _create(
-        root,
-        "conductor:integration-report",
-        "ev-full-report",
-        {"phase": "ev-full", "effort": "alpha", "result": "fail", "revision": "abc"},
-        "## Interfaces\n\nx\n\n## Assumptions\n\nx\n\n## Invariants\n\nx\n\n"
-        "## Conflicts\n\nroute vs owner.\n",
-    )
-    for phase, state in (("ev-full", "ready"), ("ev-full", "merged"), ("ev-light", "ready")):
-        _wait_for_next_second()
-        _create(
-            root,
-            "conductor:release",
-            f"{phase}-{state}",
-            {"state": state, "phase": phase, "effort": "alpha"},
-        )
+    _evidence_check(root, "run-r1", "R1", "pass", "ev-full", {"evidence_kind": "unit"})
+    _evidence_check(root, "run-r2", "R2", "pass", "ev-full")
+    _evidence_check(root, "run-light", "R1", "pass", "ev-light")
+    _evidence_check(root, "run-other", "R1", "fail", "ev-other")
 
 
 def _check_view(check: dict[str, object] | None) -> dict[str, object] | None:
@@ -815,280 +680,7 @@ def _requirement_pin(root: Path, phase: str, requirement: str) -> dict[str, obje
     }
 
 
-PHASE_EVIDENCE_EXPECTED: dict[str, object] = json.loads(
-    r"""{
- "full": {
-  "decisions": [
-   {
-    "choice": "use owners",
-    "subject": "d-one"
-   },
-   {
-    "choice": "keep routes",
-    "subject": "d-two"
-   }
-  ],
-  "integration": {
-   "conflicts": "route vs owner.",
-   "result": "fail"
-  },
-  "non_goals": "keep display only.",
-  "release_ready": false,
-  "release_state": "merged",
-  "requirements": [
-   {
-    "check_kind": "unit",
-    "confidence": "",
-    "has_check_at": true,
-    "id": "R1",
-    "latest_check": {
-     "evidence_kind": "unit",
-     "method": "check",
-     "result": "pass",
-     "signed_by": ""
-    },
-    "next": "",
-    "status": "verified",
-    "tasks": 2,
-    "tasks_done": 1,
-    "text": "first text."
-   },
-   {
-    "check_kind": "",
-    "confidence": "high",
-    "has_check_at": true,
-    "id": "R2",
-    "latest_check": {
-     "evidence_kind": "",
-     "method": "check",
-     "result": "pass",
-     "signed_by": ""
-    },
-    "next": "",
-    "status": "verified",
-    "tasks": 1,
-    "tasks_done": 1,
-    "text": "second text."
-   },
-   {
-    "check_kind": "",
-    "confidence": "low",
-    "has_check_at": true,
-    "id": "R3",
-    "latest_check": {
-     "evidence_kind": "",
-     "method": "check",
-     "result": "pass",
-     "signed_by": ""
-    },
-    "next": "execute",
-    "status": "failed",
-    "tasks": 0,
-    "tasks_done": 0,
-    "text": "third text."
-   }
-  ],
-  "structured": true,
-  "weight": "full"
- },
- "full-r1": {
-  "acceptances": [
-   [
-    "a-r1",
-    {
-     "evidence_kind": "unit",
-     "method": "check",
-     "result": "pass",
-     "signed_by": ""
-    }
-   ]
-  ],
-  "assessments": [],
-  "decisions": [
-   {
-    "choice": "keep routes",
-    "subject": "d-two"
-   },
-   {
-    "choice": "use owners",
-    "subject": "d-one"
-   }
-  ],
-  "next": "",
-  "status": "verified",
-  "tasks": [
-   [
-    "t-b",
-    "ready"
-   ],
-   [
-    "t-a",
-    "done"
-   ]
-  ],
-  "text": "first text."
- },
- "full-r2": {
-  "acceptances": [
-   [
-    "a-r2",
-    {
-     "evidence_kind": "",
-     "method": "check",
-     "result": "pass",
-     "signed_by": ""
-    }
-   ]
-  ],
-  "assessments": [
-   [
-    "verified",
-    "design",
-    "release",
-    "high"
-   ]
-  ],
-  "decisions": [
-   {
-    "choice": "keep routes",
-    "subject": "d-two"
-   },
-   {
-    "choice": "use owners",
-    "subject": "d-one"
-   }
-  ],
-  "next": "",
-  "status": "verified",
-  "tasks": [
-   [
-    "t-a",
-    "done"
-   ]
-  ],
-  "text": "second text."
- },
- "full-r3": {
-  "acceptances": [
-   [
-    "a-r2",
-    {
-     "evidence_kind": "",
-     "method": "check",
-     "result": "pass",
-     "signed_by": ""
-    }
-   ]
-  ],
-  "assessments": [
-   [
-    "insufficient",
-    "design",
-    "plan",
-    "high"
-   ],
-   [
-    "failed",
-    "design",
-    "execute",
-    "low"
-   ]
-  ],
-  "decisions": [],
-  "next": "execute",
-  "status": "failed",
-  "tasks": [],
-  "text": "third text."
- },
- "light": {
-  "decisions": [],
-  "integration": null,
-  "non_goals": "",
-  "release_ready": true,
-  "release_state": "ready",
-  "requirements": [
-   {
-    "check_kind": "",
-    "confidence": "",
-    "has_check_at": false,
-    "id": "R1",
-    "latest_check": null,
-    "next": "",
-    "status": "verified",
-    "tasks": 1,
-    "tasks_done": 1,
-    "text": "light one."
-   },
-   {
-    "check_kind": "",
-    "confidence": "",
-    "has_check_at": false,
-    "id": "R2",
-    "latest_check": null,
-    "next": "",
-    "status": "unverified",
-    "tasks": 0,
-    "tasks_done": 0,
-    "text": "light two."
-   }
-  ],
-  "structured": false,
-  "weight": "light"
- },
- "light-r1": {
-  "acceptances": [
-   [
-    "a-light",
-    {
-     "evidence_kind": "",
-     "method": "check",
-     "result": "pass",
-     "signed_by": ""
-    }
-   ]
-  ],
-  "assessments": [],
-  "decisions": [],
-  "next": "",
-  "status": "verified",
-  "tasks": [
-   [
-    "t-d",
-    "done"
-   ]
-  ],
-  "text": "light one."
- },
- "other": {
-  "evidence": null,
-  "structured": false
- },
- "other-r1": {
-  "acceptances": [
-   [
-    "a-other",
-    {
-     "evidence_kind": "",
-     "method": "check",
-     "result": "fail",
-     "signed_by": ""
-    }
-   ]
-  ],
-  "assessments": [],
-  "decisions": [],
-  "next": "",
-  "status": "unverified",
-  "tasks": [
-   [
-    "t-c",
-    "ready"
-   ]
-  ],
-  "text": ""
- }
-}"""
-)
+PHASE_EVIDENCE_EXPECTED: dict[str, object] = _pins(_PIN_DIR / "fixtures/phase_evidence.json")
 
 
 def test_requirement_phase_evidence_route_pins() -> None:

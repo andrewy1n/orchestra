@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from canon_support import create, make_project
 
+from orchestra.canon.validation import ValidationError
 from orchestra.score.planning import autonomy
 
 CURLY = chr(0x2019)
@@ -55,26 +56,26 @@ def test_r07_allowlist_a_fully_recognised_grant_maps(statement: str, level: str)
     assert autonomy.classify(statement) == level
 
 
-def test_r08_allowlist_an_unrecognised_autonomy_constraint_is_reported_and_left_active(
+def test_r08_allowlist_does_not_create_a_constraint_and_migrates_nothing(
     tmp_path: Path,
 ) -> None:
     project = make_project(tmp_path)
     create(project, "score:effort", "alpha", {"goal": "g", "kind": "deliver"})
-    create(
-        project,
-        "score:constraint",
-        "alpha-scoped",
-        {
-            "statement": "Plan-review gates are preauthorized for light phases.",
-            "applies_to": "alpha",
-            "effort": "alpha",
-        },
-    )
+    with pytest.raises(ValidationError, match="retired"):
+        create(
+            project,
+            "score:constraint",
+            "alpha-scoped",
+            {
+                "statement": "Plan-review gates are preauthorized for light phases.",
+                "applies_to": "alpha",
+                "effort": "alpha",
+            },
+        )
     mappings, notes = autonomy.plan_migration(project)
     assert mappings == []
-    assert notes == ["alpha-scoped: mentions autonomy but is not a recognised grant; left alone"]
-    autonomy.apply_migration(project, mappings)
-    assert project.resolve("score:constraint", "alpha-scoped")["lifecycle_state"] == "active"
+    assert notes == []
+    assert project.list("score:constraint") == []
     assert project.resolve("score:effort", "alpha")["payload"].get("autonomy") is None
 
 

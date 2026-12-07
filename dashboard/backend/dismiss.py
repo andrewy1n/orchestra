@@ -8,12 +8,10 @@ from dataclasses import dataclass
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonValue
-from orchestra.score.workflow.continuity import question_answer_operation
 from orchestra.score.workflow.workflow_blockers import (
     CHECK_RUN_TYPE,
     CLEARS,
     FINDING_TYPE,
-    QUESTION_TYPE,
 )
 from orchestra.tuner.evidence.evidence_facts import (
     check_sign_operation,
@@ -107,12 +105,6 @@ def _resolve_action(item: NeedsYouItem, action: str | None) -> str:
     return resolved
 
 
-def _question_approve(item: NeedsYouItem, note: str | None) -> dict[str, JsonValue]:
-    return question_answer_operation(
-        item.record_type or QUESTION_TYPE, item.id, _displayed_revision(item), note
-    )
-
-
 def _question_reject(item: NeedsYouItem, note: str | None) -> dict[str, JsonValue]:
     """Leave the continuity-question open; create a needs:human routing finding."""
     return plan_rejection_operation(item.text or item.subject, note, item.subject)
@@ -160,7 +152,9 @@ def dismiss_item(
     if resolved == ACTION_REJECT:
         _assert_revision_current(target, item)
     if resolved == ACTION_APPROVE:
-        operation = _question_approve(item, note)
+        raise DismissError(
+            f"{item.subject}: continuity questions are retired and cannot be answered"
+        )
     elif resolved == ACTION_REJECT:
         operation = _question_reject(item, note)
     elif resolved == ACTION_ACCEPT:

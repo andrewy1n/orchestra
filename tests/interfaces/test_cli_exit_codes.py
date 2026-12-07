@@ -13,7 +13,12 @@ from pathlib import Path
 import pytest
 from quarantine_support import temporary_key, trust
 
-from interfaces.interfaces_support import invoke, seed_signed_bundle, seed_tune_runs
+from interfaces.interfaces_support import (
+    invoke,
+    prove_requirement,
+    seed_signed_bundle,
+    seed_tune_runs,
+)
 from orchestra.canon.project import open_store
 from orchestra.conductor.verification.levels import quarantine
 
@@ -197,14 +202,14 @@ CONDUCTOR_SUITE_GATE = [
         "analyze_text_success", "shared", 0, "analyze", "p1", "--stage", "plan", out="warning"
     ),
     orchestra(
-        "analyze_refusal",
+        "analyze_design_on_a_light_phase",
         "shared",
-        1,
+        0,
         "analyze",
         "p1",
         "--stage",
         "design",
-        out="error active-design-required",
+        out="p1 (design): 0 errors, 0 warnings",
     ),
     orchestra(
         "analyze_unknown_phase", "shared", 2, "analyze", "nope", err="phase 'nope' not found"
@@ -322,14 +327,14 @@ CONDUCTOR_WAVE_TASK = [
     ),
     orchestra("wave_end_no_store", "bare", 2, "wave", "end", "p1", err=NO_STORE),
     orchestra(
-        "wave_resolve_refusal",
+        "wave_resolve_without_a_question",
         "wave",
-        1,
+        0,
         "wave",
         "resolve",
         "p1",
         "a",
-        err="no open merge:a question",
+        out="resolved a: merge commit ",
     ),
     orchestra("wave_resolve_no_store", "bare", 2, "wave", "resolve", "p1", "a", err=NO_STORE),
     orchestra("task_land_schema", "bare", 0, "task", "land", "--schema", out=()),
@@ -464,30 +469,6 @@ CONDUCTOR_WORKFLOW = [
         err=NO_STORE,
     ),
     orchestra(
-        "workflow_start_stale_snapshot",
-        "shared",
-        2,
-        "workflow",
-        "start",
-        "alpha",
-        "p1",
-        "spec",
-        "--snapshot-token",
-        "bad",
-        err="snapshot changed",
-    ),
-    orchestra(
-        "workflow_start_missing_token",
-        "shared",
-        2,
-        "workflow",
-        "start",
-        "alpha",
-        "p1",
-        "spec",
-        err=ARGS_REQUIRED,
-    ),
-    orchestra(
         "workflow_status_unknown_run",
         "shared",
         2,
@@ -518,51 +499,6 @@ CONDUCTOR_WORKFLOW = [
         "--skill",
         "spec",
         err="unknown skill",
-    ),
-    orchestra(
-        "workflow_review_unknown_artifact",
-        "shared",
-        2,
-        "workflow",
-        "review",
-        "p1",
-        "spec",
-        "--artifact",
-        "x",
-        "--authority",
-        "user-approval",
-        "--basis",
-        "b",
-        err="unsafe record id 'x'",
-    ),
-    orchestra(
-        "workflow_review_no_store",
-        "bare",
-        2,
-        "workflow",
-        "review",
-        "p1",
-        "spec",
-        "--artifact",
-        "x",
-        "--authority",
-        "user-approval",
-        "--basis",
-        "b",
-        err=NO_STORE,
-    ),
-    orchestra(
-        "workflow_amend_check_missing_change",
-        "shared",
-        2,
-        "workflow",
-        "amend-check",
-        "a",
-        "--expected-revision",
-        "x",
-        "--basis",
-        "b",
-        err="one of the arguments --equivalent-command --routine-check is required",
     ),
 ]
 
@@ -1172,53 +1108,6 @@ CONFLICT = (
     *_commit_in("p1--a", "task side"),
 )
 
-
-def _approve(step: str, artifact: str) -> tuple[str, ...]:
-    return (
-        "workflow",
-        "review",
-        "p1",
-        step,
-        "--artifact",
-        artifact,
-        "--authority",
-        "user-approval",
-        "--basis",
-        "b",
-    )
-
-
-DESIGN_BODY = "".join(
-    f"## {name}\n\nnone\n\n"
-    for name in (
-        "Architecture",
-        "Interfaces",
-        "Decisions",
-        "Invariants",
-        "Assumptions",
-        "Tradeoffs",
-        "Risks",
-    )
-)
-
-DELIVERY = (
-    (
-        "canon",
-        "create",
-        "--type",
-        "score:design",
-        "--subject",
-        "p1",
-        "--payload",
-        '{"phase": "p1", "effort": "alpha", "decisions": []}',
-        "--body",
-        DESIGN_BODY,
-    ),
-    _approve("spec", "{id:score:specification:p1}"),
-    _approve("design", "{id:score:design:p1}"),
-    ("workflow", "start", "alpha", "p1", "deliver", "--snapshot-token", "{token}"),
-)
-
 COMMAND_WRITES_SUCCESS = [
     orchestra(
         "wave_start_delivery_review_success",
@@ -1227,7 +1116,6 @@ COMMAND_WRITES_SUCCESS = [
         "wave",
         "start",
         "p1",
-        before=DELIVERY,
         out="## a (",
     ),
     orchestra(
@@ -1239,7 +1127,6 @@ COMMAND_WRITES_SUCCESS = [
         "a",
         "--expected-revision",
         "{revision:score:work-item:a}",
-        before=DELIVERY,
         out="redispatched a",
     ),
     orchestra(
@@ -1292,6 +1179,7 @@ COMMAND_WRITES_SUCCESS = [
         ),
         before=(
             *CONFLICT,
+            ("prove",),
             ("task", "land", "a", "--evidence", "{root}/evidence.json", "--json"),
             ("exit", "1", "wave", "end", "p1"),
             ("write", "{root}/.worktrees/p1/x.txt", "merged\n"),
@@ -1313,9 +1201,10 @@ COMMAND_WRITES_SUCCESS = [
         ),
         before=(
             *CONFLICT,
+            ("prove",),
             ("task", "land", "a", "--evidence", "{root}/evidence.json", "--json"),
         ),
-        out="conflict merging a; question rec-",
+        out="conflict merging a",
     ),
     orchestra(
         "land_success",
@@ -1634,51 +1523,6 @@ COMMAND_WRITES_SUCCESS = [
         out="redispatched a",
     ),
     orchestra(
-        "workflow_start_success",
-        "fresh",
-        0,
-        "workflow",
-        "start",
-        "alpha",
-        "p1",
-        "spec",
-        "--snapshot-token",
-        "{token}",
-        out="started alpha-single-step-",
-    ),
-    orchestra(
-        "workflow_review_success",
-        "fresh",
-        0,
-        "workflow",
-        "review",
-        "p1",
-        "spec",
-        "--artifact",
-        "{id:score:specification:p1}",
-        "--authority",
-        "user-approval",
-        "--basis",
-        "b",
-        out="p1-spec-",
-    ),
-    orchestra(
-        "workflow_amend_check_success",
-        "wave",
-        0,
-        "workflow",
-        "amend-check",
-        "{id:score:acceptance:a}",
-        "--expected-revision",
-        "{revision:score:acceptance:a}",
-        "--basis",
-        "b",
-        "--equivalent-command",
-        "true && true",
-        before=(("effort", "autonomy", "alpha", "auto-plan"),),
-        out="rec-",
-    ),
-    orchestra(
         "close_phase_success",
         "fresh",
         0,
@@ -1834,6 +1678,9 @@ def prepare(case: Case, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for name, value in case.env:
         monkeypatch.setenv(name, format_text(value, root).replace("{path}", os.environ["PATH"]))
     for step in case.before:
+        if step[0] == "prove":
+            prove_requirement(root)
+            continue
         if step[0] == "write":
             Path(format_text(step[1], root)).write_text(step[2], encoding="utf-8")
             continue

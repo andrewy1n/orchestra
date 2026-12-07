@@ -32,6 +32,7 @@ def _review_run(
         "tuner:check-run",
         f"{phase}-review",
         {
+            "phase": "p",
             "criterion_id": f"{phase}-review",
             "revision": revision,
             "result": result,
@@ -77,7 +78,7 @@ def _stage_ids(project: Project, phase: str) -> list[str]:
     return [stage.id for stage in card.progress.stages]
 
 
-OPEN_SPEC_STAGES = ["spec", "design", "tasks", "execute", "verify", "land", "close"]
+OPEN_SPEC_STAGES = ["tasks", "execute", "verify", "land", "close"]
 
 
 def test_passing_review_check_run_at_phase_head_adds_no_review_cell(tmp_path: Path) -> None:

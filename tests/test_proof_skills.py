@@ -12,12 +12,10 @@ def _text(name: str) -> str:
     return skill_text(name)
 
 
-def test_settle_and_plan_require_proof_section():
-    settle = _text("spec")
+def test_plan_brief_requires_proof_section():
     plan = _text("tasks")
-    assert "## Proof" in settle
-    assert "demo" in settle and "claims" in settle and "audit-triage" in settle
     assert "## Proof" in plan
+    assert "demo" in plan and "claims" in plan and "audit-triage" in plan
     assert (
         "`## Proof`: `kind` (`demo`|`commands`|`claims`|`audit-triage`|`mixed`) + one sentence on look intent"
         in " ".join(plan.split())

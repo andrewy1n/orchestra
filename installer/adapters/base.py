@@ -10,12 +10,15 @@ from typing import Protocol, TypeGuard, runtime_checkable
 
 from installer.allowlist import IGNORE_NAMES, IGNORE_SUFFIXES, is_allowed
 from installer.model import (
+    RETIRED_FRONTMATTER,
+    RETIRED_SKILLS,
     Action,
     ApplyResult,
     Plan,
     Provider,
     RemoveResult,
     VerifyResult,
+    skill_frontmatter,
 )
 
 REGISTRATION = ".orchestra-install.json"
@@ -227,6 +230,7 @@ class BaseAdapter:
             self._install_entry(action.destination, action.source)
             applied.append(entry)
 
+        removed.extend(self._remove_retired_skills())
         self._write_marker(plan.entries)
         return ApplyResult(
             provider=self.provider,
@@ -234,6 +238,7 @@ class BaseAdapter:
             applied=tuple(applied),
             unchanged=tuple(unchanged),
             removed=tuple(removed),
+            note=self._foreign_skill_note(),
         )
 
     def verify(self) -> VerifyResult:
@@ -244,7 +249,7 @@ class BaseAdapter:
                 provider=self.provider,
                 root=self.root,
                 ok=False,
-                problems=("registration missing",),
+                problems=("registration missing", *self._retired_skill_problems()),
             )
         if marker["provider"] != self.provider.id:
             problems.append(
@@ -277,6 +282,7 @@ class BaseAdapter:
                 problems.append(f"missing {entry}")
             elif not self._text_matches(destination, text):
                 problems.append(f"modified {entry}")
+        problems.extend(self._retired_skill_problems())
         return VerifyResult(
             provider=self.provider,
             root=self.root,
@@ -326,7 +332,11 @@ class BaseAdapter:
         skills = source / "skills"
         if skills.is_dir():
             for child in sorted(skills.iterdir()):
-                if child.name in IGNORE_NAMES or child.name.startswith("."):
+                if (
+                    child.name in IGNORE_NAMES
+                    or child.name.startswith(".")
+                    or child.name in RETIRED_SKILLS
+                ):
                     continue
                 relative = f"skills/{child.name}"
                 if is_allowed(relative, self.provider.id):
@@ -392,6 +402,107 @@ class BaseAdapter:
             destination.unlink()
         elif destination.is_dir():
             shutil.rmtree(destination)
+
+    def _retired_skill_directories(self) -> tuple[Path, ...]:
+        return (self.root / "skills",)
+
+    def _present_retired_skills(self) -> tuple[Path, ...]:
+        present: list[Path] = []
+        seen: set[Path] = set()
+        for directory in self._retired_skill_directories():
+            if directory in seen:
+                continue
+            seen.add(directory)
+            for name in RETIRED_SKILLS:
+                destination = directory / name
+                if destination.is_symlink() or destination.is_dir():
+                    present.append(destination)
+        return tuple(present)
+
+    def _recorded_skill_entries(self) -> set[str]:
+        marker = self.read_marker()
+        if marker is None:
+            return set()
+        return set(self._marker_entries(marker))
+
+    def _retired_skill_relative(self, destination: Path) -> str | None:
+        try:
+            return destination.relative_to(self.root).as_posix()
+        except ValueError:
+            return None
+
+    def _orchestra_owns_retired_skill(self, destination: Path, entries: set[str]) -> bool:
+        relative = self._retired_skill_relative(destination)
+        if relative is not None and relative in entries:
+            return True
+        if destination.is_symlink():
+            try:
+                resolved = destination.resolve()
+            except OSError:
+                return False
+            source = (self.source_root / "skills" / destination.name).resolve()
+            return resolved == source
+        skill = destination / "SKILL.md"
+        if not skill.is_file():
+            return False
+        try:
+            front = skill_frontmatter(skill.read_text(encoding="utf-8"))
+        except OSError:
+            return False
+        expected = RETIRED_FRONTMATTER.get(destination.name)
+        return front is not None and front == expected
+
+    def _retired_skill_groups(self) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
+        entries = self._recorded_skill_entries()
+        owned: list[Path] = []
+        foreign: list[Path] = []
+        for destination in self._present_retired_skills():
+            if self._orchestra_owns_retired_skill(destination, entries):
+                owned.append(destination)
+            else:
+                foreign.append(destination)
+        return tuple(owned), tuple(foreign)
+
+    def _foreign_skill_note(self) -> str:
+        _owned, foreign = self._retired_skill_groups()
+        if not foreign:
+            return ""
+        names = ", ".join(sorted(destination.name for destination in foreign))
+        return f"left foreign skill named {names}"
+
+    def _remove_retired_skills(self) -> tuple[str, ...]:
+        owned, _foreign = self._retired_skill_groups()
+        removed: list[str] = []
+        for destination in owned:
+            self._discard_retired_skill(destination)
+            removed.append(self._retired_skill_label(destination))
+        return tuple(removed)
+
+    def _retired_skill_problems(self) -> tuple[str, ...]:
+        owned, _foreign = self._retired_skill_groups()
+        return tuple(
+            f"retired skill remains: {self._retired_skill_label(destination)}"
+            for destination in owned
+        )
+
+    def _discard_retired_skill(self, destination: Path) -> None:
+        if destination.name not in RETIRED_SKILLS or destination.parent.name != "skills":
+            raise ValueError(f"refusing to remove {destination}")
+        if destination.is_symlink():
+            destination.unlink()
+            return
+        if destination.is_dir():
+            shutil.rmtree(destination)
+            return
+        raise ValueError(f"refusing to remove {destination}")
+
+    def _retired_skill_label(self, destination: Path) -> str:
+        for anchor in (self.root, self.base):
+            try:
+                return destination.relative_to(anchor).as_posix()
+            except ValueError:
+                continue
+        return destination.as_posix()
 
     def read_marker(self) -> dict[str, object] | None:
         if not self.marker.is_file() or self.marker.is_symlink():

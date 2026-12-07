@@ -25,6 +25,7 @@ from orchestra.tuner.plugins.manifest import DEFAULT_RUNNER
 
 EFFORT = "ef"
 PHASE = "ph"
+_HELD: dict[int, list[Record]] = {}
 CLAIM = "claim-widget"
 ORACLE_REL = "tests/test_probe.py"
 NODE = f"{ORACLE_REL}::test_probe"
@@ -76,6 +77,53 @@ class Scenario:
         return self.acceptance["id"]
 
 
+def _held(project: Project) -> list[Record]:
+    key = id(project)
+    if getattr(project, "_retired_token", None) == key:
+        found = _HELD.get(key)
+        if found is not None:
+            return found
+    held: list[Record] = []
+    real_get = project.get
+    real_list = project.list
+
+    def get(record_id: str, record_type: str | None = None) -> Record:
+        for record in held:
+            if record["id"] == record_id and (
+                record_type is None or record["record_type"] == record_type
+            ):
+                return record
+        return real_get(record_id, record_type)
+
+    def list_records(record_type: str) -> list[Record]:
+        return [
+            *real_list(record_type),
+            *[record for record in held if record["record_type"] == record_type],
+        ]
+
+    object.__setattr__(project, "get", get)
+    object.__setattr__(project, "list", list_records)
+    object.__setattr__(project, "_retired_token", key)
+    _HELD[key] = held
+    return held
+
+
+def _remember(project: Project, record_type: str, subject: str, payload: JsonObject) -> Record:
+    held = _held(project)
+    record: Record = {
+        "id": f"rec-{len(held):08x}-0000-4000-8000-000000000000",
+        "record_type": record_type,
+        "subject": subject,
+        "payload": payload,
+        "lifecycle_state": "active",
+        "relationships": {},
+        "revision": "1",
+        "recorded_at": "2026-01-01T00:00:00Z",
+    }
+    held.append(record)
+    return record
+
+
 def _seeded_project(root: Path, phase: JsonObject | None = None) -> Project:
     project = make_project(root)
     create(project, "score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
@@ -89,6 +137,7 @@ def _check_run(
     project: Project, criterion: str, method: str, over: JsonObject, body: str = ""
 ) -> Record:
     payload: JsonObject = {
+        "phase": PHASE,
         "criterion_id": criterion,
         "result": "pass",
         "effort": EFFORT,
@@ -124,7 +173,7 @@ def _scenario(
         payload["test_ids"] = [NODE]
         payload["oracle_hashes"] = [f"{ORACLE_REL}:{_sha(ORACLE_V1)}"]
     payload.update(acceptance or {})
-    acc = create(project, "score:acceptance", "criterion", payload)
+    acc = _remember(project, "score:acceptance", "criterion", payload)
     green_run = _check_run(project, acc["id"], method, {"revision": green_sha, **(green or {})})
     red_run: Record | None = None
     if method == "tdd":
@@ -704,19 +753,15 @@ def test_r6_passes_changed_oracle_file_covered_by_approved_amendment(tmp_path: P
 
 
 def _amend(s: Scenario, status: str, new_hashes: list[str]) -> Record:
-    return create(
-        s.project,
-        "tuner:oracle-amendment",
-        "criterion",
-        {
-            "acceptance": "criterion",
-            "effort": EFFORT,
-            "phase": PHASE,
-            "old_hashes": [f"{ORACLE_REL}:{_sha(ORACLE_V1)}"],
-            "new_hashes": list(new_hashes),
-            "status": status,
-        },
-    )
+    payload: JsonObject = {
+        "acceptance": "criterion",
+        "effort": EFFORT,
+        "phase": PHASE,
+        "old_hashes": [f"{ORACLE_REL}:{_sha(ORACLE_V1)}"],
+        "new_hashes": list(new_hashes),
+        "status": status,
+    }
+    return _remember(s.project, "tuner:oracle-amendment", "criterion", payload)
 
 
 def _claim_scenario(tmp_path: Path) -> Scenario:
@@ -833,7 +878,7 @@ def test_r8_passes_claim_whose_verdict_and_recheck_pass(
 
 def test_r9_refuses_done_with_unmet_criterion_and_no_finding(tmp_path: Path) -> None:
     s = _check_scenario(tmp_path)
-    unmet = create(
+    unmet = _remember(
         s.project,
         "score:acceptance",
         "second",
@@ -860,7 +905,7 @@ def test_r9_refuses_tdd_criterion_that_did_not_pass(tmp_path: Path) -> None:
 
 def test_r9_passes_unmet_criterion_with_a_finding(tmp_path: Path) -> None:
     s = _check_scenario(tmp_path)
-    unmet = create(
+    unmet = _remember(
         s.project,
         "score:acceptance",
         "second",
@@ -884,7 +929,7 @@ def test_r10_approves_a_frozen_tdd_request_that_passes_every_gate(tmp_path: Path
 
 def test_r10_approves_a_manual_criterion(tmp_path: Path) -> None:
     s = _check_scenario(tmp_path)
-    manual = create(
+    manual = _remember(
         s.project,
         "score:acceptance",
         "manual",

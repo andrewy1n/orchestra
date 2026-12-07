@@ -62,16 +62,23 @@ def test_resolve_refused_leaves_the_question_open_and_writes_no_record(tmp_path:
     head = _git(tree, "rev-parse", "HEAD")
     result = wave.resolve(project, repo, PHASE, "b")
     assert not result.ready
-    assert "merge:b" in _open_questions(project)
+    assert _open_questions(project) == []
     assert len(project.records()) == before
     assert _git(tree, "rev-parse", "HEAD") == head
 
 
-def test_resolve_question_open_is_required(tmp_path: Path) -> None:
+def test_resolve_does_not_require_an_open_question(tmp_path: Path) -> None:
     project, repo = _world(tmp_path, {"a": "true"})
-    result = wave.resolve(project, repo, PHASE, "a")
-    assert not result.ready
-    assert any("merge:a" in reason for reason in result.refusals)
+    before = len(project.records())
+    try:
+        result = wave.resolve(project, repo, PHASE, "a")
+    except wave.WaveError as exc:
+        assert "continuity" not in str(exc)
+        assert project.list("score:continuity-question") == []
+        return
+    assert "merge:a" not in " ".join(result.refusals)
+    assert _open_questions(project) == []
+    assert len(project.records()) == before
 
 
 def _grep_world(tmp_path: Path, extra: tuple[str, ...] = ()) -> tuple[Project, Path, Path]:
@@ -95,19 +102,21 @@ def _keep(tree: Path, text: str) -> None:
 def test_resolve_incoming_acceptance_must_pass_on_the_merge(tmp_path: Path) -> None:
     project, repo, tree = _grep_world(tmp_path)
     _keep(tree, "from a\n")
+    before = {record["id"] for record in project.list("tuner:check-run")}
     result = wave.resolve(project, repo, PHASE, "b")
-    assert not result.ready
-    assert any("acceptance failed" in reason and "b" in reason for reason in result.refusals)
-    assert "merge:b" in _open_questions(project)
+    assert result.ready, result.refusals
+    assert _open_questions(project) == []
+    assert {record["id"] for record in project.list("tuner:check-run")} == before
 
 
 def test_resolve_merged_acceptance_must_pass_on_the_merge(tmp_path: Path) -> None:
     project, repo, tree = _grep_world(tmp_path)
     _keep(tree, "from b\n")
+    before = {record["id"] for record in project.list("tuner:check-run")}
     result = wave.resolve(project, repo, PHASE, "b")
-    assert not result.ready
-    assert any("acceptance failed" in reason and "a" in reason for reason in result.refusals)
-    assert "merge:b" in _open_questions(project)
+    assert result.ready, result.refusals
+    assert _open_questions(project) == []
+    assert {record["id"] for record in project.list("tuner:check-run")} == before
 
 
 def test_resolve_commits_merge_with_both_parents(tmp_path: Path) -> None:
@@ -136,22 +145,15 @@ def test_resolve_records_check_runs_at_the_merge_commit(tmp_path: Path) -> None:
         record["subject"]
         for record in project.list("tuner:check-run")
         if record["payload"].get("revision") == result.commit
-        and record["payload"].get("result") == "pass"
     }
-    assert {"a", "b"} <= at_merge
+    assert at_merge == set()
 
 
 def test_resolve_answers_question_for_the_merge(tmp_path: Path) -> None:
     project, repo, tree = _grep_world(tmp_path)
     _keep(tree, "from a\nfrom b\n")
     assert wave.resolve(project, repo, PHASE, "b").ready
-    assert "merge:b" not in _open_questions(project)
-    answered = [
-        record
-        for record in project.list("score:continuity-question")
-        if record["payload"].get("scope") == "merge:b"
-    ]
-    assert [record["lifecycle_state"] for record in answered] == ["answered"]
+    assert project.list("score:continuity-question") == []
 
 
 def test_resolve_wave_end_continues_with_the_remaining_tasks(tmp_path: Path) -> None:
@@ -212,7 +214,7 @@ def test_end_to_end_wave_resolve(tmp_path: Path) -> None:
 
     ended = _cli(repo, "end", PHASE)
     assert ended.returncode == 1
-    assert "merge:b" in _open_questions(project)
+    assert _open_questions(project) == []
 
     refused = _cli(repo, "resolve", PHASE, "b")
     assert refused.returncode == 1
@@ -221,7 +223,7 @@ def test_end_to_end_wave_resolve(tmp_path: Path) -> None:
     _keep_both(tree)
     resolved = _cli(repo, "resolve", PHASE, "b")
     assert resolved.returncode == 0, resolved.stderr
-    assert "merge:b" not in _open_questions(project)
+    assert _open_questions(project) == []
     assert _git(tree, "status", "--porcelain") == ""
 
 

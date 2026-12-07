@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from canon_support import create, make_project, seed_effort
+from canon_support import make_project, seed_effort
 
 from orchestra.canon.project import Project
 from orchestra.cli import main
@@ -37,13 +37,6 @@ def _commit(root: Path, subject: str, date: str) -> str:
     return _git(root, "rev-parse", "HEAD")
 
 
-def _link(project: Project, sha: str, cause: str, phase: str | None = None) -> None:
-    payload: dict = {"fix": sha, "cause": cause}
-    if phase is not None:
-        payload["phase"] = phase
-    create(project, "conductor:repair-link", f"link-{sha[:8]}", payload)
-
-
 @pytest.fixture
 def project(tmp_path: Path) -> Project:
     project = make_project(tmp_path)
@@ -57,62 +50,57 @@ def _cli(root: Path, *extra: str) -> int:
     return main(["metrics", "repairs", "--since", "2026-10-26", *extra, str(root)])
 
 
-def test_lists_each_fix_commit_with_its_link(tmp_path: Path, project: Project) -> None:
-    linked = _commit(tmp_path, "fix: repair x", "2026-10-27T00:00:00+00:00")
-    marked = _commit(tmp_path, "fix(cli): repair y", "2026-10-28T00:00:00+00:00")
+def test_lists_each_fix_commit_without_a_repair_link(tmp_path: Path, project: Project) -> None:
+    first = _commit(tmp_path, "fix: repair x", "2026-10-27T00:00:00+00:00")
+    second = _commit(tmp_path, "fix(cli): repair y", "2026-10-28T00:00:00+00:00")
     _commit(tmp_path, "feat: not a fix", "2026-10-29T00:00:00+00:00")
-    _link(project, linked, "spec-gap", "p1")
-    _link(project, marked, "no-phase")
 
     rows = {r.sha: r for r in build_repair_rows(tmp_path, since="2026-10-26")}
 
-    assert set(rows) == {linked, marked}
-    assert isinstance(rows[linked], RepairRow)
-    assert rows[linked].subject == "fix: repair x"
-    assert (rows[linked].cause, rows[linked].phase) == ("spec-gap", "p1")
-    assert (rows[marked].cause, rows[marked].phase) == ("no-phase", None)
+    assert project.list("conductor:repair-link") == []
+    assert set(rows) == {first, second}
+    assert isinstance(rows[first], RepairRow)
+    assert rows[first].subject == "fix: repair x"
+    assert (rows[first].cause, rows[first].phase) == (None, None)
+    assert (rows[second].cause, rows[second].phase) == (None, None)
 
 
-def test_cli_prints_each_fix_with_its_link(
+def test_cli_prints_each_unlinked_fix(
     tmp_path: Path, project: Project, capsys: pytest.CaptureFixture[str]
 ) -> None:
     linked = _commit(tmp_path, "fix: repair x", "2026-10-27T00:00:00+00:00")
-    _link(project, linked, "verification-miss", "p1")
 
     code = _cli(tmp_path)
 
     out = capsys.readouterr().out
-    assert code == 0
+    assert project.list("conductor:repair-link") == []
+    assert code == 1
     assert linked in out
     assert "fix: repair x" in out
-    assert "verification-miss" in out
-    assert "p1" in out
+    assert "\t-\t-" in out
 
 
 def test_exit_1_when_a_fix_commit_has_no_link(
     tmp_path: Path, project: Project, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    linked = _commit(tmp_path, "fix: repair x", "2026-10-27T00:00:00+00:00")
+    _commit(tmp_path, "fix: repair x", "2026-10-27T00:00:00+00:00")
     bare = _commit(tmp_path, "fix: repair z", "2026-10-28T00:00:00+00:00")
-    _link(project, linked, "spec-gap", "p1")
 
     code = _cli(tmp_path)
 
     out = capsys.readouterr().out
+    assert project.list("conductor:repair-link") == []
     assert code == 1
     assert bare in out
     assert "fix: repair z" in out
 
 
-def test_exit_0_when_all_fixes_are_linked_or_marked_no_phase(
-    tmp_path: Path, project: Project
-) -> None:
-    linked = _commit(tmp_path, "fix: repair x", "2026-10-27T00:00:00+00:00")
-    marked = _commit(tmp_path, "fix: repair y", "2026-10-28T00:00:00+00:00")
-    _link(project, linked, "requirement-change", "p1")
-    _link(project, marked, "no-phase")
+def test_exit_1_when_fix_commits_cannot_be_linked(tmp_path: Path, project: Project) -> None:
+    _commit(tmp_path, "fix: repair x", "2026-10-27T00:00:00+00:00")
+    _commit(tmp_path, "fix: repair y", "2026-10-28T00:00:00+00:00")
 
-    assert _cli(tmp_path) == 0
+    assert project.list("conductor:repair-link") == []
+    assert _cli(tmp_path) == 1
 
 
 def test_exit_0_when_no_fix_commit_is_in_the_window(tmp_path: Path, project: Project) -> None:
@@ -126,12 +114,12 @@ def test_since_excludes_older_fix_commits(
 ) -> None:
     old = _commit(tmp_path, "fix: old repair", "2026-10-10T00:00:00+00:00")
     new = _commit(tmp_path, "fix: new repair", "2026-10-30T00:00:00+00:00")
-    _link(project, new, "spec-gap", "p1")
 
     code = _cli(tmp_path)
 
     out = capsys.readouterr().out
-    assert code == 0
+    assert project.list("conductor:repair-link") == []
+    assert code == 1
     assert old not in out
     assert new in out
     assert [r.sha for r in build_repair_rows(tmp_path, since="2026-10-26")] == [new]
@@ -147,8 +135,7 @@ def test_reads_main_not_the_checked_out_branch(tmp_path: Path, project: Project)
 
 
 def test_command_leaves_the_store_unchanged(tmp_path: Path, project: Project) -> None:
-    sha = _commit(tmp_path, "fix: repair x", "2026-10-27T00:00:00+00:00")
-    _link(project, sha, "spec-gap", "p1")
+    _commit(tmp_path, "fix: repair x", "2026-10-27T00:00:00+00:00")
     before = len(project.records())
 
     _cli(tmp_path)

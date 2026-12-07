@@ -55,6 +55,7 @@ def _run(
         "tuner:check-run",
         acceptance["subject"],
         {
+            "phase": "p",
             "criterion_id": acceptance["id"],
             "result": result,
             "method": method,

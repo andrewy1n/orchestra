@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from orchestra.conductor.verification.review.path_match import is_protected, load_patterns
+from orchestra.score.planning.protected_paths import is_broad
 from orchestra.tools import Git
 
 PROTECTED_PATHS_FILE = ".claude/gate-protected-paths.txt"
@@ -21,7 +22,6 @@ GUARD_OWNED_PATHS = frozenset(
 ALWAYS_HUMAN_PATHS = frozenset(
     {PROTECTED_PATHS_FILE, ".claude/hooks/gate_file_guard.py", ".claude/settings.json"}
 )
-_WILDCARDS = "*?"
 
 
 def _patterns(work: Path, base: str) -> list[str]:
@@ -47,17 +47,6 @@ def changed_protected_paths(work: Path, *, base: str, phase_head: str) -> list[s
 def declared_paths(phase_body: str) -> list[str]:
     match = re.search(r"^## Protected paths[ \t]*\n(.*?)(?=^## |\Z)", phase_body, re.M | re.S)
     return [] if match is None else load_patterns(match.group(1))
-
-
-def is_broad(declaration: str) -> bool:
-    segments = declaration.split("/")
-    if any(char in segments[0] for char in _WILDCARDS):
-        return True
-    if len(segments) == 1:
-        return False
-    if len(segments) == 2:
-        return segments[1] in {"*", "**"}
-    return "**" in segments[:-1] or any(char in segments[1] for char in _WILDCARDS)
 
 
 def effective_declared_paths(phase_body: str) -> list[str]:

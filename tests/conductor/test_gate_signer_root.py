@@ -153,6 +153,7 @@ def _seed(world: World, *landing: str) -> Project:
         record_type="tuner:check-run",
         subject=f"{PHASE}-review",
         payload={
+            "phase": "p",
             "criterion_id": f"{PHASE}-review",
             "effort": EFFORT,
             "revision": world.head,

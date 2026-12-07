@@ -82,22 +82,13 @@ def test_r08_review_fix_apply_never_lowers_a_level(tmp_path: Path) -> None:
         "alpha",
         {"goal": "g", "kind": "deliver", "autonomy": "auto-phases"},
     )
-    create(
-        project,
-        "score:constraint",
-        "alpha-gates",
-        {
-            "statement": "Plan-review gates are preauthorized by the user.",
-            "applies_to": "alpha",
-            "effort": "alpha",
-        },
-    )
     mappings, notes = autonomy.plan_migration(project)
+    assert mappings == []
     assert notes == []
-    assert autonomy.apply_migration(project, mappings) == {"alpha": "auto-plan"}
+    assert project.list("score:constraint") == []
+    lowering = autonomy.Mapping("held", "alpha-gates", "alpha", "auto-plan")
+    assert autonomy.apply_migration(project, [lowering]) == {"alpha": "auto-plan"}
     assert project.resolve("score:effort", "alpha")["payload"]["autonomy"] == "auto-phases"
-    retired = project.resolve("score:constraint", "alpha-gates")["payload"]["statement"]
-    assert str(retired).startswith("Retired:")
 
 
 def test_r12_review_fix_the_clock_treats_a_naive_timestamp_as_utc(
@@ -111,12 +102,6 @@ def test_r12_review_fix_snapshot_dormancy_matches_the_handoff_rule(tmp_path: Pat
     project = make_project(tmp_path)
     for effort in ("busy", "quiet"):
         create(project, "score:effort", effort, {"goal": "g", "kind": "deliver"})
-    create(
-        project,
-        "score:constraint",
-        "busy-rule",
-        {"statement": "Keep it small.", "applies_to": "all", "effort": "busy"},
-    )
     later = datetime.now(timezone.utc) + timedelta(days=10)
     statuses = views.effort_statuses(project.records(), later)
     expected = {name for name, status in statuses.items() if status == "dormant"}

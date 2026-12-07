@@ -7,7 +7,6 @@ from canon_support import make_project
 
 from orchestra.canon.project import Project
 from orchestra.cli import main
-from orchestra.conductor.phases.workflow.workflow_review import record_step_review
 
 EFFORT = "refunds-effort"
 PHASE = "refunds"
@@ -24,7 +23,7 @@ def project(tmp_path: Path) -> Project:
     project.create(
         record_type="score:phase",
         subject=PHASE,
-        payload={"title": "Refunds", "effort": EFFORT, "ordinal": 1},
+        payload={"title": "Refunds", "effort": EFFORT, "ordinal": 1, "weight": "light"},
         body="## Problem\nSupport refunds.\n## Approach\nUse billing.\n## Exit criteria\nRefund a payment.",
     )
     return project
@@ -99,25 +98,6 @@ def test_spec_brief_shows_scoped_product_context(
 def test_design_brief_shows_scoped_architecture_context(
     project: Project, capsys: pytest.CaptureFixture[str], flag: str, scope: str
 ) -> None:
-    spec = project.create(
-        record_type="score:specification",
-        subject=PHASE,
-        payload={"weight": "full", "phase": PHASE, "effort": EFFORT, "requirements": ["R1"]},
-        body=(
-            "## Requirements\nR1: Refund a payment.\n"
-            "## Acceptance criteria\nR1 passes.\n"
-            "## Constraints\nNone.\n## Non-goals\nNone.\n"
-            "## Invariants\nNone.\n## Assumptions\nNone.\n"
-        ),
-    )
-    record_step_review(
-        project,
-        phase=PHASE,
-        step="spec",
-        artifact=spec,
-        authority="user-approval",
-        basis="Approved.",
-    )
     for area, responsibility in (
         ("billing", "Owns card refunds."),
         ("shipping", "Quotes freight."),

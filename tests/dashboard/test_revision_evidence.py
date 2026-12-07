@@ -59,22 +59,12 @@ def test_evidence_label_uses_shared_revision_rule(
         },
         body="## Problem\n\nCompare revisions.\n\n## Approach\n\nUse one rule.\n\n## Exit criteria\n\nLabels match the rule.",
     )
-    acceptance = target.create(
-        record_type="score:acceptance",
-        subject="revision-evidence",
-        payload={
-            "criterion": "The evidence label follows the revision rule",
-            "method": "check",
-            "phase": "revision-evidence",
-            "effort": "revision-evidence",
-            "verify_command": "uv run pytest tests/dashboard/test_revision_evidence.py",
-        },
-    )
     check = target.create(
         record_type="tuner:check-run",
         subject="revision-evidence",
         payload={
-            "criterion_id": acceptance["id"],
+            "phase": "p",
+            "criterion_id": " ",
             "revision": checked_revision,
             "result": "pass",
             "effort": "revision-evidence",

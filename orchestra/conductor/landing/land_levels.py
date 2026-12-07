@@ -64,6 +64,7 @@ def run_land_levels(
             revision=head,
             result=_result(outcome),
             effort=effort,
+            phase=phase,
             exit_code=outcome.exit_code,
             duration_s=outcome.duration_s,
             timed_out=outcome.timed_out,

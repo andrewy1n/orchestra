@@ -117,9 +117,9 @@ def test_light_phase_hub_card_shows_spec_as_current_while_its_review_is_open(
     card = next(item for item in hub.active_phases if item.subject == "p")
 
     assert card.progress is not None
-    assert [stage.id for stage in card.progress.stages] == FULL_IDS
+    assert [stage.id for stage in card.progress.stages] == LIGHT_IDS
     assert card.progress.stages[0].state == "current"
-    assert card.step == "spec"
+    assert card.step == "tasks"
 
 
 def test_light_phase_page_stage_is_the_current_stage_with_its_reason(
@@ -128,8 +128,8 @@ def test_light_phase_page_stage_is_the_current_stage_with_its_reason(
     evidence = light_reader.phase(EFFORT, "p").detail.evidence
 
     assert evidence is not None
-    assert evidence.stage == "spec"
-    assert evidence.stage_reason == "approval review is missing"
+    assert evidence.stage == "tasks"
+    assert evidence.stage_reason == "tasks review requires work-items"
 
 
 def test_light_phase_close_reason_follows_a_branch_merge_made_outside_the_store(

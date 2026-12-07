@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 from canon_support import create, make_project
 
-from orchestra.canon import record_payload
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
@@ -59,6 +58,7 @@ def _fail(project: Project, criterion: str, nodes: list[str], subject: str = TAS
         "tuner:check-run",
         subject,
         {
+            "phase": "p",
             "criterion_id": criterion,
             "result": "fail",
             "method": "tdd",
@@ -73,16 +73,6 @@ def _fail(project: Project, criterion: str, nodes: list[str], subject: str = TAS
 def _retry(project: Project):
     item = project.resolve("score:work-item", TASK)
     return task_redispatch.redispatch(project, TASK, expected_revision=item["revision"])
-
-
-def _counts(project: Project) -> dict[str, int]:
-    counts: dict[str, int] = {}
-    for event in project.list("conductor:redispatch-attempt"):
-        payload = record_payload(event)
-        if payload.get("work_item") == TASK:
-            key = str(payload.get("failure_key"))
-            counts[key] = counts.get(key, 0) + 1
-    return counts
 
 
 def test_failure_key_is_a_sha256_hex_digest() -> None:
@@ -105,130 +95,70 @@ def test_failure_key_is_not_a_plain_hash_of_the_criterion_alone() -> None:
     assert failure_key("crit", NODES_A) != hashlib.sha256(b"crit").hexdigest()
 
 
-def test_redispatch_counts_attempts_under_the_failure_key(tmp_path: Path) -> None:
+def test_redispatch_counts_attempts_on_the_work_item_and_writes_no_event(tmp_path: Path) -> None:
     project = _world(tmp_path)
     _fail(project, "crit", NODES_A)
 
     retried = _retry(project)
 
-    key = failure_key("crit", NODES_A)
     assert retried["payload"]["attempts"] == 1
-    assert _counts(project) == {key: 1}
+    assert project.list("conductor:redispatch-attempt") == []
 
 
-def test_redispatch_refuses_the_same_failure_after_the_default_budget(tmp_path: Path) -> None:
-    project = _world(tmp_path)
-    _fail(project, "crit", NODES_A)
-    _retry(project)
-    _retry(project)
-
-    with pytest.raises(RedispatchError):
-        _retry(project)
-
-    assert _counts(project) == {failure_key("crit", NODES_A): 2}
-    assert project.resolve("score:work-item", TASK)["payload"]["attempts"] == 2
-
-
-def test_distinct_criterion_ids_have_separate_budgets(tmp_path: Path) -> None:
-    project = _world(tmp_path)
-    _fail(project, "crit-1", NODES_A)
-    _retry(project)
-    _retry(project)
-    _fail(project, "crit-2", NODES_A)
-
-    _retry(project)
-
-    assert _counts(project) == {
-        failure_key("crit-1", NODES_A): 2,
-        failure_key("crit-2", NODES_A): 1,
-    }
-
-
-def test_distinct_failing_nodes_have_separate_budgets(tmp_path: Path) -> None:
-    project = _world(tmp_path)
-    _fail(project, "crit", NODES_A)
-    _retry(project)
-    _retry(project)
-    _fail(project, "crit", NODES_B)
-
-    _retry(project)
-
-    assert _counts(project) == {
-        failure_key("crit", NODES_A): 2,
-        failure_key("crit", NODES_B): 1,
-    }
-
-
-def test_a_new_failure_redispatches_after_another_exhausted_its_budget(tmp_path: Path) -> None:
-    project = _world(tmp_path)
-    _fail(project, "crit", NODES_A)
-    _retry(project)
-    _retry(project)
-    with pytest.raises(RedispatchError):
-        _retry(project)
-    _fail(project, "crit", NODES_B)
-
-    _retry(project)
-
-    assert _counts(project)[failure_key("crit", NODES_B)] == 1
-
-
-def test_phase_run_facts_override_the_failure_budget(tmp_path: Path) -> None:
-    project = _world(tmp_path, "\n\n## Run facts\n\nretry_max_redispatches: 1\n")
-    _fail(project, "crit", NODES_A)
-    _retry(project)
-
-    with pytest.raises(RedispatchError):
-        _retry(project)
-
-
-def test_phase_run_facts_can_raise_the_failure_budget(tmp_path: Path) -> None:
-    project = _world(tmp_path, "\n\n## Run facts\n\nretry_max_redispatches: 3\n")
-    _fail(project, "crit", NODES_A)
-    _retry(project)
-    _retry(project)
-
-    _retry(project)
-
-    assert _counts(project) == {failure_key("crit", NODES_A): 3}
-
-
-def test_failures_of_a_suffixed_acceptance_count_against_the_failure_budget(
+def test_redispatch_does_not_exhaust_a_failure_budget_without_attempt_events(
     tmp_path: Path,
 ) -> None:
     project = _world(tmp_path)
+    _fail(project, "crit", NODES_A)
+    _retry(project)
+    _retry(project)
+    retried = _retry(project)
+
+    assert retried["payload"]["attempts"] == 3
+    assert project.list("conductor:redispatch-attempt") == []
+
+
+def test_distinct_failures_do_not_write_attempt_events(tmp_path: Path) -> None:
+    project = _world(tmp_path)
+    _fail(project, "crit-1", NODES_A)
+    _retry(project)
+    _fail(project, "crit-2", NODES_A)
+    _retry(project)
+    _fail(project, "crit", NODES_B)
+    retried = _retry(project)
+
+    assert retried["payload"]["attempts"] == 3
+    assert project.list("conductor:redispatch-attempt") == []
+
+
+def test_phase_run_facts_do_not_stop_a_failure_without_attempt_events(tmp_path: Path) -> None:
+    project = _world(tmp_path, "\n\n## Run facts\n\nretry_max_redispatches: 1\n")
+    _fail(project, "crit", NODES_A)
+    _retry(project)
+    retried = _retry(project)
+
+    assert retried["payload"]["attempts"] == 2
+    assert project.list("conductor:redispatch-attempt") == []
+
+
+def test_a_suffixed_check_run_does_not_write_an_attempt_event(tmp_path: Path) -> None:
+    project = _world(tmp_path)
     _fail(project, "crit", NODES_A, subject=f"{TASK}-snapshots")
-    _retry(project)
-    _retry(project)
-    with pytest.raises(RedispatchError):
-        _retry(project)
-    assert _counts(project)[failure_key("crit", NODES_A)] == 2
+    retried = _retry(project)
+
+    assert retried["payload"]["attempts"] == 1
+    assert project.list("conductor:redispatch-attempt") == []
 
 
-def test_a_redispatch_records_one_typed_event_with_the_new_dispatch_id(tmp_path: Path) -> None:
+def test_a_redispatch_records_the_dispatch_id_on_the_work_item(tmp_path: Path) -> None:
     project = _world(tmp_path)
     _fail(project, "crit", NODES_A)
 
     retried = _retry(project)
 
-    events = project.list("conductor:redispatch-attempt")
-    assert len(events) == 1
-    payload = record_payload(events[0])
-    assert payload["work_item"] == TASK
-    assert payload["effort"] == EFFORT
-    assert payload["failure_key"] == failure_key("crit", NODES_A)
-    assert payload["dispatch_id"] == record_payload(retried)["dispatch_id"]
-
-
-def test_a_refused_redispatch_writes_no_event(tmp_path: Path) -> None:
-    project = _world(tmp_path)
-    _fail(project, "crit", NODES_A)
-    _retry(project)
-    _retry(project)
-    with pytest.raises(RedispatchError):
-        _retry(project)
-
-    assert len(project.list("conductor:redispatch-attempt")) == 2
+    assert project.list("conductor:redispatch-attempt") == []
+    assert retried["payload"]["dispatch_id"]
+    assert retried["subject"] == TASK
 
 
 def test_redispatch_without_a_failing_check_run_stops_at_the_attempt_budget(
@@ -253,6 +183,7 @@ def test_a_malformed_run_fact_budget_raises(tmp_path: Path) -> None:
 
 
 REQUIRED_RUN: JsonObject = {
+    "phase": "p",
     "criterion_id": "crit",
     "revision": "abc",
     "result": "fail",

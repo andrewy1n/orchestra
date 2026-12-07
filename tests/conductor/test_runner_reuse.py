@@ -137,6 +137,7 @@ class World:
             revision=revision,
             result="pass" if result == "pass" else "fail",
             effort=EFFORT,
+            phase=PHASE,
             exit_code=0 if result == "pass" else 1,
             execution_digest=execution or execution_digest(spec),
             scope_digest=scope or scope_digest(self.repo, spec.scope, revision),

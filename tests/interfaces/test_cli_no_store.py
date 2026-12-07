@@ -51,33 +51,9 @@ CONDUCTOR_LAND_CLOSE = [
 
 CONDUCTOR_WORKFLOW = [
     ("workflow", "preview", "alpha", "p1", "spec"),
-    ("workflow", "start", "alpha", "p1", "spec", "--snapshot-token", "x"),
     ("workflow", "status", "r"),
     ("workflow", "next", "r"),
     ("workflow", "brief", "p1", "spec"),
-    (
-        "workflow",
-        "review",
-        "p1",
-        "spec",
-        "--artifact",
-        "x",
-        "--authority",
-        "user-approval",
-        "--basis",
-        "b",
-    ),
-    (
-        "workflow",
-        "amend-check",
-        "a",
-        "--expected-revision",
-        "1",
-        "--basis",
-        "b",
-        "--routine-check",
-        "documentation",
-    ),
 ]
 
 LIGHT_COMPONENTS = [

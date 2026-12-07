@@ -75,6 +75,7 @@ def test_writes_one_signed_check_run_payload_per_result(
     for result in results:
         assert result["criterion_id"] == f"nightly-{result['check']}"
         assert result["effort"] == ""
+        assert "phase" not in result
         assert result["trigger"] == "schedule"
         assert result["levels"] == ["nightly"]
         assert result["revision"] == head

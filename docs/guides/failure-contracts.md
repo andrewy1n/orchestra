@@ -91,6 +91,11 @@ The record list read first asks for the declared record types.
 When the schema snapshots are unreadable, the answer is unknown and the list read still runs.
 That read then raises its own store error.
 
+## A broad blueprint path fails the protected-paths term
+
+The protected-paths gate reads the blueprint. A path that is too broad is a failed term
+naming the path. The gate does not pass and it does not drop the path.
+
 ## An unreadable store applies no quarantine
 
 A level run that cannot read the quarantine records prints a warning and applies no quarantine.

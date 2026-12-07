@@ -19,6 +19,7 @@ from quarantine_support import temporary_key
 
 from orchestra.canon.cli import main as canon_main
 from orchestra.canon.project import open_store
+from orchestra.canon.types import JsonObject
 from orchestra.cli import main as orchestra_main
 from orchestra.tuner.evidence.bundle import sign_bundle, write_bundle
 from orchestra.tuner.evidence.levels import build_check_run_payload
@@ -41,12 +42,8 @@ EFFORT = "alpha"
 PHASE = "p1"
 TASK = "a"
 PHASE_BODY = (
-    "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n\n"
-    "## Landing\n\nbranch: phase/p1\nbase: main\n"
-)
-SPEC_BODY = (
-    "## Requirements\n\nR1: It works.\n\n## Acceptance criteria\n\nx\n\n"
-    "## Constraints\n\nx\n\n## Non-goals\n\nx\n\n## Invariants\n\nx\n\n## Assumptions\n\nx"
+    "## Problem\n\np\n\n## Requirements\n\nR1: It works.\n\n## Approach\n\na\n\n"
+    "## Exit criteria\n\ne\n\n## Landing\n\nbranch: phase/p1\nbase: main\n"
 )
 
 EntryPoint = Callable[[list[str] | None], int]
@@ -109,6 +106,7 @@ def seed_tune_runs(root: Path) -> None:
             revision=f"{number:040x}",
             result="pass",
             effort="",
+            phase="nightly",
             duration_s=1.0,
         )
         create(project, "tuner:check-run", "nightly", payload)
@@ -148,6 +146,7 @@ def seed_signed_bundle(root: Path, bundle: Path) -> None:
         revision=head,
         result="pass",
         effort=EFFORT,
+        phase=PHASE,
     )
     create(open_store(root), "tuner:check-run", PHASE, earlier)
     payload = build_check_run_payload(
@@ -159,6 +158,7 @@ def seed_signed_bundle(root: Path, bundle: Path) -> None:
         revision=head,
         result="fail",
         effort="",
+        phase="merged",
     )
     write_bundle(bundle, sign_bundle([payload], key))
 
@@ -173,15 +173,19 @@ def build_world(root: Path, *, wave_started: bool = False) -> Path:
     _git(root, "branch", "-M", "main")
     seed_effort(project, EFFORT, PHASE)
     phase = project.resolve("score:phase", PHASE)
-    assert "body" in phase
-    project.update(phase["id"], body=PHASE_BODY)
-    create(
-        project,
-        "score:specification",
-        PHASE,
-        {"weight": "full", "phase": PHASE, "effort": EFFORT, "requirements": ["R1"]},
-        SPEC_BODY,
-    )
+    raw = phase["payload"]
+    assert isinstance(raw, dict)
+    title = raw.get("title")
+    ordinal = raw.get("ordinal")
+    effort = raw.get("effort")
+    assert isinstance(title, str) and isinstance(ordinal, int) and isinstance(effort, str)
+    phase_payload: JsonObject = {
+        "title": title,
+        "ordinal": ordinal,
+        "effort": effort,
+        "weight": "light",
+    }
+    project.update(phase["id"], payload=phase_payload, body=PHASE_BODY)
     create(
         project,
         "score:work-item",
@@ -197,25 +201,39 @@ def build_world(root: Path, *, wave_started: bool = False) -> Path:
         },
         "## Description\n\nR1: It works.\n\n## Approach\n\nDo it.",
     )
-    create(
-        project,
-        "score:acceptance",
-        TASK,
-        {
-            "method": "check",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
     _git(root, "branch", f"phase/{PHASE}", "main")
     (root / ".worktrees").mkdir()
     _git(root, "worktree", "add", "-q", str(root / ".worktrees" / PHASE), f"phase/{PHASE}")
     if wave_started:
         started = invoke("orchestra", ["wave", "start", PHASE], root)
         assert started.code == 0, started.err
+        prove_requirement(root)
     return root
+
+
+def prove_requirement(root: Path) -> None:
+    """Record a passing check-run for R1 at the task worktree HEAD."""
+    project = open_store(root)
+    item = project.resolve("score:work-item", TASK)
+    item_payload = item["payload"]
+    assert isinstance(item_payload, dict)
+    write_root = item_payload.get("write_root")
+    tree = Path(write_root) if isinstance(write_root, str) and write_root else root
+    head = _git(tree, "rev-parse", "HEAD")
+    create(
+        project,
+        "tuner:check-run",
+        f"{PHASE}-r1-{head[:12]}",
+        {
+            "criterion_id": "R1",
+            "revision": head,
+            "result": "pass",
+            "effort": EFFORT,
+            "phase": PHASE,
+            "method": "check",
+            "signed_by": "",
+        },
+    )
 
 
 LAND_POLICY = (
@@ -251,6 +269,7 @@ def build_landing_world(root: Path) -> Path:
             "revision": head,
             "result": "pass",
             "effort": EFFORT,
+            "phase": PHASE,
             "method": "review",
             "signed_by": "",
             "evidence_kind": "review",
@@ -298,12 +317,6 @@ def seed_view_records(root: Path) -> None:
             "requirements": ["R1"],
         },
         "## Description\n\nR1: Second step.\n\n## Approach\n\nDo it later.",
-    )
-    create_record(
-        "score:continuity-question",
-        "which-store",
-        {"owner": "human", "blocking": True, "scope": EFFORT},
-        "## Question\n\nWhich store?\n\n## Options\n\n- one\n- two",
     )
     create_record("composer:area", "dashboard", {"title": "Dashboard"}, "## Scope\n\nThe web UI.")
     create_record(

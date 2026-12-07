@@ -1,0 +1,176 @@
+{
+ "full": {
+  "structured": false,
+  "weight": "light",
+  "release_ready": false,
+  "release_state": "",
+  "integration": null,
+  "decisions": [],
+  "non_goals": "",
+  "requirements": [
+   {
+    "id": "R1",
+    "text": "first text.",
+    "status": "unverified",
+    "next": "",
+    "tasks": 2,
+    "tasks_done": 1,
+    "confidence": "",
+    "check_kind": "",
+    "latest_check": null,
+    "has_check_at": false
+   },
+   {
+    "id": "R2",
+    "text": "second text.",
+    "status": "unverified",
+    "next": "",
+    "tasks": 1,
+    "tasks_done": 1,
+    "confidence": "",
+    "check_kind": "",
+    "latest_check": null,
+    "has_check_at": false
+   },
+   {
+    "id": "R3",
+    "text": "third text.",
+    "status": "unverified",
+    "next": "",
+    "tasks": 0,
+    "tasks_done": 0,
+    "confidence": "",
+    "check_kind": "",
+    "latest_check": null,
+    "has_check_at": false
+   }
+  ]
+ },
+ "light": {
+  "structured": false,
+  "weight": "light",
+  "release_ready": false,
+  "release_state": "",
+  "integration": null,
+  "decisions": [],
+  "non_goals": "",
+  "requirements": [
+   {
+    "id": "R1",
+    "text": "light one.",
+    "status": "unverified",
+    "next": "",
+    "tasks": 1,
+    "tasks_done": 1,
+    "confidence": "",
+    "check_kind": "",
+    "latest_check": null,
+    "has_check_at": false
+   },
+   {
+    "id": "R2",
+    "text": "light two.",
+    "status": "unverified",
+    "next": "",
+    "tasks": 0,
+    "tasks_done": 0,
+    "confidence": "",
+    "check_kind": "",
+    "latest_check": null,
+    "has_check_at": false
+   }
+  ]
+ },
+ "other": {
+  "structured": false,
+  "weight": "light",
+  "release_ready": false,
+  "release_state": "",
+  "integration": null,
+  "decisions": [],
+  "non_goals": "",
+  "requirements": [
+   {
+    "id": "R1",
+    "text": "other text.",
+    "status": "unverified",
+    "next": "",
+    "tasks": 1,
+    "tasks_done": 0,
+    "confidence": "",
+    "check_kind": "",
+    "latest_check": null,
+    "has_check_at": false
+   }
+  ]
+ },
+ "full-r1": {
+  "text": "first text.",
+  "status": "unverified",
+  "next": "",
+  "decisions": [],
+  "tasks": [
+   [
+    "t-b",
+    "ready"
+   ],
+   [
+    "t-a",
+    "done"
+   ]
+  ],
+  "acceptances": [],
+  "assessments": []
+ },
+ "full-r2": {
+  "text": "second text.",
+  "status": "unverified",
+  "next": "",
+  "decisions": [],
+  "tasks": [
+   [
+    "t-a",
+    "done"
+   ]
+  ],
+  "acceptances": [],
+  "assessments": []
+ },
+ "full-r3": {
+  "text": "third text.",
+  "status": "unverified",
+  "next": "",
+  "decisions": [],
+  "tasks": [],
+  "acceptances": [],
+  "assessments": []
+ },
+ "light-r1": {
+  "text": "light one.",
+  "status": "unverified",
+  "next": "",
+  "decisions": [],
+  "tasks": [
+   [
+    "t-d",
+    "done"
+   ]
+  ],
+  "acceptances": [],
+  "assessments": []
+ },
+ "other-r1": {
+  "text": "other text.",
+  "status": "unverified",
+  "next": "",
+  "decisions": [],
+  "tasks": [
+   [
+    "t-c",
+    "ready"
+   ]
+  ],
+  "acceptances": [],
+  "assessments": []
+ }
+}

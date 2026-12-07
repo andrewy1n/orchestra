@@ -20,6 +20,7 @@ def _build(kind: CheckKind, **extra: object) -> JsonObject:
         "revision": "abc123",
         "result": "pass",
         "effort": "e1",
+        "phase": "demo",
         **extra,
     }
     return build_check_run_payload(**args)  # type: ignore[arg-type]

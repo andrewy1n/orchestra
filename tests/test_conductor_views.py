@@ -6,6 +6,7 @@ from canon_support import create, make_project, seed_effort
 
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
+from orchestra.canon.validation import ValidationError
 from orchestra.conductor.phases.progress.phase_progress import open_phase_progress
 from orchestra.stage.handoff import hook_handoff_sections
 from orchestra.views import render as views
@@ -54,7 +55,7 @@ def test_handoff_has_goal_and_position_under_effort_heading(project):
     assert text.startswith("# Project Handoff")
     assert "## alpha" in text
     assert "### Goal\n- **alpha**: Goal of alpha; deliver" in text
-    assert "### Position\n- **alpha**: midway; effort" in text
+    assert "### Position" not in text
 
 
 def test_handoff_references_record_ids_without_file_links(project):
@@ -108,23 +109,16 @@ def test_handoff_resumes_phase_close_after_the_last_task(project: Project) -> No
     assert "Pending Phase Close" not in render(project, "handoff")
 
 
-def test_handoff_shows_blocking_question_only_when_blocking(project):
-    create(
-        project,
-        "score:continuity-question",
-        "which-db",
-        {"owner": "human", "blocking": True, "scope": "alpha"},
-    )
-    create(
-        project,
-        "score:continuity-question",
-        "naming",
-        {"owner": "human", "blocking": False, "scope": "alpha"},
-    )
+def test_handoff_does_not_open_continuity_questions(project):
+    with pytest.raises(ValidationError, match="score:continuity-question"):
+        create(
+            project,
+            "score:continuity-question",
+            "which-db",
+            {"owner": "human", "blocking": True, "scope": "alpha"},
+        )
     text = render(project, "handoff")
-    assert "### Blocking Question" in text
-    assert "which-db" in text
-    assert "naming" not in text
+    assert "### Blocking Question" not in text
 
 
 def test_handoff_lists_latest_proof_and_open_backlog(project):
@@ -172,6 +166,7 @@ def test_handoff_lists_needs_human_findings_and_unsigned_manual_checks(project):
         "tuner:check-run",
         "ac-1",
         {
+            "phase": "p",
             "criterion_id": "ac-1",
             "revision": "r",
             "result": "pass",
@@ -205,26 +200,27 @@ def test_empty_store_renders_no_matching_records(tmp_path):
     assert "_No matching records._" in render(project, "handoff")
 
 
-def test_plan_groups_by_phase_and_lists_work_and_acceptance(project):
+def test_plan_groups_by_phase_and_lists_work(project):
     work_item(project, "build-it")
-    create(
-        project,
-        "score:acceptance",
-        "build-it-ac1",
-        {
-            "method": "tdd",
-            "phase": "p1",
-            "effort": "alpha",
-            "verify_command": "pytest -q",
-            "requirement": "R1",
-        },
-    )
+    with pytest.raises(ValidationError, match="score:acceptance"):
+        create(
+            project,
+            "score:acceptance",
+            "build-it-ac1",
+            {
+                "method": "tdd",
+                "phase": "p1",
+                "effort": "alpha",
+                "verify_command": "pytest -q",
+                "requirement": "R1",
+            },
+        )
     text = render(project, "plan")
     assert text.startswith("# Project Plan")
     assert "## p1" in text
     assert "### Phase\n- **p1**: Phase one; 1; alpha" in text
     assert "### Work\n- **build-it**: Title of build-it; p1; deliver; alpha" in text
-    assert "### Acceptance\n- **build-it-ac1**: R1; tdd; alpha; pytest -q" in text
+    assert "### Acceptance" not in text
 
 
 def test_plan_orders_phases_by_ordinal(project):
@@ -252,6 +248,7 @@ def test_status_shows_state_ready_wave_and_check_tally(project):
             "tuner:check-run",
             subject,
             {
+                "phase": "p",
                 "criterion_id": subject,
                 "revision": "r",
                 "result": result,
@@ -278,24 +275,26 @@ def test_status_marks_blocked_work_not_ready(project):
 
 
 def test_verification_groups_by_subject_with_checks_and_findings(project):
-    create(
-        project,
-        "score:acceptance",
-        "ac-1",
-        {
-            "method": "check",
-            "phase": "p1",
-            "effort": "alpha",
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
+    with pytest.raises(ValidationError, match="score:acceptance"):
+        create(
+            project,
+            "score:acceptance",
+            "ac-1",
+            {
+                "method": "check",
+                "phase": "p1",
+                "effort": "alpha",
+                "verify_command": "true",
+                "requirement": "R1",
+            },
+        )
     create(
         project,
         "tuner:check-run",
         "ac-1",
         {
-            "criterion_id": "ac-1",
+            "phase": "p",
+            "criterion_id": "R1",
             "revision": "rev1",
             "result": "pass",
             "effort": "alpha",
@@ -311,49 +310,31 @@ def test_verification_groups_by_subject_with_checks_and_findings(project):
     )
     text = render(project, "verification")
     assert text.startswith("# Project Verification")
-    assert "## ac-1\n\n### Acceptance\n- **ac-1**: R1; check; alpha; true" in text
-    assert "### Check\n- **ac-1**: ac-1; rev1; pass; check" in text
+    assert "### Acceptance" not in text
+    assert "### Check\n- **ac-1**: R1; rev1; pass; check" in text
     assert "## f-1\n\n### Finding\n- **f-1**: c; b; w; none" in text
 
 
-def test_brief_collects_work_item_acceptance_constraints_and_position(project):
+def test_brief_collects_the_work_item_without_retired_roles(project):
     work_item(project, "build-it")
     create(
         project,
-        "score:acceptance",
-        "build-it-ac1",
-        {
-            "method": "tdd",
-            "phase": "p1",
-            "effort": "alpha",
-            "verify_command": "pytest",
-            "criterion": "It works",
-        },
-        body="Verbatim criterion text.",
-    )
-    create(
-        project,
-        "score:constraint",
+        "score:standing-constraint",
         "stay-small",
-        {"statement": "Keep it small", "applies_to": "all", "effort": "alpha"},
+        {"area": "dashboard", "rule": "Keep it small", "check": "ruff"},
         body="## Basis\n\nConstraint basis.",
     )
-    create(
-        project,
-        "score:acceptance",
-        "other-ac1",
-        {"method": "tdd", "phase": "p1", "effort": "alpha", "verify_command": "x"},
-    )
+    for record_type in ("score:acceptance", "score:constraint", "score:position"):
+        with pytest.raises(ValidationError, match=record_type):
+            create(project, record_type, "retired-brief", {})
     text = views.render_brief("build-it", views.load_records(project))
     assert text.startswith("# Brief: build-it")
     assert "## Work Item\n\n### build-it\n**title**: Title of build-it" in text
     assert "state: planned" in text
-    assert "### build-it-ac1" in text
-    assert "Verbatim criterion text." in text
-    assert "### stay-small\n**statement**: Keep it small" in text
-    assert "Constraint basis." in text
-    assert "## Position" in text and "midway" in text
-    assert "other-ac1" not in text
+    assert "## Acceptance Criteria\n\n_None._" in text
+    assert "## Constraints\n\n_None._" in text
+    assert "## Position\n\n_None._" in text
+    assert "stay-small" not in text
     assert "## Findings\n\n_None._" in text
     assert "## Unapplied Amendments\n\n_None._" in text
 

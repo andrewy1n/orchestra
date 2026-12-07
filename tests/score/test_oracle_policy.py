@@ -6,9 +6,9 @@ import pytest
 from canon_support import create, make_project, seed_effort
 
 from orchestra.canon.project import Project
-from orchestra.canon.types import JsonObject
+from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
-from orchestra.score.planning.analyze import analyze_phase
+from orchestra.score.planning.analyze import Report, analyze_phase
 
 FREEZE: JsonObject = {
     "test_ids": ["tests/test_probe.py::test_probe"],
@@ -39,12 +39,12 @@ def _phase(project: Project, **payload: str) -> None:
     )
 
 
-def _acceptance(project: Project, payload: JsonObject) -> None:
-    create(
-        project,
-        "score:acceptance",
-        "probe",
-        {
+def _acceptance(payload: JsonObject) -> Record:
+    return {
+        "id": "acceptance-probe",
+        "record_type": "score:acceptance",
+        "subject": "probe",
+        "payload": {
             "method": "tdd",
             "phase": "policy",
             "effort": "alpha",
@@ -52,15 +52,22 @@ def _acceptance(project: Project, payload: JsonObject) -> None:
             "requirement": "R1",
             **payload,
         },
-    )
+        "lifecycle_state": "active",
+        "relationships": {},
+        "revision": "held",
+        "recorded_at": "2026-11-01T00:00:00Z",
+    }
+
+
+def _report(project: Project, payload: JsonObject) -> Report:
+    return analyze_phase([*project.records(), _acceptance(payload)], "policy")
 
 
 def test_analyze_rejects_partial_legacy_freeze(tmp_path: Path) -> None:
     project = make_project(tmp_path)
     seed_effort(project)
     _phase(project)
-    _acceptance(project, {"test_ids": FREEZE["test_ids"]})
-    report = analyze_phase(project.records(), "policy")
+    report = _report(project, {"test_ids": FREEZE["test_ids"]})
     assert not report.ok
     assert "oracle-policy-invalid" in {finding.code for finding in report.findings}
 
@@ -104,8 +111,7 @@ def test_analyze_policy_matrix(
     project = make_project(tmp_path)
     seed_effort(project)
     _phase(project, oracle_policy=phase_policy)
-    _acceptance(project, payload)
-    report = analyze_phase(project.records(), "policy")
+    report = _report(project, payload)
     assert report.ok is valid, report.findings
 
 
@@ -113,5 +119,4 @@ def test_missing_policy_keeps_ordinary_tdd_valid(tmp_path: Path) -> None:
     project = make_project(tmp_path)
     seed_effort(project)
     _phase(project)
-    _acceptance(project, {})
-    assert analyze_phase(project.records(), "policy").ok
+    assert _report(project, {}).ok

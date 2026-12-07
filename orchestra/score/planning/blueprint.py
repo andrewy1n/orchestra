@@ -15,6 +15,7 @@ from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import Record
 from orchestra.score.lookups import latest_record
+from orchestra.score.planning.protected_paths import is_broad
 
 BLUEPRINT_TYPE = "score:blueprint"
 BLUEPRINT_DOMAINS = ("ui", "api-data", "guard-security", "refactor", "general")
@@ -72,6 +73,18 @@ def _section(record: Record, name: str) -> str:
     return text
 
 
+def _protected_paths(record: Record) -> tuple[str, ...]:
+    paths = record_optional_text_list(record, "protected_paths")
+    broad = [item for item in paths if is_broad(item)]
+    if broad:
+        raise RecordShapeError(
+            record["id"],
+            "protected_paths",
+            f"broad paths are not allowed: {', '.join(broad)}",
+        )
+    return tuple(paths)
+
+
 def _matching_requirements(record_id: str, requirements: tuple[str, ...], contract: str) -> None:
     seen: set[str] = set()
     for requirement_id in requirements:
@@ -101,7 +114,7 @@ def read_blueprint(record: Record) -> Blueprint:
     requirements = record_required_text_list(record, "requirements")
     artifacts = record_optional_text_list(record, "artifacts")
     standing_constraints = record_optional_text_list(record, "standing_constraints")
-    protected_paths = record_optional_text_list(record, "protected_paths")
+    protected_paths = _protected_paths(record)
     contract_sha256 = record_required_text(record, "contract_sha256")
     contract = _section(record, "Contract")
     implementation_plan = _section(record, "Implementation Plan")

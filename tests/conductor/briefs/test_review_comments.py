@@ -14,7 +14,8 @@ from orchestra.conductor.phases.workflow.workflow import step_stage
 
 SECTIONS = Path(render.__file__).parent / "sections"
 VERIFY_SENTENCE = "Parent session writes records."
-VALID_SKILLS = ("init", "engage", "triage-ideas", "analyze-sessions", "verify")
+SKILL_BRIEF_SENTENCE = "Do not hardcode a plugin directory or a home checkout in a command."
+VALID_SKILLS = ("init", "triage-ideas", "analyze-sessions", "align", "deliver", "close")
 
 
 def _flat(text: str) -> str:
@@ -35,16 +36,6 @@ def _stage(phase: Phase, step: str = "verify", phase_slug: str = PHASE) -> str |
     return step_stage(project, project.records(), phase_slug, step)
 
 
-def _start_verify(store: Path, capsys: pytest.CaptureFixture[str]) -> str:
-    _, output, _ = _invoke(store, capsys, "preview", EFFORT, PHASE, "verify", "--json")
-    token = json.loads(output)["snapshot_token"]
-    code, output, error = _invoke(
-        store, capsys, "start", EFFORT, PHASE, "verify", "--snapshot-token", token, "--json"
-    )
-    assert code == 0, output + error
-    return str(json.loads(output)["run"]["subject"])
-
-
 def test_verify_skill_brief_sentence_exists_in_the_verify_mechanics_section() -> None:
     assert VERIFY_SENTENCE in _flat((SECTIONS / "verify-mechanics.md").read_text("utf-8"))
 
@@ -52,27 +43,27 @@ def test_verify_skill_brief_sentence_exists_in_the_verify_mechanics_section() ->
 def test_verify_skill_brief_prints_without_a_phase(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    code, output, error = _invoke(tmp_path, capsys, "brief", "--skill", "verify")
+    code, output, error = _invoke(tmp_path, capsys, "brief", "--skill", "deliver")
 
     assert code == 0, error
     assert error == ""
     assert output.strip()
-    assert VERIFY_SENTENCE in _flat(output)
+    assert SKILL_BRIEF_SENTENCE in _flat(output)
     assert "{phase}" not in output
 
 
 def test_verify_skill_brief_json_prints_skill_and_brief(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    code, plain, error = _invoke(tmp_path, capsys, "brief", "--skill", "verify")
+    code, plain, error = _invoke(tmp_path, capsys, "brief", "--skill", "deliver")
     assert code == 0, error
 
-    code, output, error = _invoke(tmp_path, capsys, "brief", "--skill", "verify", "--json")
+    code, output, error = _invoke(tmp_path, capsys, "brief", "--skill", "deliver", "--json")
 
     assert code == 0, error
     parsed = json.loads(output)
     assert set(parsed) == {"skill", "brief"}
-    assert parsed["skill"] == "verify"
+    assert parsed["skill"] == "deliver"
     assert parsed["brief"] == plain.removesuffix("\n")
 
 
@@ -100,10 +91,10 @@ def test_verify_skill_brief_prints_while_the_phase_verify_step_is_blocked(
     assert output == ""
     assert "execute prerequisite is incomplete" in error
 
-    code, output, error = _invoke(store, capsys, "brief", "--skill", "verify")
+    code, output, error = _invoke(store, capsys, "brief", "--skill", "deliver")
 
     assert code == 0, error
-    assert VERIFY_SENTENCE in _flat(output)
+    assert SKILL_BRIEF_SENTENCE in _flat(output)
 
 
 def test_stage_read_failures_raise_from_step_stage(
@@ -140,22 +131,19 @@ def test_stage_read_failures_fail_workflow_brief(
 
 
 def test_stage_read_failures_fail_workflow_next(
-    store: Path, cli: Cli, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    store: Path, cli: Cli, capsys: pytest.CaptureFixture[str]
 ) -> None:
     phase = seed(store, cli)
     ready_for_verify(phase)
-    run = _start_verify(store, capsys)
+    _, output, _ = _invoke(store, capsys, "preview", EFFORT, PHASE, "verify", "--json")
+    token = json.loads(output)["snapshot_token"]
+    code, output, error = _invoke(
+        store, capsys, "start", EFFORT, PHASE, "verify", "--snapshot-token", token, "--json"
+    )
 
-    def unreadable(*args: object, **kwargs: object) -> None:
-        raise OSError("review evidence unreadable")
-
-    monkeypatch.setattr(phase_progress, "latest_review", unreadable)
-
-    code, output, error = _invoke(store, capsys, "next", run, "--json")
-
-    assert code == 2
-    assert output == ""
-    assert "review evidence unreadable" in error, error
+    assert code != 0
+    assert "invalid choice" in output + error
+    assert open_store(phase.store).list("score:run") == []
 
 
 def test_stage_read_failures_guard_keeps_none_for_unstaged_states(store: Path, cli: Cli) -> None:

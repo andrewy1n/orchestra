@@ -157,6 +157,14 @@ reason = "prints each gate failure line and returns the gate-failed exit code"
 
 [[handler]]
 path = "orchestra/conductor/landing/gate.py"
+function = "_protected_paths_term"
+catches = ["RecordShapeError"]
+index = 0
+reason = "returns a failed term when the blueprint protected paths are not readable"
+contract = "docs/guides/failure-contracts.md#A broad blueprint path fails the protected-paths term"
+
+[[handler]]
+path = "orchestra/conductor/landing/gate.py"
 function = "_gate_quarantines"
 catches = ["ToolError"]
 index = 0

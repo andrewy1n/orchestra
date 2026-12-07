@@ -58,9 +58,15 @@ def seeded(store: Path, cli, resolved_contract) -> Path:
     h.create_generic_record(
         cli,
         defs,
-        "score:continuity-question",
-        subject="busy",
-        extra_payload={"blocking": True, "scope": "busy-scope"},
+        "tuner:finding",
+        subject="busy-needs-you",
+        extra_payload={
+            "claim": "A person must decide.",
+            "basis": "The check stopped.",
+            "invalidated_when": "The decision is recorded.",
+            "effort": "busy",
+            "needs": "human",
+        },
     )
     return store
 

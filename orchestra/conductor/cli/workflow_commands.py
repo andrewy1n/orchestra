@@ -6,7 +6,6 @@ import argparse
 
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project, StoreBindingError
-from orchestra.canon.validation import ValidationError
 from orchestra.canon.workspace import Access
 from orchestra.conductor.briefs.render import render_skill_brief
 from orchestra.conductor.cli.options import open_project, work_dir
@@ -20,18 +19,9 @@ from orchestra.conductor.phases.workflow.workflow import (
     phase_step_action,
     preview_run,
     run_status,
-    start_previewed_run,
-)
-from orchestra.conductor.phases.workflow.workflow_review import (
-    WorkflowReviewError,
-    record_step_review,
-)
-from orchestra.conductor.verification.evidence.acceptance_amendment import (
-    ROUTINE_CHECKS,
-    amend_acceptance,
 )
 from orchestra.score.lookups import current_phase, dependencies
-from orchestra.score.workflow.workflow_reviews import REVIEW_AUTHORITIES, Authority, Step
+from orchestra.score.workflow.workflow_reviews import Step
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 
 
@@ -62,15 +52,6 @@ def _configure_preview(command: argparse.ArgumentParser) -> None:
     command.add_argument("--json", action="store_true", help="Print one JSON object")
     command.add_argument("--cwd", default=None, help="Directory used to resolve the store")
     command.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
-
-
-def _configure_start(command: argparse.ArgumentParser) -> None:
-    _configure_preview(command)
-    command.add_argument(
-        "--snapshot-token",
-        required=True,
-        help="Snapshot token from a prior workflow preview",
-    )
 
 
 def _configure_status(status: argparse.ArgumentParser) -> None:
@@ -108,29 +89,6 @@ def _configure_brief(brief: argparse.ArgumentParser) -> None:
     scope.add_argument("--component", default="", help="Component for design context")
     scope.add_argument("--interface", default="", help="Interface for design context")
     _add_read_options(brief)
-
-
-def _configure_review(review: argparse.ArgumentParser) -> None:
-    review.add_argument("phase", help="Phase slug")
-    review.add_argument("step", choices=("spec", "design", "tasks", "execute", "verify"))
-    review.add_argument("--artifact", required=True, help="Reviewed artifact record id")
-    review.add_argument(
-        "--authority",
-        required=True,
-        choices=REVIEW_AUTHORITIES,
-    )
-    review.add_argument("--basis", required=True, help="Approval or review basis")
-    _add_read_options(review)
-
-
-def _configure_amend(amend: argparse.ArgumentParser) -> None:
-    amend.add_argument("acceptance", help="Active acceptance record id")
-    amend.add_argument("--expected-revision", required=True, help="Exact acceptance revision")
-    amend.add_argument("--basis", required=True, help="Reason and evidence for the change")
-    changes = amend.add_mutually_exclusive_group(required=True)
-    changes.add_argument("--equivalent-command", help="Command that runs the same checks")
-    changes.add_argument("--routine-check", choices=ROUTINE_CHECKS, help="Change TDD to check")
-    _add_read_options(amend)
 
 
 def _step(operation: str) -> Step | None:
@@ -196,21 +154,6 @@ def _preview_command(args: argparse.Namespace) -> int:
         print(f"{preview.operation}: {', '.join(preview.phases)}")
         print(f"steps: {', '.join(preview.requested_steps)}")
         print(f"snapshot: {preview.change_token}")
-    return 0
-
-
-def _start_command(args: argparse.Namespace) -> int:
-    project = _open(args, Access.WRITE)
-    try:
-        preview = _preview(project, args)
-        run = start_previewed_run(project, preview, args.snapshot_token)
-        output = {"preview": _preview_json(project, preview), "run": run}
-    except (OSError, RuntimeError, StoreBindingError, StoreError, ValueError) as exc:
-        raise CommandError(f"{args.effort}: {exc}") from exc
-    if args.json:
-        emit_json(output)
-    else:
-        print(f"started {run['subject']}: {', '.join(preview.phases)}")
     return 0
 
 
@@ -301,39 +244,6 @@ def _brief(args: argparse.Namespace, project_context: ProjectContext) -> int:
     return 0
 
 
-def _review(args: argparse.Namespace) -> int:
-    project = _open(args, Access.WRITE)
-    step = _step(args.step)
-    if step is None:
-        raise CommandError(f"{args.phase}: unsupported workflow step")
-    authority: Authority = args.authority
-    try:
-        artifact = project.get(args.artifact)
-        review = record_step_review(
-            project,
-            phase=args.phase,
-            step=step,
-            artifact=artifact,
-            authority=authority,
-            basis=args.basis,
-        )
-    except (
-        OSError,
-        RuntimeError,
-        StoreBindingError,
-        StoreError,
-        WorkflowReviewError,
-        ValueError,
-    ) as exc:
-        raise CommandError(f"{args.phase}: {exc}") from exc
-    output = {"review": review}
-    if args.json:
-        emit_json(output)
-    else:
-        print(f"{review['subject']}: reviewed {step}")
-    return 0
-
-
 def _skill_brief_command(args: argparse.Namespace) -> int:
     if args.phase is not None or args.step is not None:
         raise CommandError("--skill: takes no phase or step")
@@ -348,26 +258,6 @@ def _skill_brief_command(args: argparse.Namespace) -> int:
     return 0
 
 
-def _amend(args: argparse.Namespace) -> int:
-    project = _open(args, Access.WRITE)
-    try:
-        record = amend_acceptance(
-            project,
-            args.acceptance,
-            expected_revision=args.expected_revision,
-            basis=args.basis,
-            equivalent_command=args.equivalent_command,
-            routine_check=args.routine_check,
-        )
-    except (OSError, RuntimeError, StoreError, ValidationError, ValueError) as exc:
-        raise CommandError(f"{args.acceptance}: {exc}") from exc
-    if args.json:
-        emit_json(record)
-    else:
-        print(record["id"])
-    return 0
-
-
 def commands(project_context: ProjectContext) -> list[Command]:
     return [
         Command(
@@ -379,12 +269,6 @@ def commands(project_context: ProjectContext) -> list[Command]:
                     "Preview a selected workflow",
                     configure=_configure_preview,
                     handle=_preview_command,
-                ),
-                Command(
-                    "start",
-                    "Start a selected workflow",
-                    configure=_configure_start,
-                    handle=_start_command,
                 ),
                 Command(
                     "status",
@@ -403,18 +287,6 @@ def commands(project_context: ProjectContext) -> list[Command]:
                     "Print the brief for one phase step",
                     configure=_configure_brief,
                     handle=lambda args: _brief(args, project_context),
-                ),
-                Command(
-                    "review",
-                    "Record a workflow step review",
-                    configure=_configure_review,
-                    handle=_review,
-                ),
-                Command(
-                    "amend-check",
-                    "Apply a parent-approved verification change",
-                    configure=_configure_amend,
-                    handle=_amend,
                 ),
             ),
         )

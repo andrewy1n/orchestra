@@ -112,8 +112,8 @@ under [Install with the CLI](#install-with-the-cli). The installer runs that
 tail for a `kind: skills` row and records the profile in the registration.
 
 To install by hand, copy or symlink each generated skill directory into the
-host's skills directory: `engage`, `init`, `spec`, `design`, `tasks`,
-`execute`, `verify`, `land`, `run`, `triage-ideas`, and `analyze-sessions`. Every directory is
+host's skills directory: `align`, `deliver`, `close`, `init`, `triage-ideas`,
+and `analyze-sessions`. Every directory is
 self-contained: it holds one `SKILL.md`. Each skill gets its instructions at
 run time from `orchestra workflow brief`, so install orchestra and canon with
 `uv tool install` (above) so both are on PATH.
@@ -296,29 +296,28 @@ In whatever repo you are building:
 
 | Skill | When |
 |---|---|
-| `engage` | Classify kind + focus, then hand off |
-| `triage-ideas` | Assign a product area, create an area, or dismiss open ideas with no area |
+| `align` | Optional conversation; on go, write milestones and thin phase outlines |
+| `deliver` | Blueprint, initial work items, build, verify, repair, and land with no mid-run approval |
+| `close` | After the pull request merges, close the phase from the primary checkout |
 | `init` | First time on a repo, or a new effort subject |
-| `spec` | Define phase behavior and acceptance criteria |
-| `design` | Choose a technical approach for an approved specification |
-| `tasks` | Write requirement-linked tasks, then wait for plan review |
-| `execute` | Dispatch ready work in waves and land task evidence |
-| `verify` | Assess task or phase evidence and report the next step |
-| `land` | Commit, push and open the phase pull request; stop at awaiting merge |
-| `run` | Compose a built-in phase playbook or run one selected step |
+| `triage-ideas` | Assign a product area, create an area, or dismiss open ideas with no area |
+| `analyze-sessions` | Propose workflow fixes from past session metrics |
 
 Managed upgrades remove the old `settle-phase`, `plan-phase`,
-`execute-phase`, and `verify-work` entry points. They add no aliases.
+`execute-phase`, and `verify-work` entry points, and the retired
+`engage`, `spec`, `design`, `tasks`, `execute`, `verify`, `land`, and
+`run` skills. They add no aliases.
 
-On first use, `init`, `tasks`, or `engage` runs
+On first use, `init`, `align`, or `deliver` runs
 `canon init --schemas score,conductor,tuner` in that repo. The store is marked
 by `.canon/config.json`. Skills stay in the plugin. After a tool
 upgrade, run `canon schemas sync`.
 
-`init` writes goal, kind, and a `score:phase` record for every phase
-it can currently name (all `planned`) — not work-items. `tasks`
-materializes this focus's tasks and promotes the current phase to
-`in_progress` with its real plan in the body.
+`init` writes the effort and a `score:phase` record for every phase
+it can currently name (all `planned`) — not work-items. `align` writes
+milestones and thin phase outlines when the user says go. `deliver`
+compiles one blueprint, creates the initial work-items, and lands the
+phase branch. `close` runs after the pull request merges.
 
 Task state is the work-item's lifecycle (`planned -> in_progress ->
 done`, plus `withdrawn`/`superseded`), not a payload flag. Dependencies
@@ -327,7 +326,7 @@ derived by the engine at read time (`derived.ready`, `derived.wave`) —
 nothing writes them.
 
 Dispatch derives each wave's executor from task size, estimates, and project
-settings. `tasks` writes `executor` only for an explicit `inline` or
+settings. Write `executor` only for an explicit `inline` or
 `subagent` override. Every task in a wave uses the same executor. It records
 the implementation recipe and the phase run facts
 (size as `one sitting` or `more than one`, the human stops, and the areas
@@ -343,7 +342,7 @@ gate holds. The Landing section names branch, worktree, base and repo
 only. `orchestra.toml` `[land]` configures the adapter and `[checks]` and
 `[levels]` configure the checks. Merge stays human. On a non-zero exit, stop and ask.
 Incidental work has no Landing section. A phase body that omits
-Landing is not ready for plan review.
+Landing is not ready for deliver.
 
 A one-shot that fits in one chat and is not an interrupt gets no
 records. An interrupt or a chore that may span chats gets
@@ -401,10 +400,10 @@ merged or deployed. Do not write `merged`, `deployed`, or any other
 state. Do not deploy.
 
 A `composer:idea` parks deferred work on an effort until it is
-promoted or dismissed. `engage` lists open ideas with an effort after
-naming focus. Park = create; promote = supersede to `promoted` then
-`spec` with a new phase (or an incidental work-item when that
-kind fits); dismiss = supersede to `dismissed`.
+promoted or dismissed. `align` starts a parked idea when the user says
+go. Park = create; promote = supersede to `promoted` then a new phase
+(or an incidental work-item when that kind fits); dismiss = supersede
+to `dismissed`.
 
 ```bash
 canon create --type composer:idea \
@@ -433,13 +432,11 @@ the structured path integrates.
 
 ## Skills in this pack
 
-- `engage`
-- `triage-ideas`
+- `align`
+- `deliver`
+- `close`
 - `init`
-- `spec`
-- `tasks`
-- `execute`
-- `verify`
+- `triage-ideas`
 - `analyze-sessions`
 
 Each skill's instructions come from `orchestra workflow brief`. The brief
@@ -678,7 +675,7 @@ The three Python test groups above are the `test-canon`, `test-tuner`, and
 `phase` level binds them to the `phase-verify` trigger. Per-task
 `verify_command` values stay narrowly scoped (specific files and `-k`
 filters). Do not put this whole-suite command on a work-item acceptance.
-After closing verification, `execute` runs the checks bound to
+After closing verification, `deliver` runs the checks bound to
 `phase-verify` — agents must not waive them; a human changes `[checks]` and
 `[levels]` in `orchestra.toml` instead.
 

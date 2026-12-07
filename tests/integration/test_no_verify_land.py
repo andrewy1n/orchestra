@@ -162,6 +162,7 @@ def test_land_reuses_signed_hook_result_for_no_verify_commit(
         revision=seeded_revision,
         result="pass",
         effort=EFFORT,
+        phase=PHASE,
         exit_code=0,
         execution_digest=execution_digest(spec),
         scope_digest=scope_digest(world.repo, spec.scope, seeded_revision),

@@ -86,6 +86,7 @@ def _earlier(
         revision="a" * 40,
         result=result,
         effort="alpha",
+        phase=phase,
         skip_reason="unchanged" if result == "skip" else None,
     )
     create(open_store(world.store), "tuner:check-run", phase, payload)

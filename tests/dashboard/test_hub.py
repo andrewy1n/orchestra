@@ -287,6 +287,7 @@ def _suite_run(
         record_type="tuner:check-run",
         subject=subject or f"{phase}-suite",
         payload={
+            "phase": "p",
             "criterion_id": f"{phase}-suite",
             "revision": revision,
             "result": result,
@@ -325,6 +326,7 @@ def test_head_evidence_suite_keeps_legacy_tier2_display(tmp_path: Path) -> None:
         record_type="tuner:check-run",
         subject="p-tier2",
         payload={
+            "phase": "p",
             "criterion_id": "p-tier2",
             "revision": "feedface00",
             "result": "pass",

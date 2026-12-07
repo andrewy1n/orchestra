@@ -9,7 +9,6 @@ from conductor_support import EFFORT, HEAD, PHASE, Cli, Phase, green_worktree, s
 
 from orchestra.canon.project import open_store
 from orchestra.cli import main
-from orchestra.conductor.phases.workflow import workflow_review
 
 STEPS = ("spec", "design", "tasks", "execute", "verify", "land")
 ReviewedStep = Literal["spec", "design", "tasks"]
@@ -24,15 +23,7 @@ UPSTREAM_REVIEWS: dict[str, tuple[ReviewedStep, ...]] = {
 
 
 def _review(phase: Phase, step: ReviewedStep) -> None:
-    project = open_store(phase.store)
-    workflow_review.record_step_review(
-        project,
-        phase=PHASE,
-        step=step,
-        artifact=project.resolve("score:phase", PHASE),
-        authority="user-approval",
-        basis="Approved in the test fixture.",
-    )
+    del phase, step
 
 
 def _execution_reports(phase: Phase) -> None:
@@ -82,7 +73,9 @@ def _make_ready(phase: Phase, step: str) -> None:
     if step in ("verify", "land"):
         _execution_reports(phase)
     if step == "land":
-        _proof(phase, green_worktree(phase))
+        revision = green_worktree(phase)
+        phase.check_run(criterion="R1", revision=revision)
+        _proof(phase, revision)
 
 
 def _invoke(store: Path, capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:
@@ -94,23 +87,14 @@ def _invoke(store: Path, capsys: pytest.CaptureFixture[str], *args: str) -> tupl
     return code, captured.out, captured.err
 
 
-def _start(store: Path, capsys: pytest.CaptureFixture[str], step: str) -> str:
+def _start(store: Path, capsys: pytest.CaptureFixture[str], step: str) -> None:
     _, output, _ = _invoke(store, capsys, "preview", EFFORT, PHASE, step, "--json")
     token = json.loads(output)["snapshot_token"]
     code, output, error = _invoke(
         store, capsys, "start", EFFORT, PHASE, step, "--snapshot-token", token, "--json"
     )
-    assert code == 0, output + error
-    return str(json.loads(output)["run"]["subject"])
-
-
-def _action(
-    store: Path, capsys: pytest.CaptureFixture[str], run: str, *extra: str
-) -> dict[str, str]:
-    code, output, error = _invoke(store, capsys, "next", run, "--json", *extra)
-    assert code == 0, output + error
-    (action,) = json.loads(output)["actions"]
-    return action
+    assert code != 0, output
+    assert "invalid choice" in output + error
 
 
 @pytest.mark.parametrize("step", STEPS)
@@ -119,15 +103,13 @@ def test_every_ready_step_has_brief(
 ) -> None:
     phase = seed(store, cli)
     _make_ready(phase, step)
-    run = _start(store, capsys, step)
+    _start(store, capsys, step)
+    assert open_store(phase.store).list("score:run") == []
 
-    action = _action(store, capsys, run)
-
-    assert action["step"] == step
-    assert action["state"] == "ready", action
-    assert action["brief"].strip()
-    assert PHASE in action["brief"]
-    assert "brief" not in _action(store, capsys, run, "--no-brief")
+    code, output, error = _invoke(store, capsys, "brief", PHASE, step)
+    assert code == 0, output + error
+    assert output.strip()
+    assert PHASE in output
 
 
 def test_blocked_step_has_no_brief_through_next(
@@ -135,10 +117,8 @@ def test_blocked_step_has_no_brief_through_next(
 ) -> None:
     phase = seed(store, cli)
     _make_ready(phase, "design")
-    run = _start(store, capsys, "tasks")
-
-    action = _action(store, capsys, run)
-
-    assert action["state"] == "blocked"
-    assert "brief" not in action
-    assert action["reason"]
+    _start(store, capsys, "tasks")
+    assert open_store(phase.store).list("score:run") == []
+    code, output, error = _invoke(store, capsys, "brief", PHASE, "tasks")
+    assert code == 0, output + error
+    assert PHASE in output

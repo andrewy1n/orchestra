@@ -67,6 +67,7 @@ def _records(effort: str) -> list[Record]:
             "tuner:check-run",
             "manual-a",
             {
+                "phase": "p",
                 "effort": effort,
                 "criterion_id": acceptance["id"],
                 "method": "manual",
