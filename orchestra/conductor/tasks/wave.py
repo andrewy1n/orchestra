@@ -24,6 +24,7 @@ from orchestra.conductor.landing.landing import (
     task_worktree,
 )
 from orchestra.conductor.tasks.execution_cost import new_dispatch_markers
+from orchestra.conductor.tasks.task_checks import run_task_checks
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, acceptance_latest
 from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
@@ -36,6 +37,7 @@ from orchestra.score.lookups import (
     live_work_items,
     record_order,
 )
+from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.executor import ExecutorWaveError, wave_executor
 from orchestra.score.planning.phase import Phase, read_phase
 from orchestra.score.planning.work_item import read_work_item
@@ -126,6 +128,8 @@ def phase_items(records: list[Record], phase: str) -> list[Record]:
 
 
 def closing_task(records: list[Record], phase: str) -> Record | None:
+    if current_blueprint(records, phase) is not None:
+        return None
     closing = closing_work_item(phase, records)
     if closing is not None:
         return closing
@@ -133,6 +137,10 @@ def closing_task(records: list[Record], phase: str) -> Record | None:
     if len(items) == 1 and read_work_item(items[0]).assignee == "runner":
         return items[0]
     return None
+
+
+def phase_branch(project: Project, phase: str) -> str:
+    return phase_place(_phase(project.records(), phase), project.project_root).branch
 
 
 def is_closing_task(records: list[Record], phase: str, item: Record) -> bool:
@@ -336,7 +344,8 @@ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None)
     place = phase_place(phase_rec, repo)
     items = phase_items(records, phase)
     blocked = blocked_tasks(items, blockers)
-    if landing and len(closing_work_items(phase, records)) > 1:
+    verifies = current_blueprint(records, phase) is None
+    if landing and verifies and len(closing_work_items(phase, records)) > 1:
         raise WaveError("phase has more than one closing task")
     closer = closing_task(records, phase) if landing else None
     if (
@@ -402,6 +411,9 @@ def _requirement_names(item: Record) -> list[str] | None:
 
 
 def _checks_hold(records: list[Record], phase: str, task: str, tip: str) -> bool:
+    if current_blueprint(records, phase) is not None:
+        report = _execution_report(records, task)
+        return report is not None and record_payload(report).get("revision") == tip
     acceptances = task_acceptances(records, task, phase)
     if acceptances:
         index = EvidenceIndex(records)
@@ -578,10 +590,22 @@ def resolve(project: Project, repo: Path, phase: str, task: str) -> WaveResolve:
                 outcomes.append((acceptance["subject"], outcome.exit_code))
                 if outcome.exit_code != 0:
                     failures.append(acceptance["subject"])
+        blueprint = current_blueprint(project.records(), phase)
+        if blueprint is not None:
+            failures.extend(
+                run_task_checks(
+                    project,
+                    trial,
+                    phase=phase,
+                    effort=blueprint.effort,
+                    base=place.branch,
+                    revision=commit,
+                )
+            )
     finally:
         _git_text(place.repo, "worktree", "remove", "--force", str(trial))
     if failures:
-        reason = "acceptance failed on the merge: " + ", ".join(failures)
+        reason = "checks failed on the merge: " + ", ".join(failures)
         return WaveResolve(phase, task, (reason,), commit, tuple(outcomes))
     _git_text(tree, "merge", "--quit")
     _git_text(tree, "reset", "--soft", commit)
