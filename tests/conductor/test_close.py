@@ -193,3 +193,16 @@ def test_close_help_says_what_close_does(capsys: pytest.CaptureFixture[str]) -> 
     out = " ".join(capsys.readouterr().out.split())
     assert "removes the worktrees and branches" in out
     assert "After the pull request merges" in out
+
+
+def test_close_keeps_the_pull_request_after_a_later_failed_landing(landed: Landed) -> None:
+    landed.project.create(
+        record_type="conductor:landing",
+        subject=PHASE,
+        payload={"phase": PHASE, "number": 0, "url": "", "head_sha": "", "result": "fail"},
+    )
+
+    result = landed.close(landed.states("MERGED"))
+
+    assert result.ready
+    assert result.number == 7

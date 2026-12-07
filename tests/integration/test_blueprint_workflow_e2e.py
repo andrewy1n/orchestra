@@ -647,8 +647,7 @@ def test_blueprint_compiles_repairs_lands_and_closes(
     draft_landing = _for_phase(project, "conductor:landing", DRAFT)
     assert len(draft_landing) == 1
     assert draft_landing[0]["payload"]["result"] == "blocked"
-    [draft_packet] = _for_phase(project, "conductor:proof-packet", DRAFT)
-    assert "tests: not run" in str(draft_packet.get("body"))
+    assert _for_phase(project, "conductor:proof-packet", DRAFT) == []
 
     _git(root, "merge", "--squash", f"phase/{READY}")
     _git(root, "commit", "-qm", "merge ready")

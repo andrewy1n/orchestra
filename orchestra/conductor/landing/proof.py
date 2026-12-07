@@ -32,8 +32,8 @@ def _latest_checks(records: Sequence[Record], phase: str) -> list[CheckRun]:
     return [latest[check] for check in sorted(latest)]
 
 
-def create_proof_packet(
-    project: Project,
+def render_proof_body(
+    records: Sequence[Record],
     work: Path,
     phase: Phase,
     blueprint: Blueprint,
@@ -41,14 +41,13 @@ def create_proof_packet(
     head: str,
     base: str,
     deviations: Sequence[str],
-) -> ProofPacket:
+) -> str:
     git = Git(work)
     fork = git.merge_base(head, base)
     requirements = "\n".join(
         f"- {requirement}: {text}"
         for requirement, text in contract_requirements(blueprint.contract)
     )
-    records = project.records()
     runs = _latest_checks(records, phase.subject)
     index = EvidenceIndex(records)
     review = latest_review(index, phase.subject, phase.effort)
@@ -66,7 +65,7 @@ def create_proof_packet(
                 *(
                     f"- {item.check.id}: not run"
                     for item in selected
-                    if item.check.id not in ran and item.check.kind != "review"
+                    if item.check.id not in ran and (item.check.kind != "review" or review is None)
                 ),
             ]
         )
@@ -74,11 +73,32 @@ def create_proof_packet(
     )
     attention = "\n".join(f"- {deviation}" for deviation in deviations) or "None."
     stat = git.text("diff", "--stat", f"{fork}..{head}") or "no tree change"
-    body = (
+    return (
         f"## Look\n\nCompare the diff with the contract.\n\n{requirements}\n\n"
         f"## Machine\n\n{checks}\n\n"
         f"## Attention\n\n{attention}\n\n"
         f"## Diff\n\n```\n{stat}\n```\n"
+    )
+
+
+def create_proof_packet(
+    project: Project,
+    work: Path,
+    phase: Phase,
+    blueprint: Blueprint,
+    *,
+    head: str,
+    base: str,
+    deviations: Sequence[str],
+) -> ProofPacket:
+    body = render_proof_body(
+        project.records(),
+        work,
+        phase,
+        blueprint,
+        head=head,
+        base=base,
+        deviations=deviations,
     )
     record = project.create(
         record_type=PROOF_PACKET,
@@ -87,7 +107,7 @@ def create_proof_packet(
             "phase": phase.subject,
             "effort": phase.effort,
             "revision": head,
-            "base": fork,
+            "base": Git(work).merge_base(head, base),
             "kind": "commands",
         },
         body=body,

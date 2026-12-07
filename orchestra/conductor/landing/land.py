@@ -28,7 +28,7 @@ from orchestra.conductor.landing.landing import (
     proof_packet,
     pull_request_title,
 )
-from orchestra.conductor.landing.proof import create_proof_packet
+from orchestra.conductor.landing.proof import create_proof_packet, render_proof_body
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
 from orchestra.score.planning.artifacts import ArtifactError, load_verified_blueprint_artifacts
 from orchestra.score.planning.blueprint import current_blueprint
@@ -341,14 +341,14 @@ def land_phase(
     blocker_section = (
         render_draft_blockers(missing, passes, blocker_summary=blocker_summary) if draft else ""
     )
-    if packet is None and blueprint is not None and (blocker_section or not draft):
-        packet = create_proof_packet(
-            project, work, current, blueprint, head=head, base=base, deviations=deviations
-        )
     if draft:
         body = packet.record.get("body") if packet is not None else ""
         if not isinstance(body, str):
             body = ""
+        if packet is None and blueprint is not None and blocker_section:
+            body = render_proof_body(
+                records, work, current, blueprint, head=head, base=base, deviations=deviations
+            )
         effort = packet.effort if packet is not None else current.effort
         result = dispatch_land(
             work,
@@ -367,6 +367,10 @@ def land_phase(
         )
         return _record_landing(project, phase, effort, result)
 
+    if packet is None and blueprint is not None:
+        packet = create_proof_packet(
+            project, work, current, blueprint, head=head, base=base, deviations=deviations
+        )
     if packet is None:
         raise ValueError(f"no proof packet for phase {phase!r} at HEAD {head}")
     body = packet.record.get("body")

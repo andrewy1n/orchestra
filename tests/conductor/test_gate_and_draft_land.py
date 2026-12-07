@@ -608,3 +608,32 @@ def test_retired_commands_triggers_and_modules_are_removed(tmp_path: Path) -> No
         "orchestra/views/architecture_proposal.py",
     ):
         assert not (REPO_ROOT / rel).exists(), rel
+
+
+def test_a_draft_landing_leaves_no_packet_for_a_later_ready_landing(tmp_path: Path) -> None:
+    project, root, worktree, head = _seed_blueprint_phase(tmp_path)
+
+    def run(client: _RecordingGitHub, *, draft: bool) -> None:
+        land.land_phase(
+            Workspace(root),
+            PHASE,
+            worktree,
+            client,
+            base="main",
+            remote="origin",
+            poll_interval_s=1,
+            timeout_s=10,
+            draft=draft,
+            blocker_summary="stuck" if draft else "",
+        )
+
+    drafted = _RecordingGitHub(head)
+    run(drafted, draft=True)
+
+    [(_, _, _, body, _)] = drafted.created
+    assert "Compare the diff with the contract." in body
+    assert project.list("conductor:proof-packet") == []
+
+    run(_RecordingGitHub(head), draft=False)
+    [packet] = project.list("conductor:proof-packet")
+    assert packet["payload"]["revision"] == head
