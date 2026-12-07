@@ -11,6 +11,10 @@ from interfaces.interfaces_support import Result, invoke
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import Record
+from orchestra.conductor.phases.progress.phase_progress import (
+    PhaseProgress,
+    open_phase_progress,
+)
 from orchestra.score.planning.blueprint import compute_contract_sha256
 
 PHASE = "ph"
@@ -223,3 +227,23 @@ def test_resolving_a_merge_conflict_runs_the_task_checks(tmp_path: Path) -> None
     (phase_tree / "broken.txt").unlink()
     resolved = _run(root, "wave", "resolve", PHASE, "b")
     assert resolved.code == 0, resolved.err + resolved.out
+
+
+def _progress(project: Project) -> PhaseProgress:
+    return open_phase_progress(project, project.records())[PHASE]
+
+
+def test_progress_of_a_blueprint_phase_asks_for_work_items_then_review(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    project = _world(root)
+
+    assert _progress(project).current == "tasks"
+
+    _item(project, "a")
+    assert _progress(project).current == "execute"
+    (_start(root)["a"] / "a.txt").write_text("a\n", encoding="utf-8")
+    assert _land(root, "a").code == 0
+    assert _run(root, "wave", "end", PHASE).code == 0
+
+    progress = _progress(project)
+    assert (progress.current, progress.reason) == ("verify", "reviewer")

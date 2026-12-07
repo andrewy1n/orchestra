@@ -39,6 +39,7 @@ from orchestra.score.lookups import (
 )
 from orchestra.score.lookups import dependencies as item_dependencies
 from orchestra.score.planning.analyze import task_plan_error
+from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.phase import Phase, read_phase
 from orchestra.score.workflow.workflow_blockers import WorkflowBlockerError, phase_blockers
 from orchestra.score.workflow.workflow_reviews import Step, step_readiness, task_plan_preauthorized
@@ -133,6 +134,7 @@ class PhaseFacts:
     gates: tuple[HumanGateFact, ...]
     prerequisites: tuple[PrerequisiteFact, ...]
     has_landing: bool = True
+    blueprint: bool = False
 
     @property
     def weight(self) -> Literal["light", "full"] | None:
@@ -221,6 +223,14 @@ def open_verify_step(
     return None
 
 
+def open_blueprint_step(verify: VerifyFacts) -> VerifyStep | None:
+    if not verify.review_at_head:
+        return "reviewer"
+    if verify.gate_missing:
+        return "gate"
+    return None
+
+
 def _land_reason(landing: LandingProofState | None) -> str:
     match landing:
         case None | "no-landing":
@@ -278,7 +288,11 @@ def _first_open(facts: PhaseFacts) -> tuple[Stage, str, StageStatus]:
         return "execute", execution.reason, "current"
     if facts.verify is None:
         return "verify", "verify facts unavailable", "unknown"
-    step = open_verify_step(facts.acceptances, facts.integration, facts.verify)
+    step = (
+        open_blueprint_step(facts.verify)
+        if facts.blueprint
+        else open_verify_step(facts.acceptances, facts.integration, facts.verify)
+    )
     if step is not None:
         return "verify", step, "current"
     if not facts.has_landing:
@@ -453,10 +467,13 @@ def verify_step(
     phase: Phase,
     git: Callable[[Path], Git] = Git,
 ) -> VerifyStep | None:
+    facts = verify_facts(project, records, phase, git)
+    if current_blueprint(records, phase.subject) is not None:
+        return open_blueprint_step(facts)
     return open_verify_step(
         acceptance_holds(records, phase.subject, _review_head(records, phase)),
         integration_state(records, phase),
-        verify_facts(project, records, phase, git),
+        facts,
     )
 
 
@@ -493,11 +510,16 @@ def phase_facts(
     git: Callable[[Path], Git] = Git,
 ) -> PhaseFacts:
     lifecycle = phase.record["lifecycle_state"]
-    spec = review_readiness(records, phase, "spec")
-    design = review_readiness(records, phase, "design")
-    tasks_review = review_readiness(records, phase, "tasks")
-    plan = plan_readiness(records, phase.subject)
+    blueprint = current_blueprint(records, phase.subject) is not None
     tasks = task_facts(records, phase.subject)
+    if blueprint:
+        spec = design = tasks_review = Readiness(True)
+        plan = Readiness(bool(tasks), "" if tasks else "phase has no work-items")
+    else:
+        spec = review_readiness(records, phase, "spec")
+        design = review_readiness(records, phase, "design")
+        tasks_review = review_readiness(records, phase, "tasks")
+        plan = plan_readiness(records, phase.subject)
     reached_verify = (
         spec.ready
         and design.ready
@@ -516,14 +538,17 @@ def phase_facts(
         tasks_review=tasks_review,
         plan=plan,
         tasks=tasks,
-        acceptances=acceptance_holds(records, phase.subject, _review_head(records, phase)),
-        integration=integration_state(records, phase),
+        acceptances=()
+        if blueprint
+        else acceptance_holds(records, phase.subject, _review_head(records, phase)),
+        integration="not-required" if blueprint else integration_state(records, phase),
         verify=verify_facts(project, records, phase, git) if reached_verify else None,
         landing=landing,
         branch=_landed_branch(project, phase) if reached_verify and landing == "landed" else None,
         gates=_gates(records, phase),
         prerequisites=_prerequisites(records, phase),
         has_landing=has_landing,
+        blueprint=blueprint,
     )
 
 
