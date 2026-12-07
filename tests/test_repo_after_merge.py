@@ -156,6 +156,24 @@ def test_level_run_writes_bundle_and_key_outside_the_checkout(name: str) -> None
     assert _flag(name, "--bundle") != _flag(name, "--key")
 
 
+def test_editable_install_metadata_is_ignored() -> None:
+    metadata = "orchestra.egg-info/PKG-INFO"
+    ignored = subprocess.run(
+        ["git", "check-ignore", "-q", "--", metadata],
+        cwd=ROOT,
+        check=False,
+    )
+    assert ignored.returncode == 0, metadata
+    tracked = subprocess.run(
+        ["git", "ls-files", "--", metadata],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert tracked.stdout == ""
+
+
 @pytest.mark.parametrize("name", NAMES)
 def test_bundle_is_uploaded_even_when_a_check_fails(name: str) -> None:
     after = _steps(name)[_level_step(name) + 1 :]
