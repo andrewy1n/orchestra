@@ -81,9 +81,11 @@ def _workspace(repository: Repository, directory: str) -> Mapping[str, object] |
 
 
 def _is_member(directory: str, workspaces: Mapping[str, Mapping[str, object]]) -> bool:
+    if directory in workspaces:
+        return False
     for root, workspace in workspaces.items():
         prefix = f"{root}/" if root else ""
-        if directory == root or not directory.startswith(prefix):
+        if not directory.startswith(prefix):
             continue
         excluded = workspace.get("exclude")
         names = [str(item) for item in excluded] if _is_list(excluded) else []

@@ -60,6 +60,21 @@ def test_workspace_members_are_covered_by_the_workspace_root(tmp_path: Path) -> 
     assert sorted({check.directory for check in detection.checks}) == ["", "tools/x"]
 
 
+def test_a_nested_workspace_gets_its_own_checks(tmp_path: Path) -> None:
+    repository = _repository(
+        tmp_path,
+        {
+            "Cargo.toml": "[workspace]\n",
+            "fuzz/Cargo.toml": "[workspace]\n",
+            "fuzz/a/Cargo.toml": PACKAGE,
+        },
+    )
+
+    detection = RustDetector(has_clippy=lambda _: True).detect(repository, ("", "fuzz", "fuzz/a"))
+
+    assert sorted({check.directory for check in detection.checks}) == ["", "fuzz"]
+
+
 def test_each_go_module_gets_the_standard_commands(tmp_path: Path) -> None:
     repository = _repository(tmp_path, {"a/go.mod": "", "b/go.mod": ""})
 

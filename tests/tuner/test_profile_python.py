@@ -98,3 +98,38 @@ def test_nested_project_tests_do_not_give_the_root_a_pytest_check(tmp_path: Path
     detection = _detect(tmp_path, files, "", "api")
 
     assert [(check.name, check.directory) for check in detection.checks] == [("pytest", "api")]
+
+
+@pytest.mark.parametrize(
+    "files", [{"pyproject.toml": "[tool.pytest.ini_options]\n"}, {"pytest.ini": "[pytest]\n"}]
+)
+def test_pytest_config_without_a_test_file_is_skipped_with_a_reason(
+    tmp_path: Path, files: dict[str, str]
+) -> None:
+    detection = _detect(tmp_path, files)
+
+    assert detection.checks == ()
+    assert [skip.reason for skip in detection.skipped] == [
+        "python: pytest is configured but no test file is found"
+    ]
+
+
+def test_a_root_project_without_checks_still_gets_the_runner(tmp_path: Path) -> None:
+    files = {
+        "pyproject.toml": "",
+        "uv.lock": "",
+        "a/pyproject.toml": "[tool.ruff]\n",
+        "b/pyproject.toml": "[tool.ruff]\n",
+    }
+
+    detection = _detect(tmp_path, files, "", "a", "b")
+
+    assert detection.unit_runner == ("uv", "run", "python", *PYTEST_ARGS)
+
+
+def test_a_nested_project_without_checks_still_counts_for_the_runner(tmp_path: Path) -> None:
+    files = {"a/pyproject.toml": "[tool.ruff]\n", "b/pyproject.toml": ""}
+
+    detection = _detect(tmp_path, files, "a", "b")
+
+    assert detection.unit_runner is None

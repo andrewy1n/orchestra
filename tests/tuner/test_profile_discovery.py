@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from orchestra.canon.extensions import list_plugins
+from orchestra.tuner.profiles import discovery
 from orchestra.tuner.profiles.contract import Detection, ProfileError, Repository
-from orchestra.tuner.profiles.discovery import discover
+from orchestra.tuner.profiles.discovery import discover, load_detectors
 
 
 def _repo(root: Path, *tracked: str, untracked: tuple[str, ...] = ()) -> Path:
@@ -72,6 +74,28 @@ def test_a_detector_that_raises_fails_discovery(tmp_path: Path) -> None:
 
     with pytest.raises(ProfileError, match="broken"):
         discover(root, {"broken": _Broken()})
+
+
+class _Entry:
+    def __init__(self, load: Callable[[], object]) -> None:
+        self.load: Callable[[], object] = load
+
+
+def _missing_module() -> object:
+    raise ImportError("gone")
+
+
+@pytest.mark.parametrize(
+    ("load", "message"),
+    [(_missing_module, "cannot load"), (lambda: object, "does not satisfy")],
+)
+def test_a_detector_that_cannot_load_fails_discovery(
+    monkeypatch: pytest.MonkeyPatch, load: Callable[[], object], message: str
+) -> None:
+    monkeypatch.setattr(discovery, "resolve_plugin", lambda _scope, _id: _Entry(load))
+
+    with pytest.raises(ProfileError, match=message):
+        load_detectors()
 
 
 def test_a_directory_without_git_fails_discovery(tmp_path: Path) -> None:

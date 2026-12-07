@@ -12,6 +12,7 @@ from orchestra.tuner.profiles.contract import (
     ProfileError,
     ProposedCheck,
     Repository,
+    Skip,
     join,
 )
 
@@ -29,8 +30,17 @@ class PythonDetector:
             for directory in directories
             for check in _checks(repository, directory, directories)
         )
-        used = tuple(d for d in directories if any(c.directory == d for c in checks))
-        return Detection(checks=checks, unit_runner=_unit_runner(repository, used or directories))
+        skipped = tuple(
+            Skip(directory, "python: pytest is configured but no test file is found")
+            for directory in directories
+            if _configures_pytest(repository, directory)
+            and not _has_tests(repository, directory, directories)
+        )
+        return Detection(
+            checks=checks,
+            skipped=skipped,
+            unit_runner=_unit_runner(repository, directories),
+        )
 
 
 def _checks(
@@ -56,11 +66,7 @@ def _checks(
     if mypy is not None:
         targeted = any(key in mypy for key in _MYPY_TARGET_KEYS)
         add("mypy", "task-close", "mypy" if targeted else "mypy .")
-    if (
-        "pytest" in tools
-        or repository.has(directory, "pytest.ini")
-        or _has_tests(repository, directory, directories)
-    ):
+    if _has_tests(repository, directory, directories):
         add("pytest", "phase-verify", "pytest", "dynamic")
     return found
 
@@ -109,6 +115,12 @@ def _mypy_settings(
     if _is_table(table):
         return frozenset(table)
     return frozenset(setup_cfg["mypy"]) if setup_cfg.has_section("mypy") else None
+
+
+def _configures_pytest(repository: Repository, directory: str) -> bool:
+    return "pytest" in _tool_tables(repository, directory) or repository.has(
+        directory, "pytest.ini"
+    )
 
 
 def _has_tests(repository: Repository, directory: str, directories: tuple[str, ...]) -> bool:
