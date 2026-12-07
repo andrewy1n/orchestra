@@ -412,7 +412,24 @@ def test_declared_path_without_approval_is_denied(tmp_path: Path) -> None:
     assert PROTECTED in out["permissionDecisionReason"]
 
 
-@pytest.mark.parametrize("branch", ["phase/stripe", "main", "task/stripe/edit"])
+def test_declared_approved_path_is_allowed_on_a_repair_branch(tmp_path: Path) -> None:
+    branch = "repair/stripe/r1/lane-1"
+    switch_branch(branch)
+    env = fake_orchestra(tmp_path / "bin", branch, approval("current", [PROTECTED]))
+    assert decision_with(file_tool("Edit", PROTECTED), env) is None
+
+
+def test_repair_branch_without_a_round_gets_no_approval(tmp_path: Path) -> None:
+    switch_branch("repair/stripe/lane-1")
+    env = fake_orchestra(tmp_path / "bin", "repair/stripe/lane-1", approval("current", [PROTECTED]))
+    out = decision_with(file_tool("Edit", PROTECTED), env)
+    assert out is not None
+    assert "does not declare it" in out["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize(
+    "branch", ["phase/stripe", "main", "task/stripe/edit", "repair/stripe/r1/lane-1"]
+)
 def test_always_human_path_is_denied_on_every_branch(tmp_path: Path, branch: str) -> None:
     if branch != "main":
         switch_branch(branch)

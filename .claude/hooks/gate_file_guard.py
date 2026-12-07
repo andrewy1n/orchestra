@@ -18,7 +18,7 @@ BYPASS = re.compile(
 )
 QUARANTINE = re.compile(r"levels\s+quarantine")
 FILE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
-BRANCH = re.compile(r"(?:phase/[^/]+|task/[^/]+/[^/]+)")
+BRANCH = re.compile(r"(?:phase/[^/]+|task/[^/]+/[^/]+|repair/[^/]+/r\d+/[^/]+)")
 ALWAYS_HUMAN = frozenset(
     {
         ".claude/gate-protected-paths.txt",
