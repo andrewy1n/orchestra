@@ -618,6 +618,7 @@ def test_blueprint_compiles_repairs_lands_and_closes(
         },
         "## Description\n\nNot done.\n",
     )
+    _compile_blueprint(project, DRAFT)
     draft_tree = _add_worktree(root, DRAFT)
     draft_run = _draft_responses()
     scripts.run = draft_run
@@ -646,6 +647,8 @@ def test_blueprint_compiles_repairs_lands_and_closes(
     draft_landing = _for_phase(project, "conductor:landing", DRAFT)
     assert len(draft_landing) == 1
     assert draft_landing[0]["payload"]["result"] == "blocked"
+    [draft_packet] = _for_phase(project, "conductor:proof-packet", DRAFT)
+    assert "tests: not run" in str(draft_packet.get("body"))
 
     _git(root, "merge", "--squash", f"phase/{READY}")
     _git(root, "commit", "-qm", "merge ready")

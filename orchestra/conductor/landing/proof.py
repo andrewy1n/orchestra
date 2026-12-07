@@ -7,6 +7,7 @@ from pathlib import Path
 
 from orchestra.canon.check_run import CheckRun, read_check_runs
 from orchestra.canon.project import Project
+from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import ProofPacket, read_proof_packet
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, latest_review
@@ -14,6 +15,7 @@ from orchestra.score.lookups import direct_corrected_ids, record_order
 from orchestra.score.planning.blueprint import Blueprint, contract_requirements
 from orchestra.score.planning.phase import Phase
 from orchestra.tools import Git
+from orchestra.tuner.catalog import select_checks
 
 PROOF_PACKET = "conductor:proof-packet"
 VERIFY_TRIGGER = "phase-verify"
@@ -52,9 +54,23 @@ def create_proof_packet(
     review = latest_review(index, phase.subject, phase.effort)
     if review is not None and review["id"] not in {run.id for run in runs}:
         runs.append(index.check_run(review))
-    checks = "\n".join(
-        f"- {run.check or run.criterion_id}: {run.result} at {run.revision[:12]} ({run.id})"
-        for run in runs
+    selected = select_checks(load_project_config(work), VERIFY_TRIGGER)
+    ran = {run.check for run in runs}
+    checks = (
+        "\n".join(
+            [
+                *(
+                    f"- {run.check or run.criterion_id}: {run.result} at {run.revision[:12]} ({run.id})"
+                    for run in runs
+                ),
+                *(
+                    f"- {item.check.id}: not run"
+                    for item in selected
+                    if item.check.id not in ran and item.check.kind != "review"
+                ),
+            ]
+        )
+        or "No check-run is recorded."
     )
     attention = "\n".join(f"- {deviation}" for deviation in deviations) or "None."
     stat = git.text("diff", "--stat", f"{fork}..{head}") or "no tree change"

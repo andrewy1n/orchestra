@@ -15,8 +15,9 @@ PATH, stop and tell the user to install orchestra. Zero mid-execution human appr
 
 ## Steps
 
-1. The phase body needs a `## Landing` section. Add it when it is missing.
-   Then create the phase worktree from the primary checkout:
+1. The phase body needs the `## Landing` section that `align` shows. Use
+   `align` to add it when it is missing. Then create the phase worktree from
+   the primary checkout:
 
 ```bash
 git worktree add -b phase/<phase-slug> .worktrees/<phase-slug> main
@@ -34,9 +35,15 @@ git worktree add -b phase/<phase-slug> .worktrees/<phase-slug> main
 <how the work lands>
 ```
 
-   Pinned files go under `.orchestra/artifacts/<phase-slug>/`. Name each one
-   in the `artifacts` payload field and pass it with `--artifact`. Declare
-   architecture record changes under `## Architecture Updates`.
+   Pinned files go under `.orchestra/artifacts/<phase-slug>/` in the phase
+   worktree. Commit them before `wave start`. Name each one in the
+   `artifacts` payload field and pass it with `--artifact`.
+
+   To change architecture records at `close`, add `## Architecture Updates`.
+   Its content is `none` or a JSON list. Each object has `op` (`create` or
+   `supersede`), `type`, `subject`, `payload` and `body`. `type` is
+   `composer:component`, `composer:interface`,
+   `composer:architecture-decision` or `score:standing-constraint`.
    `domain` is `ui`, `api-data`, `guard-security`, `refactor`, or `general`.
 
 ```bash

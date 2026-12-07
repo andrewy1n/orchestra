@@ -337,12 +337,19 @@ def land_phase(
     deviations = detect_contract_deviations(work, records, phase, passes, contract_deviations)
 
     packet = proof_packet(records, current, head)
+    blueprint = current_blueprint(records, phase)
+    blocker_section = (
+        render_draft_blockers(missing, passes, blocker_summary=blocker_summary) if draft else ""
+    )
+    if packet is None and blueprint is not None and (blocker_section or not draft):
+        packet = create_proof_packet(
+            project, work, current, blueprint, head=head, base=base, deviations=deviations
+        )
     if draft:
         body = packet.record.get("body") if packet is not None else ""
         if not isinstance(body, str):
             body = ""
         effort = packet.effort if packet is not None else current.effort
-        blocker_section = render_draft_blockers(missing, passes, blocker_summary=blocker_summary)
         result = dispatch_land(
             work,
             body,
@@ -361,18 +368,7 @@ def land_phase(
         return _record_landing(project, phase, effort, result)
 
     if packet is None:
-        blueprint = current_blueprint(records, phase)
-        if blueprint is None:
-            raise ValueError(f"no proof packet for phase {phase!r} at HEAD {head}")
-        packet = create_proof_packet(
-            project,
-            work,
-            current,
-            blueprint,
-            head=head,
-            base=base,
-            deviations=deviations,
-        )
+        raise ValueError(f"no proof packet for phase {phase!r} at HEAD {head}")
     body = packet.record.get("body")
     if not isinstance(body, str):
         raise ValueError("phase proof packet has no body")

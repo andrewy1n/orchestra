@@ -261,7 +261,8 @@ def check_at_head(index: EvidenceIndex, check_id: str, subject: str, head: str) 
     runs = [
         run
         for run in _at_head(index, index.check_runs, head)
-        if index.check_run(run).check == check_id or _names(index.check_run(run), subject)
+        if index.check_run(run).trigger in (None, "phase-verify")
+        and (index.check_run(run).check == check_id or _names(index.check_run(run), subject))
     ]
     passing = [run for run in runs if index.check_run(run).result == "pass"]
     deciding = latest(passing)

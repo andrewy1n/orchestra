@@ -247,3 +247,39 @@ def test_progress_of_a_blueprint_phase_asks_for_work_items_then_review(tmp_path:
 
     progress = _progress(project)
     assert (progress.current, progress.reason) == ("verify", "reviewer")
+
+
+BOTH_LEVELS = (
+    CHECKS + '\n[levels.phase]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["present"]\n'
+)
+
+
+def test_a_task_close_run_does_not_satisfy_the_phase_gate(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    project = _world(root, checks=BOTH_LEVELS)
+    _item(project, "a")
+    (_start(root)["a"] / "a.txt").write_text("a\n", encoding="utf-8")
+    assert _land(root, "a").code == 0
+    assert _run(root, "wave", "end", PHASE).code == 0
+
+    gate = _run(root, "gate", PHASE)
+
+    assert gate.code == 1, gate.err + gate.out
+    assert "check-at-head:present" in gate.out + gate.err
+
+
+def test_wave_end_skips_a_task_committed_after_it_closed(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    project = _world(root)
+    _item(project, "a")
+    tree = _start(root)["a"]
+    (tree / "a.txt").write_text("a\n", encoding="utf-8")
+    assert _land(root, "a").code == 0
+    (tree / "late.txt").write_text("late\n", encoding="utf-8")
+    _git(tree, "add", "late.txt")
+    _git(tree, "commit", "-qm", "late")
+
+    ended = _run(root, "wave", "end", PHASE)
+
+    assert "checks did not pass" in ended.out + ended.err
+    assert not (root / ".worktrees" / PHASE / "late.txt").exists()
