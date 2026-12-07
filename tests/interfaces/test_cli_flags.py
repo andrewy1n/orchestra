@@ -191,6 +191,7 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
         "--store",
         "--trigger",
     ),
+    "levels init": ("--cwd", "--write"),
     "levels parity": ("--cwd",),
     "levels stats": ("--cwd", "--store"),
     "levels tune": ("--cwd", "--store"),

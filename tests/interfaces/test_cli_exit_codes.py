@@ -1451,6 +1451,16 @@ COMMAND_WRITES_SUCCESS = [
         out=("ok", "proposals"),
     ),
     orchestra(
+        "levels_init_existing_catalog",
+        "fresh",
+        0,
+        "levels",
+        "init",
+        files=(LEVELS_CONFIG,),
+        out="",
+        err="already declares [checks] or [levels]; nothing to write",
+    ),
+    orchestra(
         "levels_baseline_unknown_check",
         "fresh",
         2,

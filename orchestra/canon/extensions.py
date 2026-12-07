@@ -15,6 +15,7 @@ from orchestra.canon.types import JsonObject, JsonValue
 PluginScope = Literal[
     "composer.ideas",
     "tuner.verify",
+    "tuner.profiles",
     "conductor.land",
     "conductor.merge_evidence",
     "canon.rules",
@@ -22,6 +23,7 @@ PluginScope = Literal[
 PLUGIN_GROUPS: Mapping[PluginScope, str] = {
     "composer.ideas": "orchestra.composer.ideas",
     "tuner.verify": "orchestra.tuner.verify",
+    "tuner.profiles": "orchestra.tuner.profiles",
     "conductor.land": "orchestra.conductor.land",
     "conductor.merge_evidence": "orchestra.conductor.merge_evidence",
     "canon.rules": "orchestra.canon.rules",
