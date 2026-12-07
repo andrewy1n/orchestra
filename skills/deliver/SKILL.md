@@ -2,8 +2,8 @@
 name: deliver
 description: >-
   Compiles one score:blueprint just in time, creates the initial
-  score:work-item records, builds in the phase worktree, verifies,
-  repairs, and lands a pull request. No mid-execution human approval.
+  score:work-item records, builds them in waves, verifies, repairs, and
+  lands a pull request. No mid-execution human approval.
 ---
 
 # Deliver
@@ -15,24 +15,14 @@ PATH, stop and tell the user to install orchestra. Zero mid-execution human appr
 
 ## Steps
 
-1. Work in the phase worktree `<repo>/.worktrees/<phase-slug>` on
-   branch `phase/<phase-slug>`.
-2. Compile one `score:blueprint` just in time. The body has
-   `## Contract` and `## Implementation Plan`. Set `contract_sha256`
-   with `compute_contract_sha256` in
-   `orchestra/score/planning/blueprint.py` over the Contract section.
-   Payload: `contract_sha256`, `requirements`, `domain`, `phase`,
-   `effort`, and `protected_paths`. `domain` is `ui`, `api-data`,
-   `guard-security`, `refactor`, or `general`.
+1. The phase body needs a `## Landing` section. Add it when it is missing.
+   Then create the phase worktree from the primary checkout:
 
 ```bash
-canon create --type score:blueprint \
-  --subject "<phase-slug>" \
-  --payload '{"phase":"<phase-slug>","effort":"<effort-slug>","domain":"general","requirements":["R1"],"protected_paths":["<path>"],"contract_sha256":"sha256:<hex>"}' \
-  --body-file "<blueprint-body.md>"
+git worktree add -b phase/<phase-slug> .worktrees/<phase-slug> main
 ```
 
-   `<blueprint-body.md>`:
+2. Write the blueprint body with `## Contract` and `## Implementation Plan`:
 
 ```markdown
 ## Contract
@@ -44,8 +34,21 @@ canon create --type score:blueprint \
 <how the work lands>
 ```
 
-3. Create the initial `score:work-item` records only. Do not create
-   `fix-*` or `verify-*` work items, acceptances, or step-reviews.
+   Pinned files go under `.orchestra/artifacts/<phase-slug>/`. Name each one
+   in the `artifacts` payload field and pass it with `--artifact`. Declare
+   architecture record changes under `## Architecture Updates`.
+   `domain` is `ui`, `api-data`, `guard-security`, `refactor`, or `general`.
+
+```bash
+orchestra blueprint-hash <blueprint-body.md> --cwd <phase-worktree>
+canon create --type score:blueprint \
+  --subject "<phase-slug>" \
+  --payload '{"phase":"<phase-slug>","effort":"<effort-slug>","domain":"general","requirements":["R1"],"protected_paths":["<path>"],"contract_sha256":"sha256:<hex>"}' \
+  --body-file "<blueprint-body.md>"
+```
+
+3. Create the initial `score:work-item` records only. Order them with
+   `depends_on`.
 
 ```bash
 canon create --type score:work-item \
@@ -56,8 +59,24 @@ canon create --type score:work-item \
 <what to build>"
 ```
 
-4. Build those work items in the phase worktree.
-5. Run phase-verify from that worktree:
+4. Build in waves. `wave start` prints one `write_root` for each task. Build
+   each task there. Write its evidence file in the shape that
+   `orchestra task land --schema` prints. `task land` commits the task, runs
+   the `task-close` checks and closes it. Fix a refused task and land it
+   again. Repeat until every work item is done.
+
+```bash
+orchestra wave start <phase-slug> --json
+orchestra task land <item-slug> --evidence <evidence-file>
+orchestra wave end <phase-slug>
+```
+
+   When `wave end` reports a conflict, edit the files in the phase worktree,
+   `git add` them, and run `orchestra wave resolve <phase-slug> <item-slug>`.
+
+5. Run phase-verify from the phase worktree. `poll` exits 3 while the run
+   continues. `collect` exits 1 while the review is pending or when a
+   blocking check fails.
 
 ```bash
 orchestra levels start --trigger phase-verify --phase <phase-slug> --cwd <phase-worktree>
@@ -65,20 +84,37 @@ orchestra levels poll --run-id "<run-id>" --cwd <phase-worktree>
 orchestra levels collect --run-id "<run-id>" --phase <phase-slug> --effort <effort-slug> --cwd <phase-worktree>
 ```
 
-6. Run the independent reviewer. The reviewer writes no store records.
+6. Run the independent reviewer on the review brief. Use the `reviewer`
+   agent, or the reviewer prompt in the skill brief. The reviewer writes no
+   store records. Save its output to a file and record it:
 
 ```bash
 orchestra review-brief --phase <phase-slug> --base main --phase-head <phase-head>
+orchestra levels record --check review --trigger phase-verify --phase <phase-slug> --effort <effort-slug> --input <review-file> --cwd <phase-worktree>
+orchestra gate <phase-slug> --cwd <phase-worktree>
 ```
 
-7. For parallel repair, run `orchestra repair plan`, `orchestra repair start`,
-   and `orchestra repair end` for the phase.
-8. Land from the phase worktree. A contract contradiction or a repair
-   circuit breaker opens a Draft PR. Otherwise open a Ready PR.
+7. Repair failed checks and blocking findings. The failures file is a JSON
+   list of objects with `fingerprint`, `summary` and `files`.
+
+```bash
+orchestra repair plan --phase <phase-slug> --failures-file <failures-file>
+orchestra repair start --phase <phase-slug> --failures-file <failures-file> --json
+orchestra repair-brief --phase <phase-slug> --lane <lane> --failures-file <failures-file>
+orchestra repair end --phase <phase-slug> --round <n> --base-revision <sha> --lane <lane> --fingerprint <fingerprint> --addressed <fingerprint>
+```
+
+   Commit each lane in its `write_root` before `repair end`. Repeat
+   `--lane`, `--fingerprint` and `--addressed` for each one. Then run steps
+   5 and 6 again at the new head.
+
+8. Land from the phase worktree. `land` builds the proof packet. A contract
+   contradiction or a repair circuit breaker opens a Draft PR. Otherwise
+   open a Ready PR.
 
 ```bash
 orchestra land --phase <phase-slug> --cwd <phase-worktree>
-orchestra land --phase <phase-slug> --draft --cwd <phase-worktree>
+orchestra land --phase <phase-slug> --draft --cwd <phase-worktree> --blocker-summary "<blocker>"
 ```
 
 ## Do not
@@ -87,4 +123,5 @@ orchestra land --phase <phase-slug> --draft --cwd <phase-worktree>
 - Create `fix-*` or `verify-*` work items
 - Create acceptances or step-reviews
 - Write a second blueprint for the phase
+- Set a work item to `done` by hand
 - Merge the pull request

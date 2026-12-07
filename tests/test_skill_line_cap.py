@@ -38,4 +38,5 @@ def test_r17_deliver_calls_repair_and_land() -> None:
     assert "orchestra land --phase <phase-slug> --cwd <phase-worktree>" in text
     assert "orchestra land --phase <phase-slug> --draft --cwd <phase-worktree>" in text
     assert "git branch task/" not in text and "git merge task/" not in text
-    assert "git worktree add" not in text
+    assert text.count("git worktree add") == 1
+    assert "git worktree add -b phase/<phase-slug>" in text

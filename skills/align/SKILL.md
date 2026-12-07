@@ -56,8 +56,18 @@ canon create --type score:phase \
 ```
 
    Omit `milestone` when the phase is ungrouped. `<phase-body.md>` has
-   `## Problem`, `## Approach`, and `## Exit criteria`. Keep each
-   section short. A later `deliver` run fills the blueprint.
+   `## Problem`, `## Approach`, `## Exit criteria`, and `## Landing`. Keep
+   each section short. A later `deliver` run fills the blueprint.
+
+```markdown
+## Landing
+
+- Repo: `<repo>`
+- Worktree: `<repo>/.worktrees/<phase-slug>`
+- Branch: `phase/<phase-slug>`
+- Base: `main`
+```
+
 6. Hand the settled phase to `deliver`.
 
 ## Do not

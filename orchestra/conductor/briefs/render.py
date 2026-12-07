@@ -106,6 +106,7 @@ SKILL_TABLE: Mapping[str, tuple[Section, ...]] = {
         Section("ensure-store"),
         Section("kinds-and-focus"),
         Section("deliver"),
+        Section("reviewer-prompt"),
     ),
     "close": (
         Section("ensure-store"),
