@@ -9,7 +9,7 @@ from orchestra.canon.index import RecordIndex
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError, record_errors
-from orchestra.tuner.check_run_rules import tuner_rules
+from orchestra.tuner.evidence.check_run_rules import tuner_rules
 
 
 @pytest.fixture
