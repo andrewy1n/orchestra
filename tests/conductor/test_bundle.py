@@ -147,6 +147,22 @@ def test_refuses_a_dirty_worktree_before_running(
     assert not (tmp_path / "ran").exists()
 
 
+def test_ignored_setuptools_metadata_leaves_the_worktree_clean(
+    tmp_path: Path, key: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "repo"
+    _repo(root, _check("good", "true"), _level(("good",)))
+    (root / ".gitignore").write_text("*.egg-info/\n", encoding="utf-8")
+    _commit(root)
+    metadata = root / "orchestra.egg-info"
+    metadata.mkdir()
+    (metadata / "PKG-INFO").write_text("Metadata-Version: 2.1\n", encoding="utf-8")
+    out = tmp_path / "bundle.json"
+    code, doc, err = _bundle_run(root, out, key, capsys)
+    assert code == 0, (doc, err)
+    assert out.is_file()
+
+
 def test_refuses_a_revision_that_is_not_head(
     tmp_path: Path, key: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
