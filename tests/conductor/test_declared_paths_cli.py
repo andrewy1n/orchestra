@@ -9,6 +9,7 @@ from interfaces.interfaces_support import invoke
 
 from orchestra.canon.project import open_store
 from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.conductor.landing.landing import repair_branch
 from orchestra.conductor.verification.review.protected_paths import declared_paths
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.score.planning.protected_paths import is_broad
@@ -165,7 +166,8 @@ def test_declared_paths_json_always_human_declared_is_not_allowed(root: Path) ->
 
 
 @pytest.mark.parametrize(
-    "branch", ["phase/stripe", "task/stripe/approval-command", "repair/stripe/r1/lane-1"]
+    "branch",
+    ["phase/stripe", "task/stripe/approval-command", repair_branch("stripe", 1, "lane-1")],
 )
 def test_declared_paths_json_branch_resolves_phase(root: Path, branch: str) -> None:
     _declare(root, "config/app.toml")
