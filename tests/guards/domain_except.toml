@@ -149,8 +149,8 @@ index = 0
 reason = "prints each gate failure line and returns the gate-failed exit code"
 
 [[handler]]
-path = "orchestra/conductor/landing/gate.py"
-function = "_gate_quarantines"
+path = "orchestra/conductor/verification/phase_plan.py"
+function = "phase_quarantines"
 catches = ["ToolError"]
 index = 0
 reason = "applies no quarantine and warns when the Landing repo cannot be compared with the store repository"

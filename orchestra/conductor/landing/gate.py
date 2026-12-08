@@ -8,7 +8,6 @@ open human finding checks). Surface and advisory obligations never block the gat
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,17 +19,15 @@ from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import LandingPlace, phase_place
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
-from orchestra.conductor.verification.plan import VerificationPlan, resolve_verification_plan
-from orchestra.conductor.verification.review.trust_surface import trust_surface_patterns
+from orchestra.conductor.verification.phase_diff import Unavailable
+from orchestra.conductor.verification.phase_plan import load_phase_plan, phase_quarantines
+from orchestra.conductor.verification.plan import Obligation
 from orchestra.score.lookups import direct_corrected_ids, live_work_items
-from orchestra.score.planning.blueprint import current_blueprint
-from orchestra.score.planning.effort import current_effort
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.workflow.workflow_blockers import is_open_finding
 from orchestra.tools import Git
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import select_checks
-from orchestra.tuner.evidence.quarantine import active_quarantines, utc_today
 
 METADATA_DIR = ".canon/"
 
@@ -116,60 +113,51 @@ def _work_items_term(records: Sequence[Record], phase_slug: str) -> Term:
     return Term("work-items-done", True)
 
 
-def _diff_context(
-    work: Path, base: str, head: str, git_at: Callable[[Path], Git]
-) -> tuple[tuple[str, ...], tuple[str, ...] | None]:
-    if not head:
-        return (), None
-    git = git_at(work)
-    head_commit = git.resolve(head)
-    base_commit = git.resolve(base)
-    if head_commit is None or base_commit is None:
-        return (), None
-    fork = git.try_merge_base(head_commit, base_commit) or base_commit
-    diff = git.run("diff", "--name-only", "--no-renames", "-z", f"{fork}..{head_commit}")
-    if diff.returncode != 0:
-        return (), None
-    changed = tuple(sorted({path for path in diff.stdout.split("\0") if path}))
-    return changed, trust_surface_patterns(work, fork)
+def _plan_term(ob: Obligation) -> Term:
+    name = f"check-at-head:{ob.verifiers[0]}" if ob.source == "catalog" else ob.id
+    return Term(name, ob.status == "passed", "" if ob.status == "passed" else ob.detail)
 
 
 def _plan_terms(
-    plan: VerificationPlan,
+    records: Sequence[Record],
+    phase: Phase,
+    place: LandingPlace,
+    *,
+    repo: Path,
+    head: str,
     config: ProjectConfig,
     quarantined: frozenset[str],
-    *,
-    has_review_check: bool,
+    git_at: Callable[[Path], Git],
 ) -> list[Term]:
     selected = select_checks(config, "phase-verify", quarantined)
-    if not selected:
-        terms = [Term("check-at-head:catalog", False, "no phase-verify checks configured")]
-        for ob in plan.blocking:
-            if ob.source == "standing-constraint":
-                terms.append(
-                    Term(ob.id, ob.status == "passed", "" if ob.status == "passed" else ob.detail)
-                )
-        return terms
     terms: list[Term] = []
-    for ob in plan.blocking:
-        if ob.id == "check:review" and has_review_check:
-            continue
-        if ob.source == "catalog":
-            check_id = ob.verifiers[0] if ob.verifiers else ob.id.removeprefix("check:")
-            terms.append(
-                Term(
-                    f"check-at-head:{check_id}",
-                    ob.status == "passed",
-                    "" if ob.status == "passed" else ob.detail,
-                )
-            )
-        elif ob.source == "standing-constraint":
-            terms.append(
-                Term(ob.id, ob.status == "passed", "" if ob.status == "passed" else ob.detail)
-            )
-        elif ob.source == "blueprint" and ob.status != "passed":
-            terms.append(Term(ob.id, False, ob.detail))
-    return terms
+    if not selected:
+        terms.append(Term("check-at-head:catalog", False, "no phase-verify checks configured"))
+    if not head:
+        return terms + [
+            Term(f"check-at-head:{item.check.id}", False, "no review check-run")
+            for item in selected
+            if item.gate == "block" and item.check.kind != "review"
+        ]
+    plan = load_phase_plan(
+        records,
+        phase,
+        repo=repo,
+        base=place.base,
+        head=head,
+        config=config,
+        quarantined=quarantined,
+        trust_surface=False,
+        git_at=git_at,
+    )
+    if isinstance(plan, Unavailable):
+        return [*terms, Term("plan-block-obligations-at-head", False, plan.reason)]
+    return terms + [
+        _plan_term(ob)
+        for ob in plan.blocking
+        if not (ob.source == "catalog" and config.checks[ob.verifiers[0]].kind == "review")
+        and (ob.source != "blueprint" or (bool(selected) and ob.status != "passed"))
+    ]
 
 
 def _open_human_findings(records: Sequence[Record], phase_slug: str, effort: str) -> list[str]:
@@ -204,22 +192,6 @@ def _reviewer_term(
     if findings:
         return Term(name, False, f"open human findings: {', '.join(findings)}")
     return Term(name, True)
-
-
-def _gate_quarantines(
-    records: list[Record], repo: Path, store: Path, git_at: Callable[[Path], Git]
-) -> frozenset[str]:
-    quarantined = active_quarantines(records, utc_today(), store)
-    if not quarantined:
-        return quarantined
-    try:
-        if git_at(repo).common_dir() == git_at(store).common_dir():
-            return quarantined
-        reason = f"the Landing repo {repo} is not the store repository {store}"
-    except ToolError as error:
-        reason = f"cannot compare the Landing repo with the store repository: {error}"
-    print(f"warning: no quarantine applied in the phase gate: {reason}", file=sys.stderr)
-    return frozenset()
 
 
 def gate_terms(
@@ -275,42 +247,20 @@ def gate_terms_for(
             descent_detail = descent.detail
             effective_head = git_at(worktree).resolve("HEAD") or ""
 
-    quarantined = _gate_quarantines(records, place.repo, store, git_at)
     terms: list[Term] = [_work_items_term(records, phase_slug)]
     if config is None:
         terms.append(Term("check-at-head:catalog", False, "no check catalog configured"))
     else:
-        git_root = (
-            worktree
-            if worktree is not None
-            else (place.repo if (place.repo / ".git").exists() else None)
-        )
-        changed_paths, base_trust_paths = (
-            _diff_context(git_root, place.base, effective_head, git_at)
-            if git_root is not None and effective_head
-            else ((), None)
-        )
-        effort_model = current_effort(records, effort)
-        resolved_kind = effort_model.kind if effort_model is not None else "deliver"
-        plan = resolve_verification_plan(
-            config=config,
-            records=records,
-            phase=phase,
-            blueprint=current_blueprint(records, phase_slug),
-            changed_paths=changed_paths,
-            head=effective_head,
-            base=place.base,
-            scope="phase",
-            kind=resolved_kind,
-            base_trust_paths=base_trust_paths,
-            quarantined=quarantined,
-        )
         terms.extend(
             _plan_terms(
-                plan,
-                config,
-                quarantined,
-                has_review_check=True,
+                records,
+                phase,
+                place,
+                repo=worktree if worktree is not None else place.repo,
+                head=effective_head,
+                config=config,
+                quarantined=phase_quarantines(records, place.repo, store, git_at),
+                git_at=git_at,
             )
         )
     terms.append(_reviewer_term(records, index, phase, effective_head, descent_detail))

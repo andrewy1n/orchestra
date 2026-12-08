@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conductor_support import EFFORT, HEAD, PHASE, Cli, Phase, ready_for_verify, seed
+from conductor_support import EFFORT, PHASE, Cli, Phase, ready_for_verify, seed
 from conftest import git
 
 from orchestra.canon.project import open_store
@@ -66,7 +66,13 @@ def _record_landing(phase: Phase) -> None:
     phase.create(
         "conductor:proof-packet",
         PHASE,
-        {"phase": PHASE, "effort": EFFORT, "revision": HEAD, "base": "main", "kind": "claims"},
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "revision": phase.head,
+            "base": "main",
+            "kind": "claims",
+        },
         "## Look\nl\n\n## Machine\nm\n\n## Attention\nnone\n\n## Diff\nno tree change\n",
     )
     phase.create(
@@ -77,7 +83,7 @@ def _record_landing(phase: Phase) -> None:
             "effort": EFFORT,
             "number": 7,
             "url": "https://github.com/o/r/pull/7",
-            "head_sha": HEAD,
+            "head_sha": phase.head,
             "result": "success",
         },
     )

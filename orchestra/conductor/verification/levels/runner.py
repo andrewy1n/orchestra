@@ -21,6 +21,7 @@ from orchestra.conductor.verification.levels.sarif_check import (
     discard_report,
     judge_sarif,
 )
+from orchestra.conductor.verification.phase_diff import Unavailable
 from orchestra.tools import Git, RunTimeout, run_subprocess
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks
@@ -39,11 +40,6 @@ COMMIT_TRIGGER = "commit"
 BASE_DIFF_TRIGGERS = frozenset({"task-close", "phase-verify"})
 CHANGED_PATH_TRIGGERS = BASE_DIFF_TRIGGERS | {COMMIT_TRIGGER}
 INPUT_KINDS = frozenset({"human", "review"})
-
-
-@dataclass(frozen=True)
-class Unavailable:
-    reason: str
 
 
 class _Completed(Protocol):

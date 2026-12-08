@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
-from conductor_support import EFFORT, HEAD, PHASE, Cli, Phase, seed
+from conductor_support import EFFORT, PHASE, Cli, Phase, seed
 
 from orchestra.canon.project import open_store
 from orchestra.canon.types import Record
@@ -89,7 +89,7 @@ def test_corrected_check_run_is_never_evidence(phase: Phase) -> None:
 def test_corrected_review_check_run_is_never_evidence(phase: Phase) -> None:
     run = phase.review("pass")
     _correct(phase, run)
-    answer = head_evidence.review_at_head(_index(phase), PHASE, EFFORT, HEAD)
+    answer = head_evidence.review_at_head(_index(phase), PHASE, EFFORT, phase.head)
     assert answer.run is None or answer.run["id"] != run["id"]
 
 
@@ -135,20 +135,20 @@ def test_latest_order_breaks_equal_write_order_tie_by_record_id(phase: Phase) ->
 
 
 def test_at_head_accepts_seven_character_prefix(phase: Phase) -> None:
-    phase.check_run("pass", revision=HEAD[:7])
-    answer = head_evidence.acceptance_latest(_index(phase), _acceptance(phase), HEAD)
+    phase.check_run("pass", revision=phase.head[:7])
+    answer = head_evidence.acceptance_latest(_index(phase), _acceptance(phase), phase.head)
     assert answer.holds
 
 
 def test_at_head_rejects_six_character_prefix(phase: Phase) -> None:
-    phase.check_run("pass", revision=HEAD[:6])
-    answer = head_evidence.acceptance_latest(_index(phase), _acceptance(phase), HEAD)
+    phase.check_run("pass", revision=phase.head[:6])
+    answer = head_evidence.acceptance_latest(_index(phase), _acceptance(phase), phase.head)
     assert not answer.holds
 
 
 def test_at_head_ignores_other_revision(phase: Phase) -> None:
     phase.check_run("pass", revision=OTHER_HEAD)
-    answer = head_evidence.acceptance_latest(_index(phase), _acceptance(phase), HEAD)
+    answer = head_evidence.acceptance_latest(_index(phase), _acceptance(phase), phase.head)
     assert not answer.holds
     assert answer.run is None
 
@@ -160,7 +160,7 @@ def test_no_head_makes_every_revision_a_candidate(phase: Phase) -> None:
 
 
 def test_no_head_uses_latest_across_revisions(phase: Phase) -> None:
-    phase.check_run("pass", revision=HEAD, earlier=True)
+    phase.check_run("pass", revision=phase.head, earlier=True)
     phase.check_run("fail", revision=OTHER_HEAD)
     answer = head_evidence.acceptance_latest(_index(phase), _acceptance(phase), None)
     assert not answer.holds
@@ -169,7 +169,7 @@ def test_no_head_uses_latest_across_revisions(phase: Phase) -> None:
 def test_latest_pass_fails_on_later_fail_at_same_head(phase: Phase) -> None:
     phase.check_run("pass", earlier=True)
     later = phase.check_run("fail")
-    answer = head_evidence.acceptance_latest(_index(phase), _acceptance(phase), HEAD)
+    answer = head_evidence.acceptance_latest(_index(phase), _acceptance(phase), phase.head)
     assert not answer.holds
     assert answer.run is not None
     assert answer.run["id"] == later["id"]
@@ -179,7 +179,7 @@ def test_latest_pass_fails_on_later_fail_at_same_head(phase: Phase) -> None:
 def test_latest_pass_holds_on_latest_pass(phase: Phase) -> None:
     phase.check_run("fail", earlier=True)
     latest = phase.check_run("pass")
-    answer = head_evidence.acceptance_latest(_index(phase), _acceptance(phase), HEAD)
+    answer = head_evidence.acceptance_latest(_index(phase), _acceptance(phase), phase.head)
     assert answer.holds
     assert answer.run is not None
     assert answer.run["id"] == latest["id"]
@@ -188,7 +188,7 @@ def test_latest_pass_holds_on_latest_pass(phase: Phase) -> None:
 
 def test_runner_holds_for_passing_orchestra_run_at_head(phase: Phase) -> None:
     run = phase.check_run("pass", runner=True)
-    answer = head_evidence.acceptance_runner_at_head(_index(phase), _acceptance(phase), HEAD)
+    answer = head_evidence.acceptance_runner_at_head(_index(phase), _acceptance(phase), phase.head)
     assert answer.holds
     assert answer.run is not None
     assert answer.run["id"] == run["id"]
@@ -196,7 +196,7 @@ def test_runner_holds_for_passing_orchestra_run_at_head(phase: Phase) -> None:
 
 def test_runner_fails_for_another_runner(phase: Phase) -> None:
     phase.check_run("pass", runner=False)
-    answer = head_evidence.acceptance_runner_at_head(_index(phase), _acceptance(phase), HEAD)
+    answer = head_evidence.acceptance_runner_at_head(_index(phase), _acceptance(phase), phase.head)
     assert not answer.holds
     assert answer.reason
 
@@ -204,13 +204,13 @@ def test_runner_fails_for_another_runner(phase: Phase) -> None:
 def test_runner_holds_despite_later_fail_at_head(phase: Phase) -> None:
     phase.check_run("pass", runner=True, earlier=True)
     phase.check_run("fail", runner=True)
-    answer = head_evidence.acceptance_runner_at_head(_index(phase), _acceptance(phase), HEAD)
+    answer = head_evidence.acceptance_runner_at_head(_index(phase), _acceptance(phase), phase.head)
     assert answer.holds
 
 
 def test_runner_fails_at_other_revision(phase: Phase) -> None:
     phase.check_run("pass", runner=True, revision=OTHER_HEAD)
-    answer = head_evidence.acceptance_runner_at_head(_index(phase), _acceptance(phase), HEAD)
+    answer = head_evidence.acceptance_runner_at_head(_index(phase), _acceptance(phase), phase.head)
     assert not answer.holds
 
 
@@ -258,7 +258,7 @@ def test_review_check_run_excludes_another_method(phase: Phase) -> None:
 def test_review_answer_holds_on_latest_pass_at_head(phase: Phase) -> None:
     phase.review("fail", earlier=True)
     run = phase.review("pass")
-    answer = head_evidence.review_at_head(_index(phase), PHASE, EFFORT, HEAD)
+    answer = head_evidence.review_at_head(_index(phase), PHASE, EFFORT, phase.head)
     assert answer.holds
     assert answer.run is not None
     assert answer.run["id"] == run["id"]
@@ -267,19 +267,19 @@ def test_review_answer_holds_on_latest_pass_at_head(phase: Phase) -> None:
 def test_review_answer_fails_on_later_fail_at_head(phase: Phase) -> None:
     phase.review("pass", earlier=True)
     phase.review("fail")
-    answer = head_evidence.review_at_head(_index(phase), PHASE, EFFORT, HEAD)
+    answer = head_evidence.review_at_head(_index(phase), PHASE, EFFORT, phase.head)
     assert not answer.holds
     assert answer.reason
 
 
 def test_review_answer_fails_at_other_head(phase: Phase) -> None:
     phase.review("pass", revision=OTHER_HEAD)
-    answer = head_evidence.review_at_head(_index(phase), PHASE, EFFORT, HEAD)
+    answer = head_evidence.review_at_head(_index(phase), PHASE, EFFORT, phase.head)
     assert not answer.holds
 
 
 def test_review_answer_latest_review_ignores_head(phase: Phase) -> None:
-    phase.review("pass", revision=HEAD, earlier=True)
+    phase.review("pass", revision=phase.head, earlier=True)
     run = phase.review("fail", revision=OTHER_HEAD)
     latest = head_evidence.latest_review(_index(phase), PHASE, EFFORT)
     assert latest is not None
@@ -293,9 +293,9 @@ def test_review_answer_latest_review_is_none_without_review(phase: Phase) -> Non
 def test_answer_shape_without_evidence_has_reason_and_no_run(phase: Phase) -> None:
     index = _index(phase)
     answers = [
-        head_evidence.acceptance_latest(index, _acceptance(phase), HEAD),
-        head_evidence.acceptance_runner_at_head(index, _acceptance(phase), HEAD),
-        head_evidence.review_at_head(index, PHASE, EFFORT, HEAD),
+        head_evidence.acceptance_latest(index, _acceptance(phase), phase.head),
+        head_evidence.acceptance_runner_at_head(index, _acceptance(phase), phase.head),
+        head_evidence.review_at_head(index, PHASE, EFFORT, phase.head),
     ]
     for answer in answers:
         assert not answer.holds
@@ -308,9 +308,9 @@ def test_answer_shape_holding_answer_has_run_and_no_reason(phase: Phase) -> None
     phase.review("pass")
     index = _index(phase)
     answers = [
-        head_evidence.acceptance_latest(index, _acceptance(phase), HEAD),
-        head_evidence.acceptance_runner_at_head(index, _acceptance(phase), HEAD),
-        head_evidence.review_at_head(index, PHASE, EFFORT, HEAD),
+        head_evidence.acceptance_latest(index, _acceptance(phase), phase.head),
+        head_evidence.acceptance_runner_at_head(index, _acceptance(phase), phase.head),
+        head_evidence.review_at_head(index, PHASE, EFFORT, phase.head),
     ]
     for answer in answers:
         assert answer.holds

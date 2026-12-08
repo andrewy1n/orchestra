@@ -14,8 +14,7 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project
-from conductor_support import PHASE as GATE_PHASE
-from conductor_support import Cli, seed
+from conductor_support import Cli, land_in_store, seed
 from test_gate_check_terms import _config as _gate_catalog
 from test_gate_check_terms import _terms
 from test_land_levels import _configure as _configure_land
@@ -586,10 +585,8 @@ def test_phase_gate_keeps_the_term_of_the_unsigned_check(
     phase = seed(store, cli)
     config = _gate_catalog(tmp_path)
     _trust(phase.store, _line(human))
+    land_in_store(phase)
     project = open_store(phase.store)
-    record = project.resolve("score:phase", GATE_PHASE)
-    body = str(record.get("body")).replace(str(phase.repo), str(phase.store))
-    project.update(record["id"], record_type="score:phase", body=body)
     _hold(project, _signed(human, "test-canon"))
     _hold(project, _payload("test-tuner"))
 

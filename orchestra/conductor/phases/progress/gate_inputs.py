@@ -27,6 +27,7 @@ GATE_INPUTS: Mapping[str, GateInput] = {
         "verify",
         frozenset(
             {
+                "score:effort",
                 "score:phase",
                 "score:work-item",
                 "conductor:execution-report",
