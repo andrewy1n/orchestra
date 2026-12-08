@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
+
+import pytest
+from canon_support import make_project, seed_effort
 
 from orchestra.canon.project_config import (
     DEFAULT_DOMAIN_PROFILES,
@@ -8,15 +12,18 @@ from orchestra.canon.project_config import (
     CheckSpec,
     LevelSpec,
     ProjectConfig,
+    ProjectConfigError,
     TrustSurfaceSpec,
     VerificationConfig,
 )
 from orchestra.canon.types import JsonObject, Record
+from orchestra.conductor.verification.check import run_standing_constraint_check
 from orchestra.conductor.verification.plan import VerificationPlan, resolve_verification_plan
 from orchestra.conductor.verification.standing_constraints import criterion_id
-from orchestra.score.planning.blueprint import Blueprint
-from orchestra.score.planning.phase import Phase
+from orchestra.score.planning.blueprint import Blueprint, compute_contract_sha256, read_blueprint
+from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.planning.work_item import WorkItem
+from orchestra.tools import Git
 
 HEAD = "deadbeef1234567890"
 BASE = "cafebabe0987654321"
@@ -508,9 +515,265 @@ def test_task_scope_resolves_only_task_close_checks_and_task_requirements() -> N
     ids = {ob.id: ob for ob in plan.obligations}
     assert set(ids) == {"check:ruff-check", "req:R1"}
     assert ids["check:ruff-check"].status == "passed"
-    assert ids["req:R1"].status == "passed"
-    assert plan.unbacked == ()
+    assert ids["req:R1"].verifiers == ()
+    assert ids["req:R1"].status == "unbacked"
+    assert [ob.id for ob in plan.unbacked] == ["req:R1"]
     assert plan.trust_surface_hits == ()
+
+
+def test_requirement_backing_ignores_static_checks_and_uses_criterion_run_plus_dynamic() -> None:
+    checks = {
+        "ruff-check": CheckSpec(
+            id="ruff-check",
+            kind="static",
+            command="ruff check .",
+            dimension="architecture",
+            fidelity="static",
+            disposition="block",
+        ),
+        "unit": CheckSpec(
+            id="unit",
+            kind="dynamic",
+            command="pytest",
+            dimension="regression",
+            fidelity="unit",
+            disposition="block",
+        ),
+    }
+    levels = {
+        "phase": LevelSpec(
+            name="phase",
+            trigger="phase-verify",
+            budget=600,
+            checks=("ruff-check", "unit"),
+        )
+    }
+    runs = [
+        _check_run(
+            "rec-run-ruff",
+            criterion="ruff-check",
+            check="ruff-check",
+            subject="payments-api",
+            result="pass",
+        ),
+        _check_run(
+            "rec-run-unit",
+            criterion="unit",
+            check="unit",
+            subject="payments-api",
+            result="pass",
+        ),
+    ]
+    plan = resolve_verification_plan(
+        config=_config(checks, levels),
+        records=runs,
+        phase=_phase(),
+        blueprint=_blueprint(domain="general", requirements=("R1", "R2")),
+        changed_paths=["orchestra/a.py"],
+        head=HEAD,
+        base=BASE,
+        scope="phase",
+    )
+
+    ids = {ob.id: ob for ob in plan.obligations}
+    assert ids["req:R1"].verifiers == ("unit",)
+    assert ids["req:R1"].status == "passed"
+    assert ids["req:R2"].verifiers == ("unit",)
+    assert ids["req:R2"].status == "passed"
+
+    failing_r1 = _check_run(
+        "rec-run-r1-fail",
+        criterion="R1",
+        subject="payments-api",
+        result="fail",
+    )
+    failing_plan = resolve_verification_plan(
+        config=_config(checks, levels),
+        records=[*runs, failing_r1],
+        phase=_phase(),
+        blueprint=_blueprint(domain="general", requirements=("R1", "R2")),
+        changed_paths=["orchestra/a.py"],
+        head=HEAD,
+        base=BASE,
+        scope="phase",
+    )
+
+    failing_ids = {ob.id: ob for ob in failing_plan.obligations}
+    assert failing_ids["req:R1"].verifiers == ("R1",)
+    assert failing_ids["req:R1"].status == "failed"
+    assert failing_ids["req:R2"].status == "passed"
+
+
+def test_unknown_blueprint_domain_raises_and_missing_blueprint_produces_gap() -> None:
+    checks = {
+        "unit": CheckSpec(
+            id="unit",
+            kind="dynamic",
+            command="pytest",
+            dimension="regression",
+            fidelity="unit",
+            disposition="block",
+        )
+    }
+    levels = {
+        "phase": LevelSpec(name="phase", trigger="phase-verify", budget=120, checks=("unit",))
+    }
+    limited_config = ProjectConfig(
+        runner=DEFAULT_RUNNER,
+        land_adapter="none",
+        land_configured=False,
+        merge_policy="human",
+        verify_config={},
+        land_config={},
+        replay_technique="unit",
+        small_wave_budget_minutes=15,
+        checks=checks,
+        levels=levels,
+        verification=VerificationConfig(
+            trust_surface=TrustSurfaceSpec(paths=("orchestra.toml",)),
+            domains={"general": DEFAULT_DOMAIN_PROFILES["general"]},
+        ),
+    )
+
+    with pytest.raises(ProjectConfigError, match="unknown verification domain"):
+        resolve_verification_plan(
+            config=limited_config,
+            records=[],
+            phase=_phase(),
+            blueprint=_blueprint(domain="api-data", requirements=("R1",)),
+            changed_paths=["orchestra/a.py"],
+            head=HEAD,
+            base=BASE,
+            scope="phase",
+        )
+
+    plan = resolve_verification_plan(
+        config=_config(checks, levels),
+        records=[],
+        phase=_phase(),
+        blueprint=None,
+        changed_paths=["orchestra/a.py"],
+        head=HEAD,
+        base=BASE,
+        scope="phase",
+    )
+    assert plan.domain is None
+    ids = {ob.id: ob for ob in plan.obligations}
+    assert set(ids) == {"check:unit", "domain:missing-blueprint"}
+    assert ids["domain:missing-blueprint"].status == "unbacked"
+    assert ids["domain:missing-blueprint"].disposition == "surface"
+    assert [ob.id for ob in plan.unbacked] == ["domain:missing-blueprint"]
+
+
+def test_plan_and_standing_constraint_check_share_area_matched_pin_resolution(
+    tmp_path: Path,
+) -> None:
+    project = make_project(tmp_path)
+    (tmp_path / ".git" / "info" / "exclude").write_text(".canon/\n", encoding="utf-8")
+    (tmp_path / "orchestra.toml").write_text(
+        '[verify.unit]\nrunner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]\n',
+        encoding="utf-8",
+    )
+    git = Git(tmp_path)
+    git.text("branch", "-M", "main")
+    git.text("add", "orchestra.toml")
+    git.text("commit", "-qm", "Seed repo")
+    git.text("switch", "-c", "phase/payments-api")
+    (tmp_path / "orchestra" / "payments").mkdir(parents=True)
+    (tmp_path / "orchestra" / "payments" / "refunds.py").write_text("x = 1\n", encoding="utf-8")
+    git.text("add", "orchestra/payments/refunds.py")
+    git.text("commit", "-qm", "Add refunds module")
+    head = git.head()
+    base = git.text("rev-parse", "main").strip()
+
+    seed_effort(project, "core", "payments-api")
+    initial_phase = [r for r in project.records() if r["record_type"] == "score:phase"][-1]
+    base_body = str(initial_phase.get("body", "")).rstrip()
+    project.supersede(
+        initial_phase["id"],
+        record_type="score:phase",
+        expected_revision=initial_phase["revision"],
+        payload=initial_phase["payload"],
+        body=(
+            f"{base_body}\n\n## Landing\n\n- Repo: `{tmp_path}`\n"
+            "- Branch: phase/payments-api\n- Base: main\n"
+        ),
+    )
+    project.create(
+        record_type="composer:area",
+        subject="payments",
+        payload={"title": "Payments"},
+        body="## Scope\n\nPayments.\n",
+    )
+    project.create(
+        record_type="composer:component",
+        subject="billing",
+        payload={"area": "payments", "module_prefixes": ["orchestra/payments"]},
+        body="## Responsibility\n\nBilling.\n",
+    )
+    constraint = project.create(
+        record_type="score:standing-constraint",
+        subject="stripe-isolation",
+        payload={
+            "area": "payments",
+            "rule": "Keep Stripe isolated.",
+            "check": "true",
+        },
+        body="## Basis\n\nKeep SDK contained.\n",
+    )
+    contract = "- **R1:** Keep Stripe isolated.\n"
+    blueprint_rec = project.create(
+        record_type="score:blueprint",
+        subject="payments-api",
+        payload={
+            "phase": "payments-api",
+            "effort": "core",
+            "domain": "general",
+            "requirements": ["R1"],
+            "standing_constraints": [],
+            "contract_sha256": compute_contract_sha256(contract),
+        },
+        body=f"## Contract\n\n{contract}\n## Implementation Plan\n\n- Build.\n",
+    )
+
+    phase_model = current_phase_model("payments-api", project.records())
+    assert phase_model is not None
+    blueprint_model = read_blueprint(blueprint_rec)
+
+    before = resolve_verification_plan(
+        config=_config({}, {}),
+        records=project.records(),
+        phase=phase_model,
+        blueprint=blueprint_model,
+        changed_paths=["orchestra/payments/refunds.py"],
+        head=head,
+        base=base,
+        scope="phase",
+    )
+    before_ids = {ob.id: ob for ob in before.obligations}
+    assert before_ids["inv:stripe-isolation"].status == "not-run"
+    assert before_ids["inv:stripe-isolation"].verifiers == (criterion_id(constraint["id"]),)
+
+    check_result = run_standing_constraint_check(
+        project=project,
+        name="stripe-isolation",
+        phase="payments-api",
+        cwd=tmp_path,
+    )
+    assert check_result.exit_code == 0
+
+    after = resolve_verification_plan(
+        config=_config({}, {}),
+        records=project.records(),
+        phase=phase_model,
+        blueprint=blueprint_model,
+        changed_paths=["orchestra/payments/refunds.py"],
+        head=head,
+        base=base,
+        scope="phase",
+    )
+    after_ids = {ob.id: ob for ob in after.obligations}
+    assert after_ids["inv:stripe-isolation"].status == "passed"
 
 
 def test_phase_subject_on_check_run_does_not_satisfy_unrelated_checks_or_constraints() -> None:

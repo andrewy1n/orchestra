@@ -16,6 +16,8 @@ from orchestra.conductor.verification.levels.quarantine import (
     sign_quarantine,
 )
 from orchestra.tools import Git
+from orchestra.views.render import ViewError
+from orchestra.views.verification import phase_verification_plan
 
 POLICY = """\
 [verify.unit]
@@ -299,3 +301,50 @@ def test_view_verification_verifies_quarantine_under_external_store_and_drops_fo
     assert foreign_result.code == 0, foreign_result.err
     foreign_by_id = {item["id"]: item for item in json.loads(foreign_result.out)["obligations"]}
     assert foreign_by_id["check:ruff-check"]["disposition"] == "block"
+
+
+def test_view_verification_fails_without_effort(tmp_path: Path) -> None:
+    root, _ = _seed_phase_repo(tmp_path)
+    project = open_store(root)
+    records = [r for r in project.records() if r["record_type"] != "score:effort"]
+
+    with pytest.raises(ViewError, match="not found for phase"):
+        phase_verification_plan(records, root, "payments-api")
+
+
+def test_view_verification_fails_when_phase_branch_missing(tmp_path: Path) -> None:
+    root, _ = _seed_phase_repo(tmp_path)
+    git = Git(root)
+    git.text("checkout", "-q", "main")
+    git.text("branch", "-D", "phase/payments-api")
+
+    result = invoke("orchestra", ["view", "verification", "--phase", "payments-api"], root)
+
+    assert result.code != 0
+    assert "does not resolve" in result.err
+
+
+def test_view_verification_fails_when_base_ref_missing(tmp_path: Path) -> None:
+    root, _ = _seed_phase_repo(tmp_path)
+    git = Git(root)
+    git.text("branch", "-m", "main", "other-base")
+
+    result = invoke("orchestra", ["view", "verification", "--phase", "payments-api"], root)
+
+    assert result.code != 0
+    assert "base ref 'main'" in result.err
+
+
+def test_view_verification_loads_head_config_and_fails_when_missing_at_head(
+    tmp_path: Path,
+) -> None:
+    root, _ = _seed_phase_repo(tmp_path)
+    git = Git(root)
+    # Remove orchestra.toml on the phase branch HEAD while leaving a dirty worktree file or missing config
+    git.text("rm", "-q", "orchestra.toml")
+    git.text("commit", "-qm", "Remove policy at HEAD")
+
+    result = invoke("orchestra", ["view", "verification", "--phase", "payments-api"], root)
+
+    assert result.code != 0
+    assert "orchestra.toml" in result.err

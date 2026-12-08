@@ -52,36 +52,26 @@ def _seed(root: Path) -> tuple[Project, Record]:
 
 
 def _pinned(project: Project, pins: JsonValue) -> tuple[Record, list[Record]]:
-    design: Record = {
-        "id": "mem-design",
-        "record_type": "score:design",
-        "subject": "refunds-design",
+    contract = "- **R1:** Keep constraints.\n"
+    blueprint: Record = {
+        "id": "mem-blueprint",
+        "record_type": "score:blueprint",
+        "subject": PHASE,
         "payload": {
             "phase": PHASE,
             "effort": EFFORT,
+            "domain": "api-data",
+            "requirements": ["R1"],
             "standing_constraints": pins,
+            "contract_sha256": compute_contract_sha256(contract),
         },
+        "body": f"## Contract\n\n{contract}\n## Implementation Plan\n\nDone.\n",
         "lifecycle_state": "active",
         "relationships": {},
         "revision": "1",
         "recorded_at": "2026-01-01T00:00:00Z",
     }
-    review: Record = {
-        "id": "mem-review",
-        "record_type": "score:step-review",
-        "subject": "refunds-design-review",
-        "payload": {
-            "phase": PHASE,
-            "step": "design",
-            "authority": "user-approval",
-            "reviewed_artifact": design["id"],
-        },
-        "lifecycle_state": "recorded",
-        "relationships": {},
-        "revision": "1",
-        "recorded_at": "2026-01-01T00:00:01Z",
-    }
-    return design, [*project.records(), design, review]
+    return blueprint, [*project.records(), blueprint]
 
 
 def _run(
@@ -199,12 +189,15 @@ def test_superseded_declaration_names_newer_and_old_pin_keeps_its_evidence(
 
 def test_pin_that_resolves_to_no_constraint_raises(tmp_path: Path) -> None:
     project, constraint = _seed(tmp_path)
-    design, records = _pinned(project, [constraint["id"]])
+    blueprint, records = _pinned(project, [constraint["id"]])
     broken: Record = {
-        **design,
-        "payload": {**design["payload"], "standing_constraints": ["<score:standing-constraint:x>"]},
+        **blueprint,
+        "payload": {
+            **blueprint["payload"],
+            "standing_constraints": ["<score:standing-constraint:x>"],
+        },
     }
-    records = [r for r in records if r["id"] != design["id"]] + [broken]
+    records = [r for r in records if r["id"] != blueprint["id"]] + [broken]
 
     with pytest.raises(RecordShapeError, match="does not resolve to a standing constraint"):
         standing_constraint_status(records, PHASE, HEAD)
@@ -223,12 +216,12 @@ def test_no_head_reads_every_constraint_unverified(tmp_path: Path) -> None:
 @pytest.mark.parametrize("malformed", ["wrong-shape", [None]])
 def test_malformed_approved_pins_raise(tmp_path: Path, malformed: JsonValue) -> None:
     project, constraint = _seed(tmp_path)
-    design, records = _pinned(project, [constraint["id"]])
+    blueprint, records = _pinned(project, [constraint["id"]])
     broken: Record = {
-        **design,
-        "payload": {**design["payload"], "standing_constraints": malformed},
+        **blueprint,
+        "payload": {**blueprint["payload"], "standing_constraints": malformed},
     }
-    records = [record for record in records if record["id"] != design["id"]]
+    records = [record for record in records if record["id"] != blueprint["id"]]
     with pytest.raises(RecordShapeError, match="must be a list of strings"):
         standing_constraint_status([*records, broken], PHASE, HEAD)
 

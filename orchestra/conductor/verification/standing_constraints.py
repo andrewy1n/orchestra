@@ -1,17 +1,18 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
-from orchestra.canon import record_payload
 from orchestra.canon.check_run import read_check_run
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.fields import (
-    optional_text_list,
     record_optional_text_list,
     record_required_text,
 )
+from orchestra.canon.sections import body_sections
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
@@ -20,13 +21,15 @@ from orchestra.conductor.verification.requirements import (
     VERIFIED,
     RequirementState,
 )
-from orchestra.score.lookups import direct_corrected_ids, latest_record
+from orchestra.score.lookups import latest_record
 from orchestra.score.planning.blueprint import current_blueprint
+from orchestra.score.planning.phase import Phase
 from orchestra.score.planning.standing_constraint import (
     RECORD_TYPE,
     is_current_constraint,
     read_standing_constraint,
 )
+from orchestra.tools import Git
 
 VIOLATED = "violated"
 INCONCLUSIVE = "inconclusive"
@@ -34,6 +37,7 @@ Outcome = RequirementState | Literal["violated", "inconclusive"]
 _DEAD_STATES = ("superseded", "retracted")
 _COMPONENT_TYPE = "composer:component"
 _INTERFACE_TYPE = "composer:interface"
+_BASE_LINE_RE = re.compile(r"^\s*[-*]\s*Base:\s*(.+?)\s*$")
 
 
 @dataclass(frozen=True)
@@ -71,37 +75,30 @@ def criterion_id(constraint_id: str) -> str:
     return f"standing-constraint:{constraint_id}"
 
 
-def _design_pins(record: Record) -> list[str]:
-    return list(optional_text_list(record, record_payload(record), "standing_constraints"))
-
-
-def _legacy_design_pins(records: Sequence[Record], phase: str) -> list[str]:
-    designs = {
-        record["id"]: record
-        for record in records
-        if record["record_type"] == "score:design" and record["payload"].get("phase") == phase
-    }
-    if not designs:
-        return []
-    corrected = direct_corrected_ids(records)
-    reviews = [
-        record
-        for record in records
-        if record["record_type"] == "score:step-review"
-        and record["lifecycle_state"] == "recorded"
-        and record["id"] not in corrected
-        and record["payload"].get("phase") == phase
-        and record["payload"].get("step") == "design"
-        and record["payload"].get("authority") in ("user-approval", "explicit-delegation")
-        and isinstance(artifact := record["payload"].get("reviewed_artifact"), str)
-        and artifact in designs
-    ]
-    approved = latest_record(reviews)
-    if approved is not None:
-        artifact_id = approved["payload"]["reviewed_artifact"]
-        assert isinstance(artifact_id, str)
-        return list(dict.fromkeys(_design_pins(designs[artifact_id])))
-    return []
+def phase_changed_paths(work: Path, phase: Phase | None) -> tuple[str, ...]:
+    """Return changed paths in ``base..HEAD`` for the phase landing base, or empty if uncommitted."""
+    base = "main"
+    if phase is not None:
+        landing = body_sections(phase.body).get("Landing", "")
+        for line in landing.splitlines():
+            match = _BASE_LINE_RE.match(line)
+            if match is not None:
+                candidate = match.group(1).strip().strip("`")
+                if candidate:
+                    base = candidate
+                    break
+    git = Git(work)
+    if git.find_ref("HEAD", outside_is_missing=True) is None:
+        return ()
+    base_commit = git.resolve(base)
+    head_commit = git.resolve("HEAD")
+    if base_commit is None or head_commit is None:
+        return ()
+    fork = git.merge_base(head_commit, base_commit)
+    diff = git.run("diff", "--name-only", "--no-renames", "-z", f"{fork}..{head_commit}")
+    if diff.returncode != 0:
+        raise RuntimeError(f"git diff {fork}..{head_commit} failed: {diff.stderr.strip()}")
+    return tuple(sorted({path for path in diff.stdout.split("\0") if path}))
 
 
 def _current_by_subject(records: Sequence[Record], record_type: str) -> list[Record]:
@@ -212,8 +209,6 @@ def pinned_constraint_ids(
         ids.extend(blueprint.standing_constraints)
     if changed_paths:
         ids.extend(_matching_area_or_target_ids(records, changed_paths))
-    if blueprint is None and not changed_paths:
-        ids.extend(_legacy_design_pins(records, phase))
     return list(dict.fromkeys(ids))
 
 

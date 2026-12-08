@@ -173,9 +173,7 @@ def effective_disposition(check: CheckSpec, level: LevelSpec | None = None) -> D
 
 
 def effective_gate(check: CheckSpec, level: LevelSpec) -> str:
-    if check.disposition is not None:
-        return "block" if check.disposition == "block" else "advise"
-    return check.gate or level.gate or DEFAULT_GATE
+    return "block" if effective_disposition(check, level) == "block" else "advise"
 
 
 @dataclass(frozen=True)
@@ -205,9 +203,9 @@ class ProjectConfig:
         return self.verification.trust_surface.paths
 
     def expected_dimensions(self, domain: str) -> tuple[Dimension, ...]:
-        if domain in self.verification.domains:
-            return self.verification.domains[domain]
-        return self.verification.domains.get("general", DEFAULT_DOMAIN_PROFILES["general"])
+        if domain not in self.verification.domains:
+            raise ProjectConfigError(f"unknown verification domain: {domain!r}")
+        return self.verification.domains[domain]
 
 
 def load_project_config(root: Path | str) -> ProjectConfig:

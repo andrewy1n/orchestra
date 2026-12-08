@@ -16,6 +16,7 @@ from orchestra.canon.project_config import (
     LevelSpec,
     ProjectConfigError,
     effective_disposition,
+    effective_gate,
     executor_settings_at,
     load_project_config,
     load_project_config_at_revision,
@@ -264,10 +265,21 @@ def test_check_semantics_infer_defaults_from_legacy_kind_and_gate(tmp_path: Path
     assert (config.checks["h"].dimension, config.checks["h"].fidelity) == ("behavior", "judgment")
     assert effective_disposition(config.checks["h"]) == "surface"
     assert (
+        effective_gate(config.checks["h"], LevelSpec("l", "phase-verify", 60, ("h",))) == "advise"
+    )
+    assert (
         effective_disposition(
             config.checks["d"], LevelSpec("l", "phase-verify", 60, ("d",), gate="block")
         )
         == "advise"
+    )
+    assert (
+        effective_gate(config.checks["d"], LevelSpec("l", "phase-verify", 60, ("d",), gate="block"))
+        == "advise"
+    )
+    assert (
+        effective_gate(config.checks["r"], LevelSpec("l", "phase-verify", 60, ("r",), gate="block"))
+        == "block"
     )
     assert (
         effective_disposition(
@@ -328,7 +340,8 @@ def test_verification_domains_merge_overrides_with_defaults(tmp_path: Path) -> N
 
     assert config.expected_dimensions("api-data") == ("behavior", "boundary", "meta")
     assert config.expected_dimensions("guard-security") == DEFAULT_DOMAIN_PROFILES["guard-security"]
-    assert config.expected_dimensions("unknown") == DEFAULT_DOMAIN_PROFILES["general"]
+    with pytest.raises(ProjectConfigError, match="unknown verification domain"):
+        config.expected_dimensions("unknown")
 
 
 def test_invalid_verification_domain_dimension_is_rejected(tmp_path: Path) -> None:

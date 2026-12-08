@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.conductor.verification.review.path_match import is_protected, load_patterns
+from orchestra.conductor.verification.path_match import is_protected, load_patterns
 from orchestra.conductor.verification.review.trust_surface import changed_trust_surface_paths
 from orchestra.tools import Git
 

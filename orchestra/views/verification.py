@@ -9,7 +9,7 @@ from orchestra.canon.project_config import (
     DIMENSIONS,
     Dimension,
     Disposition,
-    load_project_config,
+    load_project_config_at_revision,
 )
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.landing.landing import phase_place
@@ -56,32 +56,28 @@ def phase_verification_plan(
         raise ViewError(f"phase not found: {phase_slug}")
     blueprint = current_blueprint(records, phase_slug)
     effort = current_effort(records, phase.effort)
-    resolved_kind = kind or (effort.kind if effort is not None else "deliver")
+    if kind is not None:
+        resolved_kind = kind
+    elif effort is not None:
+        resolved_kind = effort.kind
+    else:
+        raise ViewError(f"effort {phase.effort!r} not found for phase {phase_slug!r}")
     place = phase_place(phase, root)
     repo = place.repo
-    config_root = place.worktree if place.worktree.is_dir() else repo
-    config = load_project_config(config_root)
 
     git = Git(repo)
     base_ref = base or place.base
-    resolved_head = head or git.resolve(place.branch) or git.resolve("HEAD") or ""
+    head_ref = head or place.branch
+    head_commit = git.resolve(head_ref)
+    if head_commit is None:
+        raise ViewError(f"phase branch {head_ref!r} does not resolve in {repo}")
     base_commit = git.resolve(base_ref)
-    head_commit = git.resolve(resolved_head) if resolved_head else None
-    effective_base = (
-        git.merge_base(head_commit, base_commit)
-        if (head_commit is not None and base_commit is not None)
-        else (base_commit or base_ref)
-    )
-    changed = (
-        _changed_paths(git, effective_base, head_commit)
-        if (head_commit is not None and git.resolve(effective_base) is not None)
-        else []
-    )
-    base_trust = (
-        trust_surface_patterns(repo, effective_base)
-        if git.resolve(effective_base) is not None
-        else config.trust_surface_paths
-    )
+    if base_commit is None:
+        raise ViewError(f"base ref {base_ref!r} does not resolve in {repo}")
+    effective_base = git.merge_base(head_commit, base_commit)
+    changed = _changed_paths(git, effective_base, head_commit)
+    config = load_project_config_at_revision(repo, head_commit)
+    base_trust = trust_surface_patterns(repo, effective_base)
     store_dir = store_root or root
     quarantined: frozenset[str] = active_quarantines(records, utc_today(), store_dir)
     if quarantined and git.common_dir() != Git(store_dir).common_dir():
@@ -92,7 +88,7 @@ def phase_verification_plan(
         phase=phase,
         blueprint=blueprint,
         changed_paths=changed,
-        head=head_commit or "",
+        head=head_commit,
         base=base_ref,
         scope="phase",
         kind=resolved_kind,
@@ -165,7 +161,7 @@ def render_verification_plan(plan: VerificationPlan) -> str:
     lines = [
         f"# Verification Plan: {plan.phase}",
         "",
-        f"Domain: `{plan.domain}` | Kind: `{plan.kind}` | "
+        f"Domain: `{plan.domain or 'none (no blueprint)'}` | Kind: `{plan.kind}` | "
         f"Base: `{plan.base}` | Head: `{plan.head or 'none'}`",
     ]
     if plan.trust_surface_hits:

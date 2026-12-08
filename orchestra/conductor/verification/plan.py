@@ -79,7 +79,7 @@ class VerificationPlan:
     """Typed verification plan derived for a single task or phase."""
 
     phase: str
-    domain: str
+    domain: str | None
     kind: str
     head: str
     base: str
@@ -299,9 +299,11 @@ def _requirement_descriptions(blueprint: Blueprint | None) -> dict[str, str]:
 def _requirement_obligations(
     *,
     config: ProjectConfig,
+    index: EvidenceIndex,
     phase: Phase,
     blueprint: Blueprint | None,
     work_item: WorkItem | None,
+    head: str,
     scope: Literal["task", "phase"],
     catalog_obligations: Sequence[Obligation],
 ) -> list[Obligation]:
@@ -318,32 +320,54 @@ def _requirement_obligations(
         if ob.disposition != "block" or not ob.verifiers:
             continue
         spec = config.checks.get(ob.verifiers[0])
-        if spec is None:
+        if spec is None or spec.kind == "static" or spec.dimension == "architecture":
             continue
         if (scope == "phase" and spec.kind in ("dynamic", "review")) or (
-            scope == "task" and spec.kind in ("dynamic", "static")
+            scope == "task" and spec.kind == "dynamic"
         ):
             backing.append(ob)
-    verifiers = tuple(ob.verifiers[0] for ob in backing)
-    evidence_ids = tuple(dict.fromkeys(ev for ob in backing for ev in ob.evidence_ids))
-    if not verifiers:
-        req_status: ObligationStatus = "unbacked"
-        req_detail = f"no blocking {'test or review' if scope == 'phase' else 'task'} verifier backs this requirement"
+    shared_verifiers = tuple(ob.verifiers[0] for ob in backing)
+    shared_evidence_ids = tuple(dict.fromkeys(ev for ob in backing for ev in ob.evidence_ids))
+    if not shared_verifiers:
+        shared_status: ObligationStatus = "unbacked"
+        shared_detail = "no specific behavior or dynamic verifier backs this requirement"
     elif any(ob.status == "failed" for ob in backing):
-        req_status = "failed"
+        shared_status = "failed"
         failed_names = ", ".join(ob.verifiers[0] for ob in backing if ob.status == "failed")
-        req_detail = f"blocking verifier(s) failed at HEAD: {failed_names}"
+        shared_detail = f"blocking verifier(s) failed at HEAD: {failed_names}"
     elif all(ob.status == "passed" for ob in backing):
-        req_status = "passed"
-        req_detail = ""
+        shared_status = "passed"
+        shared_detail = ""
     else:
-        req_status = "not-run"
+        shared_status = "not-run"
         missing = ", ".join(ob.verifiers[0] for ob in backing if ob.status != "passed")
-        req_detail = f"awaiting verifier(s) at HEAD: {missing}"
+        shared_detail = f"awaiting verifier(s) at HEAD: {missing}"
     obligations: list[Obligation] = []
     for req_id in reqs:
         desc = descriptions.get(req_id)
         title = f"{req_id}: {desc}" if desc else f"Requirement {req_id} ({phase.subject})"
+        specific = (
+            head_evidence.latest_criterion_run(
+                index,
+                req_id,
+                phase=phase.subject,
+                effort=phase.effort,
+                head=head,
+            )
+            if head
+            else None
+        )
+        if specific is not None:
+            result = index.check_run(specific).result
+            req_verifiers: tuple[str, ...] = (req_id,)
+            req_evidence_ids: tuple[str, ...] = (specific["id"],)
+            req_status: ObligationStatus = "passed" if result == "pass" else "failed"
+            req_detail = "" if result == "pass" else f"criterion {req_id} check-run is {result}"
+        else:
+            req_verifiers = shared_verifiers
+            req_evidence_ids = shared_evidence_ids
+            req_status = shared_status
+            req_detail = shared_detail
         obligations.append(
             Obligation(
                 id=f"req:{req_id}",
@@ -353,9 +377,9 @@ def _requirement_obligations(
                 scope=scope,
                 disposition="block",
                 source="blueprint",
-                verifiers=verifiers,
+                verifiers=req_verifiers,
                 status=req_status,
-                evidence_ids=evidence_ids,
+                evidence_ids=req_evidence_ids,
                 detail=req_detail,
             )
         )
@@ -440,9 +464,24 @@ def _constraint_obligations(
 def _domain_gap_obligations(
     *,
     config: ProjectConfig,
-    domain: str,
+    domain: str | None,
     existing: Sequence[Obligation],
 ) -> list[Obligation]:
+    if domain is None:
+        return [
+            Obligation(
+                id="domain:missing-blueprint",
+                title="Phase has no active Blueprint",
+                dimension="behavior",
+                fidelity=None,
+                scope="phase",
+                disposition="surface",
+                source="domain-profile",
+                verifiers=(),
+                status="unbacked",
+                detail="phase has no active Blueprint; domain verification profile cannot be resolved",
+            )
+        ]
     backed_dimensions = {
         ob.dimension
         for ob in existing
@@ -516,7 +555,7 @@ def resolve_verification_plan(
 ) -> VerificationPlan:
     """Derive the typed VerificationPlan for a task or phase from pre-loaded state."""
     clean_paths = tuple(dict.fromkeys(path for path in changed_paths if path))
-    domain = blueprint.domain if blueprint is not None else "general"
+    domain: str | None = blueprint.domain if blueprint is not None else None
     surfaces = touched_surfaces(records, clean_paths)
     surface_names = set(surfaces.components) | set(surfaces.interfaces)
     index = EvidenceIndex(records)
@@ -541,9 +580,11 @@ def resolve_verification_plan(
     obligations.extend(
         _requirement_obligations(
             config=config,
+            index=index,
             phase=phase,
             blueprint=blueprint,
             work_item=work_item,
+            head=head,
             scope=scope,
             catalog_obligations=catalog_obligations,
         )
