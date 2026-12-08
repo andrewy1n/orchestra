@@ -56,7 +56,6 @@ const needsPayload = {
 		text: "needs-human on send",
 		body: "Check R3.",
 		revision: "sha256:abc",
-		approval: { confirm_choices: [] },
 	},
 };
 

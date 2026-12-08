@@ -2,7 +2,8 @@
 
 The browser dashboard for orchestra: a Vite + Svelte 5 + TypeScript + Tailwind
 single-page app. It renders the JSON served by the FastAPI server in
-`dashboard/backend/server/` (`GET /api/snapshot`, `POST /api/needs`, `POST /api/backlog`).
+`dashboard/backend/server/` (`GET /api/snapshot`, `POST /api/backlog`). The only write is idea promote and
+dismiss.
 
 ## Commands
 

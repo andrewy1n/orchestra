@@ -123,11 +123,6 @@ def create_app(target: Project) -> FastAPI:
     def backlog(effort: str = Query(...), id: str = Query(...)) -> schemas.BacklogResponse:
         return reader.backlog(effort, id)
 
-    @app.post("/api/needs", response_model=schemas.OkResponse, responses=ERRORS)
-    async def write_needs(request: Request) -> schemas.OkResponse:
-        body = _json_object(await request.json())
-        return reader.write_needs(body)
-
     @app.post("/api/backlog", response_model=schemas.OkResponse, responses=ERRORS)
     async def write_backlog(request: Request) -> schemas.OkResponse:
         body = _json_object(await request.json())

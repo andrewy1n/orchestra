@@ -91,7 +91,7 @@ async function openWork(page: Page, data: HubResponse = hub) {
 	await page.goto("/#/");
 }
 
-test("@r1 human sign-off precedes phases and clears when signed", async ({
+test("@r1 needs you precedes phases and opens a read-only item", async ({
 	page,
 }) => {
 	const need: HubItem = {
@@ -117,25 +117,14 @@ test("@r1 human sign-off precedes phases and clears when signed", async ({
 			next: "",
 			result: "pass",
 			revision: "example",
-			approval: {
-				confirm_choices: [
-					{ action: "sign", label: "Sign", note_required: false },
-				],
-			},
 		},
 	};
-	let signed = false;
 	await page.route("**/api/hub", (route) =>
-		route.fulfill({ json: { ...hub, needs_you: signed ? [] : [need] } }),
+		route.fulfill({ json: { ...hub, needs_you: [need] } }),
 	);
 	await page.route("**/api/needs?**", (route) =>
 		route.fulfill({ json: detail }),
 	);
-	await page.route("**/api/needs", (route) => {
-		expect(route.request().postData()).toContain('"action":"sign"');
-		signed = true;
-		return route.fulfill({ json: { ok: true } });
-	});
 	await page.goto("/#/");
 	const sections = page.locator(
 		"[data-hub] :is([data-active-phases], [data-panel='needs-you'])",
@@ -144,10 +133,8 @@ test("@r1 human sign-off precedes phases and clears when signed", async ({
 	await expect(sections.first()).toHaveAttribute("data-panel", "needs-you");
 	await sections.first().getByRole("link").first().click();
 	await expect(page).toHaveURL(/#\/needs\/e2e-alpha\/rec-signoff$/);
-	await page.getByRole("button", { name: "Sign", exact: true }).click();
-	await page.locator("[data-confirm-submit]").click();
-	await expect(page.locator("[data-panel='needs-you']")).toHaveCount(0);
-	expect(signed).toBe(true);
+	const item = page.locator("[data-detail='needs']");
+	await expect(item.getByRole("button")).toHaveText(["Back"]);
 });
 
 test("@r2 groups phases under area and effort headings", async ({ page }) => {

@@ -154,15 +154,13 @@ def _seed(root: Path) -> None:
 @pytest.fixture(scope="module")
 def served() -> Iterator[tuple[TestClient, Seed, Path]]:
     root = build_store()
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("ORCHESTRA_SIGNED_BY", "route-signer")
-        try:
-            _seed(root)
-            labels = _ids(root)
-            client = TestClient(create_app(open_store(root)), raise_server_exceptions=False)
-            yield client, labels, root
-        finally:
-            shutil.rmtree(root, ignore_errors=True)
+    try:
+        _seed(root)
+        labels = _ids(root)
+        client = TestClient(create_app(open_store(root)), raise_server_exceptions=False)
+        yield client, labels, root
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
 
 
 def _normalizer(labels: Seed, root: Path) -> Callable[[object], object]:
@@ -515,11 +513,9 @@ MILESTONE_ROWS_EXPECTED = [
 def test_phase_rows_and_milestones_route_pins() -> None:
     root = build_store()
     try:
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setenv("ORCHESTRA_SIGNED_BY", "route-signer")
-            _seed_phase_rows(root)
-            client = TestClient(create_app(open_store(root)), raise_server_exceptions=False)
-            response = client.get("/api/snapshot")
+        _seed_phase_rows(root)
+        client = TestClient(create_app(open_store(root)), raise_server_exceptions=False)
+        response = client.get("/api/snapshot")
         assert response.status_code == 200, response.text
         effort = next(item for item in response.json()["efforts"] if item["effort"] == "alpha")
         phases = [{key: row[key] for key in PHASE_ROW_FIELDS} for row in effort["phases"]]
@@ -686,19 +682,17 @@ PHASE_EVIDENCE_EXPECTED: dict[str, object] = _pins(_PIN_DIR / "fixtures/phase_ev
 def test_requirement_phase_evidence_route_pins() -> None:
     root = build_store()
     try:
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setenv("ORCHESTRA_SIGNED_BY", "route-signer")
-            _seed_phase_evidence(root)
-            got = {
-                "full": _evidence_pin(root, "ev-full"),
-                "light": _evidence_pin(root, "ev-light"),
-                "other": _evidence_pin(root, "ev-other"),
-                "full-r1": _requirement_pin(root, "ev-full", "R1"),
-                "full-r2": _requirement_pin(root, "ev-full", "R2"),
-                "full-r3": _requirement_pin(root, "ev-full", "R3"),
-                "light-r1": _requirement_pin(root, "ev-light", "R1"),
-                "other-r1": _requirement_pin(root, "ev-other", "R1"),
-            }
+        _seed_phase_evidence(root)
+        got = {
+            "full": _evidence_pin(root, "ev-full"),
+            "light": _evidence_pin(root, "ev-light"),
+            "other": _evidence_pin(root, "ev-other"),
+            "full-r1": _requirement_pin(root, "ev-full", "R1"),
+            "full-r2": _requirement_pin(root, "ev-full", "R2"),
+            "full-r3": _requirement_pin(root, "ev-full", "R3"),
+            "light-r1": _requirement_pin(root, "ev-light", "R1"),
+            "other-r1": _requirement_pin(root, "ev-other", "R1"),
+        }
         assert got == PHASE_EVIDENCE_EXPECTED
     finally:
         shutil.rmtree(root, ignore_errors=True)
@@ -735,11 +729,9 @@ def _seed_backlog_items(root: Path) -> None:
 def test_snapshot_backlog_and_area_route_pins() -> None:
     root = build_store()
     try:
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setenv("ORCHESTRA_SIGNED_BY", "route-signer")
-            _seed_backlog_items(root)
-            client = TestClient(create_app(open_store(root)), raise_server_exceptions=False)
-            snapshot = client.get("/api/snapshot")
+        _seed_backlog_items(root)
+        client = TestClient(create_app(open_store(root)), raise_server_exceptions=False)
+        snapshot = client.get("/api/snapshot")
         assert snapshot.status_code == 200, snapshot.text
         effort = next(item for item in snapshot.json()["efforts"] if item["effort"] == "alpha")
         assert effort["area"] == "billing"

@@ -39,4 +39,4 @@ def test_surface_runs_git_through_git_client() -> None:
         for path in SURFACE
         if any(isinstance(node, ast.Name) and node.id == "Git" for node in ast.walk(_tree(path)))
     }
-    assert {"store_commands.py", "serve.py", "landing.py", "approval.py"} <= uses_git
+    assert {"store_commands.py", "serve.py", "landing.py"} <= uses_git

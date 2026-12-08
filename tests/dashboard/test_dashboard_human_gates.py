@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 from canon_support import make_project
 
-from dashboard.backend import dismiss
 from dashboard.backend.server import service
 from orchestra.canon import project as project_mod
 from orchestra.canon import record as record_mod
@@ -273,36 +272,20 @@ def _seed_every_kind(target: Project) -> dict[str, Record]:
     }
 
 
-def _bare_item(kind: str, record: Record) -> NeedsYouItem:
-    return NeedsYouItem(kind, record["id"], record["subject"], "", revision=record["revision"])
-
-
 @pytest.mark.parametrize("kind", sorted(KIND_RECORD_TYPE))
-def test_r15_current_revision_resolves_record_type_from_kind(project: Project, kind: str) -> None:
-    seeded = _seed_every_kind(project)
+def test_r15_human_gate_names_the_record_type_it_clears(project: Project, kind: str) -> None:
+    _seed_every_kind(project)
     gates = {gate.kind: gate for gate in human_gates(store.catalog_records(project))}
     assert gates[kind].clears == KIND_RECORD_TYPE[kind]
-    item = _bare_item(kind, seeded[kind])
-    assert item.record_type == ""
-    assert dismiss._current_revision(project, item) == seeded[kind]["revision"]
 
 
 @pytest.mark.parametrize("kind", sorted(KIND_RECORD_TYPE))
-def test_r15_dismiss_item_with_empty_record_type_clears_each_kind(
-    project: Project, kind: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_r15_session_write_clears_each_kind(project: Project, kind: str) -> None:
     seeded = _seed_every_kind(project)
-    item = _bare_item(kind, seeded[kind])
-    monkeypatch.setenv(dismiss.DEFAULT_SIGNER_ENV, "alice")
-    dismiss.dismiss_item(project, item)
+    if kind == "needs-human":
+        project.update(seeded[kind]["id"], payload={"needs": "none"})
+    else:
+        project.correct(seeded[kind]["id"], payload={"signed_by": "alice"})
     remaining = {gate.record["id"] for gate in human_gates(store.catalog_records(project))}
     assert seeded[kind]["id"] not in remaining
     assert len(remaining) == len(KIND_RECORD_TYPE) - 1
-
-
-def test_r15_stale_revision_still_refuses_after_type_lookup(project: Project) -> None:
-    finding = _finding(project, "which-backend", "human")
-    item = _bare_item("needs-human", finding)
-    project.update(finding["id"], payload={"claim": "changed"})
-    with pytest.raises(dismiss.DismissError, match="stale revision"):
-        dismiss.dismiss_item(project, item, action=dismiss.ACTION_ACCEPT)

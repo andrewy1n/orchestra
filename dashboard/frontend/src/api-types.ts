@@ -117,8 +117,7 @@ export interface paths {
         /** Needs */
         get: operations["needs_api_needs_get"];
         put?: never;
-        /** Write Needs */
-        post: operations["write_needs_api_needs_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -305,11 +304,6 @@ export interface components {
             amendments: components["schemas"]["AgentAmendment"][];
             assignment: components["schemas"]["AgentAssignment"];
             report: components["schemas"]["AgentReport"] | null;
-        };
-        /** Approval */
-        Approval: {
-            /** Confirm Choices */
-            confirm_choices: components["schemas"]["ConfirmChoice"][];
         };
         /** ArchitectureArea */
         ArchitectureArea: {
@@ -513,15 +507,6 @@ export interface components {
             revision: string;
             /** Signed By */
             signed_by: string;
-        };
-        /** ConfirmChoice */
-        ConfirmChoice: {
-            /** Action */
-            action: string;
-            /** Label */
-            label: string;
-            /** Note Required */
-            note_required: boolean;
         };
         /** DecisionChoice */
         DecisionChoice: {
@@ -729,7 +714,6 @@ export interface components {
         };
         /** NeedsYouItem */
         NeedsYouItem: {
-            approval: components["schemas"]["Approval"];
             /** Body */
             body: string;
             /** Id */
@@ -1249,7 +1233,6 @@ export type AgentAmendment = components['schemas']['AgentAmendment'];
 export type AgentAssignment = components['schemas']['AgentAssignment'];
 export type AgentReport = components['schemas']['AgentReport'];
 export type AgentWork = components['schemas']['AgentWork'];
-export type Approval = components['schemas']['Approval'];
 export type ArchitectureArea = components['schemas']['ArchitectureArea'];
 export type ArchitectureComponent = components['schemas']['ArchitectureComponent'];
 export type ArchitectureConstraint = components['schemas']['ArchitectureConstraint'];
@@ -1265,7 +1248,6 @@ export type BacklogResponse = components['schemas']['BacklogResponse'];
 export type BacklogSummary = components['schemas']['BacklogSummary'];
 export type BlockerSummary = components['schemas']['BlockerSummary'];
 export type CheckRun = components['schemas']['CheckRun'];
-export type ConfirmChoice = components['schemas']['ConfirmChoice'];
 export type DecisionChoice = components['schemas']['DecisionChoice'];
 export type DecisionEntry = components['schemas']['DecisionEntry'];
 export type DecisionLog = components['schemas']['DecisionLog'];
@@ -1736,53 +1718,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    write_needs_api_needs_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OkResponse"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

@@ -83,7 +83,7 @@
               {#each overlay.overlayChoices as choice (choice.action)}
                 <Button
                   type="button"
-                  variant={choice.action === "accept" ? "default" : "outline"}
+                  variant="outline"
                   data-write-action={choice.action}
                   onclick={() => overlay.openConfirm(choice)}
                 >

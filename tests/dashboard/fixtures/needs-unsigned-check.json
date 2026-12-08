@@ -1,15 +1,6 @@
 {
   "body": {
     "item": {
-      "approval": {
-        "confirm_choices": [
-          {
-            "action": "sign",
-            "label": "Sign",
-            "note_required": false
-          }
-        ]
-      },
       "body": "",
       "id": "<tuner:check-run:unsigned-check>",
       "kind": "unsigned-check",

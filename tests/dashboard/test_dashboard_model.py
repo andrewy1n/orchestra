@@ -16,10 +16,8 @@ import pytest
 from conftest import REPO_ROOT, build_store, run_cli, stamped_store
 
 sys.path.insert(0, str(REPO_ROOT))
-from dashboard.backend import approval as approval_mod
 from dashboard.backend import phase as phase_mod
 from orchestra.canon.cli import main as canon_main
-from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.views.read import records
@@ -1844,19 +1842,6 @@ def test_list_skips_types_absent_from_store_schemas(store, monkeypatch):
     with pytest.raises(backend_store.ModelError, match="should not be called"):
         records.list_records(target, "score:effort")
     assert calls == [("score:effort",)]
-
-
-def test_approval_record_lookup_propagates_store_errors(
-    store: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    target = _target(store)
-
-    def fail_lookup(target: Project, record_id: str, record_type: str | None = None) -> Record:
-        raise StoreError("store read failed")
-
-    monkeypatch.setattr(backend_store, "stored_record", fail_lookup)
-    with pytest.raises(StoreError, match="store read failed"):
-        approval_mod._cli_json(target, "get", "--id", "rec-missing")
 
 
 def test_evidence_release_ready_returns_each_rule(store, cli, defs):

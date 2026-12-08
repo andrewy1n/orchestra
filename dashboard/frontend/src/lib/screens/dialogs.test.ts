@@ -2,7 +2,7 @@
 
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { effortHref, needsHref } from "../../detail";
+import { backlogHref, effortHref } from "../../detail";
 import type { DeepPartial, EffortView, Snapshot } from "../../types";
 
 let mounted: ReturnType<typeof mount> | undefined;
@@ -68,12 +68,16 @@ const needsPayload = {
 		subject: "which-backend",
 		text: "which backend",
 		revision: "sha256:abc",
-		approval: {
-			confirm_choices: [
-				{ action: "approve", label: "Approve", note_required: false },
-				{ action: "reject", label: "Reject", note_required: true },
-			],
-		},
+	},
+};
+
+const backlogPayload = {
+	item: {
+		id: "b1",
+		subject: "later-idea",
+		text: "later idea",
+		status: "open",
+		labels: [],
 	},
 };
 
@@ -94,6 +98,7 @@ function stubFetch() {
 			if (url.includes("/api/token")) return json({ token: snapshot.token });
 			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			if (url.includes("/api/needs?")) return json(needsPayload);
+			if (url.includes("/api/backlog?")) return json(backlogPayload);
 			return json(snapshot);
 		},
 	);
@@ -115,7 +120,7 @@ async function mountApp() {
 }
 
 async function openDetail() {
-	window.location.hash = needsHref("dashboard", "q1");
+	window.location.hash = backlogHref("dashboard", "b1");
 	window.dispatchEvent(new HashChangeEvent("hashchange"));
 	await settle();
 }
@@ -133,21 +138,21 @@ async function pressEscape() {
 }
 
 function detail() {
-	return document.querySelector<HTMLElement>('[data-detail="needs"]');
+	return document.querySelector<HTMLElement>("[data-detail]");
 }
 
 function confirm() {
 	return document.querySelector<HTMLElement>("[data-confirm]");
 }
 
-function approveButton() {
+function promoteButton() {
 	return document.querySelector<HTMLButtonElement>(
-		'[data-write-action="approve"]',
+		'[data-write-action="promote"]',
 	)!;
 }
 
 async function openConfirm() {
-	const opener = approveButton();
+	const opener = promoteButton();
 	opener.focus();
 	opener.click();
 	await settle();
@@ -179,7 +184,7 @@ describe("detail and confirm dialogs", () => {
 		expect(detail()).toBeTruthy();
 		await pressEscape();
 		expect(detail()).toBeNull();
-		expect(window.location.hash).not.toContain("/needs/");
+		expect(window.location.hash).not.toContain("/backlog/");
 	});
 
 	it("closes only the confirm dialog on Escape over the detail overlay", async () => {
@@ -204,34 +209,6 @@ describe("detail and confirm dialogs", () => {
 		await settle();
 		expect(confirm()).toBeNull();
 		expect(detail()!.contains(document.activeElement)).toBe(true);
-	});
-
-	it("submits the confirm dialog on Enter in the note input", async () => {
-		const fetchMock = vi.mocked(fetch);
-		await openConfirm();
-		const note = document.querySelector<HTMLInputElement>(
-			"[data-confirm-note]",
-		)!;
-		note.focus();
-		note.value = "looks good";
-		note.dispatchEvent(new Event("input", { bubbles: true }));
-		note.dispatchEvent(
-			new KeyboardEvent("keydown", {
-				key: "Enter",
-				bubbles: true,
-				cancelable: true,
-			}),
-		);
-		await settle();
-		const posts = fetchMock.mock.calls.filter(
-			(call) =>
-				((call[1] as RequestInit | undefined)?.method || "GET") === "POST",
-		);
-		expect(posts).toHaveLength(1);
-		expect(String(posts[0]![0])).toContain("/api/needs");
-		expect(
-			JSON.parse(String((posts[0]![1] as RequestInit).body)),
-		).toMatchObject({ id: "q1", action: "approve", note: "looks good" });
 	});
 });
 

@@ -311,9 +311,6 @@ describe("web-dashboard detail", () => {
 				subject: "which-backend",
 				text: "which backend",
 				revision: "sha256:abc",
-				approval: {
-					confirm_choices: [{ action: "approve", label: "Approve" }],
-				},
 			},
 		};
 
@@ -341,7 +338,7 @@ describe("web-dashboard detail", () => {
 		expect(text).toContain("blocking-question");
 		expect(text).toContain("which-backend");
 		expect(text).toContain("sha256:abc");
-		expect(text).toContain("confirm_choices");
+		expect(document.querySelector("[data-write-action]")).toBeNull();
 	});
 
 	it("R19: Opening a backlog item shows the payload of GET /api/backlog.", async () => {

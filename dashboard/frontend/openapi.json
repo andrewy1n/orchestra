@@ -170,22 +170,6 @@
         "title": "AgentWork",
         "type": "object"
       },
-      "Approval": {
-        "properties": {
-          "confirm_choices": {
-            "items": {
-              "$ref": "#/components/schemas/ConfirmChoice"
-            },
-            "title": "Confirm Choices",
-            "type": "array"
-          }
-        },
-        "required": [
-          "confirm_choices"
-        ],
-        "title": "Approval",
-        "type": "object"
-      },
       "ArchitectureArea": {
         "properties": {
           "components": {
@@ -747,29 +731,6 @@
           "evidence_kind"
         ],
         "title": "CheckRun",
-        "type": "object"
-      },
-      "ConfirmChoice": {
-        "properties": {
-          "action": {
-            "title": "Action",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "note_required": {
-            "title": "Note Required",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "action",
-          "label",
-          "note_required"
-        ],
-        "title": "ConfirmChoice",
         "type": "object"
       },
       "DecisionChoice": {
@@ -1366,9 +1327,6 @@
       },
       "NeedsYouItem": {
         "properties": {
-          "approval": {
-            "$ref": "#/components/schemas/Approval"
-          },
           "body": {
             "title": "Body",
             "type": "string"
@@ -1435,8 +1393,7 @@
           "status",
           "next",
           "result",
-          "revision",
-          "approval"
+          "revision"
         ],
         "title": "NeedsYouItem",
         "type": "object"
@@ -3422,52 +3379,6 @@
           }
         },
         "summary": "Needs"
-      },
-      "post": {
-        "operationId": "write_needs_api_needs_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OkResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Conflict"
-          }
-        },
-        "summary": "Write Needs"
       }
     },
     "/api/phase": {

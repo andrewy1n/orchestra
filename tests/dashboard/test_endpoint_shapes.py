@@ -454,16 +454,14 @@ def _build_areas(root: Path, _cli, defs) -> dict:
 
 
 @pytest.fixture()
-def seeded_areas(store, monkeypatch):
-    monkeypatch.setenv("ORCHESTRA_SIGNED_BY", "shape-signer")
+def seeded_areas(store):
     seed = stamped_store(store, "endpoint-shapes-areas", _build_areas)
     client = TestClient(create_app(open_store(store)), raise_server_exceptions=False)
     return client, seed, store
 
 
 @pytest.fixture()
-def seeded(store, monkeypatch):
-    monkeypatch.setenv("ORCHESTRA_SIGNED_BY", "shape-signer")
+def seeded(store):
     seed = stamped_store(store, "endpoint-shapes", _build)
     client = TestClient(create_app(open_store(store)), raise_server_exceptions=False)
     return client, seed, store
@@ -511,19 +509,6 @@ def _get(path: str, **params: object) -> Callable[[dict], tuple[str, str, dict, 
     def build(seed):
         resolved = {key: value(seed) if callable(value) else value for key, value in params.items()}
         return "GET", path, resolved, None
-
-    return build
-
-
-def _needs_body(record_type: str, subject: str, action: str, **extra: object):
-    def build(seed):
-        body = {
-            "id": _record_id(seed, record_type, subject),
-            "action": action,
-            "revision": _revision(seed, record_type, subject),
-            **extra,
-        }
-        return "POST", "/api/needs", {}, body
 
     return build
 
@@ -590,8 +575,6 @@ CASES: dict[str, Callable[[dict], tuple[str, str, dict, dict | None]]] = {
     "backlog-without-phase": _get(
         "/api/backlog", effort="alpha", id=_id("composer:idea", "park-too")
     ),
-    "post-needs-accept": _needs_body("tuner:finding", "human-finding", "accept", note="agreed"),
-    "post-needs-sign": _needs_body("tuner:check-run", "unsigned-check", "sign"),
     "post-backlog-dismiss": _backlog_body("park-me", "dismiss"),
     "post-backlog-promote": _backlog_body("park-too", "promote"),
     "error-task-missing": lambda seed: ("GET", "/api/task", {"id": "rec-missing"}, None),

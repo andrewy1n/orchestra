@@ -111,9 +111,7 @@ def test_r7_survivors_live_under_backend_and_server_under_backend_server():
     expected = (
         "phase",
         "gates",
-        "approval",
         "backlog",
-        "dismiss",
     )
     missing = [name for name in expected if not (BACKEND / f"{name}.py").is_file()]
     assert missing == []
