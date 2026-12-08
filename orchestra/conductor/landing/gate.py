@@ -1,10 +1,9 @@
-"""Four-term phase gate behind `orchestra gate` and the gate step of `orchestra land`.
+"""Three-term phase gate behind `orchestra gate` and the gate step of `orchestra land`.
 
-The gate checks four terms:
+The gate checks three terms:
 1. Initial `score:work-item` records are done (`work-items-done`).
 2. Blocking `phase-verify` checks pass at HEAD (`check-at-head:<id>`).
 3. Independent reviewer returned PASS at HEAD with no open human findings (`reviewer-pass-at-head`).
-4. Changed protected paths match the phase's Blueprint declarations (`protected-paths-match-blueprint`).
 """
 
 from __future__ import annotations
@@ -14,7 +13,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.field_values import field_value
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import CheckSpec, ProjectConfig, load_project_config
@@ -22,13 +20,9 @@ from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import LandingPlace, phase_place
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
-from orchestra.conductor.verification.review import protected_paths
-from orchestra.conductor.verification.review.path_match import is_protected, load_patterns
 from orchestra.score.lookups import direct_corrected_ids, live_work_items
-from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.workflow.workflow_blockers import is_open_finding
-from orchestra.score.workflow.workflow_reviews import protected_paths_approval
 from orchestra.tools import Git
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import select_checks
@@ -184,66 +178,6 @@ def _reviewer_term(
     return Term(name, True)
 
 
-def _protected_paths_term(
-    records: Sequence[Record],
-    phase: Phase,
-    place: LandingPlace,
-    worktree: Path | None,
-    git_at: Callable[[Path], Git],
-) -> Term:
-    name = "protected-paths-match-blueprint"
-    if worktree is None:
-        return Term(name, False, "no phase worktree to diff")
-    git = git_at(worktree)
-    if git.resolve(place.base) is None:
-        if (worktree / protected_paths.PROTECTED_PATHS_FILE).exists() or git.show_bytes(
-            "HEAD", protected_paths.PROTECTED_PATHS_FILE
-        ) is not None:
-            return Term(
-                name, False, f"cannot resolve base {place.base!r} to verify protected paths"
-            )
-        return Term(name, True)
-    raw_patterns = git.show_bytes(place.base, protected_paths.PROTECTED_PATHS_FILE)
-    if raw_patterns is None:
-        return Term(name, True)
-    patterns = load_patterns(raw_patterns.decode())
-    if not patterns:
-        return Term(name, True)
-    diff = git.run("diff", "--name-only", "--no-renames", "-z", f"{place.base}..HEAD")
-    if diff.returncode != 0:
-        return Term(
-            name, False, f"cannot list changed paths {place.base}..HEAD: {diff.stderr.strip()}"
-        )
-    changed = [
-        path
-        for path in diff.stdout.split("\0")
-        if path and (path == protected_paths.PROTECTED_PATHS_FILE or is_protected(path, patterns))
-    ]
-    if not changed:
-        return Term(name, True)
-    try:
-        blueprint = current_blueprint(records, phase.subject)
-    except RecordShapeError as exc:
-        return Term(name, False, str(exc))
-    if blueprint is not None:
-        narrow = list(blueprint.protected_paths)
-        approved = True
-    else:
-        # Legacy compatibility for pre-Blueprint phases; remove once all phases carry a score:blueprint.
-        narrow = protected_paths.effective_declared_paths(phase.body)
-        approved = protected_paths_approval(records, phase.subject).state == "current"
-    undeclared = [
-        path
-        for path in changed
-        if path in protected_paths.ALWAYS_HUMAN_PATHS
-        or not approved
-        or not is_protected(path, narrow)
-    ]
-    if undeclared:
-        return Term(name, False, f"undeclared protected paths: {', '.join(undeclared)}")
-    return Term(name, True)
-
-
 def _gate_quarantines(
     records: list[Record], repo: Path, store: Path, git_at: Callable[[Path], Git]
 ) -> frozenset[str]:
@@ -292,7 +226,7 @@ def gate_terms_for(
     head_worktree: Path | None = None,
     git_at: Callable[[Path], Git] = Git,
 ) -> list[Term]:
-    """Four-term phase gate over an in-memory record snapshot."""
+    """Three-term phase gate over an in-memory record snapshot."""
     phase_slug = phase.subject
     effort = phase.effort
 
@@ -318,7 +252,6 @@ def gate_terms_for(
         _work_items_term(records, phase_slug),
         *_check_terms(index, phase, config, effective_head, quarantined),
         _reviewer_term(records, index, phase, effective_head, descent_detail),
-        _protected_paths_term(records, phase, place, worktree, git_at),
     ]
     return terms
 

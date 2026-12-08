@@ -16,7 +16,6 @@ from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.workflow.workflow_reviews import (
     has_blocking_behavior_question,
     light_phase_fingerprints,
-    protected_paths_approval,
     step_readiness,
 )
 
@@ -100,7 +99,6 @@ def test_light_review_readiness_does_not_need_a_step_review(project: Project) ->
     assert tasks.reason == "tasks review requires work-items"
     assert step_readiness(records, "phase", "spec").status == "missing"
     assert has_blocking_behavior_question(records, "phase") is False
-    assert protected_paths_approval(records, "phase").state == "missing"
 
 
 def test_light_plan_analysis_requires_a_work_item_and_not_an_acceptance(project: Project) -> None:

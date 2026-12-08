@@ -1,6 +1,6 @@
 # Deliver
 
-Use the active `score:blueprint` for {phase} when one exists; running `deliver` approves it. Else compile one just in time from the milestone, the `## Outcome` of each earlier phase in the milestone, the architecture records and the current code. Follow the blueprint template. Set `contract_sha256` to the output of `orchestra blueprint-hash <blueprint-body.md>`. The payload also carries `requirements`, `domain`, `phase`, `effort`, and `protected_paths`.
+Use the active `score:blueprint` for {phase} when one exists; running `deliver` approves it. Else compile one just in time from the milestone, the `## Outcome` of each earlier phase in the milestone, the architecture records and the current code. Follow the blueprint template. Set `contract_sha256` to the output of `orchestra blueprint-hash <blueprint-body.md>`. The payload also carries `requirements`, `domain`, `phase`, and `effort`.
 
 Create the initial `score:work-item` records only. Run `orchestra blueprint check --phase {phase}` before the first wave. Build them with `orchestra wave start`, `orchestra task land` and `orchestra wave end`. Run the checks bound to `phase-verify`, then the independent reviewer. Run `orchestra repair plan`, `orchestra repair start`, and `orchestra repair end` for parallel repair.
 

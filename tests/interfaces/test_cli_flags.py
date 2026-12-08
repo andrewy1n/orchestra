@@ -142,7 +142,6 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "blueprint check": ("--cwd", "--json", "--phase", "--store"),
     "blueprint-hash": ("--artifact", "--cwd"),
     "gate": ("--cwd", "--json", "--store"),
-    "declared-paths": ("--branch", "--cwd", "--json", "--store"),
     "levels": (),
     "levels baseline": ("--cwd",),
     "levels quarantine": (

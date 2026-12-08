@@ -91,10 +91,11 @@ The record list read first asks for the declared record types.
 When the schema snapshots are unreadable, the answer is unknown and the list read still runs.
 That read then raises its own store error.
 
-## A broad blueprint path fails the protected-paths term
+## Invalid trust-surface configuration fails config loading
 
-The protected-paths gate reads the blueprint. A path that is too broad is a failed term
-naming the path. The gate does not pass and it does not drop the path.
+`[verification.trust_surface].paths` in `orchestra.toml` is validated at load time.
+Non-string entries or empty path patterns raise `ProjectConfigError`, and `"orchestra.toml"`
+is always included in the effective trust surface loaded from `base`.
 
 ## An unreadable store applies no quarantine
 

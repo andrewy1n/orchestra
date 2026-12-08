@@ -8,6 +8,32 @@ merge = "human"
 [merge_evidence]
 adapter = "github-actions"
 
+[verification.trust_surface]
+paths = [
+  "orchestra.toml",
+  "pyproject.toml",
+  ".githooks/pre-commit",
+  ".semgrep/**",
+  ".tuner/baselines/**",
+  ".tuner/allowed_signers",
+  ".github/workflows/**",
+  "orchestra/conductor/briefs/command_writes.py",
+  "orchestra/conductor/landing/gate.py",
+  "orchestra/conductor/phases/progress/gate_inputs.py",
+  "orchestra/conductor/verification/review/path_match.py",
+  "tests/foreign_payload_allowlist.txt",
+  "tests/test_subprocess_rule.py",
+  "tests/test_semgrep_rules.py",
+  "tests/test_*_guard.py",
+  "tests/guards/**",
+  "tests/guard_scan.py",
+  "tests/domain_except_support.py",
+  "tests/payload_reads_support.py",
+  "tests/test_payload_reads.py",
+  "tests/payload_read_baseline.json",
+  "tests/payload_readers.txt",
+]
+
 [checks.ruff-check]
 kind = "static"
 command = "uvx ruff@0.13.1 check ."

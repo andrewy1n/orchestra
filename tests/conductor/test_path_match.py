@@ -1,20 +1,12 @@
 from __future__ import annotations
 
-import json
-import shutil
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from orchestra.conductor.verification.review.protected_paths import changed_protected_paths
+from orchestra.conductor.verification.review.path_match import is_protected, load_patterns
+from orchestra.conductor.verification.review.trust_surface import changed_trust_surface_paths
 from orchestra.tools import Git
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-HOOK_REL = Path(".claude/hooks/gate_file_guard.py")
-MATCHER_REL = Path("orchestra/conductor/verification/review/path_match.py")
-LIST_REL = ".claude/gate-protected-paths.txt"
 
 SEEDED_LIST = """\
 # seeded list
@@ -26,71 +18,47 @@ cfg/a?c.toml
 """
 
 PATHS = [
-    "secrets.env",
-    "other/secrets.env",
-    "vault/key",
-    "vault/deep/er/key",
-    "vaultx/key",
-    "tests/test_lint_guard.py",
-    "tests/test_sub/lint_guard.py",
-    "tests/test_lint.py",
-    "cfg/abc.toml",
-    "cfg/abbc.toml",
-    "cfg/a/c.toml",
-    "cfg/sub/abc.toml",
+    ("secrets.env", True),
+    ("other/secrets.env", False),
+    ("vault/key", True),
+    ("vault/deep/er/key", True),
+    ("vaultx/key", False),
+    ("tests/test_lint_guard.py", True),
+    ("tests/test_sub/lint_guard.py", False),
+    ("tests/test_lint.py", False),
+    ("cfg/abc.toml", True),
+    ("cfg/abbc.toml", False),
+    ("cfg/a/c.toml", False),
+    ("cfg/sub/abc.toml", False),
 ]
 
 
-@pytest.fixture
-def seeded_repo(tmp_path: Path) -> Path:
-    for rel in (HOOK_REL, MATCHER_REL):
-        target = tmp_path / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(REPO_ROOT / rel, target)
-    (tmp_path / LIST_REL).write_text(SEEDED_LIST)
-    (tmp_path / ".githooks").mkdir()
-    (tmp_path / ".githooks" / "pre-commit").write_text("#!/bin/sh\n")
+@pytest.mark.parametrize(("path", "expected"), PATHS)
+def test_path_match_globs(path: str, expected: bool) -> None:
+    patterns = load_patterns(SEEDED_LIST)
+    assert is_protected(path, patterns) is expected
+
+
+def test_trust_surface_uses_same_glob_semantics(tmp_path: Path) -> None:
+    (tmp_path / "orchestra.toml").write_text(
+        '[verify.unit]\nrunner = ["pytest", "{tests}", "--junitxml={report}"]\n'
+        '[verification.trust_surface]\npaths = ["secrets.env", "vault/**", "cfg/a?c.toml"]\n',
+        encoding="utf-8",
+    )
     git = Git(tmp_path)
     git.text("init", "-q", "-b", "main")
-    git.text("config", "core.hooksPath", ".githooks")
     git.text("config", "user.email", "t@example.com")
     git.text("config", "user.name", "t")
-    git.text("add", LIST_REL)
-    git.text("commit", "-qm", "Seed list")
-    return tmp_path
-
-
-def hook_denies(root: Path, path: str) -> bool:
-    payload = {
-        "hook_event_name": "PreToolUse",
-        "tool_name": "Write",
-        "tool_input": {"file_path": path},
-    }
-    result = subprocess.run(
-        [sys.executable, str(root / HOOK_REL)],
-        input=json.dumps(payload),
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
-    if not result.stdout.strip():
-        return False
-    return json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
-
-
-def review_flags(root: Path, path: str) -> bool:
-    git = Git(root)
+    git.text("add", "orchestra.toml")
+    git.text("commit", "-qm", "Seed policy")
     base = git.head()
-    target = root / path
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text("x\n")
-    git.text("add", path)
-    git.text("commit", "-qm", "Change path")
-    return changed_protected_paths(root, base=base, phase_head=git.head()) == [path]
 
+    for path, _ in PATHS:
+        target = tmp_path / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("x\n", encoding="utf-8")
+    git.text("add", "-A")
+    git.text("commit", "-qm", "Touch candidate paths")
 
-@pytest.mark.parametrize("path", PATHS)
-def test_both_matchers_agree(seeded_repo: Path, path: str) -> None:
-    assert hook_denies(seeded_repo, path) == review_flags(seeded_repo, path)
+    flagged = changed_trust_surface_paths(tmp_path, base=base, phase_head=git.head())
+    assert flagged == ["cfg/abc.toml", "secrets.env", "vault/deep/er/key", "vault/key"]

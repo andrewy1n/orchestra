@@ -60,6 +60,9 @@ def third_store(store_template: Path) -> Iterator[Path]:
 @pytest.fixture
 def code_repo() -> Path:
     repo = make_git_repo()
+    write_policy(repo)
+    git(repo, "add", "orchestra.toml")
+    git(repo, "commit", "-qm", "policy")
     (repo / "code.txt").write_text(f"{DIFF_LINE}\n")
     git(repo, "add", "code.txt")
     git(repo, "commit", "-qm", "code")
@@ -164,6 +167,9 @@ def test_env_fallback_review_brief(store, cli, resolved_contract, code_repo, hom
 
 def test_cwd_fallback_review_brief(store, cli, resolved_contract, home):
     seed_phase(cli, resolved_contract)
+    write_policy(store)
+    git(store, "add", "orchestra.toml")
+    git(store, "commit", "-qm", "policy")
     result = _orchestra("review-brief", "--base", "HEAD", cwd=store, home=home)
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"{SLUG}-wi-r1" in result.stdout

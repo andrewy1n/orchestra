@@ -19,8 +19,10 @@ from orchestra.canon.types import JsonObject
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing import gate, land
 from orchestra.conductor.landing.github_pr import GitHubPRError
+from orchestra.conductor.landing.proof import render_proof_body
 from orchestra.conductor.verification.review.review_brief import build_review_brief
-from orchestra.score.planning.blueprint import compute_contract_sha256
+from orchestra.score.planning.blueprint import compute_contract_sha256, read_blueprint
+from orchestra.score.planning.phase import read_phase
 from orchestra.tools.github import GitHubCheck
 from orchestra.tuner.catalog.select import FIRED_TRIGGERS, GATING_TRIGGERS
 
@@ -288,7 +290,7 @@ def _approve_design(project: Project) -> None:
     del project
 
 
-def test_four_term_gate_holds_without_acceptance_verify_task_or_continuity_question(
+def test_three_term_gate_holds_without_acceptance_verify_task_or_continuity_question(
     tmp_path: Path,
 ) -> None:
     project, _root, worktree, _head = _seed_blueprint_phase(tmp_path)
@@ -298,26 +300,22 @@ def test_four_term_gate_holds_without_acceptance_verify_task_or_continuity_quest
         "work-items-done",
         "check-at-head:tests",
         "reviewer-pass-at-head",
-        "protected-paths-match-blueprint",
     ]
     assert gate.missing_terms(terms) == []
 
 
-def test_four_term_gate_checks_protected_paths_against_blueprint_declarations(
+def test_trust_surface_edits_do_not_block_gate_and_surface_in_brief_and_proof(
     tmp_path: Path,
 ) -> None:
-    project, _root, worktree, _head = _seed_blueprint_phase(tmp_path, protected_paths=[])
-    head = _commit(worktree, "config/gate.toml", "v = 2\n", "edit protected file")
+    policy = (
+        POLICY + '\n[verification.trust_surface]\npaths = ["orchestra.toml", "config/*.toml"]\n'
+    )
+    project, _root, worktree, _head = _seed_blueprint_phase(tmp_path, policy=policy)
+    head = _commit(worktree, "config/gate.toml", "v = 2\n", "edit trust surface config")
     _record_head_passes(project, head)
 
-    missing = gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree))
-    assert [m.name for m in missing] == ["protected-paths-match-blueprint"]
-    assert "config/gate.toml" in missing[0].detail
-
-    # Declaring config/gate.toml in score:blueprint.protected_paths satisfies both gate and review-brief.
-    bp = project.resolve("score:blueprint", f"{PHASE}-blueprint")
-    project.update(bp["id"], payload={"protected_paths": ["config/gate.toml"]})
-    assert gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree)) == []
+    terms = gate.gate_terms(project, PHASE, head_worktree=worktree)
+    assert gate.missing_terms(terms) == []
 
     brief = build_review_brief(
         project,
@@ -327,60 +325,22 @@ def test_four_term_gate_checks_protected_paths_against_blueprint_declarations(
         phase=PHASE,
         architecture_context=lambda _r, _p: ("", frozenset()),
     )
-    assert "config/gate.toml" in brief
-    assert "declared" in brief.lower()
+    assert "## Trust-surface edits" in brief
+    assert "- config/gate.toml" in brief
 
+    phase = project.resolve("score:phase", PHASE)
+    bp = project.resolve("score:blueprint", f"{PHASE}-blueprint")
 
-def test_protected_paths_term_rejects_broad_patterns_and_always_human_paths(
-    tmp_path: Path,
-) -> None:
-    project, _root, worktree, _head = _seed_blueprint_phase(tmp_path, protected_paths=["config/*"])
-    head = _commit(worktree, "config/gate.toml", "v = 2\n", "edit protected config")
-    head = _commit(
+    body = render_proof_body(
+        project.records(),
         worktree,
-        ".claude/gate-protected-paths.txt",
-        "config/gate.toml\nsrc/app.py\n",
-        "edit guard list",
+        read_phase(phase),
+        read_blueprint(bp),
+        head=head,
+        base="main",
+        deviations=(),
     )
-    _record_head_passes(project, head)
-
-    missing = gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree))
-    assert [term.name for term in missing] == ["protected-paths-match-blueprint"]
-    assert "broad paths are not allowed" in missing[0].detail
-    assert "config/*" in missing[0].detail
-
-    blueprint = project.resolve("score:blueprint", f"{PHASE}-blueprint")
-    project.update(blueprint["id"], payload={"protected_paths": ["*"]})
-    starred = gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree))
-    assert [term.name for term in starred] == ["protected-paths-match-blueprint"]
-    assert "broad paths are not allowed" in starred[0].detail
-    assert "*" in starred[0].detail
-
-    project.update(
-        blueprint["id"],
-        payload={"protected_paths": ["config/gate.toml", ".claude/gate-protected-paths.txt"]},
-    )
-    guarded = gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree))
-    assert [term.name for term in guarded] == ["protected-paths-match-blueprint"]
-    assert guarded[0].detail == "undeclared protected paths: .claude/gate-protected-paths.txt"
-
-
-def test_protected_paths_term_falls_back_to_approved_phase_body_without_blueprint(
-    tmp_path: Path,
-) -> None:
-    project, _root, worktree, _head = _seed_blueprint_phase(tmp_path, blueprint=False)
-    _declare_phase_paths(project, "config/gate.toml")
-    head = _commit(worktree, "config/gate.toml", "v = 2\n", "edit protected file")
-    _record_head_passes(project, head)
-
-    missing = gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree))
-    assert [term.name for term in missing] == ["protected-paths-match-blueprint"]
-    assert "config/gate.toml" in missing[0].detail
-
-    _approve_design(project)
-    still = gate.missing_terms(gate.gate_terms(project, PHASE, head_worktree=worktree))
-    assert [term.name for term in still] == ["protected-paths-match-blueprint"]
-    assert "config/gate.toml" in still[0].detail
+    assert "- Trust surface modified: config/gate.toml" in body
 
 
 def test_reviewer_pass_holds_after_clean_merge_of_base(tmp_path: Path) -> None:
@@ -395,14 +355,13 @@ def test_reviewer_pass_holds_after_clean_merge_of_base(tmp_path: Path) -> None:
     assert gate.missing_terms(terms) == []
 
 
-def test_gate_without_phase_verify_level_fails_closed_within_four_terms(tmp_path: Path) -> None:
+def test_gate_without_phase_verify_level_fails_closed_within_three_terms(tmp_path: Path) -> None:
     project, _root, worktree, _head = _seed_blueprint_phase(tmp_path, policy=POLICY_NO_PHASE_VERIFY)
     terms = gate.gate_terms(project, PHASE, head_worktree=worktree)
     assert [term.name for term in terms] == [
         "work-items-done",
         "check-at-head:catalog",
         "reviewer-pass-at-head",
-        "protected-paths-match-blueprint",
     ]
     assert [term.name for term in gate.missing_terms(terms)] == ["check-at-head:catalog"]
     assert "check-catalog" not in {term.name for term in terms}

@@ -56,8 +56,8 @@ pin the tests used as evidence. [Verdict](orchestra/tuner/evidence/verdict.py)
 ## When work is done
 
 A work-item can be **done** while the phase is still open. The **phase gate**
-checks whether landing can proceed: the work-items are done, the blocking checks
-and the review pass, and the blueprint covers each changed protected path. GitHub
+checks whether landing can proceed: the work-items are done, and the blocking
+checks and the review pass. GitHub
 landing publishes the phase commit and opens or updates its PR. By default, it
 also waits for checks on that commit. A configured merge-evidence adapter evaluates
 CI separately. A human merges the PR, and `close` then marks the phase `done`.

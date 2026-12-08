@@ -653,7 +653,7 @@ CLOSING_LAND = _command("task land z --evidence {evidence_z}", "closing-running"
 CHECKS: tuple[Check, ...] = (
     *_running("handoff", "view plan", "view status", "view verification"),
     STATUS,
-    *_running("view roadmap", "view architecture", "brief a", "declared-paths ph"),
+    *_running("view roadmap", "view architecture", "brief a"),
     _command("gate ph", code=1),
     *_running("metrics phases", "metrics repairs --since 2000-01-01", "metrics compare p0"),
     *_running(REVIEW_BRIEF, "store scan", "sessions report --records {transcripts}"),

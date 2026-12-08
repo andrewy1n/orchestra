@@ -72,7 +72,6 @@ def test_gate_holds_when_every_term_is_met(phase: Phase) -> None:
     assert [term.name for term in gate.gate_terms(open_store(phase.store), PHASE)] == [
         "work-items-done",
         "reviewer-pass-at-head",
-        "protected-paths-match-blueprint",
     ]
 
 
@@ -115,7 +114,6 @@ def test_gate_names_undone_work_item(store: Path, cli: Cli) -> None:
     assert result.returncode == 1
     assert json.loads(result.stdout)["missing"] == [
         "work-items-done",
-        "protected-paths-match-blueprint",
     ]
 
 
@@ -129,7 +127,7 @@ def test_gate_names_missing_review(store: Path, cli: Cli) -> None:
 
 def test_gate_names_missing_review_when_latest_review_fails(phase: Phase) -> None:
     phase.review("fail", revision=OTHER_HEAD)
-    assert phase.missing() == ["reviewer-pass-at-head", "protected-paths-match-blueprint"]
+    assert phase.missing() == ["reviewer-pass-at-head"]
     assert "result is fail" in phase.term("reviewer-pass-at-head").detail
 
 
@@ -139,14 +137,13 @@ def test_gate_names_missing_suite(phase: Phase) -> None:
     assert result.returncode == 1
     assert json.loads(result.stdout)["missing"] == [
         "check-at-head:suite",
-        "protected-paths-match-blueprint",
     ]
 
 
 def test_gate_names_missing_suite_at_a_stale_head(phase: Phase) -> None:
     phase.set_suite_policy("required")
     phase.suite_run(revision=OTHER_HEAD)
-    assert phase.missing() == ["check-at-head:suite", "protected-paths-match-blueprint"]
+    assert phase.missing() == ["check-at-head:suite"]
 
 
 @pytest.mark.parametrize(
@@ -189,7 +186,6 @@ def test_gate_names_every_missing_term_at_once(store: Path, cli: Cli) -> None:
         "work-items-done",
         "check-at-head:suite",
         "reviewer-pass-at-head",
-        "protected-paths-match-blueprint",
     ]
 
 
@@ -312,15 +308,13 @@ def test_no_worktree_reviewer_holds_without_a_descent_term(phase: Phase) -> None
     terms = {t.name: t for t in gate.gate_terms(open_store(phase.store), PHASE)}
     assert "head-descends-from-review" not in terms
     assert terms["reviewer-pass-at-head"].holds
-    assert not terms["protected-paths-match-blueprint"].holds
-    assert terms["protected-paths-match-blueprint"].detail == "no phase worktree to diff"
 
 
 def test_gate_head_evidence_rejects_six_character_prefix(store: Path, cli: Cli) -> None:
     phase = seed(store, cli)
     phase.set_suite_policy("required")
     phase.suite_run(revision=HEAD[:6])
-    assert phase.missing() == ["check-at-head:suite", "protected-paths-match-blueprint"]
+    assert phase.missing() == ["check-at-head:suite"]
 
 
 def test_gate_head_evidence_suite_check_run_needs_the_check_name(phase: Phase) -> None:
@@ -328,7 +322,7 @@ def test_gate_head_evidence_suite_check_run_needs_the_check_name(phase: Phase) -
     phase.check_run(
         criterion=f"{PHASE}-other", subject=f"{PHASE}-other", evidence_kind="integration"
     )
-    assert phase.missing() == ["check-at-head:suite", "protected-paths-match-blueprint"]
+    assert phase.missing() == ["check-at-head:suite"]
 
 
 def test_relative_worktree_resolves_like_repo(store: Path, cli: Cli) -> None:
@@ -436,8 +430,7 @@ def test_gate_cwd_checks_that_head(store: Path, cli: Cli) -> None:
     assert "reviewer-pass-at-head" in result.stdout
     assert "src/new.py" in result.stdout
     bare = _orchestra(store, "gate", PHASE)
-    assert bare.returncode == 1
-    assert "no phase worktree to diff" in bare.stdout
+    assert bare.returncode == 0
     assert "src/new.py" not in bare.stdout
 
 
@@ -450,7 +443,7 @@ def test_gate_cwd_reads_suite_policy_from_that_worktree(store: Path, cli: Cli) -
     assert result.returncode == 1
     assert json.loads(result.stdout)["missing"] == ["check-at-head:suite"]
     bare = _orchestra(store, "gate", PHASE, "--json")
-    assert json.loads(bare.stdout)["missing"] == ["protected-paths-match-blueprint"]
+    assert json.loads(bare.stdout)["missing"] == []
     write_policy(phase.repo)
     phase.set_suite_policy("required")
     assert _orchestra(store, *args).returncode == 0

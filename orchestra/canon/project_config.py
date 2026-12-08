@@ -34,6 +34,7 @@ CHECK_GATES = ("block", "advise")
 DEFAULT_CHECK_TIMEOUT_SECONDS = 1800
 DEFAULT_OK_EXIT_CODES: tuple[int, ...] = (0, 1)
 DEFAULT_GATE = "block"
+DEFAULT_TRUST_SURFACE_PATHS: tuple[str, ...] = ("orchestra.toml",)
 DEFAULT_RUNNER = (
     "python3",
     "-m",
@@ -98,6 +99,16 @@ class CiSpec:
     workflows: Mapping[str, str] = field(default_factory=lambda: {})
 
 
+@dataclass(frozen=True)
+class TrustSurfaceSpec:
+    paths: tuple[str, ...] = DEFAULT_TRUST_SURFACE_PATHS
+
+
+@dataclass(frozen=True)
+class VerificationConfig:
+    trust_surface: TrustSurfaceSpec = field(default_factory=TrustSurfaceSpec)
+
+
 def effective_gate(check: CheckSpec, level: LevelSpec) -> str:
     return check.gate or level.gate or DEFAULT_GATE
 
@@ -118,10 +129,15 @@ class ProjectConfig:
     checks: Mapping[str, CheckSpec] = field(default_factory=lambda: {})
     levels: Mapping[str, LevelSpec] = field(default_factory=lambda: {})
     ci: CiSpec = field(default_factory=CiSpec)
+    verification: VerificationConfig = field(default_factory=VerificationConfig)
 
     @property
     def executor_settings(self) -> ExecutorSettings:
         return ExecutorSettings(self.small_wave_budget_minutes, self.lone_task_inline_minutes)
+
+    @property
+    def trust_surface_paths(self) -> tuple[str, ...]:
+        return self.verification.trust_surface.paths
 
 
 def load_project_config(root: Path | str) -> ProjectConfig:
@@ -193,6 +209,7 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         checks=checks,
         levels=levels,
         ci=_parse_ci(root.get("ci")),
+        verification=_parse_verification(root.get("verification")),
     )
 
 
@@ -363,6 +380,37 @@ def _parse_ci(value: object) -> CiSpec:
         only=tuple(only),
         workflows=_parse_ci_workflows(raw.get("workflows")),
     )
+
+
+def _parse_verification(value: object) -> VerificationConfig:
+    if value is None:
+        return VerificationConfig()
+    raw = _table(value, "verification")
+    for key in raw:
+        if key != "trust_surface":
+            raise ProjectConfigError(f"verification has an unknown key: {key}; use trust_surface")
+    return VerificationConfig(trust_surface=_parse_trust_surface(raw.get("trust_surface")))
+
+
+def _parse_trust_surface(value: object) -> TrustSurfaceSpec:
+    if value is None:
+        return TrustSurfaceSpec()
+    raw = _table(value, "verification.trust_surface")
+    for key in raw:
+        if key != "paths":
+            raise ProjectConfigError(
+                f"verification.trust_surface has an unknown key: {key}; use paths"
+            )
+    paths_value = raw.get("paths")
+    if paths_value is None:
+        return TrustSurfaceSpec()
+    paths = _string_list(paths_value, "verification.trust_surface.paths")
+    if not all(item.strip() for item in paths):
+        raise ProjectConfigError("verification.trust_surface.paths must not contain empty strings")
+    deduped = list(dict.fromkeys(paths))
+    if CONFIG_PATH not in deduped:
+        deduped.append(CONFIG_PATH)
+    return TrustSurfaceSpec(paths=tuple(deduped))
 
 
 def _parse_ci_workflows(value: object) -> dict[str, str]:
