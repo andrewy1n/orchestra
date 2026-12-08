@@ -1,8 +1,14 @@
 <script lang="ts">
+
+  import type { Snippet } from "svelte";
   import * as Tabs from "$lib/components/ui/tabs/index.js";
   import { PHASE_TAB_LABELS, PHASE_TABS, type PhaseTab } from "../../../phaseChrome";
 
-  let { active, onselect }: { active: PhaseTab; onselect: (tab: PhaseTab) => void } = $props();
+  let {
+    active,
+    onselect,
+    children,
+  }: { active: PhaseTab; onselect: (tab: PhaseTab) => void; children?: Snippet } = $props();
 </script>
 
 <Tabs.Root value={active} onValueChange={(tab) => onselect(tab as PhaseTab)}>
@@ -14,4 +20,6 @@
     {/each}
   </Tabs.List>
 </Tabs.Root>
-<div class="min-w-0 rounded-[10px] border bg-card p-3.5 empty:hidden" data-phase-panel={active}></div>
+<div class="min-w-0 rounded-[10px] border bg-card p-3.5 empty:hidden" data-phase-panel={active}>
+  {@render children?.()}
+</div>

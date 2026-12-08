@@ -2093,3 +2093,8 @@ a.lrow {
 	align-items: center;
 	margin-top: 12px;
 }
+
+.md-diagram {
+	overflow-x: auto;
+	max-width: 100%;
+}

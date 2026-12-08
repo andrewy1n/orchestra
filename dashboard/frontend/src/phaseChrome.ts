@@ -109,7 +109,7 @@ export function payloadPhaseTab(
 	);
 }
 
-function prBadge(progress: Progress | null | undefined): PrBadge {
+export function prBadge(progress: Progress | null | undefined): PrBadge {
 	const pr = progress?.pull_request;
 	if (!pr) return { label: NO_PR_LABEL, tone: "dim", url: "" };
 	const label = (name: string) => `${name} #${pr.number}`;

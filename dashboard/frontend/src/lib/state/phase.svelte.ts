@@ -129,6 +129,8 @@ export function bindPhase() {
 		phase.loading = true;
 		void getJson<PhaseResponse>(path)
 			.then((data) => {
+				if (!data?.detail)
+					throw new Error(`GET ${path} returned no phase detail`);
 				if (!cancelled) {
 					phase.payload = data;
 					phase.error = "";

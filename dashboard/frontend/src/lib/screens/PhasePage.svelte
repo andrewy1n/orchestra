@@ -2,11 +2,15 @@
   import { Badge } from "$lib/components/ui/badge/index.js";
   import { phase } from "$lib/state/phase.svelte";
   import { chipVariant } from "./chipVariant";
+  import BuildTab from "./phase/BuildTab.svelte";
+  import ContractTab from "./phase/ContractTab.svelte";
   import PhaseBlockers from "./phase/PhaseBlockers.svelte";
   import PhaseLegacy from "./phase/PhaseLegacy.svelte";
   import PhaseOutcome from "./phase/PhaseOutcome.svelte";
   import PhaseStepper from "./phase/PhaseStepper.svelte";
   import PhaseTabBar from "./phase/PhaseTabBar.svelte";
+  import PlanTab from "./phase/PlanTab.svelte";
+  import ProofTab from "./phase/ProofTab.svelte";
 </script>
 
 <div class="phase-page flex min-w-0 flex-col gap-4" data-phase-page data-detail="phase">
@@ -30,7 +34,22 @@
       {#if phase.chrome.done}
         <PhaseOutcome outcome={phase.chrome.outcome} linkCtx={phase.linkCtx} />
       {/if}
-      <PhaseTabBar active={phase.activeTab} onselect={(tab) => phase.selectPhaseTab(tab)} />
+      <PhaseTabBar active={phase.activeTab} onselect={(tab) => phase.selectPhaseTab(tab)}>
+        {#if phase.activeTab === "contract"}
+          <ContractTab
+            blueprint={detail.blueprint}
+            effort={detail.effort}
+            phase={detail.subject}
+            linkCtx={phase.linkCtx}
+          />
+        {:else if phase.activeTab === "plan"}
+          <PlanTab blueprint={detail.blueprint} linkCtx={phase.linkCtx} />
+        {:else if phase.activeTab === "build"}
+          <BuildTab blueprint={detail.blueprint} tasks={detail.tasks} />
+        {:else}
+          <ProofTab blueprint={detail.blueprint} progress={phase.payload.progress ?? null} />
+        {/if}
+      </PhaseTabBar>
     {:else}
       <PhaseLegacy
         body={detail.body}
