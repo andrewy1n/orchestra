@@ -7,14 +7,12 @@ from typing import Literal
 from orchestra.canon import record_payload
 from orchestra.canon.check_run import read_check_run
 from orchestra.canon.errors import RecordShapeError
-from orchestra.canon.fields import optional_text_list
-from orchestra.canon.types import Record
-from orchestra.composer.records import (
-    COMPONENT,
-    INTERFACE,
-    read_component,
-    read_interface,
+from orchestra.canon.fields import (
+    optional_text_list,
+    record_optional_text_list,
+    record_required_text,
 )
+from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
 from orchestra.conductor.verification.requirements import (
@@ -34,6 +32,8 @@ VIOLATED = "violated"
 INCONCLUSIVE = "inconclusive"
 Outcome = RequirementState | Literal["violated", "inconclusive"]
 _DEAD_STATES = ("superseded", "retracted")
+_COMPONENT_TYPE = "composer:component"
+_INTERFACE_TYPE = "composer:interface"
 
 
 @dataclass(frozen=True)
@@ -127,24 +127,33 @@ def _prefix_matches(path: str, prefix: str) -> bool:
 def touched_surfaces(records: Sequence[Record], changed_paths: Sequence[str]) -> TouchedSurfaces:
     if not changed_paths:
         return TouchedSurfaces((), (), frozenset())
-    components = [read_component(r) for r in _current_by_subject(records, COMPONENT)]
-    interfaces = [read_interface(r) for r in _current_by_subject(records, INTERFACE)]
+    components: list[tuple[str, str, tuple[str, ...]]] = [
+        (
+            record["subject"],
+            record_required_text(record, "area"),
+            record_optional_text_list(record, "module_prefixes"),
+        )
+        for record in _current_by_subject(records, _COMPONENT_TYPE)
+    ]
+    interfaces: list[tuple[str, tuple[str, ...]]] = [
+        (
+            record["subject"],
+            record_optional_text_list(record, "connects"),
+        )
+        for record in _current_by_subject(records, _INTERFACE_TYPE)
+    ]
     hit_components = sorted(
         {
-            comp.name
-            for comp in components
-            if any(
-                _prefix_matches(path, prefix)
-                for path in changed_paths
-                for prefix in comp.module_prefixes
-            )
+            name
+            for name, _area, prefixes in components
+            if any(_prefix_matches(path, prefix) for path in changed_paths for prefix in prefixes)
         }
     )
     hit_set = set(hit_components)
     hit_interfaces = sorted(
-        {iface.name for iface in interfaces if any(name in hit_set for name in iface.connects)}
+        {name for name, connects in interfaces if any(target in hit_set for target in connects)}
     )
-    hit_areas = frozenset(comp.area for comp in components if comp.name in hit_set and comp.area)
+    hit_areas = frozenset(area for name, area, _prefixes in components if name in hit_set and area)
     return TouchedSurfaces(tuple(hit_components), tuple(hit_interfaces), hit_areas)
 
 
@@ -160,8 +169,7 @@ def _matching_area_or_target_ids(
         if not is_current_constraint(record):
             continue
         parsed = read_standing_constraint(record)
-        payload = record_payload(record)
-        targets = optional_text_list(record, payload, "targets")
+        targets = record_optional_text_list(record, "targets")
         if parsed.area in surfaces.areas or any(target in targets_hit for target in targets):
             matched.append(record["id"])
     return matched
