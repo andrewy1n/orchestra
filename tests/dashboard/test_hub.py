@@ -59,7 +59,7 @@ def _phase(
     state: str = "in_progress",
     running: bool = False,
     age: timedelta = timedelta(hours=2),
-    stage: StageId = "execute",
+    stage: StageId = "build",
 ) -> PhaseRow:
     return PhaseRow(
         subject=subject,
@@ -144,7 +144,7 @@ def _subjects(items: list[HubItem]) -> list[str]:
 
 def test_r2_lists_active_phases_across_live_efforts_with_step() -> None:
     snap = _snapshot(
-        _effort("alpha", phases=[_phase("p1", stage="execute"), _phase("p2", state="planned")]),
+        _effort("alpha", phases=[_phase("p1", stage="build"), _phase("p2", state="planned")]),
         _effort("beta", phases=[_phase("p3", stage="verify"), _phase("p4", state="done")]),
         _effort("gamma", phases=[_phase("p5")], dormant=True),
     )
@@ -154,7 +154,7 @@ def test_r2_lists_active_phases_across_live_efforts_with_step() -> None:
     by_subject = {item.subject: item for item in hub.active_phases}
     assert by_subject["p1"].effort == "alpha"
     assert by_subject["p1"].title == "Title p1"
-    assert by_subject["p1"].step == "execute"
+    assert by_subject["p1"].step == "build"
     assert by_subject["p3"].step == "verify"
     assert by_subject["p1"].href == "#/phase/alpha/p1"
 

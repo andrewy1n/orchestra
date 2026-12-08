@@ -8,7 +8,7 @@ from helpers import write_source
 REPO = Path(__file__).resolve().parent.parent
 OWNER = Path("orchestra/conductor/phases/progress/phase_progress.py")
 ROOTS = ("orchestra", "dashboard")
-STAGE_NAMES = {"spec", "design", "tasks", "execute", "verify", "land", "close"}
+STAGE_NAMES = {"plan", "build", "verify", "land", "merge", "close"}
 DERIVER_DEFS = {
     "derive_stage",
     "derive_stages",
@@ -110,7 +110,7 @@ def test_r18_guard_fails_on_seeded_stage_function(tmp_path: Path) -> None:
 def test_r18_guard_fails_on_seeded_stage_list(tmp_path: Path) -> None:
     write_source(
         tmp_path / "dashboard" / "backend" / "seeded_list.py",
-        "FULL = ('spec', 'design', 'tasks', 'execute', 'verify', 'land', 'close')\n",
+        "FULL = ('plan', 'build', 'verify', 'land', 'merge', 'close')\n",
     )
     assert violations(tmp_path) == ["dashboard/backend/seeded_list.py:1"]
 
@@ -130,7 +130,7 @@ def test_r18_guard_fails_on_seeded_current_stage_rewrite(tmp_path: Path) -> None
         tmp_path / "dashboard" / "backend" / "seeded_relabel.py",
         "from dataclasses import replace\n\n\n"
         "def surface(progress):\n"
-        "    return replace(progress, current='tasks')\n",
+        "    return replace(progress, current='plan')\n",
     )
     assert violations(tmp_path) == ["dashboard/backend/seeded_relabel.py:5"]
 
@@ -138,7 +138,7 @@ def test_r18_guard_fails_on_seeded_current_stage_rewrite(tmp_path: Path) -> None
 def test_r18_guard_fails_on_seeded_current_stage_assignment(tmp_path: Path) -> None:
     write_source(
         tmp_path / "orchestra" / "seeded_assign.py",
-        "def surface(progress):\n    progress.current = 'tasks'\n",
+        "def surface(progress):\n    progress.current = 'plan'\n",
     )
     assert violations(tmp_path) == ["orchestra/seeded_assign.py:2"]
 

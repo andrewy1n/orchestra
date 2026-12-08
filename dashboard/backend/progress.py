@@ -9,7 +9,6 @@ from orchestra.conductor.phases.progress.attention import ATTENTION_ORDER, Atten
 from orchestra.conductor.phases.progress.phase_progress import (
     STAGES,
     unavailable_progress,
-    visible_stages,
 )
 from orchestra.conductor.verification.requirements import is_verified
 from orchestra.views.read.phase import PhaseRow
@@ -118,8 +117,13 @@ def build_progress(
     )
 
     evidence = phase.evidence
-    statuses = [row.status for row in evidence.requirements] if evidence else []
-    proven = sum(1 for status in statuses if is_verified(status))
+    surface = phase.progress or unavailable_progress("progress unavailable")
+    if surface.requirements:
+        statuses = [row.status for row in surface.requirements]
+        proven = statuses.count("proven")
+    else:
+        statuses = [row.status for row in evidence.requirements] if evidence else []
+        proven = sum(1 for status in statuses if is_verified(status))
     requirements = RequirementProgress(
         proven,
         len(statuses),
@@ -133,7 +137,6 @@ def build_progress(
         repairs = RepairProgress(fix_tasks, limit, f"{fix_tasks} of {limit} fix tasks used")
 
     weight = evidence.weight if evidence else "full"
-    surface = phase.progress or unavailable_progress("progress unavailable")
     blockers = list(
         dict.fromkeys(
             need.text
@@ -161,7 +164,7 @@ def build_progress(
         weight=weight,
         current=surface.current or "",
         reason=surface.reason,
-        stages=tuple(Stage(state.stage, state.status) for state in visible_stages(weight, surface)),
+        stages=tuple(Stage(state.stage, state.status) for state in surface.stages),
         tasks=task_progress,
         requirements=requirements,
         repairs=repairs,

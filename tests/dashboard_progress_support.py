@@ -12,6 +12,7 @@ from orchestra.conductor.phases.progress.phase_progress import (
     HumanGateFact,
     PhaseFacts,
     PhaseProgress,
+    PullRequestState,
     Readiness,
     TaskFact,
     VerifyFacts,
@@ -110,12 +111,19 @@ def phase_row(weight: str, scenario: Scenario = "fresh") -> PhaseRow:
     )
 
 
-def landed_facts_on_branch(root: Path) -> Callable[[object, object, Phase], PhaseFacts]:
-    def landed_facts(_target: object, _records: object, phase: Phase) -> PhaseFacts:
+def landed_facts_on_branch(root: Path) -> Callable[..., PhaseFacts]:
+    def landed_facts(
+        _target: object,
+        _records: object,
+        phase: Phase,
+        *,
+        pull_request: PullRequestState | None = None,
+    ) -> PhaseFacts:
         return replace(
             _scenario_facts("light", "landed"),
             phase=phase,
             branch=branch_state(root, f"phase/{phase.subject}", "main"),
+            pull_request=pull_request,
         )
 
     return landed_facts

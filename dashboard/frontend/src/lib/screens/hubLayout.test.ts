@@ -33,12 +33,12 @@ const snapshot = {
 const progress: Progress = {
 	available: true,
 	weight: "full",
-	current: "execute",
+	current: "build",
 	reason: "",
-	stages: ["spec", "design", "tasks", "execute"].map((id, i) => ({
-		id,
-		state: i < 3 ? "done" : "current",
-	})),
+	stages: [
+		{ id: "plan", state: "done" },
+		{ id: "build", state: "current" },
+	],
 	tasks: {
 		done: 3,
 		running: 1,
@@ -78,7 +78,7 @@ const activePhases: HubItem[] = [
 
 		subject: "work-hub",
 		title: "Work hub",
-		step: "execute",
+		step: "build",
 		progress,
 	}),
 	item({

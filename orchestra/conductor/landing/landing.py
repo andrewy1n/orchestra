@@ -104,6 +104,12 @@ def latest_landing(records: Sequence[Record], phase: str) -> Landing | None:
     return read_landing(record) if record is not None else None
 
 
+def has_successful_landing(records: Sequence[Record], phase: str) -> bool:
+    return any(
+        read_landing(record).result == "success" for record in _landing_records(records, phase)
+    )
+
+
 def latest_pull_request(records: Sequence[Record], phase: str) -> Landing | None:
     """Return the newest landing of a phase that opened a pull request, or None."""
     opened = [

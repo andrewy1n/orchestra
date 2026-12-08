@@ -1950,7 +1950,7 @@ def test_evidence_release_ready_returns_each_rule(store, cli, defs):
         phase.subject: phase.evidence.stage for phase in view.phases if phase.evidence is not None
     }
     assert len(stages) == 17
-    assert set(stages.values()) <= {"spec", "design", "tasks", "execute", "verify", "land", "close"}
+    assert set(stages.values()) <= {"plan", "build", "verify", "land", "merge", "close"}
     flags = {
         phase.subject: phase.evidence.release_ready
         for phase in view.phases

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -17,9 +18,11 @@ from orchestra.score.lookups import (
     active_acceptances,
     current_phases,
     latest_record,
+    live_work_items,
     record_order,
 )
 from orchestra.score.planning.acceptance import Acceptance
+from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.requirements import (
     requirements_in_body,
 )
@@ -29,6 +32,7 @@ from orchestra.score.workflow.workflow_blockers import is_signed
 RequirementState = Literal["verified", "failed", "unverified"]
 VERIFIED: RequirementState = "verified"
 UNVERIFIED: RequirementState = "unverified"
+BlueprintRequirementState = Literal["not-started", "building", "built", "proven"]
 
 _WORK_ITEM = "score:work-item"
 _SPECIFICATION = "score:specification"
@@ -43,6 +47,13 @@ class RequirementStatus:
     check_run_ids: tuple[str, ...] = ()
     assessment_id: str | None = None
     assessed: str | None = None
+
+
+@dataclass(frozen=True)
+class BlueprintRequirement:
+    requirement: str
+    status: BlueprintRequirementState
+    work_items: tuple[str, ...]
 
 
 def _text(record: Record, key: str) -> str | None:
@@ -216,6 +227,40 @@ def requirement_status(
             )
         statuses[requirement] = derived
     return statuses
+
+
+def _build_state(states: set[str]) -> BlueprintRequirementState:
+    if states <= {"planned"}:
+        return "not-started"
+    return "built" if states == {"done"} else "building"
+
+
+def blueprint_requirement_status(
+    records: Sequence[Record], phase: str, *, proof_holds: Callable[[], bool]
+) -> dict[str, BlueprintRequirement]:
+    blueprint = current_blueprint(records, phase)
+    if blueprint is None:
+        return {}
+    items = [read_work_item(record) for record in live_work_items(phase, records)]
+    linked = {
+        requirement: [item for item in items if requirement in item.requirements]
+        for requirement in blueprint.requirements
+    }
+    states = {
+        requirement: _build_state({item.lifecycle_state for item in own})
+        for requirement, own in linked.items()
+    }
+    if "built" in states.values() and proof_holds():
+        states = {
+            requirement: "proven" if state == "built" else state
+            for requirement, state in states.items()
+        }
+    return {
+        requirement: BlueprintRequirement(
+            requirement, state, tuple(sorted(item.subject for item in linked[requirement]))
+        )
+        for requirement, state in states.items()
+    }
 
 
 def is_verified(status: str) -> bool:

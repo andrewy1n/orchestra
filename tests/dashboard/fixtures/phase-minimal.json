@@ -32,7 +32,7 @@
             "text": "beta keeps its shape."
           }
         ],
-        "stage": "tasks",
+        "stage": "plan",
         "stage_reason": "R1 is carried by no work-item",
         "weight": "light"
       },
@@ -80,7 +80,7 @@
         ],
         "text": "1 task not done; 1 requirement not proven"
       },
-      "current": "tasks",
+      "current": "plan",
       "reason": "R1 is carried by no work-item",
       "repairs": null,
       "requirements": {
@@ -90,11 +90,11 @@
       },
       "stages": [
         {
-          "id": "tasks",
+          "id": "plan",
           "state": "current"
         },
         {
-          "id": "execute",
+          "id": "build",
           "state": "pending"
         },
         {
@@ -103,6 +103,10 @@
         },
         {
           "id": "land",
+          "state": "pending"
+        },
+        {
+          "id": "merge",
           "state": "pending"
         },
         {

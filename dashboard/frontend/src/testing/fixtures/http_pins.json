@@ -118,7 +118,7 @@
 							"shown": ["a human must decide", "the route keeps its body pass"],
 							"text": "a human must decide; the route keeps its body pass +3 more"
 						},
-						"current": "spec",
+						"current": "plan",
 						"reason": "human gate: human-finding",
 						"repairs": null,
 						"requirements": {
@@ -128,19 +128,11 @@
 						},
 						"stages": [
 							{
-								"id": "spec",
+								"id": "plan",
 								"state": "blocked"
 							},
 							{
-								"id": "design",
-								"state": "pending"
-							},
-							{
-								"id": "tasks",
-								"state": "pending"
-							},
-							{
-								"id": "execute",
+								"id": "build",
 								"state": "pending"
 							},
 							{
@@ -149,6 +141,10 @@
 							},
 							{
 								"id": "land",
+								"state": "pending"
+							},
+							{
+								"id": "merge",
 								"state": "pending"
 							},
 							{
@@ -168,7 +164,7 @@
 					},
 					"reason": "Updated just now",
 					"running": false,
-					"step": "spec",
+					"step": "plan",
 					"subject": "p-one",
 					"title": "first phase",
 					"updated_at": "<timestamp>"
@@ -397,7 +393,7 @@
 							"text": ""
 						}
 					],
-					"stage": "spec",
+					"stage": "plan",
 					"stage_reason": "human gate: human-finding",
 					"weight": "full"
 				},
@@ -445,7 +441,7 @@
 					"shown": ["a human must decide", "the route keeps its body pass"],
 					"text": "a human must decide; the route keeps its body pass +3 more"
 				},
-				"current": "spec",
+				"current": "plan",
 				"reason": "human gate: human-finding",
 				"repairs": null,
 				"requirements": {
@@ -455,19 +451,11 @@
 				},
 				"stages": [
 					{
-						"id": "spec",
+						"id": "plan",
 						"state": "blocked"
 					},
 					{
-						"id": "design",
-						"state": "pending"
-					},
-					{
-						"id": "tasks",
-						"state": "pending"
-					},
-					{
-						"id": "execute",
+						"id": "build",
 						"state": "pending"
 					},
 					{
@@ -476,6 +464,10 @@
 					},
 					{
 						"id": "land",
+						"state": "pending"
+					},
+					{
+						"id": "merge",
 						"state": "pending"
 					},
 					{
@@ -682,7 +674,7 @@
 							"release_ready": true,
 							"requirements": 1,
 							"sitting": "",
-							"stage": "spec",
+							"stage": "plan",
 							"state": "in_progress",
 							"subject": "p-one",
 							"suite": "",

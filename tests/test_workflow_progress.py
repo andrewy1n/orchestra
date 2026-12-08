@@ -109,22 +109,22 @@ def test_run_records_are_retired(tmp_path: Path) -> None:
     assert project.get(created["id"])["lifecycle_state"] == "planned"
 
 
-def test_open_work_stays_on_execute(tmp_path: Path) -> None:
+def test_open_work_stays_on_build(tmp_path: Path) -> None:
     project = _project(tmp_path)
     _phase(project, "p1", 1)
     _work(project, "p1", "task-p1")
     progress = _assess(project)
-    assert progress.current == "execute"
+    assert progress.current == "build"
     assert progress.reason == "task 'task-p1' is not done"
 
 
-def test_failed_report_stays_on_execute(tmp_path: Path) -> None:
+def test_failed_report_stays_on_build(tmp_path: Path) -> None:
     project = _project(tmp_path)
     _phase(project, "p1", 1)
     _work(project, "p1", "task-p1")
     _done(project, "task-p1", "fail")
     progress = _assess(project)
-    assert progress.current == "execute"
+    assert progress.current == "build"
     assert "result='fail'" in progress.reason
     assert "verdict='fail'" in progress.reason
 

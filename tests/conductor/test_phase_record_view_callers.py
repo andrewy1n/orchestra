@@ -53,7 +53,7 @@ def test_r11_handoff_names_a_stage_for_a_phase_without_optional_fields(project: 
         views.VIEWS["handoff"], records, progress=open_phase_progress(project, records)
     )
 
-    assert "stage: spec" in text
+    assert "stage: plan" in text
 
 
 def test_r11_metrics_row_reports_missing_weight_and_reads_landing_without_effort(

@@ -45,7 +45,7 @@ def _phase(
     age: timedelta = timedelta(hours=2),
     done: int = 1,
     total: int = 2,
-    current: StageId | None = "execute",
+    current: StageId | None = "build",
 ) -> PhaseRow:
     return PhaseRow(
         subject=subject,
@@ -58,7 +58,7 @@ def _phase(
             phase=subject,
             weight="full",
             requirements=(),
-            stage="execute",
+            stage="build",
             integration=None,
             release_ready=False,
             decisions=(),
@@ -175,10 +175,10 @@ def test_r2_each_card_carries_a_progress_object() -> None:
     }
     assert {s.state for s in by_subject["a1"].stages} == {"done"}
     b1_states = {s.id: s.state for s in by_subject["b1"].stages}
-    assert b1_states["spec"] == "done"
-    assert b1_states["execute"] == "current"
+    assert b1_states["plan"] == "done"
+    assert b1_states["build"] == "current"
     assert b1_states["verify"] == "pending"
-    assert by_subject["b1"].current == "execute"
+    assert by_subject["b1"].current == "build"
 
 
 def test_r2_needs_carry_no_progress() -> None:

@@ -18,78 +18,59 @@ from test_review_stage import EFFORT, _project_with_phases
 sys.path.insert(0, str(REPO_ROOT))
 from dashboard.backend.progress import build_progress
 from dashboard.backend.server import service
-from orchestra.conductor.phases.progress.phase_progress import StageState, visible_stages
 from orchestra.views.read import stages
 
-FULL_IDS = ["spec", "design", "tasks", "execute", "verify", "land", "close"]
-LIGHT_IDS = FULL_IDS[2:]
-
-
-def _states_of(stages: tuple[StageState, ...]) -> dict[str, str]:
-    return {state.stage: state.status for state in stages}
+STAGE_IDS = ["plan", "build", "verify", "land", "merge", "close"]
 
 
 def _states(progress: PhaseProgress) -> dict[str, str]:
-    return _states_of(progress.stages)
+    return {state.stage: state.status for state in progress.stages}
 
 
-def test_light_phase_lists_tasks_through_close_once_spec_and_design_are_done() -> None:
-    stages = visible_stages("light", assessed("light", "verifying"))
-
-    assert [state.stage for state in stages] == LIGHT_IDS
+def test_light_phase_lists_every_stage() -> None:
+    assert [state.stage for state in assessed("light", "verifying").stages] == STAGE_IDS
 
 
-def test_light_phase_lists_every_stage_while_spec_or_design_is_open() -> None:
-    stages = visible_stages("light", assessed("light"))
-
-    assert [state.stage for state in stages] == FULL_IDS
-
-
-def test_light_phase_keeps_the_assessed_status_of_later_stages() -> None:
+def test_light_phase_keeps_the_assessed_status_of_each_stage() -> None:
     progress = assessed("light", "verifying")
 
-    assert _states_of(visible_stages("light", progress)) == {
-        "tasks": "done",
-        "execute": "done",
+    assert _states(progress) == {
+        "plan": "done",
+        "build": "done",
         "verify": "current",
         "land": "pending",
+        "merge": "pending",
         "close": "pending",
     }
     assert (progress.current, progress.reason) == ("verify", "reviewer")
 
 
-def test_light_phase_with_an_open_spec_stays_at_spec_with_its_reason() -> None:
+def test_light_phase_with_an_open_spec_stays_at_plan_with_its_reason() -> None:
     progress = assessed("light")
 
-    assert _states(progress)["spec"] == "current"
-    assert (progress.current, progress.reason) == ("spec", "spec review is missing")
+    assert _states(progress)["plan"] == "current"
+    assert (progress.current, progress.reason) == ("plan", "spec review is missing")
 
 
-def test_light_phase_with_a_gate_on_the_open_spec_marks_spec_blocked() -> None:
+def test_light_phase_with_a_gate_on_the_open_spec_marks_plan_blocked() -> None:
     progress = assessed("light", "gated")
 
-    assert _states(progress)["spec"] == "blocked"
+    assert _states(progress)["plan"] == "blocked"
     assert progress.blocked_by == ("needs-a-human",)
 
 
-def test_light_phase_never_marks_a_later_stage_done_after_an_unknown_close() -> None:
-    stages = visible_stages("light", assessed("light", "landed"))
-    states = {state.stage: state.status for state in stages}
+def test_light_phase_never_marks_close_done_after_an_unknown_merge() -> None:
+    states = _states(assessed("light", "landed"))
 
     assert states["land"] == "done"
-    assert states["close"] == "unknown"
+    assert states["merge"] == "unknown"
+    assert states["close"] == "pending"
 
 
-def test_full_phase_lists_every_stage_when_spec_and_design_are_done() -> None:
-    stages = visible_stages("full", assessed("full", "verifying"))
-
-    assert [state.stage for state in stages] == FULL_IDS
-
-
-def test_light_phase_card_shows_tasks_through_close() -> None:
+def test_light_phase_card_shows_every_stage() -> None:
     card = build_progress(phase_row("light", "verifying"), [], [])
 
-    assert [stage.id for stage in card.stages] == LIGHT_IDS
+    assert [stage.id for stage in card.stages] == STAGE_IDS
 
 
 def test_light_phase_card_carries_the_current_stage_and_reason() -> None:
@@ -98,10 +79,10 @@ def test_light_phase_card_carries_the_current_stage_and_reason() -> None:
     assert (card.current, card.reason) == ("verify", "reviewer")
 
 
-def test_light_phase_card_blocker_names_the_close_reason_for_an_unmerged_branch() -> None:
+def test_light_phase_card_blocker_names_the_merge_reason_for_an_unmerged_branch() -> None:
     card = build_progress(phase_row("light", "unmerged"), [], [])
 
-    assert card.blockers.shown == ("close: awaiting-merge",)
+    assert card.blockers.shown == ("merge: awaiting-merge",)
 
 
 @pytest.fixture()
@@ -110,16 +91,16 @@ def light_reader(tmp_path: Path) -> service.Reader:
     return service.Reader(project)
 
 
-def test_light_phase_hub_card_shows_spec_as_current_while_its_review_is_open(
+def test_light_phase_hub_card_shows_plan_as_current_while_it_has_no_work(
     light_reader: service.Reader,
 ) -> None:
     hub = light_reader.hub()
     card = next(item for item in hub.active_phases if item.subject == "p")
 
     assert card.progress is not None
-    assert [stage.id for stage in card.progress.stages] == LIGHT_IDS
+    assert [stage.id for stage in card.progress.stages] == STAGE_IDS
     assert card.progress.stages[0].state == "current"
-    assert card.step == "tasks"
+    assert card.step == "plan"
 
 
 def test_light_phase_page_stage_is_the_current_stage_with_its_reason(
@@ -128,11 +109,11 @@ def test_light_phase_page_stage_is_the_current_stage_with_its_reason(
     evidence = light_reader.phase(EFFORT, "p").detail.evidence
 
     assert evidence is not None
-    assert evidence.stage == "tasks"
+    assert evidence.stage == "plan"
     assert evidence.stage_reason == "tasks review requires work-items"
 
 
-def test_light_phase_close_reason_follows_a_branch_merge_made_outside_the_store(
+def test_light_phase_merge_reason_follows_a_branch_merge_made_outside_the_store(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project, _ = _project_with_phases(tmp_path, "p")

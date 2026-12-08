@@ -93,7 +93,7 @@ def test_handoff_resumes_phase_close_after_the_last_task(project: Project) -> No
     project.update(task["id"], transition="done")
     text = render(project, "handoff", effort="alpha")
     assert "### Pending Phase Close" in text
-    assert "stage: spec" in text
+    assert "stage: plan" in text
 
     create(
         project,
@@ -103,7 +103,7 @@ def test_handoff_resumes_phase_close_after_the_last_task(project: Project) -> No
     )
     records = views.load_records(project)
     sections = dict(hook_handoff_sections(records, (), open_phase_progress(project, records)))
-    assert "stage: spec" in sections["alpha"]
+    assert "stage: plan" in sections["alpha"]
     assert "Pending Phase Close" not in render(project, "handoff", effort="beta")
     project.update(phase["id"], transition="done")
     assert "Pending Phase Close" not in render(project, "handoff")

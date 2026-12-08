@@ -101,11 +101,11 @@ def test_light_spec_and_design_are_ready_and_tasks_need_work_items(tmp_path: Pat
     assert phase is not None
     assert phase_progress.review_readiness(records, phase, "tasks").ready
     progress = _assess(project, "p1")
-    assert progress.current == "execute"
+    assert progress.current == "build"
     assert progress.reason == "task 'task-p1' is not done"
 
 
-def test_failed_execution_report_blocks_execute(tmp_path: Path) -> None:
+def test_failed_execution_report_blocks_build(tmp_path: Path) -> None:
     project = _project(tmp_path)
     _phase(project, "p1", 1)
     _work_item(project, "p1")
@@ -125,7 +125,7 @@ def test_failed_execution_report_blocks_execute(tmp_path: Path) -> None:
         },
     )
     progress = _assess(project, "p1")
-    assert progress.current == "execute"
+    assert progress.current == "build"
     assert "fail" in progress.reason
     assert "verdict" in progress.reason
 
@@ -154,9 +154,9 @@ def test_light_integration_is_not_required(tmp_path: Path) -> None:
     assert phase_progress.integration_state(records, phase) == "not-required"
 
 
-def test_first_open_stage_of_a_light_phase_without_work_is_tasks(tmp_path: Path) -> None:
+def test_first_open_stage_of_a_light_phase_without_work_is_plan(tmp_path: Path) -> None:
     project = _project(tmp_path)
     _phase(project, "p1", 1)
     progress = _assess(project, "p1")
-    assert progress.current == "tasks"
+    assert progress.current == "plan"
     assert progress.reason == "tasks review requires work-items"

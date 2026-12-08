@@ -76,19 +76,19 @@
      "running": false,
      "updated_at": "<timestamp>",
      "href": "#/phase/alpha/p-one",
-     "step": "execute",
+     "step": "build",
      "area": "",
      "progress": {
       "weight": "light",
-      "current": "execute",
+      "current": "build",
       "reason": "human gate: human-finding",
       "stages": [
        {
-        "id": "tasks",
+        "id": "plan",
         "state": "done"
        },
        {
-        "id": "execute",
+        "id": "build",
         "state": "blocked"
        },
        {
@@ -97,6 +97,10 @@
        },
        {
         "id": "land",
+        "state": "pending"
+       },
+       {
+        "id": "merge",
         "state": "pending"
        },
        {
@@ -213,7 +217,7 @@
        "check_at": null
       }
      ],
-     "stage": "execute",
+     "stage": "build",
      "integration": null,
      "release_ready": false,
      "decisions": [],
@@ -239,15 +243,15 @@
    },
    "progress": {
     "weight": "light",
-    "current": "execute",
+    "current": "build",
     "reason": "human gate: human-finding",
     "stages": [
      {
-      "id": "tasks",
+      "id": "plan",
       "state": "done"
      },
      {
-      "id": "execute",
+      "id": "build",
       "state": "blocked"
      },
      {
@@ -256,6 +260,10 @@
      },
      {
       "id": "land",
+      "state": "pending"
+     },
+     {
+      "id": "merge",
       "state": "pending"
      },
      {
@@ -389,7 +397,7 @@
        "suite": "",
        "milestone": "",
        "milestone_title": "",
-       "stage": "execute",
+       "stage": "build",
        "verified": 0,
        "requirements": 1,
        "release_ready": false,

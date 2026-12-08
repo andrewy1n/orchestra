@@ -25,7 +25,7 @@
             ],
             "text": "a human must decide; pass +3 more"
           },
-          "current": "execute",
+          "current": "build",
           "reason": "human gate: human-finding",
           "repairs": {
             "label": "0 of 3 fix tasks used",
@@ -39,11 +39,11 @@
           },
           "stages": [
             {
-              "id": "tasks",
+              "id": "plan",
               "state": "done"
             },
             {
-              "id": "execute",
+              "id": "build",
               "state": "blocked"
             },
             {
@@ -52,6 +52,10 @@
             },
             {
               "id": "land",
+              "state": "pending"
+            },
+            {
+              "id": "merge",
               "state": "pending"
             },
             {
@@ -71,7 +75,7 @@
         },
         "reason": "Running now",
         "running": true,
-        "step": "execute",
+        "step": "build",
         "subject": "p-work",
         "title": "title of p-work",
         "updated_at": "<timestamp>"
@@ -99,7 +103,7 @@
             ],
             "text": "a human must decide; pass +2 more"
           },
-          "current": "tasks",
+          "current": "plan",
           "reason": "human gate: human-finding",
           "repairs": null,
           "requirements": {
@@ -109,11 +113,11 @@
           },
           "stages": [
             {
-              "id": "tasks",
+              "id": "plan",
               "state": "blocked"
             },
             {
-              "id": "execute",
+              "id": "build",
               "state": "pending"
             },
             {
@@ -122,6 +126,10 @@
             },
             {
               "id": "land",
+              "state": "pending"
+            },
+            {
+              "id": "merge",
               "state": "pending"
             },
             {
@@ -141,7 +149,7 @@
         },
         "reason": "Updated <elapsed>",
         "running": false,
-        "step": "tasks",
+        "step": "plan",
         "subject": "route-phase",
         "title": "title of route-phase",
         "updated_at": "<timestamp>"

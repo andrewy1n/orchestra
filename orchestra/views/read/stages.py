@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import orchestra.views.read.store as store
@@ -12,12 +13,15 @@ from orchestra.conductor.landing.landing import landing_place, phase_place
 from orchestra.conductor.phases.progress.phase_progress import (
     STAGES,
     PhaseProgress,
+    PullRequestState,
     StageState,
     assess,
+    blueprint_phase_requirements,
     phase_facts,
     unavailable_progress,
 )
 from orchestra.score.lookups import current_phases, prepare_records
+from orchestra.score.planning.blueprint import current_blueprint_record
 from orchestra.score.planning.phase import read_phase
 from orchestra.tools import ToolError
 from orchestra.views.read.landing import RefReader, rev_parse_token
@@ -32,16 +36,37 @@ def finished_progress() -> PhaseProgress:
     return PhaseProgress(tuple(StageState(stage, "done") for stage in STAGES), None, "", ())
 
 
-def assess_phases(target: Project, records: Sequence[Record]) -> dict[str, PhaseProgress]:
+def _assessed(
+    target: Project,
+    records: Sequence[Record],
+    record: Record,
+    pull_request: PullRequestState | None,
+) -> PhaseProgress:
+    done = record["lifecycle_state"] == "done"
+    if done and current_blueprint_record(records, record["subject"]) is None:
+        return finished_progress()
+    phase = read_phase(record)
+    progress = (
+        finished_progress()
+        if done
+        else assess(phase_facts(target, records, phase, pull_request=pull_request))
+    )
+    requirements = blueprint_phase_requirements(target, records, phase)
+    return replace(progress, requirements=tuple(requirements.values()))
+
+
+def assess_phases(
+    target: Project,
+    records: Sequence[Record],
+    pull_requests: Mapping[str, PullRequestState] | None = None,
+) -> dict[str, PhaseProgress]:
+    states = pull_requests or {}
     found: dict[str, PhaseProgress] = {}
     with prepare_records(records):
         for subject, record in current_phases(records).items():
-            lifecycle = record["lifecycle_state"]
-            if lifecycle == "done":
-                found[subject] = finished_progress()
-            elif lifecycle in _OPEN_STATES:
+            if record["lifecycle_state"] in (*_OPEN_STATES, "done"):
                 try:
-                    found[subject] = assess(phase_facts(target, records, read_phase(record)))
+                    found[subject] = _assessed(target, records, record, states.get(subject))
                 except _READ_ERRORS as exc:
                     found[subject] = unavailable_progress(f"progress unavailable: {exc}")
     return found

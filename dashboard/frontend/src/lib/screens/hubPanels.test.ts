@@ -51,9 +51,9 @@ function item(overrides: Partial<HubItem>): HubItem {
 const progress: NonNullable<HubItem["progress"]> = {
 	available: true,
 	weight: "full",
-	current: "execute",
+	current: "build",
 	reason: "",
-	stages: [{ id: "execute", state: "current" }],
+	stages: [{ id: "build", state: "current" }],
 	tasks: {
 		done: 1,
 		running: 1,
@@ -75,7 +75,7 @@ const activePhases: HubItem[] = [
 
 		subject: "work-hub",
 		title: "Work hub",
-		step: "execute",
+		step: "build",
 		progress,
 	}),
 	item({

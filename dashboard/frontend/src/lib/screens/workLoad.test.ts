@@ -39,7 +39,7 @@ const snapshot: Snapshot = {
 					release_ready: false,
 					requirements: null,
 					sitting: "",
-					stage: "execute",
+					stage: "build",
 					suite: "",
 					unset_estimates: 0,
 					verified: null,
@@ -100,7 +100,7 @@ function work(title = "Review caps"): HubResponse {
 				area_title: "Unassigned",
 				effort_kind: "",
 
-				step: "execute",
+				step: "build",
 				updated_at: "2026-01-01T00:00:00Z",
 			},
 		],
@@ -171,7 +171,7 @@ function stubRequests(
 					state: "in_progress",
 					body: "Phase notes",
 					tasks: [],
-					evidence: { stage: "execute", weight: "light", requirements: [] },
+					evidence: { stage: "build", weight: "light", requirements: [] },
 				},
 			});
 		}

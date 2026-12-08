@@ -39,19 +39,11 @@
       },
       "stages": [
         {
-          "id": "spec",
+          "id": "plan",
           "state": "done"
         },
         {
-          "id": "design",
-          "state": "done"
-        },
-        {
-          "id": "tasks",
-          "state": "done"
-        },
-        {
-          "id": "execute",
+          "id": "build",
           "state": "done"
         },
         {
@@ -60,6 +52,10 @@
         },
         {
           "id": "land",
+          "state": "done"
+        },
+        {
+          "id": "merge",
           "state": "done"
         },
         {

@@ -9,12 +9,12 @@ import type {
 
 const progress: Progress = {
 	weight: "light",
-	current: "execute",
+	current: "build",
 	reason: "Waiting for review evidence",
 	available: true,
 	stages: [
-		{ id: "tasks", state: "done" },
-		{ id: "execute", state: "current" },
+		{ id: "plan", state: "done" },
+		{ id: "build", state: "current" },
 		{ id: "verify", state: "blocked" },
 		{ id: "land", state: "pending" },
 	],
@@ -52,7 +52,7 @@ const first: HubItem = {
 	area: "test",
 	area_title: "Test area",
 	effort_kind: "deliver",
-	step: "execute",
+	step: "build",
 	progress,
 };
 const waiting: HubItem = {
