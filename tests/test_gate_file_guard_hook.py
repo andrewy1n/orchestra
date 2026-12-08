@@ -424,7 +424,7 @@ def test_repair_branch_without_a_round_gets_no_approval(tmp_path: Path) -> None:
     env = fake_orchestra(tmp_path / "bin", "repair/stripe/lane-1", approval("current", [PROTECTED]))
     out = decision_with(file_tool("Edit", PROTECTED), env)
     assert out is not None
-    assert "does not declare it" in out["permissionDecisionReason"]
+    assert "no blueprint declares it" in out["permissionDecisionReason"]
 
 
 @pytest.mark.parametrize(
@@ -472,8 +472,8 @@ def reason_body(approval_state: str, declared: list[str]) -> str:
     ("path", "state", "declared", "expected"),
     [
         (ALWAYS_HUMAN, "current", [ALWAYS_HUMAN], "only the user may change it"),
-        (PROTECTED, "current", ["docs/**"], "does not declare it"),
-        (PROTECTED, "missing", [PROTECTED], "no design approval"),
+        (PROTECTED, "current", ["docs/**"], "no blueprint declares it"),
+        (PROTECTED, "missing", [PROTECTED], "no approval covers it"),
         (PROTECTED, "stale", [PROTECTED], "approval is stale"),
     ],
 )
@@ -518,7 +518,7 @@ def test_protected_path_on_main_is_denied_as_undeclared(tmp_path: Path) -> None:
     env = fake_orchestra(tmp_path / "bin", "main", "not json", 2)
     out = decision_with(file_tool("Edit", PROTECTED), env)
     assert out is not None
-    assert "does not declare it" in out["permissionDecisionReason"]
+    assert "no blueprint declares it" in out["permissionDecisionReason"]
     assert "failed closed" not in out["permissionDecisionReason"]
 
 
@@ -549,3 +549,39 @@ def test_refusal_prints_the_reason_from_the_cli(tmp_path: Path) -> None:
     out = decision_with(file_tool("Edit", PROTECTED), env)
     assert out is not None
     assert "reviewed inputs changed" in out["permissionDecisionReason"]
+
+
+def add_worktree(root: Path, branch: str) -> Path:
+    identity = ("-c", "user.email=t@example.com", "-c", "user.name=t")
+    git(REPO_ROOT, *identity, "commit", "-q", "--allow-empty", "-m", "base")
+    git(REPO_ROOT, "worktree", "add", "-q", "-b", branch, str(root))
+    return root
+
+
+@pytest.mark.parametrize("path", [PROTECTED, ALWAYS_HUMAN])
+def test_protected_path_in_a_linked_worktree_is_denied(tmp_path: Path, path: str) -> None:
+    tree = add_worktree(tmp_path / "tree", "fix/other")
+    assert is_denied(file_tool("Edit", str(tree / path)))
+
+
+def test_declared_path_in_a_task_worktree_uses_the_worktree_branch(tmp_path: Path) -> None:
+    branch = "task/stripe/edit"
+    tree = add_worktree(tmp_path / "tree", branch)
+    env = fake_orchestra(tmp_path / "bin", branch, approval("current", [PROTECTED]))
+    assert decision_with(file_tool("Edit", str(tree / PROTECTED)), env) is None
+
+
+def test_always_human_path_in_a_task_worktree_is_denied(tmp_path: Path) -> None:
+    branch = "task/stripe/edit"
+    tree = add_worktree(tmp_path / "tree", branch)
+    env = fake_orchestra(tmp_path / "bin", branch, approval("current", [ALWAYS_HUMAN]))
+    out = decision_with(file_tool("Edit", str(tree / ALWAYS_HUMAN)), env)
+    assert out is not None
+    assert "only the user may change it" in out["permissionDecisionReason"]
+
+
+def test_protected_name_in_another_repository_is_allowed(tmp_path: Path) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    git(other, "init", "-q")
+    assert decision(file_tool("Edit", str(other / PROTECTED))) is None
