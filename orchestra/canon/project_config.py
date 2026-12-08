@@ -386,6 +386,9 @@ def _parse_verification(value: object) -> VerificationConfig:
     if value is None:
         return VerificationConfig()
     raw = _table(value, "verification")
+    for key in raw:
+        if key != "trust_surface":
+            raise ProjectConfigError(f"verification has an unknown key: {key}; use trust_surface")
     return VerificationConfig(trust_surface=_parse_trust_surface(raw.get("trust_surface")))
 
 
@@ -393,6 +396,11 @@ def _parse_trust_surface(value: object) -> TrustSurfaceSpec:
     if value is None:
         return TrustSurfaceSpec()
     raw = _table(value, "verification.trust_surface")
+    for key in raw:
+        if key != "paths":
+            raise ProjectConfigError(
+                f"verification.trust_surface has an unknown key: {key}; use paths"
+            )
     paths_value = raw.get("paths")
     if paths_value is None:
         return TrustSurfaceSpec()

@@ -5,11 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from orchestra.canon.project_config import (
-    CONFIG_PATH,
-    DEFAULT_TRUST_SURFACE_PATHS,
-    load_project_config_at_revision,
-)
+from orchestra.canon.project_config import load_project_config_at_revision
 from orchestra.conductor.verification.review.path_match import is_protected
 from orchestra.tools import Git
 
@@ -22,13 +18,7 @@ def _effective_base(git: Git, base: str, phase_head: str) -> str:
 
 def trust_surface_patterns(work: Path, base: str) -> tuple[str, ...]:
     """Load `[verification.trust_surface].paths` from `base`, always including `orchestra.toml`."""
-    git = Git(work)
-    commit = git.resolve(base)
-    if commit is None:
-        return DEFAULT_TRUST_SURFACE_PATHS
-    if git.show_bytes(commit, CONFIG_PATH) is None:
-        return DEFAULT_TRUST_SURFACE_PATHS
-    return load_project_config_at_revision(work, commit).trust_surface_paths
+    return load_project_config_at_revision(work, base).trust_surface_paths
 
 
 def changed_trust_surface_paths(work: Path, *, base: str, phase_head: str = "HEAD") -> list[str]:

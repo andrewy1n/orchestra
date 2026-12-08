@@ -7,6 +7,7 @@ from canon_support import make_project, seed_effort
 from interfaces.interfaces_support import invoke
 
 from orchestra.canon.project import open_store
+from orchestra.canon.project_config import ProjectConfigError
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.tools import Git
 
@@ -197,3 +198,17 @@ def test_brief_lists_nul_separated_names_with_non_ascii_and_space(
     section = _brief(root, base, head).split(SECTION, 1)[1]
     assert "- .semgrep/rülé.yml" in section
     assert "- config/my app.toml" in section
+
+
+def test_missing_orchestra_toml_at_base_raises_project_config_error(tmp_path: Path) -> None:
+    project = make_project(tmp_path)
+    seed_effort(project, "payments", "stripe")
+    (tmp_path / ".git" / "info" / "exclude").write_text(".canon/\n")
+    git = Git(tmp_path)
+    git.text("branch", "-M", "main")
+    git.text("rm", "-f", "--ignore-unmatch", "orchestra.toml")
+    (tmp_path / "orchestra.toml").unlink(missing_ok=True)
+    base = _commit(tmp_path, {"README.md": "init\n"})
+    head = _commit(tmp_path, {"src/app.py": "x\n"})
+    with pytest.raises(ProjectConfigError, match=r"orchestra\.toml"):
+        _brief(tmp_path, base, head)

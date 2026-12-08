@@ -110,6 +110,11 @@ def commit(root: Path, message: str) -> str:
 @pytest.fixture
 def repo() -> Path:
     root = make_git_repo()
+    write(
+        root,
+        "orchestra.toml",
+        '[verify.unit]\nrunner = ["pytest", "{tests}", "--junitxml={report}"]\n',
+    )
     write(root, "lib/__init__.py", "")
     write(root, "lib/shared.py", "VALUE = 1\n")
     write(root, "app/__init__.py", "")

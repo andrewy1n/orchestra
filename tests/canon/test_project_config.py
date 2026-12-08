@@ -224,7 +224,9 @@ def test_trust_surface_parses_paths_and_always_includes_orchestra_toml(tmp_path:
     "snippet",
     [
         "[verification]\n",
+        "[verification]\nother = 1\n",
         '[verification]\ntrust_surface = "bad"\n',
+        "[verification.trust_surface]\nother = 1\n",
         '[verification.trust_surface]\npaths = "orchestra.toml"\n',
         '[verification.trust_surface]\npaths = ["", "pyproject.toml"]\n',
     ],
