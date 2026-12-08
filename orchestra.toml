@@ -36,106 +36,172 @@ paths = [
 
 [checks.ruff-check]
 kind = "static"
+dimension = "architecture"
+fidelity = "static"
+disposition = "block"
 command = "uvx ruff@0.13.1 check ."
 scope = ["**/*.py"]
 deterministic = true
 
 [checks.ruff-format]
 kind = "static"
+dimension = "architecture"
+fidelity = "static"
+disposition = "block"
 command = "uvx ruff@0.13.1 format --check ."
 scope = ["**/*.py"]
 deterministic = true
 
 [checks.types]
 kind = "static"
+dimension = "architecture"
+fidelity = "static"
+disposition = "block"
 command = "uv run basedpyright"
 
 [checks.installer-agents]
 kind = "static"
+dimension = "architecture"
+fidelity = "static"
+disposition = "block"
 command = "uv run python -m installer.agents --check"
 
 [checks.plugin-names]
 kind = "static"
+dimension = "architecture"
+fidelity = "static"
+disposition = "block"
 command = "uv run python scripts/check_orchestra_plugin_names.py"
 
 [checks.canon-schema-snapshots]
 kind = "static"
+dimension = "regression"
+fidelity = "static"
+disposition = "block"
 command = "uv run python scripts/check_canon_schema_snapshots.py"
 
 [checks.import-boundaries]
 kind = "static"
+dimension = "architecture"
+fidelity = "static"
+disposition = "block"
 command = "uv run lint-imports --no-cache"
 
 [checks.semgrep-test-blocking]
 kind = "static"
+dimension = "invariant"
+fidelity = "static"
+disposition = "block"
 command = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --test --config .semgrep/blocking .semgrep/tests/blocking"
 
 [checks.semgrep-test-secrets]
 kind = "static"
+dimension = "invariant"
+fidelity = "static"
+disposition = "block"
 command = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --test --config .semgrep/vendor .semgrep/tests/vendor"
 
 [checks.semgrep-test-assertions]
 kind = "static"
+dimension = "meta"
+fidelity = "static"
+disposition = "block"
 command = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --test --config .semgrep/assertions .semgrep/tests/assertions"
 
 [checks.semgrep-assertion-baseline]
 kind = "static"
+dimension = "meta"
+fidelity = "static"
+disposition = "block"
 command = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --config .semgrep/assertions --sarif-output={sarif} tests"
 sarif = true
 ok_exit_codes = [0, 1]
 
 [checks.semgrep-scan]
 kind = "static"
+dimension = "invariant"
+fidelity = "static"
+disposition = "block"
 command = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --error --strict --config .semgrep/blocking --config .semgrep/vendor/secrets.yml"
 
 [checks.test-canon]
 kind = "dynamic"
+dimension = "regression"
+fidelity = "unit"
 command = "uv run pytest -q -p no:cacheprovider -n auto --confcutdir=tests/canon tests/canon"
 
 [checks.test-tuner]
 kind = "dynamic"
+dimension = "regression"
+fidelity = "unit"
 command = "uv run pytest -q -p no:cacheprovider -n auto --confcutdir=tests/tuner tests/tuner"
 
 [checks.test-orchestra]
 kind = "dynamic"
+dimension = "regression"
+fidelity = "system"
 timeout = 3600
 command = "uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests --ignore=tests/canon --ignore=tests/tuner"
 
 [checks.frontend-install]
 kind = "static"
+dimension = "integration"
+fidelity = "static"
+disposition = "block"
 cwd = "dashboard/frontend"
 command = "npm ci"
 
 [checks.frontend-lint]
 kind = "static"
+dimension = "architecture"
+fidelity = "static"
+disposition = "block"
 cwd = "dashboard/frontend"
 command = "npm run lint"
 
 [checks.frontend-check]
 kind = "static"
+dimension = "architecture"
+fidelity = "static"
+disposition = "block"
 cwd = "dashboard/frontend"
 command = "npm run check"
 
 [checks.frontend-test]
 kind = "dynamic"
+dimension = "regression"
+fidelity = "unit"
+disposition = "block"
 cwd = "dashboard/frontend"
 command = "npm test"
 
 [checks.frontend-build]
 kind = "static"
+dimension = "integration"
+fidelity = "installed"
+disposition = "block"
 cwd = "dashboard/frontend"
 command = "npm run build"
 
 [checks.wheel-smoke]
 kind = "dynamic"
+dimension = "integration"
+fidelity = "installed"
+disposition = "block"
 command = "uv run python scripts/wheel_smoke.py"
 
 [checks.ci-parity]
 kind = "static"
+dimension = "meta"
+fidelity = "static"
+disposition = "block"
 command = "uv run orchestra levels parity"
 
 [checks.review]
 kind = "review"
+dimension = "behavior"
+fidelity = "judgment"
+disposition = "block"
 plugin = "review"
 gate = "block"
 
