@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -60,7 +60,6 @@ from orchestra.score.facts.detail_facts import (
 from orchestra.score.facts.view_facts import (
     CONSTRAINT_TYPE,
     EFFORT_TYPE,
-    POSITION_TYPE,
     effort_of,
     in_effort,
     is_closed,
@@ -71,7 +70,7 @@ from orchestra.score.facts.work_item_facts import (
     record_scope,
     work_item_facts,
 )
-from orchestra.score.facts.workspace_facts import DESIGN_TYPE
+from orchestra.score.facts.workspace_facts import DESIGN_TYPE, POSITION_TYPE
 from orchestra.score.lookups import current_phases, prepare_records, readable_acceptances
 from orchestra.score.planning.artifacts import (
     ArtifactError,
@@ -85,6 +84,7 @@ from orchestra.score.planning.blueprint import (
     filter_contract_for_requirements,
 )
 from orchestra.score.planning.executor import task_executor
+from orchestra.score.planning.milestone import latest_outcomes, open_milestones
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.requirements import phase_requirements, requirement_lines
 from orchestra.score.planning.standing_constraint import (
@@ -103,6 +103,7 @@ from orchestra.views.architecture import render_architecture_context_with_constr
 
 FAILING_RESULT_VALUES = frozenset({"fail", "failed", "error"})
 SUPPRESSED_FIELDS = frozenset({"subject", "owner"})
+RECENT_OUTCOMES = 3
 
 Predicate = Callable[[Record], bool]
 
@@ -205,7 +206,6 @@ HANDOFF = View(
     "Project Handoff",
     (
         GOAL,
-        POSITION,
         Role("pending-phase-close", PHASE_TYPE, (), _state("in_progress")),
         Role(
             "latest-proof",
@@ -234,7 +234,6 @@ HANDOFF = View(
 
 HOOK_ROLE_NAMES = (
     "goal",
-    "position",
     "pending-phase-close",
     "in-progress",
     "blocking-question",
@@ -705,6 +704,7 @@ def group_lines(
     progress: Mapping[str, PhaseProgress] | None = None,
     status: str | None = None,
     head_of: HeadOf | None = None,
+    after_goal: Sequence[str] = (),
 ) -> list[str]:
     progress = progress or {}
     lines = [f"## {name}" if status is None else f"## {name} ({status})", ""]
@@ -715,17 +715,18 @@ def group_lines(
             group.get(role.name) or [],
             key=lambda r: (r.get("subject", ""), r.get("id", "")),
         )
-        if not items:
-            continue
-        lines.append(f"### {_title(role.name)}")
-        for record in items:
-            bits = _status_bits(record, view, tally, records, settings)
-            if role.name == "pending-phase-close":
-                stage_text = _stage_text(progress.get(record["subject"]))
-                if stage_text:
-                    bits.append(f"stage: {stage_text}")
-            lines.append(_record_line(record, role, bits, link))
-        lines.append("")
+        if items:
+            lines.append(f"### {_title(role.name)}")
+            for record in items:
+                bits = _status_bits(record, view, tally, records, settings)
+                if role.name == "pending-phase-close":
+                    stage_text = _stage_text(progress.get(record["subject"]))
+                    if stage_text:
+                        bits.append(f"stage: {stage_text}")
+                lines.append(_record_line(record, role, bits, link))
+            lines.append("")
+        if role.name == GOAL.name:
+            lines += after_goal
     if view.show_phase_derived:
         lines += _phase_derived_lines(
             records, name, effort, requirement_index, progress.get(name), head_of
@@ -774,6 +775,36 @@ def _needs_lines(items: list[NeedsYouItem]) -> list[str]:
     for item in items:
         lines += [f"- **{item.title}**: {item.text}", f"  - {item.prompt}"]
     return [*lines, ""]
+
+
+def milestone_lines(records: list[Record], effort: str, *, link: bool = True) -> list[str]:
+    found = open_milestones(records, effort)
+    if not found:
+        return []
+    lines = ["### Milestones"]
+    for item in found:
+        ref = f" _(id: {item.facts.id})_" if link else ""
+        lines.append(
+            f"- **{item.facts.subject}**: {item.facts.title}; "
+            f"{item.done}/{item.total} phases done{ref}"
+        )
+    return [*lines, ""]
+
+
+def _outcome_lines(records: list[Record], effort: str) -> list[str]:
+    found = latest_outcomes(records, effort, RECENT_OUTCOMES)
+    if not found:
+        return []
+    lines = ["### Recent Outcomes", ""]
+    for item in found:
+        lines += [f"#### {item.phase}: {item.title} _(id: {item.id})_", ""]
+        for heading, text in (
+            ("Landed", item.outcome.landed),
+            ("Deferred", item.outcome.deferred),
+        ):
+            if text:
+                lines += [f"**{heading}**", "", text, ""]
+    return lines
 
 
 def _item_lines(heading: str, empty: str, items: list[ProductItem]) -> list[str]:
@@ -847,6 +878,11 @@ def render_view(
             ]
             for name, status in labels.items()
         }
+        overview = {
+            name: [*milestone_lines(records, name), *_outcome_lines(records, name)]
+            for name, status in labels.items()
+            if status != "closed"
+        }
 
     lines = [
         f"# {view.title}",
@@ -871,6 +907,7 @@ def render_view(
             progress=progress,
             status=labels.get(name),
             head_of=head_of,
+            after_goal=overview.get(name, ()),
         )
         lines += attention.get(name, [])
     if groups and view.phase_derived_section:
