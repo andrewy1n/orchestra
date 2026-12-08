@@ -63,7 +63,7 @@ class PhaseBlueprint:
     artifacts: tuple[str, ...]
     waves: tuple[Wave, ...]
     repair_rounds: tuple[RepairRound, ...]
-    checks_revision: str
+    checks_revision: str | None
     checks: tuple[HeadCheck, ...]
     outcome: PhaseOutcome | None
 
@@ -77,15 +77,16 @@ def _waves(tasks: Sequence[TaskRow]) -> tuple[Wave, ...]:
     return tuple(Wave(wave, tuple(sorted(grouped[wave]))) for wave in order)
 
 
-def _checks_revision(project: Project, records: Sequence[Record], phase: Phase) -> str:
+def _checks_revision(project: Project, records: Sequence[Record], phase: Phase) -> str | None:
+    """The head that the checks are read at, or None when it is unknown."""
     if phase.record["lifecycle_state"] == "done":
-        return landed_head(records, phase.subject) or ""
+        return landed_head(records, phase.subject)
     place = phase_place(phase, project.project_root)
     if place.worktree.is_dir():
-        return Git(place.worktree).resolve("HEAD") or ""
+        return Git(place.worktree).resolve("HEAD")
     if not place.repo.is_dir():
-        return ""
-    return Git(place.repo).resolve(f"refs/heads/{place.branch}") or ""
+        return None
+    return Git(place.repo).resolve(f"refs/heads/{place.branch}")
 
 
 def phase_blueprint(
@@ -131,7 +132,9 @@ def phase_blueprint(
             for repair in phase_repair_passes(records, phase.subject)
         ),
         checks_revision=revision,
-        checks=tuple(
+        checks=()
+        if revision is None
+        else tuple(
             HeadCheck(name, check_from(run))
             for name, run in phase_checks_at_head(
                 index, phase.subject, phase.effort, revision

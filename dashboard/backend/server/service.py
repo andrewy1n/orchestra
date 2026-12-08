@@ -152,8 +152,9 @@ class Cache:
     def sync_pull_requests(self) -> PullRequestListing:
         with self.lock:
             pull_requests = self.read_pull_requests()
-            if pull_requests != self.pull_requests:
-                self.pull_requests = pull_requests
+            changed = listing_version(pull_requests) != listing_version(self.pull_requests)
+            self.pull_requests = pull_requests
+            if changed:
                 self._invalidate()
             return pull_requests
 

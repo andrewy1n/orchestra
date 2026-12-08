@@ -5,7 +5,7 @@ Each Needs you prompt names only a current skill.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -13,7 +13,7 @@ from typing import Literal
 from orchestra.canon.check_run import read_check_run
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.types import Record
-from orchestra.conductor.landing.landing import latest_pull_request
+from orchestra.conductor.landing.landing import Landing, latest_pull_request
 from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.phases.progress.phase_progress import PhasePullRequest, is_draft
 from orchestra.score.facts.workspace_facts import MILESTONE_TYPE
@@ -92,11 +92,36 @@ def _phase_item(
     )
 
 
+def _unread_item(
+    phase: Phase, landing: Landing, branch_merged: bool, stamp: datetime
+) -> NeedsYouItem:
+    number = landing.number
+    if branch_merged:
+        return _phase_item(
+            "merged-awaiting-close",
+            phase,
+            f"Close after PR #{number}",
+            f"The phase branch is merged. The state of PR #{number} is unknown.",
+            f"Check that PR #{number} ({landing.url}) is merged. Then run `close {phase.subject}`.",
+            stamp,
+        )
+    return _phase_item(
+        "pr-awaiting-merge",
+        phase,
+        f"Check PR #{number}",
+        f"The state of PR #{number} is unknown. It can be open or merged.",
+        f"Check PR #{number} ({landing.url}). Merge it if it is open. "
+        f"Then run `close {phase.subject}`.",
+        stamp,
+    )
+
+
 def _pull_request_item(
     records: Sequence[Record],
     phase: Phase,
     pull_request: PhasePullRequest | None,
     gate_missing: tuple[str, ...] | None,
+    branch_merged: bool,
 ) -> NeedsYouItem | None:
     state = pull_request.state if pull_request else None
     landing = latest_pull_request(records, phase.subject)
@@ -122,7 +147,9 @@ def _pull_request_item(
             pull_request.merged_at or stamp,
         )
     if not is_draft(records, phase.subject, state):
-        return None
+        if state not in (None, "unknown") or landing is None:
+            return None
+        return _unread_item(phase, landing, branch_merged, stamp)
     drafted = pull_request or landing
     if drafted is None:
         return None
@@ -200,12 +227,12 @@ def _milestone_item(
 def needs_you_items(
     records: Sequence[Record],
     effort: str,
-    pull_requests: Mapping[str, PhasePullRequest] | None = None,
-    gate_missing: Mapping[str, tuple[str, ...]] | None = None,
+    *,
+    pull_requests: Mapping[str, PhasePullRequest],
+    gate_missing: Mapping[str, tuple[str, ...]],
+    branch_merged: Collection[str],
 ) -> list[NeedsYouItem]:
     """Return the items of one effort. A phase with no PR state falls back to its landing."""
-    listed = pull_requests or {}
-    missing = gate_missing or {}
     with prepare_records(records):
         phases = current_phases(records)
         owned = sorted(
@@ -222,7 +249,11 @@ def needs_you_items(
             for phase in owned
             for item in (
                 _pull_request_item(
-                    records, phase, listed.get(phase.subject), missing.get(phase.subject)
+                    records,
+                    phase,
+                    pull_requests.get(phase.subject),
+                    gate_missing.get(phase.subject),
+                    phase.subject in branch_merged,
                 ),
                 _blueprint_item(records, phase),
             )

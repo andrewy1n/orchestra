@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from orchestra.canon.project_config import ProjectConfigError, load_project_config
+from orchestra.canon.project_config import load_project_config
 from orchestra.tools import RunFn, ToolError, run_subprocess
 from orchestra.tools.github import GitHubGh
 from orchestra.views.read.pull_requests import PullRequestListing
@@ -58,7 +58,7 @@ class PullRequestCache:
         answer: PullRequestListing = ()
         try:
             answer = self._read()
-        except (ToolError, ProjectConfigError) as error:
+        except ToolError as error:
             _log.warning("pull request states are unknown: %s", error)
         finally:
             with self._lock:

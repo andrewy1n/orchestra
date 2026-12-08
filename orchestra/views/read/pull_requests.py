@@ -17,11 +17,21 @@ PullRequestListing = tuple[GitHubPullRequest, ...]
 
 
 def listing_version(pull_requests: PullRequestListing) -> str:
-    """Return a digest of the listing, or an empty string for an empty listing."""
+    """Return a digest of what a page shows, or an empty string for an empty listing."""
     if not pull_requests:
         return ""
-    ordered = sorted(pull_requests, key=lambda found: found.number)
-    return hashlib.sha256(repr(ordered).encode()).hexdigest()[:16]
+    shown = sorted(
+        (
+            found.number,
+            found.state,
+            found.is_draft,
+            str(found.merged_at),
+            found.url,
+            found.head_branch,
+        )
+        for found in pull_requests
+    )
+    return hashlib.sha256(repr(shown).encode()).hexdigest()[:16]
 
 
 def _state(found: GitHubPullRequest) -> PullRequestState:

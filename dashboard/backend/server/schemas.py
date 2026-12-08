@@ -526,7 +526,7 @@ class PhaseBlueprint(Model):
     artifacts: list[str]
     waves: list[Wave]
     repair_rounds: list[RepairRound]
-    checks_revision: str
+    checks_revision: str | None
     checks: list[HeadCheck]
     outcome: PhaseOutcome | None
 

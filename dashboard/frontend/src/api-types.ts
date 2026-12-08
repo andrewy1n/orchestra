@@ -790,7 +790,7 @@ export interface components {
             /** Checks */
             checks: components["schemas"]["HeadCheck"][];
             /** Checks Revision */
-            checks_revision: string;
+            checks_revision: string | null;
             /** Implementation Plan */
             implementation_plan: string;
             /** Non Goals */

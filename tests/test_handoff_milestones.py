@@ -215,6 +215,36 @@ def test_handoff_lists_a_milestone_that_has_no_live_phase(
     ]
 
 
+def test_handoff_and_status_count_a_landed_pull_request_without_calling_gh(
+    repo: Project,
+    gh_calls: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    phase = _phase(repo, "landed")
+    repo.update(phase["id"], transition="in_progress")
+    create(
+        repo,
+        "conductor:landing",
+        "landed",
+        {
+            "phase": "landed",
+            "effort": "alpha",
+            "number": 7,
+            "url": "https://github.com/o/r/pull/7",
+            "head_sha": "abc",
+            "result": "success",
+        },
+    )
+
+    text = _command(repo, monkeypatch, capsys)
+    assert cli.main(["status", "--count"]) == 0
+
+    assert "Check PR #7" in text
+    assert capsys.readouterr().out.strip() == "1"
+    assert not gh_calls.exists()
+
+
 def test_hook_shows_one_line_for_each_open_milestone_and_no_outcome_text(
     repo: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -335,6 +335,19 @@ def test_a_code_commit_after_review_leaves_no_checks_at_the_head(project: Projec
     assert blueprint.checks == []
 
 
+def test_an_unresolved_head_is_reported_as_unknown(project: Project) -> None:
+    _phase(project)
+    _blueprint(project)
+    _check(project, "review", _head(project))
+    git(project.project_root, "worktree", "remove", "--force", str(_worktree(project)))
+    git(project.project_root, "branch", "-D", f"phase/{PHASE}")
+
+    blueprint = _blueprint_of(project)
+
+    assert blueprint.checks_revision is None
+    assert blueprint.checks == []
+
+
 def test_a_done_phase_reads_checks_for_its_landed_head(project: Project) -> None:
     _phase(project, body=PHASE_BODY + OUTCOME, states=("in_progress", "done"))
     _blueprint(project)

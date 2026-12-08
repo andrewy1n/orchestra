@@ -441,6 +441,7 @@ def progress_needs(
             for phase, found in progress.items()
             if found.gate_missing is not None
         },
+        branch_merged={phase for phase, found in progress.items() if found.current == "close"},
     )
 
 

@@ -1600,8 +1600,15 @@
             "type": "array"
           },
           "checks_revision": {
-            "title": "Checks Revision",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checks Revision"
           },
           "implementation_plan": {
             "title": "Implementation Plan",

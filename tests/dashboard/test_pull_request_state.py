@@ -16,6 +16,7 @@ from dashboard.backend.server import schemas
 from dashboard.backend.server.app import create_app
 from dashboard.backend.server.pull_requests import PullRequestCache
 from orchestra.canon.project import Project
+from orchestra.canon.project_config import ProjectConfigError
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.phases.progress.phase_progress import PhasePullRequest
 from orchestra.tools import JsonValue, RunFn
@@ -331,6 +332,8 @@ def test_a_missing_or_hung_gh_gives_unknown_and_fails_no_request(
     assert dashboard.pull_request() == (7, f"{URL}7", "unknown")
     assert dashboard.hub().pull_request == dashboard.phase().pull_request
     assert dashboard.token() == before
+    [effort] = dashboard.snapshot().efforts
+    assert [need.kind for need in effort.needs_you] == ["pr-awaiting-merge"]
 
 
 def test_a_failed_refresh_drops_the_earlier_answer_and_a_later_one_restores_it(
@@ -360,16 +363,13 @@ def test_a_failed_refresh_drops_the_earlier_answer_and_a_later_one_restores_it(
 
 @pytest.mark.parametrize(
     "config",
-    [CONFIG, CONFIG + '\n[land]\nadapter = "none"\n', None],
-    ids=["no-land-section", "none-adapter", "no-config"],
+    [CONFIG, CONFIG + '\n[land]\nadapter = "none"\n'],
+    ids=["no-land-section", "none-adapter"],
 )
 def test_gh_is_not_called_when_the_land_adapter_is_not_github_pr(
-    project: Project, config: str | None
+    project: Project, config: str
 ) -> None:
-    path = project.project_root / "orchestra.toml"
-    path.unlink()
-    if config is not None:
-        path.write_text(config, encoding="utf-8")
+    (project.project_root / "orchestra.toml").write_text(config, encoding="utf-8")
     _landing(project, 7)
     gh = FakeGh(_row(7))
     dashboard = Dashboard(project, gh)
@@ -378,6 +378,40 @@ def test_gh_is_not_called_when_the_land_adapter_is_not_github_pr(
 
     assert gh.calls == []
     assert dashboard.pull_request() == (7, f"{URL}7", "unknown")
+
+
+@pytest.mark.parametrize("config", [None, "not = [toml"], ids=["missing", "invalid"])
+def test_a_broken_project_config_raises_from_the_refresh_and_fails_no_request(
+    project: Project, config: str | None
+) -> None:
+    path = project.project_root / "orchestra.toml"
+    path.unlink()
+    if config is not None:
+        path.write_text(config, encoding="utf-8")
+    gh = FakeGh(_row(7))
+    dashboard = Dashboard(project, gh)
+    dashboard.token()
+
+    with pytest.raises(ProjectConfigError):
+        dashboard.background.run()
+
+    assert gh.calls == []
+    assert dashboard.token()
+
+
+def test_a_push_to_a_listed_pull_request_keeps_the_token(project: Project) -> None:
+    _landing(project, 7)
+    gh = FakeGh(_row(7))
+    dashboard = Dashboard(project, gh)
+    dashboard.refresh()
+    before = dashboard.token()
+
+    gh.answer({**_row(7), "headRefOid": "def"})
+    dashboard.clock.now += 60
+    dashboard.refresh()
+
+    assert gh.lists == 2
+    assert dashboard.token() == before
 
 
 def test_an_answer_is_reused_for_sixty_seconds(project: Project) -> None:

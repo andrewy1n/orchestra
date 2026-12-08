@@ -866,6 +866,7 @@ def render_view(
         for phase, found in (progress or {}).items()
         if found.gate_missing is not None
     }
+    merged = {phase for phase, found in (progress or {}).items() if found.current == "close"}
     with prepare_records(records):
         attention = {
             name: [
@@ -873,7 +874,13 @@ def render_view(
                 *_needs_lines(
                     []
                     if status == "closed"
-                    else needs_you_items(records, name, gate_missing=missing)
+                    else needs_you_items(
+                        records,
+                        name,
+                        pull_requests={},
+                        gate_missing=missing,
+                        branch_merged=merged,
+                    )
                 ),
             ]
             for name, status in labels.items()

@@ -105,8 +105,15 @@ def _items(
     records: list[Record],
     pull_requests: dict[str, PhasePullRequest] | None = None,
     gate_missing: dict[str, tuple[str, ...]] | None = None,
+    branch_merged: tuple[str, ...] = (),
 ) -> list[NeedsYouItem]:
-    return needs_you_items(records, EFFORT, pull_requests, gate_missing)
+    return needs_you_items(
+        records,
+        EFFORT,
+        pull_requests=pull_requests or {},
+        gate_missing=gate_missing or {},
+        branch_merged=branch_merged,
+    )
 
 
 def _kinds(records: list[Record], state: PullRequestState | None = None) -> list[str]:
@@ -128,9 +135,33 @@ def test_an_open_pull_request_waits_for_a_merge() -> None:
     assert item.updated_at is not None
 
 
-@pytest.mark.parametrize("state", ["closed", "unknown"])
-def test_a_pull_request_that_is_not_open_needs_no_merge(state: PullRequestState) -> None:
-    assert _kinds([_phase(), _landing("success")], state) == []
+def test_a_closed_pull_request_needs_no_merge() -> None:
+    assert _kinds([_phase(), _landing("success")], "closed") == []
+
+
+@pytest.mark.parametrize("state", [None, "unknown"])
+def test_without_a_live_state_a_landed_pull_request_still_needs_a_check(
+    state: PullRequestState | None,
+) -> None:
+    listed = _pull_request(state) if state else None
+
+    [item] = _items([_phase(), _landing("success")], listed)
+
+    assert (item.kind, item.title) == ("pr-awaiting-merge", "Check PR #7: P1")
+    assert "unknown" in item.text
+    assert "`close p1`" in item.prompt
+
+
+def test_without_a_live_state_a_merged_branch_waits_for_close() -> None:
+    [item] = _items([_phase(), _landing("success")], branch_merged=(PHASE,))
+
+    assert item.kind == "merged-awaiting-close"
+    assert "unknown" in item.text
+    assert "`close p1`" in item.prompt
+
+
+def test_without_a_live_state_or_a_landing_there_is_no_pull_request_item() -> None:
+    assert _items([_phase()], branch_merged=(PHASE,)) == []
 
 
 def test_a_merged_pull_request_waits_for_close() -> None:
@@ -186,7 +217,7 @@ def test_a_blocked_landing_stands_for_a_draft_without_a_pr_state(
 
 
 def test_only_the_latest_landing_with_a_pr_number_decides_a_draft() -> None:
-    assert _kinds([_phase(), _landing("blocked"), _landing("success")]) == []
+    assert _kinds([_phase(), _landing("blocked"), _landing("success")]) == ["pr-awaiting-merge"]
     assert _kinds([_phase(), _landing("blocked"), _landing("fail", 0)]) == ["draft-pr-blockers"]
 
 
