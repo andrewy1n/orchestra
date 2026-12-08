@@ -30,6 +30,7 @@ from orchestra.tuner.catalog.select import FIRED_TRIGGERS, GATING_TRIGGERS
 EFFORT = "alpha"
 PHASE = "p52-gate"
 SURFACE = "Surface (Human Eyes)"
+CLEAN_REVIEW = "verdict: PASS\nfindings: []\nintegration:\n  interfaces: i\n"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 POLICY = """\
@@ -252,6 +253,7 @@ def _seed_blueprint_phase(
                 "signed_by": "",
                 "evidence_kind": "review",
             },
+            CLEAN_REVIEW,
         )
     return project, root, worktree, head
 
@@ -598,6 +600,13 @@ def test_a_draft_landing_leaves_no_packet_for_a_later_ready_landing(tmp_path: Pa
     run(_RecordingGitHub(head), draft=False)
     [packet] = project.list("conductor:proof-packet")
     assert packet["payload"]["revision"] == head
+    assert "- **Gate:** `READY`" in str(packet.get("body"))
+
+    redrafted = _RecordingGitHub(head)
+    run(redrafted, draft=True)
+    [(_, _, _, body, _)] = redrafted.created
+    assert "- **Gate:** `BLOCKED` (draft)" in body
+    assert "`READY`" not in body
 
 
 def test_draft_proof_packet_lists_each_check_and_the_review_that_did_not_run(
@@ -626,7 +635,7 @@ def test_draft_proof_packet_lists_each_check_and_the_review_that_did_not_run(
         "- **Not verified:** `req:R1`",
         "- **Not verified:** `reviewer-pass-at-head`",
     ]
-    assert "- **Gate:** `BLOCKED`" in body
+    assert "- **Gate:** `BLOCKED` (draft)" in body
     assert "- `check:lint` not-run" in body.split("### Advisory")[1]
 
 
@@ -683,3 +692,31 @@ def test_non_blocking_review_findings_split_into_surface_and_advisory(tmp_path: 
     assert "- **Reviewer judgment:** phase spec-gap: a trade-off" in sections[SURFACE]
     assert "a nit" not in sections[SURFACE]
     assert "- Reviewer minor: phase spec-gap: a nit" in sections["Advisory"]
+
+
+def test_proof_packet_after_a_clean_base_merge_reads_the_reviewed_commit(tmp_path: Path) -> None:
+    project, root, worktree, reviewed = _seed_blueprint_phase(tmp_path)
+    _commit(root, "docs/note.md", "from main\n", "advance main")
+    _git(worktree, "merge", "--no-edit", "main")
+
+    sections = _render(project, worktree, _git(worktree, "rev-parse", "HEAD"))
+
+    assert f"read at the reviewed commit `{reviewed[:12]}`" in sections["Summary"]
+    assert "`tests`" in sections["Verified (Block)"]
+    assert f"`review` PASS at {reviewed[:12]}" in sections["Verified (Block)"]
+
+
+def test_proof_packet_names_a_retried_check_and_an_unreadable_review(tmp_path: Path) -> None:
+    project, _root, worktree, head = _seed_blueprint_phase(tmp_path)
+    for record in list(project.records()):
+        if record["record_type"] != "tuner:check-run":
+            continue
+        payload = dict(record["payload"])
+        if payload.get("method") != "review":
+            payload["flaky"] = True
+        project.create(record_type="tuner:check-run", subject=record["subject"], payload=payload)
+
+    sections = _render(project, worktree, head)
+
+    assert "- **Reviewer notes unavailable:**" in sections[SURFACE]
+    assert "- `check:tests` passed only on a retry" in sections["Advisory"]

@@ -194,6 +194,24 @@ def _reviewer_term(
     return Term(name, True)
 
 
+def evidence_head(
+    index: EvidenceIndex,
+    phase: Phase,
+    worktree: Path | None,
+    base: str,
+    git_at: Callable[[Path], Git] = Git,
+) -> tuple[str, str]:
+    """The revision the gate reads evidence at, and why the review does not cover HEAD."""
+    review = head_evidence.latest_review(index, phase.subject, phase.effort)
+    reviewed = index.check_run(review).revision if review else ""
+    if worktree is None:
+        return reviewed, ""
+    descent = _descent_term(worktree, reviewed, base, git_at)
+    if descent.holds:
+        return reviewed, ""
+    return git_at(worktree).resolve("HEAD") or "", descent.detail
+
+
 def gate_terms(
     project: Project,
     phase_slug: str,
@@ -228,24 +246,14 @@ def gate_terms_for(
 ) -> list[Term]:
     """Plan-driven phase gate over an in-memory record snapshot."""
     phase_slug = phase.subject
-    effort = phase.effort
-
-    index = EvidenceIndex(records)
-    latest_review = head_evidence.latest_review(index, phase_slug, effort)
-    reviewed = index.check_run(latest_review).revision if latest_review else ""
 
     worktree = (
         head_worktree
         if head_worktree is not None
         else (place.worktree if place.worktree.is_dir() else None)
     )
-    descent_detail = ""
-    effective_head = reviewed
-    if worktree is not None:
-        descent = _descent_term(worktree, reviewed, place.base, git_at)
-        if not descent.holds:
-            descent_detail = descent.detail
-            effective_head = git_at(worktree).resolve("HEAD") or ""
+    index = EvidenceIndex(records)
+    effective_head, descent_detail = evidence_head(index, phase, worktree, place.base, git_at)
 
     terms: list[Term] = [_work_items_term(records, phase_slug)]
     if config is None:

@@ -6,11 +6,10 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from orchestra.canon.project_config import ProjectConfig
+from orchestra.canon.project_config import ProjectConfig, load_project_config_at_revision
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.phase_diff import Unavailable, phase_diff
 from orchestra.conductor.verification.plan import VerificationPlan, resolve_verification_plan
-from orchestra.conductor.verification.review.trust_surface import trust_surface_patterns
 from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.effort import current_effort
 from orchestra.score.planning.phase import Phase
@@ -64,6 +63,10 @@ def load_phase_plan(
         base=base,
         scope="phase",
         kind=effort.kind,
-        base_trust_paths=trust_surface_patterns(repo, diff.fork) if trust_surface else (),
+        base_trust_paths=(
+            load_project_config_at_revision(repo, diff.fork).trust_surface_paths
+            if trust_surface
+            else ()
+        ),
         quarantined=quarantined,
     )

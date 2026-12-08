@@ -8,7 +8,7 @@ from pathlib import Path
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import DIMENSIONS, load_project_config
 from orchestra.canon.types import Record
-from orchestra.conductor.landing.gate import Term
+from orchestra.conductor.landing.gate import Term, evidence_head
 from orchestra.conductor.landing.landing import ProofPacket, read_proof_packet
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, latest_review
 from orchestra.conductor.verification.phase_diff import Unavailable
@@ -49,12 +49,23 @@ def _verified(
     return "\n".join(lines) or "No blocking obligation applies."
 
 
-def _reviewer_findings(records: Sequence[Record], phase: Phase) -> list[ReviewerFinding]:
-    index = EvidenceIndex(records)
+def _reviewer_findings(index: EvidenceIndex, phase: Phase) -> tuple[list[ReviewerFinding], str]:
     review = latest_review(index, phase.subject, phase.effort)
     if review is None:
-        return []
-    return parse_reviewer_output(review.get("body") or "")["findings"]
+        return [], ""
+    parsed = parse_reviewer_output(review.get("body") or "")
+    if parsed["verdict"] not in ("PASS", "NEEDS_WORK"):
+        return [], f"- **Reviewer notes unavailable:** {review['id']} holds no reviewer output"
+    return parsed["findings"], ""
+
+
+def _retried(index: EvidenceIndex, plan: VerificationPlan) -> list[str]:
+    flaky = {run["id"] for run in index.check_runs if index.check_run(run).flaky}
+    return [
+        f"- `{ob.id}` passed only on a retry"
+        for ob in plan.obligations
+        if ob.source == "catalog" and flaky.intersection(ob.evidence_ids)
+    ]
 
 
 def _note(finding: ReviewerFinding) -> str:
@@ -62,9 +73,9 @@ def _note(finding: ReviewerFinding) -> str:
 
 
 def _surface(
-    plan: VerificationPlan, findings: Sequence[ReviewerFinding], deviations: Sequence[str]
+    plan: VerificationPlan, findings: Sequence[ReviewerFinding], notices: Sequence[str]
 ) -> str:
-    lines = [f"- {deviation}" for deviation in deviations]
+    lines = list(notices)
     if plan.trust_surface_hits:
         lines.append(f"- **Trust surface modified:** {', '.join(plan.trust_surface_hits)}")
     lines.extend(f"- **Unbacked:** `{ob.id}` — {ob.detail}" for ob in plan.unbacked)
@@ -82,12 +93,15 @@ def _surface(
     return "\n".join(lines) or CLEAN_SURFACE
 
 
-def _advisory(plan: VerificationPlan, findings: Sequence[ReviewerFinding]) -> str:
+def _advisory(
+    plan: VerificationPlan, findings: Sequence[ReviewerFinding], retried: Sequence[str]
+) -> str:
     lines = [
         f"- `{ob.id}` {ob.status}" + (f" — {ob.detail}" if ob.detail else "")
         for ob in plan.advisory
         if ob.status != "passed" or ob.detail
     ]
+    lines.extend(retried)
     lines.extend(
         f"- Reviewer {finding['severity']}: {_note(finding)}"
         for finding in findings
@@ -106,14 +120,17 @@ def render_proof_body(
     base: str,
     missing: Sequence[Term],
     deviations: Sequence[str],
+    draft: bool = False,
 ) -> str:
     config = load_project_config(work)
+    index = EvidenceIndex(records)
+    evidence, _ = evidence_head(index, phase, work, base)
     plan = load_phase_plan(
         records,
         phase,
         repo=work,
         base=base,
-        head=head,
+        head=evidence,
         config=config,
         quarantined=phase_quarantines(records, work, store),
     )
@@ -124,16 +141,25 @@ def render_proof_body(
     review_checks = frozenset(
         check.id for check in config.checks.values() if check.kind == "review"
     )
-    findings = _reviewer_findings(records, phase)
+    findings, unreadable = _reviewer_findings(index, phase)
+    notices = [f"- {deviation}" for deviation in deviations]
+    if unreadable:
+        notices.append(unreadable)
+    reviewed = (
+        ""
+        if head.startswith(evidence)
+        else f"- **Evidence:** read at the reviewed commit `{evidence[:12]}`\n"
+    )
     stat = git.text("diff", "--stat", f"{fork}..{head}") or "no tree change"
     return (
         "## Summary\n\n"
         f"- **Phase:** `{phase.subject}` (`{plan.kind}` · domain: `{plan.domain or 'none'}`)\n"
         f"- **Commit:** `{head[:12]}` (base `{base}` at `{fork[:12]}`)\n"
-        f"- **Gate:** `{'BLOCKED' if missing else 'READY'}`\n\n"
+        f"{reviewed}"
+        f"- **Gate:** {'`BLOCKED` (draft)' if draft or missing else '`READY`'}\n\n"
         f"## Verified (Block)\n\n{_verified(plan, missing, review_checks)}\n\n"
-        f"## Surface (Human Eyes)\n\n{_surface(plan, findings, deviations)}\n\n"
-        f"## Advisory\n\n{_advisory(plan, findings)}\n\n"
+        f"## Surface (Human Eyes)\n\n{_surface(plan, findings, notices)}\n\n"
+        f"## Advisory\n\n{_advisory(plan, findings, _retried(index, plan))}\n\n"
         f"## Diff\n\n```\n{stat}\n```\n"
     )
 

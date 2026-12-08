@@ -205,6 +205,19 @@ def test_gate_fails_closed_when_the_effort_is_missing(phase: Phase) -> None:
     assert f"effort {EFFORT!r} not found" in term.detail
 
 
+def test_gate_blocks_a_human_check_with_no_gate_or_disposition(phase: Phase) -> None:
+    _green_worktree(phase)
+    policy = phase.store / "orchestra.toml"
+    policy.write_text(
+        policy.read_text(encoding="utf-8")
+        + '\n[checks.sign-off]\nkind = "human"\ncommand = "true"\n'
+        + '[levels.human]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["sign-off"]\n',
+        encoding="utf-8",
+    )
+
+    assert phase.missing() == ["check-at-head:sign-off"]
+
+
 def test_gate_names_every_missing_term_at_once(store: Path, cli: Cli) -> None:
     phase = seed(store, cli, verification="planned", review=False, runner_check=False)
     phase.set_suite_policy("required")

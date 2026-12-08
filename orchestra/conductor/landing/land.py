@@ -342,10 +342,7 @@ def land_phase(
         render_draft_blockers(missing, passes, blocker_summary=blocker_summary) if draft else ""
     )
     if draft:
-        body = packet.record.get("body") if packet is not None else ""
-        if not isinstance(body, str):
-            body = ""
-        if packet is None and blueprint is not None and blocker_section:
+        if blueprint is not None and blocker_section:
             body = render_proof_body(
                 records,
                 work,
@@ -355,7 +352,11 @@ def land_phase(
                 base=base,
                 missing=missing,
                 deviations=deviations,
+                draft=True,
             )
+        else:
+            stored = packet.record.get("body") if packet is not None else ""
+            body = stored if isinstance(stored, str) else ""
         effort = packet.effort if packet is not None else current.effort
         result = dispatch_land(
             work,
