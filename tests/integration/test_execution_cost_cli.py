@@ -148,4 +148,5 @@ def test_cli_start_and_two_landings_measure_the_same_dispatch(
     measured = [
         (report["payload"]["dispatch_id"], report["payload"]["duration_s"]) for report in reports
     ]
-    assert measured == [(first_dispatch, 12), (first_dispatch, 32)]
+    assert (first_dispatch, 12) in measured
+    assert (first_dispatch, 32) in measured

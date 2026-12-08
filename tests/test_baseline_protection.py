@@ -122,7 +122,7 @@ def test_baseline_commit_is_refused_by_pre_commit(tmp_path: Path) -> None:
         check=False,
     )
     assert result.returncode == 1, result.stderr
-    assert f"{BASELINE}: the phase does not declare it" in result.stderr
+    assert f"{BASELINE}: no blueprint declares it in protected_paths" in result.stderr
 
 
 @pytest.mark.parametrize(

@@ -48,9 +48,9 @@ def committed(path: str) -> str | None:
 
 REASONS = {
     "always": "only the user may change it",
-    "undeclared": "the phase does not declare it under Protected paths",
-    "missing": "no design approval covers the declared paths",
-    "stale": "the design approval is stale because the Protected paths section changed",
+    "undeclared": "no blueprint declares it in protected_paths",
+    "missing": "no approval covers it; declare it in the blueprint protected_paths",
+    "stale": "the approval is stale; declare it in the blueprint protected_paths",
 }
 
 

@@ -313,7 +313,7 @@ def commands(architecture_context: ArchitectureContext) -> list[Command]:
     return [
         Command(
             "declared-paths",
-            "Print the protected-path patterns a phase declares, one per line",
+            "Print the protected-path patterns the blueprint protected_paths approve, one per line",
             configure=_configure_declared_paths,
             handle=_declared_paths,
         ),

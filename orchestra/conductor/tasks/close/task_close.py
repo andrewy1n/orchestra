@@ -355,7 +355,7 @@ def assertion_level_red(record: Record) -> bool:
         from orchestra.tuner.authoring.oracle_red import is_assertion_level_red
     except ImportError as exc:
         raise OracleAdapterUnavailable(
-            "tuner is not importable; close-batch needs tuner to "
+            "tuner is not importable; task close needs tuner to "
             "classify assertion-level red for oracle-backed acceptances"
         ) from exc
     return bool(is_assertion_level_red(record))
@@ -395,7 +395,7 @@ def criterion_problem(criteria: Sequence[CriterionRequest], acceptance_ids: Sequ
                 return (
                     f"criteria entry {criterion_id!r} method={method!r} must "
                     "reference a runner-produced check_run_id (from "
-                    "orchestra check); do not invent pass/fail"
+                    "the check runner); do not invent pass/fail"
                 )
             if not entry_has(entry, "result"):
                 return (
@@ -428,10 +428,7 @@ def criterion_problem(criteria: Sequence[CriterionRequest], acceptance_ids: Sequ
                 if not entry_has(entry, field):
                     return f"criteria entry missing field: '{field}'"
             if entry.get("check_run_id"):
-                return (
-                    f"criteria entry {criterion_id!r} method=manual must not "
-                    "carry check_run_id; create the manual check-run via the batch"
-                )
+                return f"criteria entry {criterion_id!r} method=manual must not carry check_run_id"
         else:
             return f"criteria entry {criterion_id!r} has unknown method {method!r}"
     return ""
@@ -853,7 +850,7 @@ def close(
         reasons.append(f"evidence result is {landed.evidence_result}")
         failed = True
     if landed.needs_human:
-        reasons.append("the executor reported needs_human; record and resolve the decision")
+        reasons.append("the executor reported needs_human; a human must resolve it")
         pending = True
     elif landed.verdict != "pass":
         reasons.append(f"evidence verdict is {landed.verdict}, not pass")

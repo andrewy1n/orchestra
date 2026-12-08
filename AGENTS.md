@@ -55,4 +55,4 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
   The edit-time hook refuses file edits until this is set.
 - The pre-commit hook does not run on merge, cherry-pick or rebase. The review scan covers those.
 - `GATE_FILES_APPROVED=1` overrides the pre-commit hook. Only a human sets it.
-- The pre-commit hook refuses protected gate files unless a phase declares them under `## Protected paths`. Every declared path also needs a current design approval of that section. A declaration never covers `.claude/gate-protected-paths.txt`, `.claude/hooks/gate_file_guard.py` or `.claude/settings.json`.
+- The pre-commit hook refuses protected gate files unless the phase blueprint names them in `protected_paths`. That field is the approval. A phase with no blueprint still uses its `## Protected paths` section and a current design approval. A declaration never covers `.claude/gate-protected-paths.txt`, `.claude/hooks/gate_file_guard.py` or `.claude/settings.json`.

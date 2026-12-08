@@ -1,4 +1,4 @@
-"""Dirty-pass and result-mapping policy for orchestra check."""
+"""Dirty-pass and result-mapping policy for check-runs."""
 
 from __future__ import annotations
 
@@ -47,18 +47,13 @@ def dirty_pass_decision(
             revision="dirty",
             diff_sha256=diff_sha256,
             refuse=True,
-            refuse_message=(
-                "Refusing to record a pass on a dirty tree. "
-                "Commit first, or re-run with --allow-dirty "
-                "(records revision=dirty and diff_sha256)."
-            ),
+            refuse_message="Refusing to record a pass on a dirty tree. Commit first.",
         )
     return DirtyDecision(revision="dirty", diff_sha256=diff_sha256)
 
 
 def manual_refuse_message() -> str:
     return (
-        "Acceptance method is manual; orchestra check does not run it. "
-        "Record a check-run with method=manual and set signed_by for human sign-off "
-        "(see verify)."
+        "Acceptance method is manual; no command runs it. "
+        "Record a check-run with method=manual and set signed_by for human sign-off."
     )

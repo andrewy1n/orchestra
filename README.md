@@ -1,8 +1,8 @@
 # orchestra
 
 One product for a software-engineering loop run by agents:
-classify the ask, plan only the focused effort, execute independent
-tasks with parallel subagents, verify with TDD, checks, or findings.
+classify the ask, plan only the focused effort, build independent
+tasks with parallel subagents, verify with checks and an independent review.
 Install this repo as a plugin. It is not a template you copy into
 other projects.
 
@@ -29,8 +29,8 @@ The [registered schema modules](pyproject.toml) define record types and lifecycl
 Canon validates each store against the snapshots in its `.canon/schemas/`.
 
 The plan is a derived view over records. Only the **focused effort**
-is written; for delivery-shaped work, only the **current phase** is
-materialized as `work-item` + `acceptance`.
+is written; for delivery-shaped work, only the **current phase** gets a
+`blueprint` and `work-item` records.
 
 ## Quick start
 
@@ -38,9 +38,6 @@ materialized as `work-item` + `acceptance`.
 2. Install [uv](https://docs.astral.sh/uv/getting-started/installation/). It runs the web dashboard.
 3. In your project, run the `init` skill once. It runs `canon init --schemas score,conductor,tuner` and creates the store the dashboard reads.
 4. Run `dashboard/bin/web` from inside your repo to open the web dashboard.
-
-Run acceptance checks with `orchestra check --acceptance <id>` (see
-[Install with the CLI](#install-with-the-cli)).
 
 Write and register third-party plugins with the [plugin author guide](docs/plugins.md).
 
@@ -60,8 +57,7 @@ is a product area; new work in it is a new phase. Optional
 `score:milestone` records group phases under a time-bounded
 outcome; focus stays the effort. Other live goals stay live; a
 finished effort closes with `status: closed`. A merged effort lists
-the old slugs in `merged_from`. Each running phase keeps its own
-position, so chats on different phases of one effort do not collide.
+the old slugs in `merged_from`.
 Handoff groups by `effort`. See [Kinds and focus](orchestra/conductor/briefs/sections/kinds-and-focus.md).
 
 ## Install
@@ -114,8 +110,8 @@ tail for a `kind: skills` row and records the profile in the registration.
 To install by hand, copy or symlink each generated skill directory into the
 host's skills directory: `align`, `deliver`, `close`, `init`, `triage-ideas`,
 and `analyze-sessions`. Every directory is
-self-contained: it holds one `SKILL.md`. Each skill gets its instructions at
-run time from `orchestra workflow brief`, so install orchestra and canon with
+self-contained. Each skill gets the shared rules at run time from
+`orchestra workflow brief`, so install orchestra and canon with
 `uv tool install` (above) so both are on PATH.
 
 ## Install with the CLI
@@ -327,10 +323,7 @@ nothing writes them.
 
 Dispatch derives each wave's executor from task size, estimates, and project
 settings. Write `executor` only for an explicit `inline` or
-`subagent` override. Every task in a wave uses the same executor. It records
-the implementation recipe and the phase run facts
-(size as `one sitting` or `more than one`, the human stops, and the areas
-parallel tasks share) before plan review.
+`subagent` override. Every task in a wave uses the same executor.
 
 The phase body includes a `## Landing` section with branch
 `phase/<phase-slug>`, worktree
@@ -349,55 +342,7 @@ records. An interrupt or a chore that may span chats gets
 `kind=incidental` on its **own** subject. Subagents must not call
 `canon` (single-writer store).
 
-## Lifecycle
-
-Decision two-modes is the rule. Structured work is a phase with a
-specification. It runs spec, design, tasks, execute, verify, assess, and
-release `ready`. Phase verification includes integration when a wave is
-parallel. Simple work is incidental, or a phase with no specification. It
-runs execute, then verify as pass or fail. Simple work skips specification
-and design records. A phase with
-no specification, and incidental work, skip assessment and release and
-keep pass/fail check-runs. `kind` `incidental` stays on that path even
-when a specification exists for some other phase.
-
-Verify and assess are two steps. Verify asks what happened. A check-run
-records what happened and which requirement it bears on. It has no
-`level` and no `next`. When the acceptance has `requirement`, the
-check-run includes that requirement; simple work omits it. Assess asks
-what that evidence means and which stage is next. An assessment records
-what that evidence means and which stage is next. A failing test does
-not itself choose the stage. A failing concurrency test does not itself
-claim the design is wrong. Do not send every failure to execute.
-
-Assessment keeps the persisted `specify`, `plan`, and `integrate` stage
-values. The skills route those values to `spec`, `tasks`, and `verify` at the
-workflow boundary. The mapping is implementation to execute, design to design,
-plan to tasks, specification to spec, and integration to verify.
-Insufficient evidence routes to verify until the criterion is exercised.
-
-| Evidence | Next |
-|---|---|
-| implementation: the cause is the task's code | `execute` |
-| design: the design cannot satisfy the requirement | `design` |
-| plan: no task covers the requirement | `tasks` |
-| specification: the requirement is ambiguous or contradicted | `spec` |
-| integration: an integration-report `fail`, and a task must change | `execute` |
-| integration: an integration-report `fail`, otherwise | `verify` |
-| insufficient evidence: the criterion was not exercised | `verify` |
-
-Decision evidence-escalation. The same level repeats only when evidence
-increased or the cause was resolved. Evidence increased means a new
-`evidence_kind`, a narrower failing case, or a cause that was unnamed
-and is now named. Otherwise the ladder is implementation, then design,
-then specification. Do not use a failure count. `plan` and `integration`
-are direct diagnoses. They are chosen only when the evidence says so.
-They are not inserted under a repeated implementation failure.
-
-Decision release-ready. Release state `ready` means every requirement
-is verified. `ready` means the evidence is sufficient. It does not mean
-merged or deployed. Do not write `merged`, `deployed`, or any other
-state. Do not deploy.
+## Parked ideas
 
 A `composer:idea` parks deferred work on an effort until it is
 promoted or dismissed. `align` starts a parked idea when the user says
@@ -420,15 +365,8 @@ canon supersede --type composer:idea --id <id> \
 
 canon supersede --type composer:idea --id <id> \
   --expected-revision <revision> \
-  --payload '{"status":"dismissed","effort":"<effort-slug>"}'
+  --payload '{"status":"dismissed","dismissed_reason":"<reason>","effort":"<effort-slug>"}'
 ```
-
-A git merge is not integration success. A clean git merge does not by
-itself write `pass`. Write `pass` only after interfaces, shared
-assumptions, cross-task invariants, and integration behavior hold.
-Skip the integration report when incidental, or when no implementation
-wave has more than one task. That multi-task wave is the parallel case
-the structured path integrates.
 
 ## Skills in this pack
 
@@ -439,9 +377,9 @@ the structured path integrates.
 - `triage-ideas`
 - `analyze-sessions`
 
-Each skill's instructions come from `orchestra workflow brief`. The brief
-sections live in `orchestra/conductor/briefs/sections/`, so an installed skill
-is one `SKILL.md` and needs no other file.
+Each `SKILL.md` holds the steps of its skill. The shared rules come from
+`orchestra workflow brief --skill <name>`. The brief sections live in
+`orchestra/conductor/briefs/sections/`.
 
 ## CLI
 
@@ -459,12 +397,15 @@ subcommands and shells to `canon` for store reads/writes:
 | `hook-stop` | Stop hook: validate, and block only on errors new to the session. |
 | `hook-edit` | PostToolUse hook: run the edit checks and return failures as feedback. Never blocks. Writes no records. |
 | `sessions` | Summarize Claude Code session transcripts. |
-| `analyze` | Check a phase's specification, work-items, and acceptances for consistency; exits 1 on errors. |
+| `workflow brief` | Print the shared rules for one skill. |
+| `wave` | Start, end, and resolve the task waves of a phase. |
+| `task` | Land one task, or name the step where an interrupted task resumes. |
 | `review-brief` | Build the phase-end reviewer brief from records and a diff. |
 | `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, run one level by name, check CI parity, and propose a starting catalog. |
 | `gate` | Check the 4 phase-end terms against `--cwd`'s HEAD when given; exit 1 and name each missing term. |
 | `repair` | Plan, start, and conclude parallel repair rounds with convergence circuit-breaking. |
 | `land` | Run the phase gate (or publish a `--draft` PR with blockers), push the phase branch, open a PR with the proof packet and stabilize log, and wait for GitHub checks. |
+| `close` | After the pull request merges, close the phase and remove its worktrees and branches. |
 | `store` | Resolve the bound store and run `canon` through it. |
 
 `orchestra land --phase <phase> --cwd <phase-worktree>` runs
@@ -473,9 +414,10 @@ missing term, exits 5, and pushes nothing. It checks the HEAD of
 `--cwd` and reads the check catalog from that worktree's
 `orchestra.toml`. Exit codes: 0 landed (adapter success), 1 the adapter
 did not succeed (a PR may exist), 2 usage error, unknown phase or
-config error, 5 the gate failed and nothing was pushed. It requires a
-proof packet for that phase at the worktree's current commit and
-`[land].adapter = "github-pr"` in `orchestra.toml`. It pushes the branch,
+config error, 5 the gate failed and nothing was pushed. It builds the
+proof packet of a blueprint phase at the worktree's current commit. It
+requires a configured `[land].adapter` in `orchestra.toml`. With
+`github-pr`, it pushes the branch,
 opens the PR with the packet body, and reports the completed check runs
 and commit statuses. It never merges; the merge decision stays with a
 human.
@@ -503,39 +445,6 @@ subcommand's `--help`:
 `trail`, `bind`, `unbind` and `recheck` use the work repo's `.canon/`
 store when present.
 
-```bash
-# From a clone or a console-script install, inside the project with the store:
-orchestra check --acceptance <acceptance-id>
-orchestra check --acceptance <id> --cwd /path/to/phase-worktree
-orchestra check --acceptance <id> --allow-dirty   # pass on dirty tree
-```
-
-`check` runs the acceptance's `verify_command` (methods `tdd` / `check`
-only), writes an `tuner:check-run` with revision and runner metadata,
-and refuses `method=manual` (use human `signed_by` sign-off instead).
-
-### Verification choices
-
-Choose the acceptance method separately from `oracle_policy`.
-
-| Method | Policy | Required evidence |
-|---|---|---|
-| `tdd` | `none` | Runner red before green |
-| `check` | `none` | Passing runner check |
-| `tdd` | `frozen` | Assertion-level red, green, matching hashes |
-| `check` | `frozen` | Green, matching hashes |
-| `manual` | `none` | Human sign-off |
-
-A phase can declare an oracle policy default. An acceptance can override it.
-New plans record the resolved policy on every acceptance. The default is `none`.
-Existing freeze metadata continues to select `frozen`. Frozen manual checks are invalid.
-Approved oracle amendments can authorize hash changes. Manifest claims keep their separate verification gates.
-
-Prefer TDD for behavior where red helps define the contract. Use checks for documentation,
-packaging, and final verification. Select frozen oracles for stable contracts that benefit
-from independent tests. Ordinary TDD tests can be written during execution.
-See [verification policy](orchestra/conductor/briefs/sections/verification-policy.md).
-
 ## Web dashboard
 
 `dashboard/bin/web` runs the web dashboard through `uv` for the repo of the
@@ -560,8 +469,8 @@ A set binding that points at a path without `config.json` fails; it does
 not fall through to the other store. This repository pins local in
 `.canon/store-binding.json`.
 
-`orchestra` phase-end verbs (`check`, `analyze`, `review-brief`, `gate`,
-`land`, `levels`) take `--store` to name a store repo root. They resolve
+`orchestra` phase-end verbs (`review-brief`, `gate`, `land`, `close`,
+`levels`) take `--store` to name a store repo root. They resolve
 the root from `--store`, then `$ORCHESTRA_STORE`, then the cwd. An
 explicit `--store` or `$ORCHESTRA_STORE` beats `$CANON_STORE`: the verb
 opens the store that root's binding names. It does not change the
@@ -626,9 +535,9 @@ read the bundles of a merged commit. `.tuner/allowed_signers` is a gate-protecte
 
 Run affected tests in the task worktree. For changes to
 `orchestra/conductor/briefs/sections/` or the reviewer generator
-(`python -m installer.agents --write`), run the behavior's contract tests and
-include `tests/test_skill_portability.py`, `tests/conductor/briefs`, and
-`tests/installer` in the task's `verify_command`. Run them before phase review.
+(`python -m installer.agents --write`), run the behavior's contract tests,
+`tests/test_skill_portability.py`, `tests/conductor/briefs`, and
+`tests/installer`. Run them before phase review.
 
 Run the pinned Ruff lint and formatting checks locally:
 
@@ -676,10 +585,9 @@ and worker count on the same machine.
 
 The three Python test groups above are the `test-canon`, `test-tuner`, and
 `test-orchestra` checks in `[checks]` of the root `orchestra.toml`. The
-`phase` level binds them to the `phase-verify` trigger. Per-task
-`verify_command` values stay narrowly scoped (specific files and `-k`
-filters). Do not put this whole-suite command on a work-item acceptance.
-After closing verification, `deliver` runs the checks bound to
+`phase` level binds them to the `phase-verify` trigger. The `task` level
+binds only static checks to the `task-close` trigger, so a task close stays
+fast. When every work item is done, `deliver` runs the checks bound to
 `phase-verify` — agents must not waive them; a human changes `[checks]` and
 `[levels]` in `orchestra.toml` instead.
 
@@ -879,13 +787,13 @@ check documented Canon invocations against the registered schema modules.
 
 ### Regression tests
 
-During planning, identify the failure the acceptance should catch. Reuse an
-existing test in the acceptance command when it covers that failure. Extend
-its cases when the owning API has a coverage gap.
+During planning, identify the failure each requirement's test should catch.
+Reuse an existing test when it covers that failure. Extend its cases when the
+owning API has a coverage gap.
 
 Cover distinct rule outcomes and edge cases through the owning production
-API. For example, test the full requirement-status decision matrix at its
-owner and verify that an unverified requirement blocks landing through the
+API. For example, test the full phase-gate decision matrix at its
+owner and verify that a missing term blocks landing through the
 real landing path. Add integration cases when the caller can fail in a
 distinct way. Use browser and installed-package tests for behavior that
 depends on those environments.

@@ -342,8 +342,8 @@ def test_unreadable_git_state_refused(tmp_path: Path, bare_path: Path) -> None:
             [".claude/settings.json"],
             "only the user may change it",
         ),
-        (PROTECTED, "current", ["docs/**"], None, "does not declare it"),
-        (PROTECTED, "missing", [PROTECTED], None, "no design approval"),
+        (PROTECTED, "current", ["docs/**"], None, "no blueprint declares it in protected_paths"),
+        (PROTECTED, "missing", [PROTECTED], None, "no approval covers it"),
         (PROTECTED, "stale", [PROTECTED], None, "approval is stale"),
     ],
 )

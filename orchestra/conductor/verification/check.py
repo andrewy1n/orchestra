@@ -1,4 +1,4 @@
-"""Implement `orchestra check`: run verify_command and write a check-run."""
+"""Run a verify_command and write a check-run."""
 
 from __future__ import annotations
 
@@ -98,15 +98,15 @@ def run_verify_command(
             out += (
                 exc.stderr if isinstance(exc.stderr, str) else exc.stderr.decode("utf-8", "replace")
             )
-        out += f"\n[orchestra check] timed out after {timeout}s\n"
+        out += f"\n[verify_command] timed out after {timeout}s\n"
         return None, duration, out, True, False
     except FileNotFoundError:
         duration = time.monotonic() - started
-        return None, duration, f"[orchestra check] command not found: {command!r}\n", False, True
+        return None, duration, f"[verify_command] command not found: {command!r}\n", False, True
     except OSError as exc:
         duration = time.monotonic() - started
         # shell=True usually absorbs missing binaries as non-zero; treat other OS errors as blocked
-        return None, duration, f"[orchestra check] could not run command: {exc}\n", False, True
+        return None, duration, f"[verify_command] could not run command: {exc}\n", False, True
 
 
 def output_sha256(output: str) -> str:

@@ -206,13 +206,6 @@ def test_agent_skills_section_points_at_the_cli_install():
     assert "Install with the CLI" in section
 
 
-def test_quick_start_uses_the_console_script_for_checks():
-    text = _readme()
-    quick_start = text[: text.index("## Kinds")]
-    assert "orchestra check --acceptance" in quick_start
-    assert "bin/orchestra check" not in text
-
-
 def test_cli_section_lists_the_current_subcommands():
     section = _section_of("## CLI")
     for command in DOCUMENTED_COMMANDS:
