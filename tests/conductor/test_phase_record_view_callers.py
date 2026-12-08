@@ -9,7 +9,6 @@ from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.phases.progress.phase_progress import open_phase_progress
 from orchestra.metrics.phases import build_phase_rows
-from orchestra.score.workflow.workflow_selection import resolve_phase_selection
 from orchestra.views import render as views
 
 LANDING: JsonObject = {
@@ -70,9 +69,3 @@ def test_r11_metrics_row_reports_missing_weight_and_reads_landing_without_effort
     assert row.missing["weight"] == "the phase record has no weight"
     assert row.landing_source == "conductor:landing"
     assert row.landing_time is not None
-
-
-def test_r11_workflow_selection_reads_phase_without_optional_fields(project: Project) -> None:
-    selection = resolve_phase_selection(project.records(), "alpha", "p1")
-
-    assert selection.dependency_order == ("p1",)

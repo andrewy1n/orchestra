@@ -6,11 +6,7 @@ from canon_support import create, make_project
 
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
-from orchestra.conductor.cli.workflow_commands import (
-    _preview_json,
-)
 from orchestra.conductor.phases.progress.phase_progress import phase_counts as phase_progress
-from orchestra.conductor.phases.workflow.workflow import RunPreview
 from orchestra.metrics.ops import tasks_of
 from orchestra.metrics.phases import build_phase_rows
 from orchestra.score.facts.work_item_facts import owning_task_id
@@ -50,21 +46,6 @@ def _item(project: Project, subject: str, phase: str = "p1", **extra: JsonValue)
         payload,
         "## Description\n\nDo.\n\n## Approach\n\nDo.",
     )
-
-
-def test_r16_preview_prerequisites_come_from_the_current_phase_record(tmp_path: Path) -> None:
-    project = _project(tmp_path)
-    _phase(project, "base")
-    _phase(project, "other")
-    current = _phase(project, "p1", depends_on=["base"])
-    for index in range(7):
-        target = "other" if index % 2 == 0 else "base"
-        current = project.supersede(current["id"], payload={"depends_on": [target]})["record"]
-    preview = RunPreview("alpha", "prepare", ("p1",), (), (), "token")
-
-    result = _preview_json(project, preview)
-
-    assert result["prerequisites"] == {"p1": ["other"]}
 
 
 def test_r16_acceptance_owner_is_the_live_longest_subject_item(tmp_path: Path) -> None:

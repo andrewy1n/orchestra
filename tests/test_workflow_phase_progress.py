@@ -10,7 +10,6 @@ from canon_support import create, make_project
 from orchestra.canon.project import Project
 from orchestra.canon.validation import ValidationError
 from orchestra.conductor.phases.progress import phase_progress
-from orchestra.conductor.phases.workflow.workflow import preview_run
 from orchestra.score.planning.phase import current_phase_model
 
 EFFORT = "run-effort"
@@ -65,7 +64,6 @@ def _assess(project: Project, phase: str) -> phase_progress.PhaseProgress:
 def test_start_run_and_step_review_are_retired(tmp_path: Path) -> None:
     project = _project(tmp_path)
     _phase(project, "p1", 1)
-    preview_run(project, EFFORT, "p1", "phase")
     with pytest.raises(ValidationError, match="score:run"):
         create(project, "score:run", "run-p1", {"operation": "phase", "effort": EFFORT})
     with pytest.raises(ValidationError, match="score:step-review"):

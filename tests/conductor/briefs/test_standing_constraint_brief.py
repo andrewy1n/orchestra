@@ -7,7 +7,7 @@ from canon_support import make_project
 
 from orchestra.canon.project import Project
 from orchestra.canon.validation import ValidationError
-from orchestra.cli import main
+from orchestra.views.project_context import project_context
 
 EFFORT = "refunds-effort"
 PHASE = "refunds"
@@ -48,22 +48,10 @@ def _seed(root: Path) -> tuple[Project, str]:
     return project, constraint["id"]
 
 
-def _design_brief(root: Path, capsys: pytest.CaptureFixture[str], *areas: str) -> str:
-    args = ["workflow", "brief", PHASE, "design", "--store", str(root)]
-    for area in areas:
-        args += ["--area", area]
-    code = main(args)
-    captured = capsys.readouterr()
-    assert code == 0, captured.out + captured.err
-    return captured.out
+def test_naming_payments_for_refunds_surfaces_the_stripe_rule(tmp_path: Path) -> None:
+    project, constraint_id = _seed(tmp_path)
 
-
-def test_naming_payments_for_refunds_surfaces_the_stripe_rule(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _, constraint_id = _seed(tmp_path)
-
-    brief = _design_brief(tmp_path, capsys, "payments")
+    brief = project_context(project.records(), "area", ["payments"])
 
     assert SECTION in brief
     section = brief.split(SECTION, 1)[1]
@@ -72,9 +60,7 @@ def test_naming_payments_for_refunds_surfaces_the_stripe_rule(
     assert constraint_id in section
 
 
-def test_area_without_a_rule_names_no_rules(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_area_without_a_rule_names_no_rules(tmp_path: Path) -> None:
     project, _ = _seed(tmp_path)
     project.create(
         record_type="composer:area",
@@ -83,7 +69,7 @@ def test_area_without_a_rule_names_no_rules(
         body="## Scope\nShip items.",
     )
 
-    brief = _design_brief(tmp_path, capsys, "shipping")
+    brief = project_context(project.records(), "area", ["shipping"])
 
     assert "No standing constraints for area `shipping`." in brief
     assert RULE not in brief
@@ -109,15 +95,3 @@ def test_design_record_cannot_pin_standing_constraints(tmp_path: Path) -> None:
     assert (
         project.resolve("score:standing-constraint", "stripe-sdk-isolation")["id"] == constraint_id
     )
-
-
-def test_missing_area_lists_the_areas_that_have_constraints(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _seed(tmp_path)
-
-    brief = _design_brief(tmp_path, capsys)
-
-    assert "No `--area` given" in brief
-    assert "Areas with constraints: payments." in brief
-    assert RULE not in brief

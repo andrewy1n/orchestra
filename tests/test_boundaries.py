@@ -47,14 +47,14 @@ def test_lint_imports_rejects_an_upward_import(tmp_path: Path) -> None:
     _copy_packages(tmp_path)
     leak = tmp_path / "orchestra" / "canon" / "leak_probe.py"
     leak.write_text(
-        "from orchestra.conductor.phases.workflow import workflow\n",
+        "from orchestra.conductor.phases.workflow import signoff\n",
         encoding="utf-8",
     )
     result = _lint(tmp_path)
     output = result.stdout + result.stderr
     assert result.returncode != 0, output
     assert "Orchestra package layers BROKEN" in output
-    assert "orchestra.canon.leak_probe -> orchestra.conductor.phases.workflow.workflow" in output
+    assert "orchestra.canon.leak_probe -> orchestra.conductor.phases.workflow.signoff" in output
 
 
 def test_lint_imports_rejects_dashboard_importing_the_status_command(tmp_path: Path) -> None:

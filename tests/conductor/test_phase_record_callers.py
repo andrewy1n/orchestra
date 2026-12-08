@@ -13,7 +13,6 @@ from orchestra.canon.types import Record
 from orchestra.canon.validation import ValidationError
 from orchestra.conductor.landing import gate
 from orchestra.conductor.phases.progress import close
-from orchestra.conductor.phases.workflow import workflow
 from orchestra.conductor.tasks import land_task, wave
 from orchestra.conductor.tasks.close import task_close
 
@@ -127,22 +126,6 @@ def test_r12_task_close_ignores_superseded_phase(tmp_path: Path) -> None:
         task_close.close(project, replace(landed, verdict="pass"), frozenset({"R1"})).state
         == "done"
     )
-
-
-def test_r13_workflow_all_superseded_phase_not_found(tmp_path: Path) -> None:
-    project = _retired_project(tmp_path)
-
-    with pytest.raises(workflow.WorkflowRunError, match="required phase 'ph' could not be read"):
-        workflow._current_phase(project.records(), PHASE)
-
-
-def test_r13_workflow_reads_current_phase(tmp_path: Path) -> None:
-    project, phase = _project(tmp_path)
-    current, _ = supersede_late(
-        project, phase, payload={"title": "Next", "ordinal": 1, "effort": EFFORT}
-    )
-
-    assert workflow._current_phase(project.records(), PHASE).id == current["id"]
 
 
 def test_r13_gate_all_superseded_phase_not_found(tmp_path: Path) -> None:

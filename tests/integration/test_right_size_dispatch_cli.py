@@ -167,31 +167,3 @@ def test_view_plan_and_dashboard_agree_on_the_lone_task_executor(tmp_path: Path)
 
     assert _view_executor(repo, "lone") == "inline"
     assert body["detail"]["executor"] == "inline"
-
-
-def _report(project: Project, slug: str, duration_s: float) -> None:
-    project.create(
-        record_type="conductor:execution-report",
-        subject=f"{slug}-report",
-        payload={
-            "work_item": slug,
-            "result": "done",
-            "verdict": "pass",
-            "revision": "abc123",
-            "duration_s": duration_s,
-        },
-        body="Report.",
-    )
-
-
-def test_brief_shows_bands_medians_and_no_data(tmp_path: Path) -> None:
-    project, repo = _repo(tmp_path)
-    _item(project, "small-a", size="S")
-    _item(project, "small-b", size="S")
-    _report(project, "small-a", 120)
-    _report(project, "small-b", 360)
-
-    result = _orchestra(repo, "workflow", "brief", PHASE, "tasks")
-
-    assert result.returncode != 0
-    assert "spec prerequisite is incomplete" in result.stderr
