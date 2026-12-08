@@ -24,14 +24,13 @@ from orchestra.views.architecture import (
     render_architecture,
     render_architecture_context_with_constraints,
 )
-from orchestra.views.project_context import project_context
 from orchestra.views.read.landing import require_branch_read
 from orchestra.views.read.store import ModelError
 from orchestra.views.render import render_brief
 
 architecture_context = render_architecture_context_with_constraints
 
-__all__ = ["architecture_context", "commands", "project_context", "render_brief"]
+__all__ = ["architecture_context", "commands", "render_brief"]
 
 
 def _configure_handoff(handoff: argparse.ArgumentParser) -> None:

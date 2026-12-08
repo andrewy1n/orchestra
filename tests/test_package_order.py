@@ -24,7 +24,7 @@ def test_order_table_lists_the_agreed_packages():
         ["verification/review", "verification/suite"],
         ["landing"],
         ["tasks"],
-        ["tasks/close", "tasks/redispatch"],
+        ["tasks/close"],
         ["phases/progress"],
         ["phases/workflow"],
     ]
@@ -69,14 +69,6 @@ def test_tasks_and_tasks_close_may_import_each_other(tmp_path: Path):
     _write(tmp_path, "tasks/a.py", "from orchestra.conductor.tasks.close import x\n")
     _write(tmp_path, "tasks/close/b.py", "from orchestra.conductor.tasks import y\n")
     assert package_order_violations(tmp_path / "orchestra") == []
-
-
-def test_tasks_close_may_not_import_redispatch(tmp_path: Path):
-    _write(tmp_path, "tasks/close/b.py", "from orchestra.conductor.tasks.redispatch import y\n")
-    assert package_order_violations(tmp_path / "orchestra") == [
-        "orchestra/conductor/tasks/close/b.py:1: "
-        "tasks/close imports orchestra.conductor.tasks.redispatch"
-    ]
 
 
 def test_scan_rejects_an_upward_import_spelled_from_the_conductor_root(tmp_path: Path):

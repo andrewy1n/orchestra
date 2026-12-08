@@ -196,26 +196,6 @@ CONDUCTOR_SUITE_GATE = [
     orchestra("gate_unknown_phase", "shared", 2, "gate", "nope", err="phase 'nope' not found"),
     orchestra("gate_no_store", "bare", 2, "gate", "p1", err=NO_STORE),
     orchestra(
-        "analyze_json_success", "shared", 0, "analyze", "p1", "--stage", "plan", "--json", out=()
-    ),
-    orchestra(
-        "analyze_text_success", "shared", 0, "analyze", "p1", "--stage", "plan", out="warning"
-    ),
-    orchestra(
-        "analyze_design_on_a_light_phase",
-        "shared",
-        0,
-        "analyze",
-        "p1",
-        "--stage",
-        "design",
-        out="p1 (design): 0 errors, 0 warnings",
-    ),
-    orchestra(
-        "analyze_unknown_phase", "shared", 2, "analyze", "nope", err="phase 'nope' not found"
-    ),
-    orchestra("analyze_no_store", "bare", 2, "analyze", "p1", err=NO_STORE),
-    orchestra(
         "review_brief_success",
         "shared",
         0,
@@ -370,20 +350,6 @@ CONDUCTOR_WAVE_TASK = [
         "--evidence",
         "{root}/none.json",
         err="cannot read evidence",
-    ),
-    orchestra(
-        "task_redispatch_refusal",
-        "wave",
-        2,
-        "task",
-        "redispatch",
-        "zzz",
-        "--expected-revision",
-        "x",
-        err="work-item 'zzz' not found",
-    ),
-    orchestra(
-        "task_redispatch_missing_revision", "wave", 2, "task", "redispatch", "a", err=ARGS_REQUIRED
     ),
 ]
 
@@ -1114,17 +1080,6 @@ COMMAND_WRITES_SUCCESS = [
         out="## a (",
     ),
     orchestra(
-        "task_redispatch_delivery_review_success",
-        "wave",
-        0,
-        "task",
-        "redispatch",
-        "a",
-        "--expected-revision",
-        "{revision:score:work-item:a}",
-        out="redispatched a",
-    ),
-    orchestra(
         "repair_end_success",
         "fresh",
         0,
@@ -1515,17 +1470,6 @@ COMMAND_WRITES_SUCCESS = [
             ),
         ),
         out="alpha\n",
-    ),
-    orchestra(
-        "task_redispatch_success",
-        "wave",
-        0,
-        "task",
-        "redispatch",
-        "a",
-        "--expected-revision",
-        "{revision:score:work-item:a}",
-        out="redispatched a",
     ),
     orchestra(
         "close_phase_success",

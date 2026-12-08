@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-
-from orchestra.canon.types import Record
 from orchestra.conductor.cli import (
     close,
     land,
@@ -19,15 +16,12 @@ from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
 from orchestra.tools.command_kit import Command
 
-__all__ = ["BriefRenderer", "ProjectContext", "commands"]
-
-ProjectContext = Callable[[Sequence[Record], str, Sequence[str]], str]
+__all__ = ["BriefRenderer", "commands"]
 
 
 def commands(
     *,
     render_brief: BriefRenderer,
-    project_context: ProjectContext,
     architecture_context: ArchitectureContext,
     level_extensions: tuple[Command, ...] = (),
 ) -> list[Command]:

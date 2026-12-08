@@ -52,11 +52,11 @@ def _item(subject: str, state: str = "planned", **payload: JsonValue) -> Record:
     )
 
 
-def _shape(*items: Record, stage: str = "plan") -> set[tuple[str, str]]:
+def _shape(*items: Record) -> set[tuple[str, str]]:
     acceptance = _record(
         "score:acceptance", "a", {**_ACCEPTANCE, "phase": "p", "requirement": "R1"}
     )
-    report = analyze_phase([_phase(), *items, acceptance], "p", stage)
+    report = analyze_phase([_phase(), *items, acceptance], "p")
     assert all(f.severity == "warning" for f in report.findings if f.code in _SHAPE_CODES)
     return {(f.code, f.subject) for f in report.findings if f.code in _SHAPE_CODES}
 
@@ -143,11 +143,6 @@ def test_dependency_cycle_does_not_hang_the_analysis() -> None:
     a = _item("a", executor="inline", size="M", estimate_minutes=10, depends_on=["b"])
     b = _item("b", executor="inline", size="M", estimate_minutes=10, depends_on=["a"])
     assert _shape(a, b) == set()
-
-
-def test_shape_warnings_are_plan_stage_only() -> None:
-    task = _item("a", executor="subagent", size="XL", estimate_minutes=90)
-    assert _shape(task, stage="close") == set()
 
 
 def test_medium_task_above_its_band_warns() -> None:

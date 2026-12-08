@@ -136,10 +136,8 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "wave end": ("--cwd", "--json", "--store"),
     "wave resolve": ("--cwd", "--json", "--store"),
     "task": (),
-    "task redispatch": ("--cwd", "--expected-revision", "--json", "--store"),
     "task resume": ("--cwd", "--json", "--store"),
     "task land": ("--cwd", "--evidence", "--json", "--schema", "--store"),
-    "analyze": ("--cwd", "--json", "--stage", "--store"),
     "blueprint-hash": ("--artifact", "--cwd"),
     "gate": ("--cwd", "--json", "--store"),
     "declared-paths": ("--branch", "--cwd", "--json", "--store"),
@@ -292,7 +290,7 @@ CANON_FLAGS: dict[str, tuple[str, ...]] = {
 HIDDEN_ORCHESTRA_PATHS: tuple[str, ...] = ()
 
 GROUP_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("conductor_suite_gate", ("gate", "analyze", "review-brief", "repair-brief", "repair")),
+    ("conductor_suite_gate", ("gate", "review-brief", "repair-brief", "repair")),
     ("conductor_wave_task", ("wave", "task")),
     ("conductor_land_close", ("land", "close", "merge-evidence")),
     ("conductor_workflow", ("workflow",)),

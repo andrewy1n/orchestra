@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
@@ -86,20 +85,6 @@ def test_review_refuses_to_create_a_step_review(
     assert "invalid choice" in error
     assert output == ""
     assert project.list("score:step-review") == []
-
-
-def test_analysis_stages_are_registered(tmp_path: Path, capsys) -> None:
-    _project(tmp_path)
-
-    code = main(["analyze", "phase-one", "--stage", "spec", "--json", "--store", str(tmp_path)])
-    output = capsys.readouterr().out
-    assert code == 0
-    assert json.loads(output)["stage"] == "spec"
-
-    code = main(["analyze", "phase-one", "--stage", "design", "--json", "--store", str(tmp_path)])
-    output = capsys.readouterr().out
-    assert code == 0
-    assert json.loads(output)["stage"] == "design"
 
 
 @pytest.mark.parametrize(

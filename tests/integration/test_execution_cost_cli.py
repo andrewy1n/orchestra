@@ -89,7 +89,7 @@ def _evidence(path: Path, *, result: str, verdict: str) -> None:
     path.write_text(json.dumps({**EVIDENCE, "result": result, "verdict": verdict}))
 
 
-def test_cli_start_landing_redispatch_and_second_landing_keep_dispatches_distinct(
+def test_cli_start_and_two_landings_measure_the_same_dispatch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     project, repo, evidence_path = _world(tmp_path)
@@ -135,25 +135,6 @@ def test_cli_start_landing_redispatch_and_second_landing_keep_dispatches_distinc
         },
     )
 
-    clock[0] += timedelta(seconds=1)
-    code, output, error = _invoke(
-        repo,
-        [
-            "task",
-            "redispatch",
-            "cost-task",
-            "--expected-revision",
-            task["revision"],
-        ],
-        capsys,
-    )
-    assert code == 0, error
-    retried = project.resolve("score:work-item", "cost-task")
-    second_dispatch = retried["payload"]["dispatch_id"]
-    assert second_dispatch != first_dispatch
-    assert retried["payload"]["attempts"] == 1
-    assert json.loads(output)["dispatch_id"] == second_dispatch
-
     clock[0] += timedelta(seconds=20)
     _evidence(evidence_path, result="pass", verdict="pass")
     code, _, error = _invoke(
@@ -164,35 +145,7 @@ def test_cli_start_landing_redispatch_and_second_landing_keep_dispatches_distinc
     assert code == 0, error
     reports = project.list("conductor:execution-report")
     assert len(reports) == 2
-    reports_by_dispatch = {report["payload"]["dispatch_id"]: report for report in reports}
-    assert reports_by_dispatch[first_dispatch]["payload"]["duration_s"] == 12
-    assert reports_by_dispatch[second_dispatch]["payload"]["duration_s"] == 20
-
-
-def test_cli_redispatch_refuses_stale_revision_without_changing_markers(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    project, repo, _ = _world(tmp_path)
-    monkeypatch.setattr(execution_cost, "utc_now", lambda: START)
-    code, _, error = _invoke(repo, ["wave", "start", PHASE], capsys)
-    assert code == 0, error
-    task = project.resolve("score:work-item", "cost-task")
-    stale_revision = task["revision"]
-    project.update(task["id"], record_type="score:work-item", payload={"attempts": 0})
-    changed = project.resolve("score:work-item", "cost-task")
-
-    code, _, error = _invoke(
-        repo,
-        [
-            "task",
-            "redispatch",
-            "cost-task",
-            "--expected-revision",
-            stale_revision,
-        ],
-        capsys,
-    )
-
-    assert code == 2
-    assert "revision" in error.lower() or "stale" in error.lower()
-    assert project.get(changed["id"])["payload"] == changed["payload"]
+    measured = [
+        (report["payload"]["dispatch_id"], report["payload"]["duration_s"]) for report in reports
+    ]
+    assert measured == [(first_dispatch, 12), (first_dispatch, 32)]

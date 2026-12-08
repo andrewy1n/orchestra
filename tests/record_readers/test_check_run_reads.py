@@ -64,7 +64,6 @@ COMMANDS: tuple[tuple[str, ...], ...] = (
     ("view", "status"),
     ("view", "verification"),
     ("gate", PHASE),
-    ("analyze", PHASE, "--stage", "close"),
     ("metrics", "phases"),
     ("store", "scan"),
 )

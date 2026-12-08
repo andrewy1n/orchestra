@@ -15,7 +15,6 @@ MINIMAL_CONFIG = '[verify.unit]\nrunner = ["true", "{tests}", "{report}"]\n'
 
 CONDUCTOR_SUITE_GATE = [
     ("gate", "p1"),
-    ("analyze", "p1"),
     ("review-brief", "--phase", "p1"),
     ("repair-brief", "--phase", "p1"),
     ("repair", "plan", "--phase", "p1"),

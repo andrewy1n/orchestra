@@ -38,7 +38,6 @@ DECLARATIONS = {
     "conductor/schemas": MODEL,
     "conductor/tasks": OPERATION,
     "conductor/tasks/close": OPERATION,
-    "conductor/tasks/redispatch": MODEL,
     "conductor/tasks/resume": OPERATION,
     "conductor/verification": OPERATION,
     "conductor/verification/evidence": OPERATION,

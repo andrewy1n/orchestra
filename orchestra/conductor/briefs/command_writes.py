@@ -2,7 +2,6 @@ from __future__ import annotations
 
 READ_ONLY: frozenset[str] = frozenset(
     {
-        "analyze",
         "blueprint-hash",
         "brief",
         "declared-paths",
@@ -69,7 +68,6 @@ COMMAND_WRITES: dict[str, tuple[str, ...]] = {
     "place": ("composer:placement",),
     "repair end": ("conductor:repair-pass",),
     "task land": ("conductor:execution-report", "score:work-item", "tuner:check-run"),
-    "task redispatch": ("score:work-item",),
     "verify audit": ("tuner:evidence-observation",),
     "verify bind": ("tuner:evidence-binding",),
     "verify ingest": ("tuner:check-run", "tuner:finding", "composer:idea", "tuner:escape"),

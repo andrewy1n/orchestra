@@ -6,13 +6,13 @@ import json
 from pathlib import Path
 
 import pytest
-from test_analyze import EFFORT, SLUG, Cli, add_check_run, seed_phase
 
 from orchestra.canon.backend import open_backend
 from orchestra.canon.project import open_store
 from orchestra.canon.record import base_record
 from orchestra.canon.validation import ValidationError
 from orchestra.conductor.verification.requirements import requirement_status
+from tests.score.test_analyze import EFFORT, SLUG, Cli, add_check_run, seed_phase
 
 
 def test_passing_check_run_verifies_a_light_requirement(

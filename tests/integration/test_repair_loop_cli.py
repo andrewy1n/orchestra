@@ -98,65 +98,27 @@ def _invoke(
     return code, captured.out, captured.err
 
 
-def _redispatch(
-    project: Project, root: Path, capsys: pytest.CaptureFixture[str]
-) -> tuple[int, dict[str, object]]:
-    revision = project.resolve("score:work-item", TASK)["revision"]
-    code, out, err = _invoke(
-        root, ["task", "redispatch", TASK, "--expected-revision", revision, "--json"], capsys
-    )
-    assert code == 0, err
-    return code, json.loads(out)
-
-
 def _payload(project: Project) -> JsonObject:
     return project.resolve("score:work-item", TASK)["payload"]
 
 
-def _counts(project: Project) -> dict[str, int]:
-    counts: dict[str, int] = {}
-    for event in project.list("conductor:redispatch-attempt"):
-        key = str(event["payload"]["failure_key"])
-        counts[key] = counts.get(key, 0) + 1
-    return counts
-
-
-def test_rerun_consumes_no_repair_attempt(
+def test_rerun_and_resume_consume_no_repair_attempt(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     project, root = _world(tmp_path)
     code, _, err = _invoke(root, ["wave", "start", PHASE], capsys)
     assert code == 0, err
     _failing_check(project, root)
-    assert _payload(project).get("attempts", 0) == 0
-    assert _counts(project) == {}
-
-    _, first = _redispatch(project, root, capsys)
-    key = first["failure_key"]
-    assert first["attempts"] == 1
-    assert key
-    assert _counts(project) == {}
-
     _failing_check(project, root)
-    payload = _payload(project)
-    assert payload["attempts"] == 1
-    assert _counts(project) == {}
-
-    _, second = _redispatch(project, root, capsys)
-    assert second["failure_key"] == key
-    assert second["attempts"] == 2
-    assert _counts(project) == {}
+    assert _payload(project).get("attempts", 0) == 0
 
     before = _payload(project)
-    events_before = _counts(project)
     code, out, err = _invoke(root, ["task", "resume", TASK, "--json"], capsys)
     if shutil.which("lsof") is None:
         pytest.skip("lsof is not installed")
     assert code == 0, err
     assert json.loads(out)["task"] == TASK
-    after = _payload(project)
-    assert after["attempts"] == before["attempts"]
-    assert _counts(project) == events_before
+    assert _payload(project) == before
 
 
 def _orchestra(store: Path, *args: str, cwd: Path) -> subprocess.CompletedProcess[str]:

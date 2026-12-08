@@ -7,14 +7,12 @@ import sys
 from pathlib import Path
 from typing import Protocol
 
-from orchestra.canon.errors import RecordShapeError, StaleWriteError, StoreError
+from orchestra.canon.errors import RecordShapeError, StoreError
 from orchestra.canon.project import StoreBindingError
 from orchestra.canon.types import Record
 from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
 from orchestra.conductor.tasks import land_task, wave
-from orchestra.conductor.tasks.redispatch import task_redispatch
-from orchestra.conductor.tasks.redispatch.redispatch_facts import redispatch_facts
 from orchestra.conductor.tasks.resume import task_resume
 from orchestra.conductor.tasks.task_landing import land_and_close
 from orchestra.conductor.verification.evidence.evidence import EVIDENCE_SCHEMA, EvidenceError
@@ -189,43 +187,6 @@ def _task_land(args: argparse.Namespace) -> int:
     return closure.code
 
 
-def _task_redispatch(args: argparse.Namespace) -> int:
-    start = work_dir(args)
-    project = open_project(args, start, Access.WRITE)
-    try:
-        record = task_redispatch.redispatch(
-            project, args.task, expected_revision=args.expected_revision
-        )
-    except (
-        StaleWriteError,
-        task_redispatch.RedispatchError,
-        OSError,
-        RuntimeError,
-        StoreBindingError,
-        StoreError,
-    ) as exc:
-        raise CommandError(f"{args.task}: {exc}") from exc
-    facts = redispatch_facts(record)
-    key = task_redispatch.latest_failure_key(project.records(), args.task)
-    if args.json:
-        emit_json(
-            {
-                "task": facts.task,
-                "failure_key": key,
-                "revision": facts.revision,
-                "attempts": facts.attempts,
-                "dispatch_id": facts.dispatch_id,
-                "dispatch_started_at": facts.dispatch_started_at,
-                "assignee": facts.assignee,
-                "write_root": facts.write_root,
-            }
-        )
-    else:
-        suffix = f", failure {key}" if key else ""
-        print(f"redispatched {facts.task} (attempt {facts.attempts}{suffix})")
-    return 0
-
-
 def _task_resume(args: argparse.Namespace) -> int:
     start = work_dir(args)
     project = open_project(args, start, Access.READ)
@@ -267,16 +228,6 @@ def _configure_wave_start(parser: argparse.ArgumentParser) -> None:
 def _configure_wave_resolve(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("phase", help="Phase slug")
     parser.add_argument("task", help="Task slug whose merge conflicted")
-    parser.add_argument("--json", action="store_true", help="Print one JSON object")
-    parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
-    parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
-
-
-def _configure_task_redispatch(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("task", help="Work-item subject")
-    parser.add_argument(
-        "--expected-revision", required=True, help="Exact current work-item revision"
-    )
     parser.add_argument("--json", action="store_true", help="Print one JSON object")
     parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
     parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
@@ -329,12 +280,6 @@ def commands(render_brief: BriefRenderer) -> list[Command]:
             "task",
             "Manage one task",
             children=(
-                Command(
-                    "redispatch",
-                    "Start a new measured dispatch for an in-progress task",
-                    configure=_configure_task_redispatch,
-                    handle=_task_redispatch,
-                ),
                 Command(
                     "resume",
                     "Name the first unfinished step of an in-progress task with no live executor",

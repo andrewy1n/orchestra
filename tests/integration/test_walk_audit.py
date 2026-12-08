@@ -146,7 +146,7 @@ def test_named_by_brief_is_exact_for_orchestra_command_paths(
 ) -> None:
     _seed(monkeypatch, ("orchestra", "task", "land"))
     assert walk_support.named_by_brief("seeded", ("orchestra", "task", "land"))
-    assert not walk_support.named_by_brief("seeded", ("orchestra", "task", "redispatch"))
+    assert not walk_support.named_by_brief("seeded", ("orchestra", "task", "resume"))
     _seed(monkeypatch, ("orchestra", "task"))
     assert not walk_support.named_by_brief("seeded", ("orchestra", "task", "land"))
 

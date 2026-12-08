@@ -7,11 +7,9 @@ from canon_support import make_project
 
 from orchestra.canon.project import Project
 from orchestra.canon.validation import ValidationError
-from orchestra.views.project_context import project_context
 
 EFFORT = "refunds-effort"
 PHASE = "refunds"
-SECTION = "## Applicable standing constraints"
 RULE = "Only billing adapters may import the Stripe SDK."
 BASIS = "Provider access belongs in billing adapters."
 PHASE_BODY = (
@@ -46,33 +44,6 @@ def _seed(root: Path) -> tuple[Project, str]:
         body=f"## Basis\n\n{BASIS}\n",
     )
     return project, constraint["id"]
-
-
-def test_naming_payments_for_refunds_surfaces_the_stripe_rule(tmp_path: Path) -> None:
-    project, constraint_id = _seed(tmp_path)
-
-    brief = project_context(project.records(), "area", ["payments"])
-
-    assert SECTION in brief
-    section = brief.split(SECTION, 1)[1]
-    assert RULE in section
-    assert BASIS in section
-    assert constraint_id in section
-
-
-def test_area_without_a_rule_names_no_rules(tmp_path: Path) -> None:
-    project, _ = _seed(tmp_path)
-    project.create(
-        record_type="composer:area",
-        subject="shipping",
-        payload={"title": "Shipping"},
-        body="## Scope\nShip items.",
-    )
-
-    brief = project_context(project.records(), "area", ["shipping"])
-
-    assert "No standing constraints for area `shipping`." in brief
-    assert RULE not in brief
 
 
 def test_design_record_cannot_pin_standing_constraints(tmp_path: Path) -> None:

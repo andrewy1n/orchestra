@@ -144,7 +144,6 @@ def _tasks(walk: Walk) -> None:
     batch = walk.write_file("plan.ndjson", "\n".join(json.dumps(line) for line in lines) + "\n")
     walk.command("canon", "apply", batch)
     walk.command("canon", "validate")
-    walk.command("orchestra", "analyze", PHASE, "--stage", "plan")
 
 
 def _git(walk: Walk, *args: str) -> str:
@@ -198,7 +197,6 @@ def _verify(walk: Walk) -> None:
     phase_tree = walk.world.repo / ".worktrees" / PHASE
     head = _git(walk, "-C", str(phase_tree), "rev-parse", "HEAD").strip()
     base = _git(walk, "rev-parse", "main").strip()
-    walk.command("orchestra", "analyze", PHASE, "--stage", "close")
     started = walk.command(
         "orchestra",
         "levels",

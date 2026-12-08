@@ -2,12 +2,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import TypeAlias
 
-from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.index import RecordIndex
-from orchestra.canon.project_config import DEFAULT_EXECUTOR_SETTINGS, ExecutorSettings
 from orchestra.canon.types import JsonValue, Record
 from orchestra.score.facts.work_item_facts import written_executor_task
 from orchestra.score.lookups import (
@@ -32,7 +30,6 @@ from orchestra.score.planning.requirements import (
 )
 from orchestra.score.planning.touches import TouchPattern, overlap, validate_touches
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE, read_work_item
-from orchestra.score.workflow.workflow_reviews import has_blocking_behavior_question
 
 MARKER = "[NEEDS CLARIFICATION"
 _CODE_SPAN = re.compile(r"`[^`]*`")
@@ -60,10 +57,6 @@ def _carried(item: RecordData) -> tuple[str, ...]:
     return read_work_item(item).requirements
 
 
-def _recorded_at(record: RecordData) -> str:
-    return record["recorded_at"]
-
-
 def _body(record: RecordData) -> str:
     return record.get("body", "")
 
@@ -79,14 +72,9 @@ class Finding:
     subject: str
     message: str
 
-    def to_dict(self) -> dict[str, str]:
-        return asdict(self)
-
 
 @dataclass
 class Report:
-    phase: str
-    stage: str
     findings: list[Finding] = field(default_factory=list)
 
     @property
@@ -95,7 +83,7 @@ class Report:
 
 
 def task_plan_error(records: Sequence[Record], phase: str) -> str | None:
-    report = analyze_phase(records, phase, stage="plan")
+    report = analyze_phase(records, phase)
     errors = [finding.message for finding in report.findings if finding.severity == "error"]
     if errors:
         return "; ".join(errors)
@@ -112,15 +100,7 @@ def _has_marker(body: str) -> bool:
     return MARKER in _CODE_SPAN.sub("", body)
 
 
-def analyze_phase(
-    records: Sequence[RecordData],
-    phase: str,
-    stage: str = "plan",
-    settings: ExecutorSettings = DEFAULT_EXECUTOR_SETTINGS,
-) -> Report:
-    if stage not in ("spec", "design", "plan", "close"):
-        raise ValueError(f"unknown analysis stage {stage!r}")
-
+def analyze_phase(records: Sequence[RecordData], phase: str) -> Report:
     def of_type(record_type: str, *states: str) -> list[RecordData]:
         return [
             r
@@ -128,7 +108,7 @@ def analyze_phase(
             if _payload(r).get("phase") == phase and r.get("lifecycle_state") in states
         ]
 
-    report = Report(phase=phase, stage=stage)
+    report = Report()
     light = phase_weight(list(records), phase) == "light"
     specs = of_type("score:specification", "active")
     if not specs and not light:
@@ -178,88 +158,65 @@ def analyze_phase(
                     subject,
                     f"{rid} is in ## Requirements but absent from the specification requirements",
                 )
-        if stage == "design" and not designs:
+        documents = [spec, *designs]
+
+    carried = {rid for item in items for rid in _carried(item)}
+    named = {rid for acceptance in acceptances for rid in acceptance.requirements}
+    for rid in listed:
+        if rid not in carried:
             add(
                 "error",
-                "active-design-required",
-                phase,
-                "an active design is required to analyze design",
+                "requirement-no-work-item",
+                subject,
+                f"{rid} is carried by no work-item",
             )
-            return report
-        documents = [spec] if stage == "spec" else [spec, *designs]
+        if rid not in named and not light:
+            add(
+                "error",
+                "requirement-no-acceptance",
+                subject,
+                f"{rid} is named by no active acceptance",
+            )
 
-    if stage in ("spec", "design") and has_blocking_behavior_question(list(records), phase):
-        add(
-            "error",
-            "blocking-behavior-question",
-            phase,
-            "a blocking behavior question keeps the specification unready",
-        )
-
-    if stage in ("plan", "close"):
-        carried = {rid for item in items for rid in _carried(item)}
-        named = {rid for acceptance in acceptances for rid in acceptance.requirements}
-        for rid in listed:
-            if rid not in carried:
-                add(
-                    "error",
-                    "requirement-no-work-item",
-                    subject,
-                    f"{rid} is carried by no work-item",
-                )
-            if rid not in named and not light:
-                add(
-                    "error",
-                    "requirement-no-acceptance",
-                    subject,
-                    f"{rid} is named by no active acceptance",
-                )
-
-        items_by_wave: dict[int, list[RecordData]] = {}
-        for item in items:
-            if item.get("lifecycle_state") != "planned":
-                continue
-            derived = item.get("derived")
-            wave = derived.get("wave") if isinstance(derived, Mapping) else None
-            if type(wave) is int:
-                items_by_wave.setdefault(wave, []).append(item)
-        for wave_items in items_by_wave.values():
-            tasks = [written_executor_task(item) for item in wave_items]
-            try:
-                wave_executor(
-                    tasks,
-                    small_wave_budget_minutes=settings.small_wave_budget_minutes,
-                    lone_task_inline_minutes=settings.lone_task_inline_minutes,
-                )
-                prediction = wave_executor(
-                    [
-                        ExecutorTask(
-                            subject=task.subject,
-                            size=task.size,
-                            estimate_minutes=task.estimate_minutes,
-                            assignee=task.assignee,
-                        )
-                        for task in tasks
-                    ],
-                    small_wave_budget_minutes=settings.small_wave_budget_minutes,
-                    lone_task_inline_minutes=settings.lone_task_inline_minutes,
-                )
-            except ExecutorWaveError as exc:
-                add("error", "executor-wave-invalid", phase, str(exc))
-                continue
-            for item, task in zip(wave_items, tasks, strict=True):
-                written = task.executor
-                if (
-                    item["lifecycle_state"] == "planned"
-                    and written is not None
-                    and written != prediction
-                ):
-                    add(
-                        "warning",
-                        "executor-override-differs",
-                        _subject(item),
-                        f"written executor is {written}; wave-derived executor is {prediction}",
+    items_by_wave: dict[int, list[RecordData]] = {}
+    for item in items:
+        if item.get("lifecycle_state") != "planned":
+            continue
+        derived = item.get("derived")
+        wave = derived.get("wave") if isinstance(derived, Mapping) else None
+        if type(wave) is int:
+            items_by_wave.setdefault(wave, []).append(item)
+    for wave_items in items_by_wave.values():
+        tasks = [written_executor_task(item) for item in wave_items]
+        try:
+            wave_executor(tasks)
+            prediction = wave_executor(
+                [
+                    ExecutorTask(
+                        subject=task.subject,
+                        size=task.size,
+                        estimate_minutes=task.estimate_minutes,
+                        assignee=task.assignee,
                     )
+                    for task in tasks
+                ]
+            )
+        except ExecutorWaveError as exc:
+            add("error", "executor-wave-invalid", phase, str(exc))
+            continue
+        for item, task in zip(wave_items, tasks, strict=True):
+            written = task.executor
+            if (
+                item["lifecycle_state"] == "planned"
+                and written is not None
+                and written != prediction
+            ):
+                add(
+                    "warning",
+                    "executor-override-differs",
+                    _subject(item),
+                    f"written executor is {written}; wave-derived executor is {prediction}",
+                )
     source = "the phase body" if light else "the specification"
     for item in items:
         for rid in _carried(item):
@@ -312,31 +269,8 @@ def analyze_phase(
                 f"{rid} joins clauses with 'and' or ';'",
             )
 
-    if stage == "plan":
-        for warning in plan_shape_warnings(items):
-            add("warning", warning.code, warning.subject, warning.message)
-
-    if stage == "close":
-        check_runs = read_check_runs(records)
-        for acceptance in acceptances:
-            runs = [run for run in check_runs if run.criterion_id == acceptance.id]
-            if not runs:
-                add(
-                    "error",
-                    "acceptance-no-check-run",
-                    acceptance.subject,
-                    f"acceptance {acceptance.id} has no check-run",
-                )
-                continue
-            latest = max(runs, key=lambda run: _recorded_at(run.record))
-            result = latest.result
-            if result != "pass":
-                add(
-                    "error",
-                    "acceptance-not-passing",
-                    acceptance.subject,
-                    f"acceptance {acceptance.id} latest check-run result is {result!r}, not 'pass'",
-                )
+    for warning in plan_shape_warnings(items):
+        add("warning", warning.code, warning.subject, warning.message)
 
     touch_findings = _touch_findings(records, phase)
     report.findings.extend(touch_findings)

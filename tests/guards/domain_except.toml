@@ -667,13 +667,6 @@ index = 0
 reason = "returns False because the value is not JSON-serializable"
 
 [[handler]]
-path = "orchestra/views/project_context.py"
-function = "_architecture_context"
-catches = ["UnknownScopeError"]
-index = 0
-reason = "returns the empty-area context text for a known area with no components"
-
-[[handler]]
 path = "orchestra/views/read/landing.py"
 function = "rev_parse_token"
 catches = ["ToolError"]

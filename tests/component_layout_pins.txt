@@ -60,7 +60,6 @@ tests/integration/test_gate_repairs_e2e.py
 tests/integration/test_installed_plugin_distribution.py
 tests/integration/test_installer_wizard.py
 tests/integration/test_land_to_close_e2e.py
-tests/integration/test_light_default_e2e.py
 tests/integration/test_metrics_cli.py
 tests/integration/test_opencode_plugin.py
 tests/integration/test_optional_oracles.py

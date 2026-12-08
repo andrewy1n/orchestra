@@ -11,7 +11,7 @@ CONDUCTOR_ORDER: tuple[frozenset[str], ...] = (
     frozenset({"verification/suite", "verification/review"}),
     frozenset({"landing"}),
     frozenset({"tasks"}),
-    frozenset({"tasks/close", "tasks/redispatch"}),
+    frozenset({"tasks/close"}),
     frozenset({"phases/progress"}),
     frozenset({"phases/workflow"}),
 )
