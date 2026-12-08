@@ -13,7 +13,7 @@ from orchestra.score.lookups import current_phases, current_version
 from orchestra.score.planning.phase import Phase, read_phase
 
 _CLOSED_STATES = frozenset({"done", "withdrawn"})
-_BULLET = re.compile(r"^[-*][ \t]+(?:\[[ xX]\][ \t]+)?(.*)$")
+_LIST_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?(.*)$")
 
 
 @dataclass(frozen=True)
@@ -61,24 +61,29 @@ class MilestoneReport:
         return tuple(item.text for item in self.exit_criteria if not item.met)
 
 
-def _bullets(text: str) -> tuple[str, ...]:
-    found: list[list[str]] = []
-    open_bullet = False
+def _criteria(text: str) -> tuple[str, ...]:
+    """Each list item is one criterion; a section with no list has one per paragraph."""
+    items: list[list[str]] = []
+    paragraphs: list[list[str]] = []
+    block: list[str] | None = None
     for line in text.splitlines():
-        bullet = _BULLET.match(line)
-        if bullet is not None:
-            found.append([bullet.group(1)])
-            open_bullet = True
-        elif open_bullet and line[:1].isspace() and line.strip():
-            found[-1].append(line)
+        found = _LIST_ITEM.match(line)
+        if found is not None:
+            block = [found.group(1)]
+            items.append(block)
+        elif not line.strip() or line.startswith("#"):
+            block = None
+        elif block is not None:
+            block.append(line)
         else:
-            open_bullet = False
-    return tuple(" ".join(" ".join(parts).split()) for parts in found)
+            block = [line]
+            paragraphs.append(block)
+    return tuple(" ".join(" ".join(parts).split()) for parts in items or paragraphs)
 
 
 def _met_criteria(phase: Phase) -> tuple[str, ...]:
     outcome = body_section(phase.body, "Outcome")
-    return _bullets(body_subsections(outcome).get("Met exit criteria", ""))
+    return _criteria(body_subsections(outcome).get("Met exit criteria", ""))
 
 
 def milestone_report(records: Sequence[Record], closing: Phase) -> MilestoneReport | None:
@@ -105,9 +110,14 @@ def milestone_report(records: Sequence[Record], closing: Phase) -> MilestoneRepo
     later = tuple(phase.subject for phase in open_phases if phase.ordinal > closing.ordinal)
     criteria: tuple[Criterion, ...] = ()
     if not open_phases:
-        met = {text for phase in phases for text in _met_criteria(phase)}
+        met = {
+            text
+            for phase in phases
+            if phase.record["lifecycle_state"] != "withdrawn"
+            for text in _met_criteria(phase)
+        }
         criteria = tuple(
             Criterion(text, text in met)
-            for text in _bullets(body_section(milestone.get("body") or "", "Exit criteria"))
+            for text in _criteria(body_section(milestone.get("body") or "", "Exit criteria"))
         )
     return MilestoneReport(closing.milestone, later, criteria)

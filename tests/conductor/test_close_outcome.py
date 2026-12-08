@@ -35,13 +35,13 @@ def _body(met: str = "") -> str:
     )
 
 
-def _join_milestone(project: Project, met: str = "") -> None:
+def _join_milestone(project: Project, met: str = "", criteria: str = "") -> None:
     create(
         project,
         "score:milestone",
         MILESTONE,
         {"title": "Ship", "ordinal": 1, "effort": "alpha"},
-        MILESTONE_BODY,
+        f"## Outcome\n\no\n\n## Exit criteria\n\n{criteria}\n" if criteria else MILESTONE_BODY,
     )
     phase = project.resolve("score:phase", PHASE)
     project.update(
@@ -159,3 +159,31 @@ def test_close_prints_the_milestone_report(
             {"criterion": DOCUMENTED, "met": False},
         ],
     }
+
+
+@pytest.mark.parametrize(
+    "criteria",
+    [
+        f"1. {SHIPS}\n2. The thing is\ndocumented.",
+        f"{SHIPS}\n\nThe thing is\ndocumented.",
+        f"* [ ] {SHIPS}\n* [x] {DOCUMENTED}",
+    ],
+    ids=["numbered", "prose", "checkboxes"],
+)
+def test_each_criterion_is_reported_in_any_list_shape(landed: Landed, criteria: str) -> None:
+    _join_milestone(landed.project, criteria=criteria)
+
+    report = landed.close(landed.states()).milestone
+
+    assert report is not None
+    assert report.unmet == (SHIPS, DOCUMENTED)
+
+
+def test_a_withdrawn_phase_meets_no_criterion(landed: Landed) -> None:
+    _join_milestone(landed.project)
+    _sibling(landed.project, "dropped", 3, "withdrawn", met=SHIPS)
+
+    report = landed.close(landed.states()).milestone
+
+    assert report is not None
+    assert report.unmet == (SHIPS, DOCUMENTED)
