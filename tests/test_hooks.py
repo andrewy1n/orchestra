@@ -602,6 +602,28 @@ def test_session_start_closes_merged_phases(tmp_path, monkeypatch):
     assert landed.project.resolve("score:phase", PHASE)["lifecycle_state"] == "done"
 
 
+def test_session_start_names_unmet_milestone_criteria(tmp_path, monkeypatch):
+    landed = make_landed(tmp_path, shared_repo=True)
+    create(
+        landed.project,
+        "score:milestone",
+        "ship",
+        {"title": "Ship", "ordinal": 1, "effort": "alpha"},
+        "## Outcome\n\no\n\n## Exit criteria\n\n- The thing ships.\n",
+    )
+    phase = landed.project.resolve("score:phase", PHASE)
+    landed.project.update(
+        phase["id"],
+        payload={"title": "Phase one", "ordinal": 1, "effort": "alpha", "milestone": "ship"},
+    )
+    fake_gh_on_path(tmp_path / "bin", monkeypatch, landed, "MERGED")
+
+    out = _output(hooks.cmd_start(hooks.CLAUDE, {"cwd": str(landed.repo)}))
+
+    context = out["hookSpecificOutput"]["additionalContext"]
+    assert "Milestone ship has unmet exit criteria: The thing ships." in context
+
+
 def test_session_start_leaves_an_unmerged_phase_alone(tmp_path, monkeypatch):
     landed = make_landed(tmp_path, shared_repo=True)
     fake_gh_on_path(tmp_path / "bin", monkeypatch, landed, "OPEN")

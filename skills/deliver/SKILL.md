@@ -30,17 +30,18 @@ git worktree add -b phase/<phase-slug> .worktrees/<phase-slug> main
 canon list --type score:blueprint --where payload.phase=<phase-slug> --state active --full
 ```
 
-   Else read the milestone, the `## Outcome` of each earlier phase in it, the
-   architecture records and the code. Write the blueprint body from the
-   template in the brief. Pinned files go under
-   `.orchestra/artifacts/<phase-slug>/` in the phase worktree. Commit them
-   before `wave start`. Name each one in the `artifacts` payload field and
-   pass it with `--artifact`.
+   Else read the milestone, the `## Outcome` of each earlier phase in it, the architecture
+   records and the code. Write the blueprint body from the template in the brief. Pinned files
+   go under `.orchestra/artifacts/<phase-slug>/` in the phase worktree. Commit them before
+   `wave start`. Name each one in the `artifacts` payload field and pass it with `--artifact`.
 
 ```bash
 canon list --type score:milestone --subject "<milestone-slug>" --exact-subject --full
 canon list --type score:phase --where payload.milestone=<milestone-slug> --full
 canon list --type composer:component --state active --full
+canon list --type composer:interface --state active --full
+canon list --type composer:architecture-decision --state active --full
+canon list --type score:standing-constraint --state active --full
 orchestra blueprint-hash <blueprint-body.md> --cwd <phase-worktree>
 canon create --type score:blueprint \
   --subject "<phase-slug>" \
