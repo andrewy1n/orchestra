@@ -42,6 +42,8 @@ def _template_problems(body: str) -> list[str]:
             problems.append(
                 f"blueprint: ### {ARCHITECTURE_SECTION} must be a ## section, not part of ## {name}"
             )
+    if not sections.get(ARCHITECTURE_SECTION):
+        problems.append(f"blueprint: missing section ## {ARCHITECTURE_SECTION}")
     return problems
 
 

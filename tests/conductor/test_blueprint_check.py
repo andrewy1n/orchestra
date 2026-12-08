@@ -142,6 +142,14 @@ def test_an_empty_subsection_is_named(project: Project) -> None:
     )
 
 
+@pytest.mark.parametrize("replacement", ["", "## Architecture Updates\n"], ids=["omitted", "empty"])
+def test_a_missing_architecture_section_is_named(project: Project, replacement: str) -> None:
+    _blueprint(project, BODY.replace("## Architecture Updates\n\nnone\n", replacement))
+    _item(project)
+
+    assert _problems(project) == ("blueprint: missing section ## Architecture Updates",)
+
+
 def test_a_nested_architecture_section_is_refused(project: Project) -> None:
     _blueprint(project, BODY.replace("## Architecture Updates", "### Architecture Updates"))
     _item(project)
@@ -149,6 +157,7 @@ def test_a_nested_architecture_section_is_refused(project: Project) -> None:
     assert _problems(project) == (
         "blueprint: ### Architecture Updates must be a ## section, "
         "not part of ## Implementation Plan",
+        "blueprint: missing section ## Architecture Updates",
     )
 
 
