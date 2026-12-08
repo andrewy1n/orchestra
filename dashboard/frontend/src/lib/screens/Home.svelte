@@ -4,6 +4,8 @@
   import { journal } from "$lib/state/journal.svelte";
   import { polling } from "$lib/state/polling.svelte";
   import { areaHref, backlogHref, journalHref, openHash, phaseHref } from "../../detail";
+  import { renderMarkdown } from "../../markdown";
+  import { exitCriteriaView, milestonePhaseEntries, NO_OUTCOME_NOTE } from "../../milestones";
   import type { EffortView, PhaseRow } from "../../types";
   import IdeaMeta from "./IdeaMeta.svelte";
   import NeedsRows from "./NeedsRows.svelte";
@@ -155,9 +157,30 @@
                 {/if}
               </button>
               {#if isOpen}
+                {@const criteria = exitCriteriaView(group.milestone)}
+                {#if criteria}
+                  <details class="exit-criteria" data-exit-criteria>
+                    <summary data-exit-criteria-summary>{criteria.label}</summary>
+                    {#each criteria.items as item (item.text)}
+                      <div class="crit" data-criterion={item.mark}>
+                        <span class="crit-mark" class:met={item.met}>{item.mark}</span>
+                        <span class="crit-text">{item.text}</span>
+                      </div>
+                    {/each}
+                  </details>
+                {/if}
                 <div class="milestone-phases">
-                  {#each matched as phase (phase.subject)}
-                    {@render phaseRow(phase)}
+                  {#each milestonePhaseEntries(group, matched) as entry (entry.phase.subject)}
+                    {@render phaseRow(entry.phase)}
+                    {#if entry.landed}
+                      <div class="phase-outcome md" data-phase-landed={entry.phase.subject}>
+                        {@html renderMarkdown(entry.landed)}
+                      </div>
+                    {:else if entry.noOutcome}
+                      <p class="phase-outcome" data-phase-no-outcome={entry.phase.subject}>
+                        {NO_OUTCOME_NOTE}
+                      </p>
+                    {/if}
                   {/each}
                 </div>
               {/if}
