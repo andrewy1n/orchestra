@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from orchestra.canon import record_payload
@@ -81,9 +81,39 @@ def _criteria(text: str) -> tuple[str, ...]:
     return tuple(" ".join(" ".join(parts).split()) for parts in items or paragraphs)
 
 
-def _met_criteria(phase: Phase) -> tuple[str, ...]:
-    outcome = body_section(phase.body, "Outcome")
-    return _criteria(body_subsections(outcome).get("Met exit criteria", ""))
+@dataclass(frozen=True)
+class PhaseOutcome:
+    landed: str
+    deviations: str
+    deferred: str
+    met_exit_criteria: str
+
+
+def phase_outcome(phase_body: str) -> PhaseOutcome | None:
+    outcome = body_section(phase_body, "Outcome")
+    if not outcome:
+        return None
+    parts = body_subsections(outcome)
+    return PhaseOutcome(
+        landed=parts.get("Landed", ""),
+        deviations=parts.get("Deviations", ""),
+        deferred=parts.get("Deferred", ""),
+        met_exit_criteria=parts.get("Met exit criteria", ""),
+    )
+
+
+def exit_criteria(milestone_body: str, phase_bodies: Iterable[str]) -> tuple[Criterion, ...]:
+    """Met means that a given phase Outcome repeats the text; leave withdrawn phases out."""
+    met = {
+        text
+        for outcome in map(phase_outcome, phase_bodies)
+        if outcome is not None
+        for text in _criteria(outcome.met_exit_criteria)
+    }
+    return tuple(
+        Criterion(text, text in met)
+        for text in _criteria(body_section(milestone_body, "Exit criteria"))
+    )
 
 
 def milestone_report(records: Sequence[Record], closing: Phase) -> MilestoneReport | None:
@@ -110,14 +140,8 @@ def milestone_report(records: Sequence[Record], closing: Phase) -> MilestoneRepo
     later = tuple(phase.subject for phase in open_phases if phase.ordinal > closing.ordinal)
     criteria: tuple[Criterion, ...] = ()
     if not open_phases:
-        met = {
-            text
-            for phase in phases
-            if phase.record["lifecycle_state"] != "withdrawn"
-            for text in _met_criteria(phase)
-        }
-        criteria = tuple(
-            Criterion(text, text in met)
-            for text in _criteria(body_section(milestone.get("body") or "", "Exit criteria"))
+        criteria = exit_criteria(
+            milestone.get("body") or "",
+            (phase.body for phase in phases if phase.record["lifecycle_state"] != "withdrawn"),
         )
     return MilestoneReport(closing.milestone, later, criteria)

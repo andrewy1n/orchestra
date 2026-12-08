@@ -491,6 +491,19 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** BlueprintRequirement */
+        BlueprintRequirement: {
+            /** Id */
+            id: string;
+            /** Proof Intent */
+            proof_intent: string;
+            /** Status */
+            status: string | null;
+            /** Text */
+            text: string;
+            /** Work Items */
+            work_items: string[];
+        };
         /** CheckRun */
         CheckRun: {
             /** Evidence Kind */
@@ -507,6 +520,13 @@ export interface components {
             revision: string;
             /** Signed By */
             signed_by: string;
+        };
+        /** Criterion */
+        Criterion: {
+            /** Met */
+            met: boolean;
+            /** Text */
+            text: string;
         };
         /** DecisionChoice */
         DecisionChoice: {
@@ -580,6 +600,12 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HeadCheck */
+        HeadCheck: {
+            /** Name */
+            name: string;
+            run: components["schemas"]["CheckRun"];
         };
         /** HubItem */
         HubItem: {
@@ -691,14 +717,32 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** MilestonePhase */
+        MilestonePhase: {
+            /** Ordinal */
+            ordinal: number;
+            outcome: components["schemas"]["PhaseOutcome"] | null;
+            /** State */
+            state: string;
+            /** Subject */
+            subject: string;
+            /** Title */
+            title: string;
+        };
         /** MilestoneRow */
         MilestoneRow: {
             /** Done */
             done: number;
+            /** Exit Criteria */
+            exit_criteria: components["schemas"]["Criterion"][];
             /** Id */
             id: string;
             /** Ordinal */
             ordinal: number;
+            /** Outcome */
+            outcome: string;
+            /** Phases */
+            phases: components["schemas"]["MilestonePhase"][];
             /** State */
             state: string;
             /** Subject */
@@ -792,10 +836,31 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** PhaseBlueprint */
+        PhaseBlueprint: {
+            /** Artifacts */
+            artifacts: string[];
+            /** Checks */
+            checks: components["schemas"]["HeadCheck"][];
+            /** Checks Revision */
+            checks_revision: string;
+            /** Implementation Plan */
+            implementation_plan: string;
+            /** Non Goals */
+            non_goals: string;
+            outcome: components["schemas"]["PhaseOutcome"] | null;
+            /** Repair Rounds */
+            repair_rounds: components["schemas"]["RepairRound"][];
+            /** Requirements */
+            requirements: components["schemas"]["BlueprintRequirement"][];
+            /** Waves */
+            waves: components["schemas"]["Wave"][];
+        };
         /** PhaseDetail */
         PhaseDetail: {
             /** Awaiting Signoff */
             awaiting_signoff: boolean;
+            blueprint: components["schemas"]["PhaseBlueprint"] | null;
             /** Body */
             body: string;
             /** Constraints */
@@ -846,6 +911,17 @@ export interface components {
             stage_reason: string;
             /** Weight */
             weight: string;
+        };
+        /** PhaseOutcome */
+        PhaseOutcome: {
+            /** Deferred */
+            deferred: string;
+            /** Deviations */
+            deviations: string;
+            /** Landed */
+            landed: string;
+            /** Met Exit Criteria */
+            met_exit_criteria: string;
         };
         /** PhaseResponse */
         PhaseResponse: {
@@ -981,6 +1057,17 @@ export interface components {
             limit: number;
             /** Used */
             used: number;
+        };
+        /** RepairRound */
+        RepairRound: {
+            /** Base Revision */
+            base_revision: string;
+            /** Outcome */
+            outcome: string;
+            /** Result Revision */
+            result_revision: string;
+            /** Round */
+            round: number;
         };
         /** RequirementDetail */
         RequirementDetail: {
@@ -1221,6 +1308,13 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /** Wave */
+        Wave: {
+            /** Wave */
+            wave: number | null;
+            /** Work Items */
+            work_items: string[];
+        };
     };
     responses: never;
     parameters: never;
@@ -1247,13 +1341,16 @@ export type BacklogItem = components['schemas']['BacklogItem'];
 export type BacklogResponse = components['schemas']['BacklogResponse'];
 export type BacklogSummary = components['schemas']['BacklogSummary'];
 export type BlockerSummary = components['schemas']['BlockerSummary'];
+export type BlueprintRequirement = components['schemas']['BlueprintRequirement'];
 export type CheckRun = components['schemas']['CheckRun'];
+export type Criterion = components['schemas']['Criterion'];
 export type DecisionChoice = components['schemas']['DecisionChoice'];
 export type DecisionEntry = components['schemas']['DecisionEntry'];
 export type DecisionLog = components['schemas']['DecisionLog'];
 export type EffortSummary = components['schemas']['EffortSummary'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type HttpValidationError = components['schemas']['HTTPValidationError'];
+export type HeadCheck = components['schemas']['HeadCheck'];
 export type HubItem = components['schemas']['HubItem'];
 export type HubResponse = components['schemas']['HubResponse'];
 export type IdeaArea = components['schemas']['IdeaArea'];
@@ -1263,14 +1360,17 @@ export type IntegrationView = components['schemas']['IntegrationView'];
 export type JournalItem = components['schemas']['JournalItem'];
 export type JournalResponse = components['schemas']['JournalResponse'];
 export type LinkedTask = components['schemas']['LinkedTask'];
+export type MilestonePhase = components['schemas']['MilestonePhase'];
 export type MilestoneRow = components['schemas']['MilestoneRow'];
 export type NeedsResponse = components['schemas']['NeedsResponse'];
 export type NeedsYouItem = components['schemas']['NeedsYouItem'];
 export type NeedsYouSummary = components['schemas']['NeedsYouSummary'];
 export type OkResponse = components['schemas']['OkResponse'];
 export type OpenIdea = components['schemas']['OpenIdea'];
+export type PhaseBlueprint = components['schemas']['PhaseBlueprint'];
 export type PhaseDetail = components['schemas']['PhaseDetail'];
 export type PhaseEvidence = components['schemas']['PhaseEvidence'];
+export type PhaseOutcome = components['schemas']['PhaseOutcome'];
 export type PhaseResponse = components['schemas']['PhaseResponse'];
 export type PhaseSummary = components['schemas']['PhaseSummary'];
 export type ProductEntry = components['schemas']['ProductEntry'];
@@ -1281,6 +1381,7 @@ export type ProofView = components['schemas']['ProofView'];
 export type RecordResponse = components['schemas']['RecordResponse'];
 export type RelatedRecord = components['schemas']['RelatedRecord'];
 export type RepairProgress = components['schemas']['RepairProgress'];
+export type RepairRound = components['schemas']['RepairRound'];
 export type RequirementDetail = components['schemas']['RequirementDetail'];
 export type RequirementProgress = components['schemas']['RequirementProgress'];
 export type RequirementResponse = components['schemas']['RequirementResponse'];
@@ -1295,6 +1396,7 @@ export type TaskRow = components['schemas']['TaskRow'];
 export type TimelineEvent = components['schemas']['TimelineEvent'];
 export type TokenResponse = components['schemas']['TokenResponse'];
 export type ValidationError = components['schemas']['ValidationError'];
+export type Wave = components['schemas']['Wave'];
 export type $defs = Record<string, never>;
 export interface operations {
     architecture_api_architecture_get: {

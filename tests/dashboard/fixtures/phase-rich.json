@@ -5,6 +5,7 @@
     },
     "detail": {
       "awaiting_signoff": false,
+      "blueprint": null,
       "body": "## Problem\n\nplaceholder text for Problem.\n\n## Approach\n\nplaceholder text for Approach.\n\n## Exit criteria\n\nplaceholder text for Exit criteria.\n\n\n## Requirements\n\nR1: the list endpoint keeps its shape.\nR2: the detail endpoint keeps its shape.\n",
       "constraints": [],
       "decisions": [],

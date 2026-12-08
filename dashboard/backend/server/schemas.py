@@ -49,6 +49,26 @@ class TaskRow(Model):
     write_root: str
 
 
+class Criterion(Model):
+    text: str
+    met: bool
+
+
+class PhaseOutcome(Model):
+    landed: str
+    deviations: str
+    deferred: str
+    met_exit_criteria: str
+
+
+class MilestonePhase(Model):
+    subject: str
+    title: str
+    ordinal: int
+    state: str
+    outcome: PhaseOutcome | None
+
+
 class MilestoneRow(Model):
     subject: str
     title: str
@@ -57,6 +77,9 @@ class MilestoneRow(Model):
     done: int
     total: int
     id: str
+    outcome: str
+    exit_criteria: list[Criterion]
+    phases: list[MilestonePhase]
 
 
 class PhaseSummary(Model):
@@ -462,6 +485,43 @@ class ProofView(Model):
     diff: str
 
 
+class BlueprintRequirement(Model):
+    id: str
+    text: str
+    proof_intent: str
+    status: str | None
+    work_items: list[str]
+
+
+class Wave(Model):
+    wave: int | None
+    work_items: list[str]
+
+
+class RepairRound(Model):
+    round: int
+    outcome: str
+    base_revision: str
+    result_revision: str
+
+
+class HeadCheck(Model):
+    name: str
+    run: CheckRun
+
+
+class PhaseBlueprint(Model):
+    requirements: list[BlueprintRequirement]
+    non_goals: str
+    implementation_plan: str
+    artifacts: list[str]
+    waves: list[Wave]
+    repair_rounds: list[RepairRound]
+    checks_revision: str
+    checks: list[HeadCheck]
+    outcome: PhaseOutcome | None
+
+
 class PhaseDetail(Model):
     subject: str
     effort: str
@@ -479,6 +539,7 @@ class PhaseDetail(Model):
     milestone: str
     milestone_title: str
     proof: ProofView | None
+    blueprint: PhaseBlueprint | None
 
 
 class DecisionEntry(Model):

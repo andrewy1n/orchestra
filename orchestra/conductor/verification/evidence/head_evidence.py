@@ -273,3 +273,21 @@ def check_at_head(index: EvidenceIndex, check_id: str, subject: str, head: str) 
         return Answer(False, None, f"no {check_id} check-run {_where(head)}")
     result = index.check_run(latest_run).result
     return Answer(False, latest_run, f"latest {check_id} check-run {_where(head)} is {result}")
+
+
+def phase_checks_at_head(
+    index: EvidenceIndex, phase_slug: str, effort: str, head: str
+) -> dict[str, Record]:
+    """Latest phase-verify or review run of each check name at the head."""
+    reviews = {run["id"] for run in review_check_runs(index, phase_slug, effort)}
+    grouped: dict[str, list[Record]] = {}
+    for run in _at_head(index, index.check_runs, head):
+        parsed = index.check_run(run)
+        verified = (
+            parsed.phase == phase_slug
+            and parsed.effort == effort
+            and parsed.trigger in (None, "phase-verify")
+        )
+        if verified or run["id"] in reviews:
+            grouped.setdefault(parsed.check_name, []).append(run)
+    return {name: max(runs, key=record_order) for name, runs in sorted(grouped.items())}

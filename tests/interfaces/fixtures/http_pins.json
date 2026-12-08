@@ -230,7 +230,8 @@
     "structured": false,
     "milestone": "",
     "milestone_title": "",
-    "proof": null
+    "proof": null,
+    "blueprint": null
    },
    "tabs": [
     "overview",

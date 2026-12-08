@@ -690,6 +690,49 @@
         "title": "BlockerSummary",
         "type": "object"
       },
+      "BlueprintRequirement": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "proof_intent": {
+            "title": "Proof Intent",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "work_items": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Work Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "proof_intent",
+          "status",
+          "work_items"
+        ],
+        "title": "BlueprintRequirement",
+        "type": "object"
+      },
       "CheckRun": {
         "properties": {
           "evidence_kind": {
@@ -731,6 +774,24 @@
           "evidence_kind"
         ],
         "title": "CheckRun",
+        "type": "object"
+      },
+      "Criterion": {
+        "properties": {
+          "met": {
+            "title": "Met",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "met"
+        ],
+        "title": "Criterion",
         "type": "object"
       },
       "DecisionChoice": {
@@ -946,6 +1007,23 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HeadCheck": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "run": {
+            "$ref": "#/components/schemas/CheckRun"
+          }
+        },
+        "required": [
+          "name",
+          "run"
+        ],
+        "title": "HeadCheck",
         "type": "object"
       },
       "HubItem": {
@@ -1270,11 +1348,57 @@
         "title": "LinkedTask",
         "type": "object"
       },
+      "MilestonePhase": {
+        "properties": {
+          "ordinal": {
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhaseOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "title",
+          "ordinal",
+          "state",
+          "outcome"
+        ],
+        "title": "MilestonePhase",
+        "type": "object"
+      },
       "MilestoneRow": {
         "properties": {
           "done": {
             "title": "Done",
             "type": "integer"
+          },
+          "exit_criteria": {
+            "items": {
+              "$ref": "#/components/schemas/Criterion"
+            },
+            "title": "Exit Criteria",
+            "type": "array"
           },
           "id": {
             "title": "Id",
@@ -1283,6 +1407,17 @@
           "ordinal": {
             "title": "Ordinal",
             "type": "integer"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "phases": {
+            "items": {
+              "$ref": "#/components/schemas/MilestonePhase"
+            },
+            "title": "Phases",
+            "type": "array"
           },
           "state": {
             "title": "State",
@@ -1308,7 +1443,10 @@
           "state",
           "done",
           "total",
-          "id"
+          "id",
+          "outcome",
+          "exit_criteria",
+          "phases"
         ],
         "title": "MilestoneRow",
         "type": "object"
@@ -1530,11 +1668,95 @@
         "title": "OpenIdea",
         "type": "object"
       },
+      "PhaseBlueprint": {
+        "properties": {
+          "artifacts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/HeadCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "checks_revision": {
+            "title": "Checks Revision",
+            "type": "string"
+          },
+          "implementation_plan": {
+            "title": "Implementation Plan",
+            "type": "string"
+          },
+          "non_goals": {
+            "title": "Non Goals",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhaseOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repair_rounds": {
+            "items": {
+              "$ref": "#/components/schemas/RepairRound"
+            },
+            "title": "Repair Rounds",
+            "type": "array"
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/BlueprintRequirement"
+            },
+            "title": "Requirements",
+            "type": "array"
+          },
+          "waves": {
+            "items": {
+              "$ref": "#/components/schemas/Wave"
+            },
+            "title": "Waves",
+            "type": "array"
+          }
+        },
+        "required": [
+          "requirements",
+          "non_goals",
+          "implementation_plan",
+          "artifacts",
+          "waves",
+          "repair_rounds",
+          "checks_revision",
+          "checks",
+          "outcome"
+        ],
+        "title": "PhaseBlueprint",
+        "type": "object"
+      },
       "PhaseDetail": {
         "properties": {
           "awaiting_signoff": {
             "title": "Awaiting Signoff",
             "type": "boolean"
+          },
+          "blueprint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhaseBlueprint"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "body": {
             "title": "Body",
@@ -1634,7 +1856,8 @@
           "structured",
           "milestone",
           "milestone_title",
-          "proof"
+          "proof",
+          "blueprint"
         ],
         "title": "PhaseDetail",
         "type": "object"
@@ -1707,6 +1930,34 @@
           "stage_reason"
         ],
         "title": "PhaseEvidence",
+        "type": "object"
+      },
+      "PhaseOutcome": {
+        "properties": {
+          "deferred": {
+            "title": "Deferred",
+            "type": "string"
+          },
+          "deviations": {
+            "title": "Deviations",
+            "type": "string"
+          },
+          "landed": {
+            "title": "Landed",
+            "type": "string"
+          },
+          "met_exit_criteria": {
+            "title": "Met Exit Criteria",
+            "type": "string"
+          }
+        },
+        "required": [
+          "landed",
+          "deviations",
+          "deferred",
+          "met_exit_criteria"
+        ],
+        "title": "PhaseOutcome",
         "type": "object"
       },
       "PhaseResponse": {
@@ -2119,6 +2370,34 @@
           "label"
         ],
         "title": "RepairProgress",
+        "type": "object"
+      },
+      "RepairRound": {
+        "properties": {
+          "base_revision": {
+            "title": "Base Revision",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "result_revision": {
+            "title": "Result Revision",
+            "type": "string"
+          },
+          "round": {
+            "title": "Round",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "round",
+          "outcome",
+          "base_revision",
+          "result_revision"
+        ],
+        "title": "RepairRound",
         "type": "object"
       },
       "RequirementDetail": {
@@ -2838,6 +3117,34 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "Wave": {
+        "properties": {
+          "wave": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave"
+          },
+          "work_items": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Work Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "wave",
+          "work_items"
+        ],
+        "title": "Wave",
         "type": "object"
       }
     }

@@ -44,6 +44,7 @@ from orchestra.score.planning.requirements import (
 )
 from orchestra.score.planning.scope import records_for_phase
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
+from orchestra.views.read.blueprint import PhaseBlueprint, phase_blueprint
 from orchestra.views.read.phase import (
     LIVE_PHASE_STATES,
     DecisionChoice,
@@ -185,6 +186,7 @@ class PhaseDetail:
     milestone_title: str = ""
     proof: ProofView | None = None
     progress: Progress | None = None
+    blueprint: PhaseBlueprint | None = None
 
 
 def tabs_for(detail: PhaseDetail) -> tuple[str, ...]:
@@ -378,6 +380,16 @@ def load_phase_detail(target: Project, effort: str, phase_subject: str) -> Phase
                 ),
             ),
         )
+    phase_tasks = [
+        t
+        for t in task_rows(
+            tasks,
+            list_records(target, ASSIGNMENT),
+            phases=[record],
+            settings=settings,
+        )
+        if t.phase == phase_subject
+    ]
     return PhaseDetail(
         subject=phase_subject,
         effort=effort,
@@ -387,16 +399,7 @@ def load_phase_detail(target: Project, effort: str, phase_subject: str) -> Phase
         body=phase.body,
         decisions=decisions,
         constraints=constraints,
-        tasks=[
-            t
-            for t in task_rows(
-                tasks,
-                list_records(target, ASSIGNMENT),
-                phases=[record],
-                settings=settings,
-            )
-            if t.phase == phase_subject
-        ],
+        tasks=phase_tasks,
         evidence=evidence,
         spec_body=(spec.get("body") or "") if spec else "",
         design_body=(design.get("body") or "") if design else "",
@@ -405,6 +408,9 @@ def load_phase_detail(target: Project, effort: str, phase_subject: str) -> Phase
         milestone_title=milestone_title,
         proof=proof,
         progress=progress,
+        blueprint=phase_blueprint(
+            target, catalog_records(target), phase, phase_tasks, stage_progress
+        ),
     )
 
 

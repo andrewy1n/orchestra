@@ -37,8 +37,24 @@
         "milestones": [
           {
             "done": 0,
+            "exit_criteria": [
+              {
+                "met": false,
+                "text": "placeholder text for Exit criteria."
+              }
+            ],
             "id": "<score:milestone:m-first>",
             "ordinal": 1,
+            "outcome": "placeholder text for Outcome.",
+            "phases": [
+              {
+                "ordinal": 1,
+                "outcome": null,
+                "state": "in_progress",
+                "subject": "p-work",
+                "title": "title of p-work"
+              }
+            ],
             "state": "in_progress",
             "subject": "m-first",
             "title": "first milestone",
