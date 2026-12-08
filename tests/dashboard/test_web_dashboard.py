@@ -347,7 +347,7 @@ def test_hub_idea_fields_through_the_web_entry(tmp_path, store, cli):
     with (tmp_path / "out").open("w") as out, err.open("w") as errfile:
         proc = subprocess.Popen(
             [str(script), "--port", str(port)],
-            cwd=str(REPO_ROOT),
+            cwd=str(store),
             env=env,
             stdout=out,
             stderr=errfile,

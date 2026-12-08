@@ -119,6 +119,7 @@
 							"text": "a human must decide; the route keeps its body pass +3 more"
 						},
 						"current": "plan",
+						"pull_request": null,
 						"reason": "human gate: human-finding",
 						"repairs": null,
 						"requirements": {
@@ -433,6 +434,7 @@
 					"text": "a human must decide; the route keeps its body pass +3 more"
 				},
 				"current": "plan",
+				"pull_request": null,
 				"reason": "human gate: human-finding",
 				"repairs": null,
 				"requirements": {
@@ -662,6 +664,7 @@
 							"milestone": "",
 							"milestone_title": "",
 							"ordinal": 1,
+							"pull_request": null,
 							"release_ready": true,
 							"requirements": 1,
 							"sitting": "",

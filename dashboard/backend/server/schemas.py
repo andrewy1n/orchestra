@@ -7,6 +7,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, PlainSerializer, RootModel
 
+from orchestra.conductor.phases.progress.phase_progress import PullRequestState
+
 Timestamp = Annotated[
     datetime,
     PlainSerializer(lambda value: value.isoformat(), return_type=str, when_used="json"),
@@ -82,6 +84,13 @@ class MilestoneRow(Model):
     phases: list[MilestonePhase]
 
 
+class PullRequest(Model):
+    number: int
+    url: str
+    state: PullRequestState
+    merged_at: Timestamp | None
+
+
 class PhaseSummary(Model):
     subject: str
     title: str
@@ -102,6 +111,7 @@ class PhaseSummary(Model):
     requirements: int | None
     release_ready: bool
     in_progress: list[str]
+    pull_request: PullRequest | None = None
 
 
 class NeedsYouSummary(Model):
@@ -305,6 +315,7 @@ class Progress(Model):
     repairs: RepairProgress | None
     blockers: BlockerSummary
     available: bool
+    pull_request: PullRequest | None = None
 
 
 class HubItem(Model):

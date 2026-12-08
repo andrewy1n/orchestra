@@ -949,6 +949,7 @@ export interface components {
             milestone_title: string;
             /** Ordinal */
             ordinal: number;
+            pull_request?: components["schemas"]["PullRequest"] | null;
             /** Release Ready */
             release_ready: boolean;
             /** Requirements */
@@ -1005,6 +1006,7 @@ export interface components {
             blockers: components["schemas"]["BlockerSummary"];
             /** Current */
             current: string;
+            pull_request?: components["schemas"]["PullRequest"] | null;
             /** Reason */
             reason: string;
             repairs: components["schemas"]["RepairProgress"] | null;
@@ -1033,6 +1035,20 @@ export interface components {
             machine: string;
             /** Revision */
             revision: string;
+        };
+        /** PullRequest */
+        PullRequest: {
+            /** Merged At */
+            merged_at: string | null;
+            /** Number */
+            number: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "draft" | "merged" | "closed" | "unknown";
+            /** Url */
+            url: string;
         };
         /** RecordResponse */
         RecordResponse: {
@@ -1378,6 +1394,7 @@ export type ProductResponse = components['schemas']['ProductResponse'];
 export type ProductStatement = components['schemas']['ProductStatement'];
 export type Progress = components['schemas']['Progress'];
 export type ProofView = components['schemas']['ProofView'];
+export type PullRequest = components['schemas']['PullRequest'];
 export type RecordResponse = components['schemas']['RecordResponse'];
 export type RelatedRecord = components['schemas']['RelatedRecord'];
 export type RepairProgress = components['schemas']['RepairProgress'];

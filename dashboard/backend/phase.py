@@ -55,6 +55,7 @@ from orchestra.views.read.phase import (
     phase_rows,
     requirement_view,
 )
+from orchestra.views.read.pull_requests import PullRequestListing
 from orchestra.views.read.records import (
     INACTIVE_STATES,
     list_records,
@@ -275,7 +276,12 @@ def load_decision_log(
     return DecisionLog(tuple((title, tuple(grouped[title])) for title in ordered_titles))
 
 
-def load_phase_detail(target: Project, effort: str, phase_subject: str) -> PhaseDetail:
+def load_phase_detail(
+    target: Project,
+    effort: str,
+    phase_subject: str,
+    pull_requests: PullRequestListing = (),
+) -> PhaseDetail:
     """Load one phase with its body, decisions, constraints, and tasks."""
 
     def by_effort(record_type: str) -> dict[str | None, list[Record]]:
@@ -294,7 +300,9 @@ def load_phase_detail(target: Project, effort: str, phase_subject: str) -> Phase
     phase_designs = list_records(target, DESIGN_TYPE, payload={"phase": phase_subject})
     spec = newest_record(records_for_phase(phase_specs, phase_subject, effort))
     design = newest_record(records_for_phase(phase_designs, phase_subject, effort))
-    progress_by_phase = load_phase_progress(target, current_token(target))
+    progress_by_phase = load_phase_progress(
+        target, current_token(target), pull_requests=pull_requests
+    )
     stage_progress = progress_by_phase.get(phase_subject)
     evidence = phase_evidence(
         phase_subject,

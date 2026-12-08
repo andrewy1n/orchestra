@@ -80,6 +80,7 @@ from orchestra.views.read.phase import (
 from orchestra.views.read.phase import (
     phase_rows as build_phase_rows,
 )
+from orchestra.views.read.pull_requests import PullRequestListing
 from orchestra.views.read.records import (
     list_records,
     live_records,
@@ -204,6 +205,7 @@ class Snapshot:
     efforts: list[EffortView]
     token: str
     generated_at: datetime
+    pull_requests: PullRequestListing = ()
 
 
 _SNAPSHOT_TYPES = (
@@ -537,11 +539,17 @@ def load_snapshot(
     token: str | None = None,
     landing: Mapping[str, LandingFact] | None = None,
     read_ref: RefReader = rev_parse_token,
+    pull_requests: PullRequestListing = (),
 ) -> Snapshot:
     token = token or change_token(target)
     with store.pinned_token(token):
         return _load_snapshot(
-            target, now or datetime.now(timezone.utc), token, landing or {}, read_ref
+            target,
+            now or datetime.now(timezone.utc),
+            token,
+            landing or {},
+            read_ref,
+            pull_requests,
         )
 
 
@@ -572,8 +580,9 @@ def _load_snapshot(
     token: str,
     landing: Mapping[str, LandingFact],
     read_ref: RefReader,
+    pull_requests: PullRequestListing,
 ) -> Snapshot:
-    progress = load_phase_progress(target, token, read_ref)
+    progress = load_phase_progress(target, token, read_ref, pull_requests)
     listed = _list_all(target, _SNAPSHOT_TYPES, token)
     settings = configured_executor_settings(target)
     goals = [
@@ -722,7 +731,7 @@ def _load_snapshot(
             )
         )
     efforts.sort(key=lambda view: view.finished)
-    return Snapshot(efforts, token, now)
+    return Snapshot(efforts, token, now, pull_requests)
 
 
 def _area_labels(records: list[Record]) -> dict[str, str]:
@@ -759,12 +768,15 @@ _WORK_TYPES = (
 
 
 def load_work_snapshot(
-    target: Project, now: datetime | None = None, token: str | None = None
+    target: Project,
+    now: datetime | None = None,
+    token: str | None = None,
+    pull_requests: PullRequestListing = (),
 ) -> Snapshot:
     target = replace(target, read_only=True)
     now = now or datetime.now(timezone.utc)
     token = token or change_token(target)
-    progress = load_phase_progress(target, token)
+    progress = load_phase_progress(target, token, pull_requests=pull_requests)
     with store.pinned_token(token):
         every_record = store.catalog_records(target)
     listed: dict[str, list[Record]] = {record_type: [] for record_type in _WORK_TYPES}
@@ -878,4 +890,4 @@ def load_work_snapshot(
                 backlog=_backlog_items(grouped[IDEA].get(effort, []), areas),
             )
         )
-    return Snapshot(efforts, token, now)
+    return Snapshot(efforts, token, now, pull_requests)

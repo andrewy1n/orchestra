@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from orchestra.conductor.phases.progress.attention import ATTENTION_ORDER, AttentionItem
 from orchestra.conductor.phases.progress.phase_progress import (
     STAGES,
+    PhasePullRequest,
     unavailable_progress,
 )
 from orchestra.conductor.verification.requirements import is_verified
@@ -71,6 +72,7 @@ class Progress:
     repairs: RepairProgress | None
     blockers: BlockerSummary
     available: bool
+    pull_request: PhasePullRequest | None = None
 
 
 def _plural(count: int, noun: str) -> str:
@@ -170,4 +172,5 @@ def build_progress(
         repairs=repairs,
         blockers=_blocker_summary(list(dict.fromkeys(blockers))),
         available=any(stage.status != "unknown" for stage in surface.stages),
+        pull_request=surface.pull_request,
     )

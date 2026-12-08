@@ -459,6 +459,10 @@ store when present.
 current directory. It serves the snapshot of the store on a loopback port.
 Pass `--port N` to pick the port.
 
+When `[land].adapter` is `github-pr`, the server reads pull request states with
+one `gh pr list` call in the background and reuses the answer for 60 seconds.
+A failed or missing `gh` shows the state as unknown.
+
 The web launcher (and `orchestra store`) pick **one** store for the git
 toplevel — local (`<toplevel>/.canon`) or global
 (`~/.canon/<toplevel name>`), never both.

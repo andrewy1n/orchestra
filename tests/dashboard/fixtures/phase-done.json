@@ -31,6 +31,7 @@
         "text": "Nothing blocks close"
       },
       "current": "",
+      "pull_request": null,
       "reason": "",
       "repairs": null,
       "requirements": {

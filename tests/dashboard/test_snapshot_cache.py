@@ -8,6 +8,7 @@ import pytest
 
 from dashboard.backend.server import service
 from orchestra.canon.project import Project, open_store
+from orchestra.views.read.pull_requests import PullRequestListing
 from orchestra.views.read.snapshot import Snapshot
 
 
@@ -49,12 +50,12 @@ def test_concurrent_snapshot_requests_share_one_build(
     follower_started = threading.Event()
     calls: list[str] = []
 
-    def load(target: Project, token: str) -> Snapshot:
+    def load(target: Project, token: str, pull_requests: PullRequestListing) -> Snapshot:
         calls.append(token)
         if threading.current_thread().name.startswith("leader"):
             started.set()
             assert follower_started.wait(10)
-        return original(target, token=token)
+        return original(target, token=token, pull_requests=pull_requests)
 
     monkeypatch.setattr(service, "load_snapshot", load)
     with (
@@ -120,12 +121,12 @@ def test_drop_during_a_build_does_not_restore_the_invalidated_snapshot(
     follower_started = threading.Event()
     calls: list[str] = []
 
-    def load(target: Project, token: str) -> Snapshot:
+    def load(target: Project, token: str, pull_requests: PullRequestListing) -> Snapshot:
         calls.append(token)
         if threading.current_thread().name.startswith("leader"):
             started.set()
             assert follower_started.wait(10)
-        return original(target, token=token)
+        return original(target, token=token, pull_requests=pull_requests)
 
     monkeypatch.setattr(service, "load_snapshot", load)
     with (
@@ -154,12 +155,12 @@ def test_failed_snapshot_build_releases_waiters_for_a_retry(
     original = service.load_snapshot
     calls = 0
 
-    def load(target: Project, token: str) -> Snapshot:
+    def load(target: Project, token: str, pull_requests: PullRequestListing) -> Snapshot:
         nonlocal calls
         calls += 1
         if calls == 1:
             raise service.store.ModelError("read failed")
-        return original(target, token=token)
+        return original(target, token=token, pull_requests=pull_requests)
 
     monkeypatch.setattr(service, "load_snapshot", load)
     with pytest.raises(service.store.ModelError, match="read failed"):
@@ -177,10 +178,10 @@ def test_token_poll_completes_while_snapshot_construction_is_blocked(
     original = service.load_snapshot
     started, release, polled = threading.Event(), threading.Event(), threading.Event()
 
-    def load(target: Project, token: str) -> Snapshot:
+    def load(target: Project, token: str, pull_requests: PullRequestListing) -> Snapshot:
         started.set()
         assert release.wait(10)
-        return original(target, token=token)
+        return original(target, token=token, pull_requests=pull_requests)
 
     def poll() -> str:
         token = reader.token().token
@@ -207,8 +208,8 @@ def test_completed_build_does_not_republish_after_invalidation(
     original = service.load_snapshot
     built, release, dropped = threading.Event(), threading.Event(), threading.Event()
 
-    def load(target: Project, token: str) -> Snapshot:
-        result = original(target, token=token)
+    def load(target: Project, token: str, pull_requests: PullRequestListing) -> Snapshot:
+        result = original(target, token=token, pull_requests=pull_requests)
         built.set()
         assert release.wait(10)
         return result

@@ -22,6 +22,7 @@ from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.progress.phase_progress import PhaseProgress
 from orchestra.views.read import snapshot as snapshot_mod
 from orchestra.views.read.phase import PhaseEvidence
+from orchestra.views.read.pull_requests import PullRequestListing
 from orchestra.views.read.task import TaskRow
 
 NOW = datetime(2026, 11, 11, 12, tzinfo=timezone.utc)
@@ -257,10 +258,12 @@ def test_work_request_completes_while_a_full_snapshot_build_is_blocked(
     started, release, work_ready = threading.Event(), threading.Event(), threading.Event()
     original = service.load_snapshot
 
-    def load(target: Project, token: str) -> snapshot_mod.Snapshot:
+    def load(
+        target: Project, token: str, pull_requests: PullRequestListing
+    ) -> snapshot_mod.Snapshot:
         started.set()
         assert release.wait(10)
-        return original(target, token=token)
+        return original(target, token=token, pull_requests=pull_requests)
 
     def work() -> schemas.HubResponse:
         result = reader.hub()
@@ -330,12 +333,14 @@ def test_concurrent_work_requests_share_one_compact_build(
     started, following = threading.Event(), threading.Event()
     builds = 0
 
-    def load(target: Project, now: datetime, token: str) -> snapshot_mod.Snapshot:
+    def load(
+        target: Project, now: datetime, token: str, pull_requests: PullRequestListing
+    ) -> snapshot_mod.Snapshot:
         nonlocal builds
         builds += 1
         started.set()
         assert following.wait(10)
-        return original(target, now=now, token=token)
+        return original(target, now=now, token=token, pull_requests=pull_requests)
 
     def follow() -> schemas.HubResponse:
         following.set()

@@ -30,6 +30,7 @@ from orchestra.canon.project import Project
 from orchestra.composer.architecture import Scope
 from orchestra.conductor.verification.requirements import is_verified
 from orchestra.views.read.phase import PhaseRow
+from orchestra.views.read.pull_requests import PullRequestListing, listing_version
 from orchestra.views.read.snapshot import (
     BacklogItem,
     EffortView,
@@ -54,6 +55,15 @@ CachedResponse = (
     | schemas.RequirementResponse
 )
 T = TypeVar("T", bound=CachedResponse)
+
+
+def no_pull_requests() -> PullRequestListing:
+    return ()
+
+
+def api_token(store_token: str, pull_requests: PullRequestListing) -> str:
+    version = listing_version(pull_requests)
+    return f"{store_token}.{version}" if version else store_token
 
 
 def phase_summary(phase: PhaseRow) -> schemas.PhaseSummary:
@@ -87,6 +97,9 @@ def phase_summary(phase: PhaseRow) -> schemas.PhaseSummary:
         requirements=requirements,
         release_ready=release_ready,
         in_progress=list(phase.in_progress),
+        pull_request=schemas.PullRequest.model_validate(phase.progress.pull_request)
+        if phase.progress and phase.progress.pull_request
+        else None,
     )
 
 
@@ -114,10 +127,16 @@ def needs_payload(item: NeedsYouItem) -> schemas.NeedsYouItem:
 
 
 class Cache:
-    """Snapshot and detail cache keyed by ``orchestra.views.read.store.change_token``."""
+    """Snapshot and detail cache keyed by the store change token and the pull request listing."""
 
-    def __init__(self, target: Project) -> None:
+    def __init__(
+        self,
+        target: Project,
+        read_pull_requests: Callable[[], PullRequestListing] = no_pull_requests,
+    ) -> None:
         self.target = replace(target, read_only=True)
+        self.read_pull_requests = read_pull_requests
+        self.pull_requests: PullRequestListing = ()
         self.lock = threading.Lock()
         self.snapshot_build_lock = threading.Lock()
         self.work_build_lock = threading.Lock()
@@ -135,20 +154,33 @@ class Cache:
         with self.lock:
             if refs != self.refs:
                 self.refs = refs
-                self.generation += 1
-                self.snapshot = None
-                self.work_snapshot = None
-                self.details.clear()
+                self._invalidate()
+
+    def sync_pull_requests(self) -> PullRequestListing:
+        with self.lock:
+            pull_requests = self.read_pull_requests()
+            if pull_requests != self.pull_requests:
+                self.pull_requests = pull_requests
+                self._invalidate()
+            return pull_requests
+
+    def _invalidate(self) -> None:
+        self.generation += 1
+        self.snapshot = None
+        self.work_snapshot = None
+        self.details.clear()
 
     def current(self) -> Snapshot:
         self.sync_refs()
         with self.snapshot_build_lock:
             token = self.token_only()
+            self.sync_pull_requests()
             with self.lock:
                 if self.snapshot is not None and token == self.token:
                     return self.snapshot
                 generation = self.generation
-            snapshot = load_snapshot(self.target, token=token)
+                pull_requests = self.pull_requests
+            snapshot = load_snapshot(self.target, token=token, pull_requests=pull_requests)
             facts = {
                 phase: fact
                 for view in snapshot.efforts
@@ -165,11 +197,15 @@ class Cache:
         self.sync_refs()
         with self.work_build_lock:
             token = self.token_only()
+            self.sync_pull_requests()
             with self.lock:
                 if self.work_snapshot is not None and token == self.token:
                     return self.work_snapshot
                 generation = self.generation
-            snapshot = load_work_snapshot(self.target, now=now, token=token)
+                pull_requests = self.pull_requests
+            snapshot = load_work_snapshot(
+                self.target, now=now, token=token, pull_requests=pull_requests
+            )
             with self.lock:
                 if self.generation == generation and self.token == token:
                     self.work_snapshot = snapshot
@@ -189,26 +225,20 @@ class Cache:
         with self.lock:
             token = store.current_token(self.target)
             if token != self.token:
-                self.generation += 1
-                self.snapshot = None
-                self.work_snapshot = None
-                self.details.clear()
+                self._invalidate()
                 self.token = token
             return self.token
 
     def drop(self) -> None:
         """Clear snapshot and detail cache after a successful write."""
         with self.lock:
-            self.generation += 1
-            self.snapshot = None
-            self.work_snapshot = None
-            self.details.clear()
+            self._invalidate()
             self.token = ""
 
     def snapshot_payload(self) -> schemas.SnapshotResponse:
         snapshot = self.current()
         return schemas.SnapshotResponse(
-            token=snapshot.token,
+            token=api_token(snapshot.token, snapshot.pull_requests),
             generated_at=snapshot.generated_at.isoformat(),
             store=str(self.target.store_path),
             efforts=[effort_summary(view) for view in snapshot.efforts],
@@ -239,13 +269,18 @@ class Cache:
 class Reader:
     """Read accessors and writes behind the FastAPI routes."""
 
-    def __init__(self, target: Project) -> None:
+    def __init__(
+        self,
+        target: Project,
+        read_pull_requests: Callable[[], PullRequestListing] = no_pull_requests,
+    ) -> None:
         self.target = target
-        self.cache = Cache(target)
+        self.cache = Cache(target, read_pull_requests)
         self.read_target = self.cache.target
 
     def token(self) -> schemas.TokenResponse:
-        return schemas.TokenResponse(token=self.cache.token_only())
+        pull_requests = self.cache.sync_pull_requests()
+        return schemas.TokenResponse(token=api_token(self.cache.token_only(), pull_requests))
 
     def snapshot(self) -> schemas.SnapshotResponse:
         with self.cache.request():
@@ -299,7 +334,7 @@ class Reader:
 
     def phase(self, effort: str, phase: str) -> schemas.PhaseResponse:
         def load() -> schemas.PhaseResponse:
-            detail = load_phase_detail(self.read_target, effort, phase)
+            detail = load_phase_detail(self.read_target, effort, phase, pull_requests)
             log = load_decision_log(self.read_target, effort, phase, history=False)
             return schemas.PhaseResponse(
                 detail=schemas.PhaseDetail.model_validate(detail),
@@ -312,7 +347,9 @@ class Reader:
 
         with self.cache.request():
             self.cache.sync_refs()
-            return self.cache.remember(("phase", effort, phase), load, schemas.PhaseResponse)
+            pull_requests = self.cache.sync_pull_requests()
+            key = ("phase", effort, phase, listing_version(pull_requests))
+            return self.cache.remember(key, load, schemas.PhaseResponse)
 
     def task(self, task_id: str) -> schemas.TaskResponse:
         with self.cache.request():

@@ -27,7 +27,7 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Launch:
         monkeypatch.delenv(name, raising=False)
     seen = _Launch()
 
-    def fake_create_app(target: Project) -> object:
+    def fake_create_app(target: Project, *_args: object) -> object:
         seen.targets.append(target)
         return object()
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -59,6 +60,14 @@ STAGES: tuple[Stage, ...] = ("plan", "build", "verify", "land", "merge", "close"
 
 class PhaseProgressError(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class PhasePullRequest:
+    number: int
+    url: str
+    state: PullRequestState
+    merged_at: datetime | None = None
 
 
 _UNAVAILABLE = (
@@ -161,6 +170,7 @@ class PhaseProgress:
     reason: str
     blocked_by: tuple[str, ...]
     requirements: tuple[BlueprintRequirement, ...] = ()
+    pull_request: PhasePullRequest | None = None
 
 
 def phase_counts(records: Sequence[Record], phase: str) -> PhaseCounts:

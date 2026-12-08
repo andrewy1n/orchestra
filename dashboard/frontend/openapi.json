@@ -2038,6 +2038,16 @@
             "title": "Ordinal",
             "type": "integer"
           },
+          "pull_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PullRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "release_ready": {
             "title": "Release Ready",
             "type": "boolean"
@@ -2215,6 +2225,16 @@
             "title": "Current",
             "type": "string"
           },
+          "pull_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PullRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "reason": {
             "title": "Reason",
             "type": "string"
@@ -2307,6 +2327,48 @@
           "diff"
         ],
         "title": "ProofView",
+        "type": "object"
+      },
+      "PullRequest": {
+        "properties": {
+          "merged_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merged At"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "draft",
+              "merged",
+              "closed",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "url",
+          "state",
+          "merged_at"
+        ],
+        "title": "PullRequest",
         "type": "object"
       },
       "RecordResponse": {

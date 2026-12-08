@@ -137,7 +137,8 @@
         "1 requirement not proven"
        ]
       },
-      "available": true
+      "available": true,
+      "pull_request": null
      },
      "area_title": "Unassigned",
      "effort_kind": "deliver"
@@ -301,7 +302,8 @@
       "1 requirement not proven"
      ]
     },
-    "available": true
+    "available": true,
+    "pull_request": null
    }
   }
  },
@@ -402,7 +404,8 @@
        "verified": 0,
        "requirements": 1,
        "release_ready": false,
-       "in_progress": []
+       "in_progress": [],
+       "pull_request": null
       }
      ],
      "milestones": [],

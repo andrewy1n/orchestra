@@ -82,6 +82,7 @@
         "text": "1 task not done; 1 requirement not proven"
       },
       "current": "plan",
+      "pull_request": null,
       "reason": "R1 is carried by no work-item",
       "repairs": null,
       "requirements": {

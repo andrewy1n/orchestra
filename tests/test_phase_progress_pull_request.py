@@ -26,6 +26,7 @@ from orchestra.conductor.phases.progress.phase_progress import (
 )
 from orchestra.score.planning.phase import read_phase
 from orchestra.tools import Absent, BranchState, Merged, Unmerged
+from orchestra.tools.github import GitHubPullRequest
 from orchestra.views.read.stages import assess_phases
 
 READY = Readiness(True)
@@ -171,6 +172,23 @@ def test_open_phase_progress_applies_each_pull_request_state_to_its_phase(
 
 
 def test_assess_phases_applies_each_pull_request_state_to_its_phase(project: Project) -> None:
-    found = assess_phases(project, project.records(), {"p2": "merged"})
+    listed = GitHubPullRequest(
+        7, "https://github.com/o/r/pull/7", "MERGED", False, None, "phase/p2", "abc"
+    )
+    create(
+        project,
+        "conductor:landing",
+        "p2",
+        {
+            "phase": "p2",
+            "effort": "alpha",
+            "number": 7,
+            "url": listed.url,
+            "head_sha": "abc",
+            "result": "success",
+        },
+    )
+
+    found = assess_phases(project, project.records(), (listed,))
 
     assert (found["p1"].current, found["p2"].current) == ("plan", "close")

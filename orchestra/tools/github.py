@@ -3,9 +3,11 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
-from orchestra.tools.cli_tool import CliTool, RunFn, run_subprocess
+from orchestra.tools.cli_tool import CliTool, JsonValue, RunFn, run_subprocess
 from orchestra.tools.errors import ToolError, ToolNotFoundError
 from orchestra.tools.git import Git
 from orchestra.tools.version import Version
@@ -41,6 +43,17 @@ class GitHubArtifact:
     expired: bool
 
 
+@dataclass(frozen=True)
+class GitHubPullRequest:
+    number: int
+    url: str
+    state: Literal["OPEN", "CLOSED", "MERGED"]
+    is_draft: bool
+    merged_at: datetime | None
+    head_branch: str
+    head_sha: str
+
+
 def git_error_message(error: ToolError) -> str:
     if isinstance(error, ToolNotFoundError):
         return "git executable not found"
@@ -50,6 +63,8 @@ def git_error_message(error: ToolError) -> str:
 _REPOSITORY = re.compile(r"[^/\s]+/[^/\s]+")
 
 _LIST_LIMIT = 100
+_PULL_REQUEST_LIMIT = 200
+_PULL_REQUEST_FIELDS = "number,state,isDraft,mergedAt,url,headRefName,headRefOid,isCrossRepository"
 
 _BUCKET_STATES: dict[str, tuple[str, str | None]] = {
     "pass": ("completed", "success"),
@@ -58,6 +73,54 @@ _BUCKET_STATES: dict[str, tuple[str, str | None]] = {
     "skipping": ("completed", "skipped"),
     "cancel": ("completed", "cancelled"),
 }
+
+
+def _unexpected_list() -> GitHubError:
+    return GitHubError("gh pr list returned an unexpected shape")
+
+
+def _merge_time(value: JsonValue) -> datetime | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise _unexpected_list()
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise _unexpected_list() from error
+
+
+def _listed_pull_request(item: JsonValue) -> tuple[GitHubPullRequest, bool]:
+    if not isinstance(item, dict) or "mergedAt" not in item:
+        raise _unexpected_list()
+    match item.get("state"):
+        case "OPEN":
+            state = "OPEN"
+        case "CLOSED":
+            state = "CLOSED"
+        case "MERGED":
+            state = "MERGED"
+        case _:
+            raise _unexpected_list()
+    number = item.get("number")
+    url = item.get("url")
+    is_draft = item.get("isDraft")
+    branch = item.get("headRefName")
+    sha = item.get("headRefOid")
+    cross_repository = item.get("isCrossRepository")
+    if (
+        isinstance(number, bool)
+        or not isinstance(number, int)
+        or not isinstance(url, str)
+        or not isinstance(is_draft, bool)
+        or not isinstance(branch, str)
+        or not isinstance(sha, str)
+        or not isinstance(cross_repository, bool)
+    ):
+        raise _unexpected_list()
+    merged_at = _merge_time(item["mergedAt"])
+    found = GitHubPullRequest(number, url, state, is_draft, merged_at, branch, sha)
+    return found, cross_repository
 
 
 class GitHubGh(CliTool):
@@ -114,6 +177,24 @@ class GitHubGh(CliTool):
         if isinstance(number, bool) or not isinstance(number, int) or not isinstance(url, str):
             raise GitHubError("gh pr list returned an unexpected shape")
         return number, url
+
+    def list_pull_requests(self) -> tuple[GitHubPullRequest, ...]:
+        """Return the newest pull requests in any state, without those from other repositories."""
+        data = self._json(
+            "pr",
+            "list",
+            "--state",
+            "all",
+            "--limit",
+            str(_PULL_REQUEST_LIMIT),
+            "--json",
+            _PULL_REQUEST_FIELDS,
+            *self._repository_flags(),
+        )
+        if not isinstance(data, list):
+            raise _unexpected_list()
+        listed = [_listed_pull_request(item) for item in data]
+        return tuple(found for found, cross_repository in listed if not cross_repository)
 
     def create_pull_request(
         self, head: str, base: str, title: str, body: str, *, draft: bool = False
