@@ -7,6 +7,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, PlainSerializer, RootModel
 
+from orchestra.conductor.phases.progress.attention import NeedKind
 from orchestra.conductor.phases.progress.phase_progress import PullRequestState
 
 Timestamp = Annotated[
@@ -114,19 +115,16 @@ class PhaseSummary(Model):
     pull_request: PullRequest | None = None
 
 
-class NeedsYouSummary(Model):
-    kind: str
+class NeedsYouItem(Model):
+    kind: NeedKind
     id: str
-    subject: str
-    text: str
-    record_type: str
-    task_id: str
+    effort: str
     phase: str
-    requirement: str
-    status: str
-    next: str
-    result: str
-    revision: str
+    title: str
+    text: str
+    prompt: str
+    href: str
+    updated_at: Timestamp | None
 
 
 class BacklogSummary(Model):
@@ -160,7 +158,7 @@ class EffortSummary(Model):
     phases: list[PhaseSummary]
     milestones: list[MilestoneRow]
     tasks: list[TaskRow]
-    needs_you: list[NeedsYouSummary]
+    needs_you: list[NeedsYouItem]
     backlog: list[BacklogSummary]
     origin_ideas: list[IdeaOrigin]
 
@@ -335,8 +333,8 @@ class HubItem(Model):
 
 
 class HubResponse(Model):
-    work_next: list[HubItem]
-    needs_you: list[HubItem]
+    work_next: list[NeedsYouItem]
+    needs_you: list[NeedsYouItem]
     active_phases: list[HubItem]
     generated_at: Timestamp
 
@@ -632,26 +630,6 @@ class StoredRecord(Model):
 
 class RecordResponse(Model):
     record: StoredRecord
-
-
-class NeedsYouItem(Model):
-    kind: str
-    id: str
-    subject: str
-    text: str
-    record_type: str
-    body: str
-    task_id: str
-    phase: str
-    requirement: str
-    status: str
-    next: str
-    result: str
-    revision: str
-
-
-class NeedsResponse(Model):
-    item: NeedsYouItem
 
 
 class BacklogItem(Model):

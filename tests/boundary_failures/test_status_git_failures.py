@@ -146,17 +146,6 @@ def test_status_fails_when_git_cannot_verify_a_landing_branch(
 
 
 @pytest.mark.parametrize("args", STATUS_COMMANDS)
-def test_status_fails_when_git_cherry_fails(
-    project: Project, fail_git: Inject, args: tuple[str, ...]
-) -> None:
-    _done_phase_with_landing(project)
-    _unmerged_branch(project.project_root)
-    fail_git("cherry", ("main",))
-
-    _assert_git_failure(_orchestra(project.project_root, *args))
-
-
-@pytest.mark.parametrize("args", STATUS_COMMANDS)
 @pytest.mark.parametrize(
     "arrange",
     [

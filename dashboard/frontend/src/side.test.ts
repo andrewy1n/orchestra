@@ -9,7 +9,7 @@
 
 import { type Component, flushSync, type mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { JournalResponse, NeedsYouSummary } from "./api-types";
+import type { JournalResponse, NeedsYouItem } from "./api-types";
 import { appSource } from "./appSource";
 import { openBacklog, orderedJournal } from "./side";
 import { mountApp } from "./testing/mountApp";
@@ -101,26 +101,23 @@ describe("web-dashboard side", () => {
 
 		const needs = [
 			{
-				kind: "blocking-question",
+				kind: "blueprint-review",
 				id: "q1",
-				subject: "which-backend",
 				text: "which backend",
 			},
 			{
-				kind: "unsigned-check",
+				kind: "draft-pr-blockers",
 				id: "c1",
-				subject: "manual-gate",
-				text: "sign off",
+				text: "missing reviewer",
 			},
-		] as NeedsYouSummary[];
+		] as NeedsYouItem[];
 		const alpha = effort({ effort: "alpha", needs_you: needs });
 		const beta = effort({
 			effort: "beta",
 			needs_you: [
 				{
-					kind: "needs-human",
+					kind: "milestone-unmet",
 					id: "nh1",
-					subject: "finding",
 					text: "decide",
 				},
 			],

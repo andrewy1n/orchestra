@@ -123,10 +123,6 @@ def create_app(
     ) -> schemas.RequirementResponse:
         return reader.requirement(effort, phase, id)
 
-    @app.get("/api/needs", response_model=schemas.NeedsResponse, responses=ERRORS)
-    def needs(effort: str = Query(...), id: str = Query(...)) -> schemas.NeedsResponse:
-        return reader.needs(effort, id)
-
     @app.get("/api/backlog", response_model=schemas.BacklogResponse, responses=ERRORS)
     def backlog(effort: str = Query(...), id: str = Query(...)) -> schemas.BacklogResponse:
         return reader.backlog(effort, id)

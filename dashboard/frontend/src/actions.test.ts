@@ -20,7 +20,7 @@ import {
 	writeBody,
 } from "./actions";
 import { appSource } from "./appSource";
-import { backlogHref, needsHref } from "./detail";
+import { backlogHref } from "./detail";
 import { mountApp } from "./testing/mountApp";
 import type { DeepPartial, EffortView, Snapshot } from "./types";
 
@@ -254,35 +254,6 @@ describe("web-dashboard actions", () => {
 		);
 		expect(document.querySelector("[data-confirm]")).toBeTruthy();
 	});
-
-	it.each(["needs-human", "unsigned-check", "blocking-question"])(
-		"R7: a %s Needs you item has no action buttons",
-		async (kind) => {
-			const item = {
-				kind,
-				id: "n1",
-				subject: "waiting-item",
-				text: "waiting item",
-				revision: "sha256:abc",
-			};
-			stubFetch(
-				makeSnapshot([effort({ effort: "dashboard", needs_you: [item] })]),
-				{ "/api/needs?": { item } },
-			);
-
-			await mountDashboard();
-			await openAndSettle(needsHref("dashboard", "n1"));
-
-			const detail = document.querySelector('[data-detail="needs"]')!;
-			expect(detail.textContent).toContain("waiting item");
-			expect(detail.querySelector("[data-write-actions]")).toBeNull();
-			expect(
-				[...detail.querySelectorAll("button")].map((button) =>
-					button.textContent?.trim(),
-				),
-			).toEqual(["Back"]);
-		},
-	);
 });
 
 describe("R18 idea dismiss body", () => {

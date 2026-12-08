@@ -38,9 +38,9 @@ from orchestra.composer.records import (
 )
 from orchestra.conductor.landing.landing import PROOF_PACKET, phase_place
 from orchestra.conductor.phases.progress.attention import (
-    AttentionItem,
-    LandingFact,
-    attention_items,
+    NeedsYouItem,
+    gate_rows,
+    needs_you_items,
 )
 from orchestra.conductor.phases.progress.effort_status import EffortStatus
 from orchestra.conductor.phases.progress.effort_status import effort_statuses as _effort_statuses
@@ -92,11 +92,14 @@ from orchestra.score.planning.standing_constraint import (
     render_standing_constraint,
 )
 from orchestra.score.planning.work_item import read_work_item, readable_work_items
-from orchestra.score.workflow.workflow_blockers import QUESTION_TYPE, human_gates
+from orchestra.score.workflow.workflow_blockers import (
+    QUESTION_TYPE,
+    HumanGateKind,
+    human_gates,
+)
 from orchestra.tools.git import Git
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE, OBSERVATION_TYPE
 from orchestra.views.architecture import render_architecture_context_with_constraints
-from orchestra.views.read.landing import require_phase_landing
 
 FAILING_RESULT_VALUES = frozenset({"fail", "failed", "error"})
 SUPPRESSED_FIELDS = frozenset({"subject", "owner"})
@@ -742,24 +745,35 @@ def effort_statuses(records: list[Record], now: datetime | None = None) -> dict[
     return _effort_statuses(records, now or clock())
 
 
-def landing_facts(records: list[Record], root: Path) -> dict[str, LandingFact]:
-    facts: dict[str, LandingFact] = {}
-    for subject, phase in current_phases(records).items():
-        if phase["lifecycle_state"] != "done":
-            continue
-        found = require_phase_landing(root, phase.get("body") or "", subject)
-        if found is None:
-            continue
-        facts[subject] = LandingFact(found.exists, found.merged, found.branch, found.ahead)
-    return facts
+_GATE_HEADINGS: tuple[tuple[HumanGateKind, str], ...] = (
+    ("blocking-question", "Blocking Question"),
+    ("needs-human", "Needs Human"),
+    ("unsigned-check", "Unsigned Manual Check"),
+    ("open-question", "Open Question"),
+)
 
 
-_ATTENTION_TITLES = {"unsigned-check": "Unsigned Manual Check"}
+def _gate_section_lines(records: list[Record], effort: str) -> list[str]:
+    rows = gate_rows(records, effort)
+    lines: list[str] = []
+    for kind, heading in _GATE_HEADINGS:
+        found = [
+            f"- **{row.subject}**{f': {row.text}' if row.text else ''} _(id: {row.record_id})_"
+            for row in rows
+            if row.kind == kind
+        ]
+        if found:
+            lines += [f"### {heading}", *found, ""]
+    return lines
 
 
-def _attention_lines(item: AttentionItem) -> str:
-    text = f": {item.text}" if item.text else ""
-    return f"- **{item.subject}**{text} _(id: {item.record_id})_"
+def _needs_lines(items: list[NeedsYouItem]) -> list[str]:
+    if not items:
+        return []
+    lines = ["### Needs You"]
+    for item in items:
+        lines += [f"- **{item.title}**: {item.text}", f"  - {item.prompt}"]
+    return [*lines, ""]
 
 
 def _item_lines(heading: str, empty: str, items: list[ProductItem]) -> list[str]:
@@ -791,7 +805,6 @@ def render_view(
     *,
     effort: str | None = None,
     statuses: Mapping[str, EffortStatus] | None = None,
-    landing: Mapping[str, LandingFact] | None = None,
     progress: Mapping[str, PhaseProgress] | None = None,
     root: Path | None = None,
     head_of: HeadOf | None = None,
@@ -817,8 +830,23 @@ def render_view(
         if effort in (None, name):
             groups.setdefault(name, {})
 
+    missing = {
+        phase: found.gate_missing
+        for phase, found in (progress or {}).items()
+        if found.gate_missing is not None
+    }
     with prepare_records(records):
-        attention = {name: attention_items(records, name, landing or {}) for name in labels}
+        attention = {
+            name: [
+                *_gate_section_lines(records, name),
+                *_needs_lines(
+                    []
+                    if status == "closed"
+                    else needs_you_items(records, name, gate_missing=missing)
+                ),
+            ]
+            for name, status in labels.items()
+        }
 
     lines = [
         f"# {view.title}",
@@ -844,12 +872,7 @@ def render_view(
             status=labels.get(name),
             head_of=head_of,
         )
-        if name in labels:
-            items = attention[name]
-            for kind in dict.fromkeys(item.kind for item in items):
-                lines.append(f"### {_ATTENTION_TITLES.get(kind, _title(kind))}")
-                lines += [_attention_lines(i) for i in items if i.kind == kind]
-                lines.append("")
+        lines += attention.get(name, [])
     if groups and view.phase_derived_section:
         lines += _phase_section_lines(
             groups, records, effort, requirement_index, progress or {}, head_of

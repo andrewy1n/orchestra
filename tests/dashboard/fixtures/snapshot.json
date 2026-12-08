@@ -61,36 +61,7 @@
             "total": 1
           }
         ],
-        "needs_you": [
-          {
-            "id": "<tuner:finding:human-finding>",
-            "kind": "needs-human",
-            "next": "",
-            "phase": "",
-            "record_type": "tuner:finding",
-            "requirement": "",
-            "result": "",
-            "revision": "<rev:tuner:finding:human-finding>",
-            "status": "",
-            "subject": "human-finding",
-            "task_id": "",
-            "text": "a human must decide"
-          },
-          {
-            "id": "<tuner:check-run:unsigned-check>",
-            "kind": "unsigned-check",
-            "next": "",
-            "phase": "",
-            "record_type": "tuner:check-run",
-            "requirement": "",
-            "result": "",
-            "revision": "<rev:tuner:check-run:unsigned-check>",
-            "status": "",
-            "subject": "unsigned-check",
-            "task_id": "",
-            "text": "pass"
-          }
-        ],
+        "needs_you": [],
         "origin_ideas": [],
         "phases": [
           {

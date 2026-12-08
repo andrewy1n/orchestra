@@ -51,17 +51,15 @@
       "available": true,
       "blockers": {
         "items": [
-          "a human must decide",
-          "pass",
           "human gate: human-finding",
           "1 requirement not proven"
         ],
-        "more": 2,
+        "more": 0,
         "shown": [
-          "a human must decide",
-          "pass"
+          "human gate: human-finding",
+          "1 requirement not proven"
         ],
-        "text": "a human must decide; pass +2 more"
+        "text": "human gate: human-finding; 1 requirement not proven"
       },
       "current": "plan",
       "pull_request": null,

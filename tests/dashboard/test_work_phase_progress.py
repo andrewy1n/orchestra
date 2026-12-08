@@ -1,11 +1,13 @@
 from pathlib import Path
 
-from conftest import git
+import pytest
 from fastapi.testclient import TestClient
 from test_review_stage import EFFORT, _project_with_phases
 
 from dashboard.backend.server.app import create_app
-from orchestra.canon.project import open_store
+from orchestra.canon.project import Project, open_store
+from orchestra.tools.github import GitHubPullRequest
+from orchestra.views.read.pull_requests import PullRequestListing
 
 
 def test_r9_hub_and_phase_return_the_same_progress(store: Path) -> None:
@@ -69,110 +71,107 @@ def test_r9_hub_and_phase_return_the_same_progress(store: Path) -> None:
     assert "progress" in detail.json()
     assert detail.json()["progress"] == card["progress"]
     assert card["progress"]["tasks"]["total"] == 1
-    assert "Confirm the tax rule." in card["progress"]["blockers"]["items"]
-    assert "Confirm the tax rule." in {row["title"] for row in hub.json()["needs_you"]}
+    assert "human gate: tax-rule" in card["progress"]["blockers"]["items"]
+    assert hub.json()["needs_you"] == []
     assert card["area"] == "billing"
     assert card["effort_kind"] == "repair"
 
 
-def test_real_hub_lists_unsigned_manual_check_until_signed(store: Path) -> None:
-    project = open_store(store)
+def _landed_phase(project: Project, result: str) -> None:
     project.create(
-        record_type="score:effort",
-        subject="alpha",
-        payload={"goal": "Ship alpha.", "kind": "deliver"},
-    )
-    check = project.create(
-        record_type="tuner:check-run",
-        subject="alpha-check",
+        record_type="conductor:landing",
+        subject="current",
         payload={
-            "phase": "p",
-            "criterion_id": "manual-check",
-            "effort": "alpha",
-            "method": "manual",
-            "result": "pass",
-            "revision": "abc",
-            "signed_by": "",
+            "phase": "current",
+            "effort": EFFORT,
+            "number": 7,
+            "url": "https://github.com/o/r/pull/7",
+            "head_sha": "abc",
+            "result": result,
         },
-        body="Ready for sign-off.",
     )
-    with TestClient(create_app(project)) as client:
-        hub = client.get("/api/hub")
-        assert hub.is_success, hub.text
-        [need] = hub.json()["needs_you"]
-        assert need["subject"] == check["id"]
-        assert need["href"] == f"#/needs/alpha/{check['id']}"
-        detail = client.get("/api/needs", params={"effort": "alpha", "id": check["id"]})
-        assert detail.is_success, detail.text
-        assert detail.json()["item"]["kind"] == "unsigned-check"
-        project.correct(check["id"], payload={"signed_by": "maintainer"})
-        hub = client.get("/api/hub")
-        assert hub.is_success, hub.text
-        assert hub.json()["needs_you"] == []
 
 
-def test_real_hub_lists_a_finding_until_resolved(store: Path) -> None:
-    project = open_store(store)
-    project.create(
-        record_type="score:effort",
-        subject="alpha",
-        payload={"goal": "Ship alpha.", "kind": "deliver"},
-    )
-    finding = project.create(
-        record_type="tuner:finding",
-        subject="human-finding",
-        payload={
-            "claim": "Choose whether to accept the finding.",
-            "basis": "observed",
-            "needs": "human",
-            "effort": "alpha",
-            "invalidated_when": "decision recorded",
-        },
-        body=(
-            "## Evidence\n\nThe review reported a finding."
-            "\n\n## Consequence\n\nThe decision remains pending."
-            "\n\n## Follow-up\n\nReview the finding."
+def _listed(is_draft: bool) -> PullRequestListing:
+    return (
+        GitHubPullRequest(
+            7, "https://github.com/o/r/pull/7", "OPEN", is_draft, None, "phase/current", "abc"
         ),
     )
+
+
+def _needs_and_blockers(client: TestClient) -> tuple[list[dict[str, str]], list[str]]:
+    hub = client.get("/api/hub")
+    detail = client.get("/api/phase", params={"effort": EFFORT, "phase": "current"})
+    assert hub.is_success, hub.text
+    assert detail.is_success, detail.text
+    [card] = hub.json()["active_phases"]
+    blockers = detail.json()["progress"]["blockers"]["items"]
+    assert card["progress"]["blockers"]["items"] == blockers
+    return hub.json()["needs_you"], blockers
+
+
+@pytest.mark.parametrize("pull_requests", [(), _listed(is_draft=True)], ids=["no-gh", "listed"])
+def test_a_draft_pull_request_names_the_missing_gate_terms(
+    tmp_path: Path, pull_requests: PullRequestListing
+) -> None:
+    project, _ = _project_with_phases(tmp_path, "current")
+    _landed_phase(project, "blocked")
+
+    with TestClient(create_app(project, lambda: pull_requests)) as client:
+        [need], blockers = _needs_and_blockers(client)
+
+    assert (need["kind"], need["phase"]) == ("draft-pr-blockers", "current")
+    assert need["href"] == f"#/phase/{EFFORT}/current"
+    assert need["text"].startswith("missing ")
+    assert need["text"] in blockers
+
+
+def test_a_pull_request_that_awaits_merge_is_not_a_phase_blocker(tmp_path: Path) -> None:
+    project, _ = _project_with_phases(tmp_path, "current")
+    _landed_phase(project, "success")
+
+    with TestClient(create_app(project, lambda: _listed(is_draft=False))) as client:
+        [need], blockers = _needs_and_blockers(client)
+
+    assert need["kind"] == "pr-awaiting-merge"
+    assert not {need["title"], need["text"]} & set(blockers)
+
+
+def test_a_finished_effort_keeps_its_unmet_milestone_on_the_hub(store: Path) -> None:
+    project = open_store(store)
+    project.create(
+        record_type="score:effort",
+        subject="alpha",
+        payload={"goal": "Ship alpha.", "kind": "deliver"},
+    )
+    project.create(
+        record_type="score:milestone",
+        subject="cutover",
+        payload={"title": "Cutover", "ordinal": 1, "effort": "alpha"},
+        body="## Outcome\n\nCut over.\n\n## Exit criteria\n\n- It is fast.\n",
+    )
+    phase = project.create(
+        record_type="score:phase",
+        subject="ship",
+        payload={"title": "Ship", "ordinal": 1, "effort": "alpha", "milestone": "cutover"},
+        body=(
+            "## Problem\n\nT.\n\n## Approach\n\nT.\n\n## Exit criteria\n\nT.\n\n"
+            "## Outcome\n\n### Landed\n\nShipped.\n"
+        ),
+    )
+    for state in ("in_progress", "done"):
+        project.update(phase["id"], transition=state)
+
     with TestClient(create_app(project)) as client:
-        hub = client.get("/api/hub")
-        assert hub.is_success, hub.text
-        [need] = hub.json()["needs_you"]
-        assert need["subject"] == finding["id"]
-        assert need["href"] == f"#/needs/alpha/{finding['id']}"
-        detail = client.get("/api/needs", params={"effort": "alpha", "id": finding["id"]})
-        assert detail.is_success, detail.text
-        assert detail.json()["item"]["kind"] == "needs-human"
-        assert "approval" not in detail.json()["item"]
-        project.update(finding["id"], payload={"needs": "none"})
-        hub = client.get("/api/hub")
-        assert hub.is_success, hub.text
-        assert hub.json()["needs_you"] == []
+        hub = client.get("/api/hub").json()
+        [effort] = client.get("/api/snapshot").json()["efforts"]
 
-
-def test_git_merge_clears_the_completed_phase_blocker_without_a_store_write(tmp_path: Path) -> None:
-    project, _ = _project_with_phases(tmp_path, "previous", "current")
-    record = next(row for row in project.list("score:phase") if row["subject"] == "previous")
-    project.update(record["id"], transition="done")
-    branch = "phase/previous"
-    params = {"effort": EFFORT, "phase": "previous"}
-
-    with TestClient(create_app(project)) as client:
-        hub = client.get("/api/hub")
-        detail = client.get("/api/phase", params=params)
-        assert hub.is_success, hub.text
-        assert detail.is_success, detail.text
-        assert branch in {need["title"] for need in hub.json()["needs_you"]}
-        assert branch in detail.json()["progress"]["blockers"]["items"]
-        assert branch not in hub.json()["active_phases"][0]["progress"]["blockers"]["items"]
-
-        token = project.change_token()
-        merged = git(project.project_root, "merge", "--ff-only", branch)
-        assert merged.returncode == 0, merged.stderr
-        assert project.change_token() == token
-        hub = client.get("/api/hub")
-        detail = client.get("/api/phase", params=params)
-        assert hub.is_success, hub.text
-        assert detail.is_success, detail.text
-        assert branch not in {need["title"] for need in hub.json()["needs_you"]}
-        assert branch not in detail.json()["progress"]["blockers"]["items"]
+    assert effort["finished"] is True
+    assert hub["needs_you"] == effort["needs_you"]
+    [need] = hub["needs_you"]
+    assert (need["kind"], need["text"], need["href"]) == (
+        "milestone-unmet",
+        "It is fast.",
+        "#/milestone/alpha/cutover",
+    )

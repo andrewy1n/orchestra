@@ -929,7 +929,7 @@
           },
           "needs_you": {
             "items": {
-              "$ref": "#/components/schemas/NeedsYouSummary"
+              "$ref": "#/components/schemas/NeedsYouItem"
             },
             "title": "Needs You",
             "type": "array"
@@ -1126,14 +1126,14 @@
           },
           "needs_you": {
             "items": {
-              "$ref": "#/components/schemas/HubItem"
+              "$ref": "#/components/schemas/NeedsYouItem"
             },
             "title": "Needs You",
             "type": "array"
           },
           "work_next": {
             "items": {
-              "$ref": "#/components/schemas/HubItem"
+              "$ref": "#/components/schemas/NeedsYouItem"
             },
             "title": "Work Next",
             "type": "array"
@@ -1451,22 +1451,14 @@
         "title": "MilestoneRow",
         "type": "object"
       },
-      "NeedsResponse": {
-        "properties": {
-          "item": {
-            "$ref": "#/components/schemas/NeedsYouItem"
-          }
-        },
-        "required": [
-          "item"
-        ],
-        "title": "NeedsResponse",
-        "type": "object"
-      },
       "NeedsYouItem": {
         "properties": {
-          "body": {
-            "title": "Body",
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "href": {
+            "title": "Href",
             "type": "string"
           },
           "id": {
@@ -1474,134 +1466,57 @@
             "type": "string"
           },
           "kind": {
+            "enum": [
+              "pr-awaiting-merge",
+              "merged-awaiting-close",
+              "draft-pr-blockers",
+              "blueprint-review",
+              "ideas-to-triage",
+              "milestone-unmet"
+            ],
             "title": "Kind",
-            "type": "string"
-          },
-          "next": {
-            "title": "Next",
             "type": "string"
           },
           "phase": {
             "title": "Phase",
             "type": "string"
           },
-          "record_type": {
-            "title": "Record Type",
-            "type": "string"
-          },
-          "requirement": {
-            "title": "Requirement",
-            "type": "string"
-          },
-          "result": {
-            "title": "Result",
-            "type": "string"
-          },
-          "revision": {
-            "title": "Revision",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "subject": {
-            "title": "Subject",
-            "type": "string"
-          },
-          "task_id": {
-            "title": "Task Id",
+          "prompt": {
+            "title": "Prompt",
             "type": "string"
           },
           "text": {
             "title": "Text",
             "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
           }
         },
         "required": [
           "kind",
           "id",
-          "subject",
-          "text",
-          "record_type",
-          "body",
-          "task_id",
+          "effort",
           "phase",
-          "requirement",
-          "status",
-          "next",
-          "result",
-          "revision"
+          "title",
+          "text",
+          "prompt",
+          "href",
+          "updated_at"
         ],
         "title": "NeedsYouItem",
-        "type": "object"
-      },
-      "NeedsYouSummary": {
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
-          "next": {
-            "title": "Next",
-            "type": "string"
-          },
-          "phase": {
-            "title": "Phase",
-            "type": "string"
-          },
-          "record_type": {
-            "title": "Record Type",
-            "type": "string"
-          },
-          "requirement": {
-            "title": "Requirement",
-            "type": "string"
-          },
-          "result": {
-            "title": "Result",
-            "type": "string"
-          },
-          "revision": {
-            "title": "Revision",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "subject": {
-            "title": "Subject",
-            "type": "string"
-          },
-          "task_id": {
-            "title": "Task Id",
-            "type": "string"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "id",
-          "subject",
-          "text",
-          "record_type",
-          "task_id",
-          "phase",
-          "requirement",
-          "status",
-          "next",
-          "result",
-          "revision"
-        ],
-        "title": "NeedsYouSummary",
         "type": "object"
       },
       "OkResponse": {
@@ -3670,84 +3585,6 @@
           }
         },
         "summary": "Journal"
-      }
-    },
-    "/api/needs": {
-      "get": {
-        "operationId": "needs_api_needs_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "effort",
-            "required": true,
-            "schema": {
-              "title": "Effort",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "title": "Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NeedsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Needs"
       }
     },
     "/api/phase": {

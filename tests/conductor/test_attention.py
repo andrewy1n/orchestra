@@ -1,12 +1,24 @@
 from __future__ import annotations
 
 import itertools
+import re
+
+import pytest
+from conftest import REPO_ROOT
 
 from orchestra.canon.types import JsonObject, Record
-from orchestra.conductor.phases.progress.attention import LandingFact, attention_items
+from orchestra.conductor.phases.progress.attention import (
+    NEEDS_ORDER,
+    NeedsYouItem,
+    ideas_needs_items,
+    needs_you_items,
+)
+from orchestra.conductor.phases.progress.phase_progress import PhasePullRequest, PullRequestState
 
 EFFORT = "e"
-OTHER = "other"
+PHASE = "p1"
+SKILLS = {"align", "plan", "deliver", "close", "triage-ideas"}
+CRITERIA = "## Exit criteria\n\n- It ships.\n- It is fast.\n"
 _CLOCK = itertools.count()
 
 
@@ -22,95 +34,317 @@ def _record(
         "lifecycle_state": state,
         "relationships": {},
         "revision": f"r{n}",
-        "recorded_at": f"2026-11-01T00:{n // 60:02d}:{n % 60:02d}Z",
+        "recorded_at": f"2026-11-01T00:{n // 60 % 60:02d}:{n % 60:02d}Z",
         "derived": {"write_order": n},
         "body": body,
     }
 
 
-def _phase(slug: str, ordinal: int, state: str, effort: str = EFFORT) -> Record:
+def _phase(
+    state: str = "in_progress",
+    slug: str = PHASE,
+    body: str = "",
+    milestone: str = "",
+    effort: str = EFFORT,
+) -> Record:
+    payload: JsonObject = {"title": slug.upper(), "ordinal": 1, "effort": effort}
+    if milestone:
+        payload["milestone"] = milestone
+    return _record("score:phase", slug, payload, state, body)
+
+
+def _landing(result: str, number: int = 7) -> Record:
     return _record(
-        "score:phase", slug, {"title": slug, "ordinal": ordinal, "effort": effort}, state
-    )
-
-
-def _records(effort: str) -> list[Record]:
-    p1, p2 = f"{effort}-p1", f"{effort}-p2"
-    acceptance = _record(
-        "score:acceptance",
-        "manual-a",
+        "conductor:landing",
+        PHASE,
         {
-            "phase": p1,
-            "effort": effort,
-            "requirement": "R1",
-            "method": "manual",
-            "criterion": "looks right",
-            "verify_command": "true",
+            "phase": PHASE,
+            "effort": EFFORT,
+            "number": number,
+            "url": f"https://github.com/o/r/pull/{number}",
+            "head_sha": "a" * 40,
+            "result": result,
         },
+        "recorded",
     )
-    return [
-        _phase(p1, 1, "in_progress", effort),
-        _phase(p2, 2, "done", effort),
-        _record("score:specification", p1, {"phase": p1, "effort": effort, "requirements": ["R1"]}),
-        _record(
-            "score:continuity-question", effort, {"scope": "blocker", "blocking": True}, "open"
+
+
+def _blueprint() -> Record:
+    return _record("score:blueprint", PHASE, {"phase": PHASE, "effort": EFFORT})
+
+
+def _work_item(state: str) -> Record:
+    return _record(
+        "score:work-item",
+        f"task-{state}",
+        {"title": "Task", "phase": PHASE, "effort": EFFORT, "assignee": ""},
+        state,
+    )
+
+
+def _milestone(state: str = "planned") -> Record:
+    return _record(
+        "score:milestone",
+        "m1",
+        {"title": "Cutover", "ordinal": 1, "effort": EFFORT},
+        state,
+        CRITERIA,
+    )
+
+
+def _outcome(*met: str) -> str:
+    lines = "\n".join(f"- {text}" for text in met)
+    return f"## Outcome\n\n### Landed\n\nThe work.\n\n### Met exit criteria\n\n{lines}\n"
+
+
+def _pull_request(state: PullRequestState, number: int = 7) -> dict[str, PhasePullRequest]:
+    return {PHASE: PhasePullRequest(number, f"https://github.com/o/r/pull/{number}", state)}
+
+
+def _items(
+    records: list[Record],
+    pull_requests: dict[str, PhasePullRequest] | None = None,
+    gate_missing: dict[str, tuple[str, ...]] | None = None,
+) -> list[NeedsYouItem]:
+    return needs_you_items(records, EFFORT, pull_requests, gate_missing)
+
+
+def _kinds(records: list[Record], state: PullRequestState | None = None) -> list[str]:
+    return [item.kind for item in _items(records, _pull_request(state) if state else None)]
+
+
+def test_an_open_pull_request_waits_for_a_merge() -> None:
+    [item] = _items([_phase()], _pull_request("open"))
+
+    assert (item.kind, item.id, item.effort, item.phase) == (
+        "pr-awaiting-merge",
+        "pr-awaiting-merge:p1",
+        EFFORT,
+        PHASE,
+    )
+    assert item.title == "Merge PR #7: P1"
+    assert item.href == "#/phase/e/p1"
+    assert "`close p1`" in item.prompt
+    assert item.updated_at is not None
+
+
+@pytest.mark.parametrize("state", ["closed", "unknown"])
+def test_a_pull_request_that_is_not_open_needs_no_merge(state: PullRequestState) -> None:
+    assert _kinds([_phase(), _landing("success")], state) == []
+
+
+def test_a_merged_pull_request_waits_for_close() -> None:
+    [item] = _items([_phase()], _pull_request("merged"))
+
+    assert (item.kind, item.id, item.href) == (
+        "merged-awaiting-close",
+        "merged-awaiting-close:p1",
+        "#/phase/e/p1",
+    )
+    assert "`close p1`" in item.prompt
+
+
+@pytest.mark.parametrize("state", ["open", "merged", "draft"])
+@pytest.mark.parametrize("lifecycle", ["done", "withdrawn"])
+def test_a_finished_phase_has_no_pull_request_item(state: PullRequestState, lifecycle: str) -> None:
+    assert _kinds([_phase(lifecycle), _landing("blocked")], state) == []
+
+
+def test_a_draft_pull_request_lists_the_missing_gate_terms() -> None:
+    missing = {PHASE: ("missing work-items-done: a", "missing reviewer-pass-at-head")}
+
+    [item] = _items([_phase()], _pull_request("draft"), missing)
+
+    assert item.kind == "draft-pr-blockers"
+    assert item.text == "missing work-items-done: a; missing reviewer-pass-at-head"
+    assert item.href == "#/phase/e/p1"
+    assert "`deliver p1`" in item.prompt
+
+
+@pytest.mark.parametrize(
+    ("missing", "text"),
+    [
+        pytest.param({PHASE: ()}, "No gate term is missing.", id="none-missing"),
+        pytest.param({}, "The missing gate terms are not available.", id="not-read"),
+    ],
+)
+def test_a_draft_says_when_it_has_no_gate_terms(
+    missing: dict[str, tuple[str, ...]], text: str
+) -> None:
+    [item] = _items([_phase()], _pull_request("draft"), missing)
+
+    assert item.text == text
+
+
+@pytest.mark.parametrize("state", [None, "unknown"])
+def test_a_blocked_landing_stands_for_a_draft_without_a_pr_state(
+    state: PullRequestState | None,
+) -> None:
+    records = [_phase(), _landing("success", 6), _landing("blocked")]
+
+    assert _kinds(records, state) == ["draft-pr-blockers"]
+
+
+def test_only_the_latest_landing_with_a_pr_number_decides_a_draft() -> None:
+    assert _kinds([_phase(), _landing("blocked"), _landing("success")]) == []
+    assert _kinds([_phase(), _landing("blocked"), _landing("fail", 0)]) == ["draft-pr-blockers"]
+
+
+def test_a_listed_pr_state_wins_over_a_blocked_landing() -> None:
+    assert _kinds([_phase(), _landing("blocked")], "open") == ["pr-awaiting-merge"]
+    assert _kinds([_phase(), _landing("blocked")], "closed") == []
+
+
+def test_a_planned_phase_with_a_blueprint_waits_for_review() -> None:
+    [item] = _items([_phase("planned"), _blueprint(), _work_item("planned")])
+
+    assert (item.kind, item.phase, item.href) == ("blueprint-review", PHASE, "#/phase/e/p1")
+    assert "`plan p1`" in item.prompt
+    assert "`deliver p1`" in item.prompt
+
+
+@pytest.mark.parametrize(
+    "records",
+    [
+        pytest.param([_phase("planned")], id="no-blueprint"),
+        pytest.param([_phase("in_progress"), _blueprint()], id="phase-started"),
+        pytest.param(
+            [_phase("planned"), _blueprint(), _work_item("planned"), _work_item("in_progress")],
+            id="work-item-started",
         ),
-        _record("score:continuity-question", effort, {"scope": "loose end"}, "open"),
-        _record(
-            "tuner:finding",
-            "f1",
-            {"effort": effort, "needs": "human", "claim": "decide"},
-            "asserted",
+        pytest.param([_phase("planned"), _blueprint(), _work_item("done")], id="work-item-done"),
+    ],
+)
+def test_no_blueprint_review_without_an_unstarted_blueprint(records: list[Record]) -> None:
+    assert _kinds(records) == []
+
+
+def test_untriaged_ideas_make_one_project_item() -> None:
+    ideas = [_record("composer:idea", name, {"status": "open"}) for name in ("a", "b")]
+
+    [item] = ideas_needs_items(ideas)
+
+    assert (item.kind, item.id, item.effort, item.phase) == (
+        "ideas-to-triage",
+        "ideas-to-triage",
+        "",
+        "",
+    )
+    assert (item.title, item.href) == ("Triage 2 ideas", "#/ideas")
+    assert "`triage-ideas`" in item.prompt
+
+
+def test_the_ideas_item_is_absent_at_zero() -> None:
+    assert ideas_needs_items([]) == []
+
+
+def test_a_milestone_with_unmet_criteria_needs_you() -> None:
+    records = [
+        _milestone(),
+        _phase("done", body=_outcome("It ships."), milestone="m1"),
+        _phase("withdrawn", "p2", milestone="m1"),
+    ]
+
+    [item] = _items(records)
+
+    assert (item.kind, item.id, item.effort, item.phase) == (
+        "milestone-unmet",
+        "milestone-unmet:m1",
+        EFFORT,
+        "",
+    )
+    assert (item.title, item.text) == ("Unmet exit criteria: Cutover", "It is fast.")
+    assert item.href == "#/milestone/e/m1"
+    assert "`align`" in item.prompt
+
+
+@pytest.mark.parametrize(
+    "records",
+    [
+        pytest.param(
+            [_milestone("done"), _phase("done", body=_outcome(), milestone="m1")], id="done"
         ),
-        acceptance,
+        pytest.param(
+            [_milestone("withdrawn"), _phase("done", body=_outcome(), milestone="m1")],
+            id="withdrawn",
+        ),
+        pytest.param(
+            [
+                _milestone(),
+                _phase("done", body=_outcome(), milestone="m1"),
+                _phase("planned", "p2", milestone="m1"),
+            ],
+            id="open-phase",
+        ),
+        pytest.param([_milestone(), _phase("done", milestone="m1")], id="no-outcome"),
+        pytest.param(
+            [
+                _milestone(),
+                _phase("done", body=_outcome("It ships.", "It is fast."), milestone="m1"),
+            ],
+            id="all-met",
+        ),
+        pytest.param([_milestone()], id="no-phase"),
+    ],
+)
+def test_a_milestone_needs_nothing(records: list[Record]) -> None:
+    assert _kinds(records) == []
+
+
+def test_items_of_another_effort_are_left_out() -> None:
+    records = [_phase("planned", effort="other"), _blueprint()]
+
+    assert _items(records, _pull_request("open")) == []
+
+
+def test_the_old_attention_sources_are_not_needs_you_items() -> None:
+    records = [
+        _phase(),
+        _record("score:continuity-question", EFFORT, {"scope": "x", "blocking": True}, "open"),
+        _record(
+            "tuner:finding", "f1", {"effort": EFFORT, "needs": "human", "claim": "c"}, "asserted"
+        ),
         _record(
             "tuner:check-run",
             "manual-a",
             {
-                "phase": "p",
-                "effort": effort,
-                "criterion_id": acceptance["id"],
+                "phase": PHASE,
+                "effort": EFFORT,
+                "criterion_id": "R1",
                 "method": "manual",
                 "result": "pass",
                 "signed_by": "",
-                "revision": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                "revision": "a" * 40,
             },
             "recorded",
         ),
         _record(
             "conductor:assessment",
-            p1,
-            {
-                "effort": effort,
-                "phase": p1,
-                "requirement": "R1",
-                "status": "blocked",
-                "next": "design",
-            },
+            PHASE,
+            {"effort": EFFORT, "phase": PHASE, "requirement": "R1", "status": "blocked"},
         ),
         _record(
             "conductor:integration-report",
-            p1,
-            {"effort": effort, "phase": p1, "result": "fail"},
+            PHASE,
+            {"effort": EFFORT, "phase": PHASE, "result": "fail"},
         ),
     ]
 
+    assert _items(records) == []
 
-def test_attention_lists_all_seven_kinds() -> None:
-    records = [*_records(EFFORT), *_records(OTHER)]
-    landing = {"e-p2": LandingFact(exists=True, merged=False, branch="phase/p2", ahead=3)}
 
-    items = attention_items(records, EFFORT, landing)
-
-    assert [item.kind for item in items] == [
-        "blocking-question",
-        "loop-route",
-        "integration",
-        "merge-branch",
-        "needs-human",
-        "unsigned-check",
-        "open-question",
+def test_each_prompt_names_only_a_current_skill() -> None:
+    items = [
+        *_items([_phase()], _pull_request("open")),
+        *_items([_phase()], _pull_request("merged")),
+        *_items([_phase()], _pull_request("draft")),
+        *_items([_phase("planned"), _blueprint()]),
+        *ideas_needs_items([_record("composer:idea", "a", {"status": "open"})]),
+        *_items([_milestone(), _phase("done", body=_outcome(), milestone="m1")]),
     ]
-    merge = items[3]
-    assert (merge.subject, merge.text, merge.body) == ("e-p2", "phase/p2", "3 ahead")
-    assert items[1].next == "design"
+
+    assert [item.kind for item in items] == list(NEEDS_ORDER)
+    assert {path.parent.name for path in (REPO_ROOT / "skills").glob("*/SKILL.md")} >= SKILLS
+    for item in items:
+        named = {command.split()[0] for command in re.findall(r"`([^`]+)`", item.prompt)}
+        assert named and named <= SKILLS, item.prompt

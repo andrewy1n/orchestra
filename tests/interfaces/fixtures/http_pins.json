@@ -4,66 +4,28 @@
   "body": {
    "work_next": [
     {
-     "kind": "needs",
-     "effort": "alpha",
-     "subject": "<tuner:finding:human-finding>",
-     "title": "a human must decide",
-     "reason": "Needs you \u00b7 updated just now",
-     "running": false,
-     "updated_at": "<timestamp>",
-     "href": "#/needs/alpha/<tuner:finding:human-finding>",
-     "step": "",
-     "area": "",
-     "progress": null,
-     "area_title": "Unassigned",
-     "effort_kind": "deliver"
-    },
-    {
-     "kind": "needs",
-     "effort": "alpha",
-     "subject": "<tuner:check-run:unsigned-check>",
-     "title": "pass",
-     "reason": "Needs you \u00b7 updated just now",
-     "running": false,
-     "updated_at": "<timestamp>",
-     "href": "#/needs/alpha/<tuner:check-run:unsigned-check>",
-     "step": "",
-     "area": "",
-     "progress": null,
-     "area_title": "Unassigned",
-     "effort_kind": "deliver"
+     "kind": "ideas-to-triage",
+     "id": "ideas-to-triage",
+     "effort": "",
+     "phase": "",
+     "title": "Triage 1 idea",
+     "text": "1 open idea has no area or no kind.",
+     "prompt": "Run `triage-ideas`.",
+     "href": "#/ideas",
+     "updated_at": "<timestamp>"
     }
    ],
    "needs_you": [
     {
-     "kind": "needs",
-     "effort": "alpha",
-     "subject": "<tuner:finding:human-finding>",
-     "title": "a human must decide",
-     "reason": "Needs you \u00b7 updated just now",
-     "running": false,
-     "updated_at": "<timestamp>",
-     "href": "#/needs/alpha/<tuner:finding:human-finding>",
-     "step": "",
-     "area": "",
-     "progress": null,
-     "area_title": "Unassigned",
-     "effort_kind": "deliver"
-    },
-    {
-     "kind": "needs",
-     "effort": "alpha",
-     "subject": "<tuner:check-run:unsigned-check>",
-     "title": "pass",
-     "reason": "Needs you \u00b7 updated just now",
-     "running": false,
-     "updated_at": "<timestamp>",
-     "href": "#/needs/alpha/<tuner:check-run:unsigned-check>",
-     "step": "",
-     "area": "",
-     "progress": null,
-     "area_title": "Unassigned",
-     "effort_kind": "deliver"
+     "kind": "ideas-to-triage",
+     "id": "ideas-to-triage",
+     "effort": "",
+     "phase": "",
+     "title": "Triage 1 idea",
+     "text": "1 open idea has no area or no kind.",
+     "prompt": "Run `triage-ideas`.",
+     "href": "#/ideas",
+     "updated_at": "<timestamp>"
     }
    ],
    "active_phases": [
@@ -124,14 +86,12 @@
       "repairs": null,
       "blockers": {
        "shown": [
-        "a human must decide",
-        "pass"
+        "human gate: human-finding",
+        "1 task not done"
        ],
-       "more": 3,
-       "text": "a human must decide; pass +3 more",
+       "more": 1,
+       "text": "human gate: human-finding; 1 task not done +1 more",
        "items": [
-        "a human must decide",
-        "pass",
         "human gate: human-finding",
         "1 task not done",
         "1 requirement not proven"
@@ -289,14 +249,12 @@
     "repairs": null,
     "blockers": {
      "shown": [
-      "a human must decide",
-      "pass"
+      "human gate: human-finding",
+      "1 task not done"
      ],
-     "more": 3,
-     "text": "a human must decide; pass +3 more",
+     "more": 1,
+     "text": "human gate: human-finding; 1 task not done +1 more",
      "items": [
-      "a human must decide",
-      "pass",
       "human gate: human-finding",
       "1 task not done",
       "1 requirement not proven"
@@ -430,36 +388,7 @@
        "write_root": ""
       }
      ],
-     "needs_you": [
-      {
-       "kind": "needs-human",
-       "id": "<tuner:finding:human-finding>",
-       "subject": "human-finding",
-       "text": "a human must decide",
-       "record_type": "tuner:finding",
-       "task_id": "",
-       "phase": "",
-       "requirement": "",
-       "status": "",
-       "next": "",
-       "result": "",
-       "revision": "<rev:tuner:finding:human-finding>"
-      },
-      {
-       "kind": "unsigned-check",
-       "id": "<tuner:check-run:unsigned-check>",
-       "subject": "unsigned-check",
-       "text": "pass",
-       "record_type": "tuner:check-run",
-       "task_id": "",
-       "phase": "",
-       "requirement": "",
-       "status": "",
-       "next": "",
-       "result": "",
-       "revision": "<rev:tuner:check-run:unsigned-check>"
-      }
-     ],
+     "needs_you": [],
      "backlog": [
       {
        "id": "<composer:idea:park-me>",

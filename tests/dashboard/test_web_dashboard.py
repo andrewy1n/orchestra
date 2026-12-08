@@ -103,16 +103,24 @@ def _seed(cli, defs) -> None:
     h.create_generic_record(
         cli,
         defs,
+        "conductor:landing",
+        subject="route-phase",
+        extra_payload={
+            "phase": "route-phase",
+            "effort": "alpha",
+            "number": 7,
+            "url": "https://github.com/o/r/pull/7",
+            "head_sha": "abc",
+            "result": "blocked",
+        },
+    )
+    h.create_generic_record(
+        cli,
+        defs,
         "composer:idea",
         subject="park-me",
         extra_payload={"effort": "alpha", "status": "open", "kind": "deliver", "source": "chat"},
     )
-
-
-def _model_item(snap: snapshot_mod.Snapshot, kind: str) -> snapshot_mod.NeedsYouItem:
-    matches = [item for view in snap.efforts for item in view.needs_you if item.kind == kind]
-    assert len(matches) == 1, [item.kind for view in snap.efforts for item in view.needs_you]
-    return matches[0]
 
 
 def _backlog_item(snap: snapshot_mod.Snapshot) -> snapshot_mod.BacklogItem:
@@ -155,14 +163,6 @@ def _post(client: TestClient, path: str, payload: dict) -> int:
     return status
 
 
-def _page_needs(payload: dict, kind: str) -> dict:
-    matches = [
-        item for view in payload["efforts"] for item in view["needs_you"] if item["kind"] == kind
-    ]
-    assert len(matches) == 1, payload
-    return matches[0]
-
-
 def _assert_same_snapshot(payload: dict, snap: snapshot_mod.Snapshot) -> None:
     assert [view["effort"] for view in payload["efforts"]] == [view.effort for view in snap.efforts]
     for raw, view in zip(payload["efforts"], snap.efforts, strict=False):
@@ -173,8 +173,8 @@ def _assert_same_snapshot(payload: dict, snap: snapshot_mod.Snapshot) -> None:
         assert [(row["id"], row["subject"], row["status"]) for row in raw["tasks"]] == [
             (row.id, row.subject, row.status) for row in view.tasks
         ]
-        assert [(row["id"], row["kind"], row["revision"]) for row in raw["needs_you"]] == [
-            (row.id, row.kind, row.revision) for row in view.needs_you
+        assert [(row["id"], row["kind"], row["prompt"]) for row in raw["needs_you"]] == [
+            (row.id, row.kind, row.prompt) for row in view.needs_you
         ]
         assert [(row["id"], row["subject"], row["status"]) for row in raw["backlog"]] == [
             (row.id, row.subject, row.status) for row in view.backlog
@@ -189,10 +189,7 @@ def defs(resolved_contract):
 def test_r3_snapshot(store, cli, defs):
     _seed(cli, defs)
     snap = _snapshot(open_store(store))
-    assert {item.kind for view in snap.efforts for item in view.needs_you} >= {
-        "needs-human",
-        "unsigned-check",
-    }
+    assert [item.kind for view in snap.efforts for item in view.needs_you] == ["draft-pr-blockers"]
     assert any(view.phases for view in snap.efforts)
     assert any(view.tasks for view in snap.efforts)
     assert any(view.backlog for view in snap.efforts)

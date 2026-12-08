@@ -72,9 +72,8 @@ const snapshot = {
 			],
 			needs_you: [
 				{
-					kind: "blocking-question",
+					kind: "milestone-unmet",
 					id: "q1",
-					subject: "which-cap",
 					text: "which cap",
 				},
 			],

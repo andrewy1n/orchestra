@@ -12,12 +12,12 @@ from orchestra.canon import project as project_mod
 from orchestra.canon import record as record_mod
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
+from orchestra.conductor.phases.progress.attention import GateRow, gate_rows
 from orchestra.score.workflow.workflow_blockers import human_gates
 from orchestra.views.read import (
     journal,
     store,
 )
-from orchestra.views.read.snapshot import NEEDS_ORDER, NeedsYouItem
 
 NOW = datetime(2026, 11, 11, 12, tzinfo=timezone.utc)
 EFFORT = "alpha"
@@ -89,99 +89,103 @@ def _run(target: Project, subject: str, criterion: str, signed_by: str) -> Recor
     )
 
 
-def _needs(target: Project) -> list[NeedsYouItem]:
-    snapshot = service.Reader(target).cache.work_current(NOW)
-    return [item for view in snapshot.efforts if view.effort == EFFORT for item in view.needs_you]
+def _rows(target: Project) -> list[GateRow]:
+    return gate_rows(store.catalog_records(target), EFFORT)
 
 
 def _kinds(target: Project) -> list[tuple[str, str]]:
-    return [(item.kind, item.id) for item in _needs(target)]
+    return [(row.kind, row.record_id) for row in _rows(target)]
 
 
-def test_r13_dashboard_lists_blocking_question(project: Project) -> None:
+def test_a_human_gate_is_not_a_needs_you_item(project: Project) -> None:
+    _finding(project, "decide", "human")
+    _run(project, "run-a", "accept-a", "")
+
+    snapshot = service.Reader(project).cache.work_current(NOW)
+
+    assert [item for view in snapshot.efforts for item in view.needs_you] == []
+    assert len(_rows(project)) == 2
+
+
+def test_r13_gate_rows_lists_a_finding_that_needs_a_human(project: Project) -> None:
     finding = _finding(project, "which-backend", "human")
-    (item,) = _needs(project)
-    assert (item.kind, item.id, item.subject, item.text) == (
+    (item,) = _rows(project)
+    assert (item.kind, item.record_id, item.subject, item.text) == (
         "needs-human",
         finding["id"],
         "which-backend",
         "claim of which-backend",
     )
-    assert item.record_type == "tuner:finding"
-    assert item.revision == finding["revision"]
 
 
-def test_r13_dashboard_lists_non_blocking_question_as_open_question(project: Project) -> None:
+def test_r13_gate_rows_omits_an_agent_finding(project: Project) -> None:
     _finding(project, "which-style", "agent")
-    assert _needs(project) == []
+    assert _rows(project) == []
 
 
-def test_r13_dashboard_omits_answered_question(project: Project) -> None:
+def test_r13_gate_rows_omits_retracted_finding(project: Project) -> None:
     finding = _finding(project, "settled", "human")
     project.update(finding["id"], transition="retracted")
-    assert _needs(project) == []
+    assert _rows(project) == []
 
 
 @pytest.mark.parametrize("state", ["asserted", "supported", "disputed"])
-def test_r13_dashboard_lists_needs_human_finding_in_open_states(
+def test_r13_gate_rows_lists_needs_human_finding_in_open_states(
     project: Project, state: str
 ) -> None:
     finding = _finding(project, "decide", "human")
     if state != "asserted":
         project.update(finding["id"], transition=state)
-    (item,) = _needs(project)
-    assert (item.kind, item.id, item.subject, item.text) == (
+    (item,) = _rows(project)
+    assert (item.kind, item.record_id, item.subject, item.text) == (
         "needs-human",
         finding["id"],
         "decide",
         "claim of decide",
     )
-    assert item.record_type == "tuner:finding"
 
 
 @pytest.mark.parametrize("state", ["refuted", "retracted"])
-def test_r13_dashboard_omits_closed_needs_human_finding(project: Project, state: str) -> None:
+def test_r13_gate_rows_omits_closed_needs_human_finding(project: Project, state: str) -> None:
     finding = _finding(project, "decide", "human")
     project.update(finding["id"], transition=state)
-    assert _needs(project) == []
+    assert _rows(project) == []
 
 
-def test_r13_dashboard_omits_finding_that_needs_no_human(project: Project) -> None:
+def test_r13_gate_rows_omits_finding_that_needs_no_human(project: Project) -> None:
     _finding(project, "agent-only", "agent")
     _finding(project, "done", "none")
-    assert _needs(project) == []
+    assert _rows(project) == []
 
 
-def test_r13_dashboard_lists_unsigned_manual_check(project: Project) -> None:
+def test_r13_gate_rows_lists_unsigned_manual_check(project: Project) -> None:
     run = _run(project, "run-a", "accept-a", "")
-    (item,) = _needs(project)
-    assert (item.kind, item.id) == ("unsigned-check", run["id"])
-    assert item.record_type == "tuner:check-run"
-    assert item.revision == run["revision"]
+    (item,) = _rows(project)
+    assert (item.kind, item.record_id) == ("unsigned-check", run["id"])
 
 
-def test_r13_dashboard_omits_signed_manual_check(project: Project) -> None:
+def test_r13_gate_rows_omits_signed_manual_check(project: Project) -> None:
     _run(project, "run-a", "accept-a", "alice")
-    assert _needs(project) == []
+    assert _rows(project) == []
 
 
-def test_r13_dashboard_lists_unsigned_run_recorded_against_acceptance_id(
+def test_r13_gate_rows_lists_unsigned_run_recorded_against_acceptance_id(
     project: Project,
 ) -> None:
     run = _run(project, "run-a", "accept-a", "")
-    (item,) = _needs(project)
-    assert (item.kind, item.id, item.subject) == ("unsigned-check", run["id"], "run-a")
+    (item,) = _rows(project)
+    assert (item.kind, item.record_id, item.subject) == ("unsigned-check", run["id"], "run-a")
 
 
-def test_r13_dashboard_omits_unsigned_run_after_later_signed_run(project: Project, at: At) -> None:
+def test_r13_gate_rows_omits_unsigned_run_after_later_signed_run(project: Project, at: At) -> None:
     at(1)
     _run(project, "run-unsigned", "accept-a", "")
     at(2)
     _run(project, "run-signed", "accept-a", "alice")
-    assert _needs(project) == []
+    assert _rows(project) == []
 
 
-def test_r13_dashboard_lists_unsigned_run_after_earlier_signed_run(
+def test_r13_gate_rows_lists_unsigned_run_after_earlier_signed_run(
     project: Project, at: At
 ) -> None:
     at(1)
@@ -191,45 +195,12 @@ def test_r13_dashboard_lists_unsigned_run_after_earlier_signed_run(
     assert _kinds(project) == [("unsigned-check", unsigned["id"])]
 
 
-def test_r13_dashboard_omits_corrected_unsigned_run(project: Project, at: At) -> None:
+def test_r13_gate_rows_omits_corrected_unsigned_run(project: Project, at: At) -> None:
     at(1)
     run = _run(project, "run-a", "accept-a", "")
     at(2)
     project.correct(run["id"], payload={"signed_by": "alice"})
-    assert _needs(project) == []
-
-
-def test_r13_dashboard_keeps_needs_order_and_item_fields(project: Project) -> None:
-    _run(project, "run-a", "accept-a", "")
-    _finding(project, "decide", "human")
-    kinds = [item.kind for item in _needs(project)]
-    assert sorted(kinds, key=NEEDS_ORDER.index) == kinds
-    assert set(kinds) == {"needs-human", "unsigned-check"}
-    assert NEEDS_ORDER == (
-        "blocking-question",
-        "loop-route",
-        "integration",
-        "merge-branch",
-        "needs-human",
-        "unsigned-check",
-        "open-question",
-    )
-    assert tuple(NeedsYouItem.__dataclass_fields__) == (
-        "kind",
-        "id",
-        "subject",
-        "text",
-        "record_type",
-        "body",
-        "task_id",
-        "phase",
-        "requirement",
-        "status",
-        "next",
-        "result",
-        "revision",
-        "updated_at",
-    )
+    assert _rows(project) == []
 
 
 @pytest.mark.parametrize(

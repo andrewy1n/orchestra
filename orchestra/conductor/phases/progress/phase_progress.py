@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -16,6 +16,7 @@ from orchestra.conductor.landing.landing import (
     LandingProofState,
     has_successful_landing,
     landing_proof_state,
+    latest_pull_request,
     parse_landing,
     phase_place,
     proof_packet,
@@ -171,6 +172,15 @@ class PhaseProgress:
     blocked_by: tuple[str, ...]
     requirements: tuple[BlueprintRequirement, ...] = ()
     pull_request: PhasePullRequest | None = None
+    gate_missing: tuple[str, ...] | None = None
+
+
+def is_draft(records: Sequence[Record], phase: str, state: PullRequestState | None) -> bool:
+    """Without a PR state, a blocked latest landing with a PR number means a draft."""
+    if state is not None and state != "unknown":
+        return state == "draft"
+    landing = latest_pull_request(records, phase)
+    return landing is not None and landing.result == "blocked"
 
 
 def phase_counts(records: Sequence[Record], phase: str) -> PhaseCounts:
@@ -589,6 +599,25 @@ def phase_facts(
     )
 
 
+def with_gate_missing(
+    project: Project,
+    records: Sequence[Record],
+    facts: PhaseFacts,
+    progress: PhaseProgress,
+    *,
+    git: Callable[[Path], Git] = Git,
+) -> PhaseProgress:
+    """Add the missing gate terms to the progress of a phase whose pull request is a draft."""
+    if facts.lifecycle == "done" or not is_draft(records, facts.phase.subject, facts.pull_request):
+        return progress
+    missing = (
+        facts.verify.gate_missing
+        if facts.verify is not None
+        else _gate_missing(project, records, facts.phase, git)
+    )
+    return replace(progress, gate_missing=missing)
+
+
 BranchCheck = Callable[[BranchState], None]
 
 
@@ -610,7 +639,7 @@ def _progress_of(
         )
         if facts.branch is not None:
             check_branch(facts.branch)
-        return assess(facts)
+        return with_gate_missing(project, records, facts, assess(facts), git=git)
     except _UNAVAILABLE as exc:
         return unavailable_progress(f"unavailable: {exc}")
 

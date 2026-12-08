@@ -435,18 +435,6 @@ body {
 	font-variant-numeric: tabular-nums;
 }
 
-.area-needs .needs-row.has-place {
-	grid-template-columns: 7.5rem minmax(6.5rem, 12.5rem) minmax(0, 1fr);
-}
-
-.area-needs .needs-row .where {
-	overflow-wrap: normal;
-}
-
-.area-needs .needs-row .text .meta {
-	margin-right: 6px;
-}
-
 .product-index {
 	display: grid;
 	gap: 24px;
@@ -1064,19 +1052,39 @@ a.idea-title:hover {
 }
 
 .needs-row {
-	grid-template-columns: 7.5rem minmax(0, 1fr);
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
 }
 
-.needs-row.has-place {
-	grid-template-columns: 7.5rem minmax(5.5rem, 9rem) minmax(0, 1fr);
+.needs-link {
+	display: grid;
+	gap: 2px;
+	min-width: 0;
+	color: inherit;
+	text-decoration: none;
 }
 
-.needs-row .where {
-	color: var(--ink-2);
+.needs-link:hover .needs-title {
+	text-decoration: underline;
+}
+
+.needs-link:focus-visible {
+	outline: 2px solid var(--brand);
+	outline-offset: -2px;
+}
+
+.needs-title {
+	font-size: var(--text-sm);
+	font-weight: 500;
+	color: var(--ink);
+	overflow-wrap: anywhere;
+}
+
+.needs-prompt {
+	grid-column: 1 / -1;
+	user-select: all;
+	overflow-wrap: anywhere;
 	font-size: var(--text-xs);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .lrow .meta {
@@ -1732,64 +1740,6 @@ a.lrow {
 	color: var(--text-muted);
 }
 
-.hub-row {
-	display: grid;
-	grid-template-columns: 5.5rem minmax(0, 1fr) auto;
-	align-items: center;
-	gap: 4px 14px;
-	padding: 10px 14px;
-	color: inherit;
-	text-decoration: none;
-}
-
-.hub-row + .hub-row {
-	border-top: 1px solid var(--line);
-}
-
-.hub-row:hover {
-	background: var(--sunken);
-}
-
-.hub-row:focus-visible {
-	outline: 2px solid var(--brand);
-	outline-offset: -2px;
-}
-
-.hub-row-compact {
-	display: block;
-	padding: 8px 12px;
-}
-
-.hub-row-compact .hub-title {
-	font-size: var(--text-sm);
-}
-
-.hub-main {
-	display: grid;
-	gap: 2px;
-	min-width: 0;
-}
-
-.hub-title {
-	font-size: var(--text-base);
-	line-height: 1.35;
-	font-weight: 500;
-	color: var(--ink);
-	display: -webkit-box;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 2;
-	line-clamp: 2;
-	overflow: hidden;
-}
-
-.hub-sub {
-	font-size: var(--text-xs);
-	color: var(--text-muted);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
 .hub-active {
 	display: flex;
 	flex-direction: column;
@@ -1885,6 +1835,11 @@ a.lrow {
 .work-attention .hub-panel-head {
 	color: var(--warn);
 	font-size: var(--text-sm);
+}
+
+.work-attention .needs-row {
+	padding: 8px 12px;
+	border-radius: 0;
 }
 
 .work-area,

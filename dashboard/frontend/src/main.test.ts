@@ -134,8 +134,8 @@ describe("web-dashboard main", () => {
 				effort: "dashboard",
 				kind: "deliver",
 				needs_you: [
-					{ kind: "unsigned-check", id: "c1", subject: "gates", text: "sign" },
-					{ kind: "loop-route", id: "c2", subject: "R2", text: "R2" },
+					{ kind: "pr-awaiting-merge", id: "c1", text: "merge" },
+					{ kind: "blueprint-review", id: "c2", text: "review" },
 				],
 			}),
 			effort({
@@ -393,10 +393,9 @@ describe("web-dashboard main", () => {
 				finished: true,
 				needs_you: [
 					{
-						kind: "needs-human",
+						kind: "milestone-unmet",
 						id: "nh1",
-						subject: "finding",
-						text: "review finding",
+						text: "unmet criterion",
 					},
 				],
 			}),

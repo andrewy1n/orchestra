@@ -107,23 +107,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/needs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Needs */
-        get: operations["needs_api_needs_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/phase": {
         parameters: {
             query?: never;
@@ -579,7 +562,7 @@ export interface components {
             /** Milestones */
             milestones: components["schemas"]["MilestoneRow"][];
             /** Needs You */
-            needs_you: components["schemas"]["NeedsYouSummary"][];
+            needs_you: components["schemas"]["NeedsYouItem"][];
             /** Origin Ideas */
             origin_ideas: components["schemas"]["IdeaOrigin"][];
             /** Phases */
@@ -642,9 +625,9 @@ export interface components {
             /** Generated At */
             generated_at: string;
             /** Needs You */
-            needs_you: components["schemas"]["HubItem"][];
+            needs_you: components["schemas"]["NeedsYouItem"][];
             /** Work Next */
-            work_next: components["schemas"]["HubItem"][];
+            work_next: components["schemas"]["NeedsYouItem"][];
         };
         /** IdeaArea */
         IdeaArea: {
@@ -752,65 +735,29 @@ export interface components {
             /** Total */
             total: number;
         };
-        /** NeedsResponse */
-        NeedsResponse: {
-            item: components["schemas"]["NeedsYouItem"];
-        };
         /** NeedsYouItem */
         NeedsYouItem: {
-            /** Body */
-            body: string;
+            /** Effort */
+            effort: string;
+            /** Href */
+            href: string;
             /** Id */
             id: string;
-            /** Kind */
-            kind: string;
-            /** Next */
-            next: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "pr-awaiting-merge" | "merged-awaiting-close" | "draft-pr-blockers" | "blueprint-review" | "ideas-to-triage" | "milestone-unmet";
             /** Phase */
             phase: string;
-            /** Record Type */
-            record_type: string;
-            /** Requirement */
-            requirement: string;
-            /** Result */
-            result: string;
-            /** Revision */
-            revision: string;
-            /** Status */
-            status: string;
-            /** Subject */
-            subject: string;
-            /** Task Id */
-            task_id: string;
+            /** Prompt */
+            prompt: string;
             /** Text */
             text: string;
-        };
-        /** NeedsYouSummary */
-        NeedsYouSummary: {
-            /** Id */
-            id: string;
-            /** Kind */
-            kind: string;
-            /** Next */
-            next: string;
-            /** Phase */
-            phase: string;
-            /** Record Type */
-            record_type: string;
-            /** Requirement */
-            requirement: string;
-            /** Result */
-            result: string;
-            /** Revision */
-            revision: string;
-            /** Status */
-            status: string;
-            /** Subject */
-            subject: string;
-            /** Task Id */
-            task_id: string;
-            /** Text */
-            text: string;
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string | null;
         };
         /** OkResponse */
         OkResponse: {
@@ -1378,9 +1325,7 @@ export type JournalResponse = components['schemas']['JournalResponse'];
 export type LinkedTask = components['schemas']['LinkedTask'];
 export type MilestonePhase = components['schemas']['MilestonePhase'];
 export type MilestoneRow = components['schemas']['MilestoneRow'];
-export type NeedsResponse = components['schemas']['NeedsResponse'];
 export type NeedsYouItem = components['schemas']['NeedsYouItem'];
-export type NeedsYouSummary = components['schemas']['NeedsYouSummary'];
 export type OkResponse = components['schemas']['OkResponse'];
 export type OpenIdea = components['schemas']['OpenIdea'];
 export type PhaseBlueprint = components['schemas']['PhaseBlueprint'];
@@ -1742,65 +1687,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JournalResponse"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    needs_api_needs_get: {
-        parameters: {
-            query: {
-                effort: string;
-                id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NeedsResponse"];
                 };
             };
             /** @description Bad Request */

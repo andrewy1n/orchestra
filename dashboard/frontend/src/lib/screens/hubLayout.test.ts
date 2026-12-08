@@ -2,7 +2,8 @@
 
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { HubItem, HubResponse } from "../../api-types";
+import type { HubItem, HubResponse, NeedsYouItem } from "../../api-types";
+import { need } from "../../testing/need";
 import type { Snapshot } from "../../types";
 
 type Progress = NonNullable<HubItem["progress"]>;
@@ -93,37 +94,12 @@ const activePhases: HubItem[] = [
 	}),
 ];
 
-const workNext: HubItem[] = [
-	item({
-		href: "#/backlog/dashboard/dark-mode",
-		area: "",
-
-		kind: "idea",
-		subject: "dark-mode",
-		title: "Dark mode toggle",
-		reason: "Updated 3 days ago",
-	}),
+const needsYou: NeedsYouItem[] = [
+	need("dashboard", "#/phase/dashboard/approve-spec", "Merge PR #7"),
+	need("workflow", "#/phase/workflow/manual-check", "Review the blueprint"),
 ];
 
-const needsYou: HubItem[] = [
-	item({
-		href: "#/needs/dashboard/approve-spec",
-		area: "",
-
-		kind: "needs",
-		subject: "approve-spec",
-		title: "Approve the spec",
-	}),
-	item({
-		effort: "workflow",
-		href: "#/needs/workflow/sign-manual-check",
-		area: "",
-
-		kind: "needs",
-		subject: "sign-manual-check",
-		title: "Sign the manual check",
-	}),
-];
+const workNext = needsYou.slice(0, 1);
 
 function json(body: unknown): Response {
 	return new Response(JSON.stringify(body), {
@@ -205,14 +181,14 @@ describe("hub layout", () => {
 		).toEqual(activePhases.map((entry) => entry.href));
 	});
 
-	it("R14 Needs you rows are unchanged", async () => {
+	it("R14 Needs you rows link to their targets", async () => {
 		await mountHub(full());
 		const found = links(one('[data-panel="needs-you"]'));
 		expect(found.map((row) => row.getAttribute("href"))).toEqual(
 			needsYou.map((entry) => entry.href),
 		);
 		found.forEach((row, i) => {
-			expect(row.textContent).toContain((needsYou[i] as HubItem).title);
+			expect(row.textContent).toContain((needsYou[i] as NeedsYouItem).title);
 		});
 	});
 

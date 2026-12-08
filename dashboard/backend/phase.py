@@ -10,7 +10,6 @@ from orchestra.canon.sections import body_section_ci
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import PROOF_PACKET, proof_packet
 from orchestra.conductor.phases.progress.assessment_facts import assessment_facts
-from orchestra.conductor.phases.progress.attention import attention_items
 from orchestra.conductor.tasks.assignment import ASSIGNMENT
 from orchestra.conductor.workspace_types import (
     ASSESSMENT_TYPE,
@@ -63,7 +62,7 @@ from orchestra.views.read.records import (
     recorded_at,
     records_by_effort,
 )
-from orchestra.views.read.snapshot import phase_landing_facts
+from orchestra.views.read.snapshot import progress_needs
 from orchestra.views.read.stages import load_phase_progress
 from orchestra.views.read.store import ModelError, catalog_records, current_token
 from orchestra.views.read.task import (
@@ -379,14 +378,7 @@ def load_phase_detail(
         progress = build_progress(
             row,
             task_rows(tasks, settings=settings),
-            attention_items(
-                catalog_records(target),
-                effort,
-                phase_landing_facts(
-                    target.project_root,
-                    [(phase.subject, phase.body)] if row.state == "done" else [],
-                ),
-            ),
+            progress_needs(catalog_records(target), effort, progress_by_phase),
         )
     phase_tasks = [
         t

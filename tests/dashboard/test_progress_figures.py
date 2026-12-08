@@ -16,6 +16,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from dashboard.backend import phase as phase_mod
 from dashboard.backend.progress import Stage, build_progress
 from orchestra.canon.project import open_store
+from orchestra.conductor.phases.progress.attention import NeedKind, NeedsYouItem
 from orchestra.conductor.phases.progress.phase_progress import STAGES, PhaseProgress, StageState
 from orchestra.conductor.phases.progress.phase_progress import Stage as StageId
 from orchestra.views.read import snapshot as snapshot_mod
@@ -25,7 +26,6 @@ from orchestra.views.read.phase import (
     PhaseRow,
     RequirementRow,
 )
-from orchestra.views.read.snapshot import NeedsYouItem
 from orchestra.views.read.task import TaskRow
 
 PHASE = "p-one"
@@ -107,10 +107,8 @@ def _phase(
     )
 
 
-def _need(item_id: str, text: str, phase: str = PHASE, status: str = "open") -> NeedsYouItem:
-    return NeedsYouItem(
-        kind="open-question", id=item_id, subject=item_id, text=text, phase=phase, status=status
-    )
+def _need(item_id: str, text: str, phase: str = PHASE, kind: NeedKind = "draft-pr-blockers"):
+    return NeedsYouItem(kind, item_id, EFFORT, "title", text, "prompt", "#/ideas", phase)
 
 
 def _progress(
@@ -379,11 +377,11 @@ def test_r12_five_blockers_count_three_more():
     assert "+3 more" in blockers.text
 
 
-def test_r12_open_needs_you_items_of_this_phase_block_close():
+def test_r12_only_the_draft_blockers_of_this_phase_block_close():
     needs = [
         _need("q1", "Mine"),
         _need("q2", "Other phase", phase="p-two"),
-        _need("q3", "Settled", status="done"),
+        _need("q3", "Awaits merge", kind="pr-awaiting-merge"),
     ]
 
     blockers = _progress(_clean(), "verified", needs=needs).blockers

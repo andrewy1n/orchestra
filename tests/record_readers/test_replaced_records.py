@@ -202,7 +202,6 @@ class World:
     tasks: Mapping[str, str]
     landed_head: str
     head: str = ""
-    needs: str = ""
     backlog: str = ""
 
     @property
@@ -483,7 +482,7 @@ def _build(base: Path) -> dict[str, World]:
     assert snapshot.status_code == 200, snapshot.text
     effort = next(row for row in snapshot.json()["efforts"] if row["effort"] == EFFORT)
     worlds["running"] = _stage(
-        replace(seeded, needs=effort["needs_you"][0]["id"], backlog=effort["backlog"][0]["id"]),
+        replace(seeded, backlog=effort["backlog"][0]["id"]),
         "running",
     )
 
@@ -600,7 +599,6 @@ def _get(path: str) -> Surface:
             t0=world.tasks["t0"],
             acceptance=world.live[ACCEPTANCE],
             run=world.live[CHECK_RUN],
-            needs=world.needs,
             backlog=world.backlog,
         )
         return _request(world, "GET", filled)
@@ -675,7 +673,6 @@ CHECKS: tuple[Check, ...] = (
             "/api/journal?effort=ef",
             "/api/record?id={a}",
             "/api/requirement?effort=ef&phase=ph&id=R1",
-            "/api/needs?effort=ef&id={needs}",
             "/api/backlog?effort=ef&id={backlog}",
         )
     ),

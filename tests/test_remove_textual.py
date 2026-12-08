@@ -110,7 +110,6 @@ def test_r6_no_module_sits_directly_under_dashboard():
 def test_r7_survivors_live_under_backend_and_server_under_backend_server():
     expected = (
         "phase",
-        "gates",
         "backlog",
     )
     missing = [name for name in expected if not (BACKEND / f"{name}.py").is_file()]

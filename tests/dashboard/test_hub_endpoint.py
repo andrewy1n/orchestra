@@ -67,10 +67,19 @@ def test_r11_get_hub_returns_the_typed_shape(store, cli):
     assert isinstance(body["generated_at"], str)
 
 
-def test_get_hub_excludes_open_ideas(store, cli):
+def test_get_hub_counts_untriaged_ideas_in_one_item(store, cli):
     _open_idea(cli)
-    body = _client(store).get("/api/hub").json()
-    assert body["work_next"] == body["needs_you"] == []
+    client = _client(store)
+    body = client.get("/api/hub").json()
+    assert body["work_next"] == body["needs_you"]
+    [item] = body["needs_you"]
+    assert (item["kind"], item["effort"], item["href"]) == ("ideas-to-triage", "", "#/ideas")
+    assert item["title"] == "Triage 1 idea"
+
+    _create(cli, "composer:area", "billing", {"title": "Billing"}, "## Scope\n\nText.\n")
+    _create(cli, "composer:placement", "alpha", {"area": "billing"})
+
+    assert client.get("/api/hub").json()["needs_you"] == []
 
 
 def test_r11_post_to_hub_is_rejected_with_405(store):

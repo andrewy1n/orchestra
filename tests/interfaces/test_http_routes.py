@@ -211,10 +211,6 @@ CASES: dict[str, tuple[str, Callable[[Seed], dict[str, str]]]] = {
         "/api/requirement",
         lambda _l: {"effort": "alpha", "phase": "p-one", "id": "R1"},
     ),
-    "needs": (
-        "/api/needs",
-        lambda labels: {"effort": "alpha", "id": _id_of(labels, "tuner:finding:human-finding")},
-    ),
     "backlog": (
         "/api/backlog",
         lambda labels: {"effort": "alpha", "id": _id_of(labels, "composer:idea:park-me")},
@@ -227,7 +223,6 @@ CASES: dict[str, tuple[str, Callable[[Seed], dict[str, str]]]] = {
         "/api/requirement",
         lambda _l: {"effort": "alpha", "phase": "no-such-phase", "id": "R1"},
     ),
-    "error-needs-unknown": ("/api/needs", lambda _l: {"effort": "alpha", "id": "rec-missing"}),
     "error-backlog-unknown": ("/api/backlog", lambda _l: {"effort": "alpha", "id": "rec-missing"}),
     "error-phase-missing-param": ("/api/phase", lambda _l: {"effort": "alpha"}),
 }

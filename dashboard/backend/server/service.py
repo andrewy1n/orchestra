@@ -34,12 +34,9 @@ from orchestra.views.read.pull_requests import PullRequestListing, listing_versi
 from orchestra.views.read.snapshot import (
     BacklogItem,
     EffortView,
-    NeedsYouItem,
     Snapshot,
-    landing_facts,
     load_snapshot,
     load_work_snapshot,
-    with_landing,
 )
 from orchestra.views.read.stages import refs_fingerprint
 from orchestra.views.read.task import load_task_detail
@@ -116,14 +113,10 @@ def effort_summary(view: EffortView) -> schemas.EffortSummary:
         phases=[phase_summary(phase) for phase in view.phases],
         milestones=[schemas.MilestoneRow.model_validate(row) for row in view.milestones],
         tasks=[schemas.TaskRow.model_validate(row) for row in view.tasks],
-        needs_you=[schemas.NeedsYouSummary.model_validate(item) for item in view.needs_you],
+        needs_you=[schemas.NeedsYouItem.model_validate(item) for item in view.needs_you],
         backlog=[schemas.BacklogSummary.model_validate(item) for item in view.backlog],
         origin_ideas=[schemas.IdeaOrigin.model_validate(item) for item in view.origin_ideas],
     )
-
-
-def needs_payload(item: NeedsYouItem) -> schemas.NeedsYouItem:
-    return schemas.NeedsYouItem.model_validate(item)
 
 
 class Cache:
@@ -181,13 +174,6 @@ class Cache:
                 generation = self.generation
                 pull_requests = self.pull_requests
             snapshot = load_snapshot(self.target, token=token, pull_requests=pull_requests)
-            facts = {
-                phase: fact
-                for view in snapshot.efforts
-                for phase, fact in landing_facts(view, self.target.project_root).items()
-            }
-            if facts:
-                snapshot = with_landing(self.target, snapshot, facts)
             with self.lock:
                 if self.generation == generation and self.token == token:
                     self.snapshot = snapshot
@@ -397,14 +383,6 @@ class Reader:
                 ),
                 schemas.RequirementResponse,
             )
-
-    def needs(self, effort: str, item_id: str) -> schemas.NeedsResponse:
-        with self.cache.request():
-            view = self.cache.effort(effort)
-        for item in view.needs_you:
-            if item.id == item_id:
-                return schemas.NeedsResponse(item=needs_payload(item))
-        raise store.ModelError(f"needs-you item {item_id} not found")
 
     def backlog(self, effort: str, item_id: str) -> schemas.BacklogResponse:
         with self.cache.request():

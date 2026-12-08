@@ -19,6 +19,7 @@ from orchestra.conductor.phases.progress.phase_progress import (
     blueprint_phase_requirements,
     phase_facts,
     unavailable_progress,
+    with_gate_missing,
 )
 from orchestra.score.lookups import current_phases, prepare_records
 from orchestra.score.planning.blueprint import current_blueprint_record
@@ -51,18 +52,16 @@ def _assessed(
     if done and current_blueprint_record(records, record["subject"]) is None:
         return finished_progress()
     phase = read_phase(record)
-    progress = (
-        finished_progress()
-        if done
-        else assess(
-            phase_facts(
-                target,
-                records,
-                phase,
-                pull_request=pull_request.state if pull_request else None,
-            )
+    if done:
+        progress = finished_progress()
+    else:
+        facts = phase_facts(
+            target,
+            records,
+            phase,
+            pull_request=pull_request.state if pull_request else None,
         )
-    )
+        progress = with_gate_missing(target, records, facts, assess(facts))
     requirements = blueprint_phase_requirements(target, records, phase)
     return replace(progress, requirements=tuple(requirements.values()))
 

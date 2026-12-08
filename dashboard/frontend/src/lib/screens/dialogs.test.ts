@@ -49,27 +49,18 @@ const snapshot = {
 	efforts: [
 		effort({
 			effort: "dashboard",
-			needs_you: [
+			backlog: [
 				{
-					kind: "blocking-question",
-					id: "q1",
-					subject: "which-backend",
-					text: "which backend",
+					id: "b1",
+					subject: "later-idea",
+					text: "later idea",
+					status: "open",
+					labels: [],
 				},
 			],
 		}),
 	],
 } as Snapshot;
-
-const needsPayload = {
-	item: {
-		kind: "blocking-question",
-		id: "q1",
-		subject: "which-backend",
-		text: "which backend",
-		revision: "sha256:abc",
-	},
-};
 
 const backlogPayload = {
 	item: {
@@ -97,7 +88,6 @@ function stubFetch() {
 			}
 			if (url.includes("/api/token")) return json({ token: snapshot.token });
 			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
-			if (url.includes("/api/needs?")) return json(needsPayload);
 			if (url.includes("/api/backlog?")) return json(backlogPayload);
 			return json(snapshot);
 		},
@@ -217,7 +207,7 @@ describe("detail dialog opener focus", () => {
 		stubFetch();
 		window.location.hash = effortHref("dashboard");
 		await mountApp();
-		const row = document.querySelector<HTMLElement>('[data-needs="q1"]');
+		const row = document.querySelector<HTMLElement>('[data-backlog="b1"]');
 		expect(row).toBeTruthy();
 		row!.focus();
 		row!.click();

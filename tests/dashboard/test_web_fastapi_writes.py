@@ -79,31 +79,11 @@ def test_r1_backlog_dismiss(store, cli, defs):
     assert remaining == []
 
 
-def test_post_needs_route_is_gone(store, cli, defs):
-    _goal(cli, defs)
-    h.create_generic_record(
-        cli,
-        defs,
-        "tuner:finding",
-        subject="which-backend",
-        extra_payload={
-            "claim": "which backend",
-            "basis": "observed",
-            "needs": "human",
-            "effort": "alpha",
-            "invalidated_when": "a person decides",
-        },
-    )
+def test_needs_route_is_gone(store):
     client = _client(store)
-    before = _snapshot(client)
-    [raw] = [item for view in before["efforts"] for item in view["needs_you"]]
-    response = client.post(
-        "/api/needs",
-        json={"id": raw["id"], "action": "accept", "revision": raw["revision"], "note": "accepted"},
-    )
-    assert response.status_code == 405, response.text
-    assert _snapshot(client)["efforts"] == before["efforts"]
-    assert set(client.get("/openapi.json").json()["paths"]["/api/needs"]) == {"get"}
+    assert client.get("/api/needs", params={"effort": "alpha", "id": "x"}).status_code == 404
+    assert client.post("/api/needs", json={"id": "x"}).status_code in (404, 405)
+    assert "/api/needs" not in client.get("/openapi.json").json()["paths"]
 
 
 def test_r3_openapi(store):

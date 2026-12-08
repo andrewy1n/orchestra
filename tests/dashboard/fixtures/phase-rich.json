@@ -135,18 +135,16 @@
       "available": true,
       "blockers": {
         "items": [
-          "a human must decide",
-          "pass",
           "human gate: human-finding",
           "3 tasks not done",
           "2 requirements not proven"
         ],
-        "more": 3,
+        "more": 1,
         "shown": [
-          "a human must decide",
-          "pass"
+          "human gate: human-finding",
+          "3 tasks not done"
         ],
-        "text": "a human must decide; pass +3 more"
+        "text": "human gate: human-finding; 3 tasks not done +1 more"
       },
       "current": "build",
       "pull_request": null,

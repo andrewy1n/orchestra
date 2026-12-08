@@ -102,11 +102,13 @@ def _effort(
         tasks=tasks,
         needs_you=[
             NeedsYouItem(
-                kind="open-question",
+                kind="milestone-unmet",
                 id=f"{name}-n{i}",
-                subject=f"{name}-n{i}",
+                effort=name,
+                title=f"Criteria {i}",
                 text=f"Q{i}",
-                status="open",
+                prompt="Run `align`.",
+                href="#/ideas",
                 updated_at=NOW - timedelta(days=1, minutes=i),
             )
             for i in range(needs)
@@ -181,12 +183,6 @@ def test_r2_each_card_carries_a_progress_object() -> None:
     assert by_subject["b1"].current == "build"
 
 
-def test_r2_needs_carry_no_progress() -> None:
-    hub = _hub(_snapshot(_effort("alpha", [_phase("a1")], needs=1, ideas=1)))
-    assert hub.needs_you
-    assert all(item.progress is None for item in hub.needs_you)
-
-
 def test_r2_no_card_for_finished_dormant_or_not_in_progress() -> None:
     snap = _snapshot(
         _effort("old", [_phase("o1", state="done")]),
@@ -230,8 +226,7 @@ def test_r13_work_next_excludes_every_phase_with_a_card() -> None:
     hub = _hub(snap)
     card_slugs = set(_subjects(hub.active_phases))
     assert card_slugs == {"a1", "a2", "b1"}
-    assert not card_slugs & set(_subjects(hub.work_next))
-    assert all(item.kind != "phase" for item in hub.work_next)
+    assert {item.kind for item in hub.work_next} == {"milestone-unmet"}
 
 
 def test_r13_work_next_still_fills_its_limit_after_filtering() -> None:
@@ -239,8 +234,7 @@ def test_r13_work_next_still_fills_its_limit_after_filtering() -> None:
     snap = _snapshot(_effort("alpha", phases, needs=6, ideas=4))
     hub = _hub(snap)
     assert len(hub.work_next) == WORK_NEXT_LIMIT
-    assert {item.kind for item in hub.work_next} <= {"needs", "idea"}
-    assert not {f"p{i}" for i in range(4)} & set(_subjects(hub.work_next))
+    assert {item.kind for item in hub.work_next} == {"milestone-unmet"}
 
 
 def test_r2_hub_endpoint_serialises_the_progress_object(store, cli) -> None:

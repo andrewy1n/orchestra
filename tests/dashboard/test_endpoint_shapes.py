@@ -559,12 +559,6 @@ CASES: dict[str, Callable[[dict], tuple[str, str, dict, dict | None]]] = {
     "requirement-unassessed": _get("/api/requirement", effort="alpha", phase="p-work", id="R2"),
     "requirement-failed": _get("/api/requirement", effort="alpha", phase="route-phase", id="R1"),
     "requirement-minimal": _get("/api/requirement", effort="beta", phase="b-one", id="R1"),
-    "needs-human-finding": _get(
-        "/api/needs", effort="alpha", id=_id("tuner:finding", "human-finding")
-    ),
-    "needs-unsigned-check": _get(
-        "/api/needs", effort="alpha", id=_id("tuner:check-run", "unsigned-check")
-    ),
     "hub": _get("/api/hub"),
     "ideas-index": _get("/api/ideas"),
     "product-minimal": _get("/api/product"),
@@ -579,7 +573,6 @@ CASES: dict[str, Callable[[dict], tuple[str, str, dict, dict | None]]] = {
     "post-backlog-promote": _backlog_body("park-too", "promote"),
     "error-task-missing": lambda seed: ("GET", "/api/task", {"id": "rec-missing"}, None),
     "error-phase-missing": _get("/api/phase", effort="alpha", phase="no-such-phase"),
-    "error-needs-missing": _get("/api/needs", effort="alpha", id="rec-missing"),
     "error-post-backlog-action": _backlog_body("park-me", "archive"),
 }
 

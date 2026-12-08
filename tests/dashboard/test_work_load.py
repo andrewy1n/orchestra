@@ -355,36 +355,18 @@ def test_concurrent_work_requests_share_one_compact_build(
     assert builds == 1
 
 
-def test_compact_work_preserves_needs_records_and_task_event_timestamps(project: Project) -> None:
-    unsigned: list[Record] = []
-    for subject in ("unsigned", "corrected"):
-        unsigned.append(
-            _create(
-                project,
-                "tuner:check-run",
-                subject,
-                {
-                    "phase": "p",
-                    "effort": "alpha",
-                    "criterion_id": subject,
-                    "revision": "abc",
-                    "result": "pass",
-                    "method": "manual",
-                    "signed_by": "",
-                },
-            )
-        )
-    project.correct(unsigned[1]["id"], payload={"signed_by": "reviewer"})
+def test_compact_work_preserves_needs_items_and_task_event_timestamps(project: Project) -> None:
     _create(
         project,
-        "tuner:finding",
-        "needs-human",
+        "conductor:landing",
+        "active",
         {
+            "phase": "active",
             "effort": "alpha",
-            "claim": "Review",
-            "basis": "Evidence",
-            "invalidated_when": "Resolved",
-            "needs": "human",
+            "number": 7,
+            "url": "https://github.com/o/r/pull/7",
+            "head_sha": "abc",
+            "result": "blocked",
         },
     )
     report = _create(
@@ -404,12 +386,7 @@ def test_compact_work_preserves_needs_records_and_task_event_timestamps(project:
     full_effort = next(e for e in full.efforts if e.effort == "alpha")
     work_effort = next(e for e in compact.efforts if e.effort == "alpha")
     assert work_effort.needs_you == full_effort.needs_you
-    assert {need.kind for need in work_effort.needs_you} == {
-        "needs-human",
-        "unsigned-check",
-    }
-    assert unsigned[0]["id"] in {need.id for need in work_effort.needs_you}
-    assert unsigned[1]["id"] not in {need.id for need in work_effort.needs_you}
+    assert [need.kind for need in work_effort.needs_you] == ["draft-pr-blockers"]
     active = next(p for p in work_effort.phases if p.subject == "active")
     assert active.updated_at == datetime.fromisoformat(report["recorded_at"])
     assert build_hub(compact, NOW) == build_hub(full, NOW)
