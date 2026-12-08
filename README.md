@@ -108,8 +108,8 @@ under [Install with the CLI](#install-with-the-cli). The installer runs that
 tail for a `kind: skills` row and records the profile in the registration.
 
 To install by hand, copy or symlink each generated skill directory into the
-host's skills directory: `align`, `deliver`, `close`, `init`, `triage-ideas`,
-and `analyze-sessions`. Every directory is
+host's skills directory: `align`, `plan`, `deliver`, `close`, `init`,
+`triage-ideas`, and `analyze-sessions`. Every directory is
 self-contained. Each skill gets the shared rules at run time from
 `orchestra workflow brief`, so install orchestra and canon with
 `uv tool install` (above) so both are on PATH.
@@ -293,7 +293,8 @@ In whatever repo you are building:
 | Skill | When |
 |---|---|
 | `align` | Optional conversation; on go, write milestones and thin phase outlines |
-| `deliver` | Blueprint, initial work items, build, verify, repair, and land with no mid-run approval |
+| `plan` | Optional; write the blueprint and the initial work items, check them, and stop for review |
+| `deliver` | Build from the blueprint, or write one first; verify, repair, and land with no mid-run approval |
 | `close` | After the pull request merges, close the phase from the primary checkout |
 | `init` | First time on a repo, or a new effort subject |
 | `triage-ideas` | Assign a product area, create an area, or dismiss open ideas with no area |
@@ -304,16 +305,21 @@ Managed upgrades remove the old `settle-phase`, `plan-phase`,
 `engage`, `spec`, `design`, `tasks`, `execute`, `verify`, `land`, and
 `run` skills. They add no aliases.
 
-On first use, `init`, `align`, or `deliver` runs
+On first use, `init`, `align`, `plan`, or `deliver` runs
 `canon init --schemas score,conductor,tuner` in that repo. The store is marked
 by `.canon/config.json`. Skills stay in the plugin. After a tool
 upgrade, run `canon schemas sync`.
 
 `init` writes the effort and a `score:phase` record for every phase
 it can currently name (all `planned`) — not work-items. `align` writes
-milestones and thin phase outlines when the user says go. `deliver`
-compiles one blueprint, creates the initial work-items, and lands the
-phase branch. `close` runs after the pull request merges.
+milestones and thin phase outlines when the user says go. `plan` may
+write the blueprint and the initial work-items for review. `deliver`
+builds from them, or writes them when they are missing, adds the
+phase `## Outcome`, and lands the phase branch. Running `deliver`
+approves the plan. `close` runs after the pull request merges. It
+refuses an open phase with no `## Outcome`, and it reports the
+milestone's later phases and, after the last one, each Exit criterion
+as met or unmet.
 
 Task state is the work-item's lifecycle (`planned -> in_progress ->
 done`, plus `withdrawn`/`superseded`), not a payload flag. Dependencies
@@ -371,6 +377,7 @@ canon supersede --type composer:idea --id <id> \
 ## Skills in this pack
 
 - `align`
+- `plan`
 - `deliver`
 - `close`
 - `init`
@@ -401,6 +408,7 @@ subcommands and shells to `canon` for store reads/writes:
 | `wave` | Start, end, and resolve the task waves of a phase. |
 | `task` | Land one task, or name the step where an interrupted task resumes. |
 | `review-brief` | Build the phase-end reviewer brief from records and a diff. |
+| `blueprint check` | Check a phase blueprint and its work items against the template. Writes no records. |
 | `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, run one level by name, check CI parity, and propose a starting catalog. |
 | `gate` | Check the 4 phase-end terms against `--cwd`'s HEAD when given; exit 1 and name each missing term. |
 | `repair` | Plan, start, and conclude parallel repair rounds with convergence circuit-breaking. |

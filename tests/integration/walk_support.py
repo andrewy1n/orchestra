@@ -157,6 +157,9 @@ class World:
     def commit_in(self, worktree: Path, message: str = "agent work") -> str:
         _git(worktree, "add", "-A")
         _git(worktree, "commit", "-qm", message, "--allow-empty")
+        return self.head_of(worktree)
+
+    def head_of(self, worktree: Path) -> str:
         head = subprocess.run(
             ["git", "-C", str(worktree), "rev-parse", "HEAD"],
             check=True,

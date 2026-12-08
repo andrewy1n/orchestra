@@ -134,14 +134,18 @@ def read_blueprint(record: Record) -> Blueprint:
     )
 
 
-def current_blueprint(records: Sequence[Record], phase: str) -> Blueprint | None:
-    record = latest_record(
+def current_blueprint_record(records: Sequence[Record], phase: str) -> Record | None:
+    return latest_record(
         candidate
         for candidate in records
         if candidate["record_type"] == BLUEPRINT_TYPE
         and candidate["lifecycle_state"] == "active"
         and payload_field_equals(candidate, "phase", phase)
     )
+
+
+def current_blueprint(records: Sequence[Record], phase: str) -> Blueprint | None:
+    record = current_blueprint_record(records, phase)
     if record is None:
         return None
     return read_blueprint(record)

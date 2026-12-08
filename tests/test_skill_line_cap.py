@@ -6,6 +6,7 @@ from conftest import REPO_ROOT
 LINE_CAP = 150
 CAPPED_SKILLS = (
     "align",
+    "plan",
     "deliver",
     "close",
 )

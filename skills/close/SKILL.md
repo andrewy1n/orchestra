@@ -23,6 +23,20 @@ If `orchestra` is not on PATH, stop and tell the user to install orchestra.
 orchestra close --phase <phase-slug>
 ```
 
+3. When close refuses because the phase has no `## Outcome`, write it from
+   the merged pull request. Add `### Landed`, `### Deviations`,
+   `### Deferred` and `### Met exit criteria`. Then run close again.
+
+```bash
+canon list --type score:phase --subject "<phase-slug>" --exact-subject --full
+canon supersede --type score:phase --id <phase-id> \
+  --expected-revision <revision> --body-file "<phase-body.md>"
+```
+
+4. Read `milestone` in the output. Tell the user the `later_phases`. After
+   the last phase, tell the user each criterion with `met` false. Unmet
+   criteria do not block. Offer `plan` or `deliver` for the next phase.
+
 ## Do not
 
 - Write `score:position`

@@ -33,7 +33,7 @@ def _wave_start(args: argparse.Namespace, render_brief: BriefRenderer) -> int:
         result = wave.start(project, repo, args.phase, Git(start).root())
         records = project.records()
         briefs = {
-            t.task: render_brief(t.task, records, root=project.project_root) for t in result.tasks
+            t.task: render_brief(t.task, records, root=Path(t.write_root)) for t in result.tasks
         }
     except (
         wave.WaveError,

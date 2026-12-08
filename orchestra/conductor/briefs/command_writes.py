@@ -2,6 +2,7 @@ from __future__ import annotations
 
 READ_ONLY: frozenset[str] = frozenset(
     {
+        "blueprint check",
         "blueprint-hash",
         "brief",
         "gate",

@@ -50,6 +50,7 @@ BROKEN = "broken"
 PHASE_BODY = (
     "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n\n"
     "## Landing\n\nbranch: phase/{slug}\nworktree: {root}/.worktrees/{slug}\nbase: main\n"
+    "\n## Outcome\n\no\n"
 )
 SPEC_BODY = (
     "## Requirements\n\nR1: It works.\nR2: It stays working.\n\n"

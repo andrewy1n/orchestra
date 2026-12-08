@@ -1,0 +1,9 @@
+# Plan
+
+Plan is optional. It writes the plan of {phase} and stops, so the user can read it before the build.
+
+Read the milestone, the `## Outcome` of each earlier phase in the milestone, the architecture records and the current code. Supersede a stale phase outline first.
+
+Write one `score:blueprint` and the initial `score:work-item` records from the blueprint template. Set `contract_sha256` to the output of `orchestra blueprint-hash <blueprint-body.md>`. Run `orchestra blueprint check --phase {phase}` and fix each problem it names.
+
+Print a review summary and stop. Build nothing. Running `deliver` is the approval of the plan.

@@ -1,0 +1,105 @@
+---
+name: plan
+description: >-
+  Optional step before deliver. Writes the score:blueprint and the initial
+  score:work-item records for one phase, checks them, and stops for review.
+  Use when the user wants to read the plan before the build.
+---
+
+# Plan
+
+Plan one settled phase, then stop. Get the shared rules and the templates
+with `orchestra workflow brief --skill plan`. If `orchestra` is not on
+PATH, stop and tell the user to install orchestra. `align` settles the
+phase. `deliver` builds it. `close` runs after the merge.
+
+## Steps
+
+1. Read what the phase depends on. Read the `## Outcome` of each earlier
+   phase in the milestone. Read the code that the phase changes.
+
+```bash
+canon list --type score:phase --subject "<phase-slug>" --exact-subject --full
+canon list --type score:milestone --subject "<milestone-slug>" --exact-subject --full
+canon list --type score:phase --where payload.milestone=<milestone-slug> --full
+canon list --type composer:component --state active --full
+canon list --type composer:interface --state active --full
+canon list --type composer:architecture-decision --state active --full
+canon list --type score:standing-constraint --state active --full
+canon list --type score:blueprint --where payload.phase=<phase-slug> --state active --full
+```
+
+2. When the phase outline no longer matches the code or an earlier Outcome,
+   supersede it. Keep its `## Landing` section. When it has no Landing
+   section, use `align` to add one.
+
+```bash
+canon supersede --type score:phase --id <phase-id> \
+  --expected-revision <revision> --body-file "<phase-body.md>"
+```
+
+3. Write the blueprint body from the template in the brief. Pinned files go
+   under `.orchestra/artifacts/<phase-slug>/` in the phase worktree. Create
+   the worktree only for pinned files, and commit them there. Name each one
+   in the `artifacts` payload field and pass it with `--artifact`.
+
+```bash
+git worktree add -b phase/<phase-slug> .worktrees/<phase-slug> main
+orchestra blueprint-hash <blueprint-body.md> --cwd <phase-worktree>
+canon create --type score:blueprint \
+  --subject "<phase-slug>" \
+  --payload '{"phase":"<phase-slug>","effort":"<effort-slug>","domain":"general","requirements":["R1"],"contract_sha256":"sha256:<hex>"}' \
+  --body-file "<blueprint-body.md>"
+```
+
+   When the phase already has an active blueprint, do not create a second
+   one. Supersede it only when the user asks for a change.
+
+```bash
+canon supersede --type score:blueprint --id <blueprint-id> \
+  --expected-revision <revision> \
+  --payload '{"requirements":["R1"],"contract_sha256":"sha256:<hex>"}' \
+  --body-file "<blueprint-body.md>"
+```
+
+4. Create the initial `score:work-item` records only. Order them with
+   `depends_on`.
+
+```bash
+canon create --type score:work-item \
+  --subject "<item-slug>" \
+  --payload '{"title":"<title>","assignee":"agent","effort":"<effort-slug>","phase":"<phase-slug>","requirements":["R1"],"depends_on":[]}' \
+  --body "## Description
+
+<what to build>
+
+## Approach
+
+<how to build it>"
+```
+
+   To change a work item after review, update it.
+
+```bash
+canon update --type score:work-item --id <work-item-id> \
+  --expected-revision <revision> --payload '{"depends_on":["<item-slug>"]}'
+```
+
+5. Check the plan. Fix each problem that the check names and run it again.
+   Pass `--cwd <phase-worktree>` when the blueprint pins files.
+
+```bash
+orchestra blueprint check --phase <phase-slug>
+```
+
+6. Print a review summary and stop: requirements, non-goals, work items in
+   dependency order, local decisions, risks and open questions. Tell the
+   user that running `deliver` approves the plan.
+
+## Do not
+
+- Build, start a wave, or open a pull request
+- Create `fix-*` or `verify-*` work items
+- Create acceptances or step-reviews
+- Write a second blueprint for the phase
+- Spawn subagents that call `canon`
