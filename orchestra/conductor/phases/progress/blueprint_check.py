@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from orchestra.canon.sections import body_sections
+from orchestra.canon.sections import body_sections, body_subsections
 from orchestra.canon.types import Record
 from orchestra.conductor.phases.progress.close import (
     ARCHITECTURE_SECTION,
@@ -24,16 +23,6 @@ BLUEPRINT_SECTIONS: Mapping[str, tuple[str, ...]] = {
     "Implementation Plan": ("Touchpoints", "Local decisions", "Risks and open questions"),
 }
 _BANNED_PREFIXES = ("fix-", "verify-")
-_SUBHEADING = re.compile(r"^### (.+?)\s*$", re.MULTILINE)
-
-
-def _subsections(section: str) -> dict[str, str]:
-    headings = list(_SUBHEADING.finditer(section))
-    found: dict[str, str] = {}
-    for position, heading in enumerate(headings):
-        end = headings[position + 1].start() if position + 1 < len(headings) else len(section)
-        found.setdefault(heading.group(1), section[heading.end() : end].strip())
-    return found
 
 
 def _template_problems(body: str) -> list[str]:
@@ -43,7 +32,7 @@ def _template_problems(body: str) -> list[str]:
         text = sections.get(name, "")
         if not text:
             problems.append(f"blueprint: missing section ## {name}")
-        found = _subsections(text)
+        found = body_subsections(text)
         problems.extend(
             f"blueprint: missing section ### {part} under ## {name}"
             for part in parts
@@ -97,7 +86,7 @@ def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tup
         return (f"blueprint: no active score:blueprint for phase {phase!r}",)
     body = record.get("body") or ""
     sections = body_sections(body)
-    listed = _subsections(sections.get("Contract", "")).get("Requirements", "")
+    listed = body_subsections(sections.get("Contract", "")).get("Requirements", "")
     requirements = tuple(requirement for requirement, _ in contract_requirements(listed))
     problems = _template_problems(body)
     if listed and not requirements:

@@ -274,6 +274,12 @@ def _merge_and_close(walk: Walk) -> None:
     origin = walk.world.root / "origin.git"
     head = _git(walk, "--git-dir", str(origin), "rev-parse", f"phase/{PHASE}").strip()
     _git(walk, "--git-dir", str(origin), "update-ref", "refs/heads/main", head)
+    phase = walk.record("score:phase", PHASE)
+    walk.command(
+        "canon", "supersede", "--type", "score:phase", "--id", str(phase["id"]),
+        "--expected-revision", str(phase["revision"]),
+        "--body-file", walk.write_file("outcome.md", f"{phase['body']}\n\n## Outcome\n\no\n"),
+    )  # fmt: skip
     walk.command("orchestra", "close", "--phase", PHASE, "--store", str(walk.world.store))
 
 

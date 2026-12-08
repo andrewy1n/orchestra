@@ -45,7 +45,7 @@ PHASE = "p1"
 TASK = "a"
 PHASE_BODY = (
     "## Problem\n\np\n\n## Requirements\n\nR1: It works.\n\n## Approach\n\na\n\n"
-    "## Exit criteria\n\ne\n\n## Landing\n\nbranch: phase/p1\nbase: main\n"
+    "## Exit criteria\n\ne\n\n## Landing\n\nbranch: phase/p1\nbase: main\n\n## Outcome\n\no\n"
 )
 
 EntryPoint = Callable[[list[str] | None], int]

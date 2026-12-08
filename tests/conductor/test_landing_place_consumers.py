@@ -18,7 +18,7 @@ EFFORT = "ef"
 BRANCH = "feature/ph"
 PHASE_BODY = (
     "## Problem\n\np\n\n## Requirements\n\nR1: The task holds.\n\n## Approach\n\na\n\n"
-    "## Exit criteria\n\ne\n"
+    "## Exit criteria\n\ne\n\n## Outcome\n\no\n"
 )
 
 

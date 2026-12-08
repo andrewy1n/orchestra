@@ -1501,7 +1501,17 @@ COMMAND_WRITES_SUCCESS = [
         files=(FAKE_GH,),
         env=FAKE_GH_ENV,
         before=(LANDING,),
-        out=("ok", "op", "phase", "pull_request", "ready", "refusals", "actions", "message"),
+        out=(
+            "ok",
+            "op",
+            "phase",
+            "pull_request",
+            "ready",
+            "refusals",
+            "actions",
+            "message",
+            "milestone",
+        ),
     ),
     orchestra(
         "close_all_landed_success",

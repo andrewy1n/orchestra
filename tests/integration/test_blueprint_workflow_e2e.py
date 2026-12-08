@@ -649,6 +649,8 @@ def test_blueprint_compiles_repairs_lands_and_closes(
     assert draft_landing[0]["payload"]["result"] == "blocked"
     assert _for_phase(project, "conductor:proof-packet", DRAFT) == []
 
+    landed_phase = project.resolve("score:phase", READY)
+    project.update(landed_phase["id"], body=f"{_phase_body(root, READY)}\n## Outcome\n\n- Landed\n")
     _git(root, "merge", "--squash", f"phase/{READY}")
     _git(root, "commit", "-qm", "merge ready")
     merged_run = _merged_responses(head)
