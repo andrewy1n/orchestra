@@ -198,3 +198,41 @@ def test_executor_settings_at_rejects_an_invalid_config(tmp_path: Path) -> None:
 
     with pytest.raises(ProjectConfigError, match="lone_task_inline_minutes"):
         executor_settings_at(tmp_path)
+
+
+def test_trust_surface_defaults_to_orchestra_toml(tmp_path: Path) -> None:
+    (tmp_path / "orchestra.toml").write_text(_config_text(), encoding="utf-8")
+
+    config = load_project_config(tmp_path)
+
+    assert config.trust_surface_paths == ("orchestra.toml",)
+
+
+def test_trust_surface_parses_paths_and_always_includes_orchestra_toml(tmp_path: Path) -> None:
+    (tmp_path / "orchestra.toml").write_text(
+        _config_text()
+        + '\n[verification.trust_surface]\npaths = ["pyproject.toml", ".semgrep/**", "pyproject.toml"]\n',
+        encoding="utf-8",
+    )
+
+    config = load_project_config(tmp_path)
+
+    assert config.trust_surface_paths == ("pyproject.toml", ".semgrep/**", "orchestra.toml")
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        "[verification]\n",
+        '[verification]\ntrust_surface = "bad"\n',
+        '[verification.trust_surface]\npaths = "orchestra.toml"\n',
+        '[verification.trust_surface]\npaths = ["", "pyproject.toml"]\n',
+    ],
+)
+def test_trust_surface_validation_and_empty_table(tmp_path: Path, snippet: str) -> None:
+    (tmp_path / "orchestra.toml").write_text(_config_text() + "\n" + snippet, encoding="utf-8")
+    if snippet in {"[verification]\n"}:
+        assert load_project_config(tmp_path).trust_surface_paths == ("orchestra.toml",)
+    else:
+        with pytest.raises(ProjectConfigError):
+            load_project_config(tmp_path)
