@@ -248,7 +248,7 @@ def _collect(outcome: CheckOutcome, sink: Callable[[CheckOutcome], None] | None)
     return outcome
 
 
-def _git_paths(root: Path, *args: str) -> tuple[str, ...] | Unavailable:
+def git_paths(root: Path, *args: str) -> tuple[str, ...] | Unavailable:
     result = Git(root).run("diff", "--name-only", "--diff-filter=d", "--no-renames", "-z", *args)
     if result.returncode != 0:
         return Unavailable(
@@ -263,13 +263,13 @@ def _path_source(
     if trigger == COMMIT_TRIGGER:
         if changed_paths is not None:
             return lambda: tuple(changed_paths)
-        return lambda: _git_paths(root, "--cached")
+        return lambda: git_paths(root, "--cached")
     if trigger in BASE_DIFF_TRIGGERS:
         if changed_paths is not None:
             return lambda: tuple(changed_paths)
         if not base:
             raise ValueError(f"{trigger} needs a base to diff against")
-        return lambda: _git_paths(root, f"{base}...HEAD")
+        return lambda: git_paths(root, f"{base}...HEAD")
     return None
 
 

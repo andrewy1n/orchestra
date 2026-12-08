@@ -10,10 +10,13 @@ import pytest
 from canon_support import REPO, create, make_project
 
 from orchestra.canon.project import Project
-from orchestra.conductor.tasks import land_task
+from orchestra.canon.sections import body_sections
+from orchestra.conductor.tasks import land_task, wave
 from orchestra.conductor.tasks.close import task_close
 from orchestra.conductor.tasks.close.task_close import CloseApproval, CloseRefusal
+from orchestra.conductor.tasks.task_checks import run_task_checks
 from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
+from orchestra.score.planning.blueprint import compute_contract_sha256
 
 PHASE = "ph"
 EFFORT = "ef"
@@ -188,14 +191,7 @@ def test_r17_a_refusing_decide_close_is_not_consulted_without_acceptance_checks(
     assert _state(project) == "done"
 
 
-def test_task_checks_run_only_task_plan_obligations_matching_changed_paths(
-    tmp_path: Path,
-) -> None:
-    from orchestra.canon.sections import body_sections
-    from orchestra.conductor.tasks import wave
-    from orchestra.conductor.tasks.task_checks import run_task_checks
-    from orchestra.score.planning.blueprint import compute_contract_sha256
-
+def _scoped_task(tmp_path: Path) -> tuple[Project, Path, str]:
     project = make_project(tmp_path)
     _git(tmp_path, "config", "user.email", "t@example.com")
     _git(tmp_path, "config", "user.name", "t")
@@ -256,7 +252,21 @@ def test_task_checks_run_only_task_plan_obligations_matching_changed_paths(
     (tree / "app.py").write_text("x = 1\n", encoding="utf-8")
     _git(tree, "add", "app.py")
     _git(tree, "commit", "-qm", "touch py only")
-    rev = _git(tree, "rev-parse", "HEAD")
+    return project, tree, _git(tree, "rev-parse", "HEAD")
+
+
+def _check_run_ids(project: Project) -> list[object]:
+    return [
+        r["payload"].get("check")
+        for r in project.records()
+        if r["record_type"] == "tuner:check-run"
+    ]
+
+
+def test_task_checks_run_only_task_plan_obligations_matching_changed_paths(
+    tmp_path: Path,
+) -> None:
+    project, tree, rev = _scoped_task(tmp_path)
 
     reasons = run_task_checks(
         project, tree, phase=PHASE, effort=EFFORT, base=f"phase/{PHASE}", revision=rev
@@ -264,9 +274,23 @@ def test_task_checks_run_only_task_plan_obligations_matching_changed_paths(
 
     assert reasons == ()
     assert (tree / "py.marker").is_file()
-    recorded = [
-        r["payload"].get("check")
-        for r in project.records()
-        if r["record_type"] == "tuner:check-run"
-    ]
-    assert recorded == ["py-only"]
+    assert _check_run_ids(project) == ["py-only"]
+
+
+@pytest.mark.parametrize(
+    ("phase", "base", "reason"),
+    [
+        (PHASE, "no-such-ref", "task checks: changed paths unavailable:"),
+        ("no-such-phase", f"phase/{PHASE}", "task checks: phase 'no-such-phase' not found"),
+    ],
+)
+def test_task_checks_refuse_and_run_nothing_when_plan_inputs_are_unavailable(
+    tmp_path: Path, phase: str, base: str, reason: str
+) -> None:
+    project, tree, rev = _scoped_task(tmp_path)
+
+    (refusal,) = run_task_checks(project, tree, phase=phase, effort=EFFORT, base=base, revision=rev)
+
+    assert refusal.startswith(reason)
+    assert not (tree / "py.marker").exists()
+    assert _check_run_ids(project) == []
