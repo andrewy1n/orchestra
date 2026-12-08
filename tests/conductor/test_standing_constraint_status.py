@@ -14,6 +14,7 @@ from orchestra.conductor.verification.standing_constraints import (
     criterion_id,
     standing_constraint_status,
 )
+from orchestra.score.planning.blueprint import compute_contract_sha256
 
 EFFORT = "refunds-effort"
 PHASE = "refunds"
@@ -230,3 +231,90 @@ def test_malformed_approved_pins_raise(tmp_path: Path, malformed: JsonValue) -> 
     records = [record for record in records if record["id"] != design["id"]]
     with pytest.raises(RecordShapeError, match="must be a list of strings"):
         standing_constraint_status([*records, broken], PHASE, HEAD)
+
+
+def test_blueprint_standing_constraints_resolve_without_legacy_design(tmp_path: Path) -> None:
+    project, constraint = _seed(tmp_path)
+    contract = "- **R1:** Keep Stripe isolated.\n"
+    project.create(
+        record_type="score:blueprint",
+        subject=PHASE,
+        payload={
+            "phase": PHASE,
+            "effort": EFFORT,
+            "domain": "api-data",
+            "requirements": ["R1"],
+            "standing_constraints": [constraint["id"]],
+            "contract_sha256": compute_contract_sha256(contract),
+        },
+        body=f"## Contract\n\n{contract}\n## Implementation Plan\n\nDone.\n",
+    )
+    passed = _run(project, constraint["id"], "pass")
+
+    outcomes = standing_constraint_status(project.records(), PHASE, HEAD)
+
+    assert len(outcomes) == 1
+    assert outcomes[0].pinned_id == constraint["id"]
+    assert outcomes[0].outcome == "verified"
+    assert outcomes[0].check_run_id == passed["id"]
+
+
+def test_active_constraints_match_touched_component_area_and_interface_targets(
+    tmp_path: Path,
+) -> None:
+    project, by_area = _seed(tmp_path)
+    project.create(
+        record_type="composer:area",
+        subject="payments",
+        payload={"title": "Payments"},
+        body="## Scope\n\nBilling.\n",
+    )
+    project.create(
+        record_type="composer:area",
+        subject="platform",
+        payload={"title": "Platform"},
+        body="## Scope\n\nCore.\n",
+    )
+    project.create(
+        record_type="composer:component",
+        subject="billing",
+        payload={"area": "payments", "module_prefixes": ["orchestra/payments"]},
+        body="## Responsibility\n\nPayments.\n",
+    )
+    project.create(
+        record_type="composer:interface",
+        subject="billing-api",
+        payload={"connects": ["billing"]},
+        body="## Provides\n\nExpose billing.\n",
+    )
+    by_target = project.create(
+        record_type="score:standing-constraint",
+        subject="api-contract-check",
+        payload={
+            "area": "platform",
+            "rule": "Keep billing-api backwards compatible.",
+            "check": "true",
+            "targets": ["billing-api"],
+        },
+        body="## Basis\n\nPublic API.\n",
+    )
+    retired = project.create(
+        record_type="score:standing-constraint",
+        subject="old-rule",
+        payload={"area": "payments", "rule": "Old.", "check": "true", "retired": True},
+        body="## Basis\n\nRetired.\n",
+    )
+    _run(project, by_area["id"], "pass")
+
+    outcomes = standing_constraint_status(
+        project.records(),
+        PHASE,
+        HEAD,
+        changed_paths=["orchestra/payments/refunds.py"],
+    )
+
+    by_id = {o.pinned_id: o for o in outcomes}
+    assert set(by_id) == {by_area["id"], by_target["id"]}
+    assert retired["id"] not in by_id
+    assert by_id[by_area["id"]].outcome == "verified"
+    assert by_id[by_target["id"]].outcome == "unverified"
