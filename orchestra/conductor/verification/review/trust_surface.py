@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from orchestra.canon.project_config import load_project_config_at_revision
-from orchestra.conductor.verification.review.path_match import is_protected
+from orchestra.conductor.verification.path_match import is_protected
 from orchestra.tools import Git
 
 

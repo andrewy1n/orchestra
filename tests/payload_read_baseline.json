@@ -31,7 +31,7 @@
   "orchestra/conductor/verification/evidence_recovery.py": 2,
   "orchestra/conductor/verification/requirements.py": 4,
   "orchestra/conductor/verification/review/reviewer.py": 2,
-  "orchestra/conductor/verification/standing_constraints.py": 15,
+  "orchestra/conductor/verification/standing_constraints.py": 2,
   "orchestra/metrics/ops.py": 2,
   "orchestra/metrics/phases.py": 2,
   "orchestra/metrics/repairs.py": 4,

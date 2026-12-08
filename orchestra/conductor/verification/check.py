@@ -6,7 +6,7 @@ import hashlib
 import re
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +23,7 @@ from orchestra.conductor.verification.policy import (
 from orchestra.conductor.verification.standing_constraints import (
     criterion_id,
     pinned_constraints,
+    resolve_phase_changed_paths,
 )
 from orchestra.score.planning.acceptance import Acceptance, read_acceptance
 from orchestra.score.planning.phase import current_phase_model
@@ -246,11 +247,18 @@ def run_standing_constraint_check(
     project: Project,
     allow_dirty: bool = False,
     timeout: float = DEFAULT_TIMEOUT_S,
+    changed_paths: Sequence[str] | None = None,
 ) -> CheckOutcome:
     try:
         records = project.records()
-        pins = pinned_constraints(records, phase)
         phase_model = current_phase_model(phase, records)
+        if changed_paths is not None:
+            resolved_paths = tuple(changed_paths)
+        else:
+            resolved_paths, diff_error = resolve_phase_changed_paths(cwd, phase_model)
+            if diff_error is not None:
+                return CheckOutcome(4, "", diff_error)
+        pins = pinned_constraints(records, phase, changed_paths=resolved_paths)
     except StoreError as exc:
         return CheckOutcome(4, "", str(exc))
     effort = phase_model.effort if phase_model is not None else ""

@@ -9,10 +9,14 @@ from pathlib import Path
 import pytest
 
 from orchestra.canon.project_config import (
+    DEFAULT_DOMAIN_PROFILES,
     DEFAULT_EXECUTOR_SETTINGS,
     DEFAULT_LONE_TASK_INLINE_MINUTES,
     DEFAULT_RUNNER,
+    LevelSpec,
     ProjectConfigError,
+    effective_disposition,
+    effective_gate,
     executor_settings_at,
     load_project_config,
     load_project_config_at_revision,
@@ -238,3 +242,128 @@ def test_trust_surface_validation_and_empty_table(tmp_path: Path, snippet: str) 
     else:
         with pytest.raises(ProjectConfigError):
             load_project_config(tmp_path)
+
+
+def test_check_semantics_infer_defaults_from_legacy_kind_and_gate(tmp_path: Path) -> None:
+    (tmp_path / "orchestra.toml").write_text(
+        _config_text()
+        + '\n[checks.s]\nkind = "static"\ncommand = "true"\n'
+        + '[checks.d]\nkind = "dynamic"\ncommand = "true"\ngate = "advise"\n'
+        + '[checks.r]\nkind = "review"\nplugin = "review"\n'
+        + '[checks.h]\nkind = "human"\ncommand = "true"\n',
+        encoding="utf-8",
+    )
+
+    config = load_project_config(tmp_path)
+
+    assert (config.checks["s"].dimension, config.checks["s"].fidelity) == ("architecture", "static")
+    assert effective_disposition(config.checks["s"]) == "block"
+    assert (config.checks["d"].dimension, config.checks["d"].fidelity) == ("regression", "unit")
+    assert effective_disposition(config.checks["d"]) == "advise"
+    assert (config.checks["r"].dimension, config.checks["r"].fidelity) == ("behavior", "judgment")
+    assert effective_disposition(config.checks["r"]) == "block"
+    assert (config.checks["h"].dimension, config.checks["h"].fidelity) == ("behavior", "judgment")
+    assert effective_disposition(config.checks["h"]) == "surface"
+    assert effective_gate(config.checks["h"], LevelSpec("l", "phase-verify", 60, ("h",))) == "block"
+    assert (
+        effective_gate(
+            config.checks["h"], LevelSpec("l", "phase-verify", 60, ("h",), gate="advise")
+        )
+        == "advise"
+    )
+    assert (
+        effective_disposition(
+            config.checks["d"], LevelSpec("l", "phase-verify", 60, ("d",), gate="block")
+        )
+        == "advise"
+    )
+    assert (
+        effective_gate(config.checks["d"], LevelSpec("l", "phase-verify", 60, ("d",), gate="block"))
+        == "advise"
+    )
+    assert (
+        effective_gate(config.checks["r"], LevelSpec("l", "phase-verify", 60, ("r",), gate="block"))
+        == "block"
+    )
+    assert (
+        effective_disposition(
+            config.checks["r"], LevelSpec("l", "phase-verify", 60, ("r",), gate="advise")
+        )
+        == "advise"
+    )
+
+
+def test_check_explicit_metadata_and_surfaces_are_validated(tmp_path: Path) -> None:
+    (tmp_path / "orchestra.toml").write_text(
+        _config_text()
+        + '\n[checks.api_edge]\nkind = "dynamic"\ncommand = "true"\n'
+        + 'dimension = "boundary"\nfidelity = "boundary"\ndisposition = "surface"\n'
+        + 'surfaces = ["payments-api"]\n',
+        encoding="utf-8",
+    )
+
+    check = load_project_config(tmp_path).checks["api_edge"]
+
+    assert check.dimension == "boundary"
+    assert check.fidelity == "boundary"
+    assert check.disposition == "surface"
+    assert check.surfaces == ("payments-api",)
+
+
+@pytest.mark.parametrize(
+    ("extra", "match"),
+    [
+        ('dimension = "bogus"\n', "dimension"),
+        ('fidelity = "bogus"\n', "fidelity"),
+        ('disposition = "bogus"\n', "disposition"),
+        ('disposition = "surface"\ngate = "block"\n', "conflicting"),
+        ('disposition = "block"\ngate = "advise"\n', "conflicting"),
+        ('surfaces = [""]\n', "surfaces"),
+    ],
+)
+def test_check_invalid_metadata_raises_project_config_error(
+    tmp_path: Path, extra: str, match: str
+) -> None:
+    (tmp_path / "orchestra.toml").write_text(
+        _config_text() + f'\n[checks.bad]\nkind = "static"\ncommand = "true"\n{extra}',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ProjectConfigError, match=match):
+        load_project_config(tmp_path)
+
+
+def test_verification_domains_merge_overrides_with_defaults(tmp_path: Path) -> None:
+    (tmp_path / "orchestra.toml").write_text(
+        _config_text()
+        + '\n[verification.domains.api-data]\nexpected_dimensions = ["behavior", "boundary", "meta"]\n',
+        encoding="utf-8",
+    )
+
+    config = load_project_config(tmp_path)
+
+    assert config.expected_dimensions("api-data") == ("behavior", "boundary", "meta")
+    assert config.expected_dimensions("guard-security") == DEFAULT_DOMAIN_PROFILES["guard-security"]
+    with pytest.raises(ProjectConfigError, match="unknown verification domain"):
+        config.expected_dimensions("unknown")
+
+
+def test_invalid_verification_domain_dimension_is_rejected(tmp_path: Path) -> None:
+    (tmp_path / "orchestra.toml").write_text(
+        _config_text() + '\n[verification.domains.api-data]\nexpected_dimensions = ["nope"]\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ProjectConfigError, match="expected_dimensions"):
+        load_project_config(tmp_path)
+
+
+def test_root_repo_orchestra_toml_loads_with_annotated_checks() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    config = load_project_config(repo_root)
+
+    assert config.checks["ruff-check"].dimension == "architecture"
+    assert config.checks["semgrep-scan"].dimension == "invariant"
+    assert config.checks["semgrep-test-assertions"].dimension == "meta"
+    assert config.checks["test-orchestra"].fidelity == "system"
+    assert config.checks["review"].disposition == "block"

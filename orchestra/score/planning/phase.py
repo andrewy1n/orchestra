@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -86,3 +87,60 @@ def structured_phases(specs: Sequence[Record], phases: Sequence[Record]) -> set[
         if model.weight == "light":
             found.add((model.effort, model.subject))
     return found
+
+
+DEFAULT_LANDING_BASE = "main"
+_LANDING_HEADING = re.compile(r"^##\s+Landing\s*$")
+_NEXT_HEADING = re.compile(r"^##\s+")
+_LANDING_LINE = re.compile(
+    r"^(?:[-*]\s+)?(repo|worktree|branch|base)\s*:\s*(.+?)\s*$", re.IGNORECASE
+)
+
+
+@dataclass(frozen=True)
+class LandingSpec:
+    present: bool = False
+    repo: str = ""
+    worktree: str = ""
+    branch: str = ""
+    base: str = ""
+
+
+def _unwrap_landing_value(value: str) -> str:
+    text = value.strip()
+    if len(text) >= 2 and text.startswith("`") and text.endswith("`"):
+        text = text[1:-1].strip()
+    return text
+
+
+def parse_landing(body: str) -> LandingSpec:
+    """Read `Repo:`, `Worktree:`, `Branch:` and `Base:` lines from the `## Landing` section."""
+    inside = False
+    found = False
+    values: dict[str, str] = {}
+    for line in body.splitlines():
+        if _LANDING_HEADING.match(line):
+            inside = True
+            found = True
+            continue
+        if inside and _NEXT_HEADING.match(line):
+            break
+        if not inside:
+            continue
+        match = _LANDING_LINE.match(line.strip())
+        if match:
+            values.setdefault(match.group(1).lower(), _unwrap_landing_value(match.group(2)))
+    return LandingSpec(
+        present=found,
+        repo=values.get("repo", ""),
+        worktree=values.get("worktree", ""),
+        branch=values.get("branch", ""),
+        base=values.get("base", ""),
+    )
+
+
+def landing_base_ref(phase: Phase | None) -> str:
+    """Return the Landing base ref for a phase, defaulting to `DEFAULT_LANDING_BASE`."""
+    if phase is None:
+        return DEFAULT_LANDING_BASE
+    return parse_landing(phase.body).base or DEFAULT_LANDING_BASE
