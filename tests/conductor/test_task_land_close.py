@@ -10,10 +10,13 @@ import pytest
 from canon_support import REPO, create, make_project
 
 from orchestra.canon.project import Project
-from orchestra.conductor.tasks import land_task
+from orchestra.canon.sections import body_sections
+from orchestra.conductor.tasks import land_task, wave
 from orchestra.conductor.tasks.close import task_close
 from orchestra.conductor.tasks.close.task_close import CloseApproval, CloseRefusal
+from orchestra.conductor.tasks.task_checks import run_task_checks
 from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
+from orchestra.score.planning.blueprint import compute_contract_sha256
 
 PHASE = "ph"
 EFFORT = "ef"
@@ -186,3 +189,108 @@ def test_r17_a_refusing_decide_close_is_not_consulted_without_acceptance_checks(
     assert closure.state == "done"
     assert closure.reasons == ()
     assert _state(project) == "done"
+
+
+def _scoped_task(tmp_path: Path) -> tuple[Project, Path, str]:
+    project = make_project(tmp_path)
+    _git(tmp_path, "config", "user.email", "t@example.com")
+    _git(tmp_path, "config", "user.name", "t")
+    (tmp_path / "orchestra.toml").write_text(
+        '[verify.unit]\nrunner = ["true", "{tests}", "{report}"]\n\n'
+        '[checks.py-only]\nkind = "static"\nscope = ["**/*.py"]\ncommand = "echo ran-py > py.marker"\n\n'
+        '[checks.js-only]\nkind = "static"\nscope = ["**/*.js"]\ncommand = "false"\n\n'
+        '[checks.phase-suite]\nkind = "dynamic"\ncommand = "false"\n\n'
+        '[levels.task]\ntrigger = "task-close"\nbudget = 60\nchecks = ["py-only", "js-only"]\n\n'
+        '[levels.phase]\ntrigger = "phase-verify"\nbudget = 120\nchecks = ["phase-suite"]\n',
+        encoding="utf-8",
+    )
+    _git(tmp_path, "add", "orchestra.toml")
+    _git(tmp_path, "commit", "-qm", "base")
+    _git(tmp_path, "branch", "-M", "main")
+    create(project, "score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
+    create(
+        project,
+        "score:phase",
+        PHASE,
+        {"title": "Ph", "ordinal": 1, "effort": EFFORT},
+        PHASE_BODY,
+    )
+    bp_body = "## Contract\n\n- **R1:** It works.\n\n## Implementation Plan\n\nBuild.\n"
+    create(
+        project,
+        "score:blueprint",
+        PHASE,
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "domain": "general",
+            "requirements": ["R1"],
+            "contract_sha256": compute_contract_sha256(body_sections(bp_body)["Contract"]),
+        },
+        bp_body,
+    )
+    _git(tmp_path, "branch", f"phase/{PHASE}", "main")
+    (tmp_path / ".worktrees").mkdir()
+    _git(tmp_path, "worktree", "add", "-q", str(tmp_path / ".worktrees" / PHASE), f"phase/{PHASE}")
+    create(
+        project,
+        "score:work-item",
+        "a",
+        {
+            "title": "a",
+            "phase": PHASE,
+            "kind": "deliver",
+            "assignee": "agent",
+            "effort": EFFORT,
+            "requirements": ["R1"],
+            "depends_on": [],
+        },
+        "## Description\n\nd\n\n## Approach\n\na\n",
+    )
+    wave.start(project, tmp_path, PHASE)
+    tree = tmp_path / ".worktrees" / "ph--a"
+    (tree / "app.py").write_text("x = 1\n", encoding="utf-8")
+    _git(tree, "add", "app.py")
+    _git(tree, "commit", "-qm", "touch py only")
+    return project, tree, _git(tree, "rev-parse", "HEAD")
+
+
+def _check_run_ids(project: Project) -> list[object]:
+    return [
+        r["payload"].get("check")
+        for r in project.records()
+        if r["record_type"] == "tuner:check-run"
+    ]
+
+
+def test_task_checks_run_only_task_plan_obligations_matching_changed_paths(
+    tmp_path: Path,
+) -> None:
+    project, tree, rev = _scoped_task(tmp_path)
+
+    reasons = run_task_checks(
+        project, tree, phase=PHASE, effort=EFFORT, base=f"phase/{PHASE}", revision=rev
+    )
+
+    assert reasons == ()
+    assert (tree / "py.marker").is_file()
+    assert _check_run_ids(project) == ["py-only"]
+
+
+@pytest.mark.parametrize(
+    ("phase", "base", "reason"),
+    [
+        (PHASE, "no-such-ref", "task checks: changed paths unavailable:"),
+        ("no-such-phase", f"phase/{PHASE}", "task checks: phase 'no-such-phase' not found"),
+    ],
+)
+def test_task_checks_refuse_and_run_nothing_when_plan_inputs_are_unavailable(
+    tmp_path: Path, phase: str, base: str, reason: str
+) -> None:
+    project, tree, rev = _scoped_task(tmp_path)
+
+    (refusal,) = run_task_checks(project, tree, phase=phase, effort=EFFORT, base=base, revision=rev)
+
+    assert refusal.startswith(reason)
+    assert not (tree / "py.marker").exists()
+    assert _check_run_ids(project) == []

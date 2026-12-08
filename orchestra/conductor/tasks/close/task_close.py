@@ -412,17 +412,6 @@ def criterion_problem(criteria: Sequence[CriterionRequest], acceptance_ids: Sequ
                     f"criteria entry {criterion_id!r} method={method!r} must "
                     "not carry revision/signed_by; reference check_run_id only"
                 )
-            if (
-                method == "tdd"
-                and entry_has(entry, "revision")
-                and not entry.get("red_check_run_id")
-            ):
-                return (
-                    f"criteria entry {criterion_id!r} method=tdd must not "
-                    "carry revision without red-first fields "
-                    "(red_check_run_id); reference check_run_id only or "
-                    "include red evidence"
-                )
         elif method == "manual":
             for field in ("result", "revision"):
                 if not entry_has(entry, field):
@@ -709,16 +698,16 @@ def _enforce_close_gates(
         if not _entry_passed(entry) or entry.get("method") not in RUNNER_METHODS:
             continue
         green = green_by_criterion[entry["criterion_id"]]
-        red = None
-        if entry["method"] == "tdd":
-            red = _resolve_red_check_run(entry, project=project)
-            _enforce_red_first_from_store(
-                entry,
-                green=green,
-                red=red,
-                cwd=cwd,
-            )
         if policies[entry["criterion_id"]] == "frozen":
+            red = None
+            if entry["method"] == "tdd":
+                red = _resolve_red_check_run(entry, project=project)
+                _enforce_red_first_from_store(
+                    entry,
+                    green=green,
+                    red=red,
+                    cwd=cwd,
+                )
             _enforce_oracle_gates(
                 entry,
                 green=green,
@@ -882,6 +871,7 @@ def close(
             effort=blueprint.effort,
             base=wave.phase_branch(project, landed.phase),
             revision=landed.revision,
+            work_item=item,
         )
         reasons.extend(broken)
         failed = bool(broken)

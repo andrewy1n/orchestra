@@ -2,26 +2,79 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
+from orchestra.canon.types import Record
 from orchestra.conductor.verification.levels import run_trigger
 from orchestra.conductor.verification.levels.quarantine import quarantined_from
 from orchestra.conductor.verification.levels.records import RESULT_BY_STATUS, write_check_run
-from orchestra.conductor.verification.levels.runner import PASS, SKIP
+from orchestra.conductor.verification.levels.runner import (
+    PASS,
+    SKIP,
+    Unavailable,
+    git_paths,
+)
+from orchestra.conductor.verification.plan import VerificationPlan, resolve_verification_plan
+from orchestra.score.planning.blueprint import current_blueprint
+from orchestra.score.planning.phase import current_phase_model
+from orchestra.score.planning.work_item import WorkItem
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
 
 TASK_TRIGGER = "task-close"
 
 
 def run_task_checks(
-    project: Project, tree: Path, *, phase: str, effort: str, base: str, revision: str
+    project: Project,
+    tree: Path,
+    *,
+    phase: str,
+    effort: str,
+    base: str,
+    revision: str,
+    work_item: WorkItem | None = None,
 ) -> tuple[str, ...]:
-    """Return one reason for each blocking task-close check that did not pass."""
+    """Return one reason for each blocking task-close obligation that did not pass."""
+    records = project.records()
+    phase_model = current_phase_model(phase, records)
+    if phase_model is None:
+        return (f"task checks: phase {phase!r} not found",)
+    diff_paths = git_paths(tree, f"{base}...{revision}")
+    if isinstance(diff_paths, Unavailable):
+        return (f"task checks: changed paths unavailable: {diff_paths.reason}",)
+    blueprint = current_blueprint(records, phase)
     config = load_project_config(tree)
     quarantined = quarantined_from(tree, lambda: project.list(QUARANTINE_TYPE))
-    run = run_trigger(tree, TASK_TRIGGER, revision, base=base, quarantined=quarantined)
+
+    def plan(snapshot: Sequence[Record]) -> VerificationPlan:
+        return resolve_verification_plan(
+            config=config,
+            records=snapshot,
+            phase=phase_model,
+            blueprint=blueprint,
+            changed_paths=diff_paths,
+            head=revision,
+            base=base,
+            scope="task",
+            work_item=work_item,
+            quarantined=quarantined,
+        )
+
+    run = run_trigger(
+        tree,
+        TASK_TRIGGER,
+        revision,
+        changed_paths=diff_paths,
+        base=base,
+        quarantined=quarantined,
+        only_checks={
+            ob.verifiers[0]
+            for ob in plan(records).obligations
+            if ob.source == "catalog" and ob.verifiers
+        },
+    )
     for outcome in run.outcomes:
         write_check_run(
             project,
@@ -38,8 +91,17 @@ def run_task_checks(
             body=outcome.output_tail,
             skip_reason=outcome.reason if outcome.status == SKIP else None,
         )
-    return tuple(
-        f"task check {outcome.check_id}: {outcome.status}"
+
+    failed_checks = {
+        outcome.check_id: outcome.status
         for outcome in run.outcomes
         if outcome.gate == "block" and outcome.status not in (PASS, SKIP)
-    )
+    }
+    reasons = [f"task check {check_id}: {status}" for check_id, status in failed_checks.items()]
+    reported = failed_checks.keys() | {o.check_id for o in run.outcomes if o.status == SKIP}
+    for ob in plan(project.records()).blocking:
+        if (
+            ob.source == "catalog" and ob.status != "passed" and ob.verifiers[0] not in reported
+        ) or (ob.source == "blueprint" and ob.status == "failed"):
+            reasons.append(f"task obligation {ob.id}: {ob.status}")
+    return tuple(reasons)
