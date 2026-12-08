@@ -173,7 +173,13 @@ def effective_disposition(check: CheckSpec, level: LevelSpec | None = None) -> D
 
 
 def effective_gate(check: CheckSpec, level: LevelSpec) -> str:
-    return "block" if effective_disposition(check, level) == "block" else "advise"
+    disposition = effective_disposition(check, level)
+    if disposition == "block":
+        return "block"
+    # Un-annotated human checks surface in VerificationPlan while still blocking gate triggers.
+    if disposition == "surface" and check.disposition is None:
+        return "block"
+    return "advise"
 
 
 @dataclass(frozen=True)

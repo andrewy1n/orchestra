@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,7 +11,6 @@ from orchestra.canon.fields import (
     record_optional_text_list,
     record_required_text,
 )
-from orchestra.canon.sections import body_sections
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
@@ -23,7 +21,7 @@ from orchestra.conductor.verification.requirements import (
 )
 from orchestra.score.lookups import latest_record
 from orchestra.score.planning.blueprint import current_blueprint
-from orchestra.score.planning.phase import Phase
+from orchestra.score.planning.phase import Phase, landing_base_ref
 from orchestra.score.planning.standing_constraint import (
     RECORD_TYPE,
     is_current_constraint,
@@ -37,7 +35,6 @@ Outcome = RequirementState | Literal["violated", "inconclusive"]
 _DEAD_STATES = ("superseded", "retracted")
 _COMPONENT_TYPE = "composer:component"
 _INTERFACE_TYPE = "composer:interface"
-_BASE_LINE_RE = re.compile(r"^\s*[-*]\s*Base:\s*(.+?)\s*$")
 
 
 @dataclass(frozen=True)
@@ -75,30 +72,35 @@ def criterion_id(constraint_id: str) -> str:
     return f"standing-constraint:{constraint_id}"
 
 
-def phase_changed_paths(work: Path, phase: Phase | None) -> tuple[str, ...]:
-    """Return changed paths in ``base..HEAD`` for the phase landing base, or empty if uncommitted."""
-    base = "main"
-    if phase is not None:
-        landing = body_sections(phase.body).get("Landing", "")
-        for line in landing.splitlines():
-            match = _BASE_LINE_RE.match(line)
-            if match is not None:
-                candidate = match.group(1).strip().strip("`")
-                if candidate:
-                    base = candidate
-                    break
+def resolve_phase_changed_paths(
+    work: Path, phase: Phase | None
+) -> tuple[tuple[str, ...], str | None]:
+    """Resolve changed paths in ``base..HEAD`` for the phase landing base, or return an error."""
+    base = landing_base_ref(phase)
     git = Git(work)
-    if git.find_ref("HEAD", outside_is_missing=True) is None:
-        return ()
-    base_commit = git.resolve(base)
     head_commit = git.resolve("HEAD")
-    if base_commit is None or head_commit is None:
-        return ()
-    fork = git.merge_base(head_commit, base_commit)
+    if head_commit is None:
+        return (), f"HEAD does not resolve in {work}"
+    base_commit = git.resolve(base)
+    if base_commit is None:
+        return (), f"base ref {base!r} does not resolve in {work}"
+    merge_base = git.run("merge-base", head_commit, base_commit)
+    if merge_base.returncode != 0:
+        detail = (merge_base.stderr or merge_base.stdout).strip()
+        return (), f"git merge-base {head_commit} {base_commit} failed: {detail}"
+    fork = merge_base.stdout.strip()
     diff = git.run("diff", "--name-only", "--no-renames", "-z", f"{fork}..{head_commit}")
     if diff.returncode != 0:
-        raise RuntimeError(f"git diff {fork}..{head_commit} failed: {diff.stderr.strip()}")
-    return tuple(sorted({path for path in diff.stdout.split("\0") if path}))
+        return (), f"git diff {fork}..{head_commit} failed: {diff.stderr.strip()}"
+    return tuple(sorted({path for path in diff.stdout.split("\0") if path})), None
+
+
+def phase_changed_paths(work: Path, phase: Phase | None) -> tuple[str, ...]:
+    """Return changed paths in ``base..HEAD`` for the phase landing base."""
+    paths, error = resolve_phase_changed_paths(work, phase)
+    if error is not None:
+        raise RuntimeError(error)
+    return paths
 
 
 def _current_by_subject(records: Sequence[Record], record_type: str) -> list[Record]:

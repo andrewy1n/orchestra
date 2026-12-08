@@ -264,8 +264,12 @@ def test_check_semantics_infer_defaults_from_legacy_kind_and_gate(tmp_path: Path
     assert effective_disposition(config.checks["r"]) == "block"
     assert (config.checks["h"].dimension, config.checks["h"].fidelity) == ("behavior", "judgment")
     assert effective_disposition(config.checks["h"]) == "surface"
+    assert effective_gate(config.checks["h"], LevelSpec("l", "phase-verify", 60, ("h",))) == "block"
     assert (
-        effective_gate(config.checks["h"], LevelSpec("l", "phase-verify", 60, ("h",))) == "advise"
+        effective_gate(
+            config.checks["h"], LevelSpec("l", "phase-verify", 60, ("h",), gate="advise")
+        )
+        == "advise"
     )
     assert (
         effective_disposition(

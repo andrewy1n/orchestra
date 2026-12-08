@@ -22,8 +22,8 @@ from orchestra.conductor.verification.policy import (
 )
 from orchestra.conductor.verification.standing_constraints import (
     criterion_id,
-    phase_changed_paths,
     pinned_constraints,
+    resolve_phase_changed_paths,
 )
 from orchestra.score.planning.acceptance import Acceptance, read_acceptance
 from orchestra.score.planning.phase import current_phase_model
@@ -252,11 +252,12 @@ def run_standing_constraint_check(
     try:
         records = project.records()
         phase_model = current_phase_model(phase, records)
-        resolved_paths = (
-            tuple(changed_paths)
-            if changed_paths is not None
-            else phase_changed_paths(cwd, phase_model)
-        )
+        if changed_paths is not None:
+            resolved_paths = tuple(changed_paths)
+        else:
+            resolved_paths, diff_error = resolve_phase_changed_paths(cwd, phase_model)
+            if diff_error is not None:
+                return CheckOutcome(4, "", diff_error)
         pins = pinned_constraints(records, phase, changed_paths=resolved_paths)
     except StoreError as exc:
         return CheckOutcome(4, "", str(exc))

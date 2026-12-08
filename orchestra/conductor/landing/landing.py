@@ -16,7 +16,13 @@ from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.score.lookups import corrected_ids, latest_record
-from orchestra.score.planning.phase import Phase, read_phase
+from orchestra.score.planning.phase import (
+    DEFAULT_LANDING_BASE,
+    LandingSpec,
+    Phase,
+    parse_landing,
+    read_phase,
+)
 
 LANDING = "conductor:landing"
 PROOF_PACKET = "conductor:proof-packet"
@@ -186,61 +192,12 @@ def pull_request_body(
     return "\n\n".join(parts) + ("\n" if parts else "")
 
 
-_LANDING_HEADING = re.compile(r"^##\s+Landing\s*$")
-_NEXT_HEADING = re.compile(r"^##\s+")
-_LANDING_LINE = re.compile(
-    r"^(?:[-*]\s+)?(repo|worktree|branch|base)\s*:\s*(.+?)\s*$", re.IGNORECASE
-)
-
-
-@dataclass(frozen=True)
-class LandingSpec:
-    present: bool = False
-    repo: str = ""
-    worktree: str = ""
-    branch: str = ""
-    base: str = ""
-
-
 @dataclass(frozen=True)
 class LandingPlace:
     repo: Path
     worktree: Path
     branch: str
     base: str
-
-
-def _unwrap(value: str) -> str:
-    text = value.strip()
-    if len(text) >= 2 and text.startswith("`") and text.endswith("`"):
-        text = text[1:-1].strip()
-    return text
-
-
-def parse_landing(body: str) -> LandingSpec:
-    """Read `Repo:`, `Worktree:`, `Branch:` and `Base:` lines from the `## Landing` section."""
-    inside = False
-    found = False
-    values: dict[str, str] = {}
-    for line in body.splitlines():
-        if _LANDING_HEADING.match(line):
-            inside = True
-            found = True
-            continue
-        if inside and _NEXT_HEADING.match(line):
-            break
-        if not inside:
-            continue
-        match = _LANDING_LINE.match(line.strip())
-        if match:
-            values.setdefault(match.group(1).lower(), _unwrap(match.group(2)))
-    return LandingSpec(
-        present=found,
-        repo=values.get("repo", ""),
-        worktree=values.get("worktree", ""),
-        branch=values.get("branch", ""),
-        base=values.get("base", ""),
-    )
 
 
 def landing_base(project: Project, slug: str) -> str:
@@ -275,7 +232,7 @@ def _place(slug: str, spec: LandingSpec, store: Path) -> LandingPlace:
         repo=landing_repo(store, spec),
         worktree=landing_worktree(store, slug, spec),
         branch=spec.branch or f"phase/{slug}",
-        base=spec.base or "main",
+        base=spec.base or DEFAULT_LANDING_BASE,
     )
 
 

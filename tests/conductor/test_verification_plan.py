@@ -17,9 +17,13 @@ from orchestra.canon.project_config import (
     VerificationConfig,
 )
 from orchestra.canon.types import JsonObject, Record
+from orchestra.conductor.landing.landing import phase_place
 from orchestra.conductor.verification.check import run_standing_constraint_check
 from orchestra.conductor.verification.plan import VerificationPlan, resolve_verification_plan
-from orchestra.conductor.verification.standing_constraints import criterion_id
+from orchestra.conductor.verification.standing_constraints import (
+    criterion_id,
+    phase_changed_paths,
+)
 from orchestra.score.planning.blueprint import Blueprint, compute_contract_sha256, read_blueprint
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.planning.work_item import WorkItem
@@ -774,6 +778,198 @@ def test_plan_and_standing_constraint_check_share_area_matched_pin_resolution(
     )
     after_ids = {ob.id: ob for ob in after.obligations}
     assert after_ids["inv:stripe-isolation"].status == "passed"
+
+
+def test_non_bulleted_landing_base_agrees_between_plan_and_standing_constraint_runner(
+    tmp_path: Path,
+) -> None:
+    project = make_project(tmp_path)
+    (tmp_path / ".git" / "info" / "exclude").write_text(".canon/\n", encoding="utf-8")
+    (tmp_path / "orchestra.toml").write_text(
+        '[verify.unit]\nrunner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]\n',
+        encoding="utf-8",
+    )
+    git = Git(tmp_path)
+    git.text("branch", "-M", "release")
+    git.text("add", "orchestra.toml")
+    git.text("commit", "-qm", "Seed release base")
+    git.text("switch", "-c", "phase/payments-api")
+    (tmp_path / "orchestra" / "payments").mkdir(parents=True)
+    (tmp_path / "orchestra" / "payments" / "refunds.py").write_text("x = 1\n", encoding="utf-8")
+    git.text("add", "orchestra/payments/refunds.py")
+    git.text("commit", "-qm", "Add refunds module")
+    # Point main at phase HEAD so falling back to "main" would produce an empty diff.
+    git.text("branch", "-f", "main", "HEAD")
+
+    seed_effort(project, "core", "payments-api")
+    initial_phase = [r for r in project.records() if r["record_type"] == "score:phase"][-1]
+    base_body = str(initial_phase.get("body", "")).rstrip()
+    project.supersede(
+        initial_phase["id"],
+        record_type="score:phase",
+        expected_revision=initial_phase["revision"],
+        payload=initial_phase["payload"],
+        body=(
+            f"{base_body}\n\n## Landing\n\nRepo: {tmp_path}\n"
+            "Branch: phase/payments-api\nBase: release\n"
+        ),
+    )
+    project.create(
+        record_type="composer:area",
+        subject="payments",
+        payload={"title": "Payments"},
+        body="## Scope\n\nPayments.\n",
+    )
+    project.create(
+        record_type="composer:component",
+        subject="billing",
+        payload={"area": "payments", "module_prefixes": ["orchestra/payments"]},
+        body="## Responsibility\n\nBilling.\n",
+    )
+    constraint = project.create(
+        record_type="score:standing-constraint",
+        subject="stripe-isolation",
+        payload={"area": "payments", "rule": "Keep Stripe isolated.", "check": "true"},
+        body="## Basis\n\nKeep SDK contained.\n",
+    )
+    contract = "- **R1:** Keep Stripe isolated.\n"
+    blueprint_rec = project.create(
+        record_type="score:blueprint",
+        subject="payments-api",
+        payload={
+            "phase": "payments-api",
+            "effort": "core",
+            "domain": "general",
+            "requirements": ["R1"],
+            "standing_constraints": [],
+            "contract_sha256": compute_contract_sha256(contract),
+        },
+        body=f"## Contract\n\n{contract}\n## Implementation Plan\n\n- Build.\n",
+    )
+
+    phase_model = current_phase_model("payments-api", project.records())
+    assert phase_model is not None
+    place = phase_place(phase_model, tmp_path)
+    assert place.base == "release"
+
+    runner_paths = phase_changed_paths(tmp_path, phase_model)
+    assert runner_paths == ("orchestra/payments/refunds.py",)
+
+    plan = resolve_verification_plan(
+        config=_config({}, {}),
+        records=project.records(),
+        phase=phase_model,
+        blueprint=read_blueprint(blueprint_rec),
+        changed_paths=runner_paths,
+        head=git.head(),
+        base=git.text("rev-parse", place.base).strip(),
+        scope="phase",
+    )
+    assert {ob.id: ob for ob in plan.obligations}["inv:stripe-isolation"].verifiers == (
+        criterion_id(constraint["id"]),
+    )
+
+    outcome = run_standing_constraint_check(
+        project=project,
+        name="stripe-isolation",
+        phase="payments-api",
+        cwd=tmp_path,
+    )
+    assert outcome.exit_code == 0
+
+
+def test_phase_changed_paths_and_constraint_check_fail_loud_on_unresolved_refs(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    project = make_project(repo)
+    (repo / ".git" / "info" / "exclude").write_text(".canon/\n", encoding="utf-8")
+    (repo / "orchestra.toml").write_text(
+        '[verify.unit]\nrunner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]\n',
+        encoding="utf-8",
+    )
+    git = Git(repo)
+    git.text("branch", "-M", "main")
+    git.text("add", "orchestra.toml")
+    git.text("commit", "-qm", "Seed main")
+
+    seed_effort(project, "core", "payments-api")
+    initial_phase = [r for r in project.records() if r["record_type"] == "score:phase"][-1]
+    base_body = str(initial_phase.get("body", "")).rstrip()
+    project.supersede(
+        initial_phase["id"],
+        record_type="score:phase",
+        expected_revision=initial_phase["revision"],
+        payload=initial_phase["payload"],
+        body=f"{base_body}\n\n## Landing\n\nBase: missing-base\n",
+    )
+    project.create(
+        record_type="score:standing-constraint",
+        subject="stripe-isolation",
+        payload={"area": "payments", "rule": "Keep Stripe isolated.", "check": "true"},
+        body="## Basis\n\nKeep SDK contained.\n",
+    )
+    phase_model = current_phase_model("payments-api", project.records())
+    assert phase_model is not None
+
+    with pytest.raises(RuntimeError, match="missing-base"):
+        phase_changed_paths(repo, phase_model)
+
+    bad_base = run_standing_constraint_check(
+        project=project,
+        name="stripe-isolation",
+        phase="payments-api",
+        cwd=repo,
+    )
+    assert bad_base.exit_code == 4
+    assert "missing-base" in bad_base.message
+    assert "is not pinned" not in bad_base.message
+
+    empty_git = tmp_path / "empty-git"
+    empty_git.mkdir()
+    Git(empty_git).text("init", "-q")
+    with pytest.raises(RuntimeError, match="HEAD does not resolve"):
+        phase_changed_paths(empty_git, phase_model)
+
+    missing_head = run_standing_constraint_check(
+        project=project,
+        name="stripe-isolation",
+        phase="payments-api",
+        cwd=empty_git,
+    )
+    assert missing_head.exit_code == 4
+    assert "HEAD does not resolve" in missing_head.message
+
+    # Disjoint orphan history: both refs resolve, git merge-base fails.
+    git.text("checkout", "--orphan", "unrelated")
+    (repo / "orphan.txt").write_text("hi\n", encoding="utf-8")
+    git.text("add", "orphan.txt")
+    git.text("commit", "-qm", "Orphan commit")
+    active_phase = next(
+        r
+        for r in project.records()
+        if r["record_type"] == "score:phase" and r["lifecycle_state"] != "superseded"
+    )
+    project.supersede(
+        active_phase["id"],
+        record_type="score:phase",
+        expected_revision=active_phase["revision"],
+        payload=active_phase["payload"],
+        body=f"{base_body}\n\n## Landing\n\nBase: main\n",
+    )
+    broken_phase = current_phase_model("payments-api", project.records())
+    assert broken_phase is not None
+    with pytest.raises(RuntimeError, match="git merge-base"):
+        phase_changed_paths(repo, broken_phase)
+
+    unrelated_check = run_standing_constraint_check(
+        project=project,
+        name="stripe-isolation",
+        phase="payments-api",
+        cwd=repo,
+    )
+    assert unrelated_check.exit_code == 4
+    assert "git merge-base" in unrelated_check.message
 
 
 def test_phase_subject_on_check_run_does_not_satisfy_unrelated_checks_or_constraints() -> None:
