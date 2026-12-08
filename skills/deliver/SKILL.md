@@ -101,7 +101,7 @@ orchestra levels collect --run-id "<run-id>" --phase <phase-slug> --effort <effo
    store records. Save its output to a file and record it:
 
 ```bash
-orchestra review-brief --phase <phase-slug> --base main --phase-head <phase-head>
+orchestra review-brief --phase <phase-slug> --base main --phase-head <phase-head> --cwd <phase-worktree>
 orchestra levels record --check review --trigger phase-verify --phase <phase-slug> --effort <effort-slug> --input <review-file> --cwd <phase-worktree>
 orchestra gate <phase-slug> --cwd <phase-worktree>
 ```
@@ -112,7 +112,7 @@ orchestra gate <phase-slug> --cwd <phase-worktree>
 ```bash
 orchestra repair plan --phase <phase-slug> --failures-file <failures-file>
 orchestra repair start --phase <phase-slug> --failures-file <failures-file> --json
-orchestra repair-brief --phase <phase-slug> --lane <lane> --failures-file <failures-file>
+orchestra repair-brief --phase <phase-slug> --lane <lane> --failures-file <failures-file> --cwd <phase-worktree>
 orchestra repair end --phase <phase-slug> --round <n> --base-revision <sha> --lane <lane> --fingerprint <fingerprint> --addressed <fingerprint>
 ```
 
