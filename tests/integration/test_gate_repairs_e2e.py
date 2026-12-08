@@ -118,6 +118,9 @@ def test_duplicate_canon_create_is_refused(world: World) -> None:
 def _seed_phase(world: World) -> tuple[Path, str]:
     code = world.code
     git(code, "branch", "-M", "main")
+    (code / "orchestra.toml").write_text(POLICY)
+    git(code, "add", "orchestra.toml")
+    git(code, "commit", "-qm", "policy")
     git(code, "checkout", "-qb", "phase/x")
     (code / "landed.txt").write_text("landed\n")
     git(code, "add", "landed.txt")
@@ -165,7 +168,6 @@ def _seed_phase(world: World) -> tuple[Path, str]:
             "runner": "orchestra",
         },
     )
-    (worktree / "orchestra.toml").write_text(POLICY)
     world.create(
         "tuner:check-run",
         f"{PHASE}-review",

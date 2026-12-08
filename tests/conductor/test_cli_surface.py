@@ -81,7 +81,12 @@ def _repo_with_phase_commit(root: Path) -> str:
     git(root, "init", "-q", "-b", "main")
     git(root, "config", "user.email", "test@example.com")
     git(root, "config", "user.name", "test")
-    git(root, "commit", "--allow-empty", "-qm", "base")
+    (root / "orchestra.toml").write_text(
+        '[verify.unit]\nrunner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]\n',
+        encoding="utf-8",
+    )
+    git(root, "add", "orchestra.toml")
+    git(root, "commit", "-qm", "base")
     git(root, "switch", "-qc", "phase")
     (root / "reviewed.txt").write_text("reviewed line\n")
     git(root, "add", "reviewed.txt")
