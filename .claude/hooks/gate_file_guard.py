@@ -36,10 +36,27 @@ def load_matcher() -> ModuleType:
     return module
 
 
-def relative(path: str, cwd: Path) -> str:
-    resolved = Path(os.path.normpath(cwd / path))
+def common_dir(tree: Path) -> Path | None:
+    result = subprocess.run(
+        ["git", "-C", str(tree), "rev-parse", "--git-common-dir"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return (tree / result.stdout.strip()).resolve() if result.returncode == 0 else None
+
+
+def checkout(path: str) -> Path:
+    for parent in Path(os.path.normpath(ROOT / path)).parents:
+        if (parent / ".git").exists():
+            return parent if common_dir(parent) == common_dir(ROOT) else ROOT
+    return ROOT
+
+
+def relative(path: str, tree: Path) -> str:
+    resolved = Path(os.path.normpath(ROOT / path))
     try:
-        return resolved.relative_to(ROOT).as_posix()
+        return resolved.relative_to(tree).as_posix()
     except ValueError:
         return path
 
@@ -51,13 +68,6 @@ def target_path(payload: dict[str, object]) -> str | None:
         return None
     path = tool_input.get("notebook_path" if tool == "NotebookEdit" else "file_path")
     return path if isinstance(path, str) else None
-
-
-def refused_paths(payload: dict[str, object], globs: list[str], matcher: ModuleType) -> list[str]:
-    path = target_path(payload)
-    if path is None:
-        return []
-    return [path] if matcher.is_protected(relative(path, ROOT), globs) else []
 
 
 def deny(reason: str) -> None:
@@ -76,9 +86,9 @@ def deny(reason: str) -> None:
 
 REASONS = {
     "always": "only the user may change it",
-    "undeclared": "the phase does not declare it under Protected paths",
-    "missing": "no design approval covers the declared paths",
-    "stale": "the design approval is stale because the Protected paths section changed",
+    "undeclared": "no blueprint declares it in protected_paths",
+    "missing": "no approval covers it; declare it in the blueprint protected_paths",
+    "stale": "the approval is stale; declare it in the blueprint protected_paths",
 }
 
 
@@ -115,9 +125,9 @@ def hook_installed() -> bool:
     return result.stdout.strip() == ".githooks"
 
 
-def approval_info() -> dict[str, object]:
+def approval_info(tree: Path) -> dict[str, object]:
     branch = subprocess.run(
-        ["git", "-C", str(ROOT), "branch", "--show-current"],
+        ["git", "-C", str(tree), "branch", "--show-current"],
         capture_output=True,
         text=True,
         check=False,
@@ -170,26 +180,23 @@ def check() -> None:
         )
         return
     target = target_path(payload)
-    if target is not None and relative(target, ROOT) in ALWAYS_HUMAN:
+    if target is None:
+        return
+    tree = checkout(target)
+    rel = relative(target, tree)
+    if rel in ALWAYS_HUMAN:
         deny(refusal(target, REASONS["always"]))
         return
     matcher = load_matcher()
-    globs = matcher.load_patterns(LIST_FILE.read_text())
-    refused = refused_paths(payload, globs, matcher)
-    if not refused:
+    if not matcher.is_protected(rel, matcher.load_patterns(LIST_FILE.read_text())):
         return
     try:
-        info = approval_info()
+        info = approval_info(tree)
     except Exception as error:
-        deny(
-            f"gate_file_guard failed closed: {type(error).__name__}: {error}. {refusal(refused[0])}"
-        )
+        deny(f"gate_file_guard failed closed: {type(error).__name__}: {error}. {refusal(target)}")
         return
-    for path in refused:
-        rel = relative(path, ROOT)
-        if rel in ALWAYS_HUMAN or not matcher.is_protected(rel, info["allowed"]):
-            deny(refusal(path, reason(rel, info, matcher)))
-            return
+    if not matcher.is_protected(rel, info["allowed"]):
+        deny(refusal(target, reason(rel, info, matcher)))
 
 
 def main() -> int:
