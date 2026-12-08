@@ -11,6 +11,7 @@ from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import ProofPacket, read_proof_packet
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, latest_review
+from orchestra.conductor.verification.review.trust_surface import changed_trust_surface_paths
 from orchestra.score.lookups import direct_corrected_ids, record_order
 from orchestra.score.planning.blueprint import Blueprint, contract_requirements
 from orchestra.score.planning.phase import Phase
@@ -71,7 +72,12 @@ def render_proof_body(
         )
         or "No check-run is recorded."
     )
-    attention = "\n".join(f"- {deviation}" for deviation in deviations) or "None."
+    trust_hits = changed_trust_surface_paths(work, base=fork, phase_head=head)
+    attention_items = [
+        *(f"- {deviation}" for deviation in deviations),
+        *(f"- Trust surface modified: {path}" for path in trust_hits),
+    ]
+    attention = "\n".join(attention_items) or "None."
     stat = git.text("diff", "--stat", f"{fork}..{head}") or "no tree change"
     return (
         f"## Look\n\nCompare the diff with the contract.\n\n{requirements}\n\n"

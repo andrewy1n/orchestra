@@ -4,7 +4,6 @@ READ_ONLY: frozenset[str] = frozenset(
     {
         "blueprint-hash",
         "brief",
-        "declared-paths",
         "gate",
         "handoff",
         "hook-edit",

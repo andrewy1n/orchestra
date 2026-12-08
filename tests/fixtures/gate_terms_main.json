@@ -8,10 +8,5 @@
     "name": "reviewer-pass-at-head",
     "holds": false,
     "detail": "no review check-run"
-  },
-  {
-    "name": "protected-paths-match-blueprint",
-    "holds": false,
-    "detail": "no phase worktree to diff"
   }
 ]

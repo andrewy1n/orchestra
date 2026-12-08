@@ -194,7 +194,6 @@ def test_read_only_commands_write_no_records_in_any_case(
 STATICALLY_READ_ONLY_WITHOUT_A_CASE = frozenset(
     {
         "blueprint-hash",
-        "declared-paths",
         "task resume",
         "verify attest emit",
         "verify claim add",

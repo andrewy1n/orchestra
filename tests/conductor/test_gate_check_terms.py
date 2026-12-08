@@ -151,14 +151,6 @@ def test_gate_fails_closed_without_phase_verify_checks(phase: Phase, tmp_path: P
     assert "check-at-head:test-canon" not in terms
 
 
-def test_protected_paths_fail_closed_without_a_worktree(phase: Phase, tmp_path: Path) -> None:
-    terms = _terms(phase, _config(tmp_path))
-
-    term = terms["protected-paths-match-blueprint"]
-    assert not term.holds
-    assert term.detail == "no phase worktree to diff"
-
-
 def test_review_kind_is_excluded_when_plugin_is_package_scoped(
     phase: Phase, tmp_path: Path
 ) -> None:

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 from functools import partial
 from pathlib import Path
 from typing import TypeGuard
@@ -15,21 +14,12 @@ from orchestra.canon.types import JsonValue
 from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
 from orchestra.conductor.landing import gate
-from orchestra.conductor.verification.review.protected_paths import (
-    ALWAYS_HUMAN_PATHS,
-    allowed_paths,
-    effective_declared_paths,
-    is_broad,
-)
 from orchestra.conductor.verification.review.repair_brief import (
     ArchitectureContext,
     build_repair_brief,
 )
 from orchestra.conductor.verification.review.review_brief import build_review_brief
-from orchestra.score.lookups import current_phase
 from orchestra.score.planning.artifacts import ArtifactError
-from orchestra.score.planning.blueprint import current_blueprint
-from orchestra.score.workflow.workflow_reviews import protected_paths_approval
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 
 _STORE_HELP = (
@@ -109,81 +99,6 @@ def _gate(args: argparse.Namespace) -> int:
     else:
         print(f"{args.phase}: gate holds")
     return 1 if missing else 0
-
-
-def _configure_declared_paths(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("phase", nargs="?", default=None, help="Phase slug")
-    parser.add_argument(
-        "--branch",
-        default=None,
-        help="Branch name: phase/<slug>, task/<slug>/<name> or repair/<slug>/r<n>/<lane>",
-    )
-    parser.add_argument("--json", action="store_true", help="Emit JSON")
-    parser.add_argument(
-        "--cwd",
-        default=None,
-        help="Directory the store is resolved from (default: process cwd)",
-    )
-    parser.add_argument("--store", default=None, metavar="DIR", help=_STORE_HELP)
-
-
-def _phase_from_args(args: argparse.Namespace) -> str:
-    if (args.phase is None) == (args.branch is None):
-        raise CommandError("give exactly one of PHASE or --branch", 1)
-    if args.phase is not None:
-        return str(args.phase)
-    match = re.fullmatch(
-        r"(?:phase/([^/]+)|task/([^/]+)/[^/]+|repair/([^/]+)/r\d+/[^/]+)", args.branch
-    )
-    if match is None:
-        raise CommandError(
-            f"branch {args.branch!r} is not phase/<slug>, task/<slug>/<name> "
-            "or repair/<slug>/r<n>/<lane>",
-            1,
-        )
-    return match.group(1) or match.group(2) or match.group(3)
-
-
-def _declared_paths(args: argparse.Namespace) -> int:
-    phase = _phase_from_args(args)
-    project = open_project(args, work_dir(args), Access.READ)
-    try:
-        records = project.records()
-        record = current_phase(phase, records)
-    except (OSError, RecordShapeError, StoreBindingError, StoreError) as exc:
-        raise CommandError(f"{phase}: {exc}", 1) from exc
-    if record is None:
-        raise CommandError(f"phase {phase!r} not found", 1)
-    blueprint = current_blueprint(records, phase)
-    if blueprint is not None:
-        declared = [item for item in blueprint.protected_paths if not is_broad(item)]
-        approval = "current"
-        reason = "the blueprint protected_paths cover the declared paths"
-    else:
-        declared = effective_declared_paths(str(record.get("body") or ""))
-        approval_state = protected_paths_approval(records, phase)
-        approval = approval_state.state
-        reason = (
-            approval_state.reason
-            if approval == "current"
-            else "the phase has no blueprint; declare the path in blueprint protected_paths"
-        )
-    allowed = allowed_paths(declared) if approval == "current" else []
-    if args.json:
-        emit_json(
-            {
-                "phase": phase,
-                "approval": approval,
-                "reason": reason,
-                "declared": declared,
-                "allowed": allowed,
-                "always_human": sorted(ALWAYS_HUMAN_PATHS),
-            }
-        )
-        return 0
-    for pattern in allowed:
-        print(pattern)
-    return 0
 
 
 def _write_brief(brief: str, out: str) -> int:
@@ -315,12 +230,6 @@ def _repair_brief(args: argparse.Namespace, architecture_context: ArchitectureCo
 
 def commands(architecture_context: ArchitectureContext) -> list[Command]:
     return [
-        Command(
-            "declared-paths",
-            "Print the protected-path patterns the blueprint protected_paths approve, one per line",
-            configure=_configure_declared_paths,
-            handle=_declared_paths,
-        ),
         Command(
             "review-brief",
             "Build the phase-end reviewer brief from allowed store records "

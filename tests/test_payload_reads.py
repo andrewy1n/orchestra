@@ -195,6 +195,9 @@ def test_guard_runs_in_the_ci_test_job() -> None:
 
 
 def test_guard_data_is_protected() -> None:
-    listed = load_entries(REPO_ROOT / ".claude" / "gate-protected-paths.txt")
+    from orchestra.canon.project_config import load_project_config
+    from orchestra.conductor.verification.review.path_match import is_protected
+
+    patterns = list(load_project_config(REPO_ROOT).trust_surface_paths)
     for relative in ("tests/payload_read_baseline.json", "tests/payload_readers.txt"):
-        assert relative in listed, relative
+        assert is_protected(relative, patterns), relative
