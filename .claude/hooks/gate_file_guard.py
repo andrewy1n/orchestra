@@ -36,14 +36,16 @@ def load_matcher() -> ModuleType:
     return module
 
 
-def common_dir(tree: Path) -> Path | None:
+def common_dir(tree: Path) -> Path:
     result = subprocess.run(
         ["git", "-C", str(tree), "rev-parse", "--git-common-dir"],
         capture_output=True,
         text=True,
         check=False,
     )
-    return (tree / result.stdout.strip()).resolve() if result.returncode == 0 else None
+    if result.returncode != 0:
+        raise RuntimeError(f"git rev-parse failed in {tree}: {result.stderr.strip()}")
+    return (tree / result.stdout.strip()).resolve()
 
 
 def checkout(path: str) -> Path:

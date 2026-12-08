@@ -585,3 +585,17 @@ def test_protected_name_in_another_repository_is_allowed(tmp_path: Path) -> None
     other.mkdir()
     git(other, "init", "-q")
     assert decision(file_tool("Edit", str(other / PROTECTED))) is None
+
+
+def test_worktree_with_a_failing_git_lookup_is_denied(tmp_path: Path) -> None:
+    tree = add_worktree(tmp_path / "tree", "fix/broken")
+    (tree / ".git").write_text(f"gitdir: {tmp_path / 'missing'}\n")
+    result = run_hook(file_tool("Edit", str(tree / PROTECTED)))
+    assert "failed closed" in denial_reason(result)
+
+
+def test_protected_path_in_a_worktree_inside_the_checkout_is_denied() -> None:
+    tree = add_worktree(REPO_ROOT / ".claude" / "worktrees" / "nested", "fix/nested")
+    out = decision(file_tool("Edit", str(tree / PROTECTED)))
+    assert out is not None
+    assert "no blueprint declares it" in out["permissionDecisionReason"]
