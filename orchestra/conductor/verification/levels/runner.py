@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
@@ -304,6 +304,7 @@ def run_trigger(
     records: Sequence[Record] | None = None,
     quarantined: frozenset[str] = frozenset(),
     level: str | None = None,
+    only_checks: Collection[str] | None = None,
 ) -> TriggerRun:
     del phase, records
     config = load_project_config(root)
@@ -319,6 +320,9 @@ def run_trigger(
         return run_check(root, selected, env, run, source, reuse, revision)
 
     selection = select_checks(config, trigger, quarantined)
+    if only_checks is not None:
+        allowed = set(only_checks)
+        selection = tuple(item for item in selection if item.check.id in allowed)
     outcomes = tuple(_collect(settle(s), on_outcome) for s in selection)
     timings: list[LevelTiming] = []
     for spec in config.levels.values():

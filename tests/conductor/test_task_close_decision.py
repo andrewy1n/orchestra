@@ -432,7 +432,7 @@ def test_r2_refuses_acceptance_missing_from_store(tmp_path: Path) -> None:
 def test_r2_refuses_red_check_run_that_differs_from_the_request(
     tmp_path: Path, red_over: JsonObject, entry_over: dict[str, str | None], expected: str
 ) -> None:
-    s = _scenario(tmp_path, frozen=False, red=red_over)
+    s = _scenario(tmp_path, red=red_over)
 
     reason = _reason(_decide(s, _entry(s, **entry_over)))
 
@@ -440,7 +440,7 @@ def test_r2_refuses_red_check_run_that_differs_from_the_request(
 
 
 def test_r2_refuses_red_check_run_missing_from_store(tmp_path: Path) -> None:
-    s = _scenario(tmp_path, frozen=False)
+    s = _scenario(tmp_path)
 
     reason = _reason(_decide(s, _entry(s, red_check_run_id="rec-ghost")))
 
@@ -455,8 +455,14 @@ def test_r2_passes_matching_red_and_green_check_runs(tmp_path: Path) -> None:
     _approved(_decide(s, _entry(s, red_runner="orchestra", runner="orchestra")))
 
 
-def test_r3_refuses_tdd_criterion_without_red_check_run(tmp_path: Path) -> None:
+def test_r3_allows_ordinary_tdd_criterion_without_red_check_run(tmp_path: Path) -> None:
     s = _scenario(tmp_path, frozen=False)
+
+    _approved(_decide(s, _entry(s, red_check_run_id=None, red_result=None, revision=None)))
+
+
+def test_r3_refuses_frozen_tdd_criterion_without_red_check_run(tmp_path: Path) -> None:
+    s = _scenario(tmp_path)
 
     reason = _reason(_decide(s, _entry(s, red_check_run_id=None, red_result=None, revision=None)))
 
@@ -482,7 +488,7 @@ def test_r3_refuses_tdd_criterion_without_red_check_run(tmp_path: Path) -> None:
 def test_r3_refuses_red_check_run_that_is_not_a_runner_fail(
     tmp_path: Path, red_over: JsonObject, expected: str
 ) -> None:
-    s = _scenario(tmp_path, frozen=False, red=red_over)
+    s = _scenario(tmp_path, red=red_over)
 
     reason = _reason(
         _decide(
@@ -495,7 +501,7 @@ def test_r3_refuses_red_check_run_that_is_not_a_runner_fail(
 
 
 def test_r3_refuses_green_that_is_an_ancestor_of_red(tmp_path: Path) -> None:
-    s = _scenario(tmp_path, frozen=False)
+    s = _scenario(tmp_path)
     red = _check_run(s.project, s.aid, "tdd", {"revision": s.green_sha, "result": "fail"})
     green = _check_run(s.project, s.aid, "tdd", {"revision": s.red_sha})
 
@@ -519,7 +525,7 @@ def test_r3_refuses_green_that_is_an_ancestor_of_red(tmp_path: Path) -> None:
 
 
 def test_r3_refuses_green_on_a_divergent_branch_from_red(tmp_path: Path) -> None:
-    s = _scenario(tmp_path, frozen=False)
+    s = _scenario(tmp_path)
     s.git.run("checkout", "-q", "-b", "side", s.red_sha)
     side = _head_revision(s, "side.txt", b"side\n", "side")
     red = _check_run(s.project, s.aid, "tdd", {"revision": side, "result": "fail"})
@@ -533,7 +539,7 @@ def test_r3_refuses_green_on_a_divergent_branch_from_red(tmp_path: Path) -> None
 
 
 def test_r3_refuses_red_revision_git_cannot_resolve(tmp_path: Path) -> None:
-    s = _scenario(tmp_path, frozen=False, red={"revision": "f" * 40})
+    s = _scenario(tmp_path, red={"revision": "f" * 40})
 
     reason = _reason(_decide(s, _entry(s, red_revision=None)))
 
@@ -541,7 +547,7 @@ def test_r3_refuses_red_revision_git_cannot_resolve(tmp_path: Path) -> None:
 
 
 def test_r3_refuses_sha_red_when_request_omits_green_revision(tmp_path: Path) -> None:
-    s = _scenario(tmp_path, frozen=False)
+    s = _scenario(tmp_path)
 
     reason = _reason(_decide(s, _entry(s, revision=None)))
 
@@ -551,7 +557,7 @@ def test_r3_refuses_sha_red_when_request_omits_green_revision(tmp_path: Path) ->
 
 
 def test_r3_refuses_sha_red_when_store_green_has_no_revision(tmp_path: Path) -> None:
-    s = _scenario(tmp_path, frozen=False, green={"revision": ""})
+    s = _scenario(tmp_path, green={"revision": ""})
 
     reason = _reason(_decide(s, _entry(s, revision="")))
 
@@ -561,7 +567,7 @@ def test_r3_refuses_sha_red_when_store_green_has_no_revision(tmp_path: Path) -> 
 
 
 def test_r3_refuses_sha_red_when_green_is_dirty(tmp_path: Path) -> None:
-    s = _scenario(tmp_path, frozen=False, green={"revision": "dirty"})
+    s = _scenario(tmp_path, green={"revision": "dirty"})
 
     reason = _reason(_decide(s, _entry(s, revision="dirty")))
 
@@ -578,7 +584,7 @@ def test_r3_passes_green_that_descends_from_red(tmp_path: Path) -> None:
 
 
 def test_r3_passes_dirty_red_with_diff_digest(tmp_path: Path) -> None:
-    s = _scenario(tmp_path, frozen=False, red={"revision": "dirty", "diff_sha256": DIGEST})
+    s = _scenario(tmp_path, red={"revision": "dirty", "diff_sha256": DIGEST})
 
     _approved(_decide(s, _entry(s, red_revision=None)))
 

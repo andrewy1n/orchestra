@@ -186,3 +186,87 @@ def test_r17_a_refusing_decide_close_is_not_consulted_without_acceptance_checks(
     assert closure.state == "done"
     assert closure.reasons == ()
     assert _state(project) == "done"
+
+
+def test_task_checks_run_only_task_plan_obligations_matching_changed_paths(
+    tmp_path: Path,
+) -> None:
+    from orchestra.canon.sections import body_sections
+    from orchestra.conductor.tasks import wave
+    from orchestra.conductor.tasks.task_checks import run_task_checks
+    from orchestra.score.planning.blueprint import compute_contract_sha256
+
+    project = make_project(tmp_path)
+    _git(tmp_path, "config", "user.email", "t@example.com")
+    _git(tmp_path, "config", "user.name", "t")
+    (tmp_path / "orchestra.toml").write_text(
+        '[verify.unit]\nrunner = ["true", "{tests}", "{report}"]\n\n'
+        '[checks.py-only]\nkind = "static"\nscope = ["**/*.py"]\ncommand = "echo ran-py > py.marker"\n\n'
+        '[checks.js-only]\nkind = "static"\nscope = ["**/*.js"]\ncommand = "false"\n\n'
+        '[checks.phase-suite]\nkind = "dynamic"\ncommand = "false"\n\n'
+        '[levels.task]\ntrigger = "task-close"\nbudget = 60\nchecks = ["py-only", "js-only"]\n\n'
+        '[levels.phase]\ntrigger = "phase-verify"\nbudget = 120\nchecks = ["phase-suite"]\n',
+        encoding="utf-8",
+    )
+    _git(tmp_path, "add", "orchestra.toml")
+    _git(tmp_path, "commit", "-qm", "base")
+    _git(tmp_path, "branch", "-M", "main")
+    create(project, "score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
+    create(
+        project,
+        "score:phase",
+        PHASE,
+        {"title": "Ph", "ordinal": 1, "effort": EFFORT},
+        PHASE_BODY,
+    )
+    bp_body = "## Contract\n\n- **R1:** It works.\n\n## Implementation Plan\n\nBuild.\n"
+    create(
+        project,
+        "score:blueprint",
+        PHASE,
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "domain": "general",
+            "requirements": ["R1"],
+            "contract_sha256": compute_contract_sha256(body_sections(bp_body)["Contract"]),
+        },
+        bp_body,
+    )
+    _git(tmp_path, "branch", f"phase/{PHASE}", "main")
+    (tmp_path / ".worktrees").mkdir()
+    _git(tmp_path, "worktree", "add", "-q", str(tmp_path / ".worktrees" / PHASE), f"phase/{PHASE}")
+    create(
+        project,
+        "score:work-item",
+        "a",
+        {
+            "title": "a",
+            "phase": PHASE,
+            "kind": "deliver",
+            "assignee": "agent",
+            "effort": EFFORT,
+            "requirements": ["R1"],
+            "depends_on": [],
+        },
+        "## Description\n\nd\n\n## Approach\n\na\n",
+    )
+    wave.start(project, tmp_path, PHASE)
+    tree = tmp_path / ".worktrees" / "ph--a"
+    (tree / "app.py").write_text("x = 1\n", encoding="utf-8")
+    _git(tree, "add", "app.py")
+    _git(tree, "commit", "-qm", "touch py only")
+    rev = _git(tree, "rev-parse", "HEAD")
+
+    reasons = run_task_checks(
+        project, tree, phase=PHASE, effort=EFFORT, base=f"phase/{PHASE}", revision=rev
+    )
+
+    assert reasons == ()
+    assert (tree / "py.marker").is_file()
+    recorded = [
+        r["payload"].get("check")
+        for r in project.records()
+        if r["record_type"] == "tuner:check-run"
+    ]
+    assert recorded == ["py-only"]
