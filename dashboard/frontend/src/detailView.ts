@@ -157,14 +157,10 @@ function phaseDetail(payload: unknown, tab: string): DetailViewModel {
 				.filter(Boolean)
 				.join(" · ");
 			if (head) sections.push({ title: "Proof", body: head });
-			for (const key of ["look", "attention", "machine", "diff"] as const) {
-				const text = str(proof[key]).trim();
-				if (text) {
-					sections.push({
-						title: key[0].toUpperCase() + key.slice(1),
-						body: text,
-					});
-				}
+			const packet = Array.isArray(proof.sections) ? proof.sections : [];
+			for (const section of packet.map(obj)) {
+				const text = str(section.body).trim();
+				if (text) sections.push({ title: str(section.title), body: text });
 			}
 		}
 	} else if (active === "tasks") {

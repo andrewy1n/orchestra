@@ -17,4 +17,4 @@ def test_proof_packet_type_and_sections():
         "audit-triage",
         "mixed",
     ]
-    assert proof["required_sections"] == ["Look", "Machine", "Attention", "Diff"]
+    assert proof["required_sections"] == []

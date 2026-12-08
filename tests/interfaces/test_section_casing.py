@@ -100,11 +100,18 @@ def test_task_route_has_no_assignment_work(served: tuple[TestClient, str]) -> No
     assert response.json()["detail"]["agent_work"] == []
 
 
-def test_phase_route_reads_proof_look_in_any_case(served: tuple[TestClient, str]) -> None:
+def test_phase_route_lists_proof_sections_as_stored(served: tuple[TestClient, str]) -> None:
     client, _task_id = served
     response = client.get("/api/phase", params={"effort": "alpha", "phase": "p-one"})
     assert response.status_code == 200
-    assert response.json()["detail"]["proof"]["look"] == "first look."
+    sections = response.json()["detail"]["proof"]["sections"]
+    assert [section["title"] for section in sections] == [
+        "LOOK",
+        "Look",
+        "Machine",
+        "Attention",
+        "Diff",
+    ]
 
 
 def test_requirement_route_reads_requirements_in_any_case(

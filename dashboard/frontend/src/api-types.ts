@@ -964,24 +964,25 @@ export interface components {
             /** Weight */
             weight: string;
         };
+        /** ProofSection */
+        ProofSection: {
+            /** Body */
+            body: string;
+            /** Title */
+            title: string;
+        };
         /** ProofView */
         ProofView: {
-            /** Attention */
-            attention: string;
             /** Base */
             base: string;
-            /** Diff */
-            diff: string;
             /** Id */
             id: string;
             /** Kind */
             kind: string;
-            /** Look */
-            look: string;
-            /** Machine */
-            machine: string;
             /** Revision */
             revision: string;
+            /** Sections */
+            sections: components["schemas"]["ProofSection"][];
         };
         /** PullRequest */
         PullRequest: {
@@ -1338,6 +1339,7 @@ export type ProductEntry = components['schemas']['ProductEntry'];
 export type ProductResponse = components['schemas']['ProductResponse'];
 export type ProductStatement = components['schemas']['ProductStatement'];
 export type Progress = components['schemas']['Progress'];
+export type ProofSection = components['schemas']['ProofSection'];
 export type ProofView = components['schemas']['ProofView'];
 export type PullRequest = components['schemas']['PullRequest'];
 export type RecordResponse = components['schemas']['RecordResponse'];

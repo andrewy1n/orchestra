@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from dashboard.backend.progress import Progress, build_progress
 from orchestra.canon.project import Project
-from orchestra.canon.sections import body_section_ci
+from orchestra.canon.sections import body_section_ci, body_sections
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import PROOF_PACKET, proof_packet
 from orchestra.conductor.phases.progress.assessment_facts import assessment_facts
@@ -140,15 +140,18 @@ SIMPLE_TABS = ("overview", "proof", "spec", "decisions", "tasks")
 
 
 @dataclass(frozen=True)
+class ProofSection:
+    title: str
+    body: str
+
+
+@dataclass(frozen=True)
 class ProofView:
     id: str
     kind: str
     revision: str
     base: str
-    look: str
-    attention: str
-    machine: str
-    diff: str
+    sections: tuple[ProofSection, ...]
 
 
 @dataclass(frozen=True)
@@ -368,10 +371,9 @@ def load_phase_detail(
             kind=packet.kind,
             revision=packet.revision,
             base=packet.base or "",
-            look=body_section_ci(proof_body, "Look"),
-            attention=body_section_ci(proof_body, "Attention"),
-            machine=body_section_ci(proof_body, "Machine"),
-            diff=body_section_ci(proof_body, "Diff"),
+            sections=tuple(
+                ProofSection(title, text) for title, text in body_sections(proof_body).items()
+            ),
         )
     progress = None
     if row is not None:

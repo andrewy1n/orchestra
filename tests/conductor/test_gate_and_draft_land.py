@@ -15,19 +15,21 @@ from orchestra.canon.project_config import (
     ProjectConfigError,
     load_project_config,
 )
+from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing import gate, land
 from orchestra.conductor.landing.github_pr import GitHubPRError
-from orchestra.conductor.landing.proof import render_proof_body
+from orchestra.conductor.landing.proof import CLEAN_SURFACE, render_proof_body
 from orchestra.conductor.verification.review.review_brief import build_review_brief
-from orchestra.score.planning.blueprint import compute_contract_sha256, read_blueprint
+from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.score.planning.phase import read_phase
 from orchestra.tools.github import GitHubCheck
 from orchestra.tuner.catalog.select import FIRED_TRIGGERS, GATING_TRIGGERS
 
 EFFORT = "alpha"
 PHASE = "p52-gate"
+SURFACE = "Surface (Human Eyes)"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 POLICY = """\
@@ -329,18 +331,18 @@ def test_trust_surface_edits_do_not_block_gate_and_surface_in_brief_and_proof(
     assert "- config/gate.toml" in brief
 
     phase = project.resolve("score:phase", PHASE)
-    bp = project.resolve("score:blueprint", f"{PHASE}-blueprint")
 
     body = render_proof_body(
         project.records(),
         worktree,
         read_phase(phase),
-        read_blueprint(bp),
+        store=project.project_root,
         head=head,
         base="main",
+        missing=(),
         deviations=(),
     )
-    assert "- Trust surface modified: config/gate.toml" in body
+    assert "- **Trust surface modified:** config/gate.toml" in body_sections(body)[SURFACE]
 
 
 def test_reviewer_pass_holds_after_clean_merge_of_base(tmp_path: Path) -> None:
@@ -590,7 +592,7 @@ def test_a_draft_landing_leaves_no_packet_for_a_later_ready_landing(tmp_path: Pa
     run(drafted, draft=True)
 
     [(_, _, _, body, _)] = drafted.created
-    assert "Compare the diff with the contract." in body
+    assert "### Verified (Block)" in body
     assert project.list("conductor:proof-packet") == []
 
     run(_RecordingGitHub(head), draft=False)
@@ -618,9 +620,40 @@ def test_draft_proof_packet_lists_each_check_and_the_review_that_did_not_run(
     )
 
     [(_, _, _, body, _)] = client.created
-    machine = body.split("### Machine")[1].split("### Attention")[0]
-    assert machine.strip().splitlines() == [
-        "- tests: not run",
-        "- lint: not run",
-        "- review: not run",
+    verified = body.split("### Verified (Block)")[1].split("### Surface")[0]
+    assert [line.split(" — ")[0] for line in verified.strip().splitlines()] == [
+        "- **Not verified:** `check-at-head:tests`",
+        "- **Not verified:** `req:R1`",
+        "- **Not verified:** `reviewer-pass-at-head`",
     ]
+    assert "- **Gate:** `BLOCKED`" in body
+    assert "- `check:lint` not-run" in body.split("### Advisory")[1]
+
+
+def _render(project: Project, worktree: Path, head: str) -> dict[str, str]:
+    body = render_proof_body(
+        project.records(),
+        worktree,
+        read_phase(project.resolve("score:phase", PHASE)),
+        store=project.project_root,
+        head=head,
+        base="main",
+        missing=(),
+        deviations=(),
+    )
+    return body_sections(body)
+
+
+def test_green_proof_packet_is_silent_in_surface_and_advisory(tmp_path: Path) -> None:
+    project, _root, worktree, head = _seed_blueprint_phase(tmp_path)
+
+    sections = _render(project, worktree, head)
+
+    assert list(sections) == ["Summary", "Verified (Block)", SURFACE, "Advisory", "Diff"]
+    assert "- **Gate:** `READY`" in sections["Summary"]
+    assert "`tests`" in sections["Verified (Block)"]
+    assert f"`review` PASS at {head[:12]}" in sections["Verified (Block)"]
+    assert "`req:R1`" in sections["Verified (Block)"]
+    assert "Not verified" not in sections["Verified (Block)"]
+    assert sections[SURFACE] == CLEAN_SURFACE
+    assert sections["Advisory"].startswith("- `check:lint` not-run")
