@@ -9,6 +9,12 @@ from orchestra.canon.check_run import read_check_run
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.fields import optional_text_list
 from orchestra.canon.types import Record
+from orchestra.composer.records import (
+    COMPONENT,
+    INTERFACE,
+    read_component,
+    read_interface,
+)
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
 from orchestra.conductor.verification.requirements import (
@@ -17,11 +23,17 @@ from orchestra.conductor.verification.requirements import (
     RequirementState,
 )
 from orchestra.score.lookups import direct_corrected_ids, latest_record
-from orchestra.score.planning.standing_constraint import RECORD_TYPE
+from orchestra.score.planning.blueprint import current_blueprint
+from orchestra.score.planning.standing_constraint import (
+    RECORD_TYPE,
+    is_current_constraint,
+    read_standing_constraint,
+)
 
 VIOLATED = "violated"
 INCONCLUSIVE = "inconclusive"
 Outcome = RequirementState | Literal["violated", "inconclusive"]
+_DEAD_STATES = ("superseded", "retracted")
 
 
 @dataclass(frozen=True)
@@ -42,6 +54,13 @@ class ConstraintResult:
     revision: str
 
 
+@dataclass(frozen=True)
+class TouchedSurfaces:
+    components: tuple[str, ...]
+    interfaces: tuple[str, ...]
+    areas: frozenset[str]
+
+
 def _run_outcome(holds: bool, run: Record) -> Outcome:
     if holds:
         return VERIFIED
@@ -56,12 +75,14 @@ def _design_pins(record: Record) -> list[str]:
     return list(optional_text_list(record, record_payload(record), "standing_constraints"))
 
 
-def pinned_constraint_ids(records: Sequence[Record], phase: str) -> list[str]:
+def _legacy_design_pins(records: Sequence[Record], phase: str) -> list[str]:
     designs = {
         record["id"]: record
         for record in records
         if record["record_type"] == "score:design" and record["payload"].get("phase") == phase
     }
+    if not designs:
+        return []
     corrected = direct_corrected_ids(records)
     reviews = [
         record
@@ -83,8 +104,93 @@ def pinned_constraint_ids(records: Sequence[Record], phase: str) -> list[str]:
     return []
 
 
-def pinned_constraints(records: Sequence[Record], phase: str) -> list[Record]:
-    ids = pinned_constraint_ids(records, phase)
+def _current_by_subject(records: Sequence[Record], record_type: str) -> list[Record]:
+    grouped: dict[str, list[Record]] = {}
+    for record in records:
+        if record["record_type"] == record_type and record["lifecycle_state"] not in _DEAD_STATES:
+            grouped.setdefault(record["subject"], []).append(record)
+    return [
+        latest
+        for subject in sorted(grouped)
+        if (latest := latest_record(grouped[subject])) is not None
+    ]
+
+
+def _prefix_matches(path: str, prefix: str) -> bool:
+    clean_path = path.strip("/")
+    clean_prefix = prefix.strip("/")
+    if not clean_prefix:
+        return False
+    return clean_path == clean_prefix or clean_path.startswith(clean_prefix + "/")
+
+
+def touched_surfaces(records: Sequence[Record], changed_paths: Sequence[str]) -> TouchedSurfaces:
+    if not changed_paths:
+        return TouchedSurfaces((), (), frozenset())
+    components = [read_component(r) for r in _current_by_subject(records, COMPONENT)]
+    interfaces = [read_interface(r) for r in _current_by_subject(records, INTERFACE)]
+    hit_components = sorted(
+        {
+            comp.name
+            for comp in components
+            if any(
+                _prefix_matches(path, prefix)
+                for path in changed_paths
+                for prefix in comp.module_prefixes
+            )
+        }
+    )
+    hit_set = set(hit_components)
+    hit_interfaces = sorted(
+        {iface.name for iface in interfaces if any(name in hit_set for name in iface.connects)}
+    )
+    hit_areas = frozenset(comp.area for comp in components if comp.name in hit_set and comp.area)
+    return TouchedSurfaces(tuple(hit_components), tuple(hit_interfaces), hit_areas)
+
+
+def _matching_area_or_target_ids(
+    records: Sequence[Record], changed_paths: Sequence[str]
+) -> list[str]:
+    surfaces = touched_surfaces(records, changed_paths)
+    if not surfaces.components and not surfaces.interfaces and not surfaces.areas:
+        return []
+    targets_hit = set(surfaces.components) | set(surfaces.interfaces)
+    matched: list[str] = []
+    for record in _current_by_subject(records, RECORD_TYPE):
+        if not is_current_constraint(record):
+            continue
+        parsed = read_standing_constraint(record)
+        payload = record_payload(record)
+        targets = optional_text_list(record, payload, "targets")
+        if parsed.area in surfaces.areas or any(target in targets_hit for target in targets):
+            matched.append(record["id"])
+    return matched
+
+
+def pinned_constraint_ids(
+    records: Sequence[Record],
+    phase: str,
+    *,
+    changed_paths: Sequence[str] = (),
+) -> list[str]:
+    blueprint = current_blueprint(records, phase)
+    ids: list[str] = []
+    if blueprint is not None:
+        ids.extend(blueprint.standing_constraints)
+    if changed_paths:
+        ids.extend(_matching_area_or_target_ids(records, changed_paths))
+    if blueprint is None and not changed_paths:
+        ids.extend(_legacy_design_pins(records, phase))
+    return list(dict.fromkeys(ids))
+
+
+def pinned_constraints(
+    records: Sequence[Record],
+    phase: str,
+    *,
+    changed_paths: Sequence[str] = (),
+) -> list[Record]:
+    ids = pinned_constraint_ids(records, phase, changed_paths=changed_paths)
     if not ids:
         return []
     by_id = {record["id"]: record for record in records}
@@ -117,11 +223,15 @@ def _evidence(run: Record) -> str:
 
 
 def standing_constraint_status(
-    records: Sequence[Record], phase: str, head: str | None
+    records: Sequence[Record],
+    phase: str,
+    head: str | None,
+    *,
+    changed_paths: Sequence[str] = (),
 ) -> list[ConstraintOutcome]:
     index = EvidenceIndex(records)
     outcomes: list[ConstraintOutcome] = []
-    for pinned in pinned_constraints(records, phase):
+    for pinned in pinned_constraints(records, phase, changed_paths=changed_paths):
         pinned_id = pinned["id"]
         run: Record | None = None
         reason = "no revision to check against"
