@@ -96,7 +96,7 @@ def test_baseline_edit_is_refused_without_declaration(
     reason = denial_reason(root, tool, {"file_path": path}, undeclared_orchestra(tmp_path / "bin"))
     assert reason is not None, "hook allowed the edit"
     assert f"{path} is a protected gate file" in reason
-    assert "does not declare it" in reason
+    assert "no blueprint declares it" in reason
 
 
 def test_baseline_path_matches_the_protected_list() -> None:
