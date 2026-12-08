@@ -138,7 +138,7 @@ export function bindSnapshotPolling(): void {
 
 export function leaveHref(): string {
 	const route = navigation.route;
-	if (route.name === "task" || route.name === "requirement") {
+	if (route.name === "task") {
 		const onPhase = routePhase(route, polling.snapshot?.efforts ?? []);
 		if (onPhase) return phaseHref(onPhase.effort.effort, onPhase.phase.subject);
 	}

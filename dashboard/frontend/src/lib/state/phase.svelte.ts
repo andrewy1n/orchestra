@@ -2,12 +2,13 @@ import { untrack } from "svelte";
 import { getJson } from "../../api";
 import type { PhaseResponse } from "../../api-types";
 import { detailTarget, openHash, phaseHref } from "../../detail";
-import { detailView, evidenceBoard, taskBoard } from "../../detailView";
-import { defaultStatusTab, filteredTasks, tabCounts } from "../../efforts";
 import type { RefContext } from "../../links";
-import { buildPhaseChrome } from "../../phaseChrome";
-import { buildWaveGraph } from "../../taskGraph";
-import type { EffortView, StatusTab } from "../../types";
+import {
+	buildPhaseChrome,
+	type PhaseTab,
+	payloadPhaseTab,
+} from "../../phaseChrome";
+import type { EffortView } from "../../types";
 import { routePhase } from "./areas";
 import { polling } from "./polling.svelte";
 import { linkContext } from "./refs";
@@ -17,9 +18,6 @@ class PhaseState {
 	payload = $state<PhaseResponse | null>(null);
 	error = $state("");
 	loading = $state(false);
-	statusTab: StatusTab = $state("active");
-	tabPinnedFor = $state("");
-	tabDefaultedFor = $state("");
 
 	keptTab: string | undefined = $state(undefined);
 	keptFor = $state("");
@@ -37,7 +35,7 @@ class PhaseState {
 						}
 					: null;
 			}
-			if (route.name !== "phase" && route.name !== "requirement") return null;
+			if (route.name !== "phase") return null;
 			const target = detailTarget(route);
 			const effort = route.parts[1];
 			const phase = route.parts[2];
@@ -45,7 +43,7 @@ class PhaseState {
 			return {
 				effort,
 				phase,
-				tab: route.name === "phase" ? target.tab : this.keptTab,
+				tab: target.tab,
 			};
 		},
 	);
@@ -77,90 +75,14 @@ class PhaseState {
 			: "",
 	);
 
-	counts = $derived(
-		this.routeEffort ? tabCounts(this.routeEffort, this.routePhase) : null,
-	);
-
-	tasks = $derived(
-		this.routeEffort
-			? filteredTasks(this.routeEffort, this.routePhase, this.statusTab)
-			: [],
-	);
-
-	phaseTabs: string[] = $derived.by(() => {
-		if (!this.page) return [];
-		if (!this.payload || typeof this.payload !== "object") return [];
-		const tabs = (this.payload as { tabs?: unknown }).tabs;
-		return Array.isArray(tabs) ? tabs.map(String) : [];
-	});
-
-	activePhaseTab = $derived.by(() => {
-		const tab = this.page?.tab;
-		if (!this.page) return "";
-		if (tab && this.phaseTabs.includes(tab)) return tab;
-		return this.phaseTabs[0] ?? "";
-	});
-
-	view = $derived.by(() => {
-		if (!this.page || !this.payload) return null;
-		return detailView("phase", this.payload, this.activePhaseTab);
-	});
-
-	state = $derived.by(() => {
-		const detail = (this.payload as { detail?: { state?: unknown } } | null)
-			?.detail;
-		return String(detail?.state ?? "").replace(/_/g, " ");
-	});
-
-	taskView = $derived.by(() => {
-		if (!this.page || this.activePhaseTab !== "tasks" || !this.payload) {
-			return null;
-		}
-		return taskBoard(this.payload);
-	});
-
-	evidenceView = $derived.by(() => {
-		if (!this.page || this.activePhaseTab !== "evidence" || !this.payload) {
-			return null;
-		}
-		return evidenceBoard(this.payload);
-	});
-
-	phaseChrome = $derived.by(() => {
+	chrome = $derived.by(() => {
 		if (!this.page || !this.payload) return null;
 		return buildPhaseChrome(this.payload);
 	});
 
-	phaseTaskGraph = $derived.by(() => {
-		if (!this.page || !this.payload) return null;
-		if (this.activePhaseTab !== "overview") return null;
-		const detail = (this.payload as { detail?: { tasks?: unknown } }).detail;
-		const tasks = Array.isArray(detail?.tasks) ? detail.tasks : [];
-		return buildWaveGraph(
-			tasks
-				.map((row) => {
-					const task = row as {
-						id?: string;
-						subject?: string;
-						title?: string;
-						status?: string;
-						wave?: number | null;
-						depends_on?: string[];
-						waits_on?: string[];
-					};
-					return {
-						id: String(task.id || ""),
-						subject: task.subject,
-						title: task.title,
-						status: String(task.status || ""),
-						wave: task.wave,
-						depends_on: task.depends_on,
-						waits_on: task.waits_on,
-					};
-				})
-				.filter((task) => task.id),
-		);
-	});
+	activeTab: PhaseTab = $derived(
+		this.payload ? payloadPhaseTab(this.payload, this.page?.tab) : "contract",
+	);
 
 	reset() {
 		this.keptTab = undefined;
@@ -168,17 +90,9 @@ class PhaseState {
 		this.payload = null;
 		this.error = "";
 		this.loading = false;
-		this.statusTab = "active";
-		this.tabPinnedFor = "";
-		this.tabDefaultedFor = "";
 	}
 
-	chooseTab(name: StatusTab) {
-		this.statusTab = name;
-		this.tabPinnedFor = this.routeKey;
-	}
-
-	selectPhaseTab(tab: string) {
+	selectPhaseTab(tab: PhaseTab) {
 		if (!this.page) return;
 		openHash(phaseHref(this.page.effort, this.page.phase, tab));
 	}
@@ -200,26 +114,6 @@ export function bindPhase() {
 				phase.keptTab = undefined;
 				phase.keptFor = key;
 			}
-		});
-	});
-
-	$effect(() => {
-		phase.routeKey;
-		untrack(() => {
-			phase.statusTab = "active";
-			phase.tabPinnedFor = "";
-			phase.tabDefaultedFor = "";
-		});
-	});
-
-	$effect(() => {
-		const current = phase.routeEffort;
-		const key = phase.routeKey;
-		if (!current || phase.tabPinnedFor === key) return;
-		untrack(() => {
-			if (phase.tabDefaultedFor === key) return;
-			phase.tabDefaultedFor = key;
-			phase.statusTab = defaultStatusTab(tabCounts(current, phase.routePhase));
 		});
 	});
 

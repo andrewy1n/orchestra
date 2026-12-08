@@ -2,9 +2,9 @@
 /**
  * Detail-overlay acceptance cases for the web dashboard UI.
  *
- * R14: phase overlay shows GET /api/phase, including tabs_for tabs.
+ * R14: phase page shows GET /api/phase.
  * R15: task overlay shows GET /api/task.
- * R16: requirement overlay shows GET /api/requirement.
+ * R16: a retired requirement hash opens the phase page.
  * R17: record overlay shows GET /api/record.
  * R19: backlog overlay shows GET /api/backlog.
  */
@@ -21,12 +21,11 @@ import {
 	detailTarget,
 	phaseHref,
 	recordHref,
-	requirementHref,
 	taskHref,
 } from "./detail";
-import { evidenceBoard } from "./detailView";
 import { parseRoute } from "./router";
 import { mountApp } from "./testing/mountApp";
+import { phaseResponse } from "./testing/phaseFixture";
 import type { DeepPartial, EffortView, Snapshot } from "./types";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -135,48 +134,38 @@ function payloadText(): string {
 }
 
 describe("web-dashboard detail", () => {
-	it("R14: Opening a phase shows the payload of GET /api/phase, including the tabs dashboard.model.tabs_for returns for that phase.", async () => {
-		expect(appSource).toContain("data-detail=");
-		expect(appSource).toContain("data-phase-tab=");
-		expect(appSource).toMatch(/detailTarget|\/api\/phase|phase\?effort/);
+	it("R14: Opening a phase shows the payload of GET /api/phase on the phase page, with a tab in the URL.", async () => {
 		expect(detailSource).toMatch(/phase\?effort=/);
 
 		const href = phaseHref("dashboard", "web-dashboard");
 		expect(href).toBe("#/phase/dashboard/web-dashboard");
-		const target = detailTarget(parseRoute(href));
-		expect(target).toEqual({
+		expect(phaseHref("dashboard", "web-dashboard", "proof")).toBe(
+			"#/phase/dashboard/web-dashboard/tab/proof",
+		);
+		expect(detailTarget(parseRoute(href))).toEqual({
 			kind: "phase",
 			apiPath: "phase?effort=dashboard&phase=web-dashboard",
 			tab: undefined,
 		});
-
-		const phasePayload = {
-			detail: {
-				subject: "web-dashboard",
-				title: "Web dashboard",
-				state: "in_progress",
-				body: "Phase body marker",
-			},
-			tabs: ["overview", "spec", "design", "decisions", "evidence", "tasks"],
-			decisions: { groups: [] },
-		};
+		expect(
+			detailTarget(parseRoute("#/phase/dashboard/web-dashboard/tab/plan"))?.tab,
+		).toBe("plan");
 
 		stubFetch(makeSnapshot([effort({ effort: "dashboard" })]), {
-			"/api/phase?": phasePayload,
+			"/api/phase?": phaseResponse({
+				subject: "web-dashboard",
+				title: "Web dashboard",
+				blueprint: null,
+				body: "Phase body marker",
+			}),
 		});
 
 		await mountDashboard();
 		await openAndSettle(href);
-		const overlay = document.querySelector('[data-detail="phase"]');
-		expect(overlay).toBeTruthy();
-		for (const tab of phasePayload.tabs) {
-			expect(document.querySelector(`[data-phase-tab="${tab}"]`)).toBeTruthy();
-		}
-		const text = payloadText();
+		expect(document.querySelector('[data-detail="phase"]')).toBeTruthy();
+		const text = document.querySelector("[data-phase-page]")?.textContent ?? "";
 		expect(text).toContain("Web dashboard");
 		expect(text).toContain("Phase body marker");
-		expect(text).toContain('"overview"');
-		expect(text).toContain('"tasks"');
 	});
 
 	it("R15: Opening a task shows the payload of GET /api/task.", async () => {
@@ -227,35 +216,16 @@ describe("web-dashboard detail", () => {
 		expect(text).toContain("Open detail overlays");
 	});
 
-	it("R16: Opening a requirement shows the payload of GET /api/requirement.", async () => {
-		expect(detailSource).toMatch(/requirement\?effort=/);
-
-		const href = requirementHref("dashboard", "web-dashboard", "R14");
-		expect(href).toBe("#/requirement/dashboard/web-dashboard/R14");
-		expect(detailTarget(parseRoute(href))).toEqual({
-			kind: "requirement",
-			apiPath: "requirement?effort=dashboard&phase=web-dashboard&id=R14",
+	it("R16: A retired requirement hash opens the phase page.", () => {
+		const route = parseRoute("#/requirement/dashboard/web-dashboard/R14");
+		expect(route.name).toBe("phase");
+		expect(route.raw).toBe("phase/dashboard/web-dashboard");
+		expect(detailTarget(route)).toEqual({
+			kind: "phase",
+			apiPath: "phase?effort=dashboard&phase=web-dashboard",
+			tab: undefined,
 		});
-
-		const reqPayload = {
-			detail: {
-				id: "R14",
-				text: "Opening a phase shows the payload",
-				status: "unassessed",
-				phase: "web-dashboard",
-			},
-		};
-
-		stubFetch(makeSnapshot([effort({ effort: "dashboard" })]), {
-			"/api/requirement?": reqPayload,
-		});
-
-		await mountDashboard();
-		await openAndSettle(href);
-		expect(document.querySelector('[data-detail="requirement"]')).toBeTruthy();
-		const text = payloadText();
-		expect(text).toContain("R14");
-		expect(text).toContain("Opening a phase shows the payload");
+		expect(detailSource).not.toMatch(/requirement\?effort=/);
 	});
 
 	it("R17: Opening a record shows the payload of GET /api/record.", async () => {
@@ -345,58 +315,5 @@ describe("web-dashboard detail", () => {
 		expect(text).toContain("park-me");
 		expect(text).toContain("parked work");
 		expect(text).toContain('"status": "open"');
-	});
-});
-
-describe("evidence tab", () => {
-	it("lists every requirement on the evidence tab", () => {
-		const board = evidenceBoard({
-			detail: {
-				evidence: {
-					stage: "release",
-					weight: "full",
-					requirements: [
-						{
-							id: "R1",
-							text: "Skills stay inside their directory.",
-							status: "verified",
-							tasks: 3,
-							tasks_done: 3,
-							next: "",
-						},
-						{
-							id: "R2",
-							text: "The installer covers the host matrix.",
-							status: "verified",
-							tasks: 1,
-							tasks_done: 1,
-						},
-					],
-				},
-			},
-		});
-		expect(board.facts.map((fact) => fact.value)).toEqual(["release", "full"]);
-		expect(board.rows.map((row) => row.id)).toEqual(["R1", "R2"]);
-		expect(board.rows[0]?.text).toBe("Skills stay inside their directory.");
-		expect(board.rows[0]?.tasks).toBe("3/3");
-		expect(board.rows[0]?.tone).toBe("ok");
-		expect(board.rows[1]?.text).toBe("The installer covers the host matrix.");
-	});
-
-	it("shows the current stage with its reason", () => {
-		const board = evidenceBoard({
-			detail: {
-				evidence: {
-					stage: "verify",
-					stage_reason: "reviewer",
-					weight: "light",
-					requirements: [],
-				},
-			},
-		});
-		expect(board.facts[0]).toEqual({
-			label: "stage",
-			value: "verify · reviewer",
-		});
 	});
 });

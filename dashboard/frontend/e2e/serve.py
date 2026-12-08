@@ -11,6 +11,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from orchestra.canon.sections import body_sections
+from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.tools.git import Git
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -23,6 +25,10 @@ DONE_PHASE = "e2e-done"
 AREA = "e2e-area"
 PHASE_SECTIONS = ("Problem", "Approach", "Exit criteria")
 AREA_SECTIONS = ("Scope",)
+BLUEPRINT_BODY = (
+    "## Contract\n\n- **R1:** E2E first requirement.\n- **R2:** E2E second requirement.\n\n"
+    "## Implementation Plan\n\nBuild it.\n"
+)
 SPEC_BODY = "\n\n".join(
     [
         "## Requirements\n\nR1: E2E first requirement\nR2: E2E second requirement",
@@ -105,6 +111,20 @@ def seed(store_root: Path, env: dict[str, str], *, work_walkthrough: bool = Fals
         PHASE,
         {"title": "E2E phase", "ordinal": 1, "effort": EFFORT, "weight": "light"},
         body=phase_body,
+    )
+    create(
+        "score:blueprint",
+        PHASE,
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "domain": "general",
+            "requirements": ["R1", "R2"],
+            "artifacts": [],
+            "protected_paths": [],
+            "contract_sha256": compute_contract_sha256(body_sections(BLUEPRINT_BODY)["Contract"]),
+        },
+        body=BLUEPRINT_BODY,
     )
     create(
         "tuner:finding",

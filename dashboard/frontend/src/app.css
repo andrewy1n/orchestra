@@ -30,6 +30,8 @@
 	--warn-bg: #fbf3e8;
 	--fail-bg: #fbeeed;
 	--accent-bg: #f4e2b8;
+	--merged: #603782;
+	--merged-bg: #f2e9fc;
 	--corner: 6px;
 	--mono:
 		ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono",
@@ -87,6 +89,8 @@ html[data-theme="dark"] {
 	--warn-bg: #2a2214;
 	--fail-bg: #2a1817;
 	--accent-bg: #47391e;
+	--merged: #d2b3f0;
+	--merged-bg: #2b2036;
 	--background: #1b1916;
 	--foreground: #f5ecde;
 	--card: #25221d;
@@ -1216,75 +1220,6 @@ a.lrow {
 	flex-wrap: wrap;
 	gap: 4px 8px;
 	margin-bottom: 12px;
-}
-
-.task-rows {
-	display: flex;
-	flex-direction: column;
-	border: 1px solid var(--line);
-	border-radius: var(--corner);
-	background: var(--panel);
-	overflow: hidden;
-}
-
-.task-row {
-	display: grid;
-	grid-template-columns: 5.5rem 2.25rem minmax(0, 1fr);
-	gap: 8px;
-	align-items: baseline;
-	width: 100%;
-	margin: 0;
-	padding: 8px 10px;
-	border: 0;
-	border-top: 1px solid var(--line);
-	border-left: 2px solid transparent;
-	background: transparent;
-	color: var(--ink);
-	font: inherit;
-	text-align: left;
-	cursor: pointer;
-}
-
-.task-row:first-child {
-	border-top: 0;
-}
-
-.task-row:hover {
-	background: var(--sunken);
-}
-
-.task-row.ok {
-	border-left-color: var(--done);
-}
-
-.task-row.warn {
-	border-left-color: var(--warn);
-}
-
-.task-row.accent {
-	border-left-color: var(--brand);
-}
-
-.task-status,
-.task-wave {
-	color: var(--text-muted);
-	font-size: var(--text-xs);
-}
-
-.task-title {
-	line-height: 1.4;
-}
-
-.evidence-board {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-}
-
-.fact-k {
-	margin-right: 4px;
-	color: var(--text-muted);
-	font-weight: 600;
 }
 
 .task-graph-head {

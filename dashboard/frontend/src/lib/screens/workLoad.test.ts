@@ -163,7 +163,6 @@ function stubRequests(
 		if (url === "/api/areas") return json(areas);
 		if (url.startsWith("/api/phase?")) {
 			return json({
-				tabs: ["overview", "spec", "tasks"],
 				detail: {
 					subject: "caps",
 					effort: "alpha",
@@ -171,7 +170,6 @@ function stubRequests(
 					state: "in_progress",
 					body: "Phase notes",
 					tasks: [],
-					evidence: { stage: "build", weight: "light", requirements: [] },
 				},
 			});
 		}

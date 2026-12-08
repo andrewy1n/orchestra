@@ -87,7 +87,7 @@
       {:else if onAreas}
         <AreasExplorer />
       {:else if onPhasePage}
-        <PhasePage {theme} />
+        <PhasePage />
       {:else if navigation.route.name === "effort" && !effort}
         {#if polling.snapshot}
           <p class="empty-note">No effort named {effortName(navigation.route)}.</p>

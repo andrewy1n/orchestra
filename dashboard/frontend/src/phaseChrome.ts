@@ -1,130 +1,200 @@
-/**
- * Shared structured chrome for every phase overlay tab.
- */
+import type { PhaseOutcome, PhaseResponse, Progress } from "./api-types";
 
-export interface PhaseChromeChip {
-	label: string;
-	tone?: "ok" | "warn" | "accent" | "";
-}
+export const PHASE_TABS = ["contract", "plan", "build", "proof"] as const;
+export type PhaseTab = (typeof PHASE_TABS)[number];
 
-export interface PhaseReqChip {
+export const PHASE_TAB_LABELS: Record<PhaseTab, string> = {
+	contract: "Contract",
+	plan: "Plan",
+	build: "Build",
+	proof: "Proof",
+};
+
+export const STAGE_LABELS: Record<string, string> = {
+	plan: "Plan",
+	build: "Build",
+	verify: "Verify",
+	land: "Land",
+	merge: "Merge",
+	close: "Close",
+};
+
+export type StageState = "done" | "current" | "pending" | "blocked" | "unknown";
+
+export interface StepView {
 	id: string;
-	status: string;
-	text: string;
+	label: string;
+	state: StageState;
 }
 
-export interface PhaseWaveRow {
-	wave: string;
-	total: number;
-	done: number;
+export type PrTone = "ok" | "warn" | "bad" | "merged" | "dim";
+
+export interface PrBadge {
+	label: string;
+	tone: PrTone;
+	url: string;
+}
+
+export interface OutcomeListView {
+	count: number;
+	body: string;
+}
+
+export interface OutcomeView {
+	landed: string;
+	deviations: OutcomeListView;
+	deferred: OutcomeListView;
+}
+
+export interface BlockersView {
+	title: string;
+	items: string[];
 }
 
 export interface PhaseChromeModel {
-	chips: PhaseChromeChip[];
-	progressLabel: string;
-	nextAction: string;
-	requirements: PhaseReqChip[];
-	waves: PhaseWaveRow[];
+	title: string;
+	state: string;
+	stateTone: "ok" | "accent" | "";
+	steps: StepView[];
+	next: string;
+	pr: PrBadge;
+	blockers: BlockersView | null;
+	done: boolean;
+	outcome: OutcomeView | null;
 }
 
-function obj(value: unknown): Record<string, unknown> {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: {};
+export const NO_PR_LABEL = "No pull request yet";
+
+const STAGE_STATES: ReadonlySet<string> = new Set([
+	"done",
+	"current",
+	"pending",
+	"blocked",
+	"unknown",
+]);
+
+function stageState(value: string): StageState {
+	return STAGE_STATES.has(value) ? (value as StageState) : "unknown";
 }
 
-function str(value: unknown): string {
-	return value == null ? "" : String(value);
+export function isPhaseDone(payload: PhaseResponse): boolean {
+	return payload.detail.state === "done";
 }
 
-/**
- * Build chrome from GET /api/phase payload. Safe for phases with no
- * specification or evidence — missing blocks become empty arrays / fallbacks.
- */
-export function buildPhaseChrome(payload: unknown): PhaseChromeModel {
-	const root = obj(payload);
-	const detail = obj(root.detail);
-	const state = str(detail.state);
-	const tasks = Array.isArray(detail.tasks) ? detail.tasks : [];
-	const done = tasks.filter((row) => obj(row).status === "done").length;
-	const total = tasks.length;
+export function defaultPhaseTab(current: string, phaseDone: boolean): PhaseTab {
+	if (phaseDone) return "contract";
+	if (current === "build" || current === "verify") return "build";
+	if (current === "land" || current === "merge" || current === "close")
+		return "proof";
+	return "contract";
+}
 
-	const chips: PhaseChromeChip[] = [];
-	const summary = obj(root.progress);
-	const hasSharedProgress = summary.available === true;
-	if (!hasSharedProgress) {
-		if (state) {
-			chips.push({
-				label: state.replace(/_/g, " "),
-				tone: state === "done" ? "ok" : state === "in_progress" ? "accent" : "",
-			});
-		}
-		chips.push({ label: `${done}/${total} tasks` });
+export function resolvePhaseTab(
+	urlTab: string | undefined,
+	current: string,
+	phaseDone: boolean,
+): PhaseTab {
+	const found = PHASE_TABS.find((tab) => tab === urlTab);
+	return found ?? defaultPhaseTab(current, phaseDone);
+}
+
+export function payloadPhaseTab(
+	payload: PhaseResponse,
+	urlTab: string | undefined,
+): PhaseTab {
+	return resolvePhaseTab(
+		urlTab,
+		payload.progress?.current ?? "",
+		isPhaseDone(payload),
+	);
+}
+
+function prBadge(progress: Progress | null | undefined): PrBadge {
+	const pr = progress?.pull_request;
+	if (!pr) return { label: NO_PR_LABEL, tone: "dim", url: "" };
+	const label = (name: string) => `${name} #${pr.number}`;
+	if (pr.state === "draft")
+		return { label: label("Draft"), tone: "warn", url: pr.url };
+	if (pr.state === "open")
+		return { label: label("Open"), tone: "ok", url: pr.url };
+	if (pr.state === "merged")
+		return { label: `⇄ ${label("Merged")}`, tone: "merged", url: pr.url };
+	if (pr.state === "closed")
+		return { label: label("Closed"), tone: "bad", url: pr.url };
+	return { label: `PR #${pr.number}`, tone: "dim", url: pr.url };
+}
+
+function nextLine(
+	progress: Progress | null | undefined,
+	phaseDone: boolean,
+	blocked: boolean,
+	draft: boolean,
+): string {
+	if (phaseDone) return "Closed. Nothing to do.";
+	if (blocked || draft) return "Fix the blockers. Then run deliver again.";
+	switch (progress?.current) {
+		case "plan":
+			return "Read the plan. Then run deliver.";
+		case "build":
+			return "Wait for the build to finish.";
+		case "verify":
+			return "Wait for verification to finish.";
+		case "land":
+			return "Wait for the pull request.";
+		case "merge":
+			return "Review and merge the pull request.";
+		case "close":
+			return "Run close.";
+		default:
+			return progress?.reason || "Progress is unavailable.";
 	}
-	if (detail.awaiting_signoff) {
-		chips.push({ label: "awaiting sign-off", tone: "warn" });
-	}
+}
 
-	const progressLabel =
-		total === 0 ? "No tasks yet" : `${done} of ${total} tasks done`;
+function listView(body: string): OutcomeListView {
+	const count = body
+		.split("\n")
+		.filter((line) => /^\s*[-*]\s+\S/.test(line)).length;
+	return { count, body };
+}
 
-	const fromDetail =
-		str(detail.next_action) || str(detail.position) || str(detail.next_step);
-	const nextAction =
-		fromDetail ||
-		(state === "done"
-			? "Phase complete"
-			: total === 0
-				? "No tasks planned yet"
-				: done < total
-					? "Continue ready work"
-					: "Review and close");
-
-	const evidence = obj(detail.evidence);
-	const reqRows = Array.isArray(evidence.requirements)
-		? (evidence.requirements as unknown[])
-		: [];
-	const requirements: PhaseReqChip[] = reqRows
-		.map((row) => {
-			const item = obj(row);
-			const check = obj(item.latest_check);
-			const id = str(item.id);
-			if (!id) return null;
-			return {
-				id,
-				status: str(check.result) || str(item.status) || "—",
-				text: str(item.text),
-			};
-		})
-		.filter((row): row is PhaseReqChip => row != null);
-
-	const byWave = new Map<string, { total: number; done: number }>();
-	for (const row of tasks) {
-		const item = obj(row);
-		const waveKey =
-			item.wave == null || item.wave === "" ? "—" : String(item.wave);
-		const bucket = byWave.get(waveKey) ?? { total: 0, done: 0 };
-		bucket.total += 1;
-		if (str(item.status) === "done") bucket.done += 1;
-		byWave.set(waveKey, bucket);
-	}
-	const waves: PhaseWaveRow[] = [...byWave.entries()]
-		.sort(([a], [b]) => {
-			if (a === "—") return 1;
-			if (b === "—") return -1;
-			return Number(a) - Number(b);
-		})
-		.map(([wave, counts]) => ({
-			wave,
-			total: counts.total,
-			done: counts.done,
-		}));
-
+export function outcomeView(outcome: PhaseOutcome | null): OutcomeView | null {
+	if (!outcome) return null;
 	return {
-		chips,
-		progressLabel,
-		nextAction,
-		requirements,
-		waves,
+		landed: outcome.landed,
+		deviations: listView(outcome.deviations),
+		deferred: listView(outcome.deferred),
+	};
+}
+
+export function buildPhaseChrome(payload: PhaseResponse): PhaseChromeModel {
+	const { detail, progress } = payload;
+	const phaseDone = isPhaseDone(payload);
+	const steps: StepView[] = (progress?.stages ?? []).map((stage) => ({
+		id: stage.id,
+		label: STAGE_LABELS[stage.id] ?? stage.id,
+		state: stageState(stage.state),
+	}));
+	const blocked = steps.some((step) => step.state === "blocked");
+	const pr = prBadge(progress);
+	const draft = progress?.pull_request?.state === "draft";
+	const items = progress?.blockers.items ?? [];
+	const blockers: BlockersView | null =
+		draft || (blocked && items.length > 0)
+			? { title: draft ? "Draft PR blockers" : "Blockers", items }
+			: null;
+	return {
+		title: detail.title || detail.subject,
+		state: detail.state.replace(/_/g, " "),
+		stateTone: phaseDone
+			? "ok"
+			: detail.state === "in_progress"
+				? "accent"
+				: "",
+		steps,
+		next: nextLine(progress, phaseDone, blocked, draft),
+		pr,
+		blockers,
+		done: phaseDone,
+		outcome: phaseDone ? outcomeView(detail.blueprint?.outcome ?? null) : null,
 	};
 }

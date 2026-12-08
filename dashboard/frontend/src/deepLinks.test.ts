@@ -159,7 +159,6 @@ function stubFetch(snap: Snapshot, detailBodies: Record<string, unknown> = {}) {
 								body: "See milestone web-calm",
 								state: "in_progress",
 							},
-							tabs: ["overview"],
 						},
 					),
 					{ status: 200, headers: { "content-type": "application/json" } },
@@ -241,14 +240,14 @@ describe("deep-links-wire", () => {
 		expect(document.querySelector('[data-detail="phase"]')).toBeTruthy();
 	});
 
-	it("R3: a requirement id with effort+phase context opens the requirement overlay", async () => {
+	it("R3: a requirement id with effort+phase context opens the Contract tab of the phase page", async () => {
 		const ctx = {
 			snapshot: makeSnapshot([demo]),
 			effort: "dashboard",
 			phase: "deep-links",
 		};
 		const resolved = resolveRef("R3", ctx);
-		expect(resolved?.href).toBe("#/requirement/dashboard/deep-links/R3");
+		expect(resolved?.href).toBe("#/phase/dashboard/deep-links/tab/contract");
 
 		stubFetch(makeSnapshot([demo]));
 		await mountDashboard();
@@ -256,7 +255,7 @@ describe("deep-links-wire", () => {
 		window.dispatchEvent(new HashChangeEvent("hashchange"));
 		await vi.advanceTimersByTimeAsync(0);
 		flushSync();
-		expect(document.querySelector('[data-detail="requirement"]')).toBeTruthy();
+		expect(document.querySelector('[data-detail="phase"]')).toBeTruthy();
 	});
 
 	it("R5: a milestone subject reference expands that milestone group", async () => {
