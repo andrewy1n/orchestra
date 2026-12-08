@@ -509,3 +509,107 @@ def test_r10_gate_terms_equal_the_golden_terms(tmp_path: Path, clock: None) -> N
     _r10_gate_store(tmp_path)
 
     assert _r10_snapshot(tmp_path) == json.loads(GOLDEN.read_text())
+
+
+def test_gate_blocks_pinned_standing_constraint_and_ignores_surface_and_advise(
+    store: Path, cli: Cli
+) -> None:
+    from orchestra.canon.sections import body_sections
+    from orchestra.conductor.verification.standing_constraints import criterion_id
+    from orchestra.score.planning.blueprint import compute_contract_sha256
+
+    phase = seed(store, cli, review=False, runner_check=False)
+    policy_path = phase.repo / "orchestra.toml"
+    policy_path.write_text(
+        policy_path.read_text(encoding="utf-8")
+        + '\n[checks.human-note]\nkind = "human"\ncommand = "true"\ndisposition = "surface"\n'
+        + '[checks.advisory-lint]\nkind = "static"\ncommand = "false"\ndisposition = "advise"\n'
+        + '[levels.extra]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["human-note", "advisory-lint"]\n',
+        encoding="utf-8",
+    )
+    git(phase.repo, "add", "orchestra.toml")
+    git(phase.repo, "commit", "-qm", "add surface and advise checks")
+    constraint = phase.create(
+        "score:standing-constraint",
+        "no-eval",
+        {"area": "core", "rule": "Forbid eval.", "check": "true"},
+        "## Basis\n\nSafety.\n",
+    )
+    bp_body = "## Contract\n\n- **R1:** Keep core clean.\n\n## Implementation Plan\n\nDo it.\n"
+    phase.create(
+        "score:blueprint",
+        PHASE,
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "domain": "api-data",
+            "requirements": ["R1"],
+            "standing_constraints": [constraint["id"]],
+            "contract_sha256": compute_contract_sha256(body_sections(bp_body)["Contract"]),
+        },
+        bp_body,
+    )
+    head = _green_worktree(phase)
+
+    missing = [t.name for t in gate.missing_terms(gate.gate_terms(open_store(phase.store), PHASE))]
+    assert missing == ["inv:no-eval"]
+
+    phase.create(
+        "tuner:check-run",
+        f"{PHASE}-no-eval",
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "criterion_id": criterion_id(constraint["id"]),
+            "revision": head,
+            "result": "pass",
+            "method": "check",
+            "signed_by": "",
+            "runner": "orchestra",
+        },
+    )
+    terms = gate.gate_terms(open_store(phase.store), PHASE)
+    assert gate.missing_terms(terms) == []
+    names = {t.name for t in terms}
+    assert "check-at-head:human-note" not in names
+    assert "check-at-head:advisory-lint" not in names
+    assert not any(n.startswith("domain:") for n in names)
+
+
+def test_gate_blocks_failed_requirement_even_when_shared_checks_pass(store: Path, cli: Cli) -> None:
+    from orchestra.canon.sections import body_sections
+    from orchestra.score.planning.blueprint import compute_contract_sha256
+
+    phase = seed(store, cli, review=False, runner_check=False)
+    bp_body = "## Contract\n\n- **R1:** Must hold.\n\n## Implementation Plan\n\nBuild.\n"
+    phase.create(
+        "score:blueprint",
+        PHASE,
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "domain": "general",
+            "requirements": ["R1"],
+            "standing_constraints": [],
+            "contract_sha256": compute_contract_sha256(body_sections(bp_body)["Contract"]),
+        },
+        bp_body,
+    )
+    head = _green_worktree(phase)
+    phase.create(
+        "tuner:check-run",
+        "R1",
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "criterion_id": "R1",
+            "revision": head,
+            "result": "fail",
+            "method": "check",
+            "signed_by": "",
+            "runner": "orchestra",
+        },
+    )
+
+    missing = [t.name for t in gate.missing_terms(gate.gate_terms(open_store(phase.store), PHASE))]
+    assert missing == ["req:R1"]
