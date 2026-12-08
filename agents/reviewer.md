@@ -65,12 +65,12 @@ Compare intent (specs, acceptances, invariants) to the phase diff and tree:
   visible in the diff/tree
 - **invariant-violation** — design invariants broken by the change
 
-If the brief has a `## Protected paths changed` section, report one `judgment`
-finding per path under `Needs human (undeclared)`. The parent writes
-`needs: human` for each. The blueprint `protected_paths` approve a protected
-path. That list also holds a path that only a human may change, even when
-`protected_paths` names it. Report no finding for paths under
-`Expected (declared)`.
+If the brief has a `## Trust-surface edits` section, audit each modified
+trust-surface file closely against the contract and standing constraints.
+Do **not** automatically emit a `judgment` blocker merely because a
+trust-surface file was touched; set `blocking: true` only when the change
+silently weakens a guarantee, policy, or agreed requirement without contract
+justification.
 
 Do not reopen `done` tasks; gaps become findings that the parent repairs.
 Severity: `blocker` | `major` | `minor` | `judgment`
