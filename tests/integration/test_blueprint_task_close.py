@@ -237,10 +237,10 @@ def test_progress_of_a_blueprint_phase_asks_for_work_items_then_review(tmp_path:
     root = tmp_path / "repo"
     project = _world(root)
 
-    assert _progress(project).current == "tasks"
+    assert _progress(project).current == "plan"
 
     _item(project, "a")
-    assert _progress(project).current == "execute"
+    assert _progress(project).current == "build"
     (_start(root)["a"] / "a.txt").write_text("a\n", encoding="utf-8")
     assert _land(root, "a").code == 0
     assert _run(root, "wave", "end", PHASE).code == 0

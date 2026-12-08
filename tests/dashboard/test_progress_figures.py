@@ -16,6 +16,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from dashboard.backend import phase as phase_mod
 from dashboard.backend.progress import Stage, build_progress
 from orchestra.canon.project import open_store
+from orchestra.conductor.phases.progress.attention import NeedKind, NeedsYouItem
 from orchestra.conductor.phases.progress.phase_progress import STAGES, PhaseProgress, StageState
 from orchestra.conductor.phases.progress.phase_progress import Stage as StageId
 from orchestra.views.read import snapshot as snapshot_mod
@@ -25,7 +26,6 @@ from orchestra.views.read.phase import (
     PhaseRow,
     RequirementRow,
 )
-from orchestra.views.read.snapshot import NeedsYouItem
 from orchestra.views.read.task import TaskRow
 
 PHASE = "p-one"
@@ -46,7 +46,7 @@ def _assessed(current: StageId | None, reason: str = "") -> PhaseProgress:
 
 
 FINISHED = _assessed(None)
-AWAITING_MERGE = _assessed("close", "awaiting-merge")
+AWAITING_MERGE = _assessed("merge", "awaiting-merge")
 NO_REVIEW = _assessed("verify", "reviewer")
 
 
@@ -107,10 +107,8 @@ def _phase(
     )
 
 
-def _need(item_id: str, text: str, phase: str = PHASE, status: str = "open") -> NeedsYouItem:
-    return NeedsYouItem(
-        kind="open-question", id=item_id, subject=item_id, text=text, phase=phase, status=status
-    )
+def _need(item_id: str, text: str, phase: str = PHASE, kind: NeedKind = "draft-pr-blockers"):
+    return NeedsYouItem(kind, item_id, EFFORT, "title", text, "prompt", "#/ideas", phase)
 
 
 def _progress(
@@ -191,13 +189,13 @@ def test_r8_ignores_tasks_of_other_phases_and_withdrawn_tasks():
 def test_r8_result_holds_weight_and_the_assessed_stages():
     tasks = [_task("a", "done"), _task("b", "running", 2)]
 
-    result = _progress(tasks, "verified", "unverified", assessed=_assessed("execute"))
+    result = _progress(tasks, "verified", "unverified", assessed=_assessed("build"))
 
     assert result.weight == "full"
-    assert (result.current, result.reason) == ("execute", "")
+    assert (result.current, result.reason) == ("build", "")
     assert list(result.stages) == [
-        Stage(stage, "done" if stage in ("spec", "design", "tasks") else state)
-        for stage, state in zip(STAGES, ["done"] * 3 + ["current"] + ["pending"] * 3, strict=True)
+        Stage(stage, state)
+        for stage, state in zip(STAGES, ["done", "current"] + ["pending"] * 4, strict=True)
     ]
 
 
@@ -209,7 +207,7 @@ def test_r8_weight_is_light_when_the_phase_evidence_is_light():
     result = build_progress(light, tasks, [])
 
     assert result.weight == "light"
-    assert result.stages[0].id == "tasks"
+    assert [stage.id for stage in result.stages] == list(STAGES)
 
 
 def test_r8_phase_without_assessed_progress_shows_unknown_stages():
@@ -379,11 +377,11 @@ def test_r12_five_blockers_count_three_more():
     assert "+3 more" in blockers.text
 
 
-def test_r12_open_needs_you_items_of_this_phase_block_close():
+def test_r12_only_the_draft_blockers_of_this_phase_block_close():
     needs = [
         _need("q1", "Mine"),
         _need("q2", "Other phase", phase="p-two"),
-        _need("q3", "Settled", status="done"),
+        _need("q3", "Awaits merge", kind="pr-awaiting-merge"),
     ]
 
     blockers = _progress(_clean(), "verified", needs=needs).blockers
@@ -423,7 +421,7 @@ def test_r12_a_missing_review_blocks_close_with_the_verify_reason():
 def test_r12_an_unmerged_branch_blocks_close_with_the_close_reason():
     blockers = _progress(_clean(), "verified", assessed=AWAITING_MERGE).blockers
 
-    assert blockers.shown == ("close: awaiting-merge",)
+    assert blockers.shown == ("merge: awaiting-merge",)
 
 
 def test_r12_a_phase_ready_to_close_has_no_stage_blocker():
@@ -436,7 +434,7 @@ def test_r12_a_phase_ready_to_close_has_no_stage_blocker():
 
 def test_r12_a_blocked_phase_names_what_blocks_it():
     blocked = PhaseProgress(
-        _assessed("execute").stages, "execute", "human gate: sign-off", ("sign-off",)
+        _assessed("build").stages, "build", "human gate: sign-off", ("sign-off",)
     )
 
     blockers = _progress(_clean(), "verified", assessed=blocked).blockers

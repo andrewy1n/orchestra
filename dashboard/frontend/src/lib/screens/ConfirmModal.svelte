@@ -21,34 +21,8 @@
     >
       <Dialog.Header>
         <Dialog.Title>{overlay.pendingWrite.label}?</Dialog.Title>
-        <Dialog.Description>
-          {#if overlay.pendingWrite.action === "accept"}
-            Accepting risk records that you saw this and clears it from Needs you.
-          {:else}
-            This records your decision on this item.
-          {/if}
-          {overlay.pendingWrite.noteRequired ? "A note is required." : "A note is optional."}
-          Esc cancels.
-        </Dialog.Description>
+        <Dialog.Description>This records your decision on this item. Esc cancels.</Dialog.Description>
       </Dialog.Header>
-      {#if overlay.pendingWrite.kind === "needs"}
-        <div class="grid gap-2">
-          <label class="text-sm font-medium" for="confirm-note">Note</label>
-          <Input
-            id="confirm-note"
-            type="text"
-            data-confirm-note
-            placeholder="What should the record say?"
-            bind:value={overlay.confirmNote}
-            onkeydown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                void overlay.submitConfirm();
-              }
-            }}
-          />
-        </div>
-      {/if}
       {#if isIdeaDismiss(overlay.pendingWrite)}
         <div class="grid gap-2" data-dismiss-reason>
           <label class="text-sm font-medium" for="confirm-reason">Reason</label>
@@ -81,8 +55,7 @@
         <Button
           type="button"
           data-confirm-submit
-          disabled={overlay.writeBusy ||
-            (overlay.pendingWrite.noteRequired && overlay.confirmNote.trim().length === 0)}
+          disabled={overlay.writeBusy}
           onclick={() => void overlay.submitConfirm()}
         >
           {overlay.pendingWrite.label}

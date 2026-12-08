@@ -17,7 +17,7 @@ from orchestra.stage.handoff import hook_handoff_sections
 from orchestra.tools import Git
 from orchestra.tuner.evidence.bundle import sign_bundle, write_bundle
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE
-from orchestra.views.read.snapshot import load_snapshot, load_work_snapshot, with_landing
+from orchestra.views.read.snapshot import load_snapshot, load_work_snapshot
 
 MERGED_AREA = "delivery"
 NIGHTLY_AREA = "reliability"
@@ -516,7 +516,7 @@ def test_schedule_finding_without_an_effort_is_readable_everywhere(
     project = open_store(world.store)
     labels = [label for label, _ in hook_handoff_sections(project.records())]
     assert f"area {NIGHTLY_AREA}" in labels
-    snapshot = with_landing(project, load_snapshot(project), {})
+    snapshot = load_snapshot(project)
     assert [item for view in snapshot.efforts for item in view.needs_you] == []
     assert load_work_snapshot(project).efforts
     assert project.validate() == []

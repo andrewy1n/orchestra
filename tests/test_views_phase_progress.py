@@ -18,6 +18,7 @@ from orchestra.conductor.phases.progress.phase_progress import (
     PhaseFacts,
     PhaseProgress,
     PhaseProgressError,
+    PullRequestState,
     Readiness,
     TaskFact,
     VerifyFacts,
@@ -86,13 +87,13 @@ def test_handoff_phase_line_names_stale_proof_as_the_land_reason(project: Projec
     assert "stage: land (stale-proof)" in text
 
 
-def test_handoff_phase_line_names_awaiting_merge_as_the_close_reason(project: Project) -> None:
+def test_handoff_phase_line_names_awaiting_merge_as_the_merge_reason(project: Project) -> None:
     phase = _start_phase(project)
     progress = assess(_verified_facts(phase, "landed", Unmerged("abc", 2)))
 
     text = _handoff(project, {"p1": progress})
 
-    assert "stage: close (awaiting-merge)" in text
+    assert "stage: merge (awaiting-merge)" in text
     assert "Awaiting merge" not in text
 
 
@@ -102,7 +103,7 @@ def test_hook_sections_carry_the_stage_and_reason(project: Project) -> None:
 
     sections = dict(hook_handoff_sections(views.load_records(project), (), {"p1": progress}))
 
-    assert "stage: close (awaiting-merge)" in sections["alpha"]
+    assert "stage: merge (awaiting-merge)" in sections["alpha"]
 
 
 def test_status_view_shows_stage_section_instead_of_release(project: Project) -> None:
@@ -132,7 +133,7 @@ def test_cli_handoff_shows_the_stage_of_an_in_progress_phase(
 
     assert cli.main(["handoff"]) == 0
 
-    assert "stage: spec" in capsys.readouterr().out
+    assert "stage: plan" in capsys.readouterr().out
 
 
 def test_cli_handoff_lists_needs_human_without_a_blocking_question(
@@ -181,11 +182,16 @@ def test_cli_handoff_marks_one_unavailable_phase_and_renders_the_others(
     real = phase_progress.phase_facts
 
     def facts(
-        target: Project, records: Sequence[Record], phase: Phase, *, git: Callable[[Path], Git]
+        target: Project,
+        records: Sequence[Record],
+        phase: Phase,
+        *,
+        git: Callable[[Path], Git],
+        pull_request: PullRequestState | None,
     ) -> PhaseFacts:
         if phase.subject == "p2":
             raise PhaseProgressError("required phase 'ghost' could not be read")
-        return real(target, records, phase, git=git)
+        return real(target, records, phase, git=git, pull_request=pull_request)
 
     monkeypatch.setattr(phase_progress, "phase_facts", facts)
     monkeypatch.chdir(project.project_root)
@@ -194,5 +200,5 @@ def test_cli_handoff_marks_one_unavailable_phase_and_renders_the_others(
     assert cli.main(["handoff"]) == 0
     out = capsys.readouterr().out
 
-    assert "**p1**: stage: spec" in out
+    assert "**p1**: stage: plan" in out
     assert "**p2**: stage: unavailable: required phase 'ghost' could not be read" in out

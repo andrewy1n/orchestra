@@ -4,6 +4,7 @@ Serves the Vite production build from ``dashboard/frontend/dist`` at ``/``
 when it exists.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 
 from fastapi import FastAPI, Query, Request
@@ -12,12 +13,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import TypeAdapter
 
 from dashboard.backend.server import schemas
-from dashboard.backend.server.service import Reader, WriteError
+from dashboard.backend.server.service import Reader, WriteError, no_pull_requests
 from orchestra.canon.errors import RecordShapeError as CanonShapeError
 from orchestra.canon.project import Project
 from orchestra.composer.architecture import SCOPE_KINDS, Scope, UnknownScopeError
 from orchestra.tuner.evidence.record_facts import RecordShapeError
 from orchestra.views.read import store
+from orchestra.views.read.pull_requests import PullRequestListing
 
 DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
 MISSING_BUILD = (
@@ -32,10 +34,16 @@ ERRORS: dict[int | str, dict[str, object]] = {
 }
 
 
-def create_app(target: Project) -> FastAPI:
-    """Return a FastAPI app serving the read/write API (and built UI) for ``target``."""
+def create_app(
+    target: Project,
+    read_pull_requests: Callable[[], PullRequestListing] = no_pull_requests,
+) -> FastAPI:
+    """Return a FastAPI app serving the read/write API (and built UI) for ``target``.
+
+    The app reads no pull request unless the caller passes ``read_pull_requests``.
+    """
     app = FastAPI(title="orchestra dashboard")
-    reader = Reader(target)
+    reader = Reader(target, read_pull_requests)
 
     @app.exception_handler(store.ModelError)
     async def _model_error(_request: Request, exc: store.ModelError) -> JSONResponse:
@@ -115,18 +123,9 @@ def create_app(target: Project) -> FastAPI:
     ) -> schemas.RequirementResponse:
         return reader.requirement(effort, phase, id)
 
-    @app.get("/api/needs", response_model=schemas.NeedsResponse, responses=ERRORS)
-    def needs(effort: str = Query(...), id: str = Query(...)) -> schemas.NeedsResponse:
-        return reader.needs(effort, id)
-
     @app.get("/api/backlog", response_model=schemas.BacklogResponse, responses=ERRORS)
     def backlog(effort: str = Query(...), id: str = Query(...)) -> schemas.BacklogResponse:
         return reader.backlog(effort, id)
-
-    @app.post("/api/needs", response_model=schemas.OkResponse, responses=ERRORS)
-    async def write_needs(request: Request) -> schemas.OkResponse:
-        body = _json_object(await request.json())
-        return reader.write_needs(body)
 
     @app.post("/api/backlog", response_model=schemas.OkResponse, responses=ERRORS)
     async def write_backlog(request: Request) -> schemas.OkResponse:

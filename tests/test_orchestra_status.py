@@ -1,4 +1,4 @@
-"""Oracles for `orchestra status`: one line per effort, and the merged needs-you count with --count."""
+"""Oracles for `orchestra status`: one line per effort, and the total needs-you count with --count."""
 
 from __future__ import annotations
 
@@ -8,7 +8,10 @@ from pathlib import Path
 
 import helpers as h
 import pytest
+from canon_support import create
 from conftest import REPO_ROOT
+
+from orchestra.canon.project import open_store
 
 
 def _orchestra(*args: str) -> subprocess.CompletedProcess:
@@ -55,19 +58,27 @@ def seeded(store: Path, cli, resolved_contract) -> Path:
     running = _work_item(cli, defs, "busy", "busy-running")
     h.transition(cli, "score:work-item", running, "in_progress")
     _work_item(cli, defs, "busy", "busy-ready")
-    h.create_generic_record(
-        cli,
-        defs,
-        "tuner:finding",
-        subject="busy-needs-you",
-        extra_payload={
-            "claim": "A person must decide.",
-            "basis": "The check stopped.",
-            "invalidated_when": "The decision is recorded.",
+    project = open_store(store)
+    create(
+        project,
+        "score:phase",
+        "busy-landed",
+        {"title": "Landed", "ordinal": 9, "effort": "busy"},
+    )
+    create(
+        project,
+        "conductor:landing",
+        "busy-landed",
+        {
+            "phase": "busy-landed",
             "effort": "busy",
-            "needs": "human",
+            "number": 7,
+            "url": "https://github.com/o/r/pull/7",
+            "head_sha": "abc",
+            "result": "blocked",
         },
     )
+    create(project, "composer:idea", "loose-idea", {"status": "open", "kind": "deliver"})
     return store
 
 
@@ -83,4 +94,4 @@ def test_r9_status_prints_one_line_per_effort(seeded):
 def test_r10_status_count_prints_the_needs_you_count(seeded):
     result = _orchestra("status", "--count", str(seeded))
     assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout == "1\n"
+    assert result.stdout == "2\n"

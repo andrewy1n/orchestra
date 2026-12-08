@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -13,7 +14,9 @@ from orchestra.conductor.landing.gate import format_missing, gate_terms_for, mis
 from orchestra.conductor.landing.landing import (
     LandingProofError,
     LandingProofState,
+    has_successful_landing,
     landing_proof_state,
+    latest_pull_request,
     parse_landing,
     phase_place,
     proof_packet,
@@ -25,6 +28,8 @@ from orchestra.conductor.verification.evidence.head_evidence import (
 )
 from orchestra.conductor.verification.requirements import (
     UNVERIFIED,
+    BlueprintRequirement,
+    blueprint_requirement_status,
     is_verified,
     requirement_status,
 )
@@ -45,17 +50,25 @@ from orchestra.score.workflow.workflow_blockers import WorkflowBlockerError, pha
 from orchestra.score.workflow.workflow_reviews import Step, step_readiness, task_plan_preauthorized
 from orchestra.tools import Absent, BranchState, Git, Merged, ReadFailed, Unmerged, branch_state
 
-Stage = Literal["spec", "design", "tasks", "execute", "verify", "land", "close"]
+Stage = Literal["plan", "build", "verify", "land", "merge", "close"]
+PullRequestState = Literal["open", "draft", "merged", "closed", "unknown"]
 StageStatus = Literal["done", "current", "pending", "blocked", "unknown"]
 VerifyStep = Literal["analyze", "reviewer", "integration-report", "gate", "proof"]
 IntegrationState = Literal["not-required", "missing", "failing", "passing"]
 
-STAGES: tuple[Stage, ...] = ("spec", "design", "tasks", "execute", "verify", "land", "close")
-_LIGHT_FIRST = STAGES.index("tasks")
+STAGES: tuple[Stage, ...] = ("plan", "build", "verify", "land", "merge", "close")
 
 
 class PhaseProgressError(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class PhasePullRequest:
+    number: int
+    url: str
+    state: PullRequestState
+    merged_at: datetime | None = None
 
 
 _UNAVAILABLE = (
@@ -135,6 +148,7 @@ class PhaseFacts:
     prerequisites: tuple[PrerequisiteFact, ...]
     has_landing: bool = True
     blueprint: bool = False
+    pull_request: PullRequestState | None = None
 
     @property
     def weight(self) -> Literal["light", "full"] | None:
@@ -156,6 +170,17 @@ class PhaseProgress:
     current: Stage | None
     reason: str
     blocked_by: tuple[str, ...]
+    requirements: tuple[BlueprintRequirement, ...] = ()
+    pull_request: PhasePullRequest | None = None
+    gate_missing: tuple[str, ...] | None = None
+
+
+def is_draft(records: Sequence[Record], phase: str, state: PullRequestState | None) -> bool:
+    """Without a PR state, a blocked latest landing with a PR number means a draft."""
+    if state is not None and state != "unknown":
+        return state == "draft"
+    landing = latest_pull_request(records, phase)
+    return landing is not None and landing.result == "blocked"
 
 
 def phase_counts(records: Sequence[Record], phase: str) -> PhaseCounts:
@@ -245,16 +270,22 @@ def _land_reason(landing: LandingProofState | None) -> str:
             return "landed"
 
 
-def _close_state(branch: BranchState | None) -> tuple[str, StageStatus]:
+def _close_state(
+    pull_request: PullRequestState | None, branch: BranchState | None
+) -> tuple[Stage, str, StageStatus]:
+    if pull_request in ("open", "draft"):
+        return "merge", "awaiting-merge", "current"
+    if pull_request == "closed":
+        return "merge", "pr-closed", "current"
     match branch:
         case None:
-            return "branch-unread", "unknown"
+            return "merge", "branch-unread", "unknown"
         case Unmerged():
-            return "awaiting-merge", "current"
+            return "merge", "awaiting-merge", "current"
         case Merged() | Absent():
-            return "ready-to-close", "current"
+            return "close", "ready-to-close", "current"
         case ReadFailed():
-            return "git-read-failed", "unknown"
+            return "merge", "git-read-failed", "unknown"
 
 
 def _assess_done() -> PhaseProgress:
@@ -275,17 +306,19 @@ def _blockers(facts: PhaseFacts) -> tuple[tuple[str, ...], str]:
 
 
 def _first_open(facts: PhaseFacts) -> tuple[Stage, str, StageStatus]:
+    if facts.pull_request == "merged":
+        return "close", "ready-to-close", "current"
     if not facts.spec.ready:
-        return "spec", facts.spec.reason or "spec review is missing", "current"
+        return "plan", facts.spec.reason or "spec review is missing", "current"
     if not facts.design.ready:
-        return "design", facts.design.reason or "design review is missing", "current"
+        return "plan", facts.design.reason or "design review is missing", "current"
     if not facts.tasks_review.ready:
-        return "tasks", facts.tasks_review.reason or "tasks review is missing", "current"
+        return "plan", facts.tasks_review.reason or "tasks review is missing", "current"
     if not facts.plan.ready:
-        return "tasks", facts.plan.reason or "task plan is not ready", "current"
+        return "plan", facts.plan.reason or "task plan is not ready", "current"
     execution = execution_readiness(facts.tasks)
     if not execution.ready:
-        return "execute", execution.reason, "current"
+        return "build", execution.reason, "current"
     if facts.verify is None:
         return "verify", "verify facts unavailable", "unknown"
     step = (
@@ -299,8 +332,7 @@ def _first_open(facts: PhaseFacts) -> tuple[Stage, str, StageStatus]:
         return "close", "ready-to-close", "current"
     if facts.landing != "landed":
         return "land", _land_reason(facts.landing), "current"
-    reason, status = _close_state(facts.branch)
-    return "close", reason, status
+    return _close_state(facts.pull_request, facts.branch)
 
 
 def assess(facts: PhaseFacts) -> PhaseProgress:
@@ -319,14 +351,6 @@ def assess(facts: PhaseFacts) -> PhaseProgress:
         for index, stage in enumerate(STAGES)
     )
     return PhaseProgress(stages, current, reason, blocked_by)
-
-
-def visible_stages(weight: str | None, progress: PhaseProgress) -> tuple[StageState, ...]:
-    if weight == "light" and all(
-        state.status == "done" for state in progress.stages[:_LIGHT_FIRST]
-    ):
-        return progress.stages[_LIGHT_FIRST:]
-    return progress.stages
 
 
 def unavailable_progress(reason: str) -> PhaseProgress:
@@ -433,6 +457,38 @@ def _review_head(records: Sequence[Record], phase: Phase) -> str | None:
     return (index.check_run(review).revision if review is not None else "") or None
 
 
+def _gate_missing(
+    project: Project,
+    records: Sequence[Record],
+    phase: Phase,
+    git: Callable[[Path], Git],
+) -> tuple[str, ...]:
+    terms = gate_terms_for(
+        list(records),
+        phase,
+        phase_place(phase, project.project_root),
+        store=project.project_root,
+        config=load_project_config(project.project_root),
+        git_at=git,
+    )
+    return tuple(format_missing(missing_terms(terms)))
+
+
+def blueprint_phase_requirements(
+    project: Project,
+    records: Sequence[Record],
+    phase: Phase,
+    *,
+    git: Callable[[Path], Git] = Git,
+) -> dict[str, BlueprintRequirement]:
+    def proof_holds() -> bool:
+        if phase.record["lifecycle_state"] == "done":
+            return has_successful_landing(records, phase.subject)
+        return not _gate_missing(project, records, phase, git)
+
+    return blueprint_requirement_status(records, phase.subject, proof_holds=proof_holds)
+
+
 def verify_facts(
     project: Project,
     records: Sequence[Record],
@@ -443,20 +499,9 @@ def verify_facts(
     review = latest_review(index, phase.subject, phase.effort)
     head = index.check_run(review).revision if review is not None else ""
     at_head = review_at_head(index, phase.subject, phase.effort, head).holds
-    place = phase_place(phase, project.project_root)
-    missing = missing_terms(
-        gate_terms_for(
-            list(records),
-            phase,
-            place,
-            store=project.project_root,
-            config=load_project_config(project.project_root),
-            git_at=git,
-        )
-    )
     return VerifyFacts(
         review_at_head=at_head,
-        gate_missing=tuple(format_missing(missing)),
+        gate_missing=_gate_missing(project, records, phase, git),
         proof_at_head=proof_packet(records, phase, head) is not None,
     )
 
@@ -508,6 +553,7 @@ def phase_facts(
     phase: Phase,
     *,
     git: Callable[[Path], Git] = Git,
+    pull_request: PullRequestState | None = None,
 ) -> PhaseFacts:
     lifecycle = phase.record["lifecycle_state"]
     blueprint = current_blueprint(records, phase.subject) is not None
@@ -549,7 +595,27 @@ def phase_facts(
         prerequisites=_prerequisites(records, phase),
         has_landing=has_landing,
         blueprint=blueprint,
+        pull_request=pull_request,
     )
+
+
+def with_gate_missing(
+    project: Project,
+    records: Sequence[Record],
+    facts: PhaseFacts,
+    progress: PhaseProgress,
+    *,
+    git: Callable[[Path], Git] = Git,
+) -> PhaseProgress:
+    """Add the missing gate terms to the progress of a phase whose pull request is a draft."""
+    if facts.lifecycle == "done" or not is_draft(records, facts.phase.subject, facts.pull_request):
+        return progress
+    missing = (
+        facts.verify.gate_missing
+        if facts.verify is not None
+        else _gate_missing(project, records, facts.phase, git)
+    )
+    return replace(progress, gate_missing=missing)
 
 
 BranchCheck = Callable[[BranchState], None]
@@ -565,12 +631,15 @@ def _progress_of(
     record: Record,
     git: Callable[[Path], Git],
     check_branch: BranchCheck,
+    pull_request: PullRequestState | None,
 ) -> PhaseProgress:
     try:
-        facts = phase_facts(project, records, read_phase(record), git=git)
+        facts = phase_facts(
+            project, records, read_phase(record), git=git, pull_request=pull_request
+        )
         if facts.branch is not None:
             check_branch(facts.branch)
-        return assess(facts)
+        return with_gate_missing(project, records, facts, assess(facts), git=git)
     except _UNAVAILABLE as exc:
         return unavailable_progress(f"unavailable: {exc}")
 
@@ -581,10 +650,12 @@ def open_phase_progress(
     *,
     git: Callable[[Path], Git] = Git,
     check_branch: BranchCheck = _accept_branch,
+    pull_requests: Mapping[str, PullRequestState] | None = None,
 ) -> dict[str, PhaseProgress]:
+    states = pull_requests or {}
     with prepare_records(records):
         return {
-            slug: _progress_of(project, records, record, git, check_branch)
+            slug: _progress_of(project, records, record, git, check_branch, states.get(slug))
             for slug, record in current_phases(records).items()
             if record["lifecycle_state"] != "done"
         }

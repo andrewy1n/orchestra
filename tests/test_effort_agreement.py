@@ -20,7 +20,6 @@ from orchestra.canon import record as record_mod
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.validation import ValidationError
-from orchestra.conductor.phases.progress.attention import ATTENTION_ORDER
 from orchestra.score.planning.effort import current_effort
 
 PHASE_BODY = "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne"
@@ -363,40 +362,36 @@ def _attention_store(tmp_path: Path) -> Project:
     return project
 
 
-def _handoff_items(text: str, effort: str) -> list[tuple[str, str, str, str]]:
-    section = text.split(f"## {effort} (", 1)[1].split("\n## ", 1)[0]
-    items: list[tuple[str, str, str, str]] = []
-    for block in section.split("### ")[1:]:
-        title, _, rest = block.partition("\n")
-        kind = HANDOFF_TITLES.get(title, title.lower().replace(" ", "-"))
-        if kind not in ATTENTION_ORDER:
-            continue
-        for line in rest.splitlines():
-            found = re.match(r"- \*\*(.+?)\*\*(?:: (.*))? _\(id: (\S+?)\)_$", line)
-            if found:
-                items.append((kind, found.group(3), found.group(1), found.group(2) or ""))
-    return items
-
-
-def test_handoff_and_dashboard_list_the_same_attention_items(tmp_path: Path) -> None:
+def test_handoff_and_dashboard_list_the_same_needs_you_items(tmp_path: Path) -> None:
     project = _attention_store(tmp_path)
+    create(
+        project,
+        "conductor:landing",
+        "open-phase",
+        {
+            "phase": "open-phase",
+            "effort": EFFORT,
+            "number": 7,
+            "url": "https://github.com/o/r/pull/7",
+            "head_sha": "abc",
+            "result": "blocked",
+        },
+    )
 
     handoff = _orchestra(tmp_path, "handoff")
     assert handoff.returncode == 0, handoff.stderr
-    from_handoff = _handoff_items(handoff.stdout, EFFORT)
+    section = handoff.stdout.split(f"## {EFFORT} (", 1)[1].split("\n## ", 1)[0]
+    listed = section.split("### Needs You\n", 1)[1].split("\n\n", 1)[0]
     needs = _snapshot(project)[EFFORT].needs_you
-    from_dashboard = [(i.kind, i.id, i.subject, i.text) for i in needs]
 
-    kinds = [kind for kind, *_ in from_handoff]
-    order = [str(kind) for kind in ATTENTION_ORDER]
-    assert kinds == sorted(kinds, key=order.index)
-    assert "needs-human" in kinds
-    assert "unsigned-check" in kinds
-    assert "blocking-question" not in kinds
-    assert from_dashboard == from_handoff
-    for _, record_id, *_ in from_dashboard:
-        route = _client(project).get(f"/api/needs?effort={EFFORT}&id={record_id}")
-        assert route.status_code == 200, route.text
+    assert [item.kind for item in needs] == ["draft-pr-blockers"]
+    assert listed.splitlines() == [
+        line
+        for item in needs
+        for line in (f"- **{item.title}**: {item.text}", f"  - {item.prompt}")
+    ]
+    assert "### Needs Human" in section
+    assert "### Unsigned Manual Check" in section
 
 
 def _written_states(tmp_path: Path) -> tuple[Project, dict[str, Record], dict[str, Record]]:

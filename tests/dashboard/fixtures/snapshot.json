@@ -37,44 +37,31 @@
         "milestones": [
           {
             "done": 0,
+            "exit_criteria": [
+              {
+                "met": false,
+                "text": "placeholder text for Exit criteria."
+              }
+            ],
             "id": "<score:milestone:m-first>",
             "ordinal": 1,
+            "outcome": "placeholder text for Outcome.",
+            "phases": [
+              {
+                "ordinal": 1,
+                "outcome": null,
+                "state": "in_progress",
+                "subject": "p-work",
+                "title": "title of p-work"
+              }
+            ],
             "state": "in_progress",
             "subject": "m-first",
             "title": "first milestone",
             "total": 1
           }
         ],
-        "needs_you": [
-          {
-            "id": "<tuner:finding:human-finding>",
-            "kind": "needs-human",
-            "next": "",
-            "phase": "",
-            "record_type": "tuner:finding",
-            "requirement": "",
-            "result": "",
-            "revision": "<rev:tuner:finding:human-finding>",
-            "status": "",
-            "subject": "human-finding",
-            "task_id": "",
-            "text": "a human must decide"
-          },
-          {
-            "id": "<tuner:check-run:unsigned-check>",
-            "kind": "unsigned-check",
-            "next": "",
-            "phase": "",
-            "record_type": "tuner:check-run",
-            "requirement": "",
-            "result": "",
-            "revision": "<rev:tuner:check-run:unsigned-check>",
-            "status": "",
-            "subject": "unsigned-check",
-            "task_id": "",
-            "text": "pass"
-          }
-        ],
+        "needs_you": [],
         "origin_ideas": [],
         "phases": [
           {
@@ -86,10 +73,11 @@
             "milestone": "",
             "milestone_title": "",
             "ordinal": 2,
+            "pull_request": null,
             "release_ready": false,
             "requirements": 1,
             "sitting": "",
-            "stage": "tasks",
+            "stage": "plan",
             "state": "in_progress",
             "subject": "route-phase",
             "suite": "",
@@ -107,6 +95,7 @@
             "milestone": "",
             "milestone_title": "",
             "ordinal": 3,
+            "pull_request": null,
             "release_ready": false,
             "requirements": null,
             "sitting": "",
@@ -130,10 +119,11 @@
             "milestone": "m-first",
             "milestone_title": "first milestone",
             "ordinal": 1,
+            "pull_request": null,
             "release_ready": false,
             "requirements": 2,
             "sitting": "",
-            "stage": "execute",
+            "stage": "build",
             "state": "in_progress",
             "subject": "p-work",
             "suite": "",
@@ -230,10 +220,11 @@
             "milestone": "",
             "milestone_title": "",
             "ordinal": 1,
+            "pull_request": null,
             "release_ready": false,
             "requirements": 1,
             "sitting": "",
-            "stage": "tasks",
+            "stage": "plan",
             "state": "planned",
             "subject": "b-one",
             "suite": "",

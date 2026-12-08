@@ -3,7 +3,7 @@
  * Write-action acceptance cases for the web dashboard UI.
  *
  * R20: The page asks for confirmation before it sends a store write.
- * R27: When dismiss_item raises, the page shows that error.
+ * R27: When the write fails, the page shows that error.
  */
 
 import { readFileSync } from "node:fs";
@@ -14,15 +14,13 @@ import { type Component, flushSync, type mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+	BACKLOG_CHOICES,
 	beginWrite,
 	DISMISS_REASONS,
-	needsConfirmChoices,
-	noteRequiredFor,
 	writeBody,
-	writePath,
 } from "./actions";
 import { appSource } from "./appSource";
-import { needsHref } from "./detail";
+import { backlogHref } from "./detail";
 import { mountApp } from "./testing/mountApp";
 import type { DeepPartial, EffortView, Snapshot } from "./types";
 
@@ -79,7 +77,6 @@ function stubFetch(
 	snap: Snapshot,
 	details: DetailMap = {},
 	options: {
-		postNeeds?: (body: unknown) => Response | Promise<Response>;
 		postBacklog?: (body: unknown) => Response | Promise<Response>;
 	} = {},
 ) {
@@ -88,14 +85,6 @@ function stubFetch(
 			const url = String(input);
 			const method = (init?.method || "GET").toUpperCase();
 
-			if (method === "POST" && url.includes("/api/needs")) {
-				const body = init?.body ? JSON.parse(String(init.body)) : {};
-				if (options.postNeeds) return options.postNeeds(body);
-				return new Response(JSON.stringify({ ok: true }), {
-					status: 200,
-					headers: { "content-type": "application/json" },
-				});
-			}
 			if (method === "POST" && url.includes("/api/backlog")) {
 				const body = init?.body ? JSON.parse(String(init.body)) : {};
 				if (options.postBacklog) return options.postBacklog(body);
@@ -164,213 +153,119 @@ function postCalls(fetchMock: ReturnType<typeof vi.fn>): string[] {
 		.map((call) => String(call[0]));
 }
 
+const backlogPayload = {
+	item: {
+		id: "b1",
+		subject: "later-idea",
+		text: "later idea",
+		status: "open",
+		labels: [],
+	},
+};
+
+function backlogSnapshot(): Snapshot {
+	return makeSnapshot([effort({ effort: "dashboard" })]);
+}
+
+async function settle(): Promise<void> {
+	await vi.advanceTimersByTimeAsync(0);
+	flushSync();
+	await vi.advanceTimersByTimeAsync(0);
+	flushSync();
+}
+
+async function openPromoteConfirm(): Promise<void> {
+	await mountDashboard();
+	await openAndSettle(backlogHref("dashboard", "b1"));
+	document
+		.querySelector<HTMLButtonElement>('[data-write-action="promote"]')!
+		.click();
+	flushSync();
+}
+
 describe("web-dashboard actions", () => {
 	it("R20: The page asks for confirmation before it sends a store write.", async () => {
-		expect(appSource).toContain("data-confirm");
 		expect(appSource).toContain("data-confirm-submit");
-		expect(appSource).toContain("data-write-action");
-		expect(appSource).toMatch(/postJson|POST/);
-		expect(appSource).toMatch(/submitConfirm|pendingWrite/);
 		expect(actionsSource).toMatch(/beginWrite|writeBody/);
 		expect(apiSource).toContain('method: "POST"');
 
-		const needsPayload = {
-			item: {
-				kind: "blocking-question",
-				id: "q1",
-				subject: "which-backend",
-				text: "which backend",
-				revision: "sha256:abc",
-				approval: {
-					confirm_choices: [
-						{ action: "approve", label: "Approve", note_required: false },
-						{ action: "reject", label: "Reject", note_required: true },
-					],
-				},
-			},
-		};
-
-		expect(needsConfirmChoices(needsPayload).map((c) => c.action)).toEqual([
-			"approve",
-			"reject",
-		]);
-		expect(noteRequiredFor("reject")).toBe(true);
-		expect(noteRequiredFor("approve")).toBe(false);
-
 		const pending = beginWrite(
-			"needs",
 			"dashboard",
-			needsPayload,
-			needsConfirmChoices(needsPayload)[0]!,
+			backlogPayload,
+			BACKLOG_CHOICES[0]!,
 		);
 		expect(pending).toEqual({
-			kind: "needs",
 			effort: "dashboard",
-			id: "q1",
-			action: "approve",
-			label: "Approve",
-			noteRequired: false,
-			revision: "sha256:abc",
+			id: "b1",
+			action: "promote",
+			label: "Promote",
 		});
-		expect(writePath(pending!)).toBe("needs");
-		expect(writeBody(pending!, "")).toEqual({
+		expect(writeBody(pending!)).toEqual({
 			effort: "dashboard",
-			id: "q1",
-			action: "approve",
-			revision: "sha256:abc",
+			id: "b1",
+			action: "promote",
 		});
 
-		const rejectPending = beginWrite(
-			"needs",
-			"dashboard",
-			needsPayload,
-			needsConfirmChoices(needsPayload)[1]!,
-		);
-		expect(rejectPending?.noteRequired).toBe(true);
-		expect(writeBody(rejectPending!, "approach is wrong")).toMatchObject({
-			action: "reject",
-			note: "approach is wrong",
+		const fetchMock = stubFetch(backlogSnapshot(), {
+			"/api/backlog?": backlogPayload,
 		});
-
-		const fetchMock = stubFetch(
-			makeSnapshot([
-				effort({
-					effort: "dashboard",
-					needs_you: [
-						{
-							kind: "blocking-question",
-							id: "q1",
-							subject: "which-backend",
-							text: "which backend",
-						},
-					],
-				}),
-			]),
-			{ "/api/needs?": needsPayload },
-		);
-
-		await mountDashboard();
-		await openAndSettle(needsHref("dashboard", "q1"));
-		expect(document.querySelector('[data-detail="needs"]')).toBeTruthy();
-		expect(
-			document.querySelector('[data-write-action="approve"]'),
-		).toBeTruthy();
-		expect(document.querySelector("[data-confirm]")).toBeNull();
-		expect(postCalls(fetchMock)).toEqual([]);
-
-		document
-			.querySelector<HTMLButtonElement>('[data-write-action="approve"]')!
-			.click();
-		flushSync();
-
+		await openPromoteConfirm();
 		expect(document.querySelector("[data-confirm]")).toBeTruthy();
-		expect(document.querySelector("[data-confirm-submit]")).toBeTruthy();
-		expect(document.querySelector("[data-confirm-note]")).toBeTruthy();
+		expect(document.querySelector("[data-confirm-note]")).toBeNull();
 		expect(postCalls(fetchMock)).toEqual([]);
 
 		document.querySelector<HTMLButtonElement>("[data-confirm-submit]")!.click();
-		await vi.advanceTimersByTimeAsync(0);
-		flushSync();
-		await vi.advanceTimersByTimeAsync(0);
-		flushSync();
+		await settle();
 
-		const posts = postCalls(fetchMock);
-		expect(posts.some((url) => url.includes("/api/needs"))).toBe(true);
+		expect(postCalls(fetchMock)).toEqual([
+			expect.stringContaining("/api/backlog"),
+		]);
 		const postCall = fetchMock.mock.calls.find((call) => {
 			const init = call[1] as RequestInit | undefined;
 			return (init?.method || "").toUpperCase() === "POST";
 		});
-		expect(postCall).toBeTruthy();
-		const body = JSON.parse(String((postCall![1] as RequestInit).body));
-		expect(body).toMatchObject({
-			id: "q1",
-			action: "approve",
-			revision: "sha256:abc",
+		expect(JSON.parse(String((postCall![1] as RequestInit).body))).toEqual({
+			effort: "dashboard",
+			id: "b1",
+			action: "promote",
 		});
 	});
 
-	it("R27: When dismiss_item raises, the page shows that error.", async () => {
-		expect(appSource).toContain("data-write-error");
-		expect(appSource).toMatch(/writeError/);
-		expect(apiSource).toMatch(/error/);
-
-		const dismissMessage = "record changed since opened";
-		const needsPayload = {
-			item: {
-				kind: "blocking-question",
-				id: "q1",
-				subject: "which-backend",
-				text: "which backend",
-				revision: "sha256:stale",
-				approval: {
-					confirm_choices: [
-						{ action: "approve", label: "Approve", note_required: false },
-					],
-				},
-			},
-		};
-
-		const fetchMock = stubFetch(
-			makeSnapshot([
-				effort({
-					effort: "dashboard",
-					needs_you: [
-						{
-							kind: "blocking-question",
-							id: "q1",
-							subject: "which-backend",
-							text: "which backend",
-						},
-					],
-				}),
-			]),
-			{ "/api/needs?": needsPayload },
+	it("R27: When the write fails, the page shows that error.", async () => {
+		const message = "record changed since opened";
+		stubFetch(
+			backlogSnapshot(),
+			{ "/api/backlog?": backlogPayload },
 			{
-				postNeeds: () =>
-					new Response(JSON.stringify({ error: dismissMessage }), {
+				postBacklog: () =>
+					new Response(JSON.stringify({ error: message }), {
 						status: 409,
 						headers: { "content-type": "application/json" },
 					}),
 			},
 		);
 
-		await mountDashboard();
-		await openAndSettle(needsHref("dashboard", "q1"));
-		document
-			.querySelector<HTMLButtonElement>('[data-write-action="approve"]')!
-			.click();
-		flushSync();
-		expect(document.querySelector("[data-confirm]")).toBeTruthy();
-
+		await openPromoteConfirm();
 		document.querySelector<HTMLButtonElement>("[data-confirm-submit]")!.click();
-		await vi.advanceTimersByTimeAsync(0);
-		flushSync();
-		await vi.advanceTimersByTimeAsync(0);
-		flushSync();
+		await settle();
 
-		expect(postCalls(fetchMock).some((url) => url.includes("/api/needs"))).toBe(
-			true,
+		expect(document.querySelector("[data-write-error]")?.textContent).toContain(
+			message,
 		);
-		const err = document.querySelector("[data-write-error]");
-		expect(err).toBeTruthy();
-		expect(err?.textContent).toContain(dismissMessage);
-		// Confirm stays so the operator can fix the note or cancel.
 		expect(document.querySelector("[data-confirm]")).toBeTruthy();
 	});
 });
 
 describe("R18 idea dismiss body", () => {
 	const dismiss = {
-		kind: "backlog" as const,
 		effort: "alpha",
 		id: "rec-1",
 		action: "dismiss",
 		label: "Dismiss",
-		noteRequired: false,
 	};
 
 	it("R18 carries the reason", () => {
-		expect(writeBody(dismiss, "", "wont-do")).toEqual({
+		expect(writeBody(dismiss, "wont-do")).toEqual({
 			effort: "alpha",
 			id: "rec-1",
 			action: "dismiss",
@@ -379,11 +274,11 @@ describe("R18 idea dismiss body", () => {
 	});
 
 	it("R18 carries replaced_by only for duplicate and superseded", () => {
-		expect(writeBody(dismiss, "", "duplicate", " other ")).toMatchObject({
+		expect(writeBody(dismiss, "duplicate", " other ")).toMatchObject({
 			reason: "duplicate",
 			replaced_by: "other",
 		});
-		expect(writeBody(dismiss, "", "obsolete", "other")).not.toHaveProperty(
+		expect(writeBody(dismiss, "obsolete", "other")).not.toHaveProperty(
 			"replaced_by",
 		);
 	});

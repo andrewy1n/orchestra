@@ -1,16 +1,23 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from itertools import islice
 
 from orchestra.canon import record_payload
 from orchestra.canon.errors import StoreError
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.sections import body_section, body_subsections
 from orchestra.canon.types import Record
-from orchestra.score.lookups import current_phases, current_version
-from orchestra.score.planning.phase import Phase, read_phase
+from orchestra.score.lookups import (
+    current_phases,
+    current_version,
+    record_order,
+    records_of_type,
+)
+from orchestra.score.planning.effort import record_effort
+from orchestra.score.planning.phase import Phase, phase_title, read_phase
 
 _CLOSED_STATES = frozenset({"done", "withdrawn"})
 _LIST_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?(.*)$")
@@ -81,9 +88,103 @@ def _criteria(text: str) -> tuple[str, ...]:
     return tuple(" ".join(" ".join(parts).split()) for parts in items or paragraphs)
 
 
-def _met_criteria(phase: Phase) -> tuple[str, ...]:
-    outcome = body_section(phase.body, "Outcome")
-    return _criteria(body_subsections(outcome).get("Met exit criteria", ""))
+@dataclass(frozen=True)
+class PhaseOutcome:
+    landed: str
+    deviations: str
+    deferred: str
+    met_exit_criteria: str
+
+
+def phase_outcome(phase_body: str) -> PhaseOutcome | None:
+    outcome = body_section(phase_body, "Outcome")
+    if not outcome:
+        return None
+    parts = body_subsections(outcome)
+    return PhaseOutcome(
+        landed=parts.get("Landed", ""),
+        deviations=parts.get("Deviations", ""),
+        deferred=parts.get("Deferred", ""),
+        met_exit_criteria=parts.get("Met exit criteria", ""),
+    )
+
+
+def exit_criteria(milestone_body: str, phase_bodies: Iterable[str]) -> tuple[Criterion, ...]:
+    """Met means that a given phase Outcome repeats the text; leave withdrawn phases out."""
+    met = {
+        text
+        for outcome in map(phase_outcome, phase_bodies)
+        if outcome is not None
+        for text in _criteria(outcome.met_exit_criteria)
+    }
+    return tuple(
+        Criterion(text, text in met)
+        for text in _criteria(body_section(milestone_body, "Exit criteria"))
+    )
+
+
+@dataclass(frozen=True)
+class OpenMilestone:
+    facts: MilestoneFacts
+    done: int
+    total: int
+
+
+def open_milestones(records: Sequence[Record], effort: str) -> tuple[OpenMilestone, ...]:
+    """A milestone with all phases done stays open only for a criterion no phase Outcome met."""
+    phases = current_phases(records).values()
+    subjects = {record["subject"] for record in records_of_type(records, "score:milestone")}
+    found: list[OpenMilestone] = []
+    for subject in subjects:
+        milestone = current_version("score:milestone", subject, records)
+        if (
+            milestone is None
+            or milestone["lifecycle_state"] in _CLOSED_STATES
+            or record_effort(milestone) != effort
+        ):
+            continue
+        members = [
+            record
+            for record in phases
+            if payload_field_equals(record, "milestone", subject)
+            and record["lifecycle_state"] != "withdrawn"
+        ]
+        done = sum(record["lifecycle_state"] == "done" for record in members)
+        if members and done == len(members):
+            bodies = [record.get("body") or "" for record in members]
+            criteria = exit_criteria(milestone.get("body") or "", bodies)
+            if not any(map(phase_outcome, bodies)) or all(item.met for item in criteria):
+                continue
+        found.append(OpenMilestone(milestone_facts(milestone), done, len(members)))
+    return tuple(sorted(found, key=lambda item: (item.facts.ordinal, item.facts.subject)))
+
+
+@dataclass(frozen=True)
+class DonePhaseOutcome:
+    id: str
+    phase: str
+    title: str
+    outcome: PhaseOutcome
+
+
+def latest_outcomes(
+    records: Sequence[Record], effort: str, limit: int
+) -> tuple[DonePhaseOutcome, ...]:
+    done = sorted(
+        (
+            record
+            for record in current_phases(records).values()
+            if record["lifecycle_state"] == "done" and record_effort(record) == effort
+        ),
+        key=record_order,
+        reverse=True,
+    )
+    found = (
+        DonePhaseOutcome(record["id"], record["subject"], phase_title(record), outcome)
+        for record in done
+        if (outcome := phase_outcome(record.get("body") or "")) is not None
+    )
+    return tuple(islice(found, limit))
 
 
 def milestone_report(records: Sequence[Record], closing: Phase) -> MilestoneReport | None:
@@ -110,14 +211,8 @@ def milestone_report(records: Sequence[Record], closing: Phase) -> MilestoneRepo
     later = tuple(phase.subject for phase in open_phases if phase.ordinal > closing.ordinal)
     criteria: tuple[Criterion, ...] = ()
     if not open_phases:
-        met = {
-            text
-            for phase in phases
-            if phase.record["lifecycle_state"] != "withdrawn"
-            for text in _met_criteria(phase)
-        }
-        criteria = tuple(
-            Criterion(text, text in met)
-            for text in _criteria(body_section(milestone.get("body") or "", "Exit criteria"))
+        criteria = exit_criteria(
+            milestone.get("body") or "",
+            (phase.body for phase in phases if phase.record["lifecycle_state"] != "withdrawn"),
         )
     return MilestoneReport(closing.milestone, later, criteria)

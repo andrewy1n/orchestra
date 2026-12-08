@@ -58,7 +58,6 @@ ROUTES = {
     "journal": "/api/journal?effort=alpha",
     "record": "/api/record?id={damaged}",
     "requirement": "/api/requirement?effort=alpha&phase=p1&id=R1",
-    "needs": "/api/needs?effort=alpha&id={finding}",
     "backlog": "/api/backlog?effort=alpha&id={idea}",
 }
 
@@ -88,7 +87,6 @@ def _assert_damage_is_named(
     path = ROUTES[route].format(
         damaged=record["id"],
         work_item=_seeded(project, "score:work-item")["id"],
-        finding=_seeded(project, "tuner:finding")["id"],
         idea=_seeded(project, "composer:idea")["id"],
     )
     client = TestClient(create_app(project), raise_server_exceptions=False)
@@ -112,15 +110,12 @@ def _assert_payload_field_is_named(
     _assert_damage_is_named(project, route, record_type, "payload", payload)
 
 
-@pytest.mark.parametrize("route", ["snapshot", "needs"])
 @pytest.mark.parametrize("claim", [5, ["x"], {"a": 1}], ids=["number", "list", "object"])
-def test_a_finding_claim_that_is_not_text_is_named(
-    project: Project, route: str, claim: JsonValue
-) -> None:
-    _assert_payload_field_is_named(project, route, "tuner:finding", "claim", claim)
+def test_a_finding_claim_that_is_not_text_is_named(project: Project, claim: JsonValue) -> None:
+    _assert_payload_field_is_named(project, "snapshot", "tuner:finding", "claim", claim)
 
 
-@pytest.mark.parametrize("route", ["snapshot", "hub", "needs", "backlog"])
+@pytest.mark.parametrize("route", ["snapshot", "hub", "backlog"])
 @pytest.mark.parametrize("phase", [["p1"], {"a": 1}], ids=["list", "object"])
 def test_an_effort_goal_that_is_not_text_is_named(
     project: Project, route: str, phase: JsonValue
@@ -182,7 +177,6 @@ def test_a_relationships_value_of_the_wrong_type_is_named(
     ("record_type", "route"),
     [
         ("score:effort", "snapshot"),
-        ("score:effort", "needs"),
         ("score:effort", "backlog"),
         ("score:phase", "hub"),
         ("score:phase", "phase"),

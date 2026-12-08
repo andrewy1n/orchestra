@@ -84,35 +84,54 @@ def _status(progress: PhaseProgress) -> dict[str, str]:
     return {state.stage: state.status for state in progress.stages}
 
 
-def test_stage_list_names_the_seven_stages_in_order() -> None:
+def test_stage_list_names_the_six_stages_in_order() -> None:
     progress = assess(_facts())
 
     assert [state.stage for state in progress.stages] == [
-        "spec",
-        "design",
-        "tasks",
-        "execute",
+        "plan",
+        "build",
         "verify",
         "land",
+        "merge",
         "close",
     ]
     assert tuple(state.stage for state in progress.stages) == STAGES
 
 
 def test_stage_list_marks_the_first_unfinished_stage_current_and_the_rest_pending() -> None:
-    progress = assess(replace(_facts(), spec=READY))
+    progress = assess(_planned())
 
-    assert progress.current == "design"
+    assert progress.current == "build"
     assert _status(progress) == {
-        "spec": "done",
-        "design": "current",
-        "tasks": "pending",
-        "execute": "pending",
+        "plan": "done",
+        "build": "current",
         "verify": "pending",
         "land": "pending",
+        "merge": "pending",
         "close": "pending",
     }
-    assert progress.reason == "design review is missing"
+    assert progress.reason == "execution requires a nonempty task plan"
+
+
+@pytest.mark.parametrize(
+    ("ready", "reason"),
+    [
+        ((), "spec review is missing"),
+        (("spec",), "design review is missing"),
+        (("spec", "design"), "tasks review is missing"),
+    ],
+    ids=["spec", "design", "tasks"],
+)
+def test_plan_stage_carries_each_open_review_reason(ready: tuple[str, ...], reason: str) -> None:
+    facts = _facts()
+    if "spec" in ready:
+        facts = replace(facts, spec=READY)
+    if "design" in ready:
+        facts = replace(facts, design=READY)
+
+    progress = assess(facts)
+
+    assert (progress.current, progress.reason) == ("plan", reason)
 
 
 def test_stage_list_never_marks_a_stage_after_the_current_stage_done() -> None:
@@ -120,33 +139,32 @@ def test_stage_list_never_marks_a_stage_after_the_current_stage_done() -> None:
 
     progress = assess(replace(facts, landing="landed"))
 
-    assert progress.current == "spec"
+    assert progress.current == "plan"
     assert _status(progress) == {
-        "spec": "current",
-        "design": "pending",
-        "tasks": "pending",
-        "execute": "pending",
+        "plan": "current",
+        "build": "pending",
         "verify": "pending",
         "land": "pending",
+        "merge": "pending",
         "close": "pending",
     }
 
 
-def test_stage_list_tasks_stage_waits_for_the_plan_as_well_as_the_review() -> None:
+def test_plan_stage_waits_for_the_task_plan_as_well_as_the_reviews() -> None:
     facts = replace(_facts(), spec=READY, design=READY, tasks_review=READY)
 
     progress = assess(facts)
 
-    assert progress.current == "tasks"
+    assert progress.current == "plan"
     assert progress.reason == "analyzed task plan requires work-items"
 
 
-def test_stage_list_execute_names_the_task_that_is_not_done() -> None:
+def test_build_stage_names_the_task_that_is_not_done() -> None:
     facts = replace(_planned(), tasks=(TaskFact("t1", "in_progress", None),))
 
     progress = assess(facts)
 
-    assert progress.current == "execute"
+    assert progress.current == "build"
     assert progress.reason == "task 't1' is not done"
 
 
@@ -211,8 +229,8 @@ def test_human_gate_blocks_the_current_stage_and_names_every_gate_subject() -> N
 
     progress = assess(facts)
 
-    assert progress.current == "execute"
-    assert _status(progress)["execute"] == "blocked"
+    assert progress.current == "build"
+    assert _status(progress)["build"] == "blocked"
     assert progress.blocked_by == ("q-one", "f-two")
     assert "q-one" in progress.reason
     assert "f-two" in progress.reason
@@ -221,8 +239,8 @@ def test_human_gate_blocks_the_current_stage_and_names_every_gate_subject() -> N
 def test_human_gate_blocks_a_phase_that_has_not_started() -> None:
     progress = assess(replace(_facts(), gates=(HumanGateFact("q-one"),)))
 
-    assert progress.current == "spec"
-    assert _status(progress)["spec"] == "blocked"
+    assert progress.current == "plan"
+    assert _status(progress)["plan"] == "blocked"
 
 
 def test_human_gate_does_not_block_a_done_phase() -> None:
@@ -240,7 +258,7 @@ def test_prerequisite_not_done_blocks_the_current_stage_and_names_it() -> None:
 
     progress = assess(facts)
 
-    assert _status(progress)["execute"] == "blocked"
+    assert _status(progress)["build"] == "blocked"
     assert progress.blocked_by == ("base",)
     assert "base" in progress.reason
 
@@ -251,7 +269,7 @@ def test_prerequisite_done_leaves_the_phase_unblocked() -> None:
     progress = assess(facts)
 
     assert progress.blocked_by == ()
-    assert _status(progress)["execute"] == "current"
+    assert _status(progress)["build"] == "current"
 
 
 def test_prerequisite_and_human_gate_are_both_named() -> None:
@@ -283,10 +301,10 @@ def test_lifecycle_done_ignores_prerequisites_and_missing_evidence() -> None:
     assert {state.status for state in progress.stages} == {"done"}
 
 
-def test_lifecycle_active_after_landing_leaves_close_current() -> None:
+def test_lifecycle_active_after_landing_leaves_merge_current() -> None:
     progress = assess(replace(_verifying(COMPLETE), landing="landed"))
 
-    assert progress.current == "close"
+    assert progress.current == "merge"
     assert _status(progress)["land"] == "done"
 
 
@@ -317,6 +335,6 @@ def test_phase_facts_reads_prerequisites_and_skips_verify_reads_before_verify(
     assert facts.verify is None
     assert facts.branch is None
     progress = assess(facts)
-    assert progress.current == "spec"
+    assert progress.current == "plan"
     assert progress.blocked_by == ("base",)
-    assert _status(progress)["spec"] == "blocked"
+    assert _status(progress)["plan"] == "blocked"

@@ -399,7 +399,7 @@ subcommands and shells to `canon` for store reads/writes:
 | `handoff` | Print the handoff markdown. Writes no file. |
 | `view` | Print the `plan`, `status`, or `verification` view. Writes no file. |
 | `brief` | Print one work-item's brief. Writes no file. |
-| `status` | Print one line per effort with running, ready, and needs-you counts; `--count` prints the needs-you count. Writes no file. |
+| `status` | Print one line per effort with running, ready, and needs-you counts; `--count` prints the total needs-you count, including the project item for ideas to triage. Writes no file. |
 | `hook-start` | SessionStart hook: inject the handoff. |
 | `hook-stop` | Stop hook: validate, and block only on errors new to the session. |
 | `hook-edit` | PostToolUse hook: run the edit checks and return failures as feedback. Never blocks. Writes no records. |
@@ -459,6 +459,10 @@ store when present.
 current directory. It serves the snapshot of the store on a loopback port.
 Pass `--port N` to pick the port.
 
+When `[land].adapter` is `github-pr`, the server reads pull request states with
+one `gh pr list` call in the background and reuses the answer for 60 seconds.
+A failed or missing `gh` shows the state as unknown.
+
 The web launcher (and `orchestra store`) pick **one** store for the git
 toplevel — local (`<toplevel>/.canon`) or global
 (`~/.canon/<toplevel name>`), never both.
@@ -489,8 +493,18 @@ If a personal shell function wraps `canon` and forces
 calls. Prefer `command canon`, or pass `--store` from the resolved
 target.
 
-Dismissing an unsigned manual check signs it with `$ORCHESTRA_SIGNED_BY`,
-else `$USER` / `$USERNAME`, else `dashboard`.
+The only dashboard write is idea promote and dismiss. The dashboard does not
+clear a finding or sign a manual check. Ask a session to do it. The session
+runs these commands:
+
+```bash
+canon update --type tuner:finding --id <finding-id> \
+  --expected-revision <revision> \
+  --payload '{"needs":"none"}'
+
+canon correct --type tuner:check-run --id <check-run-id> \
+  --payload '{"signed_by":"<signer>"}'
+```
 
 The launcher finds `uv` in this order:
 

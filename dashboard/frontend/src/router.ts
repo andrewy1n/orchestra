@@ -44,8 +44,6 @@ const NAMES: ReadonlySet<string> = new Set<RouteName>([
 	"effort",
 ]);
 
-const EFFORT_OVERLAYS: ReadonlySet<string> = new Set(["needs", "backlog"]);
-
 /** Parse a `location.hash` value into a route. */
 export function parseRoute(hash: string): Route {
 	const raw = hash.replace(/^#/, "").replace(/^\/+/, "");
@@ -63,7 +61,7 @@ export function parseRoute(hash: string): Route {
 	const first = parts[0] ?? "home";
 	if (first === "architecture")
 		return { name: "areas", parts: ["areas"], raw: "areas" };
-	const overlay = EFFORT_OVERLAYS.has(first) && parts.length >= 3;
+	const overlay = first === "backlog" && parts.length >= 3;
 	const name = (
 		overlay ? "effort" : NAMES.has(first) ? first : "home"
 	) as RouteName;

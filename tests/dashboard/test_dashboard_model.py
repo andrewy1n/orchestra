@@ -16,12 +16,11 @@ import pytest
 from conftest import REPO_ROOT, build_store, run_cli, stamped_store
 
 sys.path.insert(0, str(REPO_ROOT))
-from dashboard.backend import approval as approval_mod
 from dashboard.backend import phase as phase_mod
 from orchestra.canon.cli import main as canon_main
-from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.conductor.phases.progress.attention import GateRow, gate_rows
 from orchestra.views.read import records
 from orchestra.views.read import snapshot as snapshot_mod
 from orchestra.views.read import store as backend_store
@@ -37,6 +36,10 @@ def _goal(cli, defs, effort: str, kind: str = "deliver") -> None:
         subject=effort,
         extra_payload={"goal": f"ship {effort}", "kind": kind},
     )
+
+
+def _gate_rows(store) -> list[GateRow]:
+    return gate_rows(backend_store.catalog_records(_target(store)), "alpha")
 
 
 def _phase(cli, defs, effort: str, subject: str, ordinal: int, *states: str) -> None:
@@ -175,7 +178,7 @@ def test_reports_phase_ordinal_state_and_done_over_total_excluding_withdrawn(see
     assert _effort(snapshot_mod.load_snapshot(_target(seeded)), "beta").phases[0].state == "planned"
 
 
-def test_collects_needs_you_items_and_drops_resolved_or_corrected_ones(store, cli, defs):
+def test_collects_gate_rows_and_drops_resolved_or_corrected_ones(store, cli, defs):
     _goal(cli, defs, "alpha")
     h.create_generic_record(
         cli,
@@ -250,14 +253,15 @@ def test_collects_needs_you_items_and_drops_resolved_or_corrected_ones(store, cl
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
-    items = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").needs_you
-    assert sorted((item.kind, item.text) for item in items if item.kind != "unsigned-check") == [
+    rows = _gate_rows(store)
+    assert sorted((row.kind, row.text) for row in rows if row.kind != "unsigned-check") == [
         ("needs-human", "human decides"),
     ]
-    assert sorted(item.subject for item in items if item.kind == "unsigned-check") == ["c-unsigned"]
+    assert sorted(row.subject for row in rows if row.kind == "unsigned-check") == ["c-unsigned"]
+    assert _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").needs_you == []
 
 
-def test_unsigned_check_reads_as_its_criterion_and_task_not_a_record_id(store, cli, defs):
+def test_unsigned_check_reads_as_its_criterion_not_a_record_id(store, cli, defs):
     _goal(cli, defs, "alpha")
     check_payload = {
         "method": "manual",
@@ -272,138 +276,12 @@ def test_unsigned_check_reads_as_its_criterion_and_task_not_a_record_id(store, c
         cli, defs, "tuner:check-run", "u-orphan", {**check_payload, "criterion_id": "rec-missing"}
     )
 
-    items = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").needs_you
-    assert sorted((item.subject, item.text) for item in items) == [
+    rows = _gate_rows(store)
+    assert sorted((row.subject, row.text) for row in rows) == [
         ("u-check", "pass"),
         ("u-orphan", "pass"),
     ]
-    assert not any("rec-" in item.text or "rec-" in item.subject for item in items)
-
-
-def test_needs_you_items_carry_record_type_and_full_body(store, cli, defs):
-    _goal(cli, defs, "alpha")
-    _record(
-        cli,
-        defs,
-        "tuner:finding",
-        "f-human",
-        {
-            "claim": "human decides",
-            "basis": "b",
-            "needs": "human",
-            "effort": "alpha",
-            "invalidated_when": "w",
-        },
-    )
-
-    items = {
-        item.kind: item
-        for item in _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").needs_you
-    }
-    assert items["needs-human"].record_type == "tuner:finding"
-    assert "placeholder text for Follow-up." in items["needs-human"].body
-
-
-def test_needs_you_items_link_to_the_task_with_the_longest_matching_slug(store, cli, defs):
-    _goal(cli, defs, "alpha")
-    _goal(cli, defs, "beta")
-    pdf = _work_item(cli, defs, "alpha", "pdf", "a-one")
-    render = _work_item(cli, defs, "alpha", "pdf-render", "a-one")
-    _work_item(cli, defs, "beta", "pdf-render-check", "b-one")
-    finding = {"basis": "b", "needs": "human", "effort": "alpha", "invalidated_when": "w"}
-    _record(cli, defs, "tuner:finding", "pdf-render", {**finding, "claim": "exact"})
-    _record(cli, defs, "tuner:finding", "pdf-render-check", {**finding, "claim": "prefix"})
-    _record(cli, defs, "tuner:finding", "pdfx-render", {**finding, "claim": "no boundary"})
-    _record(cli, defs, "tuner:finding", "pdf-other", {**finding, "claim": "short prefix"})
-    _record(
-        cli,
-        defs,
-        "tuner:check-run",
-        "u-check",
-        {
-            "method": "manual",
-            "signed_by": "",
-            "result": "pass",
-            "revision": "r",
-            "effort": "alpha",
-            "phase": "a-one",
-            "criterion_id": "u-check",
-        },
-    )
-
-    items = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").needs_you
-    assert sorted((item.text, item.task_id) for item in items) == sorted(
-        [
-            ("exact", render["id"]),
-            ("prefix", render["id"]),
-            ("no boundary", ""),
-            ("short prefix", pdf["id"]),
-            ("pass", ""),
-        ]
-    )
-
-
-def test_needs_you_effort_level_finding_links_to_no_task(store, cli, defs):
-    _goal(cli, defs, "alpha")
-    _work_item(cli, defs, "alpha", "alpha-task", "a-one")
-    h.create_generic_record(
-        cli,
-        defs,
-        "tuner:finding",
-        subject="effort-note",
-        extra_payload={
-            "claim": "effort scope",
-            "basis": "observed",
-            "needs": "human",
-            "effort": "alpha",
-            "invalidated_when": "a person decides",
-        },
-    )
-
-    items = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").needs_you
-    assert [(item.kind, item.task_id) for item in items] == [("needs-human", "")]
-
-
-def test_needs_you_item_defaults_keep_the_four_field_constructor_working():
-    item = snapshot_mod.NeedsYouItem("needs-human", "rec-1", "s", "t")
-    assert (item.record_type, item.body, item.task_id, item.revision) == ("", "", "", "")
-
-
-def test_approval_needs_you_items_carry_displayed_revision(store, cli, defs):
-    _goal(cli, defs, "alpha")
-    finding = h.create_generic_record(
-        cli,
-        defs,
-        "tuner:finding",
-        subject="f-human",
-        extra_payload={"claim": "human decides", "needs": "human", "effort": "alpha"},
-    )
-    check = _record(
-        cli,
-        defs,
-        "tuner:check-run",
-        "u-check",
-        {
-            "criterion_id": "u-check",
-            "method": "manual",
-            "result": "pass",
-            "signed_by": "",
-            "revision": "r",
-            "effort": "alpha",
-            "phase": "a-one",
-        },
-    )
-
-    items = {
-        item.kind: item
-        for item in _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").needs_you
-    }
-    assert items["needs-human"].revision == finding["revision"]
-    assert items["unsigned-check"].revision == check["revision"]
-    assert "@current" not in {
-        items["needs-human"].revision,
-        items["unsigned-check"].revision,
-    }
+    assert not any("rec-" in row.text or "rec-" in row.subject for row in rows)
 
 
 def test_recent_activity_lists_last_24h_newest_first_and_resolves_reports_to_their_effort(
@@ -1535,35 +1413,6 @@ def test_evidence_activity_marks_upstream_and_failed(store, cli, defs):
     assert any(item.kind == "execution-report" and item.failed for item in activity)
 
 
-def test_evidence_needs_you_for_routes_and_integration(store, cli, defs):
-    _goal(cli, defs, "alpha")
-    _phase(cli, defs, "alpha", "n-fail", 1, "in_progress")
-    _spec(cli, defs, "n-fail")
-    finding = _record(
-        cli,
-        defs,
-        "tuner:finding",
-        "hold",
-        {
-            "claim": "hold",
-            "basis": "observed",
-            "needs": "human",
-            "effort": "alpha",
-            "invalidated_when": "a person decides",
-        },
-    )
-
-    view = _effort(snapshot_mod.load_snapshot(_target(store)), "alpha")
-    assert [item.kind for item in view.needs_you] == ["needs-human"]
-    assert view.needs_you[0].id == finding["id"]
-    assert not any(
-        item.kind in {"loop-route", "integration", "blocking-question"} for item in view.needs_you
-    )
-    evidence = view.phases[0].evidence
-    assert evidence is not None
-    assert evidence.integration is None
-
-
 def test_evidence_release_ready_sets_flags_and_leaves_finished(store, cli, defs):
     _goal(cli, defs, "alpha")
     _goal(cli, defs, "beta")
@@ -1846,19 +1695,6 @@ def test_list_skips_types_absent_from_store_schemas(store, monkeypatch):
     assert calls == [("score:effort",)]
 
 
-def test_approval_record_lookup_propagates_store_errors(
-    store: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    target = _target(store)
-
-    def fail_lookup(target: Project, record_id: str, record_type: str | None = None) -> Record:
-        raise StoreError("store read failed")
-
-    monkeypatch.setattr(backend_store, "stored_record", fail_lookup)
-    with pytest.raises(StoreError, match="store read failed"):
-        approval_mod._cli_json(target, "get", "--id", "rec-missing")
-
-
 def test_evidence_release_ready_returns_each_rule(store, cli, defs):
     _goal(cli, defs, "alpha")
 
@@ -1950,7 +1786,7 @@ def test_evidence_release_ready_returns_each_rule(store, cli, defs):
         phase.subject: phase.evidence.stage for phase in view.phases if phase.evidence is not None
     }
     assert len(stages) == 17
-    assert set(stages.values()) <= {"spec", "design", "tasks", "execute", "verify", "land", "close"}
+    assert set(stages.values()) <= {"plan", "build", "verify", "land", "merge", "close"}
     flags = {
         phase.subject: phase.evidence.release_ready
         for phase in view.phases
@@ -2091,360 +1927,7 @@ def test_estimate_view_blank_executor(store, cli, defs):
     assert detail.estimate_minutes is None
 
 
-# --- gates vocabulary (human-gates / gates-vocab) ---
-
-from dashboard.backend import gates  # noqa: E402
-
-
-def _gates_phase(
-    subject: str,
-    title: str,
-    ordinal: int,
-    state: str,
-    *,
-    decisions: tuple[phase_mod.DecisionChoice, ...] | None = None,
-) -> PhaseRow:
-    evidence = None
-    if decisions is not None:
-        evidence = phase_mod.PhaseEvidence(
-            phase=subject,
-            weight="",
-            requirements=(),
-            stage="",
-            integration=None,
-            release_ready=False,
-            decisions=decisions,
-            non_goals="",
-        )
-    return PhaseRow(subject, title, ordinal, state, 0, 0, evidence=evidence)
-
-
-def _gates_task(
-    subject: str,
-    phase: str,
-    status: str,
-    *,
-    wave: int | None = 1,
-    estimate_minutes: int | None = None,
-    last_record_at: datetime | None = None,
-) -> task_mod.TaskRow:
-    return task_mod.TaskRow(
-        id=f"id-{subject}",
-        subject=subject,
-        title=subject,
-        phase=phase,
-        assignee="",
-        wave=wave,
-        status=status,
-        estimate_minutes=estimate_minutes,
-        last_record_at=last_record_at,
-    )
-
-
-def _gates_view(
-    effort: str = "dashboard",
-    *,
-    phases: list[PhaseRow] | None = None,
-    tasks: list[task_mod.TaskRow] | None = None,
-    needs_you: list[snapshot_mod.NeedsYouItem] | None = None,
-) -> snapshot_mod.EffortView:
-    return snapshot_mod.EffortView(
-        effort,
-        f"goal for {effort}",
-        "live",
-        phases=list(phases or []),
-        tasks=list(tasks or []),
-        needs_you=list(needs_you or []),
-    )
-
-
-def test_gates_action_label_verbs_for_each_needs_you_kind():
-    view = _gates_view(phases=[_gates_phase("human-gates", "Human gates", 1, "planned")])
-    cases = [
-        (
-            snapshot_mod.NeedsYouItem(
-                "blocking-question", "1", "dashboard", "plan-review:human-gates"
-            ),
-            "Review plan",
-        ),
-        (
-            snapshot_mod.NeedsYouItem("blocking-question", "2", "dashboard", "pick-renderer"),
-            "Answer",
-        ),
-        (snapshot_mod.NeedsYouItem("open-question", "3", "dashboard", "nice-to-have"), "Answer"),
-        (snapshot_mod.NeedsYouItem("needs-human", "4", "as-dry-run", "claim text"), "Decide"),
-        (
-            snapshot_mod.NeedsYouItem("unsigned-check", "5", "as-dry-run", "criterion pass"),
-            "Sign off",
-        ),
-        (
-            snapshot_mod.NeedsYouItem(
-                "loop-route", "6", "r1", "R1 upstream design", next="design", requirement="R1"
-            ),
-            "Route to design",
-        ),
-        (
-            snapshot_mod.NeedsYouItem(
-                "integration", "7", "phase-a", "phase-a fail", phase="phase-a", result="fail"
-            ),
-            "Fix integration",
-        ),
-        (
-            snapshot_mod.NeedsYouItem(
-                "merge-branch", "8", "human-gates", "phase/human-gates", phase="human-gates"
-            ),
-            "Merge branch",
-        ),
-    ]
-    for item, expected in cases:
-        assert gates.action_label(item, view) == expected
-
-
-def test_gates_action_label_plan_review_shows_phase_title_not_raw_scope():
-    view = _gates_view(
-        phases=[
-            _gates_phase("human-gates", "Show the human gates", 1, "planned"),
-        ]
-    )
-    item = snapshot_mod.NeedsYouItem(
-        "blocking-question", "1", "dashboard", "plan-review:human-gates"
-    )
-    assert gates.action_label(item, view) == "Review plan"
-    assert gates.item_text(item, view) == "Show the human gates"
-    assert "plan-review:" not in gates.item_text(item, view)
-    other = snapshot_mod.NeedsYouItem("blocking-question", "2", "dashboard", "pick-renderer")
-    assert gates.item_text(other, view) == "pick-renderer"
-
-
-def test_gates_prompt_names_effort_subject_or_phase_and_action():
-    view = _gates_view(
-        "dashboard",
-        phases=[_gates_phase("human-gates", "Human gates", 1, "planned")],
-    )
-    plan = snapshot_mod.NeedsYouItem(
-        "blocking-question", "1", "dashboard", "plan-review:human-gates"
-    )
-    assert gates.prompt(plan, view) == (
-        "Walk me through the plan for phase human-gates (effort dashboard) so I can review it."
-    )
-    sign = snapshot_mod.NeedsYouItem("unsigned-check", "2", "as-dry-run", "criterion pass")
-    sa = _gates_view("session-analysis")
-    assert gates.prompt(sign, sa) == (
-        "Sign off the manual check for as-dry-run (effort session-analysis)."
-    )
-    decide = snapshot_mod.NeedsYouItem("needs-human", "3", "join-gap", "ambiguous join")
-    assert "Decide" in gates.prompt(decide, sa) or "decide" in gates.prompt(decide, sa).lower()
-    assert "session-analysis" in gates.prompt(decide, sa)
-    assert "join-gap" in gates.prompt(decide, sa)
-    route = snapshot_mod.NeedsYouItem(
-        "loop-route",
-        "4",
-        "r1",
-        "R1 upstream design",
-        phase="human-gates",
-        requirement="R1",
-        next="design",
-    )
-    text = gates.prompt(route, view)
-    assert "dashboard" in text and "design" in text and "R1" in text
-    merge = snapshot_mod.NeedsYouItem(
-        "merge-branch", "5", "human-gates", "branch", phase="human-gates"
-    )
-    assert "Merge" in gates.prompt(merge, view) and "human-gates" in gates.prompt(merge, view)
-
-
-def test_gates_next_step_plan_review():
-    view = _gates_view(
-        needs_you=[
-            snapshot_mod.NeedsYouItem(
-                "blocking-question", "1", "dashboard", "plan-review:human-gates"
-            ),
-        ]
-    )
-    assert gates.next_step(view, {}) == "review the human-gates plan (tasks)"
-
-
-def test_gates_next_step_other_blocking():
-    view = _gates_view(
-        needs_you=[
-            snapshot_mod.NeedsYouItem("blocking-question", "1", "dashboard", "pick-renderer"),
-        ]
-    )
-    assert gates.next_step(view, {}) == "answer: pick-renderer"
-
-
-def test_gates_next_step_merge_unmerged_done_phase():
-    from orchestra.tools import Unmerged
-    from orchestra.views.read.landing import Landing
-
-    view = _gates_view(
-        phases=[
-            _gates_phase("human-gates", "Human gates", 1, "done"),
-        ]
-    )
-    landing = {"human-gates": Landing("phase/human-gates", Unmerged("", 3))}
-    assert gates.next_step(view, landing) == "merge phase/human-gates (verify)"
-
-
-def test_gates_next_step_loop_route_and_unsigned():
-    route_view = _gates_view(
-        needs_you=[
-            snapshot_mod.NeedsYouItem(
-                "loop-route",
-                "1",
-                "r1",
-                "R1 upstream design",
-                requirement="R1",
-                next="design",
-            ),
-        ]
-    )
-    assert gates.next_step(route_view, {}) == "design for R1 (design)"
-    unsigned_view = _gates_view(
-        needs_you=[
-            snapshot_mod.NeedsYouItem("unsigned-check", "2", "as-dry-run", "criterion pass"),
-        ]
-    )
-    assert gates.next_step(unsigned_view, {}) == "sign off as-dry-run (verify)"
-
-
-def test_gates_next_step_running_and_ready():
-    running = _gates_view(
-        tasks=[
-            _gates_task("a", "p", "running", wave=2),
-            _gates_task("b", "p", "running", wave=2),
-        ]
-    )
-    assert gates.next_step(running, {}) == "wave 2 running: 2 tasks"
-    ready = _gates_view(
-        tasks=[
-            _gates_task("a", "p", "ready", wave=3),
-            _gates_task("b", "p", "ready", wave=3),
-        ]
-    )
-    assert gates.next_step(ready, {}) == "execute wave 3"
-
-
-def test_gates_next_step_close_in_progress_and_settle_or_plan_phase():
-    close_view = _gates_view(
-        phases=[_gates_phase("human-gates", "Human gates", 1, "in_progress")],
-        tasks=[_gates_task("a", "human-gates", "done"), _gates_task("b", "human-gates", "done")],
-    )
-    assert gates.next_step(close_view, {}) == "close human-gates (verify)"
-
-    settle_view = _gates_view(
-        phases=[
-            _gates_phase("human-gates", "Human gates", 1, "planned", decisions=()),
-        ]
-    )
-    assert gates.next_step(settle_view, {}) == "spec human-gates"
-
-    plan_view = _gates_view(
-        phases=[
-            _gates_phase(
-                "human-gates",
-                "Human gates",
-                1,
-                "planned",
-                decisions=(phase_mod.DecisionChoice("needs-you-copy-prompt", "chosen"),),
-            ),
-        ]
-    )
-    assert gates.next_step(plan_view, {}) == "tasks human-gates"
-
-
-def test_gates_next_step_every_phase_done():
-    view = _gates_view(
-        phases=[
-            _gates_phase("one", "One", 1, "done"),
-            _gates_phase("two", "Two", 2, "done"),
-        ]
-    )
-    assert gates.next_step(view, {}) == "close the effort or add a phase"
-
-
-def test_gates_quiet_threshold_for_running_tasks():
-    now = datetime(2026, 10, 9, 12, 0, tzinfo=timezone.utc)
-    quiet_est = _gates_task(
-        "a",
-        "p",
-        "running",
-        estimate_minutes=10,
-        last_record_at=now - timedelta(minutes=21),
-    )
-    assert gates.is_quiet(quiet_est, now) is True
-    fresh_est = _gates_task(
-        "b",
-        "p",
-        "running",
-        estimate_minutes=10,
-        last_record_at=now - timedelta(minutes=19),
-    )
-    assert gates.is_quiet(fresh_est, now) is False
-    quiet_default = _gates_task(
-        "c",
-        "p",
-        "running",
-        estimate_minutes=None,
-        last_record_at=now - timedelta(minutes=61),
-    )
-    assert gates.is_quiet(quiet_default, now) is True
-    fresh_default = _gates_task(
-        "d",
-        "p",
-        "running",
-        estimate_minutes=None,
-        last_record_at=now - timedelta(minutes=59),
-    )
-    assert gates.is_quiet(fresh_default, now) is False
-    not_running = _gates_task(
-        "e",
-        "p",
-        "ready",
-        estimate_minutes=10,
-        last_record_at=now - timedelta(minutes=100),
-    )
-    assert gates.is_quiet(not_running, now) is False
-    no_stamp = _gates_task("f", "p", "running", estimate_minutes=10, last_record_at=None)
-    assert gates.is_quiet(no_stamp, now) is False
-
-
-def test_snapshot_lists_a_merge_branch_item_for_an_unmerged_done_phase(store, cli, defs):
-    from orchestra.conductor.phases.progress.attention import LandingFact
-
-    _goal(cli, defs, "alpha")
-    _phase(cli, defs, "alpha", "a-one", 1, "in_progress", "done")
-    _phase(cli, defs, "alpha", "a-two", 2, "in_progress", "done")
-    landing = {
-        "a-one": LandingFact(True, False, "phase/a-one", 3),
-        "a-two": LandingFact(True, True, "phase/a-two", 0),
-    }
-    snapshot = snapshot_mod.load_snapshot(_target(store), landing=landing)
-    merge_items = [item for item in snapshot.efforts[0].needs_you if item.kind == "merge-branch"]
-    assert [(item.id, item.phase, item.text, item.body) for item in merge_items] == [
-        ("merge:a-one", "a-one", "phase/a-one", "3 ahead")
-    ]
-    assert snapshot_mod.load_snapshot(_target(store)).efforts[0].needs_you == []
-
-
-def test_gates_quiet_adds_no_needs_you_item():
-    now = datetime(2026, 10, 9, 12, 0, tzinfo=timezone.utc)
-    quiet = _gates_task(
-        "quiet-task",
-        "human-gates",
-        "running",
-        estimate_minutes=10,
-        last_record_at=now - timedelta(minutes=30),
-    )
-    assert gates.is_quiet(quiet, now) is True
-    view = _gates_view(
-        phases=[_gates_phase("human-gates", "Human gates", 1, "in_progress")],
-        tasks=[quiet],
-    )
-    assert view.needs_you == []
-
-
-def test_gates_phase_body_and_last_record_at_on_running_task(store, cli, defs):
+def test_phase_body_and_last_record_at_on_running_task(store, cli, defs):
     _goal(cli, defs, "alpha")
     body = (
         "## Problem\n\nplaceholder.\n\n## Approach\n\nShip it.\n\n"
@@ -2612,20 +2095,6 @@ def test_backlog_open_items_group_by_effort_and_skip_closed(store, cli, defs):
         "--payload",
         json.dumps({"effort": "alpha", "status": "dismissed", "dismissed_reason": "unrecorded"}),
     )
-    question = h.create_generic_record(
-        cli,
-        defs,
-        "tuner:finding",
-        subject="still-a-gate",
-        extra_payload={
-            "claim": "still a gate",
-            "basis": "observed",
-            "needs": "human",
-            "effort": "alpha",
-            "invalidated_when": "a person decides",
-        },
-    )
-
     snapshot = snapshot_mod.load_snapshot(_target(store))
     alpha = _effort(snapshot, "alpha")
     beta = _effort(snapshot, "beta")
@@ -2634,8 +2103,7 @@ def test_backlog_open_items_group_by_effort_and_skip_closed(store, cli, defs):
     assert alpha.backlog[0].text == "do alpha later"
     assert [item.subject for item in beta.backlog] == ["park-b"]
     assert all(item.status == "open" for item in alpha.backlog + beta.backlog)
-    assert not any(item.id == open_a["id"] for item in alpha.needs_you)
-    assert any(item.id == question["id"] for item in alpha.needs_you)
+    assert alpha.needs_you == []
 
 
 def test_backlog_never_lands_in_needs_you(store, cli, defs):

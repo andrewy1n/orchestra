@@ -79,14 +79,12 @@ def _seed(root: Path) -> str:
 @pytest.fixture(scope="module")
 def served() -> Iterator[tuple[TestClient, str]]:
     root = build_store()
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("ORCHESTRA_SIGNED_BY", "route-signer")
-        try:
-            task_id = _seed(root)
-            project: Project = open_store(root)
-            yield TestClient(create_app(project), raise_server_exceptions=False), task_id
-        finally:
-            shutil.rmtree(root, ignore_errors=True)
+    try:
+        task_id = _seed(root)
+        project: Project = open_store(root)
+        yield TestClient(create_app(project), raise_server_exceptions=False), task_id
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
 
 
 def test_body_section_ci_matches_heading_in_any_case() -> None:

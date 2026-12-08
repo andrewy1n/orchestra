@@ -10,7 +10,6 @@ from orchestra.canon.sections import body_section_ci
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import PROOF_PACKET, proof_packet
 from orchestra.conductor.phases.progress.assessment_facts import assessment_facts
-from orchestra.conductor.phases.progress.attention import attention_items
 from orchestra.conductor.tasks.assignment import ASSIGNMENT
 from orchestra.conductor.workspace_types import (
     ASSESSMENT_TYPE,
@@ -44,6 +43,7 @@ from orchestra.score.planning.requirements import (
 )
 from orchestra.score.planning.scope import records_for_phase
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
+from orchestra.views.read.blueprint import PhaseBlueprint, phase_blueprint
 from orchestra.views.read.phase import (
     LIVE_PHASE_STATES,
     DecisionChoice,
@@ -54,6 +54,7 @@ from orchestra.views.read.phase import (
     phase_rows,
     requirement_view,
 )
+from orchestra.views.read.pull_requests import PullRequestListing
 from orchestra.views.read.records import (
     INACTIVE_STATES,
     list_records,
@@ -61,7 +62,7 @@ from orchestra.views.read.records import (
     recorded_at,
     records_by_effort,
 )
-from orchestra.views.read.snapshot import phase_landing_facts
+from orchestra.views.read.snapshot import progress_needs
 from orchestra.views.read.stages import load_phase_progress
 from orchestra.views.read.store import ModelError, catalog_records, current_token
 from orchestra.views.read.task import (
@@ -185,6 +186,7 @@ class PhaseDetail:
     milestone_title: str = ""
     proof: ProofView | None = None
     progress: Progress | None = None
+    blueprint: PhaseBlueprint | None = None
 
 
 def tabs_for(detail: PhaseDetail) -> tuple[str, ...]:
@@ -273,7 +275,12 @@ def load_decision_log(
     return DecisionLog(tuple((title, tuple(grouped[title])) for title in ordered_titles))
 
 
-def load_phase_detail(target: Project, effort: str, phase_subject: str) -> PhaseDetail:
+def load_phase_detail(
+    target: Project,
+    effort: str,
+    phase_subject: str,
+    pull_requests: PullRequestListing = (),
+) -> PhaseDetail:
     """Load one phase with its body, decisions, constraints, and tasks."""
 
     def by_effort(record_type: str) -> dict[str | None, list[Record]]:
@@ -292,7 +299,9 @@ def load_phase_detail(target: Project, effort: str, phase_subject: str) -> Phase
     phase_designs = list_records(target, DESIGN_TYPE, payload={"phase": phase_subject})
     spec = newest_record(records_for_phase(phase_specs, phase_subject, effort))
     design = newest_record(records_for_phase(phase_designs, phase_subject, effort))
-    progress_by_phase = load_phase_progress(target, current_token(target))
+    progress_by_phase = load_phase_progress(
+        target, current_token(target), pull_requests=pull_requests
+    )
     stage_progress = progress_by_phase.get(phase_subject)
     evidence = phase_evidence(
         phase_subject,
@@ -369,15 +378,18 @@ def load_phase_detail(target: Project, effort: str, phase_subject: str) -> Phase
         progress = build_progress(
             row,
             task_rows(tasks, settings=settings),
-            attention_items(
-                catalog_records(target),
-                effort,
-                phase_landing_facts(
-                    target.project_root,
-                    [(phase.subject, phase.body)] if row.state == "done" else [],
-                ),
-            ),
+            progress_needs(catalog_records(target), effort, progress_by_phase),
         )
+    phase_tasks = [
+        t
+        for t in task_rows(
+            tasks,
+            list_records(target, ASSIGNMENT),
+            phases=[record],
+            settings=settings,
+        )
+        if t.phase == phase_subject
+    ]
     return PhaseDetail(
         subject=phase_subject,
         effort=effort,
@@ -387,16 +399,7 @@ def load_phase_detail(target: Project, effort: str, phase_subject: str) -> Phase
         body=phase.body,
         decisions=decisions,
         constraints=constraints,
-        tasks=[
-            t
-            for t in task_rows(
-                tasks,
-                list_records(target, ASSIGNMENT),
-                phases=[record],
-                settings=settings,
-            )
-            if t.phase == phase_subject
-        ],
+        tasks=phase_tasks,
         evidence=evidence,
         spec_body=(spec.get("body") or "") if spec else "",
         design_body=(design.get("body") or "") if design else "",
@@ -405,6 +408,9 @@ def load_phase_detail(target: Project, effort: str, phase_subject: str) -> Phase
         milestone_title=milestone_title,
         proof=proof,
         progress=progress,
+        blueprint=phase_blueprint(
+            target, catalog_records(target), phase, phase_tasks, stage_progress
+        ),
     )
 
 

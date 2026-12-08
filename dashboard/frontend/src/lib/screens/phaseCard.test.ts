@@ -19,15 +19,7 @@ afterEach(() => {
 	document.body.innerHTML = "";
 });
 
-const FULL_STAGES = [
-	"spec",
-	"design",
-	"tasks",
-	"execute",
-	"verify",
-	"land",
-	"close",
-];
+const FULL_STAGES = ["plan", "build", "verify", "land", "merge", "close"];
 
 function stages(states: string[], ids: string[] = FULL_STAGES) {
 	return ids.map((id, i) => ({ id, state: states[i] ?? "pending" }));
@@ -37,9 +29,9 @@ function progress(over: Partial<Progress> = {}): Progress {
 	return {
 		available: true,
 		weight: "full",
-		current: "execute",
+		current: "build",
 		reason: "task 't2' is not done",
-		stages: stages(["done", "done", "done", "current"]),
+		stages: stages(["done", "current"]),
 		tasks: {
 			done: 3,
 			running: 1,
@@ -62,7 +54,7 @@ function item(over: Partial<HubItem> = {}, p: Partial<Progress> = {}): HubItem {
 		kind: "phase",
 		reason: "Updated 2 days ago",
 		running: false,
-		step: "execute",
+		step: "build",
 		subject: "phase-progress-cards",
 		title: "Phase progress cards",
 		updated_at: "2026-01-01T00:00:00Z",
@@ -132,7 +124,7 @@ describe("phase card header", () => {
 });
 
 describe("phase card stepper", () => {
-	it("R5 stepper shows the seven stages in order with state marks", async () => {
+	it("R5 stepper shows the six stages in order with state marks", async () => {
 		const card = await render(item());
 		const segs = Array.from(card.querySelectorAll<HTMLElement>("[data-stage]"));
 		expect(segs.map((s) => s.getAttribute("data-stage"))).toEqual(FULL_STAGES);
@@ -141,9 +133,8 @@ describe("phase card stepper", () => {
 		).toEqual(FULL_STAGES);
 		expect(segs.map((s) => s.getAttribute("data-state"))).toEqual([
 			"done",
-			"done",
-			"done",
 			"current",
+			"pending",
 			"pending",
 			"pending",
 			"pending",
@@ -154,23 +145,7 @@ describe("phase card stepper", () => {
 		const card = await render(item());
 		const current = card.querySelectorAll('[data-stage][aria-current="step"]');
 		expect(current).toHaveLength(1);
-		expect(current[0]?.getAttribute("data-stage")).toBe("execute");
-	});
-
-	it("R3 a light phase renders the five stages from tasks onward", async () => {
-		const light = ["tasks", "execute", "verify", "land", "close"];
-		const card = await render(
-			item({}, { weight: "light", stages: stages(["done", "current"], light) }),
-		);
-		const segs = Array.from(card.querySelectorAll<HTMLElement>("[data-stage]"));
-		expect(segs.map((s) => s.getAttribute("data-stage"))).toEqual(light);
-		expect(segs.map((s) => s.getAttribute("data-state"))).toEqual([
-			"done",
-			"current",
-			"pending",
-			"pending",
-			"pending",
-		]);
+		expect(current[0]?.getAttribute("data-stage")).toBe("build");
 	});
 
 	it("R3 the stepper has no review cell", async () => {
@@ -180,9 +155,9 @@ describe("phase card stepper", () => {
 
 	it("R3 the current stage carries its reason as a tooltip", async () => {
 		const card = await render(item());
-		const current = card.querySelector<HTMLElement>('[data-stage="execute"]');
+		const current = card.querySelector<HTMLElement>('[data-stage="build"]');
 		expect(current?.getAttribute("title")).toBe("task 't2' is not done");
-		const other = card.querySelector<HTMLElement>('[data-stage="spec"]');
+		const other = card.querySelector<HTMLElement>('[data-stage="plan"]');
 		expect(other?.hasAttribute("title")).toBe(false);
 	});
 
@@ -193,7 +168,7 @@ describe("phase card stepper", () => {
 				{
 					current: "verify",
 					stages: [
-						{ id: "execute", state: "done" },
+						{ id: "build", state: "done" },
 						{ id: "verify", state: "blocked" },
 						{ id: "land", state: "pending" },
 						{ id: "close", state: "unknown" },

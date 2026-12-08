@@ -202,7 +202,6 @@ class World:
     tasks: Mapping[str, str]
     landed_head: str
     head: str = ""
-    needs: str = ""
     backlog: str = ""
 
     @property
@@ -483,7 +482,7 @@ def _build(base: Path) -> dict[str, World]:
     assert snapshot.status_code == 200, snapshot.text
     effort = next(row for row in snapshot.json()["efforts"] if row["effort"] == EFFORT)
     worlds["running"] = _stage(
-        replace(seeded, needs=effort["needs_you"][0]["id"], backlog=effort["backlog"][0]["id"]),
+        replace(seeded, backlog=effort["backlog"][0]["id"]),
         "running",
     )
 
@@ -528,7 +527,6 @@ def _no_remote_checks(
 @pytest.fixture(autouse=True)
 def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, worlds: dict[str, World]) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("ORCHESTRA_SIGNED_BY", "tester")
     for name in ("ORCHESTRA_STORE", "CANON_STORE"):
         monkeypatch.delenv(name, raising=False)
     head = worlds["running"].landed_head
@@ -601,17 +599,11 @@ def _get(path: str) -> Surface:
             t0=world.tasks["t0"],
             acceptance=world.live[ACCEPTANCE],
             run=world.live[CHECK_RUN],
-            needs=world.needs,
             backlog=world.backlog,
         )
         return _request(world, "GET", filled)
 
     return surface
-
-
-def _sign(world: World) -> Outcome:
-    body = {"effort": EFFORT, "id": world.needs, "action": "sign"}
-    return _request(world, "POST", "/api/needs", body)
 
 
 def _dismiss_backlog(world: World) -> Outcome:
@@ -681,11 +673,9 @@ CHECKS: tuple[Check, ...] = (
             "/api/journal?effort=ef",
             "/api/record?id={a}",
             "/api/requirement?effort=ef&phase=ph&id=R1",
-            "/api/needs?effort=ef&id={needs}",
             "/api/backlog?effort=ef&id={backlog}",
         )
     ),
-    Check("running", "sign need", _sign, 200),
     Check("running", "dismiss backlog", _dismiss_backlog, 200),
     _command("wave start ph", "planned"),
     CLOSING_WAVE,

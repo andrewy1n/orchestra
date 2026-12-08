@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import textwrap
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -32,6 +33,8 @@ _REQUIREMENT_LINE = re.compile(
     r")"
     r"[ \t]*(.*)$"
 )
+_SHARED_LINE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(R\d+(?:[ \t]*,[ \t]*R\d+)+)[ \t]*:[ \t]*(.*)$")
+_REQUIREMENT_ID = re.compile(r"R\d+")
 
 
 @dataclass(frozen=True)
@@ -215,6 +218,62 @@ def _without_edge_blanks(lines: list[str]) -> str:
     return "\n".join(lines[start:end])
 
 
+def _block(lines: list[str], index: int) -> list[str]:
+    block = [lines[index]]
+    parent = _indent(lines[index])
+    index += 1
+    while index < len(lines):
+        follower = lines[index]
+        if not follower.strip():
+            probe = index + 1
+            while probe < len(lines) and not lines[probe].strip():
+                probe += 1
+            if (
+                probe < len(lines)
+                and _requirement(lines[probe]) is None
+                and _indent(lines[probe]) > parent
+            ):
+                block.extend(lines[index:probe])
+                index = probe
+                continue
+            break
+        if _requirement(follower) is not None or _indent(follower) <= parent:
+            break
+        block.append(follower)
+        index += 1
+    return block
+
+
+def _entry(line: str) -> tuple[tuple[str, ...], str] | None:
+    single = _requirement(line)
+    if single is not None:
+        return (single[0],), single[1]
+    shared = _SHARED_LINE.match(line)
+    if shared is None:
+        return None
+    ids, text = shared.groups()
+    return tuple(_REQUIREMENT_ID.findall(ids)), text.strip()
+
+
+def requirement_entries(body: str) -> dict[str, str]:
+    """Full text of each id, with nested lines; a `R1, R2:` line gives both the same text."""
+    lines = body.splitlines()
+    found: dict[str, str] = {}
+    index = 0
+    while index < len(lines):
+        entry = _entry(lines[index])
+        if entry is None:
+            index += 1
+            continue
+        block = _block(lines, index)
+        index += len(block)
+        ids, first = entry
+        text = f"{first}\n{textwrap.dedent(chr(10).join(block[1:]))}".strip()
+        for requirement_id in ids:
+            found.setdefault(requirement_id, text)
+    return found
+
+
 def filter_contract_for_requirements(contract_body: str, requirement_ids: Sequence[str]) -> str:
     if not requirement_ids:
         return contract_body.strip()
@@ -239,28 +298,8 @@ def filter_contract_for_requirements(contract_body: str, requirement_ids: Sequen
             kept.append(line)
             index += 1
             continue
-        block = [line]
-        parent = _indent(line)
-        index += 1
-        while index < len(lines):
-            follower = lines[index]
-            if not follower.strip():
-                probe = index + 1
-                while probe < len(lines) and not lines[probe].strip():
-                    probe += 1
-                if (
-                    probe < len(lines)
-                    and _requirement(lines[probe]) is None
-                    and _indent(lines[probe]) > parent
-                ):
-                    block.extend(lines[index:probe])
-                    index = probe
-                    continue
-                break
-            if _requirement(follower) is not None or _indent(follower) <= parent:
-                break
-            block.append(follower)
-            index += 1
+        block = _block(lines, index)
+        index += len(block)
         if parsed[0] in wanted:
             kept.extend(block)
     return _without_edge_blanks(kept)

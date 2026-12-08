@@ -100,16 +100,6 @@ def _assert_git_failure(result: subprocess.CompletedProcess[str]) -> None:
 
 
 @pytest.mark.parametrize("read", BRANCH_READS)
-def test_handoff_fails_when_git_cannot_read_a_done_phase_branch(
-    store: Path, cli: Cli, fail_git: Inject, read: tuple[str, str]
-) -> None:
-    _landed_phase(store, cli, "in_progress", "done")
-    fail_git(*read)
-
-    _assert_git_failure(_orchestra(store, "handoff"))
-
-
-@pytest.mark.parametrize("read", BRANCH_READS)
 def test_handoff_fails_when_git_cannot_read_an_open_phase_branch(
     store: Path, cli: Cli, fail_git: Inject, read: tuple[str, str]
 ) -> None:

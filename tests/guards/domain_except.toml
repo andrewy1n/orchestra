@@ -1,11 +1,4 @@
 [[handler]]
-path = "dashboard/backend/approval.py"
-function = "_check_evidence"
-catches = ["ToolError"]
-index = 0
-reason = "sets head to an empty string when git cannot read HEAD"
-
-[[handler]]
 path = "dashboard/frontend/e2e/serve.py"
 function = "main"
 catches = ["TimeoutExpired"]

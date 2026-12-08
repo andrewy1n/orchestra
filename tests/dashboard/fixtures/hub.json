@@ -12,20 +12,19 @@
           "available": true,
           "blockers": {
             "items": [
-              "a human must decide",
-              "pass",
               "human gate: human-finding",
               "3 tasks not done",
               "2 requirements not proven"
             ],
-            "more": 3,
+            "more": 1,
             "shown": [
-              "a human must decide",
-              "pass"
+              "human gate: human-finding",
+              "3 tasks not done"
             ],
-            "text": "a human must decide; pass +3 more"
+            "text": "human gate: human-finding; 3 tasks not done +1 more"
           },
-          "current": "execute",
+          "current": "build",
+          "pull_request": null,
           "reason": "human gate: human-finding",
           "repairs": {
             "label": "0 of 3 fix tasks used",
@@ -39,11 +38,11 @@
           },
           "stages": [
             {
-              "id": "tasks",
+              "id": "plan",
               "state": "done"
             },
             {
-              "id": "execute",
+              "id": "build",
               "state": "blocked"
             },
             {
@@ -52,6 +51,10 @@
             },
             {
               "id": "land",
+              "state": "pending"
+            },
+            {
+              "id": "merge",
               "state": "pending"
             },
             {
@@ -71,7 +74,7 @@
         },
         "reason": "Running now",
         "running": true,
-        "step": "execute",
+        "step": "build",
         "subject": "p-work",
         "title": "title of p-work",
         "updated_at": "<timestamp>"
@@ -87,19 +90,18 @@
           "available": true,
           "blockers": {
             "items": [
-              "a human must decide",
-              "pass",
               "human gate: human-finding",
               "1 requirement not proven"
             ],
-            "more": 2,
+            "more": 0,
             "shown": [
-              "a human must decide",
-              "pass"
+              "human gate: human-finding",
+              "1 requirement not proven"
             ],
-            "text": "a human must decide; pass +2 more"
+            "text": "human gate: human-finding; 1 requirement not proven"
           },
-          "current": "tasks",
+          "current": "plan",
+          "pull_request": null,
           "reason": "human gate: human-finding",
           "repairs": null,
           "requirements": {
@@ -109,11 +111,11 @@
           },
           "stages": [
             {
-              "id": "tasks",
+              "id": "plan",
               "state": "blocked"
             },
             {
-              "id": "execute",
+              "id": "build",
               "state": "pending"
             },
             {
@@ -122,6 +124,10 @@
             },
             {
               "id": "land",
+              "state": "pending"
+            },
+            {
+              "id": "merge",
               "state": "pending"
             },
             {
@@ -141,7 +147,7 @@
         },
         "reason": "Updated <elapsed>",
         "running": false,
-        "step": "tasks",
+        "step": "plan",
         "subject": "route-phase",
         "title": "title of route-phase",
         "updated_at": "<timestamp>"
@@ -150,65 +156,27 @@
     "generated_at": "<timestamp>",
     "needs_you": [
       {
-        "area": "",
-        "area_title": "Unassigned",
-        "effort": "alpha",
-        "effort_kind": "deliver",
-        "href": "#/needs/alpha/<tuner:check-run:unsigned-check>",
-        "kind": "needs",
-        "progress": null,
-        "reason": "Needs you · updated <elapsed>",
-        "running": false,
-        "step": "",
-        "subject": "<tuner:check-run:unsigned-check>",
-        "title": "pass",
-        "updated_at": "<timestamp>"
-      },
-      {
-        "area": "",
-        "area_title": "Unassigned",
-        "effort": "alpha",
-        "effort_kind": "deliver",
-        "href": "#/needs/alpha/<tuner:finding:human-finding>",
-        "kind": "needs",
-        "progress": null,
-        "reason": "Needs you · updated <elapsed>",
-        "running": false,
-        "step": "",
-        "subject": "<tuner:finding:human-finding>",
-        "title": "a human must decide",
+        "effort": "",
+        "href": "#/ideas",
+        "id": "ideas-to-triage",
+        "kind": "ideas-to-triage",
+        "phase": "",
+        "prompt": "Run `triage-ideas`.",
+        "text": "2 open ideas have no area or no kind.",
+        "title": "Triage 2 ideas",
         "updated_at": "<timestamp>"
       }
     ],
     "work_next": [
       {
-        "area": "",
-        "area_title": "Unassigned",
-        "effort": "alpha",
-        "effort_kind": "deliver",
-        "href": "#/needs/alpha/<tuner:check-run:unsigned-check>",
-        "kind": "needs",
-        "progress": null,
-        "reason": "Needs you · updated <elapsed>",
-        "running": false,
-        "step": "",
-        "subject": "<tuner:check-run:unsigned-check>",
-        "title": "pass",
-        "updated_at": "<timestamp>"
-      },
-      {
-        "area": "",
-        "area_title": "Unassigned",
-        "effort": "alpha",
-        "effort_kind": "deliver",
-        "href": "#/needs/alpha/<tuner:finding:human-finding>",
-        "kind": "needs",
-        "progress": null,
-        "reason": "Needs you · updated <elapsed>",
-        "running": false,
-        "step": "",
-        "subject": "<tuner:finding:human-finding>",
-        "title": "a human must decide",
+        "effort": "",
+        "href": "#/ideas",
+        "id": "ideas-to-triage",
+        "kind": "ideas-to-triage",
+        "phase": "",
+        "prompt": "Run `triage-ideas`.",
+        "text": "2 open ideas have no area or no kind.",
+        "title": "Triage 2 ideas",
         "updated_at": "<timestamp>"
       }
     ]

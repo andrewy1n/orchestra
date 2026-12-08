@@ -215,12 +215,10 @@ describe("CommandPalette", () => {
 		await settle();
 
 		overlay.pendingWrite = {
-			kind: "needs",
 			effort: "invoices",
-			id: "n1",
-			action: "approve",
-			label: "Approve",
-			noteRequired: false,
+			id: "i1",
+			action: "promote",
+			label: "Promote",
 		};
 		window.dispatchEvent(
 			new KeyboardEvent("keydown", {

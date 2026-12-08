@@ -5,6 +5,7 @@
     },
     "detail": {
       "awaiting_signoff": false,
+      "blueprint": null,
       "body": "## Problem\n\nplaceholder text for Problem.\n\n## Approach\n\nplaceholder text for Approach.\n\n## Exit criteria\n\nplaceholder text for Exit criteria.\n",
       "constraints": [],
       "decisions": [],
@@ -30,6 +31,7 @@
         "text": "Nothing blocks close"
       },
       "current": "",
+      "pull_request": null,
       "reason": "",
       "repairs": null,
       "requirements": {
@@ -39,19 +41,11 @@
       },
       "stages": [
         {
-          "id": "spec",
+          "id": "plan",
           "state": "done"
         },
         {
-          "id": "design",
-          "state": "done"
-        },
-        {
-          "id": "tasks",
-          "state": "done"
-        },
-        {
-          "id": "execute",
+          "id": "build",
           "state": "done"
         },
         {
@@ -60,6 +54,10 @@
         },
         {
           "id": "land",
+          "state": "done"
+        },
+        {
+          "id": "merge",
           "state": "done"
         },
         {

@@ -14,34 +14,24 @@ def _configure(status: argparse.ArgumentParser) -> None:
     status.add_argument(
         "directory", nargs="?", default=None, help="Project directory (default: current directory)"
     )
-    status.add_argument(
-        "--count", action="store_true", help="Print only the merged needs-you count"
-    )
+    status.add_argument("--count", action="store_true", help="Print only the total needs-you count")
 
 
 def _status(args: argparse.Namespace) -> int:
-    from orchestra.views.read.landing import require_phase_landing, require_ref
-    from orchestra.views.read.snapshot import landing_facts, load_snapshot
-    from orchestra.views.read.store import ModelError, change_token
+    from orchestra.views.read.landing import require_ref
+    from orchestra.views.read.snapshot import load_snapshot
+    from orchestra.views.read.store import ModelError
 
     start = Path(args.directory) if args.directory else Path.cwd()
     target = open_for_command(start, Access.READ)
     try:
-        token = change_token(target)
-        facts = {
-            phase: fact
-            for view in load_snapshot(target, token=token, read_ref=require_ref).efforts
-            for phase, fact in landing_facts(
-                view, target.project_root, require_phase_landing
-            ).items()
-        }
-        merged = load_snapshot(target, token=token, landing=facts, read_ref=require_ref)
+        snapshot = load_snapshot(target, read_ref=require_ref)
     except (StoreError, ModelError, OSError) as exc:
         raise CommandError(str(exc), 1) from exc
     if args.count:
-        print(sum(len(view.needs_you) for view in merged.efforts))
+        print(len(snapshot.project_needs) + sum(len(view.needs_you) for view in snapshot.efforts))
         return 0
-    for view in merged.efforts:
+    for view in snapshot.efforts:
         running = sum(task.status == "running" for task in view.tasks)
         ready = sum(task.status == "ready" for task in view.tasks)
         print(f"{view.effort}: running {running}, ready {ready}, needs-you {len(view.needs_you)}")

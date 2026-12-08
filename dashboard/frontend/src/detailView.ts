@@ -10,7 +10,6 @@ export type DetailKind =
 	| "task"
 	| "requirement"
 	| "record"
-	| "needs"
 	| "backlog";
 
 export interface DetailSection {
@@ -270,104 +269,6 @@ function recordDetail(payload: unknown): DetailViewModel {
 	};
 }
 
-const KIND_LABELS: Record<string, string> = {
-	"needs-human": "Review",
-	"behavior-bug": "Bug",
-	"invariant-violation": "Invariant",
-	"missing-test": "Missing test",
-	"blocking-question": "Question",
-	"unsigned-check": "Unsigned check",
-};
-
-/** Short label for a needs-you kind or the kind prefix inside its text. */
-export function humanKind(kind: string): string {
-	const key = kind.trim().toLowerCase();
-	return KIND_LABELS[key] ?? kind.replace(/[-_]/g, " ");
-}
-
-export interface NeedsScan {
-	kind: string;
-	place: string;
-	claim: string;
-}
-
-/** One scan line: kind, where it sits, and the claim after the colon. */
-export function scanNeeds(item: {
-	kind: string;
-	text?: string;
-	phase?: string;
-	subject?: string;
-}): NeedsScan {
-	const text = (item.text || "").trim();
-	const match = text.match(/^(.+?)\s+on\s+([^:]+):\s*([\s\S]+)$/);
-	if (match) {
-		const kindBit = match[1].replace(/\s*\([^)]*\)\s*$/, "").trim();
-		return {
-			kind: humanKind(kindBit),
-			place: match[2].trim(),
-			claim: match[3].trim().replace(/\s+/g, " "),
-		};
-	}
-	return {
-		kind: humanKind(item.kind),
-		place: (item.phase || "").trim(),
-		claim: text || item.subject || "",
-	};
-}
-
-function decisionEffect(kind: string): string {
-	if (kind === "needs-human") {
-		return "Accepting risk records that you saw this and clears it from Needs you. The note is stored with that decision.";
-	}
-	if (kind === "unsigned-check") {
-		return "Signing records that you accept this check and clears it from Needs you.";
-	}
-	if (kind === "blocking-question" || kind === "open-question") {
-		return "Approving records your answer and clears this question from Needs you. Rejecting keeps it open.";
-	}
-	return "This records your decision and clears the item from Needs you.";
-}
-
-function needsDetail(payload: unknown): DetailViewModel {
-	const item = obj(obj(payload).item);
-	const kind = str(item.kind);
-	const subject = str(item.subject);
-	const text = str(item.text);
-	const body = str(item.body);
-	const phase = str(item.phase);
-	const revision = str(item.revision);
-	const approval = obj(item.approval);
-	const choices = Array.isArray(approval.confirm_choices)
-		? approval.confirm_choices
-		: [];
-	const choiceLabels = choices
-		.map((row) => str(obj(row).label) || str(obj(row).action))
-		.filter(Boolean);
-	const scan = scanNeeds({ kind, text, phase, subject });
-	const sections: DetailSection[] = [];
-	if (body && body !== scan.claim) {
-		sections.push({ title: "", body });
-	}
-	if (phase && phase !== scan.place) {
-		sections.push({ title: "Phase", body: phase });
-	}
-	sections.push({ title: "Decision", body: decisionEffect(kind) });
-	return {
-		who: scan.claim || subject || "Needs you",
-		ctx: [scan.kind, scan.place].filter(Boolean).join(" · "),
-		chips: [],
-		sections,
-		probe: lines(
-			kind,
-			subject,
-			text,
-			revision,
-			"confirm_choices",
-			...choiceLabels,
-		),
-	};
-}
-
 function backlogDetail(payload: unknown): DetailViewModel {
 	const item = obj(obj(payload).item);
 	const subject = str(item.subject);
@@ -527,6 +428,5 @@ export function detailView(
 	if (kind === "task") return taskDetail(payload);
 	if (kind === "requirement") return requirementDetail(payload);
 	if (kind === "record") return recordDetail(payload);
-	if (kind === "needs") return needsDetail(payload);
 	return backlogDetail(payload);
 }

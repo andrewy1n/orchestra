@@ -18,7 +18,7 @@ WORK_A = (
 PROGRESS = (
     "### Progress\n- 0/2 done (planned: 1, in_progress: 1, done: 0)\n- in progress: a\n\n"
     "### Requirements\n- **R1**: verified\n\n"
-    "### Stage\n- execute (task 'a' is not done)\n"
+    "### Stage\n- build (task 'a' is not done)\n"
 )
 
 HANDOFF = f"""# Project Handoff

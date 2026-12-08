@@ -97,15 +97,9 @@ def _handoff_ids(project: Project, kinds: tuple[str, ...]) -> set[str]:
     return ids
 
 
-def _dashboard_ids(project: Project, kinds: tuple[str, ...]) -> set[str]:
+def _dashboard_ids(project: Project) -> set[str]:
     snapshot = service.Reader(project).cache.work_current(NOW)
-    return {
-        item.id
-        for view in snapshot.efforts
-        if view.effort == EFFORT
-        for item in view.needs_you
-        if item.kind in kinds
-    }
+    return {item.id for view in snapshot.efforts for item in view.needs_you}
 
 
 @pytest.fixture
@@ -152,7 +146,7 @@ def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Project, dic
         ("unsigned-check",),
     ],
 )
-def test_r8_agreement_across_gate_handoff_and_dashboard(
+def test_r8_agreement_across_gate_and_handoff(
     store: tuple[Project, dict[str, str]], kinds: tuple[str, ...]
 ) -> None:
     project, ids = store
@@ -164,22 +158,18 @@ def test_r8_agreement_across_gate_handoff_and_dashboard(
 
     from_gate = _gate_ids(project, ids, kinds)
     from_handoff = _handoff_ids(project, kinds)
-    from_dashboard = _dashboard_ids(project, kinds)
 
-    assert from_handoff == from_dashboard == expected
+    assert from_handoff == expected
+    assert _dashboard_ids(project) == set()
     expected_gate = {ids["needs-human-f"]} if "needs-human" in kinds else set()
     assert from_gate == expected_gate
-    assert ids["stale"] not in from_gate | from_handoff | from_dashboard
+    assert ids["stale"] not in from_gate | from_handoff
 
 
 def test_r8_agent_finding_is_absent_from_every_surface(
     store: tuple[Project, dict[str, str]],
 ) -> None:
     project, ids = store
-    surfaces = (
-        _dashboard_ids(project, SHARED_KINDS)
-        | _handoff_ids(project, SHARED_KINDS)
-        | _gate_ids(project, ids, SHARED_KINDS)
-    )
+    surfaces = _handoff_ids(project, SHARED_KINDS) | _gate_ids(project, ids, SHARED_KINDS)
 
     assert ids["agent"] not in surfaces

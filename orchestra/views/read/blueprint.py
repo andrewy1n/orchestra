@@ -1,0 +1,144 @@
+"""The blueprint read model of one phase page."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from orchestra.canon.project import Project
+from orchestra.canon.sections import body_subsections
+from orchestra.canon.types import Record
+from orchestra.conductor.landing.landing import landed_head, phase_place
+from orchestra.conductor.phases.progress.phase_progress import PhaseProgress
+from orchestra.conductor.verification.evidence.head_evidence import (
+    EvidenceIndex,
+    phase_checks_at_head,
+)
+from orchestra.conductor.verification.repair_pass import phase_repair_passes
+from orchestra.conductor.verification.requirements import (
+    BlueprintRequirementState,
+    blueprint_requirement_status,
+)
+from orchestra.score.planning.blueprint import current_blueprint, requirement_entries
+from orchestra.score.planning.milestone import PhaseOutcome, phase_outcome
+from orchestra.score.planning.phase import Phase
+from orchestra.tools import Git
+from orchestra.views.read.task import CheckRun, TaskRow, check_from
+
+
+@dataclass(frozen=True)
+class RequirementEntry:
+    id: str
+    text: str
+    proof_intent: str
+    status: BlueprintRequirementState | None
+    work_items: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Wave:
+    wave: int | None
+    work_items: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class RepairRound:
+    round: int
+    outcome: str
+    base_revision: str
+    result_revision: str
+
+
+@dataclass(frozen=True)
+class HeadCheck:
+    name: str
+    run: CheckRun
+
+
+@dataclass(frozen=True)
+class PhaseBlueprint:
+    requirements: tuple[RequirementEntry, ...]
+    non_goals: str
+    implementation_plan: str
+    artifacts: tuple[str, ...]
+    waves: tuple[Wave, ...]
+    repair_rounds: tuple[RepairRound, ...]
+    checks_revision: str | None
+    checks: tuple[HeadCheck, ...]
+    outcome: PhaseOutcome | None
+
+
+def _waves(tasks: Sequence[TaskRow]) -> tuple[Wave, ...]:
+    grouped: dict[int | None, list[str]] = {}
+    for task in tasks:
+        if task.status != "withdrawn":
+            grouped.setdefault(task.wave, []).append(task.subject)
+    order = sorted(grouped, key=lambda wave: (wave is None, wave or 0))
+    return tuple(Wave(wave, tuple(sorted(grouped[wave]))) for wave in order)
+
+
+def _checks_revision(project: Project, records: Sequence[Record], phase: Phase) -> str | None:
+    """The head that the checks are read at, or None when it is unknown."""
+    if phase.record["lifecycle_state"] == "done":
+        return landed_head(records, phase.subject)
+    place = phase_place(phase, project.project_root)
+    if place.worktree.is_dir():
+        return Git(place.worktree).resolve("HEAD")
+    if not place.repo.is_dir():
+        return None
+    return Git(place.repo).resolve(f"refs/heads/{place.branch}")
+
+
+def phase_blueprint(
+    project: Project,
+    records: Sequence[Record],
+    phase: Phase,
+    tasks: Sequence[TaskRow],
+    progress: PhaseProgress | None,
+) -> PhaseBlueprint | None:
+    """The blueprint view of a phase, or None for a phase without a blueprint."""
+    blueprint = current_blueprint(records, phase.subject)
+    if blueprint is None:
+        return None
+    subsections = body_subsections(blueprint.contract)
+    texts = {
+        **requirement_entries(blueprint.contract),
+        **requirement_entries(subsections.get("Requirements", "")),
+    }
+    intents = requirement_entries(subsections.get("Proof intent", ""))
+    linked = blueprint_requirement_status(records, phase.subject, proof_holds=lambda: False)
+    statuses: dict[str, BlueprintRequirementState] = {
+        row.requirement: row.status for row in (progress.requirements if progress else ())
+    }
+    index = EvidenceIndex(records)
+    revision = _checks_revision(project, records, phase)
+    return PhaseBlueprint(
+        requirements=tuple(
+            RequirementEntry(
+                requirement,
+                texts[requirement],
+                intents.get(requirement, ""),
+                statuses.get(requirement),
+                row.work_items,
+            )
+            for requirement, row in linked.items()
+        ),
+        non_goals=subsections.get("Non-goals", ""),
+        implementation_plan=blueprint.implementation_plan,
+        artifacts=blueprint.artifacts,
+        waves=_waves(tasks),
+        repair_rounds=tuple(
+            RepairRound(repair.round, repair.outcome, repair.base_revision, repair.result_revision)
+            for repair in phase_repair_passes(records, phase.subject)
+        ),
+        checks_revision=revision,
+        checks=()
+        if revision is None
+        else tuple(
+            HeadCheck(name, check_from(run))
+            for name, run in phase_checks_at_head(
+                index, phase.subject, phase.effort, revision
+            ).items()
+        ),
+        outcome=phase_outcome(phase.body),
+    )

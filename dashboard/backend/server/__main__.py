@@ -16,6 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from dashboard.backend.server.app import create_app
+from dashboard.backend.server.pull_requests import PullRequestCache
 from orchestra.canon.project import StoreBindingError
 from orchestra.canon.workspace import Access, StoreNotReady, Workspace
 
@@ -44,7 +45,8 @@ def main(argv: list[str] | None = None) -> int:
 
     import uvicorn
 
-    uvicorn.run(create_app(target), host=HOST, port=args.port)
+    app = create_app(target, PullRequestCache(target.project_root).current)
+    uvicorn.run(app, host=HOST, port=args.port)
     return 0
 
 

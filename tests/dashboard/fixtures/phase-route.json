@@ -5,6 +5,7 @@
     },
     "detail": {
       "awaiting_signoff": false,
+      "blueprint": null,
       "body": "## Problem\n\nplaceholder text for Problem.\n\n## Approach\n\nplaceholder text for Approach.\n\n## Exit criteria\n\nplaceholder text for Exit criteria.\n\n\n## Requirements\n\nR1: the route keeps its shape.\n",
       "constraints": [],
       "decisions": [],
@@ -32,7 +33,7 @@
             "text": "the route keeps its shape."
           }
         ],
-        "stage": "tasks",
+        "stage": "plan",
         "stage_reason": "human gate: human-finding",
         "weight": "light"
       },
@@ -50,19 +51,18 @@
       "available": true,
       "blockers": {
         "items": [
-          "a human must decide",
-          "pass",
           "human gate: human-finding",
           "1 requirement not proven"
         ],
-        "more": 2,
+        "more": 0,
         "shown": [
-          "a human must decide",
-          "pass"
+          "human gate: human-finding",
+          "1 requirement not proven"
         ],
-        "text": "a human must decide; pass +2 more"
+        "text": "human gate: human-finding; 1 requirement not proven"
       },
-      "current": "tasks",
+      "current": "plan",
+      "pull_request": null,
       "reason": "human gate: human-finding",
       "repairs": null,
       "requirements": {
@@ -72,11 +72,11 @@
       },
       "stages": [
         {
-          "id": "tasks",
+          "id": "plan",
           "state": "blocked"
         },
         {
-          "id": "execute",
+          "id": "build",
           "state": "pending"
         },
         {
@@ -85,6 +85,10 @@
         },
         {
           "id": "land",
+          "state": "pending"
+        },
+        {
+          "id": "merge",
           "state": "pending"
         },
         {

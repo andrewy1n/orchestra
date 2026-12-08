@@ -150,9 +150,8 @@ describe("side-rail-home calm rail", () => {
 			kind: "deliver",
 			needs_you: [
 				{
-					kind: "blocking-question",
+					kind: "blueprint-review",
 					id: "q1",
-					subject: "decide",
 					text: "which?",
 				},
 			],

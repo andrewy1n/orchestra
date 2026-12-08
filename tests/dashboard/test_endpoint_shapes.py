@@ -454,16 +454,14 @@ def _build_areas(root: Path, _cli, defs) -> dict:
 
 
 @pytest.fixture()
-def seeded_areas(store, monkeypatch):
-    monkeypatch.setenv("ORCHESTRA_SIGNED_BY", "shape-signer")
+def seeded_areas(store):
     seed = stamped_store(store, "endpoint-shapes-areas", _build_areas)
     client = TestClient(create_app(open_store(store)), raise_server_exceptions=False)
     return client, seed, store
 
 
 @pytest.fixture()
-def seeded(store, monkeypatch):
-    monkeypatch.setenv("ORCHESTRA_SIGNED_BY", "shape-signer")
+def seeded(store):
     seed = stamped_store(store, "endpoint-shapes", _build)
     client = TestClient(create_app(open_store(store)), raise_server_exceptions=False)
     return client, seed, store
@@ -515,19 +513,6 @@ def _get(path: str, **params: object) -> Callable[[dict], tuple[str, str, dict, 
     return build
 
 
-def _needs_body(record_type: str, subject: str, action: str, **extra: object):
-    def build(seed):
-        body = {
-            "id": _record_id(seed, record_type, subject),
-            "action": action,
-            "revision": _revision(seed, record_type, subject),
-            **extra,
-        }
-        return "POST", "/api/needs", {}, body
-
-    return build
-
-
 def _backlog_body(subject: str, action: str):
     def build(seed):
         return (
@@ -574,12 +559,6 @@ CASES: dict[str, Callable[[dict], tuple[str, str, dict, dict | None]]] = {
     "requirement-unassessed": _get("/api/requirement", effort="alpha", phase="p-work", id="R2"),
     "requirement-failed": _get("/api/requirement", effort="alpha", phase="route-phase", id="R1"),
     "requirement-minimal": _get("/api/requirement", effort="beta", phase="b-one", id="R1"),
-    "needs-human-finding": _get(
-        "/api/needs", effort="alpha", id=_id("tuner:finding", "human-finding")
-    ),
-    "needs-unsigned-check": _get(
-        "/api/needs", effort="alpha", id=_id("tuner:check-run", "unsigned-check")
-    ),
     "hub": _get("/api/hub"),
     "ideas-index": _get("/api/ideas"),
     "product-minimal": _get("/api/product"),
@@ -590,13 +569,10 @@ CASES: dict[str, Callable[[dict], tuple[str, str, dict, dict | None]]] = {
     "backlog-without-phase": _get(
         "/api/backlog", effort="alpha", id=_id("composer:idea", "park-too")
     ),
-    "post-needs-accept": _needs_body("tuner:finding", "human-finding", "accept", note="agreed"),
-    "post-needs-sign": _needs_body("tuner:check-run", "unsigned-check", "sign"),
     "post-backlog-dismiss": _backlog_body("park-me", "dismiss"),
     "post-backlog-promote": _backlog_body("park-too", "promote"),
     "error-task-missing": lambda seed: ("GET", "/api/task", {"id": "rec-missing"}, None),
     "error-phase-missing": _get("/api/phase", effort="alpha", phase="no-such-phase"),
-    "error-needs-missing": _get("/api/needs", effort="alpha", id="rec-missing"),
     "error-post-backlog-action": _backlog_body("park-me", "archive"),
 }
 

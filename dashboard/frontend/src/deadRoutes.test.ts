@@ -48,18 +48,6 @@ const snapshot = {
 	],
 } as Snapshot;
 
-const needsPayload = {
-	item: {
-		kind: "needs-human",
-		id: "n1",
-		subject: "r3-unmet",
-		text: "needs-human on send",
-		body: "Check R3.",
-		revision: "sha256:abc",
-		approval: { confirm_choices: [] },
-	},
-};
-
 const backlogPayload = {
 	item: {
 		id: "b1",
@@ -96,7 +84,6 @@ async function mountApp(hash: string) {
 			if (url.includes("/api/token")) return json({ token: snapshot.token });
 			if (url.includes("/api/areas")) return json([]);
 			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
-			if (url.includes("/api/needs?")) return json(needsPayload);
 			if (url.includes("/api/backlog?")) return json(backlogPayload);
 			return json(snapshot);
 		}),
@@ -120,11 +107,12 @@ describe("retired needs route", () => {
 		expect(parseRoute("#/needs").name).toBe("home");
 	});
 
-	it("R5 the needs overlay deep link still resolves its target", () => {
-		expect(detailTarget(parseRoute("#/needs/invoicing/n1"))).toEqual({
-			kind: "needs",
-			apiPath: "needs?effort=invoicing&id=n1",
-		});
+	it("an old needs overlay deep link renders the work hub", async () => {
+		await mountApp("#/needs/invoicing/n1");
+		expect(detailTarget(parseRoute("#/needs/invoicing/n1"))).toBeNull();
+		expect(document.querySelector("[data-hub]")).not.toBeNull();
+		expect(document.querySelector("[data-detail]")).toBeNull();
+		expect(document.querySelector(".error-note")).toBeNull();
 	});
 });
 
@@ -150,10 +138,7 @@ describe("retired backlog route", () => {
 });
 
 describe("overlay deep links", () => {
-	it.each([
-		["R5", "needs", "n1", "r3-unmet"],
-		["R6", "backlog", "b1", "park-idea"],
-	])(
+	it.each([["R6", "backlog", "b1", "park-idea"]])(
 		"%s deep link #/%s/<effort>/<id> keeps the effort page and the overlay",
 		async (_req, kind, id, who) => {
 			await mountApp(`#/${kind}/invoicing/${id}`);

@@ -13,12 +13,12 @@ class GateInput:
 
 
 GATE_INPUTS: Mapping[str, GateInput] = {
-    "spec": GateInput("spec", frozenset({"score:phase"})),
-    "design": GateInput("design", frozenset({"score:phase"})),
-    "tasks_review": GateInput("tasks", frozenset({"score:phase", "score:work-item"})),
-    "plan": GateInput("tasks", frozenset({"score:phase", "score:work-item"})),
+    "spec": GateInput("plan", frozenset({"score:phase"})),
+    "design": GateInput("plan", frozenset({"score:phase"})),
+    "tasks_review": GateInput("plan", frozenset({"score:phase", "score:work-item"})),
+    "plan": GateInput("plan", frozenset({"score:phase", "score:work-item"})),
     "tasks": GateInput(
-        "execute",
+        "build",
         frozenset({"score:phase", "score:work-item", "conductor:execution-report"}),
     ),
     "acceptances": GateInput("verify", frozenset({"score:phase", "tuner:check-run"})),
@@ -40,7 +40,7 @@ GATE_INPUTS: Mapping[str, GateInput] = {
         frozenset({"score:phase", "conductor:landing", "conductor:proof-packet"}),
     ),
     "branch": GateInput(
-        "close",
+        "merge",
         frozenset(
             {
                 "score:phase",
@@ -51,6 +51,6 @@ GATE_INPUTS: Mapping[str, GateInput] = {
             }
         ),
     ),
-    "gates": GateInput("spec", frozenset({"score:phase", "tuner:finding"})),
-    "prerequisites": GateInput("spec", frozenset({"score:phase"})),
+    "gates": GateInput("plan", frozenset({"score:phase", "tuner:finding"})),
+    "prerequisites": GateInput("plan", frozenset({"score:phase"})),
 }

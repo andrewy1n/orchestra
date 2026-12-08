@@ -39,8 +39,6 @@ tests/dashboard/test_progress_figures.py
 tests/dashboard/test_progress_stages.py
 tests/dashboard/test_proof_dashboard.py
 tests/dashboard/test_proof_packet_smoke.py
-tests/dashboard/test_revision_display.py
-tests/dashboard/test_revision_evidence.py
 tests/dashboard/test_snapshot_cache.py
 tests/dashboard/test_snapshot_evidence_index.py
 tests/dashboard/test_ui_structure.py

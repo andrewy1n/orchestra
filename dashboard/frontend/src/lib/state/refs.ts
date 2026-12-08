@@ -1,16 +1,8 @@
 import { openHash, requirementHref, taskHref } from "../../detail";
-import { linkifyText, type RefContext } from "../../links";
+import type { RefContext } from "../../links";
 import { renderMarkdown } from "../../markdown";
 import { polling } from "./polling.svelte";
 import { navigation } from "./route.svelte";
-
-function escHtml(value: string): string {
-	return value
-		.replace(/&/g, "&amp;")
-		.replace(/</g, "&lt;")
-		.replace(/>/g, "&gt;")
-		.replace(/"/g, "&quot;");
-}
 
 export function linkContext(
 	effort: string | null,
@@ -28,11 +20,6 @@ export function linkContext(
 				? (detail as Record<string, unknown>)
 				: null,
 	};
-}
-
-export function linkify(text: string, linkCtx: RefContext | null): string {
-	if (!linkCtx) return escHtml(text);
-	return linkifyText(text, linkCtx, escHtml);
 }
 
 export function md(body: string, linkCtx: RefContext | null): string {

@@ -2,19 +2,19 @@ import { expect, type Page, test } from "@playwright/test";
 import type {
 	HubItem,
 	HubResponse,
-	NeedsResponse,
+	NeedsYouItem,
 	PhaseResponse,
 	Progress,
 } from "../src/api-types.js";
 
 const progress: Progress = {
 	weight: "light",
-	current: "execute",
+	current: "build",
 	reason: "Waiting for review evidence",
 	available: true,
 	stages: [
-		{ id: "tasks", state: "done" },
-		{ id: "execute", state: "current" },
+		{ id: "plan", state: "done" },
+		{ id: "build", state: "current" },
 		{ id: "verify", state: "blocked" },
 		{ id: "land", state: "pending" },
 	],
@@ -52,7 +52,7 @@ const first: HubItem = {
 	area: "test",
 	area_title: "Test area",
 	effort_kind: "deliver",
-	step: "execute",
+	step: "build",
 	progress,
 };
 const waiting: HubItem = {
@@ -91,63 +91,37 @@ async function openWork(page: Page, data: HubResponse = hub) {
 	await page.goto("/#/");
 }
 
-test("@r1 human sign-off precedes phases and clears when signed", async ({
+test("@r1 needs you precedes phases, copies a prompt, and links to its target", async ({
+	context,
 	page,
 }) => {
-	const need: HubItem = {
-		...first,
-		kind: "needs",
-		subject: "rec-signoff",
-		title: "Sign the dashboard review",
-		href: "#/needs/e2e-alpha/rec-signoff",
-		progress: null,
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	const need: NeedsYouItem = {
+		kind: "pr-awaiting-merge",
+		id: "pr-awaiting-merge:e2e-phase",
+		effort: first.effort,
+		phase: first.subject,
+		title: "Merge PR #7: E2E phase",
+		text: "PR #7 is open and waits for a merge.",
+		prompt: "Merge PR #7. Then run `close e2e-phase`.",
+		href: first.href,
+		updated_at: null,
 	};
-	const detail: NeedsResponse = {
-		item: {
-			kind: "unsigned-check",
-			id: need.subject,
-			subject: "dashboard-review",
-			text: need.title,
-			record_type: "tuner:check-run",
-			body: "",
-			task_id: "",
-			phase: first.subject,
-			requirement: "",
-			status: "open",
-			next: "",
-			result: "pass",
-			revision: "example",
-			approval: {
-				confirm_choices: [
-					{ action: "sign", label: "Sign", note_required: false },
-				],
-			},
-		},
-	};
-	let signed = false;
-	await page.route("**/api/hub", (route) =>
-		route.fulfill({ json: { ...hub, needs_you: signed ? [] : [need] } }),
-	);
-	await page.route("**/api/needs?**", (route) =>
-		route.fulfill({ json: detail }),
-	);
-	await page.route("**/api/needs", (route) => {
-		expect(route.request().postData()).toContain('"action":"sign"');
-		signed = true;
-		return route.fulfill({ json: { ok: true } });
-	});
-	await page.goto("/#/");
+	await openWork(page, { ...hub, needs_you: [need] });
 	const sections = page.locator(
 		"[data-hub] :is([data-active-phases], [data-panel='needs-you'])",
 	);
 	await expect(sections).toHaveCount(2);
 	await expect(sections.first()).toHaveAttribute("data-panel", "needs-you");
-	await sections.first().getByRole("link").first().click();
-	await expect(page).toHaveURL(/#\/needs\/e2e-alpha\/rec-signoff$/);
-	await page.getByRole("button", { name: "Sign", exact: true }).click();
-	await page.locator("[data-confirm-submit]").click();
-	await expect(page.locator("[data-panel='needs-you']")).toHaveCount(0);
-	expect(signed).toBe(true);
+	const copy = sections.first().getByRole("button");
+	await expect(copy).toHaveText("Copy prompt");
+	await copy.click();
+	await expect(copy).toHaveText("Copied");
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+		need.prompt,
+	);
+	await sections.first().getByRole("link").click();
+	await expect(page).toHaveURL(/#\/phase\/e2e-alpha\/e2e-phase$/);
 });
 
 test("@r2 groups phases under area and effort headings", async ({ page }) => {

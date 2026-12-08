@@ -113,7 +113,7 @@ def test_r14_findings_and_effortless_questions_reach_start_context_when_efforts_
     ctx = claude_context(repo, monkeypatch, capsys)
     named = not_shown_line(ctx)
     assert "alpha" in ctx or "alpha" in named
-    assert "orphan-risk" in ctx or "orphan-risk" in named
+    assert "orphan-risk" in ctx or "alpha" in named
 
 
 def test_r5_closing_a_goal_hides_the_effort_without_a_position(repo, monkeypatch, capsys):

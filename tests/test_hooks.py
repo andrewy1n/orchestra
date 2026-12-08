@@ -247,7 +247,6 @@ def test_hooks_never_write_records(repo, monkeypatch, capsys):
 HOOK_BUDGET = 9000
 LIVE_ROLES = {
     "Goal",
-    "Position",
     "In Progress",
     "Blocking Question",
     "Needs Human",
@@ -477,7 +476,7 @@ def test_r6_effort_sections_show_only_live_roles(repo, monkeypatch, capsys):
         if line.startswith("### ")
     }
     assert headings <= LIVE_ROLES
-    assert headings == LIVE_ROLES - {"Position", "Blocking Question"}
+    assert headings == LIVE_ROLES - {"Blocking Question"}
     assert "### Blocking Question" not in sections["alpha"]
     assert "alpha-proof" not in sections["alpha"]
     assert "alpha-later-idea" not in sections["alpha"]
@@ -528,14 +527,12 @@ def test_r9_each_omitted_effort_is_named_on_a_line_pointing_to_its_effort_handof
         assert pointers, slug
 
 
-def test_r10_effort_sections_follow_position_recorded_at_newest_first(
-    tmp_path, monkeypatch, capsys
-):
+def test_r10_effort_sections_follow_the_newest_phase_record_first(tmp_path, monkeypatch, capsys):
     project = make_project(tmp_path / "repo")
     stamps = iter(
-        ("2026-01-02T00:00:00+00:00",) * 3
-        + ("2026-01-01T00:00:00+00:00",) * 3
-        + ("2026-01-03T00:00:00+00:00",) * 3
+        ("2026-01-02T00:00:00+00:00",) * 2
+        + ("2026-01-01T00:00:00+00:00",) * 2
+        + ("2026-01-03T00:00:00+00:00",) * 2
     )
     monkeypatch.setattr("orchestra.canon.record.now", lambda: next(stamps))
     for slug in ("alpha", "bravo", "charlie"):
@@ -545,7 +542,7 @@ def test_r10_effort_sections_follow_position_recorded_at_newest_first(
     monkeypatch.setattr("orchestra.canon.record.now", now)
     monkeypatch.chdir(project.project_root)
     ctx = claude_context(project, monkeypatch, capsys)
-    starts = [section_start(ctx, slug) for slug in ("alpha", "bravo", "charlie")]
+    starts = [section_start(ctx, slug) for slug in ("charlie", "alpha", "bravo")]
     assert all(start is not None for start in starts)
     assert starts == sorted(start for start in starts if start is not None)
 

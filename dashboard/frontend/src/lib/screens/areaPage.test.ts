@@ -23,20 +23,17 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-function need(id: string, text: string) {
+function need(id: string, effort: string, text: string) {
 	return {
 		id,
-		kind: "needs-human",
-		next: "",
+		kind: "milestone-unmet" as const,
+		effort,
 		phase: "",
-		record_type: "finding",
-		requirement: "",
-		result: "",
-		revision: "",
-		status: "open",
-		subject: id,
-		task_id: "",
+		title: `Unmet exit criteria: ${id}`,
 		text,
+		prompt: "Run `align`.",
+		href: `#/milestone/${effort}/${id}`,
+		updated_at: null,
 	};
 }
 
@@ -85,12 +82,12 @@ const snapshot = {
 			origin_ideas: [
 				{ subject: "moved-idea", text: "Moved idea", state: "promoted" },
 			],
-			needs_you: [need("n1", "needs-human on p1: Confirm the tax rate")],
+			needs_you: [need("n1", "invoices", "Confirm the tax rate")],
 		}),
 		effort({
 			effort: "refunds",
 			goal: "Refund flow",
-			needs_you: [need("n2", "needs-human on p2: Approve the refund cap")],
+			needs_you: [need("n2", "refunds", "Approve the refund cap")],
 		}),
 		effort({ effort: "search", area: "search", goal: "Search it" }),
 	],
@@ -203,8 +200,8 @@ describe("area page", () => {
 		const screen = await mountArea();
 		const lists = screen.querySelectorAll("[data-area-needs]");
 		expect(lists).toHaveLength(1);
-		const rows = lists[0]!.querySelectorAll("[data-area-need]");
-		expect([...rows].map((row) => row.getAttribute("data-area-need"))).toEqual([
+		const rows = lists[0]!.querySelectorAll("[data-needs]");
+		expect([...rows].map((row) => row.getAttribute("data-needs"))).toEqual([
 			"n1",
 			"n2",
 		]);
@@ -213,7 +210,7 @@ describe("area page", () => {
 
 	it("R16 each Needs-you row names its effort", async () => {
 		const screen = await mountArea();
-		const rows = [...screen.querySelectorAll("[data-area-need]")];
+		const rows = [...screen.querySelectorAll("[data-area-needs] [data-needs]")];
 		expect(rows[0]?.querySelector("[data-need-effort]")?.textContent).toBe(
 			"invoices",
 		);
@@ -223,19 +220,22 @@ describe("area page", () => {
 		expect(rows[0]?.textContent).toContain("Confirm the tax rate");
 	});
 
-	it("R17 the area page has no Needs-you action buttons", async () => {
+	it("R17 the only Needs-you button on the area page copies a prompt", async () => {
 		const screen = await mountArea();
-		expect(screen.querySelectorAll("[data-area-need]").length).toBe(2);
-		expect(screen.querySelector("[data-area-needs] button")).toBeNull();
+		const buttons = [...screen.querySelectorAll("[data-area-needs] button")];
+		expect(buttons.map((button) => button.textContent?.trim())).toEqual([
+			"Copy prompt",
+			"Copy prompt",
+		]);
 		expect(screen.querySelector("[data-act]")).toBeNull();
 	});
 
-	it("R31 each Needs-you row links to its effort's page", async () => {
+	it("each Needs-you row links to the item target", async () => {
 		const screen = await mountArea();
-		const rows = [...screen.querySelectorAll("a[data-area-need]")];
+		const rows = [...screen.querySelectorAll("[data-area-needs] a")];
 		expect(rows.map((row) => row.getAttribute("href"))).toEqual([
-			"#/effort/invoices",
-			"#/effort/refunds",
+			"#/milestone/invoices/n1",
+			"#/milestone/refunds/n2",
 		]);
 	});
 

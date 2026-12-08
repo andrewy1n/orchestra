@@ -112,15 +112,19 @@ its phases, not a second chat focus.
   Work-item `subject` may equal that effort slug when there is only one
   task. Do not write `score:acceptance`. Do not supersede the main goal.
 
-## Needs-you clears
+## Needs-you and human gate clears
 
-Human-dismissible Needs-you kinds the session can clear are
-`needs-human` and `unsigned-check` (not loop-route, integration, or
-merge-branch). `blocking-question` and `open-question` name a retired
-`score:continuity-question`. Do not create or update that type. When
-the user settles a clearable kind, the parent session clears that
-source at the event — the same CLI outcomes the dashboard dismiss
-uses. Do not keep a separate dismiss cache.
+The dashboard derives each Needs-you item from records and pull request
+state. No session clears a Needs-you item. The item leaves when its
+source changes.
+
+A human gate is not a Needs-you item. `orchestra handoff` lists the
+gates. A session can clear `needs-human` and `unsigned-check`.
+`blocking-question` and `open-question` name a retired
+`score:continuity-question`.
+Do not create or update that type. When the user settles a clearable
+kind, the parent session clears that source with `canon` at the event.
+Do not keep a separate dismiss cache.
 
 | Kind | Source | Clear at the event |
 |---|---|---|
@@ -137,8 +141,9 @@ canon correct --type tuner:check-run --id <check-run-id> \
 ```
 
 Findings advertise a supersedes relationship but have no superseded
-lifecycle state, so clear with `update` (same as dashboard dismiss).
-Signer identity comes from config, env, or a short prompt.
+lifecycle state, so clear with `update`. Use the signer name that the
+user gives. Ask for it if you do not know it. To keep the user's reason,
+add `resolution_note` to a finding or `signed_note` to a check-run.
 
 ## Writing rules
 

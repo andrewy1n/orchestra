@@ -22,6 +22,7 @@ from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.progress.phase_progress import PhaseProgress
 from orchestra.views.read import snapshot as snapshot_mod
 from orchestra.views.read.phase import PhaseEvidence
+from orchestra.views.read.pull_requests import PullRequestListing
 from orchestra.views.read.task import TaskRow
 
 NOW = datetime(2026, 11, 11, 12, tzinfo=timezone.utc)
@@ -257,10 +258,12 @@ def test_work_request_completes_while_a_full_snapshot_build_is_blocked(
     started, release, work_ready = threading.Event(), threading.Event(), threading.Event()
     original = service.load_snapshot
 
-    def load(target: Project, token: str) -> snapshot_mod.Snapshot:
+    def load(
+        target: Project, token: str, pull_requests: PullRequestListing
+    ) -> snapshot_mod.Snapshot:
         started.set()
         assert release.wait(10)
-        return original(target, token=token)
+        return original(target, token=token, pull_requests=pull_requests)
 
     def work() -> schemas.HubResponse:
         result = reader.hub()
@@ -330,12 +333,14 @@ def test_concurrent_work_requests_share_one_compact_build(
     started, following = threading.Event(), threading.Event()
     builds = 0
 
-    def load(target: Project, now: datetime, token: str) -> snapshot_mod.Snapshot:
+    def load(
+        target: Project, now: datetime, token: str, pull_requests: PullRequestListing
+    ) -> snapshot_mod.Snapshot:
         nonlocal builds
         builds += 1
         started.set()
         assert following.wait(10)
-        return original(target, now=now, token=token)
+        return original(target, now=now, token=token, pull_requests=pull_requests)
 
     def follow() -> schemas.HubResponse:
         following.set()
@@ -350,36 +355,18 @@ def test_concurrent_work_requests_share_one_compact_build(
     assert builds == 1
 
 
-def test_compact_work_preserves_needs_records_and_task_event_timestamps(project: Project) -> None:
-    unsigned: list[Record] = []
-    for subject in ("unsigned", "corrected"):
-        unsigned.append(
-            _create(
-                project,
-                "tuner:check-run",
-                subject,
-                {
-                    "phase": "p",
-                    "effort": "alpha",
-                    "criterion_id": subject,
-                    "revision": "abc",
-                    "result": "pass",
-                    "method": "manual",
-                    "signed_by": "",
-                },
-            )
-        )
-    project.correct(unsigned[1]["id"], payload={"signed_by": "reviewer"})
+def test_compact_work_preserves_needs_items_and_task_event_timestamps(project: Project) -> None:
     _create(
         project,
-        "tuner:finding",
-        "needs-human",
+        "conductor:landing",
+        "active",
         {
+            "phase": "active",
             "effort": "alpha",
-            "claim": "Review",
-            "basis": "Evidence",
-            "invalidated_when": "Resolved",
-            "needs": "human",
+            "number": 7,
+            "url": "https://github.com/o/r/pull/7",
+            "head_sha": "abc",
+            "result": "blocked",
         },
     )
     report = _create(
@@ -399,12 +386,7 @@ def test_compact_work_preserves_needs_records_and_task_event_timestamps(project:
     full_effort = next(e for e in full.efforts if e.effort == "alpha")
     work_effort = next(e for e in compact.efforts if e.effort == "alpha")
     assert work_effort.needs_you == full_effort.needs_you
-    assert {need.kind for need in work_effort.needs_you} == {
-        "needs-human",
-        "unsigned-check",
-    }
-    assert unsigned[0]["id"] in {need.id for need in work_effort.needs_you}
-    assert unsigned[1]["id"] not in {need.id for need in work_effort.needs_you}
+    assert [need.kind for need in work_effort.needs_you] == ["draft-pr-blockers"]
     active = next(p for p in work_effort.phases if p.subject == "active")
     assert active.updated_at == datetime.fromisoformat(report["recorded_at"])
     assert build_hub(compact, NOW) == build_hub(full, NOW)

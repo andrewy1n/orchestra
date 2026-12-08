@@ -1,33 +1,46 @@
 <script lang="ts">
-  import { overlay } from "$lib/state/overlay.svelte";
-  import { linkify } from "$lib/state/refs";
-  import { needsHref, openHash } from "../../detail";
-  import { scanNeeds } from "../../detailView";
-  import type { EffortView } from "../../types";
+  import { Button } from "$lib/components/ui/button/index.js";
+  import type { NeedsYouItem } from "../../api-types";
 
-  let { view }: { view: EffortView } = $props();
+  let { items, showEffort = false }: { items: NeedsYouItem[]; showEffort?: boolean } = $props();
+  let copy = $state<{ key: string; ok: boolean } | null>(null);
+
+  function keyOf(item: NeedsYouItem): string {
+    return `${item.effort}/${item.id}`;
+  }
+
+  async function copyPrompt(item: NeedsYouItem) {
+    try {
+      await navigator.clipboard.writeText(item.prompt);
+      copy = { key: keyOf(item), ok: true };
+    } catch {
+      copy = { key: keyOf(item), ok: false };
+    }
+  }
 </script>
 
-{#each view.needs_you as item (item.id)}
-  {@const scan = scanNeeds(item)}
-  <button
-    type="button"
-    class="lrow needs-row clickable"
-    class:has-place={scan.place.length > 0}
-    data-needs={item.id}
-    onclick={(e) => {
-      const anchor = (e.target as HTMLElement | null)?.closest?.("a[href]");
-      if (anchor) {
-        e.preventDefault();
-        e.stopPropagation();
-        openHash(anchor.getAttribute("href") || "");
-        return;
-      }
-      openHash(needsHref(view.effort, item.id));
-    }}
-  >
-    <span class="kind">{scan.kind}</span>
-    {#if scan.place}<span class="where text-xs" data-record-id>{scan.place}</span>{/if}
-    <span class="text">{@html linkify(scan.claim, overlay.linkCtx)}</span>
-  </button>
+{#each items as item (keyOf(item))}
+  {@const result = copy?.key === keyOf(item) ? copy : null}
+  <div class="lrow needs-row" data-needs={item.id}>
+    <a class="needs-link" href={item.href}>
+      <span class="needs-title">{item.title}</span>
+      <span class="meta" title={item.text}>
+        {#if showEffort && item.effort}<span data-need-effort>{item.effort}</span> ·{/if}
+        {item.text}
+      </span>
+    </a>
+    <Button
+      type="button"
+      variant="outline"
+      size="xs"
+      title={item.prompt}
+      data-copy-prompt
+      onclick={() => copyPrompt(item)}
+    >
+      {result ? (result.ok ? "Copied" : "Copy failed") : "Copy prompt"}
+    </Button>
+    {#if result && !result.ok}
+      <code class="needs-prompt">{item.prompt}</code>
+    {/if}
+  </div>
 {/each}

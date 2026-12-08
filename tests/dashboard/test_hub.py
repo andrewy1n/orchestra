@@ -59,7 +59,7 @@ def _phase(
     state: str = "in_progress",
     running: bool = False,
     age: timedelta = timedelta(hours=2),
-    stage: StageId = "execute",
+    stage: StageId = "build",
 ) -> PhaseRow:
     return PhaseRow(
         subject=subject,
@@ -76,14 +76,16 @@ def _phase(
 
 
 def _need(
-    item_id: str, *, status: str = "open", age: timedelta = timedelta(hours=2)
+    item_id: str, *, effort: str = "alpha", age: timedelta = timedelta(hours=2)
 ) -> NeedsYouItem:
     return NeedsYouItem(
-        kind="open-question",
+        kind="milestone-unmet",
         id=item_id,
-        subject=item_id,
-        text=f"Question {item_id}",
-        status=status,
+        effort=effort,
+        title=f"Criteria {item_id}",
+        text=f"Criterion {item_id}",
+        prompt="Run `align`.",
+        href=f"#/milestone/{effort}/{item_id}",
         updated_at=NOW - age,
     )
 
@@ -142,9 +144,13 @@ def _subjects(items: list[HubItem]) -> list[str]:
     return [item.subject for item in items]
 
 
+def _ids(items: list[NeedsYouItem]) -> list[str]:
+    return [item.id for item in items]
+
+
 def test_r2_lists_active_phases_across_live_efforts_with_step() -> None:
     snap = _snapshot(
-        _effort("alpha", phases=[_phase("p1", stage="execute"), _phase("p2", state="planned")]),
+        _effort("alpha", phases=[_phase("p1", stage="build"), _phase("p2", state="planned")]),
         _effort("beta", phases=[_phase("p3", stage="verify"), _phase("p4", state="done")]),
         _effort("gamma", phases=[_phase("p5")], dormant=True),
     )
@@ -154,19 +160,26 @@ def test_r2_lists_active_phases_across_live_efforts_with_step() -> None:
     by_subject = {item.subject: item for item in hub.active_phases}
     assert by_subject["p1"].effort == "alpha"
     assert by_subject["p1"].title == "Title p1"
-    assert by_subject["p1"].step == "execute"
+    assert by_subject["p1"].step == "build"
     assert by_subject["p3"].step == "verify"
     assert by_subject["p1"].href == "#/phase/alpha/p1"
 
 
-def test_r3_lists_only_open_needs_you_items() -> None:
+def test_lists_the_project_item_and_the_items_of_finished_and_dormant_efforts() -> None:
+    project = NeedsYouItem("ideas-to-triage", "ideas", "", "t", "x", "p", "#/ideas")
     snap = _snapshot(
-        _effort("alpha", needs=[_need("n1"), _need("n2", status="settled")]),
-        _effort("beta", needs=[_need("n3")]),
+        _effort("alpha", needs=[_need("n1")]),
+        _effort("gamma", needs=[_need("n2", effort="gamma")], dormant=True),
     )
+    snap.efforts.append(
+        EffortView("delta", "", "finished", needs_you=[_need("n3", effort="delta")])
+    )
+    snap.project_needs = [project]
+
     hub = build_hub(snap, NOW)
-    assert sorted(_subjects(hub.needs_you)) == ["n1", "n3"]
-    assert {item.href for item in hub.needs_you} == {"#/needs/alpha/n1", "#/needs/beta/n3"}
+
+    assert sorted(_ids(hub.needs_you)) == ["ideas", "n1", "n2", "n3"]
+    assert hub.active_phases == []
 
 
 def test_r5_work_next_holds_at_most_five_and_is_deterministic() -> None:
@@ -177,8 +190,8 @@ def test_r5_work_next_holds_at_most_five_and_is_deterministic() -> None:
     first = build_hub(snap, NOW)
     second = build_hub(snap, NOW)
     assert len(first.work_next) == 5
-    assert _subjects(first.work_next) == _subjects(second.work_next)
-    assert _subjects(first.work_next) == ["n0", "n1", "n2", "n3", "n4"]
+    assert _ids(first.work_next) == _ids(second.work_next)
+    assert _ids(first.work_next) == ["n0", "n1", "n2", "n3", "n4"]
 
 
 def test_r5_equal_recency_ties_break_by_effort_then_subject() -> None:
@@ -210,7 +223,7 @@ def test_r6_running_phase_ranks_first() -> None:
     assert _subjects(hub.active_phases)[:1] == ["busy"]
     assert [item.running for item in hub.active_phases][:1] == [True]
     assert all(not item.running for item in hub.active_phases[1:])
-    assert all(not item.running for item in hub.work_next)
+    assert _ids(hub.work_next) == ["n1"]
 
 
 def test_r7_non_running_items_rank_newest_first() -> None:
@@ -223,7 +236,7 @@ def test_r7_non_running_items_rank_newest_first() -> None:
         )
     )
     hub = build_hub(snap, NOW)
-    assert _subjects(hub.work_next) == ["n-new"]
+    assert _ids(hub.work_next) == ["n-new"]
     assert _subjects(hub.active_phases) == ["p-old"]
 
 
@@ -240,10 +253,9 @@ def test_r8_each_item_has_one_line_reason_naming_recency() -> None:
         )
     )
     hub = build_hub(snap, NOW)
-    reasons = {item.subject: item.reason for item in [*hub.active_phases, *hub.work_next]}
+    reasons = {item.subject: item.reason for item in hub.active_phases}
     assert reasons.get("busy") == "Running now"
     assert reasons.get("idle") == "Updated 2 hours ago"
-    assert reasons.get("n1") == "Needs you · updated 2 hours ago"
     assert reasons and all(reason and "\n" not in reason for reason in reasons.values())
 
 

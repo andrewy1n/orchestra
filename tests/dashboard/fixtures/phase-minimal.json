@@ -5,6 +5,7 @@
     },
     "detail": {
       "awaiting_signoff": false,
+      "blueprint": null,
       "body": "## Problem\n\nplaceholder text for Problem.\n\n## Approach\n\nplaceholder text for Approach.\n\n## Exit criteria\n\nplaceholder text for Exit criteria.\n\n\n## Requirements\n\nR1: beta keeps its shape.\n",
       "constraints": [],
       "decisions": [],
@@ -32,7 +33,7 @@
             "text": "beta keeps its shape."
           }
         ],
-        "stage": "tasks",
+        "stage": "plan",
         "stage_reason": "R1 is carried by no work-item",
         "weight": "light"
       },
@@ -80,7 +81,8 @@
         ],
         "text": "1 task not done; 1 requirement not proven"
       },
-      "current": "tasks",
+      "current": "plan",
+      "pull_request": null,
       "reason": "R1 is carried by no work-item",
       "repairs": null,
       "requirements": {
@@ -90,11 +92,11 @@
       },
       "stages": [
         {
-          "id": "tasks",
+          "id": "plan",
           "state": "current"
         },
         {
-          "id": "execute",
+          "id": "build",
           "state": "pending"
         },
         {
@@ -103,6 +105,10 @@
         },
         {
           "id": "land",
+          "state": "pending"
+        },
+        {
+          "id": "merge",
           "state": "pending"
         },
         {
