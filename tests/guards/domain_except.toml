@@ -250,13 +250,6 @@ index = 0
 reason = "returns unavailable progress carrying the error text"
 
 [[handler]]
-path = "orchestra/conductor/phases/workflow/workflow.py"
-function = "_action_for"
-catches = ["WorkflowBlockerError"]
-index = 0
-reason = "returns a blocked run action carrying the blocker message"
-
-[[handler]]
 path = "orchestra/conductor/tasks/close/task_close.py"
 function = "_run_tuner_claim_gate"
 catches = ["Exception"]

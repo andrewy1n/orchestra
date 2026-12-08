@@ -1,13 +1,11 @@
-"""Contract tests for idea kind in engage, triage-ideas, and the tasks brief."""
+"""Contract tests for idea kind in engage and triage-ideas."""
 
 from __future__ import annotations
 
 import re
 
-from conftest import REPO_ROOT
 from helpers import skill_text
 
-TASKS_PROCESS = REPO_ROOT / "orchestra" / "conductor" / "briefs" / "sections" / "tasks-process.md"
 LABEL_DEFINITIONS = {
     "performance": "speed, size, or resource use",
     "flake": "a nondeterministic failure",
@@ -50,10 +48,3 @@ def test_triage_shows_label_definitions():
     for label, definition in LABEL_DEFINITIONS.items():
         assert f"`{label}`" in text
         assert definition in text
-
-
-def test_tasks_brief_defaults_work_item_kind_from_idea():
-    text = _flat(TASKS_PROCESS.read_text())
-    assert "promoted idea" in text
-    assert "default work-item `kind`" in text
-    assert "effort `kind` is not changed" in text

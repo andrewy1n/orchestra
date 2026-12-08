@@ -31,7 +31,6 @@ from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.cli import main
 from orchestra.conductor.cli import close as close_cli
 from orchestra.conductor.landing import merge_evidence
-from orchestra.conductor.phases.workflow.workflow import preview_run
 from orchestra.conductor.tasks import wave
 from orchestra.conductor.tasks.task_landing import land_and_close
 from orchestra.score.workflow.workflow_reviews import Step, step_input_fingerprint
@@ -200,7 +199,6 @@ class World:
     broken: Mapping[str, str]
     live: Mapping[str, str]
     tasks: Mapping[str, str]
-    run: str
     landed_head: str
     head: str = ""
     needs: str = ""
@@ -461,22 +459,21 @@ def _build(base: Path) -> dict[str, World]:
         _git(root, "worktree", "add", "-q", "-b", f"phase/{slug}", str(root / ".worktrees" / slug))
     _transcripts(base)
     replaced, live, tasks = _seed(project, root)
-    preview = preview_run(project, EFFORT, PHASE, "phase")
-    run = plant(
+    plant(
         project,
         "score:run",
         f"{EFFORT}-phase-fixture",
         {
-            "effort": preview.effort,
-            "operation": preview.operation,
-            "phases": list(preview.phases),
-            "requested_steps": list(preview.requested_steps),
+            "effort": EFFORT,
+            "operation": "phase",
+            "phases": [PHASE],
+            "requested_steps": ["spec", "design", "tasks", "execute", "verify", "land"],
             "definition_version": "1",
         },
     )
     broken = _copies(project, replaced, live[CHECK_RUN])
     landed_head = _git(root, "rev-parse", f"phase/{LANDED_PHASE}")
-    seeded = World("", base, replaced, broken, live, tasks, run["subject"], landed_head)
+    seeded = World("", base, replaced, broken, live, tasks, landed_head)
     worlds = {"planned": _stage(seeded, "planned")}
 
     wave.start(project, root, PHASE)
@@ -566,7 +563,6 @@ def _run_main(world: World, argv: list[str]) -> Outcome:
 
 def _fill(world: World, template: str) -> str:
     values: dict[str, Callable[[], str]] = {
-        "{run}": lambda: world.run,
         "{item_revision}": lambda: world.project.get(world.live[WORK_ITEM])["revision"],
         "{acceptance}": lambda: world.live[ACCEPTANCE],
         "{acceptance_revision}": lambda: world.project.get(world.live[ACCEPTANCE])["revision"],
@@ -648,27 +644,21 @@ def _running(*lines: str) -> tuple[Check, ...]:
 
 REVIEW_BRIEF = "review-brief --phase ph --base main --cwd {tree}"
 LAND = "land --phase ph --cwd {tree}"
-WORKFLOW_STATUS = _command("workflow status {run}")
-WORKFLOW_NEXT = _command("workflow next {run}")
+STATUS = _command("status")
 TASK_LAND = _command("task land a --evidence {evidence_a}")
 CLOSING_WAVE = _command("wave start ph", "closing-planned")
 CLOSING_LAND = _command("task land z --evidence {evidence_z}", "closing-running")
 
 CHECKS: tuple[Check, ...] = (
-    *_running("handoff", "status", "view plan", "view status", "view verification"),
+    *_running("handoff", "view plan", "view status", "view verification"),
+    STATUS,
     *_running("view roadmap", "view architecture", "brief a", "declared-paths ph"),
     *_running("analyze ph --stage spec", "analyze ph --stage design", "analyze ph --stage plan"),
     _command("gate ph", code=1),
     _command("analyze ph --stage close", code=1),
     *_running("metrics phases", "metrics repairs --since 2000-01-01", "metrics compare p0"),
     *_running(REVIEW_BRIEF, "store scan", "sessions report --records {transcripts}"),
-    *_running("verify trail", "workflow preview ef ph phase"),
-    WORKFLOW_STATUS,
-    WORKFLOW_NEXT,
-    *_running("workflow brief ph spec", "workflow brief ph design"),
-    *_running("workflow brief ph tasks", "workflow brief ph execute"),
-    _command("workflow brief ph verify", code=2),
-    _command("workflow brief ph land", code=2),
+    *_running("verify trail"),
     _command("wave end ph"),
     TASK_LAND,
     *_running("task resume a", "task redispatch a --expected-revision {item_revision}"),
@@ -706,10 +696,6 @@ CHECKS: tuple[Check, ...] = (
     _command("merge-evidence --phase ph", "verified", code=1),
     _command("analyze ph --stage close", "verified"),
     _command(REVIEW_BRIEF, "verified"),
-    _command("workflow status {run}", "verified"),
-    _command("workflow next {run}", "verified"),
-    _command("workflow brief ph verify", "verified"),
-    _command("workflow brief ph land", "verified"),
     _route("/api/phase?effort=ef&phase=ph", "verified"),
     _route("/api/snapshot", "verified"),
 )
@@ -742,17 +728,17 @@ def test_bad_replaced_records_change_no_outcome(worlds: dict[str, World], check:
 
 
 @pytest.mark.parametrize("value", [5, ["ph"], None], ids=["number", "list", "null"])
-def test_superseded_predecessor_with_non_text_phase_keeps_workflow_status(
+def test_superseded_predecessor_with_non_text_phase_keeps_status(
     worlds: dict[str, World], value: JsonValue
 ) -> None:
-    world = worlds[WORKFLOW_STATUS.stage]
-    before = _observe(world, WORKFLOW_STATUS.surface)
+    world = worlds[STATUS.stage]
+    before = _observe(world, STATUS.surface)
     world.restore()
     record_id = world.replaced[WORK_ITEM]
     _rewrite(world, [(record_id, Case(WORK_ITEM, "phase", value))])
     _forget_catalog()
 
-    after = WORKFLOW_STATUS.surface(world)
+    after = STATUS.surface(world)
 
     assert before.code == 0, before.text[-1500:]
     _assert_unchanged(before, after, {record_id: "phase"})
@@ -823,9 +809,6 @@ LIVE_CASES: tuple[Case, ...] = (
     Case(CHECK_RUN, "result", missing=True),
 )
 LIVE_CHECKS: tuple[Check, ...] = (
-    _command("workflow brief ph execute"),
-    WORKFLOW_STATUS,
-    WORKFLOW_NEXT,
     TASK_LAND,
     CLOSING_WAVE,
     CLOSING_LAND,

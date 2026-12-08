@@ -1,37 +1,12 @@
-"""tasks stamps atomic requirement ids and thin acceptances."""
+"""Trace fields stay optional and acceptances stay retired."""
 
 from __future__ import annotations
 
 import json
-import re
 import tempfile
 from pathlib import Path
 
 import helpers as h
-from skill_extraction import check_skill_text, extract_invocations
-
-REQUIRED_WORK_ITEM = {"title", "phase", "kind", "assignee", "effort"}
-REQUIRED_ACCEPTANCE = {"method", "phase", "effort", "verify_command", "requirement"}
-WRITES = {"create", "update", "supersede", "capture"}
-
-
-def _text() -> str:
-    return h.skill_text("tasks")
-
-
-def _flat(text: str) -> str:
-    return " ".join(text.split())
-
-
-def _payloads(text: str, record_type: str) -> list[dict]:
-    payloads = []
-    for inv in extract_invocations(text):
-        if inv["type"] == record_type and inv["payload"]:
-            payloads.append(inv["payload"])
-        for part in inv["records"] or []:
-            if part.get("type") == record_type:
-                payloads.append(part["payload"])
-    return payloads
 
 
 def _record(name: str) -> dict:
@@ -56,117 +31,6 @@ def test_criterion_optional_in_contract():
     assert "criterion" in acceptance["optional_payload"]
     required = set(acceptance["payload"]) - set(acceptance["optional_payload"])
     assert "criterion" not in required
-
-
-def test_execute_phase_requires_original_text_briefs():
-    flat = _flat(h.skill_text("execute"))
-    assert (
-        "quotes (verbatim, by id) work-item Description/Approach, linked requirement text" in flat
-    )
-    assert "Do not paraphrase claims or treat empty/legacy `criterion` as the lead claim." in flat
-    assert "Do not restate `criterion`" in flat
-
-
-def test_skill_requires_atomic_ids_and_thin_acceptances():
-    flat = _flat(_text())
-    assert (
-        "atomic requirement ids in `requirements` (JSON array of atomic ids; never compound)"
-        in flat
-    )
-    assert 'New acceptances are **thin**: omit `criterion` or `""`.' in flat
-    assert "else id'd list in `## Description`" in flat
-    assert "`incidental` may omit" in flat
-
-
-def test_create_examples_match_atomic_thin_shape():
-    text = _text()
-    creates = [
-        inv for inv in extract_invocations(text) if inv["subcommand"] == "create" and inv["payload"]
-    ]
-    work_items = [inv["payload"] for inv in creates if inv["type"] == "score:work-item"]
-    acceptances = [inv for inv in creates if inv["type"] == "score:acceptance"]
-    assert work_items and acceptances
-
-    covered: set[str] = set()
-    for payload in work_items:
-        assert set(payload) >= REQUIRED_WORK_ITEM
-        assert payload["requirements"]
-        covered.update(payload["requirements"])
-        assert "ready" not in payload and "wave" not in payload
-
-    for inv in acceptances:
-        payload = inv["payload"]
-        assert set(payload) >= REQUIRED_ACCEPTANCE
-        assert payload["requirement"] in covered
-        assert "," not in payload["requirement"]
-        assert payload.get("criterion", "") == ""
-
-    written = {inv["type"] for inv in extract_invocations(text) if inv["subcommand"] in WRITES}
-    assert "conductor:assessment" not in written
-    assert "conductor:integration-report" not in written
-    subjects: set[str] = set()
-    for inv in acceptances:
-        match = re.search(r'--subject "([^"]+)"', inv["raw"])
-        assert match is not None
-        subjects.add(match.group(1))
-    assert {"<task-slug>", "<task-slug>-perf"} <= subjects
-
-
-def test_plan_phase_trace_invocations_are_contract_legal(resolved_contract):
-    defs = h.record_defs_by_id(resolved_contract)
-    violations = [
-        item for item in check_skill_text(_text(), defs) if "record type is retired" not in item
-    ]
-    assert not violations, "\n".join(violations)
-
-
-def test_plan_phase_oracle_author_and_freeze():
-    flat = _flat(_text())
-    assert "oracle-author" in flat
-    assert "assertion-level" in flat
-    assert "test_ids" in flat
-    assert "oracle_hashes" in flat
-    assert "freeze" in flat
-    assert "Give it only original requirement / specification text" in flat
-    # Freeze update example is contract-shaped.
-    freeze_payloads = [
-        p
-        for p in _payloads(_text(), "score:acceptance")
-        if p.get("test_ids") and p.get("oracle_hashes")
-    ]
-    assert freeze_payloads
-    for payload in freeze_payloads:
-        assert all(":sha256:" in entry for entry in payload["oracle_hashes"])
-        assert payload.get("method") == "tdd"
-        assert payload.get("requirement")
-        assert "pytest" in payload.get("verify_command", "")
-
-
-def test_execute_phase_oracle_amendment_and_frozen_oracle(resolved_contract):
-    text = h.skill_text("execute")
-    flat = _flat(text)
-    assert "### Frozen oracle (do not edit)" in text
-    assert "oracle_hashes" in flat
-    assert "Parent adds a signed amendment in `.tuner/manifest.json`" in flat
-    defs = h.record_defs_by_id(resolved_contract)
-    violations = [
-        item for item in check_skill_text(text, defs) if "record type is retired" not in item
-    ]
-    assert not violations, "\n".join(violations)
-    assert not [
-        inv
-        for inv in extract_invocations(text)
-        if inv["subcommand"] in {"create", "supersede"} and inv["type"] == "tuner:oracle-amendment"
-    ]
-
-
-def test_verify_work_mechanical_oracle_backed():
-    verify = h.skill_text("verify")
-    flat = _flat(verify)
-    assert "mechanical" in flat
-    assert "assertion-level" in flat
-    assert "oracle-backed" in flat
-    assert "oracle_hashes" in flat or "oracle-amendment" in flat
 
 
 def test_thin_deliver_cli_capture_refuses_acceptance(store, cli, resolved_contract):

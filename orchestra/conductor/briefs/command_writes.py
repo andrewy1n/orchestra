@@ -48,9 +48,6 @@ READ_ONLY: frozenset[str] = frozenset(
         "view",
         "wave end",
         "workflow brief",
-        "workflow next",
-        "workflow preview",
-        "workflow status",
     }
 )
 

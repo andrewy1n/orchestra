@@ -49,13 +49,6 @@ CONDUCTOR_LAND_CLOSE = [
     ("merge-evidence", "--phase", "p1"),
 ]
 
-CONDUCTOR_WORKFLOW = [
-    ("workflow", "preview", "alpha", "p1", "spec"),
-    ("workflow", "status", "r"),
-    ("workflow", "next", "r"),
-    ("workflow", "brief", "p1", "spec"),
-]
-
 LIGHT_COMPONENTS = [
     (("idea", "A thing", "--kind", "deliver"), 2),
     (("place", "alpha", "beta"), 2),
@@ -96,7 +89,6 @@ GROUPS = {
     "conductor_suite_gate": CONDUCTOR_SUITE_GATE,
     "conductor_wave_task": CONDUCTOR_WAVE_TASK,
     "conductor_land_close": CONDUCTOR_LAND_CLOSE,
-    "conductor_workflow": CONDUCTOR_WORKFLOW,
 }
 
 CASES = (

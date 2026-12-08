@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -254,8 +253,6 @@ def test_workflow_start_refuses_without_writing_a_run(
 ) -> None:
     seed_phase(store, cli)
     monkeypatch.chdir(store)
-    preview = json.loads(_run(capsys, "workflow", "preview", EFFORT, PHASE, "phase", "--json"))
-    capsys.readouterr()
     try:
         code = orchestra_cli.main(
             [
@@ -264,8 +261,6 @@ def test_workflow_start_refuses_without_writing_a_run(
                 EFFORT,
                 PHASE,
                 "phase",
-                "--snapshot-token",
-                str(preview["snapshot_token"]),
                 "--json",
                 "--store",
                 str(store),

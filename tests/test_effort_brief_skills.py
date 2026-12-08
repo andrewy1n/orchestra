@@ -1,4 +1,4 @@
-"""init writes a Score brief for deliver efforts only, and spec reads it."""
+"""init writes a Score brief for deliver efforts only."""
 
 from __future__ import annotations
 
@@ -47,16 +47,6 @@ def test_r11_init_gives_a_brief_body_template_with_the_four_headings():
         if all(heading in window for heading in HEADINGS):
             return
     raise AssertionError("no score:brief body template with the four headings")
-
-
-def test_r12_settle_phase_context_step_lists_the_brief_for_the_focus_effort():
-    text = skill_text("spec")
-    start = text.index("Read context")
-    step = text[start : text.index("\n3.", start)]
-    assert re.search(
-        r"canon list --type score:brief\b[^\n]*(?:payload\.effort=<focus>|--subject <focus>)",
-        step,
-    )
 
 
 def test_score_schema_defines_brief() -> None:

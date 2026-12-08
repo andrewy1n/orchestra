@@ -1,10 +1,4 @@
-"""Orchestra skills run orchestra check and orchestra close-batch.
-
-A skill that records a ``tdd`` or ``check`` result runs ``orchestra check``.
-A skill that closes a work-item runs ``orchestra close-batch``.
-A skill that judges a claim in the manifest runs ``orchestra verify verdict`` and
-treats a non-zero exit as not done.
-"""
+"""Skills name orchestra commands, not the retired aff commands."""
 
 from __future__ import annotations
 
@@ -12,7 +6,6 @@ import re
 from pathlib import Path
 
 from conftest import REPO_ROOT
-from helpers import skill_text
 
 SKILLS = REPO_ROOT / "skills"
 DELIVER = SKILLS / "deliver" / "SKILL.md"
@@ -56,17 +49,7 @@ def test_fixture_old_aff_commands_fail_and_record_names_do_not():
     assert command_violations(ok) == []
 
 
-def test_skills_run_orchestra_check_and_close_batch():
+def test_skills_name_no_aff_commands_and_deliver_lands():
     violations = scan_skills(SKILLS)
     assert not violations, "\n".join(violations)
     assert "orchestra land --phase" in DELIVER.read_text()
-    verify = skill_text("verify")
-    assert "orchestra close-batch" in verify
-    assert "orchestra verify verdict" in verify
-
-
-def test_verify_brief_runs_verify_verdict_for_a_manifest_claim():
-    text = skill_text("verify")
-    assert "orchestra verify verdict" in text
-    assert ".tuner/manifest.json" in text
-    assert re.search(r"orchestra verify verdict\b[^\n]*<claim-id>", text)

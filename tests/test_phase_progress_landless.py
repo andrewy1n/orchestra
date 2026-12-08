@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from canon_support import create
+from conductor_support import progress_of
 from test_workflow_phase_progress import BODY, EFFORT, _phase, _project, _work_item
 
 from orchestra.canon.types import Record
@@ -18,7 +19,6 @@ from orchestra.conductor.phases.progress.phase_progress import (
     VerifyFacts,
     assess,
 )
-from orchestra.conductor.phases.workflow.workflow import step_stage
 from orchestra.score.planning.phase import current_phase_model, read_phase
 from orchestra.tools import Unmerged
 
@@ -154,4 +154,4 @@ def test_workflow_treats_the_land_step_of_a_landless_phase_as_complete(
         phase_progress, "verify_facts", lambda *_args, **_kwargs: VerifyFacts(True, (), True)
     )
 
-    assert step_stage(project, project.records(), "p1", "land") == "close"
+    assert progress_of(project, "p1").current == "close"

@@ -65,7 +65,6 @@ tests/integration/test_metrics_cli.py
 tests/integration/test_opencode_plugin.py
 tests/integration/test_optional_oracles.py
 tests/integration/test_temp_home_install.py
-tests/integration/test_workflow_playbooks.py
 tests/tools/test_cli_tool.py
 tests/tools/test_errors.py
 tests/tools/test_git.py

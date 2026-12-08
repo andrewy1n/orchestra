@@ -6,7 +6,8 @@ import pytest
 from canon_support import make_project
 
 from orchestra.canon.project import Project
-from orchestra.cli import main
+from orchestra.composer.architecture import UnknownScopeError
+from orchestra.views.project_context import project_context
 
 EFFORT = "refunds-effort"
 PHASE = "refunds"
@@ -29,9 +30,7 @@ def project(tmp_path: Path) -> Project:
     return project
 
 
-def test_spec_brief_shows_scoped_product_context(
-    project: Project, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_product_context_is_scoped_to_the_area(project: Project) -> None:
     project.create(
         record_type="composer:product",
         subject="product",
@@ -55,49 +54,21 @@ def test_spec_brief_shows_scoped_product_context(
             },
         )
 
-    code = main(
-        [
-            "workflow",
-            "brief",
-            PHASE,
-            "spec",
-            "--area",
-            "billing",
-            "--store",
-            str(project.project_root),
-        ]
-    )
-    result = capsys.readouterr()
+    text = project_context(project.records(), "product", ["billing"])
 
-    assert code == 0, result.out + result.err
-    assert "Manage merchant payments." in result.out
-    assert "Marketplace operators." in result.out
-    assert "Capture card payments" in result.out
-    assert "Buy shipping labels" not in result.out
-
-    unknown = main(
-        [
-            "workflow",
-            "brief",
-            PHASE,
-            "spec",
-            "--area",
-            "missing",
-            "--store",
-            str(project.project_root),
-        ]
-    )
-    assert unknown != 0
-    assert "names no area" in capsys.readouterr().err
+    assert "Manage merchant payments." in text
+    assert "Marketplace operators." in text
+    assert "Capture card payments" in text
+    assert "Buy shipping labels" not in text
+    with pytest.raises(UnknownScopeError, match="names no area"):
+        project_context(project.records(), "product", ["missing"])
 
 
 @pytest.mark.parametrize(
-    ("flag", "scope"),
-    [("--area", "billing"), ("--component", "billing-adapter"), ("--interface", "refund-api")],
+    ("kind", "scope"),
+    [("area", "billing"), ("component", "billing-adapter"), ("interface", "refund-api")],
 )
-def test_design_brief_shows_scoped_architecture_context(
-    project: Project, capsys: pytest.CaptureFixture[str], flag: str, scope: str
-) -> None:
+def test_architecture_context_is_scoped(project: Project, kind: str, scope: str) -> None:
     for area, responsibility in (
         ("billing", "Owns card refunds."),
         ("shipping", "Quotes freight."),
@@ -143,66 +114,26 @@ def test_design_brief_shows_scoped_architecture_context(
         body="## Basis\nPreserve the audit trail.",
     )
 
-    code = main(
-        [
-            "workflow",
-            "brief",
-            PHASE,
-            "design",
-            flag,
-            scope,
-            "--store",
-            str(project.project_root),
-        ]
-    )
-    result = capsys.readouterr()
+    text = project_context(project.records(), kind, [scope])
 
-    assert code == 0, result.out + result.err
-    assert f"## Architecture context for {flag[2:]} {scope}" in result.out
-    if flag != "--interface":
-        assert "Owns card refunds." in result.out
-    assert "Submit a refund." in result.out
-    assert "refund-api" in result.out
-    assert "Keep the payment provider replaceable." in result.out
-    assert "Only billing adapters import Stripe." in result.out
-    assert rule["id"] in result.out
-    assert "Quotes freight." not in result.out
+    assert f"## Architecture context for {kind} {scope}" in text
+    if kind != "interface":
+        assert "Owns card refunds." in text
+    assert "Submit a refund." in text
+    assert "refund-api" in text
+    assert "Keep the payment provider replaceable." in text
+    assert "Only billing adapters import Stripe." in text
+    assert rule["id"] in text
+    assert "Quotes freight." not in text
 
-    assert result.out.count(rule["id"]) == 1
-    if flag == "--area":
-        assert "Billing operations need audit records." in result.out
-        combined = main(
-            [
-                "workflow",
-                "brief",
-                PHASE,
-                "design",
-                "--area",
-                "billing",
-                "--area",
-                "shipping",
-                "--store",
-                str(project.project_root),
-            ]
-        )
-        captured = capsys.readouterr()
-        assert combined == 0, captured.out + captured.err
-        assert "Quotes freight." in captured.out
-        assert captured.out.count(rule["id"]) == 1
+    assert text.count(rule["id"]) == 1
+    if kind == "area":
+        assert "Billing operations need audit records." in text
+        combined = project_context(project.records(), "area", ["billing", "shipping"])
+        assert "Quotes freight." in combined
+        assert combined.count(rule["id"]) == 1
     else:
-        assert "Billing operations need audit records." not in result.out
+        assert "Billing operations need audit records." not in text
 
-    unknown = main(
-        [
-            "workflow",
-            "brief",
-            PHASE,
-            "design",
-            flag,
-            "missing",
-            "--store",
-            str(project.project_root),
-        ]
-    )
-    assert unknown != 0
-    assert f"names no {flag[2:]}" in capsys.readouterr().err
+    with pytest.raises(UnknownScopeError, match=f"names no {kind}"):
+        project_context(project.records(), kind, ["missing"])

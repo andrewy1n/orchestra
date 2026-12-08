@@ -6,13 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.conductor.briefs.producers import CANON_WRITE_VERBS, BriefCommand, brief_commands
+from orchestra.conductor.briefs.producers import CANON_WRITE_VERBS, BriefCommand
 from orchestra.conductor.phases.progress.gate_inputs import GATE_INPUTS
 from tests.integration import walk_support
 from tests.integration.walk_support import UnnamedCommand, build_world
 
 HERE = Path(__file__).parent
-WALK_FILES = (HERE / "test_workflow_walk.py", HERE / "test_workflow_playbooks.py")
+WALK_FILES = (HERE / "test_workflow_walk.py",)
 GATE_TYPES = frozenset(
     record_type for gate in GATE_INPUTS.values() for record_type in gate.record_types
 )
@@ -112,8 +112,8 @@ def _direct_writes_in(source: str) -> Iterator[tuple[int, str, str]]:
 
 def test_walk_commands_named_by_brief(tmp_path: Path):
     world = build_world(tmp_path)
-    world.step = "spec"
-    named = [command.argv for command in brief_commands("spec")]
+    world.step = "init"
+    named = [command.argv for command in walk_support.step_commands("init")]
     assert ("canon", "validate") in named
     unnamed = (
         "canon", "create", "--type", "conductor:execution-report", "--subject", "seeded",

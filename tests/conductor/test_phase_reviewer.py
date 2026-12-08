@@ -3,12 +3,9 @@
 from __future__ import annotations
 
 import json
-import re
 import sys
 
 from conftest import REPO_ROOT
-from helpers import skill_text
-from skill_extraction import extract_invocations
 
 from orchestra.canon.types import JsonValue
 
@@ -88,14 +85,6 @@ integration:
   invariants: single-writer unclear
   conflicts: Archived promised but not delivered
 """
-
-
-def _skill_text() -> str:
-    return skill_text("run")
-
-
-def _skill_flat() -> str:
-    return re.sub(r"\s+", " ", _skill_text())
 
 
 def test_reviewer_brief_excludes_execution_report_check_run_and_assessment():
@@ -205,43 +194,6 @@ def test_reviewer_brief_can_filter_records_to_one_phase():
     assert "OTHER_PHASE_MARKER" not in brief
 
 
-def test_execute_phase_invokes_reviewer_after_verification_before_merge():
-    text = _skill_text()
-    flat = _skill_flat()
-    assert "reviewer" in flat
-    assert "closing verification" in flat or "verification task" in flat
-    # Order markers: verification before reviewer before merge/Landing.
-    v_idx = flat.lower().find("closing verification")
-    if v_idx < 0:
-        v_idx = flat.lower().find("verification task succeeds")
-    if v_idx < 0:
-        v_idx = flat.lower().find("after the closing verification")
-    r_idx = flat.lower().find("reviewer")
-    m_idx = flat.lower().find("merge")
-    assert v_idx >= 0 and r_idx >= 0 and m_idx >= 0
-    assert v_idx < r_idx < m_idx or (
-        "after" in flat and "verification" in flat and "reviewer" in flat and "before merge" in flat
-    )
-    assert "writes no store" in flat or "reviewer writes no" in flat
-    # Pre-verification integration-report path relocated.
-    assert (
-        "from the reviewer" in flat
-        or "reviewer `integration`" in flat
-        or ("reviewer's" in flat and "integration" in flat)
-    )
-    # Documented create for review check-run.
-    creates = [
-        inv
-        for inv in extract_invocations(text)
-        if inv["subcommand"] == "create" and inv["type"] == "tuner:check-run"
-    ]
-    assert any(
-        (inv.get("payload") or {}).get("method") == "review"
-        and (inv.get("payload") or {}).get("evidence_kind") == "review"
-        for inv in creates
-    ), "execute must parent-create method:review / evidence_kind:review check-run"
-
-
 def test_parent_write_review_check_run_and_findings():
     parsed = parse_reviewer_output(SAMPLE_NEEDS_WORK)
     assert parsed["verdict"] == "NEEDS_WORK"
@@ -329,8 +281,6 @@ def test_rerun_reviewer_once_after_fixes():
     assert should_rerun_reviewer(fix_tasks_created=1, reviewer_rerun_used=False) is True
     assert should_rerun_reviewer(fix_tasks_created=1, reviewer_rerun_used=True) is False
     assert should_rerun_reviewer(fix_tasks_created=0, reviewer_rerun_used=False) is False
-    flat = _skill_flat()
-    assert "re-run" in flat or "rerun" in flat or ("once" in flat and "reviewer" in flat)
 
 
 def test_budget_exhaustion_escalates_without_reopening_done():
@@ -358,9 +308,6 @@ def test_budget_exhaustion_escalates_without_reopening_done():
     assert routed.create_fix_flags == [False, False]
     assert routed.escalate is True
     assert routed.reopen_done is False
-    flat = _skill_flat()
-    assert "never reopen" in flat or ("never" in flat and "`done`" in flat)
-    assert "budget" in flat
 
 
 def test_integration_report_body_from_reviewer_section():
@@ -380,17 +327,6 @@ def test_integration_report_body_from_reviewer_section():
     assert "## Invariants" in body
     assert "## Conflicts" in body
     assert "Archived promised" in body
-    flat = _skill_flat()
-    assert "integration" in flat and "reviewer" in flat
-    creates = [
-        inv
-        for inv in extract_invocations(_skill_text())
-        if inv["subcommand"] == "create" and inv["type"] == "conductor:integration-report"
-    ]
-    assert len(creates) == 1
-    raw = creates[0]["raw"]
-    assert "## Interfaces" in raw
-    assert "reviewer" in _skill_flat()
 
 
 def test_status_tabs_fixture_yields_needs_work_spec_gap():

@@ -28,20 +28,7 @@ def test_align_writes_no_decision_record() -> None:
     assert "score:decision" in text
 
 
-def test_plan_phase_keeps_the_plan_review_gate_unless_autonomy_skips_it() -> None:
-    text = skill_text("tasks").replace("\n    ", " ")
-    assert "Skip this gate at `auto-plan` and `auto-phases`" in " ".join(text.split())
-    assert "Only an explicit `gated` effort without `deliver` authorization" in " ".join(
-        text.split()
-    )
-
-
 def test_align_hands_verification_to_deliver() -> None:
     flat = " ".join(skill_text("align").split())
     assert "`deliver`" in flat
     assert "score:acceptance" in flat
-
-
-def test_plan_phase_allows_a_multi_requirement_acceptance_in_a_light_phase() -> None:
-    text = skill_text("tasks").replace("\n  ", " ")
-    assert "one acceptance with a `requirements` array" in " ".join(text.split())

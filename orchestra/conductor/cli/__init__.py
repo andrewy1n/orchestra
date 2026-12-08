@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
+
+from orchestra.canon.types import Record
 from orchestra.conductor.cli import (
     close,
     land,
@@ -13,11 +16,12 @@ from orchestra.conductor.cli import (
     workflow_commands,
 )
 from orchestra.conductor.cli.wave_commands import BriefRenderer
-from orchestra.conductor.phases.workflow.workflow import ProjectContext
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
 from orchestra.tools.command_kit import Command
 
-__all__ = ["BriefRenderer", "commands"]
+__all__ = ["BriefRenderer", "ProjectContext", "commands"]
+
+ProjectContext = Callable[[Sequence[Record], str, Sequence[str]], str]
 
 
 def commands(
@@ -28,7 +32,7 @@ def commands(
     level_extensions: tuple[Command, ...] = (),
 ) -> list[Command]:
     return [
-        *workflow_commands.commands(project_context),
+        *workflow_commands.commands(),
         *wave_commands.commands(render_brief),
         *land.commands(),
         *merge_evidence.commands(),
