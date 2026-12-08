@@ -12,11 +12,9 @@ from typing import TypeVar
 import orchestra.views.read.journal as journal
 import orchestra.views.read.store as store
 from dashboard.backend import (
-    approval,
     architecture,
     areas,
     backlog,
-    dismiss,
     hub,
     ideas,
     product,
@@ -112,12 +110,7 @@ def effort_summary(view: EffortView) -> schemas.EffortSummary:
 
 
 def needs_payload(item: NeedsYouItem) -> schemas.NeedsYouItem:
-    choices = [
-        schemas.ConfirmChoice.model_validate(choice) for choice in approval.confirm_choices(item)
-    ]
-    return schemas.NeedsYouItem.model_validate(
-        {**vars(item), "approval": schemas.Approval(confirm_choices=choices)}
-    )
+    return schemas.NeedsYouItem.model_validate(item)
 
 
 class Cache:
@@ -384,19 +377,6 @@ class Reader:
                 return schemas.BacklogResponse(item=schemas.BacklogItem.model_validate(item))
         raise store.ModelError(f"backlog item {item_id} not found")
 
-    def _find_needs(self, item_id: str, effort: str | None = None) -> NeedsYouItem:
-        if effort:
-            view = self.cache.effort(effort)
-            for item in view.needs_you:
-                if item.id == item_id:
-                    return item
-            raise store.ModelError(f"needs-you item {item_id} not found")
-        for view in self.cache.current().efforts:
-            for item in view.needs_you:
-                if item.id == item_id:
-                    return item
-        raise store.ModelError(f"needs-you item {item_id} not found")
-
     def _find_backlog(self, item_id: str, effort: str | None = None) -> BacklogItem:
         if effort:
             view = self.cache.effort(effort)
@@ -409,42 +389,6 @@ class Reader:
                 if item.id == item_id:
                     return item
         raise store.ModelError(f"backlog item {item_id} not found")
-
-    def write_needs(self, body: dict[str, object]) -> schemas.OkResponse:
-        """POST /api/needs — clear a human Needs-you item through dismiss."""
-        item_id = str(body.get("id") or "").strip()
-        action = str(body.get("action") or "").strip().lower()
-        if not item_id or not action:
-            raise WriteError("missing id or action", 400)
-        effort = str(body.get("effort") or "").strip() or None
-        note_raw = body.get("note")
-        note = None if note_raw is None else str(note_raw).strip() or None
-        if approval.note_required_for(action) and not note:
-            raise WriteError("note required", 400)
-        item = self._find_needs(item_id, effort)
-        if not dismiss.is_dismissible(item.kind):
-            raise WriteError(f"cannot dismiss {item.kind}", 400)
-        revision = body.get("revision")
-        if revision is not None:
-            item = replace(item, revision=str(revision))
-        try:
-            # Always the process default; ignore any signer field on the body.
-            dismiss.dismiss_item(
-                self.target,
-                item,
-                action=action,
-                note=note,
-                signer=dismiss.default_signer() if action == "sign" else None,
-            )
-        except dismiss.DismissRefused as exc:
-            raise WriteError(str(exc), 400) from exc
-        except dismiss.DismissError as exc:
-            message = str(exc)
-            if message == dismiss.STALE_MESSAGE or "changed since opened" in message.lower():
-                raise WriteError(message, 409) from exc
-            raise WriteError(message, 400) from exc
-        self.cache.drop()
-        return schemas.OkResponse(ok=True)
 
     def write_backlog(self, body: dict[str, object]) -> schemas.OkResponse:
         """POST /api/backlog — dismiss or promote an open backlog item."""
@@ -475,7 +419,7 @@ class Reader:
 
 
 class WriteError(Exception):
-    """HTTP-mapped failure for a Needs-you or backlog write."""
+    """HTTP-mapped failure for a backlog write."""
 
     def __init__(self, message: str, status: int) -> None:
         super().__init__(message)

@@ -81,7 +81,6 @@ const needsPayload = {
 		text: "needs-human on send: R3 is not met yet",
 		body: "Check R3 before the release goes out.",
 		revision: "sha256:abc",
-		approval: { confirm_choices: [] },
 	},
 };
 

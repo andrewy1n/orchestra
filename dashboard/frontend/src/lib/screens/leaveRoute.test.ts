@@ -2,7 +2,7 @@
 
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { needsHref, taskHref } from "../../detail";
+import { backlogHref, taskHref } from "../../detail";
 import type { DeepPartial, EffortView, Snapshot } from "../../types";
 
 let mounted: ReturnType<typeof mount> | undefined;
@@ -82,18 +82,13 @@ const snapshot = {
 	],
 } as Snapshot;
 
-const needsPayload = {
+const backlogPayload = {
 	item: {
-		kind: "blocking-question",
-		id: "q1",
-		subject: "which-cap",
-		text: "which cap",
-		revision: "sha256:abc",
-		approval: {
-			confirm_choices: [
-				{ action: "approve", label: "Approve", note_required: false },
-			],
-		},
+		id: "b1",
+		subject: "later-cap",
+		text: "later cap",
+		status: "open",
+		labels: [],
 	},
 };
 
@@ -115,7 +110,7 @@ function stubFetch() {
 			if (url.includes("/api/token")) return json({ token: snapshot.token });
 			if (url.includes("/api/areas")) return json([]);
 			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
-			if (url.includes("/api/needs?")) return json(needsPayload);
+			if (url.includes("/api/backlog?")) return json(backlogPayload);
 			if (url.includes("/api/task?")) {
 				return json({
 					detail: { id: "t-cap", subject: "t-cap", title: "Cap" },
@@ -157,13 +152,13 @@ describe("leaving an overlay from a fresh load", () => {
 		expect(window.location.hash).toBe("#/phase/refunds/caps");
 	});
 
-	it("R18 an approved needs item of a later effort ends on that effort", async () => {
-		await mountAt(needsHref("refunds", "q1"));
-		const approve = document.querySelector<HTMLButtonElement>(
-			'[data-write-action="approve"]',
+	it("R18 a promoted backlog item of a later effort ends on that effort", async () => {
+		await mountAt(backlogHref("refunds", "b1"));
+		const promote = document.querySelector<HTMLButtonElement>(
+			'[data-write-action="promote"]',
 		);
-		expect(approve).toBeTruthy();
-		approve!.click();
+		expect(promote).toBeTruthy();
+		promote!.click();
 		await settle();
 		document.querySelector<HTMLButtonElement>("[data-confirm-submit]")!.click();
 		await settle();

@@ -1,6 +1,5 @@
 from pathlib import Path
 
-import pytest
 from conftest import git
 from fastapi.testclient import TestClient
 from test_review_stage import EFFORT, _project_with_phases
@@ -76,10 +75,7 @@ def test_r9_hub_and_phase_return_the_same_progress(store: Path) -> None:
     assert card["effort_kind"] == "repair"
 
 
-def test_real_hub_lists_unsigned_manual_check_until_signed(
-    store: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("ORCHESTRA_SIGNED_BY", "maintainer")
+def test_real_hub_lists_unsigned_manual_check_until_signed(store: Path) -> None:
     project = open_store(store)
     project.create(
         record_type="score:effort",
@@ -109,20 +105,13 @@ def test_real_hub_lists_unsigned_manual_check_until_signed(
         detail = client.get("/api/needs", params={"effort": "alpha", "id": check["id"]})
         assert detail.is_success, detail.text
         assert detail.json()["item"]["kind"] == "unsigned-check"
-        signed = client.post(
-            "/api/needs",
-            json={"id": check["id"], "action": "sign", "revision": check["revision"]},
-        )
-        assert signed.is_success, signed.text
+        project.correct(check["id"], payload={"signed_by": "maintainer"})
         hub = client.get("/api/hub")
         assert hub.is_success, hub.text
         assert hub.json()["needs_you"] == []
 
 
-def test_real_hub_lists_continuity_and_finding_actions_until_resolved(
-    store: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("ORCHESTRA_SIGNED_BY", "maintainer")
+def test_real_hub_lists_a_finding_until_resolved(store: Path) -> None:
     project = open_store(store)
     project.create(
         record_type="score:effort",
@@ -145,30 +134,17 @@ def test_real_hub_lists_continuity_and_finding_actions_until_resolved(
             "\n\n## Follow-up\n\nReview the finding."
         ),
     )
-    expected = {finding["id"]: ("needs-human", "accept")}
     with TestClient(create_app(project)) as client:
         hub = client.get("/api/hub")
         assert hub.is_success, hub.text
-        assert {item["subject"] for item in hub.json()["needs_you"]} == set(expected)
-        for item in hub.json()["needs_you"]:
-            item_id = item["subject"]
-            kind, action = expected[item_id]
-            assert item["href"] == f"#/needs/alpha/{item_id}"
-            detail = client.get("/api/needs", params={"effort": "alpha", "id": item_id})
-            assert detail.is_success, detail.text
-            gate = detail.json()["item"]
-            assert gate["kind"] == kind
-            assert action in {choice["action"] for choice in gate["approval"]["confirm_choices"]}
-            resolution = client.post(
-                "/api/needs",
-                json={
-                    "id": item_id,
-                    "action": action,
-                    "revision": gate["revision"],
-                    "note": "Recorded the review decision.",
-                },
-            )
-            assert resolution.is_success, resolution.text
+        [need] = hub.json()["needs_you"]
+        assert need["subject"] == finding["id"]
+        assert need["href"] == f"#/needs/alpha/{finding['id']}"
+        detail = client.get("/api/needs", params={"effort": "alpha", "id": finding["id"]})
+        assert detail.is_success, detail.text
+        assert detail.json()["item"]["kind"] == "needs-human"
+        assert "approval" not in detail.json()["item"]
+        project.update(finding["id"], payload={"needs": "none"})
         hub = client.get("/api/hub")
         assert hub.is_success, hub.text
         assert hub.json()["needs_you"] == []

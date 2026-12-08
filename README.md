@@ -489,8 +489,18 @@ If a personal shell function wraps `canon` and forces
 calls. Prefer `command canon`, or pass `--store` from the resolved
 target.
 
-Dismissing an unsigned manual check signs it with `$ORCHESTRA_SIGNED_BY`,
-else `$USER` / `$USERNAME`, else `dashboard`.
+The only dashboard write is idea promote and dismiss. The dashboard does not
+clear a finding or sign a manual check. Ask a session to do it. The session
+runs these commands:
+
+```bash
+canon update --type tuner:finding --id <finding-id> \
+  --expected-revision <revision> \
+  --payload '{"needs":"none"}'
+
+canon correct --type tuner:check-run --id <check-run-id> \
+  --payload '{"signed_by":"<signer>"}'
+```
 
 The launcher finds `uv` in this order:
 

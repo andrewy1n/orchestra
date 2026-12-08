@@ -315,19 +315,6 @@ export function scanNeeds(item: {
 	};
 }
 
-function decisionEffect(kind: string): string {
-	if (kind === "needs-human") {
-		return "Accepting risk records that you saw this and clears it from Needs you. The note is stored with that decision.";
-	}
-	if (kind === "unsigned-check") {
-		return "Signing records that you accept this check and clears it from Needs you.";
-	}
-	if (kind === "blocking-question" || kind === "open-question") {
-		return "Approving records your answer and clears this question from Needs you. Rejecting keeps it open.";
-	}
-	return "This records your decision and clears the item from Needs you.";
-}
-
 function needsDetail(payload: unknown): DetailViewModel {
 	const item = obj(obj(payload).item);
 	const kind = str(item.kind);
@@ -336,13 +323,6 @@ function needsDetail(payload: unknown): DetailViewModel {
 	const body = str(item.body);
 	const phase = str(item.phase);
 	const revision = str(item.revision);
-	const approval = obj(item.approval);
-	const choices = Array.isArray(approval.confirm_choices)
-		? approval.confirm_choices
-		: [];
-	const choiceLabels = choices
-		.map((row) => str(obj(row).label) || str(obj(row).action))
-		.filter(Boolean);
 	const scan = scanNeeds({ kind, text, phase, subject });
 	const sections: DetailSection[] = [];
 	if (body && body !== scan.claim) {
@@ -351,20 +331,12 @@ function needsDetail(payload: unknown): DetailViewModel {
 	if (phase && phase !== scan.place) {
 		sections.push({ title: "Phase", body: phase });
 	}
-	sections.push({ title: "Decision", body: decisionEffect(kind) });
 	return {
 		who: scan.claim || subject || "Needs you",
 		ctx: [scan.kind, scan.place].filter(Boolean).join(" · "),
 		chips: [],
 		sections,
-		probe: lines(
-			kind,
-			subject,
-			text,
-			revision,
-			"confirm_choices",
-			...choiceLabels,
-		),
+		probe: lines(kind, subject, text, revision),
 	};
 }
 

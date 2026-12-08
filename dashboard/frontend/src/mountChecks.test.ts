@@ -91,7 +91,7 @@ const SCREENS: ReadonlyArray<{ name: string; hash: string; text: string }> = [
 	{
 		name: "Overlay needs",
 		hash: `#/needs/alpha/${enc(RECORD_ID)}`,
-		text: "Accept risk",
+		text: "placeholder text for Evidence.",
 	},
 	{
 		name: "Overlay backlog",

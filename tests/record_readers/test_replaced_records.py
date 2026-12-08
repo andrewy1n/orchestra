@@ -528,7 +528,6 @@ def _no_remote_checks(
 @pytest.fixture(autouse=True)
 def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, worlds: dict[str, World]) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("ORCHESTRA_SIGNED_BY", "tester")
     for name in ("ORCHESTRA_STORE", "CANON_STORE"):
         monkeypatch.delenv(name, raising=False)
     head = worlds["running"].landed_head
@@ -609,11 +608,6 @@ def _get(path: str) -> Surface:
     return surface
 
 
-def _sign(world: World) -> Outcome:
-    body = {"effort": EFFORT, "id": world.needs, "action": "sign"}
-    return _request(world, "POST", "/api/needs", body)
-
-
 def _dismiss_backlog(world: World) -> Outcome:
     body = {"effort": EFFORT, "id": world.backlog, "action": "dismiss", "reason": "obsolete"}
     return _request(world, "POST", "/api/backlog", body)
@@ -685,7 +679,6 @@ CHECKS: tuple[Check, ...] = (
             "/api/backlog?effort=ef&id={backlog}",
         )
     ),
-    Check("running", "sign need", _sign, 200),
     Check("running", "dismiss backlog", _dismiss_backlog, 200),
     _command("wave start ph", "planned"),
     CLOSING_WAVE,

@@ -562,16 +562,6 @@ class RecordResponse(Model):
     record: StoredRecord
 
 
-class ConfirmChoice(Model):
-    action: str
-    label: str
-    note_required: bool
-
-
-class Approval(Model):
-    confirm_choices: list[ConfirmChoice]
-
-
 class NeedsYouItem(Model):
     kind: str
     id: str
@@ -586,7 +576,6 @@ class NeedsYouItem(Model):
     next: str
     result: str
     revision: str
-    approval: Approval
 
 
 class NeedsResponse(Model):
