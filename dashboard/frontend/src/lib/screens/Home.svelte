@@ -161,7 +161,7 @@
                 {#if criteria}
                   <details class="exit-criteria" data-exit-criteria>
                     <summary data-exit-criteria-summary>{criteria.label}</summary>
-                    {#each criteria.items as item (item.text)}
+                    {#each criteria.items as item, index (index)}
                       <div class="crit" data-criterion={item.mark}>
                         <span class="crit-mark" class:met={item.met}>{item.mark}</span>
                         <span class="crit-text">{item.text}</span>
