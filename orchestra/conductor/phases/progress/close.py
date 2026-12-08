@@ -226,7 +226,7 @@ def _refusals(place: LandingPlace, phase: str, head_sha: str, cwd: Path | None) 
 
 
 _TRANSITIONS = {"planned": ("in_progress", "done"), "in_progress": ("done",)}
-_ARCHITECTURE_SECTION = "Architecture Updates"
+ARCHITECTURE_SECTION = "Architecture Updates"
 _ARCHITECTURE_TYPES = frozenset(
     {
         "composer:component",
@@ -331,12 +331,12 @@ def _architecture_updates(project: Project, phase: str) -> tuple[_ArchitectureUp
     if blueprint is None:
         return ()
     sections = body_sections(blueprint.record.get("body") or "")
-    if _ARCHITECTURE_SECTION not in sections:
+    if ARCHITECTURE_SECTION not in sections:
         return ()
-    return _parse_architecture_updates(sections[_ARCHITECTURE_SECTION])
+    return parse_architecture_updates(sections[ARCHITECTURE_SECTION])
 
 
-def _parse_architecture_updates(text: str) -> tuple[_ArchitectureUpdate, ...]:
+def parse_architecture_updates(text: str) -> tuple[_ArchitectureUpdate, ...]:
     if text in {"", "none"}:
         return ()
     try:

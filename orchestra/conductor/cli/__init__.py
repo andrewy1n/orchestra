@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from orchestra.conductor.cli import (
+    blueprint_commands,
     close,
     land,
     levels_commands,
@@ -27,6 +28,7 @@ def commands(
 ) -> list[Command]:
     return [
         *workflow_commands.commands(),
+        *blueprint_commands.commands(),
         *wave_commands.commands(render_brief),
         *land.commands(),
         *merge_evidence.commands(),

@@ -192,6 +192,26 @@ def canon(
 
 
 CONDUCTOR_SUITE_GATE = [
+    orchestra(
+        "blueprint_check_refusal",
+        "shared",
+        1,
+        "blueprint",
+        "check",
+        "--phase",
+        "p1",
+        out="p1: blueprint: no active score:blueprint",
+    ),
+    orchestra(
+        "blueprint_check_unknown_phase",
+        "shared",
+        2,
+        "blueprint",
+        "check",
+        "--phase",
+        "nope",
+        err="phase 'nope' not found",
+    ),
     orchestra("gate_refusal", "shared", 1, "gate", "p1", out="p1: missing work-items-done"),
     orchestra("gate_unknown_phase", "shared", 2, "gate", "nope", err="phase 'nope' not found"),
     orchestra("gate_no_store", "bare", 2, "gate", "p1", err=NO_STORE),
