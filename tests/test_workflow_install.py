@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW_SKILLS = ("align", "deliver", "close")
+WORKFLOW_SKILLS = ("align", "plan", "deliver", "close")
 RETIRED_SKILLS = (
     "settle-phase",
     "plan-phase",
@@ -109,4 +109,5 @@ def test_current_routes_resolve_installed_skills(roots: tuple[Path, Path]) -> No
     close = (skills / "close" / "SKILL.md").read_text(encoding="utf-8")
     assert "`deliver`" in align
     assert "`align`" in deliver and "`close`" in deliver
+    assert all("`plan`" in text for text in (align, deliver, close))
     assert "orchestra close --phase <phase-slug>" in close

@@ -8,45 +8,39 @@ description: >-
 
 # Deliver
 
-Build a settled phase. Get the shared rules with
+Build a settled phase. Get the shared rules and the templates with
 `orchestra workflow brief --skill deliver`. If `orchestra` is not on
 PATH, stop and tell the user to install orchestra. Zero mid-execution human approvals.
-`align` settles the phase. `close` runs after merge.
+`align` settles the phase. `plan` may write its plan first. `close` runs after merge.
 
 ## Steps
 
 1. The phase body needs the `## Landing` section that `align` shows. Use
    `align` to add it when it is missing. Then create the phase worktree from
-   the primary checkout:
+   the primary checkout, unless `plan` already created it:
 
 ```bash
 git worktree add -b phase/<phase-slug> .worktrees/<phase-slug> main
 ```
 
-2. Write the blueprint body with `## Contract` and `## Implementation Plan`:
-
-```markdown
-## Contract
-
-- **R1:** <requirement>
-
-## Implementation Plan
-
-<how the work lands>
-```
-
-   Pinned files go under `.orchestra/artifacts/<phase-slug>/` in the phase
-   worktree. Commit them before `wave start`. Name each one in the
-   `artifacts` payload field and pass it with `--artifact`.
-
-   To change architecture records at `close`, add `## Architecture Updates`.
-   Its content is `none` or a JSON list. Each object has `op` (`create` or
-   `supersede`), `type`, `subject`, `payload` and `body`. `type` is
-   `composer:component`, `composer:interface`,
-   `composer:architecture-decision` or `score:standing-constraint`.
-   `domain` is `ui`, `api-data`, `guard-security`, `refactor`, or `general`.
+2. Look for an active blueprint. When one exists, build from it and its work
+   items, and go to the check in step 3. Do not write a second blueprint.
 
 ```bash
+canon list --type score:blueprint --where payload.phase=<phase-slug> --state active --full
+```
+
+   Else read the milestone, the `## Outcome` of each earlier phase in it, the
+   architecture records and the code. Write the blueprint body from the
+   template in the brief. Pinned files go under
+   `.orchestra/artifacts/<phase-slug>/` in the phase worktree. Commit them
+   before `wave start`. Name each one in the `artifacts` payload field and
+   pass it with `--artifact`.
+
+```bash
+canon list --type score:milestone --subject "<milestone-slug>" --exact-subject --full
+canon list --type score:phase --where payload.milestone=<milestone-slug> --full
+canon list --type composer:component --state active --full
 orchestra blueprint-hash <blueprint-body.md> --cwd <phase-worktree>
 canon create --type score:blueprint \
   --subject "<phase-slug>" \
@@ -54,17 +48,27 @@ canon create --type score:blueprint \
   --body-file "<blueprint-body.md>"
 ```
 
-3. Create the initial `score:work-item` records only. Do not create
-   `fix-*` or `verify-*` work items, acceptances, or step-reviews. Order
-   them with `depends_on`.
+3. When the phase has no work items, create the initial `score:work-item` records only.
+   Do not create `fix-*` or `verify-*` work items, acceptances, or step-reviews.
+   Order them with `depends_on`.
 
 ```bash
 canon create --type score:work-item \
   --subject "<item-slug>" \
-  --payload '{"title":"<title>","assignee":"agent","effort":"<effort-slug>","phase":"<phase-slug>","requirements":["R1"]}' \
+  --payload '{"title":"<title>","assignee":"agent","effort":"<effort-slug>","phase":"<phase-slug>","requirements":["R1"],"depends_on":[]}' \
   --body "## Description
 
-<what to build>"
+<what to build>
+
+## Approach
+
+<how to build it>"
+```
+
+   Check the plan before the first wave. Fix each problem that it names.
+
+```bash
+orchestra blueprint check --phase <phase-slug> --cwd <phase-worktree>
 ```
 
 4. Build in waves. `wave start` prints one `write_root` for each task. Build
@@ -116,7 +120,16 @@ orchestra repair end --phase <phase-slug> --round <n> --base-revision <sha> --la
    `--lane`, `--fingerprint` and `--addressed` for each one. Then run steps
    5 and 6 again at the new head.
 
-8. Land from the phase worktree. `land` builds the proof packet. A contract
+8. Record the Outcome. Keep the sections of the phase body and add
+   `## Outcome` in the shape that the brief gives.
+
+```bash
+canon list --type score:phase --subject "<phase-slug>" --exact-subject --full
+canon supersede --type score:phase --id <phase-id> \
+  --expected-revision <revision> --body-file "<phase-body.md>"
+```
+
+9. Land from the phase worktree. `land` builds the proof packet. A contract
    contradiction or a repair circuit breaker opens a Draft PR. Otherwise
    open a Ready PR.
 

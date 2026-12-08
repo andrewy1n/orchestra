@@ -71,7 +71,11 @@ class Walk:
             "--full",
         )  # fmt: skip
         assert result.returncode == 0, result.stdout + result.stderr
-        records = json.loads(result.stdout)["records"]
+        records = [
+            record
+            for record in json.loads(result.stdout)["records"]
+            if record["lifecycle_state"] != "superseded"
+        ]
         assert records, f"no {record_type} {subject}"
         found: dict[str, object] = records[0]
         return found

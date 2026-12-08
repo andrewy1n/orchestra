@@ -45,6 +45,7 @@ def test_skill_files_found() -> None:
         "close",
         "deliver",
         "init",
+        "plan",
         "triage-ideas",
     ]
 

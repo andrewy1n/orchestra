@@ -8,4 +8,4 @@ End with one message: settled decisions, artifacts, and assumptions.
 
 On go, write `score:milestone` records and thin `score:phase` outlines for {effort}. Do not write specification, design, acceptance, step-review, decision, continuity-question, position, or run records.
 
-Hand a settled phase to `deliver`. After the pull request merges, `close` runs from the primary checkout.
+Hand a settled phase to `deliver`, or to `plan` when the user wants to read the plan first. After the pull request merges, `close` runs from the primary checkout.

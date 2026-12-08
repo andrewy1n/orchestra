@@ -5,7 +5,7 @@ description: >-
   and a score:phase record for every phase you can currently name. Does not write work-items or a plan
   document.
   Thin phase outlines are written by `align`, and the blueprint by
-  `deliver`, not `init`. Use when starting this workflow on an existing
+  `plan` or `deliver`, not `init`. Use when starting this workflow on an existing
   or empty project, or when adding a new effort subject.
 ---
 
@@ -25,7 +25,7 @@ If the user already has this focus's work, use `deliver`.
 - Records are the authority. Views are derived. Do not write a plan
   or roadmap file as authority.
 - Thin phase outlines are written by `align`. The blueprint and the
-  initial work-items are written by `deliver`, not `init`.
+  initial work-items are written by `plan` or `deliver`, not `init`.
 - Interview for orientation, not an executable multi-phase plan. A
   phase record's body must have real content in every required
   section, but "not yet scoped" is real content for a phase that

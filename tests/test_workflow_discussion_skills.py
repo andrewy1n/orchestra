@@ -29,6 +29,16 @@ def test_align_writes_outlines_and_not_the_old_contract_records() -> None:
     assert "score:decision" not in written
 
 
+def test_plan_writes_the_plan_and_the_phase_outline_only() -> None:
+    written = {
+        inv["type"]
+        for inv in extract_invocations(_own("plan"))
+        if inv["subcommand"] in {"create", "supersede", "update", "apply"}
+    }
+
+    assert written == {"score:phase", "score:blueprint", "score:work-item"}
+
+
 def test_deliver_writes_one_blueprint_and_initial_work_items() -> None:
     text = _own("deliver")
     written = {
@@ -37,7 +47,7 @@ def test_deliver_writes_one_blueprint_and_initial_work_items() -> None:
         if inv["subcommand"] in {"create", "supersede", "update", "apply"}
     }
 
-    assert written == {"score:blueprint", "score:work-item"}
+    assert written == {"score:blueprint", "score:work-item", "score:phase"}
     assert "score:acceptance" not in written
     assert "fix-*" in text
     assert "verify-*" in text
@@ -58,6 +68,6 @@ def test_align_grills_before_it_writes() -> None:
 
 
 def test_canon_invocations_match_the_schema_modules() -> None:
-    for name in ("align", "deliver", "close", "init"):
+    for name in ("align", "plan", "deliver", "close", "init"):
         violations = check_skill_text((SKILLS / name / "SKILL.md").read_text(), DEFS)
         assert not violations, "\n".join(violations)
