@@ -102,7 +102,7 @@ class Landed:
         return close.close_phase(self.project, self.repo, CLOSE_PHASE, states)
 
 
-def make_landed(tmp_path: Path, *, shared_repo: bool = False) -> Landed:
+def make_landed(tmp_path: Path, *, shared_repo: bool = False, outcome: bool = True) -> Landed:
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
@@ -130,6 +130,10 @@ def make_landed(tmp_path: Path, *, shared_repo: bool = False) -> Landed:
     )
     project = make_project(repo if shared_repo else tmp_path / "store")
     seed_effort(project, "alpha", CLOSE_PHASE)
+    if outcome:
+        phase = project.resolve("score:phase", CLOSE_PHASE)
+        body = f"{phase.get('body') or ''}\n\n## Outcome\n\n### Landed\n\n- work\n"
+        project.update(phase["id"], body=body)
     create(
         project,
         "conductor:landing",

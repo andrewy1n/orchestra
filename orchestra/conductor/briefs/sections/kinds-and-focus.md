@@ -95,7 +95,7 @@ Hierarchy inside an effort:
   that groups phases (e.g. cutover, harden). Payload: `title`,
   `ordinal`, `effort`. Not a focus subject; focus stays the effort.
 - **phase** (`score:phase`) — one align → deliver → close
-  sequence. `align` is optional. Optional payload `milestone` references a milestone subject.
+  sequence. `align` and `plan` are optional. Optional payload `milestone` references a milestone subject.
   Phase `ordinal` is effort-scoped (not reset per milestone).
 
 Skills stay phase-scoped. A milestone is a grouping and done-gate for

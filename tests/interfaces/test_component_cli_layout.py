@@ -34,7 +34,7 @@ class Group:
 CONDUCTOR_SUITE_GATE = Group(
     "conductor_suite_gate",
     "orchestra.conductor.cli",
-    ("gate", "review-brief", "repair-brief", "repair"),
+    ("gate", "review-brief", "repair-brief", "repair", "blueprint"),
     (
         "_cmd_gate",
         "_cmd_review_brief",

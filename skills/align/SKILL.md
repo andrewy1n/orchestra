@@ -13,8 +13,9 @@ Write no Canon records until the user says go. Get the shared rules with
 `orchestra workflow brief --skill align`. If `orchestra` is not on PATH,
 stop and tell the user to install orchestra.
 
-`init` creates the effort when none exists. `deliver` builds a settled
-phase. `close` runs after the pull request merges.
+`init` creates the effort when none exists. `plan` may write the plan of a
+settled phase for review. `deliver` builds it. `close` runs after the pull
+request merges.
 
 ## Steps
 
@@ -57,7 +58,8 @@ canon create --type score:phase \
 
    Omit `milestone` when the phase is ungrouped. `<phase-body.md>` has
    `## Problem`, `## Approach`, `## Exit criteria`, and `## Landing`. Keep
-   each section short. A later `deliver` run fills the blueprint.
+   each section short. A later `plan` or
+   `deliver` run fills the blueprint.
 
 ```markdown
 ## Landing
@@ -68,7 +70,8 @@ canon create --type score:phase \
 - Base: `main`
 ```
 
-6. Hand the settled phase to `deliver`.
+6. Hand the settled phase to `deliver`, or to `plan` when the user wants to
+   read the plan first.
 
 ## Do not
 

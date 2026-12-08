@@ -119,6 +119,10 @@ def test_merged_phase_closes_end_to_end(phase: Phase) -> None:
     merged_run = _merged_run(head)
     states = GitHubGh(phase.repo, "origin", {}, run=merged_run)
     project = open_store(phase.store)
+    landed_phase = project.resolve("score:phase", PHASE)
+    project.update(
+        landed_phase["id"], body=f"{landed_phase.get('body') or ''}\n\n## Outcome\n\no\n"
+    )
 
     assert close.close_phase(project, phase.repo, PHASE, states).ready
 

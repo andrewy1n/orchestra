@@ -5,7 +5,7 @@ description: >-
   and a score:phase record for every phase you can currently name. Does not write work-items or a plan
   document.
   Thin phase outlines are written by `align`, and the blueprint by
-  `deliver`, not `init`. Use when starting this workflow on an existing
+  `plan` or `deliver`, not `init`. Use when starting this workflow on an existing
   or empty project, or when adding a new effort subject.
 ---
 
@@ -25,7 +25,7 @@ If the user already has this focus's work, use `deliver`.
 - Records are the authority. Views are derived. Do not write a plan
   or roadmap file as authority.
 - Thin phase outlines are written by `align`. The blueprint and the
-  initial work-items are written by `deliver`, not `init`.
+  initial work-items are written by `plan` or `deliver`, not `init`.
 - Interview for orientation, not an executable multi-phase plan. A
   phase record's body must have real content in every required
   section, but "not yet scoped" is real content for a phase that
@@ -199,7 +199,7 @@ canon create --type composer:product-item --subject "<item-slug>" \
 10. Do **not** create `work-item`, `acceptance`, `specification`,
     `design`, `decision`, `constraint`, `continuity-question`,
     `position`, or `run`.
-    `align` writes milestones and thin phase outlines. `deliver`
+    `align` writes milestones and thin phase outlines. `plan` or `deliver`
     writes the blueprint and the initial work-items.
 11. Validate:
 
@@ -209,7 +209,8 @@ canon validate
 
 12. Show the user (`orchestra view plan --effort <focus>`): focus, kind, goal, milestones (if any), phase list
     (slug + title + lifecycle + milestone). Next is `align` when the
-    phase still needs a conversation, then `deliver`. After the pull
+    phase still needs a conversation, then `deliver`, with `plan` first
+    when the user wants to read the plan. After the pull
     request merges, `close` runs from the primary checkout.
 
 13. Propose a check catalog. Skip when `orchestra.toml` already has

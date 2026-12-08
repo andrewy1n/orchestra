@@ -11,7 +11,7 @@ from orchestra.cli import main
 from orchestra.conductor.phases.progress import phase_progress
 
 SKILL_BRIEF_SENTENCE = "Do not hardcode a plugin directory or a home checkout in a command."
-VALID_SKILLS = ("init", "triage-ideas", "analyze-sessions", "align", "deliver", "close")
+VALID_SKILLS = ("init", "triage-ideas", "analyze-sessions", "align", "plan", "deliver", "close")
 
 
 def _flat(text: str) -> str:

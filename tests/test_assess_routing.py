@@ -63,7 +63,7 @@ def test_align_ends_with_a_readiness_summary_before_go():
     assert "prototype" in flat or "diagram" in flat
 
 
-@pytest.mark.parametrize("skill_name", ["align", "deliver", "close", "init"])
+@pytest.mark.parametrize("skill_name", ["align", "plan", "deliver", "close", "init"])
 def test_documented_invocations_are_contract_legal(contract_indexes, skill_name):
     defs, _ = contract_indexes
     violations = check_skill_text(_text(skill_name), defs)

@@ -2,7 +2,7 @@ from tests.layout_support import ROOT, layout_problems, parse_map
 
 SLICE = parse_map(
     {
-        "phases.progress": "phase_progress close effort_status release_facts attention activity assessment_facts",
+        "phases.progress": "phase_progress close effort_status release_facts attention activity assessment_facts blueprint_check",
         "phases.workflow": "signoff",
     }
 )

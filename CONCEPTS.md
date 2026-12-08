@@ -14,16 +14,16 @@ effort and can link it to the phase where the work will happen.
 An **effort** is a continuing objective and the focus of a chat. New work within
 that objective can form a new phase. A **milestone** can group several phases
 around a time-bounded outcome. The dashboard rolls up progress from the member
-phases, and `deliver` still plans and reviews each phase.
+phases, and each phase is still planned and reviewed on its own.
 [Effort and phase model](orchestra/conductor/briefs/sections/kinds-and-focus.md)
 
 ## What a phase plans
 
 A phase outline states the problem, the approach, the exit criteria, and where
-the work lands. `deliver` then writes one **blueprint** for the phase. Its
-`## Contract` section holds the requirements. Its `## Implementation Plan`
-section can adapt during the work. Work-items connect the work to the
-requirements.
+the work lands. `plan` or `deliver` then writes one **blueprint** for the phase.
+Its `## Contract` section holds the requirements, the proof intent, and the
+non-goals. Its `## Implementation Plan` section can adapt during the work.
+Work-items connect the work to the requirements.
 
 ```text
 Phase
@@ -32,7 +32,8 @@ Phase
 └── Work-item · Work that contributes to a requirement
 ```
 
-`align` is an optional conversation before `deliver`. A one-off that fits in
+`align` is an optional conversation, and `plan` is an optional stop to read the
+plan, before `deliver`. A one-off that fits in
 one chat gets no records. [Kinds](README.md#kinds) ·
 [Blueprint](orchestra/score/planning/blueprint.py)
 
@@ -60,6 +61,8 @@ and the review pass, and the blueprint covers each changed protected path. GitHu
 landing publishes the phase commit and opens or updates its PR. By default, it
 also waits for checks on that commit. A configured merge-evidence adapter evaluates
 CI separately. A human merges the PR, and `close` then marks the phase `done`.
+Before landing, `deliver` adds an `## Outcome` to the phase: what landed, what
+deviated, what is deferred, and which milestone Exit criteria now hold.
 [Phase gate](orchestra/conductor/landing/gate.py) · [GitHub landing](orchestra/conductor/landing/github_pr.py)
 
 ## Glossary

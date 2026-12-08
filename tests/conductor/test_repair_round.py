@@ -67,7 +67,7 @@ def _seed_phase_repo(tmp_path: Path) -> tuple[Project, Path, Path, str]:
         body=(
             "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\n- done\n\n## Landing\n\n"
             f"- Repo: `{root}`\n- Worktree: `{worktree}`\n"
-            f"- Branch: `phase/{PHASE}`\n- Base: `main`\n"
+            f"- Branch: `phase/{PHASE}`\n- Base: `main`\n\n## Outcome\n\no\n"
         ),
     )
     contract = "R1: Keep src/a.py valid.\nR2: Keep src/b.py valid.\n"
