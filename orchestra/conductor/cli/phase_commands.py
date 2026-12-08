@@ -163,7 +163,11 @@ def _declared_paths(args: argparse.Namespace) -> int:
         declared = effective_declared_paths(str(record.get("body") or ""))
         approval_state = protected_paths_approval(records, phase)
         approval = approval_state.state
-        reason = approval_state.reason
+        reason = (
+            approval_state.reason
+            if approval == "current"
+            else "the phase has no blueprint; declare the path in blueprint protected_paths"
+        )
     allowed = allowed_paths(declared) if approval == "current" else []
     if args.json:
         emit_json(
