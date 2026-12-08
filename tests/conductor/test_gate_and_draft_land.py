@@ -657,3 +657,29 @@ def test_green_proof_packet_is_silent_in_surface_and_advisory(tmp_path: Path) ->
     assert "Not verified" not in sections["Verified (Block)"]
     assert sections[SURFACE] == CLEAN_SURFACE
     assert sections["Advisory"].startswith("- `check:lint` not-run")
+
+
+def test_non_blocking_review_findings_split_into_surface_and_advisory(tmp_path: Path) -> None:
+    project, _root, worktree, head = _seed_blueprint_phase(tmp_path)
+    review = next(
+        r
+        for r in project.records()
+        if r["record_type"] == "tuner:check-run" and r["payload"].get("method") == "review"
+    )
+    findings = "".join(
+        f"  - task: phase\n    kind: spec-gap\n    expected: e\n    observed: {observed}\n"
+        f"    severity: {severity}\n    blocking: false\n"
+        for observed, severity in (("a trade-off", "judgment"), ("a nit", "minor"))
+    )
+    project.create(
+        record_type="tuner:check-run",
+        subject=review["subject"],
+        payload=dict(review["payload"]),
+        body=f"verdict: PASS\nfindings:\n{findings}integration:\n  interfaces: i\n",
+    )
+
+    sections = _render(project, worktree, head)
+
+    assert "- **Reviewer judgment:** phase spec-gap: a trade-off" in sections[SURFACE]
+    assert "a nit" not in sections[SURFACE]
+    assert "- Reviewer minor: phase spec-gap: a nit" in sections["Advisory"]

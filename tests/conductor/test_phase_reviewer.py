@@ -79,6 +79,8 @@ findings:
     expected: Single writer remains the parent
     observed: Judgment call on whether docs imply dual writers
     severity: judgment
+    blocking: true
+    requirement: Single writer remains the parent
 integration:
   interfaces: partial tab wiring
   assumptions: labels match design
