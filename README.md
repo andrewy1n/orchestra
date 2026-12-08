@@ -529,7 +529,8 @@ rm ./orchestra-ci-key ./orchestra-ci-key.pub
 
 Merge the `.tuner/allowed_signers` change to the default branch. Ingest trusts only
 the signers on that branch. Then run `orchestra verify ingest --commit <sha>` to
-read the bundles of a merged commit. `.tuner/allowed_signers` is a gate-protected file.
+read the bundles of a merged commit. `.tuner/allowed_signers` is part of the
+trust surface and edits to it are surfaced in Proof Packets and Reviewer briefs.
 
 ## Testing
 
@@ -754,7 +755,7 @@ The gate applies no quarantine when the phase Landing `Repo:` line names another
 A linked worktree of the store repository is the same repository.
 A run that cannot read the store or verify a signature applies no quarantine.
 A run warns about each active record it ignores and names the field. An expired record gives no warning.
-`.tuner/allowed_signers` is gate-protected.
+`.tuner/allowed_signers` is part of the trust surface (`[verification.trust_surface]`).
 
 Limits of the signature:
 
@@ -777,8 +778,7 @@ the whole tree, writes no records, and exits 1 on any result but pass. It takes
 no `--revision`, `--base`, `--phase`, or `--store`. Run it
 in CI as `uv run orchestra levels run --check <id>`. `orchestra levels
 baseline <check>` rewrites the baseline from the latest such full run. It
-refuses when the tree changed after that run. The baseline path is
-gate-protected.
+refuses when the tree changed after that run. `.tuner/baselines/<check>.json` is part of the trust surface (`[verification.trust_surface]`).
 
 Use temporary stores for tests. To exercise a Tuner technique against this
 checkout without recording evidence, point `CANON_STORE` at an empty temporary

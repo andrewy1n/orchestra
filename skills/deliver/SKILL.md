@@ -50,7 +50,7 @@ git worktree add -b phase/<phase-slug> .worktrees/<phase-slug> main
 orchestra blueprint-hash <blueprint-body.md> --cwd <phase-worktree>
 canon create --type score:blueprint \
   --subject "<phase-slug>" \
-  --payload '{"phase":"<phase-slug>","effort":"<effort-slug>","domain":"general","requirements":["R1"],"protected_paths":["<path>"],"contract_sha256":"sha256:<hex>"}' \
+  --payload '{"phase":"<phase-slug>","effort":"<effort-slug>","domain":"general","requirements":["R1"],"contract_sha256":"sha256:<hex>"}' \
   --body-file "<blueprint-body.md>"
 ```
 
