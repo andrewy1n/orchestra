@@ -19,7 +19,7 @@ from orchestra.conductor.verification.requirements import (
     BlueprintRequirementState,
     blueprint_requirement_status,
 )
-from orchestra.score.planning.blueprint import contract_requirements, current_blueprint
+from orchestra.score.planning.blueprint import current_blueprint, requirement_entries
 from orchestra.score.planning.milestone import PhaseOutcome, phase_outcome
 from orchestra.score.planning.phase import Phase
 from orchestra.tools import Git
@@ -100,8 +100,11 @@ def phase_blueprint(
     if blueprint is None:
         return None
     subsections = body_subsections(blueprint.contract)
-    texts = dict(contract_requirements(blueprint.contract))
-    intents = dict(contract_requirements(subsections.get("Proof intent", "")))
+    texts = {
+        **requirement_entries(blueprint.contract),
+        **requirement_entries(subsections.get("Requirements", "")),
+    }
+    intents = requirement_entries(subsections.get("Proof intent", ""))
     linked = blueprint_requirement_status(records, phase.subject, proof_holds=lambda: False)
     statuses: dict[str, BlueprintRequirementState] = {
         row.requirement: row.status for row in (progress.requirements if progress else ())

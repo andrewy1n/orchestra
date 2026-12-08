@@ -242,6 +242,21 @@ def _blueprint_of(project: Project) -> schemas.PhaseBlueprint:
     return blueprint
 
 
+def test_phase_api_returns_nested_lines_and_a_proof_intent_shared_by_two_requirements(
+    project: Project,
+) -> None:
+    contract = CONTRACT.replace(
+        "- **R2:** Two.\n", "- **R2:** Two.\n  Wrapped.\n  - First case.\n  - Second case.\n"
+    ).replace("- R1: A test for one.\n- R2: A test for two.\n", "- R1, R2: One walk test.\n")
+    _phase(project)
+    _blueprint(project, contract)
+
+    one, two = _blueprint_of(project).requirements
+
+    assert (one.text, two.text) == ("One.", "Two.\nWrapped.\n- First case.\n- Second case.")
+    assert (one.proof_intent, two.proof_intent) == ("One walk test.", "One walk test.")
+
+
 def _results(blueprint: schemas.PhaseBlueprint) -> dict[str, tuple[str, str]]:
     return {check.name: (check.run.id, check.run.result) for check in blueprint.checks}
 
