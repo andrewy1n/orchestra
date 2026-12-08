@@ -11,14 +11,16 @@ from orchestra.canon.project_config import (
     load_project_config_at_revision,
 )
 from orchestra.conductor.verification.review.path_match import is_protected
-from orchestra.tools import Git, ToolError
+from orchestra.tools import Git
 
 
 def _effective_base(git: Git, base: str, phase_head: str) -> str:
-    try:
-        return git.merge_base(phase_head, base)
-    except ToolError:
-        return base
+    result = git.run("merge-base", phase_head, base)
+    if result.returncode == 0:
+        fork = result.stdout.strip()
+        if fork:
+            return fork
+    return base
 
 
 def trust_surface_patterns(work: Path, base: str) -> tuple[str, ...]:
