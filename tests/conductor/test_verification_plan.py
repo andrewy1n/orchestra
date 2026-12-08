@@ -511,3 +511,69 @@ def test_task_scope_resolves_only_task_close_checks_and_task_requirements() -> N
     assert ids["req:R1"].status == "passed"
     assert plan.unbacked == ()
     assert plan.trust_surface_hits == ()
+
+
+def test_phase_subject_on_check_run_does_not_satisfy_unrelated_checks_or_constraints() -> None:
+    checks = {
+        "ruff-check": CheckSpec(
+            id="ruff-check",
+            kind="static",
+            command="ruff check .",
+            dimension="architecture",
+            fidelity="static",
+            disposition="block",
+        ),
+        "unit": CheckSpec(
+            id="unit",
+            kind="dynamic",
+            command="pytest",
+            dimension="regression",
+            fidelity="unit",
+            disposition="block",
+        ),
+        "guard": CheckSpec(
+            id="guard",
+            kind="static",
+            command="pytest tests/guards",
+            dimension="invariant",
+            fidelity="static",
+            disposition="block",
+        ),
+    }
+    levels = {
+        "phase": LevelSpec(name="phase", trigger="phase-verify", budget=120, checks=tuple(checks))
+    }
+    constraint = _record(
+        "rec-sc-guard",
+        "score:standing-constraint",
+        "guard-check",
+        {"area": "core", "rule": "Guards pass.", "check": "guard"},
+        body="## Basis\n\nGuards stay green.\n",
+    )
+    passing_ruff = _check_run(
+        "rec-run-ruff",
+        criterion="ruff-check",
+        check="ruff-check",
+        subject="payments-api",
+        result="pass",
+    )
+    plan = resolve_verification_plan(
+        config=_config(checks, levels),
+        records=[constraint, passing_ruff],
+        phase=_phase("payments-api"),
+        blueprint=_blueprint(
+            phase="payments-api",
+            domain="general",
+            requirements=("R1",),
+            standing_constraints=("rec-sc-guard",),
+        ),
+        changed_paths=["orchestra/a.py"],
+        head=HEAD,
+        base=BASE,
+        scope="phase",
+    )
+
+    ids = {ob.id: ob for ob in plan.obligations}
+    assert ids["check:ruff-check"].status == "passed"
+    assert ids["check:unit"].status == "not-run"
+    assert ids["inv:guard-check"].status == "not-run"

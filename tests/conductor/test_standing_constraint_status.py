@@ -318,3 +318,20 @@ def test_active_constraints_match_touched_component_area_and_interface_targets(
     assert retired["id"] not in by_id
     assert by_id[by_area["id"]].outcome == "verified"
     assert by_id[by_target["id"]].outcome == "unverified"
+
+
+def test_dotted_module_prefix_and_src_paths_match_touched_surfaces(tmp_path: Path) -> None:
+    project, by_area = _seed(tmp_path)
+    project.create(
+        record_type="composer:component",
+        subject="dotted-billing",
+        payload={"area": "payments", "module_prefixes": ["orchestra.billing"]},
+        body="## Responsibility\n\nBilling.\n",
+    )
+    outcomes = standing_constraint_status(
+        project.records(),
+        PHASE,
+        HEAD,
+        changed_paths=["./src/orchestra/billing/charge.py"],
+    )
+    assert [o.pinned_id for o in outcomes] == [by_area["id"]]

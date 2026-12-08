@@ -116,12 +116,37 @@ def _current_by_subject(records: Sequence[Record], record_type: str) -> list[Rec
     ]
 
 
+def _normalize_match_text(value: str) -> str:
+    normalized = value.replace("\\", "/")
+    if normalized.startswith("./"):
+        normalized = normalized[2:]
+    return normalized.strip("/")
+
+
+def _module_candidates(path: str) -> tuple[str, ...]:
+    module_path = path[:-3] if path.endswith(".py") else path
+    parts = module_path.split("/")
+    if parts[-1] == "__init__":
+        parts = parts[:-1]
+    candidates = [".".join(parts)]
+    if len(parts) > 1 and parts[0] == "src":
+        candidates.append(".".join(parts[1:]))
+    return tuple(candidates)
+
+
 def _prefix_matches(path: str, prefix: str) -> bool:
-    clean_path = path.strip("/")
-    clean_prefix = prefix.strip("/")
-    if not clean_prefix:
+    norm_path = _normalize_match_text(path)
+    norm_prefix = _normalize_match_text(prefix)
+    if not norm_path or not norm_prefix:
         return False
-    return clean_path == clean_prefix or clean_path.startswith(clean_prefix + "/")
+    if norm_path == norm_prefix or norm_path.startswith(f"{norm_prefix}/"):
+        return True
+    if "/" in norm_prefix:
+        return False
+    return any(
+        candidate == norm_prefix or candidate.startswith(f"{norm_prefix}.")
+        for candidate in _module_candidates(norm_path)
+    )
 
 
 def touched_surfaces(records: Sequence[Record], changed_paths: Sequence[str]) -> TouchedSurfaces:

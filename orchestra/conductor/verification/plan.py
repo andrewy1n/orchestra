@@ -12,7 +12,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.fields import record_optional_text
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project_config import (
@@ -27,7 +26,7 @@ from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, latest
 from orchestra.conductor.verification.evidence.revision import revision_matches
-from orchestra.conductor.verification.review.path_match import glob_regex, is_protected
+from orchestra.conductor.verification.path_match import glob_regex, is_protected
 from orchestra.conductor.verification.standing_constraints import (
     criterion_id,
     pinned_constraints,
@@ -201,7 +200,11 @@ def _catalog_status(
                 f"open human findings block review ({len(open_findings)})",
             )
         return "passed", evidence_ids, ""
-    subject = work_item.subject if (scope == "task" and work_item is not None) else phase.subject
+    subject = (
+        f"{work_item.subject}-{check.id}"
+        if (scope == "task" and work_item is not None)
+        else f"{phase.subject}-{check.id}"
+    )
     if scope == "task":
         answer = _task_check_answer(index, check.id, subject, head)
     else:
@@ -378,23 +381,7 @@ def _constraint_obligations(
     head: str,
 ) -> list[Obligation]:
     obligations: list[Obligation] = []
-    try:
-        matched = pinned_constraints(records, phase.subject, changed_paths=changed_paths)
-    except RecordShapeError as error:
-        return [
-            Obligation(
-                id=f"inv:{error.record_id}",
-                title=f"Unresolved standing constraint {error.record_id}",
-                dimension="invariant",
-                fidelity=None,
-                scope="phase",
-                disposition="block",
-                source="standing-constraint",
-                verifiers=(),
-                status="unbacked",
-                detail=error.message,
-            )
-        ]
+    matched = pinned_constraints(records, phase.subject, changed_paths=changed_paths)
     for record in matched:
         constraint = read_standing_constraint(record)
         check_cmd = constraint.check.strip()
@@ -419,7 +406,9 @@ def _constraint_obligations(
             verifier = spec.id
             fidelity: Fidelity | None = spec.fidelity
             answer = (
-                head_evidence.check_at_head(index, spec.id, phase.subject, head) if head else None
+                head_evidence.check_at_head(index, spec.id, f"{phase.subject}-{spec.id}", head)
+                if head
+                else None
             )
         else:
             verifier = criterion_id(constraint.id)
@@ -561,10 +550,15 @@ def resolve_verification_plan(
     )
     trust_hits: tuple[str, ...] = ()
     if scope == "phase":
+        constraint_records = (
+            records
+            if blueprint is None or any(r["id"] == blueprint.record["id"] for r in records)
+            else [blueprint.record, *records]
+        )
         obligations.extend(
             _constraint_obligations(
                 config=config,
-                records=records,
+                records=constraint_records,
                 index=index,
                 phase=phase,
                 changed_paths=clean_paths,

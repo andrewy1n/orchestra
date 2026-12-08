@@ -20,6 +20,7 @@ paths = [
   "orchestra/conductor/briefs/command_writes.py",
   "orchestra/conductor/landing/gate.py",
   "orchestra/conductor/phases/progress/gate_inputs.py",
+  "orchestra/conductor/verification/path_match.py",
   "orchestra/conductor/verification/review/path_match.py",
   "tests/foreign_payload_allowlist.txt",
   "tests/test_subprocess_rule.py",

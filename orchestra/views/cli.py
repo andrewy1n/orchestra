@@ -118,7 +118,7 @@ def _view(args: argparse.Namespace) -> int:
                 records,
                 project.project_root,
                 args.phase,
-                store_path=project.store_path,
+                store_root=project.store_path.parent,
             )
             if args.json:
                 print(json.dumps(verification_plan_payload(plan), indent=2))

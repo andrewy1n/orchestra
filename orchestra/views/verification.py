@@ -20,6 +20,7 @@ from orchestra.conductor.verification.plan import (
 )
 from orchestra.conductor.verification.review.trust_surface import trust_surface_patterns
 from orchestra.score.planning.blueprint import current_blueprint
+from orchestra.score.planning.effort import current_effort
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools.git import Git
 from orchestra.tuner.evidence.quarantine import active_quarantines, utc_today
@@ -44,16 +45,18 @@ def phase_verification_plan(
     root: Path,
     phase_slug: str,
     *,
-    store_path: Path | None = None,
+    store_root: Path | None = None,
     base: str | None = None,
     head: str | None = None,
-    kind: str = "deliver",
+    kind: str | None = None,
 ) -> VerificationPlan:
     """Load pre-conditions read-only and derive the phase `VerificationPlan`."""
     phase = current_phase_model(phase_slug, records)
     if phase is None:
         raise ViewError(f"phase not found: {phase_slug}")
     blueprint = current_blueprint(records, phase_slug)
+    effort = current_effort(records, phase.effort)
+    resolved_kind = kind or (effort.kind if effort is not None else "deliver")
     place = phase_place(phase, root)
     repo = place.repo
     config_root = place.worktree if place.worktree.is_dir() else repo
@@ -79,7 +82,7 @@ def phase_verification_plan(
         if git.resolve(effective_base) is not None
         else config.trust_surface_paths
     )
-    quarantined = active_quarantines(records, utc_today(), store_path or root)
+    quarantined = active_quarantines(records, utc_today(), store_root or root)
     return resolve_verification_plan(
         config=config,
         records=records,
@@ -89,7 +92,7 @@ def phase_verification_plan(
         head=head_commit or "",
         base=base_ref,
         scope="phase",
-        kind=kind,
+        kind=resolved_kind,
         base_trust_paths=base_trust,
         quarantined=quarantined,
     )

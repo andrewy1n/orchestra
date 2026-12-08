@@ -1,11 +1,19 @@
 from __future__ import annotations
 
 import json
+import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from canon_support import make_project, seed_effort
 from interfaces.interfaces_support import invoke
 
+from orchestra.canon.project import open_store
+from orchestra.canon.project_config import load_project_config
+from orchestra.conductor.verification.levels.quarantine import (
+    quarantine_payload,
+    sign_quarantine,
+)
 from orchestra.tools import Git
 
 POLICY = """\
@@ -124,6 +132,7 @@ def test_view_verification_phase_json_output(tmp_path: Path) -> None:
     )
 
     assert result.code == 0, result.err
+    assert result.err == "", result.err
     payload = json.loads(result.out)
     assert payload["phase"] == "payments-api"
     assert payload["domain"] == "api-data"
@@ -147,3 +156,61 @@ def test_view_verification_rejects_invalid_flag_combinations(tmp_path: Path) -> 
 
     missing = invoke("orchestra", ["view", "verification", "--phase", "does-not-exist"], root)
     assert missing.code == 1
+
+
+def test_view_verification_respects_signed_quarantine_and_effort_kind(tmp_path: Path) -> None:
+    root, _ = _seed_phase_repo(tmp_path)
+    key = tmp_path / "approver_key"
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
+        check=True,
+    )
+    pub = Path(f"{key}.pub").read_text(encoding="utf-8").strip()
+    git = Git(root)
+    git.text("checkout", "-q", "main")
+    (root / ".tuner").mkdir(exist_ok=True)
+    (root / ".tuner" / "allowed_signers").write_text(
+        f'ada namespaces="tuner-quarantine" {pub}\n',
+        encoding="utf-8",
+    )
+    git.text("add", ".tuner/allowed_signers")
+    git.text("commit", "-qm", "Add allowed signers")
+    git.text("checkout", "-q", "phase/payments-api")
+
+    project = open_store(root)
+    efforts = [r for r in project.records() if r["record_type"] == "score:effort"]
+    project.supersede(
+        efforts[-1]["id"],
+        record_type="score:effort",
+        expected_revision=efforts[-1]["revision"],
+        payload={"goal": "Repair payments API", "kind": "repair"},
+        body="",
+    )
+    tomorrow = (datetime.now(timezone.utc).date() + timedelta(days=2)).isoformat()
+    q_payload = sign_quarantine(
+        quarantine_payload(
+            load_project_config(root),
+            check="ruff-check",
+            reason="Known flake under repair",
+            approver="ada",
+            expires=tomorrow,
+        ),
+        key,
+    )
+    project.create(
+        record_type="tuner:quarantine",
+        subject="ruff-check",
+        payload=q_payload,
+    )
+
+    result = invoke(
+        "orchestra", ["view", "verification", "--phase", "payments-api", "--json"], root
+    )
+
+    assert result.code == 0, result.err
+    assert result.err == "", result.err
+    payload = json.loads(result.out)
+    assert payload["kind"] == "repair"
+    by_id = {item["id"]: item for item in payload["obligations"]}
+    assert by_id["check:ruff-check"]["disposition"] == "advise"
+    assert "quarantined" in by_id["check:ruff-check"]["detail"]
