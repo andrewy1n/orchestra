@@ -8,10 +8,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import TypeAdapter
 
+from dashboard.backend.artifact import SANDBOX_HEADERS, ArtifactNotFound
 from dashboard.backend.server import schemas
 from dashboard.backend.server.service import Reader, WriteError, no_pull_requests
 from orchestra.canon.errors import RecordShapeError as CanonShapeError
@@ -117,11 +118,21 @@ def create_app(
     def record(id: str = Query(...)) -> schemas.RecordResponse:
         return reader.record(id)
 
-    @app.get("/api/requirement", response_model=schemas.RequirementResponse, responses=ERRORS)
-    def requirement(
-        effort: str = Query(...), phase: str = Query(...), id: str = Query(...)
-    ) -> schemas.RequirementResponse:
-        return reader.requirement(effort, phase, id)
+    @app.get(
+        "/api/artifact",
+        response_class=Response,
+        responses={**ERRORS, 200: {"content": {"application/octet-stream": {}}}},
+    )
+    def artifact(
+        effort: str = Query(...), phase: str = Query(...), path: str = Query(...)
+    ) -> Response:
+        try:
+            served = reader.artifact(effort, phase, path)
+        except ArtifactNotFound:
+            return JSONResponse(
+                {"error": "artifact not found"}, status_code=404, headers=SANDBOX_HEADERS
+            )
+        return Response(served.content, media_type=served.media_type, headers=SANDBOX_HEADERS)
 
     @app.get("/api/backlog", response_model=schemas.BacklogResponse, responses=ERRORS)
     def backlog(effort: str = Query(...), id: str = Query(...)) -> schemas.BacklogResponse:

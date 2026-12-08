@@ -1,0 +1,84 @@
+"""Serve one artifact that the active blueprint of a phase lists."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+
+from orchestra.canon.project import Project
+from orchestra.conductor.landing.landing import phase_place
+from orchestra.score.facts.detail_facts import PHASE_TYPE
+from orchestra.score.planning.blueprint import current_blueprint
+from orchestra.score.planning.phase import current_phase_model
+from orchestra.tools import Git
+from orchestra.tools.artifacts import ArtifactError, relative_path, resolve_pinned
+from orchestra.views.read.pull_requests import PullRequestListing, phase_pull_request
+from orchestra.views.read.records import list_records, records_by_effort
+from orchestra.views.read.store import catalog_records
+
+SANDBOX_HEADERS: dict[str, str] = {
+    "Content-Security-Policy": (
+        "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
+        "style-src 'unsafe-inline'; img-src data:"
+    ),
+    "X-Content-Type-Options": "nosniff",
+}
+
+MEDIA_TYPES: dict[str, str] = {
+    ".html": "text/html; charset=utf-8",
+    ".md": "text/markdown; charset=utf-8",
+    ".json": "application/json",
+    ".svg": "image/svg+xml",
+    ".css": "text/css; charset=utf-8",
+    ".mmd": "text/plain; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
+}
+DEFAULT_MEDIA_TYPE = "application/octet-stream"
+
+
+class ArtifactNotFound(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class ServedArtifact:
+    content: bytes
+    media_type: str
+
+
+def media_type(path: str) -> str:
+    return MEDIA_TYPES.get(PurePosixPath(path).suffix.lower(), DEFAULT_MEDIA_TYPE)
+
+
+def load_artifact(
+    target: Project,
+    effort: str,
+    phase_subject: str,
+    raw_path: str,
+    pull_requests: PullRequestListing,
+) -> ServedArtifact:
+    """Return the bytes of a listed artifact, or raise ArtifactNotFound."""
+    records = catalog_records(target)
+    blueprint = current_blueprint(records, phase_subject)
+    if blueprint is None or blueprint.effort != effort or raw_path not in blueprint.artifacts:
+        raise ArtifactNotFound(raw_path)
+    phase = current_phase_model(
+        phase_subject, records_by_effort(list_records(target, PHASE_TYPE)).get(effort, [])
+    )
+    if phase is None:
+        raise ArtifactNotFound(raw_path)
+    place = phase_place(phase, target.project_root)
+    try:
+        relative = relative_path(raw_path)
+        merged = phase_pull_request(records, phase.record, target.project_root, pull_requests)
+        if phase.record["lifecycle_state"] == "done" or (merged and merged.state == "merged"):
+            content = Git(place.repo).show_bytes("main", relative)
+        elif place.worktree.is_dir():
+            content = resolve_pinned(place.worktree, relative)[1].read_bytes()
+        else:
+            content = None
+    except ArtifactError as error:
+        raise ArtifactNotFound(raw_path) from error
+    if content is None:
+        raise ArtifactNotFound(raw_path)
+    return ServedArtifact(content, media_type(relative))
