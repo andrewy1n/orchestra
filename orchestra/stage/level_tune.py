@@ -7,6 +7,7 @@ from statistics import median
 from orchestra.canon.fields import record_optional_text, record_required_text
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import ProjectConfig
+from orchestra.canon.record import normalize_body
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.composer.idea import slugify
 from orchestra.composer.records import IDEA
@@ -111,7 +112,7 @@ def write_ideas(project: Project, found: Sequence[Proposal]) -> list[JsonObject]
         open_idea = _open_idea(ideas, proposal.check)
         body = _body(proposal)
         if open_idea is not None:
-            if open_idea.get("body") != body:
+            if normalize_body(open_idea.get("body") or "") != normalize_body(body):
                 operations.append({"op": "update", "id": open_idea["id"], "body": body})
             written.append(_entry(proposal, open_idea["id"]))
             continue

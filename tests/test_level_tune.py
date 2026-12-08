@@ -256,6 +256,18 @@ def test_propose_keeps_one_open_idea_per_check_and_a_rerun_updates_it(
     assert "55" in (again.get("body") or "")
 
 
+def test_propose_writes_no_record_on_a_rerun_with_the_same_evidence(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("steady", 50)
+    world.tune(capsys)
+    idea = _only(world, "steady")["id"]
+    written = len(open_store(world.store).history(idea))
+    out = world.tune(capsys)
+    assert out["proposals"] == [{"check": "steady", "action": "remove", "idea": idea}]
+    assert len(open_store(world.store).history(idea)) == written
+
+
 def test_propose_opens_a_new_idea_after_the_old_one_was_dismissed(
     world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
