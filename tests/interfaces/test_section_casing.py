@@ -105,14 +105,3 @@ def test_phase_route_reads_proof_look_in_any_case(served: tuple[TestClient, str]
     response = client.get("/api/phase", params={"effort": "alpha", "phase": "p-one"})
     assert response.status_code == 200
     assert response.json()["detail"]["proof"]["look"] == "first look."
-
-
-def test_requirement_route_reads_requirements_in_any_case(
-    served: tuple[TestClient, str],
-) -> None:
-    client, _task_id = served
-    response = client.get(
-        "/api/requirement", params={"effort": "alpha", "phase": "p-one", "id": "R1"}
-    )
-    assert response.status_code == 200
-    assert response.json()["detail"]["text"] == "heading case does not matter."

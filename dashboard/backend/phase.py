@@ -1,4 +1,4 @@
-"""Phase page detail: decision log, phase detail, and requirement detail."""
+"""Phase page detail."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from orchestra.canon.project import Project
 from orchestra.canon.sections import body_section_ci
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import PROOF_PACKET, proof_packet
-from orchestra.conductor.phases.progress.assessment_facts import assessment_facts
 from orchestra.conductor.tasks.assignment import ASSIGNMENT
 from orchestra.conductor.workspace_types import (
     ASSESSMENT_TYPE,
@@ -22,11 +21,6 @@ from orchestra.score.facts.detail_facts import (
     PHASE_TYPE,
     WORK_ITEM_TYPE,
 )
-from orchestra.score.facts.work_item_facts import (
-    record_scope,
-    tasks_by_requirement,
-    work_item_facts,
-)
 from orchestra.score.facts.workspace_facts import (
     CONSTRAINT_TYPE,
     DESIGN_TYPE,
@@ -34,109 +28,36 @@ from orchestra.score.facts.workspace_facts import (
     constraint_facts,
     decision_facts,
 )
-from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.milestone import milestone_facts
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.requirements import (
     SPECIFICATION,
-    acceptance_requirement_ids,
 )
 from orchestra.score.planning.scope import records_for_phase
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
 from orchestra.views.read.blueprint import PhaseBlueprint, phase_blueprint
 from orchestra.views.read.phase import (
     LIVE_PHASE_STATES,
-    DecisionChoice,
     PhaseEvidence,
-    current_phase_models,
-    light_specification,
     phase_evidence,
     phase_rows,
-    requirement_view,
 )
 from orchestra.views.read.pull_requests import PullRequestListing
 from orchestra.views.read.records import (
     INACTIVE_STATES,
     list_records,
     newest_record,
-    recorded_at,
     records_by_effort,
 )
 from orchestra.views.read.snapshot import progress_needs
 from orchestra.views.read.stages import load_phase_progress
 from orchestra.views.read.store import ModelError, catalog_records, current_token
 from orchestra.views.read.task import (
-    AcceptanceRow,
     RelatedRecord,
     TaskRow,
     configured_executor_settings,
-    latest_checks,
     task_rows,
 )
-
-
-def _oldest_first(records: list[Record]) -> list[Record]:
-    """Order a supersede chain from the original record to the active one.
-
-    Supersede rewrites the predecessor's recorded_at to the moment it is retired,
-    which is after the successor's recorded_at was chosen.
-    """
-    by_id = {record["id"]: record for record in records}
-    previous: dict[str, str] = {}
-    pointed: set[str] = set()
-    for record in records:
-        links = [
-            ref
-            for ref in (record.get("relationships") or {}).get("supersedes") or []
-            if ref in by_id
-        ]
-        if links:
-            previous[record["id"]] = links[0]
-            pointed.add(links[0])
-    ordered: list[Record] = []
-    seen: set[str] = set()
-    for start in sorted(
-        (record for record in records if record["id"] not in pointed), key=recorded_at
-    ):
-        chain: list[Record] = []
-        current: Record | None = start
-        while current is not None and current["id"] not in seen:
-            seen.add(current["id"])
-            chain.append(current)
-            current = by_id.get(previous.get(current["id"], ""))
-        chain.reverse()
-        ordered.extend(chain)
-    ordered.extend(
-        sorted((record for record in records if record["id"] not in seen), key=recorded_at)
-    )
-    return ordered
-
-
-@dataclass(frozen=True)
-class AssessmentView:
-    id: str
-    status: str
-    level: str
-    next: str
-    confidence: str
-
-
-@dataclass(frozen=True)
-class RequirementDetail:
-    phase: str
-    id: str
-    text: str
-    status: str
-    next: str
-    decisions: tuple[DecisionChoice, ...]
-    tasks: tuple[TaskRow, ...]
-    acceptances: tuple[AcceptanceRow, ...]
-    assessments: tuple[AssessmentView, ...]
-
-
-TABS = ("overview", "spec", "design", "decisions", "evidence", "proof", "tasks")
-
-SIMPLE_TABS = ("overview", "proof", "spec", "decisions", "tasks")
 
 
 @dataclass(frozen=True)
@@ -149,22 +70,6 @@ class ProofView:
     attention: str
     machine: str
     diff: str
-
-
-@dataclass(frozen=True)
-class DecisionEntry:
-    subject: str
-    phase: str
-    choice: str
-    alternatives: str
-    rationale: str
-    counter: str
-    superseded: tuple[DecisionEntry, ...] = ()
-
-
-@dataclass(frozen=True)
-class DecisionLog:
-    groups: tuple[tuple[str, tuple[DecisionEntry, ...]], ...]
 
 
 @dataclass(frozen=True)
@@ -187,92 +92,6 @@ class PhaseDetail:
     proof: ProofView | None = None
     progress: Progress | None = None
     blueprint: PhaseBlueprint | None = None
-
-
-def tabs_for(detail: PhaseDetail) -> tuple[str, ...]:
-    """Full tab set for a structured phase; simple set otherwise (R1)."""
-    base = TABS if detail.structured else SIMPLE_TABS
-    if detail.proof is None:
-        return tuple(name for name in base if name != "proof")
-    return base
-
-
-def _decision_entry(
-    record: Record,
-    by_id: dict[str, Record],
-    history: bool,
-) -> DecisionEntry:
-    facts = decision_facts(record)
-    body = record.get("body") or ""
-    superseded: tuple[DecisionEntry, ...] = ()
-    if history:
-        kids: list[DecisionEntry] = []
-        for ref in (record.get("relationships") or {}).get("supersedes") or []:
-            predecessor = by_id.get(ref)
-            if predecessor is not None:
-                kids.append(_decision_entry(predecessor, by_id, history))
-        superseded = tuple(kids)
-    return DecisionEntry(
-        subject=record["subject"],
-        phase=facts.phase,
-        choice=facts.choice,
-        alternatives=facts.alternatives,
-        rationale=body_section_ci(body, "Rationale"),
-        counter=body_section_ci(body, "Counter-argument"),
-        superseded=superseded,
-    )
-
-
-def load_decision_log(
-    target: Project,
-    effort: str,
-    phase: str | None,
-    history: bool,
-) -> DecisionLog:
-    """Phase- or effort-scoped decisions, with optional superseded chains (R7)."""
-    effort_phases = sorted(
-        (
-            phase
-            for phase in current_phase_models(list_records(target, PHASE_TYPE))
-            if phase.effort == effort
-        ),
-        key=lambda phase: (phase.ordinal, phase.subject),
-    )
-    titles = {phase.subject: phase.title or phase.subject for phase in effort_phases}
-
-    listed = list_records(target, DECISION_TYPE, payload={"effort": effort})
-    by_id = {record["id"]: record for record in listed}
-    if history:
-        for record in list_records(
-            target,
-            DECISION_TYPE,
-            state="superseded",
-            payload={"effort": effort},
-        ):
-            by_id.setdefault(record["id"], record)
-
-    active = [
-        record
-        for record in by_id.values()
-        if record.get("lifecycle_state") not in INACTIVE_STATES
-        and _in_effort(record, effort)
-        and (phase is None or record_scope(record).phase == phase)
-    ]
-    active.sort(key=lambda record: (record["subject"], record["id"]))
-
-    grouped: dict[str, list[DecisionEntry]] = {}
-    for record in active:
-        phase_subject = decision_facts(record).phase
-        title = titles.get(phase_subject, phase_subject)
-        grouped.setdefault(title, []).append(_decision_entry(record, by_id, history))
-
-    ordered_titles = [
-        titles[phase.subject] for phase in effort_phases if titles[phase.subject] in grouped
-    ]
-    for title in grouped:
-        if title not in ordered_titles:
-            ordered_titles.append(title)
-    return DecisionLog(tuple((title, tuple(grouped[title])) for title in ordered_titles))
 
 
 def load_phase_detail(
@@ -410,110 +229,5 @@ def load_phase_detail(
         progress=progress,
         blueprint=phase_blueprint(
             target, catalog_records(target), phase, phase_tasks, stage_progress
-        ),
-    )
-
-
-def _assessed(record: Record, phase: str, requirement: str) -> bool:
-    facts = assessment_facts(record)
-    return facts.phase == phase and facts.requirement == requirement
-
-
-def _in_effort(record: Record, effort: str) -> bool:
-    return record_scope(record).effort in (None, "", effort)
-
-
-def load_requirement_detail(
-    target: Project, effort: str, phase: str, requirement: str
-) -> RequirementDetail:
-    """Load one requirement, including superseded assessments oldest first."""
-
-    def listed(record_type: str, state: str | None = None) -> list[Record]:
-        return list_records(target, record_type, state=state)
-
-    specs = listed(SPECIFICATION)
-    by_id = {record["id"]: record for record in listed(ASSESSMENT_TYPE)}
-    for record in listed(ASSESSMENT_TYPE, "superseded"):
-        by_id.setdefault(record["id"], record)
-    history = [
-        record
-        for record in by_id.values()
-        if _assessed(record, phase, requirement) and _in_effort(record, effort)
-    ]
-    history = _oldest_first(history)
-    active = [record for record in history if record.get("lifecycle_state") not in INACTIVE_STATES]
-    latest = newest_record(active)
-    spec = light_specification(phase, effort, listed(PHASE_TYPE)) or newest_record(
-        records_for_phase(specs, phase, effort)
-    )
-    text_phases = listed(PHASE_TYPE)
-    traced = [
-        task
-        for task in tasks_by_requirement(listed(WORK_ITEM_TYPE), phase).get(requirement, [])
-        if _in_effort(task, effort)
-    ]
-    traced.sort(key=lambda record: record["subject"])
-    subjects: list[str] = []
-    for task in traced:
-        for subject in work_item_facts(task).decisions:
-            if subject not in subjects:
-                subjects.append(subject)
-    acceptances = [
-        record
-        for record in records_for_phase(listed(ACCEPTANCE_TYPE), phase, effort)
-        if requirement in acceptance_requirement_ids(record)
-    ]
-    acceptances.sort(key=recorded_at)
-    check_records = listed(CHECK_RUN_TYPE)
-    check_map = latest_checks(check_records)
-    shown = requirement_view(
-        phase,
-        requirement,
-        spec=spec,
-        phases=text_phases,
-        written=latest,
-        acceptances=records_for_phase(listed(ACCEPTANCE_TYPE), phase, effort),
-        checks=check_records,
-        assessments=active,
-        decision_subjects=subjects,
-        decisions=listed(DECISION_TYPE),
-    )
-    assignments = listed(ASSIGNMENT)
-    return RequirementDetail(
-        phase,
-        requirement,
-        shown.text,
-        shown.status,
-        shown.next,
-        shown.decisions,
-        tuple(
-            row
-            for row in task_rows(
-                traced,
-                assignments,
-                settings=configured_executor_settings(target),
-            )
-            if row.phase == phase
-        ),
-        tuple(
-            AcceptanceRow(
-                acceptance.id,
-                acceptance.subject,
-                acceptance.criteria or "",
-                acceptance.method,
-                acceptance.verify_command,
-                check_map.get(acceptance.id),
-            )
-            for acceptance in map(read_acceptance, acceptances)
-        ),
-        tuple(
-            AssessmentView(
-                record["id"],
-                facts.status,
-                facts.level,
-                facts.next,
-                facts.confidence,
-            )
-            for record, facts in ((record, assessment_facts(record)) for record in history)
         ),
     )

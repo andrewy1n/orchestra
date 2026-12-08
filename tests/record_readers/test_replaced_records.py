@@ -672,7 +672,6 @@ CHECKS: tuple[Check, ...] = (
             "/api/task?id={t0}",
             "/api/journal?effort=ef",
             "/api/record?id={a}",
-            "/api/requirement?effort=ef&phase=ph&id=R1",
             "/api/backlog?effort=ef&id={backlog}",
         )
     ),

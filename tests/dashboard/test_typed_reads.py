@@ -60,7 +60,6 @@ ROUTES: list[Callable[[dict[str, str]], str]] = [
     lambda ids: f"/api/task?id={ids['task']}",
     lambda _ids: "/api/journal?effort=e",
     lambda ids: f"/api/record?id={ids['task']}",
-    lambda _ids: "/api/requirement?effort=e&phase=p&id=R1",
     lambda ids: f"/api/backlog?effort=e&id={ids['idea']}",
 ]
 ROUTE_NAMES = [
@@ -71,7 +70,6 @@ ROUTE_NAMES = [
     "task",
     "journal",
     "record",
-    "requirement",
     "backlog",
 ]
 
