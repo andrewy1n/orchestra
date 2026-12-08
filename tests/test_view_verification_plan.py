@@ -5,6 +5,7 @@ import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
 from canon_support import make_project, seed_effort
 from interfaces.interfaces_support import invoke
 
@@ -214,3 +215,87 @@ def test_view_verification_respects_signed_quarantine_and_effort_kind(tmp_path: 
     by_id = {item["id"]: item for item in payload["obligations"]}
     assert by_id["check:ruff-check"]["disposition"] == "advise"
     assert "quarantined" in by_id["check:ruff-check"]["detail"]
+
+
+def test_view_verification_verifies_quarantine_under_external_store_and_drops_foreign_repo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, _ = _seed_phase_repo(tmp_path / "code")
+    key = tmp_path / "approver_key"
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
+        check=True,
+    )
+    pub = Path(f"{key}.pub").read_text(encoding="utf-8").strip()
+    git = Git(root)
+    git.text("checkout", "-q", "main")
+    (root / ".tuner").mkdir(exist_ok=True)
+    (root / ".tuner" / "allowed_signers").write_text(
+        f'ada namespaces="tuner-quarantine" {pub}\n',
+        encoding="utf-8",
+    )
+    git.text("add", ".tuner/allowed_signers")
+    git.text("commit", "-qm", "Add allowed signers")
+    git.text("checkout", "-q", "phase/payments-api")
+
+    external_store = tmp_path / "global-canon-home" / "store-dir"
+    external_store.mkdir(parents=True)
+    (root / ".canon").rename(external_store / ".canon")
+    monkeypatch.setenv("CANON_STORE", str(external_store / ".canon"))
+
+    project = open_store(external_store)
+    tomorrow = (datetime.now(timezone.utc).date() + timedelta(days=2)).isoformat()
+    q_payload = sign_quarantine(
+        quarantine_payload(
+            load_project_config(root),
+            check="ruff-check",
+            reason="Verified under global store",
+            approver="ada",
+            expires=tomorrow,
+        ),
+        key,
+    )
+    project.create(record_type="tuner:quarantine", subject="ruff-check", payload=q_payload)
+
+    result = invoke(
+        "orchestra", ["view", "verification", "--phase", "payments-api", "--json"], root
+    )
+    assert result.code == 0, result.err
+    assert result.err == "", result.err
+    by_id = {item["id"]: item for item in json.loads(result.out)["obligations"]}
+    assert by_id["check:ruff-check"]["disposition"] == "advise"
+    assert "quarantined" in by_id["check:ruff-check"]["detail"]
+
+    foreign_repo = tmp_path / "foreign"
+    foreign_repo.mkdir()
+    foreign_git = Git(foreign_repo)
+    foreign_git.text("init", "-q", "-b", "main")
+    foreign_git.text("config", "user.email", "t@example.com")
+    foreign_git.text("config", "user.name", "t")
+    (foreign_repo / "orchestra.toml").write_text(POLICY, encoding="utf-8")
+    foreign_git.text("add", "orchestra.toml")
+    foreign_git.text("commit", "-qm", "Seed foreign policy")
+    foreign_git.text("switch", "-c", "phase/payments-api")
+    (foreign_repo / "app.py").write_text("y = 2\n", encoding="utf-8")
+    foreign_git.text("add", "app.py")
+    foreign_git.text("commit", "-qm", "Foreign phase commit")
+    phases = [r for r in project.records() if r["record_type"] == "score:phase"]
+    latest_phase = phases[-1]
+    base_body = str(latest_phase.get("body", "")).rstrip()
+    project.supersede(
+        latest_phase["id"],
+        record_type="score:phase",
+        expected_revision=latest_phase["revision"],
+        payload=latest_phase["payload"],
+        body=(
+            f"{base_body}\n\n## Landing\n\n- Repo: `{foreign_repo}`\n"
+            "- Branch: phase/payments-api\n- Base: main\n"
+        ),
+    )
+
+    foreign_result = invoke(
+        "orchestra", ["view", "verification", "--phase", "payments-api", "--json"], root
+    )
+    assert foreign_result.code == 0, foreign_result.err
+    foreign_by_id = {item["id"]: item for item in json.loads(foreign_result.out)["obligations"]}
+    assert foreign_by_id["check:ruff-check"]["disposition"] == "block"
