@@ -15,11 +15,8 @@ from orchestra.tools import Git
 
 
 def _effective_base(git: Git, base: str, phase_head: str) -> str:
-    result = git.run("merge-base", phase_head, base)
-    if result.returncode == 0:
-        fork = result.stdout.strip()
-        if fork:
-            return fork
+    if git.resolve(base) is not None and git.resolve(phase_head) is not None:
+        return git.merge_base(phase_head, base)
     return base
 
 
