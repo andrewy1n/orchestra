@@ -22,7 +22,6 @@ from orchestra.conductor.verification.review.trust_surface import trust_surface_
 from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.effort import current_effort
 from orchestra.score.planning.phase import current_phase_model
-from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
 from orchestra.tuner.evidence.quarantine import active_quarantines, utc_today
 from orchestra.views.render import ViewError
@@ -85,12 +84,8 @@ def phase_verification_plan(
     )
     store_dir = store_root or root
     quarantined: frozenset[str] = active_quarantines(records, utc_today(), store_dir)
-    if quarantined:
-        try:
-            if git.common_dir() != Git(store_dir).common_dir():
-                quarantined = frozenset[str]()
-        except ToolError:
-            quarantined = frozenset[str]()
+    if quarantined and git.common_dir() != Git(store_dir).common_dir():
+        quarantined = frozenset[str]()
     return resolve_verification_plan(
         config=config,
         records=records,
