@@ -1,4 +1,4 @@
-"""Workflow start raises, and light phase progress uses current records."""
+"""Run records are retired, and light phase progress uses current records."""
 
 from __future__ import annotations
 
@@ -12,11 +12,6 @@ from conftest import git
 from orchestra.canon.project import Project
 from orchestra.canon.validation import ValidationError
 from orchestra.conductor.phases.progress import phase_progress
-from orchestra.conductor.phases.workflow.workflow import (
-    WorkflowRunError,
-    next_actions,
-    preview_run,
-)
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.workflow.workflow_blockers import open_plan_reviews
 
@@ -89,20 +84,7 @@ def _assess(project: Project, phase: str = "p1") -> phase_progress.PhaseProgress
     return phase_progress.assess(phase_progress.phase_facts(project, records, model))
 
 
-def test_unknown_custom_playbook_is_rejected_before_writes(tmp_path: Path) -> None:
-    project = _project(tmp_path)
-    _phase(project, "p1", 1)
-    before = project.records()
-
-    with pytest.raises(WorkflowRunError, match="unsupported"):
-        preview_run(project, EFFORT, "p1", "custom-playbook")
-
-    assert project.records() == before
-
-
-def test_start_run_is_retired_and_previewed_start_still_rejects_a_stale_snapshot(
-    tmp_path: Path,
-) -> None:
+def test_run_records_are_retired(tmp_path: Path) -> None:
     project = _project(tmp_path)
     created = create(
         project,
@@ -111,9 +93,6 @@ def test_start_run_is_retired_and_previewed_start_still_rejects_a_stale_snapshot
         {"title": "p1", "ordinal": 1, "effort": EFFORT, "weight": "light"},
         PHASE_BODY,
     )
-    preview_run(project, EFFORT, "p1", "phase")
-    project.update(created["id"], record_type="score:phase", body=PHASE_BODY + "\nChanged.")
-
     with pytest.raises(ValidationError, match="score:run"):
         create(
             project,
@@ -128,13 +107,6 @@ def test_start_run_is_retired_and_previewed_start_still_rejects_a_stale_snapshot
             },
         )
     assert project.get(created["id"])["lifecycle_state"] == "planned"
-
-
-def test_missing_run_still_fails_to_read(tmp_path: Path) -> None:
-    project = _project(tmp_path)
-    _phase(project, "p1", 1)
-    with pytest.raises(WorkflowRunError, match="missing"):
-        next_actions(project, "missing-run")
 
 
 def test_open_work_stays_on_execute(tmp_path: Path) -> None:

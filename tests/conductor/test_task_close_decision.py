@@ -296,7 +296,7 @@ def test_r1_refuses_tdd_criterion_naming_no_check_run(tmp_path: Path) -> None:
 
     assert reason == (
         f"criteria entry {s.aid!r} method='tdd' must reference a runner-produced "
-        "check_run_id (from orchestra check); do not invent pass/fail"
+        "check_run_id (from the check runner); do not invent pass/fail"
     )
 
 
@@ -307,7 +307,7 @@ def test_r1_refuses_check_criterion_naming_no_check_run(tmp_path: Path) -> None:
 
     assert reason == (
         f"criteria entry {s.aid!r} method='check' must reference a runner-produced "
-        "check_run_id (from orchestra check); do not invent pass/fail"
+        "check_run_id (from the check runner); do not invent pass/fail"
     )
 
 
@@ -625,7 +625,7 @@ def test_r4_refuses_when_the_tuner_library_is_not_importable(
     reason = _reason(_decide(s))
 
     assert reason == (
-        f"criterion {s.aid!r}: tuner is not importable; close-batch needs tuner to "
+        f"criterion {s.aid!r}: tuner is not importable; task close needs tuner to "
         "classify assertion-level red for oracle-backed acceptances"
     )
 

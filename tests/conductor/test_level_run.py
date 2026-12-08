@@ -13,7 +13,6 @@ from orchestra.conductor.verification.levels.quarantine import write_quarantine
 from orchestra.tools import Git
 
 REVIEW = '[checks.review]\nkind = "review"\nplugin = "review"\n\n'
-ANALYZE = '[checks.analyze]\nkind = "static"\nplugin = "analyze"\n\n'
 
 
 @pytest.fixture(autouse=True)

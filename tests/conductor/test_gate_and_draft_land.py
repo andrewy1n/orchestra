@@ -637,3 +637,31 @@ def test_a_draft_landing_leaves_no_packet_for_a_later_ready_landing(tmp_path: Pa
     run(_RecordingGitHub(head), draft=False)
     [packet] = project.list("conductor:proof-packet")
     assert packet["payload"]["revision"] == head
+
+
+def test_draft_proof_packet_lists_each_check_and_the_review_that_did_not_run(
+    tmp_path: Path,
+) -> None:
+    _project, root, worktree, head = _seed_blueprint_phase(
+        tmp_path, tests_pass=False, review_pass=False
+    )
+    client = _RecordingGitHub(head)
+    land.land_phase(
+        Workspace(root),
+        PHASE,
+        worktree,
+        client,
+        base="main",
+        remote="origin",
+        poll_interval_s=1,
+        timeout_s=10,
+        draft=True,
+    )
+
+    [(_, _, _, body, _)] = client.created
+    machine = body.split("### Machine")[1].split("### Attention")[0]
+    assert machine.strip().splitlines() == [
+        "- tests: not run",
+        "- lint: not run",
+        "- review: not run",
+    ]

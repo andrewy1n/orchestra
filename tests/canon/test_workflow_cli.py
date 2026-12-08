@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
@@ -47,28 +46,8 @@ def _invoke(root: Path, capsys: pytest.CaptureFixture[str], *args: str) -> tuple
     return code, output.out, output.err
 
 
-def test_preview_reports_scope_and_steps_before_start(tmp_path: Path, capsys) -> None:
-    project, _ = _project(tmp_path)
-
-    code, output, error = _invoke(
-        tmp_path, capsys, "preview", EFFORT, "phase-one", "phase", "--json"
-    )
-
-    assert code == 0, output + error
-    preview = json.loads(output)
-    assert preview["phases"] == ["phase-one"]
-    assert preview["requested_steps"] == ["spec", "design", "tasks", "execute", "verify", "land"]
-    assert preview["prerequisites"] == {"phase-one": []}
-    assert preview["snapshot_token"]
-    assert not project.list("score:run")
-
-
 def test_start_refuses_to_create_a_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project, _ = _project(tmp_path)
-    _, preview_output, _ = _invoke(
-        tmp_path, capsys, "preview", EFFORT, "phase-one", "phase", "--json"
-    )
-    preview = json.loads(preview_output)
     code, output, error = _invoke(
         tmp_path,
         capsys,
@@ -76,8 +55,6 @@ def test_start_refuses_to_create_a_run(tmp_path: Path, capsys: pytest.CaptureFix
         EFFORT,
         "phase-one",
         "phase",
-        "--snapshot-token",
-        preview["snapshot_token"],
         "--json",
     )
     assert code == 2
@@ -108,57 +85,6 @@ def test_review_refuses_to_create_a_step_review(
     assert "invalid choice" in error
     assert output == ""
     assert project.list("score:step-review") == []
-
-
-def test_single_step_preview_and_analysis_stages_are_registered(tmp_path: Path, capsys) -> None:
-    _project(tmp_path)
-
-    code, output, error = _invoke(
-        tmp_path, capsys, "preview", EFFORT, "phase-one", "design", "--json"
-    )
-    assert code == 0, output + error
-    preview = json.loads(output)
-    assert preview["operation"] == "single-step"
-    assert preview["requested_steps"] == ["design"]
-
-    code = main(["analyze", "phase-one", "--stage", "spec", "--json", "--store", str(tmp_path)])
-    output = capsys.readouterr().out
-    assert code == 0
-    assert json.loads(output)["stage"] == "spec"
-
-    code = main(["analyze", "phase-one", "--stage", "design", "--json", "--store", str(tmp_path)])
-    output = capsys.readouterr().out
-    assert code == 0
-    assert json.loads(output)["stage"] == "design"
-
-
-def test_unknown_run_and_stale_preview_return_errors(tmp_path: Path, capsys) -> None:
-    project, _ = _project(tmp_path)
-    _, preview_output, _ = _invoke(
-        tmp_path, capsys, "preview", EFFORT, "phase-one", "phase", "--json"
-    )
-    preview = json.loads(preview_output)
-    project.create(
-        record_type="score:effort", subject="later", payload={"goal": "Later", "kind": "deliver"}
-    )
-
-    code, _, error = _invoke(
-        tmp_path,
-        capsys,
-        "start",
-        EFFORT,
-        "phase-one",
-        "phase",
-        "--snapshot-token",
-        preview["snapshot_token"],
-        "--json",
-    )
-    assert code == 2
-    assert "invalid choice" in error
-
-    code, _, error = _invoke(tmp_path, capsys, "next", "missing-run", "--json")
-    assert code == 2
-    assert "missing-run" in error
 
 
 @pytest.mark.parametrize(

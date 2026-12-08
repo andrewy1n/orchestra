@@ -7,14 +7,6 @@ from tests.conftest import REPO_ROOT
 
 SKILLS_DIR = REPO_ROOT / "skills"
 SKILL_FILES = sorted(SKILLS_DIR.glob("*/SKILL.md"))
-NON_STEP_SKILLS = {
-    "init",
-    "triage-ideas",
-    "analyze-sessions",
-    "align",
-    "deliver",
-    "close",
-}
 NO_DO_NOT_SECTION = {"analyze-sessions"}
 DELETED_ROOT_COPIES = (
     "ensure-store.md",
@@ -68,17 +60,7 @@ def test_skill_brief_line_frontmatter(path: Path) -> None:
 def test_skill_brief_line_instruction(path: Path) -> None:
     name = path.parent.name
     text = _flat(path.read_text())
-    if name in NON_STEP_SKILLS:
-        assert f"orchestra workflow brief --skill {name}" in text
-    elif name == "verify":
-        assert "orchestra workflow brief --skill verify" in text
-        assert "orchestra workflow brief <phase> verify" in text
-        assert "orchestra workflow next" in text
-    else:
-        assert f"orchestra workflow brief <phase> {name}" in text or (
-            "orchestra workflow brief <phase> <step>" in text
-        )
-        assert "orchestra workflow next" in text
+    assert f"orchestra workflow brief --skill {name}" in text
 
 
 @pytest.mark.parametrize("path", SKILL_FILES, ids=_ids(SKILL_FILES))

@@ -250,13 +250,6 @@ index = 0
 reason = "returns unavailable progress carrying the error text"
 
 [[handler]]
-path = "orchestra/conductor/phases/workflow/workflow.py"
-function = "_action_for"
-catches = ["WorkflowBlockerError"]
-index = 0
-reason = "returns a blocked run action carrying the blocker message"
-
-[[handler]]
 path = "orchestra/conductor/tasks/close/task_close.py"
 function = "_run_tuner_claim_gate"
 catches = ["Exception"]
@@ -672,13 +665,6 @@ function = "_is_json_value"
 catches = ["TypeError", "ValueError"]
 index = 0
 reason = "returns False because the value is not JSON-serializable"
-
-[[handler]]
-path = "orchestra/views/project_context.py"
-function = "_architecture_context"
-catches = ["UnknownScopeError"]
-index = 0
-reason = "returns the empty-area context text for a known area with no components"
 
 [[handler]]
 path = "orchestra/views/read/landing.py"

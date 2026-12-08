@@ -5,35 +5,33 @@ and external effects. See [Architecture](ARCHITECTURE.md) for the module map.
 
 ## Persist the plan and evidence, derive progress on read
 
-A `score:run` records the selected phases and requested steps. Canon also stores
-reviews, check-runs, and lifecycle transitions such as a work-item becoming `done`.
+Canon stores phases, blueprints, work-items, execution reports, check-runs, and
+lifecycle transitions such as a work-item becoming `done`.
 Conductor computes the current stage from those records and Git. A fresh session can
 resume from recorded outcomes, and the dashboard can explain why a phase is waiting
-even if Git changes between agent sessions. [Run records](orchestra/conductor/phases/workflow/workflow.py) · [Progress assessment](orchestra/conductor/phases/progress/phase_progress.py)
+even if Git changes between agent sessions. [Progress assessment](orchestra/conductor/phases/progress/phase_progress.py)
 
 **Trade-off.** A progress read can require both Canon and Git lookups. A cache tied
 only to the store can miss a branch or base ref change. The shared snapshot keys its
 progress cache on the Canon token and the relevant Git refs. [Progress cache](orchestra/views/read/stages.py)
 
-## Bind approvals and evidence to the inputs they cover
+## Bind evidence to the inputs it covers
 
-Score checks an approval against the reviewed artifact, its inputs, and its upstream
-reviews. Conductor selects evidence for the acceptance and code revision being
-evaluated. These checks let an agent resume after a plan or checkout changes while
-preserving a record of what previously passed. [Approval checks](orchestra/score/workflow/workflow_reviews.py) · [Evidence selection](orchestra/conductor/verification/evidence/head_evidence.py)
+A blueprint pins its contract and artifacts with `contract_sha256`. Conductor
+selects evidence for the check and code revision being evaluated. These checks let
+an agent resume after a checkout changes while preserving a record of what
+previously passed. [Pinned artifacts](orchestra/score/planning/artifacts.py) · [Evidence selection](orchestra/conductor/verification/evidence/head_evidence.py)
 
-**Trade-off.** A previously passing check can stop counting. For example, changing
-an acceptance's verification command requires a fresh run even at the same Git
-commit. An edit to an approved spec can also make downstream reviews stale. The
-tests cover both cases. [Command change](tests/conductor/test_check.py) · [Upstream review change](tests/test_workflow_reviews.py)
+**Trade-off.** A previously passing result can stop counting. For example, a phase
+edit after the review requires a new review, even after a merge of the base branch.
+The tests cover this case. [Review after a base merge](tests/conductor/test_gate_base_merge.py)
 
 ## Put the shared decision between data collection and presentation
 
-`phase_facts()` gathers approval, execution, and Git facts. `assess(facts)` turns
-them into a `PhaseProgress` without I/O. The dashboard displays the result, and the
-workflow uses it along with run-specific rules to offer an action. A new rule about
-the current stage belongs in the assessment. A rule about which actions the run can
-offer belongs in the workflow. [Assessment](orchestra/conductor/phases/progress/phase_progress.py) · [Action selection](orchestra/conductor/phases/workflow/workflow.py)
+`phase_facts()` gathers plan, execution, and Git facts. `assess(facts)` turns
+them into a `PhaseProgress` without I/O. The dashboard and the session handoff
+display the result. A new rule about the current stage belongs in the assessment.
+[Assessment](orchestra/conductor/phases/progress/phase_progress.py)
 
 **Trade-off.** `PhaseFacts` grows when a decision needs a new observation. The
 explicit input lets a test describe the relevant condition in isolation. For

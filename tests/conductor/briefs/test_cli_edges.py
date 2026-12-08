@@ -4,10 +4,8 @@ import json
 from pathlib import Path
 
 import pytest
-from conductor_support import EFFORT, PHASE, Cli, seed
 
 from orchestra.cli import main
-from orchestra.conductor.briefs import render
 
 SKILLS = ("init", "triage-ideas", "analyze-sessions", "align", "deliver", "close")
 
@@ -28,16 +26,6 @@ def _parse_object(output: str) -> dict[str, object]:
         pytest.fail(f"stdout is not JSON: {exc}: {output[:80]!r}")
     assert isinstance(parsed, dict), parsed
     return parsed
-
-
-def _start_spec(store: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    _, output, _ = _invoke(store, capsys, "preview", EFFORT, PHASE, "spec", "--json")
-    token = json.loads(output)["snapshot_token"]
-    code, output, error = _invoke(
-        store, capsys, "start", EFFORT, PHASE, "spec", "--snapshot-token", token, "--json"
-    )
-    assert code != 0
-    assert "invalid choice" in output + error
 
 
 @pytest.mark.parametrize("skill", SKILLS)
@@ -66,33 +54,3 @@ def test_skill_brief_json_unknown_name_exits_2(
     assert output == ""
     for name in SKILLS:
         assert name in error
-
-
-def test_status_does_not_render_briefs(
-    store: Path,
-    cli: Cli,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from orchestra.canon.project import open_store
-
-    seed(store, cli)
-    _start_spec(store, capsys)
-    assert open_store(store).list("score:run") == []
-
-    def broken(name: str, source: Path | None) -> str:
-        raise ValueError("broken section")
-
-    monkeypatch.setattr(render, "_read", broken)
-    code, output, error = _invoke(store, capsys, "brief", PHASE, "spec")
-    assert code == 2
-    assert output == ""
-    assert "broken section" in error
-
-
-def test_brief_help_notes_prepare_barrier(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit):
-        main(["workflow", "brief", "--help"])
-
-    text = " ".join(capsys.readouterr().out.split())
-    assert "except in a prepare run, whose barrier next applies and brief does not" in text

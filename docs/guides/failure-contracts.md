@@ -8,7 +8,7 @@ Each entry that catches a store, record shape, or broad error names a heading he
 ## Check exits 4 on a store failure
 
 A check that cannot read its record or the store returns outcome exit code 4 with the store message.
-`orchestra check` and the task landing and verification runs report that outcome.
+The task landing and closing verification runs report that outcome.
 They do not report a pass or a fail for the criterion.
 
 ## List reads leave out a corrected bad check-run
@@ -83,7 +83,7 @@ Task close then refuses with a message that names the failed clocks.
 
 Recording an observation is optional.
 When the store write fails, the recorder prints `observation record skipped` with the reason to stderr and returns false.
-`orchestra tuner verdict --require-trail` turns that false result into exit code 2.
+`orchestra verify verdict --require-trail` turns that false result into exit code 2.
 
 ## Record list proceeds when schemas are unreadable
 

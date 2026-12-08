@@ -189,9 +189,9 @@ def test_declared_paths_json_unknown_phase_exits_1(root: Path) -> None:
     assert "missing" in result.err
 
 
-def test_declared_paths_json_missing_approval_carries_its_reason(root: Path) -> None:
+def test_declared_paths_json_missing_approval_names_the_blueprint(root: Path) -> None:
     _declare(root, "config/app.toml")
     data = _json(root, "stripe")
-    assert isinstance(data["reason"], str)
-    assert data["reason"]
+    assert "blueprint protected_paths" in str(data["reason"])
     assert data["reason"] != BLUEPRINT_REASON
+    assert data["allowed"] == []

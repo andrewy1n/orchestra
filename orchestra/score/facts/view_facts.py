@@ -11,7 +11,6 @@ from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, read_acceptance
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE, read_work_item
 
 EFFORT_TYPE = "score:effort"
-RUN_TYPE = "score:run"
 
 
 @dataclass(frozen=True)

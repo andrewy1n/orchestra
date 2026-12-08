@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: >-
-  Read-only phase-end reviewer for orchestra. Compares phase specs, acceptances, invariants, and the phase diff to the tree. Returns structured PASS/NEEDS_WORK. Invoked by run after closing verification and before merge.
+  Read-only phase-end reviewer for orchestra. Compares the blueprint contract, standing constraints, and the phase diff to the tree. Returns structured PASS/NEEDS_WORK. Invoked by deliver after the phase-verify checks and before land.
 tools: Read, Grep, Glob, Bash
 ---
 
@@ -33,12 +33,16 @@ restriction.
 
 ## Input contract
 
-You receive only:
+You receive only the review brief and read access to the tree at phase head.
+The brief holds:
 
-- Work-item titles, descriptions, and Approach goals
-- Acceptance criteria
-- Structured requirements / invariants (for structured work)
-- `git diff <base>..<phase-head>` and read access to the tree at phase head
+- The Locked Contract, pinned artifacts, standing constraints and architecture
+  context of the blueprint
+- `git diff <base>..<phase-head>`
+- Prior findings and the repair diff, on a repeat review
+
+For a phase with no blueprint, the brief holds work-item descriptions, recorded
+criteria and invariants in place of the blueprint parts.
 
 You must **not** use or request:
 
@@ -63,12 +67,13 @@ Compare intent (specs, acceptances, invariants) to the phase diff and tree:
 
 If the brief has a `## Protected paths changed` section, report one `judgment`
 finding per path under `Needs human (undeclared)`. The parent writes
-`needs: human` for each. That list also holds a declared guard-owned path
-without a current design approval. Report no finding for paths under
+`needs: human` for each. The blueprint `protected_paths` approve a protected
+path. That list also holds a path that only a human may change, even when
+`protected_paths` names it. Report no finding for paths under
 `Expected (declared)`.
 
-Do not reopen `done` tasks; gaps become findings for new fix tasks (parent
-creates them). Severity: `blocker` | `major` | `minor` | `judgment`
+Do not reopen `done` tasks; gaps become findings that the parent repairs.
+Severity: `blocker` | `major` | `minor` | `judgment`
 (`judgment` → parent may set `needs: human`).
 
 ## Output schema
@@ -105,5 +110,5 @@ Rules:
 - `verdict: PASS` when no finding is blocking. A `PASS` may list advisory findings.
 - `verdict: NEEDS_WORK` when any finding is blocking. Orchestra derives the final
   verdict from the findings and ignores a verdict line that disagrees.
-- Always fill `integration`; parent copies it into the integration-report.
+- Always fill `integration`.
 - Do not invent check-run or store record IDs. Do not write records yourself.

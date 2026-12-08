@@ -92,8 +92,6 @@ READ_COMMANDS: tuple[tuple[str, ...], ...] = (
     ("view", "verification"),
     ("brief", TASK),
     ("gate", PHASE),
-    ("analyze", PHASE, "--stage", "plan"),
-    ("analyze", PHASE, "--stage", "close"),
     ("metrics", "phases"),
     ("review-brief", "--phase", PHASE, "--base", "HEAD"),
     ("store", "scan"),
@@ -101,7 +99,6 @@ READ_COMMANDS: tuple[tuple[str, ...], ...] = (
 TASK_COMMANDS: tuple[tuple[str, ...], ...] = (
     ("wave", "start", PHASE),
     ("task", "resume", TASK),
-    ("task", "redispatch", TASK, "--expected-revision", "{revision}"),
     ("task", "land", TASK, "--evidence", "{evidence}"),
 )
 COMMANDS = (*READ_COMMANDS, *TASK_COMMANDS)

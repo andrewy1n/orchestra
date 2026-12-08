@@ -40,7 +40,6 @@ packages = [
     "orchestra.conductor.landing",
     "orchestra.conductor.tasks",
     "orchestra.conductor.tasks.close",
-    "orchestra.conductor.tasks.redispatch",
     "orchestra.conductor.tasks.resume",
     "orchestra.conductor.verification.evidence",
     "orchestra.conductor.verification",
@@ -110,7 +109,6 @@ composer = "orchestra.composer.schemas"
 [project.entry-points."orchestra.tuner.verify"]
 unit = "orchestra.tuner.plugins.api:UnitPlugin"
 review = "orchestra.conductor.verification.review.review_technique:ReviewTechnique"
-analyze = "orchestra.conductor.verification.analyze_technique:AnalyzeTechnique"
 
 [project.entry-points."orchestra.tuner.profiles"]
 go = "orchestra.tuner.profiles.go:GoDetector"
@@ -136,7 +134,6 @@ v2 = "orchestra.canon.extensions:PLUGIN_API_VERSION"
 "github-actions__eyJ0eXBlIjoib2JqZWN0IiwiYWRkaXRpb25hbFByb3BlcnRpZXMiOmZhbHNlfQ" = "orchestra.conductor.landing.github_evidence:GitHubActionsAdapter"
 "unit__eyJ0eXBlIjoib2JqZWN0IiwicHJvcGVydGllcyI6eyJydW5uZXIiOnsidHlwZSI6ImFycmF5In19LCJyZXF1aXJlZCI6WyJydW5uZXIiXX0" = "orchestra.tuner.plugins.api:UnitPlugin"
 "review__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.verification.review.review_technique:ReviewTechnique"
-"analyze__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.verification.analyze_technique:AnalyzeTechnique"
 "none__eyJ0eXBlIjoib2JqZWN0IiwiYWRkaXRpb25hbFByb3BlcnRpZXMiOmZhbHNlfQ" = "orchestra.conductor.landing.land:NoneAdapter"
 "github-pr__eyJhZGRpdGlvbmFsUHJvcGVydGllcyI6ZmFsc2UsInByb3BlcnRpZXMiOnsicmVtb3RlIjp7InR5cGUiOiJzdHJpbmcifSwicmVwb3NpdG9yeSI6eyJ0eXBlIjoic3RyaW5nIn19LCJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.landing.land:GitHubPRAdapter"
 "composer.rules__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.composer.idea_rules:composer_rules"

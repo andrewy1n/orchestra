@@ -14,78 +14,71 @@ effort and can link it to the phase where the work will happen.
 An **effort** is a continuing objective and the focus of a chat. New work within
 that objective can form a new phase. A **milestone** can group several phases
 around a time-bounded outcome. The dashboard rolls up progress from the member
-phases, and the workflow still plans and reviews each phase.
+phases, and `deliver` still plans and reviews each phase.
 [Effort and phase model](orchestra/conductor/briefs/sections/kinds-and-focus.md)
 
 ## What a phase plans
 
-A specification describes the expected behavior. A design describes the approach.
-The task plan connects work-items to the requirements they address and gives those
-requirements a way to be checked. A step review records which inputs were approved.
+A phase outline states the problem, the approach, the exit criteria, and where
+the work lands. `deliver` then writes one **blueprint** for the phase. Its
+`## Contract` section holds the requirements. Its `## Implementation Plan`
+section can adapt during the work. Work-items connect the work to the
+requirements.
 
 ```text
 Phase
-├── Requirement · What must be true
-├── Work-item · Work that contributes to a requirement
-└── Acceptance · How a requirement is checked
-    └── Check-run · The recorded result of one check
+├── Blueprint · Contract and implementation plan
+│   └── Requirement · What must be true
+└── Work-item · Work that contributes to a requirement
 ```
 
-A light phase keeps the requirements and approach in the phase record. A full
-phase gives the specification and design their own records. Both have spec and
-design review steps. A one-off that fits in one chat can take the incidental path
-with less planning. [Kinds](README.md#kinds) · [Phase review artifacts](orchestra/score/workflow/workflow_reviews.py)
+`align` is an optional conversation before `deliver`. A one-off that fits in
+one chat gets no records. [Kinds](README.md#kinds) ·
+[Blueprint](orchestra/score/planning/blueprint.py)
 
 ## How verification works
 
-A **requirement** describes an observable outcome. An **acceptance** names how to
-check it. Orchestra supports three acceptance methods.
+A **requirement** describes an observable outcome. The project declares its
+**checks** in `orchestra.toml` and groups them in levels that run on a trigger.
+`task-close` checks run when a task lands. `phase-verify` checks run on the
+combined phase branch. An independent reviewer compares the blueprint contract
+with the phase diff.
 
-| Method | Evidence it calls for |
-|---|---|
-| `tdd` | A failing test that demonstrates the missing behavior, followed by a passing test. |
-| `check` | A passing automated check, such as a build or smoke test. |
-| `manual` | Human sign-off. |
+A **check-run** records one result at one code revision. The phase gate counts
+only results that apply to the revision it checks. That is why an earlier pass
+can stop counting. Blocking failures go to repair rounds.
+[Checks](README.md#testing) · [Evidence selection](orchestra/conductor/verification/evidence/head_evidence.py)
 
-Selected automated acceptances can use a **frozen oracle**, which pins the tests
-used as evidence. The method describes what results are needed and the oracle
-policy describes whether the tests must match the approved version.
-[Verification policy](orchestra/conductor/briefs/sections/verification-policy.md)
-
-A check-run records one observation. When Orchestra evaluates a requirement, it
-looks for applicable results for its acceptances and the code revision being
-evaluated. That is why a requirement can be **unverified** even when a previous
-revision passed. For structured work, an **assessment** records what the evidence
-means and what should be revisited, such as the implementation or specification.
-[Requirement status](orchestra/conductor/verification/requirements.py) · [Lifecycle](README.md#lifecycle)
+`orchestra verify` can also judge a claim against **frozen oracle** tests, which
+pin the tests used as evidence. [Verdict](orchestra/tuner/evidence/verdict.py)
 
 ## When work is done
 
-A work-item can be **done** while the phase is still open. Phase verification
-checks the combined work and gathers the configured evidence, such as test
-results and a review. The **phase gate** checks whether landing can proceed. GitHub
+A work-item can be **done** while the phase is still open. The **phase gate**
+checks whether landing can proceed: the work-items are done, the blocking checks
+and the review pass, and the blueprint covers each changed protected path. GitHub
 landing publishes the phase commit and opens or updates its PR. By default, it
 also waits for checks on that commit. A configured merge-evidence adapter evaluates
-CI separately. A human merges the PR, and close then marks the phase `done`.
-[Phase progress](orchestra/conductor/phases/progress/phase_progress.py) · [GitHub landing](orchestra/conductor/briefs/sections/land-github-pr.md)
+CI separately. A human merges the PR, and `close` then marks the phase `done`.
+[Phase gate](orchestra/conductor/landing/gate.py) · [GitHub landing](orchestra/conductor/landing/github_pr.py)
 
 ## Glossary
 
 | Term | Meaning |
 |---|---|
-| **Acceptance** | The check used to determine whether a requirement holds. |
 | **Area** | A named part of the product used to organize ideas and efforts. |
-| **Check-run** | The recorded result of one check, such as `pass` or `fail`. Several check-runs can refer to the same acceptance. |
+| **Blueprint** | The one record that holds a phase's contract and implementation plan. |
+| **Check-run** | The recorded result of one check at one revision, such as `pass` or `fail`. |
 | **Closed** | The phase has been marked `done`. For a phase landed through GitHub, close follows merge. |
 | **Effort** | A continuing objective that can span several phases. |
 | **Focus** | The effort the current chat is working on. |
 | **Idea** | A proposal that can be organized in the backlog or promoted into work. |
 | **Landed** | The landing operation reported success. With GitHub, the phase commit was published to the PR. When landing evaluates CI, success also requires acceptable check results. |
 | **Milestone** | An optional grouping of phases within an effort around one time-bounded outcome. |
-| **Phase** | A scoped outcome within an effort. Its plan connects requirements to work-items and acceptances. |
+| **Phase** | A scoped outcome within an effort. Its blueprint and work-items hold the plan. |
 | **Placement** | The association between an effort and its product area. |
 | **Requirement** | An observable condition that must hold for the phase to meet its outcome. |
-| **Verified** | The applicable evidence satisfies the requirement. Phase verification also checks the combined work and the configured gates. |
+| **Verified** | The blocking checks and the review pass for the phase revision. |
 | **Work-item** | A tracked unit of work, often called a task. Its own lifecycle records when it is planned, in progress, or done. |
 
 See [Architecture](ARCHITECTURE.md) for where these concepts live in the code and

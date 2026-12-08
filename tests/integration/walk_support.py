@@ -13,7 +13,6 @@ from conftest import CANON_CMD, SCHEMAS
 from orchestra.conductor.briefs.producers import (
     CANON_WRITE_VERBS,
     BriefCommand,
-    brief_commands,
     command_producers,
     command_words,
     extract_commands,
@@ -21,7 +20,6 @@ from orchestra.conductor.briefs.producers import (
 
 WORD = re.compile(r"[a-z][a-z-]*")
 SKILLS = Path(__file__).parents[2] / "skills"
-SKILL_STEPS = frozenset({"init", "align", "deliver", "close"})
 
 GITIGNORE = """.write.lock
 /.canon/log/
@@ -91,12 +89,8 @@ def _type(argv: tuple[str, ...]) -> str | None:
 
 
 def step_commands(step: str) -> tuple[BriefCommand, ...]:
-    if step in SKILL_STEPS:
-        path = SKILLS / step / "SKILL.md"
-        if path.is_file():
-            text = path.read_text(encoding="utf-8")
-            return extract_commands(text, step).commands
-    return brief_commands(step)
+    text = (SKILLS / step / "SKILL.md").read_text(encoding="utf-8")
+    return extract_commands(text, step).commands
 
 
 def named_by_brief(step: str, argv: tuple[str, ...]) -> bool:
@@ -159,14 +153,6 @@ class World:
         return subprocess.run(
             full, cwd=cwd or self.repo, env=self.env, capture_output=True, text=True, check=False
         )
-
-    def next_step(self, run: str) -> dict[str, object]:
-        result = self.read(
-            "orchestra", "workflow", "next", run, "--json", "--store", str(self.store)
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
-        step: dict[str, object] = json.loads(result.stdout)
-        return step
 
     def commit_in(self, worktree: Path, message: str = "agent work") -> str:
         _git(worktree, "add", "-A")

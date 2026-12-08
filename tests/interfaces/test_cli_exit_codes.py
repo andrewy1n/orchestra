@@ -196,26 +196,6 @@ CONDUCTOR_SUITE_GATE = [
     orchestra("gate_unknown_phase", "shared", 2, "gate", "nope", err="phase 'nope' not found"),
     orchestra("gate_no_store", "bare", 2, "gate", "p1", err=NO_STORE),
     orchestra(
-        "analyze_json_success", "shared", 0, "analyze", "p1", "--stage", "plan", "--json", out=()
-    ),
-    orchestra(
-        "analyze_text_success", "shared", 0, "analyze", "p1", "--stage", "plan", out="warning"
-    ),
-    orchestra(
-        "analyze_design_on_a_light_phase",
-        "shared",
-        0,
-        "analyze",
-        "p1",
-        "--stage",
-        "design",
-        out="p1 (design): 0 errors, 0 warnings",
-    ),
-    orchestra(
-        "analyze_unknown_phase", "shared", 2, "analyze", "nope", err="phase 'nope' not found"
-    ),
-    orchestra("analyze_no_store", "bare", 2, "analyze", "p1", err=NO_STORE),
-    orchestra(
         "review_brief_success",
         "shared",
         0,
@@ -371,20 +351,6 @@ CONDUCTOR_WAVE_TASK = [
         "{root}/none.json",
         err="cannot read evidence",
     ),
-    orchestra(
-        "task_redispatch_refusal",
-        "wave",
-        2,
-        "task",
-        "redispatch",
-        "zzz",
-        "--expected-revision",
-        "x",
-        err="work-item 'zzz' not found",
-    ),
-    orchestra(
-        "task_redispatch_missing_revision", "wave", 2, "task", "redispatch", "a", err=ARGS_REQUIRED
-    ),
 ]
 
 CONDUCTOR_LAND_CLOSE = [
@@ -424,71 +390,15 @@ CONDUCTOR_LAND_CLOSE = [
 
 CONDUCTOR_WORKFLOW = [
     orchestra(
-        "workflow_preview_json_success",
-        "shared",
-        0,
-        "workflow",
-        "preview",
-        "alpha",
-        "p1",
-        "spec",
-        "--json",
-        out=(),
+        "workflow_brief_success", "bare", 0, "workflow", "brief", "--skill", "init", out="# "
     ),
     orchestra(
-        "workflow_preview_text_success",
-        "shared",
-        0,
-        "workflow",
-        "preview",
-        "alpha",
-        "p1",
-        "spec",
-        out="single-step: p1\nsteps: spec\nsnapshot: ",
-    ),
-    orchestra(
-        "workflow_preview_unknown_phase",
-        "shared",
-        2,
-        "workflow",
-        "preview",
-        "alpha",
-        "nope",
-        "spec",
-        err="unknown phase selector 'nope'",
-    ),
-    orchestra(
-        "workflow_preview_no_store",
-        "bare",
-        2,
-        "workflow",
-        "preview",
-        "alpha",
-        "p1",
-        "spec",
-        err=NO_STORE,
-    ),
-    orchestra(
-        "workflow_status_unknown_run",
-        "shared",
-        2,
-        "workflow",
-        "status",
-        "nope",
-        err="could not be read",
-    ),
-    orchestra("workflow_status_no_store", "bare", 2, "workflow", "status", "nope", err=NO_STORE),
-    orchestra(
-        "workflow_next_unknown_run", "shared", 2, "workflow", "next", "nope", err="unknown record"
-    ),
-    orchestra("workflow_brief_success", "shared", 0, "workflow", "brief", "p1", "spec", out="# "),
-    orchestra(
-        "workflow_brief_missing_step",
+        "workflow_brief_missing_skill",
         "shared",
         2,
         "workflow",
         "brief",
-        err="give --skill or both phase and step",
+        err="the following arguments are required: --skill",
     ),
     orchestra(
         "workflow_brief_unknown_skill",
@@ -1170,17 +1080,6 @@ COMMAND_WRITES_SUCCESS = [
         out="## a (",
     ),
     orchestra(
-        "task_redispatch_delivery_review_success",
-        "wave",
-        0,
-        "task",
-        "redispatch",
-        "a",
-        "--expected-revision",
-        "{revision:score:work-item:a}",
-        out="redispatched a",
-    ),
-    orchestra(
         "repair_end_success",
         "fresh",
         0,
@@ -1571,17 +1470,6 @@ COMMAND_WRITES_SUCCESS = [
             ),
         ),
         out="alpha\n",
-    ),
-    orchestra(
-        "task_redispatch_success",
-        "wave",
-        0,
-        "task",
-        "redispatch",
-        "a",
-        "--expected-revision",
-        "{revision:score:work-item:a}",
-        out="redispatched a",
     ),
     orchestra(
         "close_phase_success",

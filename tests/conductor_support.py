@@ -15,8 +15,9 @@ from conftest import git, make_git_repo
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.landing import gate
-from orchestra.conductor.phases.progress import close
+from orchestra.conductor.phases.progress import close, phase_progress
 from orchestra.conductor.verification.check import run_check
+from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.workflow.workflow_reviews import Authority, WorkflowReviewError
 from orchestra.tools import Git
 
@@ -628,3 +629,10 @@ def record_fixture_design_review(
     raise WorkflowReviewError(
         f"score:step-review is retired (design {design['id']}, authority {authority})"
     )
+
+
+def progress_of(project: Project, phase: str = PHASE) -> phase_progress.PhaseProgress:
+    records = project.records()
+    model = current_phase_model(phase, records)
+    assert model is not None
+    return phase_progress.assess(phase_progress.phase_facts(project, records, model))

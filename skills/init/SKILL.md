@@ -92,8 +92,8 @@ If the user already has this focus's work, use `deliver`.
      an existing area
    Ask only what is still missing after the proposal. If the user
    starts listing work items, stop and point to `deliver`.
-6. Same `subject` for goal and position (the focus slug). Create
-   `score:effort` for that subject only:
+6. Use the focus slug as the `subject`. Create `score:effort` for that
+   subject only:
 
 ```bash
 canon create --type score:effort \

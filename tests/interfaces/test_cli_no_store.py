@@ -15,7 +15,6 @@ MINIMAL_CONFIG = '[verify.unit]\nrunner = ["true", "{tests}", "{report}"]\n'
 
 CONDUCTOR_SUITE_GATE = [
     ("gate", "p1"),
-    ("analyze", "p1"),
     ("review-brief", "--phase", "p1"),
     ("repair-brief", "--phase", "p1"),
     ("repair", "plan", "--phase", "p1"),
@@ -47,13 +46,6 @@ CONDUCTOR_LAND_CLOSE = [
     ("land", "--phase", "p1"),
     ("close", "--phase", "p1"),
     ("merge-evidence", "--phase", "p1"),
-]
-
-CONDUCTOR_WORKFLOW = [
-    ("workflow", "preview", "alpha", "p1", "spec"),
-    ("workflow", "status", "r"),
-    ("workflow", "next", "r"),
-    ("workflow", "brief", "p1", "spec"),
 ]
 
 LIGHT_COMPONENTS = [
@@ -96,7 +88,6 @@ GROUPS = {
     "conductor_suite_gate": CONDUCTOR_SUITE_GATE,
     "conductor_wave_task": CONDUCTOR_WAVE_TASK,
     "conductor_land_close": CONDUCTOR_LAND_CLOSE,
-    "conductor_workflow": CONDUCTOR_WORKFLOW,
 }
 
 CASES = (

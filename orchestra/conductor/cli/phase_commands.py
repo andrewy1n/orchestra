@@ -1,4 +1,4 @@
-"""Handlers for `orchestra gate`, `analyze`, `review-brief`, and `repair-brief`."""
+"""Handlers for `orchestra gate`, `review-brief`, and `repair-brief`."""
 
 from __future__ import annotations
 
@@ -11,12 +11,10 @@ from typing import TypeGuard
 
 from orchestra.canon.errors import RecordShapeError, StoreError
 from orchestra.canon.project import StoreBindingError
-from orchestra.canon.project_config import ProjectConfigError
 from orchestra.canon.types import JsonValue
 from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
 from orchestra.conductor.landing import gate
-from orchestra.conductor.phases.progress.phase_analysis import analyze_in_store
 from orchestra.conductor.verification.review.protected_paths import (
     ALWAYS_HUMAN_PATHS,
     allowed_paths,
@@ -69,23 +67,6 @@ def _configure_review_brief(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _configure_analyze(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("phase", help="Phase slug")
-    parser.add_argument(
-        "--stage",
-        choices=("spec", "design", "plan", "close"),
-        default="plan",
-        help="Checks to run (default: plan)",
-    )
-    parser.add_argument("--json", action="store_true", help="Print one JSON object")
-    parser.add_argument(
-        "--cwd",
-        default=None,
-        help="Directory the store is resolved from (default: process cwd)",
-    )
-    parser.add_argument("--store", default=None, metavar="DIR", help=_STORE_HELP)
-
-
 def _configure_gate(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("phase", help="Phase slug")
     parser.add_argument("--json", action="store_true", help="Print one JSON object")
@@ -103,33 +84,6 @@ def _configure_gate(parser: argparse.ArgumentParser) -> None:
             "An explicit --store or $ORCHESTRA_STORE beats $CANON_STORE"
         ),
     )
-
-
-def _analyze(args: argparse.Namespace) -> int:
-    start = work_dir(args)
-    project = open_project(args, start, Access.READ)
-    try:
-        report = analyze_in_store(project, project.project_root, args.phase, args.stage)
-    except (OSError, RuntimeError, StoreBindingError, StoreError, ProjectConfigError) as exc:
-        raise CommandError(f"{args.phase}: {exc}") from exc
-    if report is None:
-        raise CommandError(f"phase {args.phase!r} not found")
-    if args.json:
-        emit_json(
-            {
-                "phase": report.phase,
-                "stage": report.stage,
-                "skipped": False,
-                "findings": [f.to_dict() for f in report.findings],
-            }
-        )
-    else:
-        for f in report.findings:
-            print(f"{f.severity} {f.code} {f.subject}: {f.message}")
-        errors = sum(f.severity == "error" for f in report.findings)
-        warnings = len(report.findings) - errors
-        print(f"{args.phase} ({args.stage}): {errors} errors, {warnings} warnings")
-    return 0 if report.ok else 1
 
 
 def _gate(args: argparse.Namespace) -> int:
@@ -209,7 +163,11 @@ def _declared_paths(args: argparse.Namespace) -> int:
         declared = effective_declared_paths(str(record.get("body") or ""))
         approval_state = protected_paths_approval(records, phase)
         approval = approval_state.state
-        reason = approval_state.reason
+        reason = (
+            approval_state.reason
+            if approval == "current"
+            else "the phase has no blueprint; declare the path in blueprint protected_paths"
+        )
     allowed = allowed_paths(declared) if approval == "current" else []
     if args.json:
         emit_json(
@@ -359,7 +317,7 @@ def commands(architecture_context: ArchitectureContext) -> list[Command]:
     return [
         Command(
             "declared-paths",
-            "Print the protected-path patterns a phase declares, one per line",
+            "Print the protected-path patterns the blueprint protected_paths approve, one per line",
             configure=_configure_declared_paths,
             handle=_declared_paths,
         ),
@@ -378,12 +336,6 @@ def commands(architecture_context: ArchitectureContext) -> list[Command]:
             "Build a lane repair brief from the Locked Contract, failures, and prior repair passes",
             configure=_configure_repair_brief,
             handle=partial(_repair_brief, architecture_context=architecture_context),
-        ),
-        Command(
-            "analyze",
-            "Check a phase's specification, design, work-items, and acceptances for consistency",
-            configure=_configure_analyze,
-            handle=_analyze,
         ),
         Command(
             "gate",

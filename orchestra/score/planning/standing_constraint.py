@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 
 from orchestra.canon import record_payload
@@ -49,13 +48,6 @@ def is_current_constraint(record: Record) -> bool:
     )
 
 
-def applicable(records: Sequence[Record], area: str) -> list[StandingConstraint]:
-    declared = (
-        read_standing_constraint(record) for record in records if is_current_constraint(record)
-    )
-    return [constraint for constraint in declared if constraint.area == area]
-
-
 def render_standing_constraint(constraint: StandingConstraint) -> str:
     lines = [
         f"- **{constraint.name}** (area: {constraint.area}): {constraint.rule}",
@@ -66,13 +58,3 @@ def render_standing_constraint(constraint: StandingConstraint) -> str:
         lines.append(f"  Basis: {basis_lines[0]}")
         lines.extend(f"  {line}" for line in basis_lines[1:])
     return "\n".join(lines)
-
-
-def declared_areas(records: Sequence[Record]) -> list[str]:
-    return sorted(
-        {
-            read_standing_constraint(record).area
-            for record in records
-            if is_current_constraint(record)
-        }
-    )

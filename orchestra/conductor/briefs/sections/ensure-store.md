@@ -38,7 +38,6 @@ These are named commands, not files inside a checkout:
 - `orchestra handoff`, `orchestra view plan|status|verification`, and
   `orchestra brief <work-item>` print derived views. They write no
   files.
-- `orchestra analyze {phase}` checks a phase's work-items for consistency. It writes no files.
 - `orchestra gate`, `orchestra land`, and `orchestra close` are the phase-end commands. `land` publishes from the phase worktree. `close` runs after the merge.
 - `orchestra review-brief` builds the phase-end reviewer brief.
   `orchestra levels run`, `start`, `poll`, `collect`, `cancel`, and `record`

@@ -154,7 +154,6 @@ def test_plan_review_and_execute_gate_accepts_missing_executor(tmp_path: Path) -
         "## Approach\n\nUse the approved design.",
     )
 
-    preview = world.invoke("workflow", "preview", EFFORT, PHASE, "phase", "--json")
     refused = world.run(
         "orchestra",
         "workflow",
@@ -162,8 +161,6 @@ def test_plan_review_and_execute_gate_accepts_missing_executor(tmp_path: Path) -
         EFFORT,
         PHASE,
         "phase",
-        "--snapshot-token",
-        _string(preview, "snapshot_token"),
         "--json",
     )
     assert refused.returncode != 0

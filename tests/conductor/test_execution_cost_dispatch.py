@@ -1,16 +1,14 @@
 from __future__ import annotations
 
 import subprocess
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 from canon_support import create, make_project
 
-from orchestra.canon.errors import StaleWriteError
 from orchestra.canon.project import Project
 from orchestra.conductor.tasks import execution_cost, wave
-from orchestra.conductor.tasks.redispatch import task_redispatch
 
 PHASE = "cost-phase"
 EFFORT = "cost-effort"
@@ -82,107 +80,3 @@ def test_wave_start_stores_dispatch_identity_with_assignment(
     assert task["payload"]["write_root"] == str(repo / ".worktrees" / f"{PHASE}--task")
     assert task["payload"].get("dispatch_id")
     assert task["payload"].get("dispatch_started_at") == START.isoformat(timespec="microseconds")
-
-
-def test_redispatch_replaces_markers_and_increments_attempts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project, repo = _repo(tmp_path)
-    _item(project, "task")
-    clock = [START]
-    monkeypatch.setattr(execution_cost, "utc_now", lambda: clock[0])
-    wave.start(project, repo, PHASE)
-    first = project.resolve("score:work-item", "task")
-    first_dispatch = first["payload"]["dispatch_id"]
-    clock[0] += timedelta(seconds=90)
-
-    retried = task_redispatch.redispatch(project, "task", expected_revision=first["revision"])
-
-    assert retried["lifecycle_state"] == "in_progress"
-    assert retried["payload"].get("attempts") == 1
-    assert retried["payload"].get("dispatch_id") != first_dispatch
-    assert retried["payload"].get("dispatch_started_at") == clock[0].isoformat(
-        timespec="microseconds"
-    )
-    assert retried["payload"]["assignee"] == first["payload"]["assignee"]
-    assert retried["payload"]["write_root"] == first["payload"]["write_root"]
-
-
-def test_redispatch_rejects_stale_revision_without_writing(tmp_path: Path) -> None:
-    project, repo = _repo(tmp_path)
-    _item(project, "task")
-    wave.start(project, repo, PHASE)
-    first = project.resolve("score:work-item", "task")
-    project.update(first["id"], record_type="score:work-item", payload={"attempts": 0})
-    current = project.resolve("score:work-item", "task")
-
-    with pytest.raises(StaleWriteError):
-        task_redispatch.redispatch(project, "task", expected_revision=first["revision"])
-
-    assert project.get(current["id"])["payload"] == current["payload"]
-
-
-@pytest.mark.parametrize("scope", ["task:task", f"plan-review:{PHASE}"])
-def test_redispatch_refuses_held_work_without_consuming_an_attempt(
-    tmp_path: Path, scope: str
-) -> None:
-    project, repo = _repo(tmp_path)
-    _item(project, "task")
-    wave.start(project, repo, PHASE)
-    task = project.resolve("score:work-item", "task")
-    del scope
-    create(
-        project,
-        "tuner:finding",
-        "hold",
-        {
-            "claim": "hold the task",
-            "basis": "observed",
-            "invalidated_when": "human clears",
-            "effort": EFFORT,
-            "phase": PHASE,
-            "needs": "human",
-        },
-    )
-
-    with pytest.raises(task_redispatch.RedispatchError, match="task 'task' is blocked"):
-        task_redispatch.redispatch(project, "task", expected_revision=task["revision"])
-
-    assert project.get(task["id"]) == task
-
-
-@pytest.mark.parametrize("state", ["planned", "done"])
-def test_redispatch_rejects_tasks_outside_in_progress(tmp_path: Path, state: str) -> None:
-    project, _ = _repo(tmp_path)
-    _item(project, "task")
-    task = project.resolve("score:work-item", "task")
-    if state == "done":
-        project.update(task["id"], record_type="score:work-item", transition="in_progress")
-        task = project.resolve("score:work-item", "task")
-        project.update(task["id"], record_type="score:work-item", transition="done")
-        task = project.resolve("score:work-item", "task")
-
-    with pytest.raises(task_redispatch.RedispatchError, match="in_progress"):
-        task_redispatch.redispatch(project, "task", expected_revision=task["revision"])
-
-
-def test_legacy_in_progress_task_without_dispatch_fields_can_be_retried(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project, _ = _repo(tmp_path)
-    _item(project, "task", attempts=0)
-    task = project.resolve("score:work-item", "task")
-    project.update(
-        task["id"],
-        record_type="score:work-item",
-        transition="in_progress",
-        payload={"assignee": "inline", "write_root": str(tmp_path)},
-    )
-    task = project.resolve("score:work-item", "task")
-    monkeypatch.setattr(execution_cost, "utc_now", lambda: START)
-
-    retried = task_redispatch.redispatch(project, "task", expected_revision=task["revision"])
-
-    assert retried["payload"].get("attempts") == 1
-    assert retried["payload"].get("dispatch_id")
-    assert retried["payload"].get("dispatch_started_at") == START.isoformat(timespec="microseconds")

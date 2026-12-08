@@ -26,7 +26,6 @@ from orchestra.canon.workspace import Workspace
 # Every runtime call a skill makes must be one of these named commands.
 HELP_PATHS = [
     ["idea"],
-    ["analyze"],
     ["gate"],
     ["land"],
     ["review-brief"],
@@ -74,7 +73,7 @@ def test_top_level_help_names_the_runtime_surface(capsys):
         cli.main(["--help"])
     assert exit_info.value.code == 0
     text = capsys.readouterr().out
-    for name in ("analyze", "review-brief", "land", "levels", "store"):
+    for name in ("gate", "review-brief", "land", "levels", "store"):
         assert name in text
 
 

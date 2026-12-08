@@ -79,8 +79,6 @@ READ_COMMANDS: tuple[tuple[str, ...], ...] = (
     ("view", "plan"),
     ("view", "verification"),
     ("brief", TASK),
-    ("analyze", PHASE, "--stage", "plan"),
-    ("analyze", PHASE, "--stage", "close"),
     ("metrics", "phases"),
     ("review-brief", "--phase", PHASE, "--base", "HEAD"),
     ("store", "scan"),

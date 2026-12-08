@@ -89,7 +89,6 @@ def _conductor_adder(sub: SubparserGroup) -> None:
         sub,
         conductor_cli.commands(
             render_brief=views_cli.render_brief,
-            project_context=lambda *_: "",
             architecture_context=lambda _records, _paths: ("", frozenset[str]()),
         ),
     )

@@ -9,8 +9,6 @@ from tests.integration.walk_support import World, build_world
 
 EFFORT = "walk-effort"
 PHASE = "walk-phase"
-STEPS = ("spec", "design", "tasks", "execute", "verify", "land")
-
 PHASE_BODY = """## Problem
 
 The walk phase needs a change.
@@ -56,16 +54,6 @@ class Walk:
     def __init__(self, world: World) -> None:
         self.world = world
         self.world.step = "init"
-        self.run_subject = ""
-
-    @property
-    def step(self) -> str:
-        assert self.world.step is not None
-        return self.world.step
-
-    @step.setter
-    def step(self, value: str) -> None:
-        self.world.step = value
 
     def command(self, *argv: str) -> str:
         result = self.world.run(*argv)
@@ -93,19 +81,8 @@ class Walk:
         path.write_text(text, encoding="utf-8")
         return str(path)
 
-    def next_step(self) -> dict[str, object]:
-        return self.world.next_step(self.run_subject)
 
-    def next_action_step(self) -> str:
-        actions = self.next_step()["actions"]
-        assert isinstance(actions, list)
-        return str(actions[0]["step"]) if actions else "none"
-
-
-def _seed_phase_from_init_skill(
-    walk: Walk, weight: str = "full", phase_body: str = PHASE_BODY
-) -> None:
-    walk.step = "init"
+def _seed_phase_from_init_skill(walk: Walk, weight: str, phase_body: str) -> None:
     walk.command(
         "canon", "create", "--type", "score:effort", "--subject", EFFORT,
         "--payload", json.dumps({"goal": "Walk a phase", "kind": "deliver"}),
@@ -121,27 +98,7 @@ def _seed_phase_from_init_skill(
         "--body-file", walk.write_file("phase.md", phase_body),
     )  # fmt: skip
     walk.command("canon", "validate")
-
-
-def _start(walk: Walk, operation: str = "phase") -> None:
     walk.world.step = None
-    preview = json.loads(
-        walk.world.run(
-            "orchestra", "workflow", "preview", EFFORT, PHASE, operation, "--json"
-        ).stdout
-    )
-    started = walk.world.run(
-        "orchestra", "workflow", "start", EFFORT, PHASE, operation,
-        "--snapshot-token", preview["snapshot_token"], "--json",
-    )  # fmt: skip
-    assert started.returncode != 0
-    assert "invalid choice" in started.stderr
-    listed = json.loads(walk.world.run("canon", "list", "--type", "score:run").stdout)
-    assert listed["records"] == []
-
-
-def _spec(walk: Walk) -> None:
-    del walk
 
 
 TASK_BODY = """## Description
@@ -163,12 +120,7 @@ Run the integration check, then every phase check.
 """
 
 
-def _design(walk: Walk) -> None:
-    del walk
-
-
 def _tasks(walk: Walk) -> None:
-    walk.step = "tasks"
     walk.command("orchestra", "effort", "autonomy", EFFORT, "auto-plan")
     task_payload = {
         "title": "Walk module",
@@ -192,7 +144,6 @@ def _tasks(walk: Walk) -> None:
     batch = walk.write_file("plan.ndjson", "\n".join(json.dumps(line) for line in lines) + "\n")
     walk.command("canon", "apply", batch)
     walk.command("canon", "validate")
-    walk.command("orchestra", "analyze", PHASE, "--stage", "plan")
 
 
 def _git(walk: Walk, *args: str) -> str:
@@ -202,7 +153,6 @@ def _git(walk: Walk, *args: str) -> str:
 
 
 def _execute(walk: Walk) -> None:
-    walk.step = "execute"
     repo = walk.world.repo
     phase_tree = repo / ".worktrees" / PHASE
     task_tree = repo / ".worktrees" / f"{PHASE}--walk-code"
@@ -215,7 +165,6 @@ def _execute(walk: Walk) -> None:
     walk.command("orchestra", "brief", "walk-code")
     (task_tree / "walk_module.py").write_text("ONE = 1\n", encoding="utf-8")
     revision = walk.world.commit_in(task_tree, "feat(walk): add walk module")
-    walk.world.step = None
     walk.command(
         "canon", "create", "--type", "tuner:check-run", "--subject", "walk-code",
         "--payload", json.dumps(
@@ -245,11 +194,9 @@ def _execute(walk: Walk) -> None:
 
 
 def _verify(walk: Walk) -> None:
-    walk.step = "verify"
     phase_tree = walk.world.repo / ".worktrees" / PHASE
     head = _git(walk, "-C", str(phase_tree), "rev-parse", "HEAD").strip()
     base = _git(walk, "rev-parse", "main").strip()
-    walk.command("orchestra", "analyze", PHASE, "--stage", "close")
     started = walk.command(
         "orchestra",
         "levels",
@@ -310,25 +257,8 @@ none
 walk_module.py added.
 """
 
-INTEGRATION_BODY = """## Interfaces
-
-none
-
-## Assumptions
-
-none
-
-## Invariants
-
-none
-
-## Conflicts
-
-none"""
-
 
 def _land(walk: Walk) -> None:
-    walk.step = "land"
     phase_tree = walk.world.repo / ".worktrees" / PHASE
     _git(walk, "push", "-q", "origin", "main")
     if _git(walk, "-C", str(phase_tree), "status", "--porcelain").strip():
@@ -341,60 +271,17 @@ def _land(walk: Walk) -> None:
 
 
 def _merge_and_close(walk: Walk) -> None:
-    walk.step = "land"
     origin = walk.world.root / "origin.git"
     head = _git(walk, "--git-dir", str(origin), "rev-parse", f"phase/{PHASE}").strip()
     _git(walk, "--git-dir", str(origin), "update-ref", "refs/heads/main", head)
     walk.command("orchestra", "close", "--phase", PHASE, "--store", str(walk.world.store))
 
 
-SETUPS = {
-    "spec": _spec,
-    "design": _design,
-    "tasks": _tasks,
-    "execute": _execute,
-    "verify": _verify,
-    "land": _land,
-}
-
-
-@pytest.fixture
-def walk(tmp_path: Path) -> Walk:
-    result = Walk(build_world(tmp_path))
-    _seed_phase_from_init_skill(result)
-    _start(result)
-    return result
-
-
 @pytest.fixture
 def light_walk(tmp_path: Path) -> Walk:
     result = Walk(build_world(tmp_path))
     _seed_phase_from_init_skill(result, "light", LIGHT_PHASE_BODY)
-    _start(result)
     return result
-
-
-FOLLOWING = dict(zip(STEPS, (*STEPS[1:], "none"), strict=True))
-
-
-def test_full_phase_walks_spec_to_closed(walk: Walk) -> None:
-    _start(walk)
-    phase = walk.record("score:phase", PHASE)
-    reviewed = walk.world.run(
-        "orchestra",
-        "workflow",
-        "review",
-        PHASE,
-        "spec",
-        "--artifact",
-        str(phase["id"]),
-        "--authority",
-        "user-approval",
-        "--basis",
-        "Approved the walk spec.",
-    )
-    assert reviewed.returncode != 0
-    assert "invalid choice" in reviewed.stderr
 
 
 def test_light_phase_walks_tasks_to_closed(light_walk: Walk) -> None:

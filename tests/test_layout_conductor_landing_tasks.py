@@ -5,7 +5,6 @@ SLICE = parse_map(
         "landing": "landing gate land record_scan github_pr github_evidence merge_evidence repair_round",
         "tasks": "wave land_task task_landing task_detail assignment execution_cost verification_run",
         "tasks.close": "task_close",
-        "tasks.redispatch": "task_redispatch redispatch_facts",
     }
 )
 

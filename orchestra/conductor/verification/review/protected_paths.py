@@ -69,7 +69,12 @@ def protected_paths_section(paths: list[str], declared: list[str], approval: str
     undeclared = [path for path in paths if path not in expected]
     lines = ["## Protected paths changed", "", "### Expected (declared)", ""]
     lines += [f"- {path}" for path in expected] or ["(none)"]
-    lines += ["", "The phase body declares these paths. Report no finding for them.", ""]
+    lines += [
+        "",
+        "The blueprint `protected_paths` approve these paths. A phase with no blueprint "
+        "uses its approved declaration. Report no finding for them.",
+        "",
+    ]
     lines += ["### Needs human (undeclared)", ""]
     lines += [f"- {path}" for path in undeclared] or ["(none)"]
     if undeclared:

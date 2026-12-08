@@ -189,9 +189,9 @@ def test_resume_leaves_attempts_unchanged(tmp_path: Path) -> None:
     assert after["dispatch_id"] == before["dispatch_id"]
 
 
-def test_resume_refusal_hints_at_a_blocking_question(tmp_path: Path) -> None:
+def test_resume_refusal_says_not_to_resume(tmp_path: Path) -> None:
     project = _world(tmp_path)
-    with pytest.raises(ResumeError, match=f"retry:{TASK}"):
+    with pytest.raises(ResumeError, match="do not resume"):
         resume(project, TASK, list_processes=lambda _: ["claude (pid 4242)"])
 
 
@@ -214,11 +214,11 @@ def test_resume_ignores_acceptances_of_a_sibling_task_with_a_shared_prefix(tmp_p
 
 def test_resume_refuses_when_the_task_has_no_dispatch_id(tmp_path: Path) -> None:
     project = _world(tmp_path, dispatch_id=None)
-    with pytest.raises(ResumeError, match=f"dispatch.*retry:{TASK}"):
+    with pytest.raises(ResumeError, match=r"dispatch.*do not resume"):
         resume(project, TASK, list_processes=_idle)
 
 
 def test_resume_refuses_when_the_task_has_no_phase(tmp_path: Path) -> None:
     project = _world(tmp_path, phase="")
-    with pytest.raises(ResumeError, match=f"phase.*retry:{TASK}"):
+    with pytest.raises(ResumeError, match=r"phase.*do not resume"):
         resume(project, TASK, list_processes=_idle)
