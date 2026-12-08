@@ -84,11 +84,9 @@ def resolve_phase_changed_paths(
     base_commit = git.resolve(base)
     if base_commit is None:
         return (), f"base ref {base!r} does not resolve in {work}"
-    merge_base = git.run("merge-base", head_commit, base_commit)
-    if merge_base.returncode != 0:
-        detail = (merge_base.stderr or merge_base.stdout).strip()
-        return (), f"git merge-base {head_commit} {base_commit} failed: {detail}"
-    fork = merge_base.stdout.strip()
+    fork = git.try_merge_base(head_commit, base_commit)
+    if fork is None:
+        return (), f"git merge-base {head_commit} {base_commit} failed in {work}"
     diff = git.run("diff", "--name-only", "--no-renames", "-z", f"{fork}..{head_commit}")
     if diff.returncode != 0:
         return (), f"git diff {fork}..{head_commit} failed: {diff.stderr.strip()}"
