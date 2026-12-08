@@ -131,7 +131,7 @@ class OpenMilestone:
 
 
 def open_milestones(records: Sequence[Record], effort: str) -> tuple[OpenMilestone, ...]:
-    """A milestone with no open phase stays open only for a criterion no phase Outcome met."""
+    """A milestone with all phases done stays open only for a criterion no phase Outcome met."""
     phases = current_phases(records).values()
     subjects = {record["subject"] for record in records_of_type(records, "score:milestone")}
     found: list[OpenMilestone] = []
@@ -150,7 +150,7 @@ def open_milestones(records: Sequence[Record], effort: str) -> tuple[OpenMilesto
             and record["lifecycle_state"] != "withdrawn"
         ]
         done = sum(record["lifecycle_state"] == "done" for record in members)
-        if done == len(members):
+        if members and done == len(members):
             bodies = [record.get("body") or "" for record in members]
             criteria = exit_criteria(milestone.get("body") or "", bodies)
             if not any(map(phase_outcome, bodies)) or all(item.met for item in criteria):

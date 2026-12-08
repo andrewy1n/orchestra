@@ -198,6 +198,23 @@ def test_handoff_hides_milestones_and_outcomes_of_a_closed_effort(
     assert "### Recent Outcomes" not in text
 
 
+def test_handoff_lists_a_milestone_that_has_no_live_phase(
+    repo: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _milestone(repo, "not-started", ordinal=1)
+    _milestone(repo, "restarting", ordinal=2)
+    abandoned = _phase(repo, "abandoned", "restarting")
+    repo.update(abandoned["id"], transition="withdrawn")
+
+    text = _command(repo, monkeypatch, capsys)
+
+    block = text.split("### Milestones\n")[1].split("\n\n")[0].splitlines()
+    assert [line.split(" _(id: ")[0] for line in block] == [
+        "- **not-started**: Title of not-started; 0/0 phases done",
+        "- **restarting**: Title of restarting; 0/0 phases done",
+    ]
+
+
 def test_hook_shows_one_line_for_each_open_milestone_and_no_outcome_text(
     repo: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
