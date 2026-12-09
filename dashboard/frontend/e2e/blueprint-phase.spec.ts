@@ -245,6 +245,48 @@ test("@r2 the Proof tab explains when no check exists at the head", async ({
 	await expect(page.locator("[data-proof-pr]")).toContainText("Draft #12");
 });
 
+test("@r2 the Proof tab shows the proof packet without horizontal scroll", async ({
+	page,
+	request,
+}) => {
+	await page.setViewportSize({ width: 390, height: 800 });
+	await openPhase(page, request, "bp-merged");
+	await openTab(page, "proof");
+	await expect(page.locator("[data-packet-heading]")).toHaveText(
+		"Proof Packet",
+	);
+	await expect(page.locator("[data-packet-meta]")).toContainText("claims");
+	await expect(page.locator("[data-packet-meta]")).toContainText("base main");
+	const titles = await page
+		.locator("[data-packet-section] h4")
+		.allTextContents();
+	expect(titles).toEqual([
+		"Summary",
+		"Verified (Block)",
+		"Surface (Human Eyes)",
+		"Advisory",
+		"Diff",
+	]);
+	await expect(page.locator("[data-packet-empty]")).toHaveCount(0);
+	const overflow = await page.evaluate(
+		() =>
+			document.documentElement.scrollWidth -
+			document.documentElement.clientWidth,
+	);
+	expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test("@r2 the Proof tab says when no proof packet exists", async ({
+	page,
+	request,
+}) => {
+	await openPhase(page, request, "bp-draft");
+	await openTab(page, "proof");
+	await expect(page.locator("[data-packet-empty]")).toHaveText(
+		"No proof packet yet.",
+	);
+});
+
 test("@r2 the Build tab of a planned phase says that no wave exists", async ({
 	page,
 	request,
