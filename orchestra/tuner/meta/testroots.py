@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import configparser
 import fnmatch
+import re
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
@@ -11,6 +12,7 @@ from orchestra.tools import Git
 from orchestra.tuner.meta.policy import pytest_testpaths
 
 DEFAULT_ROOTS = ("tests",)
+_SECTION_HEADER = re.compile(r"^\s*\[", re.M)
 _FALLBACK_INIS = (("tox.ini", "pytest"), ("setup.cfg", "tool:pytest"))
 
 
@@ -40,10 +42,10 @@ def _ini_paths(data: bytes | None, section: str, *, always: bool) -> list[str] |
     if data is None:
         return None
     parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
-    try:
-        parser.read_string(data.decode("utf-8", errors="replace"), source=section)
-    except configparser.MissingSectionHeaderError:
+    text = data.decode("utf-8", errors="replace")
+    if _SECTION_HEADER.search(text) is None:
         return [] if always else None
+    parser.read_string(text, source=section)
     if not parser.has_section(section):
         return [] if always else None
     return parser.get(section, "testpaths", fallback="").split()

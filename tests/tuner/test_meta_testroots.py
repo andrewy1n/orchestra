@@ -102,3 +102,11 @@ def test_roots_fall_back_to_tox_ini_then_setup_cfg(tmp_path: Path) -> None:
     assert read_roots(tox, "HEAD") == ("viatox",)
     cfg = _repo(tmp_path / "cfg", {"setup.cfg": "[tool:pytest]\ntestpaths = viacfg\n"})
     assert read_roots(cfg, "HEAD") == ("viacfg",)
+
+
+def test_an_empty_pytest_ini_still_wins_over_pyproject(tmp_path: Path) -> None:
+    root = _repo(
+        tmp_path,
+        {"pytest.ini": "", "pyproject.toml": '[tool.pytest.ini_options]\ntestpaths = ["other"]\n'},
+    )
+    assert read_roots(root, "HEAD") == ("tests",)
