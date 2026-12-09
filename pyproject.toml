@@ -93,6 +93,7 @@ dev = [
     "wheel",
     "basedpyright==1.40.2",
     "tomli>=2",
+    "coverage",
     # 2.15 is the newest import-linter that still runs on Python 3.10.
     # grimp 3.18 is the newest release that still runs on 3.10. Pin it so a
     # 3.11 checkout does not resolve grimp 3.20 and build a different graph.
