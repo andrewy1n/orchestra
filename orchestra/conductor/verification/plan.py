@@ -461,6 +461,33 @@ def _constraint_obligations(
     return obligations
 
 
+def unrunnable_constraints(
+    config: ProjectConfig,
+    records: Sequence[Record],
+    phase: str,
+    changed_paths: Sequence[str],
+) -> list[str]:
+    """Why a pinned standing constraint can never get passing evidence for this diff."""
+    selected = {item.check.id: item.check for item in select_checks(config, "phase-verify")}
+    problems: list[str] = []
+    for record in pinned_constraints(records, phase, changed_paths=changed_paths):
+        constraint = read_standing_constraint(record)
+        bound = constraint.check.strip()
+        label = f"standing constraint {constraint.name!r}"
+        if not bound:
+            problems.append(f"{label} has no check")
+            continue
+        if bound not in config.checks:
+            continue
+        label = f"{label} is bound to check {bound!r}"
+        check = selected.get(bound)
+        if check is None:
+            problems.append(f"{label}, which phase-verify does not select")
+        elif check.scope and not paths_in_scope(check.scope, changed_paths):
+            problems.append(f"{label}, whose scope matches no changed path")
+    return problems
+
+
 def _domain_gap_obligations(
     *,
     config: ProjectConfig,

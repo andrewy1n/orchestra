@@ -9,7 +9,11 @@ from pathlib import Path
 from orchestra.canon.project_config import ProjectConfig, load_project_config_at_revision
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.phase_diff import Unavailable, phase_diff
-from orchestra.conductor.verification.plan import VerificationPlan, resolve_verification_plan
+from orchestra.conductor.verification.plan import (
+    VerificationPlan,
+    resolve_verification_plan,
+    unrunnable_constraints,
+)
 from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.effort import current_effort
 from orchestra.score.planning.phase import Phase
@@ -53,6 +57,9 @@ def load_phase_plan(
     diff = phase_diff(git_at(repo), base, head)
     if isinstance(diff, Unavailable):
         return Unavailable(f"{diff.reason} in {repo}")
+    unrunnable = unrunnable_constraints(config, records, phase.subject, diff.paths)
+    if unrunnable:
+        return Unavailable("; ".join(unrunnable))
     return resolve_verification_plan(
         config=config,
         records=records,

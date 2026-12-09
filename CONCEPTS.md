@@ -59,8 +59,10 @@ A work-item can be **done** while the phase is still open. The **phase gate**
 checks whether landing can proceed: the work-items are done, the review passes,
 and every blocking obligation of the **verification plan** passes. The plan
 derives those obligations from the check catalog, the blueprint requirements and
-the standing constraints that the diff touches. Surfaced and advisory items do
-not block; the proof packet shows them to the human. GitHub
+the standing constraints that the diff touches. A constraint's `check` is a shell
+command or the id of a catalog check that `phase-verify` runs on that diff.
+Surfaced and advisory items do not block; the proof packet shows them to the
+human. GitHub
 landing publishes the phase commit and opens or updates its PR. By default, it
 also waits for checks on that commit. A configured merge-evidence adapter evaluates
 CI separately. A human merges the PR, and `close` then marks the phase `done`.

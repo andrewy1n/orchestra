@@ -9,7 +9,8 @@ from orchestra.canon.project import Project
 from orchestra.canon.project_config import DIMENSIONS, load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.gate import Term, evidence_head
-from orchestra.conductor.landing.landing import ProofPacket, read_proof_packet
+from orchestra.conductor.landing.landing import ProofPacket, phase_place, read_proof_packet
+from orchestra.conductor.landing.packet_rules import PROOF_PACKET
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, latest_review
 from orchestra.conductor.verification.phase_diff import Unavailable
 from orchestra.conductor.verification.phase_plan import load_phase_plan, phase_quarantines
@@ -18,7 +19,6 @@ from orchestra.conductor.verification.review.reviewer import ReviewerFinding, pa
 from orchestra.score.planning.phase import Phase
 from orchestra.tools import Git
 
-PROOF_PACKET = "conductor:proof-packet"
 CLEAN_SURFACE = "None — trust surface untouched, all obligations backed."
 
 
@@ -42,11 +42,15 @@ def _verified(
         ]
         if items:
             lines.append(f"- **{dimension.capitalize()}:** {', '.join(items)}")
-    lines.extend(
+    lines.extend(_not_verified(missing))
+    return "\n".join(lines) or "No blocking obligation applies."
+
+
+def _not_verified(missing: Sequence[Term]) -> list[str]:
+    return [
         f"- **Not verified:** `{term.name}`" + (f" — {term.detail}" if term.detail else "")
         for term in missing
-    )
-    return "\n".join(lines) or "No blocking obligation applies."
+    ]
 
 
 def _reviewer_findings(index: EvidenceIndex, phase: Phase) -> tuple[list[ReviewerFinding], str]:
@@ -122,29 +126,41 @@ def render_proof_body(
     deviations: Sequence[str],
     draft: bool = False,
 ) -> str:
+    """Judge evidence against the Landing base like the gate; `base` is the pull request base."""
     config = load_project_config(work)
     index = EvidenceIndex(records)
-    evidence, _ = evidence_head(index, phase, work, base)
+    place = phase_place(phase, store)
+    evidence, _ = evidence_head(index, phase, work, place.base)
     plan = load_phase_plan(
         records,
         phase,
         repo=work,
-        base=base,
+        base=place.base,
         head=evidence,
         config=config,
-        quarantined=phase_quarantines(records, work, store),
+        quarantined=phase_quarantines(records, place.repo, store),
     )
-    if isinstance(plan, Unavailable):
-        raise ValueError(f"cannot derive the verification plan: {plan.reason}")
     git = Git(work)
     fork = git.merge_base(head, base)
-    review_checks = frozenset(
-        check.id for check in config.checks.values() if check.kind == "review"
-    )
-    findings, unreadable = _reviewer_findings(index, phase)
     notices = [f"- {deviation}" for deviation in deviations]
-    if unreadable:
-        notices.append(unreadable)
+    if isinstance(plan, Unavailable):
+        if not draft:
+            raise ValueError(f"cannot derive the verification plan: {plan.reason}")
+        title = f"`{phase.subject}`"
+        verified = "\n".join(_not_verified(missing)) or "Nothing is verified."
+        surface = "\n".join([*notices, f"- **Verification plan unavailable:** {plan.reason}"])
+        advisory = "None."
+    else:
+        title = f"`{phase.subject}` (`{plan.kind}` · domain: `{plan.domain or 'none'}`)"
+        review_checks = frozenset(
+            check.id for check in config.checks.values() if check.kind == "review"
+        )
+        findings, unreadable = _reviewer_findings(index, phase)
+        if unreadable:
+            notices.append(unreadable)
+        verified = _verified(plan, missing, review_checks)
+        surface = _surface(plan, findings, notices)
+        advisory = _advisory(plan, findings, _retried(index, plan))
     reviewed = (
         ""
         if head.startswith(evidence)
@@ -153,13 +169,13 @@ def render_proof_body(
     stat = git.text("diff", "--stat", f"{fork}..{head}") or "no tree change"
     return (
         "## Summary\n\n"
-        f"- **Phase:** `{phase.subject}` (`{plan.kind}` · domain: `{plan.domain or 'none'}`)\n"
+        f"- **Phase:** {title}\n"
         f"- **Commit:** `{head[:12]}` (base `{base}` at `{fork[:12]}`)\n"
         f"{reviewed}"
         f"- **Gate:** {'`BLOCKED` (draft)' if draft or missing else '`READY`'}\n\n"
-        f"## Verified (Block)\n\n{_verified(plan, missing, review_checks)}\n\n"
-        f"## Surface (Human Eyes)\n\n{_surface(plan, findings, notices)}\n\n"
-        f"## Advisory\n\n{_advisory(plan, findings, _retried(index, plan))}\n\n"
+        f"## Verified (Block)\n\n{verified}\n\n"
+        f"## Surface (Human Eyes)\n\n{surface}\n\n"
+        f"## Advisory\n\n{advisory}\n\n"
         f"## Diff\n\n```\n{stat}\n```\n"
     )
 

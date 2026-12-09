@@ -22,6 +22,7 @@ from orchestra.conductor.landing import gate, land
 from orchestra.conductor.landing.github_pr import GitHubPRError
 from orchestra.conductor.landing.proof import CLEAN_SURFACE, render_proof_body
 from orchestra.conductor.verification.review.review_brief import build_review_brief
+from orchestra.conductor.verification.standing_constraints import criterion_id
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.score.planning.phase import read_phase
 from orchestra.tools.github import GitHubCheck
@@ -440,7 +441,7 @@ def test_land_ready_pr_includes_stabilize_log_and_contract_deviations(tmp_path: 
         "conductor:proof-packet",
         PHASE,
         {"phase": PHASE, "effort": EFFORT, "revision": head, "base": "main", "kind": "claims"},
-        "## Look\n\nAll green.\n\n## Machine\n\n- tests: pass\n\n## Attention\n\nNone.\n\n## Diff\n\n1 file.\n",
+        "## Summary\n\nAll green.\n\n## Verified (Block)\n\n- tests: pass\n\n## Surface (Human Eyes)\n\nNone.\n\n## Advisory\nnone\n\n## Diff\n\n1 file.\n",
     )
     create(
         project,
@@ -720,3 +721,147 @@ def test_proof_packet_names_a_retried_check_and_an_unreadable_review(tmp_path: P
 
     assert "- **Reviewer notes unavailable:**" in sections[SURFACE]
     assert "- `check:tests` passed only on a retry" in sections["Advisory"]
+
+
+def _bind_constraint(project: Project, check: str) -> None:
+    constraint = create(
+        project,
+        "score:standing-constraint",
+        "no-eval",
+        {"area": "core", "rule": "Forbid eval.", "check": check},
+        "## Basis\n\nSafety.\n",
+    )
+    blueprint = project.resolve("score:blueprint", f"{PHASE}-blueprint")
+    project.supersede(blueprint["id"], payload={"standing_constraints": [constraint["id"]]})
+
+
+@pytest.mark.parametrize(
+    ("check", "extra", "reason"),
+    [
+        pytest.param(
+            "land-scan",
+            '\n[checks.land-scan]\nkind = "static"\ncommand = "true"\n'
+            '[levels.land-extra]\ntrigger = "land"\nbudget = 60\nchecks = ["land-scan"]\n',
+            "standing constraint 'no-eval' is bound to check 'land-scan', "
+            "which phase-verify does not select",
+            id="land-only-check",
+        ),
+        pytest.param("", "", "standing constraint 'no-eval' has no check", id="blank-check"),
+        pytest.param(
+            "js-lint",
+            '\n[checks.js-lint]\nkind = "static"\ncommand = "true"\nscope = ["**/*.js"]\n'
+            '[levels.js]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["js-lint"]\n',
+            "standing constraint 'no-eval' is bound to check 'js-lint', "
+            "whose scope matches no changed path",
+            id="scoped-out-check",
+        ),
+    ],
+)
+def test_a_constraint_that_can_never_pass_fails_the_plan_by_name(
+    tmp_path: Path, check: str, extra: str, reason: str
+) -> None:
+    project, _root, worktree, head = _seed_blueprint_phase(tmp_path, policy=POLICY + extra)
+    _bind_constraint(project, check)
+
+    terms = {term.name: term for term in gate.gate_terms(project, PHASE, head_worktree=worktree)}
+
+    assert terms["plan-block-obligations-at-head"].detail == reason
+    with pytest.raises(ValueError, match="cannot derive the verification plan"):
+        _render(project, worktree, head)
+    draft = render_proof_body(
+        project.records(),
+        worktree,
+        read_phase(project.resolve("score:phase", PHASE)),
+        store=project.project_root,
+        head=head,
+        base="main",
+        missing=(terms["plan-block-obligations-at-head"],),
+        deviations=(),
+        draft=True,
+    )
+    assert f"- **Verification plan unavailable:** {reason}" in body_sections(draft)[SURFACE]
+
+
+def test_proof_packet_judges_evidence_against_the_landing_base(tmp_path: Path) -> None:
+    project, root, worktree, reviewed = _seed_blueprint_phase(tmp_path)
+    _git(root, "branch", "release", "main")
+    _commit(root, "docs/note.md", "from main\n", "advance main")
+    _git(worktree, "merge", "--no-edit", "main")
+
+    body = render_proof_body(
+        project.records(),
+        worktree,
+        read_phase(project.resolve("score:phase", PHASE)),
+        store=project.project_root,
+        head=_git(worktree, "rev-parse", "HEAD"),
+        base="release",
+        missing=(),
+        deviations=(),
+    )
+
+    assert f"`review` PASS at {reviewed[:12]}" in body_sections(body)["Verified (Block)"]
+
+
+def test_review_brief_summary_separates_proved_obligations_from_signals(tmp_path: Path) -> None:
+    policy = (
+        POLICY
+        + '\n[checks.sign-off]\nkind = "human"\ncommand = "true"\ndisposition = "surface"\n'
+        + '[levels.human]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["sign-off"]\n'
+    )
+    project, _root, worktree, head = _seed_blueprint_phase(tmp_path, policy=policy)
+    _bind_constraint(project, "true")
+    blueprint = project.resolve("score:blueprint", f"{PHASE}-blueprint")
+    project.supersede(blueprint["id"], payload={"domain": "api-data"})
+    constraint = project.resolve("score:standing-constraint", "no-eval")
+    create(
+        project,
+        "tuner:check-run",
+        f"{PHASE}-no-eval",
+        {
+            "phase": "p",
+            "criterion_id": criterion_id(constraint["id"]),
+            "revision": head,
+            "result": "pass",
+            "effort": EFFORT,
+            "method": "check",
+            "runner": "orchestra",
+            "signed_by": "",
+        },
+        "CHECK-RUN-SENTINEL",
+    )
+    item = next(r for r in project.records() if r["record_type"] == "score:work-item")
+    create(
+        project,
+        "conductor:execution-report",
+        item["subject"],
+        {
+            "work_item": item["subject"],
+            "result": "pass",
+            "verdict": "pass",
+            "revision": head,
+            "effort": EFFORT,
+        },
+        "## Evidence\n\nREPORT-SENTINEL\n",
+    )
+
+    brief = build_review_brief(
+        project,
+        worktree,
+        base="main",
+        phase_head="HEAD",
+        phase=PHASE,
+        architecture_context=lambda _r, _p: ("", frozenset()),
+    )
+
+    summary = brief.split("## Verification Plan Summary", 1)[1].split("## Phase diff", 1)[0]
+    proved = next(line for line in summary.splitlines() if line.startswith("Mechanically"))
+    assert "`tests`" in proved
+    assert "`inv:no-eval`" in proved
+    assert "`review`" not in proved
+    assert "lint" not in proved
+    assert "req:" not in proved
+    signals = summary.split("Audit closely:", 1)[1]
+    assert "- `check:sign-off` not-run" in signals
+    assert "- Unbacked: `domain:" in signals
+    assert "CHECK-RUN-SENTINEL" not in brief
+    assert "REPORT-SENTINEL" not in brief
