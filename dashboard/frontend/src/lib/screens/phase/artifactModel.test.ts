@@ -4,6 +4,8 @@ import { artifactKind, artifactView, diagramFence } from "./artifactModel";
 describe("artifact model", () => {
 	it.each([
 		["a/page.html", "html"],
+		["a/page.htm", "html"],
+		["a/PAGE.HTM", "html"],
 		["notes.md", "markdown"],
 		["flow.mmd", "diagram"],
 		["data.json", "text"],

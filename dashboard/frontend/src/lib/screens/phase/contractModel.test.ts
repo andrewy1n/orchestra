@@ -3,6 +3,7 @@ import { blueprint } from "../../../testing/phaseFixture";
 import { diagramFence } from "./artifactModel";
 import {
 	contractModel,
+	dedent,
 	mermaidSources,
 	requirementPill,
 } from "./contractModel";
@@ -16,6 +17,13 @@ describe("contract model", () => {
 			label: "not started",
 			tone: "dim",
 		});
+	});
+
+	it("treats not-started like a null status and throws on an unknown one", () => {
+		expect(requirementPill("not-started").label).toBe("not started");
+		expect(() => requirementPill("odd")).toThrow(
+			"Unknown requirement status: odd",
+		);
 	});
 
 	it("lists requirements with proof and tasks", () => {
@@ -94,5 +102,52 @@ describe("contract model", () => {
 	it("extracts mermaid sources from fenced blocks only", () => {
 		const text = `x\n${diagramFence("graph TD\n  a --> b")}\n\`\`\`js\nno\n\`\`\``;
 		expect(mermaidSources(text)).toEqual(["graph TD\n  a --> b"]);
+	});
+});
+
+describe("dedent", () => {
+	it("removes the common leading whitespace", () => {
+		expect(dedent("  a\n    b\n  c")).toBe("a\n  b\nc");
+	});
+
+	it("uses the longest common prefix with mixed indentation", () => {
+		expect(dedent("\t a\n\t  b")).toBe("a\n b");
+		expect(dedent("  a\n\tb")).toBe("  a\n\tb");
+	});
+
+	it("normalizes whitespace-only lines and ignores them for the margin", () => {
+		expect(dedent("  a\n   \n  b\n")).toBe("a\n\nb\n");
+	});
+});
+
+describe("indented diagram fences", () => {
+	const dedented = "graph TD\n  A-->B";
+
+	it("dedupes an indented fence against the backend dedented source", () => {
+		const text =
+			"R1: shape\n    ```mermaid\n    graph TD\n      A-->B\n    ```";
+		const model = contractModel(
+			blueprint({
+				requirements: [
+					{
+						id: "R1",
+						text,
+						proof_intent: "",
+						status: null,
+						work_items: [],
+					},
+				],
+				diagrams: [dedented, "graph LR\nX-->Y"],
+			}),
+			"e",
+			"p",
+		);
+		expect(mermaidSources(text)).toEqual([dedented]);
+		expect(model.diagrams).toEqual(["graph LR\nX-->Y"]);
+	});
+
+	it("dedents a fence with blank lines inside", () => {
+		const text = "  ```mermaid\n  graph TD\n\n    A-->B\n  \n  ```";
+		expect(mermaidSources(text)).toEqual(["graph TD\n\n  A-->B"]);
 	});
 });

@@ -145,11 +145,20 @@ describe("buildPhaseChrome", () => {
 		expect(chrome.pr.label).toBe(NO_PR_LABEL);
 	});
 
-	it("R1 an unrecognised stage state reads as unknown", () => {
+	it("R1 an unrecognised stage state throws", () => {
 		const payload = atStage("plan");
 		const first = payload.progress?.stages[0];
 		if (first) first.state = "odd";
-		expect(buildPhaseChrome(payload).steps[0]?.state).toBe("unknown");
+		expect(() => buildPhaseChrome(payload)).toThrow("Unknown stage state: odd");
+	});
+
+	it("R1 an unrecognised pull request state throws", () => {
+		const payload = atStage("land", pullRequest("open"));
+		const pr = payload.progress?.pull_request;
+		if (pr) (pr as { state: string }).state = "weird";
+		expect(() => buildPhaseChrome(payload)).toThrow(
+			"Unknown pull request state: weird",
+		);
 	});
 });
 

@@ -9,6 +9,8 @@ import {
 	payloadPhaseTab,
 } from "../../phaseChrome";
 import type { EffortView } from "../../types";
+import { contractModel } from "../screens/phase/contractModel";
+import { proofModel } from "../screens/phase/proofModel";
 import { routePhase } from "./areas";
 import { polling } from "./polling.svelte";
 import { linkContext } from "./refs";
@@ -100,6 +102,17 @@ class PhaseState {
 
 export const phase = new PhaseState();
 
+function validatePayload(
+	data: PhaseResponse,
+	page: { effort: string; phase: string } | null,
+): void {
+	buildPhaseChrome(data);
+	const blueprint = data.detail.blueprint;
+	if (!blueprint) return;
+	contractModel(blueprint, page?.effort ?? "", page?.phase ?? "");
+	proofModel(blueprint, data.progress ?? null);
+}
+
 export function bindPhase() {
 	phase.reset();
 
@@ -131,6 +144,7 @@ export function bindPhase() {
 			.then((data) => {
 				if (!data?.detail)
 					throw new Error(`GET ${path} returned no phase detail`);
+				validatePayload(data, phase.page);
 				if (!cancelled) {
 					phase.payload = data;
 					phase.error = "";

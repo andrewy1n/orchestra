@@ -39,4 +39,33 @@ describe("proof model", () => {
 				.empty,
 		).toBe(true);
 	});
+
+	it("maps each canon check-run result explicitly", () => {
+		const labels = ["pass", "fail", "blocked", "insufficient", "skip"].map(
+			(result) =>
+				proofModel(
+					blueprint({
+						checks_revision: "abcdef1",
+						checks: [{ name: "t", run: run(result) }],
+					}),
+					null,
+				).checks[0]?.label,
+		);
+		expect(labels).toEqual(["pass", "fail", "fail", "fail", "fail"]);
+	});
+
+	it.each(["passed", "ok", "success", "PASS", ""])(
+		"throws on the unknown result %j",
+		(result) => {
+			expect(() =>
+				proofModel(
+					blueprint({
+						checks_revision: "abcdef1",
+						checks: [{ name: "t", run: run(result) }],
+					}),
+					null,
+				),
+			).toThrow(`Unknown check result: ${result}`);
+		},
+	);
 });

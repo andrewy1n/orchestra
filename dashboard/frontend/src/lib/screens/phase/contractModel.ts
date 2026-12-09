@@ -23,9 +23,33 @@ export interface ContractModel {
 const NONE = "none";
 const MERMAID_FENCE = /^[ \t]*```mermaid[ \t]*\n([\s\S]*?)^[ \t]*```[ \t]*$/gm;
 
+export function dedent(text: string): string {
+	const lines = text.replace(/^[ \t]+$/gm, "").split("\n");
+	let margin: string | null = null;
+	for (const line of lines) {
+		if (line === "") continue;
+		const indent = /^[ \t]*/.exec(line)?.[0] ?? "";
+		if (margin === null) {
+			margin = indent;
+			continue;
+		}
+		let shared = 0;
+		while (
+			shared < margin.length &&
+			shared < indent.length &&
+			margin[shared] === indent[shared]
+		)
+			shared += 1;
+		margin = margin.slice(0, shared);
+	}
+	if (!margin) return lines.join("\n");
+	const cut = margin.length;
+	return lines.map((line) => (line === "" ? line : line.slice(cut))).join("\n");
+}
+
 export function mermaidSources(text: string): string[] {
 	return [...text.matchAll(MERMAID_FENCE)].map((match) =>
-		(match[1] ?? "").trimEnd(),
+		dedent(match[1] ?? "").replace(/\n+$/, ""),
 	);
 }
 
@@ -34,6 +58,9 @@ export function requirementPill(status: string | null): {
 	tone: PillTone;
 } {
 	switch (status) {
+		case null:
+		case "not-started":
+			return { label: "not started", tone: "dim" };
 		case "proven":
 			return { label: "proven", tone: "ok" };
 		case "built":
@@ -41,7 +68,7 @@ export function requirementPill(status: string | null): {
 		case "building":
 			return { label: "building", tone: "dim" };
 		default:
-			return { label: "not started", tone: "dim" };
+			throw new Error(`Unknown requirement status: ${status}`);
 	}
 }
 

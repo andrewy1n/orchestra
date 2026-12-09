@@ -82,6 +82,20 @@ describe("renderDiagrams", () => {
 		const pre = root.querySelector<HTMLElement>("pre");
 		expect(pre?.hidden).toBe(false);
 		expect(pre?.dataset.diagramError).toBe("bad syntax");
+		const alert = root.querySelector<HTMLElement>(
+			"p[role=alert][data-diagram-error]",
+		);
+		expect(alert?.textContent).toBe("bad syntax");
+	});
+
+	it("clears the error message after a later successful render", async () => {
+		const { api, loader } = fakeMermaid();
+		api.render.mockRejectedValueOnce(new Error("bad syntax"));
+		const root = host(renderMarkdown("```mermaid\ngraph TD\nA-->B\n```"));
+		await renderDiagrams(root, "light", loader);
+		await renderDiagrams(root, "light", loader);
+		expect(root.querySelector("[data-diagram-error]")).toBeNull();
+		expect(root.querySelector("[data-diagram] svg")).not.toBeNull();
 	});
 });
 
