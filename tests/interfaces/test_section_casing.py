@@ -21,8 +21,8 @@ PHASE_BODY = (
     "## REQUIREMENTS\n\nR1: heading case does not matter.\n\n## Requirements\n\nR1: stored text.\n"
 )
 PROOF_BODY = (
-    "## LOOK\n\nfirst look.\n\n## Look\n\nstored look.\n\n"
-    "## Machine\n\nm\n\n## Attention\n\nnone\n\n## Diff\n\n1\n"
+    "## SUMMARY\n\nfirst.\n\n## Summary\n\nstored.\n\n"
+    "## Verified (Block)\n\nm\n\n## Surface (Human Eyes)\n\nnone\n\n## Advisory\nnone\n\n## Diff\n\n1\n"
 )
 
 
@@ -100,11 +100,19 @@ def test_task_route_has_no_assignment_work(served: tuple[TestClient, str]) -> No
     assert response.json()["detail"]["agent_work"] == []
 
 
-def test_phase_route_reads_proof_look_in_any_case(served: tuple[TestClient, str]) -> None:
+def test_phase_route_lists_proof_sections_as_stored(served: tuple[TestClient, str]) -> None:
     client, _task_id = served
     response = client.get("/api/phase", params={"effort": "alpha", "phase": "p-one"})
     assert response.status_code == 200
-    assert response.json()["detail"]["proof"]["look"] == "first look."
+    sections = response.json()["detail"]["proof"]["sections"]
+    assert [section["title"] for section in sections] == [
+        "SUMMARY",
+        "Summary",
+        "Verified (Block)",
+        "Surface (Human Eyes)",
+        "Advisory",
+        "Diff",
+    ]
 
 
 def test_requirement_route_reads_requirements_in_any_case(

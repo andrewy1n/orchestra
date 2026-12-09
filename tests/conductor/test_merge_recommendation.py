@@ -46,6 +46,7 @@ def project(tmp_path: Path) -> Project:
     git = Git(root)
     git.run("add", "orchestra.toml")
     git.run("commit", "-qm", "Configure CI evidence")
+    git.run("branch", "-M", "main")
     head = git.head()
     tasks = (
         ("build", []),

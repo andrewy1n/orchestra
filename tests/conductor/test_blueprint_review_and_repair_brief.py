@@ -348,6 +348,10 @@ def test_review_brief_for_blueprint_uses_locked_inputs_only(
     )
     assert "LOCKED-R1-SENTINEL" in brief
     assert "LOCKED-R2-UNRELATED" in brief
+    assert brief.index("## Verification Plan Summary") < brief.index("## Phase diff")
+    summary = brief.split("## Verification Plan Summary", 1)[1].split("## Phase diff", 1)[0]
+    assert "Mechanically proved at" in summary
+    assert "Audit closely:" in summary
     assert f"### `{ARTIFACT}`" in brief
     assert ARTIFACT_TEXT.strip() in brief
     diff = brief.split("## Phase diff", 1)[1]

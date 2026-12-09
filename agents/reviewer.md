@@ -38,6 +38,8 @@ The brief holds:
 
 - The Locked Contract, pinned artifacts, standing constraints and architecture
   context of the blueprint
+- A `## Verification Plan Summary`: the obligations that machine checks proved at
+  phase head, and the signals to audit
 - `git diff <base>..<phase-head>`
 - Prior findings and the repair diff, on a repeat review
 
@@ -65,6 +67,11 @@ Compare intent (specs, acceptances, invariants) to the phase diff and tree:
   visible in the diff/tree
 - **invariant-violation** — design invariants broken by the change
 
+Do not re-check what the `## Verification Plan Summary` lists as mechanically
+proved. Inspect the diff for each signal under `Audit closely`. For an unbacked
+obligation, look for the unhandled edge or error case that the missing check
+would have found.
+
 If the brief has a `## Trust-surface edits` section, audit each modified
 trust-surface file closely against the contract and standing constraints.
 Do **not** automatically emit a `judgment` blocker merely because a
@@ -74,7 +81,7 @@ justification.
 
 Do not reopen `done` tasks; gaps become findings that the parent repairs.
 Severity: `blocker` | `major` | `minor` | `judgment`
-(`judgment` → parent may set `needs: human`).
+(a blocking `judgment` → parent sets `needs: human`).
 
 ## Output schema
 
@@ -105,8 +112,10 @@ Rules:
 - Every finding carries `blocking`. Set `blocking: true` only when you can fill
   `requirement`, `trigger` and `consequence` (and `escape` for `missing-test`).
   A finding that lacks one is advisory: set `blocking: false`.
-- A `judgment` finding is for a choice that changes what was agreed. It always
-  blocks and needs no basis fields.
+- A `judgment` finding is for a choice that changes what was agreed. It blocks
+  only when it contradicts an explicit contract requirement: set `blocking: true`
+  and name that `requirement`. Otherwise set `blocking: false`; the pull request
+  shows it to the human.
 - `verdict: PASS` when no finding is blocking. A `PASS` may list advisory findings.
 - `verdict: NEEDS_WORK` when any finding is blocking. Orchestra derives the final
   verdict from the findings and ignores a verdict line that disagrees.

@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(REPO_ROOT))
 from dashboard.backend.server.app import create_app
 from orchestra.canon.project import open_store
+from orchestra.conductor.landing.packet_rules import PROOF_SECTIONS
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 UPDATE = os.environ.get("UPDATE_FIXTURES") == "1"
@@ -61,9 +62,7 @@ LISTED_TYPES = (
     "composer:area",
 )
 
-PROOF_BODY = "\n\n".join(
-    f"## {name}\n\nproof text for {name}." for name in ("Look", "Machine", "Attention", "Diff")
-)
+PROOF_BODY = "\n\n".join(f"## {name}\n\nproof text for {name}." for name in PROOF_SECTIONS)
 
 
 STEPPED_CLOCK = """

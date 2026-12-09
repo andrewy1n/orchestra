@@ -709,8 +709,11 @@ def _enforce_close_gates(
         if not _entry_passed(entry) or entry.get("method") not in RUNNER_METHODS:
             continue
         green = green_by_criterion[entry["criterion_id"]]
+        frozen = policies[entry["criterion_id"]] == "frozen"
         red = None
-        if entry["method"] == "tdd":
+        if entry["method"] == "tdd" and (
+            frozen or any(f.startswith("red_") for f in entry["_provided_fields"])
+        ):
             red = _resolve_red_check_run(entry, project=project)
             _enforce_red_first_from_store(
                 entry,
@@ -718,7 +721,7 @@ def _enforce_close_gates(
                 red=red,
                 cwd=cwd,
             )
-        if policies[entry["criterion_id"]] == "frozen":
+        if frozen:
             _enforce_oracle_gates(
                 entry,
                 green=green,
@@ -816,12 +819,26 @@ def _criterion_request(project: Project, check: land_task.CheckResult) -> Criter
         return request
     request["check_run_id"] = check.check_run_id
     provided.append("check_run_id")
+    if method != "tdd" or _oracle_policy(project, acceptance) != "frozen":
+        return request
     red = _earlier_red_id(project, check.acceptance_id, check.check_run_id)
-    if method == "tdd" and red:
+    if red:
         request["red_check_run_id"] = red
         request["revision"] = green.revision
         provided += ["red_check_run_id", "revision"]
     return request
+
+
+def _decide_landed(
+    project: Project, checks: Sequence[land_task.CheckResult], cwd: Path
+) -> CloseDecision:
+    try:
+        requests = [_criterion_request(project, check) for check in checks]
+    except CloseRefused as exc:
+        return CloseRefusal(str(exc))
+    return decide_close(
+        project, requests, acceptance_ids=[check.acceptance_id for check in checks], cwd=cwd
+    )
 
 
 def close(
@@ -882,16 +899,12 @@ def close(
             effort=blueprint.effort,
             base=wave.phase_branch(project, landed.phase),
             revision=landed.revision,
+            work_item=item,
         )
         reasons.extend(broken)
         failed = bool(broken)
     if not failed and not pending and landed.checks:
-        decision = decide_close(
-            project,
-            [_criterion_request(project, check) for check in landed.checks],
-            acceptance_ids=[check.acceptance_id for check in landed.checks],
-            cwd=tree,
-        )
+        decision = _decide_landed(project, landed.checks, tree)
         if isinstance(decision, CloseRefusal):
             reasons.append(decision.reason)
             failed = True

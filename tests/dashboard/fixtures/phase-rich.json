@@ -53,14 +53,32 @@
       "milestone": "m-first",
       "milestone_title": "first milestone",
       "proof": {
-        "attention": "proof text for Attention.",
         "base": "def456",
-        "diff": "proof text for Diff.",
         "id": "<conductor:proof-packet:p-work-proof>",
         "kind": "mixed",
-        "look": "proof text for Look.",
-        "machine": "proof text for Machine.",
-        "revision": "abc123"
+        "revision": "abc123",
+        "sections": [
+          {
+            "body": "proof text for Summary.",
+            "title": "Summary"
+          },
+          {
+            "body": "proof text for Verified (Block).",
+            "title": "Verified (Block)"
+          },
+          {
+            "body": "proof text for Surface (Human Eyes).",
+            "title": "Surface (Human Eyes)"
+          },
+          {
+            "body": "proof text for Advisory.",
+            "title": "Advisory"
+          },
+          {
+            "body": "proof text for Diff.",
+            "title": "Diff"
+          }
+        ]
       },
       "spec_body": "",
       "state": "in_progress",

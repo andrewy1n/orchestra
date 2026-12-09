@@ -256,7 +256,7 @@ def _put_packet(
         payload,
         at=at,
         state="recorded",
-        body=f"## Look\n\npacket {record_id}\n\n## Machine\n\nm\n\n## Attention\n\nnone\n\n## Diff\n\nd\n",
+        body=f"## Summary\n\npacket {record_id}\n\n## Verified (Block)\n\nm\n\n## Surface (Human Eyes)\n\nnone\n\n## Advisory\nnone\n\n## Diff\n\nd\n",
         relationships={"corrects": list(corrects)} if corrects else None,
     )
 

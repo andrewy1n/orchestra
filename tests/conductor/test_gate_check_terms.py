@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from conductor_support import HEAD, PHASE, Cli, Phase, seed
+from conductor_support import PHASE, Cli, Phase, seed
 from conftest import git
 
 from orchestra.canon.project import open_store
@@ -60,7 +60,9 @@ def _config(root: Path) -> ProjectConfig:
     return load_project_config(root)
 
 
-def _check_run(phase: Phase, check: str, result: str = "pass", *, revision: str = HEAD) -> None:
+def _check_run(
+    phase: Phase, check: str, result: str = "pass", *, revision: str | None = None
+) -> None:
     phase.check_run(
         result,
         revision=revision,
