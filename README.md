@@ -177,7 +177,8 @@ them. Claude merges `SessionStart`, `PostToolUse`, and `Stop` hooks into
 is where Claude reads project and user hooks. Cursor writes
 `.cursor/hooks.json`, and OpenCode writes `plugins/plugin.js` under its root
 (`.opencode/plugins/plugin.js` for a project install,
-`~/.config/opencode/plugins/plugin.js` with `--global`).
+`~/.config/opencode/plugins/plugin.js` with `--global`). The OpenCode plugin
+runs only the edit hook, so OpenCode sessions get no start or stop hook.
 `orchestra hook-start` injects the handoff, and `orchestra hook-stop`
 validates the store and blocks only on new errors. After a file edit,
 `orchestra hook-edit` runs the edit checks and returns failures to the agent.
