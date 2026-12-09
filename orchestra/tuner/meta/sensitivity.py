@@ -18,12 +18,11 @@ from orchestra.tuner.meta.diff_coverage import (
     Source,
     Stop,
     changed_sources,
-    is_test_path,
-    select_test_targets,
 )
 from orchestra.tuner.meta.mutation import Mutation, apply_mutation, generate_mutations
 from orchestra.tuner.meta.output import outcome, render
 from orchestra.tuner.meta.runner import meta_runner
+from orchestra.tuner.meta.targets import TargetSelection, is_test_path, select_test_targets
 from orchestra.tuner.meta.worktree import detached_worktree, reset_worktree, reverse_apply
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.runner import run_file_cases
@@ -34,6 +33,7 @@ MAX_HUNKS = 15
 MAX_MUTANTS = 20
 MUTANT_BUDGET_SECONDS = 90.0
 TEST_TIMEOUT_SECONDS = 60.0
+BASELINE_TIMEOUT_SECONDS = 180.0
 MUTATION_DOMAINS = ("guard-security", "api-data")
 SKIPPED_DOMAIN = "refactor"
 
@@ -121,27 +121,37 @@ class _Session:
         root: Path,
         changes: Sequence[ChangedFile],
         runner: Sequence[str],
-        timeout: float,
+        baseline_timeout: float,
     ) -> None:
         self.tree = tree
         self._root = root
         self._changes = changes
         self._runner = runner
-        self._timeout = timeout
-        self._targets: dict[str, tuple[str, ...]] = {}
+        self._baseline_timeout = baseline_timeout
+        self._selections: dict[str, TargetSelection] = {}
         self._baselines: dict[tuple[str, ...], _Observation] = {}
 
     def targets(self, path: str) -> tuple[str, ...]:
-        if path not in self._targets:
-            self._targets[path] = tuple(select_test_targets(self._root, self._changes, [path]))
-        return self._targets[path]
+        return self.selection(path).files
+
+    def selection(self, path: str) -> TargetSelection:
+        if path not in self._selections:
+            self._selections[path] = select_test_targets(
+                self._root, self._changes, [path], related_diffed_only=True
+            )
+        return self._selections[path]
+
+    def selections(self) -> dict[str, TargetSelection]:
+        return dict(self._selections)
 
     def measure_baselines(self, paths: Sequence[str]) -> None:
         reset_worktree(self.tree)
         for path in paths:
             targets = self.targets(path)
             if targets and targets not in self._baselines:
-                self._baselines[targets] = _observe(self.tree, targets, self._runner, self._timeout)
+                self._baselines[targets] = _observe(
+                    self.tree, targets, self._runner, self._baseline_timeout
+                )
 
     def judge(self, path: str, timeout: float) -> _Label:
         targets = self.targets(path)
@@ -149,7 +159,11 @@ class _Session:
             return _Label(INCONCLUSIVE, "no tests found for this file")
         base = self._baselines[targets]
         if base.failure is not None:
-            return _Label(INCONCLUSIVE, f"baseline run: {base.failure}")
+            return _Label(
+                INCONCLUSIVE,
+                f"baseline run: {base.failure} ({len(targets)} test files, "
+                f"limit {self._baseline_timeout:g}s)",
+            )
         passing = [node for node, state in base.outcomes.items() if state == "passed"]
         if not passing:
             return _Label(INCONCLUSIVE, "no targeted test passes at head")
@@ -178,6 +192,7 @@ class SensitivityPlugin:
         max_mutants: int = MAX_MUTANTS,
         budget_seconds: float = MUTANT_BUDGET_SECONDS,
         test_timeout: float = TEST_TIMEOUT_SECONDS,
+        baseline_timeout: float = BASELINE_TIMEOUT_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         coverage: DiffCoveragePlugin | None = None,
     ) -> None:
@@ -185,6 +200,7 @@ class SensitivityPlugin:
         self._max_mutants = max_mutants
         self._budget = budget_seconds
         self._test_timeout = test_timeout
+        self._baseline_timeout = baseline_timeout
         self._clock = clock
         self._coverage = DiffCoveragePlugin() if coverage is None else coverage
 
@@ -198,6 +214,7 @@ class SensitivityPlugin:
             "max_mutants": self._max_mutants,
             "budget_seconds": self._budget,
             "test_timeout_seconds": self._test_timeout,
+            "baseline_timeout_seconds": self._baseline_timeout,
         }
 
     def validate_result(self, result: TechniqueResult) -> None:
@@ -230,14 +247,15 @@ class SensitivityPlugin:
         if not candidates:
             return _result("pass", context, "no source hunks to revert", skipped=skipped)
         with detached_worktree(context.root, context.phase_head) as tree:
-            session = _Session(tree, context.root, changes, runner, self._test_timeout)
-            files = sorted({hunk.path for hunk in candidates})
-            if not any(session.targets(path) for path in files):
+            session = _Session(tree, context.root, changes, runner, self._baseline_timeout)
+            if not any(session.targets(path) for path in sorted({h.path for h in candidates})):
                 return _result("skip", context, "no tests found for the changed surface")
-            session.measure_baselines(files)
-            labelled = [self._label(session, hunk) for hunk in candidates[: self._max_hunks]]
+            examined = candidates[: self._max_hunks]
+            session.measure_baselines(sorted({hunk.path for hunk in examined}))
+            labelled = [self._label(session, hunk) for hunk in examined]
             mutation = self._mutate(config, context, session, changes)
-        return self._finish(context, candidates, labelled, skipped, mutation)
+            selections = session.selections()
+        return self._finish(context, candidates, labelled, skipped, mutation, selections)
 
     def _candidate_hunks(
         self, context: PluginContext, paths: Sequence[str]
@@ -279,10 +297,10 @@ class SensitivityPlugin:
     ) -> _MutationRun | None:
         if context.domain not in MUTATION_DOMAINS:
             return None
-        deadline = self._clock() + self._budget
         sources = changed_sources(context, changes)
         lines, coverage = self._covered_lines(config, context, changes, sources)
-        session.measure_baselines(sorted(sources))
+        deadline = self._clock() + self._budget
+        reset_worktree(session.tree)
         groups = [
             generate_mutations(path, (session.tree / path).read_bytes(), lines[path])
             for path in sorted(sources)
@@ -293,6 +311,7 @@ class SensitivityPlugin:
             for mutation in group
             if mutation is not None
         ]
+        session.measure_baselines(sorted({item.path for item in candidates[: self._max_mutants]}))
         results: list[_MutantResult] = []
         exhausted = False
         for mutation in candidates[: self._max_mutants]:
@@ -342,6 +361,7 @@ class SensitivityPlugin:
         labelled: Sequence[_HunkResult],
         skipped: dict[str, int],
         mutation: _MutationRun | None,
+        selections: dict[str, TargetSelection],
     ) -> TechniqueResult:
         mutants = sorted(
             () if mutation is None else mutation.results,
@@ -373,10 +393,17 @@ class SensitivityPlugin:
             "hunks_capped": len(candidates) > len(labelled),
             "skipped_hunks": {**skipped},
             "mutation": _mutation_json(mutation, self._max_mutants, self._budget),
+            "test_selection": {
+                path: {"selected": len(item.files), "dropped": item.dropped}
+                for path, item in sorted(selections.items())
+            },
         }
         summary = _summary(
             counts, len(candidates), len(labelled), mutation, survivors, self._budget
         )
+        dropped = sum(item.dropped for item in selections.values())
+        if dropped:
+            summary += f"; {dropped} candidate test files dropped by the per-file selection cap"
         verdict: Verdict = "fail" if not_noticed or survivors else "pass"
         result = outcome(verdict, PLUGIN_ID, context, summary, payload)
         result.output["rendered"] = render(result.output)

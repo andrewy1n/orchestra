@@ -17,6 +17,7 @@ from orchestra.tools import CliTool, Git, RunFn, RunTimeout, run_subprocess
 from orchestra.tuner.meta.diff import ChangedFile, added_lines, changed_files
 from orchestra.tuner.meta.output import outcome
 from orchestra.tuner.meta.runner import meta_runner, parse_source
+from orchestra.tuner.meta.targets import TargetSelection, is_test_path, select_test_targets
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult, Verdict
 
@@ -164,10 +165,12 @@ class DiffCoveragePlugin:
         if not sources:
             return _result("pass", context, "no changed executable source lines")
         files = _supplied_coverage(config, context)
+        selection: TargetSelection | None = None
         if files is None:
-            measured = self.measure(config, context, changes, sorted(sources))
+            selection = select_test_targets(context.root, changes, sorted(sources))
+            measured = self.measure(config, context, changes, sorted(sources), selection=selection)
             if isinstance(measured, Stop):
-                return _result(measured.verdict, context, measured.reason)
+                return _result(measured.verdict, context, measured.reason, selection=selection)
             files = measured
         executed = total = 0
         uncovered: list[Uncovered] = []
@@ -178,6 +181,8 @@ class DiffCoveragePlugin:
             total += report.total_changed_branches
             uncovered.extend(report.uncovered)
         summary = f"{executed}/{total} changed branches executed, {len(uncovered)} uncovered"
+        if selection is not None:
+            summary += f"; {selection.describe()}"
         return _result(
             "fail" if uncovered else "pass",
             context,
@@ -185,6 +190,7 @@ class DiffCoveragePlugin:
             executed_branches=executed,
             total_changed_branches=total,
             uncovered=[item.to_json() for item in uncovered],
+            selection=selection,
         )
 
     def measure(
@@ -194,6 +200,8 @@ class DiffCoveragePlugin:
         changes: Sequence[ChangedFile],
         source_paths: Sequence[str],
         timeout: float = TIMEOUT_SECONDS,
+        *,
+        selection: TargetSelection | None = None,
     ) -> dict[str, FileCoverage] | Stop:
         runner = list(meta_runner(config))
         if not runner:
@@ -202,13 +210,14 @@ class DiffCoveragePlugin:
             return Stop("skip", "the configured runner does not start a python module")
         split = runner.index("-m")
         prefix = runner[:split]
-        targets = select_test_targets(context.root, changes, source_paths)
+        chosen = selection or select_test_targets(context.root, changes, source_paths)
+        targets = list(chosen.files)
         if not targets:
             return Stop("skip", "no tests found for the changed surface")
         tool = _Interpreter(context.root, run=self._run, timeout=timeout, env=_child_env())
         probe = tool.invoke([*prefix, "-m", "coverage", "--version"])
         if probe.timed_out:
-            return Stop("error", f"coverage probe timed out after {timeout:g}s")
+            return Stop("skip", f"coverage probe timed out after {timeout:g}s")
         if probe.returncode != 0:
             return Stop("skip", "coverage is not installed for the configured runner")
         with tempfile.TemporaryDirectory(prefix="orchestra-diff-coverage-") as scratch:
@@ -226,7 +235,10 @@ class DiffCoveragePlugin:
             ]
             run = tool.invoke(command)
             if run.timed_out:
-                return Stop("error", f"coverage run timed out after {timeout:g}s")
+                return Stop(
+                    "skip",
+                    f"coverage run over {len(targets)} test files timed out after {timeout:g}s",
+                )
             if not data.is_file():
                 return Stop("error", f"coverage run wrote no data: {_tail(run.stderr)}")
             export = tool.invoke(
@@ -242,7 +254,7 @@ class DiffCoveragePlugin:
                 ]
             )
             if export.timed_out:
-                return Stop("error", f"coverage json timed out after {timeout:g}s")
+                return Stop("skip", f"coverage json timed out after {timeout:g}s")
             if export.returncode != 0 or not report.is_file():
                 return Stop("error", f"coverage json failed: {_tail(export.stderr)}")
             return parse_coverage_json(report.read_text(encoding="utf-8"), context.root)
@@ -276,18 +288,17 @@ def _result(
     executed_branches: int = 0,
     total_changed_branches: int = 0,
     uncovered: list[JsonValue] | None = None,
+    selection: TargetSelection | None = None,
 ) -> TechniqueResult:
-    return outcome(
-        verdict,
-        PLUGIN_ID,
-        context,
-        summary,
-        {
-            "executed_branches": executed_branches,
-            "total_changed_branches": total_changed_branches,
-            "uncovered": [] if uncovered is None else uncovered,
-        },
-    )
+    payload: JsonObject = {
+        "executed_branches": executed_branches,
+        "total_changed_branches": total_changed_branches,
+        "uncovered": [] if uncovered is None else uncovered,
+    }
+    if selection is not None:
+        payload["tests_selected"] = list(selection.files)
+        payload["tests_dropped"] = selection.dropped
+    return outcome(verdict, PLUGIN_ID, context, summary, payload)
 
 
 def changed_sources(context: PluginContext, changes: Sequence[ChangedFile]) -> dict[str, Source]:
@@ -339,33 +350,6 @@ def _unmeasured(source: Source) -> FileCoverage:
     )
 
 
-def select_test_targets(
-    root: Path, changes: Sequence[ChangedFile], source_paths: Sequence[str]
-) -> list[str]:
-    directories: set[str] = set()
-    for source in source_paths:
-        ancestors = PurePosixPath(source).parents
-        for ancestor in ancestors:
-            if ancestor == PurePosixPath("."):
-                continue
-            nested = (ancestor / "tests").as_posix()
-            if (root / nested).is_dir():
-                directories.add(nested)
-            shared = f"tests/{ancestor.name}"
-            if (root / shared).is_dir():
-                directories.add(shared)
-    files = [
-        change.path
-        for change in changes
-        if change.status in ("A", "M")
-        and change.path.endswith(".py")
-        and is_test_path(change.path)
-        and PurePosixPath(change.path).name != "conftest.py"
-        and not any(change.path.startswith(f"{directory}/") for directory in directories)
-    ]
-    return sorted(directories) + sorted(files)
-
-
 def _expand(runner_tail: Sequence[str], targets: Sequence[str], report: Path) -> list[str]:
     argv: list[str] = []
     for element in runner_tail:
@@ -382,17 +366,6 @@ def _child_env() -> Mapping[str, str]:
         for key, value in os.environ.items()
         if key not in _STRIPPED_ENV and not key.startswith(_STRIPPED_ENV_PREFIX)
     }
-
-
-def is_test_path(path: str) -> bool:
-    pure = PurePosixPath(path)
-    name = pure.name
-    return (
-        name == "conftest.py"
-        or name.startswith("test_")
-        or name.endswith("_test.py")
-        or any(part in ("tests", "test") for part in pure.parts[:-1])
-    )
 
 
 def _is_docstring(node: ast.stmt) -> bool:

@@ -191,7 +191,8 @@ def test_hunk_that_breaks_import_is_inconclusive(tmp_path: Path) -> None:
         {
             "app.py": "from helper import twice\n\n\ndef double(x):\n    return twice(x)\n",
             "helper.py": "def twice(x):\n    return x * 2\n",
-            "tests/test_app.py": "from app import double\n\n\ndef test_double():\n    assert double(2) == 4\n",
+            "tests/test_app.py": "from app import double\nfrom helper import twice\n\n\n"
+            "def test_double():\n    assert double(2) == twice(2)\n",
         },
     )
     result = _run(root)
@@ -210,9 +211,38 @@ def test_runner_timeout_makes_hunks_inconclusive(tmp_path: Path) -> None:
         {"app.py": ADD_HEAD, "tests/test_app.py": ADD_TESTS},
     )
     sleeper = [sys.executable, "-c", "import time; time.sleep(30)", "{tests}", "{report}"]
-    result = _run(root, plugin=SensitivityPlugin(test_timeout=1.0), runner=sleeper)
+    plugin = SensitivityPlugin(test_timeout=1.0, baseline_timeout=1.0)
+    result = _run(root, plugin=plugin, runner=sleeper)
     assert set(_hunk_labels(result).values()) == {"inconclusive"}
     assert result.verdict == "pass"
+    hunk = _list(_dict(_dict(result.output["by_file"])["app.py"])["hunks"])[0]
+    assert "baseline run: timeout" in str(_dict(hunk)["reason"])
+    assert "1 test files" in str(_dict(hunk)["reason"])
+
+
+def test_baseline_timeout_is_longer_than_the_per_hunk_timeout() -> None:
+    assert sensitivity.BASELINE_TIMEOUT_SECONDS > sensitivity.TEST_TIMEOUT_SECONDS
+    definition = SensitivityPlugin().execution_definition(_config(RUNNER))
+    assert definition["baseline_timeout_seconds"] == sensitivity.BASELINE_TIMEOUT_SECONDS
+
+
+def test_only_tests_that_reference_the_changed_module_are_selected(tmp_path: Path) -> None:
+    root = _make_repo(
+        tmp_path,
+        {
+            "pkg/app.py": ADD_BASE,
+            "pkg/other.py": "VALUE = 1\n",
+            "tests/pkg/test_other.py": "def test_other():\n    assert False\n",
+        },
+        {
+            "pkg/app.py": ADD_HEAD,
+            "tests/pkg/test_app.py": "from pkg.app import add\n\n\n"
+            "def test_add():\n    assert add(1, 2) == 3\n",
+        },
+    )
+    result = _run(root)
+    assert result.output["test_selection"] == {"pkg/app.py": {"selected": 1, "dropped": 0}}
+    assert set(_hunk_labels(result).values()) <= {"noticed", "not_noticed"}
 
 
 def test_comment_docstring_import_and_annotation_hunks_are_skipped(tmp_path: Path) -> None:

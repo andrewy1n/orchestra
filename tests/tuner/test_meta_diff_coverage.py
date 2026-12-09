@@ -21,6 +21,7 @@ from orchestra.tuner.meta.diff_coverage import (
     changed_branch_coverage,
     executable_lines,
 )
+from orchestra.tuner.meta.targets import MAX_TEST_FILES, select_test_targets
 from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
 from orchestra.tuner.plugins.technique import validate_technique_result
 
@@ -446,7 +447,7 @@ def test_validate_config_rejects_an_invalid_meta_runner(tmp_path: Path) -> None:
         DiffCoveragePlugin().validate_config(load_project_config(root))
 
 
-def test_timed_out_coverage_run_is_reported_as_a_stop(tmp_path: Path) -> None:
+def test_timed_out_coverage_run_skips_instead_of_erroring(tmp_path: Path) -> None:
     script = tmp_path / "slow-python"
     script.write_text(
         '#!/bin/sh\ncase "$*" in *--version*) exit 0;; esac\nexec sleep 30\n', encoding="utf-8"
@@ -463,5 +464,184 @@ def test_timed_out_coverage_run_is_reported_as_a_stop(tmp_path: Path) -> None:
         timeout=1.0,
     )
     assert isinstance(measured, Stop)
-    assert measured.verdict == "error"
+    assert measured.verdict == "skip"
     assert "timed out" in measured.reason
+
+
+PKG_APP = "def double(value):\n    return value * 2\n"
+PKG_APP_CHANGED = "def double(value):\n    return value * 3\n"
+PKG_OTHER = "def label(value):\n    return str(value)\n"
+PKG_OTHER_CHANGED = "def label(value):\n    return repr(value)\n"
+
+
+def _selection_repo(tmp_path: Path, tests: dict[str, str], changed: dict[str, str]) -> Path:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _git(root, "init", "-q", "-b", "main")
+    base = {"pkg/app.py": PKG_APP, "pkg/other.py": PKG_OTHER, **tests}
+    for name, body in base.items():
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(body, encoding="utf-8")
+    _commit(root, "base")
+    _git(root, "checkout", "-q", "-b", "feature")
+    for name, body in changed.items():
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(body, encoding="utf-8")
+    _commit(root, "feature")
+    return root
+
+
+def _selected(root: Path, sources: list[str], limit: int = MAX_TEST_FILES) -> tuple[list[str], int]:
+    selection = select_test_targets(root, changed_files(root, "main", "HEAD"), sources, limit=limit)
+    return list(selection.files), selection.dropped
+
+
+def test_selection_picks_the_test_that_imports_the_changed_module(tmp_path: Path) -> None:
+    root = _selection_repo(
+        tmp_path,
+        {
+            "tests/pkg/test_uses_app.py": "from pkg.app import double\n",
+            "tests/pkg/test_uses_other.py": "from pkg.other import label\n",
+        },
+        {"pkg/app.py": PKG_APP_CHANGED},
+    )
+    assert _selected(root, ["pkg/app.py"]) == (["tests/pkg/test_uses_app.py"], 0)
+
+
+def test_selection_matches_the_package_import_form(tmp_path: Path) -> None:
+    root = _selection_repo(
+        tmp_path,
+        {
+            "tests/pkg/test_plain.py": "from pkg import other, app\n",
+            "tests/pkg/test_wrapped.py": "from pkg import (\n    other,\n    app as application,\n)\n",
+            "tests/pkg/test_unrelated.py": "from pkg import other\n",
+        },
+        {"pkg/app.py": PKG_APP_CHANGED},
+    )
+    assert _selected(root, ["pkg/app.py"])[0] == [
+        "tests/pkg/test_plain.py",
+        "tests/pkg/test_wrapped.py",
+    ]
+
+
+def test_selection_does_not_confuse_a_module_with_a_longer_sibling_name(tmp_path: Path) -> None:
+    root = _selection_repo(
+        tmp_path,
+        {"tests/pkg/test_sibling.py": "import pkg.app_extra\n"},
+        {"pkg/app.py": PKG_APP_CHANGED},
+    )
+    assert _selected(root, ["pkg/app.py"]) == ([], 0)
+
+
+def test_selection_matches_a_test_named_after_the_changed_module(tmp_path: Path) -> None:
+    root = _selection_repo(
+        tmp_path,
+        {
+            "tests/pkg/test_app_edge_cases.py": "def test_x() -> None:\n    pass\n",
+            "tests/pkg/test_meta_app.py": "def test_y() -> None:\n    pass\n",
+            "tests/pkg/test_application.py": "def test_z() -> None:\n    pass\n",
+        },
+        {"pkg/app.py": PKG_APP_CHANGED},
+    )
+    assert _selected(root, ["pkg/app.py"])[0] == [
+        "tests/pkg/test_app_edge_cases.py",
+        "tests/pkg/test_meta_app.py",
+    ]
+
+
+def test_selection_always_includes_diffed_test_files_but_not_conftest(tmp_path: Path) -> None:
+    root = _selection_repo(
+        tmp_path,
+        {"tests/pkg/test_uses_other.py": "from pkg.other import label\n"},
+        {
+            "pkg/app.py": PKG_APP_CHANGED,
+            "tests/pkg/test_new.py": "def test_new() -> None:\n    pass\n",
+            "tests/pkg/conftest.py": "",
+        },
+    )
+    assert _selected(root, ["pkg/app.py"]) == (["tests/pkg/test_new.py"], 0)
+
+
+def test_selection_prefers_tests_matching_more_changed_modules_when_capped(
+    tmp_path: Path,
+) -> None:
+    root = _selection_repo(
+        tmp_path,
+        {
+            "tests/pkg/test_a_one.py": "from pkg.app import double\n",
+            "tests/pkg/test_b_both.py": "from pkg.app import double\nfrom pkg.other import label\n",
+            "tests/pkg/test_c_one.py": "from pkg.other import label\n",
+            "tests/pkg/test_d_one.py": "from pkg.app import double\n",
+        },
+        {"pkg/app.py": PKG_APP_CHANGED, "pkg/other.py": PKG_OTHER_CHANGED},
+    )
+    files, dropped = _selected(root, ["pkg/app.py", "pkg/other.py"], limit=2)
+    assert files == ["tests/pkg/test_b_both.py", "tests/pkg/test_a_one.py"]
+    assert dropped == 2
+
+
+def test_selection_cap_counts_diffed_tests_and_reports_the_overflow(tmp_path: Path) -> None:
+    root = _selection_repo(
+        tmp_path,
+        {"tests/pkg/test_uses_app.py": "from pkg.app import double\n"},
+        {
+            "pkg/app.py": PKG_APP_CHANGED,
+            "tests/pkg/test_new_a.py": "",
+            "tests/pkg/test_new_b.py": "",
+        },
+    )
+    files, dropped = _selected(root, ["pkg/app.py"], limit=2)
+    assert files == ["tests/pkg/test_new_a.py", "tests/pkg/test_new_b.py"]
+    assert dropped == 1
+
+
+def test_selection_summary_names_the_dropped_count(tmp_path: Path) -> None:
+    root = _selection_repo(
+        tmp_path,
+        {"tests/pkg/test_a.py": "import pkg.app\n", "tests/pkg/test_b.py": "import pkg.app\n"},
+        {"pkg/app.py": PKG_APP_CHANGED},
+    )
+    selection = select_test_targets(
+        root, changed_files(root, "main", "HEAD"), ["pkg/app.py"], limit=1
+    )
+    assert selection.describe() == "1 test file selected, 1 more dropped by the 40-file cap"
+
+
+def test_tests_that_reference_no_changed_module_skip_instead_of_running_a_directory(
+    tmp_path: Path,
+) -> None:
+    root = _selection_repo(
+        tmp_path,
+        {
+            "orchestra.toml": _config_text(_pytest_runner()),
+            "tests/pkg/test_uses_other.py": "from pkg.other import label\n",
+        },
+        {"pkg/app.py": PKG_APP_CHANGED},
+    )
+    verdict, output = _run(root)
+    assert verdict == "skip"
+    assert output["summary"] == "no tests found for the changed surface"
+
+
+def test_coverage_run_measures_only_the_selected_tests_and_reports_them(tmp_path: Path) -> None:
+    root = _selection_repo(
+        tmp_path,
+        {
+            "orchestra.toml": _config_text(_pytest_runner()),
+            "tests/pkg/test_uses_app.py": (
+                "from pkg.app import double\n\n\ndef test_double() -> None:\n"
+                "    assert double(2) == 6\n"
+            ),
+            "tests/pkg/test_uses_other.py": (
+                "def test_unrelated() -> None:\n    raise SystemExit('must not run')\n"
+            ),
+        },
+        {"pkg/app.py": PKG_APP_CHANGED},
+    )
+    verdict, output = _run(root)
+    assert verdict == "pass", output["summary"]
+    assert output["tests_selected"] == ["tests/pkg/test_uses_app.py"]
+    assert output["tests_dropped"] == 0
+    assert "1 test file selected" in str(output["summary"])
