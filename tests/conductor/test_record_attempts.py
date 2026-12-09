@@ -54,6 +54,8 @@ def test_worker_treats_a_request_without_a_store_key_as_no_store(tmp_path: Path)
         "trigger": "phase-verify",
         "revision": "rev1",
         "base": "main",
+        "kind": "deliver",
+        "domain": "general",
     }
     (run_dir / "request.json").write_text(json.dumps(request), encoding="utf-8")
     read_end, write_end = os.pipe()

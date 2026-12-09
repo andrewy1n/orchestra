@@ -21,7 +21,17 @@ def test_phase_level_runs_unit_suites_and_review_at_phase_verify() -> None:
     config = load_project_config(ROOT)
     level = config.levels["phase"]
     assert level.trigger == "phase-verify"
-    assert set(level.checks) == {"test-canon", "test-tuner", "test-orchestra", "review"}
+    assert set(level.checks) == {
+        "test-canon",
+        "test-tuner",
+        "test-orchestra",
+        "meta-trust-surface",
+        "meta-test-churn",
+        "meta-base-replay",
+        "meta-diff-coverage",
+        "meta-sensitivity",
+        "review",
+    }
     assert config.checks["review"].plugin == "review"
     assert config.checks["review"].gate == "block"
 

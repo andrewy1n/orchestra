@@ -197,6 +197,46 @@ fidelity = "static"
 disposition = "block"
 command = "uv run orchestra levels parity"
 
+[checks.meta-trust-surface]
+kind = "static"
+dimension = "meta"
+fidelity = "static"
+disposition = "block"
+plugin = "meta-trust-surface"
+timeout = 120
+
+[checks.meta-test-churn]
+kind = "static"
+dimension = "meta"
+fidelity = "static"
+disposition = "surface"
+plugin = "meta-test-churn"
+timeout = 300
+
+[checks.meta-base-replay]
+kind = "dynamic"
+dimension = "meta"
+fidelity = "unit"
+disposition = "surface"
+plugin = "meta-base-replay"
+timeout = 900
+
+[checks.meta-diff-coverage]
+kind = "dynamic"
+dimension = "meta"
+fidelity = "unit"
+disposition = "surface"
+plugin = "meta-diff-coverage"
+timeout = 900
+
+[checks.meta-sensitivity]
+kind = "dynamic"
+dimension = "meta"
+fidelity = "unit"
+disposition = "surface"
+plugin = "meta-sensitivity"
+timeout = 1800
+
 [checks.review]
 kind = "review"
 dimension = "behavior"
@@ -219,7 +259,17 @@ checks = ["ruff-check", "ruff-format", "types"]
 trigger = "phase-verify"
 budget = 7200
 gate = "advise"
-checks = ["test-canon", "test-tuner", "test-orchestra", "review"]
+checks = [
+  "test-canon",
+  "test-tuner",
+  "test-orchestra",
+  "meta-trust-surface",
+  "meta-test-churn",
+  "meta-base-replay",
+  "meta-diff-coverage",
+  "meta-sensitivity",
+  "review",
+]
 
 [levels.land]
 trigger = "land"
