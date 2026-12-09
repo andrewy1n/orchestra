@@ -1,10 +1,28 @@
 <script lang="ts">
-  import type { PhaseBlueprint, Progress } from "../../../api-types";
-  import { NO_CHECKS, proofModel } from "./proofModel";
+  import type { PhaseBlueprint, Progress, ProofView } from "../../../api-types";
+  import type { RefContext } from "../../../links";
+  import MarkdownBlock from "./MarkdownBlock.svelte";
+  import { NO_CHECKS, NO_PACKET, proofModel } from "./proofModel";
 
-  let { blueprint, progress }: { blueprint: PhaseBlueprint; progress: Progress | null } = $props();
+  let {
+    blueprint,
+    progress,
+    proof,
+    linkCtx,
+  }: {
+    blueprint: PhaseBlueprint;
+    progress: Progress | null;
+    proof: ProofView | null;
+    linkCtx: RefContext | null;
+  } = $props();
 
-  const model = $derived(proofModel(blueprint, progress));
+  const model = $derived(proofModel(blueprint, progress, proof));
+  const checkTones = {
+    ok: "text-[var(--done)]",
+    failure: "text-[var(--fail)]",
+    neutral: "text-muted-foreground",
+    warn: "text-[var(--warn)]",
+  };
   const prTones = {
     ok: "text-[var(--done)] bg-[var(--ok-bg)]",
     warn: "text-[var(--warn)] bg-[var(--warn-bg)]",
@@ -23,7 +41,7 @@
       {#each model.checks as check (check.name)}
         <span class="flex min-w-0 justify-between gap-1.5 rounded-[5px] border px-1.5 py-0.5" data-check={check.name}>
           <span class="min-w-0 break-words">{check.name}</span>
-          <b class={check.passed ? "text-[var(--done)]" : "text-[var(--fail)]"}>{check.label}</b>
+          <b class={checkTones[check.tone]}>{check.label}</b>
         </span>
       {/each}
     </div>
@@ -36,4 +54,18 @@
       <span class="text-muted-foreground">{model.pr.label}</span>
     {/if}
   </p>
+  <h3 class="mb-1 mt-3.5 text-sm font-semibold" data-packet-heading>{model.packet?.heading ?? "Proof Packet"}</h3>
+  {#if model.packet}
+    <p class="m-0 mb-2 text-xs text-muted-foreground" data-packet-meta>{model.packet.meta}</p>
+    {#each model.packet.sections as section (section.title)}
+      <section class="mb-3 min-w-0" data-packet-section={section.title}>
+        <h4 class="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{section.title}</h4>
+        <div class="min-w-0 max-w-full [&_pre]:max-h-96 [&_pre]:overflow-auto [&_pre]:whitespace-pre [&_pre]:break-normal">
+          <MarkdownBlock body={section.body} {linkCtx} />
+        </div>
+      </section>
+    {/each}
+  {:else}
+    <p class="m-0 text-sm text-muted-foreground" data-packet-empty>{NO_PACKET}</p>
+  {/if}
 </div>

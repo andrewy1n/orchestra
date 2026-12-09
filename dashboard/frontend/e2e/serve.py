@@ -545,6 +545,24 @@ def seed_blueprints(
     work_item(f"{BP_MERGED}-2", BP_MERGED, "R2", "in_progress", "done")
     check_run(BP_MERGED, "tests", merged_head, "pass")
     landing(BP_MERGED, 14, merged_head)
+    create(
+        "conductor:proof-packet",
+        BP_MERGED,
+        {
+            "phase": BP_MERGED,
+            "effort": BP_EFFORT,
+            "revision": merged_head,
+            "base": "main",
+            "kind": "claims",
+        },
+        body=(
+            "## Summary\n\nMerged blueprint phase proof.\n\n"
+            "## Verified (Block)\n\n- tests passed at head.\n\n"
+            "## Surface (Human Eyes)\n\nNo trust-surface edits.\n\n"
+            "## Advisory\n\nNone.\n\n"
+            "## Diff\n\n```diff\n+" + "x" * 200 + "\n```\n"
+        ),
+    )
 
     phase(BP_LEGACY, "Phase without a blueprint", 7, sections, "in_progress")
 

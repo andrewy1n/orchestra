@@ -47,7 +47,12 @@
         {:else if phase.activeTab === "build"}
           <BuildTab blueprint={detail.blueprint} tasks={detail.tasks} />
         {:else}
-          <ProofTab blueprint={detail.blueprint} progress={phase.payload.progress ?? null} />
+          <ProofTab
+            blueprint={detail.blueprint}
+            progress={phase.payload.progress ?? null}
+            proof={detail.proof}
+            linkCtx={phase.linkCtx}
+          />
         {/if}
       </PhaseTabBar>
     {:else}
