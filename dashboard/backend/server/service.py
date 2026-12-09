@@ -19,12 +19,8 @@ from dashboard.backend import (
     ideas,
     product,
 )
-from dashboard.backend.phase import (
-    load_decision_log,
-    load_phase_detail,
-    load_requirement_detail,
-    tabs_for,
-)
+from dashboard.backend.artifact import ServedArtifact, load_artifact
+from dashboard.backend.phase import load_phase_detail
 from dashboard.backend.server import schemas
 from orchestra.canon.project import Project
 from orchestra.composer.architecture import Scope
@@ -49,7 +45,6 @@ CachedResponse = (
     | schemas.TaskResponse
     | schemas.JournalResponse
     | schemas.RecordResponse
-    | schemas.RequirementResponse
 )
 T = TypeVar("T", bound=CachedResponse)
 
@@ -322,14 +317,11 @@ class Reader:
     def phase(self, effort: str, phase: str) -> schemas.PhaseResponse:
         def load() -> schemas.PhaseResponse:
             detail = load_phase_detail(self.read_target, effort, phase, pull_requests)
-            log = load_decision_log(self.read_target, effort, phase, history=False)
             return schemas.PhaseResponse(
                 detail=schemas.PhaseDetail.model_validate(detail),
                 progress=schemas.Progress.model_validate(detail.progress)
                 if detail.progress
                 else None,
-                tabs=list(tabs_for(detail)),
-                decisions=schemas.DecisionLog.model_validate(log),
             )
 
         with self.cache.request():
@@ -373,17 +365,10 @@ class Reader:
                 schemas.RecordResponse,
             )
 
-    def requirement(self, effort: str, phase: str, requirement: str) -> schemas.RequirementResponse:
+    def artifact(self, effort: str, phase: str, path: str) -> ServedArtifact:
         with self.cache.request():
-            return self.cache.remember(
-                ("requirement", effort, phase, requirement),
-                lambda: schemas.RequirementResponse(
-                    detail=schemas.RequirementDetail.model_validate(
-                        load_requirement_detail(self.read_target, effort, phase, requirement)
-                    )
-                ),
-                schemas.RequirementResponse,
-            )
+            pull_requests = self.cache.sync_pull_requests()
+            return load_artifact(self.read_target, effort, phase, path, pull_requests)
 
     def backlog(self, effort: str, item_id: str) -> schemas.BacklogResponse:
         with self.cache.request():

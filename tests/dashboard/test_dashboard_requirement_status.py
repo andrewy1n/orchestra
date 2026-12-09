@@ -63,14 +63,6 @@ def _statuses(client: TestClient) -> dict[str, str]:
     return {row["id"]: row["status"] for row in rows}
 
 
-def _detail_status(client: TestClient, requirement: str) -> str:
-    response = client.get(
-        "/api/requirement", params={"effort": EFFORT, "phase": PHASE, "id": requirement}
-    )
-    assert response.status_code == 200, response.text
-    return response.json()["detail"]["status"]
-
-
 def test_requirement_with_a_pass_and_a_fail_stays_unverified_on_the_phase_matrix(
     project: Project,
 ) -> None:
@@ -78,19 +70,15 @@ def test_requirement_with_a_pass_and_a_fail_stays_unverified_on_the_phase_matrix
     _run(project, "a-fail", "R1", "fail")
     client = _client(project)
     assert _statuses(client)["R1"] == "unverified"
-    assert _detail_status(client, "R1") == "unverified"
 
 
 def test_requirement_with_only_a_failing_check_stays_unverified(project: Project) -> None:
     _run(project, "a-fail", "R1", "fail")
     client = _client(project)
     assert _statuses(client)["R1"] == "unverified"
-    assert _detail_status(client, "R1") == "unverified"
 
 
 def test_requirement_with_no_check_shows_unverified(project: Project) -> None:
     _run(project, "a-pass", "R1", "pass")
     client = _client(project)
     assert _statuses(client) == {"R1": "unverified", "R2": "unverified"}
-    assert _detail_status(client, "R1") == "unverified"
-    assert _detail_status(client, "R2") == "unverified"

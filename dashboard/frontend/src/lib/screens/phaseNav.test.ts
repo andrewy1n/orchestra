@@ -101,7 +101,6 @@ function phasePayload(effortName: string, subject: string) {
 		.find((view) => view.effort === effortName)
 		?.phases.find((item) => item.subject === subject);
 	return {
-		tabs: ["overview", "spec"],
 		detail: {
 			subject,
 			title: row?.title ?? subject,

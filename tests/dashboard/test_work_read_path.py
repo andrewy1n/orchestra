@@ -98,7 +98,6 @@ def project(tmp_path: Path) -> Project:
         "/api/areas",
         "/api/phase?effort=e&phase=p",
         "/api/journal?effort=e",
-        "/api/requirement?effort=e&phase=p&id=R1",
     ],
 )
 def test_reader_get_requests_do_not_initialize_sqlite(

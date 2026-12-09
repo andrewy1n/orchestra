@@ -1,10 +1,10 @@
 /// <reference lib="dom" />
 import { expect, test } from "@playwright/test";
 
-test("R10 a phase notes section is at most 72ch wide", async ({ page }) => {
+test("R10 a legacy phase section is at most 72ch wide", async ({ page }) => {
 	await page.setViewportSize({ width: 1600, height: 900 });
-	await page.goto("/#/phase/e2e-alpha/e2e-phase");
-	const section = page.locator('[data-detail-section="Phase notes"]');
+	await page.goto("/#/phase/e2e-alpha/e2e-chain");
+	const section = page.locator('[data-phase-section="phase"]');
 	await expect(section).toBeVisible();
 	const widths = await section.evaluate((el) => {
 		const probe = document.createElement("div");

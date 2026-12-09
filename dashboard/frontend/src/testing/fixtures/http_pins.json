@@ -257,9 +257,6 @@
 	},
 	"phase": {
 		"body": {
-			"decisions": {
-				"groups": []
-			},
 			"detail": {
 				"awaiting_signoff": false,
 				"blueprint": null,
@@ -380,8 +377,7 @@
 					"wave": 1
 				},
 				"weight": "light"
-			},
-			"tabs": ["overview", "spec", "decisions", "tasks"]
+			}
 		},
 		"status": 200
 	},
@@ -414,75 +410,6 @@
 				"relationships": {},
 				"revision": "<rev:tuner:finding:human-finding>",
 				"subject": "human-finding"
-			}
-		},
-		"status": 200
-	},
-	"requirement": {
-		"body": {
-			"detail": {
-				"acceptances": [
-					{
-						"check": {
-							"evidence_kind": "",
-							"id": "<tuner:check-run:unsigned-check>",
-							"method": "manual",
-							"recorded_at": "<timestamp>",
-							"result": "pass",
-							"revision": "abc",
-							"signed_by": ""
-						},
-						"criterion": "the route keeps its body",
-						"id": "<score:acceptance:t-one-acc>",
-						"method": "check",
-						"subject": "t-one-acc",
-						"verify_command": "uv run pytest -q"
-					}
-				],
-				"assessments": [],
-				"decisions": [],
-				"id": "R1",
-				"next": "",
-				"phase": "p-one",
-				"status": "verified",
-				"tasks": [
-					{
-						"assignee": "",
-						"attempts": 0,
-						"depends_on": [],
-						"estimate_minutes": null,
-						"executor": "subagent",
-						"id": "<score:work-item:t-one>",
-						"last_record_at": null,
-						"phase": "p-one",
-						"retry_budget": 2,
-						"running_since": null,
-						"size": "",
-						"status": "ready",
-						"subject": "t-one",
-						"title": "first task",
-						"waits_on": [],
-						"wave": 1,
-						"write_root": ""
-					}
-				],
-				"text": ""
-			}
-		},
-		"status": 200
-	},
-	"requirement-unknown-phase": {
-		"body": {
-			"detail": {
-				"acceptances": [],
-				"assessments": [],
-				"decisions": [],
-				"id": "R1",
-				"next": "",
-				"phase": "no-such-phase",
-				"status": "unverified",
-				"tasks": [],
-				"text": ""
 			}
 		},
 		"status": 200

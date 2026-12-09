@@ -9,8 +9,10 @@
 import { describe, expect, it } from "vitest";
 import type { MilestoneRow } from "./api-types";
 import {
+	exitCriteriaView,
 	groupPhasesByMilestone,
 	initialExpandedMilestones,
+	milestonePhaseEntries,
 } from "./milestones";
 import type { DeepPartial, EffortView, PhaseRow } from "./types";
 
@@ -207,5 +209,74 @@ describe("initialExpandedMilestones", () => {
 		const expanded = initialExpandedMilestones(view);
 		expect(expanded.has("active-ms")).toBe(true);
 		expect(expanded.has("done-ms")).toBe(false);
+	});
+});
+
+describe("exitCriteriaView", () => {
+	it("counts met criteria and marks each one", () => {
+		const view = exitCriteriaView(
+			milestone({
+				subject: "m",
+				exit_criteria: [
+					{ text: "a", met: true },
+					{ text: "b", met: false },
+				],
+			}),
+		);
+		expect(view?.label).toBe("Exit criteria · 1 of 2 recorded as met");
+		expect(view?.items.map((item) => item.mark)).toEqual([
+			"met",
+			"not recorded",
+		]);
+	});
+
+	it("returns null without criteria", () => {
+		expect(exitCriteriaView(milestone({ subject: "m" }))).toBeNull();
+		expect(exitCriteriaView(null)).toBeNull();
+	});
+});
+
+describe("milestonePhaseEntries", () => {
+	const outcome = {
+		landed: "Added **x**.",
+		deviations: "",
+		deferred: "",
+		met_exit_criteria: "",
+	};
+	const group = {
+		key: "m",
+		title: "M",
+		milestone: milestone({
+			subject: "m",
+			phases: [
+				{ subject: "a", title: "A", ordinal: 1, state: "done", outcome: null },
+				{ subject: "b", title: "B", ordinal: 2, state: "done", outcome },
+				{
+					subject: "c",
+					title: "C",
+					ordinal: 3,
+					state: "planned",
+					outcome: null,
+				},
+			],
+		}),
+		phases: [
+			phase({ subject: "a", ordinal: 1, state: "done" }),
+			phase({ subject: "b", ordinal: 2, state: "done" }),
+			phase({ subject: "c", ordinal: 3, state: "planned" }),
+		],
+	};
+
+	it("orders phases newest first", () => {
+		expect(
+			milestonePhaseEntries(group).map((entry) => entry.phase.subject),
+		).toEqual(["c", "b", "a"]);
+	});
+
+	it("keeps Landed text and flags only done phases without an Outcome", () => {
+		const [c, b, a] = milestonePhaseEntries(group);
+		expect(b).toMatchObject({ landed: "Added **x**.", noOutcome: false });
+		expect(a).toMatchObject({ landed: "", noOutcome: true });
+		expect(c).toMatchObject({ landed: "", noOutcome: false });
 	});
 });

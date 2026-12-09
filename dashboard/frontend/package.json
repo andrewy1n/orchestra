@@ -43,5 +43,8 @@
 		"openapi-typescript": {
 			"typescript": "$typescript"
 		}
+	},
+	"dependencies": {
+		"mermaid": "12.3.0"
 	}
 }

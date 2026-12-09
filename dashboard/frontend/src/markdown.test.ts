@@ -48,3 +48,14 @@ describe("renderMarkdown", () => {
 		expect(html).toContain("&lt;script&gt;");
 	});
 });
+
+describe("mermaid fences", () => {
+	it("marks a mermaid fence with data-mermaid", () => {
+		const html = renderMarkdown("```mermaid\ngraph TD\n```");
+		expect(html).toContain("<pre data-mermaid>");
+	});
+
+	it("does not mark other fences", () => {
+		expect(renderMarkdown("```js\nx\n```")).toContain("<pre><code>");
+	});
+});

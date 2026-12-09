@@ -83,7 +83,8 @@ export function renderMarkdown(src: string, ctx?: RefContext | null): string {
 
 	for (let i = 0; i < lines.length; i++) {
 		const line = lines[i] ?? "";
-		if (/^\s*```/.test(line)) {
+		const fence = /^\s*```\s*(\w*)/.exec(line);
+		if (fence) {
 			closeList();
 			flushParagraph();
 			const code: string[] = [];
@@ -92,7 +93,8 @@ export function renderMarkdown(src: string, ctx?: RefContext | null): string {
 				code.push(lines[i] ?? "");
 				i += 1;
 			}
-			parts.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`);
+			const mark = fence[1] === "mermaid" ? " data-mermaid" : "";
+			parts.push(`<pre${mark}><code>${esc(code.join("\n"))}</code></pre>`);
 			continue;
 		}
 		const heading = /^(#{1,3})\s+(.+)$/.exec(line);

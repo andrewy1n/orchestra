@@ -1,11 +1,7 @@
 from __future__ import annotations
 
 import itertools
-from pathlib import Path
 
-from canon_support import create, make_project
-
-from dashboard.backend.phase import load_requirement_detail
 from orchestra.canon.types import JsonObject, Record
 from orchestra.views.read.phase import PhaseEvidence, phase_evidence
 
@@ -85,36 +81,6 @@ def test_light_phase_multi_requirement_check_is_attached_to_each_listed_row() ->
     assert evidence is not None
     attached = {row.id: row.latest_check for row in evidence.requirements}
     assert attached == {"R1": None, "R2": None}
-
-
-def test_requirement_detail_reads_a_light_phase_body(tmp_path: Path) -> None:
-    project = make_project(tmp_path)
-    create(project, "score:effort", "e", {"goal": "G", "kind": "deliver"})
-    create(
-        project,
-        "score:phase",
-        "p",
-        {"title": "P", "ordinal": 1, "effort": "e", "weight": "light"},
-        "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n\n" + _BODY,
-    )
-    create(
-        project,
-        "tuner:check-run",
-        "a",
-        {
-            "phase": "p",
-            "criterion_id": "R2",
-            "revision": "abc",
-            "result": "pass",
-            "effort": "e",
-            "method": "check",
-            "signed_by": "",
-        },
-        "ok",
-    )
-    detail = load_requirement_detail(project, "e", "p", "R2")
-    assert detail.text == "Second behavior."
-    assert detail.status == "unverified"
 
 
 def test_one_task_listing_a_requirement_twice_is_traced_once() -> None:

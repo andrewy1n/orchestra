@@ -183,7 +183,10 @@ def test_r6_every_api_response_has_a_pydantic_model(store):
                 untyped.append(f"{method.upper()} {path}: no 2xx response")
                 continue
             for code, response in successes.items():
-                schema = response.get("content", {}).get("application/json", {}).get("schema", {})
+                content = response.get("content", {})
+                if content and "application/json" not in content:
+                    continue
+                schema = content.get("application/json", {}).get("schema", {})
                 if not is_model_ref(schema):
                     untyped.append(f"{method.upper()} {path} {code}: {schema or '{}'}")
     assert checked, "no /api/ operations found in the OpenAPI document"

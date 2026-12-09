@@ -5,12 +5,7 @@
 
 import { areaHref } from "./detail";
 
-export type DetailKind =
-	| "phase"
-	| "task"
-	| "requirement"
-	| "record"
-	| "backlog";
+export type DetailKind = "task" | "record" | "backlog";
 
 export interface DetailSection {
 	title: string;
@@ -63,134 +58,6 @@ function refText(value: unknown): string {
 	return str(value);
 }
 
-function phaseDetail(payload: unknown, tab: string): DetailViewModel {
-	const root = obj(payload);
-	const detail = obj(root.detail);
-	const title = str(detail.title) || str(detail.subject) || "phase";
-	const subject = str(detail.subject);
-	const state = str(detail.state);
-	const effort = str(detail.effort);
-	const body = str(detail.body);
-	const specBody = str(detail.spec_body);
-	const designBody = str(detail.design_body);
-	const chips: DetailChip[] = [];
-	if (state) chips.push({ label: state });
-	const tasks = detail.tasks;
-	if (Array.isArray(tasks)) {
-		const done = tasks.filter((t) => obj(t).status === "done").length;
-		chips.push({ label: `${done}/${tasks.length} tasks` });
-	}
-	if (detail.awaiting_signoff)
-		chips.push({ label: "awaiting sign-off", tone: "warn" });
-
-	const sections: DetailSection[] = [];
-	const active = tab || "overview";
-	if (active === "overview") {
-		if (body) sections.push({ title: "Phase notes", body });
-		else
-			sections.push({ title: "Phase notes", body: "No overview notes yet." });
-	} else if (active === "spec") {
-		sections.push({
-			title: "Specification",
-			body: specBody || "No specification recorded for this phase.",
-		});
-	} else if (active === "design") {
-		sections.push({
-			title: "Design",
-			body: designBody || "No design recorded for this phase.",
-		});
-	} else if (active === "decisions") {
-		const groups = obj(root.decisions).groups;
-		const fromRoot = Array.isArray(groups) ? groups : [];
-		const rows: string[] = [];
-		for (const group of fromRoot) {
-			// Decision log groups are [title, entries[]] tuples.
-			if (Array.isArray(group) && group.length >= 2) {
-				const title = str(group[0]);
-				if (title) rows.push(`## ${title}`);
-				const entries = Array.isArray(group[1]) ? group[1] : [];
-				for (const entry of entries) {
-					const item = obj(entry);
-					const subjectName = str(item.subject) || str(item.id);
-					const choice = str(item.choice) || str(item.text);
-					if (subjectName || choice) {
-						rows.push(subjectName ? `${subjectName}: ${choice}` : choice);
-					}
-				}
-				continue;
-			}
-			const item = obj(group);
-			const subjectName = str(item.subject) || str(item.id);
-			const choice = str(item.choice) || str(item.text);
-			if (subjectName || choice) {
-				rows.push(subjectName ? `${subjectName}: ${choice}` : choice);
-			}
-		}
-		if (!rows.length) {
-			const fromDetail = Array.isArray(detail.decisions)
-				? (detail.decisions as unknown[])
-				: [];
-			for (const row of fromDetail) {
-				const item = obj(row);
-				const subjectName = str(item.subject) || str(item.id);
-				const choice = str(item.choice) || str(item.text);
-				if (subjectName || choice) {
-					rows.push(subjectName ? `${subjectName}: ${choice}` : choice);
-				}
-			}
-		}
-		sections.push({
-			title: "Decisions",
-			body: rows.length ? rows.join("\n") : "No decisions recorded.",
-		});
-	} else if (active === "evidence") {
-		// Requirements render as the evidence board, not a markdown list.
-	} else if (active === "proof") {
-		const proof = obj(detail.proof);
-		if (!Object.keys(proof).length) {
-			sections.push({ title: "Proof", body: "No proof packet." });
-		} else {
-			const head = [
-				proof.kind ? `kind: ${proof.kind}` : "",
-				proof.revision ? `revision: ${proof.revision}` : "",
-			]
-				.filter(Boolean)
-				.join(" · ");
-			if (head) sections.push({ title: "Proof", body: head });
-			const packet = Array.isArray(proof.sections) ? proof.sections : [];
-			for (const section of packet.map(obj)) {
-				const text = str(section.body).trim();
-				if (text) sections.push({ title: str(section.title), body: text });
-			}
-		}
-	} else if (active === "tasks") {
-		// Tasks render as the task board, not a markdown list.
-	} else {
-		// Unknown tab: show overview body as fallback.
-		if (body) sections.push({ title: active, body });
-	}
-
-	const tabs = Array.isArray(root.tabs) ? root.tabs.map(String) : [];
-	const probe = lines(
-		title,
-		subject,
-		state,
-		body,
-		specBody,
-		designBody,
-		...tabs.map((name) => `"${name}"`),
-		...sections.map((section) => section.body),
-	);
-
-	return {
-		who: title,
-		ctx: [effort, state].filter(Boolean).join(" · "),
-		chips,
-		sections,
-		probe,
-	};
-}
-
 function taskDetail(payload: unknown): DetailViewModel {
 	const detail = obj(obj(payload).detail);
 	const title = str(detail.title) || str(detail.subject) || "task";
@@ -234,20 +101,6 @@ function taskDetail(payload: unknown): DetailViewModel {
 		chips,
 		sections: sections.length ? sections : [{ title: "Task", body: title }],
 		probe: lines(title, subject, status, description, ...links),
-	};
-}
-
-function requirementDetail(payload: unknown): DetailViewModel {
-	const detail = obj(obj(payload).detail);
-	const id = str(detail.id);
-	const text = str(detail.text);
-	const status = str(detail.status);
-	return {
-		who: id || "requirement",
-		ctx: [str(detail.phase), status].filter(Boolean).join(" · "),
-		chips: status ? [{ label: status }] : [],
-		sections: [{ title: "Requirement", body: text || id }],
-		probe: lines(id, text, status),
 	};
 }
 
@@ -313,116 +166,11 @@ function backlogDetail(payload: unknown): DetailViewModel {
 	};
 }
 
-export interface EvidenceFact {
-	label: string;
-	value: string;
-}
-
-export interface EvidenceReq {
-	id: string;
-	status: string;
-	tasks: string;
-	text: string;
-	next: string;
-	tone: "ok" | "warn" | "";
-}
-
-export interface EvidenceBoard {
-	facts: EvidenceFact[];
-	rows: EvidenceReq[];
-}
-
-function reqTone(status: string): EvidenceReq["tone"] {
-	if (status === "verified" || status === "pass") return "ok";
-	if (status === "fail" || status === "blocked") return "warn";
-	return "";
-}
-
-export interface TaskBoardRow {
-	id: string;
-	title: string;
-	status: string;
-	wave: string;
-	tone: "ok" | "warn" | "accent" | "";
-}
-
-function taskTone(status: string): TaskBoardRow["tone"] {
-	if (status === "done") return "ok";
-	if (status === "running" || status === "ready") return "accent";
-	if (status === "waiting" || status === "blocked" || status === "fail")
-		return "warn";
-	return "";
-}
-
-/** Tasks tab: one row per task, not a markdown list. */
-export function taskBoard(payload: unknown): TaskBoardRow[] {
-	const tasks = obj(obj(payload).detail).tasks;
-	const list = Array.isArray(tasks) ? tasks : [];
-	return list
-		.map((row) => {
-			const item = obj(row);
-			const status = str(item.status);
-			return {
-				id: str(item.id),
-				title: str(item.title) || str(item.subject) || str(item.id),
-				status: status || "—",
-				wave: item.wave == null || item.wave === "" ? "" : `w${item.wave}`,
-				tone: taskTone(status),
-			};
-		})
-		.filter((row) => row.id || row.title);
-}
-
-/** Evidence tab: facts and requirement rows for the board, not a text dump. */
-export function evidenceBoard(payload: unknown): EvidenceBoard {
-	const evidence = obj(obj(obj(payload).detail).evidence);
-	const facts: EvidenceFact[] = [];
-	if (evidence.stage) {
-		const reason = str(evidence.stage_reason);
-		facts.push({
-			label: "stage",
-			value: reason
-				? `${str(evidence.stage)} · ${reason}`
-				: str(evidence.stage),
-		});
-	}
-	if (evidence.weight)
-		facts.push({ label: "weight", value: str(evidence.weight) });
-	if (evidence.release_state) {
-		facts.push({ label: "release", value: str(evidence.release_state) });
-	}
-	const reqs = Array.isArray(evidence.requirements)
-		? (evidence.requirements as unknown[])
-		: [];
-	const rows = reqs
-		.map((row) => {
-			const item = obj(row);
-			const id = str(item.id);
-			const status = str(item.status) || str(obj(item.latest_check).result);
-			const tasks =
-				item.tasks == null ? "" : `${item.tasks_done ?? 0}/${item.tasks}`;
-			return {
-				id,
-				status,
-				tasks,
-				text: str(item.text),
-				next: str(item.next),
-				tone: reqTone(status),
-			};
-		})
-		.filter((row) => row.id || row.text);
-	return { facts, rows };
-}
-
-/** Build the overlay view model for a detail kind + optional phase tab. */
 export function detailView(
 	kind: DetailKind,
 	payload: unknown,
-	tab = "",
 ): DetailViewModel {
-	if (kind === "phase") return phaseDetail(payload, tab);
 	if (kind === "task") return taskDetail(payload);
-	if (kind === "requirement") return requirementDetail(payload);
 	if (kind === "record") return recordDetail(payload);
 	return backlogDetail(payload);
 }

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from textwrap import dedent
 
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_subsections
@@ -59,6 +61,7 @@ class HeadCheck:
 class PhaseBlueprint:
     requirements: tuple[RequirementEntry, ...]
     non_goals: str
+    diagrams: tuple[str, ...]
     implementation_plan: str
     artifacts: tuple[str, ...]
     waves: tuple[Wave, ...]
@@ -66,6 +69,15 @@ class PhaseBlueprint:
     checks_revision: str | None
     checks: tuple[HeadCheck, ...]
     outcome: PhaseOutcome | None
+
+
+_MERMAID_FENCE = re.compile(
+    r"^[ \t]*```mermaid[ \t]*\n(.*?)^[ \t]*```[ \t]*$", re.MULTILINE | re.DOTALL
+)
+
+
+def _diagrams(contract: str) -> tuple[str, ...]:
+    return tuple(dedent(match.group(1)).rstrip("\n") for match in _MERMAID_FENCE.finditer(contract))
 
 
 def _waves(tasks: Sequence[TaskRow]) -> tuple[Wave, ...]:
@@ -124,6 +136,7 @@ def phase_blueprint(
             for requirement, row in linked.items()
         ),
         non_goals=subsections.get("Non-goals", ""),
+        diagrams=_diagrams(blueprint.contract),
         implementation_plan=blueprint.implementation_plan,
         artifacts=blueprint.artifacts,
         waves=_waves(tasks),

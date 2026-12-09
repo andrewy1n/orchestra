@@ -194,15 +194,6 @@
     "proof": null,
     "blueprint": null
    },
-   "tabs": [
-    "overview",
-    "spec",
-    "decisions",
-    "tasks"
-   ],
-   "decisions": {
-    "groups": []
-   },
    "progress": {
     "weight": "light",
     "current": "build",
@@ -287,42 +278,6 @@
     "derived": {
      "write_order": 6
     }
-   }
-  }
- },
- "requirement": {
-  "status": 200,
-  "body": {
-   "detail": {
-    "phase": "p-one",
-    "id": "R1",
-    "text": "the route keeps its body.",
-    "status": "unverified",
-    "next": "",
-    "decisions": [],
-    "tasks": [
-     {
-      "id": "<score:work-item:t-one>",
-      "subject": "t-one",
-      "title": "first task",
-      "phase": "p-one",
-      "assignee": "",
-      "wave": 1,
-      "status": "ready",
-      "waits_on": [],
-      "depends_on": [],
-      "running_since": null,
-      "size": "",
-      "estimate_minutes": null,
-      "executor": "subagent",
-      "last_record_at": null,
-      "attempts": 0,
-      "retry_budget": 2,
-      "write_root": ""
-     }
-    ],
-    "acceptances": [],
-    "assessments": []
    }
   }
  },
@@ -437,6 +392,12 @@
     "agent_work": [],
     "write_root": ""
    }
+  }
+ },
+ "artifact-unlisted": {
+  "status": 404,
+  "body": {
+   "error": "artifact not found"
   }
  }
 }
