@@ -54,7 +54,7 @@ def _proof(phase: Phase, revision: str | None = None) -> None:
             "base": "main",
             "kind": "claims",
         },
-        "## Look\nl\n\n## Machine\nm\n\n## Attention\nnone\n\n## Diff\nno tree change\n",
+        "## Summary\nl\n\n## Verified (Block)\nm\n\n## Surface (Human Eyes)\nnone\n\n## Advisory\nnone\n\n## Diff\nno tree change\n",
     )
 
 

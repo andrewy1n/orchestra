@@ -237,7 +237,7 @@ def test_land_refuses_while_a_needs_human_finding_is_open_then_proceeds(world: W
             "base": "main",
             "kind": "claims",
         },
-        "## Look\nl\n\n## Machine\nm\n\n## Attention\nnone\n\n## Diff\n1 file changed\n",
+        "## Summary\nl\n\n## Verified (Block)\nm\n\n## Surface (Human Eyes)\nnone\n\n## Advisory\nnone\n\n## Diff\n1 file changed\n",
     )
     landed = world.run(*land)
     assert landed.returncode == 1, landed.stdout + landed.stderr

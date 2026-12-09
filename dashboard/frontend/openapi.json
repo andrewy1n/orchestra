@@ -2203,18 +2203,28 @@
         "title": "Progress",
         "type": "object"
       },
+      "ProofSection": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "body"
+        ],
+        "title": "ProofSection",
+        "type": "object"
+      },
       "ProofView": {
         "properties": {
-          "attention": {
-            "title": "Attention",
-            "type": "string"
-          },
           "base": {
             "title": "Base",
-            "type": "string"
-          },
-          "diff": {
-            "title": "Diff",
             "type": "string"
           },
           "id": {
@@ -2225,17 +2235,16 @@
             "title": "Kind",
             "type": "string"
           },
-          "look": {
-            "title": "Look",
-            "type": "string"
-          },
-          "machine": {
-            "title": "Machine",
-            "type": "string"
-          },
           "revision": {
             "title": "Revision",
             "type": "string"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/ProofSection"
+            },
+            "title": "Sections",
+            "type": "array"
           }
         },
         "required": [
@@ -2243,10 +2252,7 @@
           "kind",
           "revision",
           "base",
-          "look",
-          "attention",
-          "machine",
-          "diff"
+          "sections"
         ],
         "title": "ProofView",
         "type": "object"

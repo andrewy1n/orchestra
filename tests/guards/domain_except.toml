@@ -149,8 +149,8 @@ index = 0
 reason = "prints each gate failure line and returns the gate-failed exit code"
 
 [[handler]]
-path = "orchestra/conductor/landing/gate.py"
-function = "_gate_quarantines"
+path = "orchestra/conductor/verification/phase_plan.py"
+function = "phase_quarantines"
 catches = ["ToolError"]
 index = 0
 reason = "applies no quarantine and warns when the Landing repo cannot be compared with the store repository"
@@ -249,6 +249,13 @@ catches = ["Exception"]
 index = 1
 reason = "records the recheck clock as failed with the error text; the gate then refuses the close"
 contract = "docs/guides/failure-contracts.md#Task close refuses on a failed tuner claim gate"
+
+[[handler]]
+path = "orchestra/conductor/tasks/close/task_close.py"
+function = "_decide_landed"
+catches = ["CloseRefused"]
+index = 0
+reason = "returns a close refusal when the oracle policy of a landed check cannot be resolved"
 
 [[handler]]
 path = "orchestra/conductor/tasks/close/task_close.py"

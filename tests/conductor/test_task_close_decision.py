@@ -20,6 +20,7 @@ from orchestra.conductor.tasks.close.task_close import (
     CriterionRequest,
     decide_close,
 )
+from orchestra.conductor.tasks.land_task import CheckResult, LandedTask
 from orchestra.tools import Git
 from orchestra.tuner.plugins.manifest import DEFAULT_RUNNER
 
@@ -455,8 +456,72 @@ def test_r2_passes_matching_red_and_green_check_runs(tmp_path: Path) -> None:
     _approved(_decide(s, _entry(s, red_runner="orchestra", runner="orchestra")))
 
 
-def test_r3_refuses_tdd_criterion_without_red_check_run(tmp_path: Path) -> None:
+NO_RED: dict[str, str | None] = {
+    "red_check_run_id": None,
+    "red_result": None,
+    "red_revision": None,
+    "revision": None,
+}
+
+
+def test_r3_allows_ordinary_tdd_criterion_without_red_check_run(tmp_path: Path) -> None:
     s = _scenario(tmp_path, frozen=False)
+
+    _approved(_decide(s, _entry(s, **NO_RED)))
+
+
+def test_r3_refuses_partial_red_evidence_on_an_ordinary_tdd_criterion(tmp_path: Path) -> None:
+    s = _scenario(tmp_path, frozen=False)
+
+    reason = _reason(_decide(s, _entry(s, **{**NO_RED, "red_result": "fail"})))
+
+    assert "requires red_check_run_id" in reason
+
+
+@pytest.mark.parametrize("frozen", [False, True])
+def test_task_close_attaches_an_earlier_red_only_for_a_frozen_oracle(
+    tmp_path: Path, frozen: bool
+) -> None:
+    s = _scenario(tmp_path, frozen=frozen)
+    green = _check_run(s.project, s.aid, "tdd", {"revision": s.green_sha})
+    check = CheckResult(s.aid, "criterion", green["id"], 0)
+
+    request = task_close._criterion_request(s.project, check)
+
+    assert s.red is not None
+    assert request["red_check_run_id"] == (s.red["id"] if frozen else "")
+
+
+def test_task_close_refuses_an_incomplete_oracle_freeze_of_a_landed_check(tmp_path: Path) -> None:
+    s = _scenario(tmp_path, frozen=False, acceptance={"oracle_policy": "frozen"})
+    item = create(
+        s.project,
+        "score:work-item",
+        "landed",
+        {
+            "title": "landed",
+            "phase": PHASE,
+            "effort": EFFORT,
+            "kind": "deliver",
+            "assignee": "",
+            "write_root": str(s.root),
+        },
+    )
+    s.project.update(item["id"], record_type="score:work-item", transition="in_progress")
+    check = CheckResult(s.aid, "criterion", s.green["id"], 0)
+    landed = LandedTask(
+        "landed", PHASE, s.green_sha, s.green_sha, "rec-report", (check,), "pass", "pass"
+    )
+
+    closure = task_close.close(s.project, landed, frozenset())
+
+    assert closure.state == "in_progress"
+    (reason,) = closure.reasons
+    assert "incomplete oracle freeze or invalid policy" in reason
+
+
+def test_r3_refuses_frozen_tdd_criterion_without_red_check_run(tmp_path: Path) -> None:
+    s = _scenario(tmp_path)
 
     reason = _reason(_decide(s, _entry(s, red_check_run_id=None, red_result=None, revision=None)))
 

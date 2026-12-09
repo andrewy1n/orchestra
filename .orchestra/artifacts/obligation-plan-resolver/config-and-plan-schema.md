@@ -53,7 +53,7 @@ New optional fields on `[checks.<id>]`:
 | `kind = "static"` | `"architecture"` | `"static"` | `gate` (`"block"` or `"advise"`) |
 | `kind = "dynamic"` | `"regression"` | `"unit"` | `gate` (`"block"` or `"advise"`) |
 | `kind = "review"` | `"behavior"` | `"judgment"` | `gate` (`"block"` or `"advise"`) |
-| `kind = "human"` | `"behavior"` | `"judgment"` | `"surface"` (or `"block"` if `gate = "block"`) |
+| `kind = "human"` | `"behavior"` | `"judgment"` | `gate` (`"block"` or `"advise"`); `"block"` when no `gate` is set |
 
 Validation rules:
 - Unknown `dimension`, `fidelity`, or `disposition` raises `ProjectConfigError`.

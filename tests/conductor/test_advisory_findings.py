@@ -133,20 +133,30 @@ def test_derives_verdict_from_findings_not_the_verdict_line() -> None:
     assert reviewer.validate_reviewer_output(review("NEEDS_WORK"))["verdict"] == "PASS"
 
 
-def test_derives_verdict_needs_work_for_a_judgment_finding() -> None:
+@pytest.mark.parametrize(
+    ("blocking", "requirement", "verdict"),
+    [
+        pytest.param("true", "R2: findings carry a basis", "NEEDS_WORK", id="contradicts-contract"),
+        pytest.param("true", None, "PASS", id="names-no-requirement"),
+        pytest.param("false", "R2: findings carry a basis", "PASS", id="trade-off"),
+    ],
+)
+def test_judgment_finding_blocks_only_when_it_contradicts_a_requirement(
+    blocking: str, requirement: str | None, verdict: str
+) -> None:
     text = review(
         "PASS",
         finding_block(
             severity="judgment",
-            blocking="false",
-            requirement=None,
+            blocking=blocking,
+            requirement=requirement,
             trigger=None,
             consequence=None,
         ),
     )
     parsed = reviewer.validate_reviewer_output(text)
-    assert parsed["verdict"] == "NEEDS_WORK"
-    assert parsed["findings"][0].get("blocking") is True
+    assert parsed["verdict"] == verdict
+    assert parsed["findings"][0].get("blocking") is (verdict == "NEEDS_WORK")
 
 
 def test_finding_without_a_blocking_line_is_rejected() -> None:
@@ -173,7 +183,7 @@ ADVISORY: dict[str, JsonValue] = {
     "blocking": False,
 }
 BLOCKING: dict[str, JsonValue] = {**ADVISORY, "severity": "major", "blocking": True}
-JUDGMENT: dict[str, JsonValue] = {**ADVISORY, "kind": "spec-gap", "severity": "judgment"}
+JUDGMENT: dict[str, JsonValue] = {**BLOCKING, "kind": "spec-gap", "severity": "judgment"}
 
 
 def test_judgment_severity_is_documented_for_choices_that_change_what_was_agreed() -> None:
@@ -189,6 +199,13 @@ def test_judgment_needs_human_and_creates_no_fix_task() -> None:
     assert payload["needs"] == "human"
     routing = reviewer.route_review_findings([JUDGMENT], fix_budget_remaining=3)
     assert routing.create_fix_flags == [False]
+
+
+def test_non_blocking_judgment_needs_no_human() -> None:
+    payload = reviewer.build_finding_payload(
+        {**JUDGMENT, "blocking": False}, effort="e", phase_slug=PHASE, fix_task_created=False
+    )
+    assert payload["needs"] == "none"
 
 
 def test_advisory_needs_none_and_says_advisory() -> None:

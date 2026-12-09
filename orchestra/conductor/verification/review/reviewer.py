@@ -263,18 +263,20 @@ def classify_findings(
 ) -> tuple[list[ReviewerFinding], list[str]]:
     """Demote each blocking finding that lacks its basis; return the findings and the demotions.
 
-    A `judgment` finding stays blocking and needs no basis. Any other blocking finding
-    needs a requirement, a trigger and a consequence, and a `missing-test` finding also
-    needs an escaping regression.
+    A blocking `judgment` finding needs the requirement it contradicts. Any other blocking
+    finding needs a requirement, a trigger and a consequence, and a `missing-test` finding
+    also needs an escaping regression.
     """
     classified: list[ReviewerFinding] = []
     demoted: list[str] = []
     for finding in findings:
         updated = finding.copy()
-        if finding["severity"] == "judgment":
-            updated["blocking"] = True
-        elif _is_blocking(finding):
-            needed = [*BASIS_FIELDS, *(("escape",) if finding["kind"] == "missing-test" else ())]
+        if _is_blocking(finding):
+            if finding["severity"] == "judgment":
+                needed = ["requirement"]
+            else:
+                escape = ("escape",) if finding["kind"] == "missing-test" else ()
+                needed = [*BASIS_FIELDS, *escape]
             if any(not str(finding.get(name) or "").strip() for name in needed):
                 updated["blocking"] = False
                 demoted.append(f"{finding['task']}:{finding['kind']}")
@@ -447,8 +449,7 @@ def is_fixable_finding_kind(kind: str) -> bool:
 
 def is_advisory_finding(finding: Mapping[str, JsonValue]) -> bool:
     """True when the reviewer or the parser marked the finding non-blocking."""
-    severity = str(finding.get("severity") or "").strip().lower()
-    return finding.get("blocking") is False and severity != "judgment"
+    return finding.get("blocking") is False
 
 
 def build_finding_payload(
@@ -461,9 +462,11 @@ def build_finding_payload(
     """Parent-only finding payload for one NEEDS_WORK item."""
     severity = str(finding.get("severity") or "").strip().lower()
     advisory = is_advisory_finding(finding)
-    if severity == "judgment":
+    if advisory:
+        needs = "none"
+    elif severity == "judgment":
         needs = "human"
-    elif advisory or fix_task_created:
+    elif fix_task_created:
         needs = "none"
     else:
         needs = "human"

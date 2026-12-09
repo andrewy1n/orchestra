@@ -5,7 +5,7 @@ from __future__ import annotations
 import helpers as h
 
 from dashboard.backend import phase as phase_mod
-from orchestra.canon.sections import body_section_ci
+from orchestra.canon.sections import body_section_ci, body_sections
 
 
 def test_smoke_proof_packet_look_usable_from_contract_and_body_shape():
@@ -25,10 +25,9 @@ def test_smoke_proof_packet_look_usable_from_contract_and_body_shape():
         kind="claims",
         revision="04737710" * 5,
         base="main",
-        look=body_section_ci(sample, "Look"),
-        attention=body_section_ci(sample, "Attention"),
-        machine=body_section_ci(sample, "Machine"),
-        diff=body_section_ci(sample, "Diff"),
+        sections=tuple(
+            phase_mod.ProofSection(title, body) for title, body in body_sections(sample).items()
+        ),
     )
     detail = phase_mod.PhaseDetail(
         subject="phase-proof-packet",
@@ -44,4 +43,4 @@ def test_smoke_proof_packet_look_usable_from_contract_and_body_shape():
     )
     assert "proof" in phase_mod.tabs_for(detail)
     assert detail.proof is not None
-    assert "dashboard phase detail Proof" in detail.proof.look
+    assert "dashboard phase detail Proof" in detail.proof.sections[0].body

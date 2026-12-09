@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
@@ -21,6 +21,7 @@ from orchestra.conductor.verification.levels.sarif_check import (
     discard_report,
     judge_sarif,
 )
+from orchestra.conductor.verification.phase_diff import Unavailable
 from orchestra.tools import Git, RunTimeout, run_subprocess
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks
@@ -39,11 +40,6 @@ COMMIT_TRIGGER = "commit"
 BASE_DIFF_TRIGGERS = frozenset({"task-close", "phase-verify"})
 CHANGED_PATH_TRIGGERS = BASE_DIFF_TRIGGERS | {COMMIT_TRIGGER}
 INPUT_KINDS = frozenset({"human", "review"})
-
-
-@dataclass(frozen=True)
-class Unavailable:
-    reason: str
 
 
 class _Completed(Protocol):
@@ -248,7 +244,7 @@ def _collect(outcome: CheckOutcome, sink: Callable[[CheckOutcome], None] | None)
     return outcome
 
 
-def _git_paths(root: Path, *args: str) -> tuple[str, ...] | Unavailable:
+def git_paths(root: Path, *args: str) -> tuple[str, ...] | Unavailable:
     result = Git(root).run("diff", "--name-only", "--diff-filter=d", "--no-renames", "-z", *args)
     if result.returncode != 0:
         return Unavailable(
@@ -263,13 +259,13 @@ def _path_source(
     if trigger == COMMIT_TRIGGER:
         if changed_paths is not None:
             return lambda: tuple(changed_paths)
-        return lambda: _git_paths(root, "--cached")
+        return lambda: git_paths(root, "--cached")
     if trigger in BASE_DIFF_TRIGGERS:
         if changed_paths is not None:
             return lambda: tuple(changed_paths)
         if not base:
             raise ValueError(f"{trigger} needs a base to diff against")
-        return lambda: _git_paths(root, f"{base}...HEAD")
+        return lambda: git_paths(root, f"{base}...HEAD")
     return None
 
 
@@ -304,6 +300,7 @@ def run_trigger(
     records: Sequence[Record] | None = None,
     quarantined: frozenset[str] = frozenset(),
     level: str | None = None,
+    only_checks: Collection[str] | None = None,
 ) -> TriggerRun:
     del phase, records
     config = load_project_config(root)
@@ -319,6 +316,9 @@ def run_trigger(
         return run_check(root, selected, env, run, source, reuse, revision)
 
     selection = select_checks(config, trigger, quarantined)
+    if only_checks is not None:
+        allowed = set(only_checks)
+        selection = tuple(item for item in selection if item.check.id in allowed)
     outcomes = tuple(_collect(settle(s), on_outcome) for s in selection)
     timings: list[LevelTiming] = []
     for spec in config.levels.values():
