@@ -1,0 +1,204 @@
+from __future__ import annotations
+
+import io
+from collections import Counter
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from canon_support import create
+from deliver_run_support import PHASE_CHECKS, REVIEW_PASS, Call, FakeRunner, write_tasks
+from deliver_support import PHASE, git, make_world
+
+from orchestra.canon.project import Project
+from orchestra.canon.workspace import Workspace
+from orchestra.conductor.landing.github_pr import GitHubClient, github_client
+from orchestra.stage.deliver import Delivered, deliver
+from orchestra.stage.deliver.finish import ClientFor, outcome_section
+from orchestra.stage.deliver.runner import JobFailed, JobResult, JobRole
+from orchestra.views.cli import architecture_context, render_brief
+
+CONFIG = PHASE_CHECKS + '\n[land]\nadapter = "none"\n'
+OUTCOME = """## Outcome
+
+### Landed
+
+- a
+
+### Deviations
+
+- none
+
+### Deferred
+
+- none
+
+### Met exit criteria
+
+- none
+"""
+
+
+def _behave(call: Call) -> str | JobResult | None:
+    if call.role == "review":
+        return REVIEW_PASS
+    if call.role == "outcome":
+        return OUTCOME
+    write_tasks(call)
+    return None
+
+
+def _deliver(repo: Path, runner: FakeRunner, client_for: ClientFor = github_client) -> Delivered:
+    return deliver(
+        Workspace.resolve(repo),
+        repo,
+        PHASE,
+        stream=io.StringIO(),
+        render_brief=render_brief,
+        architecture_context=architecture_context,
+        runner_for=lambda settings: runner,
+        client_for=client_for,
+    )
+
+
+def _phase_body(project: Project) -> str:
+    return project.resolve("score:phase", PHASE).get("body") or ""
+
+
+def _shape(project: Project) -> Counter[tuple[str, str, str]]:
+    return Counter(
+        (
+            record["record_type"],
+            record["subject"],
+            f"{record['payload'].get('check', '')}:{record['payload'].get('result', '')}",
+        )
+        for record in project.records()
+    )
+
+
+def test_a_clean_run_writes_the_outcome_and_lands_ready(tmp_path: Path) -> None:
+    project, repo = make_world(tmp_path, config=CONFIG)
+    runner = FakeRunner(_behave)
+
+    delivered = _deliver(repo, runner)
+
+    assert delivered == Delivered("", False)
+    assert runner.roles() == ["build", "review", "outcome"]
+    body = _phase_body(project)
+    assert body.count("## Outcome") == 1
+    assert [name for name in ("## Problem", "## Landing") if name not in body] == []
+    assert [record["subject"] for record in project.list("conductor:proof-packet")] == [PHASE]
+    log = repo / ".git" / "orchestra" / "deliver" / PHASE / "run.log"
+    assert "landing a Ready pull request" in log.read_text()
+
+
+def test_a_blocked_task_lands_a_draft_that_names_it(tmp_path: Path) -> None:
+    project, repo = make_world(tmp_path, config=CONFIG)
+
+    def behave(call: Call) -> str | JobResult | None:
+        return "BLOCKED a: R1 is impossible" if call.role == "build" else _behave(call)
+
+    runner = FakeRunner(behave)
+
+    delivered = _deliver(repo, runner)
+
+    assert (delivered.draft, delivered.blocker) == (True, "task a: R1 is impossible")
+    assert "R1 is impossible" in runner.calls[-1].prompt
+    assert "## Outcome" in _phase_body(project)
+    assert git(repo, "rev-list", "--count", f"main..phase/{PHASE}") == "1"
+
+
+def test_a_gate_that_does_not_hold_lands_a_draft(tmp_path: Path) -> None:
+    _, repo = make_world(tmp_path, config=CONFIG.replace('["clean", "review"]', '["clean"]'))
+
+    delivered = _deliver(repo, FakeRunner(_behave))
+
+    assert delivered.draft
+    assert "missing reviewer-pass-at-head" in delivered.blocker
+
+
+def test_failing_land_checks_land_a_draft(tmp_path: Path) -> None:
+    land_level = (
+        '\n[checks.ship]\nkind = "static"\ncommand = "false"\n'
+        '\n[levels.land]\ntrigger = "land"\nbudget = 60\nchecks = ["ship"]\n'
+    )
+    _, repo = make_world(tmp_path, config=CONFIG + land_level)
+
+    delivered = _deliver(repo, FakeRunner(_behave))
+
+    assert (delivered.draft, delivered.blocker) == (True, "land checks failed: ship")
+
+
+def _fail_once(role: JobRole) -> Callable[[Call], str | JobResult | None]:
+    failed: list[JobRole] = []
+
+    def behave(call: Call) -> str | JobResult | None:
+        if call.role == role and not failed:
+            failed.append(role)
+            return JobResult("killed", True)
+        return _behave(call)
+
+    return behave
+
+
+@pytest.mark.parametrize("role", ["build", "review", "outcome"])
+def test_a_run_stopped_at_a_job_resumes_to_the_same_records(tmp_path: Path, role: JobRole) -> None:
+    straight, straight_repo = make_world(tmp_path / "straight", config=CONFIG)
+    _deliver(straight_repo, FakeRunner(_behave))
+    project, repo = make_world(tmp_path / "stopped", config=CONFIG)
+    runner = FakeRunner(_fail_once(role))
+    with pytest.raises(JobFailed):
+        _deliver(repo, runner)
+
+    assert _deliver(repo, runner) == Delivered("", False)
+
+    assert _shape(project) == _shape(straight)
+
+
+def test_a_run_stopped_before_the_land_writes_no_second_outcome(tmp_path: Path) -> None:
+    straight, straight_repo = make_world(tmp_path / "straight", config=CONFIG)
+    _deliver(straight_repo, FakeRunner(_behave))
+    project, repo = make_world(tmp_path / "stopped", config=CONFIG)
+
+    def no_client(root: Path) -> GitHubClient:
+        raise OSError("killed")
+
+    with pytest.raises(OSError, match="killed"):
+        _deliver(repo, FakeRunner(_behave), no_client)
+    runner = FakeRunner(_behave)
+
+    assert _deliver(repo, runner) == Delivered("", False)
+
+    assert runner.calls == []
+    assert _shape(project) == _shape(straight)
+
+
+def test_a_phase_already_landed_at_head_is_reported_without_work(tmp_path: Path) -> None:
+    project, repo = make_world(tmp_path, config=CONFIG)
+    _deliver(repo, FakeRunner(_behave))
+    head = git(repo, "rev-parse", f"phase/{PHASE}")
+    create(
+        project,
+        "conductor:landing",
+        PHASE,
+        {"phase": PHASE, "number": 7, "url": "u/7", "head_sha": head, "result": "success"},
+    )
+    before = _shape(project)
+    runner = FakeRunner(_behave)
+
+    assert _deliver(repo, runner) == Delivered("u/7", False)
+
+    assert runner.calls == []
+    assert _shape(project) == before
+
+
+def test_the_outcome_keeps_only_its_own_section() -> None:
+    reply = f"Here it is.\n\n```markdown\n{OUTCOME}```\n"
+
+    assert outcome_section(reply) == OUTCOME
+    assert outcome_section(f"{OUTCOME}\n## Notes\n\nmore\n") == OUTCOME
+
+
+def test_an_outcome_without_its_subsections_is_a_failed_job() -> None:
+    with pytest.raises(JobFailed, match="Deviations, Deferred, Met exit criteria"):
+        outcome_section("## Outcome\n\n### Landed\n\n- a\n")
