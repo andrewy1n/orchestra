@@ -21,8 +21,8 @@ PHASE_BODY = (
     "## REQUIREMENTS\n\nR1: heading case does not matter.\n\n## Requirements\n\nR1: stored text.\n"
 )
 PROOF_BODY = (
-    "## LOOK\n\nfirst look.\n\n## Look\n\nstored look.\n\n"
-    "## Machine\n\nm\n\n## Attention\n\nnone\n\n## Diff\n\n1\n"
+    "## SUMMARY\n\nfirst.\n\n## Summary\n\nstored.\n\n"
+    "## Verified (Block)\n\nm\n\n## Surface (Human Eyes)\n\nnone\n\n## Advisory\nnone\n\n## Diff\n\n1\n"
 )
 
 
@@ -106,10 +106,11 @@ def test_phase_route_lists_proof_sections_as_stored(served: tuple[TestClient, st
     assert response.status_code == 200
     sections = response.json()["detail"]["proof"]["sections"]
     assert [section["title"] for section in sections] == [
-        "LOOK",
-        "Look",
-        "Machine",
-        "Attention",
+        "SUMMARY",
+        "Summary",
+        "Verified (Block)",
+        "Surface (Human Eyes)",
+        "Advisory",
         "Diff",
     ]
 

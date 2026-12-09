@@ -427,7 +427,7 @@ def _verify(project: Project, root: Path) -> None:
         "conductor:proof-packet",
         PHASE,
         {"phase": PHASE, "effort": EFFORT, "revision": head, "base": "main", "kind": "claims"},
-        "## Look\nl\n\n## Machine\nm\n\n## Attention\nnone\n\n## Diff\n1 file changed\n",
+        "## Summary\nl\n\n## Verified (Block)\nm\n\n## Surface (Human Eyes)\nnone\n\n## Advisory\nnone\n\n## Diff\n1 file changed\n",
     )
     review = {
         **_check_run(f"{PHASE}-review", "review"),

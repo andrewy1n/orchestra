@@ -59,16 +59,20 @@
         "revision": "abc123",
         "sections": [
           {
-            "body": "proof text for Look.",
-            "title": "Look"
+            "body": "proof text for Summary.",
+            "title": "Summary"
           },
           {
-            "body": "proof text for Machine.",
-            "title": "Machine"
+            "body": "proof text for Verified (Block).",
+            "title": "Verified (Block)"
           },
           {
-            "body": "proof text for Attention.",
-            "title": "Attention"
+            "body": "proof text for Surface (Human Eyes).",
+            "title": "Surface (Human Eyes)"
+          },
+          {
+            "body": "proof text for Advisory.",
+            "title": "Advisory"
           },
           {
             "body": "proof text for Diff.",
