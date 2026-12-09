@@ -68,10 +68,12 @@ def test_opencode_rendering_is_a_subagent_with_denied_writes():
     header, body = split_frontmatter(agents.render("opencode", agents.load(REPO_ROOT)))
     assert "mode: subagent" in header
     assert "permissions:" in header
-    assert "  read: allow" in header
-    assert "  edit: deny" in header
-    assert "  write:" not in header
-    assert "  apply_patch:" not in header
+    assert '  - action: read\n    resource: "*"\n    effect: allow' in header
+    assert '  - action: shell\n    resource: "*"\n    effect: allow' in header
+    assert '  - action: edit\n    resource: "*"\n    effect: deny' in header
+    assert "action: bash" not in header
+    assert "action: write" not in header
+    assert "action: apply_patch" not in header
     assert body == agents.load(REPO_ROOT).body
 
 

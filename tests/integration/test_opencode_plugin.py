@@ -113,7 +113,12 @@ def test_installed_opencode_plugin_loads_and_emits_hooks(tmp_path: Path):
     if OPENCODE is None:
         pytest.skip("opencode is not installed")
     opencode = OPENCODE
-    version = subprocess.run([opencode, "--version"], capture_output=True, text=True)
+    version = subprocess.run(
+        [opencode, "--version"],
+        env={"HOME": str(tmp_path), "PATH": os.environ["PATH"]},
+        capture_output=True,
+        text=True,
+    )
     match = re.search(r"(?:^|\s)v?(\d+)\.\d+\.\d+", version.stdout)
     if not match or match.group(1) != "2":
         pytest.skip("this test requires OpenCode V2")
@@ -159,6 +164,14 @@ def test_installed_opencode_plugin_loads_and_emits_hooks(tmp_path: Path):
 
         # OpenCode loads plugins asynchronously and no server handler waits for them.
         wait_for_plugin(opencode, env, url, password, "orchestra-hooks")
+
+        agents = api(opencode, env, url, password, "GET", "/api/agent")
+        assert agents.returncode == 0, agents.stdout + agents.stderr
+        reviewer = [a for a in json.loads(agents.stdout)["data"] if a["id"] == "reviewer"]
+        assert reviewer, server_log.read_text(encoding="utf-8", errors="replace")[-4000:]
+        rules = reviewer[0]["permissions"]
+        assert {"action": "edit", "resource": "*", "effect": "deny"} in rules
+        assert {"action": "shell", "resource": "*", "effect": "allow"} in rules
 
         created = api(
             opencode,
