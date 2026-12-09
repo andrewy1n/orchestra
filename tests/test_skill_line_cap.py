@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 from conftest import REPO_ROOT
+from helpers import section_text
 
 LINE_CAP = 150
 CAPPED_SKILLS = (
@@ -10,7 +11,6 @@ CAPPED_SKILLS = (
     "deliver",
     "close",
 )
-DELIVER = REPO_ROOT / "skills" / "deliver" / "SKILL.md"
 
 
 def line_count(text: str) -> int:
@@ -33,7 +33,7 @@ def test_r16_line_cap_flags_an_over_long_skill() -> None:
 
 
 def test_r17_deliver_calls_repair_and_land() -> None:
-    text = DELIVER.read_text()
+    text = section_text("deliver")
     for verb in ("orchestra repair plan", "orchestra repair start", "orchestra repair end"):
         assert verb in text
     assert "orchestra land --phase <phase-slug> --cwd <phase-worktree>" in text

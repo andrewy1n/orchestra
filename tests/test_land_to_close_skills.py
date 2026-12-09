@@ -6,8 +6,8 @@ import re
 from pathlib import Path
 
 from conftest import REPO_ROOT
+from helpers import section_text
 
-DELIVER = REPO_ROOT / "skills/deliver/SKILL.md"
 CLOSE = REPO_ROOT / "skills/close/SKILL.md"
 
 
@@ -16,7 +16,7 @@ def _flat(path: Path) -> str:
 
 
 def test_deliver_lands_after_review() -> None:
-    flat = _flat(DELIVER)
+    flat = " ".join(section_text("deliver").split())
 
     assert "independent reviewer" in flat
     assert "orchestra land --phase <phase-slug>" in flat

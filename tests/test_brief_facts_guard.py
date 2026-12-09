@@ -610,13 +610,13 @@ def test_exit_cases_ignore_undeclared_commands_and_canon(tmp_path: Path) -> None
 GATE_ALL = GATE_ONLY + '1 = "a term is missing"\n2 = "usage error"\n'
 GATE_HEADER = "| Exit code of `orchestra gate` | Action |"
 
-SKILL_BRIEF_COMMANDS: frozenset[str] = frozenset()
-SKILL_FILE_COMMANDS = frozenset(
+SKILL_BRIEF_COMMANDS: frozenset[str] = frozenset(
     {
         "orchestra levels collect",
         "orchestra levels poll",
     }
 )
+SKILL_FILE_COMMANDS = frozenset({"orchestra deliver run"})
 
 
 def code_table(*rows: str, header: str = GATE_HEADER) -> str:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import helpers as h
 from conftest import REPO_ROOT
+from helpers import section_text
 from skill_extraction import check_skill_text, extract_invocations
 
 SKILLS = REPO_ROOT / "skills"
@@ -39,25 +40,21 @@ def test_plan_writes_the_plan_and_the_phase_outline_only() -> None:
     assert written == {"score:phase", "score:blueprint", "score:work-item"}
 
 
-def test_deliver_writes_one_blueprint_and_initial_work_items() -> None:
-    text = _own("deliver")
+def test_deliver_recovery_writes_only_the_phase_outcome() -> None:
+    text = _own("deliver") + section_text("deliver")
     written = {
         inv["type"]
         for inv in extract_invocations(text)
         if inv["subcommand"] in {"create", "supersede", "update", "apply"}
     }
 
-    assert written == {"score:blueprint", "score:work-item", "score:phase"}
-    assert "score:acceptance" not in written
-    assert "fix-*" in text
-    assert "verify-*" in text
+    assert written == {"score:phase"}
 
 
 def test_deliver_does_not_create_fix_or_verify_work_items() -> None:
-    text = _own("deliver")
+    text = section_text("deliver")
 
-    assert "initial `score:work-item` records only" in text
-    assert "Do not create" in text
+    assert "Do not create `fix-*` or `verify-*` work items" in text
     assert "step-reviews" in text
 
 

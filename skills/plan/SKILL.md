@@ -1,7 +1,7 @@
 ---
 name: plan
 description: >-
-  Optional step before deliver. Writes the score:blueprint and the initial
+  Required step before deliver. Writes the score:blueprint and the initial
   score:work-item records for one phase, checks them, and stops for review.
   Use when the user wants to read the plan before the build.
 ---

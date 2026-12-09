@@ -1,6 +1,6 @@
 # Plan
 
-Plan is optional. It writes the plan of {phase} and stops, so the user can read it before the build.
+`deliver run` needs a plan. Plan writes the plan of {phase} and stops, so the user can read it before the build.
 
 Read the milestone, the `## Outcome` of each earlier phase in the milestone, the architecture records and the current code. Supersede a stale phase outline first.
 

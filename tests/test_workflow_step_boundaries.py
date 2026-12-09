@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from conftest import REPO_ROOT
+from helpers import section_text
 
 SKILLS = REPO_ROOT / "skills"
 
@@ -12,7 +13,7 @@ def _text(name: str) -> str:
 
 
 def test_deliver_builds_verifies_repairs_and_lands() -> None:
-    text = _text("deliver")
+    text = _text("deliver") + section_text("deliver")
 
     assert "score:blueprint" in text
     assert "score:work-item" in text
@@ -25,7 +26,7 @@ def test_deliver_builds_verifies_repairs_and_lands() -> None:
 
 
 def test_deliver_skips_fix_and_verify_work_items() -> None:
-    text = _text("deliver")
+    text = section_text("deliver")
 
     assert "`fix-*`" in text
     assert "`verify-*`" in text
