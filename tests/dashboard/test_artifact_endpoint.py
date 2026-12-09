@@ -322,6 +322,85 @@ def test_a_merged_phase_reads_the_remote_base_when_the_local_base_lacks_the_file
     assert response.content == b"from remote develop"
 
 
+def _commit_on(project: Project, branch: str, parent: str, text: str) -> str:
+    root = project.project_root
+    git(root, "checkout", "-q", "-b", branch, parent)
+    _write(root, PAGE, text)
+    git(root, "add", "-f", PAGE)
+    git(root, "commit", "-qm", text)
+    sha = git(root, "rev-parse", "HEAD").stdout.strip()
+    git(root, "checkout", "-q", "main")
+    return sha
+
+
+def _landed(project: Project) -> None:
+    _plan(project, base="develop")
+    _record_landing(project)
+
+
+def _set_ref(project: Project, ref: str, sha: str) -> None:
+    git(project.project_root, "update-ref", ref, sha)
+
+
+def test_a_merged_phase_reads_origin_base_when_local_base_is_behind(project: Project) -> None:
+    _landed(project)
+    old = _commit_on(project, "old", "main", "old")
+    new = _commit_on(project, "new", old, "new remote")
+    _set_ref(project, "refs/heads/develop", old)
+    _set_ref(project, "refs/remotes/origin/develop", new)
+
+    response = _get(project, PAGE, _merged_listing())
+
+    assert response.status_code == 200
+    assert response.content == b"new remote"
+
+
+def test_a_merged_phase_reads_local_base_when_it_is_ahead_of_origin(project: Project) -> None:
+    _landed(project)
+    old = _commit_on(project, "old", "main", "old")
+    new = _commit_on(project, "new", old, "new local")
+    _set_ref(project, "refs/heads/develop", new)
+    _set_ref(project, "refs/remotes/origin/develop", old)
+
+    response = _get(project, PAGE, _merged_listing())
+
+    assert response.status_code == 200
+    assert response.content == b"new local"
+
+
+def test_a_merged_phase_with_diverged_bases_returns_a_diverged_message(project: Project) -> None:
+    _landed(project)
+    _set_ref(project, "refs/heads/develop", _commit_on(project, "left", "main", "left"))
+    _set_ref(project, "refs/remotes/origin/develop", _commit_on(project, "right", "main", "right"))
+
+    response = _get(project, PAGE, _merged_listing())
+
+    assert response.status_code == 404
+    assert "local develop and origin/develop have diverged" in response.json()["error"]
+
+
+def test_a_merged_phase_reads_a_local_only_base(project: Project) -> None:
+    _landed(project)
+    _set_ref(project, "refs/heads/develop", _commit_on(project, "left", "main", "only local"))
+
+    response = _get(project, PAGE, _merged_listing())
+
+    assert response.status_code == 200
+    assert response.content == b"only local"
+
+
+def test_a_merged_phase_reads_a_remote_only_base(project: Project) -> None:
+    _landed(project)
+    _set_ref(
+        project, "refs/remotes/origin/develop", _commit_on(project, "right", "main", "only remote")
+    )
+
+    response = _get(project, PAGE, _merged_listing())
+
+    assert response.status_code == 200
+    assert response.content == b"only remote"
+
+
 def test_a_merged_phase_with_the_file_on_neither_base_returns_a_not_on_base_message(
     project: Project,
 ) -> None:
