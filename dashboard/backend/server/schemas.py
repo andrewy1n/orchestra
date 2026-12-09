@@ -524,6 +524,7 @@ class HeadCheck(Model):
 class PhaseBlueprint(Model):
     requirements: list[BlueprintRequirement]
     non_goals: str
+    diagrams: list[str]
     implementation_plan: str
     artifacts: list[str]
     waves: list[Wave]
@@ -553,49 +554,9 @@ class PhaseDetail(Model):
     blueprint: PhaseBlueprint | None
 
 
-class DecisionEntry(Model):
-    subject: str
-    phase: str
-    choice: str
-    alternatives: str
-    rationale: str
-    counter: str
-    superseded: list[DecisionEntry]
-
-
-class DecisionLog(Model):
-    groups: list[tuple[str, list[DecisionEntry]]]
-
-
 class PhaseResponse(Model):
     detail: PhaseDetail
-    tabs: list[str]
-    decisions: DecisionLog
     progress: Progress | None = None
-
-
-class AssessmentView(Model):
-    id: str
-    status: str
-    level: str
-    next: str
-    confidence: str
-
-
-class RequirementDetail(Model):
-    phase: str
-    id: str
-    text: str
-    status: str
-    next: str
-    decisions: list[DecisionChoice]
-    tasks: list[TaskRow]
-    acceptances: list[AcceptanceRow]
-    assessments: list[AssessmentView]
-
-
-class RequirementResponse(Model):
-    detail: RequirementDetail
 
 
 class JournalItem(Model):

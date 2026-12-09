@@ -57,7 +57,6 @@ ROUTES = {
     "task": "/api/task?id={work_item}",
     "journal": "/api/journal?effort=alpha",
     "record": "/api/record?id={damaged}",
-    "requirement": "/api/requirement?effort=alpha&phase=p1&id=R1",
     "backlog": "/api/backlog?effort=alpha&id={idea}",
 }
 

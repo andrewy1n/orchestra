@@ -129,7 +129,7 @@ describe("resolveRef", () => {
 
 		expect(resolveRef("t1", c)!.href).toBe("#/task/t1");
 		expect(resolveRef("p1", c)!.href).toBe("#/phase/demo/p1");
-		expect(resolveRef("R3", c)!.href).toBe("#/requirement/demo/p1/R3");
+		expect(resolveRef("R3", c)!.href).toBe("#/phase/demo/p1/tab/contract");
 		expect(resolveRef("m1", c)!.kind).toBe("milestone");
 		expect(resolveRef("m1", c)!.href).toContain("milestone");
 	});

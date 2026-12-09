@@ -426,3 +426,25 @@ def test_snapshot_returns_milestone_criteria_and_phase_outcomes(project: Project
     ]
     assert milestone.phases[0].outcome is not None
     assert milestone.phases[0].outcome.deferred == "- The pages."
+
+
+def test_contract_diagrams_come_from_a_diagrams_subsection_and_requirement_text(
+    project: Project,
+) -> None:
+    contract = CONTRACT.replace(
+        "- **R1:** One.\n",
+        "- **R1:** One.\n\n  ```mermaid\n  flowchart LR\n    one --> two\n  ```\n",
+    ).replace(
+        "## Implementation Plan",
+        "### Diagrams\n\n```mermaid\nsequenceDiagram\n  A->>B: hi\n```\n\n"
+        "```python\nprint(1)\n```\n\n## Implementation Plan",
+    )
+    _phase(project)
+    _blueprint(project, contract)
+
+    blueprint = _blueprint_of(project)
+
+    assert blueprint.diagrams == [
+        "flowchart LR\n  one --> two",
+        "sequenceDiagram\n  A->>B: hi",
+    ]

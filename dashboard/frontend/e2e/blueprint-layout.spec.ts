@@ -1,0 +1,81 @@
+import { expect, test } from "@playwright/test";
+import {
+	EFFORT,
+	expectNoHorizontalScroll,
+	type Theme,
+	useTheme,
+	waitForPullRequests,
+} from "./blueprint-support.js";
+
+const PAGES: [string, string, string][] = [
+	[
+		"phase page of a building phase",
+		`/#/phase/${EFFORT}/bp-build`,
+		"[data-tab-build]",
+	],
+	[
+		"phase page of a drafted phase",
+		`/#/phase/${EFFORT}/bp-draft`,
+		"[data-phase-blockers]",
+	],
+	[
+		"phase page of a done phase",
+		`/#/phase/${EFFORT}/bp-done`,
+		"[data-phase-outcome]",
+	],
+	[
+		"phase page without a blueprint",
+		`/#/phase/${EFFORT}/bp-legacy`,
+		"[data-phase-legacy]",
+	],
+	["effort page", `/#/effort/${EFFORT}`, "[data-phases-block]"],
+	["Needs you", "/#/", '[data-panel="needs-you"] [data-needs]'],
+];
+
+for (const width of [1280, 390]) {
+	for (const theme of ["light", "dark"] as Theme[]) {
+		for (const [name, url, ready] of PAGES) {
+			test(`@r10 the ${name} has no horizontal scroll at ${width}px in ${theme}`, async ({
+				page,
+				request,
+			}) => {
+				await waitForPullRequests(request);
+				await page.setViewportSize({ width, height: 900 });
+				await useTheme(page, theme);
+				await page.goto(url);
+				await expect(page.locator(ready).first()).toBeVisible();
+				await expectNoHorizontalScroll(page);
+			});
+		}
+	}
+}
+
+for (const width of [1280, 390]) {
+	for (const theme of ["light", "dark"] as Theme[]) {
+		test(`@r10 each tab and the open milestone fit at ${width}px in ${theme}`, async ({
+			page,
+			request,
+		}) => {
+			await waitForPullRequests(request);
+			await page.setViewportSize({ width, height: 900 });
+			await useTheme(page, theme);
+			await page.goto(`/#/phase/${EFFORT}/bp-build`);
+			for (const tab of ["contract", "plan", "build", "proof"]) {
+				await page.locator(`[data-phase-tab="${tab}"]`).click();
+				await expect(page.locator(`[data-phase-panel="${tab}"]`)).toBeVisible();
+				if (tab === "plan") {
+					await expect(page.locator("[data-tab-plan] svg")).toBeVisible();
+				}
+				await expectNoHorizontalScroll(page);
+			}
+			await page.goto(`/#/effort/${EFFORT}`);
+			const toggle = page.locator('[data-milestone-toggle="bp-m1"]');
+			await expect(toggle).toBeVisible();
+			if ((await toggle.getAttribute("aria-expanded")) !== "true")
+				await toggle.click();
+			await page.locator("[data-exit-criteria-summary]").click();
+			await expect(page.locator("[data-criterion]").first()).toBeVisible();
+			await expectNoHorizontalScroll(page);
+		});
+	}
+}

@@ -8,14 +8,6 @@ export type EffortView = EffortSummary;
 export type PhaseRow = PhaseSummary;
 export type Snapshot = SnapshotResponse;
 
-export type StatusTab =
-	| "active"
-	| "running"
-	| "ready"
-	| "waiting"
-	| "done"
-	| "all";
-
 /** Poll interval for `GET /api/token` (~2s per design). */
 export const TOKEN_POLL_MS = 2000;
 

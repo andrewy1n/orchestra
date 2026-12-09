@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artifact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Artifact */
+        get: operations["artifact_api_artifact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/backlog": {
         parameters: {
             query?: never;
@@ -150,23 +167,6 @@ export interface paths {
         };
         /** Record */
         get: operations["record_api_record_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/requirement": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Requirement */
-        get: operations["requirement_api_requirement_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -394,19 +394,6 @@ export interface components {
         };
         /** AreasResponse */
         AreasResponse: components["schemas"]["AreaView"][];
-        /** AssessmentView */
-        AssessmentView: {
-            /** Confidence */
-            confidence: string;
-            /** Id */
-            id: string;
-            /** Level */
-            level: string;
-            /** Next */
-            next: string;
-            /** Status */
-            status: string;
-        };
         /** BacklogItem */
         BacklogItem: {
             /** Area */
@@ -517,31 +504,6 @@ export interface components {
             choice: string;
             /** Subject */
             subject: string;
-        };
-        /** DecisionEntry */
-        DecisionEntry: {
-            /** Alternatives */
-            alternatives: string;
-            /** Choice */
-            choice: string;
-            /** Counter */
-            counter: string;
-            /** Phase */
-            phase: string;
-            /** Rationale */
-            rationale: string;
-            /** Subject */
-            subject: string;
-            /** Superseded */
-            superseded: components["schemas"]["DecisionEntry"][];
-        };
-        /** DecisionLog */
-        DecisionLog: {
-            /** Groups */
-            groups: [
-                string,
-                components["schemas"]["DecisionEntry"][]
-            ][];
         };
         /** EffortSummary */
         EffortSummary: {
@@ -791,6 +753,8 @@ export interface components {
             checks: components["schemas"]["HeadCheck"][];
             /** Checks Revision */
             checks_revision: string | null;
+            /** Diagrams */
+            diagrams: string[];
             /** Implementation Plan */
             implementation_plan: string;
             /** Non Goals */
@@ -872,11 +836,8 @@ export interface components {
         };
         /** PhaseResponse */
         PhaseResponse: {
-            decisions: components["schemas"]["DecisionLog"];
             detail: components["schemas"]["PhaseDetail"];
             progress?: components["schemas"]["Progress"] | null;
-            /** Tabs */
-            tabs: string[];
         };
         /** PhaseSummary */
         PhaseSummary: {
@@ -1033,27 +994,6 @@ export interface components {
             /** Round */
             round: number;
         };
-        /** RequirementDetail */
-        RequirementDetail: {
-            /** Acceptances */
-            acceptances: components["schemas"]["AcceptanceRow"][];
-            /** Assessments */
-            assessments: components["schemas"]["AssessmentView"][];
-            /** Decisions */
-            decisions: components["schemas"]["DecisionChoice"][];
-            /** Id */
-            id: string;
-            /** Next */
-            next: string;
-            /** Phase */
-            phase: string;
-            /** Status */
-            status: string;
-            /** Tasks */
-            tasks: components["schemas"]["TaskRow"][];
-            /** Text */
-            text: string;
-        };
         /** RequirementProgress */
         RequirementProgress: {
             /** Label */
@@ -1062,10 +1002,6 @@ export interface components {
             proven: number;
             /** Total */
             total: number;
-        };
-        /** RequirementResponse */
-        RequirementResponse: {
-            detail: components["schemas"]["RequirementDetail"];
         };
         /** RequirementRow */
         RequirementRow: {
@@ -1300,7 +1236,6 @@ export type ArchitectureResponse = components['schemas']['ArchitectureResponse']
 export type AreaIdea = components['schemas']['AreaIdea'];
 export type AreaView = components['schemas']['AreaView'];
 export type AreasResponse = components['schemas']['AreasResponse'];
-export type AssessmentView = components['schemas']['AssessmentView'];
 export type BacklogItem = components['schemas']['BacklogItem'];
 export type BacklogResponse = components['schemas']['BacklogResponse'];
 export type BacklogSummary = components['schemas']['BacklogSummary'];
@@ -1309,8 +1244,6 @@ export type BlueprintRequirement = components['schemas']['BlueprintRequirement']
 export type CheckRun = components['schemas']['CheckRun'];
 export type Criterion = components['schemas']['Criterion'];
 export type DecisionChoice = components['schemas']['DecisionChoice'];
-export type DecisionEntry = components['schemas']['DecisionEntry'];
-export type DecisionLog = components['schemas']['DecisionLog'];
 export type EffortSummary = components['schemas']['EffortSummary'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type HttpValidationError = components['schemas']['HTTPValidationError'];
@@ -1346,9 +1279,7 @@ export type RecordResponse = components['schemas']['RecordResponse'];
 export type RelatedRecord = components['schemas']['RelatedRecord'];
 export type RepairProgress = components['schemas']['RepairProgress'];
 export type RepairRound = components['schemas']['RepairRound'];
-export type RequirementDetail = components['schemas']['RequirementDetail'];
 export type RequirementProgress = components['schemas']['RequirementProgress'];
-export type RequirementResponse = components['schemas']['RequirementResponse'];
 export type RequirementRow = components['schemas']['RequirementRow'];
 export type SnapshotResponse = components['schemas']['SnapshotResponse'];
 export type Stage = components['schemas']['Stage'];
@@ -1467,6 +1398,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    artifact_api_artifact_get: {
+        parameters: {
+            query: {
+                effort: string;
+                phase: string;
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1853,66 +1844,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecordResponse"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    requirement_api_requirement_get: {
-        parameters: {
-            query: {
-                effort: string;
-                phase: string;
-                id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RequirementResponse"];
                 };
             };
             /** @description Bad Request */

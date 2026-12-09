@@ -12,7 +12,6 @@ export type RouteName =
 	| "ideas"
 	| "task"
 	| "phase"
-	| "requirement"
 	| "record"
 	| "picker"
 	| "journal"
@@ -35,7 +34,6 @@ const NAMES: ReadonlySet<string> = new Set<RouteName>([
 	"ideas",
 	"task",
 	"phase",
-	"requirement",
 	"record",
 	"picker",
 	"journal",
@@ -61,6 +59,10 @@ export function parseRoute(hash: string): Route {
 	const first = parts[0] ?? "home";
 	if (first === "architecture")
 		return { name: "areas", parts: ["areas"], raw: "areas" };
+	if (first === "requirement" && parts.length >= 3) {
+		const raw = `phase/${parts.slice(1, 3).map(encodeURIComponent).join("/")}`;
+		return { name: "phase", parts: ["phase", ...parts.slice(1, 3)], raw };
+	}
 	const overlay = first === "backlog" && parts.length >= 3;
 	const name = (
 		overlay ? "effort" : NAMES.has(first) ? first : "home"
@@ -74,11 +76,8 @@ export function currentRoute(): Route {
 		return { name: "home", parts: [], raw: "" };
 	const hash = window.location.hash;
 	const route = parseRoute(hash);
-	if (
-		route.name === "areas" &&
-		route.raw !== hash.replace(/^#/, "").replace(/^\/+/, "")
-	) {
-		window.history.replaceState(window.history.state, "", "#/areas");
+	if (route.raw !== hash.replace(/^#/, "").replace(/^\/+/, "")) {
+		window.history.replaceState(window.history.state, "", `#/${route.raw}`);
 	}
 	return route;
 }

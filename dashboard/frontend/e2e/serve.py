@@ -10,7 +10,10 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Protocol
 
+from orchestra.canon.sections import body_sections
+from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.tools.git import Git
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -21,8 +24,63 @@ CHAIN_PHASE = "e2e-chain"
 WIDE_PHASE = "e2e-wide"
 DONE_PHASE = "e2e-done"
 AREA = "e2e-area"
+BP_EFFORT = "e2e-bp"
+BP_MILESTONE = "bp-m1"
+BP_OLD = "bp-old"
+BP_DONE = "bp-done"
+BP_PLANNED = "bp-planned"
+BP_BUILD = "bp-build"
+BP_DRAFT = "bp-draft"
+BP_MERGED = "bp-merged"
+BP_LEGACY = "bp-legacy"
+PR_URL = "https://github.com/e2e/e2e/pull/"
+EXIT_CRITERIA = (
+    "Blueprint pages render for every phase state.",
+    "Artifacts stay isolated from the dashboard.",
+    "Needs you lists a row for each kind.",
+)
+PAGE_HTML = (
+    '<!doctype html><html><body><p id="out">pending</p><script>'
+    "fetch('/api/token').then(function (r) { return r.text().then(function (t) {"
+    "document.getElementById('out').textContent = 'READ ' + r.status + ' ' + t; }); })"
+    ".catch(function (e) { document.getElementById('out').textContent = 'BLOCKED ' + e.name; });"
+    "</script></body></html>\n"
+)
+POLICY = """\
+[verify.unit]
+runner = ["true", "{tests}", "{report}"]
+
+[land]
+adapter = "github-pr"
+merge = "human"
+
+[checks.tests]
+kind = "dynamic"
+command = "true"
+
+[checks.review]
+kind = "review"
+plugin = "review"
+
+[levels.phase]
+trigger = "phase-verify"
+budget = 60
+checks = ["tests", "review"]
+"""
+GH_SCRIPT = """\
+#!/bin/sh
+case "$1" in
+  --version) echo "gh version 2.50.0 (2024-04-01)" ;;
+  pr) cat "$(dirname "$0")/pull-requests.json" ;;
+  *) echo "unsupported: $*" >&2; exit 1 ;;
+esac
+"""
 PHASE_SECTIONS = ("Problem", "Approach", "Exit criteria")
 AREA_SECTIONS = ("Scope",)
+BLUEPRINT_BODY = (
+    "## Contract\n\n- **R1:** E2E first requirement.\n- **R2:** E2E second requirement.\n\n"
+    "## Implementation Plan\n\nBuild it.\n"
+)
 SPEC_BODY = "\n\n".join(
     [
         "## Requirements\n\nR1: E2E first requirement\nR2: E2E second requirement",
@@ -56,7 +114,13 @@ def run(command: list[str], cwd: Path, env: dict[str, str]) -> None:
     check(subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True))
 
 
-def seed(store_root: Path, env: dict[str, str], *, work_walkthrough: bool = False) -> None:
+def seed(
+    store_root: Path,
+    env: dict[str, str],
+    *,
+    work_walkthrough: bool = False,
+    blueprints: bool = False,
+) -> None:
     git = Git(store_root, env=env)
     for args in (
         ("init", "-q"),
@@ -105,6 +169,20 @@ def seed(store_root: Path, env: dict[str, str], *, work_walkthrough: bool = Fals
         PHASE,
         {"title": "E2E phase", "ordinal": 1, "effort": EFFORT, "weight": "light"},
         body=phase_body,
+    )
+    create(
+        "score:blueprint",
+        PHASE,
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "domain": "general",
+            "requirements": ["R1", "R2"],
+            "artifacts": [],
+            "protected_paths": [],
+            "contract_sha256": compute_contract_sha256(body_sections(BLUEPRINT_BODY)["Contract"]),
+        },
+        body=BLUEPRINT_BODY,
     )
     create(
         "tuner:finding",
@@ -186,6 +264,9 @@ def seed(store_root: Path, env: dict[str, str], *, work_walkthrough: bool = Fals
         transition("score:work-item", subject, "in_progress", "done")
     transition("score:phase", DONE_PHASE, "in_progress", "done")
 
+    if blueprints:
+        seed_blueprints(store_root, env, create, transition)
+
     if work_walkthrough:
         transition("score:phase", PHASE, "in_progress")
         create(
@@ -206,10 +287,285 @@ def seed(store_root: Path, env: dict[str, str], *, work_walkthrough: bool = Fals
         )
 
 
+class Create(Protocol):
+    def __call__(
+        self,
+        record_type: str,
+        subject: str,
+        payload: dict[str, object],
+        sections: tuple[str, ...] = (),
+        body: str = "",
+    ) -> None: ...
+
+
+class Transition(Protocol):
+    def __call__(self, record_type: str, subject: str, *states: str) -> None: ...
+
+
+def pull_request_row(
+    number: int, branch: str, *, state: str = "OPEN", draft: bool = False
+) -> dict[str, object]:
+    return {
+        "number": number,
+        "state": state,
+        "isDraft": draft,
+        "mergedAt": "2026-01-02T03:04:05Z" if state == "MERGED" else None,
+        "url": f"{PR_URL}{number}",
+        "headRefName": branch,
+        "headRefOid": "abc",
+        "isCrossRepository": False,
+    }
+
+
+def blueprint_body(plan: str) -> str:
+    return (
+        "## Contract\n\n### Requirements\n\n"
+        "- **R1:** The stepper shows every stage.\n"
+        "- **R2:** The tabs show the contract.\n\n"
+        "### Proof intent\n\n"
+        "- R1: Playwright checks the stepper.\n"
+        "- R2: Playwright opens each tab.\n\n"
+        "### Non-goals\n\n- No edits from the page.\n\n"
+        "### Diagrams\n\n```mermaid\nflowchart LR\n  contract --> tabs\n```\n\n"
+        f"## Implementation Plan\n\n{plan}\n"
+    )
+
+
+PLAN_TEXT = (
+    "### Touchpoints\n\n- `e2e/serve.py` seeds the store.\n\n"
+    "```mermaid\nflowchart LR\n  plan --> build --> verify\n```"
+)
+
+
+def write_worktree_files(root: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+
+def seed_blueprints(
+    store_root: Path, env: dict[str, str], create: Create, transition: Transition
+) -> None:
+    def git(cwd: Path, *args: str) -> str:
+        result = Git(cwd, env=env).run(*args)
+        if result.returncode != 0:
+            sys.stderr.write(result.stdout + result.stderr)
+            raise SystemExit(result.returncode)
+        return result.stdout.strip()
+
+    (store_root / "orchestra.toml").write_text(POLICY, encoding="utf-8")
+    write_worktree_files(
+        store_root,
+        {
+            "design/page.html": PAGE_HTML,
+            "design/notes.md": "# Notes\n\nPinned notes.\n",
+            "design/secret.md": "Not pinned.\n",
+        },
+    )
+    git(store_root, "branch", "-M", "main")
+    git(store_root, "add", "-f", "design")
+    git(store_root, "commit", "-qm", "design files")
+    main_head = git(store_root, "rev-parse", "HEAD")
+
+    def worktree(phase: str, files: dict[str, str]) -> str:
+        path = store_root / ".worktrees" / phase
+        git(store_root, "worktree", "add", "-q", "-b", f"phase/{phase}", str(path))
+        write_worktree_files(path, files)
+        git(path, "add", "-f", ".")
+        git(path, "commit", "--allow-empty", "-qm", f"{phase} files")
+        return git(path, "rev-parse", "HEAD")
+
+    create("score:effort", BP_EFFORT, {"goal": "Show blueprint pages", "kind": "deliver"})
+    create(
+        "score:milestone",
+        BP_MILESTONE,
+        {"title": "Blueprint views", "ordinal": 1, "effort": BP_EFFORT},
+        body="## Outcome\n\nShow every blueprint state.\n\n## Exit criteria\n\n"
+        + "\n".join(f"- {text}" for text in EXIT_CRITERIA),
+    )
+
+    def phase(
+        subject: str,
+        title: str,
+        ordinal: int,
+        body: str,
+        *states: str,
+        milestone: str = "",
+        depends_on: tuple[str, ...] = (),
+    ) -> None:
+        payload: dict[str, object] = {"title": title, "ordinal": ordinal, "effort": BP_EFFORT}
+        if milestone:
+            payload["milestone"] = milestone
+        if depends_on:
+            payload["depends_on"] = list(depends_on)
+        create("score:phase", subject, payload, body=body)
+        transition("score:phase", subject, *states)
+
+    def blueprint(subject: str, artifacts: list[str], plan: str = PLAN_TEXT) -> None:
+        body = blueprint_body(plan)
+        create(
+            "score:blueprint",
+            subject,
+            {
+                "phase": subject,
+                "effort": BP_EFFORT,
+                "domain": "general",
+                "requirements": ["R1", "R2"],
+                "artifacts": artifacts,
+                "protected_paths": [],
+                "contract_sha256": compute_contract_sha256(body_sections(body)["Contract"]),
+            },
+            body=body,
+        )
+
+    def work_item(
+        subject: str,
+        phase_subject: str,
+        requirement: str,
+        *states: str,
+        depends_on: tuple[str, ...] = (),
+    ) -> None:
+        payload: dict[str, object] = {
+            "title": f"Work {subject}",
+            "phase": phase_subject,
+            "kind": "deliver",
+            "assignee": "agent",
+            "effort": BP_EFFORT,
+            "requirements": [requirement],
+            "attempts": 0,
+            "estimate_minutes": 0,
+        }
+        if depends_on:
+            payload["depends_on"] = list(depends_on)
+        create("score:work-item", subject, payload, ("Description",))
+        transition("score:work-item", subject, *states)
+
+    def check_run(phase_subject: str, check_name: str, revision: str, result: str) -> None:
+        review = check_name == "review"
+        create(
+            "tuner:check-run",
+            phase_subject,
+            {
+                "phase": phase_subject,
+                "effort": BP_EFFORT,
+                "criterion_id": f"{phase_subject}-{check_name}",
+                "check": check_name,
+                "trigger": "phase-verify",
+                "revision": revision,
+                "result": result,
+                "method": "review" if review else "check",
+                "evidence_kind": "review" if review else "integration",
+                "signed_by": "",
+                "runner": "orchestra",
+            },
+        )
+
+    def landing(phase_subject: str, number: int, head: str) -> None:
+        create(
+            "conductor:landing",
+            phase_subject,
+            {
+                "phase": phase_subject,
+                "effort": BP_EFFORT,
+                "number": number,
+                "url": f"{PR_URL}{number}",
+                "head_sha": head,
+                "result": "success",
+            },
+        )
+
+    sections = "\n\n".join(f"## {name}\n\nE2E {name}." for name in PHASE_SECTIONS)
+    phase(
+        BP_OLD, "Phase before Outcomes", 1, sections, "in_progress", "done", milestone=BP_MILESTONE
+    )
+    outcome = (
+        "\n\n## Outcome\n\n### Landed\n\n- Blueprint pages landed.\n\n"
+        "### Deviations\n\n- Deviation one.\n- Deviation two.\n\n"
+        "### Deferred\n\n- Deferred one.\n\n"
+        f"### Met exit criteria\n\n- {EXIT_CRITERIA[0]}\n"
+    )
+    phase(
+        BP_DONE,
+        "Finished blueprint phase",
+        2,
+        sections + outcome,
+        "in_progress",
+        "done",
+        milestone=BP_MILESTONE,
+    )
+    blueprint(BP_DONE, ["design/page.html", "design/notes.md"])
+    work_item(f"{BP_DONE}-1", BP_DONE, "R1", "in_progress", "done")
+    work_item(f"{BP_DONE}-2", BP_DONE, "R2", "in_progress", "done")
+    for name in ("tests", "review"):
+        check_run(BP_DONE, name, main_head, "pass")
+    landing(BP_DONE, 11, main_head)
+
+    phase(BP_PLANNED, "Planned blueprint phase", 3, sections)
+    blueprint(BP_PLANNED, [])
+
+    phase(BP_BUILD, "Building blueprint phase", 4, sections, "in_progress")
+    blueprint(BP_BUILD, ["design/page.html", "design/flow.mmd"])
+    build_head = worktree(BP_BUILD, {"design/flow.mmd": "flowchart LR\n  idea --> page\n"})
+    work_item(f"{BP_BUILD}-1", BP_BUILD, "R1", "in_progress", "done")
+    work_item(f"{BP_BUILD}-2", BP_BUILD, "R2", "in_progress", depends_on=(f"{BP_BUILD}-1",))
+    check_run(BP_BUILD, "tests", build_head, "pass")
+    check_run(BP_BUILD, "review", build_head, "fail")
+    create(
+        "conductor:repair-pass",
+        f"{BP_BUILD}-r1",
+        {
+            "phase": BP_BUILD,
+            "effort": BP_EFFORT,
+            "round": 1,
+            "base_revision": main_head,
+            "result_revision": build_head,
+            "lanes": ["core"],
+            "failure_fingerprints": ["f"],
+            "outcome": "repaired",
+        },
+        body="## Summary\n\nFixed.\n",
+    )
+
+    phase(
+        BP_DRAFT,
+        "Drafted blueprint phase",
+        5,
+        sections,
+        "in_progress",
+        depends_on=(BP_PLANNED,),
+    )
+    blueprint(BP_DRAFT, [])
+    work_item(f"{BP_DRAFT}-1", BP_DRAFT, "R1")
+
+    phase(BP_MERGED, "Merged blueprint phase", 6, sections, "in_progress")
+    blueprint(BP_MERGED, ["design/notes.md"])
+    merged_head = worktree(BP_MERGED, {})
+    work_item(f"{BP_MERGED}-1", BP_MERGED, "R1", "in_progress", "done")
+    work_item(f"{BP_MERGED}-2", BP_MERGED, "R2", "in_progress", "done")
+    check_run(BP_MERGED, "tests", merged_head, "pass")
+    landing(BP_MERGED, 14, merged_head)
+
+    phase(BP_LEGACY, "Phase without a blueprint", 7, sections, "in_progress")
+
+
+def write_fake_gh(bin_dir: Path) -> None:
+    script = bin_dir / "gh"
+    script.write_text(GH_SCRIPT, encoding="utf-8")
+    script.chmod(0o755)
+    rows = [
+        pull_request_row(11, f"phase/{BP_DONE}", state="MERGED"),
+        pull_request_row(12, f"phase/{BP_DRAFT}", draft=True),
+        pull_request_row(14, f"phase/{BP_MERGED}", state="MERGED"),
+    ]
+    (bin_dir / "pull-requests.json").write_text(json.dumps(rows), encoding="utf-8")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Serve the dashboard on a seeded temporary store")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--work-walkthrough", action="store_true")
+    parser.add_argument("--blueprints", action="store_true")
     args = parser.parse_args()
     port = args.port or free_port()
 
@@ -220,6 +576,7 @@ def main() -> int:
         ),
     }
     store_root = Path(tempfile.mkdtemp(prefix="dashboard-e2e-"))
+    bin_dir = Path(tempfile.mkdtemp(prefix="dashboard-e2e-bin-"))
     server: subprocess.Popen[bytes] | None = None
 
     def stop(_signum: int, _frame: object) -> None:
@@ -230,14 +587,20 @@ def main() -> int:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:
-        if args.work_walkthrough:
-            seed(store_root, env, work_walkthrough=True)
+        if args.work_walkthrough or args.blueprints:
+            seed(
+                store_root,
+                env,
+                work_walkthrough=args.work_walkthrough,
+                blueprints=args.blueprints,
+            )
         else:
             seed(store_root, env)
+        write_fake_gh(bin_dir)
         server = subprocess.Popen(
             [sys.executable, "-m", "dashboard.backend.server", "--port", str(port)],
             cwd=store_root,
-            env=env,
+            env={**env, "PATH": os.pathsep.join([str(bin_dir), env.get("PATH", "")])},
         )
         print(f"http://127.0.0.1:{port}", flush=True)
         return server.wait()
@@ -249,6 +612,7 @@ def main() -> int:
             except subprocess.TimeoutExpired:
                 server.kill()
         shutil.rmtree(store_root, ignore_errors=True)
+        shutil.rmtree(bin_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

@@ -38,7 +38,6 @@ const EFFORT_ROUTES: ReadonlySet<string> = new Set([
 	"effort",
 	"task",
 	"phase",
-	"requirement",
 	"record",
 	"milestone",
 	"journal",
@@ -106,7 +105,7 @@ export function routePhase(
 		);
 		effortName = owner?.effort;
 		phaseName = owner?.tasks.find((task) => task.id === id)?.phase ?? undefined;
-	} else if (route.name !== "phase" && route.name !== "requirement") {
+	} else if (route.name !== "phase") {
 		return null;
 	}
 	const effort = efforts.find((view) => view.effort === effortName);

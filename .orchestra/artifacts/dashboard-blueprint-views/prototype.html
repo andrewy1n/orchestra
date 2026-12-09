@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blueprint views prototype</title>
+<style>
+#app{--bg:#f5f1e8;--card:#fffcf5;--ink:#2b2520;--muted-bg:#eee7d9;--muted:#625748;--line:#ddd3c1;--brand:#815415;--running:#3d4f9a;--ready:#0e5c68;--done:#1f6b40;--fail:#9d2b26;--warn:#8a4508;--ok-bg:#eef6f0;--warn-bg:#fbf3e8;--fail-bg:#fbeeed;--accent-bg:#f4e2b8;--merged:#603782;--merged-bg:#f2e9fc}
+#app[data-theme=dark]{--bg:#1b1916;--card:#25221d;--ink:#f5ecde;--muted-bg:#302a22;--muted:#c6b9a5;--line:#484033;--brand:#efd18a;--running:#b7c4ff;--ready:#8fd0d4;--done:#7dcea0;--fail:#f0a29c;--warn:#f0b07a;--ok-bg:#17281e;--warn-bg:#2a2214;--fail-bg:#2a1817;--accent-bg:#47391e;--merged:#d2b3f0;--merged-bg:#2b2036}
+*{box-sizing:border-box}
+body{margin:0}
+#app{background:var(--bg);color:var(--ink);font:14px/1.5 Inter,system-ui,sans-serif;border-radius:10px;padding:16px}
+code,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em}
+code{background:var(--muted-bg);border-radius:4px;padding:0 3px;overflow-wrap:anywhere}
+button{font:inherit;color:inherit;cursor:pointer}
+.proto{display:flex;flex-direction:column;gap:6px;padding:10px;background:var(--muted-bg);border:1px dashed var(--brand);border-radius:8px}
+.proto b{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.seg{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.seg button{border:1px solid var(--line);background:var(--card);border-radius:6px;padding:2px 9px;font-size:12px}
+.seg button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:var(--card)}
+main{max-width:1080px;margin:0 auto;padding-top:14px;display:flex;flex-direction:column;gap:14px}
+h1{font-size:20px;margin:0}h2{font-size:14px;margin:0 0 8px}h3{font-size:13px;margin:14px 0 6px}
+p{margin:0}ul{margin:0;padding-left:18px}li{margin:3px 0}
+.crumb{font-size:12px;color:var(--muted)}
+.head{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:0 9px;font-size:12px;font-weight:600;white-space:nowrap}
+.ok{color:var(--done);background:var(--ok-bg)}.warn{color:var(--warn);background:var(--warn-bg)}.bad{color:var(--fail);background:var(--fail-bg)}.run{color:var(--running)}.mrg{color:var(--merged);background:var(--merged-bg)}.dim{color:var(--muted)}
+.sample{font-size:10px;text-transform:uppercase;letter-spacing:.06em;border:1px dashed var(--muted);border-radius:4px;padding:0 4px;color:var(--muted);margin-left:6px;white-space:nowrap}
+.steps{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;list-style:none;padding:0;margin:0}
+.steps li{border-top:4px solid var(--line);padding-top:4px;font-size:12px;color:var(--muted);margin:0}
+.steps li.d{border-color:var(--done);color:var(--ink)}
+.steps li.c{border-color:var(--brand);color:var(--ink);font-weight:700}
+.steps li.x{border-color:var(--fail);color:var(--fail);font-weight:700}
+.next{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center;margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tabs button{border:0;background:none;padding:7px 13px;border-bottom:2px solid transparent;font-weight:600;color:var(--muted)}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--brand)}
+.req{display:grid;grid-template-columns:34px 82px 1fr;gap:8px;padding:9px 0;border-top:1px solid var(--line);align-items:start}
+.req:first-of-type{border-top:0}
+.proof{font-size:12px;color:var(--muted);margin-top:2px}
+.waves{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px}
+.wave{min-width:180px;flex:1;display:flex;flex-direction:column;gap:6px}
+.wave>b{font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.05em}
+.task{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:6px;padding:7px 9px;font-size:13px}
+.task.d{border-left-color:var(--done)}.task.r{border-left-color:var(--running)}.task.f{border-left-color:var(--fail)}
+.task small{display:block;color:var(--muted)}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px;font-size:12px}
+.checks span{border:1px solid var(--line);border-radius:5px;padding:2px 7px;display:flex;justify-content:space-between;gap:6px}
+.two{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px;align-items:start}
+details>summary{cursor:pointer;font-weight:600}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px}
+.flow span{border:1px solid var(--muted);border-radius:6px;padding:5px 10px}
+.need{display:grid;grid-template-columns:150px 1fr auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.need:first-of-type{border-top:0}
+.btn{border:1px solid var(--line);background:var(--muted-bg);border-radius:6px;padding:3px 10px;font-size:12px}
+.phase{border-top:1px solid var(--line);padding:9px 0}
+.phase summary{display:flex;gap:10px;flex-wrap:wrap;align-items:center;list-style:none}
+.phase summary .t{flex:1;min-width:180px}
+.crit{display:grid;grid-template-columns:96px 1fr;gap:8px;padding:5px 0;font-size:13px}
+.req .pill{justify-self:start}
+@media(max-width:600px){.two{grid-template-columns:1fr}.need{grid-template-columns:1fr}.steps li{font-size:10px}.req{grid-template-columns:34px 1fr}.req>div:last-child{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<div id="app">
+<div class="proto" id="proto"></div>
+<main id="main"></main>
+</div>
+<script>
+const S={screen:'phase',state:'merged',tab:'proof',theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'};
+const sample='<span class="sample">sample</span>';
+const REQ=[
+['R1','<code>orchestra blueprint check</code> passes a correct plan and names each missing section or field.','CLI tests for a passing plan and for each missing part.',['blueprint-check']],
+['R2','A <code>plan</code> skill writes the blueprint and work items, runs the check, and stops.','One walk test over plan, deliver, close.',['plan-skill','plan-walk-test']],
+['R3','<code>deliver</code> builds from an active blueprint and writes <code>## Outcome</code> before land.','The same walk test.',['plan-skill','plan-walk-test']],
+['R4','<code>close</code> refuses an open phase with no Outcome.','Close tests.',['close-outcome']],
+['R5','<code>close</code> lists later phases and reports milestone Exit criteria.','Close tests.',['close-outcome']],
+['R6','<code>align</code>, <code>deliver</code>, <code>close</code>, and the docs name <code>plan</code>.','Skill and installer tests.',['plan-skill']]];
+const TASKS=[['blueprint-check','Add orchestra blueprint check','R1'],['close-outcome','Require an Outcome and report the milestone','R4 R5'],['plan-skill','Add the plan skill','R2 R3 R6'],['plan-walk-test','Walk plan, deliver and close','R2 R3']];
+const CHECKS=['review','test-canon','test-tuner','ruff-check','ruff-format','import-boundaries','frontend-install','frontend-build','wheel-smoke','semgrep-test-blocking','semgrep-test-secrets','semgrep-test-assertions'];
+const STATES={
+review:{label:'Plan ready',pill:['planned','dim'],step:0,next:'Read the plan. Then run <code>deliver</code>.',pr:'No pull request yet'},
+build:{label:'Building',pill:['in progress','run'],step:1,next:'Wave 3 is running.',pr:'No pull request yet'},
+draft:{label:'Draft PR',pill:['blocked','bad'],step:3,bad:true,next:'Fix the blockers. Then run <code>deliver</code> again.',pr:'<span class="pill warn">Draft #170</span> 2 blockers'},
+open:{label:'Awaiting merge',pill:['in progress','run'],step:4,next:'Review and merge the pull request.',pr:'<span class="pill ok">Open #170</span> checks pass'},
+merged:{label:'Merged',pill:['in progress','run'],step:5,next:'Run <code>close</code>.',pr:'<span class="pill mrg">⇄ Merged #170</span> 2 hours ago'},
+done:{label:'Done',pill:['done','ok'],step:6,next:'Closed. Nothing to do.',pr:'<span class="pill mrg">⇄ Merged #170</span> Dec 8'},
+old:{label:'Old phase'}};
+
+function done(task){if(S.state==='review')return'';if(S.state==='build')return task==='plan-skill'?'r':task==='plan-walk-test'?'':'d';return'd'}
+function reqStatus(r){
+ if(S.state==='review')return['not started','dim'];
+ if(S.state==='build')return r[3].every(t=>done(t)==='d')?['built','run']:['building','dim'];
+ if(S.state==='draft')return['built','run'];
+ return['proven','ok']}
+
+function chrome(){const s=STATES[S.state];
+ const names=['Plan','Build','Verify','Land','Merge','Close'];
+ return `<div class="card"><ol class="steps">${names.map((n,i)=>`<li class="${i<s.step?'d':i===s.step?(s.bad?'x':'c'):''}">${i<s.step?'✓ ':''}${n}</li>`).join('')}</ol>
+ <div class="next"><p><b>Next</b>&ensp;${s.next}</p><p>${s.pr}${['draft','open'].includes(S.state)?sample:''}</p></div></div>
+ ${S.state==='draft'?`<div class="card bad"><h2>Draft PR blockers ${sample}</h2><ul><li><code>test-canon</code> fails at HEAD.</li><li>Review: R5 does not report criteria for the last phase.</li></ul><p style="margin-top:6px">The repair loop stopped after 3 rounds.</p></div>`:''}`}
+
+function outcome(){return S.state!=='done'?'':`<div class="card"><h2>Outcome</h2><div class="two"><div><h3 style="margin-top:0">Landed</h3><ul><li><code>orchestra blueprint check --phase</code></li><li>The <code>plan</code> skill and one shared blueprint template</li><li><code>close</code> requires an Outcome and reports the milestone</li><li>One walk test from <code>plan</code> to <code>close</code></li></ul></div><div><details open><summary>Deviations (4)</summary><ul><li><code>wave start</code> reads artifacts from each task worktree.</li><li><code>blueprint check</code> reports a malformed value alone.</li><li>2 more…</li></ul></details><details><summary>Deferred (4)</summary><ul><li><code>orchestra brief</code> reads artifacts from the primary checkout.</li><li>3 more…</li></ul></details></div></div></div>`}
+
+function contract(){return `<h2>Requirements</h2>${REQ.map(r=>{const[t,c]=reqStatus(r);return `<div class="req"><b>${r[0]}</b><span class="pill ${c}">${t}</span><div>${r[1]}<div class="proof">Proof: ${r[2]} · Tasks: ${r[3].join(', ')}</div></div></div>`}).join('')}
+ <h3>Non-goals</h3><ul><li>Views, handoff and dashboard changes</li><li>New record types or schema changes</li><li>A stricter <code>read_blueprint</code></li></ul>
+ <h3>Diagram ${sample}</h3><div class="flow"><span>plan</span>→<span>blueprint + work items</span>→<span>blueprint check</span>→<span>deliver</span>→<span>close</span></div>
+ <h3>Pinned artifacts ${sample}</h3><p><button class="btn">phase-page.html ↗ sandboxed</button> <button class="btn">README.md</button></p>`}
+
+function plan(){return `<h2>Implementation Plan</h2><h3>Touchpoints</h3><ul><li><code>orchestra/conductor/phases/blueprint_check.py</code> (new)</li><li><code>orchestra/conductor/phases/progress/close.py</code></li><li><code>skills/{plan,deliver,close,align}/SKILL.md</code></li></ul><h3>Local decisions</h3><ul><li>The check lives in <code>conductor</code>, so bad JSON fails at plan time.</li><li><code>plan</code> and <code>deliver</code> share one body template.</li></ul><h3>Risks and open questions</h3><ul><li>The <code>plan</code> skill replaces the built-in <code>/plan</code> command.</li></ul>`}
+
+function build(){const col=(n,ids)=>`<div class="wave"><b>${n}</b>${ids.map(id=>{const t=TASKS.find(x=>x[0]===id),d=done(id);return `<div class="task ${d}">${t[1]}<small>${d==='d'?'done':d==='r'?'running':'waiting'} · ${t[2]}</small></div>`}).join('')}</div>`;
+ let repair='';
+ if(['open','merged','done'].includes(S.state))repair=`<div class="wave"><b>Repair 1</b><div class="task d">3 findings, 3 lanes<small>repaired · 42f7dd3 → 7102b44</small></div></div>`;
+ if(S.state==='draft')repair=[['1','partial'],['2','partial'],['3','stalled']].map(([n,o])=>`<div class="wave"><b>Repair ${n} ${sample}</b><div class="task ${o==='stalled'?'f':'d'}">${o}<small>2 lanes</small></div></div>`).join('');
+ return `<h2>Build and stabilize</h2><div class="waves">${col('Wave 1',['blueprint-check'])}${col('Wave 2',['close-outcome'])}${col('Wave 3',['plan-skill'])}${col('Wave 4',['plan-walk-test'])}${repair}</div>`}
+
+function proof(){if(['review','build'].includes(S.state))return '<h2>Proof</h2><p class="dim">No checks at HEAD yet.</p>';
+ const fail=n=>S.state==='draft'&&(n==='review'||n==='test-canon');
+ return `<h2>Checks at HEAD <code>7102b44</code></h2><div class="checks">${CHECKS.map(n=>`<span>${n}<b style="color:var(--${fail(n)?'fail':'done'})">${fail(n)?'fail':'pass'}</b></span>`).join('')}</div><h3>Pull request</h3><p>${STATES[S.state].pr}</p>`}
+
+function phasePage(){
+ if(S.state==='old')return `<p class="crumb">workflow-loop / old phases</p><div class="head"><h1>An old phase, read only</h1><span class="pill ok">done</span>${sample}</div>
+ <div class="card"><p class="dim">This phase predates blueprints. It has no requirement status.</p></div>
+ <div class="card"><details open><summary>Phase</summary><p>Problem, Approach, and Exit criteria as plain text.</p></details></div>
+ <div class="card"><details><summary>Specification</summary><p>The old text.</p></details></div><div class="card"><details><summary>Design</summary><p>The old text.</p></details></div>`;
+ const s=STATES[S.state];
+ const t={contract,plan,build,proof};
+ const body=`<div class="tabs" role="tablist">${[['contract','Contract'],['plan','Plan'],['build','Build'],['proof','Proof']].map(([k,l])=>`<button role="tab" aria-selected="${S.tab===k}" data-tab="${k}">${l}</button>`).join('')}</div><div class="card">${t[S.tab]()}</div>`;
+ return `<p class="crumb">workflow-loop / Simplified blueprint workflow</p><div class="head"><h1>Plan step, blueprint template, and phase outcomes</h1><span class="pill ${s.pill[1]}">${s.pill[0]}</span></div>${chrome()}${outcome()}${body}`}
+
+const NEEDS=[
+['Run close','<b>check-profiles</b><br><span class="pill mrg">⇄ Merged #163</span> Dec 7',false],
+['Fix blockers','<b>workflow-health-monitoring</b><br><span class="pill warn">Draft #165</span> no blockers recorded',false],
+['Merge PR','<b>example-phase</b><br><span class="pill ok">Open #172</span> checks pass',true],
+['Review plan','<b>example-ui-phase</b><br>Blueprint is ready. No task has started.',true],
+['Triage ideas','<b>3 open ideas</b><br>No product area or kind.',true],
+['Unmet criteria','<b>example-milestone</b><br>2 of 8 Exit criteria have no phase that met them.',true]];
+function needs(){return `<div class="card"><h2>Needs you <span class="dim">${NEEDS.length}</span></h2>${NEEDS.map(n=>`<div class="need"><b>${n[0]}</b><p>${n[1]}${n[2]?sample:''}</p><button class="btn">Copy prompt</button></div>`).join('')}</div>`}
+
+const PHASES=[['Blueprint schema and brief assemblers','done',null],['Parallel repair rounds and Draft PR landing','done',null],['Align, deliver, and close skills','done',null],['Make deliver and close complete a phase','done',null],['Retire the old workflow leftovers','done',null],['Plan step, blueprint template, and phase outcomes','done','Added <code>blueprint check</code>, the <code>plan</code> skill, and a required Outcome. 4 deviations, 4 deferred.'],['Dashboard views','planned',null]];
+const CRIT=[['plan writes a blueprint that passes the check, and stops.',1],['Every later phase has an Outcome, and close reports criteria.',1],['retired_types blocks new writes.',0],['Blueprint and repair-pass replace the old records.',0],['Briefs add pinned artifacts and component context.',0],['Repair rounds, the gate, and PR landing work end to end.',0],['align, deliver, close replace the 8 old skills.',0],['The dashboard shows blueprints and the new Needs you.',0]];
+function effort(){return `<p class="crumb">Work</p><h1>workflow-loop</h1><p class="dim">The loop maps efforts to product areas, runs phases in parallel, and settles the approach with you before planning.</p>
+ <div class="card"><div class="head"><h2 style="margin:0;flex:1">Simplified blueprint workflow</h2><span class="pill run">6 of 7 phases</span></div>
+ <p style="margin:8px 0">Three skills, one blueprint for each phase, and one human sign-off at PR review.</p>
+ <details><summary>Exit criteria · 2 of 8 recorded as met</summary>${CRIT.map(c=>`<div class="crit"><span class="pill ${c[1]?'ok':'dim'}">${c[1]?'met':'not recorded'}</span><span>${c[0]}</span></div>`).join('')}</details>
+ <h3>Phases</h3>${PHASES.slice().reverse().map(p=>`<details class="phase" ${p[2]?'open':''}><summary><span class="t">${p[0]}</span><span class="pill ${p[1]==='done'?'ok':'dim'}">${p[1]}</span></summary><p class="dim" style="margin-top:4px">${p[2]||(p[1]==='done'?'No Outcome. This phase closed before Outcomes existed.':'Not started.')} <button class="btn" data-open>Open</button></p></details>`).join('')}</div>`}
+
+const TAB_FOR={review:'contract',build:'build',draft:'proof',open:'proof',merged:'proof',done:'contract'};
+function seg(label,key,items){return `<div class="seg"><b>${label}</b>${items.map(([v,l])=>`<button data-k="${key}" data-v="${v}" aria-pressed="${S[key]===v}">${l}</button>`).join('')}</div>`}
+function render(){
+ document.getElementById('app').dataset.theme=S.theme;
+ document.getElementById('proto').innerHTML=seg('Page','screen',[['phase','Phase'],['effort','Effort + milestone'],['needs','Needs you']])+(S.screen==='phase'?seg('State','state',Object.entries(STATES).map(([k,v])=>[k,v.label])):'')+seg('Theme','theme',[['light','Light'],['dark','Dark']]);
+ document.getElementById('main').innerHTML={phase:phasePage,effort,needs}[S.screen]();
+}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.k){S[b.dataset.k]=b.dataset.v;if(b.dataset.k==='state')S.tab=TAB_FOR[S.state]||S.tab}else if(b.dataset.tab)S.tab=b.dataset.tab;else if('open' in b.dataset){S.screen='phase';S.state='done';S.tab=TAB_FOR.done}else return;render()});
+render();
+</script>
+</body>
+</html>

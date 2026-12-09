@@ -1310,80 +1310,6 @@ def test_evidence_requirement_rows_join_by_phase_and_id(store, cli, defs):
     assert [row.id for row in detail_evidence.requirements] == ["R1", "R2"]
 
 
-def test_evidence_requirement_detail_includes_superseded_assessments(store, cli, defs, monkeypatch):
-    _goal(cli, defs, "alpha")
-    _phase(cli, defs, "alpha", "p-detail", 1, "in_progress")
-    _spec(
-        cli,
-        defs,
-        "p-detail",
-        "R1",
-        body=_body(
-            defs,
-            "score:specification",
-            {
-                "Requirements": "R1: the traced requirement",
-            },
-        ),
-    )
-    _decision(cli, defs, "design-only", "p-detail", "nope")
-    _design(cli, defs, "p-detail", "design-only")
-    _decision(cli, defs, "pick-a", "p-detail", "alpha")
-    _decision(cli, defs, "pick-b", "p-detail", "beta")
-    traced = _task(cli, defs, "trace-yes", "p-detail", "R1", "pick-a, pick-b")
-    _task(cli, defs, "trace-no", "p-detail", "R2", "design-only")
-    acceptance = _accept(cli, defs, "trace-yes-acc", "p-detail", "R1")
-    _accept(cli, defs, "other-acc", "p-detail", "R2")
-    h.run_cli_48h_ago(
-        store,
-        "create",
-        "--type",
-        "tuner:check-run",
-        "--subject",
-        "trace-early",
-        "--payload",
-        json.dumps(
-            {
-                "criterion_id": acceptance["id"],
-                "revision": "dirty",
-                "result": "fail",
-                "effort": "alpha",
-                "method": "check",
-                "signed_by": "ayin",
-                "requirement": "R1",
-                "phase": "p-detail",
-                "evidence_kind": "integration",
-            }
-        ),
-    )
-    _check(cli, defs, "trace-late", acceptance["id"], "pass", "R1", "unit", "p-detail")
-
-    calls = []
-    real = backend_store.list_records
-
-    def spy(target, *args, **kwargs):
-        calls.append((args, kwargs))
-        return real(target, *args, **kwargs)
-
-    monkeypatch.setattr(backend_store, "list_records", spy)
-    detail = phase_mod.load_requirement_detail(_target(store), "alpha", "p-detail", "R1")
-    assert any(
-        "conductor:assessment" in args and kwargs.get("state") == "superseded"
-        for args, kwargs in calls
-    )
-    assert (detail.phase, detail.id, detail.text, detail.status, detail.next) == (
-        "p-detail",
-        "R1",
-        "the traced requirement",
-        "unverified",
-        "",
-    )
-    assert [(item.subject, item.choice) for item in detail.decisions] == []
-    assert [task.id for task in detail.tasks] == [traced["id"]]
-    assert detail.acceptances == ()
-    assert detail.assessments == ()
-
-
 def test_evidence_activity_marks_upstream_and_failed(store, cli, defs):
     _goal(cli, defs, "alpha")
     for ordinal, subject in enumerate(
@@ -1565,10 +1491,9 @@ def test_matrix_no_specification_has_no_evidence(store, cli, defs):
     _phase(cli, defs, "alpha", "p-plain", 1, "in_progress")
     detail = phase_mod.load_phase_detail(_target(store), "alpha", "p-plain")
     assert detail.evidence is None
-    assert "evidence" not in phase_mod.tabs_for(detail)
 
 
-def test_phase_screen_tabs_for_structured_and_simple_phases(store, cli, defs):
+def test_phase_screen_detail_for_structured_and_simple_phases(store, cli, defs):
     _goal(cli, defs, "alpha")
     _phase(cli, defs, "alpha", "p-full", 1, "in_progress")
     _phase(cli, defs, "alpha", "p-plain", 2, "in_progress")
@@ -1592,12 +1517,10 @@ def test_phase_screen_tabs_for_structured_and_simple_phases(store, cli, defs):
     assert full.spec_body == ""
     assert "structured holds" in full.body
     assert full.design_body == ""
-    assert phase_mod.tabs_for(full) == ("overview", "spec", "decisions", "tasks")
     assert plain.structured is False
-    assert phase_mod.tabs_for(plain) == ("overview", "spec", "decisions", "tasks")
 
 
-def test_phase_screen_tabs_when_specification_type_is_missing():
+def test_phase_screen_detail_when_specification_type_is_missing():
     import shutil
 
     root = build_store({"specification", "design", "assessment", "integration-report", "release"})
@@ -1613,7 +1536,6 @@ def test_phase_screen_tabs_when_specification_type_is_missing():
         assert detail.structured is False
         assert detail.spec_body == ""
         assert detail.design_body == ""
-        assert phase_mod.tabs_for(detail) == ("overview", "spec", "decisions", "tasks")
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
@@ -1627,19 +1549,6 @@ def test_phase_screen_simple_detail_carries_body_and_constraints(store, cli, def
     assert [c.text for c in detail.constraints] == []
     assert detail.spec_body == ""
     assert detail.design_body == ""
-    assert phase_mod.tabs_for(detail) == ("overview", "spec", "decisions", "tasks")
-
-
-def test_phase_screen_decision_log_scopes_and_history(store, cli, defs):
-    _goal(cli, defs, "alpha")
-    _phase(cli, defs, "alpha", "p-early", 1, "in_progress")
-    _phase(cli, defs, "alpha", "p-late", 2, "in_progress")
-    phase_log = phase_mod.load_decision_log(_target(store), "alpha", "p-late", history=False)
-    effort_log = phase_mod.load_decision_log(_target(store), "alpha", None, history=False)
-    history_log = phase_mod.load_decision_log(_target(store), "alpha", "p-late", history=True)
-    assert phase_log.groups == ()
-    assert effort_log.groups == ()
-    assert history_log.groups == ()
 
 
 def test_evidence_legacy_store_loads_when_types_are_rejected(monkeypatch):

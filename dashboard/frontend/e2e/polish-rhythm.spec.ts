@@ -7,10 +7,6 @@ const BLOCKS = [
 	["title row", "[data-phase-title]"],
 	["summary card", "[data-phase-chrome]"],
 	["phase tabs", "[data-phase-tabs]"],
-	["graph", "[data-task-graph]"],
-	["status tabs", "[data-status-tabs]"],
-	["task table", "[data-task-table]"],
-	["notes", '[data-detail-section="Phase notes"]'],
 ] as const;
 
 async function openPhase(page: Page, theme: "light" | "dark") {

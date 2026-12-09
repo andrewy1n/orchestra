@@ -64,7 +64,6 @@ const areas: AreasResponse = [
 ];
 
 const phasePayload = {
-	tabs: ["overview", "spec", "tasks"],
 	detail: {
 		subject: "phase-overview",
 		title: "Phase overview UI",
@@ -73,7 +72,6 @@ const phasePayload = {
 		body: "Phase notes body",
 		spec_body: "",
 		tasks: [],
-		evidence: { stage: "verify", weight: "full", requirements: [] },
 	},
 };
 

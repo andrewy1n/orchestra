@@ -344,17 +344,6 @@ def _dashboard_phase_route(client: TestClient, world: World) -> Statuses:
     return statuses
 
 
-def _dashboard_requirement_route(client: TestClient, expected: Statuses) -> Statuses:
-    statuses: Statuses = {}
-    for phase, requirement in expected:
-        response = client.get(
-            "/api/requirement", params={"effort": EFFORT, "phase": phase, "id": requirement}
-        )
-        assert response.status_code == 200, response.text
-        statuses[(phase, requirement)] = response.json()["detail"]["status"]
-    return statuses
-
-
 def _closure_not_verified(world: World) -> set[str]:
     reasons = world.landing["reasons"]
     assert isinstance(reasons, list)
@@ -419,13 +408,6 @@ def test_r1_agreement_dashboard_phase_route_matches_shared_operation(
     world: World, client: TestClient
 ) -> None:
     assert _dashboard_phase_route(client, world) == _dashboard_statuses(world)
-
-
-def test_r1_agreement_dashboard_requirement_route_matches_shared_operation(
-    world: World, client: TestClient
-) -> None:
-    expected = _dashboard_statuses(world)
-    assert _dashboard_requirement_route(client, expected) == expected
 
 
 def test_r1_agreement_task_close_leaves_exactly_the_unverified_requirements(world: World) -> None:
@@ -510,7 +492,6 @@ def test_r1_agreement_every_surface_reports_one_status_per_requirement(
     ]
     dashboard = _dashboard_statuses(world)
     assert _dashboard_phase_route(client, world) == dashboard
-    assert _dashboard_requirement_route(client, dashboard) == dashboard
     for read in surfaces:
         assert read() == expected
 

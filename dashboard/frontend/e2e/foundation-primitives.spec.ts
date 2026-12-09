@@ -65,23 +65,6 @@ for (const { variant, state, utility } of BADGE_VARIANTS) {
 	});
 }
 
-test("R2 a shadcn button of the outline variant keeps its background colour", async ({
-	page,
-}) => {
-	await openPhaseWith(page, (detail) => {
-		detail.evidence = {
-			requirements: [
-				{ id: "R-probe", text: "probe", latest_check: { result: "pass" } },
-			],
-		};
-	});
-	const button = page.locator("[data-slot=button].bg-background").first();
-	await expect(button).toBeVisible();
-	const expected = await tokenBackground(page, "--background");
-	expect(expected).not.toBe("rgba(0, 0, 0, 0)");
-	expect(await backgroundOf(button)).toBe(expected);
-});
-
 test("R22 a shadcn tab trigger renders at a font weight of 500", async ({
 	page,
 }) => {
