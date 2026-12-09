@@ -21,6 +21,8 @@ from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing import gate, land
 from orchestra.conductor.landing.github_pr import GitHubPRError
 from orchestra.conductor.landing.proof import CLEAN_SURFACE, render_proof_body
+from orchestra.conductor.verification.phase_plan import load_phase_plan
+from orchestra.conductor.verification.plan import VerificationPlan
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.conductor.verification.standing_constraints import criterion_id
 from orchestra.score.planning.blueprint import compute_contract_sha256
@@ -888,3 +890,31 @@ def test_a_deletion_does_not_bring_a_scoped_check_into_the_phase_plan(tmp_path: 
     terms = gate.gate_terms(project, PHASE, head_worktree=worktree)
     (plan_term,) = [t for t in terms if t.name == "plan-block-obligations-at-head"]
     assert "whose scope matches no changed path" in plan_term.detail
+
+
+def test_a_deletion_still_brings_a_scoped_plugin_check_into_the_phase_plan(tmp_path: Path) -> None:
+    policy = (
+        POLICY
+        + '\n[checks.js-review]\nkind = "review"\nplugin = "review"\nscope = ["**/*.js"]\n'
+        + '[levels.js]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["js-review"]\n'
+    )
+    project, root, worktree, _head = _seed_blueprint_phase(tmp_path, policy=policy)
+    _commit(root, "web/old.js", "x\n", "add js on main")
+    _git(worktree, "merge", "--no-edit", "main")
+    _git(worktree, "rm", "-q", "web/old.js")
+    _git(worktree, "commit", "-qm", "delete js")
+    _record_head_passes(project, _git(worktree, "rev-parse", "HEAD"))
+    _bind_constraint(project, "js-review")
+
+    plan = load_phase_plan(
+        project.records(),
+        read_phase(project.resolve("score:phase", PHASE)),
+        repo=worktree,
+        base="main",
+        head=_git(worktree, "rev-parse", "HEAD"),
+        config=load_project_config(worktree),
+        quarantined=frozenset(),
+    )
+
+    assert isinstance(plan, VerificationPlan)
+    assert "check:js-review" in {ob.id for ob in plan.blocking}

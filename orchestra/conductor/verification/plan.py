@@ -224,6 +224,7 @@ def _catalog_obligations(
     phase: Phase,
     work_item: WorkItem | None,
     changed_paths: Sequence[str],
+    runnable_paths: Sequence[str],
     surface_names: set[str],
     head: str,
     scope: Literal["task", "phase"],
@@ -237,7 +238,8 @@ def _catalog_obligations(
     obligations: list[Obligation] = []
     for selected in selected_checks:
         check = selected.check
-        if check.scope and not paths_in_scope(check.scope, changed_paths):
+        scoped_paths = changed_paths if check.command is None else runnable_paths
+        if check.scope and not paths_in_scope(check.scope, scoped_paths):
             continue
         if not _surface_matches(check, surface_names):
             continue
@@ -470,7 +472,7 @@ def unrunnable_constraints(
 ) -> list[str]:
     """Why a pinned standing constraint can never get passing evidence for this diff.
 
-    `runnable_paths` leaves out deleted files, as the runner does for a scoped check.
+    `runnable_paths` leaves out deleted files, as the runner does for a scoped command.
     """
     selected = {item.check.id: item.check for item in select_checks(config, "phase-verify")}
     problems: list[str] = []
@@ -487,7 +489,11 @@ def unrunnable_constraints(
         check = selected.get(bound)
         if check is None:
             problems.append(f"{label}, which phase-verify does not select")
-        elif check.scope and not paths_in_scope(check.scope, runnable_paths):
+        elif (
+            check.command is not None
+            and check.scope
+            and not paths_in_scope(check.scope, runnable_paths)
+        ):
             problems.append(f"{label}, whose scope matches no changed path")
     return problems
 
@@ -587,8 +593,8 @@ def resolve_verification_plan(
 ) -> VerificationPlan:
     """Derive the typed VerificationPlan for a task or phase from pre-loaded state.
 
-    A scoped check applies when it matches `runnable_paths`, or `changed_paths` when the
-    caller already left out deleted files.
+    A scoped command applies when it matches `runnable_paths`, which defaults to
+    `changed_paths` for a caller that already left out deleted files.
     """
     clean_paths = tuple(dict.fromkeys(path for path in changed_paths if path))
     domain: str | None = blueprint.domain if blueprint is not None else None
@@ -603,7 +609,8 @@ def resolve_verification_plan(
         index=index,
         phase=phase,
         work_item=work_item,
-        changed_paths=clean_paths if runnable_paths is None else runnable_paths,
+        changed_paths=clean_paths,
+        runnable_paths=clean_paths if runnable_paths is None else runnable_paths,
         surface_names=surface_names,
         head=head,
         scope=scope,
