@@ -192,6 +192,16 @@ def test_a_phase_already_landed_at_head_is_reported_without_work(tmp_path: Path)
     assert _shape(project) == before
 
 
+def test_the_log_says_why_a_run_stopped(tmp_path: Path) -> None:
+    _, repo = make_world(tmp_path, config=CONFIG)
+
+    with pytest.raises(JobFailed):
+        _deliver(repo, FakeRunner(_fail_once("review")))
+
+    log = (repo / ".git" / "orchestra" / "deliver" / PHASE / "run.log").read_text()
+    assert "JobFailed: review job for ph failed: killed" in log
+
+
 def test_the_outcome_keeps_only_its_own_section() -> None:
     reply = f"Here it is.\n\n```markdown\n{OUTCOME}```\n"
 
