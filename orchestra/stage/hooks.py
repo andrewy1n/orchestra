@@ -41,6 +41,12 @@ CLAUDE = "--claude"
 CURSOR = "--cursor"
 OPENCODE = "--opencode"
 
+JOB_ENV = "ORCHESTRA_JOB"
+
+
+def _inside_job() -> bool:
+    return os.environ.get(JOB_ENV) == "1"
+
 
 def _is_json_object(value: object) -> TypeGuard[JsonObject]:
     return isinstance(value, dict)
@@ -354,6 +360,8 @@ def _edit_feedback(fmt: str, stdin: TextIO) -> str | None:
 
 
 def run_edit_hook(fmt: str, stdin: TextIO | None = None) -> int:
+    if _inside_job():
+        return 0
     try:
         text = _edit_feedback(fmt, stdin if stdin is not None else sys.stdin)
     except Exception as exc:
@@ -365,6 +373,8 @@ def run_edit_hook(fmt: str, stdin: TextIO | None = None) -> int:
 
 
 def run(command: str, fmt: str, stdin: TextIO | None = None) -> int:
+    if _inside_job():
+        return 0
     try:
         data = read_hook_input(stdin if stdin is not None else sys.stdin)
     except (ValueError, OSError) as exc:
