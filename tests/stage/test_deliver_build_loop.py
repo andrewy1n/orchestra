@@ -1,0 +1,208 @@
+from __future__ import annotations
+
+import io
+from pathlib import Path
+
+import pytest
+from deliver_run_support import CLEAN_CHECK, Call, FakeRunner, start_run, write_tasks
+from deliver_support import add_blueprint, add_item, git, make_world
+
+from orchestra.canon.project import Project
+from orchestra.stage.deliver.build_loop import build
+from orchestra.stage.deliver.runner import JobFailed, JobResult
+
+
+def _states(project: Project) -> dict[str, str]:
+    return {
+        record["subject"]: record["lifecycle_state"] for record in project.list("score:work-item")
+    }
+
+
+def _reports(project: Project) -> list[str]:
+    return sorted(record["subject"] for record in project.list("conductor:execution-report"))
+
+
+def _world(
+    tmp_path: Path, items: dict[str, str], config: str = CLEAN_CHECK
+) -> tuple[Project, Path]:
+    """`items` maps each work item to its executor."""
+    project, repo = make_world(tmp_path, items={}, blueprint=False, config=config)
+    for slug, executor in items.items():
+        add_item(project, slug, executor=executor)
+    add_blueprint(project)
+    return project, repo
+
+
+def test_each_subagent_task_gets_a_build_job_and_its_own_landing(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "subagent", "b": "subagent"})
+    runner = FakeRunner()
+    run = start_run(project, repo, runner)
+
+    assert build(run) is None
+
+    assert runner.roles() == ["build", "build"]
+    assert {task: root for call in runner.calls for task, root in call.tasks.items()} == {
+        task: repo / ".worktrees" / f"ph--{task}" for task in ("a", "b")
+    }
+    assert _states(project) == {"a": "done", "b": "done"}
+    assert _reports(project) == ["a", "b"]
+    tree = run.ready.place.worktree
+    assert (tree / "a.txt").exists() and (tree / "b.txt").exists()
+
+
+def test_the_inline_tasks_of_a_wave_share_one_batch_job(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "inline", "b": "inline"})
+    runner = FakeRunner()
+
+    assert build(start_run(project, repo, runner)) is None
+
+    (call,) = runner.calls
+    assert call.role == "batch"
+    assert call.cwd == repo / ".worktrees" / "ph--a"
+    assert call.extra_dirs == (repo / ".worktrees" / "ph--b",)
+    assert _reports(project) == ["a", "b"]
+    bodies = [record.get("body") or "" for record in project.list("conductor:execution-report")]
+    assert all("tokens_total: 5" in body for body in bodies)
+
+
+def test_a_later_wave_builds_on_the_merged_earlier_wave(tmp_path: Path) -> None:
+    project, repo = make_world(tmp_path, items={"a": (), "b": ("a",)})
+    seen: list[bool] = []
+
+    def behave(call: Call) -> None:
+        if "b" in call.tasks:
+            seen.append((call.cwd / "a.txt").exists())
+        write_tasks(call)
+
+    assert build(start_run(project, repo, FakeRunner(behave))) is None
+
+    assert seen == [True]
+
+
+def test_a_refused_task_gets_a_fix_job_with_the_reasons(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "inline"})
+
+    def behave(call: Call) -> None:
+        write_tasks(call)
+        broken = call.cwd / "BROKEN"
+        if call.role == "build":
+            broken.write_text("x\n")
+        else:
+            broken.unlink()
+
+    runner = FakeRunner(behave)
+
+    assert build(start_run(project, repo, runner)) is None
+
+    assert runner.roles() == ["build", "fix"]
+    assert "task check clean: fail" in runner.calls[1].prompt
+    assert _states(project) == {"a": "done"}
+
+
+def test_a_task_that_stays_refused_blocks_after_the_fix_retries(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "inline"})
+
+    def behave(call: Call) -> None:
+        (call.cwd / "BROKEN").write_text(f"{len(runner.calls)}\n")
+
+    runner = FakeRunner(behave)
+
+    blocker = build(start_run(project, repo, runner))
+
+    assert blocker is not None
+    assert blocker.startswith("task a: ")
+    assert "task check clean: fail" in blocker
+    assert runner.roles() == ["build", "fix", "fix"]
+    assert _states(project) == {"a": "in_progress"}
+
+
+def test_a_blocked_job_stops_without_a_fix_job_and_keeps_the_other_tasks(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "subagent", "b": "subagent"})
+
+    def behave(call: Call) -> str | None:
+        write_tasks(call)
+        return "BLOCKED a: the contract contradicts itself" if "a" in call.tasks else None
+
+    runner = FakeRunner(behave)
+    run = start_run(project, repo, runner)
+
+    assert build(run) == "task a: the contract contradicts itself"
+
+    assert runner.roles() == ["build", "build"]
+    assert _states(project) == {"a": "in_progress", "b": "done"}
+    assert (run.ready.place.worktree / "b.txt").exists()
+
+
+def test_a_failed_job_raises_and_a_second_run_finishes_the_task_once(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "subagent", "b": "subagent"})
+
+    def behave(call: Call) -> JobResult | None:
+        if "b" in call.tasks:
+            return JobResult("rate limit", True)
+        write_tasks(call)
+        return None
+
+    with pytest.raises(JobFailed, match="rate limit"):
+        build(start_run(project, repo, FakeRunner(behave)))
+    assert _states(project) == {"a": "done", "b": "in_progress"}
+
+    runner = FakeRunner()
+    assert build(start_run(project, repo, runner)) is None
+
+    assert [list(call.tasks) for call in runner.calls] == [["b"]]
+    assert _reports(project) == ["a", "b"]
+
+
+def _conflicting(call: Call) -> None:
+    if call.role == "resolve":
+        (call.cwd / "base.txt").write_text("a and b\n")
+        return
+    for task, root in call.tasks.items():
+        (root / "base.txt").write_text(f"{task}\n")
+
+
+def test_a_merge_conflict_gets_a_resolve_job(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "subagent", "b": "subagent"})
+    runner = FakeRunner(_conflicting)
+    run = start_run(project, repo, runner)
+
+    assert build(run) is None
+
+    resolve = runner.calls[-1]
+    assert (resolve.role, resolve.cwd) == ("resolve", run.ready.place.worktree)
+    assert "`base.txt`" in resolve.prompt
+    assert "# Brief: a" in resolve.prompt and "# Brief: b" in resolve.prompt
+    assert (run.ready.place.worktree / "base.txt").read_text() == "a and b\n"
+    assert git(run.ready.place.worktree, "status", "--porcelain") == ""
+
+
+def test_a_refused_resolve_blocks_and_leaves_no_merge_behind(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "subagent", "b": "subagent"})
+
+    def behave(call: Call) -> None:
+        if call.role != "resolve":
+            _conflicting(call)
+
+    run = start_run(project, repo, FakeRunner(behave))
+
+    blocker = build(run)
+
+    assert blocker is not None
+    assert "conflict marker remains in: base.txt" in blocker
+    assert git(run.ready.place.worktree, "status", "--porcelain") == ""
+
+
+def test_progress_goes_to_the_stream_and_the_log(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "inline"})
+    stream = io.StringIO()
+    run = start_run(project, repo, FakeRunner(), stream)
+
+    build(run)
+
+    lines = stream.getvalue().splitlines()
+    assert "wave 1: started a" in lines
+    assert "a: landed" in lines
+    assert "wave: 1/1 tasks landed" in lines
+    log = (run.progress.directory / "run.log").read_text()
+    assert "a: landed" in log
+    assert "done" in log

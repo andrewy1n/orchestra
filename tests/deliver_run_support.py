@@ -1,0 +1,94 @@
+"""A fake job runner and a ready `Run` for the deliver loop tests."""
+
+from __future__ import annotations
+
+import io
+import re
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from deliver_support import PHASE
+
+from orchestra.canon.project import Project
+from orchestra.canon.project_config import load_project_config
+from orchestra.stage.deliver import preflight
+from orchestra.stage.deliver.context import Run
+from orchestra.stage.deliver.progress import Progress
+from orchestra.stage.deliver.runner import AgentJob, JobResult, JobRole
+from orchestra.views.cli import architecture_context, render_brief
+
+CLEAN_CHECK = """
+[checks.clean]
+kind = "static"
+command = "test ! -e BROKEN"
+
+[levels.task]
+trigger = "task-close"
+budget = 60
+checks = ["clean"]
+"""
+
+_SINGLE = re.compile(r"# (?:Build|Fix) task `([^`]+)`\n\nWork only in `([^`]+)`")
+_BATCH = re.compile(r"# Task `([^`]+)`\n\nwrite_root: `([^`]+)`")
+
+
+@dataclass(frozen=True)
+class Call:
+    role: JobRole
+    tasks: dict[str, Path]
+    cwd: Path
+    prompt: str
+    extra_dirs: tuple[Path, ...]
+
+
+def write_tasks(call: Call) -> None:
+    for task, root in call.tasks.items():
+        (root / f"{task}.txt").write_text(f"{task}\n")
+
+
+Behaviour = Callable[[Call], "str | JobResult | None"]
+
+
+@dataclass
+class FakeRunner:
+    behave: Behaviour = write_tasks
+    calls: list[Call] = field(default_factory=list)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def run(self, job: AgentJob) -> JobResult:
+        prompt = job.prompt_file.read_text()
+        found = _SINGLE.findall(prompt) or _BATCH.findall(prompt)
+        call = Call(
+            job.role,
+            {task: Path(root) for task, root in found},
+            job.cwd,
+            prompt,
+            job.extra_dirs,
+        )
+        with self._lock:
+            self.calls.append(call)
+        answer = self.behave(call)
+        if isinstance(answer, JobResult):
+            return answer
+        return JobResult(answer or "done", False, tokens_total=10)
+
+    def roles(self) -> list[JobRole]:
+        return [call.role for call in self.calls]
+
+
+def start_run(
+    project: Project, repo: Path, runner: FakeRunner, stream: io.StringIO | None = None
+) -> Run:
+    ready = preflight.prepare(project, repo, PHASE)
+    log = repo / ".git" / "orchestra" / "deliver" / PHASE
+    return Run(
+        project,
+        ready,
+        runner,
+        load_project_config(ready.place.worktree).deliver,
+        Progress(log, stream or io.StringIO()),
+        render_brief,
+        architecture_context,
+    )
