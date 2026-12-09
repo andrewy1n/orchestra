@@ -382,6 +382,40 @@ describe("milestone-nav Phases block", () => {
 		expect(hard2?.textContent).toContain("1/3");
 	});
 
+	it("renders every Exit criterion when two share identical text", async () => {
+		const duplicated = effort({
+			...milestoneEffort,
+			effort: "dashboard",
+			milestones: [
+				milestone({
+					subject: "harden",
+					title: "Harden",
+					exit_criteria: [
+						{ text: "Ships", met: true },
+						{ text: "Ships", met: false },
+					],
+				}),
+			],
+			phases: [
+				phase({
+					subject: "p-old",
+					ordinal: 1,
+					state: "done",
+					milestone: "harden",
+				}),
+			],
+		});
+		stubFetch(makeSnapshot([duplicated]));
+		await expect(mountDashboard()).resolves.not.toThrow();
+		click('[data-milestone-toggle="harden"]');
+		const root = document.querySelector('[data-milestone="harden"]')!;
+		expect(
+			[...root.querySelectorAll("[data-criterion]")].map((el) =>
+				el.textContent?.trim(),
+			),
+		).toEqual(["met Ships", "not recorded Ships"]);
+	});
+
 	it("shows Exit criteria marks, a met count, and Outcome text under a milestone", async () => {
 		const withOutcomes = effort({
 			...milestoneEffort,
