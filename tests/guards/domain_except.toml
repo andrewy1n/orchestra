@@ -252,6 +252,13 @@ contract = "docs/guides/failure-contracts.md#Task close refuses on a failed tune
 
 [[handler]]
 path = "orchestra/conductor/tasks/close/task_close.py"
+function = "_decide_landed"
+catches = ["CloseRefused"]
+index = 0
+reason = "returns a close refusal when the oracle policy of a landed check cannot be resolved"
+
+[[handler]]
+path = "orchestra/conductor/tasks/close/task_close.py"
 function = "decide_close"
 catches = ["CloseRefused"]
 index = 0

@@ -492,6 +492,15 @@ def test_task_close_attaches_an_earlier_red_only_for_a_frozen_oracle(
     assert request["red_check_run_id"] == (s.red["id"] if frozen else "")
 
 
+def test_task_close_refuses_an_incomplete_oracle_freeze_of_a_landed_check(tmp_path: Path) -> None:
+    s = _scenario(tmp_path, frozen=False, acceptance={"oracle_policy": "frozen"})
+    check = CheckResult(s.aid, "criterion", s.green["id"], 0)
+
+    reason = _reason(task_close._decide_landed(s.project, (check,), s.root))
+
+    assert "incomplete oracle freeze or invalid policy" in reason
+
+
 def test_r3_refuses_frozen_tdd_criterion_without_red_check_run(tmp_path: Path) -> None:
     s = _scenario(tmp_path)
 

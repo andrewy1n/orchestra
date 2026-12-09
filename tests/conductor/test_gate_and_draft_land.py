@@ -865,3 +865,26 @@ def test_review_brief_summary_separates_proved_obligations_from_signals(tmp_path
     assert "- Unbacked: `domain:" in signals
     assert "CHECK-RUN-SENTINEL" not in brief
     assert "REPORT-SENTINEL" not in brief
+
+
+def test_a_deletion_does_not_bring_a_scoped_check_into_the_phase_plan(tmp_path: Path) -> None:
+    policy = (
+        POLICY
+        + '\n[checks.js-lint]\nkind = "static"\ncommand = "true"\nscope = ["**/*.js"]\n'
+        + '[levels.js]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["js-lint"]\n'
+    )
+    project, root, worktree, _head = _seed_blueprint_phase(tmp_path, policy=policy)
+    _commit(root, "web/old.js", "x\n", "add js on main")
+    _git(worktree, "merge", "--no-edit", "main")
+    _git(worktree, "rm", "-q", "web/old.js")
+    _git(worktree, "commit", "-qm", "delete js")
+    head = _git(worktree, "rev-parse", "HEAD")
+    _record_head_passes(project, head)
+
+    terms = gate.gate_terms(project, PHASE, head_worktree=worktree)
+
+    assert "check-at-head:js-lint" not in {term.name for term in terms}
+    _bind_constraint(project, "js-lint")
+    terms = gate.gate_terms(project, PHASE, head_worktree=worktree)
+    (plan_term,) = [t for t in terms if t.name == "plan-block-obligations-at-head"]
+    assert "whose scope matches no changed path" in plan_term.detail

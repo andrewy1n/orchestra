@@ -829,6 +829,18 @@ def _criterion_request(project: Project, check: land_task.CheckResult) -> Criter
     return request
 
 
+def _decide_landed(
+    project: Project, checks: Sequence[land_task.CheckResult], cwd: Path
+) -> CloseDecision:
+    try:
+        requests = [_criterion_request(project, check) for check in checks]
+    except CloseRefused as exc:
+        return CloseRefusal(str(exc))
+    return decide_close(
+        project, requests, acceptance_ids=[check.acceptance_id for check in checks], cwd=cwd
+    )
+
+
 def close(
     project: Project,
     landed: land_task.LandedTask,
@@ -892,12 +904,7 @@ def close(
         reasons.extend(broken)
         failed = bool(broken)
     if not failed and not pending and landed.checks:
-        decision = decide_close(
-            project,
-            [_criterion_request(project, check) for check in landed.checks],
-            acceptance_ids=[check.acceptance_id for check in landed.checks],
-            cwd=tree,
-        )
+        decision = _decide_landed(project, landed.checks, tree)
         if isinstance(decision, CloseRefusal):
             reasons.append(decision.reason)
             failed = True

@@ -57,7 +57,7 @@ def load_phase_plan(
     diff = phase_diff(git_at(repo), base, head)
     if isinstance(diff, Unavailable):
         return Unavailable(f"{diff.reason} in {repo}")
-    unrunnable = unrunnable_constraints(config, records, phase.subject, diff.paths)
+    unrunnable = unrunnable_constraints(config, records, phase.subject, diff.paths, diff.present)
     if unrunnable:
         return Unavailable("; ".join(unrunnable))
     return resolve_verification_plan(
@@ -66,6 +66,7 @@ def load_phase_plan(
         phase=phase,
         blueprint=current_blueprint(records, phase.subject),
         changed_paths=diff.paths,
+        runnable_paths=diff.present,
         head=head,
         base=base,
         scope="phase",
