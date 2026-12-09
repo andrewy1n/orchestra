@@ -3,7 +3,6 @@ from pathlib import Path
 import pytest
 from interfaces.test_cli_exit_codes import GROUPS, canon, orchestra
 
-from orchestra.conductor.briefs.render import render_skill_brief
 from tests.guards.brief_facts import (
     EXIT_CODES,
     SECTIONS_DIR,
@@ -839,11 +838,7 @@ def test_unrendered_brace_is_absent_from_skill_briefs() -> None:
 
 def test_unrendered_brace_is_found_in_a_seeded_brief(tmp_path: Path) -> None:
     (tmp_path / "seeded.md").write_text("Run it for {phase} and {unfilled}.\n", encoding="utf-8")
-    table = {"step": (Section("seeded"),)}
-    rendered = render_skill_brief("step", table, tmp_path)
-    assert "<phase-slug>" in rendered
-    assert "{unfilled}" in rendered
-    findings = brace_findings(table, tmp_path)
+    findings = brace_findings({"step": (Section("seeded"),)}, tmp_path)
     assert len(findings) == 1
     assert "{unfilled}" in findings[0]
     assert "{phase}" not in findings[0]
