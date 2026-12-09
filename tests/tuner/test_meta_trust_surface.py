@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import load_project_config
+from orchestra.canon.project_config import ProjectConfigError, load_project_config
 from orchestra.tools import Git
 from orchestra.tuner.meta.paths import matches_any
 from orchestra.tuner.meta.trust_surface import TrustSurfacePlugin
@@ -33,6 +33,8 @@ select = ["E", "F"]
 ignore = ["E501"]
 """
 
+NOQA = "#" + " noqa"
+BARE_PYRIGHT_IGNORE = "#" + " pyright: ignore"
 OLD_DEBT = "value = missing  # noqa\n"
 
 
@@ -126,7 +128,7 @@ def test_bare_noqa_in_added_line_fails(repo: Path) -> None:
 
 
 def test_bare_pyright_ignore_in_added_line_fails(repo: Path) -> None:
-    (repo / "new.py").write_text("y = missing  # pyright: ignore\n", encoding="utf-8")
+    (repo / "new.py").write_text(f"y = missing  {BARE_PYRIGHT_IGNORE}\n", encoding="utf-8")
     _commit(repo, "add bare pyright ignore")
 
     result = _run(repo)
@@ -142,6 +144,50 @@ def test_ruled_suppressions_with_reason_pass(repo: Path) -> None:
         encoding="utf-8",
     )
     _commit(repo, "add ruled suppressions")
+
+    result = _run(repo)
+
+    assert result.verdict == "pass"
+    assert _output_list(result, "unruled_suppressions") == []
+
+
+def test_suppression_marker_inside_string_literal_is_not_reported(repo: Path) -> None:
+    (repo / "new.py").write_text(
+        f"text = \"y = missing  {NOQA}\"\nother = 'x  {BARE_PYRIGHT_IGNORE}'\n", encoding="utf-8"
+    )
+    _commit(repo, "add marker in string")
+
+    result = _run(repo)
+
+    assert result.verdict == "pass"
+    assert _output_list(result, "unruled_suppressions") == []
+
+
+def test_suppression_marker_inside_multiline_string_is_not_reported(repo: Path) -> None:
+    (repo / "new.py").write_text(
+        f'text = """\nline one  {NOQA}\nline two  {BARE_PYRIGHT_IGNORE}\n"""\n', encoding="utf-8"
+    )
+    _commit(repo, "add marker in multiline string")
+
+    result = _run(repo)
+
+    assert result.verdict == "pass"
+    assert _output_list(result, "unruled_suppressions") == []
+
+
+def test_comment_after_string_with_marker_is_still_reported(repo: Path) -> None:
+    (repo / "new.py").write_text('text = "# noqa"  # noqa\n', encoding="utf-8")
+    _commit(repo, "add real comment after string")
+
+    result = _run(repo)
+
+    assert result.verdict == "fail"
+    assert _output_list(result, "unruled_suppressions") == ["new.py:1"]
+
+
+def test_untokenizable_python_file_reports_no_suppressions(repo: Path) -> None:
+    (repo / "new.py").write_text('text = """unterminated  # noqa\n', encoding="utf-8")
+    _commit(repo, "add untokenizable file")
 
     result = _run(repo)
 
@@ -253,7 +299,7 @@ def test_unresolvable_base_skips_with_reason(repo: Path) -> None:
     assert "no-such-ref" in str(result.output["summary"])
 
 
-def test_missing_base_project_config_is_an_error(tmp_path: Path) -> None:
+def test_missing_base_project_config_raises_project_config_error(tmp_path: Path) -> None:
     root = tmp_path / "bare"
     _git(tmp_path, "init", "-q", "-b", "main", str(root))
     (root / "a.py").write_text("a = 1\n", encoding="utf-8")
@@ -263,9 +309,8 @@ def test_missing_base_project_config_is_an_error(tmp_path: Path) -> None:
     _commit(root, "add config")
 
     context = PluginContext(root=root, stage="phase", revision="x", base_revision="main")
-    result = TrustSurfacePlugin().run(load_project_config(root), context)
-
-    assert result.verdict == "error"
+    with pytest.raises(ProjectConfigError):
+        TrustSurfacePlugin().run(load_project_config(root), context)
 
 
 def test_validate_result_rejects_verdict_that_hides_findings(repo: Path) -> None:

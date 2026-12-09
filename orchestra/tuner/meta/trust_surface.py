@@ -2,26 +2,25 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Sequence
 
 from orchestra.canon.project_config import (
     ProjectConfig,
-    ProjectConfigError,
     load_project_config_at_revision,
 )
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools import Git
-from orchestra.tools.errors import ToolError
 from orchestra.tuner.meta.diff import ChangedFile, added_lines, changed_files
 from orchestra.tuner.meta.output import outcome
 from orchestra.tuner.meta.paths import matches_any
 from orchestra.tuner.meta.policy import (
     compare_sections,
-    has_unruled_suppression,
     is_basedpyright_baseline,
     is_python_source,
     override_config_failures,
-    parse_toml,
+    read_toml,
+    unruled_suppression_lines,
 )
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
@@ -44,29 +43,18 @@ class TrustSurfacePlugin:
         del config
         git = Git(context.root)
         base, head = context.base_revision, context.phase_head
-        try:
-            if git.resolve(base) is None:
-                return self._skip(context, f"base revision {base} cannot be resolved")
-            if git.resolve(head) is None:
-                return self._skip(context, f"head revision {head} cannot be resolved")
-            fork = git.try_merge_base(base, head)
-            if fork is None:
-                return self._skip(context, f"{base} and {head} share no merge base")
-            patterns = load_project_config_at_revision(context.root, fork).trust_surface_paths
-            files = changed_files(context.root, fork, head)
-            hits = sorted(item.path for item in files if matches_any(item.path, patterns))
-            weakenings = _policy_weakenings(git, fork, head, files)
-            suppressions = sorted(
-                {
-                    f"{line.path}:{line.line}"
-                    for line in added_lines(context.root, fork, head)
-                    if is_python_source(line.path) and has_unruled_suppression(line.text)
-                }
-            )
-        except (ToolError, ProjectConfigError) as exc:
-            return outcome(
-                "error", self.plugin_id, context, f"cannot compute trust-surface diff: {exc}"
-            )
+        if git.resolve(base) is None:
+            return self._skip(context, f"base revision {base} cannot be resolved")
+        if git.resolve(head) is None:
+            return self._skip(context, f"head revision {head} cannot be resolved")
+        fork = git.try_merge_base(base, head)
+        if fork is None:
+            return self._skip(context, f"{base} and {head} share no merge base")
+        patterns = load_project_config_at_revision(context.root, fork).trust_surface_paths
+        files = changed_files(context.root, fork, head)
+        hits = sorted(item.path for item in files if matches_any(item.path, patterns))
+        weakenings = _policy_weakenings(git, fork, head, files)
+        suppressions = _unruled_suppressions(context, git, fork, head)
         payload: JsonObject = {
             "trust_surface_hits": _strings(hits),
             "policy_weakenings": _strings(weakenings),
@@ -111,6 +99,18 @@ def _policy_weakenings(git: Git, fork: str, head: str, files: Sequence[ChangedFi
     return sorted(set(found))
 
 
+def _unruled_suppressions(context: PluginContext, git: Git, fork: str, head: str) -> list[str]:
+    added: defaultdict[str, set[int]] = defaultdict(set)
+    for line in added_lines(context.root, fork, head):
+        if is_python_source(line.path):
+            added[line.path].add(line.line)
+    return [
+        f"{path}:{number}"
+        for path, numbers in sorted(added.items())
+        for number in unruled_suppression_lines(_read(git, head, path), numbers)
+    ]
+
+
 def _pyproject_weakenings(git: Git, fork: str, head: str) -> list[str]:
     before = git.show_bytes(fork, _PYPROJECT)
     if before is None:
@@ -118,11 +118,12 @@ def _pyproject_weakenings(git: Git, fork: str, head: str) -> list[str]:
     after = git.show_bytes(head, _PYPROJECT)
     if after is None:
         return ["pyproject.toml was removed"]
-    try:
-        base_config = parse_toml(before.decode("utf-8"))
-        head_config = parse_toml(after.decode("utf-8"))
-    except ValueError as exc:
-        return [f"cannot parse pyproject.toml: {exc}"]
+    base_config = read_toml(lambda: before.decode("utf-8", errors="replace"))
+    if isinstance(base_config, str):
+        return [f"cannot parse pyproject.toml: {base_config}"]
+    head_config = read_toml(lambda: after.decode("utf-8", errors="replace"))
+    if isinstance(head_config, str):
+        return [f"cannot parse pyproject.toml: {head_config}"]
     return compare_sections(base_config, head_config, require_policy=False)
 
 
@@ -130,7 +131,7 @@ def _read(git: Git, revision: str, path: str) -> str:
     data = git.show_bytes(revision, path)
     if data is None:
         raise OSError(f"{path} is missing at {revision}")
-    return data.decode("utf-8")
+    return data.decode("utf-8", errors="replace")
 
 
 def _strings(items: Sequence[str]) -> list[JsonValue]:

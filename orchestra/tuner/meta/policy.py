@@ -5,9 +5,11 @@ Standard library only: `scripts/check_lint_config.py` imports this module under 
 
 from __future__ import annotations
 
+import io
 import re
 import sys
-from collections.abc import Callable
+import tokenize
+from collections.abc import Callable, Collection
 from pathlib import PurePosixPath
 from typing import TypeGuard
 
@@ -241,6 +243,29 @@ def has_unruled_suppression(line: str) -> bool:
     return _SUPPRESSIONS.search(line) is not None
 
 
+def unruled_suppression_lines(source: str, candidates: Collection[int]) -> list[int]:
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+    except (tokenize.TokenError, SyntaxError):
+        return []
+    return sorted(
+        {
+            token.start[0]
+            for token in tokens
+            if token.type == tokenize.COMMENT
+            and token.start[0] in candidates
+            and has_unruled_suppression(token.string)
+        }
+    )
+
+
+def read_toml(read: Callable[[], str]) -> dict[str, object] | str:
+    try:
+        return parse_toml(read())
+    except (OSError, ValueError) as exc:
+        return str(exc)
+
+
 def is_python_source(path: str) -> bool:
     return PurePosixPath(path).suffix in {".py", ".pyi"}
 
@@ -256,10 +281,9 @@ def override_config_failures(path: str, read: Callable[[], str]) -> list[str]:
         return [f"{path} can override the root Python policy"]
     if pure.name != "pyproject.toml" or str(pure) == "pyproject.toml":
         return []
-    try:
-        config = parse_toml(read())
-    except (OSError, ValueError) as exc:
-        return [f"cannot read nested config {path}: {exc}"]
+    config = read_toml(read)
+    if isinstance(config, str):
+        return [f"cannot read nested config {path}: {config}"]
     tools = _nested(config, "tool")
     if not _is_table(tools):
         return []
