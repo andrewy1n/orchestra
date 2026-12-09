@@ -57,16 +57,30 @@ def media_type(path: str) -> str:
     return MEDIA_TYPES.get(PurePosixPath(path).suffix.lower(), DEFAULT_MEDIA_TYPE)
 
 
-def _read_from_base(git: Git, base: str, relative: str) -> bytes:
-    for ref in (f"refs/heads/{base}", f"refs/remotes/{REMOTE}/{base}"):
-        if git.find_ref(ref) is None:
-            continue
-        content = git.show_bytes(ref, relative)
-        if content is not None:
-            return content
+def _newer_base_ref(git: Git, base: str) -> str | None:
+    local_ref = f"refs/heads/{base}"
+    remote_ref = f"refs/remotes/{REMOTE}/{base}"
+    local = git.resolve(local_ref)
+    remote = git.resolve(remote_ref)
+    if local is None:
+        return remote_ref if remote is not None else None
+    if remote is None or local == remote or git.is_ancestor(remote, local):
+        return local_ref
+    if git.is_ancestor(local, remote):
+        return remote_ref
     raise ArtifactNotFound(
-        f"artifact is not on {base} yet; fetch or pull {base} in the landing repository"
+        f"local {base} and {REMOTE}/{base} have diverged; reconcile them in the landing repository"
     )
+
+
+def _read_from_base(git: Git, base: str, relative: str) -> bytes:
+    ref = _newer_base_ref(git, base)
+    content = git.show_bytes(ref, relative) if ref is not None else None
+    if content is None:
+        raise ArtifactNotFound(
+            f"artifact is not on {base} yet; fetch or pull {base} in the landing repository"
+        )
+    return content
 
 
 def load_artifact(

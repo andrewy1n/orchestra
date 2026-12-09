@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { CheckRun } from "../../../api-types";
+import type { CheckRun, ProofView } from "../../../api-types";
 import {
 	blueprint,
 	progress,
 	pullRequest,
 } from "../../../testing/phaseFixture";
-import { proofModel } from "./proofModel";
+import { NO_PACKET, packetModel, proofModel } from "./proofModel";
 
 function run(result: string): CheckRun {
 	return { result } as CheckRun;
@@ -51,7 +51,7 @@ describe("proof model", () => {
 					null,
 				).checks[0]?.label,
 		);
-		expect(labels).toEqual(["pass", "fail", "fail", "fail", "fail"]);
+		expect(labels).toEqual(["pass", "fail", "blocked", "insufficient", "skip"]);
 	});
 
 	it.each(["passed", "ok", "success", "PASS", ""])(
@@ -68,4 +68,72 @@ describe("proof model", () => {
 			).toThrow(`Unknown check result: ${result}`);
 		},
 	);
+
+	it("maps result tones", () => {
+		const tones = ["pass", "fail", "skip", "blocked", "insufficient"].map(
+			(result) =>
+				proofModel(
+					blueprint({
+						checks_revision: "abcdef1",
+						checks: [{ name: "t", run: run(result) }],
+					}),
+					null,
+				).checks[0]?.tone,
+		);
+		expect(tones).toEqual(["ok", "failure", "neutral", "warn", "warn"]);
+	});
+
+	it("marks only pass as passed", () => {
+		const model = proofModel(
+			blueprint({
+				checks_revision: "abcdef1",
+				checks: [
+					{ name: "a", run: run("pass") },
+					{ name: "b", run: run("skip") },
+				],
+			}),
+			null,
+		);
+		expect(model.checks.map((c) => c.passed)).toEqual([true, false]);
+	});
+
+	it("renders packet sections in order with kind, revision and base", () => {
+		const proof: ProofView = {
+			id: "p1",
+			kind: "claims",
+			revision: "abcdef1234567",
+			base: "main",
+			sections: [
+				{ title: "Summary", body: "stored." },
+				{ title: "Verified (Block)", body: "m" },
+				{ title: "Diff", body: "```diff\n+a\n```" },
+			],
+		};
+		const packet = proofModel(blueprint(), null, proof).packet;
+		expect(packet?.heading).toBe("Proof Packet");
+		expect(packet?.meta).toBe("claims · at abcdef1 · base main");
+		expect(packet?.sections.map((s) => s.title)).toEqual([
+			"Summary",
+			"Verified (Block)",
+			"Diff",
+		]);
+		expect(packet?.sections[2]?.body).toBe("```diff\n+a\n```");
+	});
+
+	it("omits the base when it is empty", () => {
+		const packet = packetModel({
+			id: "p",
+			kind: "demo",
+			revision: "abcdef1",
+			base: "",
+			sections: [],
+		});
+		expect(packet?.meta).toBe("demo · at abcdef1");
+	});
+
+	it("has no packet when proof is null", () => {
+		expect(proofModel(blueprint(), null, null).packet).toBeNull();
+		expect(packetModel(null)).toBeNull();
+		expect(NO_PACKET).toBe("No proof packet yet.");
+	});
 });
