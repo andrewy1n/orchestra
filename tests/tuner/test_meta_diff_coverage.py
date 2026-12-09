@@ -4,6 +4,7 @@ import ast
 import json
 import stat
 import sys
+from dataclasses import replace
 from pathlib import Path
 from textwrap import dedent
 
@@ -11,9 +12,11 @@ import pytest
 
 from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.tools import Git
+from orchestra.tuner.meta.diff import changed_files
 from orchestra.tuner.meta.diff_coverage import (
     DiffCoveragePlugin,
     FileCoverage,
+    Stop,
     Uncovered,
     changed_branch_coverage,
     executable_lines,
@@ -278,7 +281,7 @@ def test_supplied_coverage_json_is_read_without_running_tests(tmp_path: Path) ->
     assert _kinds(output) == {("app.py:8", "else")}
 
 
-def test_unreadable_supplied_coverage_json_is_an_error(tmp_path: Path) -> None:
+def test_unreadable_supplied_coverage_json_raises(tmp_path: Path) -> None:
     missing = tmp_path / "absent.json"
     root = _make_repo(
         tmp_path,
@@ -289,8 +292,8 @@ def test_unreadable_supplied_coverage_json_is_an_error(tmp_path: Path) -> None:
     )
     _feature(root, SIGN_APP, SIGN_TESTS)
     config = load_project_config(root)
-    result = DiffCoveragePlugin().run(config, _context(root))
-    assert result.verdict == "error"
+    with pytest.raises(FileNotFoundError):
+        DiffCoveragePlugin().run(config, _context(root))
 
 
 def test_coverage_json_setting_must_be_a_path_string(tmp_path: Path) -> None:
@@ -394,3 +397,71 @@ def test_lines_and_branches_outside_the_added_set_are_ignored() -> None:
     report = changed_branch_coverage("a.py", _tree(), coverage, frozenset({1}))
     assert report.uncovered == ()
     assert report.total_changed_branches == 0
+
+
+def _meta_table(runner: list[str]) -> str:
+    return f"\n[verify.meta]\nrunner = {json.dumps(runner)}\n"
+
+
+def test_meta_runner_replaces_the_unit_runner_when_measuring(tmp_path: Path) -> None:
+    unit = ["pytest", "{tests}", "--junitxml={report}"]
+    root = _make_repo(tmp_path, _config_text(unit, _meta_table(_pytest_runner())))
+    _feature(root, SIGN_APP, SIGN_TESTS)
+    verdict, output = _run(root)
+    assert verdict == "pass"
+    assert output["total_changed_branches"] == 2
+
+
+def test_unit_runner_is_used_without_a_meta_runner(tmp_path: Path) -> None:
+    root = _make_repo(tmp_path, _config_text(["pytest", "{tests}", "--junitxml={report}"]))
+    _feature(root, SIGN_APP, SIGN_TESTS)
+    verdict, output = _run(root)
+    assert verdict == "skip"
+    assert output["summary"] == "the configured runner does not start a python module"
+
+
+def test_meta_runner_that_is_not_a_python_module_skips(tmp_path: Path) -> None:
+    meta = ["pytest", "{tests}", "--junitxml={report}"]
+    root = _make_repo(tmp_path, _config_text(_pytest_runner(), _meta_table(meta)))
+    _feature(root, SIGN_APP, SIGN_TESTS)
+    verdict, output = _run(root)
+    assert verdict == "skip"
+    assert output["summary"] == "the configured runner does not start a python module"
+
+
+def test_execution_definition_follows_the_meta_runner(tmp_path: Path) -> None:
+    unit = ["python", "-m", "pytest", "{tests}", "{report}"]
+    root = _make_repo(tmp_path, _config_text(unit, _meta_table(_pytest_runner())))
+    plugin = DiffCoveragePlugin()
+    config = load_project_config(root)
+    without = replace(config, verify_config={})
+    assert plugin.execution_definition(config)["runner_argv"] == _pytest_runner()
+    assert plugin.execution_definition(without)["runner_argv"] == unit
+    assert plugin.execution_definition(config) != plugin.execution_definition(without)
+
+
+def test_validate_config_rejects_an_invalid_meta_runner(tmp_path: Path) -> None:
+    root = _make_repo(tmp_path, _config_text(_pytest_runner(), _meta_table(["pytest"])))
+    with pytest.raises(ValueError, match=r"verify\.meta"):
+        DiffCoveragePlugin().validate_config(load_project_config(root))
+
+
+def test_timed_out_coverage_run_is_reported_as_a_stop(tmp_path: Path) -> None:
+    script = tmp_path / "slow-python"
+    script.write_text(
+        '#!/bin/sh\ncase "$*" in *--version*) exit 0;; esac\nexec sleep 30\n', encoding="utf-8"
+    )
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    runner = [str(script), "-m", "pytest", "{tests}", "--junitxml={report}"]
+    root = _make_repo(tmp_path, _config_text(runner))
+    _feature(root, SIGN_APP, SIGN_TESTS)
+    measured = DiffCoveragePlugin().measure(
+        load_project_config(root),
+        _context(root),
+        changed_files(root, "main", "HEAD"),
+        ["app.py"],
+        timeout=1.0,
+    )
+    assert isinstance(measured, Stop)
+    assert measured.verdict == "error"
+    assert "timed out" in measured.reason

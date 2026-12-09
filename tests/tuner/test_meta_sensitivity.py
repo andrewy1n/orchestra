@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import sys
+from dataclasses import replace
 from pathlib import Path
 from textwrap import dedent
 
@@ -378,7 +379,7 @@ def test_survivors_are_grouped_by_file_and_rendered_capped_at_ten(tmp_path: Path
     assert "- ... 2 more in the check-run body" in rendered
 
 
-def test_worktree_is_removed_when_the_runner_fails(
+def test_worktree_is_removed_when_the_runner_raises(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = _make_repo(
@@ -394,8 +395,8 @@ def test_worktree_is_removed_when_the_runner_fails(
         raise ToolError("runner exploded", ["pytest"], None, "")
 
     monkeypatch.setattr(sensitivity, "run_file_cases", boom)
-    result = _run(root)
-    assert result.verdict == "error"
+    with pytest.raises(ToolError, match="runner exploded"):
+        _run(root)
     assert len(seen) == 1
     assert not seen[0].exists()
     assert _worktree_count(root) == 1
@@ -475,3 +476,42 @@ def test_mutations_only_touch_requested_lines() -> None:
     source = b"def f(a, b):\n    x = a < b\n    y = a > b\n    return x, y\n"
     mutations = generate_mutations("m.py", source, frozenset({3}))
     assert [item.describe() for item in mutations] == ["m.py:3 > -> >="]
+
+
+BROKEN_RUNNER = [sys.executable, "-c", "raise SystemExit(3)", "{tests}", "{report}"]
+
+
+def test_meta_runner_replaces_the_unit_runner_when_reverting_hunks(tmp_path: Path) -> None:
+    root = _make_repo(
+        tmp_path,
+        {"app.py": ADD_BASE},
+        {"app.py": ADD_HEAD, "tests/test_app.py": ADD_TESTS},
+    )
+    config = replace(_config(BROKEN_RUNNER), verify_config={"meta": {"runner": RUNNER}})
+    plugin = SensitivityPlugin()
+    result = validate_technique_result(plugin, plugin.run(config, _context(root)))
+    assert _hunk_labels(result) == {"app.py:2": "noticed", "app.py:6": "not_noticed"}
+
+
+def test_unit_runner_is_used_without_a_meta_runner(tmp_path: Path) -> None:
+    root = _make_repo(
+        tmp_path,
+        {"app.py": ADD_BASE},
+        {"app.py": ADD_HEAD, "tests/test_app.py": ADD_TESTS},
+    )
+    result = _run(root, runner=BROKEN_RUNNER)
+    assert set(_hunk_labels(result).values()) == {"inconclusive"}
+
+
+def test_execution_definition_follows_the_meta_runner() -> None:
+    plugin = SensitivityPlugin()
+    unit = _config(BROKEN_RUNNER)
+    meta = replace(unit, verify_config={"meta": {"runner": RUNNER}})
+    assert plugin.execution_definition(meta)["runner_argv"] == RUNNER
+    assert plugin.execution_definition(meta) != plugin.execution_definition(unit)
+
+
+def test_validate_config_rejects_an_invalid_meta_runner() -> None:
+    config = replace(_config(RUNNER), verify_config={"meta": {"runner": ["pytest"]}})
+    with pytest.raises(ValueError, match=r"verify\.meta"):
+        SensitivityPlugin().validate_config(config)

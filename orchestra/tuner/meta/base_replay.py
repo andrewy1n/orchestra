@@ -8,9 +8,9 @@ from pathlib import Path, PurePosixPath
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject
 from orchestra.tools import Git
-from orchestra.tools.errors import ToolError
 from orchestra.tuner.meta.diff import changed_files
 from orchestra.tuner.meta.output import outcome
+from orchestra.tuner.meta.runner import meta_runner
 from orchestra.tuner.meta.worktree import base_worktree
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.runner import FileRun, run_file_cases
@@ -41,12 +41,13 @@ class BaseReplayPlugin:
         self._timeout: float = timeout
 
     def validate_config(self, config: ProjectConfig) -> None:
-        del config
+        meta_runner(config)
 
     def execution_definition(self, config: ProjectConfig) -> JsonObject:
-        return {"runner_argv": list(config.runner), "timeout_seconds": self._timeout}
+        return {"runner_argv": list(meta_runner(config)), "timeout_seconds": self._timeout}
 
     def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
+        runner = meta_runner(config)
         files = tuple(
             item.path
             for item in changed_files(context.root, context.base_revision, context.phase_head)
@@ -64,7 +65,7 @@ class BaseReplayPlugin:
             for path in files:
                 remaining = deadline - time.monotonic()
                 run = (
-                    run_file_cases(tree, path, config.runner, remaining)
+                    run_file_cases(tree, path, runner, remaining)
                     if remaining > 0
                     else FileRun({}, report_written=False, timed_out=True)
                 )
@@ -154,7 +155,7 @@ def _overlay(context: PluginContext, tree: Path, files: tuple[str, ...]) -> None
     for path in files:
         data = git.show_bytes(context.phase_head, path)
         if data is None:
-            raise ToolError(f"{path} is missing at {context.phase_head}", ["git", "show"], None, "")
+            raise ValueError(f"{path} is missing at {context.phase_head}")
         target = tree / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)

@@ -13,15 +13,15 @@ from typing import ClassVar
 
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, JsonValue
-from orchestra.tools import CliTool, Git, RunFn, RunTimeout, ToolError, run_subprocess
-from orchestra.tools.errors import ToolNotFoundError, ToolTimeoutError
+from orchestra.tools import CliTool, Git, RunFn, RunTimeout, run_subprocess
 from orchestra.tuner.meta.diff import ChangedFile, added_lines, changed_files
 from orchestra.tuner.meta.output import outcome
+from orchestra.tuner.meta.runner import meta_runner, parse_source
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult, Verdict
 
 PLUGIN_ID = "meta-diff-coverage"
-TIMEOUT_SECONDS = 120.0
+TIMEOUT_SECONDS = 600.0
 
 Arc = tuple[int, int]
 
@@ -74,6 +74,7 @@ class _Command:
     returncode: int
     stdout: str
     stderr: str
+    timed_out: bool = False
 
 
 class _Interpreter(CliTool):
@@ -91,12 +92,8 @@ class _Interpreter(CliTool):
                 check=False,
                 env=self._env,
             )
-        except OSError as error:
-            raise ToolNotFoundError(f"cannot run {argv[0]}: {error}", argv, None, "") from error
-        except RunTimeout as error:
-            raise ToolTimeoutError(
-                f"{argv[0]} timed out after {self._timeout}s", argv, None, ""
-            ) from error
+        except RunTimeout:
+            return _Command(-1, "", "", timed_out=True)
         return _Command(result.returncode, result.stdout, result.stderr)
 
 
@@ -142,22 +139,17 @@ class DiffCoveragePlugin:
         self._run: RunFn = run
 
     def validate_config(self, config: ProjectConfig) -> None:
+        meta_runner(config)
         value = config.verify_config.get(PLUGIN_ID, {}).get("coverage_json")
         if value is not None and not isinstance(value, str):
             raise ValueError(f"[verify.{PLUGIN_ID}].coverage_json must be a string path")
 
     def execution_definition(self, config: ProjectConfig) -> JsonObject:
         return {
-            "runner_argv": list(config.runner),
+            "runner_argv": list(meta_runner(config)),
             "coverage_json": config.verify_config.get(PLUGIN_ID, {}).get("coverage_json"),
             "timeout_seconds": TIMEOUT_SECONDS,
         }
-
-    def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
-        try:
-            return self._evaluate(config, context)
-        except (ToolError, ValueError, OSError) as error:
-            return _result("error", context, f"coverage could not be measured: {error}")
 
     def validate_result(self, result: TechniqueResult) -> None:
         uncovered = result.output.get("uncovered", [])
@@ -166,7 +158,7 @@ class DiffCoveragePlugin:
         if result.verdict == "fail" and not uncovered:
             raise ValueError("meta-diff-coverage fails only with uncovered entries")
 
-    def _evaluate(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
+    def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
         changes = changed_files(context.root, context.base_revision, context.phase_head)
         sources = changed_sources(context, changes)
         if not sources:
@@ -203,7 +195,7 @@ class DiffCoveragePlugin:
         source_paths: Sequence[str],
         timeout: float = TIMEOUT_SECONDS,
     ) -> dict[str, FileCoverage] | Stop:
-        runner = list(config.runner)
+        runner = list(meta_runner(config))
         if not runner:
             return Stop("skip", "no test runner is configured")
         if "-m" not in runner:
@@ -215,6 +207,8 @@ class DiffCoveragePlugin:
             return Stop("skip", "no tests found for the changed surface")
         tool = _Interpreter(context.root, run=self._run, timeout=timeout, env=_child_env())
         probe = tool.invoke([*prefix, "-m", "coverage", "--version"])
+        if probe.timed_out:
+            return Stop("error", f"coverage probe timed out after {timeout:g}s")
         if probe.returncode != 0:
             return Stop("skip", "coverage is not installed for the configured runner")
         with tempfile.TemporaryDirectory(prefix="orchestra-diff-coverage-") as scratch:
@@ -231,6 +225,8 @@ class DiffCoveragePlugin:
                 *_expand(runner[split + 1 :], targets, Path(scratch) / "junit.xml"),
             ]
             run = tool.invoke(command)
+            if run.timed_out:
+                return Stop("error", f"coverage run timed out after {timeout:g}s")
             if not data.is_file():
                 return Stop("error", f"coverage run wrote no data: {_tail(run.stderr)}")
             export = tool.invoke(
@@ -245,6 +241,8 @@ class DiffCoveragePlugin:
                     str(report),
                 ]
             )
+            if export.timed_out:
+                return Stop("error", f"coverage json timed out after {timeout:g}s")
             if export.returncode != 0 or not report.is_file():
                 return Stop("error", f"coverage json failed: {_tail(export.stderr)}")
             return parse_coverage_json(report.read_text(encoding="utf-8"), context.root)
@@ -308,17 +306,11 @@ def changed_sources(context: PluginContext, changes: Sequence[ChangedFile]) -> d
     git = Git(context.root)
     sources: dict[str, Source] = {}
     for path in paths:
-        shown = git.run("show", f"{context.phase_head}:{path}")
-        if shown.returncode != 0:
-            raise ToolError(
-                f"git show failed for {path}: {shown.stderr.strip()}",
-                ["git", "show"],
-                shown.returncode,
-                shown.stderr,
-            )
-        try:
-            tree = ast.parse(shown.stdout)
-        except SyntaxError:
+        data = git.show_bytes(context.phase_head, path)
+        if data is None:
+            raise ValueError(f"{path} is missing at {context.phase_head}")
+        tree = parse_source(data)
+        if tree is None:
             continue
         changed = executable_lines(tree) & added.get(path, set())
         if changed:
@@ -446,10 +438,7 @@ def _branch_kind(node: ast.stmt | None, target: int) -> str:
 def _relative(name: str, root: Path) -> str:
     path = Path(name)
     if path.is_absolute():
-        try:
-            return path.relative_to(root).as_posix()
-        except ValueError:
-            return path.as_posix()
+        return path.relative_to(root).as_posix() if path.is_relative_to(root) else path.as_posix()
     return PurePosixPath(path.as_posix()).as_posix()
 
 

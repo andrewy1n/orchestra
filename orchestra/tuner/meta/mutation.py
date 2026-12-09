@@ -7,6 +7,8 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+from orchestra.tuner.meta.runner import parse_source
+
 _SNIPPET_LIMIT = 60
 
 _COMPARE: dict[type[ast.cmpop], tuple[str, str, re.Pattern[bytes]]] = {
@@ -48,9 +50,8 @@ def apply_mutation(source: bytes, mutation: Mutation) -> bytes:
 
 def generate_mutations(path: str, source: bytes, lines: frozenset[int]) -> list[Mutation]:
     """Return every operator mutation of nodes that start on ``lines``, in source order."""
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
+    tree = parse_source(source)
+    if tree is None:
         return []
     finder = _Finder(path, source, lines, tree)
     found = sorted(finder.find(), key=lambda item: (item.line, item.edits[0].start, item.new))
@@ -59,11 +60,8 @@ def generate_mutations(path: str, source: bytes, lines: frozenset[int]) -> list[
         mutated = apply_mutation(source, mutation)
         if mutated == source:
             continue
-        try:
-            ast.parse(mutated)
-        except SyntaxError:
-            continue
-        valid.append(mutation)
+        if parse_source(mutated) is not None:
+            valid.append(mutation)
     return valid
 
 

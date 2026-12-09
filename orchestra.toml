@@ -1,6 +1,9 @@
 [verify.unit]
 runner = ["uv", "run", "python", "-m", "pytest", "-p", "no:rerunfailures", "--confcutdir=tests/canon", "-o", "junit_family=xunit1", "{tests}", "--junitxml={report}"]
 
+[verify.meta]
+runner = ["uv", "run", "python", "-m", "pytest", "-p", "no:rerunfailures", "-p", "no:cacheprovider", "-o", "junit_family=xunit1", "{tests}", "--junitxml={report}"]
+
 [land]
 adapter = "github-pr"
 merge = "human"

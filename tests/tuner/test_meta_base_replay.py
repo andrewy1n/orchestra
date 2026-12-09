@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -248,3 +249,39 @@ def test_execution_definition_lists_runner_and_timeout() -> None:
         "runner_argv": RUNNER,
         "timeout_seconds": 120.0,
     }
+
+
+BROKEN_RUNNER = [sys.executable, "-c", "raise SystemExit(3)", "{tests}", "{report}"]
+
+
+def _with_meta_runner(config: ProjectConfig, runner: list[str]) -> ProjectConfig:
+    return replace(config, verify_config={"meta": {"runner": runner}})
+
+
+def test_meta_runner_replaces_the_unit_runner_when_replaying(tmp_path: Path) -> None:
+    root = _make_repo(tmp_path, {"test_fails.py": FAILS_ON_BASE})
+    config = _with_meta_runner(_config(BROKEN_RUNNER), RUNNER)
+    result = BaseReplayPlugin().run(config, _context(root))
+    assert result.verdict == "pass"
+    assert _tests(result) == {"tests/test_fails.py::test_add": "assertion_failed_on_base"}
+
+
+def test_unit_runner_is_used_without_a_meta_runner(tmp_path: Path) -> None:
+    root = _make_repo(tmp_path, {"test_fails.py": FAILS_ON_BASE})
+    result = BaseReplayPlugin().run(_config(BROKEN_RUNNER), _context(root))
+    assert result.verdict == "error"
+
+
+def test_execution_definition_follows_the_meta_runner() -> None:
+    config = _with_meta_runner(_config(BROKEN_RUNNER), RUNNER)
+    plugin = BaseReplayPlugin()
+    assert plugin.execution_definition(config)["runner_argv"] == RUNNER
+    assert plugin.execution_definition(config) != plugin.execution_definition(
+        _config(BROKEN_RUNNER)
+    )
+
+
+def test_validate_config_rejects_an_invalid_meta_runner() -> None:
+    config = _with_meta_runner(_config(RUNNER), ["pytest"])
+    with pytest.raises(ValueError, match=r"verify\.meta"):
+        BaseReplayPlugin().validate_config(config)

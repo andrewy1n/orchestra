@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable
 
 from orchestra.tuner.meta.diff import Hunk
+from orchestra.tuner.meta.runner import parse_source
 
 COMMENT = "comment"
 DOCSTRING = "docstring"
@@ -29,11 +30,12 @@ def inert_kind(head_text: str, hunk: Hunk) -> str | None:
     """Name the inert class of ``hunk``, or ``None`` when it changes behaviour."""
     reverted = revert_hunk_text(head_text, hunk)
     for kind, strip in _STRIPPERS:
-        try:
-            if _dump(head_text, strip) == _dump(reverted, strip):
-                return kind
-        except SyntaxError:
+        before = _dump(head_text, strip)
+        after = _dump(reverted, strip)
+        if before is None or after is None:
             return None
+        if before == after:
+            return kind
     return None
 
 
@@ -42,8 +44,9 @@ def is_control_flow(hunk: Hunk) -> bool:
     return any(_CONTROL_FLOW.match(line) for line in changed)
 
 
-def _dump(text: str, strip: Callable[[ast.Module], ast.Module]) -> str:
-    return ast.dump(strip(ast.parse(text)))
+def _dump(text: str, strip: Callable[[ast.Module], ast.Module]) -> str | None:
+    tree = parse_source(text)
+    return None if tree is None else ast.dump(strip(tree))
 
 
 def _identity(tree: ast.Module) -> ast.Module:

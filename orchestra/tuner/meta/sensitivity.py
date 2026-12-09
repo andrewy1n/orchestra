@@ -11,7 +11,6 @@ from pathlib import Path
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools import Git
-from orchestra.tools.errors import ToolError
 from orchestra.tuner.meta import hunk_kind
 from orchestra.tuner.meta.diff import ChangedFile, Hunk, changed_files, hunks
 from orchestra.tuner.meta.diff_coverage import (
@@ -24,6 +23,7 @@ from orchestra.tuner.meta.diff_coverage import (
 )
 from orchestra.tuner.meta.mutation import Mutation, apply_mutation, generate_mutations
 from orchestra.tuner.meta.output import outcome, render
+from orchestra.tuner.meta.runner import meta_runner
 from orchestra.tuner.meta.worktree import detached_worktree, reset_worktree, reverse_apply
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.runner import run_file_cases
@@ -189,22 +189,16 @@ class SensitivityPlugin:
         self._coverage = DiffCoveragePlugin() if coverage is None else coverage
 
     def validate_config(self, config: ProjectConfig) -> None:
-        del config
+        meta_runner(config)
 
     def execution_definition(self, config: ProjectConfig) -> JsonObject:
         return {
-            "runner_argv": list(config.runner),
+            "runner_argv": list(meta_runner(config)),
             "max_hunks": self._max_hunks,
             "max_mutants": self._max_mutants,
             "budget_seconds": self._budget,
             "test_timeout_seconds": self._test_timeout,
         }
-
-    def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
-        try:
-            return self._evaluate(config, context)
-        except (ToolError, ValueError, OSError) as error:
-            return _result("error", context, f"sensitivity could not be measured: {error}")
 
     def validate_result(self, result: TechniqueResult) -> None:
         output = result.output
@@ -220,10 +214,10 @@ class SensitivityPlugin:
         if result.verdict == "pass" and flagged:
             raise ValueError("meta-sensitivity passes only without survivors or not_noticed hunks")
 
-    def _evaluate(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
+    def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
         if context.domain == SKIPPED_DOMAIN:
             return _result("skip", context, "the refactor domain skips sensitivity checks")
-        runner = list(config.runner)
+        runner = list(meta_runner(config))
         if not runner:
             return _result("skip", context, "no test runner is configured")
         changes = changed_files(context.root, context.base_revision, context.phase_head)
@@ -332,12 +326,7 @@ class SensitivityPlugin:
         changed = {path: source.added_executable for path, source in sources.items()}
         if not sources:
             return changed, "not needed"
-        try:
-            measured = self._coverage.measure(
-                config, context, changes, sorted(sources), self._budget
-            )
-        except ToolError as error:
-            measured = Stop("error", str(error))
+        measured = self._coverage.measure(config, context, changes, sorted(sources), self._budget)
         if isinstance(measured, Stop):
             return changed, f"unavailable, mutating all changed lines: {measured.reason}"
         covered = {
