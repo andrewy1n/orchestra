@@ -526,6 +526,8 @@ after a rerun, or after the pull request head changes.
 The GitHub landing adapter waits for CI if you omit `[merge_evidence]`.
 With `[merge_evidence]` set, use `merge-evidence` to check CI after publication.
 The GitHub Actions evidence adapter requires configured checks on the PR head.
+It reads check-runs and statuses for the exact PR head SHA. A result that covers
+another SHA never counts: the recommendation stays unresolved.
 Required results on GitHub's test merge commit leave the recommendation unresolved.
 
 The command records the observation in Canon and prints the recommendation,
@@ -808,6 +810,57 @@ checkout without recording evidence, point `CANON_STORE` at an empty temporary
 directory. [Skill contract tests](tests/test_skill_contract_consistency.py)
 check documented Canon invocations against the registered schema modules.
 
+### Meta-verifiers
+
+Five `tuner.verify` plugins check the checks. Each one reads only `base..head`, so it
+never reports debt that was already in the repo. The `phase` level in `orchestra.toml`
+binds them to `phase-verify`. They replace mandatory red-first TDD: a test run at
+`base` shows whether a new test could fail, and no hook or task gate enforces it.
+
+| Check | Question | Disposition |
+|---|---|---|
+| `meta-trust-surface` | Did the branch edit verification configs, CI workflows or baselines, or weaken lint or type rules? | `block` on unruled suppressions and policy weakenings. Trust-surface edits surface as `trust:*` obligations |
+| `meta-test-churn` | Did the branch delete or skip tests, add tests with no assertion, or add mock-heavy tests? | `surface` |
+| `meta-base-replay` | Do the new and changed tests fail when run on `base`? | `surface`. `block` for a `repair` |
+| `meta-diff-coverage` | Did the tests run the lines and branches the branch added? | `surface` |
+| `meta-sensitivity` | Does a test notice when one hunk is reverted or a changed condition is flipped? | `surface` |
+
+`levels start --phase` reads the effort `kind` and the blueprint `domain` once and
+passes them to the plugins. A plugin check run without `--phase`, or for a phase
+with no effort or blueprint, fails with a reason. No default kind or domain exists.
+A file counts as a test only when it sits under the pytest `testpaths` (`tests` when
+unset). `meta-base-replay` judges only tests whose lines the diff changed. A change
+outside every test function, such as parametrize data, a fixture or a helper, widens
+the replay to the whole file, and so does a deletion outside a test function. A
+`repair` whose changed test files judge no test fails. The disposition follows this calibration:
+
+| Meta-verifier | `deliver` (`general`) | `deliver` (`api-data`) | `deliver` (`guard-security`) | `repair` | `refactor` |
+|---|---|---|---|---|---|
+| `meta-trust-surface` | `surface` (unruled: `block`) | `surface` (unruled: `block`) | `surface` (unruled: `block`) | `surface` (unruled: `block`) | `surface` (unruled: `block`) |
+| `meta-test-churn` | `surface` | `surface` | `surface` | `surface` | `surface` |
+| `meta-base-replay` | `surface` | `surface` | `surface` | `block` | `surface` (inverted) |
+| `meta-sensitivity` | `surface` (hunk) | `surface` (hunk+mut) | `surface` (hunk+mut) | `surface` (hunk) | skip |
+| `meta-diff-coverage` | `surface` | `surface` | `surface` | `surface` | `surface` |
+| HEAD and CI integrity | `block` | `block` | `block` | `block` | `block` |
+
+For `refactor`, `meta-base-replay` is inverted: characterization tests are
+expected to pass at `base`, and a failure there surfaces a possible behavior change.
+`meta-sensitivity` adds capped AST micro-mutation to hunk revert for `api-data` and
+`guard-security`.
+
+HEAD and CI integrity needs no plugin. A `block` obligation counts only a
+check-run recorded at the exact `HEAD` of a clean tree. A pass on a stale SHA or a
+dirty tree leaves the obligation `not-run`. After landing, `orchestra merge-evidence`
+reads CI for the exact PR head SHA. See [Merge evidence](#merge-evidence).
+
+Every plugin returns `skip` with a reason when the diff has nothing in its scope,
+and `error` when it fails to run, including a timeout or an unresolvable `base` or
+`head`. A plugin failure on a `surface` check is surfaced and
+never blocks. The check-run body is JSON: `plugin`, `kind`, `domain`, `base`, `head`,
+`summary`, and the finding lists. The Proof Packet and the Reviewer brief show the
+`summary` and each non-empty list with its count, capped at 10 lines. The
+rest stays in the check-run body.
+
 ### Regression tests
 
 During planning, identify the failure each requirement's test should catch.
@@ -821,8 +874,10 @@ real landing path. Add integration cases when the caller can fail in a
 distinct way. Use browser and installed-package tests for behavior that
 depends on those environments.
 
-For a repair, confirm the regression case fails on the bug and passes with
-the fix. In review, ask what could break while the existing tests still pass
+For a repair, the regression case must fail on the bug and pass with the fix.
+`meta-base-replay` checks this at `phase-verify` by running the new and changed
+tests at `base`. No local hook or task-level gate requires a red run first.
+In review, ask what could break while the existing tests still pass
 and why the proposed test needs its chosen entry point.
 
 ### Type check

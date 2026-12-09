@@ -16,6 +16,7 @@ from orchestra.conductor.cli import levels_init
 from orchestra.conductor.cli.options import open_project, store_path, work_dir
 from orchestra.conductor.landing.landing import landing_base
 from orchestra.conductor.verification.levels import job, quarantine
+from orchestra.conductor.verification.levels.calibration import phase_calibration
 from orchestra.conductor.verification.levels.level_bundle import (
     require_clean_head,
     write_level_bundle,
@@ -157,6 +158,12 @@ def _base(args: argparse.Namespace, root: Path) -> str | None:
         raise CommandError(str(exc)) from exc
 
 
+def _calibration(args: argparse.Namespace, root: Path) -> tuple[str | None, str | None]:
+    if not args.phase:
+        return None, None
+    return phase_calibration(open_project(args, root, Access.READ).records(), str(args.phase))
+
+
 def _selection(args: argparse.Namespace, root: Path) -> tuple[str, str | None]:
     if args.level is None:
         return str(args.trigger), _base(args, root)
@@ -282,6 +289,7 @@ def _run(args: argparse.Namespace) -> int:
         revision = _revision(args, root)
         if args.bundle is not None:
             revision = require_clean_head(root, revision)
+        kind, domain = _calibration(args, root)
         finished = run_trigger(
             root,
             trigger,
@@ -289,6 +297,8 @@ def _run(args: argparse.Namespace) -> int:
             base=base,
             quarantined=quarantine.read_quarantined(root, store_path(args)),
             level=args.level,
+            kind=kind,
+            domain=domain,
         )
         if args.bundle is not None:
             write_level_bundle(
@@ -334,8 +344,15 @@ def _start(args: argparse.Namespace) -> int:
     root = work_dir(args).resolve()
     warnings = _warnings(root)
     try:
+        kind, domain = _calibration(args, root)
         run_id = job.start(
-            root, args.trigger, _revision(args, root), _base(args, root), store_path(args)
+            root,
+            args.trigger,
+            _revision(args, root),
+            _base(args, root),
+            store_path(args),
+            kind=kind,
+            domain=domain,
         )
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
@@ -420,6 +437,7 @@ def _collect(args: argparse.Namespace) -> int:
             if not isinstance(item, dict):
                 continue
             item["gate"] = _collected_gate(item, gates, quarantined)
+            body = item.pop("body", "")
             status = str(item["status"])
             blocking = item["gate"] == "block" and status not in (PASS, SKIP)
             if status == AWAITING_INPUT:
@@ -447,6 +465,7 @@ def _collect(args: argparse.Namespace) -> int:
                     exit_code=exit_code if isinstance(exit_code, int) else None,
                     duration_s=float(duration) if isinstance(duration, (int, float)) else None,
                     timed_out=bool(item["timed_out"]),
+                    body=body if isinstance(body, str) else "",
                     skip_reason=str(item["reason"]) if status == SKIP else None,
                     new_findings=found if isinstance(found, int) else None,
                     new_fingerprints=_texts(item, "new_fingerprints"),
@@ -504,7 +523,14 @@ def _record(args: argparse.Namespace) -> int:
             plugin,
             plugin.run(
                 config,
-                PluginContext(root=root, stage="phase", revision=revision, reviewer_output=text),
+                PluginContext(
+                    root=root,
+                    stage="phase",
+                    revision=revision,
+                    kind=None,
+                    domain=None,
+                    reviewer_output=text,
+                ),
             ),
         )
         project = open_project(args, root, Access.WRITE)

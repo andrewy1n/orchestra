@@ -56,6 +56,7 @@ packages = [
     "orchestra.tuner.evidence.signing",
     "orchestra.tuner.catalog",
     "orchestra.tuner.authoring",
+    "orchestra.tuner.meta",
     "orchestra.tuner.schemas",
     "orchestra.stage",
     "orchestra.views",
@@ -93,6 +94,7 @@ dev = [
     "wheel",
     "basedpyright==1.40.2",
     "tomli>=2",
+    "coverage",
     # 2.15 is the newest import-linter that still runs on Python 3.10.
     # grimp 3.18 is the newest release that still runs on 3.10. Pin it so a
     # 3.11 checkout does not resolve grimp 3.20 and build a different graph.
@@ -109,6 +111,11 @@ composer = "orchestra.composer.schemas"
 [project.entry-points."orchestra.tuner.verify"]
 unit = "orchestra.tuner.plugins.api:UnitPlugin"
 review = "orchestra.conductor.verification.review.review_technique:ReviewTechnique"
+meta-trust-surface = "orchestra.tuner.meta.trust_surface:TrustSurfacePlugin"
+meta-test-churn = "orchestra.tuner.meta.churn:ChurnAuditPlugin"
+meta-base-replay = "orchestra.tuner.meta.base_replay:BaseReplayPlugin"
+meta-diff-coverage = "orchestra.tuner.meta.diff_coverage:DiffCoveragePlugin"
+meta-sensitivity = "orchestra.tuner.meta.sensitivity:SensitivityPlugin"
 
 [project.entry-points."orchestra.tuner.profiles"]
 go = "orchestra.tuner.profiles.go:GoDetector"
@@ -135,6 +142,11 @@ v2 = "orchestra.canon.extensions:PLUGIN_API_VERSION"
 "github-actions__eyJ0eXBlIjoib2JqZWN0IiwiYWRkaXRpb25hbFByb3BlcnRpZXMiOmZhbHNlfQ" = "orchestra.conductor.landing.github_evidence:GitHubActionsAdapter"
 "unit__eyJ0eXBlIjoib2JqZWN0IiwicHJvcGVydGllcyI6eyJydW5uZXIiOnsidHlwZSI6ImFycmF5In19LCJyZXF1aXJlZCI6WyJydW5uZXIiXX0" = "orchestra.tuner.plugins.api:UnitPlugin"
 "review__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.verification.review.review_technique:ReviewTechnique"
+"meta-trust-surface__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.tuner.meta.trust_surface:TrustSurfacePlugin"
+"meta-test-churn__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.tuner.meta.churn:ChurnAuditPlugin"
+"meta-base-replay__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.tuner.meta.base_replay:BaseReplayPlugin"
+"meta-diff-coverage__eyJwcm9wZXJ0aWVzIjp7ImNvdmVyYWdlX2pzb24iOnsidHlwZSI6InN0cmluZyJ9fSwidHlwZSI6Im9iamVjdCJ9" = "orchestra.tuner.meta.diff_coverage:DiffCoveragePlugin"
+"meta-sensitivity__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.tuner.meta.sensitivity:SensitivityPlugin"
 "none__eyJ0eXBlIjoib2JqZWN0IiwiYWRkaXRpb25hbFByb3BlcnRpZXMiOmZhbHNlfQ" = "orchestra.conductor.landing.land:NoneAdapter"
 "github-pr__eyJhZGRpdGlvbmFsUHJvcGVydGllcyI6ZmFsc2UsInByb3BlcnRpZXMiOnsicmVtb3RlIjp7InR5cGUiOiJzdHJpbmcifSwicmVwb3NpdG9yeSI6eyJ0eXBlIjoic3RyaW5nIn19LCJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.landing.land:GitHubPRAdapter"
 "composer.rules__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.composer.idea_rules:composer_rules"

@@ -28,6 +28,8 @@ class PluginContext:
     root: Path
     stage: StageName
     revision: str
+    kind: str | None
+    domain: str | None
     tests: tuple[str, ...] = ()
     review_records: tuple[JsonObject, ...] = ()
     phase_diff: str = ""

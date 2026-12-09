@@ -14,6 +14,7 @@ from pathlib import Path
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools.git import Git
 from orchestra.tuner.authoring.observation import maybe_record_observation
+from orchestra.tuner.meta.worktree import reset_worktree, reverse_apply
 from orchestra.tuner.plugins.manifest import (
     DEFAULT_RUNNER,
     ManifestError,
@@ -96,8 +97,8 @@ def run_audit(
             max_mutants,
         )
         if base_checked is not None:
-            _reset(worktree)
-            _reset(base_checked[1])
+            reset_worktree(worktree)
+            reset_worktree(base_checked[1])
             diffs = _probe_diffs(base_checked[1], worktree, probes, claim_ids)
         else:
             diffs = []
@@ -453,8 +454,8 @@ def _label_block(
         "label": "inconclusive",
         "text": hunk.text,
     }
-    _reset(worktree)
-    if not _reverse_apply(worktree, hunk.patch_text):
+    reset_worktree(worktree)
+    if not reverse_apply(worktree, hunk.patch_text):
         return block
     if not head_pass:
         return block
@@ -511,7 +512,7 @@ def _plant_mutants(
         if not in_noticed or not old:
             reported.append(entry)
             continue
-        _reset(worktree)
+        reset_worktree(worktree)
         target = worktree / file_path
         try:
             content = target.read_text(encoding="utf-8")
@@ -539,28 +540,6 @@ def _plant_mutants(
             entry["status"] = "invalid"
         reported.append(entry)
     return reported, survivors
-
-
-def _reset(worktree: Path) -> None:
-    git = Git(worktree)
-    git.run("checkout", "--", ".")
-    git.run("clean", "-fd")
-
-
-def _reverse_apply(worktree: Path, patch_text: str) -> bool:
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".patch", delete=False) as handle:
-        handle.write(patch_text)
-        patch_path = handle.name
-    try:
-        proc = Git(worktree).run(
-            "apply",
-            "-R",
-            "--unidiff-zero",
-            patch_path,
-        )
-        return proc.returncode == 0
-    finally:
-        Path(patch_path).unlink(missing_ok=True)
 
 
 def _checkout(cwd: Path, commit: str) -> tuple[Path, Path] | None:

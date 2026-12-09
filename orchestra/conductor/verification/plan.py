@@ -257,7 +257,7 @@ def _catalog_obligations(
             prefix = f"quarantined check {check.id!r} downgraded to advise"
             detail = f"{prefix}; {detail}" if detail else prefix
         if (
-            check.id == "meta-base-replay"
+            check.plugin == "meta-base-replay"
             and check.id not in quarantined
             and kind == "repair"
             and (base_replay_positive or status == "failed")

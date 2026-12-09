@@ -11,6 +11,10 @@ from orchestra.canon.types import Record
 from orchestra.conductor.landing.gate import Term, evidence_head
 from orchestra.conductor.landing.landing import ProofPacket, phase_place, read_proof_packet
 from orchestra.conductor.landing.packet_rules import PROOF_PACKET
+from orchestra.conductor.verification.check_run_detail import (
+    blocking_meta_gaps,
+    obligation_detail_lines,
+)
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, latest_review
 from orchestra.conductor.verification.phase_diff import Unavailable
 from orchestra.conductor.verification.phase_plan import load_phase_plan, phase_quarantines
@@ -77,18 +81,24 @@ def _note(finding: ReviewerFinding) -> str:
 
 
 def _surface(
-    plan: VerificationPlan, findings: Sequence[ReviewerFinding], notices: Sequence[str]
+    plan: VerificationPlan,
+    findings: Sequence[ReviewerFinding],
+    notices: Sequence[str],
+    index: EvidenceIndex,
 ) -> str:
     lines = list(notices)
     if plan.trust_surface_hits:
         lines.append(f"- **Trust surface modified:** {', '.join(plan.trust_surface_hits)}")
     lines.extend(f"- **Unbacked:** `{ob.id}` — {ob.detail}" for ob in plan.unbacked)
-    lines.extend(
-        f"- **{'Meta-verification gap' if ob.dimension == 'meta' else 'Signal'}:** "
-        f"`{ob.id}` {ob.status} — {ob.detail}"
+    surfaced = [
+        ob
         for ob in plan.surfaced
         if ob.source != "trust-surface" and ob.status not in ("passed", "unbacked")
-    )
+    ]
+    for ob in [*blocking_meta_gaps(plan), *surfaced]:
+        label = "Meta-verification gap" if ob.dimension == "meta" else "Signal"
+        lines.append(f"- **{label}:** `{ob.id}` {ob.status} — {ob.detail}")
+        lines.extend(f"  {line}" for line in obligation_detail_lines(index, ob))
     lines.extend(
         f"- **Reviewer judgment:** {_note(finding)}"
         for finding in findings
@@ -159,7 +169,7 @@ def render_proof_body(
         if unreadable:
             notices.append(unreadable)
         verified = _verified(plan, missing, review_checks)
-        surface = _surface(plan, findings, notices)
+        surface = _surface(plan, findings, notices, index)
         advisory = _advisory(plan, findings, _retried(index, plan))
     reviewed = (
         ""

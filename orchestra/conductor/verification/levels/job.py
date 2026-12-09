@@ -42,7 +42,14 @@ def read_request(root: Path, run_id: str) -> JsonObject:
 
 
 def start(
-    root: Path, trigger: str, revision: str, base: str | None, store: Path | None = None
+    root: Path,
+    trigger: str,
+    revision: str,
+    base: str | None,
+    store: Path | None = None,
+    *,
+    kind: str | None = None,
+    domain: str | None = None,
 ) -> str:
     run_id = uuid.uuid4().hex
     ignore_run_files(root)
@@ -57,6 +64,8 @@ def start(
             "revision": revision,
             "base": base,
             "store": str(store.resolve()) if store else None,
+            "kind": kind,
+            "domain": domain,
         },
     )
     lock = os.open(directory / "worker.lock", os.O_CREAT | os.O_RDWR)

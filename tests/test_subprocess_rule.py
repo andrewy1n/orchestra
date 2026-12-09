@@ -16,7 +16,6 @@ ALLOWLIST: frozenset[str] = frozenset(
         "installer/runner.py",
         "orchestra/conductor/verification/check.py",
         "orchestra/tuner/authoring/audit.py",
-        "orchestra/tuner/plugins/runner.py",
         "orchestra/tuner/evidence/signing/sign.py",
         "scripts/check_lint_config.py",
         "scripts/wheel_smoke.py",

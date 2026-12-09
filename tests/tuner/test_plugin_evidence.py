@@ -93,7 +93,14 @@ def _review_result(root: Path, revision: str) -> plugins.PluginResult:
     config = load_project_config_at_revision(root, revision)
     technique = ReviewTechnique().run(
         config,
-        plugins.PluginContext(root=root, stage="phase", revision=revision, reviewer_output=output),
+        plugins.PluginContext(
+            root=root,
+            stage="phase",
+            revision=revision,
+            reviewer_output=output,
+            kind="deliver",
+            domain="general",
+        ),
     )
     identity, execution_digest, expected_runner = _execution_identity(root, revision, "review")
     return plugins.PluginResult(

@@ -25,6 +25,24 @@ previously passed. [Pinned artifacts](orchestra/score/planning/artifacts.py) · 
 **Trade-off.** A previously passing result can stop counting. For example, a phase
 edit after the review requires a new review, even after a merge of the base branch.
 The tests cover this case. [Review after a base merge](tests/conductor/test_gate_base_merge.py)
+A pass recorded at another SHA or on a dirty tree never satisfies a blocking obligation,
+and `merge-evidence` accepts CI only for the PR head SHA.
+[Execution integrity tests](tests/conductor/test_execution_integrity.py)
+
+## Check the checks at phase-verify, not with hooks
+
+Five meta-verifier plugins inspect the checks and tests of `base..head` at
+`phase-verify`: trust-surface edits (`meta-trust-surface`), test churn (`meta-test-churn`), replay at
+`base` (`meta-base-replay`), diff coverage (`meta-diff-coverage`) and sensitivity
+(`meta-sensitivity`). A local edit or commit hook can be skipped or edited away by the agent it
+polices. A check-run that the gate reads at the exact clean `HEAD`, and CI on the PR head
+SHA, cannot. The plugins therefore replace mandatory red-first TDD. A diff-only scope keeps
+old debt out of the report. Only unruled policy weakenings, and a `repair` whose tests
+pass at `base`, block. [Calibration matrix](README.md#meta-verifiers) · [Plugins](orchestra/tuner/meta)
+
+**Trade-off.** `meta-base-replay` and `meta-sensitivity` add runtime to `phase-verify`.
+Hunk, mutant and time caps bound it. A capped run can miss a weak test, so the plugins
+surface the gap for the reviewer and do not block on it.
 
 ## Put the shared decision between data collection and presentation
 

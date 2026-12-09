@@ -10,6 +10,11 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
+from orchestra.conductor.verification.check_run_detail import (
+    blocking_meta_gaps,
+    obligation_detail_lines,
+)
+from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
 from orchestra.conductor.verification.phase_diff import Unavailable
 from orchestra.conductor.verification.phase_plan import load_phase_plan, phase_quarantines
 from orchestra.conductor.verification.review import repeat_review, reviewer, trust_surface
@@ -197,11 +202,15 @@ def _plan_summary(
         )
     ]
     signals = [f"- Unbacked: `{ob.id}` — {ob.detail}" for ob in plan.unbacked]
-    signals.extend(
-        f"- `{ob.id}` {ob.status} — {ob.detail}"
+    index = EvidenceIndex(records)
+    surfaced = [
+        ob
         for ob in plan.surfaced
         if ob.source != "trust-surface" and ob.status not in ("passed", "unbacked")
-    )
+    ]
+    for ob in [*blocking_meta_gaps(plan), *surfaced]:
+        signals.append(f"- `{ob.id}` {ob.status} — {ob.detail}")
+        signals.extend(f"  {line}" for line in obligation_detail_lines(index, ob))
     if plan.trust_surface_hits:
         signals.append("- Trust-surface edits: see `## Trust-surface edits`.")
     return "\n".join(

@@ -91,6 +91,8 @@ def test_commit_pinned_runner_uses_the_target_revision(
             stage="task",
             revision=target,
             tests=("tests/test_widget.py::test_widget",),
+            kind="deliver",
+            domain="general",
         ),
     )
 
@@ -127,6 +129,8 @@ def test_exact_argv_reaches_the_configured_process(tmp_path: Path) -> None:
             stage="task",
             revision=revision,
             tests=("tests/test_widget.py::test_widget",),
+            kind="deliver",
+            domain="general",
         ),
     )
 
@@ -138,7 +142,15 @@ def test_exact_argv_reaches_the_configured_process(tmp_path: Path) -> None:
 
 
 def test_builtins_only_are_registered() -> None:
-    assert plugins.registered_plugin_ids() == ("review", "unit")
+    assert plugins.registered_plugin_ids() == (
+        "meta-base-replay",
+        "meta-diff-coverage",
+        "meta-sensitivity",
+        "meta-test-churn",
+        "meta-trust-surface",
+        "review",
+        "unit",
+    )
 
 
 def test_github_lifecycle_uses_packet_waits_and_reports_without_merge(tmp_path: Path) -> None:

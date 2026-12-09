@@ -139,7 +139,10 @@ def test_selected_third_party_technique_uses_the_shared_result(
     plugin = factory()
     assert isinstance(plugin, BuiltinPlugin)
     result = validate_technique_result(
-        plugin, plugin.run(config, PluginContext(tmp_path, "phase", revision))
+        plugin,
+        plugin.run(
+            config, PluginContext(tmp_path, "phase", revision, kind="deliver", domain="general")
+        ),
     )
 
     assert result.verdict == "pass"

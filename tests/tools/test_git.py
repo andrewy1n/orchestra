@@ -187,6 +187,43 @@ def test_show_bytes_failed_read_raises_with_git_stderr(
         Git(tmp_path, run=fake).show_bytes("HEAD", "a.bin")
 
 
+def test_show_text_returns_unstripped_blob_text(tmp_path: Path) -> None:
+    run = scripted(Git, {("git", "show", "HEAD:a.txt"): "line\n"})
+    assert Git(tmp_path, run=run).show_text("HEAD", "a.txt") == "line\n"
+
+
+def test_show_text_raises_with_git_stderr_on_failure(tmp_path: Path) -> None:
+    fake = FakeGitRun(returncode=128, stderr="fatal: bad object")
+    with pytest.raises(ToolError, match="bad object"):
+        Git(tmp_path, run=fake).show_text("HEAD", "a.txt")
+
+
+def test_diff_name_status_uses_merge_base_range_without_renames(tmp_path: Path) -> None:
+    key = ("git", "diff", "--name-status", "--no-renames", "-z", "a...b")
+    run = scripted(Git, {key: "M\0x.py\0"})
+    assert Git(tmp_path, run=run).diff_name_status("a", "b") == "M\0x.py\0"
+
+
+def test_diff_zero_context_restricts_to_paths(tmp_path: Path) -> None:
+    head = ("git", "-c", "core.quotepath=off", "diff", "-U0", "--no-color", "--no-renames", "a...b")
+    run = scripted(Git, {head: "all", (*head, "--", "x.py", "y.py"): "some"})
+    git = Git(tmp_path, run=run)
+    assert git.diff_zero_context("a", "b") == "all"
+    assert git.diff_zero_context("a", "b", ["x.py", "y.py"]) == "some"
+
+
+def test_diff_zero_context_raises_on_unknown_revision(tmp_path: Path) -> None:
+    fake = FakeGitRun(returncode=128, stderr="fatal: bad revision")
+    with pytest.raises(ToolError, match="bad revision"):
+        Git(tmp_path, run=fake).diff_zero_context("a", "b")
+
+
+def test_add_detached_worktree(tmp_path: Path) -> None:
+    run = scripted(Git, {("git", "worktree", "add", "--detach", "/wt/d", "abc"): ""})
+    Git(tmp_path, run=run).add_detached_worktree(Path("/wt/d"), "abc")
+    assert run.calls[-1] == ("git", "worktree", "add", "--detach", "/wt/d", "abc")
+
+
 def test_root(tmp_path: Path) -> None:
     run = scripted(Git, {("git", "rev-parse", "--show-toplevel"): "/repo/top\n"})
     assert Git(tmp_path, run=run).root() == Path("/repo/top")

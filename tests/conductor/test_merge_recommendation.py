@@ -321,3 +321,25 @@ def test_adapter_constructor_failure_exits_without_recording_an_observation(
 
     assert "cannot construct CI evidence adapter" in capsys.readouterr().err
     assert not project.list("conductor:ci-observation")
+
+
+def test_merge_evidence_is_ready_only_for_ci_at_the_pr_head(
+    project: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    head = Git(project.project_root).head()
+    stale = "b" * 40
+    results = iter((head, stale))
+
+    def read(_self: GitHubActionsAdapter, request: EvidenceRequest) -> EvidenceSnapshot:
+        return EvidenceSnapshot(
+            head, (REQUIRED,), (CheckEvidence(REQUIRED, "pass", next(results), RUN),)
+        )
+
+    monkeypatch.setattr(GitHubActionsAdapter, "read", read)
+    _invoke(project, 0)
+    assert json.loads(capsys.readouterr().out)["recommendation"] == "ready"
+
+    _invoke(project, 1)
+    output = json.loads(capsys.readouterr().out)
+    assert output["recommendation"] == "unresolved"
+    assert output["blockers"] == [f"test (42): CI result covers {stale}"]
