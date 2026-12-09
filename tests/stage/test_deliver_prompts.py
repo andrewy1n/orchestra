@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from orchestra.conductor.verification.evidence.evidence import parse_evidence
+from orchestra.stage.deliver import prompts
+from orchestra.stage.deliver.evidence import blocker_in, task_evidence
+from orchestra.stage.deliver.runner import JobResult
+
+A = prompts.TaskPrompt("a", "# Brief: a\n\nBuild a.", Path("/w/a"))
+B = prompts.TaskPrompt("b", "# Brief: b\n\nBuild b.", Path("/w/b"))
+
+
+@pytest.mark.parametrize(
+    ("prompt", "required"),
+    [
+        (prompts.build_prompt(A), ("/w/a", "Build a.", "BLOCKED a:", "Never run `canon`")),
+        (prompts.batch_prompt((A, B)), ("/w/a", "/w/b", "Build a.", "Build b.")),
+        (
+            prompts.fix_prompt(A, ("types failed", "ruff failed")),
+            ("/w/a", "- types failed", "- ruff failed", "Build a."),
+        ),
+        (
+            prompts.resolve_prompt(Path("/w/ph"), "b", ("x.py",), (A, B)),
+            ("/w/ph", "`x.py`", "Build a.", "Build b.", "Do not run `git add`"),
+        ),
+        (prompts.repair_prompt("lane-1", "Fix it.", Path("/w/l")), ("/w/l", "Fix it.")),
+        (
+            prompts.review_prompt("## The diff"),
+            ("phase-end reviewer", "verdict: PASS | NEEDS_WORK", "## The diff"),
+        ),
+        (
+            prompts.outcome_prompt(
+                "## Problem\n\np",
+                base="main",
+                diff_stat="x.py | 1 +",
+                exit_criteria="- It lands.",
+                blocker="limit reached",
+            ),
+            ("### Met exit criteria", "## Problem", "- It lands.", "x.py | 1 +", "limit reached"),
+        ),
+    ],
+)
+def test_a_prompt_holds_its_required_sections(prompt: str, required: tuple[str, ...]) -> None:
+    assert [text for text in required if text not in prompt] == []
+
+
+def test_the_outcome_shape_comes_from_the_deliver_brief() -> None:
+    shape = prompts.outcome_shape()
+
+    assert shape.startswith("## Outcome")
+    assert shape.count("###") == 4
+
+
+def _parsed(tmp_path: Path, subject: str, result: JobResult, tokens: int | None) -> object:
+    path = tmp_path / "evidence.json"
+    path.write_text(json.dumps(task_evidence(subject, "deliver", result, tokens)))
+    return parse_evidence(path)
+
+
+def test_the_evidence_of_a_finished_job_passes_and_carries_its_tokens(tmp_path: Path) -> None:
+    assert _parsed(tmp_path, "a", JobResult("ran pytest: 3 passed", False), 7) == {
+        "subject": "a",
+        "kind": "deliver",
+        "result": "pass",
+        "verdict": "pass",
+        "evidence": "ran pytest: 3 passed",
+        "tokens_total": 7,
+    }
+
+
+def test_the_evidence_of_a_blocked_job_asks_for_a_human(tmp_path: Path) -> None:
+    text = "I stopped.\nBLOCKED a: R1 and R2 contradict"
+
+    assert _parsed(tmp_path, "a", JobResult(text, False), None) == {
+        "subject": "a",
+        "kind": "deliver",
+        "result": "blocked",
+        "verdict": "inconclusive",
+        "evidence": text,
+        "blocker": "R1 and R2 contradict",
+        "needs_human": True,
+    }
+
+
+def test_a_blocker_for_one_task_does_not_block_another() -> None:
+    text = "BLOCKED b: cannot"
+
+    assert (blocker_in(text, "a"), blocker_in(text, "b")) == ("", "cannot")

@@ -39,6 +39,7 @@ class AgentJob:
     prompt_file: Path
     cwd: Path
     timeout_s: int
+    extra_dirs: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -102,11 +103,13 @@ class _Claude(CliTool):
         return done.returncode, done.stdout, done.stderr
 
 
-def _args(role: JobRole, model: str | None) -> list[str]:
-    read_only = role in READ_ONLY_ROLES
+def _args(job: AgentJob, model: str | None) -> list[str]:
+    read_only = job.role in READ_ONLY_ROLES
     args = ["-p", "--output-format", "json", "--strict-mcp-config"]
     if model:
         args += ["--model", model]
+    if job.extra_dirs:
+        args += ["--add-dir", *map(str, job.extra_dirs)]
     args += ["--allowedTools", _READ_TOOLS if read_only else _EDIT_TOOLS]
     args += ["--disallowedTools", *_DENIED]
     if read_only:
@@ -125,7 +128,7 @@ class ClaudeCliRunner:
         prompt = job.prompt_file.read_text(encoding="utf-8")
         started = time.monotonic()
         try:
-            code, stdout, stderr = claude.invoke(_args(job.role, self.model), prompt)
+            code, stdout, stderr = claude.invoke(_args(job, self.model), prompt)
         except RunTimeout:
             return JobResult(
                 f"claude timed out after {job.timeout_s}s",

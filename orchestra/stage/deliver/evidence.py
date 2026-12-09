@@ -1,0 +1,37 @@
+"""The evidence block of a task, built from its job result."""
+
+from __future__ import annotations
+
+import re
+
+from orchestra.canon.types import JsonObject
+from orchestra.stage.deliver.runner import JobResult
+
+_REPORT_LIMIT = 4000
+_BLOCKED = re.compile(r"^[ \t`*]*BLOCKED(?:[ \t]+([\w.-]+))?:[ \t]*(.+?)[ \t`*]*$", re.MULTILINE)
+
+
+def blocker_in(text: str, name: str) -> str:
+    """The reason a job gave for stopping on `name`, or an empty string."""
+    for found in _BLOCKED.finditer(text):
+        if found.group(1) in (None, name):
+            return found.group(2)
+    return ""
+
+
+def task_evidence(subject: str, kind: str, result: JobResult, tokens: int | None) -> JsonObject:
+    blocker = blocker_in(result.final_text, subject)
+    report = result.final_text.strip()[-_REPORT_LIMIT:] or "the job returned no report"
+    evidence: JsonObject = {
+        "subject": subject,
+        "kind": kind,
+        "result": "blocked" if blocker else "pass",
+        "verdict": "inconclusive" if blocker else "pass",
+        "evidence": report,
+    }
+    if blocker:
+        evidence["blocker"] = blocker
+        evidence["needs_human"] = True
+    if tokens is not None:
+        evidence["tokens_total"] = tokens
+    return evidence

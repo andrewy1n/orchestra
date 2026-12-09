@@ -117,6 +117,19 @@ def test_a_read_only_job_gets_no_edit_or_write_tool(stub: Stub, role: JobRole) -
     ]
 
 
+def test_a_job_can_reach_the_other_directories_it_names(stub: Stub, tmp_path: Path) -> None:
+    stub.install()
+
+    ClaudeCliRunner().run(
+        AgentJob("batch", stub.prompt, stub.cwd, 30, (tmp_path / "one", tmp_path / "two"))
+    )
+
+    argv = stub.seen()["argv"]
+    assert isinstance(argv, list)
+    start = argv.index("--add-dir")
+    assert argv[start + 1 : start + 3] == [str(tmp_path / "one"), str(tmp_path / "two")]
+
+
 def test_the_result_carries_the_text_tokens_and_cost(stub: Stub) -> None:
     stub.install()
 
