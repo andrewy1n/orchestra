@@ -32,7 +32,8 @@ def run_tests(
     id, in order. ``{report}`` inside an element becomes a temporary XML path.
     The child environment is a copy of this process with ``PYTHONPATH`` and
     ``PYTEST_ADDOPTS`` removed. When ``timeout`` seconds pass, the runner's
-    process group is killed and every id reads ``errored``.
+    process group is killed and every id reads ``errored``. The group is also
+    killed when the call leaves early, so no test child outlives it.
     """
     fd, report = tempfile.mkstemp(suffix=".xml")
     os.close(fd)
@@ -77,11 +78,12 @@ def _execute(worktree: Path | str, argv: Sequence[str], timeout: float | None) -
     handle = CliTool(Path(worktree)).start_process(argv, env=env)
     try:
         handle.wait(timeout)
+        return False
     except ToolTimeoutError:
+        return True
+    finally:
         handle.kill_group()
         handle.wait()
-        return True
-    return False
 
 
 def _expand(runner: Sequence[str], test_ids: Sequence[str], report: str) -> list[str]:

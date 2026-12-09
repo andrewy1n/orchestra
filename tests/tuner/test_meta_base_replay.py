@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -8,7 +10,7 @@ import pytest
 
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject
-from orchestra.tools import Git
+from orchestra.tools import Git, ProcessHandle
 from orchestra.tuner.meta import base_replay
 from orchestra.tuner.meta.base_replay import BaseReplayPlugin
 from orchestra.tuner.plugins.api import PluginContext
@@ -285,3 +287,81 @@ def test_validate_config_rejects_an_invalid_meta_runner() -> None:
     config = _with_meta_runner(_config(RUNNER), ["pytest"])
     with pytest.raises(ValueError, match=r"verify\.meta"):
         BaseReplayPlugin().validate_config(config)
+
+
+OLD_FAILS_ON_BASE = "from app import add\n\n\ndef test_old():\n    assert add(1, 2) == 3\n"
+TWO_BASE = OLD_FAILS_ON_BASE + "\n\ndef test_changed():\n    assert True\n"
+TWO_HEAD = TWO_BASE.replace("assert True", "assert callable(add)")
+
+
+def _modified_repo(
+    tmp_path: Path, base_test: str, head_test: str, name: str = "test_two.py"
+) -> Path:
+    root = tmp_path / "repo"
+    (root / "tests").mkdir(parents=True)
+    _git(root, "init", "-q", "-b", "main")
+    (root / "app.py").write_text(BASE_APP, encoding="utf-8")
+    (root / "tests" / name).write_text(base_test, encoding="utf-8")
+    _commit(root, "base")
+    _git(root, "checkout", "-q", "-b", "feature")
+    (root / "app.py").write_text(HEAD_APP, encoding="utf-8")
+    (root / "tests" / name).write_text(head_test, encoding="utf-8")
+    _commit(root, "feature")
+    return root
+
+
+def test_modified_file_judges_only_the_changed_test(tmp_path: Path) -> None:
+    root = _modified_repo(tmp_path, TWO_BASE, TWO_HEAD)
+    assert _tests(_run(root)) == {"tests/test_two.py::test_changed": "passed_on_base"}
+
+
+def test_unchanged_failing_test_does_not_hide_a_repair_regression_test(tmp_path: Path) -> None:
+    root = _modified_repo(tmp_path, TWO_BASE, TWO_HEAD)
+    assert _run(root, kind="repair").verdict == "fail"
+
+
+def test_changed_class_body_judges_every_method_of_the_class(tmp_path: Path) -> None:
+    base = "class TestA:\n    value = 1\n\n    def test_one(self):\n        assert True\n"
+    root = _modified_repo(tmp_path, base, base.replace("value = 1", "value = 2"), "test_cls.py")
+    assert set(_tests(_run(root))) == {"tests/test_cls.py::TestA::test_one"}
+
+
+def test_modified_file_with_a_syntax_error_is_an_error_on_base(tmp_path: Path) -> None:
+    root = _modified_repo(tmp_path, TWO_BASE, TWO_HEAD + "\ndef broken(:\n")
+    assert _tests(_run(root)) == {"tests/test_two.py": "error_on_base"}
+
+
+def test_run_tests_kills_the_runner_group_when_the_wait_is_interrupted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pid_file = tmp_path / "pid"
+    script = (
+        "import os, subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        f"open({str(pid_file)!r}, 'w').write(str(child.pid))\n"
+        "time.sleep(60)\n"
+    )
+    runner = [sys.executable, "-c", script, "{tests}", "{report}"]
+    real_wait = ProcessHandle.wait
+
+    def interrupted(self: ProcessHandle, timeout: float | None = None) -> int:
+        deadline = time.monotonic() + 10
+        while not pid_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if timeout is not None:
+            raise KeyboardInterrupt
+        return real_wait(self, timeout)
+
+    monkeypatch.setattr(ProcessHandle, "wait", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        run_tests(tmp_path, ["a"], runner, timeout=30.0)
+    child = int(pid_file.read_text(encoding="utf-8"))
+    deadline = time.monotonic() + 5
+    alive = True
+    while alive and time.monotonic() < deadline:
+        try:
+            os.kill(child, 0)
+            time.sleep(0.05)
+        except ProcessLookupError:
+            alive = False
+    assert not alive

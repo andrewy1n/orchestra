@@ -32,8 +32,9 @@ and `merge-evidence` accepts CI only for the PR head SHA.
 ## Check the checks at phase-verify, not with hooks
 
 Five meta-verifier plugins inspect the checks and tests of `base..head` at
-`phase-verify`: trust-surface edits, test churn, replay at `base`, diff coverage and
-sensitivity. A local edit or commit hook can be skipped or edited away by the agent it
+`phase-verify`: trust-surface edits (`meta-trust-surface`), test churn (`meta-test-churn`), replay at
+`base` (`meta-base-replay`), diff coverage (`meta-diff-coverage`) and sensitivity
+(`meta-sensitivity`). A local edit or commit hook can be skipped or edited away by the agent it
 polices. A check-run that the gate reads at the exact clean `HEAD`, and CI on the PR head
 SHA, cannot. The plugins therefore replace mandatory red-first TDD. A diff-only scope keeps
 old debt out of the report. Only unruled policy weakenings, and a `repair` whose tests

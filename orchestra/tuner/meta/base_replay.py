@@ -8,9 +8,10 @@ from pathlib import Path, PurePosixPath
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject
 from orchestra.tools import Git
-from orchestra.tuner.meta.diff import changed_files
+from orchestra.tuner.meta.diff import changed_files, hunks
 from orchestra.tuner.meta.output import outcome
 from orchestra.tuner.meta.runner import meta_runner
+from orchestra.tuner.meta.test_scope import qualified_name, touched_ranges, touched_tests
 from orchestra.tuner.meta.worktree import base_worktree
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.runner import FileRun, run_file_cases
@@ -48,11 +49,12 @@ class BaseReplayPlugin:
 
     def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
         runner = meta_runner(config)
-        files = tuple(
-            item.path
+        changes = [
+            item
             for item in changed_files(context.root, context.base_revision, context.phase_head)
             if item.status in ("A", "M") and is_test_file(item.path)
-        )
+        ]
+        files = tuple(item.path for item in changes)
         if not files:
             return self._outcome("pass", context, "no test diff", [], {}, [], False)
         classes: dict[str, str] = {}
@@ -61,6 +63,7 @@ class BaseReplayPlugin:
         timed_out = False
         with base_worktree(context.root, context.base_revision, context.phase_head) as tree:
             _overlay(context, tree, files)
+            scopes = _scopes(context, [item.path for item in changes if item.status == "M"])
             deadline = time.monotonic() + self._timeout
             for path in files:
                 remaining = deadline - time.monotonic()
@@ -75,6 +78,8 @@ class BaseReplayPlugin:
                     classes[path] = ERROR
                     continue
                 for node_id, raw in run.outcomes.items():
+                    if not _in_scope(node_id, path, scopes.get(path)):
+                        continue
                     if raw in _CLASS_BY_OUTCOME:
                         classes[node_id] = _CLASS_BY_OUTCOME[raw]
                     else:
@@ -159,3 +164,23 @@ def _overlay(context: PluginContext, tree: Path, files: tuple[str, ...]) -> None
         target = tree / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
+
+
+def _scopes(context: PluginContext, modified: list[str]) -> dict[str, set[str] | None]:
+    if not modified:
+        return {}
+    git = Git(context.root)
+    found = hunks(context.root, context.base_revision, context.phase_head, modified)
+    scopes: dict[str, set[str] | None] = {}
+    for path in modified:
+        source = git.show_bytes(context.phase_head, path)
+        ranges = touched_ranges(hunk for hunk in found if hunk.path == path)
+        scopes[path] = None if source is None else touched_tests(source, ranges)
+    return scopes
+
+
+def _in_scope(node_id: str, path: str, scope: set[str] | None) -> bool:
+    if scope is None or node_id == path:
+        return True
+    name = qualified_name(node_id, path)
+    return name is None or name in scope
