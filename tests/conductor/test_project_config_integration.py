@@ -144,7 +144,7 @@ def test_builtins_only_are_registered() -> None:
 def test_github_lifecycle_uses_packet_waits_and_reports_without_merge(tmp_path: Path) -> None:
     _init_repo(tmp_path, branch="phase/project-config")
     revision = _commit_config(tmp_path, _config_text(landing=True), "landing config")
-    packet_body = "## Look\nOpen the final phase proof.\n\n## Machine\nproof id\n\n## Attention\nnone\n\n## Diff\n1 file changed\n"
+    packet_body = "## Summary\nOpen the final phase proof.\n\n## Verified (Block)\nproof id\n\n## Surface (Human Eyes)\nnone\n\n## Advisory\nnone\n\n## Diff\n1 file changed\n"
     description = {
         "problem": "Project config policy is required.",
         "approach": "Use a configured adapter.",
@@ -210,9 +210,9 @@ def test_github_lifecycle_uses_packet_waits_and_reports_without_merge(tmp_path: 
     assert "\n## Approach\n\nUse a configured adapter.\n" in github.body
     assert "\n## Exit criteria\n\nThe adapter reports completed CI.\n" in github.body
     assert "## Proof packet" in github.body
-    assert "### Look\nOpen the final phase proof." in github.body
-    assert "### Machine\nproof id" in github.body
-    assert "### Attention\nnone" in github.body
+    assert "### Summary\nOpen the final phase proof." in github.body
+    assert "### Verified (Block)\nproof id" in github.body
+    assert "### Surface (Human Eyes)\nnone" in github.body
     assert "### Diff" not in github.body
     assert "1 file changed" not in github.body
     assert github.poll == 2

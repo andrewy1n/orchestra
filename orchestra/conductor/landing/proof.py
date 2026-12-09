@@ -1,88 +1,181 @@
-"""Build the proof packet of a blueprint phase from its recorded evidence."""
+"""Build the proof packet of a blueprint phase from its derived VerificationPlan."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
 
-from orchestra.canon.check_run import CheckRun, read_check_runs
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config
+from orchestra.canon.project_config import DIMENSIONS, load_project_config
 from orchestra.canon.types import Record
-from orchestra.conductor.landing.landing import ProofPacket, read_proof_packet
+from orchestra.conductor.landing.gate import Term, evidence_head
+from orchestra.conductor.landing.landing import ProofPacket, phase_place, read_proof_packet
+from orchestra.conductor.landing.packet_rules import PROOF_PACKET
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, latest_review
-from orchestra.conductor.verification.review.trust_surface import changed_trust_surface_paths
-from orchestra.score.lookups import direct_corrected_ids, record_order
-from orchestra.score.planning.blueprint import Blueprint, contract_requirements
+from orchestra.conductor.verification.phase_diff import Unavailable
+from orchestra.conductor.verification.phase_plan import load_phase_plan, phase_quarantines
+from orchestra.conductor.verification.plan import Obligation, VerificationPlan
+from orchestra.conductor.verification.review.reviewer import ReviewerFinding, parse_reviewer_output
 from orchestra.score.planning.phase import Phase
 from orchestra.tools import Git
-from orchestra.tuner.catalog import select_checks
 
-PROOF_PACKET = "conductor:proof-packet"
-VERIFY_TRIGGER = "phase-verify"
+CLEAN_SURFACE = "None — trust surface untouched, all obligations backed."
 
 
-def _latest_checks(records: Sequence[Record], phase: str) -> list[CheckRun]:
-    corrected = direct_corrected_ids(records)
-    latest: dict[str, CheckRun] = {}
-    for run in sorted(read_check_runs(records), key=lambda run: record_order(run.record)):
-        if run.id in corrected or run.record["subject"] != phase:
-            continue
-        if run.trigger == VERIFY_TRIGGER and run.check:
-            latest[run.check] = run
-    return [latest[check] for check in sorted(latest)]
+def _verified_item(ob: Obligation, head: str, review_checks: frozenset[str]) -> str:
+    label = ob.verifiers[0] if ob.source == "catalog" else ob.id
+    run = f" ({ob.evidence_ids[0]})" if ob.evidence_ids and ob.source != "blueprint" else ""
+    if label in review_checks:
+        return f"`{label}` PASS at {head[:12]}{run}"
+    return f"`{label}`{run}"
+
+
+def _verified(
+    plan: VerificationPlan, missing: Sequence[Term], review_checks: frozenset[str]
+) -> str:
+    lines: list[str] = []
+    for dimension in DIMENSIONS:
+        items = [
+            _verified_item(ob, plan.head, review_checks)
+            for ob in plan.blocking
+            if ob.dimension == dimension and ob.status == "passed"
+        ]
+        if items:
+            lines.append(f"- **{dimension.capitalize()}:** {', '.join(items)}")
+    lines.extend(_not_verified(missing))
+    return "\n".join(lines) or "No blocking obligation applies."
+
+
+def _not_verified(missing: Sequence[Term]) -> list[str]:
+    return [
+        f"- **Not verified:** `{term.name}`" + (f" — {term.detail}" if term.detail else "")
+        for term in missing
+    ]
+
+
+def _reviewer_findings(index: EvidenceIndex, phase: Phase) -> tuple[list[ReviewerFinding], str]:
+    review = latest_review(index, phase.subject, phase.effort)
+    if review is None:
+        return [], ""
+    parsed = parse_reviewer_output(review.get("body") or "")
+    if parsed["verdict"] not in ("PASS", "NEEDS_WORK"):
+        return [], f"- **Reviewer notes unavailable:** {review['id']} holds no reviewer output"
+    return parsed["findings"], ""
+
+
+def _retried(index: EvidenceIndex, plan: VerificationPlan) -> list[str]:
+    flaky = {run["id"] for run in index.check_runs if index.check_run(run).flaky}
+    return [
+        f"- `{ob.id}` passed only on a retry"
+        for ob in plan.obligations
+        if ob.source == "catalog" and flaky.intersection(ob.evidence_ids)
+    ]
+
+
+def _note(finding: ReviewerFinding) -> str:
+    return f"{finding['task']} {finding['kind']}: {finding['observed']}"
+
+
+def _surface(
+    plan: VerificationPlan, findings: Sequence[ReviewerFinding], notices: Sequence[str]
+) -> str:
+    lines = list(notices)
+    if plan.trust_surface_hits:
+        lines.append(f"- **Trust surface modified:** {', '.join(plan.trust_surface_hits)}")
+    lines.extend(f"- **Unbacked:** `{ob.id}` — {ob.detail}" for ob in plan.unbacked)
+    lines.extend(
+        f"- **{'Meta-verification gap' if ob.dimension == 'meta' else 'Signal'}:** "
+        f"`{ob.id}` {ob.status} — {ob.detail}"
+        for ob in plan.surfaced
+        if ob.source != "trust-surface" and ob.status not in ("passed", "unbacked")
+    )
+    lines.extend(
+        f"- **Reviewer judgment:** {_note(finding)}"
+        for finding in findings
+        if finding["severity"] == "judgment" and not finding.get("blocking")
+    )
+    return "\n".join(lines) or CLEAN_SURFACE
+
+
+def _advisory(
+    plan: VerificationPlan, findings: Sequence[ReviewerFinding], retried: Sequence[str]
+) -> str:
+    lines = [
+        f"- `{ob.id}` {ob.status}" + (f" — {ob.detail}" if ob.detail else "")
+        for ob in plan.advisory
+        if ob.status != "passed" or ob.detail
+    ]
+    lines.extend(retried)
+    lines.extend(
+        f"- Reviewer {finding['severity']}: {_note(finding)}"
+        for finding in findings
+        if finding["severity"] != "judgment" and not finding.get("blocking")
+    )
+    return "\n".join(lines) or "None."
 
 
 def render_proof_body(
     records: Sequence[Record],
     work: Path,
     phase: Phase,
-    blueprint: Blueprint,
     *,
+    store: Path,
     head: str,
     base: str,
+    missing: Sequence[Term],
     deviations: Sequence[str],
+    draft: bool = False,
 ) -> str:
+    """Judge evidence against the Landing base like the gate; `base` is the pull request base."""
+    config = load_project_config(work)
+    index = EvidenceIndex(records)
+    place = phase_place(phase, store)
+    evidence, _ = evidence_head(index, phase, work, place.base)
+    plan = load_phase_plan(
+        records,
+        phase,
+        repo=work,
+        base=place.base,
+        head=evidence,
+        config=config,
+        quarantined=phase_quarantines(records, place.repo, store),
+    )
     git = Git(work)
     fork = git.merge_base(head, base)
-    requirements = "\n".join(
-        f"- {requirement}: {text}"
-        for requirement, text in contract_requirements(blueprint.contract)
-    )
-    runs = _latest_checks(records, phase.subject)
-    index = EvidenceIndex(records)
-    review = latest_review(index, phase.subject, phase.effort)
-    if review is not None and review["id"] not in {run.id for run in runs}:
-        runs.append(index.check_run(review))
-    selected = select_checks(load_project_config(work), VERIFY_TRIGGER)
-    ran = {run.check for run in runs}
-    checks = (
-        "\n".join(
-            [
-                *(
-                    f"- {run.check or run.criterion_id}: {run.result} at {run.revision[:12]} ({run.id})"
-                    for run in runs
-                ),
-                *(
-                    f"- {item.check.id}: not run"
-                    for item in selected
-                    if item.check.id not in ran and (item.check.kind != "review" or review is None)
-                ),
-            ]
+    notices = [f"- {deviation}" for deviation in deviations]
+    if isinstance(plan, Unavailable):
+        if not draft:
+            raise ValueError(f"cannot derive the verification plan: {plan.reason}")
+        title = f"`{phase.subject}`"
+        verified = "\n".join(_not_verified(missing)) or "Nothing is verified."
+        surface = "\n".join([*notices, f"- **Verification plan unavailable:** {plan.reason}"])
+        advisory = "None."
+    else:
+        title = f"`{phase.subject}` (`{plan.kind}` · domain: `{plan.domain or 'none'}`)"
+        review_checks = frozenset(
+            check.id for check in config.checks.values() if check.kind == "review"
         )
-        or "No check-run is recorded."
+        findings, unreadable = _reviewer_findings(index, phase)
+        if unreadable:
+            notices.append(unreadable)
+        verified = _verified(plan, missing, review_checks)
+        surface = _surface(plan, findings, notices)
+        advisory = _advisory(plan, findings, _retried(index, plan))
+    reviewed = (
+        ""
+        if head.startswith(evidence)
+        else f"- **Evidence:** read at the reviewed commit `{evidence[:12]}`\n"
     )
-    trust_hits = changed_trust_surface_paths(work, base=fork, phase_head=head)
-    attention_items = [
-        *(f"- {deviation}" for deviation in deviations),
-        *(f"- Trust surface modified: {path}" for path in trust_hits),
-    ]
-    attention = "\n".join(attention_items) or "None."
     stat = git.text("diff", "--stat", f"{fork}..{head}") or "no tree change"
     return (
-        f"## Look\n\nCompare the diff with the contract.\n\n{requirements}\n\n"
-        f"## Machine\n\n{checks}\n\n"
-        f"## Attention\n\n{attention}\n\n"
+        "## Summary\n\n"
+        f"- **Phase:** {title}\n"
+        f"- **Commit:** `{head[:12]}` (base `{base}` at `{fork[:12]}`)\n"
+        f"{reviewed}"
+        f"- **Gate:** {'`BLOCKED` (draft)' if draft or missing else '`READY`'}\n\n"
+        f"## Verified (Block)\n\n{verified}\n\n"
+        f"## Surface (Human Eyes)\n\n{surface}\n\n"
+        f"## Advisory\n\n{advisory}\n\n"
         f"## Diff\n\n```\n{stat}\n```\n"
     )
 
@@ -91,7 +184,6 @@ def create_proof_packet(
     project: Project,
     work: Path,
     phase: Phase,
-    blueprint: Blueprint,
     *,
     head: str,
     base: str,
@@ -101,9 +193,10 @@ def create_proof_packet(
         project.records(),
         work,
         phase,
-        blueprint,
+        store=project.project_root,
         head=head,
         base=base,
+        missing=(),
         deviations=deviations,
     )
     record = project.create(

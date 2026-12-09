@@ -13,8 +13,7 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project, seed_effort
-from conductor_support import PHASE as GATE_PHASE
-from conductor_support import Cli, Phase, seed
+from conductor_support import Cli, land_in_store, seed
 from quarantine_support import signed, temporary_key, trust
 from test_gate_check_terms import _check_run, _terms
 from test_gate_check_terms import _config as _gate_catalog
@@ -457,19 +456,12 @@ def test_active_quarantine_lets_land_checks_proceed(
     assert "gate-lint (advisory)" in capsys.readouterr().err
 
 
-def _land_in_store(phase: Phase) -> None:
-    project = open_store(phase.store)
-    record = project.resolve("score:phase", GATE_PHASE)
-    body = str(record.get("body")).replace(str(phase.repo), str(phase.store))
-    project.update(record["id"], record_type="score:phase", body=body)
-
-
 def test_active_quarantine_drops_the_phase_gate_term(
     store: Path, cli: Cli, tmp_path: Path, key: Path
 ) -> None:
     phase = seed(store, cli)
     trust(phase.store, key)
-    _land_in_store(phase)
+    land_in_store(phase)
     config = _gate_catalog(tmp_path)
     assert "check-at-head:test-canon" in _terms(phase, config)
     phase.create(QUARANTINE_TYPE, "test-canon", signed(_payload("test-canon"), key))
@@ -532,7 +524,7 @@ def test_expired_quarantine_restores_the_phase_gate_over_an_earlier_run(
 ) -> None:
     phase = seed(store, cli)
     trust(phase.store, key)
-    _land_in_store(phase)
+    land_in_store(phase)
     config = _gate_catalog(tmp_path)
     held = _stored(open_store(phase.store), key, "test-canon")
     _check_run(phase, "test-canon", "fail")
@@ -665,7 +657,7 @@ def test_unsigned_quarantine_keeps_the_phase_gate_term(
 ) -> None:
     phase = seed(store, cli)
     trust(phase.store, key)
-    _land_in_store(phase)
+    land_in_store(phase)
     config = _gate_catalog(tmp_path)
     phase.create(QUARANTINE_TYPE, "test-canon", signed(_payload("test-canon"), key))
     phase.create(QUARANTINE_TYPE, "test-tuner", signed(_payload("test-tuner", signed_by=""), key))

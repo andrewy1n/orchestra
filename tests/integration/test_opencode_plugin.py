@@ -1,9 +1,10 @@
-"""Integration: the installed OpenCode plugin loads and receives events.
+"""Integration: the installed OpenCode plugin loads and runs the edit hook.
 
 This drives a real ``opencode serve`` process against a temporary HOME. The
-installer writes the plugin to the global OpenCode config root, the server
-loads it, and creating/removing a session must run the fake
-``orchestra`` hook commands in the project directory.
+installer writes the plugin to the global OpenCode config root and the server
+loads it. A fake local model then asks OpenCode to write a file, and the fake
+``orchestra`` must receive ``hook-edit --opencode`` with the edited file on
+standard input.
 """
 
 from __future__ import annotations
@@ -14,7 +15,9 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -25,9 +28,60 @@ OPENCODE = shutil.which("opencode")
 pytestmark = pytest.mark.skipif(OPENCODE is None, reason="opencode is not installed")
 
 FAKE_HOOK = """#!/bin/sh
-printf '%s %s\\n' "$1" "$PWD" >> "$ORCHESTRA_HOOK_LOG"
+printf '%s\\n' "$*" >> "$ORCHESTRA_HOOK_LOG"
+cat >> "$ORCHESTRA_HOOK_LOG"
+printf '\\n' >> "$ORCHESTRA_HOOK_LOG"
 exit 0
 """
+
+MODEL = "local/coder"
+
+
+class FakeModel(ThreadingHTTPServer):
+    """An OpenAI-compatible endpoint whose first tool-bearing reply writes ``target``."""
+
+    def __init__(self, target: Path) -> None:
+        super().__init__(("127.0.0.1", 0), _FakeModelHandler)
+        self.target = target
+        self.wrote = False
+        self.lock = threading.Lock()
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self.server_port}/v1"
+
+    def next_deltas(self, has_tools: bool) -> list[dict[str, object]]:
+        with self.lock:
+            if has_tools and not self.wrote:
+                self.wrote = True
+                arguments = json.dumps({"path": str(self.target), "content": "x = 1\n"})
+                call = {"index": 0, "id": "call_1", "type": "function"}
+                call["function"] = {"name": "write", "arguments": arguments}
+                return [
+                    {"role": "assistant", "tool_calls": [call]},
+                    {"finish_reason": "tool_calls"},
+                ]
+        return [{"role": "assistant", "content": "done"}, {"finish_reason": "stop"}]
+
+
+class _FakeModelHandler(BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        model = self.server
+        assert isinstance(model, FakeModel)
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for delta in model.next_deltas(bool(request.get("tools"))):
+            finish = delta.pop("finish_reason", None)
+            choice = {"index": 0, "delta": delta, "finish_reason": finish}
+            chunk = {"id": "c1", "object": "chat.completion.chunk", "created": 0, "model": "coder"}
+            chunk["choices"] = [choice]
+            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+        self.wfile.write(b"data: [DONE]\n\n")
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
 
 
 def run_install(home: Path, project: Path) -> subprocess.CompletedProcess:
@@ -90,19 +144,16 @@ def wait_for_plugin(
     url: str,
     password: str,
     plugin_id: str,
-    timeout: float = 15.0,
+    timeout: float = 30.0,
 ) -> None:
     deadline = time.monotonic() + timeout
-    listing = ""
     while time.monotonic() < deadline:
-        result = api(opencode, env, url, password, "GET", "/api/plugin")
-        listing = result.stdout + result.stderr
-        if result.returncode == 0:
-            plugins = json.loads(result.stdout).get("data", [])
-            if any(item.get("id") == plugin_id for item in plugins):
-                return
-        time.sleep(0.2)
-    raise AssertionError(f"plugin {plugin_id!r} never became active:\n{listing[-2000:]}")
+        listed = api(opencode, env, url, password, "GET", "/api/plugin")
+        assert listed.returncode == 0, listed.stdout + listed.stderr
+        if any(plugin["id"] == plugin_id for plugin in json.loads(listed.stdout)["data"]):
+            return
+        time.sleep(0.1)
+    raise AssertionError(f"timed out waiting for plugin {plugin_id!r}")
 
 
 def _group(pattern: str, text: str) -> str:
@@ -112,11 +163,16 @@ def _group(pattern: str, text: str) -> str:
     return match.group(1)
 
 
-def test_installed_opencode_plugin_loads_and_emits_hooks(tmp_path: Path):
+def test_installed_opencode_plugin_runs_the_edit_hook(tmp_path: Path):
     if OPENCODE is None:
         pytest.skip("opencode is not installed")
     opencode = OPENCODE
-    version = subprocess.run([opencode, "--version"], capture_output=True, text=True)
+    version = subprocess.run(
+        [opencode, "--version"],
+        env={"HOME": str(tmp_path), "PATH": os.environ["PATH"]},
+        capture_output=True,
+        text=True,
+    )
     match = re.search(r"(?:^|\s)v?(\d+)\.\d+\.\d+", version.stdout)
     if not match or match.group(1) != "2":
         pytest.skip("this test requires OpenCode V2")
@@ -138,11 +194,30 @@ def test_installed_opencode_plugin_loads_and_emits_hooks(tmp_path: Path):
     hook.write_text(FAKE_HOOK, encoding="utf-8")
     hook.chmod(0o755)
 
-    env = dict(os.environ)
-    env["HOME"] = str(home)
-    env["XDG_CONFIG_HOME"] = str(home / ".config")
-    env["ORCHESTRA_HOOK_LOG"] = str(hook_log)
-    env["PATH"] = os.pathsep.join([str(fake_bin), env.get("PATH", "")])
+    env = {
+        "HOME": str(home),
+        "PATH": os.pathsep.join([str(fake_bin), os.environ["PATH"]]),
+        "ORCHESTRA_HOOK_LOG": str(hook_log),
+    }
+
+    target = project / "hello.py"
+    model = FakeModel(target)
+    threading.Thread(target=model.serve_forever, daemon=True).start()
+    config_path = home / ".config" / "opencode" / "opencode.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config["providers"] = {
+        "local": {
+            "package": "@opencode/ai/providers/openai-compatible",
+            "settings": {"baseURL": model.base_url, "apiKey": "unused"},
+            "models": {
+                "coder": {
+                    "capabilities": {"tools": True, "input": ["text"], "output": ["text"]},
+                    "limit": {"context": 32768, "output": 4096},
+                }
+            },
+        }
+    }
+    config_path.write_text(json.dumps(config), encoding="utf-8")
 
     with server_log.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(
@@ -160,38 +235,48 @@ def test_installed_opencode_plugin_loads_and_emits_hooks(tmp_path: Path):
         url = _group(r"server listening on (http://\S+)", text)
         password = _group(r"server password (\S+)", text)
 
+        # OpenCode loads plugins asynchronously and no server handler waits for them.
         wait_for_plugin(opencode, env, url, password, "orchestra-hooks")
 
-        created = api(
-            opencode,
-            env,
-            url,
-            password,
-            "-d",
-            '{"title":"plugin integration"}',
-            "POST",
-            "/api/session",
-        )
-        assert created.returncode == 0, created.stdout + created.stderr
-        session = json.loads(created.stdout)["data"]
-        assert session["location"]["directory"] == str(project), session
-        wait_for(hook_log, (f"hook-start {project}",))
+        agents = api(opencode, env, url, password, "GET", "/api/agent")
+        assert agents.returncode == 0, agents.stdout + agents.stderr
+        reviewer = [a for a in json.loads(agents.stdout)["data"] if a["id"] == "reviewer"]
+        assert reviewer, server_log.read_text(encoding="utf-8", errors="replace")[-4000:]
+        rules = reviewer[0]["permissions"]
+        for action, effect in (
+            ("read", "allow"),
+            ("grep", "allow"),
+            ("glob", "allow"),
+            ("shell", "allow"),
+            ("edit", "deny"),
+            ("webfetch", "deny"),
+        ):
+            assert {"action": action, "resource": "*", "effect": effect} in rules
 
-        deleted = api(
-            opencode,
-            env,
-            url,
-            password,
-            "DELETE",
-            f"/api/session/{session['id']}",
+        run_env = dict(env)
+        run_env["OPENCODE_PASSWORD"] = password
+        ran = subprocess.run(
+            [opencode, "run", "--server", url, "--auto", "--model", MODEL, "write hello.py"],
+            cwd=str(project),
+            env=run_env,
+            capture_output=True,
+            text=True,
+            timeout=60,
         )
-        assert deleted.returncode == 0, deleted.stdout + deleted.stderr
-        wait_for(hook_log, (f"hook-stop {project}",))
+        assert ran.returncode == 0, ran.stdout + ran.stderr
+        assert target.read_text(encoding="utf-8") == "x = 1\n"
+
+        text = wait_for(hook_log, ("hook-edit --opencode",))
+        _, _, stdin_line = text.partition("hook-edit --opencode\n")
+        assert json.loads(stdin_line.splitlines()[0]) == {"cwd": str(project), "file": str(target)}
+        assert "hook-start" not in text and "hook-stop" not in text
 
         log_text = server_log.read_text(encoding="utf-8", errors="replace")
         assert "failed to load plugin" not in log_text
         assert str(plugin) in log_text
     finally:
+        model.shutdown()
+        model.server_close()
         process.terminate()
         try:
             process.wait(timeout=10)

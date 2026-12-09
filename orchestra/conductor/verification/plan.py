@@ -224,6 +224,7 @@ def _catalog_obligations(
     phase: Phase,
     work_item: WorkItem | None,
     changed_paths: Sequence[str],
+    runnable_paths: Sequence[str],
     surface_names: set[str],
     head: str,
     scope: Literal["task", "phase"],
@@ -237,7 +238,8 @@ def _catalog_obligations(
     obligations: list[Obligation] = []
     for selected in selected_checks:
         check = selected.check
-        if check.scope and not paths_in_scope(check.scope, changed_paths):
+        scoped_paths = changed_paths if check.command is None else runnable_paths
+        if check.scope and not paths_in_scope(check.scope, scoped_paths):
             continue
         if not _surface_matches(check, surface_names):
             continue
@@ -461,6 +463,41 @@ def _constraint_obligations(
     return obligations
 
 
+def unrunnable_constraints(
+    config: ProjectConfig,
+    records: Sequence[Record],
+    phase: str,
+    changed_paths: Sequence[str],
+    runnable_paths: Sequence[str],
+) -> list[str]:
+    """Why a pinned standing constraint can never get passing evidence for this diff.
+
+    `runnable_paths` leaves out deleted files, as the runner does for a scoped command.
+    """
+    selected = {item.check.id: item.check for item in select_checks(config, "phase-verify")}
+    problems: list[str] = []
+    for record in pinned_constraints(records, phase, changed_paths=changed_paths):
+        constraint = read_standing_constraint(record)
+        bound = constraint.check.strip()
+        label = f"standing constraint {constraint.name!r}"
+        if not bound:
+            problems.append(f"{label} has no check")
+            continue
+        if bound not in config.checks:
+            continue
+        label = f"{label} is bound to check {bound!r}"
+        check = selected.get(bound)
+        if check is None:
+            problems.append(f"{label}, which phase-verify does not select")
+        elif (
+            check.command is not None
+            and check.scope
+            and not paths_in_scope(check.scope, runnable_paths)
+        ):
+            problems.append(f"{label}, whose scope matches no changed path")
+    return problems
+
+
 def _domain_gap_obligations(
     *,
     config: ProjectConfig,
@@ -552,8 +589,13 @@ def resolve_verification_plan(
     base_trust_paths: tuple[str, ...] | None = None,
     quarantined: frozenset[str] = frozenset(),
     base_replay_positive: bool = False,
+    runnable_paths: Sequence[str] | None = None,
 ) -> VerificationPlan:
-    """Derive the typed VerificationPlan for a task or phase from pre-loaded state."""
+    """Derive the typed VerificationPlan for a task or phase from pre-loaded state.
+
+    A scoped command applies when it matches `runnable_paths`, which defaults to
+    `changed_paths` for a caller that already left out deleted files.
+    """
     clean_paths = tuple(dict.fromkeys(path for path in changed_paths if path))
     domain: str | None = blueprint.domain if blueprint is not None else None
     surfaces = touched_surfaces(records, clean_paths)
@@ -568,6 +610,7 @@ def resolve_verification_plan(
         phase=phase,
         work_item=work_item,
         changed_paths=clean_paths,
+        runnable_paths=clean_paths if runnable_paths is None else runnable_paths,
         surface_names=surface_names,
         head=head,
         scope=scope,

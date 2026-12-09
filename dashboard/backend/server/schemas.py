@@ -483,15 +483,17 @@ class PhaseEvidence(Model):
     stage_reason: str
 
 
+class ProofSection(Model):
+    title: str
+    body: str
+
+
 class ProofView(Model):
     id: str
     kind: str
     revision: str
     base: str
-    look: str
-    attention: str
-    machine: str
-    diff: str
+    sections: list[ProofSection]
 
 
 class BlueprintRequirement(Model):

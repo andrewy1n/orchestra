@@ -13,17 +13,11 @@ from orchestra.canon.project_config import (
 )
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.landing.landing import phase_place
-from orchestra.conductor.verification.plan import (
-    Obligation,
-    VerificationPlan,
-    resolve_verification_plan,
-)
-from orchestra.conductor.verification.review.trust_surface import trust_surface_patterns
-from orchestra.score.planning.blueprint import current_blueprint
-from orchestra.score.planning.effort import current_effort
+from orchestra.conductor.verification.phase_diff import Unavailable
+from orchestra.conductor.verification.phase_plan import load_phase_plan, phase_quarantines
+from orchestra.conductor.verification.plan import Obligation, VerificationPlan
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools.git import Git
-from orchestra.tuner.evidence.quarantine import active_quarantines, utc_today
 from orchestra.views.render import ViewError
 
 _DISPOSITION_SECTIONS: tuple[tuple[Disposition, str], ...] = (
@@ -33,68 +27,33 @@ _DISPOSITION_SECTIONS: tuple[tuple[Disposition, str], ...] = (
 )
 
 
-def _changed_paths(git: Git, effective_base: str, head: str) -> list[str]:
-    result = git.run("diff", "--name-only", "--no-renames", "-z", f"{effective_base}..{head}")
-    if result.returncode != 0:
-        raise ViewError(f"git diff {effective_base}..{head} failed: {result.stderr.strip()}")
-    return sorted({path for path in result.stdout.split("\0") if path})
-
-
 def phase_verification_plan(
     records: Sequence[Record],
     root: Path,
     phase_slug: str,
     *,
     store_root: Path | None = None,
-    base: str | None = None,
-    head: str | None = None,
-    kind: str | None = None,
 ) -> VerificationPlan:
     """Load pre-conditions read-only and derive the phase `VerificationPlan`."""
     phase = current_phase_model(phase_slug, records)
     if phase is None:
         raise ViewError(f"phase not found: {phase_slug}")
-    blueprint = current_blueprint(records, phase_slug)
-    effort = current_effort(records, phase.effort)
-    if kind is not None:
-        resolved_kind = kind
-    elif effort is not None:
-        resolved_kind = effort.kind
-    else:
-        raise ViewError(f"effort {phase.effort!r} not found for phase {phase_slug!r}")
     place = phase_place(phase, root)
-    repo = place.repo
-
-    git = Git(repo)
-    base_ref = base or place.base
-    head_ref = head or place.branch
-    head_commit = git.resolve(head_ref)
-    if head_commit is None:
-        raise ViewError(f"phase branch {head_ref!r} does not resolve in {repo}")
-    base_commit = git.resolve(base_ref)
-    if base_commit is None:
-        raise ViewError(f"base ref {base_ref!r} does not resolve in {repo}")
-    effective_base = git.merge_base(head_commit, base_commit)
-    changed = _changed_paths(git, effective_base, head_commit)
-    config = load_project_config_at_revision(repo, head_commit)
-    base_trust = trust_surface_patterns(repo, effective_base)
-    store_dir = store_root or root
-    quarantined: frozenset[str] = active_quarantines(records, utc_today(), store_dir)
-    if quarantined and git.common_dir() != Git(store_dir).common_dir():
-        quarantined = frozenset[str]()
-    return resolve_verification_plan(
-        config=config,
-        records=records,
-        phase=phase,
-        blueprint=blueprint,
-        changed_paths=changed,
-        head=head_commit,
-        base=base_ref,
-        scope="phase",
-        kind=resolved_kind,
-        base_trust_paths=base_trust,
-        quarantined=quarantined,
+    head = Git(place.repo).resolve(place.branch)
+    if head is None:
+        raise ViewError(f"phase branch {place.branch!r} does not resolve in {place.repo}")
+    plan = load_phase_plan(
+        records,
+        phase,
+        repo=place.repo,
+        base=place.base,
+        head=head,
+        config=load_project_config_at_revision(place.repo, head),
+        quarantined=phase_quarantines(records, place.repo, store_root or root),
     )
+    if isinstance(plan, Unavailable):
+        raise ViewError(plan.reason)
+    return plan
 
 
 def _obligation_json(ob: Obligation) -> JsonObject:

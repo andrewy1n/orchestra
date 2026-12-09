@@ -1,4 +1,4 @@
-"""Dashboard phase detail surfaces proof-packet Look/Attention; not Needs-you."""
+"""Dashboard phase detail surfaces proof-packet sections; not Needs-you."""
 
 from __future__ import annotations
 

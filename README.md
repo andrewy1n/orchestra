@@ -177,7 +177,8 @@ them. Claude merges `SessionStart`, `PostToolUse`, and `Stop` hooks into
 is where Claude reads project and user hooks. Cursor writes
 `.cursor/hooks.json`, and OpenCode writes `plugins/plugin.js` under its root
 (`.opencode/plugins/plugin.js` for a project install,
-`~/.config/opencode/plugins/plugin.js` with `--global`).
+`~/.config/opencode/plugins/plugin.js` with `--global`). The OpenCode plugin
+runs only the edit hook, so OpenCode sessions get no start or stop hook.
 `orchestra hook-start` injects the handoff, and `orchestra hook-stop`
 validates the store and blocks only on new errors. After a file edit,
 `orchestra hook-edit` runs the edit checks and returns failures to the agent.
@@ -410,7 +411,7 @@ subcommands and shells to `canon` for store reads/writes:
 | `review-brief` | Build the phase-end reviewer brief from records and a diff. |
 | `blueprint check` | Check a phase blueprint and its work items against the template. Writes no records. |
 | `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, run one level by name, check CI parity, and propose a starting catalog. |
-| `gate` | Check the 4 phase-end terms against `--cwd`'s HEAD when given; exit 1 and name each missing term. |
+| `gate` | Check that work-items are done and each blocking verification-plan obligation holds at `--cwd`'s HEAD when given; exit 1 and name each missing term. |
 | `repair` | Plan, start, and conclude parallel repair rounds with convergence circuit-breaking. |
 | `land` | Run the phase gate (or publish a `--draft` PR with blockers), push the phase branch, open a PR with the proof packet and stabilize log, and wait for GitHub checks. |
 | `close` | After the pull request merges, close the phase and remove its worktrees and branches. |

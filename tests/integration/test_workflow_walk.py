@@ -244,15 +244,19 @@ def _verify(walk: Walk) -> None:
     )
 
 
-PROOF_BODY = """## Look
+PROOF_BODY = """## Summary
 
 walk_module.ONE equals one.
 
-## Machine
+## Verified (Block)
 
 The phase checks pass.
 
-## Attention
+## Surface (Human Eyes)
+
+none
+
+## Advisory
 
 none
 

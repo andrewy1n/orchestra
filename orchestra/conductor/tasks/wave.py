@@ -40,7 +40,7 @@ from orchestra.score.lookups import (
 from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.executor import ExecutorWaveError, wave_executor
 from orchestra.score.planning.phase import Phase, read_phase
-from orchestra.score.planning.work_item import read_work_item
+from orchestra.score.planning.work_item import WorkItem, read_work_item
 from orchestra.score.workflow.workflow_blockers import (
     WorkflowBlockerError,
     blocked_tasks,
@@ -125,6 +125,13 @@ def _phase(records: list[Record], phase: str) -> Phase:
 
 def phase_items(records: list[Record], phase: str) -> list[Record]:
     return live_work_items(phase, records)
+
+
+def _work_item(records: list[Record], phase: str, task: str) -> WorkItem:
+    found = next((item for item in phase_items(records, phase) if item["subject"] == task), None)
+    if found is None:
+        raise WaveError(f"no work-item {task!r} in phase {phase!r}")
+    return read_work_item(found)
 
 
 def closing_task(records: list[Record], phase: str) -> Record | None:
@@ -604,6 +611,7 @@ def resolve(project: Project, repo: Path, phase: str, task: str) -> WaveResolve:
                     effort=blueprint.effort,
                     base=place.branch,
                     revision=commit,
+                    work_item=_work_item(project.records(), phase, task),
                 )
             )
     finally:

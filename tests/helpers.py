@@ -17,6 +17,7 @@ from pathlib import Path
 from conftest import REPO_ROOT
 
 from orchestra.conductor.briefs.render import SKILL_TABLE, render_skill_brief
+from orchestra.conductor.landing.packet_rules import PROOF_PACKET, PROOF_SECTIONS
 
 _COUNTER = itertools.count()
 
@@ -203,7 +204,11 @@ def generic_payload_value(field: str) -> str:
 
 
 def generic_body(record_def: dict) -> str | None:
-    required = record_def.get("required_sections") or []
+    required = (
+        PROOF_SECTIONS
+        if record_def.get("id") == PROOF_PACKET
+        else record_def.get("required_sections") or []
+    )
     if not required:
         return None
     parts = [f"## {name}\n\nplaceholder text for {name}." for name in required]

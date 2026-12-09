@@ -14,6 +14,7 @@ from orchestra.canon.fields import (
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
+from orchestra.conductor.verification.phase_diff import Unavailable, phase_diff
 from orchestra.conductor.verification.requirements import (
     UNVERIFIED,
     VERIFIED,
@@ -76,21 +77,10 @@ def resolve_phase_changed_paths(
     work: Path, phase: Phase | None
 ) -> tuple[tuple[str, ...], str | None]:
     """Resolve changed paths in ``base..HEAD`` for the phase landing base, or return an error."""
-    base = landing_base_ref(phase)
-    git = Git(work)
-    head_commit = git.resolve("HEAD")
-    if head_commit is None:
-        return (), f"HEAD does not resolve in {work}"
-    base_commit = git.resolve(base)
-    if base_commit is None:
-        return (), f"base ref {base!r} does not resolve in {work}"
-    fork = git.try_merge_base(head_commit, base_commit)
-    if fork is None:
-        return (), f"git merge-base {head_commit} {base_commit} failed in {work}"
-    diff = git.run("diff", "--name-only", "--no-renames", "-z", f"{fork}..{head_commit}")
-    if diff.returncode != 0:
-        return (), f"git diff {fork}..{head_commit} failed: {diff.stderr.strip()}"
-    return tuple(sorted({path for path in diff.stdout.split("\0") if path})), None
+    diff = phase_diff(Git(work), landing_base_ref(phase), "HEAD")
+    if isinstance(diff, Unavailable):
+        return (), f"{diff.reason} in {work}"
+    return diff.paths, None
 
 
 def phase_changed_paths(work: Path, phase: Phase | None) -> tuple[str, ...]:

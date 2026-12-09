@@ -1,32 +1,33 @@
-"""Three-term phase gate behind `orchestra gate` and the gate step of `orchestra land`.
+"""Plan-driven phase gate behind `orchestra gate` and the gate step of `orchestra land`.
 
-The gate checks three terms:
-1. Initial `score:work-item` records are done (`work-items-done`).
-2. Blocking `phase-verify` checks pass at HEAD (`check-at-head:<id>`).
-3. Independent reviewer returned PASS at HEAD with no open human findings (`reviewer-pass-at-head`).
+Evaluates initial work-items completion plus every blocking obligation derived by
+`resolve_verification_plan(..., scope="phase")` at worktree HEAD (catalog checks,
+standing constraints, unmet requirements, and blocking reviewer pass with descent and
+open human finding checks). Surface and advisory obligations never block the gate.
 """
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.canon.field_values import field_value
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import CheckSpec, ProjectConfig, load_project_config
+from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import LandingPlace, phase_place
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
+from orchestra.conductor.verification.phase_diff import Unavailable
+from orchestra.conductor.verification.phase_plan import load_phase_plan, phase_quarantines
+from orchestra.conductor.verification.plan import Obligation
 from orchestra.score.lookups import direct_corrected_ids, live_work_items
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.workflow.workflow_blockers import is_open_finding
 from orchestra.tools import Git
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import select_checks
-from orchestra.tuner.evidence.quarantine import active_quarantines, utc_today
 
 METADATA_DIR = ".canon/"
 
@@ -112,35 +113,50 @@ def _work_items_term(records: Sequence[Record], phase_slug: str) -> Term:
     return Term("work-items-done", True)
 
 
-def _check_term(
-    index: EvidenceIndex, phase_slug: str, effort: str, check: CheckSpec, head: str
-) -> Term:
-    name = f"check-at-head:{check.id}"
-    if not head:
-        return Term(name, False, "no review check-run")
-    if check.kind == "review":
-        answer = head_evidence.review_at_head(index, phase_slug, effort, head)
-        return Term(name, answer.holds, answer.reason)
-    answer = head_evidence.check_at_head(index, check.id, f"{phase_slug}-{check.id}", head)
-    return Term(name, answer.holds, answer.reason)
+def _plan_term(ob: Obligation) -> Term:
+    name = f"check-at-head:{ob.verifiers[0]}" if ob.source == "catalog" else ob.id
+    return Term(name, ob.status == "passed", "" if ob.status == "passed" else ob.detail)
 
 
-def _check_terms(
-    index: EvidenceIndex,
+def _plan_terms(
+    records: Sequence[Record],
     phase: Phase,
-    config: ProjectConfig | None,
+    place: LandingPlace,
+    *,
+    repo: Path,
     head: str,
+    config: ProjectConfig,
     quarantined: frozenset[str],
+    git_at: Callable[[Path], Git],
 ) -> list[Term]:
-    if config is None:
-        return [Term("check-at-head:catalog", False, "no check catalog configured")]
     selected = select_checks(config, "phase-verify", quarantined)
+    terms: list[Term] = []
     if not selected:
-        return [Term("check-at-head:catalog", False, "no phase-verify checks configured")]
-    return [
-        _check_term(index, phase.subject, phase.effort, item.check, head)
-        for item in selected
-        if item.gate == "block" and item.check.kind != "review"
+        terms.append(Term("check-at-head:catalog", False, "no phase-verify checks configured"))
+    if not head:
+        return terms + [
+            Term(f"check-at-head:{item.check.id}", False, "no review check-run")
+            for item in selected
+            if item.gate == "block" and item.check.kind != "review"
+        ]
+    plan = load_phase_plan(
+        records,
+        phase,
+        repo=repo,
+        base=place.base,
+        head=head,
+        config=config,
+        quarantined=quarantined,
+        trust_surface=False,
+        git_at=git_at,
+    )
+    if isinstance(plan, Unavailable):
+        return [*terms, Term("plan-block-obligations-at-head", False, plan.reason)]
+    return terms + [
+        _plan_term(ob)
+        for ob in plan.blocking
+        if not (ob.source == "catalog" and config.checks[ob.verifiers[0]].kind == "review")
+        and (ob.source != "blueprint" or (bool(selected) and ob.status != "passed"))
     ]
 
 
@@ -178,20 +194,22 @@ def _reviewer_term(
     return Term(name, True)
 
 
-def _gate_quarantines(
-    records: list[Record], repo: Path, store: Path, git_at: Callable[[Path], Git]
-) -> frozenset[str]:
-    quarantined = active_quarantines(records, utc_today(), store)
-    if not quarantined:
-        return quarantined
-    try:
-        if git_at(repo).common_dir() == git_at(store).common_dir():
-            return quarantined
-        reason = f"the Landing repo {repo} is not the store repository {store}"
-    except ToolError as error:
-        reason = f"cannot compare the Landing repo with the store repository: {error}"
-    print(f"warning: no quarantine applied in the phase gate: {reason}", file=sys.stderr)
-    return frozenset()
+def evidence_head(
+    index: EvidenceIndex,
+    phase: Phase,
+    worktree: Path | None,
+    base: str,
+    git_at: Callable[[Path], Git] = Git,
+) -> tuple[str, str]:
+    """The revision the gate reads evidence at, and why the review does not cover HEAD."""
+    review = head_evidence.latest_review(index, phase.subject, phase.effort)
+    reviewed = index.check_run(review).revision if review else ""
+    if worktree is None:
+        return reviewed, ""
+    descent = _descent_term(worktree, reviewed, base, git_at)
+    if descent.holds:
+        return reviewed, ""
+    return git_at(worktree).resolve("HEAD") or "", descent.detail
 
 
 def gate_terms(
@@ -226,33 +244,34 @@ def gate_terms_for(
     head_worktree: Path | None = None,
     git_at: Callable[[Path], Git] = Git,
 ) -> list[Term]:
-    """Three-term phase gate over an in-memory record snapshot."""
+    """Plan-driven phase gate over an in-memory record snapshot."""
     phase_slug = phase.subject
-    effort = phase.effort
-
-    index = EvidenceIndex(records)
-    latest_review = head_evidence.latest_review(index, phase_slug, effort)
-    reviewed = index.check_run(latest_review).revision if latest_review else ""
 
     worktree = (
         head_worktree
         if head_worktree is not None
         else (place.worktree if place.worktree.is_dir() else None)
     )
-    descent_detail = ""
-    effective_head = reviewed
-    if worktree is not None:
-        descent = _descent_term(worktree, reviewed, place.base, git_at)
-        if not descent.holds:
-            descent_detail = descent.detail
-            effective_head = git_at(worktree).resolve("HEAD") or ""
+    index = EvidenceIndex(records)
+    effective_head, descent_detail = evidence_head(index, phase, worktree, place.base, git_at)
 
-    quarantined = _gate_quarantines(records, place.repo, store, git_at)
-    terms: list[Term] = [
-        _work_items_term(records, phase_slug),
-        *_check_terms(index, phase, config, effective_head, quarantined),
-        _reviewer_term(records, index, phase, effective_head, descent_detail),
-    ]
+    terms: list[Term] = [_work_items_term(records, phase_slug)]
+    if config is None:
+        terms.append(Term("check-at-head:catalog", False, "no check catalog configured"))
+    else:
+        terms.extend(
+            _plan_terms(
+                records,
+                phase,
+                place,
+                repo=worktree if worktree is not None else place.repo,
+                head=effective_head,
+                config=config,
+                quarantined=phase_quarantines(records, place.repo, store, git_at),
+                git_at=git_at,
+            )
+        )
+    terms.append(_reviewer_term(records, index, phase, effective_head, descent_detail))
     return terms
 
 

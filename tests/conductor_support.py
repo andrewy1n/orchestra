@@ -209,9 +209,6 @@ PHASE = "gate-phase"
 EFFORT = "gate-effort"
 
 
-HEAD = "a" * 40
-
-
 PHASE_BODY = "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n"
 
 
@@ -239,6 +236,7 @@ class Phase:
     cli: Cli
     repo: Path
     acceptance: dict
+    head: str
 
     def create(
         self,
@@ -287,7 +285,7 @@ class Phase:
         self,
         result: str = "pass",
         *,
-        revision: str = HEAD,
+        revision: str | None = None,
         criterion: str | None = None,
         method: str = "check",
         runner: bool = True,
@@ -299,7 +297,7 @@ class Phase:
         criterion = criterion or self.acceptance["id"]
         payload: dict[str, object] = {
             "criterion_id": criterion,
-            "revision": revision,
+            "revision": self.head if revision is None else revision,
             "result": result,
             "effort": EFFORT,
             "phase": PHASE,
@@ -317,7 +315,9 @@ class Phase:
             earlier=earlier,
         )
 
-    def review(self, result: str = "pass", revision: str = HEAD, *, earlier: bool = False) -> dict:
+    def review(
+        self, result: str = "pass", revision: str | None = None, *, earlier: bool = False
+    ) -> dict:
         return self.check_run(
             result,
             earlier=earlier,
@@ -329,7 +329,7 @@ class Phase:
             evidence_kind="review",
         )
 
-    def suite_run(self, result: str = "pass", revision: str = HEAD) -> dict:
+    def suite_run(self, result: str = "pass", revision: str | None = None) -> dict:
         return self.check_run(
             result,
             revision=revision,
@@ -417,7 +417,7 @@ def seed(
 ) -> Phase:
     write_policy(store)
     repo = _code_repo()
-    phase = Phase(store, cli, repo, {})
+    phase = Phase(store, cli, repo, {}, git(repo, "rev-parse", "phase/x").stdout.strip())
     phase.create("score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
     phase.create(
         "score:phase",
@@ -470,6 +470,16 @@ def green_worktree(phase: Phase) -> str:
     return head
 
 
+def land_in_store(phase: Phase) -> None:
+    """Make the store repository the Landing repo, with the phase reviewed at its HEAD."""
+    project = open_store(phase.store)
+    record = project.resolve("score:phase", PHASE)
+    body = str(record.get("body")).replace(str(phase.repo), str(phase.store))
+    project.update(record["id"], record_type="score:phase", body=body)
+    phase.head = Git(phase.store).head()
+    phase.review()
+
+
 def _land_args(phase: Phase) -> list[str]:
     return ["land", "--phase", PHASE, "--cwd", str(phase.repo), "--store", str(phase.store)]
 
@@ -485,7 +495,7 @@ def _packet(phase: Phase) -> None:
             "base": "main",
             "kind": "claims",
         },
-        "## Look\nl\n\n## Machine\nm\n\n## Attention\nnone\n\n## Diff\n1 file changed\n",
+        "## Summary\nl\n\n## Verified (Block)\nm\n\n## Surface (Human Eyes)\nnone\n\n## Advisory\nnone\n\n## Diff\n1 file changed\n",
     )
 
 
@@ -620,7 +630,7 @@ def ready_for_verify(phase: Phase) -> None:
                 "work_item": subject,
                 "result": "pass",
                 "verdict": "pass",
-                "revision": HEAD,
+                "revision": phase.head,
                 "effort": EFFORT,
             },
         )
