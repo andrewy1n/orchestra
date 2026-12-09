@@ -67,12 +67,11 @@ class Run:
 def commit_tree(root: Path, message: str) -> str:
     """Commit a worktree; return why it could not, else an empty string."""
     git = Git(root)
-    if staged := git.text("diff", "--cached", "--name-only", "--", ".canon"):
-        return f"staged .canon changes would enter the commit; unstage them: {staged.split()[0]}"
-    if not git.text("status", "--porcelain", "--", ".", ":!.canon"):
+    paths = ("--", ".", ":!.canon")
+    if not git.text("status", "--porcelain", *paths):
         return ""
-    git.text("add", "-A", "--", ".", ":!.canon")
-    committed = git.run("commit", "-q", "-m", message)
+    git.text("add", "-A", *paths)
+    committed = git.run("commit", "-q", "-m", message, *paths)
     if committed.returncode != 0:
         return f"commit failed: {committed.stderr.strip() or committed.stdout.strip()}"
     return ""
