@@ -65,13 +65,15 @@ def repo(tmp_path: Path) -> Path:
     return root
 
 
-def _run(root: Path, *, base: str = "main") -> TechniqueResult:
+def _run(root: Path, *, base: str = "main", head: str = "HEAD") -> TechniqueResult:
     context = PluginContext(
         root=root,
         stage="phase",
         revision=_git(root, "rev-parse", "HEAD"),
         base_revision=base,
-        phase_head="HEAD",
+        phase_head=head,
+        kind="deliver",
+        domain="general",
     )
     return TrustSurfacePlugin().run(load_project_config(root), context)
 
@@ -292,10 +294,10 @@ def test_added_basedpyright_baseline_fails(repo: Path) -> None:
     ]
 
 
-def test_unresolvable_base_skips_with_reason(repo: Path) -> None:
+def test_unresolvable_base_is_an_error_with_reason(repo: Path) -> None:
     result = _run(repo, base="no-such-ref")
 
-    assert result.verdict == "skip"
+    assert result.verdict == "error"
     assert "no-such-ref" in str(result.output["summary"])
 
 
@@ -308,7 +310,14 @@ def test_missing_base_project_config_raises_project_config_error(tmp_path: Path)
     (root / "orchestra.toml").write_text(ORCHESTRA_TOML, encoding="utf-8")
     _commit(root, "add config")
 
-    context = PluginContext(root=root, stage="phase", revision="x", base_revision="main")
+    context = PluginContext(
+        root=root,
+        stage="phase",
+        revision="x",
+        base_revision="main",
+        kind="deliver",
+        domain="general",
+    )
     with pytest.raises(ProjectConfigError):
         TrustSurfacePlugin().run(load_project_config(root), context)
 
@@ -336,3 +345,7 @@ def test_glob_matching_follows_trust_surface_semantics(
     pattern: str, path: str, expected: bool
 ) -> None:
     assert matches_any(path, [pattern]) is expected
+
+
+def test_unresolvable_head_is_an_error(repo: Path) -> None:
+    assert _run(repo, head="no-such-head").verdict == "error"

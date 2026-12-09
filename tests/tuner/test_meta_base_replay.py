@@ -144,10 +144,17 @@ def test_modified_test_file_is_replayed(tmp_path: Path) -> None:
 
 def test_no_test_diff_passes_with_note(tmp_path: Path) -> None:
     root = _make_repo(tmp_path, {})
-    result = _run(root, kind="repair")
+    result = _run(root)
     assert result.verdict == "pass"
     assert result.output["summary"] == "no test diff"
     assert result.output["tests"] == {}
+
+
+def test_repair_without_a_test_diff_fails(tmp_path: Path) -> None:
+    root = _make_repo(tmp_path, {})
+    result = _run(root, kind="repair")
+    assert result.verdict == "fail"
+    assert result.output["summary"] == "a repair changed no test file"
 
 
 def test_deleted_test_file_is_not_a_test_diff(tmp_path: Path) -> None:
@@ -320,7 +327,7 @@ def test_unchanged_failing_test_does_not_hide_a_repair_regression_test(tmp_path:
     assert _run(root, kind="repair").verdict == "fail"
 
 
-def test_changed_class_body_judges_every_method_of_the_class(tmp_path: Path) -> None:
+def test_changed_class_body_judges_the_whole_file(tmp_path: Path) -> None:
     base = "class TestA:\n    value = 1\n\n    def test_one(self):\n        assert True\n"
     root = _modified_repo(tmp_path, base, base.replace("value = 1", "value = 2"), "test_cls.py")
     assert set(_tests(_run(root))) == {"tests/test_cls.py::TestA::test_one"}
@@ -365,3 +372,39 @@ def test_run_tests_kills_the_runner_group_when_the_wait_is_interrupted(
         except ProcessLookupError:
             alive = False
     assert not alive
+
+
+PARAM_BASE = (
+    "import pytest\nfrom app import add\n\nCASES = [(1, 2)]\n\n\n"
+    "@pytest.mark.parametrize(('a', 'b'), CASES)\ndef test_sum(a, b):\n    assert add(a, b) == 3\n"
+    "\n\ndef test_other():\n    assert callable(add)\n"
+)
+
+
+def test_change_outside_every_test_judges_the_whole_file(tmp_path: Path) -> None:
+    root = _modified_repo(tmp_path, PARAM_BASE, PARAM_BASE.replace("[(1, 2)]", "[(1, 2), (2, 3)]"))
+    judged = {node.split("[")[0] for node in _tests(_run(root))}
+    assert judged == {"tests/test_two.py::test_sum", "tests/test_two.py::test_other"}
+
+
+def test_repair_that_changes_only_comments_judges_nothing_and_fails(tmp_path: Path) -> None:
+    root = _modified_repo(tmp_path, TWO_BASE, TWO_BASE + "\n# note\n")
+    result = _run(root, kind="repair")
+    assert result.verdict == "fail"
+    assert _tests(result) == {}
+
+
+def test_source_module_named_like_a_test_is_not_replayed(tmp_path: Path) -> None:
+    root = _modified_repo(tmp_path, TWO_BASE, TWO_HEAD)
+    (root / "pkg").mkdir()
+    (root / "pkg" / "test_helpers.py").write_text("VALUE = 1\n", encoding="utf-8")
+    _commit(root, "add helper module")
+    result = _run(root)
+    assert result.output["files"] == ["tests/test_two.py"]
+
+
+def test_test_roots_follow_the_pytest_testpaths(tmp_path: Path) -> None:
+    root = _modified_repo(tmp_path, TWO_BASE, TWO_HEAD)
+    (root / "pytest.ini").write_text("[pytest]\ntestpaths = suite\n", encoding="utf-8")
+    _commit(root, "configure roots")
+    assert _run(root).output["files"] == []

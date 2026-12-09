@@ -41,7 +41,7 @@ config = load_project_config_at_revision(root, revision)
 plugin = resolve_plugin("tuner.verify", "example-checks").load()()
 plugin.validate_config(config)
 result = plugin.run(
-    config, PluginContext(root=root, stage="phase", revision=revision, reviewer_output="unused")
+    config, PluginContext(root=root, stage="phase", revision=revision, reviewer_output="unused", kind="deliver", domain="general")
 )
 print(json.dumps([{"plugin_id": "example-checks", "result": result.verdict}]))
 """

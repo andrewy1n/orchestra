@@ -141,7 +141,14 @@ def _feature(root: Path, app: str, tests: str | None) -> None:
 
 
 def _context(root: Path) -> PluginContext:
-    return PluginContext(root=root, stage="phase", revision="HEAD", base_revision="main")
+    return PluginContext(
+        root=root,
+        stage="phase",
+        revision="HEAD",
+        base_revision="main",
+        kind="deliver",
+        domain="general",
+    )
 
 
 def _run(root: Path, plugin: DiffCoveragePlugin | None = None) -> tuple[str, dict[str, object]]:
@@ -447,7 +454,7 @@ def test_validate_config_rejects_an_invalid_meta_runner(tmp_path: Path) -> None:
         DiffCoveragePlugin().validate_config(load_project_config(root))
 
 
-def test_timed_out_coverage_run_skips_instead_of_erroring(tmp_path: Path) -> None:
+def test_timed_out_coverage_run_is_an_error(tmp_path: Path) -> None:
     script = tmp_path / "slow-python"
     script.write_text(
         '#!/bin/sh\ncase "$*" in *--version*) exit 0;; esac\nexec sleep 30\n', encoding="utf-8"
@@ -464,7 +471,7 @@ def test_timed_out_coverage_run_skips_instead_of_erroring(tmp_path: Path) -> Non
         timeout=1.0,
     )
     assert isinstance(measured, Stop)
-    assert measured.verdict == "skip"
+    assert measured.verdict == "error"
     assert "timed out" in measured.reason
 
 
@@ -494,7 +501,9 @@ def _selection_repo(tmp_path: Path, tests: dict[str, str], changed: dict[str, st
 
 
 def _selected(root: Path, sources: list[str], limit: int = MAX_TEST_FILES) -> tuple[list[str], int]:
-    selection = select_test_targets(root, changed_files(root, "main", "HEAD"), sources, limit=limit)
+    selection = select_test_targets(
+        root, changed_files(root, "main", "HEAD"), sources, ("tests",), limit=limit
+    )
     return list(selection.files), selection.dropped
 
 
@@ -540,15 +549,11 @@ def test_selection_matches_a_test_named_after_the_changed_module(tmp_path: Path)
         tmp_path,
         {
             "tests/pkg/test_app_edge_cases.py": "def test_x() -> None:\n    pass\n",
-            "tests/pkg/test_meta_app.py": "def test_y() -> None:\n    pass\n",
             "tests/pkg/test_application.py": "def test_z() -> None:\n    pass\n",
         },
         {"pkg/app.py": PKG_APP_CHANGED},
     )
-    assert _selected(root, ["pkg/app.py"])[0] == [
-        "tests/pkg/test_app_edge_cases.py",
-        "tests/pkg/test_meta_app.py",
-    ]
+    assert _selected(root, ["pkg/app.py"])[0] == ["tests/pkg/test_app_edge_cases.py"]
 
 
 def test_selection_always_includes_diffed_test_files_but_not_conftest(tmp_path: Path) -> None:
@@ -604,7 +609,7 @@ def test_selection_summary_names_the_dropped_count(tmp_path: Path) -> None:
         {"pkg/app.py": PKG_APP_CHANGED},
     )
     selection = select_test_targets(
-        root, changed_files(root, "main", "HEAD"), ["pkg/app.py"], limit=1
+        root, changed_files(root, "main", "HEAD"), ["pkg/app.py"], ("tests",), limit=1
     )
     assert selection.describe() == "1 test file selected, 1 more dropped by the 40-file cap"
 

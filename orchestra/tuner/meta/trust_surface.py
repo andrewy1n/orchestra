@@ -12,7 +12,7 @@ from orchestra.canon.project_config import (
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools import Git
 from orchestra.tuner.meta.diff import ChangedFile, added_lines, changed_files
-from orchestra.tuner.meta.output import outcome
+from orchestra.tuner.meta.output import outcome, require_calibration
 from orchestra.tuner.meta.paths import matches_any
 from orchestra.tuner.meta.policy import (
     compare_sections,
@@ -41,15 +41,16 @@ class TrustSurfacePlugin:
 
     def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
         del config
+        require_calibration(context)
         git = Git(context.root)
         base, head = context.base_revision, context.phase_head
         if git.resolve(base) is None:
-            return self._skip(context, f"base revision {base} cannot be resolved")
+            return self._error(context, f"base revision {base} cannot be resolved")
         if git.resolve(head) is None:
-            return self._skip(context, f"head revision {head} cannot be resolved")
+            return self._error(context, f"head revision {head} cannot be resolved")
         fork = git.try_merge_base(base, head)
         if fork is None:
-            return self._skip(context, f"{base} and {head} share no merge base")
+            return self._error(context, f"{base} and {head} share no merge base")
         patterns = load_project_config_at_revision(context.root, fork).trust_surface_paths
         files = changed_files(context.root, fork, head)
         hits = sorted(item.path for item in files if matches_any(item.path, patterns))
@@ -67,8 +68,8 @@ class TrustSurfacePlugin:
         )
         return outcome("fail" if failed else "pass", self.plugin_id, context, summary, payload)
 
-    def _skip(self, context: PluginContext, reason: str) -> TechniqueResult:
-        return outcome("skip", self.plugin_id, context, reason)
+    def _error(self, context: PluginContext, reason: str) -> TechniqueResult:
+        return outcome("error", self.plugin_id, context, reason)
 
     def validate_result(self, result: TechniqueResult) -> None:
         if result.verdict not in ("pass", "fail"):

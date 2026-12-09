@@ -91,6 +91,8 @@ def test_commit_pinned_runner_uses_the_target_revision(
             stage="task",
             revision=target,
             tests=("tests/test_widget.py::test_widget",),
+            kind="deliver",
+            domain="general",
         ),
     )
 
@@ -127,6 +129,8 @@ def test_exact_argv_reaches_the_configured_process(tmp_path: Path) -> None:
             stage="task",
             revision=revision,
             tests=("tests/test_widget.py::test_widget",),
+            kind="deliver",
+            domain="general",
         ),
     )
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+import json
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -119,6 +120,7 @@ def _context(root: Path, domain: str = "general") -> PluginContext:
         base_revision="main",
         phase_head="HEAD",
         domain=domain,
+        kind="deliver",
     )
 
 
@@ -382,6 +384,19 @@ def test_mutation_budget_stops_cleanly_and_says_so(tmp_path: Path) -> None:
     assert mutation["run"] == 1
     assert mutation["budget_exhausted"] is True
     assert "mutation budget of 90s exhausted after 1 of 3 mutants" in str(result.output["summary"])
+    assert _worktree_count(root) == 1
+
+
+def test_total_budget_is_shared_by_every_phase_of_the_run(tmp_path: Path) -> None:
+    root = _make_repo(
+        tmp_path,
+        {"app.py": CHECK_BASE},
+        {"app.py": CHECK_HEAD, "tests/test_app.py": CHECK_TESTS},
+    )
+    result = _run(root, domain="guard-security", plugin=SensitivityPlugin(total_seconds=0.0))
+    assert not result.output["survivors"]
+    assert not result.output["not_noticed"]
+    assert "overall time budget exhausted" in json.dumps(result.output)
     assert _worktree_count(root) == 1
 
 

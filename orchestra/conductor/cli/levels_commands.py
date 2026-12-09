@@ -25,8 +25,6 @@ from orchestra.conductor.verification.levels.runner import (
     AWAITING_INPUT,
     BASE_DIFF_TRIGGERS,
     COMMIT_TRIGGER,
-    DEFAULT_DOMAIN,
-    DEFAULT_KIND,
     PASS,
     SKIP,
     CheckOutcome,
@@ -161,9 +159,9 @@ def _base(args: argparse.Namespace, root: Path) -> str | None:
         raise CommandError(str(exc)) from exc
 
 
-def _calibration(args: argparse.Namespace, root: Path) -> tuple[str, str]:
+def _calibration(args: argparse.Namespace, root: Path) -> tuple[str | None, str | None]:
     if not args.phase:
-        return DEFAULT_KIND, DEFAULT_DOMAIN
+        return None, None
     records = open_project(args, root, Access.READ).records()
     phase = current_phase_model(str(args.phase), records)
     if phase is None:
@@ -172,7 +170,7 @@ def _calibration(args: argparse.Namespace, root: Path) -> tuple[str, str]:
     if effort is None:
         raise ValueError(f"effort {phase.effort!r} not found for phase {phase.subject!r}")
     blueprint = current_blueprint(records, phase.subject)
-    return effort.kind, blueprint.domain if blueprint is not None else DEFAULT_DOMAIN
+    return effort.kind, blueprint.domain if blueprint is not None else None
 
 
 def _selection(args: argparse.Namespace, root: Path) -> tuple[str, str | None]:
@@ -528,7 +526,14 @@ def _record(args: argparse.Namespace) -> int:
             plugin,
             plugin.run(
                 config,
-                PluginContext(root=root, stage="phase", revision=revision, reviewer_output=text),
+                PluginContext(
+                    root=root,
+                    stage="phase",
+                    revision=revision,
+                    kind=None,
+                    domain=None,
+                    reviewer_output=text,
+                ),
             ),
         )
         project = open_project(args, root, Access.WRITE)

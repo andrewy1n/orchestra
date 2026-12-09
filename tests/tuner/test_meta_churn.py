@@ -65,6 +65,8 @@ def _audit(
         revision=_git(root, "rev-parse", "HEAD"),
         base_revision="main",
         phase_head="HEAD",
+        kind="deliver",
+        domain="general",
     )
     plugin = ChurnAuditPlugin()
     result = plugin.run(_config(), context)
@@ -120,14 +122,28 @@ def test_deleted_tests_lists_removed_renamed_and_whole_deleted_files(tmp_path: P
     _others_empty(result, "deleted_tests")
 
 
-def test_deleted_tests_ignores_tests_moved_to_another_test_file(tmp_path: Path) -> None:
+def test_deleted_tests_keys_a_moved_test_by_its_path(tmp_path: Path) -> None:
     result = _audit(
         tmp_path,
         {"tests/test_a.py": "def test_moved():\n    assert 1\n"},
         {"tests/test_a.py": None, "tests/test_b.py": "def test_moved():\n    assert 1\n"},
     )
-    assert result.verdict == "pass"
-    assert result.output["deleted_tests"] == []
+    assert result.output["deleted_tests"] == ["tests/test_a.py::test_moved"]
+
+
+def test_a_same_named_test_in_another_file_does_not_hide_a_deletion(tmp_path: Path) -> None:
+    result = _audit(
+        tmp_path,
+        {
+            "tests/test_a.py": "def test_same():\n    assert 1\n",
+            "tests/test_b.py": "def test_other():\n    assert 1\n",
+        },
+        {
+            "tests/test_a.py": "def test_kept():\n    assert 1\n",
+            "tests/test_b.py": "def test_other():\n    assert 1\n\n\ndef test_same():\n    assert 1\n",
+        },
+    )
+    assert result.output["deleted_tests"] == ["tests/test_a.py::test_same"]
 
 
 def test_new_skips_reports_added_skip_markers_and_calls_only(tmp_path: Path) -> None:
@@ -274,7 +290,13 @@ def test_unreadable_base_raises_instead_of_passing(tmp_path: Path) -> None:
     _write(root, {"tests/test_a.py": "def test_a():\n    assert 1\n"})
     _commit(root, "base")
     context = PluginContext(
-        root=root, stage="phase", revision="x", base_revision="missing", phase_head="HEAD"
+        root=root,
+        stage="phase",
+        revision="x",
+        base_revision="missing",
+        phase_head="HEAD",
+        kind="deliver",
+        domain="general",
     )
     with pytest.raises(ToolError, match="missing"):
         ChurnAuditPlugin().run(_config(), context)

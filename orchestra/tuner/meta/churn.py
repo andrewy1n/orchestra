@@ -13,8 +13,9 @@ from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools import Git
 from orchestra.tuner.authoring.lint import has_outcome_signal
 from orchestra.tuner.meta.diff import ChangedFile, changed_files, hunks
-from orchestra.tuner.meta.output import outcome
+from orchestra.tuner.meta.output import outcome, require_calibration
 from orchestra.tuner.meta.runner import parse_source
+from orchestra.tuner.meta.testroots import is_test_path, test_roots
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
 
@@ -52,6 +53,7 @@ class ChurnAuditPlugin:
 
     def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
         del config
+        require_calibration(context)
         return _audit(context)
 
     def validate_result(self, result: TechniqueResult) -> None:
@@ -81,38 +83,35 @@ class _FileView:
     head_source: str
 
 
-def is_test_path(path: str) -> bool:
-    pure = PurePosixPath(path)
-    if pure.suffix != ".py":
-        return False
-    return (
-        pure.parts[0] == "tests" or pure.name.endswith("_test.py") or pure.name.startswith("test_")
-    )
-
-
 def _audit(context: PluginContext) -> TechniqueResult:
     root, base, head = context.root, context.base_revision, context.phase_head
     all_files = changed_files(root, base, head)
-    test_files = tuple(item for item in all_files if is_test_path(item.path))
+    roots = test_roots(root, head)
+    test_files = tuple(item for item in all_files if is_test_path(item.path, roots))
     if not test_files:
         return _skipped(context)
     git = Git(root)
     fork = git.merge_base(base, head)
     views = [_view(git, fork, head, item) for item in test_files]
 
-    base_ids = {name for view in views for name in view.base}
-    head_ids = {name for view in views for name in view.head}
+    base_ids = {(view.path, name) for view in views for name in view.base}
+    head_ids = {(view.path, name) for view in views for name in view.head}
     deleted = sorted(
-        f"{view.path}::{name}" for view in views for name in view.base if name not in head_ids
+        f"{view.path}::{name}"
+        for view in views
+        for name in view.base
+        if (view.path, name) not in head_ids
     )
     new_skips = _new_skips(context, views)
     no_assert: list[str] = []
     mock_heavy: list[str] = []
-    modules = _changed_modules(all_files)
+    modules = _changed_modules(all_files, roots)
     for view in views:
         imports = _imports(view.head_tree) if view.head_tree is not None else {}
         for name, node in view.head.items():
-            if name in base_ids or not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            if (view.path, name) in base_ids or not isinstance(
+                node, ast.FunctionDef | ast.AsyncFunctionDef
+            ):
                 continue
             if not has_outcome_signal(node):
                 no_assert.append(f"{view.path}::{name}")
@@ -235,10 +234,10 @@ def _dotted(node: ast.expr) -> str | None:
     return None
 
 
-def _changed_modules(files: tuple[ChangedFile, ...]) -> tuple[str, ...]:
+def _changed_modules(files: tuple[ChangedFile, ...], roots: tuple[str, ...]) -> tuple[str, ...]:
     modules: set[str] = set()
     for item in files:
-        if item.status == "D" or is_test_path(item.path):
+        if item.status == "D" or is_test_path(item.path, roots):
             continue
         pure = PurePosixPath(item.path)
         if pure.suffix != ".py":

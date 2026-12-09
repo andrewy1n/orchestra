@@ -49,8 +49,6 @@ COMMIT_TRIGGER = "commit"
 BASE_DIFF_TRIGGERS = frozenset({"task-close", "phase-verify"})
 CHANGED_PATH_TRIGGERS = BASE_DIFF_TRIGGERS | {COMMIT_TRIGGER}
 INPUT_KINDS = frozenset({"human", "review"})
-DEFAULT_KIND = "deliver"
-DEFAULT_DOMAIN = "general"
 
 
 _PLUGIN_STATUS = {"pass": PASS, "fail": FAIL, "skip": SKIP, "error": FAIL}
@@ -96,8 +94,8 @@ class ReuseLookupError(RuntimeError):
 @dataclass(frozen=True)
 class PluginRun:
     config: ProjectConfig
-    kind: str = DEFAULT_KIND
-    domain: str = DEFAULT_DOMAIN
+    kind: str | None = None
+    domain: str | None = None
     base: str | None = None
 
 
@@ -157,6 +155,11 @@ def _deadline(seconds: int) -> Generator[None]:
 
 
 def _plugin_context(root: Path, revision: str, invocation: PluginRun) -> PluginContext:
+    if invocation.kind is None or invocation.domain is None:
+        raise ValueError(
+            "a plugin check needs the phase kind and domain; run it with --phase for a phase "
+            "that has an effort and a blueprint"
+        )
     context = PluginContext(
         root=root,
         stage="phase",
@@ -400,8 +403,8 @@ def run_trigger(
     quarantined: frozenset[str] = frozenset(),
     level: str | None = None,
     only_checks: Collection[str] | None = None,
-    kind: str = DEFAULT_KIND,
-    domain: str = DEFAULT_DOMAIN,
+    kind: str | None = None,
+    domain: str | None = None,
 ) -> TriggerRun:
     del phase, records
     config = load_project_config(root)

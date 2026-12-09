@@ -56,6 +56,8 @@ def _context(root: Path, stage: StageName, revision: str) -> plugins.PluginConte
         stage=stage,
         revision=revision,
         tests=("tests/test_widget.py::test_widget",),
+        kind="deliver",
+        domain="general",
     )
 
 

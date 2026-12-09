@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from orchestra.tuner.meta.diff import ChangedFile
+from orchestra.tuner.meta.testroots import is_test_module, is_test_path
 
 MAX_TEST_FILES = 40
 
@@ -37,21 +38,11 @@ class _Scan:
     bases: frozenset[str]
 
 
-def is_test_path(path: str) -> bool:
-    pure = PurePosixPath(path)
-    name = pure.name
-    return (
-        name == "conftest.py"
-        or name.startswith("test_")
-        or name.endswith("_test.py")
-        or any(part in ("tests", "test") for part in pure.parts[:-1])
-    )
-
-
 def select_test_targets(
     root: Path,
     changes: Sequence[ChangedFile],
     source_paths: Sequence[str],
+    roots: Sequence[str],
     *,
     limit: int = MAX_TEST_FILES,
     related_diffed_only: bool = False,
@@ -61,7 +52,7 @@ def select_test_targets(
         for change in changes
         if change.status in ("A", "M")
         and change.path.endswith(".py")
-        and is_test_path(change.path)
+        and is_test_path(change.path, roots)
         and PurePosixPath(change.path).name != "conftest.py"
         and (root / change.path).is_file()
     )
@@ -70,7 +61,7 @@ def select_test_targets(
     if related_diffed_only:
         diffed = [path for path in diffed if _score(root, path, modules, stems)]
     scores: dict[str, int] = {}
-    for candidate in _candidates(root, source_paths):
+    for candidate in _candidates(root, source_paths, roots):
         if candidate in diffed:
             continue
         score = _score(root, candidate, modules, stems)
@@ -83,34 +74,31 @@ def select_test_targets(
     return TargetSelection(tuple(files), dropped)
 
 
-def _candidates(root: Path, source_paths: Sequence[str]) -> list[str]:
+def _candidates(root: Path, source_paths: Sequence[str], roots: Sequence[str]) -> list[str]:
     directories: set[str] = set()
     for source in source_paths:
         for ancestor in PurePosixPath(source).parents:
             if ancestor == PurePosixPath("."):
                 continue
-            nested = (ancestor / "tests").as_posix()
-            if (root / nested).is_dir():
-                directories.add(nested)
-            shared = f"tests/{ancestor.name}"
-            if (root / shared).is_dir():
-                directories.add(shared)
+            for test_root in roots:
+                for nested in (
+                    (ancestor / test_root).as_posix(),
+                    f"{test_root}/{ancestor.name}",
+                ):
+                    if (root / nested).is_dir():
+                        directories.add(nested)
     found: set[str] = set()
     for directory in sorted(directories):
         for current, names, files in os.walk(root / directory):
             names[:] = [name for name in names if name != "__pycache__"]
             for file in files:
                 relative = (Path(current) / file).relative_to(root).as_posix()
-                if _is_test_file(relative):
+                if (
+                    is_test_module(relative, roots)
+                    and PurePosixPath(relative).name != "conftest.py"
+                ):
                     found.add(relative)
     return sorted(found)
-
-
-def _is_test_file(path: str) -> bool:
-    name = PurePosixPath(path).name
-    return name != "conftest.py" and (
-        (name.startswith("test_") and name.endswith(".py")) or name.endswith("_test.py")
-    )
 
 
 def _module_names(path: str) -> frozenset[str]:
@@ -141,8 +129,7 @@ def _score(
     for path, names in modules.items():
         stem = stems[path]
         by_name = stem is not None and any(
-            name == prefix or name.startswith(f"{prefix}_")
-            for prefix in (f"test_{stem}", f"test_meta_{stem}")
+            name == prefix or name.startswith(f"{prefix}_") for prefix in (f"test_{stem}",)
         )
         is_package = PurePosixPath(path).name == "__init__.py"
         if is_package:

@@ -826,8 +826,13 @@ binds them to `phase-verify`. They replace mandatory red-first TDD: a test run a
 | `meta-sensitivity` | Does a test notice when one hunk is reverted or a changed condition is flipped? | `surface` |
 
 `levels start --phase` reads the effort `kind` and the blueprint `domain` once and
-passes them to the plugins. Without `--phase` they default to `deliver` and `general`.
-The disposition follows this calibration:
+passes them to the plugins. A plugin check run without `--phase`, or for a phase
+with no effort or blueprint, fails with a reason. No default kind or domain exists.
+A file counts as a test only when it sits under the pytest `testpaths` (`tests` when
+unset). `meta-base-replay` judges only tests whose lines the diff changed. A change
+outside every test function, such as parametrize data, a fixture or a helper, widens
+the replay to the whole file. A `repair` that changes no test, or judges no test,
+fails. The disposition follows this calibration:
 
 | Meta-verifier | `deliver` (`general`) | `deliver` (`api-data`) | `deliver` (`guard-security`) | `repair` | `refactor` |
 |---|---|---|---|---|---|
@@ -849,7 +854,8 @@ dirty tree leaves the obligation `not-run`. After landing, `orchestra merge-evid
 reads CI for the exact PR head SHA. See [Merge evidence](#merge-evidence).
 
 Every plugin returns `skip` with a reason when the diff has nothing in its scope,
-and `error` when it fails to run. A plugin failure on a `surface` check is surfaced and
+and `error` when it fails to run, including a timeout or an unresolvable `base` or
+`head`. A plugin failure on a `surface` check is surfaced and
 never blocks. The check-run body is JSON: `plugin`, `kind`, `domain`, `base`, `head`,
 `summary`, and the finding lists. The Proof Packet and the Reviewer brief show the
 `summary` and each non-empty list with its count, capped at 10 lines. The

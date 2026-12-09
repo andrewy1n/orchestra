@@ -119,13 +119,16 @@ def test_plugin_check_runs_in_process_with_calibrated_context(
     assert context.root == tmp_path
 
 
-def test_plugin_check_defaults_to_deliver_and_general(
+def test_plugin_check_without_kind_and_domain_fails_without_running(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen = _install(monkeypatch, _verdict("pass"))
     _catalog(tmp_path)
-    run_trigger(tmp_path, "phase-verify", "rev9", base="main")
-    assert [(c.kind, c.domain) for c in seen] == [("deliver", "general")]
+    run = run_trigger(tmp_path, "phase-verify", "rev9", base="main")
+    outcome = _only(run.outcomes)
+    assert outcome.status == "fail"
+    assert "--phase" in outcome.reason
+    assert seen == []
 
 
 @pytest.mark.parametrize(
@@ -137,7 +140,11 @@ def test_plugin_verdict_maps_to_check_status(
 ) -> None:
     _install(monkeypatch, _verdict(verdict, "why"))
     _catalog(tmp_path)
-    outcome = _only(run_trigger(tmp_path, "phase-verify", "rev9", base="main").outcomes)
+    outcome = _only(
+        run_trigger(
+            tmp_path, "phase-verify", "rev9", base="main", kind="deliver", domain="general"
+        ).outcomes
+    )
     assert outcome.status == status
     assert "why" in outcome.reason
     assert outcome.timed_out is False
@@ -149,7 +156,9 @@ def test_plugin_body_is_the_structured_output(
     _install(monkeypatch, _verdict("fail", "two hits"))
     _catalog(tmp_path)
     outcome = _only(
-        run_trigger(tmp_path, "phase-verify", "rev9", base="main", kind="repair").outcomes
+        run_trigger(
+            tmp_path, "phase-verify", "rev9", base="main", kind="repair", domain="general"
+        ).outcomes
     )
     body = json.loads(outcome.output_tail)
     assert body["summary"] == "two hits"
@@ -162,7 +171,9 @@ def test_failing_surface_plugin_check_does_not_block(
 ) -> None:
     _install(monkeypatch, _verdict("fail"))
     _catalog(tmp_path, gate="advise")
-    run = run_trigger(tmp_path, "phase-verify", "rev9", base="main")
+    run = run_trigger(
+        tmp_path, "phase-verify", "rev9", base="main", kind="deliver", domain="general"
+    )
     assert _only(run.outcomes).status == "fail"
     assert not run.blocked
 
@@ -175,7 +186,9 @@ def test_plugin_exception_fails_the_check_with_its_reason(
 
     _install(monkeypatch, explode)
     _catalog(tmp_path)
-    run = run_trigger(tmp_path, "phase-verify", "rev9", base="main")
+    run = run_trigger(
+        tmp_path, "phase-verify", "rev9", base="main", kind="deliver", domain="general"
+    )
     outcome = _only(run.outcomes)
     assert outcome.status == "fail"
     assert "ValueError: diff unreadable" in outcome.reason
@@ -192,7 +205,11 @@ def test_plugin_that_swallows_exceptions_still_times_out(
 
     _install(monkeypatch, slow)
     _catalog(tmp_path, timeout=1)
-    outcome = _only(run_trigger(tmp_path, "phase-verify", "rev9", base="main").outcomes)
+    outcome = _only(
+        run_trigger(
+            tmp_path, "phase-verify", "rev9", base="main", kind="deliver", domain="general"
+        ).outcomes
+    )
     assert outcome.status == "timeout"
     assert outcome.timed_out is True
     assert "exceeded 1s" in outcome.reason
@@ -207,7 +224,11 @@ def test_input_kind_plugin_check_keeps_awaiting_input(
     (tmp_path / "orchestra.toml").write_text(
         config.replace('kind = "static"', 'kind = "review"'), encoding="utf-8"
     )
-    outcome = _only(run_trigger(tmp_path, "phase-verify", "rev9", base="main").outcomes)
+    outcome = _only(
+        run_trigger(
+            tmp_path, "phase-verify", "rev9", base="main", kind="deliver", domain="general"
+        ).outcomes
+    )
     assert outcome.status == "awaiting-input"
     assert seen == []
 
@@ -269,6 +290,68 @@ def test_levels_run_phase_resolves_effort_kind_and_blueprint_domain(
     assert [(c.kind, c.domain, c.base_revision) for c in seen] == [
         ("repair", "guard-security", "main")
     ]
+
+
+def _levels_run_phase(
+    root: Path, capsys: pytest.CaptureFixture[str], phase: str
+) -> tuple[int, dict, str]:
+    return _run(
+        [
+            "levels",
+            "run",
+            "--cwd",
+            str(root),
+            "--trigger",
+            "phase-verify",
+            "--revision",
+            "rev1",
+            "--base",
+            "main",
+            "--phase",
+            phase,
+        ],
+        capsys,
+    )
+
+
+def test_levels_run_refuses_an_unknown_phase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in ("CANON_STORE", "ORCHESTRA_STORE"):
+        monkeypatch.delenv(name, raising=False)
+    make_project(tmp_path)
+    seen = _install(monkeypatch, _verdict("pass"))
+    _catalog(tmp_path)
+    code, _doc, err = _levels_run_phase(tmp_path, capsys, "nope")
+    assert code != 0
+    assert "nope" in err
+    assert seen == []
+
+
+def test_levels_run_fails_a_plugin_check_for_a_phase_without_a_blueprint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in ("CANON_STORE", "ORCHESTRA_STORE"):
+        monkeypatch.delenv(name, raising=False)
+    project = make_project(tmp_path)
+    project.create(
+        record_type="score:effort", subject="e1", payload={"goal": "G", "kind": "repair"}
+    )
+    project.create(
+        record_type="score:phase",
+        subject="p1",
+        payload={"title": "Phase", "ordinal": 1, "effort": "e1"},
+        body="## Problem\n\nP.\n\n## Approach\n\nA.\n\n## Exit criteria\n\nE.\n",
+    )
+    seen = _install(monkeypatch, _verdict("pass"))
+    _catalog(tmp_path)
+    code, doc, _err = _levels_run_phase(tmp_path, capsys, "p1")
+    assert code != 0
+    result = doc["results"][0]
+    assert isinstance(result, dict)
+    assert result["status"] == "fail"
+    assert "blueprint" in str(result["reason"])
+    assert seen == []
 
 
 def test_levels_collect_stores_the_plugin_output_as_the_check_run_body(
@@ -340,4 +423,4 @@ def test_levels_start_writes_kind_and_domain_to_the_request(tmp_path: Path) -> N
     request = job.read_request(tmp_path, run_id)
     assert (request["kind"], request["domain"]) == ("repair", "guard-security")
     plain = job.read_request(tmp_path, job.start(tmp_path, "phase-verify", "rev1", "main"))
-    assert (plain["kind"], plain["domain"]) == ("deliver", "general")
+    assert (plain["kind"], plain["domain"]) == (None, None)

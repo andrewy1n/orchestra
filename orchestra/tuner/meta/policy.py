@@ -46,6 +46,15 @@ def _nested(value: dict[str, object], *keys: str) -> object | None:
     return current
 
 
+def pytest_testpaths(text: str) -> list[str]:
+    paths = _nested(parse_toml(text), "tool", "pytest", "ini_options", "testpaths")
+    if isinstance(paths, str):
+        return paths.split()
+    if _is_list(paths):
+        return [item for item in paths if isinstance(item, str)]
+    return []
+
+
 def _strings(value: object) -> set[str] | None:
     if not _is_list(value):
         return None

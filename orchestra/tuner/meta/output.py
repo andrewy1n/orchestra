@@ -11,6 +11,11 @@ from orchestra.tuner.plugins.technique import TechniqueResult, Verdict
 DEFAULT_LIMIT = 10
 
 
+def require_calibration(context: PluginContext) -> None:
+    if context.kind is None or context.domain is None:
+        raise ValueError("a meta-verifier needs the phase kind and domain")
+
+
 def envelope(
     plugin_id: str, context: PluginContext, summary: str, payload: JsonObject
 ) -> JsonObject:

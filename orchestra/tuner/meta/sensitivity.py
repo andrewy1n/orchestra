@@ -20,9 +20,10 @@ from orchestra.tuner.meta.diff_coverage import (
     changed_sources,
 )
 from orchestra.tuner.meta.mutation import Mutation, apply_mutation, generate_mutations
-from orchestra.tuner.meta.output import outcome, render
+from orchestra.tuner.meta.output import outcome, render, require_calibration
 from orchestra.tuner.meta.runner import meta_runner
-from orchestra.tuner.meta.targets import TargetSelection, is_test_path, select_test_targets
+from orchestra.tuner.meta.targets import TargetSelection, select_test_targets
+from orchestra.tuner.meta.testroots import is_test_path, test_roots
 from orchestra.tuner.meta.worktree import detached_worktree, reset_worktree, reverse_apply
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.runner import run_file_cases
@@ -34,6 +35,8 @@ MAX_MUTANTS = 20
 MUTANT_BUDGET_SECONDS = 90.0
 TEST_TIMEOUT_SECONDS = 60.0
 BASELINE_TIMEOUT_SECONDS = 180.0
+TOTAL_BUDGET_SECONDS = 1500.0
+OUT_OF_TIME = "overall time budget exhausted"
 MUTATION_DOMAINS = ("guard-security", "api-data")
 SKIPPED_DOMAIN = "refactor"
 
@@ -120,11 +123,17 @@ class _Session:
         tree: Path,
         root: Path,
         changes: Sequence[ChangedFile],
+        roots: Sequence[str],
         runner: Sequence[str],
         baseline_timeout: float,
+        deadline: float,
+        clock: Callable[[], float],
     ) -> None:
         self.tree = tree
+        self.deadline = deadline
+        self._clock = clock
         self._root = root
+        self._roots = roots
         self._changes = changes
         self._runner = runner
         self._baseline_timeout = baseline_timeout
@@ -137,27 +146,37 @@ class _Session:
     def selection(self, path: str) -> TargetSelection:
         if path not in self._selections:
             self._selections[path] = select_test_targets(
-                self._root, self._changes, [path], related_diffed_only=True
+                self._root, self._changes, [path], self._roots, related_diffed_only=True
             )
         return self._selections[path]
 
     def selections(self) -> dict[str, TargetSelection]:
         return dict(self._selections)
 
+    def remaining(self) -> float:
+        return self.deadline - self._clock()
+
     def measure_baselines(self, paths: Sequence[str]) -> None:
         reset_worktree(self.tree)
         for path in paths:
             targets = self.targets(path)
             if targets and targets not in self._baselines:
-                self._baselines[targets] = _observe(
-                    self.tree, targets, self._runner, self._baseline_timeout
+                limit = min(self._baseline_timeout, self.remaining())
+                self._baselines[targets] = (
+                    _observe(self.tree, targets, self._runner, limit)
+                    if limit > 0
+                    else _Observation({}, OUT_OF_TIME)
                 )
 
     def judge(self, path: str, timeout: float) -> _Label:
         targets = self.targets(path)
         if not targets:
             return _Label(INCONCLUSIVE, "no tests found for this file")
-        base = self._baselines[targets]
+        if self.remaining() <= 0:
+            return _Label(INCONCLUSIVE, OUT_OF_TIME)
+        base = self._baselines.get(targets)
+        if base is None:
+            return _Label(INCONCLUSIVE, OUT_OF_TIME)
         if base.failure is not None:
             return _Label(
                 INCONCLUSIVE,
@@ -167,7 +186,7 @@ class _Session:
         passing = [node for node, state in base.outcomes.items() if state == "passed"]
         if not passing:
             return _Label(INCONCLUSIVE, "no targeted test passes at head")
-        observed = _observe(self.tree, targets, self._runner, timeout)
+        observed = _observe(self.tree, targets, self._runner, min(timeout, self.remaining()))
         if observed.failure is not None:
             return _Label(INCONCLUSIVE, observed.failure)
         if any(observed.outcomes.get(node) == "assertion_failed" for node in passing):
@@ -193,6 +212,7 @@ class SensitivityPlugin:
         budget_seconds: float = MUTANT_BUDGET_SECONDS,
         test_timeout: float = TEST_TIMEOUT_SECONDS,
         baseline_timeout: float = BASELINE_TIMEOUT_SECONDS,
+        total_seconds: float = TOTAL_BUDGET_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         coverage: DiffCoveragePlugin | None = None,
     ) -> None:
@@ -201,6 +221,7 @@ class SensitivityPlugin:
         self._budget = budget_seconds
         self._test_timeout = test_timeout
         self._baseline_timeout = baseline_timeout
+        self._total = total_seconds
         self._clock = clock
         self._coverage = DiffCoveragePlugin() if coverage is None else coverage
 
@@ -215,6 +236,7 @@ class SensitivityPlugin:
             "budget_seconds": self._budget,
             "test_timeout_seconds": self._test_timeout,
             "baseline_timeout_seconds": self._baseline_timeout,
+            "total_budget_seconds": self._total,
         }
 
     def validate_result(self, result: TechniqueResult) -> None:
@@ -232,6 +254,7 @@ class SensitivityPlugin:
             raise ValueError("meta-sensitivity passes only without survivors or not_noticed hunks")
 
     def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
+        require_calibration(context)
         if context.domain == SKIPPED_DOMAIN:
             return _result("skip", context, "the refactor domain skips sensitivity checks")
         runner = list(meta_runner(config))
@@ -241,13 +264,23 @@ class SensitivityPlugin:
         paths = [
             change.path
             for change in changes
-            if change.path.endswith(".py") and not is_test_path(change.path)
+            if change.path.endswith(".py")
+            and not is_test_path(change.path, test_roots(context.root, context.phase_head))
         ]
         candidates, skipped = self._candidate_hunks(context, paths)
         if not candidates:
             return _result("pass", context, "no source hunks to revert", skipped=skipped)
         with detached_worktree(context.root, context.phase_head) as tree:
-            session = _Session(tree, context.root, changes, runner, self._baseline_timeout)
+            session = _Session(
+                tree,
+                context.root,
+                changes,
+                test_roots(context.root, context.phase_head),
+                runner,
+                self._baseline_timeout,
+                self._clock() + self._total,
+                self._clock,
+            )
             if not any(session.targets(path) for path in sorted({h.path for h in candidates})):
                 return _result("skip", context, "no tests found for the changed surface")
             examined = candidates[: self._max_hunks]
@@ -298,8 +331,8 @@ class SensitivityPlugin:
         if context.domain not in MUTATION_DOMAINS:
             return None
         sources = changed_sources(context, changes)
-        lines, coverage = self._covered_lines(config, context, changes, sources)
-        deadline = self._clock() + self._budget
+        lines, coverage = self._covered_lines(config, context, session, changes, sources)
+        deadline = min(self._clock() + self._budget, session.deadline)
         reset_worktree(session.tree)
         groups = [
             generate_mutations(path, (session.tree / path).read_bytes(), lines[path])
@@ -339,13 +372,20 @@ class SensitivityPlugin:
         self,
         config: ProjectConfig,
         context: PluginContext,
+        session: _Session,
         changes: Sequence[ChangedFile],
         sources: dict[str, Source],
     ) -> tuple[dict[str, frozenset[int]], str]:
         changed = {path: source.added_executable for path, source in sources.items()}
         if not sources:
             return changed, "not needed"
-        measured = self._coverage.measure(config, context, changes, sorted(sources), self._budget)
+        measured = self._coverage.measure(
+            config,
+            context,
+            changes,
+            sorted(sources),
+            max(min(self._budget, session.remaining()), 0.001),
+        )
         if isinstance(measured, Stop):
             return changed, f"unavailable, mutating all changed lines: {measured.reason}"
         covered = {

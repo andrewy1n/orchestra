@@ -10,7 +10,6 @@ import uuid
 from pathlib import Path
 
 from orchestra.canon.types import JsonObject, JsonValue
-from orchestra.conductor.verification.levels.runner import DEFAULT_DOMAIN, DEFAULT_KIND
 from orchestra.conductor.verification.levels.suite_dir import ignore_run_files
 from orchestra.conductor.verification.levels.worker import write_json
 from orchestra.tools import CliTool
@@ -49,8 +48,8 @@ def start(
     base: str | None,
     store: Path | None = None,
     *,
-    kind: str = DEFAULT_KIND,
-    domain: str = DEFAULT_DOMAIN,
+    kind: str | None = None,
+    domain: str | None = None,
 ) -> str:
     run_id = uuid.uuid4().hex
     ignore_run_files(root)

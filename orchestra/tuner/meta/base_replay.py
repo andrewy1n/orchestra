@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 import time
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject
 from orchestra.tools import Git
+from orchestra.tuner.meta.changed_tests import (
+    WHOLE_FILE,
+    ChangedScope,
+    qualified_name,
+    touched_ranges,
+    touched_tests,
+)
 from orchestra.tuner.meta.diff import changed_files, hunks
-from orchestra.tuner.meta.output import outcome
+from orchestra.tuner.meta.output import outcome, require_calibration
 from orchestra.tuner.meta.runner import meta_runner
-from orchestra.tuner.meta.test_scope import qualified_name, touched_ranges, touched_tests
+from orchestra.tuner.meta.testroots import is_test_module, test_roots
 from orchestra.tuner.meta.worktree import base_worktree
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.runner import FileRun, run_file_cases
@@ -30,11 +37,6 @@ _CLASS_BY_OUTCOME = {
 }
 
 
-def is_test_file(path: str) -> bool:
-    name = PurePosixPath(path).name
-    return name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py"))
-
-
 class BaseReplayPlugin:
     plugin_id: str = "meta-base-replay"
 
@@ -48,14 +50,20 @@ class BaseReplayPlugin:
         return {"runner_argv": list(meta_runner(config)), "timeout_seconds": self._timeout}
 
     def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
+        require_calibration(context)
         runner = meta_runner(config)
+        roots = test_roots(context.root, context.phase_head)
         changes = [
             item
             for item in changed_files(context.root, context.base_revision, context.phase_head)
-            if item.status in ("A", "M") and is_test_file(item.path)
+            if item.status in ("A", "M") and is_test_module(item.path, roots)
         ]
         files = tuple(item.path for item in changes)
         if not files:
+            if context.kind == "repair":
+                return self._outcome(
+                    "fail", context, "a repair changed no test file", [], {}, [], False
+                )
             return self._outcome("pass", context, "no test diff", [], {}, [], False)
         classes: dict[str, str] = {}
         unrun: list[str] = []
@@ -78,7 +86,7 @@ class BaseReplayPlugin:
                     classes[path] = ERROR
                     continue
                 for node_id, raw in run.outcomes.items():
-                    if not _in_scope(node_id, path, scopes.get(path)):
+                    if not _in_scope(node_id, path, scopes.get(path, WHOLE_FILE)):
                         continue
                     if raw in _CLASS_BY_OUTCOME:
                         classes[node_id] = _CLASS_BY_OUTCOME[raw]
@@ -113,7 +121,7 @@ class BaseReplayPlugin:
         judged = list(tests.values())
         if not judged:
             return self._outcome(
-                "pass",
+                "fail" if context.kind == "repair" else "pass",
                 context,
                 "no runnable tests in the test diff",
                 list(files),
@@ -166,21 +174,21 @@ def _overlay(context: PluginContext, tree: Path, files: tuple[str, ...]) -> None
         target.write_bytes(data)
 
 
-def _scopes(context: PluginContext, modified: list[str]) -> dict[str, set[str] | None]:
+def _scopes(context: PluginContext, modified: list[str]) -> dict[str, ChangedScope]:
     if not modified:
         return {}
     git = Git(context.root)
     found = hunks(context.root, context.base_revision, context.phase_head, modified)
-    scopes: dict[str, set[str] | None] = {}
+    scopes: dict[str, ChangedScope] = {}
     for path in modified:
         source = git.show_bytes(context.phase_head, path)
         ranges = touched_ranges(hunk for hunk in found if hunk.path == path)
-        scopes[path] = None if source is None else touched_tests(source, ranges)
+        scopes[path] = WHOLE_FILE if source is None else touched_tests(source, ranges)
     return scopes
 
 
-def _in_scope(node_id: str, path: str, scope: set[str] | None) -> bool:
-    if scope is None or node_id == path:
+def _in_scope(node_id: str, path: str, scope: ChangedScope) -> bool:
+    if node_id == path:
         return True
     name = qualified_name(node_id, path)
-    return name is None or name in scope
+    return name is None or scope.covers(name)

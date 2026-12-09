@@ -15,9 +15,10 @@ from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools import CliTool, Git, RunFn, RunTimeout, run_subprocess
 from orchestra.tuner.meta.diff import ChangedFile, added_lines, changed_files
-from orchestra.tuner.meta.output import outcome
+from orchestra.tuner.meta.output import outcome, require_calibration
 from orchestra.tuner.meta.runner import meta_runner, parse_source
-from orchestra.tuner.meta.targets import TargetSelection, is_test_path, select_test_targets
+from orchestra.tuner.meta.targets import TargetSelection, select_test_targets
+from orchestra.tuner.meta.testroots import is_test_path, test_roots
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult, Verdict
 
@@ -160,6 +161,7 @@ class DiffCoveragePlugin:
             raise ValueError("meta-diff-coverage fails only with uncovered entries")
 
     def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
+        require_calibration(context)
         changes = changed_files(context.root, context.base_revision, context.phase_head)
         sources = changed_sources(context, changes)
         if not sources:
@@ -167,7 +169,9 @@ class DiffCoveragePlugin:
         files = _supplied_coverage(config, context)
         selection: TargetSelection | None = None
         if files is None:
-            selection = select_test_targets(context.root, changes, sorted(sources))
+            selection = select_test_targets(
+                context.root, changes, sorted(sources), test_roots(context.root, context.phase_head)
+            )
             measured = self.measure(config, context, changes, sorted(sources), selection=selection)
             if isinstance(measured, Stop):
                 return _result(measured.verdict, context, measured.reason, selection=selection)
@@ -210,14 +214,16 @@ class DiffCoveragePlugin:
             return Stop("skip", "the configured runner does not start a python module")
         split = runner.index("-m")
         prefix = runner[:split]
-        chosen = selection or select_test_targets(context.root, changes, source_paths)
+        chosen = selection or select_test_targets(
+            context.root, changes, source_paths, test_roots(context.root, context.phase_head)
+        )
         targets = list(chosen.files)
         if not targets:
             return Stop("skip", "no tests found for the changed surface")
         tool = _Interpreter(context.root, run=self._run, timeout=timeout, env=_child_env())
         probe = tool.invoke([*prefix, "-m", "coverage", "--version"])
         if probe.timed_out:
-            return Stop("skip", f"coverage probe timed out after {timeout:g}s")
+            return Stop("error", f"coverage probe timed out after {timeout:g}s")
         if probe.returncode != 0:
             return Stop("skip", "coverage is not installed for the configured runner")
         with tempfile.TemporaryDirectory(prefix="orchestra-diff-coverage-") as scratch:
@@ -236,7 +242,7 @@ class DiffCoveragePlugin:
             run = tool.invoke(command)
             if run.timed_out:
                 return Stop(
-                    "skip",
+                    "error",
                     f"coverage run over {len(targets)} test files timed out after {timeout:g}s",
                 )
             if not data.is_file():
@@ -254,7 +260,7 @@ class DiffCoveragePlugin:
                 ]
             )
             if export.timed_out:
-                return Stop("skip", f"coverage json timed out after {timeout:g}s")
+                return Stop("error", f"coverage json timed out after {timeout:g}s")
             if export.returncode != 0 or not report.is_file():
                 return Stop("error", f"coverage json failed: {_tail(export.stderr)}")
             return parse_coverage_json(report.read_text(encoding="utf-8"), context.root)
@@ -302,12 +308,13 @@ def _result(
 
 
 def changed_sources(context: PluginContext, changes: Sequence[ChangedFile]) -> dict[str, Source]:
+    roots = test_roots(context.root, context.phase_head)
     paths = [
         change.path
         for change in changes
         if change.status in ("A", "M")
         and change.path.endswith(".py")
-        and not is_test_path(change.path)
+        and not is_test_path(change.path, roots)
     ]
     if not paths:
         return {}
