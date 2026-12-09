@@ -8,6 +8,7 @@ from canon_support import make_project, seed_effort
 
 from interfaces.interfaces_support import (
     build_blueprint_wave_world,
+    build_deliver_world,
     build_landing_world,
     build_world,
 )
@@ -61,6 +62,11 @@ def blueprint_wave_world(isolated_home: Path, tmp_path_factory: pytest.TempPathF
 @pytest.fixture
 def blueprint_landing_world(isolated_home: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
     return build_landing_world(tmp_path_factory.mktemp("blueprint_landing"), blueprint=True)
+
+
+@pytest.fixture
+def deliver_world(isolated_home: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return build_deliver_world(tmp_path_factory.mktemp("deliver"))
 
 
 @pytest.fixture

@@ -14,6 +14,7 @@ import pytest
 from quarantine_support import temporary_key, trust
 
 from interfaces.interfaces_support import (
+    fake_claude,
     invoke,
     prove_requirement,
     seed_signed_bundle,
@@ -1635,6 +1636,46 @@ COMMAND_WRITES_SUCCESS = [
     ),
 ]
 
+FAKE_CLAUDE_BUILDS = fake_claude("(tree / 'BROKEN').write_text('x')")
+FAKE_CLAUDE_BLOCKS = fake_claude("reply = 'BLOCKED a: R1 cannot hold'")
+
+DELIVER_RUN = [
+    orchestra(
+        "deliver_run_ready",
+        "deliver",
+        0,
+        "deliver",
+        "run",
+        "ph",
+        files=(FAKE_CLAUDE_BUILDS, FAKE_GH_LAND),
+        env=FAKE_GH_ENV,
+        out=("ok", "op", "phase", "result", "url", "blocker"),
+        err="repair round 1: repaired",
+    ),
+    orchestra(
+        "deliver_run_draft",
+        "deliver",
+        1,
+        "deliver",
+        "run",
+        "ph",
+        files=(FAKE_CLAUDE_BLOCKS, FAKE_GH_LAND),
+        env=FAKE_GH_ENV,
+        out=("ok", "op", "phase", "result", "url", "blocker"),
+        err="landing a Draft pull request",
+    ),
+    orchestra(
+        "deliver_run_without_blueprint",
+        "shared",
+        2,
+        "deliver",
+        "run",
+        "p1",
+        err="no active score:blueprint",
+    ),
+    orchestra("deliver_run_no_store", "bare", 2, "deliver", "run", "p1", err=NO_STORE),
+]
+
 GROUPS: dict[str, list[Case]] = {
     "conductor_suite_gate": CONDUCTOR_SUITE_GATE,
     "conductor_wave_task": CONDUCTOR_WAVE_TASK,
@@ -1644,6 +1685,7 @@ GROUPS: dict[str, list[Case]] = {
     "light_components": LIGHT_COMPONENTS,
     "tuner_canon_stage": TUNER_CANON_STAGE,
     "command_writes": COMMAND_WRITES_SUCCESS,
+    "deliver_run": DELIVER_RUN,
 }
 
 
@@ -1655,9 +1697,11 @@ def worlds(
     landing_world: Path,
     blueprint_wave_world: Path,
     blueprint_landing_world: Path,
+    deliver_world: Path,
     bare_dir: Path,
 ) -> dict[str, Path]:
     return {
+        "deliver": deliver_world,
         "shared": shared_world,
         "fresh": fresh_world,
         "wave": wave_world,

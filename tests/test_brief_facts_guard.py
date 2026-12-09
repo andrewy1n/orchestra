@@ -32,6 +32,7 @@ from tests.guards.brief_facts import (
 ACTED_ON = frozenset(
     {
         "orchestra close",
+        "orchestra deliver run",
         "orchestra gate",
         "orchestra land",
         "orchestra levels collect",

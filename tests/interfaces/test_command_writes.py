@@ -10,6 +10,7 @@ import pytest
 
 from interfaces.interfaces_support import (
     build_blueprint_wave_world,
+    build_deliver_world,
     build_landing_world,
     build_world,
     invoke,
@@ -83,6 +84,8 @@ class Worlds:
             return build_blueprint_wave_world(self._factory.mktemp(world))
         if world == "blueprint_landing":
             return build_landing_world(self._factory.mktemp(world), blueprint=True)
+        if world == "deliver":
+            return build_deliver_world(self._factory.mktemp(world))
         return build_world(self._factory.mktemp(world), wave_started=world == "wave")
 
 

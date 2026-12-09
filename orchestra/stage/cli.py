@@ -1,17 +1,20 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from orchestra.canon.errors import StoreError
+from orchestra.canon.project import StoreBindingError
 from orchestra.canon.project_config import ProjectConfigError, load_project_config
 from orchestra.canon.store_commands import Recoverer, Scanner
-from orchestra.canon.workspace import Access, open_for_command
+from orchestra.canon.workspace import Access, open_for_command, resolve_for_command
 from orchestra.stage import store_tools
 from orchestra.stage.after_merge import AfterMergeError
 from orchestra.stage.ingest import Commit, FetchError, ingest_results
 from orchestra.stage.level_tune import proposals, write_ideas
 from orchestra.tools.command_kit import Command, CommandError, emit_json
+from orchestra.tools.git import Git
 from orchestra.tuner.evidence.bundle import BundleError
 
 
@@ -187,6 +190,41 @@ def _tune(args: argparse.Namespace) -> int:
     return 0
 
 
+def _configure_deliver_run(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("phase", help="Phase slug with an active blueprint")
+    parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
+
+
+def _deliver_run(args: argparse.Namespace) -> int:
+    from orchestra.stage import deliver
+    from orchestra.views.cli import architecture_context, render_brief
+
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    workspace = resolve_for_command(start, Access.WRITE)
+    try:
+        delivered = deliver.deliver(
+            workspace,
+            Git(start).primary_checkout(),
+            args.phase,
+            stream=sys.stderr,
+            render_brief=render_brief,
+            architecture_context=architecture_context,
+        )
+    except (LookupError, OSError, RuntimeError, StoreBindingError, StoreError, ValueError) as exc:
+        raise CommandError(f"{args.phase}: {exc}") from exc
+    emit_json(
+        {
+            "ok": not delivered.draft,
+            "op": "deliver-run",
+            "phase": args.phase,
+            "result": "draft" if delivered.draft else "ready",
+            "url": delivered.url,
+            "blocker": delivered.blocker,
+        }
+    )
+    return 1 if delivered.draft else 0
+
+
 def level_commands() -> tuple[Command, ...]:
     return (
         Command(
@@ -211,6 +249,18 @@ def verify_commands() -> tuple[Command, ...]:
 
 def commands() -> list[Command]:
     return [
+        Command(
+            "deliver",
+            "Build, verify and land a planned phase",
+            children=(
+                Command(
+                    "run",
+                    "Run the waves, checks, review and repairs, then open the pull request",
+                    configure=_configure_deliver_run,
+                    handle=_deliver_run,
+                ),
+            ),
+        ),
         Command(
             "install",
             "Install orchestra payload for one or more agent hosts",
