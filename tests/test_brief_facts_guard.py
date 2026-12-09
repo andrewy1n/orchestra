@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from interfaces.test_cli_exit_codes import GROUPS, canon, orchestra
 
+from orchestra.conductor.briefs.render import render_skill_brief
 from tests.guards.brief_facts import (
     EXIT_CODES,
     SECTIONS_DIR,
@@ -554,6 +555,17 @@ def test_exit_meaning_fails_on_a_declaration_without_a_meaning_per_code(
     assert "orchestra gate" in only(declaration_findings(path))
 
 
+@pytest.mark.parametrize(
+    "body",
+    ['1 = ""', '1 = "  "', "1 = 3", 'other = "anything else"'],
+    ids=["empty", "blank", "not-text", "not-a-code"],
+)
+def test_declared_exit_codes_raises_on_a_malformed_entry(tmp_path: Path, body: str) -> None:
+    path = declarations(tmp_path, f'["orchestra gate"]\n{body}\n')
+    with pytest.raises(ValueError, match="orchestra gate"):
+        declared_exit_codes(path)
+
+
 def test_exit_cases_use_only_declared_codes_on_the_tree() -> None:
     assert "orchestra gate" in declared_exit_codes(EXIT_CODES)
     cases = [case for group in GROUPS.values() for case in group]
@@ -827,9 +839,14 @@ def test_unrendered_brace_is_absent_from_skill_briefs() -> None:
 
 def test_unrendered_brace_is_found_in_a_seeded_brief(tmp_path: Path) -> None:
     (tmp_path / "seeded.md").write_text("Run it for {phase} and {unfilled}.\n", encoding="utf-8")
-    findings = brace_findings({"step": (Section("seeded"),)}, tmp_path)
+    table = {"step": (Section("seeded"),)}
+    rendered = render_skill_brief("step", table, tmp_path)
+    assert "<phase-slug>" in rendered
+    assert "{unfilled}" in rendered
+    findings = brace_findings(table, tmp_path)
     assert len(findings) == 1
     assert "{unfilled}" in findings[0]
+    assert "{phase}" not in findings[0]
 
 
 def test_visits_skill_briefs_read_every_section() -> None:

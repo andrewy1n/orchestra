@@ -455,15 +455,19 @@ def _is_meaning(meaning: object) -> bool:
 
 
 def declared_exit_codes(declarations: Path) -> dict[str, dict[int, str]]:
-    return {
-        name: {
-            int(code): str(meaning)
-            for code, meaning in codes.items()
-            if _is_code(code) and _is_meaning(meaning)
-        }
-        for name, codes in _read_declarations(declarations).items()
-        if isinstance(codes, dict)
-    }
+    found: dict[str, dict[int, str]] = {}
+    for name, codes in _read_declarations(declarations).items():
+        if not isinstance(codes, dict):
+            raise ValueError(f"{declarations}: {name}: declares no exit codes")
+        parsed: dict[int, str] = {}
+        for code, meaning in codes.items():
+            if not _is_code(code):
+                raise ValueError(f"{declarations}: {name}: {code!r} is not an exit code")
+            if not _is_meaning(meaning):
+                raise ValueError(f"{declarations}: {name}: exit code {code} has no meaning")
+            parsed[int(code)] = str(meaning)
+        found[name] = parsed
+    return found
 
 
 def _command_name(parser: argparse.ArgumentParser, words: Iterable[str]) -> str:
@@ -767,16 +771,8 @@ def _case_runs(case: ExitCase) -> Iterator[tuple[tuple[str, ...], int]]:
 def _rendered_table(
     table: Mapping[str, tuple[Section, ...]], source: Path
 ) -> Iterator[tuple[str, str]]:
-    for skill, sections in table.items():
-        if table is SKILL_TABLE and source == SECTIONS_DIR:
-            yield skill, render_skill_brief(skill)
-            continue
-        parts = [
-            (source / f"{section.name}.md").read_text(encoding="utf-8").strip()
-            for section in sections
-        ]
-        text = "\n\n".join(parts)
-        yield skill, text.replace("{phase}", "phase-sample").replace("{effort}", "effort-sample")
+    for skill in table:
+        yield skill, render_skill_brief(skill, table, source)
 
 
 def brace_findings(table: Mapping[str, tuple[Section, ...]], source: Path) -> list[str]:

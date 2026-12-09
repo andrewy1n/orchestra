@@ -238,7 +238,7 @@ def _verify_and_review(root: Path, tree: Path, phase: str, scratch: Path) -> Non
         "--cwd",
         str(tree),
     )
-    assert collected.code == 1, collected.err + collected.out
+    assert collected.code == 4, collected.err + collected.out
     head = _git(tree, "rev-parse", "HEAD")
     brief = _orchestra(
         tree,

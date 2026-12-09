@@ -92,6 +92,7 @@ orchestra levels collect --run-id "<run-id>" --phase <phase-slug> --effort <effo
 | --- | --- |
 | 0 | Continue. |
 | 1 | Repair failed checks. |
+| 4 | Continue to the reviewer. |
 | other | Stop and ask. |
 
 6. Run the independent reviewer on the review brief. Use the `reviewer` agent, or the reviewer prompt in the skill brief. The reviewer writes no store records. Save its output to a file and record it:

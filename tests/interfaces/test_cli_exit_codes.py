@@ -69,6 +69,28 @@ LEVELS_RESULT = (
     '"results": [{"check_id": "ok", "status": "pass", "gate": "block", "levels": ["phase"], '
     '"exit_code": 0, "duration_s": 0.1, "timed_out": false}]}',
 )
+LEVELS_BLOCKING_REVIEW_CONFIG = (
+    "orchestra.toml",
+    BASE_CONFIG[1]
+    + '\n[checks.ok]\nkind = "static"\ncommand = "true"\ngate = "block"\n\n'
+    + '[checks.review]\nkind = "review"\nplugin = "review"\ngate = "block"\n\n'
+    + '[levels.phase]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["ok", "review"]\n',
+)
+LEVELS_AWAITING_RESULT = (
+    f"{LEVELS_RUN_DIR}/result.json",
+    '{"run_id": "finished", "reason": "completed", "duration_s": 0.1, "levels": [], '
+    '"results": ['
+    '{"check_id": "ok", "status": "pass", "gate": "block", "levels": ["phase"], '
+    '"exit_code": 0, "duration_s": 0.1, "timed_out": false}, '
+    '{"check_id": "review", "status": "awaiting-input", "gate": "block", "levels": ["phase"], '
+    '"exit_code": null, "duration_s": 0.0, "timed_out": false, "reason": ""}]}',
+)
+LEVELS_FAILED_RESULT = (
+    f"{LEVELS_RUN_DIR}/result.json",
+    '{"run_id": "finished", "reason": "completed", "duration_s": 0.1, "levels": [], '
+    '"results": [{"check_id": "ok", "status": "fail", "gate": "block", "levels": ["phase"], '
+    '"exit_code": 1, "duration_s": 0.1, "timed_out": false}]}',
+)
 LEVELS_REVIEW_INPUT = (
     "review-output.txt",
     "verdict: PASS\nfindings: []\nintegration:\n  interfaces: levels cli\n"
@@ -1330,6 +1352,36 @@ COMMAND_WRITES_SUCCESS = [
         "--effort",
         "alpha",
         files=(LEVELS_CONFIG, LEVELS_REQUEST, LEVELS_RESULT),
+        out=("ok", "op", "run_id", "results", "levels", "awaiting_input", "records"),
+    ),
+    orchestra(
+        "levels_collect_failed",
+        "fresh",
+        1,
+        "levels",
+        "collect",
+        "--run-id",
+        "finished",
+        "--phase",
+        "p1",
+        "--effort",
+        "alpha",
+        files=(LEVELS_CONFIG, LEVELS_REQUEST, LEVELS_FAILED_RESULT),
+        out=("ok", "op", "run_id", "results", "levels", "awaiting_input", "records"),
+    ),
+    orchestra(
+        "levels_collect_awaiting",
+        "fresh",
+        4,
+        "levels",
+        "collect",
+        "--run-id",
+        "finished",
+        "--phase",
+        "p1",
+        "--effort",
+        "alpha",
+        files=(LEVELS_BLOCKING_REVIEW_CONFIG, LEVELS_REQUEST, LEVELS_AWAITING_RESULT),
         out=("ok", "op", "run_id", "results", "levels", "awaiting_input", "records"),
     ),
     orchestra(

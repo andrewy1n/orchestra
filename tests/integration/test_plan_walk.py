@@ -213,7 +213,7 @@ def _verify(walk: Walk) -> None:
         assert time.monotonic() < deadline, "levels run did not finish"
         time.sleep(0.1)
     scope = ("--phase", PHASE, "--effort", EFFORT, *where)
-    walk.command("orchestra", "levels", "collect", *run, *scope, code=1, cwd=walk.tree)
+    walk.command("orchestra", "levels", "collect", *run, *scope, code=4, cwd=walk.tree)
     head = walk.world.head_of(walk.tree)
     walk.command(
         "orchestra", "review-brief", "--phase", PHASE, "--base", "main", "--phase-head", head,

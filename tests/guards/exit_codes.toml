@@ -16,9 +16,10 @@
 
 ["orchestra levels collect"]
 0 = "the check-runs are recorded and no blocking check failed"
-1 = "the check-runs are recorded and a blocking check did not pass"
+1 = "the check-runs are recorded and a blocking check failed"
 2 = "usage, store or config error, or the run did not complete"
 3 = "the run is still running"
+4 = "the check-runs are recorded and a blocking check is awaiting input"
 
 ["orchestra merge-evidence"]
 0 = "the recommendation is ready"

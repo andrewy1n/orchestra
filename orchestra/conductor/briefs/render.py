@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib import resources
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -49,9 +50,21 @@ def _read(name: str) -> str:
     )
 
 
-def render_skill_brief(skill: str) -> str:
-    sections = SKILL_TABLE.get(skill)
+def render_skill_brief(
+    skill: str,
+    table: Mapping[str, tuple[Section, ...]] | None = None,
+    source: Path | None = None,
+) -> str:
+    mapping = SKILL_TABLE if table is None else table
+    sections = mapping.get(skill)
     if sections is None:
-        raise ValueError(f"unknown skill {skill!r}; valid skills: {', '.join(SKILL_TABLE)}")
-    text = "\n\n".join(_read(s.name).strip() for s in sections)
+        raise ValueError(f"unknown skill {skill!r}; valid skills: {', '.join(mapping)}")
+    if source is None:
+        parts = [_read(section.name).strip() for section in sections]
+    else:
+        parts = [
+            (source / f"{section.name}.md").read_text(encoding="utf-8").strip()
+            for section in sections
+        ]
+    text = "\n\n".join(parts)
     return text.replace("{phase}", "<phase-slug>").replace("{effort}", "<effort-slug>")
