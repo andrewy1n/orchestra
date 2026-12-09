@@ -128,10 +128,8 @@ def create_app(
     ) -> Response:
         try:
             served = reader.artifact(effort, phase, path)
-        except ArtifactNotFound:
-            return JSONResponse(
-                {"error": "artifact not found"}, status_code=404, headers=SANDBOX_HEADERS
-            )
+        except ArtifactNotFound as error:
+            return JSONResponse({"error": error.message}, status_code=404, headers=SANDBOX_HEADERS)
         return Response(served.content, media_type=served.media_type, headers=SANDBOX_HEADERS)
 
     @app.get("/api/backlog", response_model=schemas.BacklogResponse, responses=ERRORS)

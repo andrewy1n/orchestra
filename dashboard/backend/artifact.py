@@ -26,6 +26,7 @@ SANDBOX_HEADERS: dict[str, str] = {
 
 MEDIA_TYPES: dict[str, str] = {
     ".html": "text/html; charset=utf-8",
+    ".htm": "text/html; charset=utf-8",
     ".md": "text/markdown; charset=utf-8",
     ".json": "application/json",
     ".svg": "image/svg+xml",
@@ -36,8 +37,14 @@ MEDIA_TYPES: dict[str, str] = {
 DEFAULT_MEDIA_TYPE = "application/octet-stream"
 
 
+DEFAULT_NOT_FOUND = "artifact not found"
+REMOTE = "origin"
+
+
 class ArtifactNotFound(Exception):
-    pass
+    def __init__(self, message: str = DEFAULT_NOT_FOUND) -> None:
+        super().__init__(message)
+        self.message = message
 
 
 @dataclass(frozen=True)
@@ -48,6 +55,18 @@ class ServedArtifact:
 
 def media_type(path: str) -> str:
     return MEDIA_TYPES.get(PurePosixPath(path).suffix.lower(), DEFAULT_MEDIA_TYPE)
+
+
+def _read_from_base(git: Git, base: str, relative: str) -> bytes:
+    for ref in (f"refs/heads/{base}", f"refs/remotes/{REMOTE}/{base}"):
+        if git.find_ref(ref) is None:
+            continue
+        content = git.show_bytes(ref, relative)
+        if content is not None:
+            return content
+    raise ArtifactNotFound(
+        f"artifact is not on {base} yet; fetch or pull {base} in the landing repository"
+    )
 
 
 def load_artifact(
@@ -61,24 +80,24 @@ def load_artifact(
     records = catalog_records(target)
     blueprint = current_blueprint(records, phase_subject)
     if blueprint is None or blueprint.effort != effort or raw_path not in blueprint.artifacts:
-        raise ArtifactNotFound(raw_path)
+        raise ArtifactNotFound()
     phase = current_phase_model(
         phase_subject, records_by_effort(list_records(target, PHASE_TYPE)).get(effort, [])
     )
     if phase is None:
-        raise ArtifactNotFound(raw_path)
+        raise ArtifactNotFound()
     place = phase_place(phase, target.project_root)
     try:
         relative = relative_path(raw_path)
         merged = phase_pull_request(records, phase.record, target.project_root, pull_requests)
         if phase.record["lifecycle_state"] == "done" or (merged and merged.state == "merged"):
-            content = Git(place.repo).show_bytes("main", relative)
+            content = _read_from_base(Git(place.repo), place.base, relative)
         elif place.worktree.is_dir():
             content = resolve_pinned(place.worktree, relative)[1].read_bytes()
         else:
             content = None
     except ArtifactError as error:
-        raise ArtifactNotFound(raw_path) from error
+        raise ArtifactNotFound() from error
     if content is None:
-        raise ArtifactNotFound(raw_path)
+        raise ArtifactNotFound()
     return ServedArtifact(content, media_type(relative))
