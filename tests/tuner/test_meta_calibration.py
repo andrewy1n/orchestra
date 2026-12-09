@@ -45,3 +45,14 @@ def test_meta_verifier_refuses_to_run_without_kind_and_domain(
     )
     with pytest.raises(ValueError, match="kind and domain"):
         plugin.run(CONFIG, replace(context, **{missing: None}))
+
+
+def test_every_meta_verifier_declares_that_it_requires_calibration() -> None:
+    plugins = [
+        TrustSurfacePlugin(),
+        ChurnAuditPlugin(),
+        BaseReplayPlugin(),
+        DiffCoveragePlugin(),
+        SensitivityPlugin(),
+    ]
+    assert [plugin.requires_calibration for plugin in plugins] == [True] * 5

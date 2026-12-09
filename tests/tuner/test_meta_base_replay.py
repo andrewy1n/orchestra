@@ -435,3 +435,25 @@ def test_deleting_a_fixture_next_to_a_test_judges_the_whole_file(tmp_path: Path)
     root = _modified_repo(tmp_path, base, head)
     judged = set(_tests(_run(root)))
     assert judged == {"tests/test_two.py::test_one", "tests/test_two.py::test_two"}
+
+
+def test_replacing_code_inside_a_test_with_a_comment_judges_only_that_test(tmp_path: Path) -> None:
+    base = (
+        "from app import add\n\n\ndef test_one():\n    value = add(1, 2)\n    assert value == 3\n"
+        "\n\ndef test_two():\n    assert callable(add)\n"
+    )
+    head = base.replace("    value = add(1, 2)\n", "    # compute below\n").replace(
+        "assert value == 3", "assert add(1, 2) == 3"
+    )
+    root = _modified_repo(tmp_path, base, head)
+    assert set(_tests(_run(root))) == {"tests/test_two.py::test_one"}
+
+
+def test_replacing_a_module_level_statement_with_a_comment_judges_the_whole_file(
+    tmp_path: Path,
+) -> None:
+    base = MARKED_BASE
+    head = base.replace("pytestmark = pytest.mark.skip(reason='x')", "# no longer skipped")
+    root = _modified_repo(tmp_path, base, head)
+    judged = {node.split("[")[0] for node in _tests(_run(root))}
+    assert judged == {"tests/test_two.py::test_one", "tests/test_two.py::test_two"}
