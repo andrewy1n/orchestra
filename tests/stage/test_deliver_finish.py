@@ -16,6 +16,7 @@ from orchestra.conductor.landing.github_pr import GitHubClient, github_client
 from orchestra.stage.deliver import Delivered, deliver
 from orchestra.stage.deliver.finish import ClientFor, outcome_section
 from orchestra.stage.deliver.runner import JobFailed, JobResult, JobRole
+from orchestra.tools.github import GitHubCheck
 from orchestra.views.cli import architecture_context, render_brief
 
 CONFIG = PHASE_CHECKS + '\n[land]\nadapter = "none"\n'
@@ -37,6 +38,39 @@ OUTCOME = """## Outcome
 
 - none
 """
+
+
+class _NoChecks:
+    """A pull request host that never reports a check."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    def push_branch(self, remote: str, branch: str) -> None:
+        git(self.root, "push", "-q", remote, branch)
+
+    def find_pull_request(self, head: str) -> tuple[int, str] | None:
+        return None
+
+    def create_pull_request(
+        self, head: str, base: str, title: str, body: str, draft: bool = False
+    ) -> tuple[int, str]:
+        return 7, "https://github.com/o/r/pull/7"
+
+    def update_pull_request(self, number: int, title: str, body: str) -> None:
+        raise AssertionError("no pull request exists to update")
+
+    def pull_request_is_draft(self, number: int) -> bool:
+        return False
+
+    def set_pull_request_draft(self, number: int, *, draft: bool) -> None:
+        raise AssertionError("no pull request exists to change")
+
+    def head_sha(self, number: int) -> str:
+        return git(self.root, "rev-parse", "HEAD")
+
+    def checks(self, number: int) -> tuple[GitHubCheck, ...]:
+        raise AssertionError("deliver run waited for pull request checks")
 
 
 def _behave(call: Call) -> str | JobResult | None:
@@ -190,6 +224,18 @@ def test_a_phase_already_landed_at_head_is_reported_without_work(tmp_path: Path)
 
     assert runner.calls == []
     assert _shape(project) == before
+
+
+def test_a_ready_land_does_not_wait_for_pull_request_checks(tmp_path: Path) -> None:
+    config = PHASE_CHECKS + '\n[land]\nadapter = "github-pr"\nmerge = "human"\n'
+    _, repo = make_world(tmp_path, config=config)
+    origin = tmp_path / "origin.git"
+    git(repo, "init", "-q", "--bare", str(origin))
+    git(repo, "remote", "add", "origin", str(origin))
+
+    delivered = _deliver(repo, FakeRunner(_behave), _NoChecks)
+
+    assert delivered == Delivered("https://github.com/o/r/pull/7", False)
 
 
 def test_the_outcome_keeps_only_its_own_section() -> None:
