@@ -71,13 +71,19 @@ def _publish_to_main(project: Project, path: str, text: str) -> None:
     git(root, "commit", "-qm", path)
 
 
-def _plan(project: Project, *, states: tuple[str, ...] = ("in_progress",)) -> None:
+def _plan(
+    project: Project,
+    *,
+    states: tuple[str, ...] = ("in_progress",),
+    base: str | None = None,
+    extra_artifacts: tuple[str, ...] = (),
+) -> None:
     record = create(
         project,
         "score:phase",
         PHASE,
         {"title": "P1", "ordinal": 1, "effort": EFFORT},
-        PHASE_BODY,
+        PHASE_BODY + (f"\n## Landing\n\n- Base: `{base}`\n" if base else ""),
     )
     for state in states:
         record = project.update(record["id"], transition=state)
@@ -90,7 +96,14 @@ def _plan(project: Project, *, states: tuple[str, ...] = ("in_progress",)) -> No
             "effort": EFFORT,
             "domain": "general",
             "requirements": ["R1"],
-            "artifacts": [PAGE, NOTES, "/etc/passwd", ESCAPE, "design/missing.md"],
+            "artifacts": [
+                PAGE,
+                NOTES,
+                "/etc/passwd",
+                ESCAPE,
+                "design/missing.md",
+                *extra_artifacts,
+            ],
             "protected_paths": [],
             "contract_sha256": compute_contract_sha256(body_sections(CONTRACT)["Contract"]),
         },
@@ -239,3 +252,95 @@ def test_the_openapi_schema_drops_the_requirement_and_decision_log_models(
     phase_properties = document["components"]["schemas"]["PhaseResponse"]["properties"]
     assert "tabs" not in phase_properties
     assert "decisions" not in phase_properties
+
+
+def _merged_listing() -> PullRequestListing:
+    return (
+        GitHubPullRequest(
+            7,
+            "https://github.com/o/r/pull/7",
+            "MERGED",
+            False,
+            datetime(2026, 1, 1, tzinfo=timezone.utc),
+            f"phase/{PHASE}",
+            "abc",
+        ),
+    )
+
+
+def _record_landing(project: Project) -> None:
+    create(
+        project,
+        "conductor:landing",
+        PHASE,
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "number": 7,
+            "url": "https://github.com/o/r/pull/7",
+            "head_sha": "abc",
+            "result": "success",
+        },
+    )
+
+
+def _commit_on_branch(project: Project, branch: str, path: str, text: str) -> str:
+    root = project.project_root
+    git(root, "checkout", "-q", "-b", branch, "main")
+    _write(root, path, text)
+    git(root, "add", "-f", path)
+    git(root, "commit", "-qm", path)
+    sha = git(root, "rev-parse", "HEAD").stdout.strip()
+    git(root, "checkout", "-q", "main")
+    return sha
+
+
+def test_a_done_phase_reads_from_its_landing_base_not_main(project: Project) -> None:
+    _plan(project, states=("in_progress", "done"), base="develop")
+    _publish_to_main(project, PAGE, "from main")
+    _commit_on_branch(project, "develop", PAGE, "from develop")
+
+    response = _get(project, PAGE)
+
+    assert response.status_code == 200
+    assert response.content == b"from develop"
+
+
+def test_a_merged_phase_reads_the_remote_base_when_the_local_base_lacks_the_file(
+    project: Project,
+) -> None:
+    _plan(project, base="develop")
+    _record_landing(project)
+    root = project.project_root
+    git(root, "branch", "develop", "main")
+    sha = _commit_on_branch(project, "ahead", PAGE, "from remote develop")
+    git(root, "update-ref", "refs/remotes/origin/develop", sha)
+
+    response = _get(project, PAGE, _merged_listing())
+
+    assert response.status_code == 200
+    assert response.content == b"from remote develop"
+
+
+def test_a_merged_phase_with_the_file_on_neither_base_returns_a_not_on_base_message(
+    project: Project,
+) -> None:
+    _plan(project, base="develop")
+    _record_landing(project)
+    git(project.project_root, "branch", "develop", "main")
+    _write(_worktree(project), PAGE, "from worktree")
+
+    response = _get(project, PAGE, _merged_listing())
+
+    assert response.status_code == 404
+    assert response.json()["error"] == (
+        "artifact is not on develop yet; fetch or pull develop in the landing repository"
+    )
+
+
+def test_the_htm_suffix_is_served_as_html(project: Project) -> None:
+    htm = "design/page.htm"
+    _plan(project, extra_artifacts=(htm,))
+    _write(_worktree(project), htm, "<p>x</p>")
+
+    assert _get(project, htm).headers["content-type"] == "text/html; charset=utf-8"
