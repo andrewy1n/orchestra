@@ -84,6 +84,27 @@ def api(
     )
 
 
+def wait_for_plugin(
+    opencode: str,
+    env: dict[str, str],
+    url: str,
+    password: str,
+    plugin_id: str,
+    timeout: float = 15.0,
+) -> None:
+    deadline = time.monotonic() + timeout
+    listing = ""
+    while time.monotonic() < deadline:
+        result = api(opencode, env, url, password, "GET", "/api/plugin")
+        listing = result.stdout + result.stderr
+        if result.returncode == 0:
+            plugins = json.loads(result.stdout).get("data", [])
+            if any(item.get("id") == plugin_id for item in plugins):
+                return
+        time.sleep(0.2)
+    raise AssertionError(f"plugin {plugin_id!r} never became active:\n{listing[-2000:]}")
+
+
 def _group(pattern: str, text: str) -> str:
     match = re.search(pattern, text)
     if match is None:
@@ -139,10 +160,7 @@ def test_installed_opencode_plugin_loads_and_emits_hooks(tmp_path: Path):
         url = _group(r"server listening on (http://\S+)", text)
         password = _group(r"server password (\S+)", text)
 
-        # Booting a location loads its plugins. Wait for that to finish before
-        # creating a session so the plugin cannot miss session.created.
-        ready = api(opencode, env, url, password, "GET", "/api/plugin")
-        assert ready.returncode == 0, ready.stdout + ready.stderr
+        wait_for_plugin(opencode, env, url, password, "orchestra-hooks")
 
         created = api(
             opencode,
