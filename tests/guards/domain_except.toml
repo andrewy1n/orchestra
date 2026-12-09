@@ -686,3 +686,60 @@ catches = ["OSError", "StoreError", "ValueError"]
 index = 0
 reason = "returns None so the list read proceeds and reports its own store error"
 contract = "docs/guides/failure-contracts.md#Record list proceeds when schemas are unreadable"
+
+[[handler]]
+path = "orchestra/conductor/verification/check_run_detail.py"
+function = "plugin_body_lines"
+catches = ["ValueError"]
+index = 0
+reason = "returns no detail lines when a check-run body is not JSON"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/runner.py"
+function = "run_check"
+catches = ["_PluginTimeout"]
+index = 0
+reason = "records a timed-out plugin check as a timeout outcome"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/runner.py"
+function = "run_check"
+catches = ["Exception"]
+index = 0
+reason = "records a plugin that raises as a failed check with the exception in the reason"
+contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
+
+[[handler]]
+path = "orchestra/tuner/meta/diff_coverage.py"
+function = "_Interpreter.invoke"
+catches = ["RunTimeout"]
+index = 0
+reason = "reports a timed-out coverage command so the plugin returns skip"
+
+[[handler]]
+path = "orchestra/tuner/meta/policy.py"
+function = "unruled_suppression_lines"
+catches = ["SyntaxError", "TokenError"]
+index = 0
+reason = "reports no suppressions for a file that cannot be tokenized"
+
+[[handler]]
+path = "orchestra/tuner/meta/policy.py"
+function = "read_toml"
+catches = ["OSError", "ValueError"]
+index = 0
+reason = "returns the read or parse error text so the caller reports a policy failure"
+
+[[handler]]
+path = "orchestra/tuner/meta/runner.py"
+function = "parse_source"
+catches = ["SyntaxError"]
+index = 0
+reason = "returns no tree for source that is not valid Python"
+
+[[handler]]
+path = "orchestra/tuner/plugins/runner.py"
+function = "_execute"
+catches = ["ToolTimeoutError"]
+index = 0
+reason = "kills the test process group and reports the run as timed out"

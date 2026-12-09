@@ -14,6 +14,7 @@ from orchestra.tools import Git
 from orchestra.tuner.authoring.lint import has_outcome_signal
 from orchestra.tuner.meta.diff import ChangedFile, changed_files, hunks
 from orchestra.tuner.meta.output import outcome
+from orchestra.tuner.meta.runner import parse_source
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
 
@@ -151,8 +152,8 @@ def _payload(
 def _view(git: Git, fork: str, head: str, item: ChangedFile) -> _FileView:
     base_source = "" if item.status == "A" else git.show_text(fork, item.path)
     head_source = "" if item.status == "D" else git.show_text(head, item.path)
-    head_tree = _parse(head_source) if item.status != "D" else None
-    base_tree = _parse(base_source)
+    head_tree = parse_source(head_source) if item.status != "D" else None
+    base_tree = parse_source(base_source)
     return _FileView(
         path=item.path,
         status=item.status,
@@ -161,13 +162,6 @@ def _view(git: Git, fork: str, head: str, item: ChangedFile) -> _FileView:
         head_tree=head_tree,
         head_source=head_source,
     )
-
-
-def _parse(source: str) -> ast.Module | None:
-    try:
-        return ast.parse(source)
-    except SyntaxError:
-        return None
 
 
 def _collect(tree: ast.Module | None) -> dict[str, _TestDef]:
