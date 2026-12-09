@@ -112,8 +112,8 @@ def test_temp_home_install_claude_and_opencode(tmp_path):
     assert "tools: Read, Grep, Glob, Bash" in reviewer
     opencode_reviewer = (opencode / "agents" / "reviewer.md").read_text(encoding="utf-8")
     assert "mode: subagent" in opencode_reviewer
-    assert "  edit: deny" in opencode_reviewer
-    assert "write:" not in opencode_reviewer
+    assert '  - action: edit\n    resource: "*"\n    effect: deny' in opencode_reviewer
+    assert "action: write" not in opencode_reviewer
 
     before = {path: snapshot(path) for path in (claude, opencode)}
     again = install(

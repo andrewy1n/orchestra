@@ -84,6 +84,24 @@ def api(
     )
 
 
+def wait_for_plugin(
+    opencode: str,
+    env: dict[str, str],
+    url: str,
+    password: str,
+    plugin_id: str,
+    timeout: float = 30.0,
+) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        listed = api(opencode, env, url, password, "GET", "/api/plugin")
+        assert listed.returncode == 0, listed.stdout + listed.stderr
+        if any(plugin["id"] == plugin_id for plugin in json.loads(listed.stdout)["data"]):
+            return
+        time.sleep(0.1)
+    raise AssertionError(f"timed out waiting for plugin {plugin_id!r}")
+
+
 def _group(pattern: str, text: str) -> str:
     match = re.search(pattern, text)
     if match is None:
@@ -95,7 +113,12 @@ def test_installed_opencode_plugin_loads_and_emits_hooks(tmp_path: Path):
     if OPENCODE is None:
         pytest.skip("opencode is not installed")
     opencode = OPENCODE
-    version = subprocess.run([opencode, "--version"], capture_output=True, text=True)
+    version = subprocess.run(
+        [opencode, "--version"],
+        env={"HOME": str(tmp_path), "PATH": os.environ["PATH"]},
+        capture_output=True,
+        text=True,
+    )
     match = re.search(r"(?:^|\s)v?(\d+)\.\d+\.\d+", version.stdout)
     if not match or match.group(1) != "2":
         pytest.skip("this test requires OpenCode V2")
@@ -117,11 +140,11 @@ def test_installed_opencode_plugin_loads_and_emits_hooks(tmp_path: Path):
     hook.write_text(FAKE_HOOK, encoding="utf-8")
     hook.chmod(0o755)
 
-    env = dict(os.environ)
-    env["HOME"] = str(home)
-    env["XDG_CONFIG_HOME"] = str(home / ".config")
-    env["ORCHESTRA_HOOK_LOG"] = str(hook_log)
-    env["PATH"] = os.pathsep.join([str(fake_bin), env.get("PATH", "")])
+    env = {
+        "HOME": str(home),
+        "PATH": os.pathsep.join([str(fake_bin), os.environ["PATH"]]),
+        "ORCHESTRA_HOOK_LOG": str(hook_log),
+    }
 
     with server_log.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(
@@ -139,10 +162,23 @@ def test_installed_opencode_plugin_loads_and_emits_hooks(tmp_path: Path):
         url = _group(r"server listening on (http://\S+)", text)
         password = _group(r"server password (\S+)", text)
 
-        # Booting a location loads its plugins. Wait for that to finish before
-        # creating a session so the plugin cannot miss session.created.
-        ready = api(opencode, env, url, password, "GET", "/api/plugin")
-        assert ready.returncode == 0, ready.stdout + ready.stderr
+        # OpenCode loads plugins asynchronously and no server handler waits for them.
+        wait_for_plugin(opencode, env, url, password, "orchestra-hooks")
+
+        agents = api(opencode, env, url, password, "GET", "/api/agent")
+        assert agents.returncode == 0, agents.stdout + agents.stderr
+        reviewer = [a for a in json.loads(agents.stdout)["data"] if a["id"] == "reviewer"]
+        assert reviewer, server_log.read_text(encoding="utf-8", errors="replace")[-4000:]
+        rules = reviewer[0]["permissions"]
+        for action, effect in (
+            ("read", "allow"),
+            ("grep", "allow"),
+            ("glob", "allow"),
+            ("shell", "allow"),
+            ("edit", "deny"),
+            ("webfetch", "deny"),
+        ):
+            assert {"action": action, "resource": "*", "effect": effect} in rules
 
         created = api(
             opencode,
