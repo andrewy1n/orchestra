@@ -52,6 +52,7 @@ export function blueprint(
 		artifacts: [],
 		checks: [],
 		checks_revision: null,
+		diagrams: [],
 		implementation_plan: "",
 		non_goals: "",
 		outcome: null,

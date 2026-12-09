@@ -1502,6 +1502,13 @@
             ],
             "title": "Checks Revision"
           },
+          "diagrams": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Diagrams",
+            "type": "array"
+          },
           "implementation_plan": {
             "title": "Implementation Plan",
             "type": "string"
@@ -1545,6 +1552,7 @@
         "required": [
           "requirements",
           "non_goals",
+          "diagrams",
           "implementation_plan",
           "artifacts",
           "waves",

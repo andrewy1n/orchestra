@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { blueprint } from "../../../testing/phaseFixture";
-import { contractModel, requirementPill } from "./contractModel";
+import { diagramFence } from "./artifactModel";
+import {
+	contractModel,
+	mermaidSources,
+	requirementPill,
+} from "./contractModel";
 
 describe("contract model", () => {
 	it("maps requirement status to a pill", () => {
@@ -62,6 +67,32 @@ describe("contract model", () => {
 			"html",
 			"markdown",
 		]);
-		expect(model.diagrams.map((a) => a.path)).toEqual(["x/flow.mmd"]);
+		expect(model.pinnedDiagrams.map((a) => a.path)).toEqual(["x/flow.mmd"]);
+	});
+
+	it("lists contract diagrams and skips those drawn in requirement text", () => {
+		const inline = "flowchart LR\n  a --> b";
+		const model = contractModel(
+			blueprint({
+				diagrams: [inline, "sequenceDiagram\n  A->>B: hi"],
+				requirements: [
+					{
+						id: "R1",
+						text: `One\n${diagramFence(inline)}`,
+						proof_intent: "",
+						status: null,
+						work_items: [],
+					},
+				],
+			}),
+			"e",
+			"p",
+		);
+		expect(model.diagrams).toEqual(["sequenceDiagram\n  A->>B: hi"]);
+	});
+
+	it("extracts mermaid sources from fenced blocks only", () => {
+		const text = `x\n${diagramFence("graph TD\n  a --> b")}\n\`\`\`js\nno\n\`\`\``;
+		expect(mermaidSources(text)).toEqual(["graph TD\n  a --> b"]);
 	});
 });

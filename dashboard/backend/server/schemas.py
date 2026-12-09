@@ -522,6 +522,7 @@ class HeadCheck(Model):
 class PhaseBlueprint(Model):
     requirements: list[BlueprintRequirement]
     non_goals: str
+    diagrams: list[str]
     implementation_plan: str
     artifacts: list[str]
     waves: list[Wave]

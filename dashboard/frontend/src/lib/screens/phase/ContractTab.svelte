@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { md } from "$lib/state/refs";
   import type { PhaseBlueprint } from "../../../api-types";
   import type { RefContext } from "../../../links";
   import ArtifactList from "./ArtifactList.svelte";
   import ArtifactViewer from "./ArtifactViewer.svelte";
+  import { diagramFence } from "./artifactModel";
   import { contractModel } from "./contractModel";
   import MarkdownBlock from "./MarkdownBlock.svelte";
 
@@ -33,7 +33,7 @@
           data-requirement-status>{req.statusLabel}</span
         >
         <div class="col-span-full min-w-0 min-[600px]:col-span-1">
-          <div class="md text-sm">{@html md(req.text, linkCtx)}</div>
+          <MarkdownBlock body={req.text} {linkCtx} />
           <div class="mt-0.5 text-xs text-muted-foreground" data-requirement-proof>
             Proof: {req.proof} · Tasks: {req.tasks}
           </div>
@@ -47,10 +47,13 @@
       <MarkdownBlock body={model.nonGoals} {linkCtx} />
     </section>
   {/if}
-  {#if model.diagrams.length}
+  {#if model.diagrams.length || model.pinnedDiagrams.length}
     <section data-contract-diagrams>
       <h3 class="mb-1.5 text-sm font-semibold">Diagrams</h3>
-      {#each model.diagrams as diagram (diagram.path)}
+      {#each model.diagrams as source, index (index)}
+        <MarkdownBlock body={diagramFence(source)} {linkCtx} />
+      {/each}
+      {#each model.pinnedDiagrams as diagram (diagram.path)}
         <ArtifactViewer artifact={diagram} {linkCtx} />
       {/each}
     </section>

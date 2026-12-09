@@ -753,6 +753,8 @@ export interface components {
             checks: components["schemas"]["HeadCheck"][];
             /** Checks Revision */
             checks_revision: string | null;
+            /** Diagrams */
+            diagrams: string[];
             /** Implementation Plan */
             implementation_plan: string;
             /** Non Goals */

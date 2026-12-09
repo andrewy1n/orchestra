@@ -168,7 +168,7 @@ test("@r2 the Contract tab lists requirements with status, proof, and tasks", as
 	await expect(page.locator("[data-contract-nongoals]")).toContainText(
 		"No edits from the page.",
 	);
-	await expect(page.locator("[data-contract-diagrams] svg")).toBeVisible();
+	await expect(page.locator("[data-contract-diagrams] svg")).toHaveCount(2);
 	await expect(
 		page.locator('[data-artifact-button="design/page.html"]'),
 	).toContainText("page.html ↗ sandboxed");
@@ -268,8 +268,14 @@ for (const theme of ["light", "dark"] as Theme[]) {
 			page.locator("[data-tab-plan] pre[data-mermaid]"),
 		).toBeHidden();
 		await openTab(page, "contract");
+		const contract = page.locator("[data-contract-diagrams]");
+		await expect(contract.locator(`[data-diagram="${theme}"] svg`)).toHaveCount(
+			2,
+		);
 		await expect(
-			page.locator(`[data-contract-diagrams] [data-diagram="${theme}"] svg`),
+			contract.locator(
+				`[data-artifact-view="design/flow.mmd"] [data-diagram="${theme}"] svg`,
+			),
 		).toBeVisible();
 	});
 }

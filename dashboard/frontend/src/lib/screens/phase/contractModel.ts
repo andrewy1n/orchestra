@@ -15,11 +15,19 @@ export interface RequirementRow {
 export interface ContractModel {
 	requirements: RequirementRow[];
 	nonGoals: string;
-	diagrams: ArtifactView[];
+	diagrams: string[];
+	pinnedDiagrams: ArtifactView[];
 	artifacts: ArtifactView[];
 }
 
 const NONE = "none";
+const MERMAID_FENCE = /^[ \t]*```mermaid[ \t]*\n([\s\S]*?)^[ \t]*```[ \t]*$/gm;
+
+export function mermaidSources(text: string): string[] {
+	return [...text.matchAll(MERMAID_FENCE)].map((match) =>
+		(match[1] ?? "").trimEnd(),
+	);
+}
 
 export function requirementPill(status: string | null): {
 	label: string;
@@ -45,6 +53,9 @@ export function contractModel(
 	const artifacts = blueprint.artifacts.map((path) =>
 		artifactView(effort, phase, path),
 	);
+	const inline = new Set(
+		blueprint.requirements.flatMap((req) => mermaidSources(req.text)),
+	);
 	return {
 		requirements: blueprint.requirements.map((req) => {
 			const pill = requirementPill(req.status);
@@ -58,7 +69,8 @@ export function contractModel(
 			};
 		}),
 		nonGoals: blueprint.non_goals,
-		diagrams: artifacts.filter((item) => item.kind === "diagram"),
+		diagrams: blueprint.diagrams.filter((source) => !inline.has(source)),
+		pinnedDiagrams: artifacts.filter((item) => item.kind === "diagram"),
 		artifacts,
 	};
 }

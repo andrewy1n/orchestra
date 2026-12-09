@@ -326,6 +326,7 @@ def blueprint_body(plan: str) -> str:
         "- R1: Playwright checks the stepper.\n"
         "- R2: Playwright opens each tab.\n\n"
         "### Non-goals\n\n- No edits from the page.\n\n"
+        "### Diagrams\n\n```mermaid\nflowchart LR\n  contract --> tabs\n```\n\n"
         f"## Implementation Plan\n\n{plan}\n"
     )
 
