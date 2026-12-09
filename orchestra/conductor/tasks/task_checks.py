@@ -9,6 +9,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.levels import run_trigger
+from orchestra.conductor.verification.levels.calibration import known_calibration
 from orchestra.conductor.verification.levels.quarantine import quarantined_from
 from orchestra.conductor.verification.levels.records import RESULT_BY_STATUS, write_check_run
 from orchestra.conductor.verification.levels.runner import (
@@ -62,6 +63,7 @@ def run_task_checks(
             quarantined=quarantined,
         )
 
+    kind, domain = known_calibration(records, phase)
     run = run_trigger(
         tree,
         TASK_TRIGGER,
@@ -69,6 +71,8 @@ def run_task_checks(
         changed_paths=diff_paths,
         base=base,
         quarantined=quarantined,
+        kind=kind,
+        domain=domain,
         only_checks={
             ob.verifiers[0]
             for ob in plan(records).obligations

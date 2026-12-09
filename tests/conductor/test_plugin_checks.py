@@ -18,7 +18,8 @@ from orchestra.canon.types import JsonObject
 from orchestra.conductor.verification.levels import job, run_trigger
 from orchestra.conductor.verification.levels import runner as runner_module
 from orchestra.conductor.verification.levels import worker as worker_module
-from orchestra.conductor.verification.levels.runner import CheckOutcome
+from orchestra.conductor.verification.levels.calibration import known_calibration, phase_calibration
+from orchestra.conductor.verification.levels.runner import CheckOutcome, run_single
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.tuner.meta.output import envelope
 from orchestra.tuner.plugins.api import PluginContext
@@ -30,9 +31,12 @@ Behaviour = Callable[[PluginContext], TechniqueResult]
 class _StubPlugin:
     plugin_id = "stub"
 
-    def __init__(self, behaviour: Behaviour, seen: list[PluginContext]) -> None:
+    def __init__(
+        self, behaviour: Behaviour, seen: list[PluginContext], requires_calibration: bool
+    ) -> None:
         self._behaviour = behaviour
         self._seen = seen
+        self.requires_calibration = requires_calibration
 
     def validate_config(self, config: object) -> None:
         del config
@@ -50,21 +54,26 @@ class _StubPlugin:
 
 
 class _Registration:
-    def __init__(self, behaviour: Behaviour, seen: list[PluginContext]) -> None:
+    def __init__(
+        self, behaviour: Behaviour, seen: list[PluginContext], requires_calibration: bool
+    ) -> None:
         self._behaviour = behaviour
         self._seen = seen
+        self._requires = requires_calibration
 
     def load(self) -> Callable[[], _StubPlugin]:
-        return lambda: _StubPlugin(self._behaviour, self._seen)
+        return lambda: _StubPlugin(self._behaviour, self._seen, self._requires)
 
 
-def _install(monkeypatch: pytest.MonkeyPatch, behaviour: Behaviour) -> list[PluginContext]:
+def _install(
+    monkeypatch: pytest.MonkeyPatch, behaviour: Behaviour, *, requires_calibration: bool = False
+) -> list[PluginContext]:
     seen: list[PluginContext] = []
 
     def resolve(scope: str, plugin_id: str, *, key: str = "") -> _Registration:
         if plugin_id != "stub":
             raise extensions.PluginCatalogError(f"unknown {scope} plugin: {plugin_id}")
-        return _Registration(behaviour, seen)
+        return _Registration(behaviour, seen, requires_calibration)
 
     monkeypatch.setattr(runner_module, "resolve_plugin", resolve)
     monkeypatch.setattr(project_config_module, "resolve_plugin", resolve)
@@ -79,13 +88,15 @@ def _verdict(verdict: Verdict, summary: str = "done") -> Behaviour:
     return behave
 
 
-def _catalog(root: Path, *, timeout: int = 60, gate: str = "block") -> None:
+def _catalog(
+    root: Path, *, timeout: int = 60, gate: str = "block", trigger: str = "phase-verify"
+) -> None:
     root.mkdir(parents=True, exist_ok=True)
     (root / "orchestra.toml").write_text(
         BASE
         + f'[checks.meta]\nkind = "static"\nplugin = "stub"\ntimeout = {timeout}\n'
         + f'gate = "{gate}"\n\n'
-        + '[levels.phase]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["meta"]\n',
+        + f'[levels.phase]\ntrigger = "{trigger}"\nbudget = 60\nchecks = ["meta"]\n',
         encoding="utf-8",
     )
 
@@ -122,12 +133,51 @@ def test_plugin_check_runs_in_process_with_calibrated_context(
 def test_plugin_check_without_kind_and_domain_fails_without_running(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seen = _install(monkeypatch, _verdict("pass"))
+    seen = _install(monkeypatch, _verdict("pass"), requires_calibration=True)
     _catalog(tmp_path)
     run = run_trigger(tmp_path, "phase-verify", "rev9", base="main")
     outcome = _only(run.outcomes)
     assert outcome.status == "fail"
     assert "--phase" in outcome.reason
+    assert seen == []
+
+
+def test_plugin_check_that_needs_no_calibration_runs_on_task_close(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _install(monkeypatch, _verdict("pass"))
+    _catalog(tmp_path, trigger="task-close")
+    run = run_trigger(tmp_path, "task-close", "rev9", base="main", changed_paths=["a.py"])
+    assert _only(run.outcomes).status == "pass"
+    assert [(c.kind, c.domain) for c in seen] == [(None, None)]
+
+
+def test_task_close_passes_the_phase_calibration_to_plugin_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _install(monkeypatch, _verdict("pass"), requires_calibration=True)
+    _catalog(tmp_path, trigger="task-close")
+    run = run_trigger(
+        tmp_path,
+        "task-close",
+        "rev9",
+        base="main",
+        changed_paths=["a.py"],
+        kind="repair",
+        domain="guard-security",
+    )
+    assert _only(run.outcomes).status == "pass"
+    assert [(c.kind, c.domain) for c in seen] == [("repair", "guard-security")]
+
+
+def test_run_single_fails_a_plugin_check_that_needs_calibration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _install(monkeypatch, _verdict("pass"), requires_calibration=True)
+    _catalog(tmp_path)
+    outcome = run_single(tmp_path, "meta")
+    assert outcome.status == "fail"
+    assert "needs the phase kind and domain" in outcome.reason
     assert seen == []
 
 
@@ -343,7 +393,7 @@ def test_levels_run_fails_a_plugin_check_for_a_phase_without_a_blueprint(
         payload={"title": "Phase", "ordinal": 1, "effort": "e1"},
         body="## Problem\n\nP.\n\n## Approach\n\nA.\n\n## Exit criteria\n\nE.\n",
     )
-    seen = _install(monkeypatch, _verdict("pass"))
+    seen = _install(monkeypatch, _verdict("pass"), requires_calibration=True)
     _catalog(tmp_path)
     code, doc, _err = _levels_run_phase(tmp_path, capsys, "p1")
     assert code != 0
@@ -424,3 +474,19 @@ def test_levels_start_writes_kind_and_domain_to_the_request(tmp_path: Path) -> N
     assert (request["kind"], request["domain"]) == ("repair", "guard-security")
     plain = job.read_request(tmp_path, job.start(tmp_path, "phase-verify", "rev1", "main"))
     assert (plain["kind"], plain["domain"]) == (None, None)
+
+
+def test_phase_calibration_reads_effort_kind_and_blueprint_domain(tmp_path: Path) -> None:
+    project = make_project(tmp_path)
+    _seed_phase(project, kind="repair", domain="guard-security")
+    assert phase_calibration(project.records(), "p1") == ("repair", "guard-security")
+    assert known_calibration(project.records(), "p1") == ("repair", "guard-security")
+
+
+def test_phase_calibration_raises_for_an_unknown_phase_while_known_calibration_does_not(
+    tmp_path: Path,
+) -> None:
+    project = make_project(tmp_path)
+    with pytest.raises(ValueError, match="nope"):
+        phase_calibration(project.records(), "nope")
+    assert known_calibration(project.records(), "nope") == (None, None)

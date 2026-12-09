@@ -16,6 +16,7 @@ from orchestra.conductor.cli import levels_init
 from orchestra.conductor.cli.options import open_project, store_path, work_dir
 from orchestra.conductor.landing.landing import landing_base
 from orchestra.conductor.verification.levels import job, quarantine
+from orchestra.conductor.verification.levels.calibration import phase_calibration
 from orchestra.conductor.verification.levels.level_bundle import (
     require_clean_head,
     write_level_bundle,
@@ -34,9 +35,6 @@ from orchestra.conductor.verification.levels.runner import (
 )
 from orchestra.conductor.verification.levels.sarif_check import rewrite_baseline
 from orchestra.conductor.verification.levels.worker import outcome_to_json, timing_to_json
-from orchestra.score.planning.blueprint import current_blueprint
-from orchestra.score.planning.effort import current_effort
-from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 from orchestra.tuner.catalog.select import select_checks, validate_catalog
@@ -162,15 +160,7 @@ def _base(args: argparse.Namespace, root: Path) -> str | None:
 def _calibration(args: argparse.Namespace, root: Path) -> tuple[str | None, str | None]:
     if not args.phase:
         return None, None
-    records = open_project(args, root, Access.READ).records()
-    phase = current_phase_model(str(args.phase), records)
-    if phase is None:
-        raise ValueError(f"phase {args.phase!r} not found")
-    effort = current_effort(records, phase.effort)
-    if effort is None:
-        raise ValueError(f"effort {phase.effort!r} not found for phase {phase.subject!r}")
-    blueprint = current_blueprint(records, phase.subject)
-    return effort.kind, blueprint.domain if blueprint is not None else None
+    return phase_calibration(open_project(args, root, Access.READ).records(), str(args.phase))
 
 
 def _selection(args: argparse.Namespace, root: Path) -> tuple[str, str | None]:

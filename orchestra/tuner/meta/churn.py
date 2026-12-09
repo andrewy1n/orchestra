@@ -43,6 +43,7 @@ _MONKEYPATCH_NAMES = frozenset({"monkeypatch", "mp"})
 
 class ChurnAuditPlugin:
     plugin_id: str = PLUGIN_ID
+    requires_calibration: bool = True
 
     def validate_config(self, config: ProjectConfig) -> None:
         del config

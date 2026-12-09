@@ -55,7 +55,7 @@ def touched_tests(source: bytes, spans: list[Span]) -> ChangedScope:
 
     A changed line outside every test function (a helper, fixture, parametrize data
     or class body) widens the scope to the whole file, as does source that does not
-    parse. A deletion widens it unless the gap sits inside a test function. Blank
+    parse. A deletion widens it unless both lines around the gap sit inside one test. Blank
     lines, comments and top-level imports do not widen it.
     """
     tree = parse_source(source)
@@ -68,18 +68,23 @@ def touched_tests(source: bytes, spans: list[Span]) -> ChangedScope:
     imports = _import_lines(tree)
     names: set[str] = set()
     for span in spans:
-        if span.removed_code:
-            hit = _covering(tests, span.low)
-            if not hit:
-                return WHOLE_FILE
-            names.update(scope.name for scope in hit)
-        if span.deleted:
-            continue
-        for number in range(span.low, min(span.high, len(lines)) + 1):
-            text = lines[number - 1].strip()
-            if not text or text.startswith("#") or number in imports:
-                continue
-            hit = _covering(tests, number)
+        added_code = False
+        if not span.deleted:
+            for number in range(span.low, min(span.high, len(lines)) + 1):
+                text = lines[number - 1].strip()
+                if not text or text.startswith("#") or number in imports:
+                    continue
+                added_code = True
+                hit = _covering(tests, number)
+                if not hit:
+                    return WHOLE_FILE
+                names.update(scope.name for scope in hit)
+        if span.removed_code and not added_code:
+            before, after = (
+                (span.low, span.low + 1) if span.deleted else (span.low - 1, span.high + 1)
+            )
+            below = {scope.name for scope in _covering(tests, after)}
+            hit = [scope for scope in _covering(tests, before) if scope.name in below]
             if not hit:
                 return WHOLE_FILE
             names.update(scope.name for scope in hit)

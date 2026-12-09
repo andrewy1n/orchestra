@@ -203,6 +203,7 @@ class _Session:
 
 class SensitivityPlugin:
     plugin_id: str = PLUGIN_ID
+    requires_calibration: bool = True
 
     def __init__(
         self,
@@ -261,11 +262,11 @@ class SensitivityPlugin:
         if not runner:
             return _result("skip", context, "no test runner is configured")
         changes = changed_files(context.root, context.base_revision, context.phase_head)
+        roots = test_roots(context.root, context.phase_head)
         paths = [
             change.path
             for change in changes
-            if change.path.endswith(".py")
-            and not is_test_path(change.path, test_roots(context.root, context.phase_head))
+            if change.path.endswith(".py") and not is_test_path(change.path, roots)
         ]
         candidates, skipped = self._candidate_hunks(context, paths)
         if not candidates:
@@ -275,7 +276,7 @@ class SensitivityPlugin:
                 tree,
                 context.root,
                 changes,
-                test_roots(context.root, context.phase_head),
+                roots,
                 runner,
                 self._baseline_timeout,
                 self._clock() + self._total,

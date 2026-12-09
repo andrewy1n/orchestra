@@ -155,11 +155,6 @@ def _deadline(seconds: int) -> Generator[None]:
 
 
 def _plugin_context(root: Path, revision: str, invocation: PluginRun) -> PluginContext:
-    if invocation.kind is None or invocation.domain is None:
-        raise ValueError(
-            "a plugin check needs the phase kind and domain; run it with --phase for a phase "
-            "that has an effort and a blueprint"
-        )
     context = PluginContext(
         root=root,
         stage="phase",
@@ -184,6 +179,13 @@ def _run_plugin(
     if not isinstance(plugin, BuiltinPlugin):
         raise ValueError(f"plugin {plugin_id} has no run method")
     plugin.validate_config(invocation.config)
+    if getattr(plugin, "requires_calibration", False) and (
+        invocation.kind is None or invocation.domain is None
+    ):
+        raise ValueError(
+            f"plugin check {check.id} needs the phase kind and domain; run it with --phase "
+            "for a phase that has an effort and a blueprint"
+        )
     context = _plugin_context(root, revision, invocation)
     with _deadline(check.timeout):
         return validate_technique_result(plugin, plugin.run(invocation.config, context))

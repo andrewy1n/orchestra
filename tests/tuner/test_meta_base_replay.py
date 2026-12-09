@@ -424,3 +424,14 @@ def test_deleting_a_line_inside_a_test_judges_only_that_test(tmp_path: Path) -> 
     head = base.replace("    value = add(1, 2)\n", "").replace("value == 3", "add(1, 2) == 3")
     root = _modified_repo(tmp_path, base, head)
     assert set(_tests(_run(root))) == {"tests/test_two.py::test_one"}
+
+
+def test_deleting_a_fixture_next_to_a_test_judges_the_whole_file(tmp_path: Path) -> None:
+    base = (
+        "import pytest\nfrom app import add\n\n\ndef test_one():\n    assert add(1, 2) == 3\n\n\n"
+        "def test_two():\n    assert callable(add)\n\n\n@pytest.fixture\ndef helper():\n    return 1\n"
+    )
+    head = base.split("\n\n\n@pytest.fixture")[0] + "\n"
+    root = _modified_repo(tmp_path, base, head)
+    judged = set(_tests(_run(root)))
+    assert judged == {"tests/test_two.py::test_one", "tests/test_two.py::test_two"}

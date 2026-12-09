@@ -39,6 +39,7 @@ _CLASS_BY_OUTCOME = {
 
 class BaseReplayPlugin:
     plugin_id: str = "meta-base-replay"
+    requires_calibration: bool = True
 
     def __init__(self, timeout: float = REPLAY_TIMEOUT_SECONDS) -> None:
         self._timeout: float = timeout

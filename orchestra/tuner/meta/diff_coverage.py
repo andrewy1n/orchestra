@@ -136,6 +136,7 @@ def changed_branch_coverage(
 
 class DiffCoveragePlugin:
     plugin_id: str = PLUGIN_ID
+    requires_calibration: bool = True
 
     def __init__(self, *, run: RunFn = run_subprocess) -> None:
         self._run: RunFn = run

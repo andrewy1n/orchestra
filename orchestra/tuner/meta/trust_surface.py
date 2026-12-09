@@ -31,6 +31,7 @@ _KEYS = ("trust_surface_hits", "policy_weakenings", "unruled_suppressions")
 
 class TrustSurfacePlugin:
     plugin_id: str = "meta-trust-surface"
+    requires_calibration: bool = True
 
     def validate_config(self, config: ProjectConfig) -> None:
         del config
