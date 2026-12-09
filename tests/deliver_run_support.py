@@ -30,8 +30,42 @@ budget = 60
 checks = ["clean"]
 """
 
-_SINGLE = re.compile(r"# (?:Build|Fix) task `([^`]+)`\n\nWork only in `([^`]+)`")
+_SINGLE = re.compile(r"# (?:Build task|Fix task|Repair lane) `([^`]+)`\n\nWork only in `([^`]+)`")
 _BATCH = re.compile(r"# Task `([^`]+)`\n\nwrite_root: `([^`]+)`")
+
+PHASE_CHECKS = """
+[deliver]
+poll_interval_s = 1
+
+[checks.clean]
+kind = "static"
+command = "test ! -e BROKEN"
+
+[checks.review]
+kind = "review"
+plugin = "review"
+gate = "block"
+
+[levels.phase]
+trigger = "phase-verify"
+budget = 120
+checks = ["clean", "review"]
+"""
+
+_INTEGRATION = (
+    "integration:\n  interfaces: a\n  assumptions: b\n  invariants: c\n  conflicts: none\n"
+)
+REVIEW_PASS = f"verdict: PASS\nfindings: []\n{_INTEGRATION}"
+
+
+def needs_work(severity: str = "blocker") -> str:
+    return (
+        "verdict: NEEDS_WORK\nfindings:\n"
+        "  - task: a\n    kind: behavior-bug\n    expected: a greets\n"
+        f"    observed: a is silent\n    severity: {severity}\n    blocking: true\n"
+        "    requirement: R1\n    trigger: any run\n    consequence: no greeting\n"
+        f"{_INTEGRATION}"
+    )
 
 
 @dataclass(frozen=True)

@@ -108,7 +108,7 @@ def make_world(
     with (repo / "orchestra.toml").open("a", encoding="utf-8") as handle:
         handle.write(config)
     (repo / "base.txt").write_text("base\n")
-    (repo / ".gitignore").write_text(".worktrees/\n")
+    (repo / ".gitignore").write_text(".worktrees/\n.canon/*.db*\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "base")
     git(repo, "branch", "-M", "main")

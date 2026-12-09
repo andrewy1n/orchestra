@@ -59,6 +59,7 @@ packages = [
     "orchestra.tuner.meta",
     "orchestra.tuner.schemas",
     "orchestra.stage",
+    "orchestra.stage.deliver",
     "orchestra.views",
     "orchestra.views.read",
     "orchestra.sessions",

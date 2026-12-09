@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from deliver_run_support import (
+    PHASE_CHECKS,
+    REVIEW_PASS,
+    Call,
+    FakeRunner,
+    needs_work,
+    start_run,
+    write_tasks,
+)
+from deliver_support import PHASE, make_world
+
+from orchestra.canon.project import Project
+from orchestra.conductor.landing import gate
+from orchestra.conductor.verification.repair_pass import phase_repair_passes
+from orchestra.stage.deliver.build_loop import build
+from orchestra.stage.deliver.context import Run
+from orchestra.stage.deliver.runner import JobFailed, JobResult
+from orchestra.stage.deliver.verify_loop import verify
+
+Repair = Callable[[Call], str | JobResult | None]
+
+
+def _remove_broken(call: Call) -> None:
+    (call.cwd / "BROKEN").unlink()
+
+
+def _behaviour(
+    *, broken: bool = False, repair: Repair = _remove_broken, reviews: list[str] | None = None
+) -> Callable[[Call], str | JobResult | None]:
+    verdicts = list(reviews or [REVIEW_PASS])
+
+    def behave(call: Call) -> str | JobResult | None:
+        if call.role == "review":
+            return verdicts.pop(0) if len(verdicts) > 1 else verdicts[0]
+        if call.role == "repair":
+            return repair(call)
+        write_tasks(call)
+        if broken:
+            (call.cwd / "BROKEN").write_text("x\n")
+        return None
+
+    return behave
+
+
+def _built(tmp_path: Path, runner: FakeRunner) -> tuple[Project, Path, Run]:
+    project, repo = make_world(tmp_path, config=PHASE_CHECKS)
+    run = start_run(project, repo, runner)
+    assert build(run) is None
+    return project, repo, run
+
+
+def _snapshot(project: Project) -> list[str]:
+    return sorted(record["id"] for record in project.records())
+
+
+def _results(project: Project) -> list[tuple[str, str]]:
+    return sorted(
+        (str(record["payload"]["check"]), str(record["payload"]["result"]))
+        for record in project.list("tuner:check-run")
+        if record["payload"].get("trigger") == "phase-verify"
+    )
+
+
+def test_a_passing_phase_records_its_checks_and_review_and_holds_the_gate(tmp_path: Path) -> None:
+    runner = FakeRunner(_behaviour())
+    project, _, run = _built(tmp_path, runner)
+
+    assert verify(run) is None
+
+    assert runner.roles() == ["build", "review"]
+    assert _results(project) == [("clean", "pass"), ("review", "pass")]
+    review = runner.calls[-1]
+    assert review.cwd == run.ready.place.worktree
+    assert "phase-end reviewer" in review.prompt and "a.txt" in review.prompt
+    terms = gate.gate_terms(project, PHASE, head_worktree=run.ready.place.worktree)
+    assert gate.missing_terms(terms) == []
+
+
+def test_a_blocking_failure_is_repaired_and_verified_again(tmp_path: Path) -> None:
+    runner = FakeRunner(_behaviour(broken=True))
+    project, _, run = _built(tmp_path, runner)
+
+    assert verify(run) is None
+
+    assert runner.roles() == ["build", "repair", "review"]
+    assert "test ! -e BROKEN" in runner.calls[1].prompt
+    (done,) = phase_repair_passes(project.records(), PHASE)
+    assert (done.outcome, done.addressed) == ("repaired", ("check:clean",))
+    assert _results(project) == [("clean", "fail"), ("clean", "pass"), ("review", "pass")]
+
+
+def test_a_review_that_needs_work_is_repaired_with_its_findings(tmp_path: Path) -> None:
+    def repair(call: Call) -> None:
+        (call.cwd / "greeting.txt").write_text("hi\n")
+
+    runner = FakeRunner(_behaviour(repair=repair, reviews=[needs_work(), REVIEW_PASS]))
+    _, _, run = _built(tmp_path, runner)
+
+    assert verify(run) is None
+
+    assert runner.roles() == ["build", "review", "repair", "review"]
+    assert "observed: a is silent" in runner.calls[2].prompt
+
+
+def test_a_failure_that_stays_trips_the_breaker(tmp_path: Path) -> None:
+    def repair(call: Call) -> None:
+        (call.cwd / "attempt.txt").write_text("again\n")
+
+    runner = FakeRunner(_behaviour(broken=True, repair=repair))
+    project, _, run = _built(tmp_path, runner)
+
+    blocker = verify(run)
+
+    assert blocker is not None
+    assert blocker.startswith("repair stopped (stalled):")
+    assert len(phase_repair_passes(project.records(), PHASE)) == 1
+
+
+def test_a_repair_that_changes_nothing_ends_without_looping(tmp_path: Path) -> None:
+    runner = FakeRunner(_behaviour(broken=True, repair=lambda call: None))
+    _, _, run = _built(tmp_path, runner)
+
+    blocker = verify(run)
+
+    assert blocker is not None
+    assert "did not shrink" in blocker
+    assert runner.roles() == ["build", "repair"]
+
+
+def test_a_blocking_judgment_goes_to_a_human_without_a_repair(tmp_path: Path) -> None:
+    runner = FakeRunner(_behaviour(reviews=[needs_work("judgment")]))
+    project, _, run = _built(tmp_path, runner)
+
+    assert verify(run) == "the review needs a human decision: R1: a is silent"
+
+    assert runner.roles() == ["build", "review"]
+    assert phase_repair_passes(project.records(), PHASE) == []
+
+
+def test_a_repair_job_that_hits_the_contract_records_a_contradiction(tmp_path: Path) -> None:
+    runner = FakeRunner(
+        _behaviour(broken=True, repair=lambda call: "BLOCKED lane-1: R1 forbids the fix")
+    )
+    project, _, run = _built(tmp_path, runner)
+
+    assert verify(run) == "repair lane-1: R1 forbids the fix"
+
+    (done,) = phase_repair_passes(project.records(), PHASE)
+    assert done.outcome == "contract-contradiction"
+
+
+def test_a_second_verify_reuses_the_recorded_results(tmp_path: Path) -> None:
+    project, repo, run = _built(tmp_path, FakeRunner(_behaviour()))
+    assert verify(run) is None
+    before = _snapshot(project)
+    runner = FakeRunner(_behaviour())
+
+    assert verify(start_run(project, repo, runner)) is None
+
+    assert runner.calls == []
+    assert _snapshot(project) == before
+
+
+def test_a_repair_interrupted_by_a_job_failure_finishes_as_one_round(tmp_path: Path) -> None:
+    def fail(call: Call) -> JobResult:
+        (call.cwd / "half.txt").write_text("half\n")
+        return JobResult("crash", True)
+
+    project, repo, run = _built(tmp_path, FakeRunner(_behaviour(broken=True, repair=fail)))
+    with pytest.raises(JobFailed, match="crash"):
+        verify(run)
+    assert phase_repair_passes(project.records(), PHASE) == []
+    runner = FakeRunner(_behaviour())
+
+    assert verify(start_run(project, repo, runner)) is None
+
+    assert runner.roles() == ["repair", "review"]
+    (done,) = phase_repair_passes(project.records(), PHASE)
+    assert (done.round, done.outcome) == (1, "repaired")
