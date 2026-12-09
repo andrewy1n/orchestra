@@ -153,6 +153,60 @@ def test_a_failed_job_raises_and_a_second_run_finishes_the_task_once(tmp_path: P
     assert _reports(project) == ["a", "b"]
 
 
+def test_a_job_that_raises_still_lets_the_other_tasks_land(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "subagent", "b": "subagent"})
+
+    def behave(call: Call) -> None:
+        if "a" in call.tasks:
+            raise JobFailed("claude timed out")
+        write_tasks(call)
+
+    with pytest.raises(JobFailed, match="timed out"):
+        build(start_run(project, repo, FakeRunner(behave)))
+
+    assert _states(project) == {"a": "in_progress", "b": "done"}
+
+
+def test_a_commit_that_a_hook_refuses_goes_to_a_fix_job(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "inline"})
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\ntest ! -e BROKEN || { echo no BROKEN files; exit 1; }\n")
+    hook.chmod(0o755)
+
+    def behave(call: Call) -> None:
+        write_tasks(call)
+        if call.role == "build":
+            (call.cwd / "BROKEN").write_text("x\n")
+        else:
+            (call.cwd / "BROKEN").unlink()
+
+    runner = FakeRunner(behave)
+
+    assert build(start_run(project, repo, runner)) is None
+
+    assert runner.roles() == ["build", "fix"]
+    assert "no BROKEN files" in runner.calls[1].prompt
+
+
+def test_a_blocked_task_stays_blocked_until_a_newer_blueprint(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "inline"})
+    first = FakeRunner(lambda call: "BLOCKED a: R1 cannot hold")
+    assert build(start_run(project, repo, first)) == "task a: R1 cannot hold"
+    second = FakeRunner()
+
+    assert build(start_run(project, repo, second)) == "task a: R1 cannot hold"
+    assert second.calls == []
+
+    planned = project.resolve("score:blueprint", "ph")
+    project.supersede(
+        planned["id"],
+        record_type="score:blueprint",
+        body=(planned.get("body") or "").replace("- base.txt", "- a.txt"),
+    )
+    assert build(start_run(project, repo, second)) is None
+    assert second.roles() == ["build"]
+
+
 def _conflicting(call: Call) -> None:
     if call.role == "resolve":
         (call.cwd / "base.txt").write_text("a and b\n")

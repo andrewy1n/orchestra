@@ -27,7 +27,7 @@ from orchestra.conductor.verification.review.review_brief import build_review_br
 from orchestra.conductor.verification.review.reviewer import parse_reviewer_output
 from orchestra.score.lookups import direct_corrected_ids
 from orchestra.stage.deliver import prompts
-from orchestra.stage.deliver.context import Run, require
+from orchestra.stage.deliver.context import Run, commit_tree, require
 from orchestra.stage.deliver.evidence import blocker_in
 from orchestra.stage.deliver.runner import JobFailed
 from orchestra.tools.git import Git
@@ -70,7 +70,7 @@ def _selected(run: Run) -> tuple[SelectedCheck, ...]:
 
 def _runs_at(run: Run, revision: str) -> dict[str, CheckRun]:
     """The latest phase-verify run of each check at a revision."""
-    records = run.project.records()
+    records = run.ordered_records()
     corrected = direct_corrected_ids(records)
     found = [
         check_run
@@ -80,7 +80,6 @@ def _runs_at(run: Run, revision: str) -> dict[str, CheckRun]:
         and check_run.trigger == TRIGGER
         and revision_matches(check_run.revision, revision)
     ]
-    found.sort(key=lambda check_run: (check_run.recorded_at, check_run.write_order))
     return {check_run.check_name: check_run for check_run in found}
 
 
@@ -230,18 +229,6 @@ def _lane(entry: dict[str, object]) -> StartedLane:
     )
 
 
-def _commit(root: Path, message: str) -> str:
-    """Commit a lane; return the refusal of git or a commit hook, else an empty string."""
-    git = Git(root)
-    if not git.text("status", "--porcelain", "--", ".", ":!.canon"):
-        return ""
-    git.text("add", "-A", "--", ".", ":!.canon")
-    committed = git.run("commit", "-q", "-m", message)
-    if committed.returncode != 0:
-        return committed.stderr.strip() or committed.stdout.strip()
-    return ""
-
-
 def _repair_lanes(run: Run, current: _Round) -> str | None:
     def prompt_of(lane: StartedLane, extra: str = "") -> str:
         output = _failure_output(run, current.base_revision, lane.failure_fingerprints)
@@ -259,13 +246,13 @@ def _repair_lanes(run: Run, current: _Round) -> str | None:
     blockers: list[str] = []
     for lane, blocker in zip(current.lanes, stopped, strict=True):
         message = f"fix({run.phase}): repair round {current.number} {lane.name}"
-        refusal = _commit(Path(lane.write_root), message)
+        refusal = commit_tree(Path(lane.write_root), message)
         for _ in range(run.settings.fix_retries):
             if not refusal:
                 break
             note = f"## The commit was refused\n\n{refusal}"
             blocker = work(lane, prompt_of(lane, note)) or blocker
-            refusal = _commit(Path(lane.write_root), message)
+            refusal = commit_tree(Path(lane.write_root), message)
         if refusal:
             raise JobFailed(f"repair {lane.name}: commit refused: {refusal}")
         if blocker:
@@ -288,6 +275,7 @@ def _finish_round(run: Run, current: _Round) -> str | None:
         failure_fingerprints=[item for lane in current.lanes for item in lane.failure_fingerprints],
         addressed=[item for lane in changed for item in lane.failure_fingerprints],
         outcome="contract-contradiction" if blocker else "repaired",
+        summary=blocker or "",
     )
     (run.progress.directory / _REPAIR_STATE).unlink(missing_ok=True)
     run.progress.event(f"repair round {current.number}: {ended.outcome}")
@@ -322,9 +310,18 @@ def _repair(run: Run) -> str | None:
     return _finish_round(run, current)
 
 
+def _contradiction(run: Run) -> str | None:
+    for done in phase_repair_passes(run.project.records(), run.phase):
+        if done.outcome == "contract-contradiction":
+            return done.summary
+    return None
+
+
 def verify(run: Run) -> str | None:
     """Return None when phase-verify and the review pass at HEAD, else the blocker."""
     if (pending := _pending_round(run)) and (blocker := _finish_round(run, pending)):
+        return blocker
+    if blocker := _contradiction(run):
         return blocker
     while True:
         head = Git(run.ready.place.worktree).head()

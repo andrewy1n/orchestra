@@ -155,6 +155,19 @@ def test_a_repair_job_that_hits_the_contract_records_a_contradiction(tmp_path: P
     assert done.outcome == "contract-contradiction"
 
 
+def test_a_recorded_contradiction_still_blocks_a_later_run(tmp_path: Path) -> None:
+    def repair(call: Call) -> str:
+        (call.cwd / "BROKEN").unlink()
+        return "BLOCKED lane-1: R1 forbids the fix"
+
+    project, repo, run = _built(tmp_path, FakeRunner(_behaviour(broken=True, repair=repair)))
+    assert verify(run) == "repair lane-1: R1 forbids the fix"
+    runner = FakeRunner(_behaviour())
+
+    assert verify(start_run(project, repo, runner)) == "repair lane-1: R1 forbids the fix"
+    assert runner.calls == []
+
+
 def test_a_second_verify_reuses_the_recorded_results(tmp_path: Path) -> None:
     project, repo, run = _built(tmp_path, FakeRunner(_behaviour()))
     assert verify(run) is None

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.stage.deliver.runner import AgentJob, ClaudeCliRunner, JobRole
+from orchestra.stage.deliver.runner import AgentJob, ClaudeCliRunner, JobFailed, JobRole
 
 RESULT = {
     "type": "result",
@@ -153,20 +153,16 @@ def test_an_error_result_with_a_failing_exit_keeps_its_cost(stub: Stub) -> None:
     assert (result.is_error, result.final_text, result.tokens_total) == (True, "rate limit", 10)
 
 
-def test_unparsable_output_is_an_error_result(stub: Stub) -> None:
-    stub.install("not json", code=2)
+@pytest.mark.parametrize("output", ["not json", '{"type": "system"}'])
+def test_output_without_a_result_is_a_failed_job(stub: Stub, output: str) -> None:
+    stub.install(output, code=2)
 
-    result = ClaudeCliRunner().run(stub.job())
-
-    assert result.is_error
-    assert "code 2" in result.final_text
-    assert "not json" in result.final_text
+    with pytest.raises(JobFailed, match="code 2 and no result"):
+        ClaudeCliRunner().run(stub.job())
 
 
-def test_a_job_that_outruns_its_timeout_is_an_error_result(stub: Stub) -> None:
+def test_a_job_that_outruns_its_timeout_is_a_failed_job(stub: Stub) -> None:
     stub.install(sleep=30)
 
-    result = ClaudeCliRunner().run(stub.job(timeout_s=1))
-
-    assert result.is_error
-    assert "timed out after 1s" in result.final_text
+    with pytest.raises(JobFailed, match="timed out after 1s"):
+        ClaudeCliRunner().run(stub.job(timeout_s=1))

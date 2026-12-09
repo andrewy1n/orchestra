@@ -6,15 +6,18 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from orchestra.canon.derive import attach_derived_all
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import DeliverSettings
+from orchestra.canon.types import Record
 from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
-from orchestra.score.lookups import live_work_items
+from orchestra.score.lookups import live_work_items, record_order
 from orchestra.score.planning.work_item import WorkItem, read_work_item
 from orchestra.stage.deliver.preflight import Ready
 from orchestra.stage.deliver.progress import Progress
 from orchestra.stage.deliver.runner import AgentJob, JobFailed, JobResult, JobRole, JobRunner
+from orchestra.tools.git import Git
 
 
 @dataclass(frozen=True)
@@ -30,6 +33,11 @@ class Run:
     @property
     def phase(self) -> str:
         return self.ready.phase.subject
+
+    def ordered_records(self) -> list[Record]:
+        """Oldest first; plain `records()` cannot order two writes of one second."""
+        records = self.project.records()
+        return sorted(attach_derived_all(records, self.project.derived(records)), key=record_order)
 
     def items(self) -> list[WorkItem]:
         records = live_work_items(self.phase, self.project.records())
@@ -54,6 +62,20 @@ class Run:
             result.final_text,
         )
         return result
+
+
+def commit_tree(root: Path, message: str) -> str:
+    """Commit a worktree; return why it could not, else an empty string."""
+    git = Git(root)
+    if staged := git.text("diff", "--cached", "--name-only", "--", ".canon"):
+        return f"staged .canon changes would enter the commit; unstage them: {staged.split()[0]}"
+    if not git.text("status", "--porcelain", "--", ".", ":!.canon"):
+        return ""
+    git.text("add", "-A", "--", ".", ":!.canon")
+    committed = git.run("commit", "-q", "-m", message)
+    if committed.returncode != 0:
+        return f"commit failed: {committed.stderr.strip() or committed.stdout.strip()}"
+    return ""
 
 
 def require(role: JobRole, name: str, result: JobResult) -> JobResult:

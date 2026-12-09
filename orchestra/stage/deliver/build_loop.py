@@ -3,23 +3,27 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 
+from orchestra.canon.fields import record_required_text
+from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import task_branch
-from orchestra.conductor.tasks import land_task, wave
+from orchestra.conductor.tasks import wave
 from orchestra.conductor.tasks.close import task_close
 from orchestra.conductor.tasks.task_landing import land_and_close
 from orchestra.score.planning.work_item import WorkItem
 from orchestra.stage.deliver import prompts
-from orchestra.stage.deliver.context import Run, require
+from orchestra.stage.deliver.context import Run, commit_tree, require
 from orchestra.stage.deliver.evidence import blocker_in, task_evidence
 from orchestra.stage.deliver.runner import JobFailed, JobResult
 from orchestra.tools.git import Git
 
 _INLINE = "inline"
+_REPORTED_BLOCKER = re.compile(r"^blocker: (.+)$", re.MULTILINE)
 
 
 def _task_prompts(run: Run, items: Sequence[WorkItem]) -> dict[str, prompts.TaskPrompt]:
@@ -59,7 +63,7 @@ def _single_job(run: Run, task: prompts.TaskPrompt) -> list[tuple[str, JobResult
 
 def _build(
     run: Run, items: Sequence[WorkItem], tasks: dict[str, prompts.TaskPrompt]
-) -> dict[str, tuple[JobResult, int | None]]:
+) -> tuple[dict[str, tuple[JobResult, int | None]], list[BaseException]]:
     inline = [tasks[item.subject] for item in items if item.assignee == _INLINE]
     jobs = [
         partial(_single_job, run, tasks[item.subject]) for item in items if item.assignee != _INLINE
@@ -68,20 +72,24 @@ def _build(
         jobs.append(partial(_batch_job, run, inline))
     with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
         futures = [pool.submit(job) for job in jobs]
-    return {
-        task: (result, tokens if result.tokens_total is not None else None)
-        for future in futures
-        for task, result, tokens in future.result()
-    }
+    results: dict[str, tuple[JobResult, int | None]] = {}
+    raised: list[BaseException] = []
+    for future in futures:
+        if error := future.exception():
+            raised.append(error)
+            continue
+        for task, result, tokens in future.result():
+            results[task] = (result, None if result.tokens_total is None else tokens)
+    return results, raised
 
 
 def _land_once(run: Run, item: WorkItem, result: JobResult, tokens: int | None) -> tuple[int, str]:
+    root = Path(item.write_root) if item.write_root else run.ready.place.worktree
+    if refusal := commit_tree(root, f"feat({run.phase}): {item.subject}"):
+        return task_close.CODE_FAILED, refusal
     evidence = task_evidence(item.subject, item.kind or "deliver", result, tokens)
     path = run.progress.file(f"evidence-{item.subject}.json", json.dumps(evidence))
-    try:
-        landing = land_and_close(run.project, run.ready.place.repo, item.subject, path)
-    except land_task.LandError as exc:
-        return task_close.CODE_FAILED, str(exc)
+    landing = land_and_close(run.project, run.ready.place.repo, item.subject, path)
     return landing.closure.code, "; ".join(landing.closure.reasons)
 
 
@@ -107,11 +115,13 @@ def _land(
 
 def _run_wave(run: Run, items: Sequence[WorkItem]) -> str | None:
     tasks = _task_prompts(run, items)
-    results = _build(run, items, tasks)
+    results, raised = _build(run, items, tasks)
     blockers: list[str] = []
     failed: list[str] = []
     landed = 0
     for item in items:
+        if item.subject not in results:
+            continue
         result, tokens = results[item.subject]
         if result.is_error:
             failed.append(f"{item.subject}: {result.final_text}")
@@ -122,6 +132,8 @@ def _run_wave(run: Run, items: Sequence[WorkItem]) -> str | None:
         else:
             blockers.append(blocker)
     run.progress.event(f"wave: {landed}/{len(items)} tasks landed")
+    for error in raised:
+        raise error
     if failed:
         raise JobFailed(f"build jobs failed: {'; '.join(failed)}")
     return "; ".join(blockers) or None
@@ -193,6 +205,29 @@ def _merge(run: Run) -> str | None:
         return f"done tasks did not merge: {', '.join(stuck)}" if stuck else None
 
 
+def _recorded_blocker(run: Run, items: Sequence[WorkItem]) -> str | None:
+    """A task a job gave up on stays blocked until `plan` writes a newer blueprint."""
+    open_tasks = {item.subject for item in items if item.lifecycle_state == "in_progress"}
+    reports: dict[str, Record] = {}
+    planned = False
+    for record in run.ordered_records():
+        if record["id"] == run.ready.blueprint.record["id"]:
+            planned = True
+        elif (
+            planned
+            and record["record_type"] == "conductor:execution-report"
+            and record["subject"] in open_tasks
+        ):
+            reports[record["subject"]] = record
+    blockers = [
+        f"task {task}: {found.group(1)}"
+        for task, record in sorted(reports.items())
+        if record_required_text(record, "result") == "blocked"
+        and (found := _REPORTED_BLOCKER.search(record.get("body") or ""))
+    ]
+    return "; ".join(blockers) or None
+
+
 def build(run: Run) -> str | None:
     """Return None when every task is done and merged, else the blocker."""
     if blocker := _merge(run):
@@ -201,6 +236,8 @@ def build(run: Run) -> str | None:
         items = run.items()
         if all(item.lifecycle_state == "done" for item in items):
             return None
+        if blocker := _recorded_blocker(run, items):
+            return blocker
         active = [item for item in items if item.lifecycle_state == "in_progress"]
         if not active:
             started = wave.start(run.project, run.ready.place.repo, run.phase)

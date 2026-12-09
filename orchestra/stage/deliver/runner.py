@@ -63,16 +63,18 @@ def _is_array(value: object) -> TypeGuard[list[object]]:
     return isinstance(value, list)
 
 
-def _result_object(output: str) -> dict[str, object] | None:
+def _result_object(code: int, stdout: str, stderr: str) -> dict[str, object]:
+    detail = (stderr or stdout).strip()[-2000:]
+    failure = f"claude exited with code {code} and no result: {detail}"
     try:
-        value: object = json.loads(output)
-    except json.JSONDecodeError:
-        return None
+        value: object = json.loads(stdout)
+    except json.JSONDecodeError as error:
+        raise JobFailed(failure) from error
     entries = value if _is_array(value) else [value]
     for entry in reversed(entries):
         if _is_object(entry) and entry.get("type") == "result":
             return entry
-    return None
+    raise JobFailed(failure)
 
 
 def _tokens(usage: object) -> int | None:
@@ -129,21 +131,9 @@ class ClaudeCliRunner:
         started = time.monotonic()
         try:
             code, stdout, stderr = claude.invoke(_args(job, self.model), prompt)
-        except RunTimeout:
-            return JobResult(
-                f"claude timed out after {job.timeout_s}s",
-                True,
-                duration_s=time.monotonic() - started,
-            )
-        duration = time.monotonic() - started
-        found = _result_object(stdout)
-        if found is None:
-            detail = (stderr or stdout).strip()[-2000:]
-            return JobResult(
-                f"claude exited with code {code} and no result: {detail}",
-                True,
-                duration_s=duration,
-            )
+        except RunTimeout as error:
+            raise JobFailed(f"claude timed out after {job.timeout_s}s") from error
+        found = _result_object(code, stdout, stderr)
         text = found.get("result")
         cost = found.get("total_cost_usd")
         return JobResult(
@@ -151,5 +141,5 @@ class ClaudeCliRunner:
             found.get("is_error") is not False or code != 0,
             _tokens(found.get("usage")),
             float(cost) if isinstance(cost, (int, float)) else None,
-            duration,
+            time.monotonic() - started,
         )
