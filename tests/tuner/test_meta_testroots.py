@@ -11,7 +11,7 @@ from orchestra.tuner.meta.testroots import test_roots as read_roots
 
 def _repo(tmp_path: Path, files: dict[str, str]) -> Path:
     root = tmp_path / "repo"
-    root.mkdir()
+    root.mkdir(parents=True)
     git = Git(root)
     assert git.run("init", "-q", "-b", "main").returncode == 0
     for name, text in files.items():
@@ -79,3 +79,26 @@ def test_is_test_module_needs_a_collectable_name_under_a_root(path: str, expecte
 def test_a_root_may_be_a_glob() -> None:
     assert is_test_path("pkg/tests/test_a.py", ("pkg/*/",))
     assert not is_test_path("other/tests/test_a.py", ("pkg/*/",))
+
+
+def test_pytest_ini_wins_even_without_testpaths(tmp_path: Path) -> None:
+    root = _repo(
+        tmp_path,
+        {
+            "pytest.ini": "[pytest]\naddopts = -q\n",
+            "pyproject.toml": '[tool.pytest.ini_options]\ntestpaths = ["other"]\n',
+        },
+    )
+    assert read_roots(root, "HEAD") == ("tests",)
+
+
+def test_roots_read_a_multi_line_value_and_drop_inline_comments(tmp_path: Path) -> None:
+    root = _repo(tmp_path, {"pytest.ini": "[pytest]\ntestpaths =\n    one  # first\n    two\n"})
+    assert read_roots(root, "HEAD") == ("one", "two")
+
+
+def test_roots_fall_back_to_tox_ini_then_setup_cfg(tmp_path: Path) -> None:
+    tox = _repo(tmp_path, {"tox.ini": "[pytest]\ntestpaths = viatox\n"})
+    assert read_roots(tox, "HEAD") == ("viatox",)
+    cfg = _repo(tmp_path / "cfg", {"setup.cfg": "[tool:pytest]\ntestpaths = viacfg\n"})
+    assert read_roots(cfg, "HEAD") == ("viacfg",)

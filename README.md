@@ -831,8 +831,8 @@ with no effort or blueprint, fails with a reason. No default kind or domain exis
 A file counts as a test only when it sits under the pytest `testpaths` (`tests` when
 unset). `meta-base-replay` judges only tests whose lines the diff changed. A change
 outside every test function, such as parametrize data, a fixture or a helper, widens
-the replay to the whole file. A `repair` that changes no test, or judges no test,
-fails. The disposition follows this calibration:
+the replay to the whole file, and so does a deletion outside a test function. A
+`repair` whose changed test files judge no test fails. The disposition follows this calibration:
 
 | Meta-verifier | `deliver` (`general`) | `deliver` (`api-data`) | `deliver` (`guard-security`) | `repair` | `refactor` |
 |---|---|---|---|---|---|

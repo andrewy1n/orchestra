@@ -144,17 +144,10 @@ def test_modified_test_file_is_replayed(tmp_path: Path) -> None:
 
 def test_no_test_diff_passes_with_note(tmp_path: Path) -> None:
     root = _make_repo(tmp_path, {})
-    result = _run(root)
+    result = _run(root, kind="repair")
     assert result.verdict == "pass"
     assert result.output["summary"] == "no test diff"
     assert result.output["tests"] == {}
-
-
-def test_repair_without_a_test_diff_fails(tmp_path: Path) -> None:
-    root = _make_repo(tmp_path, {})
-    result = _run(root, kind="repair")
-    assert result.verdict == "fail"
-    assert result.output["summary"] == "a repair changed no test file"
 
 
 def test_deleted_test_file_is_not_a_test_diff(tmp_path: Path) -> None:
@@ -408,3 +401,26 @@ def test_test_roots_follow_the_pytest_testpaths(tmp_path: Path) -> None:
     (root / "pytest.ini").write_text("[pytest]\ntestpaths = suite\n", encoding="utf-8")
     _commit(root, "configure roots")
     assert _run(root).output["files"] == []
+
+
+MARKED_BASE = (
+    "import pytest\nfrom app import add\n\npytestmark = pytest.mark.skip(reason='x')\n\n\n"
+    "def test_one():\n    assert add(1, 2) == 3\n\n\ndef test_two():\n    assert callable(add)\n"
+)
+
+
+def test_deleting_a_module_level_statement_judges_the_whole_file(tmp_path: Path) -> None:
+    head = MARKED_BASE.replace("pytestmark = pytest.mark.skip(reason='x')\n\n\n", "\n")
+    root = _modified_repo(tmp_path, MARKED_BASE, head)
+    judged = {node.split("[")[0] for node in _tests(_run(root))}
+    assert judged == {"tests/test_two.py::test_one", "tests/test_two.py::test_two"}
+
+
+def test_deleting_a_line_inside_a_test_judges_only_that_test(tmp_path: Path) -> None:
+    base = (
+        "from app import add\n\n\ndef test_one():\n    value = add(1, 2)\n    assert value == 3\n"
+        "\n\ndef test_two():\n    assert callable(add)\n"
+    )
+    head = base.replace("    value = add(1, 2)\n", "").replace("value == 3", "add(1, 2) == 3")
+    root = _modified_repo(tmp_path, base, head)
+    assert set(_tests(_run(root))) == {"tests/test_two.py::test_one"}

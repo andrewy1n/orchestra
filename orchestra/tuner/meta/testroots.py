@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import configparser
 import fnmatch
-import re
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
@@ -11,22 +11,42 @@ from orchestra.tools import Git
 from orchestra.tuner.meta.policy import pytest_testpaths
 
 DEFAULT_ROOTS = ("tests",)
-_TESTPATHS = re.compile(r"^\s*testpaths\s*=\s*(.+)$", re.M)
+_FALLBACK_INIS = (("tox.ini", "pytest"), ("setup.cfg", "tool:pytest"))
 
 
 def test_roots(root: Path, revision: str) -> tuple[str, ...]:
-    """Return the pytest ``testpaths`` at ``revision``, or ``tests`` when none is set."""
+    """Return the pytest ``testpaths`` at ``revision``, or ``tests`` when none is set.
+
+    The first configuration file pytest would use wins: ``pytest.ini``, then
+    ``pyproject.toml``, ``tox.ini`` and ``setup.cfg``. A ``.`` root is dropped.
+    """
     git = Git(root)
-    ini = git.show_bytes(revision, "pytest.ini")
-    if ini is not None:
-        match = _TESTPATHS.search(ini.decode("utf-8", errors="replace"))
-        if match is not None:
-            return _normalize(match.group(1).split()) or DEFAULT_ROOTS
+    paths = _ini_paths(git.show_bytes(revision, "pytest.ini"), "pytest", always=True)
+    if paths is not None:
+        return _normalize(paths) or DEFAULT_ROOTS
     project = git.show_bytes(revision, "pyproject.toml")
     if project is not None:
         paths = pytest_testpaths(project.decode("utf-8", errors="replace"))
-        return _normalize(paths) or DEFAULT_ROOTS
+        if paths is not None:
+            return _normalize(paths) or DEFAULT_ROOTS
+    for name, section in _FALLBACK_INIS:
+        paths = _ini_paths(git.show_bytes(revision, name), section, always=False)
+        if paths is not None:
+            return _normalize(paths) or DEFAULT_ROOTS
     return DEFAULT_ROOTS
+
+
+def _ini_paths(data: bytes | None, section: str, *, always: bool) -> list[str] | None:
+    if data is None:
+        return None
+    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
+    try:
+        parser.read_string(data.decode("utf-8", errors="replace"), source=section)
+    except configparser.MissingSectionHeaderError:
+        return [] if always else None
+    if not parser.has_section(section):
+        return [] if always else None
+    return parser.get(section, "testpaths", fallback="").split()
 
 
 def is_test_path(path: str, roots: Sequence[str]) -> bool:

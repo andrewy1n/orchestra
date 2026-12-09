@@ -29,22 +29,34 @@ class _Function:
     end: int
 
 
-def touched_ranges(hunks: Iterable[Hunk]) -> list[tuple[int, int]]:
-    ranges: list[tuple[int, int]] = []
+@dataclass(frozen=True)
+class Span:
+    low: int
+    high: int
+    deleted: bool
+    removed_code: bool
+
+
+def touched_ranges(hunks: Iterable[Hunk]) -> list[Span]:
+    spans: list[Span] = []
     for hunk in hunks:
+        removed_code = any(_is_code(line) for line in hunk.removed)
         if hunk.new_count > 0:
-            ranges.append((hunk.new_start, hunk.new_start + hunk.new_count - 1))
+            spans.append(
+                Span(hunk.new_start, hunk.new_start + hunk.new_count - 1, False, removed_code)
+            )
         else:
-            ranges.append((hunk.new_start, hunk.new_start + 1))
-    return ranges
+            spans.append(Span(hunk.new_start, hunk.new_start, True, removed_code))
+    return spans
 
 
-def touched_tests(source: bytes, ranges: list[tuple[int, int]]) -> ChangedScope:
-    """Return the tests that overlap ``ranges``, or the whole file.
+def touched_tests(source: bytes, spans: list[Span]) -> ChangedScope:
+    """Return the tests that overlap ``spans``, or the whole file.
 
     A changed line outside every test function (a helper, fixture, parametrize data
     or class body) widens the scope to the whole file, as does source that does not
-    parse. Blank lines, comments and top-level imports do not widen it.
+    parse. A deletion widens it unless the gap sits inside a test function. Blank
+    lines, comments and top-level imports do not widen it.
     """
     tree = parse_source(source)
     if tree is None:
@@ -55,16 +67,32 @@ def touched_tests(source: bytes, ranges: list[tuple[int, int]]) -> ChangedScope:
     ]
     imports = _import_lines(tree)
     names: set[str] = set()
-    for low, high in ranges:
-        for number in range(low, min(high, len(lines)) + 1):
+    for span in spans:
+        if span.removed_code:
+            hit = _covering(tests, span.low)
+            if not hit:
+                return WHOLE_FILE
+            names.update(scope.name for scope in hit)
+        if span.deleted:
+            continue
+        for number in range(span.low, min(span.high, len(lines)) + 1):
             text = lines[number - 1].strip()
             if not text or text.startswith("#") or number in imports:
                 continue
-            hit = [scope for scope in tests if scope.start <= number <= scope.end]
+            hit = _covering(tests, number)
             if not hit:
                 return WHOLE_FILE
             names.update(scope.name for scope in hit)
     return ChangedScope(frozenset(names), False)
+
+
+def _covering(tests: list[_Function], number: int) -> list[_Function]:
+    return [scope for scope in tests if scope.start <= number <= scope.end]
+
+
+def _is_code(line: str) -> bool:
+    text = line.strip()
+    return bool(text) and not text.startswith(("#", "import ", "from "))
 
 
 def qualified_name(node_id: str, path: str) -> str | None:

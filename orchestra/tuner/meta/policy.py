@@ -46,8 +46,12 @@ def _nested(value: dict[str, object], *keys: str) -> object | None:
     return current
 
 
-def pytest_testpaths(text: str) -> list[str]:
-    paths = _nested(parse_toml(text), "tool", "pytest", "ini_options", "testpaths")
+def pytest_testpaths(text: str) -> list[str] | None:
+    """Return ``testpaths`` of ``[tool.pytest.ini_options]``, or ``None`` without that table."""
+    parsed = parse_toml(text)
+    if not _is_table(_nested(parsed, "tool", "pytest", "ini_options")):
+        return None
+    paths = _nested(parsed, "tool", "pytest", "ini_options", "testpaths")
     if isinstance(paths, str):
         return paths.split()
     if _is_list(paths):

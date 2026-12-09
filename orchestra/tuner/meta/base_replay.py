@@ -60,10 +60,6 @@ class BaseReplayPlugin:
         ]
         files = tuple(item.path for item in changes)
         if not files:
-            if context.kind == "repair":
-                return self._outcome(
-                    "fail", context, "a repair changed no test file", [], {}, [], False
-                )
             return self._outcome("pass", context, "no test diff", [], {}, [], False)
         classes: dict[str, str] = {}
         unrun: list[str] = []
