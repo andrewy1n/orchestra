@@ -68,6 +68,7 @@ def find_new_skips(
     ]
 
 
+_ASSERT_HELPER_PREFIXES = ("assert_", "_assert_")
 _COMPOUND_MARKERS = (" and ", " as well as ", ";")
 _SENTENCE_END = re.compile(r"[.!?](?:\s+|$)")
 _TRUST_MARKERS = ("agent-supplied", "supplied by the agent", "agent supplied")
@@ -99,14 +100,14 @@ def _no_assert_in_file(path: Path) -> list[str]:
     findings: list[str] = []
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if node.name.startswith("test") and not _has_outcome_signal(node):
+            if node.name.startswith("test") and not has_outcome_signal(node):
                 findings.append(node.name)
         elif isinstance(node, ast.ClassDef):
             for item in node.body:
                 if (
                     isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
                     and item.name.startswith("test")
-                    and not _has_outcome_signal(item)
+                    and not has_outcome_signal(item)
                 ):
                     findings.append(f"{node.name}::{item.name}")
     if not findings and not any(
@@ -116,9 +117,11 @@ def _no_assert_in_file(path: Path) -> list[str]:
     return findings
 
 
-def _has_outcome_signal(fn: ast.AST) -> bool:
+def has_outcome_signal(fn: ast.AST) -> bool:
     for node in ast.walk(fn):
         if isinstance(node, ast.Assert):
+            return True
+        if isinstance(node, ast.Call) and _is_assert_helper(node.func):
             return True
         if isinstance(node, ast.Call) and _is_raises_call(node.func):
             return True
@@ -128,6 +131,17 @@ def _has_outcome_signal(fn: ast.AST) -> bool:
                 if isinstance(call, ast.Call) and _is_raises_call(call.func):
                     return True
     return False
+
+
+def _is_assert_helper(func: ast.AST) -> bool:
+    name = (
+        func.id
+        if isinstance(func, ast.Name)
+        else func.attr
+        if isinstance(func, ast.Attribute)
+        else ""
+    )
+    return name.startswith(_ASSERT_HELPER_PREFIXES)
 
 
 def _is_raises_call(func: ast.AST) -> bool:
