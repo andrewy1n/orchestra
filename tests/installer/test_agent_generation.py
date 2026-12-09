@@ -10,6 +10,7 @@ second authored prompt, and a drift check keeps it that way.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -67,13 +68,15 @@ def test_claude_rendering_uses_the_canonical_tools_allowlist():
 def test_opencode_rendering_is_a_subagent_with_denied_writes():
     header, body = split_frontmatter(agents.render("opencode", agents.load(REPO_ROOT)))
     assert "mode: subagent" in header
-    assert "permissions:" in header
-    assert '  - action: read\n    resource: "*"\n    effect: allow' in header
-    assert '  - action: shell\n    resource: "*"\n    effect: allow' in header
-    assert '  - action: edit\n    resource: "*"\n    effect: deny' in header
-    assert "action: bash" not in header
-    assert "action: write" not in header
-    assert "action: apply_patch" not in header
+    rules = re.findall(r'  - action: (\S+)\n    resource: "\*"\n    effect: (\S+)', header)
+    assert rules == [
+        ("read", "allow"),
+        ("grep", "allow"),
+        ("glob", "allow"),
+        ("shell", "allow"),
+        ("edit", "deny"),
+        ("webfetch", "deny"),
+    ]
     assert body == agents.load(REPO_ROOT).body
 
 

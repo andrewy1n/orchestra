@@ -170,8 +170,15 @@ def test_installed_opencode_plugin_loads_and_emits_hooks(tmp_path: Path):
         reviewer = [a for a in json.loads(agents.stdout)["data"] if a["id"] == "reviewer"]
         assert reviewer, server_log.read_text(encoding="utf-8", errors="replace")[-4000:]
         rules = reviewer[0]["permissions"]
-        assert {"action": "edit", "resource": "*", "effect": "deny"} in rules
-        assert {"action": "shell", "resource": "*", "effect": "allow"} in rules
+        for action, effect in (
+            ("read", "allow"),
+            ("grep", "allow"),
+            ("glob", "allow"),
+            ("shell", "allow"),
+            ("edit", "deny"),
+            ("webfetch", "deny"),
+        ):
+            assert {"action": action, "resource": "*", "effect": effect} in rules
 
         created = api(
             opencode,
