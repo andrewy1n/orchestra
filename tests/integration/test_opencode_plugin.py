@@ -65,14 +65,14 @@ class FakeModel(ThreadingHTTPServer):
 
 
 class _FakeModelHandler(BaseHTTPRequestHandler):
-    server: FakeModel
-
     def do_POST(self) -> None:
+        model = self.server
+        assert isinstance(model, FakeModel)
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        for delta in self.server.next_deltas(bool(request.get("tools"))):
+        for delta in model.next_deltas(bool(request.get("tools"))):
             finish = delta.pop("finish_reason", None)
             choice = {"index": 0, "delta": delta, "finish_reason": finish}
             chunk = {"id": "c1", "object": "chat.completion.chunk", "created": 0, "model": "coder"}
