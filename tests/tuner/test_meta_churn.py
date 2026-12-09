@@ -7,7 +7,7 @@ import pytest
 
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject
-from orchestra.tools import Git
+from orchestra.tools import Git, ToolError
 from orchestra.tuner.authoring.lint import find_no_assert
 from orchestra.tuner.meta.churn import ChurnAuditPlugin
 from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
@@ -267,7 +267,7 @@ def test_diff_without_test_files_skips_with_reason(tmp_path: Path) -> None:
     assert result.output["reason"] == "no test diff"
 
 
-def test_unreadable_base_reports_error_not_pass(tmp_path: Path) -> None:
+def test_unreadable_base_raises_instead_of_passing(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()
     _git(root, "init", "-q", "-b", "main")
@@ -276,8 +276,8 @@ def test_unreadable_base_reports_error_not_pass(tmp_path: Path) -> None:
     context = PluginContext(
         root=root, stage="phase", revision="x", base_revision="missing", phase_head="HEAD"
     )
-    result = ChurnAuditPlugin().run(_config(), context)
-    assert result.verdict == "error"
+    with pytest.raises(ToolError, match="missing"):
+        ChurnAuditPlugin().run(_config(), context)
 
 
 def test_validate_result_rejects_verdict_that_hides_findings() -> None:

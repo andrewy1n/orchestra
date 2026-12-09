@@ -227,6 +227,21 @@ class Git(CliTool):
         out = self._checked("diff", "--name-only", "--no-renames", "-z", f"{a}..{b}").stdout
         return tuple(path for path in out.split("\0") if path)
 
+    def diff_name_status(self, base: str, head: str) -> str:
+        return self._checked(
+            "diff", "--name-status", "--no-renames", "-z", f"{base}...{head}"
+        ).stdout
+
+    def diff_zero_context(self, base: str, head: str, paths: Sequence[str] = ()) -> str:
+        args = ["-c", "core.quotepath=off", "diff", "-U0", "--no-color", "--no-renames"]
+        args.append(f"{base}...{head}")
+        if paths:
+            args.extend(["--", *paths])
+        return self._checked(*args).stdout
+
+    def show_text(self, revision: str, path: str) -> str:
+        return self._checked("show", f"{revision}:{path}").stdout
+
     def merge(self, ref: str) -> MergeResult:
         merged = self.run("merge", "--no-edit", ref)
         if merged.returncode == 0:
@@ -243,6 +258,9 @@ class Git(CliTool):
 
     def add_worktree(self, path: Path | str, branch: str) -> None:
         self._checked("worktree", "add", str(path), branch)
+
+    def add_detached_worktree(self, path: Path | str, revision: str) -> None:
+        self._checked("worktree", "add", "--detach", str(path), revision)
 
     def branches(self, prefix: str) -> tuple[str, ...]:
         listing = self._checked(

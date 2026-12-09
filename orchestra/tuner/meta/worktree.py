@@ -9,7 +9,6 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from orchestra.tools import Git
-from orchestra.tools.errors import ToolError
 
 
 @contextmanager
@@ -18,14 +17,7 @@ def detached_worktree(root: Path, revision: str) -> Generator[Path]:
     parent = Path(tempfile.mkdtemp(prefix="orchestra-meta-"))
     path = parent / "wt"
     try:
-        added = git.run("worktree", "add", "--detach", str(path), revision)
-        if added.returncode != 0:
-            raise ToolError(
-                f"git worktree add failed with code {added.returncode}: {added.stderr.strip()}",
-                ["git", "worktree", "add"],
-                added.returncode,
-                added.stderr,
-            )
+        git.add_detached_worktree(path, revision)
         yield path
     finally:
         git.run("worktree", "remove", "--force", str(path))

@@ -91,7 +91,7 @@ def test_hunk_patch_reverse_applies_on_head(repo: Path) -> None:
 
 
 def test_changed_files_raise_for_unknown_revision(repo: Path) -> None:
-    with pytest.raises(ToolError, match="git diff failed"):
+    with pytest.raises(ToolError, match=r"git diff .* failed"):
         changed_files(repo, "no-such-ref", "HEAD")
 
 
@@ -115,7 +115,10 @@ def test_detached_worktree_is_removed_when_the_body_raises(repo: Path) -> None:
 
 
 def test_detached_worktree_rejects_unknown_revision(repo: Path) -> None:
-    with pytest.raises(ToolError, match="worktree add failed"), detached_worktree(repo, "nope"):
+    with (
+        pytest.raises(ToolError, match=r"git worktree add .* failed"),
+        detached_worktree(repo, "nope"),
+    ):
         pass
 
 
