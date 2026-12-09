@@ -58,13 +58,13 @@ class ChangedCoverage:
 
 
 @dataclass(frozen=True)
-class _Stop:
+class Stop:
     verdict: Verdict
     reason: str
 
 
 @dataclass(frozen=True)
-class _Source:
+class Source:
     tree: ast.Module
     added_executable: frozenset[int]
 
@@ -168,13 +168,13 @@ class DiffCoveragePlugin:
 
     def _evaluate(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
         changes = changed_files(context.root, context.base_revision, context.phase_head)
-        sources = _changed_sources(context, changes)
+        sources = changed_sources(context, changes)
         if not sources:
             return _result("pass", context, "no changed executable source lines")
         files = _supplied_coverage(config, context)
         if files is None:
-            measured = self._measure(config, context, changes, sorted(sources))
-            if isinstance(measured, _Stop):
+            measured = self.measure(config, context, changes, sorted(sources))
+            if isinstance(measured, Stop):
                 return _result(measured.verdict, context, measured.reason)
             files = measured
         executed = total = 0
@@ -195,27 +195,28 @@ class DiffCoveragePlugin:
             uncovered=[item.to_json() for item in uncovered],
         )
 
-    def _measure(
+    def measure(
         self,
         config: ProjectConfig,
         context: PluginContext,
         changes: Sequence[ChangedFile],
         source_paths: Sequence[str],
-    ) -> dict[str, FileCoverage] | _Stop:
+        timeout: float = TIMEOUT_SECONDS,
+    ) -> dict[str, FileCoverage] | Stop:
         runner = list(config.runner)
         if not runner:
-            return _Stop("skip", "no test runner is configured")
+            return Stop("skip", "no test runner is configured")
         if "-m" not in runner:
-            return _Stop("skip", "the configured runner does not start a python module")
+            return Stop("skip", "the configured runner does not start a python module")
         split = runner.index("-m")
         prefix = runner[:split]
-        targets = _test_targets(context.root, changes, source_paths)
+        targets = select_test_targets(context.root, changes, source_paths)
         if not targets:
-            return _Stop("skip", "no tests found for the changed surface")
-        tool = _Interpreter(context.root, run=self._run, timeout=TIMEOUT_SECONDS, env=_child_env())
+            return Stop("skip", "no tests found for the changed surface")
+        tool = _Interpreter(context.root, run=self._run, timeout=timeout, env=_child_env())
         probe = tool.invoke([*prefix, "-m", "coverage", "--version"])
         if probe.returncode != 0:
-            return _Stop("skip", "coverage is not installed for the configured runner")
+            return Stop("skip", "coverage is not installed for the configured runner")
         with tempfile.TemporaryDirectory(prefix="orchestra-diff-coverage-") as scratch:
             data = Path(scratch) / "coverage.data"
             report = Path(scratch) / "coverage.json"
@@ -231,7 +232,7 @@ class DiffCoveragePlugin:
             ]
             run = tool.invoke(command)
             if not data.is_file():
-                return _Stop("error", f"coverage run wrote no data: {_tail(run.stderr)}")
+                return Stop("error", f"coverage run wrote no data: {_tail(run.stderr)}")
             export = tool.invoke(
                 [
                     *prefix,
@@ -245,7 +246,7 @@ class DiffCoveragePlugin:
                 ]
             )
             if export.returncode != 0 or not report.is_file():
-                return _Stop("error", f"coverage json failed: {_tail(export.stderr)}")
+                return Stop("error", f"coverage json failed: {_tail(export.stderr)}")
             return parse_coverage_json(report.read_text(encoding="utf-8"), context.root)
 
 
@@ -291,11 +292,13 @@ def _result(
     )
 
 
-def _changed_sources(context: PluginContext, changes: Sequence[ChangedFile]) -> dict[str, _Source]:
+def changed_sources(context: PluginContext, changes: Sequence[ChangedFile]) -> dict[str, Source]:
     paths = [
         change.path
         for change in changes
-        if change.status in ("A", "M") and change.path.endswith(".py") and not _is_test(change.path)
+        if change.status in ("A", "M")
+        and change.path.endswith(".py")
+        and not is_test_path(change.path)
     ]
     if not paths:
         return {}
@@ -303,7 +306,7 @@ def _changed_sources(context: PluginContext, changes: Sequence[ChangedFile]) -> 
     for line in added_lines(context.root, context.base_revision, context.phase_head, paths):
         added.setdefault(line.path, set()).add(line.line)
     git = Git(context.root)
-    sources: dict[str, _Source] = {}
+    sources: dict[str, Source] = {}
     for path in paths:
         shown = git.run("show", f"{context.phase_head}:{path}")
         if shown.returncode != 0:
@@ -319,7 +322,7 @@ def _changed_sources(context: PluginContext, changes: Sequence[ChangedFile]) -> 
             continue
         changed = executable_lines(tree) & added.get(path, set())
         if changed:
-            sources[path] = _Source(tree, frozenset(changed))
+            sources[path] = Source(tree, frozenset(changed))
     return sources
 
 
@@ -335,7 +338,7 @@ def _supplied_coverage(
     return parse_coverage_json(path.read_text(encoding="utf-8"), context.root)
 
 
-def _unmeasured(source: _Source) -> FileCoverage:
+def _unmeasured(source: Source) -> FileCoverage:
     return FileCoverage(
         executed_lines=frozenset(),
         missing_lines=source.added_executable,
@@ -344,7 +347,7 @@ def _unmeasured(source: _Source) -> FileCoverage:
     )
 
 
-def _test_targets(
+def select_test_targets(
     root: Path, changes: Sequence[ChangedFile], source_paths: Sequence[str]
 ) -> list[str]:
     directories: set[str] = set()
@@ -364,7 +367,7 @@ def _test_targets(
         for change in changes
         if change.status in ("A", "M")
         and change.path.endswith(".py")
-        and _is_test(change.path)
+        and is_test_path(change.path)
         and PurePosixPath(change.path).name != "conftest.py"
         and not any(change.path.startswith(f"{directory}/") for directory in directories)
     ]
@@ -389,7 +392,7 @@ def _child_env() -> Mapping[str, str]:
     }
 
 
-def _is_test(path: str) -> bool:
+def is_test_path(path: str) -> bool:
     pure = PurePosixPath(path)
     name = pure.name
     return (

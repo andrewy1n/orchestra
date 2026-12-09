@@ -38,3 +38,13 @@ def base_worktree(root: Path, base: str, head: str = "HEAD") -> Generator[Path]:
     fork = Git(root).merge_base(base, head)
     with detached_worktree(root, fork) as path:
         yield path
+
+
+def reset_worktree(path: Path) -> None:
+    git = Git(path)
+    git.run("checkout", "--", ".")
+    git.run("clean", "-fd")
+
+
+def reverse_apply(path: Path, patch: str) -> bool:
+    return Git(path).run("apply", "-R", "--unidiff-zero", input=patch).returncode == 0
