@@ -42,6 +42,13 @@ def outcome_to_json(outcome: CheckOutcome) -> JsonObject:
     return value
 
 
+def _with_body(outcome: CheckOutcome) -> JsonObject:
+    value = outcome_to_json(outcome)
+    if outcome.output_tail:
+        value["body"] = outcome.output_tail
+    return value
+
+
 def timing_to_json(timing: LevelTiming) -> JsonObject:
     return {
         "name": timing.name,
@@ -79,6 +86,8 @@ def run(run_dir: Path, lifecycle_fd: int) -> int:
             base=request["base"],
             on_outcome=outcomes.append,
             quarantined=quarantined,
+            kind=request["kind"],
+            domain=request["domain"],
         )
         timings = list(finished.levels)
         reason = "completed"
@@ -95,7 +104,7 @@ def run(run_dir: Path, lifecycle_fd: int) -> int:
                 "run_id": request["run_id"],
                 "reason": reason,
                 "duration_s": time.monotonic() - started,
-                "results": [outcome_to_json(o) for o in outcomes],
+                "results": [_with_body(o) for o in outcomes],
                 "levels": [timing_to_json(t) for t in timings],
             },
         )

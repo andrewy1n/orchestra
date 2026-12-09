@@ -1,18 +1,24 @@
 from __future__ import annotations
 
 import os
+import signal
+import threading
 import time
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
+from types import FrameType
 from typing import Protocol
 
 from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.errors import StoreError
+from orchestra.canon.extensions import resolve_plugin
 from orchestra.canon.project_config import (
     DEFAULT_GATE,
     CheckSpec,
     LevelSpec,
+    ProjectConfig,
     load_project_config,
 )
 from orchestra.canon.types import Record
@@ -29,6 +35,9 @@ from orchestra.tuner.catalog.scope import FILES_PLACEHOLDER
 from orchestra.tuner.evidence.digests import execution_digest, scope_digest
 from orchestra.tuner.evidence.levels import TIMEOUT_EXIT_CODE
 from orchestra.tuner.evidence.reuse import find_reusable
+from orchestra.tuner.meta.output import dump_json
+from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
+from orchestra.tuner.plugins.technique import TechniqueResult, validate_technique_result
 
 PASS = "pass"
 FAIL = "fail"
@@ -40,6 +49,15 @@ COMMIT_TRIGGER = "commit"
 BASE_DIFF_TRIGGERS = frozenset({"task-close", "phase-verify"})
 CHANGED_PATH_TRIGGERS = BASE_DIFF_TRIGGERS | {COMMIT_TRIGGER}
 INPUT_KINDS = frozenset({"human", "review"})
+DEFAULT_KIND = "deliver"
+DEFAULT_DOMAIN = "general"
+
+
+_PLUGIN_STATUS = {"pass": PASS, "fail": FAIL, "skip": SKIP, "error": FAIL}
+
+
+class _PluginTimeout(BaseException):
+    pass
 
 
 class _Completed(Protocol):
@@ -73,6 +91,14 @@ class CheckOutcome:
 
 class ReuseLookupError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True)
+class PluginRun:
+    config: ProjectConfig
+    kind: str = DEFAULT_KIND
+    domain: str = DEFAULT_DOMAIN
+    base: str | None = None
 
 
 @dataclass(frozen=True)
@@ -113,6 +139,53 @@ def _shell(command: str, *, cwd: Path, env: Mapping[str, str], timeout: int) -> 
     )
 
 
+@contextmanager
+def _deadline(seconds: int) -> Generator[None]:
+    if threading.current_thread() is not threading.main_thread():
+        raise RuntimeError("plugin timeout needs the main thread")
+
+    def expire(signum: int, frame: FrameType | None) -> None:
+        raise _PluginTimeout
+
+    previous = signal.signal(signal.SIGALRM, expire)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def _plugin_context(root: Path, revision: str, invocation: PluginRun) -> PluginContext:
+    context = PluginContext(
+        root=root,
+        stage="phase",
+        revision=revision,
+        kind=invocation.kind,
+        domain=invocation.domain,
+    )
+    if invocation.base:
+        context = replace(context, base_revision=invocation.base)
+    if revision:
+        context = replace(context, phase_head=revision)
+    return context
+
+
+def _run_plugin(
+    root: Path, check: CheckSpec, plugin_id: str, revision: str, invocation: PluginRun
+) -> TechniqueResult:
+    factory = resolve_plugin("tuner.verify", plugin_id).load()
+    if not callable(factory):
+        raise ValueError(f"plugin {plugin_id} is not constructible")
+    plugin = factory()
+    if not isinstance(plugin, BuiltinPlugin):
+        raise ValueError(f"plugin {plugin_id} has no run method")
+    plugin.validate_config(invocation.config)
+    context = _plugin_context(root, revision, invocation)
+    with _deadline(check.timeout):
+        return validate_technique_result(plugin, plugin.run(invocation.config, context))
+
+
 def run_check(
     root: Path,
     selected: SelectedCheck,
@@ -122,6 +195,7 @@ def run_check(
     reuse: Reuse | None = None,
     revision: str = "",
     edited: str | None = None,
+    plugins: PluginRun | None = None,
 ) -> CheckOutcome:
     check = selected.check
     exits: list[int] = []
@@ -162,8 +236,33 @@ def run_check(
     started = time.monotonic()
     digests: tuple[str, str] | None = None
     if check.command is None:
-        status = AWAITING_INPUT if check.kind in INPUT_KINDS else FAIL
-        return outcome(status, None, started)
+        if check.kind in INPUT_KINDS:
+            return outcome(AWAITING_INPUT, None, started)
+        if check.plugin is None or plugins is None:
+            return outcome(FAIL, None, started)
+        try:
+            technique = _run_plugin(root, check, check.plugin, revision, plugins)
+        except _PluginTimeout:
+            return outcome(
+                TIMEOUT,
+                TIMEOUT_EXIT_CODE,
+                started,
+                timed_out=True,
+                reason=f"plugin {check.plugin} exceeded {check.timeout}s",
+            )
+        except Exception as error:
+            reason = f"plugin {check.plugin} failed: {type(error).__name__}: {error}"
+            return outcome(FAIL, None, started, reason=reason)
+        summary = technique.output.get("summary")
+        detail = summary if isinstance(summary, str) and summary else f"plugin {check.plugin}"
+        reason = f"error: {detail}" if technique.verdict == "error" else detail
+        return outcome(
+            _PLUGIN_STATUS[technique.verdict],
+            None,
+            started,
+            reason=reason,
+            output=dump_json(technique.output),
+        )
     command = check.command
     files: Sequence[str] = () if edited is None else (edited,)
     if check.scope and paths is not None:
@@ -301,6 +400,8 @@ def run_trigger(
     quarantined: frozenset[str] = frozenset(),
     level: str | None = None,
     only_checks: Collection[str] | None = None,
+    kind: str = DEFAULT_KIND,
+    domain: str = DEFAULT_DOMAIN,
 ) -> TriggerRun:
     del phase, records
     config = load_project_config(root)
@@ -312,8 +413,10 @@ def run_trigger(
     run = runner if runner is not None else _shell
     source = _path_source(root, trigger, changed_paths, base)
 
+    invocation = PluginRun(config, kind=kind, domain=domain, base=base)
+
     def settle(selected: SelectedCheck) -> CheckOutcome:
-        return run_check(root, selected, env, run, source, reuse, revision)
+        return run_check(root, selected, env, run, source, reuse, revision, plugins=invocation)
 
     selection = select_checks(config, trigger, quarantined)
     if only_checks is not None:
@@ -338,4 +441,10 @@ def run_single(root: Path, check_id: str, *, runner: Runner | None = None) -> Ch
     if config.ci.python:
         env["UV_PYTHON"] = config.ci.python
     selected = SelectedCheck(check, DEFAULT_GATE, ())
-    return run_check(root, selected, env, runner if runner is not None else _shell)
+    return run_check(
+        root,
+        selected,
+        env,
+        runner if runner is not None else _shell,
+        plugins=PluginRun(config),
+    )

@@ -25,6 +25,8 @@ from orchestra.conductor.verification.levels.runner import (
     AWAITING_INPUT,
     BASE_DIFF_TRIGGERS,
     COMMIT_TRIGGER,
+    DEFAULT_DOMAIN,
+    DEFAULT_KIND,
     PASS,
     SKIP,
     CheckOutcome,
@@ -34,6 +36,9 @@ from orchestra.conductor.verification.levels.runner import (
 )
 from orchestra.conductor.verification.levels.sarif_check import rewrite_baseline
 from orchestra.conductor.verification.levels.worker import outcome_to_json, timing_to_json
+from orchestra.score.planning.blueprint import current_blueprint
+from orchestra.score.planning.effort import current_effort
+from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 from orchestra.tuner.catalog.select import select_checks, validate_catalog
@@ -154,6 +159,20 @@ def _base(args: argparse.Namespace, root: Path) -> str | None:
         return landing_base(open_project(args, root, Access.READ), str(args.phase))
     except ValueError as exc:
         raise CommandError(str(exc)) from exc
+
+
+def _calibration(args: argparse.Namespace, root: Path) -> tuple[str, str]:
+    if not args.phase:
+        return DEFAULT_KIND, DEFAULT_DOMAIN
+    records = open_project(args, root, Access.READ).records()
+    phase = current_phase_model(str(args.phase), records)
+    if phase is None:
+        raise ValueError(f"phase {args.phase!r} not found")
+    effort = current_effort(records, phase.effort)
+    if effort is None:
+        raise ValueError(f"effort {phase.effort!r} not found for phase {phase.subject!r}")
+    blueprint = current_blueprint(records, phase.subject)
+    return effort.kind, blueprint.domain if blueprint is not None else DEFAULT_DOMAIN
 
 
 def _selection(args: argparse.Namespace, root: Path) -> tuple[str, str | None]:
@@ -281,6 +300,7 @@ def _run(args: argparse.Namespace) -> int:
         revision = _revision(args, root)
         if args.bundle is not None:
             revision = require_clean_head(root, revision)
+        kind, domain = _calibration(args, root)
         finished = run_trigger(
             root,
             trigger,
@@ -288,6 +308,8 @@ def _run(args: argparse.Namespace) -> int:
             base=base,
             quarantined=quarantine.read_quarantined(root, store_path(args)),
             level=args.level,
+            kind=kind,
+            domain=domain,
         )
         if args.bundle is not None:
             write_level_bundle(
@@ -333,8 +355,15 @@ def _start(args: argparse.Namespace) -> int:
     root = work_dir(args).resolve()
     warnings = _warnings(root)
     try:
+        kind, domain = _calibration(args, root)
         run_id = job.start(
-            root, args.trigger, _revision(args, root), _base(args, root), store_path(args)
+            root,
+            args.trigger,
+            _revision(args, root),
+            _base(args, root),
+            store_path(args),
+            kind=kind,
+            domain=domain,
         )
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
@@ -418,6 +447,7 @@ def _collect(args: argparse.Namespace) -> int:
             if not isinstance(item, dict):
                 continue
             item["gate"] = _collected_gate(item, gates, quarantined)
+            body = item.pop("body", "")
             status = str(item["status"])
             blocked = blocked or (item["gate"] == "block" and status not in (PASS, SKIP))
             if status == AWAITING_INPUT:
@@ -442,6 +472,7 @@ def _collect(args: argparse.Namespace) -> int:
                     exit_code=exit_code if isinstance(exit_code, int) else None,
                     duration_s=float(duration) if isinstance(duration, (int, float)) else None,
                     timed_out=bool(item["timed_out"]),
+                    body=body if isinstance(body, str) else "",
                     skip_reason=str(item["reason"]) if status == SKIP else None,
                     new_findings=found if isinstance(found, int) else None,
                     new_fingerprints=_texts(item, "new_fingerprints"),
