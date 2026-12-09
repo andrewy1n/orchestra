@@ -9,6 +9,7 @@ from orchestra.canon.project import StoreBindingError
 from orchestra.canon.project_config import ProjectConfigError, load_project_config
 from orchestra.canon.store_commands import Recoverer, Scanner
 from orchestra.canon.workspace import Access, open_for_command, resolve_for_command
+from orchestra.score.planning.artifacts import ArtifactError
 from orchestra.stage import store_tools
 from orchestra.stage.after_merge import AfterMergeError
 from orchestra.stage.ingest import Commit, FetchError, ingest_results
@@ -210,7 +211,15 @@ def _deliver_run(args: argparse.Namespace) -> int:
             render_brief=render_brief,
             architecture_context=architecture_context,
         )
-    except (LookupError, OSError, RuntimeError, StoreBindingError, StoreError, ValueError) as exc:
+    except (
+        ArtifactError,
+        LookupError,
+        OSError,
+        RuntimeError,
+        StoreBindingError,
+        StoreError,
+        ValueError,
+    ) as exc:
         raise CommandError(f"{args.phase}: {exc}") from exc
     emit_json(
         {

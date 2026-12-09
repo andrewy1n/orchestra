@@ -96,6 +96,7 @@ def _land(
         timeout_s=run.settings.job_timeout_s,
         draft=bool(blocker),
         blocker_summary=blocker,
+        wait_for_ci=False,
     )
 
 
@@ -121,8 +122,6 @@ def finish(run: Run, workspace: Workspace, client_for: ClientFor, blocker: str |
         result = _land(run, workspace, client_for, "")
         if result.result in ("success", "skipped"):
             return Delivered(result.url, False)
-        if result.number:
-            raise LandFailed(f"{result.url} is open, but it failed: {_failed_checks(result)}")
         blocker = f"land checks failed: {_failed_checks(result)}"
     _commit_for_a_pull_request(run)
     result = _land(run, workspace, client_for, blocker)

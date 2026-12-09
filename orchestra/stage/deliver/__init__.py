@@ -69,7 +69,11 @@ def deliver(
         render_brief,
         architecture_context,
     )
-    if done := _landed(run):
-        return done
-    blocker = build(run) or verify(run)
-    return finish(run, workspace, client_for, blocker)
+    try:
+        if done := _landed(run):
+            return done
+        blocker = build(run) or verify(run)
+        return finish(run, workspace, client_for, blocker)
+    except Exception as error:
+        run.progress.detail("the run stopped", f"{type(error).__name__}: {error}")
+        raise
