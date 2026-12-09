@@ -44,6 +44,7 @@ from orchestra.tuner.plugins.technique import validate_technique_result
 
 _FAILURES = (OSError, RuntimeError, StoreBindingError, StoreError, ValueError)
 _RUNNING_EXIT = 3
+_AWAITING_EXIT = 4
 _DIFF_FLAGS = ("revision", "base", "phase", "store")
 
 
@@ -414,14 +415,18 @@ def _collect(args: argparse.Namespace) -> int:
         records: list[Record] = []
         awaiting: list[str] = []
         blocked = False
+        pending = False
         for item in results:
             if not isinstance(item, dict):
                 continue
             item["gate"] = _collected_gate(item, gates, quarantined)
             status = str(item["status"])
-            blocked = blocked or (item["gate"] == "block" and status not in (PASS, SKIP))
+            blocking = item["gate"] == "block" and status not in (PASS, SKIP)
             if status == AWAITING_INPUT:
                 awaiting.append(str(item["check_id"]))
+                pending = pending or blocking
+            elif blocking:
+                blocked = True
             if status not in RESULT_BY_STATUS:
                 continue
             levels = get_list(item, "levels") or []
@@ -454,7 +459,7 @@ def _collect(args: argparse.Namespace) -> int:
         raise CommandError(str(exc)) from exc
     emit_json(
         {
-            "ok": not blocked,
+            "ok": not blocked and not pending,
             "op": "levels-collect",
             "run_id": args.run_id,
             "results": results,
@@ -463,7 +468,9 @@ def _collect(args: argparse.Namespace) -> int:
             "records": records,
         }
     )
-    return 1 if blocked else 0
+    if blocked:
+        return 1
+    return _AWAITING_EXIT if pending else 0
 
 
 def _record(args: argparse.Namespace) -> int:

@@ -1,0 +1,68 @@
+["orchestra close"]
+0 = "close finished, had nothing to do, or the pull request is still open"
+1 = "close refused and named the path or branch"
+2 = "usage, store or gh error"
+
+["orchestra gate"]
+0 = "the gate holds"
+1 = "a gate term is missing"
+2 = "usage error, unknown phase, or the store or config cannot be read"
+
+["orchestra land"]
+0 = "the landing adapter succeeded"
+1 = "the landing adapter did not succeed; a pull request may exist"
+2 = "usage error, unknown phase, or a store, proof packet, config, gh or timeout error"
+5 = "the gate failed and nothing is pushed"
+
+["orchestra levels collect"]
+0 = "the check-runs are recorded and no blocking check failed"
+1 = "the check-runs are recorded and a blocking check failed"
+2 = "usage, store or config error, or the run did not complete"
+3 = "the run is still running"
+4 = "the check-runs are recorded and a blocking check is awaiting input"
+
+["orchestra merge-evidence"]
+0 = "the recommendation is ready"
+1 = "the recommendation is blocked or unresolved"
+2 = "usage, store, config or gh error, or no recorded pull request"
+
+["orchestra task land"]
+0 = "the task is closed, or the evidence schema is printed"
+1 = "the task stays open because evidence, a check or a requirement failed"
+2 = "usage, evidence, task, git or store error"
+3 = "the task stays open and waits for a human"
+
+["orchestra levels poll"]
+0 = "the run finished"
+2 = "usage, store or config error"
+3 = "the run is still running"
+
+["orchestra task resume"]
+0 = "the first unfinished step is named"
+2 = "refused, or usage or store error"
+
+["orchestra verify assertion-red"]
+0 = "the check-run is an assertion-level red"
+1 = "the check-run is not an assertion-level red"
+2 = "usage error, or the check-run JSON cannot be read"
+
+["orchestra verify recheck"]
+0 = "the claim passes"
+1 = "the claim does not pass, or it has no usable binding"
+2 = "usage, manifest or store error"
+
+["orchestra verify verdict"]
+0 = "the verdict is pass"
+1 = "the verdict is not pass"
+2 = "usage or manifest error, or a required observation trail is not saved"
+
+["orchestra wave end"]
+0 = "no merge conflicted"
+1 = "a merge conflicted and a blocking question is open"
+2 = "usage, phase, git or store error"
+
+["orchestra wave start"]
+0 = "the wave started, or the closing task is done"
+1 = "the closing task stays open because a dependency, check or requirement failed"
+2 = "usage, phase, git or store error, no ready task, or a blocked phase"
+3 = "the closing task waits for a human"

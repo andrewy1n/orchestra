@@ -209,7 +209,7 @@ import sys
 from orchestra import cli
 from orchestra.tools import command_kit
 
-parser = cli._build_parser()
+parser = cli.build_parser()
 args = parser.parse_args(sys.argv[1:])
 sys.exit(command_kit.run(args))
 """

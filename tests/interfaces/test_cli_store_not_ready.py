@@ -42,7 +42,7 @@ def _run(argv: tuple[str, ...], bare_dir: Path, monkeypatch: pytest.MonkeyPatch)
 
 
 def _command_path(argv: tuple[str, ...]) -> str:
-    namespace, _ = root_cli._build_parser().parse_known_args(list(argv))
+    namespace, _ = root_cli.build_parser().parse_known_args(list(argv))
     return " ".join(("orchestra", *namespace.command_path))
 
 

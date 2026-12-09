@@ -279,7 +279,7 @@ def test_views_root_cli_does_not_import_the_old_modules(attribute: str) -> None:
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ROOT_CLI_SOURCE = Path(root_cli.__file__).read_text(encoding="utf-8")
-ROOT_ALLOWED_FUNCTIONS = {"_build_parser", "main"}
+ROOT_ALLOWED_FUNCTIONS = {"build_parser", "main"}
 ROOT_ALLOWED_KIT_IMPORTS = {"orchestra.tools.command_kit"}
 ROOT_OPTION_CALLS = {"add_argument", "add_argument_group", "add_mutually_exclusive_group"}
 ROOT_REGISTER_CALLS = {"add_parsers", "add_parser", "commands"}
@@ -448,7 +448,7 @@ def test_every_component_verb_is_registered_by_one_component_only() -> None:
 
 
 def test_every_component_command_union_covers_every_root_parser_verb() -> None:
-    parser = root_cli._build_parser()
+    parser = root_cli.build_parser()
     actions = [a for a in parser._actions if isinstance(a, argparse._SubParsersAction)]
     assert len(actions) == 1
     built = set(actions[0].choices)
