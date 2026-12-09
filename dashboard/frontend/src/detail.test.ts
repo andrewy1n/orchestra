@@ -6,7 +6,6 @@
  * R15: task overlay shows GET /api/task.
  * R16: requirement overlay shows GET /api/requirement.
  * R17: record overlay shows GET /api/record.
- * R18: Needs you overlay shows GET /api/needs.
  * R19: backlog overlay shows GET /api/backlog.
  */
 
@@ -20,7 +19,6 @@ import { appSource } from "./appSource";
 import {
 	backlogHref,
 	detailTarget,
-	needsHref,
 	phaseHref,
 	recordHref,
 	requirementHref,
@@ -291,57 +289,6 @@ describe("web-dashboard detail", () => {
 		expect(text).toContain("tuner:finding");
 		expect(text).toContain("Record payload marker");
 		expect(text).toContain("open-finding");
-	});
-
-	it("R18: Opening a Needs you item shows the payload of GET /api/needs.", async () => {
-		expect(detailSource).toMatch(/needs\?effort=/);
-		expect(appSource).toMatch(/needsHref/);
-
-		const href = needsHref("dashboard", "q1");
-		expect(href).toBe("#/needs/dashboard/q1");
-		expect(detailTarget(parseRoute(href))).toEqual({
-			kind: "needs",
-			apiPath: "needs?effort=dashboard&id=q1",
-		});
-
-		const needsPayload = {
-			item: {
-				kind: "blocking-question",
-				id: "q1",
-				subject: "which-backend",
-				text: "which backend",
-				revision: "sha256:abc",
-				approval: {
-					confirm_choices: [{ action: "approve", label: "Approve" }],
-				},
-			},
-		};
-
-		stubFetch(
-			makeSnapshot([
-				effort({
-					effort: "dashboard",
-					needs_you: [
-						{
-							kind: "blocking-question",
-							id: "q1",
-							subject: "which-backend",
-							text: "which backend",
-						},
-					],
-				}),
-			]),
-			{ "/api/needs?": needsPayload },
-		);
-
-		await mountDashboard();
-		await openAndSettle(href);
-		expect(document.querySelector('[data-detail="needs"]')).toBeTruthy();
-		const text = payloadText();
-		expect(text).toContain("blocking-question");
-		expect(text).toContain("which-backend");
-		expect(text).toContain("sha256:abc");
-		expect(text).toContain("confirm_choices");
 	});
 
 	it("R19: Opening a backlog item shows the payload of GET /api/backlog.", async () => {

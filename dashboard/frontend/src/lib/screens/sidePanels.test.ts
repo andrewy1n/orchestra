@@ -28,17 +28,14 @@ afterEach(() => {
 function need(id: string, text: string) {
 	return {
 		id,
-		kind: "needs-human",
-		next: "",
+		kind: "milestone-unmet" as const,
+		effort: "invoices",
 		phase: "",
-		record_type: "finding",
-		requirement: "",
-		result: "",
-		revision: "",
-		status: "open",
-		subject: id,
-		task_id: "",
+		title: "Unmet exit criteria",
 		text,
+		prompt: "Run `align`.",
+		href: "#/milestone/invoices/m1",
+		updated_at: null,
 	};
 }
 
@@ -64,7 +61,7 @@ const snapshot = {
 	efforts: [
 		effort({
 			effort: "invoices",
-			needs_you: [need("n1", "needs-human on p1: Confirm the tax rate")],
+			needs_you: [need("n1", "Confirm the tax rate")],
 			backlog: [
 				{ id: "b1", subject: "b1", text: "Backlog item", status: "open" },
 			],

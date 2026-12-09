@@ -84,8 +84,10 @@ def _idea(cli: Cli, effort: str, subject: str) -> None:
 
 
 def _efforts(cli: Cli) -> None:
+    _create(cli, "composer:area", "billing", {"title": "Billing"}, ("Scope",))
     for effort in ("alpha", "beta"):
         _create(cli, "score:effort", effort, {"goal": f"ship {effort}", "kind": "deliver"})
+        _create(cli, "composer:placement", effort, {"area": "billing"})
 
 
 def _hub(store: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import itertools
 import subprocess
 from pathlib import Path
@@ -53,6 +54,7 @@ def _requirement_records() -> list[Record]:
         "tuner:check-run",
         "refund-api",
         {
+            "phase": "p",
             "criterion_id": acceptance["id"],
             "result": "pass",
             "revision": "abc",
@@ -80,24 +82,22 @@ def _constraint(name: str = NAME) -> Record:
 
 
 def _approved_design(*pinned: Record) -> list[Record]:
-    design = _record(
-        "score:design",
-        f"{PHASE}-design",
-        {"phase": PHASE, "effort": "e", "standing_constraints": [c["id"] for c in pinned]},
-        "active",
-    )
-
-    review = _record(
-        "score:step-review",
-        f"{PHASE}-design-approval",
+    contract = "- **R1:** Keep constraints.\n"
+    blueprint = _record(
+        "score:blueprint",
+        PHASE,
         {
             "phase": PHASE,
-            "step": "design",
-            "reviewed_artifact": design["id"],
-            "authority": "user-approval",
+            "effort": "e",
+            "domain": "api-data",
+            "requirements": ["R1"],
+            "standing_constraints": [c["id"] for c in pinned],
+            "contract_sha256": hashlib.sha256(contract.encode("utf-8")).hexdigest(),
         },
+        "active",
+        body=f"## Contract\n\n{contract}\n## Implementation Plan\n\nDone.\n",
     )
-    return [design, review]
+    return [blueprint]
 
 
 def _constraint_run(constraint: Record, result: str, body: str | None = None) -> Record:
@@ -105,6 +105,7 @@ def _constraint_run(constraint: Record, result: str, body: str | None = None) ->
         "tuner:check-run",
         f"{constraint['subject']}-check",
         {
+            "phase": "p",
             "criterion_id": f"standing-constraint:{constraint['id']}",
             "result": result,
             "revision": "abc",
@@ -282,19 +283,26 @@ def test_phase_head_is_none_before_the_phase_branch_exists(tmp_path: Path) -> No
     assert phase_head_of([phase], tmp_path)(PHASE) is None
 
 
-def test_effort_view_honors_an_approval_correction_in_another_effort() -> None:
+def test_effort_view_drops_standing_constraints_when_blueprint_unpins_them() -> None:
     constraint = _constraint()
-    design, approval = _approved_design(constraint)
-    records = [*_requirement_records(), constraint, design, approval]
-    correction = _record(
-        "score:step-review",
-        "corrected-approval",
-        {"phase": "shipping", "effort": "shipping-effort", "step": "design"},
+    [blueprint] = _approved_design(constraint)
+    records = [*_requirement_records(), constraint, blueprint]
+    updated_blueprint = _record(
+        "score:blueprint",
+        PHASE,
+        {**blueprint["payload"], "standing_constraints": []},
+        "active",
+        body=str(blueprint.get("body", "")),
     )
-    correction["relationships"] = {"corrects": [approval["id"]]}
+    updated_blueprint["relationships"] = {"supersedes": [blueprint["id"]]}
+    replaced = [
+        *[r for r in records if r["id"] != blueprint["id"]],
+        {**blueprint, "lifecycle_state": "superseded"},
+        updated_blueprint,
+    ]
 
     before = render_view(VERIFICATION, records, effort="e", head_of=lambda _: "abc")
-    after = render_view(VERIFICATION, [*records, correction], effort="e", head_of=lambda _: "abc")
+    after = render_view(VERIFICATION, replaced, effort="e", head_of=lambda _: "abc")
 
     assert "### Standing constraints" in before
     assert "### Standing constraints" not in after

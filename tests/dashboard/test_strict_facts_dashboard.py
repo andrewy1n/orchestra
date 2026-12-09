@@ -7,14 +7,11 @@ import pytest
 from dashboard_seed_support import seed_project
 from fastapi.testclient import TestClient
 
-from dashboard.backend.approval import evidence_panels
 from dashboard.backend.server.app import create_app
 from orchestra.canon.errors import RecordShapeError as CheckRunShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
-from orchestra.tuner.evidence.record_facts import RecordShapeError
 from orchestra.views.read import store
-from orchestra.views.read.snapshot import NeedsYouItem
 from orchestra.views.read.task import load_task_detail
 
 BAD_ID = "<cr:malformed>"
@@ -27,6 +24,7 @@ def project(tmp_path: Path) -> Project:
 
 def _check_run(subject: str, drop: str) -> Record:
     payload: JsonObject = {
+        "phase": "p",
         "criterion_id": "<acc:1>",
         "revision": "abcdef0123",
         "result": "pass",
@@ -41,21 +39,6 @@ def _check_run(subject: str, drop: str) -> Record:
         "subject": subject,
         "payload": payload,
         "lifecycle_state": "recorded",
-        "relationships": {},
-        "revision": "r1",
-        "recorded_at": "2026-11-01T00:00:00Z",
-    }
-
-
-def _finding(drop: str) -> Record:
-    payload: JsonObject = {"claim": "c", "basis": "b", "needs": "human", "effort": "e"}
-    del payload[drop]
-    return {
-        "id": "<f:malformed>",
-        "record_type": "tuner:finding",
-        "subject": "f",
-        "payload": payload,
-        "lifecycle_state": "active",
         "relationships": {},
         "revision": "r1",
         "recorded_at": "2026-11-01T00:00:00Z",
@@ -109,38 +92,3 @@ def test_task_detail_http_still_serves_a_store_without_malformed_records(
     task = project.list("score:work-item")[0]
     client = TestClient(create_app(project), raise_server_exceptions=False)
     assert client.get(f"/api/task?id={task['id']}").status_code == 200
-
-
-def _needs_item(record: Record) -> NeedsYouItem:
-    kind = "unsigned-check" if record["record_type"] == "tuner:check-run" else "needs-human"
-    return NeedsYouItem(
-        kind=kind,
-        id=record["id"],
-        subject=record["subject"],
-        text="item",
-        record_type=record["record_type"],
-    )
-
-
-@pytest.mark.parametrize("field", ["revision", "criterion_id"])
-def test_approval_evidence_reports_a_malformed_check_run(
-    project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str
-) -> None:
-    record = _check_run("s", field)
-    monkeypatch.setattr(store, "stored_record", lambda *_args, **_kwargs: record)
-    with pytest.raises(CheckRunShapeError) as caught:
-        evidence_panels(project, _needs_item(record), root=tmp_path, view=None)
-    assert BAD_ID in str(caught.value)
-    assert field in str(caught.value)
-
-
-@pytest.mark.parametrize("field", ["claim", "basis"])
-def test_approval_evidence_reports_a_malformed_finding(
-    project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str
-) -> None:
-    record = _finding(field)
-    monkeypatch.setattr(store, "stored_record", lambda *_args, **_kwargs: record)
-    with pytest.raises(RecordShapeError) as caught:
-        evidence_panels(project, _needs_item(record), root=tmp_path, view=None)
-    assert "<f:malformed>" in str(caught.value)
-    assert field in str(caught.value)

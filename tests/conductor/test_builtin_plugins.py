@@ -163,7 +163,7 @@ def test_exact_argv_reaches_process_without_shell_joining(tmp_path: Path) -> Non
 
 
 def test_builtins_use_installed_entry_points() -> None:
-    assert plugins.registered_plugin_ids() == ("analyze", "review", "unit")
+    assert plugins.registered_plugin_ids() == ("review", "unit")
 
 
 def test_builtin_plugins_load_through_their_entry_points() -> None:

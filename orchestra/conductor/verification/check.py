@@ -1,4 +1,4 @@
-"""Implement `orchestra check`: run verify_command and write a check-run."""
+"""Run a verify_command and write a check-run."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import hashlib
 import re
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +23,7 @@ from orchestra.conductor.verification.policy import (
 from orchestra.conductor.verification.standing_constraints import (
     criterion_id,
     pinned_constraints,
+    resolve_phase_changed_paths,
 )
 from orchestra.score.planning.acceptance import Acceptance, read_acceptance
 from orchestra.score.planning.phase import current_phase_model
@@ -98,15 +99,15 @@ def run_verify_command(
             out += (
                 exc.stderr if isinstance(exc.stderr, str) else exc.stderr.decode("utf-8", "replace")
             )
-        out += f"\n[orchestra check] timed out after {timeout}s\n"
+        out += f"\n[verify_command] timed out after {timeout}s\n"
         return None, duration, out, True, False
     except FileNotFoundError:
         duration = time.monotonic() - started
-        return None, duration, f"[orchestra check] command not found: {command!r}\n", False, True
+        return None, duration, f"[verify_command] command not found: {command!r}\n", False, True
     except OSError as exc:
         duration = time.monotonic() - started
         # shell=True usually absorbs missing binaries as non-zero; treat other OS errors as blocked
-        return None, duration, f"[orchestra check] could not run command: {exc}\n", False, True
+        return None, duration, f"[verify_command] could not run command: {exc}\n", False, True
 
 
 def output_sha256(output: str) -> str:
@@ -211,6 +212,9 @@ def run_check(
             message="Acceptance has an empty verify_command; nothing to run.",
         )
 
+    if not acceptance.phase:
+        return CheckOutcome(exit_code=4, stdout="", message="Acceptance has no phase.")
+
     return _execute(
         verify_command,
         work=work,
@@ -220,6 +224,7 @@ def run_check(
         criterion=acceptance.id,
         subject=acceptance.subject or acceptance.id,
         effort=acceptance.effort,
+        phase=acceptance.phase,
         method=acceptance.method,
         provenance_revision=acceptance.record["revision"],
         informed_by=[acceptance.id, *([execution_report] if execution_report else [])],
@@ -242,11 +247,18 @@ def run_standing_constraint_check(
     project: Project,
     allow_dirty: bool = False,
     timeout: float = DEFAULT_TIMEOUT_S,
+    changed_paths: Sequence[str] | None = None,
 ) -> CheckOutcome:
     try:
         records = project.records()
-        pins = pinned_constraints(records, phase)
         phase_model = current_phase_model(phase, records)
+        if changed_paths is not None:
+            resolved_paths = tuple(changed_paths)
+        else:
+            resolved_paths, diff_error = resolve_phase_changed_paths(cwd, phase_model)
+            if diff_error is not None:
+                return CheckOutcome(4, "", diff_error)
+        pins = pinned_constraints(records, phase, changed_paths=resolved_paths)
     except StoreError as exc:
         return CheckOutcome(4, "", str(exc))
     effort = phase_model.effort if phase_model is not None else ""
@@ -257,7 +269,7 @@ def run_standing_constraint_check(
             stdout="",
             message=f"Standing constraint {name!r} is not pinned by phase {phase!r}.",
         )
-    return _run_constraint(pinned, name, effort, cwd, project, allow_dirty, timeout)
+    return _run_constraint(pinned, name, effort, cwd, project, allow_dirty, timeout, phase=phase)
 
 
 def _run_constraint(
@@ -269,6 +281,7 @@ def _run_constraint(
     allow_dirty: bool,
     timeout: float,
     *,
+    phase: str,
     require_clean_revision: bool = False,
 ) -> CheckOutcome:
     try:
@@ -284,6 +297,7 @@ def _run_constraint(
         criterion=criterion_id(pinned["id"]),
         subject=f"{name}-check",
         effort=effort,
+        phase=phase,
         method="check",
         provenance_revision=pinned["revision"],
         informed_by=[],
@@ -303,6 +317,7 @@ def _execute(
     criterion: str,
     subject: str,
     effort: str,
+    phase: str,
     method: str,
     provenance_revision: str,
     informed_by: list[str],
@@ -379,6 +394,7 @@ def _execute(
         "revision": decision.revision,
         "result": result,
         "effort": effort,
+        "phase": phase,
         "method": method,
         "signed_by": "",
         "runner": RUNNER,

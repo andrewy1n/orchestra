@@ -1,14 +1,15 @@
-"""Dashboard phase detail surfaces proof-packet Look/Attention; not Needs-you."""
+"""Dashboard phase detail surfaces proof-packet sections; not Needs-you."""
 
 from __future__ import annotations
 
 from dashboard.backend import phase as phase_mod
+from orchestra.conductor.phases.progress.attention import NEEDS_ORDER
 from orchestra.views.read import snapshot as snapshot_mod
 
 
 def test_proof_not_a_needs_you_kind():
-    assert "proof" not in snapshot_mod.NEEDS_ORDER
-    assert "proof-packet" not in snapshot_mod.NEEDS_ORDER
+    assert "proof" not in NEEDS_ORDER
+    assert "proof-packet" not in NEEDS_ORDER
 
 
 def test_tabs_include_proof_when_packet_present():
@@ -17,10 +18,7 @@ def test_tabs_include_proof_when_packet_present():
         kind="claims",
         revision="abc123",
         base="def456",
-        look="run pytest",
-        attention="none",
-        machine="rec-y",
-        diff="1 file",
+        sections=(phase_mod.ProofSection("Summary", "run pytest"),),
     )
     detail = phase_mod.PhaseDetail(
         subject="ph",

@@ -92,6 +92,8 @@ def check_invocation(inv: dict, defs: dict[str, dict]) -> list[str]:
         return [*violations, f"unknown record type {rtype!r}"]
 
     record_def = defs[rtype]
+    if record_def.get("retired"):
+        violations.append(f"{sub} --type {rtype}: record type is retired")
     lifecycle = record_def["lifecycle"]
     states = {lifecycle["initial"], *lifecycle["transitions"]}
     states.update(d for dests in lifecycle["transitions"].values() for d in dests)

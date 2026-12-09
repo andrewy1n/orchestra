@@ -11,6 +11,7 @@ from conductor_support import fake_gh_on_path, make_landed
 
 from orchestra import cli
 from orchestra.canon.project import Project
+from orchestra.canon.validation import ValidationError
 from orchestra.stage import hooks
 from orchestra.views import render as views
 
@@ -98,18 +99,19 @@ def test_hook_start_plain_mode_emits_additional_context_key(repo, monkeypatch, c
     assert "# Project Handoff" in out["additional_context"]
 
 
-def test_hook_start_injects_active_constraints_for_focused_effort(repo, monkeypatch, capsys):
-    create(
-        repo,
-        "score:constraint",
-        "stay-small",
-        {"statement": "Keep it small", "applies_to": "all", "effort": "alpha"},
-        body="## Basis\n\nWhy.",
-    )
-    _, out = run_hook(monkeypatch, capsys, "hook-start", "--claude", stdin=claude_input(repo))
-    out = _output(out)
-    ctx = out["hookSpecificOutput"]["additionalContext"]
-    assert "Active constraints:\n- **stay-small**: Keep it small" in ctx
+def test_hook_start_does_not_inject_retired_constraints(repo, monkeypatch, capsys):
+    with pytest.raises(ValidationError, match="score:constraint"):
+        create(
+            repo,
+            "score:constraint",
+            "stay-small",
+            {"statement": "Keep it small", "applies_to": "all", "effort": "alpha"},
+            body="## Basis\n\nWhy.",
+        )
+    add_constraint(repo, "stay-small", "Keep it small", "alpha")
+    ctx = claude_context(repo, monkeypatch, capsys)
+    assert "Active constraints:" not in ctx
+    assert "Keep it small" not in ctx
 
 
 def test_hook_start_without_store_exits_silently(tmp_path, monkeypatch, capsys):
@@ -245,7 +247,6 @@ def test_hooks_never_write_records(repo, monkeypatch, capsys):
 HOOK_BUDGET = 9000
 LIVE_ROLES = {
     "Goal",
-    "Position",
     "In Progress",
     "Blocking Question",
     "Needs Human",
@@ -312,6 +313,7 @@ def fill_effort(project, slug, tasks=4):
         "tuner:check-run",
         f"{slug}-manual-check",
         {
+            "phase": "p",
             "criterion_id": f"{slug}-manual-check",
             "revision": "r",
             "result": "pass",
@@ -349,21 +351,19 @@ def crowd_store(project):
     return owned
 
 
-def add_constraint(project, subject, statement, effort):
+def add_constraint(project: Project, subject: str, statement: str, effort: str) -> None:
     create(
         project,
-        "score:constraint",
+        "score:standing-constraint",
         subject,
-        {"statement": statement, "applies_to": "all", "effort": effort},
+        {"area": effort, "rule": statement, "check": "review"},
         body="## Basis\n\nWhy.",
     )
 
 
-def close_effort(project, slug):
+def close_effort(project: Project, slug: str) -> None:
     goal = project.resolve("score:effort", slug)
     project.supersede(goal["id"], payload={**goal["payload"], "status": "closed"})
-    position = project.resolve("score:position", slug)
-    project.supersede(position["id"], payload={**position["payload"], "status": "closed"})
 
 
 def claude_context(repo, monkeypatch, capsys):
@@ -421,47 +421,52 @@ def test_r2_start_context_begins_with_protocol_text(repo, monkeypatch, capsys):
     assert claude_context(repo, monkeypatch, capsys).startswith(hooks.PROTOCOL)
 
 
-def test_r3_constraints_block_precedes_first_effort_section(repo, monkeypatch, capsys):
+def test_r3_standing_constraints_do_not_open_an_active_constraints_block(repo, monkeypatch, capsys):
     add_constraint(repo, "stay-small", "Keep it small", "alpha")
     add_effort(repo, "bravo")
     ctx = claude_context(repo, monkeypatch, capsys)
-    assert "Active constraints:" in ctx
+    assert "Active constraints:" not in ctx
     starts = [s for s in (section_start(ctx, slug) for slug in ("alpha", "bravo")) if s is not None]
     assert starts
-    assert ctx.index("Active constraints:") < min(starts)
 
 
-def test_r4_constraints_block_lists_constraints_from_every_live_effort(repo, monkeypatch, capsys):
+def test_r4_standing_constraints_from_every_live_effort_stay_out_of_the_hook(
+    repo, monkeypatch, capsys
+):
     add_effort(repo, "bravo")
     add_effort(repo, "charlie")
     add_constraint(repo, "alpha-rule", "Alpha stays small", "alpha")
     add_constraint(repo, "bravo-rule", "Bravo stays fast", "bravo")
     add_constraint(repo, "charlie-rule", "Charlie stays typed", "charlie")
-    block = constraints_block(claude_context(repo, monkeypatch, capsys))
-    assert "Alpha stays small" in block
-    assert "Bravo stays fast" in block
-    assert "Charlie stays typed" in block
+    ctx = claude_context(repo, monkeypatch, capsys)
+    assert "Active constraints:" not in ctx
+    assert "Alpha stays small" not in ctx
+    assert "Bravo stays fast" not in ctx
+    assert "Charlie stays typed" not in ctx
 
 
-def test_r5_constraints_block_omits_constraints_of_closed_efforts(repo, monkeypatch, capsys):
+def test_r5_closing_an_effort_does_not_write_a_position(repo, monkeypatch, capsys):
     add_effort(repo, "bravo")
     add_constraint(repo, "alpha-rule", "Alpha stays small", "alpha")
     add_constraint(repo, "bravo-rule", "Bravo stays fast", "bravo")
     close_effort(repo, "bravo")
+    with pytest.raises(Exception, match="score:position"):
+        repo.resolve("score:position", "bravo")
     ctx = claude_context(repo, monkeypatch, capsys)
-    assert "Alpha stays small" in constraints_block(ctx)
-    assert "Bravo stays fast" not in ctx
-    assert "bravo-rule" not in ctx
+    assert "Goal of alpha" in ctx
+    assert "Goal of bravo" not in ctx
+    assert "Active constraints:" not in ctx
 
 
 def test_r6_effort_sections_show_only_live_roles(repo, monkeypatch, capsys):
     fill_effort(repo, "alpha", tasks=1)
-    create(
-        repo,
-        "score:continuity-question",
-        "alpha",
-        {"owner": "human", "blocking": True, "scope": "alpha"},
-    )
+    with pytest.raises(ValidationError, match="score:continuity-question"):
+        create(
+            repo,
+            "score:continuity-question",
+            "alpha",
+            {"owner": "human", "blocking": True, "scope": "alpha"},
+        )
     ctx = claude_context(repo, monkeypatch, capsys)
     sections = effort_sections(ctx)
     headings = {
@@ -471,8 +476,8 @@ def test_r6_effort_sections_show_only_live_roles(repo, monkeypatch, capsys):
         if line.startswith("### ")
     }
     assert headings <= LIVE_ROLES
-    assert headings == LIVE_ROLES
-    assert "### Blocking Question" in sections["alpha"]
+    assert headings == LIVE_ROLES - {"Blocking Question"}
+    assert "### Blocking Question" not in sections["alpha"]
     assert "alpha-proof" not in sections["alpha"]
     assert "alpha-later-idea" not in sections["alpha"]
 
@@ -522,14 +527,12 @@ def test_r9_each_omitted_effort_is_named_on_a_line_pointing_to_its_effort_handof
         assert pointers, slug
 
 
-def test_r10_effort_sections_follow_position_recorded_at_newest_first(
-    tmp_path, monkeypatch, capsys
-):
+def test_r10_effort_sections_follow_the_newest_phase_record_first(tmp_path, monkeypatch, capsys):
     project = make_project(tmp_path / "repo")
     stamps = iter(
-        ("2026-01-02T00:00:00+00:00",) * 3
-        + ("2026-01-01T00:00:00+00:00",) * 3
-        + ("2026-01-03T00:00:00+00:00",) * 3
+        ("2026-01-02T00:00:00+00:00",) * 2
+        + ("2026-01-01T00:00:00+00:00",) * 2
+        + ("2026-01-03T00:00:00+00:00",) * 2
     )
     monkeypatch.setattr("orchestra.canon.record.now", lambda: next(stamps))
     for slug in ("alpha", "bravo", "charlie"):
@@ -594,6 +597,28 @@ def test_session_start_closes_merged_phases(tmp_path, monkeypatch):
     assert f"Closed phase {PHASE}" in context
     assert not landed.phase_tree.exists()
     assert landed.project.resolve("score:phase", PHASE)["lifecycle_state"] == "done"
+
+
+def test_session_start_names_unmet_milestone_criteria(tmp_path, monkeypatch):
+    landed = make_landed(tmp_path, shared_repo=True)
+    create(
+        landed.project,
+        "score:milestone",
+        "ship",
+        {"title": "Ship", "ordinal": 1, "effort": "alpha"},
+        "## Outcome\n\no\n\n## Exit criteria\n\n- The thing ships.\n",
+    )
+    phase = landed.project.resolve("score:phase", PHASE)
+    landed.project.update(
+        phase["id"],
+        payload={"title": "Phase one", "ordinal": 1, "effort": "alpha", "milestone": "ship"},
+    )
+    fake_gh_on_path(tmp_path / "bin", monkeypatch, landed, "MERGED")
+
+    out = _output(hooks.cmd_start(hooks.CLAUDE, {"cwd": str(landed.repo)}))
+
+    context = out["hookSpecificOutput"]["additionalContext"]
+    assert "Milestone ship has unmet exit criteria: The thing ships." in context
 
 
 def test_session_start_leaves_an_unmerged_phase_alone(tmp_path, monkeypatch):

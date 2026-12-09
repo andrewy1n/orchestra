@@ -16,7 +16,13 @@ from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.score.lookups import corrected_ids, latest_record
-from orchestra.score.planning.phase import Phase, read_phase
+from orchestra.score.planning.phase import (
+    DEFAULT_LANDING_BASE,
+    LandingSpec,
+    Phase,
+    parse_landing,
+    read_phase,
+)
 
 LANDING = "conductor:landing"
 PROOF_PACKET = "conductor:proof-packet"
@@ -61,17 +67,15 @@ def _result(
 def read_landing(record: Record) -> Landing:
     payload = record_payload(record)
     result = _result(record, payload)
+    recorded = result == "success" or "head_sha" in payload
+    head = required_text(record, payload, "head_sha") if recorded else None
     return Landing(
         id=record["id"],
         phase=required_text(record, payload, "phase"),
         effort=optional_text(record, payload, "effort"),
         number=required_int(record, payload, "number"),
         url=required_text(record, payload, "url"),
-        head_sha=(
-            required_text(record, payload, "head_sha")
-            if result == "success"
-            else optional_text(record, payload, "head_sha")
-        ),
+        head_sha=head if result == "success" else head or None,
         result=result,
         recorded_at=record.get("recorded_at", ""),
         record=record,
@@ -92,15 +96,44 @@ def read_proof_packet(record: Record) -> ProofPacket:
     )
 
 
+def _landing_records(records: Sequence[Record], phase: str) -> list[Record]:
+    return [
+        record
+        for record in records
+        if record["record_type"] == LANDING and record_payload(record).get("phase") == phase
+    ]
+
+
 def latest_landing(records: Sequence[Record], phase: str) -> Landing | None:
     """Return the newest landing for a phase, or None."""
-    record = latest_record(
-        [
-            record
-            for record in records
-            if record["record_type"] == LANDING and record_payload(record).get("phase") == phase
-        ]
+    record = latest_record(_landing_records(records, phase))
+    return read_landing(record) if record is not None else None
+
+
+def has_successful_landing(records: Sequence[Record], phase: str) -> bool:
+    return any(
+        read_landing(record).result == "success" for record in _landing_records(records, phase)
     )
+
+
+def landed_head(records: Sequence[Record], phase: str) -> str | None:
+    """Return the head of the newest successful landing of a phase, or None."""
+    record = latest_record(
+        record
+        for record in _landing_records(records, phase)
+        if read_landing(record).result == "success"
+    )
+    return read_landing(record).head_sha if record is not None else None
+
+
+def latest_pull_request(records: Sequence[Record], phase: str) -> Landing | None:
+    """Return the newest landing of a phase that opened a pull request, or None."""
+    opened = [
+        landing.record
+        for landing in map(read_landing, _landing_records(records, phase))
+        if landing.number
+    ]
+    record = latest_record(opened)
     return read_landing(record) if record is not None else None
 
 
@@ -175,61 +208,12 @@ def pull_request_body(
     return "\n\n".join(parts) + ("\n" if parts else "")
 
 
-_LANDING_HEADING = re.compile(r"^##\s+Landing\s*$")
-_NEXT_HEADING = re.compile(r"^##\s+")
-_LANDING_LINE = re.compile(
-    r"^(?:[-*]\s+)?(repo|worktree|branch|base)\s*:\s*(.+?)\s*$", re.IGNORECASE
-)
-
-
-@dataclass(frozen=True)
-class LandingSpec:
-    present: bool = False
-    repo: str = ""
-    worktree: str = ""
-    branch: str = ""
-    base: str = ""
-
-
 @dataclass(frozen=True)
 class LandingPlace:
     repo: Path
     worktree: Path
     branch: str
     base: str
-
-
-def _unwrap(value: str) -> str:
-    text = value.strip()
-    if len(text) >= 2 and text.startswith("`") and text.endswith("`"):
-        text = text[1:-1].strip()
-    return text
-
-
-def parse_landing(body: str) -> LandingSpec:
-    """Read `Repo:`, `Worktree:`, `Branch:` and `Base:` lines from the `## Landing` section."""
-    inside = False
-    found = False
-    values: dict[str, str] = {}
-    for line in body.splitlines():
-        if _LANDING_HEADING.match(line):
-            inside = True
-            found = True
-            continue
-        if inside and _NEXT_HEADING.match(line):
-            break
-        if not inside:
-            continue
-        match = _LANDING_LINE.match(line.strip())
-        if match:
-            values.setdefault(match.group(1).lower(), _unwrap(match.group(2)))
-    return LandingSpec(
-        present=found,
-        repo=values.get("repo", ""),
-        worktree=values.get("worktree", ""),
-        branch=values.get("branch", ""),
-        base=values.get("base", ""),
-    )
 
 
 def landing_base(project: Project, slug: str) -> str:
@@ -264,7 +248,7 @@ def _place(slug: str, spec: LandingSpec, store: Path) -> LandingPlace:
         repo=landing_repo(store, spec),
         worktree=landing_worktree(store, slug, spec),
         branch=spec.branch or f"phase/{slug}",
-        base=spec.base or "main",
+        base=spec.base or DEFAULT_LANDING_BASE,
     )
 
 

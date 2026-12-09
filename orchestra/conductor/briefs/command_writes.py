@@ -2,9 +2,9 @@ from __future__ import annotations
 
 READ_ONLY: frozenset[str] = frozenset(
     {
-        "analyze",
+        "blueprint check",
+        "blueprint-hash",
         "brief",
-        "declared-paths",
         "gate",
         "handoff",
         "hook-edit",
@@ -12,6 +12,7 @@ READ_ONLY: frozenset[str] = frozenset(
         "install",
         "levels baseline",
         "levels cancel",
+        "levels init",
         "levels parity",
         "levels poll",
         "levels run",
@@ -44,10 +45,8 @@ READ_ONLY: frozenset[str] = frozenset(
         "verify runner-template",
         "verify trail",
         "view",
+        "wave end",
         "workflow brief",
-        "workflow next",
-        "workflow preview",
-        "workflow status",
     }
 )
 
@@ -56,11 +55,11 @@ WRITES_ANY_RECORD_TYPE: frozenset[str] = frozenset({"store run"})
 WRITES_ONLY_ON_APPLY_AGAINST_LEGACY_EVIDENCE: frozenset[str] = frozenset({"store recover-evidence"})
 
 COMMAND_WRITES: dict[str, tuple[str, ...]] = {
-    "close": ("score:phase", "score:position"),
+    "close": ("score:phase",),
     "effort autonomy": ("score:effort",),
-    "hook-start": ("score:phase", "score:position"),
+    "hook-start": ("score:phase",),
     "idea": ("composer:idea",),
-    "land": ("conductor:landing",),
+    "land": ("conductor:landing", "conductor:proof-packet", "tuner:check-run"),
     "levels collect": ("tuner:check-run",),
     "levels quarantine": ("tuner:quarantine",),
     "levels record": ("tuner:check-run",),
@@ -69,20 +68,11 @@ COMMAND_WRITES: dict[str, tuple[str, ...]] = {
     "place": ("composer:placement",),
     "repair end": ("conductor:repair-pass",),
     "task land": ("conductor:execution-report", "score:work-item", "tuner:check-run"),
-    "task redispatch": ("score:step-review", "score:work-item"),
     "verify audit": ("tuner:evidence-observation",),
     "verify bind": ("tuner:evidence-binding",),
     "verify ingest": ("tuner:check-run", "tuner:finding", "composer:idea", "tuner:escape"),
     "verify unbind": ("tuner:evidence-binding",),
     "verify verdict": ("tuner:evidence-observation",),
-    "wave end": ("score:continuity-question",),
-    "wave resolve": ("score:continuity-question", "tuner:check-run"),
-    "wave start": (
-        "score:continuity-question",
-        "score:step-review",
-        "score:work-item",
-    ),
-    "workflow amend-check": ("conductor:assignment-amendment", "score:acceptance"),
-    "workflow review": ("score:step-review",),
-    "workflow start": ("score:run",),
+    "wave resolve": ("tuner:check-run",),
+    "wave start": ("score:work-item",),
 }

@@ -2,7 +2,8 @@
 
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { HubItem, HubResponse } from "../../api-types";
+import type { HubItem, HubResponse, NeedsYouItem } from "../../api-types";
+import { need } from "../../testing/need";
 import type { Snapshot } from "../../types";
 
 let mounted: ReturnType<typeof mount> | undefined;
@@ -51,9 +52,9 @@ function item(overrides: Partial<HubItem>): HubItem {
 const progress: NonNullable<HubItem["progress"]> = {
 	available: true,
 	weight: "full",
-	current: "execute",
+	current: "build",
 	reason: "",
-	stages: [{ id: "execute", state: "current" }],
+	stages: [{ id: "build", state: "current" }],
 	tasks: {
 		done: 1,
 		running: 1,
@@ -75,7 +76,7 @@ const activePhases: HubItem[] = [
 
 		subject: "work-hub",
 		title: "Work hub",
-		step: "execute",
+		step: "build",
 		progress,
 	}),
 	item({
@@ -90,25 +91,9 @@ const activePhases: HubItem[] = [
 	}),
 ];
 
-const needsYou: HubItem[] = [
-	item({
-		effort: "dashboard",
-		href: "#/needs/dashboard/approve-spec",
-		area: "",
-
-		kind: "needs",
-		subject: "approve-spec",
-		title: "Approve the spec",
-	}),
-	item({
-		effort: "workflow",
-		href: "#/needs/workflow/sign-manual-check",
-		area: "",
-
-		kind: "needs",
-		subject: "sign-manual-check",
-		title: "Sign the manual check",
-	}),
+const needsYou: NeedsYouItem[] = [
+	need("dashboard", "#/phase/dashboard/approve-spec", "Merge PR #7"),
+	need("workflow", "#/phase/workflow/manual-check", "Review the blueprint"),
 ];
 
 function json(body: unknown): Response {
@@ -188,7 +173,7 @@ describe("hub panels", () => {
 			needsYou.map((entry) => entry.href),
 		);
 		found.forEach((row, i) => {
-			expect(row.textContent).toContain((needsYou[i] as HubItem).title);
+			expect(row.textContent).toContain((needsYou[i] as NeedsYouItem).title);
 		});
 	});
 
@@ -203,7 +188,7 @@ describe("hub panels", () => {
 		expect(document.querySelectorAll("[data-panel]")).toHaveLength(0);
 	});
 
-	it("R11 the mounted hub has no button, form or input and fires no non-GET request", async () => {
+	it("R11 the mounted hub only copies prompts and fires no non-GET request", async () => {
 		await mountHub({
 			active_phases: activePhases,
 			needs_you: needsYou,
@@ -211,7 +196,12 @@ describe("hub panels", () => {
 		expect(panel("needs-you")).not.toBeNull();
 		const hub = document.querySelector("[data-hub]");
 		expect(hub).not.toBeNull();
-		expect(hub?.querySelectorAll("button, form, input")).toHaveLength(0);
+		expect(hub?.querySelectorAll("form, input")).toHaveLength(0);
+		expect(
+			[...hub!.querySelectorAll("button")].map((button) =>
+				button.textContent?.trim(),
+			),
+		).toEqual(["Copy prompt", "Copy prompt"]);
 		const methods = fetchMock.mock.calls.map((call) =>
 			String(
 				(call[1] as RequestInit | undefined)?.method ?? "GET",

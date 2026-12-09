@@ -141,20 +141,20 @@ def test_r4_brief_with_four_sections_and_valid_effort_is_created(current_store):
 
 
 def test_r5_current_score_module_version():
-    assert _module()["version"] == "2.7.0"
+    assert _module()["version"] == "2.8.0"
 
 
 def test_r6_sync_moves_the_snapshot_to_the_current_version(synced_store):
     root, sync = synced_store
     assert sync.returncode == 0, _output(sync)
-    assert _snapshot(root)["version"] == "2.7.0"
+    assert _snapshot(root)["version"] == "2.8.0"
 
 
 def test_r7_sync_moves_the_score_pin_to_the_current_version(synced_store):
     root, sync = synced_store
     assert sync.returncode == 0, _output(sync)
     config = json.loads((root / ".canon" / "config.json").read_text())
-    assert config["schemas"]["score"] == "2.7.0"
+    assert config["schemas"]["score"] == "2.8.0"
 
 
 def test_r8_validate_is_clean_for_a_prior_effort_after_sync(synced_store):

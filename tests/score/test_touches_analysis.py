@@ -35,17 +35,6 @@ def _seed_phase(project: Project) -> None:
             "R1: Detect overlapping write scopes.\n"
         ),
     )
-    project.create(
-        record_type="score:acceptance",
-        subject="phase-check",
-        payload={
-            "method": "check",
-            "phase": "phase",
-            "effort": "workflow",
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
 
 
 def _item(
@@ -94,6 +83,16 @@ def test_same_wave_overlap_reports_tasks_declarations_and_witness(project: Proje
     assert finding.subject == "left, right"
     assert "src/*.py" in finding.message
     assert "src/main.py" in finding.message
+
+
+def test_globstar_matching_zero_directories_reports_a_witness(project: Project) -> None:
+    _seed_phase(project)
+    _item(project, "left", touches=["src/**/main.py"])
+    _item(project, "right", touches=["src/*.py"])
+
+    findings = [f for f in _report(project).findings if f.code == "touches-overlap"]
+
+    assert any("src/main.py" in finding.message for finding in findings)
 
 
 def test_disjoint_scopes_do_not_report_overlap(project: Project) -> None:

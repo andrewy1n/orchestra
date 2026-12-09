@@ -1,11 +1,4 @@
 [[handler]]
-path = "dashboard/backend/approval.py"
-function = "_check_evidence"
-catches = ["ToolError"]
-index = 0
-reason = "sets head to an empty string when git cannot read HEAD"
-
-[[handler]]
 path = "dashboard/frontend/e2e/serve.py"
 function = "main"
 catches = ["TimeoutExpired"]
@@ -156,8 +149,8 @@ index = 0
 reason = "prints each gate failure line and returns the gate-failed exit code"
 
 [[handler]]
-path = "orchestra/conductor/landing/gate.py"
-function = "_gate_quarantines"
+path = "orchestra/conductor/verification/phase_plan.py"
+function = "phase_quarantines"
 catches = ["ToolError"]
 index = 0
 reason = "applies no quarantine and warns when the Landing repo cannot be compared with the store repository"
@@ -242,13 +235,6 @@ index = 0
 reason = "returns unavailable progress carrying the error text"
 
 [[handler]]
-path = "orchestra/conductor/phases/workflow/workflow.py"
-function = "_action_for"
-catches = ["WorkflowBlockerError"]
-index = 0
-reason = "returns a blocked run action carrying the blocker message"
-
-[[handler]]
 path = "orchestra/conductor/tasks/close/task_close.py"
 function = "_run_tuner_claim_gate"
 catches = ["Exception"]
@@ -263,6 +249,13 @@ catches = ["Exception"]
 index = 1
 reason = "records the recheck clock as failed with the error text; the gate then refuses the close"
 contract = "docs/guides/failure-contracts.md#Task close refuses on a failed tuner claim gate"
+
+[[handler]]
+path = "orchestra/conductor/tasks/close/task_close.py"
+function = "_decide_landed"
+catches = ["CloseRefused"]
+index = 0
+reason = "returns a close refusal when the oracle policy of a landed check cannot be resolved"
 
 [[handler]]
 path = "orchestra/conductor/tasks/close/task_close.py"
@@ -664,13 +657,6 @@ function = "_is_json_value"
 catches = ["TypeError", "ValueError"]
 index = 0
 reason = "returns False because the value is not JSON-serializable"
-
-[[handler]]
-path = "orchestra/views/project_context.py"
-function = "_architecture_context"
-catches = ["UnknownScopeError"]
-index = 0
-reason = "returns the empty-area context text for a known area with no components"
 
 [[handler]]
 path = "orchestra/views/read/landing.py"

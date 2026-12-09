@@ -31,9 +31,54 @@ CI_WORKFLOW_TRIGGERS: tuple[str, ...] = ("post-merge", "schedule")
 AREA_TRIGGERS: tuple[str, ...] = ("post-merge", "schedule")
 CHECK_KINDS = ("static", "dynamic", "review", "human")
 CHECK_GATES = ("block", "advise")
+Dimension = Literal[
+    "behavior",
+    "boundary",
+    "invariant",
+    "regression",
+    "architecture",
+    "integration",
+    "operational",
+    "meta",
+]
+Fidelity = Literal["static", "unit", "boundary", "system", "installed", "judgment"]
+Disposition = Literal["block", "surface", "advise"]
+DIMENSIONS: tuple[Dimension, ...] = (
+    "behavior",
+    "boundary",
+    "invariant",
+    "regression",
+    "architecture",
+    "integration",
+    "operational",
+    "meta",
+)
+FIDELITIES: tuple[Fidelity, ...] = (
+    "static",
+    "unit",
+    "boundary",
+    "system",
+    "installed",
+    "judgment",
+)
+DISPOSITIONS: tuple[Disposition, ...] = ("block", "surface", "advise")
+_DEFAULT_CHECK_SEMANTICS: Mapping[str, tuple[Dimension, Fidelity]] = {
+    "static": ("architecture", "static"),
+    "dynamic": ("regression", "unit"),
+    "review": ("behavior", "judgment"),
+    "human": ("behavior", "judgment"),
+}
+DEFAULT_DOMAIN_PROFILES: Mapping[str, tuple[Dimension, ...]] = {
+    "general": ("behavior", "regression", "architecture"),
+    "api-data": ("behavior", "boundary", "regression", "architecture"),
+    "guard-security": ("behavior", "boundary", "invariant", "architecture", "meta"),
+    "refactor": ("regression", "architecture", "integration"),
+    "ui": ("behavior", "integration", "architecture"),
+}
 DEFAULT_CHECK_TIMEOUT_SECONDS = 1800
 DEFAULT_OK_EXIT_CODES: tuple[int, ...] = (0, 1)
 DEFAULT_GATE = "block"
+DEFAULT_TRUST_SURFACE_PATHS: tuple[str, ...] = ("orchestra.toml",)
 DEFAULT_RUNNER = (
     "python3",
     "-m",
@@ -72,6 +117,10 @@ class CheckSpec:
     retries: int = 0
     sarif: bool = False
     ok_exit_codes: tuple[int, ...] = DEFAULT_OK_EXIT_CODES
+    dimension: Dimension = "architecture"
+    fidelity: Fidelity = "static"
+    disposition: Disposition | None = None
+    surfaces: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -98,8 +147,31 @@ class CiSpec:
     workflows: Mapping[str, str] = field(default_factory=lambda: {})
 
 
+@dataclass(frozen=True)
+class TrustSurfaceSpec:
+    paths: tuple[str, ...] = DEFAULT_TRUST_SURFACE_PATHS
+
+
+@dataclass(frozen=True)
+class VerificationConfig:
+    trust_surface: TrustSurfaceSpec = field(default_factory=TrustSurfaceSpec)
+    domains: Mapping[str, tuple[Dimension, ...]] = field(
+        default_factory=lambda: dict(DEFAULT_DOMAIN_PROFILES)
+    )
+
+
+def effective_disposition(check: CheckSpec, level: LevelSpec | None = None) -> Disposition:
+    if check.disposition is not None:
+        return check.disposition
+    if check.gate is not None:
+        return "block" if check.gate == "block" else "advise"
+    if level is not None and level.gate is not None:
+        return "block" if level.gate == "block" else "advise"
+    return "block"
+
+
 def effective_gate(check: CheckSpec, level: LevelSpec) -> str:
-    return check.gate or level.gate or DEFAULT_GATE
+    return "block" if effective_disposition(check, level) == "block" else "advise"
 
 
 @dataclass(frozen=True)
@@ -118,10 +190,20 @@ class ProjectConfig:
     checks: Mapping[str, CheckSpec] = field(default_factory=lambda: {})
     levels: Mapping[str, LevelSpec] = field(default_factory=lambda: {})
     ci: CiSpec = field(default_factory=CiSpec)
+    verification: VerificationConfig = field(default_factory=VerificationConfig)
 
     @property
     def executor_settings(self) -> ExecutorSettings:
         return ExecutorSettings(self.small_wave_budget_minutes, self.lone_task_inline_minutes)
+
+    @property
+    def trust_surface_paths(self) -> tuple[str, ...]:
+        return self.verification.trust_surface.paths
+
+    def expected_dimensions(self, domain: str) -> tuple[Dimension, ...]:
+        if domain not in self.verification.domains:
+            raise ProjectConfigError(f"unknown verification domain: {domain!r}")
+        return self.verification.domains[domain]
 
 
 def load_project_config(root: Path | str) -> ProjectConfig:
@@ -193,6 +275,7 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         checks=checks,
         levels=levels,
         ci=_parse_ci(root.get("ci")),
+        verification=_parse_verification(root.get("verification")),
     )
 
 
@@ -244,9 +327,20 @@ def _parse_check(check_id: str, value: object) -> CheckSpec:
     gate = raw.get("gate")
     if gate is not None and (not isinstance(gate, str) or gate not in CHECK_GATES):
         raise ProjectConfigError(f"{label}.gate must be block or advise, got {gate!r}")
+    inferred_dim, inferred_fid = _DEFAULT_CHECK_SEMANTICS[kind]
+    dimension = _parse_dimension(raw.get("dimension"), inferred_dim, f"{label}.dimension")
+    fidelity = _parse_fidelity(raw.get("fidelity"), inferred_fid, f"{label}.fidelity")
+    disposition = _parse_disposition(raw.get("disposition"), f"{label}.disposition")
+    if disposition is not None and gate is not None and disposition != gate:
+        raise ProjectConfigError(
+            f"{label} declares conflicting disposition ({disposition!r}) and gate ({gate!r})"
+        )
     scope = _string_list(raw.get("scope", []), f"{label}.scope")
     if not all(scope):
         raise ProjectConfigError(f"{label}.scope must not contain empty strings")
+    surfaces = _string_list(raw.get("surfaces", []), f"{label}.surfaces")
+    if not all(item.strip() for item in surfaces):
+        raise ProjectConfigError(f"{label}.surfaces must not contain empty strings")
     deterministic = raw.get("deterministic", False)
     if not isinstance(deterministic, bool):
         raise ProjectConfigError(f"{label}.deterministic must be a boolean")
@@ -271,6 +365,10 @@ def _parse_check(check_id: str, value: object) -> CheckSpec:
         retries=retries,
         sarif=sarif,
         ok_exit_codes=ok_exit_codes,
+        dimension=dimension,
+        fidelity=fidelity,
+        disposition=disposition,
+        surfaces=surfaces,
     )
 
 
@@ -363,6 +461,93 @@ def _parse_ci(value: object) -> CiSpec:
         only=tuple(only),
         workflows=_parse_ci_workflows(raw.get("workflows")),
     )
+
+
+def _parse_dimension(value: object, default: Dimension, label: str) -> Dimension:
+    if value is None:
+        return default
+    for candidate in DIMENSIONS:
+        if value == candidate:
+            return candidate
+    raise ProjectConfigError(f"{label} must be one of {', '.join(DIMENSIONS)}, got {value!r}")
+
+
+def _parse_fidelity(value: object, default: Fidelity, label: str) -> Fidelity:
+    if value is None:
+        return default
+    for candidate in FIDELITIES:
+        if value == candidate:
+            return candidate
+    raise ProjectConfigError(f"{label} must be one of {', '.join(FIDELITIES)}, got {value!r}")
+
+
+def _parse_disposition(value: object, label: str) -> Disposition | None:
+    if value is None:
+        return None
+    for candidate in DISPOSITIONS:
+        if value == candidate:
+            return candidate
+    raise ProjectConfigError(f"{label} must be one of {', '.join(DISPOSITIONS)}, got {value!r}")
+
+
+def _parse_verification(value: object) -> VerificationConfig:
+    if value is None:
+        return VerificationConfig()
+    raw = _table(value, "verification")
+    for key in raw:
+        if key not in {"trust_surface", "domains"}:
+            raise ProjectConfigError(
+                f"verification has an unknown key: {key}; use trust_surface or domains"
+            )
+    return VerificationConfig(
+        trust_surface=_parse_trust_surface(raw.get("trust_surface")),
+        domains=_parse_domains(raw.get("domains")),
+    )
+
+
+def _parse_domains(value: object) -> dict[str, tuple[Dimension, ...]]:
+    domains: dict[str, tuple[Dimension, ...]] = dict(DEFAULT_DOMAIN_PROFILES)
+    if value is None:
+        return domains
+    raw = _table(value, "verification.domains")
+    for domain, entry in raw.items():
+        label = f"verification.domains.{domain}"
+        table = _table(entry, label)
+        for key in table:
+            if key != "expected_dimensions":
+                raise ProjectConfigError(
+                    f"{label} has an unknown key: {key}; use expected_dimensions"
+                )
+        dims_value = table.get("expected_dimensions")
+        if dims_value is None:
+            raise ProjectConfigError(f"{label}.expected_dimensions is required")
+        dims_raw = _string_list(dims_value, f"{label}.expected_dimensions")
+        parsed: list[Dimension] = []
+        for item in dims_raw:
+            parsed.append(_parse_dimension(item, "behavior", f"{label}.expected_dimensions"))
+        domains[domain] = tuple(dict.fromkeys(parsed))
+    return domains
+
+
+def _parse_trust_surface(value: object) -> TrustSurfaceSpec:
+    if value is None:
+        return TrustSurfaceSpec()
+    raw = _table(value, "verification.trust_surface")
+    for key in raw:
+        if key != "paths":
+            raise ProjectConfigError(
+                f"verification.trust_surface has an unknown key: {key}; use paths"
+            )
+    paths_value = raw.get("paths")
+    if paths_value is None:
+        return TrustSurfaceSpec()
+    paths = _string_list(paths_value, "verification.trust_surface.paths")
+    if not all(item.strip() for item in paths):
+        raise ProjectConfigError("verification.trust_surface.paths must not contain empty strings")
+    deduped = list(dict.fromkeys(paths))
+    if CONFIG_PATH not in deduped:
+        deduped.append(CONFIG_PATH)
+    return TrustSurfaceSpec(paths=tuple(deduped))
 
 
 def _parse_ci_workflows(value: object) -> dict[str, str]:

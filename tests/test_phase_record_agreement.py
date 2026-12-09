@@ -26,13 +26,10 @@ from orchestra.conductor.landing.landing import (
 )
 from orchestra.conductor.phases.progress import close, phase_progress
 from orchestra.conductor.phases.progress.phase_progress import open_phase_progress
-from orchestra.conductor.phases.workflow import workflow
-from orchestra.conductor.phases.workflow.workflow import preview_run, run_status, start_run
 from orchestra.conductor.tasks import wave
 from orchestra.metrics import phases as metrics_phases
 from orchestra.metrics.phases import build_phase_rows
 from orchestra.score.planning.phase import Phase, current_phase_model, read_phase
-from orchestra.score.workflow import workflow_selection
 from orchestra.tools.github import GitHubCheck
 from orchestra.views import render as views
 from orchestra.views.read import phase as snapshot_phase
@@ -259,7 +256,7 @@ def _put_packet(
         payload,
         at=at,
         state="recorded",
-        body=f"## Look\n\npacket {record_id}\n\n## Machine\n\nm\n\n## Attention\n\nnone\n\n## Diff\n\nd\n",
+        body=f"## Summary\n\npacket {record_id}\n\n## Verified (Block)\n\nm\n\n## Surface (Human Eyes)\n\nnone\n\n## Advisory\nnone\n\n## Diff\n\nd\n",
         relationships={"corrects": list(corrects)} if corrects else None,
     )
 
@@ -387,7 +384,6 @@ def _install(monkeypatch: pytest.MonkeyPatch, picks: Picks) -> None:
         return found
 
     for module in (
-        workflow,
         gate,
         close,
         land,
@@ -396,7 +392,7 @@ def _install(monkeypatch: pytest.MonkeyPatch, picks: Picks) -> None:
         snapshot_phase,
     ):
         monkeypatch.setattr(module, "current_phase_model", current)
-    for module in (wave, snapshot_phase, workflow_selection, phase_progress):
+    for module in (wave, snapshot_phase, phase_progress):
         monkeypatch.setattr(module, "read_phase", read)
     for module in (gate, close, wave, phase_progress):
         monkeypatch.setattr(module, "phase_place", place)
@@ -410,12 +406,6 @@ def _install(monkeypatch: pytest.MonkeyPatch, picks: Picks) -> None:
         landing_module,
     ):
         monkeypatch.setattr(module, "proof_packet", packet)
-
-
-def _through_workflow(rig: Rig) -> None:
-    preview = preview_run(rig.project, EFFORT, PHASE, "single-step", step="land")
-    run = start_run(rig.project, preview)
-    run_status(rig.project, run["subject"])
 
 
 def _through_gate(rig: Rig) -> None:
@@ -499,7 +489,6 @@ def _agreed(picks: Picks, cases: dict[str, Case], kind: str) -> dict[str, set[st
 
 
 R1_CASES = {
-    "workflow": Case(_through_workflow),
     "gate": Case(_through_gate),
     "close": Case(_through_close),
     "wave": Case(_through_wave),
@@ -510,7 +499,6 @@ R1_CASES = {
 }
 
 R5_CASES = {
-    "workflow": Case(_through_workflow, packets=False),
     "handoff": Case(_through_handoff, packets=False),
     "close": Case(_through_close, packets=False),
     "metrics": Case(_through_metrics, state="done", packets=False),
@@ -518,7 +506,6 @@ R5_CASES = {
 
 R7_CASES = {
     "land": Case(_through_land, landings=False),
-    "workflow": Case(_through_workflow),
     "metrics": Case(_through_metrics, state="done", landings=False),
     "dashboard-detail": Case(_through_phase_detail, landings=False),
 }

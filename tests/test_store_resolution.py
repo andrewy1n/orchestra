@@ -13,9 +13,9 @@ from pathlib import Path
 import pytest
 from conductor_support import write_policy
 from conftest import REPO_ROOT, copy_store, git, make_git_repo, run_cli
-from test_analyze import SLUG, seed_phase
 
 from orchestra.canon.workspace import StoreNotReady, Workspace
+from tests.score.test_analyze import SLUG, seed_phase
 
 PHASE = "resolve-phase"
 DIFF_LINE = "code-repo-only-line"
@@ -60,6 +60,9 @@ def third_store(store_template: Path) -> Iterator[Path]:
 @pytest.fixture
 def code_repo() -> Path:
     repo = make_git_repo()
+    write_policy(repo)
+    git(repo, "add", "orchestra.toml")
+    git(repo, "commit", "-qm", "policy")
     (repo / "code.txt").write_text(f"{DIFF_LINE}\n")
     git(repo, "add", "code.txt")
     git(repo, "commit", "-qm", "code")
@@ -164,6 +167,9 @@ def test_env_fallback_review_brief(store, cli, resolved_contract, code_repo, hom
 
 def test_cwd_fallback_review_brief(store, cli, resolved_contract, home):
     seed_phase(cli, resolved_contract)
+    write_policy(store)
+    git(store, "add", "orchestra.toml")
+    git(store, "commit", "-qm", "policy")
     result = _orchestra("review-brief", "--base", "HEAD", cwd=store, home=home)
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"{SLUG}-wi-r1" in result.stdout
@@ -197,44 +203,6 @@ def test_cwd_fallback_levels(store, cli, resolved_contract, home):
     assert [run["subject"] for run in _check_runs(store)] == [PHASE]
 
 
-def test_analyze_store_flag(store, cli, resolved_contract, code_repo, home):
-    seed_phase(cli, resolved_contract)
-    result = _orchestra(
-        "analyze",
-        SLUG,
-        "--json",
-        "--cwd",
-        str(code_repo),
-        "--store",
-        str(store),
-        cwd=code_repo,
-        home=home,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert json.loads(result.stdout)["phase"] == SLUG
-
-
-def test_env_fallback_analyze(store, cli, resolved_contract, code_repo, home):
-    seed_phase(cli, resolved_contract)
-    result = _orchestra(
-        "analyze",
-        SLUG,
-        "--json",
-        cwd=code_repo,
-        home=home,
-        extra_env={"ORCHESTRA_STORE": str(store)},
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert json.loads(result.stdout)["phase"] == SLUG
-
-
-def test_cwd_fallback_analyze(store, cli, resolved_contract, home):
-    seed_phase(cli, resolved_contract)
-    result = _orchestra("analyze", SLUG, "--json", cwd=store, home=home)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert json.loads(result.stdout)["phase"] == SLUG
-
-
 def _run_with_canon_store(
     args: list[str], *, via: str, store: Path, third: Path, repo: Path, home: Path
 ) -> subprocess.CompletedProcess[str]:
@@ -252,14 +220,6 @@ def _do_review_brief(via, store, third, cli, contract, repo, home) -> None:
     result = _run_with_canon_store(args, via=via, store=store, third=third, repo=repo, home=home)
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"{SLUG}-wi-r1" in result.stdout
-
-
-def _do_analyze(via, store, third, cli, contract, repo, home) -> None:
-    seed_phase(cli, contract)
-    args = ["analyze", SLUG, "--json", "--cwd", str(repo)]
-    result = _run_with_canon_store(args, via=via, store=store, third=third, repo=repo, home=home)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert json.loads(result.stdout)["phase"] == SLUG
 
 
 def _do_gate(via, store, third, cli, contract, repo, home) -> None:
@@ -315,18 +275,6 @@ def test_canon_store_does_not_override_env_review_brief(
     _do_review_brief("env", store, third_store, cli, resolved_contract, code_repo, home)
 
 
-def test_canon_store_does_not_override_flag_analyze(
-    store, third_store, cli, resolved_contract, code_repo, home
-):
-    _do_analyze("flag", store, third_store, cli, resolved_contract, code_repo, home)
-
-
-def test_canon_store_does_not_override_env_analyze(
-    store, third_store, cli, resolved_contract, code_repo, home
-):
-    _do_analyze("env", store, third_store, cli, resolved_contract, code_repo, home)
-
-
 def test_canon_store_does_not_override_flag_gate(
     store, third_store, cli, resolved_contract, code_repo, home
 ):
@@ -368,12 +316,12 @@ def test_canon_store_still_applies_without_flag_or_env(
 ):
     seed_phase(cli, resolved_contract)
     result = _orchestra(
-        "analyze",
-        SLUG,
-        "--json",
+        "review-brief",
+        "--base",
+        "HEAD~1",
         cwd=code_repo,
         home=home,
         extra_env={"CANON_STORE": str(store / ".canon")},
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert json.loads(result.stdout)["phase"] == SLUG
+    assert f"{SLUG}-wi-r1" in result.stdout

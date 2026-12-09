@@ -24,18 +24,12 @@ def test_close_closes_phase(merged: Landed) -> None:
     assert merged.project.resolve("score:phase", PHASE)["lifecycle_state"] == "done"
 
 
-def test_close_updates_effort_position(merged: Landed) -> None:
-    before = merged.project.resolve("score:position", "alpha")
+def test_close_does_not_write_score_position(merged: Landed) -> None:
+    assert merged.project.list("score:position") == []
 
     _close(merged)
 
-    after = merged.project.resolve("score:position", "alpha")
-    assert (
-        after["payload"]["position"]
-        == f"{PHASE} merged as PR 7 ({merged.head[:12]}); phase closed."
-    )
-    assert after["payload"]["scope"] == before["payload"]["scope"]
-    assert after["payload"]["effort"] == before["payload"]["effort"]
+    assert merged.project.list("score:position") == []
 
 
 def test_close_removes_task_worktrees(merged: Landed) -> None:
@@ -64,14 +58,13 @@ def test_close_deletes_phase_branch(merged: Landed) -> None:
 
 def test_close_is_idempotent(merged: Landed) -> None:
     first = _close(merged)
-    position = merged.project.resolve("score:position", "alpha")
 
     second = _close(merged)
 
     assert first.actions
     assert second.actions == ()
     assert "nothing left to do" in second.message
-    assert merged.project.resolve("score:position", "alpha")["revision"] == position["revision"]
+    assert merged.project.list("score:position") == []
 
 
 def test_a_refused_close_changes_nothing(merged: Landed) -> None:

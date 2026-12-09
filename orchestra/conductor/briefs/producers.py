@@ -2,18 +2,10 @@ from __future__ import annotations
 
 import re
 import shlex
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, replace
-from pathlib import Path
+from collections.abc import Iterator
+from dataclasses import dataclass
 
 from orchestra.conductor.briefs.command_writes import COMMAND_WRITES
-from orchestra.conductor.briefs.render import (
-    STEP_TABLE,
-    BriefContext,
-    Section,
-    leading_lines_stripped,
-    render_brief,
-)
 
 CANON_WRITE_VERBS = frozenset({"create", "update", "supersede"})
 _SEPARATORS = frozenset({";", "&", "&&", "|", "||", "(", ")"})
@@ -158,58 +150,6 @@ def extract_commands(text: str, section: str) -> Extraction:
     return Extraction(tuple(commands), skipped, tuple(unsplit))
 
 
-def _all_sections_context(step: str) -> BriefContext:
-    return BriefContext(
-        step=step, phase="{phase}", effort="{effort}", stage=None, adapter="github-pr", weight="*"
-    )
-
-
-def section_extraction(step: str, section: Section, source: Path | None = None) -> Extraction:
-    """Command lines are line numbers of the section file, not of the rendered brief."""
-    text = render_brief(
-        _all_sections_context(step), table={step: (Section(section.name),)}, source=source
-    )
-    stripped = leading_lines_stripped(section.name, source)
-    found = extract_commands(text, section.name)
-    return Extraction(
-        tuple(replace(command, line=command.line + stripped) for command in found.commands),
-        found.skipped,
-        tuple(replace(command, line=command.line + stripped) for command in found.unsplit),
-    )
-
-
-def _extract_step(
-    step: str,
-    table: Mapping[str, tuple[Section, ...]] | None,
-    source: Path | None,
-) -> Extraction:
-    commands: list[BriefCommand] = []
-    skipped = 0
-    for section in (STEP_TABLE if table is None else table).get(step, ()):
-        found = section_extraction(step, section, source)
-        commands.extend(found.commands)
-        skipped += found.skipped
-    return Extraction(tuple(commands), skipped)
-
-
-def brief_commands(
-    step: str,
-    *,
-    table: Mapping[str, tuple[Section, ...]] | None = None,
-    source: Path | None = None,
-) -> tuple[BriefCommand, ...]:
-    return _extract_step(step, table, source).commands
-
-
-def skipped_lines(
-    step: str,
-    *,
-    table: Mapping[str, tuple[Section, ...]] | None = None,
-    source: Path | None = None,
-) -> int:
-    return _extract_step(step, table, source).skipped
-
-
 def _canon_types(argv: tuple[str, ...]) -> frozenset[str]:
     if len(argv) < 2 or argv[1] not in CANON_WRITE_VERBS:
         return frozenset()
@@ -254,39 +194,3 @@ def command_producers(argv: tuple[str, ...]) -> frozenset[str]:
     if argv[0] == "orchestra":
         return _orchestra_writes(argv)
     return frozenset()
-
-
-StageProducers = tuple[tuple[str | None, frozenset[str]], ...]
-
-
-def stage_producers(
-    step: str,
-    *,
-    adapter: str = "github-pr",
-    table: Mapping[str, tuple[Section, ...]] | None = None,
-    source: Path | None = None,
-) -> StageProducers:
-    ctx = BriefContext(
-        step=step, phase="{phase}", effort="{effort}", stage=None, adapter=adapter, weight="*"
-    )
-    by_stage: dict[str | None, frozenset[str]] = {}
-    for section in (STEP_TABLE if table is None else table).get(step, ()):
-        produced = by_stage.get(section.stage, frozenset())
-        if section.when is None or section.when(ctx):
-            for command in section_extraction(step, section, source).commands:
-                produced |= command_producers(command.argv)
-        by_stage[section.stage] = produced
-    return tuple(by_stage.items())
-
-
-def step_producers(
-    step: str,
-    *,
-    adapter: str = "github-pr",
-    table: Mapping[str, tuple[Section, ...]] | None = None,
-    source: Path | None = None,
-) -> frozenset[str]:
-    produced: frozenset[str] = frozenset()
-    for _, types in stage_producers(step, adapter=adapter, table=table, source=source):
-        produced |= types
-    return produced

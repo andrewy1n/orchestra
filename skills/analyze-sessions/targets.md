@@ -4,7 +4,7 @@ Read this at the mapping step. Map each metric pattern to one target. Output is 
 
 ## orchestra skills
 
-Fix goes in `skills/*/SKILL.md`.
+Fix goes in `skills/*/SKILL.md` for `align`, `plan`, `deliver`, `close`, `init`, `triage-ideas`, or `analyze-sessions`.
 
 - Skill steps that cause retries (`outliers.retries`, `tools[].retries`) -> reword or split the step in that SKILL.md, because the retry sessions show where the step is unclear.
 - Skill invoked often but sessions end without records (`skills[].invocations`, `skills[].sessions`, `efforts.*.exclusive_sessions`) -> shorten or re-aim the skill description and first step, because users start it and drop it.

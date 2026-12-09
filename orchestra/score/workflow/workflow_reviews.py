@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from orchestra.canon.payload_view import payload_field_equals, payload_list_contains
-from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.canon.types import JsonValue, Record
 from orchestra.score.lookups import (
     current_phase,
     live_acceptances,
@@ -42,12 +42,6 @@ class StepReadiness:
     reason: str | None = None
 
 
-@dataclass(frozen=True)
-class ProtectedPathsApproval:
-    state: Literal["current", "missing", "stale"]
-    reason: str
-
-
 class WorkflowReviewError(ValueError):
     pass
 
@@ -72,34 +66,6 @@ def task_plan_preauthorized(records: Sequence[Record], phase: str, effort: str) 
     return (goal is not None and goal.autonomy in ("auto-plan", "auto-phases")) or (
         deliver_run_for_task_plan(records, phase, effort) is not None
     )
-
-
-def step_review_operation(
-    phase: str,
-    effort: str,
-    step: Step,
-    artifact: Record,
-    sources: Sequence[Record],
-    fingerprint: str,
-    authority: Authority,
-    basis: str,
-) -> JsonObject:
-    return {
-        "op": "create",
-        "type": "score:step-review",
-        "subject": f"{phase}-{step}-{fingerprint[:16]}",
-        "payload": {
-            "effort": effort,
-            "phase": phase,
-            "step": step,
-            "reviewed_artifact": artifact["id"],
-            "reviewed_revision": artifact["revision"],
-            "input_fingerprint": fingerprint,
-            "source_reviews": [record["id"] for record in sources],
-            "authority": authority,
-            "basis": basis,
-        },
-    }
 
 
 def _fingerprint(value: str) -> str:
@@ -275,21 +241,6 @@ def _task_plan_fingerprint(phase: str, records: Sequence[Record]) -> str:
     )
 
 
-def _protected_paths_fingerprint(
-    artifact: Record, records: Sequence[Record], phase: str
-) -> str | None:
-    if artifact["record_type"] == "score:phase":
-        phase_record: Record | None = artifact
-    else:
-        phase_record = current_phase(phase, records)
-    if phase_record is None:
-        return None
-    sections = _sections(phase_record.get("body", ""))
-    if "Protected paths" not in sections:
-        return None
-    return _section_fingerprint(sections, ("Protected paths",))
-
-
 def step_input_fingerprint(
     step: Step,
     artifact: Record,
@@ -308,10 +259,6 @@ def step_input_fingerprint(
         artifact_fingerprint = _task_plan_fingerprint(artifact["subject"], records)
     else:
         artifact_fingerprint = f"{artifact['id']}:{artifact['revision']}"
-    if step == "design":
-        protected = _protected_paths_fingerprint(artifact, records, phase)
-        if protected is not None:
-            artifact_fingerprint = _fingerprint(artifact_fingerprint + protected)
     sources = [f"{review['id']}:{review['revision']}" for review in source_reviews]
     return _fingerprint(json.dumps([step, artifact_fingerprint, sources], separators=(",", ":")))
 
@@ -367,13 +314,3 @@ def step_readiness(records: Sequence[Record], phase: str, step: Step) -> StepRea
     if review["payload"].get("authority") not in REVIEW_AUTHORITIES:
         return StepReadiness(step, "missing", review, "review lacks required authority")
     return StepReadiness(step, "ready", review)
-
-
-def protected_paths_approval(records: Sequence[Record], phase: str) -> ProtectedPathsApproval:
-    readiness = step_readiness(records, phase, "design")
-    reason = readiness.reason or f"design review is {readiness.status}"
-    if readiness.status == "ready":
-        return ProtectedPathsApproval("current", "design review covers the protected paths")
-    if readiness.status == "stale":
-        return ProtectedPathsApproval("stale", reason)
-    return ProtectedPathsApproval("missing", reason)

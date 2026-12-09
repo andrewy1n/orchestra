@@ -97,14 +97,26 @@ def seed(store_root: Path, env: dict[str, str], *, work_walkthrough: bool = Fals
     create("composer:area", AREA, {"title": "E2E area"}, AREA_SECTIONS)
     create("score:effort", EFFORT, {"goal": "Exercise the packaged dashboard", "kind": "deliver"})
     create("composer:placement", EFFORT, {"area": AREA})
-    create(
-        "score:phase", PHASE, {"title": "E2E phase", "ordinal": 1, "effort": EFFORT}, PHASE_SECTIONS
+    phase_body = (
+        "\n\n".join(f"## {name}\n\nE2E {name}." for name in PHASE_SECTIONS) + "\n\n" + SPEC_BODY
     )
     create(
-        "score:specification",
+        "score:phase",
         PHASE,
-        {"phase": PHASE, "effort": EFFORT, "requirements": ["R1", "R2"], "weight": "light"},
-        body=SPEC_BODY,
+        {"title": "E2E phase", "ordinal": 1, "effort": EFFORT, "weight": "light"},
+        body=phase_body,
+    )
+    create(
+        "tuner:finding",
+        "e2e-note",
+        {
+            "claim": "E2E journal entry",
+            "basis": "The journal lists a live finding.",
+            "invalidated_when": "The entry is no longer needed.",
+            "effort": EFFORT,
+            "needs": "none",
+        },
+        ("Evidence", "Consequence", "Follow-up"),
     )
 
     def create_phase(subject: str, title: str, ordinal: int) -> None:
@@ -192,12 +204,6 @@ def seed(store_root: Path, env: dict[str, str], *, work_walkthrough: bool = Fals
             {"status": "open", "kind": "deliver", "area": AREA},
             body="Package the dashboard.",
         )
-
-    create(
-        "score:continuity-question",
-        EFFORT,
-        {"owner": "user", "blocking": False, "scope": "effort-wide"},
-    )
 
 
 def main() -> int:

@@ -48,6 +48,7 @@ def _light_records(result: str) -> list[Record]:
         "tuner:check-run",
         "a",
         {
+            "phase": "p",
             "criterion_id": acceptance["id"],
             "result": result,
             "revision": "abc",

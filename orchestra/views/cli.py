@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 from orchestra.canon.errors import RecordShapeError, StoreError
@@ -24,14 +25,18 @@ from orchestra.views.architecture import (
     render_architecture,
     render_architecture_context_with_constraints,
 )
-from orchestra.views.project_context import project_context
 from orchestra.views.read.landing import require_branch_read
 from orchestra.views.read.store import ModelError
 from orchestra.views.render import render_brief
+from orchestra.views.verification import (
+    phase_verification_plan,
+    render_verification_plan,
+    verification_plan_payload,
+)
 
 architecture_context = render_architecture_context_with_constraints
 
-__all__ = ["architecture_context", "commands", "project_context", "render_brief"]
+__all__ = ["architecture_context", "commands", "render_brief"]
 
 
 def _configure_handoff(handoff: argparse.ArgumentParser) -> None:
@@ -41,6 +46,10 @@ def _configure_handoff(handoff: argparse.ArgumentParser) -> None:
 def _configure_view(view: argparse.ArgumentParser) -> None:
     view.add_argument("name", choices=("plan", "status", "verification", "roadmap", "architecture"))
     view.add_argument("--effort", default=None, help="Limit to one effort slug")
+    view.add_argument("--phase", default=None, help="Verification: derive plan for one phase slug")
+    view.add_argument(
+        "--json", action="store_true", help="Verification: emit machine-readable JSON"
+    )
     view.add_argument("--kind", default=None, help="Roadmap: limit ideas to one kind")
     view.add_argument("--label", default=None, help="Roadmap: limit ideas to one label")
     view.add_argument("--delivered", action="store_true", help="Roadmap: show delivered ideas")
@@ -66,7 +75,6 @@ def _handoff(args: argparse.Namespace) -> int:
             records,
             effort=args.effort,
             statuses=views.effort_statuses(records),
-            landing=views.landing_facts(records, project.project_root),
             progress=open_phase_progress(project, records, check_branch=require_branch_read),
             root=project.project_root,
             head_of=views.phase_head_of(records, project.project_root),
@@ -97,9 +105,25 @@ def _architecture(args: argparse.Namespace, root: Path, records: list[Record]) -
 
 
 def _view(args: argparse.Namespace) -> int:
+    if args.name != "verification" and (args.phase is not None or args.json):
+        raise CommandError("--phase and --json are only supported with `view verification`", 2)
+    if args.name == "verification" and args.json and args.phase is None:
+        raise CommandError("--json requires --phase with `view verification`", 2)
     project = open_for_command(Path.cwd(), Access.READ)
     try:
         records = views.load_records(project)
+        if args.name == "verification" and args.phase is not None:
+            plan = phase_verification_plan(
+                records,
+                project.project_root,
+                args.phase,
+                store_root=project.project_root,
+            )
+            if args.json:
+                print(json.dumps(verification_plan_payload(plan), indent=2))
+            else:
+                print(render_verification_plan(plan))
+            return 0
         if args.name == "architecture":
             print(_architecture(args, project.project_root, records))
             return 0
@@ -108,7 +132,6 @@ def _view(args: argparse.Namespace) -> int:
             views.filter_ideas(records, args.kind, args.label),
             effort=args.effort,
             statuses=None,
-            landing=None,
             progress=open_phase_progress(project, records, check_branch=require_branch_read),
             root=project.project_root,
             head_of=views.phase_head_of(records, project.project_root),

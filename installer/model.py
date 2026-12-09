@@ -5,6 +5,85 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+#: Skill directory names orchestra used to ship. Install removes one only when a
+#: prior marker, a symlink into the orchestra source, or this frontmatter shows
+#: orchestra owns it.
+RETIRED_SKILLS: tuple[str, ...] = (
+    "engage",
+    "spec",
+    "design",
+    "tasks",
+    "execute",
+    "verify",
+    "land",
+    "run",
+)
+
+RETIRED_FRONTMATTER: dict[str, str] = {
+    "engage": """---
+name: engage
+description: >-
+  Classifies a software-engineering ask as deliver, repair, evaluate,
+  or incidental, names the focus subject, and hands off to init,
+  spec, tasks, execute, or verify. The ask may
+  name a triaged `composer:idea` subject. Use when the user has work
+  but has not named a phase skill, when the work is a bug, one-off,
+  integration test, or metric comparison.
+---""",
+    "spec": """---
+name: spec
+description: >-
+  Define a phase's observable behavior and acceptance criteria. Use when
+  the user asks to specify a phase or when the workflow routes to spec.
+---""",
+    "design": """---
+name: design
+description: >-
+  Choose a viable technical approach for an approved phase specification.
+  Use when the user asks for design or the workflow routes to design.
+---""",
+    "tasks": """---
+name: tasks
+description: >-
+  Turn the approved phase contract into requirement-linked work-items and
+  acceptance records. Use when the workflow routes to tasks.
+---""",
+    "execute": """---
+name: execute
+description: >-
+  Dispatch ready work-items within the selected phase scope and land their
+  evidence. Use when the workflow routes to execute.
+---""",
+    "verify": """---
+name: verify
+description: >-
+  Assess recorded task or phase evidence and report the next required step.
+  Use when the workflow routes to verification.
+---""",
+    "land": """---
+name: land
+description: >-
+  Commit a verified phase branch, push it, and open or update its pull
+  request. Use when the workflow routes to land.
+---""",
+    "run": """---
+name: run
+description: >-
+  Preview and compose a built-in phase workflow or one selected step. Use when
+  the user asks to run a phase, prepare, deliver, or a direct step.
+---""",
+}
+
+
+def skill_frontmatter(text: str) -> str | None:
+    """Return the opening frontmatter block, without the trailing newline."""
+    if not text.startswith("---\n"):
+        return None
+    end = text.find("\n---", 4)
+    if end == -1:
+        return None
+    return text[: end + len("\n---")]
+
 
 @dataclass(frozen=True)
 class Provider:

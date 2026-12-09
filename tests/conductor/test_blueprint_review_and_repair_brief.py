@@ -12,14 +12,12 @@ from interfaces.interfaces_support import Result, invoke
 
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, Record
-from orchestra.conductor.phases.workflow import workflow_review
 from orchestra.conductor.verification.review.repair_brief import (
     build_repair_brief,
     read_pinned_constraints,
 )
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.score.planning.blueprint import compute_contract_sha256
-from orchestra.score.workflow.workflow_reviews import Step
 from orchestra.tools import Git
 
 PHASE = "stripe"
@@ -56,7 +54,10 @@ REPAIR_TWO = "REPAIR-ROUND-2-SENTINEL rechecked the lane."
 JSON_FINDING = "JSON-FINDING-SENTINEL"
 JSON_CHECK = "JSON-CHECK-SENTINEL"
 TEXT_FAILURE = "TEXT-FAILURE-SENTINEL\nnot json {broken"
-PROTECTED_LIST = "# protected\nconfig/*.toml\n"
+TRUST_SURFACE_POLICY = (
+    '[verify.unit]\nrunner = ["pytest", "{tests}", "--junitxml={report}"]\n\n'
+    '[verification.trust_surface]\npaths = ["orchestra.toml", "config/*.toml"]\n'
+)
 PRIOR_FINDING = "PRIOR-REVIEW-NEEDS-WORK-SENTINEL"
 ARCH_REVIEW = "ARCH-REVIEW-SENTINEL"
 DIFFERENT_FORMAT = "DIFFERENT-FORMAT-SENTINEL"
@@ -81,20 +82,6 @@ def _approve(project: Project) -> None:
     if "## Requirements" not in body:
         body = f"## Requirements\n\nR1: Preserve the contract.\n\n{body}"
     project.update(phase["id"], record_type="score:phase", payload={"weight": "light"}, body=body)
-    reviews: list[Record] = []
-    steps: tuple[Step, ...] = ("spec", "design")
-    for step in steps:
-        reviews.append(
-            workflow_review.record_step_review(
-                project,
-                phase=PHASE,
-                step=step,
-                artifact=project.resolve("score:phase", PHASE),
-                authority="user-approval",
-                basis="Approved in the test fixture.",
-                source_reviews=list(reviews),
-            )
-        )
 
 
 def _contract_sha256(root: Path, artifacts: list[str]) -> str:
@@ -159,27 +146,6 @@ def _noise(project: Project) -> None:
     )
     create(
         project,
-        "conductor:assignment",
-        "gateway-task",
-        {"work_item": "gateway-task", "executor": "inline", "effort": EFFORT},
-        f"## Orientation\n\n{ASSIGNMENT}\n",
-    )
-    create(
-        project,
-        "conductor:assessment",
-        "R1",
-        {
-            "requirement": "R1",
-            "status": "failed",
-            "next": "execute",
-            "confidence": "high",
-            "phase": PHASE,
-            "effort": EFFORT,
-        },
-        f"## Evidence\n\n{ASSESSMENT}\n\n## Missing\n\nnone\n\n## Reason\n\nbecause\n",
-    )
-    create(
-        project,
         "tuner:finding",
         "unsigned",
         {
@@ -221,6 +187,7 @@ def _noise(project: Project) -> None:
             "revision": "rev-fail-1",
             "result": "fail",
             "effort": EFFORT,
+            "phase": PHASE,
             "method": "check",
             "signed_by": "",
         },
@@ -235,6 +202,7 @@ def _noise(project: Project) -> None:
             "revision": "rev-pass-1",
             "result": "pass",
             "effort": EFFORT,
+            "phase": PHASE,
             "method": "check",
             "signed_by": "",
         },
@@ -249,6 +217,7 @@ def _noise(project: Project) -> None:
             "revision": "rev-other",
             "result": "fail",
             "effort": EFFORT,
+            "phase": PHASE,
             "method": "check",
             "signed_by": "",
         },
@@ -291,7 +260,7 @@ def blueprint_phase(tmp_path: Path) -> tuple[Path, str, str]:
     body = str(phase.get("body") or "")
     project.update(
         phase["id"],
-        body=f"{body.rstrip()}\n\n## Protected paths\nconfig/app.toml\nsrc/**\n",
+        body=f"{body.rstrip()}\n\n## Protected paths\nconfig/app.toml\nsrc/app.py\n",
     )
     _approve(project)
     project.create(
@@ -322,18 +291,18 @@ def blueprint_phase(tmp_path: Path) -> tuple[Path, str, str]:
         project,
         artifacts=[ARTIFACT],
         constraints=[constraint["id"]],
-        protected=["config/app.toml", "src/**"],
+        protected=["config/app.toml", "src/app.py"],
     )
     _noise(project)
     (tmp_path / ".git" / "info" / "exclude").write_text(".canon/\n")
     git = Git(tmp_path)
     git.text("branch", "-M", "main")
-    _write(tmp_path, ".claude/gate-protected-paths.txt", PROTECTED_LIST)
+    _write(tmp_path, "orchestra.toml", TRUST_SURFACE_POLICY)
     base = _commit(
         tmp_path,
-        ".claude/gate-protected-paths.txt",
+        "orchestra.toml",
         ARTIFACT,
-        message="Pin the protected list and artifact",
+        message="Pin the trust surface policy and artifact",
     )
     git.text("switch", "-c", "phase")
     _write(tmp_path, "payments/gateway.py", f"{DIFF_LINE}\n")
@@ -379,6 +348,10 @@ def test_review_brief_for_blueprint_uses_locked_inputs_only(
     )
     assert "LOCKED-R1-SENTINEL" in brief
     assert "LOCKED-R2-UNRELATED" in brief
+    assert brief.index("## Verification Plan Summary") < brief.index("## Phase diff")
+    summary = brief.split("## Verification Plan Summary", 1)[1].split("## Phase diff", 1)[0]
+    assert "Mechanically proved at" in summary
+    assert "Audit closely:" in summary
     assert f"### `{ARTIFACT}`" in brief
     assert ARTIFACT_TEXT.strip() in brief
     diff = brief.split("## Phase diff", 1)[1]
@@ -392,9 +365,9 @@ def test_review_brief_for_blueprint_uses_locked_inputs_only(
     assert "## Architecture Context" in brief
     assert ARCH_COMPONENT in brief
     assert UNRELATED_COMPONENT not in brief
-    protected = brief.split("## Protected paths changed", 1)[1].split("## Phase diff", 1)[0]
-    assert "- config/app.toml" in protected.split("### Needs human", 1)[0]
-    assert "- `src/**`" in protected
+    trust_section = brief.split("## Trust-surface edits", 1)[1].split("## Phase diff", 1)[0]
+    assert "- config/app.toml" in trust_section
+    assert "Do **not** emit a `judgment` blocker" in trust_section
     for sentinel in (
         IMPL_PLAN,
         "## Implementation Plan",
@@ -412,7 +385,7 @@ def test_review_brief_for_blueprint_uses_locked_inputs_only(
         assert sentinel not in brief
 
 
-def test_review_brief_treats_blueprint_protected_paths_as_declared_except_always_human(
+def test_review_brief_reads_trust_surface_from_base_not_head(
     tmp_path: Path,
 ) -> None:
     project = _project(tmp_path)
@@ -421,30 +394,32 @@ def test_review_brief_treats_blueprint_protected_paths_as_declared_except_always
         project,
         artifacts=[],
         constraints=[],
-        protected=["config/app.toml", ".claude/gate-protected-paths.txt"],
+        protected=[],
     )
     (tmp_path / ".git" / "info" / "exclude").write_text(".canon/\n")
     git = Git(tmp_path)
     git.text("branch", "-M", "main")
-    _write(tmp_path, ".claude/gate-protected-paths.txt", PROTECTED_LIST)
-    base = _commit(tmp_path, ".claude/gate-protected-paths.txt", message="Pin the protected list")
+    _write(tmp_path, "orchestra.toml", TRUST_SURFACE_POLICY)
+    base = _commit(tmp_path, "orchestra.toml", message="Pin trust surface policy")
     git.text("switch", "-c", "phase")
     _write(tmp_path, "config/app.toml", "protected = true\n")
-    _write(tmp_path, ".claude/gate-protected-paths.txt", f"{PROTECTED_LIST}extra/*.toml\n")
+    # Even if HEAD removes config/*.toml from orchestra.toml, base's trust surface applies.
+    _write(
+        tmp_path,
+        "orchestra.toml",
+        '[verify.unit]\nrunner = ["pytest", "{tests}", "--junitxml={report}"]\n',
+    )
     head = _commit(
         tmp_path,
         "config/app.toml",
-        ".claude/gate-protected-paths.txt",
-        message="Change protected config and gate list",
+        "orchestra.toml",
+        message="Change config and narrow trust surface",
     )
     result = _review(tmp_path, base, head)
     assert result.code == 0, result.err
-    protected = result.out.split("## Protected paths changed", 1)[1].split("## Phase diff", 1)[0]
-    expected, needs_human = protected.split("### Needs human (undeclared)", 1)
-    assert "### Expected (declared)" in expected
-    assert "- config/app.toml" in expected
-    assert ".claude/gate-protected-paths.txt" not in expected
-    assert "- .claude/gate-protected-paths.txt" in needs_human
+    trust_section = result.out.split("## Trust-surface edits", 1)[1].split("## Phase diff", 1)[0]
+    assert "- config/app.toml" in trust_section
+    assert "- orchestra.toml" in trust_section
 
 
 def test_review_brief_fails_when_a_pinned_artifact_is_missing(missing_artifact: Path) -> None:
@@ -651,6 +626,7 @@ def test_blueprint_repeat_review_appends_prior_findings(
         f"{PHASE}-review",
         {
             "criterion_id": f"{PHASE}-review",
+            "phase": PHASE,
             "revision": base,
             "result": "fail",
             "effort": EFFORT,

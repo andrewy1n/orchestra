@@ -1,13 +1,11 @@
-"""Contract tests for idea kind in engage, triage-ideas, and the tasks brief."""
+"""Contract tests for idea kind in engage and triage-ideas."""
 
 from __future__ import annotations
 
 import re
 
-from conftest import REPO_ROOT
 from helpers import skill_text
 
-TASKS_PROCESS = REPO_ROOT / "orchestra" / "conductor" / "briefs" / "sections" / "tasks-process.md"
 LABEL_DEFINITIONS = {
     "performance": "speed, size, or resource use",
     "flake": "a nondeterministic failure",
@@ -22,19 +20,13 @@ def _flat(text: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
-def _park_step() -> str:
-    text = skill_text("engage")
-    start = text.index("**Park**")
-    end = text.index("**Start**", start)
-    return _flat(text[start:end]) + " " + _flat(text[end : text.index("4. Idea input", end)])
-
-
-def test_engage_park_proposes_kind():
-    park = _park_step().lower()
-    assert "propose a kind" in park
-    assert "confirm" in park
-    assert "orchestra idea --kind" in park
-    assert '"kind":"<kind>"' in park.replace(" ", "")
+def test_align_grills_with_domain_probes_and_waits_for_go():
+    text = _flat(skill_text("align")).lower()
+    for probe in ("ui", "api-data", "guard-security", "refactor"):
+        assert f"`{probe}`" in text
+    assert "until the user says go" in text
+    assert "score:milestone" in text
+    assert "score:phase" in text
 
 
 def test_triage_lists_ideas_without_area_or_kind():
@@ -56,10 +48,3 @@ def test_triage_shows_label_definitions():
     for label, definition in LABEL_DEFINITIONS.items():
         assert f"`{label}`" in text
         assert definition in text
-
-
-def test_tasks_brief_defaults_work_item_kind_from_idea():
-    text = _flat(TASKS_PROCESS.read_text())
-    assert "promoted idea" in text
-    assert "default work-item `kind`" in text
-    assert "effort `kind` is not changed" in text

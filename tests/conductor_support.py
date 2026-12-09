@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import subprocess
-import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,10 +15,10 @@ from conftest import git, make_git_repo
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.landing import gate
-from orchestra.conductor.phases.progress import close
-from orchestra.conductor.phases.workflow import workflow_review
+from orchestra.conductor.phases.progress import close, phase_progress
 from orchestra.conductor.verification.check import run_check
-from orchestra.score.workflow.workflow_reviews import Authority
+from orchestra.score.planning.phase import current_phase_model
+from orchestra.score.workflow.workflow_reviews import Authority, WorkflowReviewError
 from orchestra.tools import Git
 
 CLOSE_PHASE = "p1"
@@ -104,7 +102,7 @@ class Landed:
         return close.close_phase(self.project, self.repo, CLOSE_PHASE, states)
 
 
-def make_landed(tmp_path: Path, *, shared_repo: bool = False) -> Landed:
+def make_landed(tmp_path: Path, *, shared_repo: bool = False, outcome: bool = True) -> Landed:
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
@@ -132,6 +130,10 @@ def make_landed(tmp_path: Path, *, shared_repo: bool = False) -> Landed:
     )
     project = make_project(repo if shared_repo else tmp_path / "store")
     seed_effort(project, "alpha", CLOSE_PHASE)
+    if outcome:
+        phase = project.resolve("score:phase", CLOSE_PHASE)
+        body = f"{phase.get('body') or ''}\n\n## Outcome\n\n### Landed\n\n- work\n"
+        project.update(phase["id"], body=body)
     create(
         project,
         "conductor:landing",
@@ -175,19 +177,20 @@ def _seed_acceptance(
         subject=phase_subject,
         extra_payload={"title": phase_subject, "ordinal": 1, "effort": "workflow-loop"},
     )
+    del method, verify_command
     extra = {
-        "criterion": f"criterion for {subject}",
-        "method": method,
+        "title": subject,
         "phase": phase_subject,
         "effort": "workflow-loop",
-        "verify_command": verify_command,
-        "requirement": requirement,
+        "assignee": "",
+        "kind": "deliver",
+        "requirements": [requirement],
         **(extra_payload or {}),
     }
     result = cli(
         "create",
         "--type",
-        "score:acceptance",
+        "score:work-item",
         "--subject",
         subject,
         "--payload",
@@ -204,9 +207,6 @@ PHASE = "gate-phase"
 
 
 EFFORT = "gate-effort"
-
-
-HEAD = "a" * 40
 
 
 PHASE_BODY = "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n"
@@ -236,6 +236,7 @@ class Phase:
     cli: Cli
     repo: Path
     acceptance: dict
+    head: str
 
     def create(
         self,
@@ -284,7 +285,7 @@ class Phase:
         self,
         result: str = "pass",
         *,
-        revision: str = HEAD,
+        revision: str | None = None,
         criterion: str | None = None,
         method: str = "check",
         runner: bool = True,
@@ -296,9 +297,10 @@ class Phase:
         criterion = criterion or self.acceptance["id"]
         payload: dict[str, object] = {
             "criterion_id": criterion,
-            "revision": revision,
+            "revision": self.head if revision is None else revision,
             "result": result,
             "effort": EFFORT,
+            "phase": PHASE,
             "method": method,
             "signed_by": signed_by,
         }
@@ -313,7 +315,9 @@ class Phase:
             earlier=earlier,
         )
 
-    def review(self, result: str = "pass", revision: str = HEAD, *, earlier: bool = False) -> dict:
+    def review(
+        self, result: str = "pass", revision: str | None = None, *, earlier: bool = False
+    ) -> dict:
         return self.check_run(
             result,
             earlier=earlier,
@@ -325,7 +329,7 @@ class Phase:
             evidence_kind="review",
         )
 
-    def suite_run(self, result: str = "pass", revision: str = HEAD) -> dict:
+    def suite_run(self, result: str = "pass", revision: str | None = None) -> dict:
         return self.check_run(
             result,
             revision=revision,
@@ -413,7 +417,7 @@ def seed(
 ) -> Phase:
     write_policy(store)
     repo = _code_repo()
-    phase = Phase(store, cli, repo, {})
+    phase = Phase(store, cli, repo, {}, git(repo, "rev-parse", "phase/x").stdout.strip())
     phase.create("score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
     phase.create(
         "score:phase",
@@ -431,7 +435,7 @@ def seed(
     impl = phase.create(
         "score:work-item", f"{PHASE}-impl", {"title": "impl", **item}, "## Description\n\nd"
     )
-    phase.advance(impl, "in_progress", "done")
+    phase.acceptance = phase.advance(impl, "in_progress", "done")
     if verification != "absent":
         verify = phase.create(
             "score:work-item",
@@ -443,18 +447,6 @@ def seed(
             phase.advance(verify, "in_progress", "done")
         elif verification == "in_progress":
             phase.advance(verify, "in_progress")
-    phase.acceptance = phase.create(
-        "score:acceptance",
-        f"{PHASE}-ac",
-        {
-            "criterion": "c",
-            "method": method,
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
     if runner_check:
         phase.check_run(
             method=method,
@@ -478,6 +470,16 @@ def green_worktree(phase: Phase) -> str:
     return head
 
 
+def land_in_store(phase: Phase) -> None:
+    """Make the store repository the Landing repo, with the phase reviewed at its HEAD."""
+    project = open_store(phase.store)
+    record = project.resolve("score:phase", PHASE)
+    body = str(record.get("body")).replace(str(phase.repo), str(phase.store))
+    project.update(record["id"], record_type="score:phase", body=body)
+    phase.head = Git(phase.store).head()
+    phase.review()
+
+
 def _land_args(phase: Phase) -> list[str]:
     return ["land", "--phase", PHASE, "--cwd", str(phase.repo), "--store", str(phase.store)]
 
@@ -493,7 +495,7 @@ def _packet(phase: Phase) -> None:
             "base": "main",
             "kind": "claims",
         },
-        "## Look\nl\n\n## Machine\nm\n\n## Attention\nnone\n\n## Diff\n1 file changed\n",
+        "## Summary\nl\n\n## Verified (Block)\nm\n\n## Surface (Human Eyes)\nnone\n\n## Advisory\nnone\n\n## Diff\n1 file changed\n",
     )
 
 
@@ -551,21 +553,21 @@ def setup_acceptance(
     (root / "flag.txt").write_text("no")
     (root / ".gitignore").write_text(".canon/\n.pytest_cache/\n__pycache__/\n")
     _commit_probe(root)
-    payload: JsonObject = {
-        "method": method,
-        "phase": "p1",
-        "effort": "alpha",
-        "verify_command": f"{sys.executable} -m pytest {NODE} -q",
-    }
-    if policy is not None:
-        payload["oracle_policy"] = policy
-    if frozen:
-        payload["test_ids"] = [NODE]
-        payload["oracle_hashes"] = [
-            "test_probe.py:sha256:" + hashlib.sha256(PROBE.encode()).hexdigest()
-        ]
-    acceptance = create(project, "score:acceptance", "probe", payload)
-    return project, acceptance
+    del method, policy, frozen
+    work_item = create(
+        project,
+        "score:work-item",
+        "probe",
+        {
+            "title": "probe",
+            "phase": "p1",
+            "effort": "alpha",
+            "assignee": "",
+            "kind": "deliver",
+            "requirements": ["R1"],
+        },
+    )
+    return project, work_item
 
 
 def run_acceptance(project: Project, acceptance: Record) -> Record:
@@ -620,15 +622,6 @@ def ready_for_verify(phase: Phase) -> None:
     )
     item = project.resolve("score:work-item", f"{PHASE}-impl")
     project.update(item["id"], record_type="score:work-item", payload={"requirements": ["R1"]})
-    for step in ("spec", "design", "tasks"):
-        workflow_review.record_step_review(
-            project,
-            phase=PHASE,
-            step=step,
-            artifact=project.resolve("score:phase", PHASE),
-            authority="user-approval",
-            basis="Approved in the test fixture.",
-        )
     for subject in (f"{PHASE}-impl", f"verify-{PHASE}"):
         phase.create(
             "conductor:execution-report",
@@ -637,7 +630,7 @@ def ready_for_verify(phase: Phase) -> None:
                 "work_item": subject,
                 "result": "pass",
                 "verdict": "pass",
-                "revision": HEAD,
+                "revision": phase.head,
                 "effort": EFFORT,
             },
         )
@@ -646,18 +639,14 @@ def ready_for_verify(phase: Phase) -> None:
 def record_fixture_design_review(
     project: Project, design: Record, *, authority: Authority = "user-approval"
 ) -> None:
-    project.create(
-        record_type="score:step-review",
-        subject=f"{design['subject']}-approval",
-        payload={
-            "effort": design["payload"]["effort"],
-            "phase": design["payload"]["phase"],
-            "step": "design",
-            "reviewed_artifact": design["id"],
-            "reviewed_revision": design["revision"],
-            "input_fingerprint": "test-fixture",
-            "source_reviews": [],
-            "authority": authority,
-            "basis": "Approved design fixture",
-        },
+    del project
+    raise WorkflowReviewError(
+        f"score:step-review is retired (design {design['id']}, authority {authority})"
     )
+
+
+def progress_of(project: Project, phase: str = PHASE) -> phase_progress.PhaseProgress:
+    records = project.records()
+    model = current_phase_model(phase, records)
+    assert model is not None
+    return phase_progress.assess(phase_progress.phase_facts(project, records, model))

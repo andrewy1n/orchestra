@@ -193,6 +193,29 @@ def acceptance_runner_at_head(index: EvidenceIndex, acceptance: Record, head: st
     return Answer(True, deciding)
 
 
+def latest_criterion_run(
+    index: EvidenceIndex,
+    criterion: str,
+    *,
+    phase: str,
+    effort: str,
+    head: str | None,
+) -> Record | None:
+    """Latest at-head run for one phase's criterion.
+
+    A run that names another phase, another effort, or no phase is not evidence
+    for this one. New R-criterion check-runs must name a phase; write validation
+    rejects an R-criterion write that omits it.
+    """
+    owned = [run for run in index.check_runs if index.check_run(run).criterion_id == criterion]
+    matched: list[Record] = []
+    for run in _at_head(index, owned, head):
+        parsed = index.check_run(run)
+        if parsed.phase == phase and parsed.effort == effort:
+            matched.append(run)
+    return latest(matched)
+
+
 def criterion_runner_at_head(index: EvidenceIndex, criterion: str, head: str | None) -> Answer:
     owned = [run for run in index.check_runs if index.check_run(run).criterion_id == criterion]
     runner_runs = [run for run in owned if index.check_run(run).runner == RUNNER]
@@ -238,7 +261,8 @@ def check_at_head(index: EvidenceIndex, check_id: str, subject: str, head: str) 
     runs = [
         run
         for run in _at_head(index, index.check_runs, head)
-        if index.check_run(run).check == check_id or _names(index.check_run(run), subject)
+        if index.check_run(run).trigger in (None, "phase-verify")
+        and (index.check_run(run).check == check_id or _names(index.check_run(run), subject))
     ]
     passing = [run for run in runs if index.check_run(run).result == "pass"]
     deciding = latest(passing)
@@ -249,3 +273,21 @@ def check_at_head(index: EvidenceIndex, check_id: str, subject: str, head: str) 
         return Answer(False, None, f"no {check_id} check-run {_where(head)}")
     result = index.check_run(latest_run).result
     return Answer(False, latest_run, f"latest {check_id} check-run {_where(head)} is {result}")
+
+
+def phase_checks_at_head(
+    index: EvidenceIndex, phase_slug: str, effort: str, head: str
+) -> dict[str, Record]:
+    """Latest phase-verify or review run of each check name at the head."""
+    reviews = {run["id"] for run in review_check_runs(index, phase_slug, effort)}
+    grouped: dict[str, list[Record]] = {}
+    for run in _at_head(index, index.check_runs, head):
+        parsed = index.check_run(run)
+        verified = (
+            parsed.phase == phase_slug
+            and parsed.effort == effort
+            and parsed.trigger in (None, "phase-verify")
+        )
+        if verified or run["id"] in reviews:
+            grouped.setdefault(parsed.check_name, []).append(run)
+    return {name: max(runs, key=record_order) for name, runs in sorted(grouped.items())}

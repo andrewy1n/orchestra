@@ -1,77 +1,36 @@
 {
   "body": {
     "decisions": {
-      "groups": [
-        [
-          "title of p-work",
-          [
-            {
-              "alternatives": "two readers",
-              "choice": "keep one reader",
-              "counter": "placeholder text for Counter-argument.",
-              "phase": "p-work",
-              "rationale": "placeholder text for Rationale.",
-              "subject": "d-one",
-              "superseded": []
-            }
-          ]
-        ]
-      ]
+      "groups": []
     },
     "detail": {
       "awaiting_signoff": false,
-      "body": "## Problem\n\nplaceholder text for Problem.\n\n## Approach\n\nplaceholder text for Approach.\n\n## Exit criteria\n\nplaceholder text for Exit criteria.\n",
-      "constraints": [
-        {
-          "id": "<score:constraint:c-one>",
-          "kind": "constraint",
-          "subject": "c-one",
-          "text": "no new dependencies"
-        }
-      ],
-      "decisions": [
-        {
-          "id": "<score:decision:d-one>",
-          "kind": "decision",
-          "subject": "d-one",
-          "text": "keep one reader"
-        }
-      ],
-      "design_body": "## Architecture\n\ndesign text for Architecture.\n\n## Interfaces\n\ndesign text for Interfaces.\n\n## Decisions\n\ndesign text for Decisions.\n\n## Invariants\n\ndesign text for Invariants.\n\n## Assumptions\n\ndesign text for Assumptions.\n\n## Tradeoffs\n\ndesign text for Tradeoffs.\n\n## Risks\n\ndesign text for Risks.\n",
+      "blueprint": null,
+      "body": "## Problem\n\nplaceholder text for Problem.\n\n## Approach\n\nplaceholder text for Approach.\n\n## Exit criteria\n\nplaceholder text for Exit criteria.\n\n\n## Requirements\n\nR1: the list endpoint keeps its shape.\nR2: the detail endpoint keeps its shape.\n",
+      "constraints": [],
+      "decisions": [],
+      "design_body": "",
       "effort": "alpha",
       "evidence": {
-        "decisions": [
-          {
-            "choice": "keep one reader",
-            "subject": "d-one"
-          }
-        ],
+        "decisions": [],
         "integration": null,
-        "non_goals": "placeholder text.",
+        "non_goals": "",
         "phase": "p-work",
         "release_ready": false,
         "release_state": "",
         "requirements": [
           {
-            "check_at": "<timestamp>",
+            "check_at": null,
             "check_kind": "",
-            "confidence": "high",
+            "confidence": "",
             "id": "R1",
-            "latest_check": {
-              "evidence_kind": "",
-              "id": "<tuner:check-run:task-ready-check>",
-              "method": "check",
-              "recorded_at": "<timestamp>",
-              "result": "pass",
-              "revision": "abc123",
-              "signed_by": "runner"
-            },
+            "latest_check": null,
             "next": "",
             "phase": "p-work",
-            "status": "verified",
+            "status": "unverified",
             "tasks": 1,
             "tasks_done": 0,
-            "text": ""
+            "text": "the list endpoint keeps its shape."
           },
           {
             "check_at": null,
@@ -84,41 +43,59 @@
             "status": "unverified",
             "tasks": 1,
             "tasks_done": 0,
-            "text": ""
+            "text": "the detail endpoint keeps its shape."
           }
         ],
-        "stage": "spec",
-        "stage_reason": "human gate: alpha, human-finding",
-        "weight": "full"
+        "stage": "build",
+        "stage_reason": "human gate: human-finding",
+        "weight": "light"
       },
       "milestone": "m-first",
       "milestone_title": "first milestone",
       "proof": {
-        "attention": "proof text for Attention.",
         "base": "def456",
-        "diff": "proof text for Diff.",
         "id": "<conductor:proof-packet:p-work-proof>",
         "kind": "mixed",
-        "look": "proof text for Look.",
-        "machine": "proof text for Machine.",
-        "revision": "abc123"
+        "revision": "abc123",
+        "sections": [
+          {
+            "body": "proof text for Summary.",
+            "title": "Summary"
+          },
+          {
+            "body": "proof text for Verified (Block).",
+            "title": "Verified (Block)"
+          },
+          {
+            "body": "proof text for Surface (Human Eyes).",
+            "title": "Surface (Human Eyes)"
+          },
+          {
+            "body": "proof text for Advisory.",
+            "title": "Advisory"
+          },
+          {
+            "body": "proof text for Diff.",
+            "title": "Diff"
+          }
+        ]
       },
-      "spec_body": "## Requirements\n\n- R1: the list endpoint keeps its shape.\n- R2: the detail endpoint keeps its shape.\n\n## Acceptance criteria\n\nplaceholder text.\n\n## Constraints\n\nplaceholder text.\n\n## Non-goals\n\nplaceholder text.\n\n## Invariants\n\nplaceholder text.\n\n## Assumptions\n\nplaceholder text.\n",
+      "spec_body": "",
       "state": "in_progress",
-      "structured": true,
+      "structured": false,
       "subject": "p-work",
       "tasks": [
         {
-          "assignee": "subagent",
+          "assignee": "",
           "attempts": 0,
           "depends_on": [],
           "estimate_minutes": null,
-          "executor": "subagent",
+          "executor": "inline",
           "id": "<score:work-item:task-running>",
-          "last_record_at": "<timestamp>",
+          "last_record_at": null,
           "phase": "p-work",
           "retry_budget": 2,
-          "running_since": "<timestamp>",
+          "running_since": null,
           "size": "",
           "status": "running",
           "subject": "task-running",
@@ -128,7 +105,7 @@
           "write_root": ""
         },
         {
-          "assignee": "subagent",
+          "assignee": "",
           "attempts": 1,
           "depends_on": [],
           "estimate_minutes": 30,
@@ -176,49 +153,38 @@
       "available": true,
       "blockers": {
         "items": [
-          "which backend",
-          "a human must decide",
-          "the endpoint keeps its shape pass",
-          "port-choice",
-          "human gate: alpha, human-finding",
+          "human gate: human-finding",
           "3 tasks not done",
-          "1 requirement not proven"
+          "2 requirements not proven"
         ],
-        "more": 5,
+        "more": 1,
         "shown": [
-          "which backend",
-          "a human must decide"
+          "human gate: human-finding",
+          "3 tasks not done"
         ],
-        "text": "which backend; a human must decide +5 more"
+        "text": "human gate: human-finding; 3 tasks not done +1 more"
       },
-      "current": "spec",
-      "reason": "human gate: alpha, human-finding",
+      "current": "build",
+      "pull_request": null,
+      "reason": "human gate: human-finding",
       "repairs": {
         "label": "0 of 3 fix tasks used",
         "limit": 3,
         "used": 0
       },
       "requirements": {
-        "label": "1 of 2 proven",
-        "proven": 1,
+        "label": "0 of 2 proven",
+        "proven": 0,
         "total": 2
       },
       "stages": [
         {
-          "id": "spec",
+          "id": "plan",
+          "state": "done"
+        },
+        {
+          "id": "build",
           "state": "blocked"
-        },
-        {
-          "id": "design",
-          "state": "pending"
-        },
-        {
-          "id": "tasks",
-          "state": "pending"
-        },
-        {
-          "id": "execute",
-          "state": "pending"
         },
         {
           "id": "verify",
@@ -226,6 +192,10 @@
         },
         {
           "id": "land",
+          "state": "pending"
+        },
+        {
+          "id": "merge",
           "state": "pending"
         },
         {
@@ -241,15 +211,13 @@
         "total": 3,
         "wave": 1
       },
-      "weight": "full"
+      "weight": "light"
     },
     "tabs": [
       "overview",
-      "spec",
-      "design",
-      "decisions",
-      "evidence",
       "proof",
+      "spec",
+      "decisions",
       "tasks"
     ]
   },

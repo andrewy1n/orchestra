@@ -8,7 +8,7 @@ import re
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from itertools import pairwise, product
+from itertools import pairwise
 from pathlib import Path
 from typing import Protocol
 
@@ -17,20 +17,16 @@ from orchestra.canon.modules import discover
 from orchestra.canon.schema import TypeDef, check_enums, type_defs
 from orchestra.canon.types import JsonObject, JsonValue, get_list, get_object, get_string
 from orchestra.cli import build_parser as build_orchestra_parser
-from orchestra.conductor.briefs.producer_check import LAND_ADAPTERS
 from orchestra.conductor.briefs.producers import (
     PLACEHOLDER,
     BriefCommand,
     Extraction,
     extract_commands,
-    section_extraction,
 )
 from orchestra.conductor.briefs.render import (
     SKILL_TABLE,
-    STEP_TABLE,
-    BriefContext,
     Section,
-    render_brief,
+    render_skill_brief,
 )
 from tests.helpers import schema_defs
 from tests.skill_extraction import check_invocation
@@ -51,11 +47,9 @@ __all__ = [
     "SECTIONS_DIR",
     "SKILLS_DIR",
     "SKILL_TABLE",
-    "STEP_TABLE",
     "ExitCase",
     "Section",
     "brace_findings",
-    "brief_selections",
     "declaration_findings",
     "declared_exit_codes",
     "exit_case_findings",
@@ -205,9 +199,10 @@ def _findings(path: Path, extraction: Extraction) -> list[str]:
 def _section_extractions(
     table: Mapping[str, tuple[Section, ...]], source: Path
 ) -> Iterator[tuple[Path, Extraction]]:
-    sections = {section.name: (step, section) for step, found in table.items() for section in found}
-    for name, (step, section) in sections.items():
-        yield source / f"{name}.md", section_extraction(step, section, source)
+    sections = {section.name: section for found in table.values() for section in found}
+    for name in sections:
+        path = source / f"{name}.md"
+        yield path, extract_commands(path.read_text(encoding="utf-8"), name)
 
 
 def _skill_extractions(skills: Path) -> Iterator[tuple[Path, Extraction]]:
@@ -769,30 +764,28 @@ def _case_runs(case: ExitCase) -> Iterator[tuple[tuple[str, ...], int]]:
             yield step, 0
 
 
-def brief_selections(table: Mapping[str, tuple[Section, ...]]) -> Iterator[BriefContext]:
-    for step, sections in table.items():
-        for stage in dict.fromkeys((None, *(section.stage for section in sections))):
-            for adapter, preauthorized in product(LAND_ADAPTERS, (False, True)):
-                yield BriefContext(
-                    step=step,
-                    phase="phase-sample",
-                    effort="effort-sample",
-                    stage=stage,
-                    adapter=adapter,
-                    weight="full",
-                    task_plan_preauthorized=preauthorized,
-                )
+def _rendered_table(
+    table: Mapping[str, tuple[Section, ...]], source: Path
+) -> Iterator[tuple[str, str]]:
+    for skill, sections in table.items():
+        if table is SKILL_TABLE and source == SECTIONS_DIR:
+            yield skill, render_skill_brief(skill)
+            continue
+        parts = [
+            (source / f"{section.name}.md").read_text(encoding="utf-8").strip()
+            for section in sections
+        ]
+        text = "\n\n".join(parts)
+        yield skill, text.replace("{phase}", "phase-sample").replace("{effort}", "effort-sample")
 
 
 def brace_findings(table: Mapping[str, tuple[Section, ...]], source: Path) -> list[str]:
-    found: dict[tuple[str, str], dict[str, None]] = {}
-    for context in brief_selections(table):
-        label = f"{context.step}/{context.stage or 'every stage'}"
-        for brace in _BRACE.findall(render_brief(context, table=table, source=source)):
-            found.setdefault((context.step, brace), {})[label] = None
+    found: dict[str, dict[str, None]] = {}
+    for skill, text in _rendered_table(table, source):
+        for brace in _BRACE.findall(text):
+            found.setdefault(brace, {})[skill] = None
     return [
-        f"{brace}: unrendered placeholder in {', '.join(labels)}"
-        for (_, brace), labels in found.items()
+        f"{brace}: unrendered placeholder in {', '.join(labels)}" for brace, labels in found.items()
     ]
 
 

@@ -14,7 +14,7 @@ from canon_support import create, make_project
 from conftest import REPO_ROOT
 
 from orchestra.canon.project import Project
-from tests.canon.test_metrics_phases import Clock, _check_run, _landing, _phase, _specification
+from tests.canon.test_metrics_phases import Clock, _check_run, _landing, _phase
 
 ROW_FIELDS = {
     "effort",
@@ -120,7 +120,6 @@ def test_compare_boundary_gives_medians_and_sizes_for_each_side_and_weight(
     _landed(project, clock, "ph-c", 7, "light", 4)
     _landed(project, clock, "ph-d", 8, "full", 6)
     _landed(project, clock, "ph-e", 9, "full", 8)
-    _specification(project, "ph-e", "ef")
 
     result = _metrics(tmp_path, "compare", "ph-edge", "--json")
     assert result.returncode == 0, result.stdout + result.stderr

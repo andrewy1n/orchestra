@@ -105,6 +105,16 @@ def test_r13_check_run_malformed_by_wrong_typed_field_names_record_and_field(
     _assert_names(caught, field)
 
 
+@pytest.mark.parametrize("value", ["tests/test_a.py::test_one", ["tests/test_a.py::test_one", 7]])
+def test_check_run_failing_node_ids_must_be_a_list_of_strings(value: object) -> None:
+    with pytest.raises(RecordShapeError):
+        read_check_run(_check_run(_with(CHECK_RUN, "failing_node_ids", value)), 0)
+
+
+def test_check_run_without_failing_node_ids_gives_no_nodes() -> None:
+    assert read_check_run(_check_run(CHECK_RUN), 0).failing_node_ids == ()
+
+
 @pytest.mark.parametrize("field", ["claim", "basis", "invalidated_when", "needs"])
 def test_r13_finding_malformed_by_missing_required_field_names_record_and_field(
     field: str,
@@ -175,6 +185,7 @@ def test_r14_check_run_reads_required_fields_and_write_order_without_optional_fi
         result="pass",
         revision="abc123",
         effort="ef",
+        phase=None,
         method="tdd",
         signed_by="",
         requirement=None,

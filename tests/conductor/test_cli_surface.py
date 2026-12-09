@@ -26,7 +26,6 @@ from orchestra.canon.workspace import Workspace
 # Every runtime call a skill makes must be one of these named commands.
 HELP_PATHS = [
     ["idea"],
-    ["analyze"],
     ["gate"],
     ["land"],
     ["review-brief"],
@@ -74,7 +73,7 @@ def test_top_level_help_names_the_runtime_surface(capsys):
         cli.main(["--help"])
     assert exit_info.value.code == 0
     text = capsys.readouterr().out
-    for name in ("analyze", "review-brief", "land", "levels", "store"):
+    for name in ("gate", "review-brief", "land", "levels", "store"):
         assert name in text
 
 
@@ -82,7 +81,12 @@ def _repo_with_phase_commit(root: Path) -> str:
     git(root, "init", "-q", "-b", "main")
     git(root, "config", "user.email", "test@example.com")
     git(root, "config", "user.name", "test")
-    git(root, "commit", "--allow-empty", "-qm", "base")
+    (root / "orchestra.toml").write_text(
+        '[verify.unit]\nrunner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]\n',
+        encoding="utf-8",
+    )
+    git(root, "add", "orchestra.toml")
+    git(root, "commit", "-qm", "base")
     git(root, "switch", "-qc", "phase")
     (root / "reviewed.txt").write_text("reviewed line\n")
     git(root, "add", "reviewed.txt")

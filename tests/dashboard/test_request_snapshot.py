@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 from dashboard.backend.server import service
 from dashboard.backend.server.app import create_app
 from orchestra.canon.project import Project
-from orchestra.conductor.phases.progress.attention import LandingFact
 from orchestra.views.read import store
 from orchestra.views.read.snapshot import Snapshot
 
@@ -68,7 +67,6 @@ def counts(monkeypatch: pytest.MonkeyPatch) -> Counts:
 def _ids(project: Project) -> dict[str, str]:
     return {
         "idea": project.list("composer:idea")[0]["id"],
-        "question": project.list("score:continuity-question")[0]["id"],
         "task": project.list("score:work-item")[0]["id"],
     }
 
@@ -82,10 +80,9 @@ ROUTES: dict[str, Callable[[dict[str, str]], str]] = {
     "journal": lambda _ids: "/api/journal?effort=e",
     "record": lambda ids: f"/api/record?id={ids['task']}",
     "requirement": lambda _ids: "/api/requirement?effort=e&phase=p&id=R1",
-    "needs": lambda ids: f"/api/needs?effort=e&id={ids['question']}",
     "backlog": lambda ids: f"/api/backlog?effort=e&id={ids['idea']}",
 }
-SNAPSHOT_ROUTES = ("snapshot", "hub", "needs", "backlog")
+SNAPSHOT_ROUTES = ("snapshot", "hub", "backlog")
 
 
 def _get(project: Project, counts: Counts, name: str) -> None:
@@ -126,14 +123,3 @@ def test_routes_reuse_one_pinned_change_token_per_request(
 ) -> None:
     _get(project, counts, name)
     assert counts.change_tokens == 1
-
-
-@pytest.mark.parametrize("name", SNAPSHOT_ROUTES)
-def test_one_snapshot_is_built_for_each_request_with_landing_facts(
-    project: Project, counts: Counts, monkeypatch: pytest.MonkeyPatch, name: str
-) -> None:
-    facts = {"p": LandingFact(exists=True, merged=False, branch="phase/p", ahead=1)}
-    monkeypatch.setattr(service, "landing_facts", lambda _view, _root: facts)
-    _get(project, counts, name)
-    assert len(counts.snapshot_builds) == 1
-    assert counts.catalog_loads == 1

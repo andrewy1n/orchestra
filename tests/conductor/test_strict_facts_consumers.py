@@ -29,6 +29,7 @@ def _record(
 
 def _check(subject: str, drop: str | None = None, **override: str | int) -> Record:
     payload: JsonObject = {
+        "phase": "p",
         "criterion_id": "<acc:1>",
         "revision": "abcdef0123",
         "result": "pass",

@@ -1,0 +1,82 @@
+---
+name: align
+description: >-
+  Optional conversation that grills a change against the current code.
+  When the user says go, writes score:milestone records and thin
+  score:phase outlines. Use before deliver when the approach is unsettled.
+---
+
+# Align
+
+Optional and conversational. Grill the change against the current code.
+Write no Canon records until the user says go. Get the shared rules with
+`orchestra workflow brief --skill align`. If `orchestra` is not on PATH,
+stop and tell the user to install orchestra.
+
+`init` creates the effort when none exists. `plan` may write the plan of a
+settled phase for review. `deliver` builds it. `close` runs after the pull
+request merges.
+
+## Steps
+
+1. If the user is only talking, write nothing. Follow ensure-store when
+   a store is needed. If cwd is not git, say so and stop.
+2. Name focus from the user, an open idea, or the only live effort.
+   When no effort exists, point at `init` and stop until the user wants
+   that effort.
+3. Grill against the current code. Name the domain probes that apply:
+
+   - `ui`
+   - `api-data`
+   - `guard-security`
+   - `refactor`
+
+   Ask for a prototype or a diagram when the change is visual.
+4. End with one readiness message: settled decisions, artifacts, and
+   assumptions. Stop there until the user says go.
+5. On go, write `score:milestone` when phases share an outcome, then
+   thin `score:phase` outlines. Skip milestones when every phase stands
+   alone. Do not write `score:specification`, `score:design`,
+   `score:acceptance`, `score:step-review`, `score:decision`,
+   `score:continuity-question`, `score:position`, or `score:run`.
+
+```bash
+canon create --type score:milestone \
+  --subject "<milestone-slug>" \
+  --payload '{"title":"<milestone title>","ordinal":1,"effort":"<effort-slug>"}' \
+  --body-file "<milestone-body.md>"
+```
+
+   `<milestone-body.md>` has `## Outcome` and `## Exit criteria`.
+
+```bash
+canon create --type score:phase \
+  --subject "<phase-slug>" \
+  --payload '{"title":"<phase title>","ordinal":1,"effort":"<effort-slug>","milestone":"<milestone-slug>"}' \
+  --body-file "<phase-body.md>"
+```
+
+   Omit `milestone` when the phase is ungrouped. `<phase-body.md>` has
+   `## Problem`, `## Approach`, `## Exit criteria`, and `## Landing`. Keep
+   each section short. A later `plan` or
+   `deliver` run fills the blueprint.
+
+```markdown
+## Landing
+
+- Repo: `<repo>`
+- Worktree: `<repo>/.worktrees/<phase-slug>`
+- Branch: `phase/<phase-slug>`
+- Base: `main`
+```
+
+6. Hand the settled phase to `deliver`, or to `plan` when the user wants to
+   read the plan first.
+
+## Do not
+
+- Write a Canon record before the user says go
+- Write specification, design, acceptance, step-review, decision,
+  continuity-question, position, or run records
+- Start `deliver` before go
+- Spawn subagents that call `canon`

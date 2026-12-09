@@ -217,6 +217,12 @@ class Git(CliTool):
     def merge_base(self, a: str, b: str) -> str:
         return self.text("merge-base", a, b)
 
+    def try_merge_base(self, a: str, b: str) -> str | None:
+        result = self.run("merge-base", a, b)
+        if result.returncode != 0:
+            return None
+        return result.stdout.strip() or None
+
     def changed_paths(self, a: str, b: str) -> tuple[str, ...]:
         out = self._checked("diff", "--name-only", "--no-renames", "-z", f"{a}..{b}").stdout
         return tuple(path for path in out.split("\0") if path)

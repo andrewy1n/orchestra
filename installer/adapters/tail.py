@@ -10,6 +10,7 @@ from pathlib import Path
 
 from installer.adapters.base import BaseAdapter
 from installer.model import (
+    RETIRED_SKILLS,
     Action,
     ApplyResult,
     Plan,
@@ -62,6 +63,13 @@ class SkillsCliAdapter(BaseAdapter):
             env["HOME"] = str(self.base)
         return env
 
+    def _retired_skill_directories(self) -> tuple[Path, ...]:
+        directories = [self.root / "skills"]
+        for directory in self._install_dirs():
+            if directory not in directories:
+                directories.append(directory)
+        return tuple(directories)
+
     def _install_dirs(self) -> tuple[Path, ...]:
         shared = self.base / ".agents" / "skills"
         own = self.root / self.provider.skills_subdir
@@ -71,7 +79,7 @@ class SkillsCliAdapter(BaseAdapter):
         directories = self._install_dirs()
         missing: list[str] = []
         for skill in sorted((self.source_root / "skills").iterdir()):
-            if not (skill / "SKILL.md").is_file():
+            if skill.name in RETIRED_SKILLS or not (skill / "SKILL.md").is_file():
                 continue
             found = [
                 directory / skill.name
@@ -137,11 +145,17 @@ class SkillsCliAdapter(BaseAdapter):
         if self.mode == "symlink":
             self._link_installed_skills()
         self.root.mkdir(parents=True, exist_ok=True)
+        removed = self._remove_retired_skills()
         self._write_marker(())
+        note = f"delegated to {self.delegate_label()}"
+        foreign = self._foreign_skill_note()
+        if foreign:
+            note = f"{note}; {foreign}"
         return ApplyResult(
             provider=self.provider,
             root=self.root,
-            note=f"delegated to {self.delegate_label()}",
+            removed=removed,
+            note=note,
         )
 
     def verify(self) -> VerifyResult:
@@ -151,7 +165,7 @@ class SkillsCliAdapter(BaseAdapter):
                 provider=self.provider,
                 root=self.root,
                 ok=False,
-                problems=("registration missing",),
+                problems=("registration missing", *self._retired_skill_problems()),
             )
         problems: list[str] = []
         if marker["provider"] != self.provider.id:
@@ -170,6 +184,7 @@ class SkillsCliAdapter(BaseAdapter):
             destination = self.root / entry
             if not (destination.exists() or destination.is_symlink()):
                 problems.append(f"missing {entry}")
+        problems.extend(self._retired_skill_problems())
         return VerifyResult(
             provider=self.provider,
             root=self.root,

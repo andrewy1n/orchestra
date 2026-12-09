@@ -21,13 +21,14 @@ from orchestra.canon.config import new_config
 from orchestra.canon.record import base_record
 from orchestra.canon.schema import SchemaSet
 from orchestra.canon.types import JsonObject, JsonValue, get_list, get_string
+from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.tools.cli_tool import CliTool, ProcessHandle
 from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAT = "orchestra-cli-benchmark/1"
-FIXTURE_VERSION = "planning-evidence/2"
+FIXTURE_VERSION = "planning-evidence/3"
 STAMP = "2026-01-01T00:00:00+00:00"
 PROJECT_CONFIG = """[verify.unit]
 runner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]
@@ -110,11 +111,15 @@ def build_fixture(root: Path, size: int) -> Fixture:
             effort,
             {"goal": "Measure CLI planning reads", "kind": "deliver", "status": "open"},
         )
+        phase = "benchmark-phase-000"
         phase_count = max(1, size // 100)
-        task_count = (size - 1 - phase_count * 2) // 5
+        task_count = (size - 1 - phase_count * 2) // 4
         for phase_index in range(phase_count):
             phase = f"benchmark-phase-{phase_index:03d}"
             requirements: list[JsonValue] = [f"R{i}" for i in range(1, 6)]
+            contract = "### Requirements\n\n" + "\n".join(
+                f"R{i}: Task {i} produces its result." for i in range(1, 6)
+            )
             add(
                 "score:phase",
                 phase,
@@ -122,22 +127,16 @@ def build_fixture(root: Path, size: int) -> Fixture:
                 "## Problem\n\nMeasure planning reads.\n\n## Approach\n\nUse fixed fixtures.\n\n## Exit criteria\n\nAll criteria pass.\n",
             )
             add(
-                "score:specification",
+                "score:blueprint",
                 phase,
-                {"weight": "full", "phase": phase, "effort": effort, "requirements": requirements},
-                "## Requirements\n\n"
-                + "\n".join(f"R{i}: Task {i} produces its result." for i in range(1, 6))
-                + "\n\n"
-                + "\n\n".join(
-                    f"## {heading}\n\nFixed benchmark contract."
-                    for heading in (
-                        "Acceptance criteria",
-                        "Constraints",
-                        "Non-goals",
-                        "Invariants",
-                        "Assumptions",
-                    )
-                ),
+                {
+                    "phase": phase,
+                    "effort": effort,
+                    "domain": "general",
+                    "requirements": requirements,
+                    "contract_sha256": compute_contract_sha256(contract),
+                },
+                f"## Contract\n\n{contract}\n\n## Implementation Plan\n\nFixed benchmark plan.\n",
             )
         for task_index in range(task_count):
             phase = f"benchmark-phase-{task_index % phase_count:03d}"
@@ -165,26 +164,16 @@ def build_fixture(root: Path, size: int) -> Fixture:
             )
             if not first_task:
                 first_task, first_id = task, task_id
-            acceptance = add(
-                "score:acceptance",
-                task,
-                {
-                    "method": "check",
-                    "phase": phase,
-                    "effort": effort,
-                    "verify_command": "true",
-                    "requirement": requirement,
-                },
-            )
             for run in range(3):
                 add(
                     "tuner:check-run",
                     f"{task}-run-{run}",
                     {
-                        "criterion_id": acceptance,
+                        "criterion_id": task_id,
                         "revision": "benchmark-revision",
                         "result": "fail" if run == 0 else "pass",
                         "effort": effort,
+                        "phase": phase,
                         "method": "check",
                         "signed_by": "",
                         "requirement": requirement,
@@ -200,6 +189,7 @@ def build_fixture(root: Path, size: int) -> Fixture:
                     "revision": "benchmark-revision",
                     "result": "pass",
                     "effort": effort,
+                    "phase": phase,
                     "method": "check",
                     "signed_by": "",
                 },
@@ -302,11 +292,12 @@ def validate_output(case: Case, stdout: str, fixture: Fixture) -> str | None:
         ):
             return "filtered list returned the wrong task"
         return None
-    markers = (
-        (case.check, "Measure CLI planning reads")
-        if case.name == "handoff"
-        else (case.check, "benchmark-phase-000", fixture.task, "R1")
-    )
+    if case.name == "handoff":
+        markers = (case.check, "Measure CLI planning reads")
+    elif case.name == "verification":
+        markers = (case.check, fixture.task)
+    else:
+        markers = (case.check, "benchmark-phase-000", fixture.task, "R1")
     for marker in markers:
         if marker not in stdout:
             return f"missing view content: {marker}"

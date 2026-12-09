@@ -6,14 +6,13 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 from canon_support import create, make_project
 from conductor_support import (
     EFFORT,
-    HEAD,
     PHASE,
     Cli,
     Phase,
@@ -27,9 +26,10 @@ from conductor_support import (
 from conftest import REPO_ROOT, git
 
 from orchestra.canon.project import Project, open_store
-from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.project_config import load_project_config
 from orchestra.cli import main as cli_main
 from orchestra.conductor.landing import gate, landing
+from orchestra.score.planning.phase import current_phase_model
 
 OTHER_HEAD = "b" * 40
 
@@ -73,7 +73,6 @@ def test_gate_holds_when_every_term_is_met(phase: Phase) -> None:
     assert [term.name for term in gate.gate_terms(open_store(phase.store), PHASE)] == [
         "work-items-done",
         "reviewer-pass-at-head",
-        "protected-paths-match-blueprint",
     ]
 
 
@@ -104,7 +103,6 @@ def test_gate_holds_at_the_landing_worktree_head(store: Path, cli: Cli) -> None:
     worktree = phase.repo / ".worktrees" / PHASE
     git(phase.repo, "worktree", "add", "-q", str(worktree), "phase/x")
     head = git(worktree, "rev-parse", "HEAD").stdout.strip()
-    assert head not in (HEAD, OTHER_HEAD)
     phase.check_run(revision=head)
     phase.review(revision=head)
     assert _orchestra(store, "gate", PHASE).returncode == 0
@@ -116,7 +114,6 @@ def test_gate_names_undone_work_item(store: Path, cli: Cli) -> None:
     assert result.returncode == 1
     assert json.loads(result.stdout)["missing"] == [
         "work-items-done",
-        "protected-paths-match-blueprint",
     ]
 
 
@@ -129,8 +126,8 @@ def test_gate_names_missing_review(store: Path, cli: Cli) -> None:
 
 
 def test_gate_names_missing_review_when_latest_review_fails(phase: Phase) -> None:
-    phase.review("fail", revision=OTHER_HEAD)
-    assert phase.missing() == ["reviewer-pass-at-head", "protected-paths-match-blueprint"]
+    phase.review("fail")
+    assert phase.missing() == ["reviewer-pass-at-head"]
     assert "result is fail" in phase.term("reviewer-pass-at-head").detail
 
 
@@ -140,45 +137,85 @@ def test_gate_names_missing_suite(phase: Phase) -> None:
     assert result.returncode == 1
     assert json.loads(result.stdout)["missing"] == [
         "check-at-head:suite",
-        "protected-paths-match-blueprint",
     ]
 
 
 def test_gate_names_missing_suite_at_a_stale_head(phase: Phase) -> None:
     phase.set_suite_policy("required")
     phase.suite_run(revision=OTHER_HEAD)
-    assert phase.missing() == ["check-at-head:suite", "protected-paths-match-blueprint"]
+    assert phase.missing() == ["check-at-head:suite"]
 
 
 @pytest.mark.parametrize(
     ("checked", "head", "expected"),
     [
-        pytest.param(" abcdef0 ", "ABCDEF0123", True, id="whitespace-and-case"),
-        pytest.param("abcd", "ABCD", True, id="exact-short"),
-        pytest.param("abcdef0", "abcdef0123", True, id="seven-prefix"),
-        pytest.param("abcdef0123", "abcdef0", True, id="reverse-seven-prefix"),
-        pytest.param("abcdef01", "abcdef0123", True, id="longer-prefix"),
-        pytest.param("abcdef0123", "abcdef01", True, id="reverse-longer-prefix"),
-        pytest.param("abcdef", "abcdef0123", False, id="six-prefix"),
-        pytest.param("", "abcdef0123", False, id="empty-checked"),
-        pytest.param("abcdef0", "", False, id="empty-head"),
-        pytest.param("abcdef0123", "ghijklmnop", False, id="unrelated"),
+        pytest.param(lambda h: f" {h[:7].upper()} ", lambda h: h, True, id="whitespace-and-case"),
+        pytest.param(lambda h: h[:4], lambda h: h[:4], True, id="exact-short"),
+        pytest.param(lambda h: h[:7], lambda h: h, True, id="seven-prefix"),
+        pytest.param(lambda h: h, lambda h: h[:7], True, id="reverse-seven-prefix"),
+        pytest.param(lambda h: h[:8], lambda h: h, True, id="longer-prefix"),
+        pytest.param(lambda h: h, lambda h: h[:8], True, id="reverse-longer-prefix"),
+        pytest.param(lambda h: h[:6], lambda h: h, False, id="six-prefix"),
+        pytest.param(lambda h: "", lambda h: h, False, id="empty-checked"),
+        pytest.param(lambda h: h[:7], lambda h: "", False, id="empty-head"),
+        pytest.param(lambda h: "g" * 10, lambda h: h, False, id="unrelated"),
     ],
 )
 def test_gate_terms_revision_policy_matrix(
     phase: Phase,
-    checked: str,
-    head: str,
+    checked: Callable[[str], str],
+    head: Callable[[str], str],
     expected: bool,
 ) -> None:
-    phase.review(revision=head)
-    phase.check_run(revision=checked)
+    phase.review(revision=head(phase.head))
+    phase.check_run(revision=checked(phase.head))
     phase.set_suite_policy("required")
-    phase.suite_run(revision=checked)
+    phase.suite_run(revision=checked(phase.head))
 
     terms = {term.name: term for term in gate.gate_terms(open_store(phase.store), PHASE)}
 
     assert terms["check-at-head:suite"].holds is expected
+
+
+def test_gate_fails_closed_when_the_reviewed_commit_does_not_resolve(phase: Phase) -> None:
+    phase.review(revision=OTHER_HEAD)
+
+    term = phase.term("plan-block-obligations-at-head")
+
+    assert not term.holds
+    assert "does not resolve" in term.detail
+
+
+def test_gate_fails_closed_when_the_effort_is_missing(phase: Phase) -> None:
+    project = open_store(phase.store)
+    records = [r for r in project.records() if r["record_type"] != "score:effort"]
+    model = current_phase_model(PHASE, records)
+    assert model is not None
+
+    terms = gate.gate_terms_for(
+        records,
+        model,
+        landing.phase_place(model, phase.store),
+        store=phase.store,
+        config=load_project_config(phase.store),
+    )
+
+    (term,) = [t for t in terms if t.name == "plan-block-obligations-at-head"]
+    assert not term.holds
+    assert f"effort {EFFORT!r} not found" in term.detail
+
+
+def test_gate_blocks_a_human_check_with_no_gate_or_disposition(phase: Phase) -> None:
+    _green_worktree(phase)
+    policy = phase.store / "orchestra.toml"
+    policy.write_text(
+        policy.read_text(encoding="utf-8")
+        + '\n[checks.sign-off]\nkind = "human"\ncommand = "true"\n'
+        + '[levels.human]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["sign-off"]\n',
+        encoding="utf-8",
+    )
+
+    assert phase.missing() == ["check-at-head:sign-off"]
 
 
 def test_gate_names_every_missing_term_at_once(store: Path, cli: Cli) -> None:
@@ -190,7 +227,6 @@ def test_gate_names_every_missing_term_at_once(store: Path, cli: Cli) -> None:
         "work-items-done",
         "check-at-head:suite",
         "reviewer-pass-at-head",
-        "protected-paths-match-blueprint",
     ]
 
 
@@ -313,15 +349,13 @@ def test_no_worktree_reviewer_holds_without_a_descent_term(phase: Phase) -> None
     terms = {t.name: t for t in gate.gate_terms(open_store(phase.store), PHASE)}
     assert "head-descends-from-review" not in terms
     assert terms["reviewer-pass-at-head"].holds
-    assert not terms["protected-paths-match-blueprint"].holds
-    assert terms["protected-paths-match-blueprint"].detail == "no phase worktree to diff"
 
 
 def test_gate_head_evidence_rejects_six_character_prefix(store: Path, cli: Cli) -> None:
     phase = seed(store, cli)
     phase.set_suite_policy("required")
-    phase.suite_run(revision=HEAD[:6])
-    assert phase.missing() == ["check-at-head:suite", "protected-paths-match-blueprint"]
+    phase.suite_run(revision=phase.head[:6])
+    assert phase.missing() == ["check-at-head:suite"]
 
 
 def test_gate_head_evidence_suite_check_run_needs_the_check_name(phase: Phase) -> None:
@@ -329,7 +363,7 @@ def test_gate_head_evidence_suite_check_run_needs_the_check_name(phase: Phase) -
     phase.check_run(
         criterion=f"{PHASE}-other", subject=f"{PHASE}-other", evidence_kind="integration"
     )
-    assert phase.missing() == ["check-at-head:suite", "protected-paths-match-blueprint"]
+    assert phase.missing() == ["check-at-head:suite"]
 
 
 def test_relative_worktree_resolves_like_repo(store: Path, cli: Cli) -> None:
@@ -437,8 +471,7 @@ def test_gate_cwd_checks_that_head(store: Path, cli: Cli) -> None:
     assert "reviewer-pass-at-head" in result.stdout
     assert "src/new.py" in result.stdout
     bare = _orchestra(store, "gate", PHASE)
-    assert bare.returncode == 1
-    assert "no phase worktree to diff" in bare.stdout
+    assert "does not resolve" in bare.stdout
     assert "src/new.py" not in bare.stdout
 
 
@@ -451,7 +484,7 @@ def test_gate_cwd_reads_suite_policy_from_that_worktree(store: Path, cli: Cli) -
     assert result.returncode == 1
     assert json.loads(result.stdout)["missing"] == ["check-at-head:suite"]
     bare = _orchestra(store, "gate", PHASE, "--json")
-    assert json.loads(bare.stdout)["missing"] == ["protected-paths-match-blueprint"]
+    assert json.loads(bare.stdout)["missing"] == ["plan-block-obligations-at-head"]
     write_policy(phase.repo)
     phase.set_suite_policy("required")
     assert _orchestra(store, *args).returncode == 0
@@ -499,72 +532,8 @@ def _r10_project(root: Path) -> Project:
     return project
 
 
-def _r10_acceptance(project: Project, subject: str) -> Record:
-    return create(
-        project,
-        "score:acceptance",
-        subject,
-        {
-            "criterion": "c",
-            "method": "manual",
-            "phase": R10_PHASE,
-            "effort": R10_EFFORT,
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
-
-
-def _r10_run(
-    project: Project, acceptance: Record, *, signed_by: str = "", by_subject: bool = False
-) -> Record:
-    return create(
-        project,
-        "tuner:check-run",
-        acceptance["subject"],
-        {
-            "criterion_id": acceptance["subject"] if by_subject else acceptance["id"],
-            "revision": HEAD,
-            "result": "pass",
-            "effort": R10_EFFORT,
-            "method": "manual",
-            "signed_by": signed_by,
-        },
-    )
-
-
-def _r10_finding(project: Project, subject: str, effort: str) -> Record:
-    payload: JsonObject = {
-        "claim": f"claim of {subject}",
-        "basis": "observed",
-        "invalidated_when": "human clears",
-        "effort": effort,
-        "needs": "human",
-    }
-    return create(project, "tuner:finding", subject, payload)
-
-
 def _r10_gate_store(root: Path) -> Project:
-    project = _r10_project(root)
-    _r10_run(project, _r10_acceptance(project, "ac-unsigned"))
-    unsigned_then_signed = _r10_acceptance(project, "ac-unsigned-then-signed")
-    _r10_run(project, unsigned_then_signed)
-    _r10_run(project, unsigned_then_signed, signed_by="me")
-    signed_then_unsigned = _r10_acceptance(project, "ac-signed-then-unsigned")
-    _r10_run(project, signed_then_unsigned, signed_by="me")
-    _r10_run(project, signed_then_unsigned)
-    corrected = _r10_acceptance(project, "ac-corrected")
-    project.correct(_r10_run(project, corrected)["id"], payload={"result": "fail"})
-    _r10_run(project, _r10_acceptance(project, "ac-by-subject"), by_subject=True)
-    create(
-        project,
-        "score:continuity-question",
-        R10_EFFORT,
-        {"owner": "me", "blocking": True, "scope": "which way"},
-    )
-    _r10_finding(project, "needs-human-here", R10_EFFORT)
-    _r10_finding(project, "needs-human-elsewhere", R10_OTHER_EFFORT)
-    return project
+    return _r10_project(root)
 
 
 def _r10_snapshot(root: Path) -> list[dict[str, object]]:
@@ -581,3 +550,107 @@ def test_r10_gate_terms_equal_the_golden_terms(tmp_path: Path, clock: None) -> N
     _r10_gate_store(tmp_path)
 
     assert _r10_snapshot(tmp_path) == json.loads(GOLDEN.read_text())
+
+
+def test_gate_blocks_pinned_standing_constraint_and_ignores_surface_and_advise(
+    store: Path, cli: Cli
+) -> None:
+    from orchestra.canon.sections import body_sections
+    from orchestra.conductor.verification.standing_constraints import criterion_id
+    from orchestra.score.planning.blueprint import compute_contract_sha256
+
+    phase = seed(store, cli, review=False, runner_check=False)
+    policy_path = phase.repo / "orchestra.toml"
+    policy_path.write_text(
+        policy_path.read_text(encoding="utf-8")
+        + '\n[checks.human-note]\nkind = "human"\ncommand = "true"\ndisposition = "surface"\n'
+        + '[checks.advisory-lint]\nkind = "static"\ncommand = "false"\ndisposition = "advise"\n'
+        + '[levels.extra]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["human-note", "advisory-lint"]\n',
+        encoding="utf-8",
+    )
+    git(phase.repo, "add", "orchestra.toml")
+    git(phase.repo, "commit", "-qm", "add surface and advise checks")
+    constraint = phase.create(
+        "score:standing-constraint",
+        "no-eval",
+        {"area": "core", "rule": "Forbid eval.", "check": "true"},
+        "## Basis\n\nSafety.\n",
+    )
+    bp_body = "## Contract\n\n- **R1:** Keep core clean.\n\n## Implementation Plan\n\nDo it.\n"
+    phase.create(
+        "score:blueprint",
+        PHASE,
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "domain": "api-data",
+            "requirements": ["R1"],
+            "standing_constraints": [constraint["id"]],
+            "contract_sha256": compute_contract_sha256(body_sections(bp_body)["Contract"]),
+        },
+        bp_body,
+    )
+    head = _green_worktree(phase)
+
+    missing = [t.name for t in gate.missing_terms(gate.gate_terms(open_store(phase.store), PHASE))]
+    assert missing == ["inv:no-eval"]
+
+    phase.create(
+        "tuner:check-run",
+        f"{PHASE}-no-eval",
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "criterion_id": criterion_id(constraint["id"]),
+            "revision": head,
+            "result": "pass",
+            "method": "check",
+            "signed_by": "",
+            "runner": "orchestra",
+        },
+    )
+    terms = gate.gate_terms(open_store(phase.store), PHASE)
+    assert gate.missing_terms(terms) == []
+    names = {t.name for t in terms}
+    assert "check-at-head:human-note" not in names
+    assert "check-at-head:advisory-lint" not in names
+    assert not any(n.startswith("domain:") for n in names)
+
+
+def test_gate_blocks_failed_requirement_even_when_shared_checks_pass(store: Path, cli: Cli) -> None:
+    from orchestra.canon.sections import body_sections
+    from orchestra.score.planning.blueprint import compute_contract_sha256
+
+    phase = seed(store, cli, review=False, runner_check=False)
+    bp_body = "## Contract\n\n- **R1:** Must hold.\n\n## Implementation Plan\n\nBuild.\n"
+    phase.create(
+        "score:blueprint",
+        PHASE,
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "domain": "general",
+            "requirements": ["R1"],
+            "standing_constraints": [],
+            "contract_sha256": compute_contract_sha256(body_sections(bp_body)["Contract"]),
+        },
+        bp_body,
+    )
+    head = _green_worktree(phase)
+    phase.create(
+        "tuner:check-run",
+        "R1",
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "criterion_id": "R1",
+            "revision": head,
+            "result": "fail",
+            "method": "check",
+            "signed_by": "",
+            "runner": "orchestra",
+        },
+    )
+
+    missing = [t.name for t in gate.missing_terms(gate.gate_terms(open_store(phase.store), PHASE))]
+    assert missing == ["req:R1"]

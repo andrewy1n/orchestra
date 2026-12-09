@@ -1,6 +1,12 @@
 {
   "namespace": "composer",
-  "version": "1.8.0",
+  "version": "1.9.0",
+  "retired_types": [
+    "architecture-approval",
+    "architecture-proposal",
+    "architecture-reconciliation",
+    "constraint-change"
+  ],
   "types": {
     "area": {
       "purpose": "A part of the product that a user works with. The one exception is engineering: work on the repo that users do not see.",

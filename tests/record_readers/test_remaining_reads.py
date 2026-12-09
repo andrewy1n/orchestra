@@ -11,6 +11,7 @@ from types import FrameType, SimpleNamespace
 
 import pytest
 from canon_support import create, make_project, seed_effort
+from record_readers.plant import plant
 
 import orchestra
 from orchestra.canon import sqlite_backend
@@ -98,6 +99,7 @@ def _acceptance(phase: str, method: str = "check") -> JsonObject:
 
 def _check_run(criterion: str, method: str = "check", result: str = "pass") -> JsonObject:
     return {
+        "phase": PHASE,
         "criterion_id": criterion,
         "revision": "abc123",
         "result": result,
@@ -122,7 +124,7 @@ def store(tmp_path: Path) -> Store:
     )
     project.update(done["id"], record_type="score:phase", transition="in_progress")
     project.update(done["id"], record_type="score:phase", transition="done")
-    spec = create(
+    spec = plant(
         project,
         "score:specification",
         PHASE,
@@ -130,13 +132,13 @@ def store(tmp_path: Path) -> Store:
         SPEC_BODY,
     )
     create(project, WORK_ITEM, DONE_TASK, _work_item(DONE_PHASE), ITEM_BODY)
-    finished = create(project, ACCEPTANCE, DONE_TASK, _acceptance(DONE_PHASE))
+    finished = plant(project, ACCEPTANCE, DONE_TASK, _acceptance(DONE_PHASE))
     create(project, CHECK_RUN, DONE_TASK, _check_run(finished["id"]))
     task = create(project, WORK_ITEM, TASK, _work_item(PHASE), ITEM_BODY)
     project.update(task["id"], record_type=WORK_ITEM, transition="in_progress")
-    manual = create(project, ACCEPTANCE, TASK, _acceptance(PHASE, "manual"))
+    manual = plant(project, ACCEPTANCE, TASK, _acceptance(PHASE, "manual"))
     run = create(project, CHECK_RUN, TASK, _check_run(manual["id"], "manual"))
-    checked = create(project, ACCEPTANCE, TASK, _acceptance(PHASE, "tdd"))
+    checked = plant(project, ACCEPTANCE, TASK, _acceptance(PHASE, "tdd"))
     red = create(
         project,
         CHECK_RUN,
@@ -203,72 +205,12 @@ def _review_spec(store: Store) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _superseded_work_item(store: Store) -> Record:
-    old = create(store.project, WORK_ITEM, f"{TASK}-old", _work_item(PHASE), ITEM_BODY)
-    store.project.supersede(old["id"], record_type=WORK_ITEM, payload={"title": "Next"})
-    return store.project.get(old["id"], record_type=WORK_ITEM)
-
-
-BAD_WORK_ITEMS: tuple[tuple[str, JsonObject], ...] = (
-    ("missing-effort", {k: v for k, v in _work_item(PHASE).items() if k != "effort"}),
-    ("missing-title", {k: v for k, v in _work_item(PHASE).items() if k != "title"}),
-    ("wrong-title", {**_work_item(PHASE), "title": 5}),
-    ("wrong-depends-on", {**_work_item(PHASE), "depends_on": "t0"}),
-)
-
-
-def test_review_of_valid_records_succeeds(store: Store) -> None:
+def test_workflow_review_refuses_a_retired_step_review(store: Store) -> None:
     result = _review_spec(store)
 
-    assert result.returncode == 0, _output(result)
-    assert "reviewed spec" in result.stdout, result.stdout
-
-
-@pytest.mark.parametrize(
-    "payload", [p for _, p in BAD_WORK_ITEMS], ids=[n for n, _ in BAD_WORK_ITEMS]
-)
-def test_review_skips_bad_superseded_work_item(store: Store, payload: JsonObject) -> None:
-    old = _superseded_work_item(store)
-    _rewrite(store, WORK_ITEM, old["id"], payload)
-
-    result = _review_spec(store)
-
-    assert result.returncode == 0, _output(result)
-
-
-@pytest.mark.parametrize(
-    ("field", "payload"),
-    [
-        ("effort", {k: v for k, v in _work_item(PHASE).items() if k != "effort"}),
-        ("title", {**_work_item(PHASE), "title": 5}),
-    ],
-    ids=["missing", "wrong-type"],
-)
-def test_review_of_bad_live_work_item_names_record_and_field(
-    store: Store, field: str, payload: JsonObject
-) -> None:
-    bad = _rewrite(store, WORK_ITEM, store.task["id"], payload)
-
-    _assert_names(_review_spec(store), bad, field)
-
-
-@pytest.mark.parametrize("state", ["superseded", "corrected"])
-def test_review_skips_bad_retired_acceptance(store: Store, state: str) -> None:
-    old = create(store.project, ACCEPTANCE, f"{TASK}-old", _acceptance(PHASE))
-    if state == "superseded":
-        store.project.supersede(old["id"], record_type=ACCEPTANCE, payload={"criterion": "next"})
-    else:
-        successor = create(store.project, ACCEPTANCE, f"{TASK}-new", _acceptance(PHASE))
-        backend = open_backend(store.project.store_path)
-        changed = Record(**store.project.get(successor["id"], record_type=ACCEPTANCE))
-        changed.pop("derived", None)
-        changed["relationships"] = {"corrects": [old["id"]]}
-        backend.write_record(with_revision(changed), expected_revision=successor["revision"])
-    _rewrite(store, ACCEPTANCE, old["id"], {**_acceptance(PHASE), "claim": 5})
-
-    result = _review_spec(store)
-
-    assert result.returncode == 0, _output(result)
+    assert result.returncode != 0, _output(result)
+    assert "invalid choice" in _output(result), _output(result)
+    assert "Traceback" not in result.stderr, result.stderr
 
 
 def _transcripts(store: Store) -> Path:
@@ -527,18 +469,6 @@ ACTIONS: dict[str, Callable[[Store], None]] = {
     "gate": _command("gate", PHASE),
     "review-brief": _command("review-brief", "--phase", PHASE, "--base", "HEAD"),
     "metrics phases": _command("metrics", "phases"),
-    "workflow review": _command(
-        "workflow",
-        "review",
-        PHASE,
-        "spec",
-        "--artifact",
-        "{spec}",
-        "--authority",
-        "user-approval",
-        "--basis",
-        "ok",
-    ),
     "sessions report": _command("sessions", "report", "--records", "{transcripts}"),
     "journal": _journal,
     "task detail": _task_detail,

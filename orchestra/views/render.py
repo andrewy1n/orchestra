@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,9 +38,9 @@ from orchestra.composer.records import (
 )
 from orchestra.conductor.landing.landing import PROOF_PACKET, phase_place
 from orchestra.conductor.phases.progress.attention import (
-    AttentionItem,
-    LandingFact,
-    attention_items,
+    NeedsYouItem,
+    gate_rows,
+    needs_you_items,
 )
 from orchestra.conductor.phases.progress.effort_status import EffortStatus
 from orchestra.conductor.phases.progress.effort_status import effort_statuses as _effort_statuses
@@ -60,7 +60,6 @@ from orchestra.score.facts.detail_facts import (
 from orchestra.score.facts.view_facts import (
     CONSTRAINT_TYPE,
     EFFORT_TYPE,
-    POSITION_TYPE,
     effort_of,
     in_effort,
     is_closed,
@@ -71,7 +70,7 @@ from orchestra.score.facts.work_item_facts import (
     record_scope,
     work_item_facts,
 )
-from orchestra.score.facts.workspace_facts import DESIGN_TYPE
+from orchestra.score.facts.workspace_facts import DESIGN_TYPE, POSITION_TYPE
 from orchestra.score.lookups import current_phases, prepare_records, readable_acceptances
 from orchestra.score.planning.artifacts import (
     ArtifactError,
@@ -85,6 +84,7 @@ from orchestra.score.planning.blueprint import (
     filter_contract_for_requirements,
 )
 from orchestra.score.planning.executor import task_executor
+from orchestra.score.planning.milestone import latest_outcomes, open_milestones
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.requirements import phase_requirements, requirement_lines
 from orchestra.score.planning.standing_constraint import (
@@ -92,14 +92,18 @@ from orchestra.score.planning.standing_constraint import (
     render_standing_constraint,
 )
 from orchestra.score.planning.work_item import read_work_item, readable_work_items
-from orchestra.score.workflow.workflow_blockers import QUESTION_TYPE, human_gates
+from orchestra.score.workflow.workflow_blockers import (
+    QUESTION_TYPE,
+    HumanGateKind,
+    human_gates,
+)
 from orchestra.tools.git import Git
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE, OBSERVATION_TYPE
 from orchestra.views.architecture import render_architecture_context_with_constraints
-from orchestra.views.read.landing import require_phase_landing
 
 FAILING_RESULT_VALUES = frozenset({"fail", "failed", "error"})
 SUPPRESSED_FIELDS = frozenset({"subject", "owner"})
+RECENT_OUTCOMES = 3
 
 Predicate = Callable[[Record], bool]
 
@@ -202,7 +206,6 @@ HANDOFF = View(
     "Project Handoff",
     (
         GOAL,
-        POSITION,
         Role("pending-phase-close", PHASE_TYPE, (), _state("in_progress")),
         Role(
             "latest-proof",
@@ -231,7 +234,6 @@ HANDOFF = View(
 
 HOOK_ROLE_NAMES = (
     "goal",
-    "position",
     "pending-phase-close",
     "in-progress",
     "blocking-question",
@@ -702,6 +704,7 @@ def group_lines(
     progress: Mapping[str, PhaseProgress] | None = None,
     status: str | None = None,
     head_of: HeadOf | None = None,
+    after_goal: Sequence[str] = (),
 ) -> list[str]:
     progress = progress or {}
     lines = [f"## {name}" if status is None else f"## {name} ({status})", ""]
@@ -712,17 +715,18 @@ def group_lines(
             group.get(role.name) or [],
             key=lambda r: (r.get("subject", ""), r.get("id", "")),
         )
-        if not items:
-            continue
-        lines.append(f"### {_title(role.name)}")
-        for record in items:
-            bits = _status_bits(record, view, tally, records, settings)
-            if role.name == "pending-phase-close":
-                stage_text = _stage_text(progress.get(record["subject"]))
-                if stage_text:
-                    bits.append(f"stage: {stage_text}")
-            lines.append(_record_line(record, role, bits, link))
-        lines.append("")
+        if items:
+            lines.append(f"### {_title(role.name)}")
+            for record in items:
+                bits = _status_bits(record, view, tally, records, settings)
+                if role.name == "pending-phase-close":
+                    stage_text = _stage_text(progress.get(record["subject"]))
+                    if stage_text:
+                        bits.append(f"stage: {stage_text}")
+                lines.append(_record_line(record, role, bits, link))
+            lines.append("")
+        if role.name == GOAL.name:
+            lines += after_goal
     if view.show_phase_derived:
         lines += _phase_derived_lines(
             records, name, effort, requirement_index, progress.get(name), head_of
@@ -742,24 +746,65 @@ def effort_statuses(records: list[Record], now: datetime | None = None) -> dict[
     return _effort_statuses(records, now or clock())
 
 
-def landing_facts(records: list[Record], root: Path) -> dict[str, LandingFact]:
-    facts: dict[str, LandingFact] = {}
-    for subject, phase in current_phases(records).items():
-        if phase["lifecycle_state"] != "done":
-            continue
-        found = require_phase_landing(root, phase.get("body") or "", subject)
-        if found is None:
-            continue
-        facts[subject] = LandingFact(found.exists, found.merged, found.branch, found.ahead)
-    return facts
+_GATE_HEADINGS: tuple[tuple[HumanGateKind, str], ...] = (
+    ("blocking-question", "Blocking Question"),
+    ("needs-human", "Needs Human"),
+    ("unsigned-check", "Unsigned Manual Check"),
+    ("open-question", "Open Question"),
+)
 
 
-_ATTENTION_TITLES = {"unsigned-check": "Unsigned Manual Check"}
+def _gate_section_lines(records: list[Record], effort: str) -> list[str]:
+    rows = gate_rows(records, effort)
+    lines: list[str] = []
+    for kind, heading in _GATE_HEADINGS:
+        found = [
+            f"- **{row.subject}**{f': {row.text}' if row.text else ''} _(id: {row.record_id})_"
+            for row in rows
+            if row.kind == kind
+        ]
+        if found:
+            lines += [f"### {heading}", *found, ""]
+    return lines
 
 
-def _attention_lines(item: AttentionItem) -> str:
-    text = f": {item.text}" if item.text else ""
-    return f"- **{item.subject}**{text} _(id: {item.record_id})_"
+def _needs_lines(items: list[NeedsYouItem]) -> list[str]:
+    if not items:
+        return []
+    lines = ["### Needs You"]
+    for item in items:
+        lines += [f"- **{item.title}**: {item.text}", f"  - {item.prompt}"]
+    return [*lines, ""]
+
+
+def milestone_lines(records: list[Record], effort: str, *, link: bool = True) -> list[str]:
+    found = open_milestones(records, effort)
+    if not found:
+        return []
+    lines = ["### Milestones"]
+    for item in found:
+        ref = f" _(id: {item.facts.id})_" if link else ""
+        lines.append(
+            f"- **{item.facts.subject}**: {item.facts.title}; "
+            f"{item.done}/{item.total} phases done{ref}"
+        )
+    return [*lines, ""]
+
+
+def _outcome_lines(records: list[Record], effort: str) -> list[str]:
+    found = latest_outcomes(records, effort, RECENT_OUTCOMES)
+    if not found:
+        return []
+    lines = ["### Recent Outcomes", ""]
+    for item in found:
+        lines += [f"#### {item.phase}: {item.title} _(id: {item.id})_", ""]
+        for heading, text in (
+            ("Landed", item.outcome.landed),
+            ("Deferred", item.outcome.deferred),
+        ):
+            if text:
+                lines += [f"**{heading}**", "", text, ""]
+    return lines
 
 
 def _item_lines(heading: str, empty: str, items: list[ProductItem]) -> list[str]:
@@ -791,7 +836,6 @@ def render_view(
     *,
     effort: str | None = None,
     statuses: Mapping[str, EffortStatus] | None = None,
-    landing: Mapping[str, LandingFact] | None = None,
     progress: Mapping[str, PhaseProgress] | None = None,
     root: Path | None = None,
     head_of: HeadOf | None = None,
@@ -817,8 +861,35 @@ def render_view(
         if effort in (None, name):
             groups.setdefault(name, {})
 
+    missing = {
+        phase: found.gate_missing
+        for phase, found in (progress or {}).items()
+        if found.gate_missing is not None
+    }
+    merged = {phase for phase, found in (progress or {}).items() if found.current == "close"}
     with prepare_records(records):
-        attention = {name: attention_items(records, name, landing or {}) for name in labels}
+        attention = {
+            name: [
+                *_gate_section_lines(records, name),
+                *_needs_lines(
+                    []
+                    if status == "closed"
+                    else needs_you_items(
+                        records,
+                        name,
+                        pull_requests={},
+                        gate_missing=missing,
+                        branch_merged=merged,
+                    )
+                ),
+            ]
+            for name, status in labels.items()
+        }
+        overview = {
+            name: [*milestone_lines(records, name), *_outcome_lines(records, name)]
+            for name, status in labels.items()
+            if status != "closed"
+        }
 
     lines = [
         f"# {view.title}",
@@ -843,13 +914,9 @@ def render_view(
             progress=progress,
             status=labels.get(name),
             head_of=head_of,
+            after_goal=overview.get(name, ()),
         )
-        if name in labels:
-            items = attention[name]
-            for kind in dict.fromkeys(item.kind for item in items):
-                lines.append(f"### {_ATTENTION_TITLES.get(kind, _title(kind))}")
-                lines += [_attention_lines(i) for i in items if i.kind == kind]
-                lines.append("")
+        lines += attention.get(name, [])
     if groups and view.phase_derived_section:
         lines += _phase_section_lines(
             groups, records, effort, requirement_index, progress or {}, head_of

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project, seed_effort
+from record_readers.plant import plant
 
 from orchestra.canon.backend import open_backend
 from orchestra.canon.project import Project
@@ -63,7 +64,6 @@ COMMANDS: tuple[tuple[str, ...], ...] = (
     ("view", "status"),
     ("view", "verification"),
     ("gate", PHASE),
-    ("analyze", PHASE, "--stage", "close"),
     ("metrics", "phases"),
     ("store", "scan"),
 )
@@ -90,7 +90,7 @@ def store(tmp_path: Path) -> Store:
     done = create(project, "score:phase", "p0", {"title": "Done", "ordinal": 0, "effort": EFFORT})
     project.update(done["id"], record_type="score:phase", transition="in_progress")
     project.update(done["id"], record_type="score:phase", transition="done")
-    create(
+    plant(
         project,
         "score:specification",
         PHASE,
@@ -111,7 +111,7 @@ def store(tmp_path: Path) -> Store:
         },
         "## Description\n\nR1: One.\n\n## Approach\n\nDo.",
     )
-    acceptance = create(
+    acceptance = plant(
         project,
         "score:acceptance",
         TASK,
@@ -129,6 +129,7 @@ def store(tmp_path: Path) -> Store:
 
 def _required(criterion: str) -> JsonObject:
     return {
+        "phase": PHASE,
         "criterion_id": criterion,
         "revision": "abc123",
         "result": "pass",

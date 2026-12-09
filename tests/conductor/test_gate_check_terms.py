@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from conductor_support import HEAD, PHASE, Cli, Phase, seed
+from conductor_support import PHASE, Cli, Phase, seed
 from conftest import git
 
 from orchestra.canon.project import open_store
@@ -60,7 +60,9 @@ def _config(root: Path) -> ProjectConfig:
     return load_project_config(root)
 
 
-def _check_run(phase: Phase, check: str, result: str = "pass", *, revision: str = HEAD) -> None:
+def _check_run(
+    phase: Phase, check: str, result: str = "pass", *, revision: str | None = None
+) -> None:
     phase.check_run(
         result,
         revision=revision,
@@ -149,14 +151,6 @@ def test_gate_fails_closed_without_phase_verify_checks(phase: Phase, tmp_path: P
     assert not catalog.holds
     assert catalog.detail == "no phase-verify checks configured"
     assert "check-at-head:test-canon" not in terms
-
-
-def test_protected_paths_fail_closed_without_a_worktree(phase: Phase, tmp_path: Path) -> None:
-    terms = _terms(phase, _config(tmp_path))
-
-    term = terms["protected-paths-match-blueprint"]
-    assert not term.holds
-    assert term.detail == "no phase worktree to diff"
 
 
 def test_review_kind_is_excluded_when_plugin_is_package_scoped(

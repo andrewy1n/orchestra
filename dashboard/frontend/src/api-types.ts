@@ -107,24 +107,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/needs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Needs */
-        get: operations["needs_api_needs_get"];
-        put?: never;
-        /** Write Needs */
-        post: operations["write_needs_api_needs_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/phase": {
         parameters: {
             query?: never;
@@ -305,11 +287,6 @@ export interface components {
             amendments: components["schemas"]["AgentAmendment"][];
             assignment: components["schemas"]["AgentAssignment"];
             report: components["schemas"]["AgentReport"] | null;
-        };
-        /** Approval */
-        Approval: {
-            /** Confirm Choices */
-            confirm_choices: components["schemas"]["ConfirmChoice"][];
         };
         /** ArchitectureArea */
         ArchitectureArea: {
@@ -497,6 +474,19 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** BlueprintRequirement */
+        BlueprintRequirement: {
+            /** Id */
+            id: string;
+            /** Proof Intent */
+            proof_intent: string;
+            /** Status */
+            status: string | null;
+            /** Text */
+            text: string;
+            /** Work Items */
+            work_items: string[];
+        };
         /** CheckRun */
         CheckRun: {
             /** Evidence Kind */
@@ -514,14 +504,12 @@ export interface components {
             /** Signed By */
             signed_by: string;
         };
-        /** ConfirmChoice */
-        ConfirmChoice: {
-            /** Action */
-            action: string;
-            /** Label */
-            label: string;
-            /** Note Required */
-            note_required: boolean;
+        /** Criterion */
+        Criterion: {
+            /** Met */
+            met: boolean;
+            /** Text */
+            text: string;
         };
         /** DecisionChoice */
         DecisionChoice: {
@@ -574,7 +562,7 @@ export interface components {
             /** Milestones */
             milestones: components["schemas"]["MilestoneRow"][];
             /** Needs You */
-            needs_you: components["schemas"]["NeedsYouSummary"][];
+            needs_you: components["schemas"]["NeedsYouItem"][];
             /** Origin Ideas */
             origin_ideas: components["schemas"]["IdeaOrigin"][];
             /** Phases */
@@ -595,6 +583,12 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HeadCheck */
+        HeadCheck: {
+            /** Name */
+            name: string;
+            run: components["schemas"]["CheckRun"];
         };
         /** HubItem */
         HubItem: {
@@ -631,9 +625,9 @@ export interface components {
             /** Generated At */
             generated_at: string;
             /** Needs You */
-            needs_you: components["schemas"]["HubItem"][];
+            needs_you: components["schemas"]["NeedsYouItem"][];
             /** Work Next */
-            work_next: components["schemas"]["HubItem"][];
+            work_next: components["schemas"]["NeedsYouItem"][];
         };
         /** IdeaArea */
         IdeaArea: {
@@ -706,14 +700,32 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** MilestonePhase */
+        MilestonePhase: {
+            /** Ordinal */
+            ordinal: number;
+            outcome: components["schemas"]["PhaseOutcome"] | null;
+            /** State */
+            state: string;
+            /** Subject */
+            subject: string;
+            /** Title */
+            title: string;
+        };
         /** MilestoneRow */
         MilestoneRow: {
             /** Done */
             done: number;
+            /** Exit Criteria */
+            exit_criteria: components["schemas"]["Criterion"][];
             /** Id */
             id: string;
             /** Ordinal */
             ordinal: number;
+            /** Outcome */
+            outcome: string;
+            /** Phases */
+            phases: components["schemas"]["MilestonePhase"][];
             /** State */
             state: string;
             /** Subject */
@@ -723,66 +735,29 @@ export interface components {
             /** Total */
             total: number;
         };
-        /** NeedsResponse */
-        NeedsResponse: {
-            item: components["schemas"]["NeedsYouItem"];
-        };
         /** NeedsYouItem */
         NeedsYouItem: {
-            approval: components["schemas"]["Approval"];
-            /** Body */
-            body: string;
+            /** Effort */
+            effort: string;
+            /** Href */
+            href: string;
             /** Id */
             id: string;
-            /** Kind */
-            kind: string;
-            /** Next */
-            next: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "pr-awaiting-merge" | "merged-awaiting-close" | "draft-pr-blockers" | "blueprint-review" | "ideas-to-triage" | "milestone-unmet";
             /** Phase */
             phase: string;
-            /** Record Type */
-            record_type: string;
-            /** Requirement */
-            requirement: string;
-            /** Result */
-            result: string;
-            /** Revision */
-            revision: string;
-            /** Status */
-            status: string;
-            /** Subject */
-            subject: string;
-            /** Task Id */
-            task_id: string;
+            /** Prompt */
+            prompt: string;
             /** Text */
             text: string;
-        };
-        /** NeedsYouSummary */
-        NeedsYouSummary: {
-            /** Id */
-            id: string;
-            /** Kind */
-            kind: string;
-            /** Next */
-            next: string;
-            /** Phase */
-            phase: string;
-            /** Record Type */
-            record_type: string;
-            /** Requirement */
-            requirement: string;
-            /** Result */
-            result: string;
-            /** Revision */
-            revision: string;
-            /** Status */
-            status: string;
-            /** Subject */
-            subject: string;
-            /** Task Id */
-            task_id: string;
-            /** Text */
-            text: string;
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string | null;
         };
         /** OkResponse */
         OkResponse: {
@@ -808,10 +783,31 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** PhaseBlueprint */
+        PhaseBlueprint: {
+            /** Artifacts */
+            artifacts: string[];
+            /** Checks */
+            checks: components["schemas"]["HeadCheck"][];
+            /** Checks Revision */
+            checks_revision: string | null;
+            /** Implementation Plan */
+            implementation_plan: string;
+            /** Non Goals */
+            non_goals: string;
+            outcome: components["schemas"]["PhaseOutcome"] | null;
+            /** Repair Rounds */
+            repair_rounds: components["schemas"]["RepairRound"][];
+            /** Requirements */
+            requirements: components["schemas"]["BlueprintRequirement"][];
+            /** Waves */
+            waves: components["schemas"]["Wave"][];
+        };
         /** PhaseDetail */
         PhaseDetail: {
             /** Awaiting Signoff */
             awaiting_signoff: boolean;
+            blueprint: components["schemas"]["PhaseBlueprint"] | null;
             /** Body */
             body: string;
             /** Constraints */
@@ -863,6 +859,17 @@ export interface components {
             /** Weight */
             weight: string;
         };
+        /** PhaseOutcome */
+        PhaseOutcome: {
+            /** Deferred */
+            deferred: string;
+            /** Deviations */
+            deviations: string;
+            /** Landed */
+            landed: string;
+            /** Met Exit Criteria */
+            met_exit_criteria: string;
+        };
         /** PhaseResponse */
         PhaseResponse: {
             decisions: components["schemas"]["DecisionLog"];
@@ -889,6 +896,7 @@ export interface components {
             milestone_title: string;
             /** Ordinal */
             ordinal: number;
+            pull_request?: components["schemas"]["PullRequest"] | null;
             /** Release Ready */
             release_ready: boolean;
             /** Requirements */
@@ -945,6 +953,7 @@ export interface components {
             blockers: components["schemas"]["BlockerSummary"];
             /** Current */
             current: string;
+            pull_request?: components["schemas"]["PullRequest"] | null;
             /** Reason */
             reason: string;
             repairs: components["schemas"]["RepairProgress"] | null;
@@ -955,24 +964,39 @@ export interface components {
             /** Weight */
             weight: string;
         };
+        /** ProofSection */
+        ProofSection: {
+            /** Body */
+            body: string;
+            /** Title */
+            title: string;
+        };
         /** ProofView */
         ProofView: {
-            /** Attention */
-            attention: string;
             /** Base */
             base: string;
-            /** Diff */
-            diff: string;
             /** Id */
             id: string;
             /** Kind */
             kind: string;
-            /** Look */
-            look: string;
-            /** Machine */
-            machine: string;
             /** Revision */
             revision: string;
+            /** Sections */
+            sections: components["schemas"]["ProofSection"][];
+        };
+        /** PullRequest */
+        PullRequest: {
+            /** Merged At */
+            merged_at: string | null;
+            /** Number */
+            number: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "draft" | "merged" | "closed" | "unknown";
+            /** Url */
+            url: string;
         };
         /** RecordResponse */
         RecordResponse: {
@@ -997,6 +1021,17 @@ export interface components {
             limit: number;
             /** Used */
             used: number;
+        };
+        /** RepairRound */
+        RepairRound: {
+            /** Base Revision */
+            base_revision: string;
+            /** Outcome */
+            outcome: string;
+            /** Result Revision */
+            result_revision: string;
+            /** Round */
+            round: number;
         };
         /** RequirementDetail */
         RequirementDetail: {
@@ -1237,6 +1272,13 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /** Wave */
+        Wave: {
+            /** Wave */
+            wave: number | null;
+            /** Work Items */
+            work_items: string[];
+        };
     };
     responses: never;
     parameters: never;
@@ -1249,7 +1291,6 @@ export type AgentAmendment = components['schemas']['AgentAmendment'];
 export type AgentAssignment = components['schemas']['AgentAssignment'];
 export type AgentReport = components['schemas']['AgentReport'];
 export type AgentWork = components['schemas']['AgentWork'];
-export type Approval = components['schemas']['Approval'];
 export type ArchitectureArea = components['schemas']['ArchitectureArea'];
 export type ArchitectureComponent = components['schemas']['ArchitectureComponent'];
 export type ArchitectureConstraint = components['schemas']['ArchitectureConstraint'];
@@ -1264,14 +1305,16 @@ export type BacklogItem = components['schemas']['BacklogItem'];
 export type BacklogResponse = components['schemas']['BacklogResponse'];
 export type BacklogSummary = components['schemas']['BacklogSummary'];
 export type BlockerSummary = components['schemas']['BlockerSummary'];
+export type BlueprintRequirement = components['schemas']['BlueprintRequirement'];
 export type CheckRun = components['schemas']['CheckRun'];
-export type ConfirmChoice = components['schemas']['ConfirmChoice'];
+export type Criterion = components['schemas']['Criterion'];
 export type DecisionChoice = components['schemas']['DecisionChoice'];
 export type DecisionEntry = components['schemas']['DecisionEntry'];
 export type DecisionLog = components['schemas']['DecisionLog'];
 export type EffortSummary = components['schemas']['EffortSummary'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type HttpValidationError = components['schemas']['HTTPValidationError'];
+export type HeadCheck = components['schemas']['HeadCheck'];
 export type HubItem = components['schemas']['HubItem'];
 export type HubResponse = components['schemas']['HubResponse'];
 export type IdeaArea = components['schemas']['IdeaArea'];
@@ -1281,24 +1324,28 @@ export type IntegrationView = components['schemas']['IntegrationView'];
 export type JournalItem = components['schemas']['JournalItem'];
 export type JournalResponse = components['schemas']['JournalResponse'];
 export type LinkedTask = components['schemas']['LinkedTask'];
+export type MilestonePhase = components['schemas']['MilestonePhase'];
 export type MilestoneRow = components['schemas']['MilestoneRow'];
-export type NeedsResponse = components['schemas']['NeedsResponse'];
 export type NeedsYouItem = components['schemas']['NeedsYouItem'];
-export type NeedsYouSummary = components['schemas']['NeedsYouSummary'];
 export type OkResponse = components['schemas']['OkResponse'];
 export type OpenIdea = components['schemas']['OpenIdea'];
+export type PhaseBlueprint = components['schemas']['PhaseBlueprint'];
 export type PhaseDetail = components['schemas']['PhaseDetail'];
 export type PhaseEvidence = components['schemas']['PhaseEvidence'];
+export type PhaseOutcome = components['schemas']['PhaseOutcome'];
 export type PhaseResponse = components['schemas']['PhaseResponse'];
 export type PhaseSummary = components['schemas']['PhaseSummary'];
 export type ProductEntry = components['schemas']['ProductEntry'];
 export type ProductResponse = components['schemas']['ProductResponse'];
 export type ProductStatement = components['schemas']['ProductStatement'];
 export type Progress = components['schemas']['Progress'];
+export type ProofSection = components['schemas']['ProofSection'];
 export type ProofView = components['schemas']['ProofView'];
+export type PullRequest = components['schemas']['PullRequest'];
 export type RecordResponse = components['schemas']['RecordResponse'];
 export type RelatedRecord = components['schemas']['RelatedRecord'];
 export type RepairProgress = components['schemas']['RepairProgress'];
+export type RepairRound = components['schemas']['RepairRound'];
 export type RequirementDetail = components['schemas']['RequirementDetail'];
 export type RequirementProgress = components['schemas']['RequirementProgress'];
 export type RequirementResponse = components['schemas']['RequirementResponse'];
@@ -1313,6 +1360,7 @@ export type TaskRow = components['schemas']['TaskRow'];
 export type TimelineEvent = components['schemas']['TimelineEvent'];
 export type TokenResponse = components['schemas']['TokenResponse'];
 export type ValidationError = components['schemas']['ValidationError'];
+export type Wave = components['schemas']['Wave'];
 export type $defs = Record<string, never>;
 export interface operations {
     architecture_api_architecture_get: {
@@ -1677,112 +1725,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    needs_api_needs_get: {
-        parameters: {
-            query: {
-                effort: string;
-                id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NeedsResponse"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    write_needs_api_needs_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OkResponse"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

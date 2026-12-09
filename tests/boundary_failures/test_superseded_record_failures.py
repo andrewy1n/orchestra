@@ -12,6 +12,8 @@ from dashboard.backend.server.app import create_app
 from orchestra.canon.backend import open_backend
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.conductor.phases.progress.attention import gate_rows
+from orchestra.views.read.store import catalog_records
 from tests.boundary_failures import test_record_id_failures as seeded
 
 project = seeded.project
@@ -30,6 +32,10 @@ def _only(project: Project, record_type: str) -> Record:
 
 def _client(project: Project) -> TestClient:
     return TestClient(create_app(project), raise_server_exceptions=False)
+
+
+def _gate_ids(project: Project) -> set[str]:
+    return {row.record_id for row in gate_rows(catalog_records(project), "alpha")}
 
 
 def _damage(project: Project, record_id: str, field: str, value: JsonValue) -> None:
@@ -92,40 +98,40 @@ def _assert_named(project: Project, record_id: str) -> None:
     ("record_type", "verb", "field", "key", "value", "repair"),
     [
         pytest.param(
-            "score:specification",
+            "score:effort",
             "supersede",
             "payload",
-            "phase",
-            ["p1"],
-            {"phase": "p1"},
-            id="specification-phase",
+            "goal",
+            ["later"],
+            {"goal": "Goal of alpha"},
+            id="effort-goal",
         ),
         pytest.param(
-            "conductor:assessment",
+            "score:phase",
             "supersede",
             "payload",
-            "requirement",
-            ["R1"],
-            {"requirement": "R1"},
-            id="assessment-requirement",
+            "title",
+            ["later"],
+            {"title": "Phase one"},
+            id="phase-title",
         ),
         pytest.param(
-            "conductor:integration-report",
-            "correct",
+            "score:effort",
+            "supersede",
             "payload",
-            "phase",
-            ["p1"],
-            {"phase": "p1"},
-            id="integration-report-phase",
+            "kind",
+            ["later"],
+            {"kind": "deliver"},
+            id="effort-kind",
         ),
         pytest.param(
-            "conductor:integration-report",
+            "conductor:landing",
             "correct",
             "subject",
             None,
             5,
             {},
-            id="integration-report-subject",
+            id="landing-subject",
         ),
     ],
 )
@@ -153,8 +159,8 @@ def test_a_canon_repair_of_a_bad_record_restores_every_route(
 def test_a_bad_superseded_record_fails_no_route(
     project: Project, field: str, value: JsonValue
 ) -> None:
-    record = _only(project, "score:position")
-    successor = _replace_with_canon(project, "supersede", record, {"position": "later"})
+    record = _only(project, "score:standing-constraint")
+    successor = _replace_with_canon(project, "supersede", record, {"rule": "later"})
     assert _failed_routes(project, successor) == {}
 
     _damage(project, record["id"], field, value)
@@ -166,8 +172,8 @@ def test_a_bad_superseded_record_fails_no_route(
 def test_a_bad_corrected_record_fails_no_route(
     project: Project, field: str, value: JsonValue
 ) -> None:
-    record = _only(project, "conductor:integration-report")
-    successor = _replace_with_canon(project, "correct", record, {"revision": "def"})
+    record = _only(project, "conductor:landing")
+    successor = _replace_with_canon(project, "correct", record, {"head_sha": "def"})
     assert _failed_routes(project, successor) == {}
 
     _damage(project, record["id"], field, value)
@@ -176,9 +182,9 @@ def test_a_bad_corrected_record_fails_no_route(
 
 
 def test_a_bad_corrected_record_still_corrects_its_predecessor(project: Project) -> None:
-    first = _only(project, "conductor:integration-report")
-    middle = _replace_with_canon(project, "correct", first, {"revision": "def"})
-    _replace_with_canon(project, "correct", project.get(middle), {"revision": "fed"})
+    first = _only(project, "conductor:landing")
+    middle = _replace_with_canon(project, "correct", first, {"head_sha": "def"})
+    _replace_with_canon(project, "correct", project.get(middle), {"head_sha": "fed"})
 
     _damage(project, middle, "payload", ["x"])
 
@@ -190,10 +196,8 @@ def test_a_bad_corrected_record_still_corrects_its_predecessor(project: Project)
 @pytest.mark.parametrize(
     ("record_type", "verb", "payload"),
     [
-        pytest.param("score:position", "supersede", {"position": "later"}, id="superseding"),
-        pytest.param(
-            "conductor:integration-report", "correct", {"revision": "def"}, id="correcting"
-        ),
+        pytest.param("score:standing-constraint", "supersede", {"rule": "later"}, id="superseding"),
+        pytest.param("conductor:landing", "correct", {"head_sha": "def"}, id="correcting"),
     ],
 )
 def test_a_bad_successor_is_still_named(
@@ -212,6 +216,7 @@ def test_a_bad_correction_does_not_revive_the_record_it_corrected(project: Proje
         "tuner:check-run",
         "criterion-a",
         {
+            "phase": "p",
             "criterion_id": "criterion-a",
             "revision": "abc",
             "result": "pass",
@@ -220,7 +225,7 @@ def test_a_bad_correction_does_not_revive_the_record_it_corrected(project: Proje
             "signed_by": "",
         },
     )
-    assert first["id"] in _client(project).get("/api/snapshot").text
+    assert first["id"] in _gate_ids(project)
     middle = _replace_with_canon(project, "correct", first, {"revision": "def"})
     _replace_with_canon(project, "correct", project.get(middle), {"criterion_id": "criterion-b"})
 
@@ -228,4 +233,4 @@ def test_a_bad_correction_does_not_revive_the_record_it_corrected(project: Proje
 
     response = _client(project).get("/api/snapshot")
     assert response.status_code == 200, response.text
-    assert first["id"] not in response.text
+    assert first["id"] not in _gate_ids(project)

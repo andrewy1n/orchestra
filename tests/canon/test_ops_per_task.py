@@ -58,24 +58,13 @@ def _world(tmp_path: Path, weight: str = "light") -> Project:
         )
         project.update(item["id"], record_type="score:work-item", transition="in_progress")
         project.update(item["id"], record_type="score:work-item", transition="done")
-        acceptance = create(
-            project,
-            "score:acceptance",
-            slug,
-            {
-                "method": "check",
-                "phase": PHASE,
-                "effort": "ef",
-                "verify_command": "true",
-                "requirement": "R1",
-            },
-        )
         create(
             project,
             "tuner:check-run",
-            slug,
+            f"{PHASE}-{slug}",
             {
-                "criterion_id": acceptance["id"],
+                "phase": "p",
+                "criterion_id": f"{PHASE}-{slug}",
                 "revision": "abc",
                 "result": "pass",
                 "effort": "ef",
@@ -100,6 +89,7 @@ def _review(project: Project, result: str = "pass") -> None:
         "tuner:check-run",
         f"{PHASE}-review",
         {
+            "phase": "p",
             "criterion_id": f"{PHASE}-review",
             "revision": "abc",
             "result": result,
@@ -119,7 +109,7 @@ def test_r04_counts_the_operations_of_each_record_type_and_divides_by_tasks(
     counts, tasks = _script().count_operations(project, PHASE)
     assert tasks == 2
     assert counts["score:work-item"] == 6
-    assert counts["score:acceptance"] == 2
+    assert "score:acceptance" not in counts
     assert counts["tuner:check-run"] == 2
     assert counts["conductor:execution-report"] == 2
     assert counts["score:phase"] == 1
@@ -133,7 +123,7 @@ def test_r04_prints_the_per_type_table_and_the_per_task_total(
     assert _script().main([PHASE]) == 0
     out = capsys.readouterr().out
     assert "score:work-item" in out and "tuner:check-run" in out
-    assert "per task: 6.5" in out
+    assert "per task: 5.5" in out
 
 
 def test_r04_max_fails_when_the_per_task_total_is_above_the_bound(
@@ -141,8 +131,8 @@ def test_r04_max_fails_when_the_per_task_total_is_above_the_bound(
 ) -> None:
     _world(tmp_path)
     monkeypatch.chdir(tmp_path)
-    assert _script().main([PHASE, "--max", "6.5"]) == 0
-    assert _script().main([PHASE, "--max", "6"]) == 1
+    assert _script().main([PHASE, "--max", "5.5"]) == 0
+    assert _script().main([PHASE, "--max", "5"]) == 1
 
 
 def test_r04_check_loop_needs_a_light_phase_reports_and_a_passing_review(
@@ -156,23 +146,15 @@ def test_r04_check_loop_needs_a_light_phase_reports_and_a_passing_review(
     assert _script().main([PHASE, "--check-loop", "--at", "abc"]) == 0
 
 
-def test_r04_check_loop_rejects_a_full_phase_with_a_specification(
+def test_r04_check_loop_rejects_a_full_phase(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     project = _world(tmp_path, weight="full")
     _review(project)
-    spec = {"weight": "full", "phase": PHASE, "effort": "ef", "requirements": ["R1"]}
-    create(
-        project,
-        "score:specification",
-        PHASE,
-        spec,
-        "## Requirements\n\nR1: One.\n\n## Acceptance criteria\n\nx\n\n## Constraints\n\nx\n\n## Non-goals\n\nx\n\n## Invariants\n\nx\n\n## Assumptions\n\nx",
-    )
     monkeypatch.chdir(tmp_path)
     assert _script().main([PHASE, "--check-loop", "--at", "abc"]) == 1
     err = capsys.readouterr().err
-    assert "not light" in err and "score:specification" in err
+    assert "not light" in err
 
 
 def _loop(
@@ -198,31 +180,6 @@ def test_r04_check_loop_rejects_a_failing_execution_report(
     )
     status, err = _loop(monkeypatch, tmp_path, capsys)
     assert status == 1 and "latest execution report is fail" in err
-
-
-def test_r04_check_loop_rejects_a_failing_current_acceptance(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    project = _world(tmp_path)
-    _review(project)
-    time.sleep(1.1)
-    acceptance = project.resolve("score:acceptance", "a")
-    create(
-        project,
-        "tuner:check-run",
-        "a",
-        {
-            "criterion_id": acceptance["id"],
-            "revision": "abc",
-            "result": "fail",
-            "effort": "ef",
-            "method": "check",
-            "signed_by": "",
-        },
-        "bad",
-    )
-    status, err = _loop(monkeypatch, tmp_path, capsys)
-    assert status == 1 and "no current passing check-run" in err
 
 
 def test_r04_check_loop_rejects_a_review_for_another_revision(

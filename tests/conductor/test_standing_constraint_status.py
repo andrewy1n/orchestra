@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 from canon_support import make_project
-from conductor_support import record_fixture_design_review
 
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
@@ -15,6 +14,7 @@ from orchestra.conductor.verification.standing_constraints import (
     criterion_id,
     standing_constraint_status,
 )
+from orchestra.score.planning.blueprint import compute_contract_sha256
 
 EFFORT = "refunds-effort"
 PHASE = "refunds"
@@ -23,15 +23,6 @@ CHECK = "uv run pytest tests/architecture/test_stripe_imports.py"
 HEAD = "a" * 40
 OTHER_HEAD = "b" * 40
 OFFENDING = "orchestra/payments/refunds.py:3: import stripe"
-DESIGN_BODY = (
-    "## Architecture\nUse workflow records.\n"
-    "## Interfaces\nUse typed APIs.\n"
-    "## Decisions\nPersist reviews.\n"
-    "## Invariants\nDo not infer approval.\n"
-    "## Assumptions\nThe phase exists.\n"
-    "## Tradeoffs\nKeep writes atomic.\n"
-    "## Risks\nStale inputs need review.\n"
-)
 
 
 def _constraint_payload(rule: str) -> JsonObject:
@@ -60,21 +51,27 @@ def _seed(root: Path) -> tuple[Project, Record]:
     return project, constraint
 
 
-def _pin(project: Project, constraint_id: str) -> Record:
-    design = project.create(
-        record_type="score:design",
-        subject="refunds-design",
-        payload={
+def _pinned(project: Project, pins: JsonValue) -> tuple[Record, list[Record]]:
+    contract = "- **R1:** Keep constraints.\n"
+    blueprint: Record = {
+        "id": "mem-blueprint",
+        "record_type": "score:blueprint",
+        "subject": PHASE,
+        "payload": {
             "phase": PHASE,
             "effort": EFFORT,
-            "decisions": [],
-            "standing_constraints": [constraint_id],
+            "domain": "api-data",
+            "requirements": ["R1"],
+            "standing_constraints": pins,
+            "contract_sha256": compute_contract_sha256(contract),
         },
-        body=DESIGN_BODY,
-    )
-
-    record_fixture_design_review(project, design)
-    return design
+        "body": f"## Contract\n\n{contract}\n## Implementation Plan\n\nDone.\n",
+        "lifecycle_state": "active",
+        "relationships": {},
+        "revision": "1",
+        "recorded_at": "2026-01-01T00:00:00Z",
+    }
+    return blueprint, [*project.records(), blueprint]
 
 
 def _run(
@@ -89,6 +86,7 @@ def _run(
         record_type="tuner:check-run",
         subject=f"{NAME}-check",
         payload={
+            "phase": "p",
             "criterion_id": criterion_id(constraint_id),
             "revision": revision,
             "result": result,
@@ -105,11 +103,12 @@ def test_violated_constraint_reports_offending_import_while_feature_passes(
     tmp_path: Path,
 ) -> None:
     project, constraint = _seed(tmp_path)
-    _pin(project, constraint["id"])
+    _design, records = _pinned(project, [constraint["id"]])
     feature = project.create(
         record_type="tuner:check-run",
         subject="refunds-feature",
         payload={
+            "phase": "p",
             "criterion_id": "refunds-feature",
             "revision": HEAD,
             "result": "pass",
@@ -121,7 +120,7 @@ def test_violated_constraint_reports_offending_import_while_feature_passes(
     )
     failed = _run(project, constraint["id"], "fail", body=f"{OFFENDING}\n")
 
-    outcomes = standing_constraint_status(project.records(), PHASE, HEAD)
+    outcomes = standing_constraint_status([*records, feature, failed], PHASE, HEAD)
 
     assert feature["payload"]["result"] == "pass"
     assert len(outcomes) == 1
@@ -136,20 +135,20 @@ def test_violated_constraint_reports_offending_import_while_feature_passes(
 
 def test_passing_check_run_at_head_verifies_constraint(tmp_path: Path) -> None:
     project, constraint = _seed(tmp_path)
-    _pin(project, constraint["id"])
+    _design, records = _pinned(project, [constraint["id"]])
     passed = _run(project, constraint["id"], "pass")
 
-    outcomes = standing_constraint_status(project.records(), PHASE, HEAD)
+    outcomes = standing_constraint_status([*records, passed], PHASE, HEAD)
 
     assert [(o.outcome, o.check_run_id) for o in outcomes] == [("verified", passed["id"])]
 
 
 def test_unverified_at_new_revision_even_though_earlier_revision_passed(tmp_path: Path) -> None:
     project, constraint = _seed(tmp_path)
-    _pin(project, constraint["id"])
-    _run(project, constraint["id"], "pass", revision=OTHER_HEAD)
+    _design, records = _pinned(project, [constraint["id"]])
+    earlier = _run(project, constraint["id"], "pass", revision=OTHER_HEAD)
 
-    outcomes = standing_constraint_status(project.records(), PHASE, HEAD)
+    outcomes = standing_constraint_status([*records, earlier], PHASE, HEAD)
 
     assert [(o.pinned_id, o.outcome, o.check_run_id) for o in outcomes] == [
         (constraint["id"], "unverified", None)
@@ -158,10 +157,10 @@ def test_unverified_at_new_revision_even_though_earlier_revision_passed(tmp_path
 
 def test_unverified_when_only_another_constraint_has_a_run(tmp_path: Path) -> None:
     project, constraint = _seed(tmp_path)
-    _pin(project, constraint["id"])
-    _run(project, "someone-else", "pass")
+    _design, records = _pinned(project, [constraint["id"]])
+    other = _run(project, "someone-else", "pass")
 
-    outcomes = standing_constraint_status(project.records(), PHASE, HEAD)
+    outcomes = standing_constraint_status([*records, other], PHASE, HEAD)
 
     assert [o.outcome for o in outcomes] == ["unverified"]
 
@@ -170,7 +169,7 @@ def test_superseded_declaration_names_newer_and_old_pin_keeps_its_evidence(
     tmp_path: Path,
 ) -> None:
     project, old = _seed(tmp_path)
-    _pin(project, old["id"])
+    _design, records = _pinned(project, [old["id"]])
     failed = _run(project, old["id"], "fail", body=f"{OFFENDING}\n")
     revised = project.supersede(
         old["id"],
@@ -178,7 +177,7 @@ def test_superseded_declaration_names_newer_and_old_pin_keeps_its_evidence(
         body="## Basis\n\nProvider access belongs in billing adapters.\n",
     )["record"]
 
-    outcomes = standing_constraint_status(project.records(), PHASE, HEAD)
+    outcomes = standing_constraint_status([*records, failed, revised], PHASE, HEAD)
 
     assert len(outcomes) == 1
     assert outcomes[0].pinned_id == old["id"]
@@ -190,12 +189,15 @@ def test_superseded_declaration_names_newer_and_old_pin_keeps_its_evidence(
 
 def test_pin_that_resolves_to_no_constraint_raises(tmp_path: Path) -> None:
     project, constraint = _seed(tmp_path)
-    design = _pin(project, constraint["id"])
+    blueprint, records = _pinned(project, [constraint["id"]])
     broken: Record = {
-        **design,
-        "payload": {**design["payload"], "standing_constraints": ["<score:standing-constraint:x>"]},
+        **blueprint,
+        "payload": {
+            **blueprint["payload"],
+            "standing_constraints": ["<score:standing-constraint:x>"],
+        },
     }
-    records = [r for r in project.records() if r["id"] != design["id"]] + [broken]
+    records = [r for r in records if r["id"] != blueprint["id"]] + [broken]
 
     with pytest.raises(RecordShapeError, match="does not resolve to a standing constraint"):
         standing_constraint_status(records, PHASE, HEAD)
@@ -203,10 +205,10 @@ def test_pin_that_resolves_to_no_constraint_raises(tmp_path: Path) -> None:
 
 def test_no_head_reads_every_constraint_unverified(tmp_path: Path) -> None:
     project, constraint = _seed(tmp_path)
-    _pin(project, constraint["id"])
-    _run(project, constraint["id"], "pass")
+    _design, records = _pinned(project, [constraint["id"]])
+    passed = _run(project, constraint["id"], "pass")
 
-    outcomes = standing_constraint_status(project.records(), PHASE, None)
+    outcomes = standing_constraint_status([*records, passed], PHASE, None)
 
     assert [(o.outcome, o.check_run_id) for o in outcomes] == [("unverified", None)]
 
@@ -214,11 +216,115 @@ def test_no_head_reads_every_constraint_unverified(tmp_path: Path) -> None:
 @pytest.mark.parametrize("malformed", ["wrong-shape", [None]])
 def test_malformed_approved_pins_raise(tmp_path: Path, malformed: JsonValue) -> None:
     project, constraint = _seed(tmp_path)
-    design = _pin(project, constraint["id"])
+    blueprint, records = _pinned(project, [constraint["id"]])
     broken: Record = {
-        **design,
-        "payload": {**design["payload"], "standing_constraints": malformed},
+        **blueprint,
+        "payload": {**blueprint["payload"], "standing_constraints": malformed},
     }
-    records = [record for record in project.records() if record["id"] != design["id"]]
+    records = [record for record in records if record["id"] != blueprint["id"]]
     with pytest.raises(RecordShapeError, match="must be a list of strings"):
         standing_constraint_status([*records, broken], PHASE, HEAD)
+
+
+def test_blueprint_standing_constraints_resolve_without_legacy_design(tmp_path: Path) -> None:
+    project, constraint = _seed(tmp_path)
+    contract = "- **R1:** Keep Stripe isolated.\n"
+    project.create(
+        record_type="score:blueprint",
+        subject=PHASE,
+        payload={
+            "phase": PHASE,
+            "effort": EFFORT,
+            "domain": "api-data",
+            "requirements": ["R1"],
+            "standing_constraints": [constraint["id"]],
+            "contract_sha256": compute_contract_sha256(contract),
+        },
+        body=f"## Contract\n\n{contract}\n## Implementation Plan\n\nDone.\n",
+    )
+    passed = _run(project, constraint["id"], "pass")
+
+    outcomes = standing_constraint_status(project.records(), PHASE, HEAD)
+
+    assert len(outcomes) == 1
+    assert outcomes[0].pinned_id == constraint["id"]
+    assert outcomes[0].outcome == "verified"
+    assert outcomes[0].check_run_id == passed["id"]
+
+
+def test_active_constraints_match_touched_component_area_and_interface_targets(
+    tmp_path: Path,
+) -> None:
+    project, by_area = _seed(tmp_path)
+    project.create(
+        record_type="composer:area",
+        subject="payments",
+        payload={"title": "Payments"},
+        body="## Scope\n\nBilling.\n",
+    )
+    project.create(
+        record_type="composer:area",
+        subject="platform",
+        payload={"title": "Platform"},
+        body="## Scope\n\nCore.\n",
+    )
+    project.create(
+        record_type="composer:component",
+        subject="billing",
+        payload={"area": "payments", "module_prefixes": ["orchestra/payments"]},
+        body="## Responsibility\n\nPayments.\n",
+    )
+    project.create(
+        record_type="composer:interface",
+        subject="billing-api",
+        payload={"connects": ["billing"]},
+        body="## Provides\n\nExpose billing.\n",
+    )
+    by_target = project.create(
+        record_type="score:standing-constraint",
+        subject="api-contract-check",
+        payload={
+            "area": "platform",
+            "rule": "Keep billing-api backwards compatible.",
+            "check": "true",
+            "targets": ["billing-api"],
+        },
+        body="## Basis\n\nPublic API.\n",
+    )
+    retired = project.create(
+        record_type="score:standing-constraint",
+        subject="old-rule",
+        payload={"area": "payments", "rule": "Old.", "check": "true", "retired": True},
+        body="## Basis\n\nRetired.\n",
+    )
+    _run(project, by_area["id"], "pass")
+
+    outcomes = standing_constraint_status(
+        project.records(),
+        PHASE,
+        HEAD,
+        changed_paths=["orchestra/payments/refunds.py"],
+    )
+
+    by_id = {o.pinned_id: o for o in outcomes}
+    assert set(by_id) == {by_area["id"], by_target["id"]}
+    assert retired["id"] not in by_id
+    assert by_id[by_area["id"]].outcome == "verified"
+    assert by_id[by_target["id"]].outcome == "unverified"
+
+
+def test_dotted_module_prefix_and_src_paths_match_touched_surfaces(tmp_path: Path) -> None:
+    project, by_area = _seed(tmp_path)
+    project.create(
+        record_type="composer:component",
+        subject="dotted-billing",
+        payload={"area": "payments", "module_prefixes": ["orchestra.billing"]},
+        body="## Responsibility\n\nBilling.\n",
+    )
+    outcomes = standing_constraint_status(
+        project.records(),
+        PHASE,
+        HEAD,
+        changed_paths=["./src/orchestra/billing/charge.py"],
+    )
+    assert [o.pinned_id for o in outcomes] == [by_area["id"]]

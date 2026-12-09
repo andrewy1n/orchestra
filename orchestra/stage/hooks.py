@@ -188,6 +188,11 @@ def _close_sweep(project: Project, root: Path) -> list[str]:
             lines.append(f"Close sweep failed: {item}")
         elif item.actions:
             lines.append(f"Closed phase {item.phase}: pull request {item.number} merged.")
+            if item.milestone is not None and item.milestone.unmet:
+                lines.append(
+                    f"Milestone {item.milestone.milestone} has unmet exit criteria: "
+                    + "; ".join(item.milestone.unmet)
+                )
         elif item.refusals:
             lines.append(f"Close refused for phase {item.phase}: " + "; ".join(item.refusals))
     return lines

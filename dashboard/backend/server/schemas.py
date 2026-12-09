@@ -7,6 +7,9 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, PlainSerializer, RootModel
 
+from orchestra.conductor.phases.progress.attention import NeedKind
+from orchestra.conductor.phases.progress.phase_progress import PullRequestState
+
 Timestamp = Annotated[
     datetime,
     PlainSerializer(lambda value: value.isoformat(), return_type=str, when_used="json"),
@@ -49,6 +52,26 @@ class TaskRow(Model):
     write_root: str
 
 
+class Criterion(Model):
+    text: str
+    met: bool
+
+
+class PhaseOutcome(Model):
+    landed: str
+    deviations: str
+    deferred: str
+    met_exit_criteria: str
+
+
+class MilestonePhase(Model):
+    subject: str
+    title: str
+    ordinal: int
+    state: str
+    outcome: PhaseOutcome | None
+
+
 class MilestoneRow(Model):
     subject: str
     title: str
@@ -57,6 +80,16 @@ class MilestoneRow(Model):
     done: int
     total: int
     id: str
+    outcome: str
+    exit_criteria: list[Criterion]
+    phases: list[MilestonePhase]
+
+
+class PullRequest(Model):
+    number: int
+    url: str
+    state: PullRequestState
+    merged_at: Timestamp | None
 
 
 class PhaseSummary(Model):
@@ -79,21 +112,19 @@ class PhaseSummary(Model):
     requirements: int | None
     release_ready: bool
     in_progress: list[str]
+    pull_request: PullRequest | None = None
 
 
-class NeedsYouSummary(Model):
-    kind: str
+class NeedsYouItem(Model):
+    kind: NeedKind
     id: str
-    subject: str
-    text: str
-    record_type: str
-    task_id: str
+    effort: str
     phase: str
-    requirement: str
-    status: str
-    next: str
-    result: str
-    revision: str
+    title: str
+    text: str
+    prompt: str
+    href: str
+    updated_at: Timestamp | None
 
 
 class BacklogSummary(Model):
@@ -127,7 +158,7 @@ class EffortSummary(Model):
     phases: list[PhaseSummary]
     milestones: list[MilestoneRow]
     tasks: list[TaskRow]
-    needs_you: list[NeedsYouSummary]
+    needs_you: list[NeedsYouItem]
     backlog: list[BacklogSummary]
     origin_ideas: list[IdeaOrigin]
 
@@ -282,6 +313,7 @@ class Progress(Model):
     repairs: RepairProgress | None
     blockers: BlockerSummary
     available: bool
+    pull_request: PullRequest | None = None
 
 
 class HubItem(Model):
@@ -301,8 +333,8 @@ class HubItem(Model):
 
 
 class HubResponse(Model):
-    work_next: list[HubItem]
-    needs_you: list[HubItem]
+    work_next: list[NeedsYouItem]
+    needs_you: list[NeedsYouItem]
     active_phases: list[HubItem]
     generated_at: Timestamp
 
@@ -451,15 +483,54 @@ class PhaseEvidence(Model):
     stage_reason: str
 
 
+class ProofSection(Model):
+    title: str
+    body: str
+
+
 class ProofView(Model):
     id: str
     kind: str
     revision: str
     base: str
-    look: str
-    attention: str
-    machine: str
-    diff: str
+    sections: list[ProofSection]
+
+
+class BlueprintRequirement(Model):
+    id: str
+    text: str
+    proof_intent: str
+    status: str | None
+    work_items: list[str]
+
+
+class Wave(Model):
+    wave: int | None
+    work_items: list[str]
+
+
+class RepairRound(Model):
+    round: int
+    outcome: str
+    base_revision: str
+    result_revision: str
+
+
+class HeadCheck(Model):
+    name: str
+    run: CheckRun
+
+
+class PhaseBlueprint(Model):
+    requirements: list[BlueprintRequirement]
+    non_goals: str
+    implementation_plan: str
+    artifacts: list[str]
+    waves: list[Wave]
+    repair_rounds: list[RepairRound]
+    checks_revision: str | None
+    checks: list[HeadCheck]
+    outcome: PhaseOutcome | None
 
 
 class PhaseDetail(Model):
@@ -479,6 +550,7 @@ class PhaseDetail(Model):
     milestone: str
     milestone_title: str
     proof: ProofView | None
+    blueprint: PhaseBlueprint | None
 
 
 class DecisionEntry(Model):
@@ -560,37 +632,6 @@ class StoredRecord(Model):
 
 class RecordResponse(Model):
     record: StoredRecord
-
-
-class ConfirmChoice(Model):
-    action: str
-    label: str
-    note_required: bool
-
-
-class Approval(Model):
-    confirm_choices: list[ConfirmChoice]
-
-
-class NeedsYouItem(Model):
-    kind: str
-    id: str
-    subject: str
-    text: str
-    record_type: str
-    body: str
-    task_id: str
-    phase: str
-    requirement: str
-    status: str
-    next: str
-    result: str
-    revision: str
-    approval: Approval
-
-
-class NeedsResponse(Model):
-    item: NeedsYouItem
 
 
 class BacklogItem(Model):

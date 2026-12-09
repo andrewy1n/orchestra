@@ -27,6 +27,7 @@ def _build(**extra: object) -> JsonObject:
         "revision": "abc123",
         "result": "pass",
         "effort": "e1",
+        "phase": "demo",
         **extra,
     }
     return build_check_run_payload(**args)  # type: ignore[arg-type]
@@ -132,7 +133,14 @@ def test_schema_declares_the_reuse_fields_as_optional_and_old_record_stays_valid
     text = resources.files("orchestra.tuner.schemas").joinpath("tuner.json").read_text()
     fields = _schemas().types["tuner:check-run"].fields
     assert text
-    for name in ("execution_digest", "scope_digest", "signature", "reused_from", "skip_reason"):
+    for name in (
+        "phase",
+        "execution_digest",
+        "scope_digest",
+        "signature",
+        "reused_from",
+        "skip_reason",
+    ):
         assert fields[name].get("optional") is True, name
 
 

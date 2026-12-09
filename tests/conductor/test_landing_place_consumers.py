@@ -16,7 +16,10 @@ from orchestra.conductor.tasks import wave
 PHASE = "ph"
 EFFORT = "ef"
 BRANCH = "feature/ph"
-PHASE_BODY = "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n"
+PHASE_BODY = (
+    "## Problem\n\np\n\n## Requirements\n\nR1: The task holds.\n\n## Approach\n\na\n\n"
+    "## Exit criteria\n\ne\n\n## Outcome\n\no\n"
+)
 
 
 def _git(root: Path, *args: str) -> str:
@@ -62,7 +65,7 @@ def _world(tmp_path: Path) -> World:
         project,
         "score:phase",
         PHASE,
-        {"title": "Ph", "ordinal": 1, "effort": EFFORT},
+        {"title": "Ph", "ordinal": 1, "effort": EFFORT, "weight": "light"},
         PHASE_BODY + landing,
     )
     return World(project, repo, tree)
@@ -76,6 +79,7 @@ def _item(project: Project, slug: str, **extra: object) -> Record:
         "assignee": "",
         "effort": EFFORT,
         "executor": "inline",
+        "requirements": ["R1"],
         **extra,
     }
     return create(
@@ -92,6 +96,7 @@ def _check_run(project: Project, acceptance: Record, revision: str, result: str)
         record_type="tuner:check-run",
         subject=acceptance["subject"],
         payload={
+            "phase": "p",
             "criterion_id": acceptance["id"],
             "revision": revision,
             "result": result,
@@ -107,13 +112,20 @@ def _check_run(project: Project, acceptance: Record, revision: str, result: str)
 def _finish_task(world: World, slug: str, file: str, text: str) -> None:
     tree = world.task_tree(slug)
     tip = _commit(tree, file, text)
-    acceptance = create(
-        world.project,
-        "score:acceptance",
-        slug,
-        {"method": "check", "phase": PHASE, "effort": EFFORT, "verify_command": "true"},
+    world.project.create(
+        record_type="tuner:check-run",
+        subject=slug,
+        payload={
+            "criterion_id": "R1",
+            "revision": tip,
+            "result": "pass",
+            "effort": EFFORT,
+            "phase": PHASE,
+            "method": "check",
+            "signed_by": "",
+            "runner": "orchestra",
+        },
     )
-    _check_run(world.project, acceptance, tip, "pass")
     item = world.project.resolve("score:work-item", slug)
     world.project.update(item["id"], record_type="score:work-item", transition="done")
 
@@ -129,6 +141,7 @@ def _review(world: World, revision: str) -> None:
         record_type="tuner:check-run",
         subject=f"{PHASE}-review",
         payload={
+            "phase": "p",
             "criterion_id": f"{PHASE}-review",
             "revision": revision,
             "result": "pass",
@@ -190,6 +203,7 @@ def test_r13_gate_without_a_landing_section_looks_in_the_default_worktree(tmp_pa
         "tuner:check-run",
         f"{PHASE}-review",
         {
+            "phase": "p",
             "criterion_id": f"{PHASE}-review",
             "revision": head,
             "result": "pass",

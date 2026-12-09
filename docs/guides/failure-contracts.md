@@ -8,7 +8,7 @@ Each entry that catches a store, record shape, or broad error names a heading he
 ## Check exits 4 on a store failure
 
 A check that cannot read its record or the store returns outcome exit code 4 with the store message.
-`orchestra check` and the task landing and verification runs report that outcome.
+The task landing and closing verification runs report that outcome.
 They do not report a pass or a fail for the criterion.
 
 ## List reads leave out a corrected bad check-run
@@ -83,13 +83,19 @@ Task close then refuses with a message that names the failed clocks.
 
 Recording an observation is optional.
 When the store write fails, the recorder prints `observation record skipped` with the reason to stderr and returns false.
-`orchestra tuner verdict --require-trail` turns that false result into exit code 2.
+`orchestra verify verdict --require-trail` turns that false result into exit code 2.
 
 ## Record list proceeds when schemas are unreadable
 
 The record list read first asks for the declared record types.
 When the schema snapshots are unreadable, the answer is unknown and the list read still runs.
 That read then raises its own store error.
+
+## Invalid trust-surface configuration fails config loading
+
+`[verification.trust_surface].paths` in `orchestra.toml` is validated at load time.
+Non-string entries or empty path patterns raise `ProjectConfigError`, and `"orchestra.toml"`
+is always included in the effective trust surface loaded from `base`.
 
 ## An unreadable store applies no quarantine
 

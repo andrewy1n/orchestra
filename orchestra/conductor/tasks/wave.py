@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.canon import record_payload
-from orchestra.canon.errors import StaleWriteError
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
     DEFAULT_EXECUTOR_SETTINGS,
@@ -17,7 +16,6 @@ from orchestra.canon.project_config import (
     executor_settings_at,
 )
 from orchestra.canon.types import DerivedValues, JsonObject, Record
-from orchestra.canon.validation import ValidationError
 from orchestra.conductor.landing.landing import (
     LandingPlace,
     parse_landing,
@@ -26,9 +24,10 @@ from orchestra.conductor.landing.landing import (
     task_worktree,
 )
 from orchestra.conductor.tasks.execution_cost import new_dispatch_markers
-from orchestra.conductor.tasks.plan_review import gated_task_plan_review
+from orchestra.conductor.tasks.task_checks import run_task_checks
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, acceptance_latest
+from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
 from orchestra.score.facts.work_item_facts import written_executor_task
 from orchestra.score.lookups import (
     acceptances_of,
@@ -38,15 +37,15 @@ from orchestra.score.lookups import (
     live_work_items,
     record_order,
 )
+from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.executor import ExecutorWaveError, wave_executor
 from orchestra.score.planning.phase import Phase, read_phase
-from orchestra.score.planning.work_item import read_work_item
+from orchestra.score.planning.work_item import WorkItem, read_work_item
 from orchestra.score.workflow.workflow_blockers import (
     WorkflowBlockerError,
     blocked_tasks,
     phase_blockers,
 )
-from orchestra.score.workflow.workflow_reviews import WorkflowReviewError
 from orchestra.tools import Git, ToolError
 
 
@@ -86,41 +85,11 @@ class RunnerOutcome:
     code: int
 
 
-def _mark_started(
-    project: Project,
-    updates: list[tuple[Record, JsonObject]],
-    review: Sequence[JsonObject],
-    token: str,
-) -> None:
-    if not review:
-        for item, payload in updates:
-            project.update(
-                item["id"], record_type="score:work-item", transition="in_progress", payload=payload
-            )
-        return
-    try:
-        project.apply_at_snapshot(
-            [
-                *review,
-                *(
-                    {
-                        "op": "update",
-                        "type": "score:work-item",
-                        "id": item["id"],
-                        "transition": "in_progress",
-                        "payload": payload,
-                    }
-                    for item, payload in updates
-                ),
-            ],
-            token,
+def _mark_started(project: Project, updates: list[tuple[Record, JsonObject]]) -> None:
+    for item, payload in updates:
+        project.update(
+            item["id"], record_type="score:work-item", transition="in_progress", payload=payload
         )
-    except StaleWriteError as exc:
-        raise WaveError(
-            "Canon changed while preparing the wave. Retry `orchestra wave start`."
-        ) from exc
-    except ValidationError as exc:
-        raise WaveError(str(exc)) from exc
 
 
 def _wave_error(error: ToolError) -> WaveError:
@@ -158,7 +127,16 @@ def phase_items(records: list[Record], phase: str) -> list[Record]:
     return live_work_items(phase, records)
 
 
+def _work_item(records: list[Record], phase: str, task: str) -> WorkItem:
+    found = next((item for item in phase_items(records, phase) if item["subject"] == task), None)
+    if found is None:
+        raise WaveError(f"no work-item {task!r} in phase {phase!r}")
+    return read_work_item(found)
+
+
 def closing_task(records: list[Record], phase: str) -> Record | None:
+    if current_blueprint(records, phase) is not None:
+        return None
     closing = closing_work_item(phase, records)
     if closing is not None:
         return closing
@@ -166,6 +144,10 @@ def closing_task(records: list[Record], phase: str) -> Record | None:
     if len(items) == 1 and read_work_item(items[0]).assignee == "runner":
         return items[0]
     return None
+
+
+def phase_branch(project: Project, phase: str) -> str:
+    return phase_place(_phase(project.records(), phase), project.project_root).branch
 
 
 def is_closing_task(records: list[Record], phase: str, item: Record) -> bool:
@@ -183,6 +165,12 @@ def _execution_report(records: list[Record], task: str) -> Record | None:
     return max(reports, key=record_order) if reports else None
 
 
+def _report_revision(records: list[Record], task: str) -> str | None:
+    report = _execution_report(records, task)
+    revision = record_payload(report).get("revision") if report is not None else None
+    return revision if isinstance(revision, str) and revision else None
+
+
 def _integrated(place: LandingPlace, phase: str, item: Record, records: list[Record]) -> bool:
     phase_branch = place.branch
     branch = task_branch(phase, item["subject"])
@@ -192,9 +180,8 @@ def _integrated(place: LandingPlace, phase: str, item: Record, records: list[Rec
         raise WaveError(f"phase branch {phase_branch!r} could not be read")
     if git.resolve(f"refs/heads/{branch}") is not None:
         return git.is_ancestor(branch, phase_head)
-    report = _execution_report(records, item["subject"])
-    revision = record_payload(report).get("revision") if report is not None else None
-    if not isinstance(revision, str) or not revision:
+    revision = _report_revision(records, item["subject"])
+    if revision is None:
         raise WaveError(f"completed dependency {item['subject']!r} has no execution revision")
     if git.resolve(revision) is None:
         raise WaveError(f"execution revision for {item['subject']!r} could not be read")
@@ -207,8 +194,6 @@ def _runner_start(
     phase: str,
     item: Record,
     items: list[Record],
-    review: Sequence[JsonObject],
-    token: str,
 ) -> RunnerOutcome:
     from orchestra.conductor.tasks import land_task, verification_run
     from orchestra.conductor.tasks.close import task_close
@@ -241,7 +226,7 @@ def _runner_start(
     updates: list[tuple[Record, JsonObject]] = []
     if item["lifecycle_state"] == "planned":
         updates.append((item, {"assignee": "runner", "write_root": str(place.worktree)}))
-    _mark_started(project, updates, review, token)
+    _mark_started(project, updates)
     tree = place.worktree
     try:
         revision = Git(tree).head()
@@ -356,38 +341,7 @@ def _prepare(place: LandingPlace, phase: str, item: Record, closing: bool) -> tu
     return tree, branch
 
 
-def _open_question(project: Project, effort: str, phase: str, scope: str) -> Record | None:
-    for record in project.list("score:continuity-question"):
-        payload = record_payload(record)
-        if (
-            record["subject"] == effort
-            and payload.get("scope") == scope
-            and payload.get("phase") == phase
-            and payload.get("blocking") is True
-            and record["lifecycle_state"] == "open"
-        ):
-            return record
-    return None
-
-
-def _block(project: Project, phase_rec: Phase, phase: str, scope: str) -> Record:
-    effort = phase_rec.effort
-    existing = _open_question(project, effort, phase, scope)
-    if existing is not None:
-        return existing
-    return project.create(
-        record_type="score:continuity-question",
-        subject=effort,
-        payload={"owner": "user", "blocking": True, "scope": scope, "phase": phase},
-    )
-
-
-def block(project: Project, phase: str, scope: str) -> Record:
-    return _block(project, _phase(project.records(), phase), phase, scope)
-
-
 def start(project: Project, repo: Path, phase: str, workdir: Path | None = None) -> WaveStart:
-    token = project.change_token()
     records = project.records()
     try:
         blockers = phase_blockers(records, phase)
@@ -398,15 +352,12 @@ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None)
         raise WaveError(f"phase {phase!r} is blocked by human decision: {names}")
     derived = project.derived(records)
     phase_rec = _phase(records, phase)
-    try:
-        review = gated_task_plan_review(project, records, phase_rec, token)
-    except WorkflowReviewError as exc:
-        raise WaveError(str(exc)) from exc
     landing = has_landing(phase_rec)
     place = phase_place(phase_rec, repo)
     items = phase_items(records, phase)
     blocked = blocked_tasks(items, blockers)
-    if landing and len(closing_work_items(phase, records)) > 1:
+    verifies = current_blueprint(records, phase) is None
+    if landing and verifies and len(closing_work_items(phase, records)) > 1:
         raise WaveError("phase has more than one closing task")
     closer = closing_task(records, phase) if landing else None
     if (
@@ -414,7 +365,7 @@ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None)
         and not blocked
         and all(item["lifecycle_state"] == "done" for item in items if item["id"] != closer["id"])
     ):
-        outcome = _runner_start(project, place, phase, closer, items, review, token)
+        outcome = _runner_start(project, place, phase, closer, items)
         return WaveStart(phase, None, (), "runner", outcome)
     wave, chosen = select_wave(records, derived, phase, blocked=frozenset(blocked))
     executor = check_executors(chosen, _executor_settings(project))
@@ -424,7 +375,6 @@ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None)
             try:
                 tree, branch = _prepare(place, phase, item, is_closing_task(records, phase, item))
             except WaveError as exc:
-                _block(project, phase_rec, phase, f"merge:{item['subject']}")
                 started_names = ", ".join(i["subject"] for i, _, _ in prepared) or "none"
                 raise WaveError(f"{exc}; prepared before the conflict: {started_names}") from exc
             prepared.append((item, str(tree), branch))
@@ -446,7 +396,7 @@ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None)
             )
         )
         started.append(StartedTask(item["subject"], item["id"], executor, write_root, branch))
-    _mark_started(project, updates, review, token)
+    _mark_started(project, updates)
     return WaveStart(phase, wave, tuple(started), "agent")
 
 
@@ -456,11 +406,40 @@ class WaveEnd:
     merged: tuple[str, ...]
     skipped: tuple[tuple[str, str], ...]
     conflict: str
-    question_id: str
 
     @property
     def exit_code(self) -> int:
         return 1 if self.conflict else 0
+
+
+def _requirement_names(item: Record) -> list[str] | None:
+    values = record_payload(item).get("requirements")
+    if not isinstance(values, list) or not values:
+        return None
+    names = [value for value in values if isinstance(value, str)]
+    if len(names) != len(values):
+        return None
+    return names
+
+
+def _checks_hold(records: list[Record], phase: str, task: str, tip: str) -> bool:
+    if current_blueprint(records, phase) is not None:
+        return _report_revision(records, task) == tip
+    acceptances = task_acceptances(records, task, phase)
+    if acceptances:
+        index = EvidenceIndex(records)
+        return all(acceptance_latest(index, acceptance, tip).holds for acceptance in acceptances)
+    item = next(
+        (candidate for candidate in phase_items(records, phase) if candidate["subject"] == task),
+        None,
+    )
+    if item is None:
+        return False
+    names = _requirement_names(item)
+    if names is None:
+        return False
+    verified = verified_requirements(requirement_status(records, phase, head=tip))
+    return all(name in verified for name in names)
 
 
 def task_acceptances(records: list[Record], task: str, phase: str) -> list[Record]:
@@ -472,7 +451,6 @@ def task_acceptances(records: list[Record], task: str, phase: str) -> list[Recor
 
 def end(project: Project, repo: Path, phase: str) -> WaveEnd:
     records = project.records()
-    index = EvidenceIndex(records)
     items = phase_items(records, phase)
     try:
         blocked = blocked_tasks(items, phase_blockers(records, phase))
@@ -501,21 +479,19 @@ def end(project: Project, repo: Path, phase: str) -> WaveEnd:
             raise _wave_error(error) from error
         if landed:
             continue
-        acceptances = task_acceptances(records, task, phase)
         tip = Git(place.repo).resolve(branch)
         if tip is None:
             raise WaveError(f"cannot resolve task branch {branch}")
-        if not acceptances or not all(acceptance_latest(index, a, tip).holds for a in acceptances):
+        if not _checks_hold(records, phase, task, tip):
             skipped.append((task, "checks did not pass"))
             continue
         result = Git(phase_tree).merge(branch)
         if not result.clean:
             if not result.unmerged:
                 raise WaveError(f"git merge {branch} failed: {result.output.strip()}")
-            question = _block(project, phase_rec, phase, f"merge:{task}")
-            return WaveEnd(phase, tuple(merged), tuple(skipped), task, question["id"])
+            return WaveEnd(phase, tuple(merged), tuple(skipped), task)
         merged.append(task)
-    return WaveEnd(phase, tuple(merged), tuple(skipped), "", "")
+    return WaveEnd(phase, tuple(merged), tuple(skipped), "")
 
 
 @dataclass(frozen=True)
@@ -554,13 +530,8 @@ def _marker_paths(tree: Path, paths: list[str]) -> list[str]:
     return found
 
 
-def _guard_refusals(
-    project: Project, phase_rec: Phase, phase: str, task: str, tree: Path
-) -> list[str]:
+def _guard_refusals(tree: Path) -> list[str]:
     refusals: list[str] = []
-    scope = f"merge:{task}"
-    if _open_question(project, phase_rec.effort, phase, scope) is None:
-        refusals.append(f"no open {scope} question")
     unmerged = _lines(_git_text(tree, "diff", "--name-only", "--diff-filter=U"))
     if unmerged:
         refusals.append(
@@ -595,7 +566,7 @@ def resolve(project: Project, repo: Path, phase: str, task: str) -> WaveResolve:
     tree = place.worktree
     from orchestra.conductor.tasks.land_task import acceptances_for
 
-    refusals = _guard_refusals(project, phase_rec, phase, task, tree)
+    refusals = _guard_refusals(tree)
     if refusals:
         return WaveResolve(phase, task, tuple(refusals))
     _git_text(tree, "add", "-A", "--", ".", ":!.canon")
@@ -630,16 +601,24 @@ def resolve(project: Project, repo: Path, phase: str, task: str) -> WaveResolve:
                 outcomes.append((acceptance["subject"], outcome.exit_code))
                 if outcome.exit_code != 0:
                     failures.append(acceptance["subject"])
+        blueprint = current_blueprint(project.records(), phase)
+        if blueprint is not None:
+            failures.extend(
+                run_task_checks(
+                    project,
+                    trial,
+                    phase=phase,
+                    effort=blueprint.effort,
+                    base=place.branch,
+                    revision=commit,
+                    work_item=_work_item(project.records(), phase, task),
+                )
+            )
     finally:
         _git_text(place.repo, "worktree", "remove", "--force", str(trial))
     if failures:
-        reason = "acceptance failed on the merge: " + ", ".join(failures)
+        reason = "checks failed on the merge: " + ", ".join(failures)
         return WaveResolve(phase, task, (reason,), commit, tuple(outcomes))
     _git_text(tree, "merge", "--quit")
     _git_text(tree, "reset", "--soft", commit)
-    question = _open_question(project, phase_rec.effort, phase, f"merge:{task}")
-    if question is not None:
-        project.update(
-            question["id"], record_type="score:continuity-question", transition="answered"
-        )
     return WaveResolve(phase, task, (), commit, tuple(outcomes))

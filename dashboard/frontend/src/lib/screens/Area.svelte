@@ -1,11 +1,10 @@
 <script lang="ts">
   import { polling } from "$lib/state/polling.svelte";
   import type { AreaView } from "../../api-types";
-  import { effortHref } from "../../detail";
-  import { scanNeeds } from "../../detailView";
   import { ideasHref } from "../../ideas";
   import type { EffortView } from "../../types";
   import IdeaMeta from "./IdeaMeta.svelte";
+  import NeedsRows from "./NeedsRows.svelte";
 
   let { area, efforts }: { area: AreaView; efforts: EffortView[] } = $props();
   let kindFilter = $state("");
@@ -22,11 +21,7 @@
   );
   let showDismissed = $state(false);
   const dismissed = $derived(area.ideas.filter((idea) => idea.status === "dismissed"));
-  const needs = $derived(
-    efforts.flatMap((view) =>
-      view.needs_you.map((item) => ({ effort: view.effort, item, scan: scanNeeds(item) })),
-    ),
-  );
+  const needs = $derived(efforts.flatMap((view) => view.needs_you));
 </script>
 
 <div class="area-sections">
@@ -39,22 +34,8 @@
     {:else if needs.length === 0}
       <p class="empty-note">Nothing needs you.</p>
     {:else}
-      <div class="area-needs" data-area-needs>
-        {#each needs as row (`${row.effort}/${row.item.id}`)}
-          <a
-            class="lrow needs-row clickable"
-            class:has-place={row.scan.place.length > 0}
-            data-area-need={row.item.id}
-            href={effortHref(row.effort)}
-          >
-            <span class="kind">{row.scan.kind}</span>
-            {#if row.scan.place}<span class="where">{row.scan.place}</span>{/if}
-            <span class="text">
-              <span class="meta" data-need-effort>{row.effort}</span>
-              {row.scan.claim}
-            </span>
-          </a>
-        {/each}
+      <div data-area-needs>
+        <NeedsRows items={needs} showEffort />
       </div>
     {/if}
 

@@ -4,17 +4,9 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from conductor_support import write_policy
-from test_workflow_phase_progress import (
-    BODY,
-    _actions,
-    _execution_report,
-    _passing_acceptance,
-    _phase,
-    _plan,
-    _project,
-    _review,
-)
+from canon_support import create
+from conductor_support import progress_of
+from test_workflow_phase_progress import BODY, EFFORT, _phase, _project, _work_item
 
 from orchestra.canon.types import Record
 from orchestra.conductor.phases.progress import phase_progress
@@ -27,7 +19,6 @@ from orchestra.conductor.phases.progress.phase_progress import (
     VerifyFacts,
     assess,
 )
-from orchestra.conductor.phases.workflow.workflow import step_stage
 from orchestra.score.planning.phase import current_phase_model, read_phase
 from orchestra.tools import Unmerged
 
@@ -128,18 +119,39 @@ def test_workflow_treats_the_land_step_of_a_landless_phase_as_complete(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = _project(tmp_path)
-    write_policy(project.project_root)
     _phase(project, "p1", 1)
-    _plan(project, "p1")
-    for step in ("spec", "design", "tasks"):
-        _review(project, "p1", step)
-    _execution_report(project, "p1", "pass")
-    _passing_acceptance(project, "p1")
+    _work_item(project, "p1")
+    task = project.resolve("score:work-item", "task-p1")
+    project.update(task["id"], transition="in_progress")
+    project.update(task["id"], transition="done")
+    create(
+        project,
+        "conductor:execution-report",
+        task["subject"],
+        {
+            "work_item": task["subject"],
+            "result": "pass",
+            "verdict": "pass",
+            "revision": "deadbeef",
+            "effort": EFFORT,
+        },
+    )
+    create(
+        project,
+        "tuner:check-run",
+        "r1-pass",
+        {
+            "criterion_id": "R1",
+            "result": "pass",
+            "revision": "deadbeef",
+            "method": "check",
+            "signed_by": "",
+            "effort": EFFORT,
+            "phase": "p1",
+        },
+    )
     monkeypatch.setattr(
         phase_progress, "verify_facts", lambda *_args, **_kwargs: VerifyFacts(True, (), True)
     )
 
-    actions = _actions(project, "p1", "single-step", "land")
-
-    assert actions == ()
-    assert step_stage(project, project.records(), "p1", "land") == "close"
+    assert progress_of(project, "p1").current == "close"

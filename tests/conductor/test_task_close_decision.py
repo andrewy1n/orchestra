@@ -20,11 +20,13 @@ from orchestra.conductor.tasks.close.task_close import (
     CriterionRequest,
     decide_close,
 )
+from orchestra.conductor.tasks.land_task import CheckResult, LandedTask
 from orchestra.tools import Git
 from orchestra.tuner.plugins.manifest import DEFAULT_RUNNER
 
 EFFORT = "ef"
 PHASE = "ph"
+_HELD: dict[int, list[Record]] = {}
 CLAIM = "claim-widget"
 ORACLE_REL = "tests/test_probe.py"
 NODE = f"{ORACLE_REL}::test_probe"
@@ -76,6 +78,53 @@ class Scenario:
         return self.acceptance["id"]
 
 
+def _held(project: Project) -> list[Record]:
+    key = id(project)
+    if getattr(project, "_retired_token", None) == key:
+        found = _HELD.get(key)
+        if found is not None:
+            return found
+    held: list[Record] = []
+    real_get = project.get
+    real_list = project.list
+
+    def get(record_id: str, record_type: str | None = None) -> Record:
+        for record in held:
+            if record["id"] == record_id and (
+                record_type is None or record["record_type"] == record_type
+            ):
+                return record
+        return real_get(record_id, record_type)
+
+    def list_records(record_type: str) -> list[Record]:
+        return [
+            *real_list(record_type),
+            *[record for record in held if record["record_type"] == record_type],
+        ]
+
+    object.__setattr__(project, "get", get)
+    object.__setattr__(project, "list", list_records)
+    object.__setattr__(project, "_retired_token", key)
+    _HELD[key] = held
+    return held
+
+
+def _remember(project: Project, record_type: str, subject: str, payload: JsonObject) -> Record:
+    held = _held(project)
+    record: Record = {
+        "id": f"rec-{len(held):08x}-0000-4000-8000-000000000000",
+        "record_type": record_type,
+        "subject": subject,
+        "payload": payload,
+        "lifecycle_state": "active",
+        "relationships": {},
+        "revision": "1",
+        "recorded_at": "2026-01-01T00:00:00Z",
+    }
+    held.append(record)
+    return record
+
+
 def _seeded_project(root: Path, phase: JsonObject | None = None) -> Project:
     project = make_project(root)
     create(project, "score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
@@ -89,6 +138,7 @@ def _check_run(
     project: Project, criterion: str, method: str, over: JsonObject, body: str = ""
 ) -> Record:
     payload: JsonObject = {
+        "phase": PHASE,
         "criterion_id": criterion,
         "result": "pass",
         "effort": EFFORT,
@@ -124,7 +174,7 @@ def _scenario(
         payload["test_ids"] = [NODE]
         payload["oracle_hashes"] = [f"{ORACLE_REL}:{_sha(ORACLE_V1)}"]
     payload.update(acceptance or {})
-    acc = create(project, "score:acceptance", "criterion", payload)
+    acc = _remember(project, "score:acceptance", "criterion", payload)
     green_run = _check_run(project, acc["id"], method, {"revision": green_sha, **(green or {})})
     red_run: Record | None = None
     if method == "tdd":
@@ -247,7 +297,7 @@ def test_r1_refuses_tdd_criterion_naming_no_check_run(tmp_path: Path) -> None:
 
     assert reason == (
         f"criteria entry {s.aid!r} method='tdd' must reference a runner-produced "
-        "check_run_id (from orchestra check); do not invent pass/fail"
+        "check_run_id (from the check runner); do not invent pass/fail"
     )
 
 
@@ -258,7 +308,7 @@ def test_r1_refuses_check_criterion_naming_no_check_run(tmp_path: Path) -> None:
 
     assert reason == (
         f"criteria entry {s.aid!r} method='check' must reference a runner-produced "
-        "check_run_id (from orchestra check); do not invent pass/fail"
+        "check_run_id (from the check runner); do not invent pass/fail"
     )
 
 
@@ -406,8 +456,72 @@ def test_r2_passes_matching_red_and_green_check_runs(tmp_path: Path) -> None:
     _approved(_decide(s, _entry(s, red_runner="orchestra", runner="orchestra")))
 
 
-def test_r3_refuses_tdd_criterion_without_red_check_run(tmp_path: Path) -> None:
+NO_RED: dict[str, str | None] = {
+    "red_check_run_id": None,
+    "red_result": None,
+    "red_revision": None,
+    "revision": None,
+}
+
+
+def test_r3_allows_ordinary_tdd_criterion_without_red_check_run(tmp_path: Path) -> None:
     s = _scenario(tmp_path, frozen=False)
+
+    _approved(_decide(s, _entry(s, **NO_RED)))
+
+
+def test_r3_refuses_partial_red_evidence_on_an_ordinary_tdd_criterion(tmp_path: Path) -> None:
+    s = _scenario(tmp_path, frozen=False)
+
+    reason = _reason(_decide(s, _entry(s, **{**NO_RED, "red_result": "fail"})))
+
+    assert "requires red_check_run_id" in reason
+
+
+@pytest.mark.parametrize("frozen", [False, True])
+def test_task_close_attaches_an_earlier_red_only_for_a_frozen_oracle(
+    tmp_path: Path, frozen: bool
+) -> None:
+    s = _scenario(tmp_path, frozen=frozen)
+    green = _check_run(s.project, s.aid, "tdd", {"revision": s.green_sha})
+    check = CheckResult(s.aid, "criterion", green["id"], 0)
+
+    request = task_close._criterion_request(s.project, check)
+
+    assert s.red is not None
+    assert request["red_check_run_id"] == (s.red["id"] if frozen else "")
+
+
+def test_task_close_refuses_an_incomplete_oracle_freeze_of_a_landed_check(tmp_path: Path) -> None:
+    s = _scenario(tmp_path, frozen=False, acceptance={"oracle_policy": "frozen"})
+    item = create(
+        s.project,
+        "score:work-item",
+        "landed",
+        {
+            "title": "landed",
+            "phase": PHASE,
+            "effort": EFFORT,
+            "kind": "deliver",
+            "assignee": "",
+            "write_root": str(s.root),
+        },
+    )
+    s.project.update(item["id"], record_type="score:work-item", transition="in_progress")
+    check = CheckResult(s.aid, "criterion", s.green["id"], 0)
+    landed = LandedTask(
+        "landed", PHASE, s.green_sha, s.green_sha, "rec-report", (check,), "pass", "pass"
+    )
+
+    closure = task_close.close(s.project, landed, frozenset())
+
+    assert closure.state == "in_progress"
+    (reason,) = closure.reasons
+    assert "incomplete oracle freeze or invalid policy" in reason
+
+
+def test_r3_refuses_frozen_tdd_criterion_without_red_check_run(tmp_path: Path) -> None:
+    s = _scenario(tmp_path)
 
     reason = _reason(_decide(s, _entry(s, red_check_run_id=None, red_result=None, revision=None)))
 
@@ -576,7 +690,7 @@ def test_r4_refuses_when_the_tuner_library_is_not_importable(
     reason = _reason(_decide(s))
 
     assert reason == (
-        f"criterion {s.aid!r}: tuner is not importable; close-batch needs tuner to "
+        f"criterion {s.aid!r}: tuner is not importable; task close needs tuner to "
         "classify assertion-level red for oracle-backed acceptances"
     )
 
@@ -704,19 +818,15 @@ def test_r6_passes_changed_oracle_file_covered_by_approved_amendment(tmp_path: P
 
 
 def _amend(s: Scenario, status: str, new_hashes: list[str]) -> Record:
-    return create(
-        s.project,
-        "tuner:oracle-amendment",
-        "criterion",
-        {
-            "acceptance": "criterion",
-            "effort": EFFORT,
-            "phase": PHASE,
-            "old_hashes": [f"{ORACLE_REL}:{_sha(ORACLE_V1)}"],
-            "new_hashes": list(new_hashes),
-            "status": status,
-        },
-    )
+    payload: JsonObject = {
+        "acceptance": "criterion",
+        "effort": EFFORT,
+        "phase": PHASE,
+        "old_hashes": [f"{ORACLE_REL}:{_sha(ORACLE_V1)}"],
+        "new_hashes": list(new_hashes),
+        "status": status,
+    }
+    return _remember(s.project, "tuner:oracle-amendment", "criterion", payload)
 
 
 def _claim_scenario(tmp_path: Path) -> Scenario:
@@ -833,7 +943,7 @@ def test_r8_passes_claim_whose_verdict_and_recheck_pass(
 
 def test_r9_refuses_done_with_unmet_criterion_and_no_finding(tmp_path: Path) -> None:
     s = _check_scenario(tmp_path)
-    unmet = create(
+    unmet = _remember(
         s.project,
         "score:acceptance",
         "second",
@@ -860,7 +970,7 @@ def test_r9_refuses_tdd_criterion_that_did_not_pass(tmp_path: Path) -> None:
 
 def test_r9_passes_unmet_criterion_with_a_finding(tmp_path: Path) -> None:
     s = _check_scenario(tmp_path)
-    unmet = create(
+    unmet = _remember(
         s.project,
         "score:acceptance",
         "second",
@@ -884,7 +994,7 @@ def test_r10_approves_a_frozen_tdd_request_that_passes_every_gate(tmp_path: Path
 
 def test_r10_approves_a_manual_criterion(tmp_path: Path) -> None:
     s = _check_scenario(tmp_path)
-    manual = create(
+    manual = _remember(
         s.project,
         "score:acceptance",
         "manual",

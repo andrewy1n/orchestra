@@ -111,9 +111,8 @@ const demo = effort({
 	tasks: [task({ id: "t-wire", phase: "deep-links", title: "Wire links" })],
 	needs_you: [
 		{
-			kind: "question",
+			kind: "milestone-unmet",
 			id: "n1",
-			subject: "t-wire",
 			text: `See task t-wire and record rec-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee`,
 		},
 	],
@@ -206,8 +205,7 @@ async function mountDashboard(): Promise<void> {
 }
 
 describe("deep-links-wire", () => {
-	it("wires linkify into App markdown and list meta", () => {
-		expect(appSource).toMatch(/linkifyText|linkify\(/);
+	it("wires linkify into App markdown", () => {
 		expect(appSource).toMatch(/md\(section\.body\)|renderMarkdown\(.*linkCtx/);
 		expect(markdownSource).toMatch(/linkifyText/);
 		expect(appSource).toMatch(

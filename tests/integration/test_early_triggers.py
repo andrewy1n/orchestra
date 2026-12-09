@@ -45,13 +45,13 @@ def _seed(root: Path) -> Project:
     project = make_project(root)
     (root / "orchestra.toml").write_text(CONFIG.format(), encoding="utf-8")
     create(project, "score:effort", EFFORT, {"goal": "Goal", "kind": "deliver"})
-    create(project, "score:phase", PHASE, {"title": PHASE, "ordinal": 1, "effort": EFFORT})
     create(
         project,
-        "score:specification",
-        f"{PHASE}-spec",
-        {"weight": "full", "phase": PHASE, "effort": EFFORT, "requirements": ["R1"]},
-        SPEC,
+        "score:phase",
+        PHASE,
+        {"title": PHASE, "ordinal": 1, "effort": EFFORT, "weight": "light"},
+        "## Problem\n\nGoal.\n\n## Requirements\n\nR1: Behave as stated.\n\n"
+        "## Approach\n\nRun the hook.\n\n## Exit criteria\n\nLint feedback returns.\n",
     )
     git = Git(root)
     git.text("config", "user.email", "t@example.com")

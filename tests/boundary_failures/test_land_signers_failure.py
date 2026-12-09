@@ -113,7 +113,7 @@ def test_land_disables_reuse_when_allowed_signers_is_absent_at_the_base(
     assert len(_landings(phase)) == 1
 
 
-def test_land_disables_reuse_when_the_base_branch_is_missing_locally(
+def test_land_refuses_when_the_base_branch_is_missing_locally(
     store: Path, cli: Cli, tmp_path: Path, tools: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     phase = _landable(store, cli, tmp_path, signers=True)
@@ -124,9 +124,9 @@ def test_land_disables_reuse_when_the_base_branch_is_missing_locally(
     code = main(_land_args(phase))
 
     err = capsys.readouterr().err
-    assert code == 0, err
-    assert "reuse disabled: no allowed_signers at main" in err
-    assert len(_landings(phase)) == 1
+    assert code == 5, err
+    assert "base ref 'main' does not resolve" in err
+    assert _landings(phase) == []
 
 
 def test_land_fails_with_git_stderr_when_the_base_cannot_be_resolved(

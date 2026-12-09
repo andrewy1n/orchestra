@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 import orchestra.views.read.store as store
 from orchestra.canon.check_run import read_check_run
@@ -27,8 +26,13 @@ from orchestra.composer.records import (
 from orchestra.conductor.landing.landing import PROOF_PACKET
 from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.phases.progress.activity import activity_entries
-from orchestra.conductor.phases.progress.attention import LandingFact, attention_items
+from orchestra.conductor.phases.progress.attention import (
+    NeedsYouItem,
+    ideas_needs_items,
+    needs_you_items,
+)
 from orchestra.conductor.phases.progress.effort_status import EffortStatus, effort_statuses
+from orchestra.conductor.phases.progress.phase_progress import PhaseProgress
 from orchestra.conductor.tasks.assignment import ASSIGNMENT
 from orchestra.conductor.tasks.task_detail import (
     ASSIGNMENT_AMENDMENT_TYPE,
@@ -45,7 +49,7 @@ from orchestra.score.facts.detail_facts import (
     PHASE_TYPE,
     WORK_ITEM_TYPE,
 )
-from orchestra.score.facts.work_item_facts import owning_task_id, record_scope
+from orchestra.score.facts.work_item_facts import record_scope
 from orchestra.score.facts.workspace_facts import (
     CONTINUITY_QUESTION_TYPE,
     DESIGN_TYPE,
@@ -63,7 +67,7 @@ from orchestra.score.planning.work_item import read_work_item
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE
 from orchestra.views.read.journal import JournalItem, load_journal
 from orchestra.views.read.journal import ordered as journal_ordered
-from orchestra.views.read.landing import Landing, RefReader, phase_landing, rev_parse_token
+from orchestra.views.read.landing import RefReader, rev_parse_token
 from orchestra.views.read.phase import (
     LIVE_PHASE_STATES,
     MilestoneRow,
@@ -80,6 +84,7 @@ from orchestra.views.read.phase import (
 from orchestra.views.read.phase import (
     phase_rows as build_phase_rows,
 )
+from orchestra.views.read.pull_requests import PullRequestListing
 from orchestra.views.read.records import (
     list_records,
     live_records,
@@ -95,15 +100,6 @@ from orchestra.views.read.task import (
 )
 
 RECENT = timedelta(hours=24)
-NEEDS_ORDER = (
-    "blocking-question",
-    "loop-route",
-    "integration",
-    "merge-branch",
-    "needs-human",
-    "unsigned-check",
-    "open-question",
-)
 FULL_TYPES = (
     CONTINUITY_QUESTION_TYPE,
     FINDING_TYPE,
@@ -116,24 +112,6 @@ FULL_TYPES = (
     PROOF_PACKET,
     IDEA,
 )
-
-
-@dataclass(frozen=True)
-class NeedsYouItem:
-    kind: str
-    id: str
-    subject: str
-    text: str
-    record_type: str = ""
-    body: str = ""
-    task_id: str = ""
-    phase: str = ""
-    requirement: str = ""
-    status: str = ""
-    next: str = ""
-    result: str = ""
-    revision: str = ""
-    updated_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -204,6 +182,8 @@ class Snapshot:
     efforts: list[EffortView]
     token: str
     generated_at: datetime
+    pull_requests: PullRequestListing = ()
+    project_needs: list[NeedsYouItem] = field(default_factory=list[NeedsYouItem])
 
 
 _SNAPSHOT_TYPES = (
@@ -445,31 +425,34 @@ def _phase_updated_at(
     return max(stamps, default=None)
 
 
-def _needs_you(
-    records: list[Record],
-    effort: str,
-    tasks: list[Record],
-    landing: Mapping[str, LandingFact],
+def progress_needs(
+    records: Sequence[Record], effort: str, progress: Mapping[str, PhaseProgress]
 ) -> list[NeedsYouItem]:
-    return [
-        NeedsYouItem(
-            item.kind,
-            item.record_id,
-            item.subject,
-            item.text,
-            record_type=item.record_type,
-            body=item.body,
-            task_id="" if item.kind == "merge-branch" else owning_task_id(item.subject, tasks),
-            phase=item.phase,
-            requirement=item.requirement,
-            status=item.status,
-            next=item.next,
-            result=item.result,
-            revision=item.revision,
-            updated_at=item.updated_at,
-        )
-        for item in attention_items(records, effort, landing)
-    ]
+    return needs_you_items(
+        records,
+        effort,
+        pull_requests={
+            phase: found.pull_request
+            for phase, found in progress.items()
+            if found.pull_request is not None
+        },
+        gate_missing={
+            phase: found.gate_missing
+            for phase, found in progress.items()
+            if found.gate_missing is not None
+        },
+        branch_merged={phase for phase, found in progress.items() if found.current == "close"},
+    )
+
+
+def _project_needs(ideas: list[Record], placements: Mapping[str, str]) -> list[NeedsYouItem]:
+    return ideas_needs_items(
+        [
+            idea.record
+            for idea in open_ideas(ideas)
+            if not home_area(idea, placements) or not idea.kind
+        ]
+    )
 
 
 def _activity(
@@ -505,75 +488,32 @@ def _activity(
     }
 
 
-def landing_facts(
-    view: EffortView,
-    root: Path,
-    read_landing: Callable[[Path, str, str], Landing | None] = phase_landing,
-) -> dict[str, LandingFact]:
-    """Landing facts for the phases in one effort view."""
-    return phase_landing_facts(
-        root,
-        ((phase.subject, phase.body) for phase in view.phases),
-        read_landing,
-    )
-
-
-def phase_landing_facts(
-    root: Path,
-    phases: Iterable[tuple[str, str]],
-    read_landing: Callable[[Path, str, str], Landing | None] = phase_landing,
-) -> dict[str, LandingFact]:
-    facts: dict[str, LandingFact] = {}
-    for subject, body in phases:
-        state = read_landing(root, body, subject)
-        if state is not None:
-            facts[subject] = LandingFact(state.exists, state.merged, state.branch, state.ahead)
-    return facts
-
-
 def load_snapshot(
     target: Project,
     now: datetime | None = None,
     token: str | None = None,
-    landing: Mapping[str, LandingFact] | None = None,
     read_ref: RefReader = rev_parse_token,
+    pull_requests: PullRequestListing = (),
 ) -> Snapshot:
     token = token or change_token(target)
     with store.pinned_token(token):
         return _load_snapshot(
-            target, now or datetime.now(timezone.utc), token, landing or {}, read_ref
+            target,
+            now or datetime.now(timezone.utc),
+            token,
+            read_ref,
+            pull_requests,
         )
-
-
-def with_landing(
-    target: Project, snapshot: Snapshot, landing: Mapping[str, LandingFact]
-) -> Snapshot:
-    """Return the snapshot with each effort's Needs you list rebuilt from the landing facts."""
-    with store.pinned_token(snapshot.token):
-        every_record = store.catalog_records(target)
-        tasks = records_by_effort(list_records(target, WORK_ITEM_TYPE))
-    return replace(
-        snapshot,
-        efforts=[
-            replace(
-                view,
-                needs_you=_needs_you(
-                    every_record, view.effort, tasks.get(view.effort, []), landing
-                ),
-            )
-            for view in snapshot.efforts
-        ],
-    )
 
 
 def _load_snapshot(
     target: Project,
     now: datetime,
     token: str,
-    landing: Mapping[str, LandingFact],
     read_ref: RefReader,
+    pull_requests: PullRequestListing,
 ) -> Snapshot:
-    progress = load_phase_progress(target, token, read_ref)
+    progress = load_phase_progress(target, token, read_ref, pull_requests)
     listed = _list_all(target, _SNAPSHOT_TYPES, token)
     settings = configured_executor_settings(target)
     goals = [
@@ -706,7 +646,7 @@ def _load_snapshot(
                     phases.get(effort, []),
                     settings=settings,
                 ),
-                needs_you=_needs_you(every_record, effort, effort_tasks, landing),
+                needs_you=progress_needs(every_record, effort, progress),
                 activity=activity.get(effort, []),
                 release_ready=any(
                     row.evidence is not None and row.evidence.release_ready for row in phase_rows
@@ -722,7 +662,9 @@ def _load_snapshot(
             )
         )
     efforts.sort(key=lambda view: view.finished)
-    return Snapshot(efforts, token, now)
+    return Snapshot(
+        efforts, token, now, pull_requests, _project_needs(listed.get(IDEA) or [], areas)
+    )
 
 
 def _area_labels(records: list[Record]) -> dict[str, str]:
@@ -759,12 +701,15 @@ _WORK_TYPES = (
 
 
 def load_work_snapshot(
-    target: Project, now: datetime | None = None, token: str | None = None
+    target: Project,
+    now: datetime | None = None,
+    token: str | None = None,
+    pull_requests: PullRequestListing = (),
 ) -> Snapshot:
     target = replace(target, read_only=True)
     now = now or datetime.now(timezone.utc)
     token = token or change_token(target)
-    progress = load_phase_progress(target, token)
+    progress = load_phase_progress(target, token, pull_requests=pull_requests)
     with store.pinned_token(token):
         every_record = store.catalog_records(target)
     listed: dict[str, list[Record]] = {record_type: [] for record_type in _WORK_TYPES}
@@ -794,7 +739,21 @@ def load_work_snapshot(
         ]
         phases = [phase.record for phase in phase_models]
         tasks = grouped[WORK_ITEM_TYPE].get(effort, [])
-        if status_by_effort[effort] in ("finished", "dormant"):
+        needs = progress_needs(every_record, effort, progress)
+        summary = effort_summary(goal)
+        area = areas.get(effort, "")
+        view = EffortView(
+            effort=effort,
+            goal=summary.goal,
+            kind=summary.kind,
+            area=area,
+            area_title=area_labels.get(area, _unavailable_area_label(area)),
+            status=status_by_effort[effort],
+            needs_you=needs,
+        )
+        if view.finished or view.dormant:
+            if needs:
+                efforts.append(view)
             continue
         acceptances = grouped[ACCEPTANCE_TYPE].get(effort, [])
         checks = grouped[CHECK_RUN_TYPE].get(effort, [])
@@ -851,31 +810,15 @@ def load_work_snapshot(
                 )
             )
         rows.sort(key=lambda row: (row.ordinal, row.subject))
-        summary = effort_summary(goal)
-        area = areas.get(effort, "")
-        landing = phase_landing_facts(
-            target.project_root,
-            (
-                (phase.subject, phase.body)
-                for phase in phase_models
-                if phase.record["lifecycle_state"] == "done"
-            ),
-        )
         efforts.append(
-            EffortView(
-                effort=effort,
-                goal=summary.goal,
-                kind=summary.kind,
-                area=area,
-                area_title=area_labels.get(area, _unavailable_area_label(area)),
-                status=status_by_effort[effort],
+            replace(
+                view,
                 phases=rows,
                 tasks=task_rows(
                     active_tasks,
                     settings=settings,
                 ),
-                needs_you=_needs_you(every_record, effort, tasks, landing),
                 backlog=_backlog_items(grouped[IDEA].get(effort, []), areas),
             )
         )
-    return Snapshot(efforts, token, now)
+    return Snapshot(efforts, token, now, pull_requests, _project_needs(listed[IDEA], areas))

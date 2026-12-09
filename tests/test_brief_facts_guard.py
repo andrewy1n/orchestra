@@ -8,10 +8,8 @@ from tests.guards.brief_facts import (
     SECTIONS_DIR,
     SKILL_TABLE,
     SKILLS_DIR,
-    STEP_TABLE,
     Section,
     brace_findings,
-    brief_selections,
     declaration_findings,
     declared_exit_codes,
     exit_case_findings,
@@ -33,16 +31,13 @@ from tests.guards.brief_facts import (
 
 ACTED_ON = frozenset(
     {
-        "orchestra analyze",
-        "orchestra check",
         "orchestra close",
-        "orchestra close-batch",
         "orchestra gate",
         "orchestra land",
         "orchestra levels collect",
         "orchestra merge-evidence",
+        "orchestra levels poll",
         "orchestra task land",
-        "orchestra task redispatch",
         "orchestra task resume",
         "orchestra verify assertion-red",
         "orchestra verify recheck",
@@ -99,7 +94,6 @@ def batch_create(record_type: str, payload: str) -> str:
 
 def tree_payload_findings(kind: str) -> list[str]:
     found = [
-        *section_payload_findings(STEP_TABLE, SECTIONS_DIR),
         *section_payload_findings(SKILL_TABLE, SECTIONS_DIR),
         *skill_payload_findings(SKILLS_DIR),
     ]
@@ -111,9 +105,8 @@ def only(findings: list[str]) -> str:
     return findings[0]
 
 
-@pytest.mark.parametrize("table", [STEP_TABLE, SKILL_TABLE], ids=["steps", "skill-briefs"])
-def test_command_parse_passes_on_the_tree_briefs(table: dict[str, tuple[Section, ...]]) -> None:
-    assert section_command_findings(table, SECTIONS_DIR) == []
+def test_command_parse_passes_on_the_tree_briefs() -> None:
+    assert section_command_findings(SKILL_TABLE, SECTIONS_DIR) == []
 
 
 def test_command_parse_passes_on_the_tree_skill_files() -> None:
@@ -152,13 +145,6 @@ def test_command_parse_reads_a_section_used_only_by_a_skill_brief(tmp_path: Path
     assert "canon nosuch" in only(section_command_findings(table, tmp_path))
 
 
-@pytest.mark.parametrize("stage", ["land", "close"])
-def test_command_parse_reads_every_stage_and_adapter_section(tmp_path: Path, stage: str) -> None:
-    (tmp_path / "gated.md").write_text("Run `canon nosuch`.\n", encoding="utf-8")
-    table = {"step": (Section("gated", stage=stage, when=lambda ctx: ctx.adapter == "none"),)}
-    assert "canon nosuch" in only(section_command_findings(table, tmp_path))
-
-
 @pytest.mark.parametrize("name", ["canon", "orchestra", "canon create", "orchestra gate"])
 def test_command_parse_allows_an_inline_command_name_without_arguments(
     tmp_path: Path, name: str
@@ -185,7 +171,7 @@ def test_command_parse_fills_placeholders_with_typed_samples(tmp_path: Path) -> 
     text = fenced(
         "canon list --type <type> --limit <n> --format <format>",
         "orchestra idea <title> --kind <kind>",
-        "orchestra workflow brief <phase> <step>",
+        "orchestra workflow brief --skill <skill>",
         "canon get --id <record id>",
         "canon list --limit <n> --bogus",
     )
@@ -250,7 +236,7 @@ def test_error_line_is_the_first_line_of_a_continued_command(tmp_path: Path) -> 
     [
         ("orchestra nosuch", "invalid choice: 'nosuch'"),
         ("orchestra gate demo --bogus", "unrecognized arguments: --bogus"),
-        ("orchestra levels run", "the following arguments are required: --trigger"),
+        ("orchestra levels run", "one of the arguments --trigger --check --level is required"),
         ("canon validate --bogus", "unrecognized arguments: --bogus"),
         ("canon list --limit many", "argument --limit: invalid int value: 'many'"),
     ],
@@ -424,7 +410,7 @@ def test_quoted_placeholder_passes_on_the_tree() -> None:
     [
         ("score:work-item", '{"estimate_minutes":"<minutes>"}', "estimate_minutes"),
         ("score:work-item", '{"estimate_minutes":"about <minutes>"}', "estimate_minutes"),
-        ("score:continuity-question", '{"blocking":"<blocking>"}', "blocking"),
+        ("score:standing-constraint", '{"retired":"<retired>"}', "retired"),
         ("score:work-item", '{"requirements":"<ids>"}', "requirements"),
     ],
     ids=["integer", "inside-text", "boolean", "list"],
@@ -490,7 +476,6 @@ def test_exit_declared_covers_every_acted_on_command() -> None:
 
 
 def test_exit_declared_covers_every_command_with_exit_wording_on_the_tree() -> None:
-    assert section_declared_findings(STEP_TABLE, SECTIONS_DIR, EXIT_CODES) == []
     assert section_declared_findings(SKILL_TABLE, SECTIONS_DIR, EXIT_CODES) == []
     assert skill_declared_findings(SKILLS_DIR, EXIT_CODES) == []
 
@@ -613,22 +598,13 @@ def test_exit_cases_ignore_undeclared_commands_and_canon(tmp_path: Path) -> None
 GATE_ALL = GATE_ONLY + '1 = "a term is missing"\n2 = "usage error"\n'
 GATE_HEADER = "| Exit code of `orchestra gate` | Action |"
 
-STEP_TABLE_COMMANDS = frozenset(
+SKILL_BRIEF_COMMANDS: frozenset[str] = frozenset()
+SKILL_FILE_COMMANDS = frozenset(
     {
-        "orchestra analyze",
-        "orchestra close",
-        "orchestra close-batch",
-        "orchestra gate",
-        "orchestra land",
-        "orchestra merge-evidence",
-        "orchestra task resume",
-        "orchestra verify verdict",
+        "orchestra levels collect",
+        "orchestra levels poll",
     }
 )
-SKILL_BRIEF_COMMANDS = frozenset(
-    {"orchestra close-batch", "orchestra task resume", "orchestra verify verdict"}
-)
-SKILL_FILE_COMMANDS = frozenset({"orchestra task land"})
 
 
 def code_table(*rows: str, header: str = GATE_HEADER) -> str:
@@ -661,8 +637,8 @@ def section_forms(root: Path, text: str) -> list[str]:
 
 TREE_BRIEFS = pytest.mark.parametrize(
     ("table", "commands"),
-    [(STEP_TABLE, STEP_TABLE_COMMANDS), (SKILL_TABLE, SKILL_BRIEF_COMMANDS)],
-    ids=["steps", "skill-briefs"],
+    [(SKILL_TABLE, SKILL_BRIEF_COMMANDS)],
+    ids=["skill-briefs"],
 )
 
 
@@ -845,9 +821,8 @@ def test_exit_table_check_fails_on_a_table_in_another_form(
     assert error in only(section_forms(tmp_path, text))
 
 
-def test_unrendered_brace_is_absent_from_every_step_brief() -> None:
-    assert list(brief_selections(STEP_TABLE))
-    assert brace_findings(STEP_TABLE, SECTIONS_DIR) == []
+def test_unrendered_brace_is_absent_from_skill_briefs() -> None:
+    assert brace_findings(SKILL_TABLE, SECTIONS_DIR) == []
 
 
 def test_unrendered_brace_is_found_in_a_seeded_brief(tmp_path: Path) -> None:
@@ -857,31 +832,13 @@ def test_unrendered_brace_is_found_in_a_seeded_brief(tmp_path: Path) -> None:
     assert "{unfilled}" in findings[0]
 
 
-def test_unrendered_brace_is_found_in_a_stage_only_section(tmp_path: Path) -> None:
-    (tmp_path / "plain.md").write_text("Plain.\n", encoding="utf-8")
-    (tmp_path / "staged.md").write_text("Use {unfilled}.\n", encoding="utf-8")
-    table = {"step": (Section("plain", stage="first"), Section("staged", stage="second"))}
-    findings = brace_findings(table, tmp_path)
-    assert len(findings) == 1
-    assert "step/second" in findings[0]
-
-
-def test_visits_steps_with_every_stage_selection() -> None:
-    expected = {
-        (step, stage)
-        for step, sections in STEP_TABLE.items()
-        for stage in (None, *(section.stage for section in sections))
-    }
-    assert {(ctx.step, ctx.stage) for ctx in brief_selections(STEP_TABLE)} == expected
-
-
-def test_visits_steps_reads_every_section_of_the_step_table() -> None:
+def test_visits_skill_briefs_read_every_section() -> None:
     expected = {
         SECTIONS_DIR / f"{section.name}.md"
-        for sections in STEP_TABLE.values()
+        for sections in SKILL_TABLE.values()
         for section in sections
     }
-    assert visited_sections(STEP_TABLE, SECTIONS_DIR) == expected
+    assert visited_sections(SKILL_TABLE, SECTIONS_DIR) == expected
 
 
 def test_visits_skills_reads_every_skill_file() -> None:

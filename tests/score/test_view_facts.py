@@ -4,10 +4,9 @@ from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.score.facts.view_facts import (
     CONSTRAINT_TYPE,
     EFFORT_TYPE,
-    POSITION_TYPE,
     effort_constraint_lines,
     effort_of,
-    effort_position_stamps,
+    effort_phase_stamps,
     in_effort,
     is_closed,
 )
@@ -73,39 +72,18 @@ def test_in_effort_falls_back_to_scope_when_no_effort() -> None:
     assert not in_effort(record, "alpha")
 
 
-def test_effort_position_stamps_keep_newest_active_open_effort_scoped_stamp() -> None:
+def test_effort_phase_stamps_keep_the_newest_phase_record_of_each_effort() -> None:
     records = [
-        _record(
-            POSITION_TYPE,
-            {"effort": "alpha", "scope": "effort"},
-            "p1",
-            stamp="2026-11-01T00:00:01Z",
-        ),
-        _record(
-            POSITION_TYPE,
-            {"effort": "alpha", "scope": "effort"},
-            "p2",
-            stamp="2026-11-01T00:00:05Z",
-        ),
-        _record(
-            POSITION_TYPE, {"effort": "alpha", "scope": "phase"}, "p3", stamp="2026-11-01T00:00:09Z"
-        ),
-        _record(
-            POSITION_TYPE,
-            {"effort": "alpha", "scope": "effort", "status": "closed"},
-            "p4",
-            stamp="2026-11-01T00:00:09Z",
-        ),
-        _record(
-            POSITION_TYPE,
-            {"effort": "alpha", "scope": "effort"},
-            "p5",
-            state="superseded",
-            stamp="2026-11-01T00:00:09Z",
-        ),
-        _record(WORK_ITEM, {"effort": "beta", "scope": "effort"}, "w"),
+        _record("score:phase", {"effort": "alpha"}, "p1", stamp="2026-11-01T00:00:01Z"),
+        _record("score:phase", {"effort": "alpha"}, "p2", stamp="2026-11-01T00:00:05Z"),
+        _record("score:phase", {"effort": "beta"}, "p3", stamp="2026-11-01T00:00:03Z"),
+        _record("score:phase", {}, "p4", stamp="2026-11-01T00:00:09Z"),
+        _record(WORK_ITEM, _work_item(effort="beta"), "w", stamp="2026-11-01T00:00:09Z"),
     ]
-    assert effort_position_stamps(records) == {"alpha": "2026-11-01T00:00:05Z"}
+    assert effort_phase_stamps(records) == {
+        "alpha": "2026-11-01T00:00:05Z",
+        "beta": "2026-11-01T00:00:03Z",
+    }
 
 
 def test_effort_constraint_lines_select_active_constraints_of_listed_efforts_by_subject() -> None:

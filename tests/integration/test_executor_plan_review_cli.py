@@ -153,38 +153,32 @@ def test_plan_review_and_execute_gate_accepts_missing_executor(tmp_path: Path) -
         "## Description\n\nR1: Plan without a dispatch override.\n\n"
         "## Approach\n\nUse the approved design.",
     )
-    world.create(
-        "score:acceptance",
-        "task-without-executor-check",
-        {
-            "method": "check",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
 
-    preview = world.invoke("workflow", "preview", EFFORT, PHASE, "phase", "--json")
-    run = _object(
-        world.invoke(
-            "workflow",
-            "start",
-            EFFORT,
-            PHASE,
-            "phase",
-            "--snapshot-token",
-            _string(preview, "snapshot_token"),
-            "--json",
-        )["run"]
+    refused = world.run(
+        "orchestra",
+        "workflow",
+        "start",
+        EFFORT,
+        PHASE,
+        "phase",
+        "--json",
     )
+    assert refused.returncode != 0
+    assert "invalid choice" in refused.stderr
     phase_id = _phase_id(world)
-    _review(world, phase_id, "spec", "user-approval")
-    _review(world, phase_id, "design", "user-approval")
-
-    actions = world.invoke("workflow", "next", _string(run, "subject"), "--json")["actions"]
-    if not isinstance(actions, list) or not actions:
-        raise AssertionError("expected the workflow to advance to execute")
-    next_action = _object(actions[0])
-    assert _string(next_action, "step") == "execute"
-    assert _string(next_action, "state") == "ready"
+    reviewed = world.run(
+        "orchestra",
+        "workflow",
+        "review",
+        PHASE,
+        "tasks",
+        "--artifact",
+        phase_id,
+        "--authority",
+        "user-approval",
+        "--basis",
+        "Approved tasks under the test policy.",
+        "--json",
+    )
+    assert reviewed.returncode != 0
+    assert "invalid choice" in reviewed.stderr

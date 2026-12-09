@@ -7,7 +7,11 @@ import pytest
 
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject
-from orchestra.score.planning.standing_constraint import StandingConstraint, applicable
+from orchestra.score.planning.standing_constraint import (
+    StandingConstraint,
+    is_current_constraint,
+    read_standing_constraint,
+)
 
 NAME = "stripe-sdk-isolation"
 CHECK = "uv run pytest tests/architecture/test_stripe_imports.py"
@@ -27,7 +31,7 @@ def _payload(rule: str) -> JsonObject:
     return {"area": "payments", "rule": rule, "check": CHECK}
 
 
-def test_applicable_returns_only_current_declaration_for_area(project: Project) -> None:
+def test_only_the_superseding_declaration_is_current(project: Project) -> None:
     declared = project.create(
         record_type="score:standing-constraint",
         subject=NAME,
@@ -40,7 +44,9 @@ def test_applicable_returns_only_current_declaration_for_area(project: Project) 
         body=f"## Basis\n\n{BASIS}\n",
     )["record"]
 
-    assert applicable(project.records(), "payments") == [
+    current = [r for r in project.records() if is_current_constraint(r)]
+
+    assert [read_standing_constraint(r) for r in current] == [
         StandingConstraint(
             id=revised["id"],
             name=NAME,
@@ -50,4 +56,3 @@ def test_applicable_returns_only_current_declaration_for_area(project: Project) 
             basis=BASIS,
         )
     ]
-    assert applicable(project.records(), "search") == []

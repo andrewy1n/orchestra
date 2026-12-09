@@ -11,29 +11,29 @@ from canon_support import create, make_project, seed_effort
 
 from orchestra.canon.validation import ValidationError
 
+LIGHT_BODY = (
+    "## Problem\n\nShip two outcomes.\n\n"
+    "## Approach\n\nHold both in the phase body.\n\n"
+    "## Exit criteria\n\nR1 and R2 both hold.\n\n"
+    "## Requirements\n\nR1: First outcome.\nR2: Second outcome.\n"
+)
 
-def test_light_phase_accepts_a_multi_requirement_acceptance(tmp_path: Path) -> None:
+
+def test_light_phase_body_holds_multiple_requirements(tmp_path: Path) -> None:
     project = make_project(tmp_path)
     seed_effort(project)
-    create(
+    record = create(
         project,
         "score:phase",
         "light-one",
         {"title": "Light", "ordinal": 2, "effort": "alpha", "weight": "light"},
-    )
-    create(
-        project,
-        "score:acceptance",
-        "light-one",
-        {
-            "method": "check",
-            "phase": "light-one",
-            "effort": "alpha",
-            "verify_command": "true",
-            "requirements": ["R1", "R2"],
-        },
+        LIGHT_BODY,
     )
     assert project.validate() == []
+    body = record.get("body")
+    assert isinstance(body, str)
+    assert "R1: First outcome." in body
+    assert "R2: Second outcome." in body
 
 
 def test_phase_weight_rejects_an_unknown_value(tmp_path: Path) -> None:

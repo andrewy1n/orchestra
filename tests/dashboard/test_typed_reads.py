@@ -34,7 +34,7 @@ def failing_reads(monkeypatch: pytest.MonkeyPatch) -> None:
 def _ids(project: Project) -> dict[str, str]:
     return {
         "idea": project.list("composer:idea")[0]["id"],
-        "question": project.list("score:continuity-question")[0]["id"],
+        "question": project.list("tuner:finding")[0]["id"],
         "task": project.list("score:work-item")[0]["id"],
     }
 
@@ -61,7 +61,6 @@ ROUTES: list[Callable[[dict[str, str]], str]] = [
     lambda _ids: "/api/journal?effort=e",
     lambda ids: f"/api/record?id={ids['task']}",
     lambda _ids: "/api/requirement?effort=e&phase=p&id=R1",
-    lambda ids: f"/api/needs?effort=e&id={ids['question']}",
     lambda ids: f"/api/backlog?effort=e&id={ids['idea']}",
 ]
 ROUTE_NAMES = [
@@ -73,7 +72,6 @@ ROUTE_NAMES = [
     "journal",
     "record",
     "requirement",
-    "needs",
     "backlog",
 ]
 

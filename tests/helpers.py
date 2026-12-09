@@ -16,14 +16,8 @@ from pathlib import Path
 
 from conftest import REPO_ROOT
 
-from orchestra.conductor.briefs.render import (
-    SKILL_TABLE,
-    STEP_TABLE,
-    BriefContext,
-    Section,
-    render_brief,
-    render_skill_brief,
-)
+from orchestra.conductor.briefs.render import SKILL_TABLE, render_skill_brief
+from orchestra.conductor.landing.packet_rules import PROOF_PACKET, PROOF_SECTIONS
 
 _COUNTER = itertools.count()
 
@@ -47,63 +41,17 @@ runpy.run_module("orchestra.canon", run_name="__main__", alter_sys=True)
 """
 
 
-_BRIEF_STEPS: dict[str, tuple[str, ...]] = {
-    "verify": ("verify",),
-    "land": ("land",),
-    "spec": ("spec", "design"),
-    "design": ("design",),
-    "tasks": ("tasks",),
-    "run": ("verify", "land", "execute"),
-    "execute": ("verify", "land", "execute"),
-}
-
-
-def brief_text(*steps: str, adapter: str = "github-pr") -> str:
-    return "\n\n".join(
-        render_brief(BriefContext(step, "<phase-slug>", "<focus>", None, adapter, "full"))
-        for step in steps
-    )
+def skill_text(name: str) -> str:
+    parts = [(REPO_ROOT / "skills" / name / "SKILL.md").read_text()]
+    if name in SKILL_TABLE:
+        parts.append(render_skill_brief(name))
+    return "\n\n".join(parts)
 
 
 def section_text(name: str) -> str:
-    context = BriefContext("section", "<phase-slug>", "<focus>", None, "github-pr", "full")
-    return render_brief(context, table={"section": (Section(name),)})
-
-
-def phase_end_text() -> str:
-    return brief_text("verify", "land", adapter="")
-
-
-def land_guide_text() -> str:
-    return brief_text("land")
-
-
-def skill_text(name: str) -> str:
-    names = {
-        "spec": ("spec", "design"),
-        "execute": ("execute", "run", "verify"),
-    }.get(name, (name,))
-    paths: list[Path] = []
-    for skill_name in names:
-        skill = REPO_ROOT / "skills" / skill_name / "SKILL.md"
-        paths.append(skill)
-    parts: list[str] = []
-    seen: set[str] = set()
-    for path in paths:
-        content = path.read_text()
-        if content not in seen:
-            parts.append(content)
-            seen.add(content)
-    for step in _BRIEF_STEPS.get(name, ()):
-        if step in STEP_TABLE:
-            parts.append(
-                render_brief(
-                    BriefContext(step, "<phase-slug>", "<focus>", None, "github-pr", "full")
-                )
-            )
-    if name in SKILL_TABLE and name not in _BRIEF_STEPS:
-        parts.append(render_skill_brief(name))
-    return "\n\n".join(parts)
+    path = REPO_ROOT / "orchestra" / "conductor" / "briefs" / "sections" / f"{name}.md"
+    text = path.read_text(encoding="utf-8").strip()
+    return text.replace("{phase}", "<phase-slug>").replace("{effort}", "<focus>")
 
 
 def run_cli_48h_ago(store, *args: str) -> dict:
@@ -125,6 +73,12 @@ def schema_defs() -> dict[str, dict]:
     for module in discover().values():
         from orchestra.canon.schema import type_defs
 
+        retired_raw = module.module.get("retired_types")
+        retired_names = (
+            {name for name in retired_raw if isinstance(name, str)}
+            if isinstance(retired_raw, list)
+            else set()
+        )
         for record_type, type_def in type_defs(module.module).items():
             fields = type_def.fields
             required = {n: f for n, f in fields.items() if not f.get("optional")}
@@ -152,6 +106,7 @@ def schema_defs() -> dict[str, dict]:
                     "initial": lifecycle.initial,
                     "transitions": {k: list(v) for k, v in lifecycle.transitions.items()},
                 },
+                "retired": record_type.split(":", 1)[1] in retired_names,
             }
     return defs
 
@@ -249,7 +204,11 @@ def generic_payload_value(field: str) -> str:
 
 
 def generic_body(record_def: dict) -> str | None:
-    required = record_def.get("required_sections") or []
+    required = (
+        PROOF_SECTIONS
+        if record_def.get("id") == PROOF_PACKET
+        else record_def.get("required_sections") or []
+    )
     if not required:
         return None
     parts = [f"## {name}\n\nplaceholder text for {name}." for name in required]

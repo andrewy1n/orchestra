@@ -1,35 +1,25 @@
-"""Handlers for `orchestra gate`, `analyze`, `review-brief`, and `repair-brief`."""
+"""Handlers for `orchestra gate`, `review-brief`, and `repair-brief`."""
 
 from __future__ import annotations
 
 import argparse
 import json
-import re
 from functools import partial
 from pathlib import Path
 from typing import TypeGuard
 
 from orchestra.canon.errors import RecordShapeError, StoreError
 from orchestra.canon.project import StoreBindingError
-from orchestra.canon.project_config import ProjectConfigError
 from orchestra.canon.types import JsonValue
 from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
 from orchestra.conductor.landing import gate
-from orchestra.conductor.phases.progress.phase_analysis import analyze_in_store
-from orchestra.conductor.verification.review.protected_paths import (
-    ALWAYS_HUMAN_PATHS,
-    allowed_paths,
-    effective_declared_paths,
-)
 from orchestra.conductor.verification.review.repair_brief import (
     ArchitectureContext,
     build_repair_brief,
 )
 from orchestra.conductor.verification.review.review_brief import build_review_brief
-from orchestra.score.lookups import current_phase
 from orchestra.score.planning.artifacts import ArtifactError
-from orchestra.score.workflow.workflow_reviews import protected_paths_approval
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 
 _STORE_HELP = (
@@ -67,23 +57,6 @@ def _configure_review_brief(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _configure_analyze(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("phase", help="Phase slug")
-    parser.add_argument(
-        "--stage",
-        choices=("spec", "design", "plan", "close"),
-        default="plan",
-        help="Checks to run (default: plan)",
-    )
-    parser.add_argument("--json", action="store_true", help="Print one JSON object")
-    parser.add_argument(
-        "--cwd",
-        default=None,
-        help="Directory the store is resolved from (default: process cwd)",
-    )
-    parser.add_argument("--store", default=None, metavar="DIR", help=_STORE_HELP)
-
-
 def _configure_gate(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("phase", help="Phase slug")
     parser.add_argument("--json", action="store_true", help="Print one JSON object")
@@ -101,33 +74,6 @@ def _configure_gate(parser: argparse.ArgumentParser) -> None:
             "An explicit --store or $ORCHESTRA_STORE beats $CANON_STORE"
         ),
     )
-
-
-def _analyze(args: argparse.Namespace) -> int:
-    start = work_dir(args)
-    project = open_project(args, start, Access.READ)
-    try:
-        report = analyze_in_store(project, project.project_root, args.phase, args.stage)
-    except (OSError, RuntimeError, StoreBindingError, StoreError, ProjectConfigError) as exc:
-        raise CommandError(f"{args.phase}: {exc}") from exc
-    if report is None:
-        raise CommandError(f"phase {args.phase!r} not found")
-    if args.json:
-        emit_json(
-            {
-                "phase": report.phase,
-                "stage": report.stage,
-                "skipped": False,
-                "findings": [f.to_dict() for f in report.findings],
-            }
-        )
-    else:
-        for f in report.findings:
-            print(f"{f.severity} {f.code} {f.subject}: {f.message}")
-        errors = sum(f.severity == "error" for f in report.findings)
-        warnings = len(report.findings) - errors
-        print(f"{args.phase} ({args.stage}): {errors} errors, {warnings} warnings")
-    return 0 if report.ok else 1
 
 
 def _gate(args: argparse.Namespace) -> int:
@@ -153,64 +99,6 @@ def _gate(args: argparse.Namespace) -> int:
     else:
         print(f"{args.phase}: gate holds")
     return 1 if missing else 0
-
-
-def _configure_declared_paths(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("phase", nargs="?", default=None, help="Phase slug")
-    parser.add_argument(
-        "--branch",
-        default=None,
-        help="Branch name: phase/<slug> or task/<slug>/<name>",
-    )
-    parser.add_argument("--json", action="store_true", help="Emit JSON")
-    parser.add_argument(
-        "--cwd",
-        default=None,
-        help="Directory the store is resolved from (default: process cwd)",
-    )
-    parser.add_argument("--store", default=None, metavar="DIR", help=_STORE_HELP)
-
-
-def _phase_from_args(args: argparse.Namespace) -> str:
-    if (args.phase is None) == (args.branch is None):
-        raise CommandError("give exactly one of PHASE or --branch", 1)
-    if args.phase is not None:
-        return str(args.phase)
-    match = re.fullmatch(r"(?:phase/([^/]+)|task/([^/]+)/[^/]+)", args.branch)
-    if match is None:
-        raise CommandError(f"branch {args.branch!r} is not phase/<slug> or task/<slug>/<name>", 1)
-    return match.group(1) or match.group(2)
-
-
-def _declared_paths(args: argparse.Namespace) -> int:
-    phase = _phase_from_args(args)
-    project = open_project(args, work_dir(args), Access.READ)
-    try:
-        records = project.records()
-        record = current_phase(phase, records)
-    except (OSError, StoreBindingError, StoreError) as exc:
-        raise CommandError(f"{phase}: {exc}", 1) from exc
-    if record is None:
-        raise CommandError(f"phase {phase!r} not found", 1)
-    declared = effective_declared_paths(str(record.get("body") or ""))
-    approval_state = protected_paths_approval(records, phase)
-    approval = approval_state.state
-    allowed = allowed_paths(declared) if approval == "current" else []
-    if args.json:
-        emit_json(
-            {
-                "phase": phase,
-                "approval": approval,
-                "reason": approval_state.reason,
-                "declared": declared,
-                "allowed": allowed,
-                "always_human": sorted(ALWAYS_HUMAN_PATHS),
-            }
-        )
-        return 0
-    for pattern in allowed:
-        print(pattern)
-    return 0
 
 
 def _write_brief(brief: str, out: str) -> int:
@@ -343,12 +231,6 @@ def _repair_brief(args: argparse.Namespace, architecture_context: ArchitectureCo
 def commands(architecture_context: ArchitectureContext) -> list[Command]:
     return [
         Command(
-            "declared-paths",
-            "Print the protected-path patterns a phase declares, one per line",
-            configure=_configure_declared_paths,
-            handle=_declared_paths,
-        ),
-        Command(
             "review-brief",
             "Build the phase-end reviewer brief from allowed store records "
             "and git diff <base>..<phase-head>",
@@ -363,12 +245,6 @@ def commands(architecture_context: ArchitectureContext) -> list[Command]:
             "Build a lane repair brief from the Locked Contract, failures, and prior repair passes",
             configure=_configure_repair_brief,
             handle=partial(_repair_brief, architecture_context=architecture_context),
-        ),
-        Command(
-            "analyze",
-            "Check a phase's specification, design, work-items, and acceptances for consistency",
-            configure=_configure_analyze,
-            handle=_analyze,
         ),
         Command(
             "gate",

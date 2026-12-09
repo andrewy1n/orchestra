@@ -118,6 +118,9 @@ def test_duplicate_canon_create_is_refused(world: World) -> None:
 def _seed_phase(world: World) -> tuple[Path, str]:
     code = world.code
     git(code, "branch", "-M", "main")
+    (code / "orchestra.toml").write_text(POLICY)
+    git(code, "add", "orchestra.toml")
+    git(code, "commit", "-qm", "policy")
     git(code, "checkout", "-qb", "phase/x")
     (code / "landed.txt").write_text("landed\n")
     git(code, "add", "landed.txt")
@@ -131,7 +134,10 @@ def _seed_phase(world: World) -> tuple[Path, str]:
     landing = f"\n## Landing\n\n- Repo: `{code}`\n- Base: main\n"
     world.create("score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
     world.create(
-        "score:phase", PHASE, {"title": PHASE, "ordinal": 1, "effort": EFFORT}, PHASE_BODY + landing
+        "score:phase",
+        PHASE,
+        {"title": PHASE, "ordinal": 1, "effort": EFFORT, "weight": "light"},
+        PHASE_BODY + "## Requirements\n\nR1: Landing stays reviewed.\n" + landing,
     )
     item = {"phase": PHASE, "kind": "deliver", "assignee": "agent", "effort": EFFORT}
     impl = world.create(
@@ -148,23 +154,12 @@ def _seed_phase(world: World) -> tuple[Path, str]:
         "## Description\n\nd",
     )
     world.advance(verify, "in_progress", "done")
-    acceptance = world.create(
-        "score:acceptance",
-        f"{PHASE}-ac",
-        {
-            "criterion": "c",
-            "method": "check",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
     world.create(
         "tuner:check-run",
         f"{PHASE}-ac",
         {
-            "criterion_id": acceptance["id"],
+            "phase": "p",
+            "criterion_id": "R1",
             "revision": head,
             "result": "pass",
             "effort": EFFORT,
@@ -173,11 +168,11 @@ def _seed_phase(world: World) -> tuple[Path, str]:
             "runner": "orchestra",
         },
     )
-    (worktree / "orchestra.toml").write_text(POLICY)
     world.create(
         "tuner:check-run",
         f"{PHASE}-review",
         {
+            "phase": "p",
             "criterion_id": f"{PHASE}-review",
             "revision": head,
             "result": "pass",
@@ -242,7 +237,7 @@ def test_land_refuses_while_a_needs_human_finding_is_open_then_proceeds(world: W
             "base": "main",
             "kind": "claims",
         },
-        "## Look\nl\n\n## Machine\nm\n\n## Attention\nnone\n\n## Diff\n1 file changed\n",
+        "## Summary\nl\n\n## Verified (Block)\nm\n\n## Surface (Human Eyes)\nnone\n\n## Advisory\nnone\n\n## Diff\n1 file changed\n",
     )
     landed = world.run(*land)
     assert landed.returncode == 1, landed.stdout + landed.stderr

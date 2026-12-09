@@ -1,0 +1,59 @@
+# Blueprint template
+
+`plan` and `deliver` write the same blueprint and work items.
+
+Blueprint body:
+
+```markdown
+## Contract
+
+### Requirements
+
+- **R1:** <requirement>
+
+### Proof intent
+
+- R1: <test or observation that proves it>
+
+### Non-goals
+
+- <what the phase does not do>
+
+## Implementation Plan
+
+### Touchpoints
+
+- <path>
+
+### Local decisions
+
+- <decision and reason>
+
+### Risks and open questions
+
+- <risk or question>
+
+## Architecture Updates
+
+none
+```
+
+Write `none` in a subsection that has nothing to say.
+
+`## Architecture Updates` is a `##` section, because `close` reads it. Its content is `none` or a JSON list. Each object has `op` (`create` or `supersede`), `type`, `subject`, `payload` and `body`. `type` is `composer:component`, `composer:interface`, `composer:architecture-decision` or `score:standing-constraint`.
+
+The payload `domain` is `ui`, `api-data`, `guard-security`, `refactor`, or `general`.
+
+Work-item body:
+
+```markdown
+## Description
+
+<what to build>
+
+## Approach
+
+<how to build it>
+```
+
+Each work item carries `requirements` and `depends_on`. `depends_on` is `[]` when the item waits for nothing. Every requirement needs at least one work item.

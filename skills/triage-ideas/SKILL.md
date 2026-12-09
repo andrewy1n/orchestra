@@ -3,8 +3,8 @@ name: triage-ideas
 description: >-
   Lists open composer ideas that have no product area or no kind, presents
   each with assign-area, create-area, set kind and labels, dismiss, or
-  leave options, and records the user's choice. Use when the backlog needs area placement before engage
-  promotes an idea into work.
+  leave options, and records the user's choice. Use when the backlog needs area placement before align
+  starts an idea as work.
 ---
 
 # Triage ideas
@@ -14,7 +14,7 @@ shared rules with `orchestra workflow brief --skill triage-ideas`. If
 `orchestra` is not on PATH, stop and tell the user to install orchestra.
 Parent session writes records. Subagents return text only.
 
-Promotion into an effort is `engage`. This skill never sets status
+Starting the work is `align`, then `deliver`. This skill never sets status
 `promoted`.
 
 ## Steps
@@ -32,7 +32,7 @@ canon list --type composer:idea --where payload.status=open --state active --ful
 
    Also list promoted ideas whose phase is withdrawn. The roadmap shows
    them with state `phase withdrawn`. Offer **reopen** (start the work
-   again through `engage`) or **dismiss** for each one.
+   again through `align`) or **dismiss** for each one.
 
    When none remain, say so and stop.
 3. List active areas. Skip an area whose `status` is `retired`:
@@ -107,11 +107,12 @@ canon supersede --type composer:idea --id <id> \
 9. When the user leaves an idea, make no write for it. Continue with the
    next untriaged idea.
 10. Run `canon validate`. Remind the user that starting work on a triaged
-   idea is `engage` (promote there, not here).
+    idea is `align`, then `deliver` (not here). After the pull request
+    merges, `close` runs from the primary checkout.
 
 ## Do not
 
 - Set status `promoted` or supersede to `promoted`
-- Start `spec`, `tasks`, or `execute` from this skill
+- Start `align` or `deliver` from this skill
 - Let subagents write records
 - Assign an area the user did not choose

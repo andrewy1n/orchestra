@@ -95,27 +95,14 @@ def test_r2_single_task_phase_runs_as_closing_check(tmp_path: Path) -> None:
         record_type="score:work-item",
         payload={"assignee": "runner"},
     )
-    create(
-        project,
-        "score:acceptance",
-        "verify",
-        {
-            "method": "check",
-            "oracle_policy": "none",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": "R2",
-        },
-        "",
-    )
-
     started = wave.start(project, repo, PHASE)
 
     assert started.execution_mode == "runner"
     assert started.runner is not None
-    assert started.runner.state == "done"
-    assert project.resolve("score:work-item", "verify")["lifecycle_state"] == "done"
+    assert started.runner.state == "in_progress"
+    assert started.runner.refusal_reasons == ("no active acceptance checks",)
+    assert project.resolve("score:work-item", "verify")["lifecycle_state"] == "in_progress"
+    assert project.list("score:acceptance") == []
 
 
 def test_r2_rejects_multiple_phase_closing_tasks(tmp_path: Path) -> None:

@@ -6,7 +6,11 @@ from pathlib import Path
 import pytest
 from canon_support import make_project, seed_effort
 
-from interfaces.interfaces_support import build_landing_world, build_world
+from interfaces.interfaces_support import (
+    build_blueprint_wave_world,
+    build_landing_world,
+    build_world,
+)
 from orchestra.canon.project import Project
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -47,6 +51,16 @@ def wave_world(isolated_home: Path, tmp_path_factory: pytest.TempPathFactory) ->
 @pytest.fixture
 def landing_world(isolated_home: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
     return build_landing_world(tmp_path_factory.mktemp("landing"))
+
+
+@pytest.fixture
+def blueprint_wave_world(isolated_home: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return build_blueprint_wave_world(tmp_path_factory.mktemp("blueprint_wave"))
+
+
+@pytest.fixture
+def blueprint_landing_world(isolated_home: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return build_landing_world(tmp_path_factory.mktemp("blueprint_landing"), blueprint=True)
 
 
 @pytest.fixture

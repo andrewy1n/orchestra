@@ -26,31 +26,18 @@ def _item(project: Project, slug: str, depends_on: list[str] | None = None) -> R
     )
 
 
-def _acceptance(project: Project, subject: str, command: str) -> Record:
-    return create(
-        project,
-        "score:acceptance",
-        subject,
-        {"method": "check", "phase": PHASE, "effort": EFFORT, "verify_command": command},
-    )
-
-
 def test_r14_acceptance_belongs_to_longest_subject_in_wave_end_and_task_land(
     tmp_path: Path,
 ) -> None:
     project, repo = _world(tmp_path, {"foo": "true", "foo-bar": "true"})
-    _acceptance(project, "foo-bar-1", "false")
 
-    owned = land_task.acceptances_for(project, "foo", PHASE)
-    assert [a["subject"] for a in owned] == ["foo"]
-    assert sorted(a["subject"] for a in land_task.acceptances_for(project, "foo-bar", PHASE)) == [
-        "foo-bar",
-        "foo-bar-1",
-    ]
+    assert land_task.acceptances_for(project, "foo", PHASE) == []
+    assert land_task.acceptances_for(project, "foo-bar", PHASE) == []
 
     _land(project, repo, "foo", "foo.txt", "foo\n")
 
     assert wave.end(project, repo, PHASE).merged == ("foo",)
+    assert project.list("score:acceptance") == []
 
 
 def test_r15_gate_requires_every_work_item_done(tmp_path: Path) -> None:

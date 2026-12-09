@@ -12,7 +12,6 @@ export type DetailKind =
 	| "task"
 	| "requirement"
 	| "record"
-	| "needs"
 	| "backlog";
 
 const DETAIL_KINDS: ReadonlySet<string> = new Set<DetailKind>([
@@ -20,7 +19,6 @@ const DETAIL_KINDS: ReadonlySet<string> = new Set<DetailKind>([
 	"task",
 	"requirement",
 	"record",
-	"needs",
 	"backlog",
 ]);
 
@@ -95,17 +93,6 @@ export function detailTarget(route: Route): DetailTarget | null {
 		return { kind, apiPath: `record?id=${enc(id)}` };
 	}
 
-	if (kind === "needs") {
-		// #/needs/{effort}/{id}
-		const effort = parts[1];
-		const id = parts[2];
-		if (!effort || !id) return null;
-		return {
-			kind,
-			apiPath: `needs?effort=${enc(effort)}&id=${enc(id)}`,
-		};
-	}
-
 	if (kind === "backlog") {
 		// #/backlog/{effort}/{id}
 		const effort = parts[1];
@@ -164,11 +151,6 @@ export function recordHref(id: string): string {
 /** Hash href that opens the journal screen for an effort. */
 export function journalHref(effort: string): string {
 	return `#/journal/${enc(effort)}`;
-}
-
-/** Hash href that opens a Needs you overlay. */
-export function needsHref(effort: string, id: string): string {
-	return `#/needs/${enc(effort)}/${enc(id)}`;
 }
 
 /** Hash href that opens a backlog overlay. */

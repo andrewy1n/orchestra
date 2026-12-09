@@ -12,6 +12,7 @@ from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
 from orchestra.conductor.landing.github_pr import GitHubPRError, github_client
 from orchestra.conductor.phases.progress import close
+from orchestra.score.planning.milestone import MilestoneReport
 from orchestra.tools.command_kit import Command, CommandError, emit_json, fail
 from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
@@ -95,6 +96,19 @@ def _result_json(result: close.CloseResult) -> JsonObject:
         "refusals": list(result.refusals),
         "actions": list(result.actions),
         "message": result.message,
+        "milestone": _milestone_json(result.milestone),
+    }
+
+
+def _milestone_json(report: MilestoneReport | None) -> JsonObject | None:
+    if report is None:
+        return None
+    return {
+        "subject": report.milestone,
+        "later_phases": list(report.later_phases),
+        "exit_criteria": [
+            {"criterion": item.text, "met": item.met} for item in report.exit_criteria
+        ],
     }
 
 

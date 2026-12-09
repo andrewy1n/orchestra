@@ -75,7 +75,7 @@
       <h2 class="ptitle">
         Needs you <span class="count">{effort.needs_you.length}</span>
       </h2>
-      <NeedsRows view={effort} />
+      <NeedsRows items={effort.needs_you} />
     </section>
   {/if}
 

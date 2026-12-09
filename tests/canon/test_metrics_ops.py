@@ -11,7 +11,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from canon_support import create
 from test_ops_per_task import BODY, PHASE, _script, _world
 
-from orchestra.canon import record_payload
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import open_store
 from orchestra.metrics import ops
@@ -22,7 +21,7 @@ def test_r14_count_operations_counts_each_record_type_and_the_tasks(tmp_path: Pa
     counts, tasks = ops.count_operations(project, PHASE)
     assert tasks == 2
     assert counts["score:work-item"] == 6
-    assert counts["score:acceptance"] == 2
+    assert "score:acceptance" not in counts
     assert counts["tuner:check-run"] == 2
     assert counts["conductor:execution-report"] == 2
     assert counts["score:phase"] == 1
@@ -114,13 +113,14 @@ def test_r14_belongs_to_matches_phase_records_and_reports_of_its_tasks(tmp_path:
     assert not ops.belongs_to(effort, PHASE, set(), subjects)
 
 
-def test_r14_belongs_to_matches_check_runs_by_acceptance_or_subject_prefix(tmp_path: Path) -> None:
+def test_r14_belongs_to_matches_check_runs_by_criterion_or_subject_prefix(tmp_path: Path) -> None:
     project = _world(tmp_path)
     records = project.records()
     run = next(r for r in records if r["record_type"] == "tuner:check-run")
-    acceptance_id = record_payload(run)["criterion_id"]
-    assert isinstance(acceptance_id, str)
-    assert ops.belongs_to(run, "unrelated", {acceptance_id}, set())
+    criterion_id = run["payload"]["criterion_id"]
+    assert isinstance(criterion_id, str)
+    assert ops.belongs_to(run, "unrelated", {criterion_id}, set())
+    assert ops.belongs_to(run, PHASE, set(), set())
     assert not ops.belongs_to(run, "unrelated", set(), set())
 
 

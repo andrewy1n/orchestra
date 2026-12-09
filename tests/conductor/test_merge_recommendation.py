@@ -46,6 +46,7 @@ def project(tmp_path: Path) -> Project:
     git = Git(root)
     git.run("add", "orchestra.toml")
     git.run("commit", "-qm", "Configure CI evidence")
+    git.run("branch", "-M", "main")
     head = git.head()
     tasks = (
         ("build", []),
@@ -97,6 +98,7 @@ def project(tmp_path: Path) -> Project:
         "tuner:check-run",
         "p1-review",
         {
+            "phase": "p",
             "criterion_id": "p1-review",
             "effort": "alpha",
             "revision": head,
@@ -148,6 +150,28 @@ def test_refresh_reports_pending_failure_rerun_and_new_head(
     observations = project.list("conductor:ci-observation")
     assert len(observations) == 4
     assert all(row["payload"]["provider"] == "github-actions" for row in observations)
+
+
+def test_refresh_keeps_the_pull_request_after_a_later_failed_landing(
+    project: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    head = Git(project.project_root).head()
+    create(
+        project,
+        "conductor:landing",
+        "p1",
+        {"phase": "p1", "number": 0, "url": "", "head_sha": "", "result": "fail"},
+    )
+
+    def read(_self: GitHubActionsAdapter, request: EvidenceRequest) -> EvidenceSnapshot:
+        assert request.pull_request_url == URL
+        return EvidenceSnapshot(head, (REQUIRED,), (CheckEvidence(REQUIRED, "pass", head, RUN),))
+
+    monkeypatch.setattr(GitHubActionsAdapter, "read", read)
+    _invoke(project, 0)
+    output = json.loads(capsys.readouterr().out)
+    assert output["pull_request"] == URL
+    assert output["recommendation"] == "ready"
 
 
 def test_lookup_failure_does_not_reuse_previous_passing_ci(

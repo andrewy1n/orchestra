@@ -6,19 +6,13 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project
-from conductor_support import write_policy
+from conductor_support import progress_of, write_policy
 from conftest import git
 
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonValue, Record
-from orchestra.conductor.phases.workflow import workflow_review
-from orchestra.conductor.phases.workflow.workflow import (
-    WorkflowRunError,
-    preview_run,
-    run_status,
-    start_run,
-    step_stage,
-)
+from orchestra.conductor.landing.landing import LandingProofError
 
 EFFORT = "e1"
 PHASE = "p1"
@@ -96,27 +90,6 @@ def _verified_through_execution(project: Project) -> None:
         },
         "## Description\nVerify R1.",
     )
-    create(
-        project,
-        "score:acceptance",
-        "acceptance-p1",
-        {
-            "method": "check",
-            "phase": PHASE,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
-    for step in ("spec", "design", "tasks"):
-        workflow_review.record_step_review(
-            project,
-            phase=PHASE,
-            step=step,
-            artifact=project.resolve("score:phase", PHASE),
-            authority="user-approval",
-            basis="Approved in the test fixture.",
-        )
     for subject in ("task-p1", "verify-p1"):
         item = project.resolve("score:work-item", subject)
         project.update(item["id"], record_type="score:work-item", transition="in_progress")
@@ -140,15 +113,16 @@ def _acceptance_run(project: Project, revision: str) -> None:
     create(
         project,
         "tuner:check-run",
-        "acceptance-p1",
+        "r1",
         {
-            "criterion_id": project.resolve("score:acceptance", "acceptance-p1")["id"],
+            "criterion_id": "R1",
             "result": "pass",
             "revision": revision,
             "method": "check",
             "runner": "orchestra",
             "signed_by": "",
             "effort": EFFORT,
+            "phase": PHASE,
         },
     )
 
@@ -159,6 +133,7 @@ def _review(project: Project, revision: str) -> None:
         "tuner:check-run",
         "p1-review",
         {
+            "phase": "p",
             "criterion_id": "p1-review",
             "result": "pass",
             "revision": revision,
@@ -225,32 +200,9 @@ def _landing(
     return _store_without_validation(project, record, "head_sha", chosen)
 
 
-def _land_complete(project: Project) -> bool:
-    run = start_run(project, preview_run(project, EFFORT, PHASE, "single-step", step="land"))
-    return run_status(project, run["subject"]).complete
-
-
 def _stage(project: Project) -> str | None:
-    return step_stage(project, project.records(), PHASE, "land")
-
-
-def test_r1_land_completes_when_the_landing_head_equals_the_packet_revision_in_another_case(
-    project: Project,
-) -> None:
-    _packet(project, HEAD.upper())
-    _landing(project, HEAD)
-
-    assert _land_complete(project) is True
-
-
-def test_r1_land_completes_at_the_latest_packet_when_an_older_packet_differs(
-    project: Project,
-) -> None:
-    _packet(project, OTHER)
-    _packet(project, HEAD)
-    _landing(project, HEAD)
-
-    assert _land_complete(project) is True
+    current = progress_of(project, PHASE).current
+    return current if current in ("land", "close") else None
 
 
 def test_r2_stage_is_close_when_the_landing_head_equals_the_packet_revision_in_another_case(
@@ -278,7 +230,6 @@ def test_r3_full_landing_head_matches_a_seven_character_packet_revision(
     _packet(project, HEAD[:7])
     _landing(project, HEAD)
 
-    assert _land_complete(project) is True
     assert _stage(project) == "close"
 
 
@@ -290,27 +241,7 @@ def test_r3_full_landing_head_does_not_match_a_six_character_packet_revision(
     _packet(project, HEAD[:6])
     _landing(project, HEAD)
 
-    assert _land_complete(project) is False
     assert _stage(project) == "land"
-
-
-def test_r4_land_stays_incomplete_when_the_landing_head_differs_from_the_packet_revision(
-    project: Project,
-) -> None:
-    _packet(project, HEAD)
-    _landing(project, OTHER)
-
-    assert _land_complete(project) is False
-
-
-def test_r5_land_stays_incomplete_when_a_newer_packet_differs_from_the_landing_head(
-    project: Project,
-) -> None:
-    _packet(project, HEAD)
-    _packet(project, OTHER)
-    _landing(project, HEAD)
-
-    assert _land_complete(project) is False
 
 
 def test_r5_land_stays_incomplete_when_a_newer_abbreviated_packet_differs_from_the_landing_head(
@@ -320,7 +251,7 @@ def test_r5_land_stays_incomplete_when_a_newer_abbreviated_packet_differs_from_t
     _packet(project, OTHER[:7])
     _landing(project, HEAD)
 
-    assert _land_complete(project) is False
+    assert _stage(project) == "land"
 
 
 def test_r6_stage_is_land_when_the_landing_head_differs_from_the_packet_revision(
@@ -348,7 +279,6 @@ def test_r6_stage_is_not_land_when_the_successful_landing_has_no_belonging_packe
     _landing(project, HEAD)
 
     assert _stage(project) is None
-    assert _land_complete(project) is False
 
 
 def test_r9_land_stage_names_the_landing_record_and_field_when_head_sha_is_missing(
@@ -357,7 +287,7 @@ def test_r9_land_stage_names_the_landing_record_and_field_when_head_sha_is_missi
     _packet(project)
     landing_id = _landing(project, _MISSING)
 
-    with pytest.raises(WorkflowRunError, match=rf"{landing_id}.*head_sha"):
+    with pytest.raises(RecordShapeError, match=rf"{landing_id}.*head_sha"):
         _stage(project)
 
 
@@ -367,7 +297,7 @@ def test_r9_land_stage_names_the_packet_record_and_field_when_revision_is_missin
     packet_id = _packet(project, _MISSING)
     _landing(project)
 
-    with pytest.raises(WorkflowRunError, match=rf"{packet_id}.*revision"):
+    with pytest.raises(LandingProofError, match=rf"{packet_id}.*revision"):
         _stage(project)
 
 
@@ -375,7 +305,7 @@ def test_r9_land_stage_does_not_close_when_both_values_are_missing(project: Proj
     _packet(project, _MISSING)
     _landing(project, _MISSING)
 
-    with pytest.raises(WorkflowRunError, match="head_sha"):
+    with pytest.raises(RecordShapeError, match="head_sha"):
         _stage(project)
 
 
@@ -383,36 +313,8 @@ def test_r9_land_stage_rejects_a_head_sha_that_is_not_a_string(project: Project)
     _packet(project)
     landing_id = _landing(project, 123)
 
-    with pytest.raises(WorkflowRunError, match=rf"{landing_id}.*head_sha"):
+    with pytest.raises(RecordShapeError, match=rf"{landing_id}.*head_sha"):
         _stage(project)
-
-
-def test_r9_land_step_names_the_landing_record_and_field_when_head_sha_is_missing(
-    project: Project,
-) -> None:
-    _packet(project)
-    landing_id = _landing(project, _MISSING)
-
-    with pytest.raises(WorkflowRunError, match=rf"{landing_id}.*head_sha"):
-        _land_complete(project)
-
-
-def test_r9_land_step_names_the_packet_record_and_field_when_revision_is_missing(
-    project: Project,
-) -> None:
-    packet_id = _packet(project, _MISSING)
-    _landing(project)
-
-    with pytest.raises(WorkflowRunError, match=rf"{packet_id}.*revision"):
-        _land_complete(project)
-
-
-def test_r9_land_step_does_not_complete_when_both_values_are_missing(project: Project) -> None:
-    _packet(project, _MISSING)
-    _landing(project, _MISSING)
-
-    with pytest.raises(WorkflowRunError, match="head_sha"):
-        _land_complete(project)
 
 
 def test_r9_a_failed_landing_without_head_sha_is_not_an_error(project: Project) -> None:
@@ -420,4 +322,3 @@ def test_r9_a_failed_landing_without_head_sha_is_not_an_error(project: Project) 
     _landing(project, _MISSING, result="fail")
 
     assert _stage(project) == "land"
-    assert _land_complete(project) is False

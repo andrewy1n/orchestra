@@ -8,7 +8,7 @@ import pytest
 from canon_support import create
 from conductor_support import write_policy
 from conftest import git, make_git_repo
-from test_workflow_phase_progress import BODY, EFFORT, _project, _review
+from test_workflow_phase_progress import BODY, EFFORT, _project
 
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
@@ -28,7 +28,7 @@ UNAVAILABLE = "unavailable"
 
 Observe = Callable[[PhaseFacts], object]
 
-NON_GATE_FIELDS = frozenset({"phase", "lifecycle", "has_landing"})
+NON_GATE_FIELDS = frozenset({"phase", "lifecycle", "has_landing", "blueprint", "pull_request"})
 
 
 def _holds(facts: PhaseFacts) -> bool:
@@ -84,6 +84,7 @@ def _check_run(project: Project, subject: str, criterion: str, head: str, **extr
             "runner": "orchestra",
             "signed_by": "",
             "effort": EFFORT,
+            "phase": SLUG,
             **extra,
         },
     )
@@ -136,20 +137,6 @@ def _ready_store(tmp_path: Path) -> tuple[Project, Path]:
             },
             "## Description\nImplement R1.",
         )
-    create(
-        project,
-        "score:acceptance",
-        f"{SLUG}-ac",
-        {
-            "method": "check",
-            "phase": SLUG,
-            "effort": EFFORT,
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
-    for step in ("spec", "design", "tasks"):
-        _review(project, SLUG, step)
     for item in ITEMS:
         record = project.resolve("score:work-item", item)
         project.update(record["id"], record_type="score:work-item", transition="in_progress")
@@ -166,8 +153,7 @@ def _ready_store(tmp_path: Path) -> tuple[Project, Path]:
                 "effort": EFFORT,
             },
         )
-    acceptance = project.resolve("score:acceptance", f"{SLUG}-ac")
-    _check_run(project, acceptance["subject"], acceptance["id"], head)
+    _check_run(project, f"{SLUG}-r1", "R1", head)
     _check_run(
         project,
         f"{SLUG}-review",
@@ -186,18 +172,10 @@ def _ready_store(tmp_path: Path) -> tuple[Project, Path]:
     )
     create(
         project,
-        "conductor:integration-report",
-        f"{SLUG}-integration",
-        {"phase": SLUG, "effort": EFFORT, "result": "pass", "revision": head},
-        "## Interfaces\nReviewed.\n## Assumptions\nReviewed.\n"
-        "## Invariants\nReviewed.\n## Conflicts\nNone.",
-    )
-    create(
-        project,
         "conductor:proof-packet",
         SLUG,
         {"phase": SLUG, "effort": EFFORT, "revision": head, "base": "main", "kind": "claims"},
-        "## Look\nl\n\n## Machine\nm\n\n## Attention\nnone\n\n## Diff\n1 file changed\n",
+        "## Summary\nl\n\n## Verified (Block)\nm\n\n## Surface (Human Eyes)\nnone\n\n## Advisory\nnone\n\n## Diff\n1 file changed\n",
     )
     create(
         project,

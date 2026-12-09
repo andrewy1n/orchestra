@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.canon.project_config import CheckSpec
+from orchestra.conductor.verification.levels.suite_dir import ignore_run_files
 from orchestra.tools import Git
 from orchestra.tuner.evidence.sarif import (
     Finding,
@@ -91,6 +92,7 @@ def _compare_report(
     findings = parse_sarif(data.decode("utf-8"))
     if not partial:
         kept = _kept_path(root, check)
+        ignore_run_files(root)
         kept.parent.mkdir(parents=True, exist_ok=True)
         kept.write_bytes(data)
         if state is not None:

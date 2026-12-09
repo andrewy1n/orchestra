@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from urllib.parse import quote
 
-from dashboard.backend.progress import Progress, build_progress, is_actionable_need
+from dashboard.backend.progress import Progress, build_progress
+from orchestra.conductor.phases.progress.attention import NeedsYouItem
+from orchestra.tools.hash_route import hash_route
 from orchestra.views.read.snapshot import Snapshot
 
 WORK_NEXT_LIMIT = 5
@@ -35,8 +36,8 @@ class HubItem:
 
 @dataclass
 class HubView:
-    work_next: list[HubItem] = field(default_factory=list)
-    needs_you: list[HubItem] = field(default_factory=list)
+    work_next: list[NeedsYouItem] = field(default_factory=list[NeedsYouItem])
+    needs_you: list[NeedsYouItem] = field(default_factory=list[NeedsYouItem])
     active_phases: list[HubItem] = field(default_factory=list)
     generated_at: datetime | None = None
 
@@ -57,10 +58,16 @@ def _order(item: HubItem) -> tuple[bool, float, str, str]:
     return (not item.running, -stamp.timestamp(), item.effort, item.subject)
 
 
+def _need_order(item: NeedsYouItem) -> tuple[float, str, str]:
+    stamp = item.updated_at or _EPOCH
+    return (-stamp.timestamp(), item.effort, item.id)
+
+
 def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
     phases: list[HubItem] = []
-    needs: list[HubItem] = []
+    needs = list(snapshot.project_needs)
     for effort in snapshot.efforts:
+        needs.extend(effort.needs_you)
         if effort.finished or effort.dormant:
             continue
         area_title = effort.area_title if effort.area else "Unassigned"
@@ -80,7 +87,7 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
                     else f"Updated {relative_time(phase.updated_at, now)}",
                     running=running,
                     updated_at=phase.updated_at,
-                    href=f"#/phase/{quote(effort.effort, safe='')}/{quote(phase.subject, safe='')}",
+                    href=hash_route("phase", effort.effort, phase.subject),
                     area=effort.area,
                     area_title=area_title,
                     effort_kind=effort.kind,
@@ -88,25 +95,7 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
                     progress=progress,
                 )
             )
-        for need in effort.needs_you:
-            if not is_actionable_need(need):
-                continue
-            needs.append(
-                HubItem(
-                    kind="needs",
-                    effort=effort.effort,
-                    subject=need.id,
-                    title=need.text,
-                    reason=f"Needs you · updated {relative_time(need.updated_at, now)}",
-                    running=False,
-                    updated_at=need.updated_at,
-                    href=f"#/needs/{effort.effort}/{need.id}",
-                    area=effort.area,
-                    area_title=area_title,
-                    effort_kind=effort.kind,
-                )
-            )
-    needs.sort(key=_order)
+    needs.sort(key=_need_order)
     return HubView(
         work_next=needs[:WORK_NEXT_LIMIT],
         needs_you=needs,

@@ -99,9 +99,10 @@ def test_landed_phase_marks_land_done_and_close_current() -> None:
 def test_awaiting_merge_reason_while_the_phase_branch_is_ahead_of_main() -> None:
     progress = assess(_verified("landed", Unmerged("abc", 2)))
 
-    assert progress.current == "close"
+    assert progress.current == "merge"
     assert progress.reason == "awaiting-merge"
-    assert _status(progress)["close"] == "current"
+    assert _status(progress)["merge"] == "current"
+    assert _status(progress)["close"] == "pending"
 
 
 @pytest.mark.parametrize("branch", [Merged("abc"), Absent()], ids=["merged", "absent"])
@@ -115,18 +116,18 @@ def test_ready_to_close_reason_when_the_phase_branch_has_nothing_ahead_of_main(
     assert _status(progress)["close"] == "current"
 
 
-def test_git_read_failure_leaves_close_unknown_and_never_ready_to_close() -> None:
+def test_git_read_failure_leaves_merge_unknown_and_never_ready_to_close() -> None:
     progress = assess(_verified("landed", ReadFailed("git cherry: boom")))
 
-    assert progress.current == "close"
+    assert progress.current == "merge"
     assert progress.reason == "git-read-failed"
-    assert _status(progress)["close"] == "unknown"
+    assert _status(progress)["merge"] == "unknown"
     assert _status(progress)["land"] == "done"
 
 
-def test_unread_branch_leaves_close_unknown() -> None:
+def test_unread_branch_leaves_merge_unknown() -> None:
     progress = assess(_verified("landed", None))
 
-    assert progress.current == "close"
+    assert progress.current == "merge"
     assert progress.reason == "branch-unread"
-    assert _status(progress)["close"] == "unknown"
+    assert _status(progress)["merge"] == "unknown"

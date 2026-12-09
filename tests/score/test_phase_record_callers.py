@@ -11,7 +11,6 @@ from orchestra.canon.types import JsonObject, Record
 from orchestra.score.planning.requirements import phase_requirements, phase_weight
 from orchestra.score.workflow.workflow_blockers import WorkflowBlockerError, phase_blockers
 from orchestra.score.workflow.workflow_reviews import step_readiness
-from orchestra.score.workflow.workflow_selection import PhaseSelectionError, resolve_phase_selection
 
 PHASE = "feature"
 EFFORT = "workflow"
@@ -69,18 +68,4 @@ def test_r13_all_superseded_phase_not_found(project: Project) -> None:
     assert phase_requirements(records, PHASE) == []
     with pytest.raises(WorkflowBlockerError, match="phase 'feature' not found"):
         phase_blockers(records, PHASE)
-    with pytest.raises(PhaseSelectionError):
-        resolve_phase_selection(records, EFFORT, PHASE)
     assert step_readiness(records, PHASE, "tasks").status != "ready"
-
-
-def test_r13_selection_reads_current_phase(project: Project) -> None:
-    phase = _phase(project, weight="full", body=FULL_BODY)
-    current, _ = supersede_late(
-        project, phase, payload=_payload(weight="full", title="Feature again")
-    )
-
-    selection = resolve_phase_selection(project.records(), EFFORT, PHASE)
-
-    assert selection.dependency_order == (PHASE,)
-    assert current["id"] != phase["id"]

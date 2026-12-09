@@ -29,7 +29,6 @@ READ_COMMANDS = [
     pytest.param(("view", "verification"), id="view-verification"),
     pytest.param(("view", "roadmap"), id="view-roadmap"),
     pytest.param(("view", "architecture"), id="view-architecture"),
-    pytest.param(("declared-paths", "p1"), id="declared-paths"),
     pytest.param(("store", "path"), id="store-path"),
     pytest.param(("store", "scan"), id="store-scan"),
     pytest.param(("store", "recover-evidence"), id="store-recover-evidence"),
@@ -112,18 +111,6 @@ def test_read_command_fails_when_git_cannot_name_the_global_data_root(
     fail_git(COMMON_DIR)
 
     _assert_git_failure(_orchestra(global_project.project_root, *args))
-
-
-def test_declared_paths_with_a_pinned_store_fails_when_git_cannot_resolve_the_checkout_root(
-    project: Project, fail_git: Inject
-) -> None:
-    fail_git(CHECKOUT_ROOT)
-
-    _assert_git_failure(
-        _orchestra(
-            project.project_root, "declared-paths", "p1", "--store", str(project.project_root)
-        )
-    )
 
 
 def test_store_ensure_creates_no_store_when_git_cannot_resolve_the_checkout_root(

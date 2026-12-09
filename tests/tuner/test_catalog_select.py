@@ -176,3 +176,50 @@ def test_dedupe_advise_only_stays_advise(tmp_path: Path) -> None:
     selected = select_checks(config, "land")
     assert len(selected) == 1
     assert selected[0].gate == "advise"
+
+
+def test_select_checks_blocks_unguarded_human_check_and_respects_advise_or_surface(
+    tmp_path: Path,
+) -> None:
+    config = _config(
+        tmp_path,
+        """
+[checks.signoff]
+kind = "human"
+command = "true"
+
+[checks.soft_human]
+kind = "human"
+command = "true"
+gate = "advise"
+
+[checks.surfaced_human]
+kind = "human"
+command = "true"
+disposition = "surface"
+
+[checks.inherited_advise]
+kind = "human"
+command = "true"
+
+[levels.phase]
+trigger = "phase-verify"
+budget = 60
+checks = ["signoff", "soft_human", "surfaced_human"]
+
+[levels.soft]
+trigger = "land"
+budget = 60
+gate = "advise"
+checks = ["inherited_advise"]
+""",
+    )
+
+    phase_selected = {s.check.id: s.gate for s in select_checks(config, "phase-verify")}
+    assert phase_selected == {
+        "signoff": "block",
+        "soft_human": "advise",
+        "surfaced_human": "advise",
+    }
+    land_selected = {s.check.id: s.gate for s in select_checks(config, "land")}
+    assert land_selected == {"inherited_advise": "advise"}

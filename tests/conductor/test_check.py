@@ -26,7 +26,7 @@ def test_dirty_pass_policy_refuses_without_allow() -> None:
         allow_dirty=False,
     )
     assert decision.refuse is True
-    assert "allow-dirty" in decision.refuse_message
+    assert "Commit first" in decision.refuse_message
 
 
 def test_dirty_pass_policy_allow_dirty_records_dirty_revision() -> None:

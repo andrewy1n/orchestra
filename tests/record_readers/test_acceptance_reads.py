@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project, seed_effort
+from record_readers.plant import plant, succeed
 
 from orchestra.canon.backend import open_backend
 from orchestra.canon.project import Project
@@ -78,24 +79,22 @@ READ_COMMANDS: tuple[tuple[str, ...], ...] = (
     ("view", "plan"),
     ("view", "verification"),
     ("brief", TASK),
-    ("analyze", PHASE, "--stage", "plan"),
-    ("analyze", PHASE, "--stage", "close"),
     ("metrics", "phases"),
     ("review-brief", "--phase", PHASE, "--base", "HEAD"),
     ("store", "scan"),
 )
+AMEND_CHECK: tuple[str, ...] = (
+    "workflow",
+    "amend-check",
+    "{id}",
+    "--expected-revision",
+    "{revision}",
+    "--basis",
+    "same checks",
+    "--equivalent-command",
+    "true && true",
+)
 ACTION_COMMANDS: tuple[tuple[str, ...], ...] = (
-    (
-        "workflow",
-        "amend-check",
-        "{id}",
-        "--expected-revision",
-        "{revision}",
-        "--basis",
-        "same checks",
-        "--equivalent-command",
-        "true && true",
-    ),
     ("store", "recover-evidence"),
     ("wave", "end", PHASE),
     ("task", "resume", TASK),
@@ -155,7 +154,7 @@ def store(tmp_path: Path) -> Store:
     done = create(project, "score:phase", "p0", {"title": "Done", "ordinal": 0, "effort": EFFORT})
     project.update(done["id"], record_type="score:phase", transition="in_progress")
     project.update(done["id"], record_type="score:phase", transition="done")
-    create(
+    plant(
         project,
         "score:specification",
         PHASE,
@@ -180,7 +179,7 @@ def store(tmp_path: Path) -> Store:
         BODY,
     )
     project.update(task["id"], record_type=WORK_ITEM, transition="in_progress")
-    acceptance = create(project, ACCEPTANCE, TASK, _valid())
+    acceptance = plant(project, ACCEPTANCE, TASK, _valid())
     return Store(project, acceptance)
 
 
@@ -341,11 +340,11 @@ def test_absent_optional_field_has_one_typed_result(store: Store, field: str) ->
 
 
 def _retired_copy(store: Store, state: str) -> Record:
-    old = create(store.project, ACCEPTANCE, f"{TASK}-old", _valid())
+    old = plant(store.project, ACCEPTANCE, f"{TASK}-old", _valid())
     if state == "superseded":
-        store.project.supersede(old["id"], record_type=ACCEPTANCE, payload={"criterion": "next"})
-        return store.project.get(old["id"], record_type=ACCEPTANCE)
-    successor = create(store.project, ACCEPTANCE, f"{TASK}-new", _valid())
+        predecessor, _successor = succeed(store.project, old, {"criterion": "next"})
+        return predecessor
+    successor = plant(store.project, ACCEPTANCE, f"{TASK}-new", _valid())
     backend = open_backend(store.project.store_path)
     changed = Record(**store.project.get(successor["id"], record_type=ACCEPTANCE))
     changed.pop("derived", None)
@@ -373,10 +372,9 @@ def test_wrong_type_is_left_out_when_retired_and_names_record_when_live(
     _assert_names_field(result, bad, "claim")
 
 
-def _assert_repair_restores_commands(
+def _assert_public_repair_is_refused(
     store: Store, field: str, bad_payload: JsonObject, verb: str, repair: JsonObject
 ) -> None:
-    expected = {command: _orchestra(store, *command).returncode for command in READ_COMMANDS}
     bad = _store_unvalidated(store, store.acceptance["id"], bad_payload)
     _assert_names_field(_orchestra(store, "handoff"), bad, field)
 
@@ -391,29 +389,30 @@ def _assert_repair_restores_commands(
         "--payload",
         json.dumps(repair),
     )
-    assert repaired.returncode == 0, _output(repaired)
-
-    for command, returncode in expected.items():
-        result = _orchestra(store, *command)
-        assert result.returncode == returncode, f"{command}: {_output(result)}"
-        assert "Traceback" not in result.stderr, result.stderr
-        assert f"field {field}:" not in _output(result), _output(result)
+    assert repaired.returncode != 0, _output(repaired)
+    assert "is retired" in _output(repaired), _output(repaired)
+    assert "Traceback" not in repaired.stderr, repaired.stderr
+    _assert_names_field(_orchestra(store, "handoff"), bad, field)
 
 
-def test_missing_field_repair_by_canon_update_names_field_then_restores_commands(
-    store: Store,
-) -> None:
+def test_amend_check_refuses_a_retired_acceptance(store: Store) -> None:
+    result = _command(store, AMEND_CHECK, store.acceptance)
+
+    assert result.returncode != 0, _output(result)
+    assert "invalid choice" in _output(result), _output(result)
+    assert "Traceback" not in result.stderr, result.stderr
+
+
+def test_missing_field_repair_by_canon_update_is_refused(store: Store) -> None:
     payload = _valid()
     del payload["verify_command"]
 
-    _assert_repair_restores_commands(
+    _assert_public_repair_is_refused(
         store, "verify_command", payload, "update", {"verify_command": "true"}
     )
 
 
-def test_wrong_type_repair_by_canon_supersede_names_field_then_restores_commands(
-    store: Store,
-) -> None:
+def test_wrong_type_repair_by_canon_supersede_is_refused(store: Store) -> None:
     payload: JsonObject = {**_valid(), "claim": 5}
 
-    _assert_repair_restores_commands(store, "claim", payload, "supersede", {"claim": "claim-x"})
+    _assert_public_repair_is_refused(store, "claim", payload, "supersede", {"claim": "claim-x"})

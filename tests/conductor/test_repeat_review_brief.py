@@ -47,6 +47,7 @@ def review_run(revision: str, result: str = "fail", criterion: str = f"{PHASE}-r
         "tuner:check-run",
         criterion,
         {
+            "phase": "p",
             "criterion_id": criterion,
             "revision": revision,
             "result": result,
@@ -109,6 +110,11 @@ def commit(root: Path, message: str) -> str:
 @pytest.fixture
 def repo() -> Path:
     root = make_git_repo()
+    write(
+        root,
+        "orchestra.toml",
+        '[verify.unit]\nrunner = ["pytest", "{tests}", "--junitxml={report}"]\n',
+    )
     write(root, "lib/__init__.py", "")
     write(root, "lib/shared.py", "VALUE = 1\n")
     write(root, "app/__init__.py", "")
@@ -352,7 +358,7 @@ def test_prior_failed_review_raises_on_a_malformed_review_check_run() -> None:
     bad = record(
         "tuner:check-run",
         f"{PHASE}-review",
-        {"criterion_id": f"{PHASE}-review", "result": "fail"},
+        {"phase": "p", "criterion_id": f"{PHASE}-review", "result": "fail"},
         "broken",
     )
     project = FakeProject({"tuner:check-run": [bad]})
@@ -361,7 +367,7 @@ def test_prior_failed_review_raises_on_a_malformed_review_check_run() -> None:
 
 
 def test_prior_failed_review_ignores_a_malformed_check_run_of_another_subject() -> None:
-    other = record("tuner:check-run", "other-task", {"result": "fail"}, "broken")
+    other = record("tuner:check-run", "other-task", {"phase": "p", "result": "fail"}, "broken")
     project = FakeProject({"tuner:check-run": [other]})
     assert repeat_review.prior_failed_review(project, PHASE) is None  # pyright: ignore[reportArgumentType]
 

@@ -6,7 +6,7 @@ from types import ModuleType
 
 import pytest
 from canon_support import create, make_project
-from conductor_support import FakeStates
+from conductor_support import FakeStates, progress_of
 
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
@@ -14,7 +14,6 @@ from orchestra.canon.types import JsonValue, Record
 from orchestra.conductor.landing import gate
 from orchestra.conductor.landing.landing import LandingPlace, phase_place
 from orchestra.conductor.phases.progress import close
-from orchestra.conductor.phases.workflow.workflow import WorkflowRunError, step_stage
 from orchestra.conductor.tasks import wave
 from orchestra.score.planning.phase import Phase
 
@@ -158,7 +157,7 @@ def test_r10_close_names_the_landing_record_and_field_when_head_sha_is_not_a_str
         )
 
 
-def test_r10_workflow_names_the_landing_record_and_field_when_head_sha_is_not_a_string(
+def test_r10_progress_names_the_landing_record_and_field_when_head_sha_is_not_a_string(
     tmp_path: Path,
 ) -> None:
     project = make_project(tmp_path)
@@ -172,19 +171,19 @@ def test_r10_workflow_names_the_landing_record_and_field_when_head_sha_is_not_a_
     )
     _store_without_validation(project, landing, "head_sha", 123)
 
-    with pytest.raises(WorkflowRunError, match=rf"{landing['id']}.*head_sha"):
-        step_stage(project, project.records(), PHASE, "land")
+    with pytest.raises(RecordShapeError, match=rf"{landing['id']}.*head_sha"):
+        progress_of(project, PHASE)
 
 
-def test_r10_workflow_names_the_phase_record_and_field_when_ordinal_is_not_an_integer(
+def test_r10_progress_names_the_phase_record_and_field_when_ordinal_is_not_an_integer(
     tmp_path: Path,
 ) -> None:
     project = make_project(tmp_path)
     phase = _phase(project, PLAIN_BODY + "\n## Landing\n\nBranch: phase/ph\n")
     _store_without_validation(project, phase, "ordinal", "first")
 
-    with pytest.raises(WorkflowRunError, match=rf"{phase['id']}.*ordinal"):
-        step_stage(project, project.records(), PHASE, "land")
+    with pytest.raises(RecordShapeError, match=rf"{phase['id']}.*ordinal"):
+        progress_of(project, PHASE)
 
 
 def test_r10_gate_names_the_phase_record_and_field_when_effort_is_not_a_string(

@@ -423,7 +423,7 @@ def test_dashboard_phase_evidence_allowlist_only_names_current_raw_readers() -> 
 
 DASHBOARD_SNAPSHOT_DECIDERS: dict[str, tuple[str, ...]] = {
     "snapshot.py": (
-        "_needs_you",
+        "progress_needs",
         "_backlog_items",
         "_activity",
         "_check_stamps",

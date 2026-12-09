@@ -11,22 +11,20 @@ bugs, one-offs, or evals.
 
 | Kind | Unknown | Done | Records |
 |---|---|---|---|
-| `deliver` | how | change + binary check | work-item + acceptance + check-run |
-| `repair` | what is wrong | cause + repro gone | those, plus observation / finding |
+| `deliver` | how | change + binary check | work-item + check-run |
+| `repair` | what is wrong | cause + repro gone | those, plus a finding |
 | `evaluate` | whether it holds / which is better | campaign result | check-run if binary; finding if comparative or inconclusive |
 | `incidental` | usually nothing | change landed | none, or one work-item (see below) |
 
-`acceptance.method` stays `tdd` | `check` | `manual`; `verify_command`
-holds the literal command that backs it (empty string for a `manual`
-check with no script). Do not stuff a metric delta into
-`check-run.result`. Use `tuner:finding` (`claim`, `basis`,
-`invalidated_when`, `needs`).
+`check-run.method` is `tdd` | `check` | `manual` | `review`. Do not
+stuff a metric delta into `check-run.result`. Use `tuner:finding`
+(`claim`, `basis`, `invalidated_when`, `needs`). Do not write
+`score:acceptance`.
 
 Dispatch derives the executor from wave size, estimates, and project
 settings. A written work-item `executor` is an optional `inline` or
 `subagent` override. Every task in a wave uses the same executor.
-Explicit overrides in one wave must agree. Re-dispatch keeps the mode
-chosen for that task's first dispatch.
+Explicit overrides in one wave must agree.
 
 The phase body includes a `## Landing` section with branch
 `phase/{phase}`, worktree
@@ -36,10 +34,10 @@ phase worktree. Then run `orchestra land --phase {phase}`. Land
 runs `orchestra gate` first and runs the land adapter only when the
 gate holds. The Landing section names branch, worktree, base and repo
 only. `orchestra.toml` `[land]` configures the adapter and `[checks]` and
-`[levels]` configure the checks. Merge stays human. Follow the land brief for CI and failed landings.
+`[levels]` configure the checks. Merge stays human. Follow the deliver brief for CI and failed landings.
 Stop and ask when the brief gives no recovery path for a reported failure.
 Incidental work has no Landing section. A phase body that omits
-Landing is not ready for plan review.
+Landing is not ready for deliver.
 
 ## Focus
 
@@ -48,19 +46,19 @@ A **live** goal is a `score:effort` in lifecycle `active` whose
 
 ### Closing and reopening
 
-`status` (`open` | `closed`) on `score:effort` and `score:position`
-says whether an effort is live. It is a payload field, not the
-lifecycle. Closing and reopening both `supersede` the effort's goal and
-position with the new `status`; `supersede` merges the payload, so the
-other fields carry over.
+`status` (`open` | `closed`) on `score:effort` says whether an effort
+is live. It is a payload field, not the lifecycle. Closing and
+reopening `supersede` the effort's goal with the new `status`;
+`supersede` merges the payload, so the other fields carry over. Do not
+write `score:position`.
 
-- **Close** only when the user says no more phases follow.
-  `run` asks when an effort's last phase is done. An effort
-  whose phases and tasks are all done is "finished" on the dashboard,
-  but it stays open until the user closes it.
+- **Close** only when the user says no more phases follow. Ask when an
+  effort's last phase is done. An effort whose phases and tasks are all
+  done is "finished" on the dashboard, but it stays open until the user
+  closes it.
 - **Reopen** when work returns to a closed effort: supersede its goal
-  and position with `status: open`, then add the phase. Never create a
-  second goal with a closed effort's subject.
+  with `status: open`, then add the phase. Never create a second goal
+  with a closed effort's subject.
 
 Closed goals do not show in views. Find them with:
 
@@ -69,43 +67,35 @@ canon list --type score:effort --state active --where payload.status=closed
 
 canon supersede --type score:effort --id <goal-id> \
   --expected-revision <revision> --payload '{"status":"open"}'
-
-canon supersede --type score:position --id <position-id> \
-  --expected-revision <revision> --payload '{"status":"open"}'
 ```
 
-Focus is a **subject string**, not a record. Name it (from `engage`, the
-user, or the only live `score:effort` subject). Then:
+Focus is a **subject string**, not a record. Name it from the user, or
+from the only live `score:effort` subject. Then:
 
 - Read `orchestra handoff --effort {effort}` and the focus's phases in
   `orchestra view plan --effort {effort}`.
-- Ignore other live goals. Do not supersede `score:effort` or
-  `score:position` that belongs to another effort.
-- Task-scoped records (`work-item`, `acceptance`, `check-run`,
-  `decision`, `failed-attempt`, `investigation-observation`, `finding`,
-  `assignment-amendment`, `execution-report`) use
-  `subject` = task slug and `payload.effort` = focus. Skills write no
-  `assignment`; the `in_progress` work-item update carries `assignee`
-  and `write_root`.
-- Goal, the effort position, and continuity-question use `subject` =
-  focus. A phase has its own position only for a note a person must
-  read: `subject` = phase slug, `scope` = `phase`, `payload.effort` =
-  focus. Phase progress is derived from work-item states. Each chat
-  writes only its own phase's position; the effort position changes
-  when a phase closes.
+- Ignore other live goals. Do not supersede a `score:effort` that
+  belongs to another effort.
+- Task-scoped records (`work-item`, `check-run`, `finding`,
+  `execution-report`) use `subject` = task slug and `payload.effort` =
+  focus. Skills write no `assignment`; the `in_progress` work-item
+  update carries `assignee` and `write_root`.
+- A goal uses `subject` = focus. Phase progress is derived from
+  work-item states. Do not write `score:position` or
+  `score:continuity-question`.
 
 An effort is a product area or objective, not one ask. New work in
 an area a live goal already covers is a new phase of that effort. A
 new effort is a new subject only when no live goal covers the area.
-Create its goal/position. Leave the others active.
+Create its goal. Leave the others active. Do not write `score:position`.
 
 Hierarchy inside an effort:
 
 - **milestone** (`score:milestone`) — optional time-bounded outcome
   that groups phases (e.g. cutover, harden). Payload: `title`,
   `ordinal`, `effort`. Not a focus subject; focus stays the effort.
-- **phase** (`score:phase`) — one settle → plan → execute → verify
-  loop. Optional payload `milestone` references a milestone subject.
+- **phase** (`score:phase`) — one align → deliver → close
+  sequence. `align` and `plan` are optional. Optional payload `milestone` references a milestone subject.
   Phase `ordinal` is effort-scoped (not reset per milestone).
 
 Skills stay phase-scoped. A milestone is a grouping and done-gate for
@@ -115,32 +105,33 @@ its phases, not a second chat focus.
 
 - Fits this chat and is not an interrupt of another live effort: **no
   records**. Do the work in this session.
-- May span chats, or it interrupts a live phase: one `work-item` +
-  `acceptance`, `kind=incidental`, `phase=""` (no phase record exists
+- May span chats, or it interrupts a live phase: one `work-item`,
+  `kind=incidental`, `phase=""` (no phase record exists
   for incidental work; canon checks a non-empty `phase` against
   real `score:phase` subjects and skips an empty string), `effort` = a **new** subject (not the interrupted effort).
   Work-item `subject` may equal that effort slug when there is only one
-  task. Do not supersede the main goal.
+  task. Do not write `score:acceptance`. Do not supersede the main goal.
 
-## Needs-you clears
+## Needs-you and human gate clears
 
-Human-dismissible Needs-you kinds are `blocking-question`,
-`open-question`, `needs-human`, and `unsigned-check` only (not
-loop-route, integration, or merge-branch). When the user settles one
-in an agent session, the parent session clears that source at the
-event — the same CLI outcomes the dashboard dismiss uses. Do not keep
-a separate dismiss cache.
+The dashboard derives each Needs-you item from records and pull request
+state. No session clears a Needs-you item. The item leaves when its
+source changes.
+
+A human gate is not a Needs-you item. `orchestra handoff` lists the
+gates. A session can clear `needs-human` and `unsigned-check`.
+`blocking-question` and `open-question` name a retired
+`score:continuity-question`.
+Do not create or update that type. When the user settles a clearable
+kind, the parent session clears that source with `canon` at the event.
+Do not keep a separate dismiss cache.
 
 | Kind | Source | Clear at the event |
 |---|---|---|
-| `blocking-question` / `open-question` | `score:continuity-question` still open | `update --transition answered` |
 | `needs-human` | active `tuner:finding` with `needs` `human` | `update` with `needs` `none` |
 | `unsigned-check` | latest `method=manual` `tuner:check-run` with empty `signed_by` | `correct` setting `signed_by` |
 
 ```bash
-canon update --type score:continuity-question --id <question-id> \
-  --transition answered --expected-revision <revision>
-
 canon update --type tuner:finding --id <finding-id> \
   --expected-revision <revision> \
   --payload '{"needs":"none"}'
@@ -150,8 +141,9 @@ canon correct --type tuner:check-run --id <check-run-id> \
 ```
 
 Findings advertise a supersedes relationship but have no superseded
-lifecycle state, so clear with `update` (same as dashboard dismiss).
-Signer identity comes from config, env, or a short prompt.
+lifecycle state, so clear with `update`. Use the signer name that the
+user gives. Ask for it if you do not know it. To keep the user's reason,
+add `resolution_note` to a finding or `signed_note` to a check-run.
 
 ## Writing rules
 

@@ -34,10 +34,9 @@ class Group:
 CONDUCTOR_SUITE_GATE = Group(
     "conductor_suite_gate",
     "orchestra.conductor.cli",
-    ("gate", "analyze", "review-brief", "repair-brief", "repair"),
+    ("gate", "review-brief", "repair-brief", "repair", "blueprint"),
     (
         "_cmd_gate",
-        "_cmd_analyze",
         "_cmd_review_brief",
     ),
 )
@@ -51,7 +50,6 @@ CONDUCTOR_WAVE_TASK = Group(
         "_cmd_wave_end",
         "_cmd_wave_resolve",
         "_cmd_task_land",
-        "_cmd_task_redispatch",
     ),
 )
 
@@ -79,7 +77,7 @@ LIGHT_COMPONENTS_COMPOSER = Group(
 LIGHT_COMPONENTS_SCORE = Group(
     "light_components_score",
     "orchestra.score.cli",
-    ("effort",),
+    ("blueprint-hash", "effort"),
     ("_cmd_effort_autonomy",),
 )
 
@@ -161,7 +159,6 @@ def _injected(module_name: str) -> dict[str, object]:
     if module_name == "orchestra.conductor.cli":
         return {
             "render_brief": lambda _subject, _records, root=None: "",
-            "project_context": lambda *_: "",
             "architecture_context": lambda _records, _paths: ("", frozenset[str]()),
         }
     return {}

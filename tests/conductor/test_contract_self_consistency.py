@@ -13,12 +13,15 @@ import pytest
 
 _DEFS = h.schema_defs()
 _RECORD_IDS = sorted(_DEFS)
+_WRITABLE = [record_id for record_id in _RECORD_IDS if not _DEFS[record_id]["retired"]]
+_RETIRED = [record_id for record_id in _RECORD_IDS if _DEFS[record_id]["retired"]]
 
 
 def _edge_cases():
     return [
         (record_id, src, dest)
         for record_id, record_def in _DEFS.items()
+        if not record_def["retired"]
         for src, dest in h.all_edges(record_def)
     ]
 
@@ -26,6 +29,8 @@ def _edge_cases():
 def _ref_cases():
     cases = []
     for record_id, record_def in _DEFS.items():
+        if record_def["retired"]:
+            continue
         for field, form in record_def["required"].items():
             if "ref" in form or ("list" in form and "ref" in form["list"]):
                 cases.append((record_id, field))
@@ -41,7 +46,7 @@ def test_namespaces_cover_score_conductor_tuner_composer():
     }
 
 
-@pytest.mark.parametrize("record_id", _RECORD_IDS)
+@pytest.mark.parametrize("record_id", _WRITABLE)
 def test_record_type_creates_and_reads_back(cli, record_id):
     record = h.create_generic_record(cli, _DEFS, record_id)
     assert record["record_type"] == record_id
@@ -55,7 +60,14 @@ def test_record_type_creates_and_reads_back(cli, record_id):
     assert stored["lifecycle_state"] == record["lifecycle_state"]
 
 
-@pytest.mark.parametrize("record_id", _RECORD_IDS)
+@pytest.mark.parametrize("record_id", _RETIRED)
+def test_retired_type_create_is_refused(cli, record_id):
+    result = cli("create", "--type", record_id, "--subject", "retired-type", "--payload", "{}")
+    assert result.returncode != 0
+    assert "retired" in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("record_id", _WRITABLE)
 def test_store_validates_after_creating_a_record(cli, record_id):
     h.create_generic_record(cli, _DEFS, record_id)
     result = cli("validate")
@@ -101,6 +113,11 @@ _APPROVAL_OPTIONAL_NOTES = (
     ("tuner:check-run", "signed_note"),
     ("tuner:finding", "resolution_note"),
 )
+_WRITABLE_NOTES = [
+    (record_id, field)
+    for record_id, field in _APPROVAL_OPTIONAL_NOTES
+    if not _DEFS[record_id]["retired"]
+]
 
 
 @pytest.mark.parametrize("record_id,field", _APPROVAL_OPTIONAL_NOTES, ids=lambda v: str(v))
@@ -109,7 +126,7 @@ def test_approval_optional_payload_note_fields_are_optional(record_id, field):
     assert form.get("optional") is True
 
 
-@pytest.mark.parametrize("record_id,field", _APPROVAL_OPTIONAL_NOTES, ids=lambda v: str(v))
+@pytest.mark.parametrize("record_id,field", _WRITABLE_NOTES, ids=lambda v: str(v))
 def test_approval_optional_payload_note_fields_accepted(cli, record_id, field):
     note = f"approval-{field}-note"
     record = h.create_generic_record(cli, _DEFS, record_id, extra_payload={field: note})

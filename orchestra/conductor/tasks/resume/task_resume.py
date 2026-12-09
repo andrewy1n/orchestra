@@ -17,14 +17,11 @@ from orchestra.tools.errors import ToolError
 from orchestra.tools.lsof import Lsof
 
 ProcessLister = Callable[[Path], list[str]]
+_DO_NOT_RESUME = "; do not resume"
 
 
 class ResumeError(ValueError):
     pass
-
-
-def _hint(task: str) -> str:
-    return f"; open a blocking continuity-question with scope retry:{task} and do not resume"
 
 
 @dataclass(frozen=True)
@@ -90,12 +87,12 @@ def resume(project: Project, task: str, *, list_processes: ProcessLister = holde
     dispatch_id = item.dispatch_id
     if not dispatch_id:
         raise ResumeError(
-            f"task {task!r} has no dispatch id, so no dispatch can be proven inactive{_hint(task)}"
+            f"task {task!r} has no dispatch id, so no dispatch can be proven inactive{_DO_NOT_RESUME}"
         )
     phase_slug = item.phase
     phase = current_phase_model(phase_slug, project.records()) if phase_slug else None
     if phase is None:
-        raise ResumeError(f"task {task!r} has no known phase{_hint(task)}")
+        raise ResumeError(f"task {task!r} has no known phase{_DO_NOT_RESUME}")
     reports = [
         report
         for report in project.list("conductor:execution-report")
@@ -104,14 +101,16 @@ def resume(project: Project, task: str, *, list_processes: ProcessLister = holde
     if reports:
         raise ResumeError(
             f"task {task!r} has an execution report for dispatch {dispatch_id}; "
-            f"the executor finished{_hint(task)}"
+            f"the executor finished{_DO_NOT_RESUME}"
         )
     try:
         running = list_processes(path)
     except (OSError, ToolError) as error:
-        raise ResumeError(f"cannot prove the dispatch is inactive: {error}{_hint(task)}") from error
+        raise ResumeError(
+            f"cannot prove the dispatch is inactive: {error}{_DO_NOT_RESUME}"
+        ) from error
     if running:
-        raise ResumeError(f"{', '.join(running)} holds the worktree {worktree}{_hint(task)}")
+        raise ResumeError(f"{', '.join(running)} holds the worktree {worktree}{_DO_NOT_RESUME}")
     git = Git(path)
     try:
         dirty = bool(git.status_porcelain().strip())

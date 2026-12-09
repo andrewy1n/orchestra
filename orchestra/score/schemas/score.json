@@ -1,6 +1,17 @@
 {
   "namespace": "score",
-  "version": "2.7.0",
+  "version": "2.8.0",
+  "retired_types": [
+    "acceptance",
+    "constraint",
+    "continuity-question",
+    "decision",
+    "design",
+    "position",
+    "run",
+    "specification",
+    "step-review"
+  ],
   "enums": {
     "kind": ["deliver", "repair", "evaluate", "incidental"]
   },

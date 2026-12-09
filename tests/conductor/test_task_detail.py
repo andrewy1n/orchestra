@@ -24,6 +24,7 @@ def _record(record_type: str, payload: JsonObject, subject: str = "s") -> Record
 
 
 _CHECK: JsonObject = {
+    "phase": "p",
     "criterion_id": "<acc>",
     "result": "pass",
     "method": "check",

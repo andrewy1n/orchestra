@@ -26,6 +26,7 @@ if str(REPO) not in sys.path:
 os.environ["CANON_SCHEMA_PATH"] = SCHEMA_PATH
 
 from orchestra.canon.project import Project, open_store  # noqa: E402
+from orchestra.conductor.landing.packet_rules import PROOF_PACKET, PROOF_SECTIONS  # noqa: E402
 
 
 def make_project(root: Path) -> Project:
@@ -72,19 +73,17 @@ def write_project_config(root: Path) -> None:
 
 def create(project, record_type: str, subject: str, payload: dict, body: str | None = None):
     if body is None:
-        sections = project.schemas().types[record_type].sections
+        sections = (
+            PROOF_SECTIONS
+            if record_type == PROOF_PACKET
+            else project.schemas().types[record_type].sections
+        )
         body = "\n\n".join(f"## {name}\n\nText." for name in sections)
     return project.create(record_type=record_type, subject=subject, payload=payload, body=body)
 
 
 def seed_effort(project, effort: str = "alpha", phase: str = "p1") -> None:
     create(project, "score:effort", effort, {"goal": f"Goal of {effort}", "kind": "deliver"})
-    create(
-        project,
-        "score:position",
-        effort,
-        {"position": "midway", "scope": "effort", "effort": effort},
-    )
     create(
         project,
         "score:phase",

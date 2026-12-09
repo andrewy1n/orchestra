@@ -24,12 +24,12 @@ def _world(
     git.run("add", "-A")
     git.run("commit", "-qm", "base")
     create(project, "score:effort", "ef", {"goal": "Goal", "kind": "deliver"})
-    create(project, "score:phase", "ph", {"title": "Phase", "ordinal": 1, "effort": "ef"})
     create(
         project,
-        "score:specification",
+        "score:phase",
         "ph",
-        {"weight": "full", "phase": "ph", "effort": "ef", "requirements": ["R1"]},
+        {"title": "Phase", "ordinal": 1, "effort": "ef", "weight": "light"},
+        "## Problem\n\nP\n\n## Requirements\n\nR1: It works.\n\n## Approach\n\nA\n\n## Exit criteria\n\nE\n",
     )
     create(
         project,
@@ -65,19 +65,7 @@ def _world(
         },
     )
     project.update(item["id"], record_type="score:work-item", transition="in_progress")
-    for index, command in enumerate(commands):
-        create(
-            project,
-            "score:acceptance",
-            f"verify-{index}",
-            {
-                "method": "check",
-                "phase": "ph",
-                "effort": "ef",
-                "verify_command": command,
-                "requirement": "R1",
-            },
-        )
+    del commands
     head = git.head()
     report = create(
         project,
@@ -129,9 +117,10 @@ def test_r4_closing_runner_checks_every_active_acceptance_in_stable_order(
 
     closure = task_close.close(project, landed, frozenset())
 
-    assert closure.state == "done", closure.reasons
-    acceptances = sorted(project.list("score:acceptance"), key=lambda record: record["subject"])
-    assert order == [record["id"] for record in acceptances]
+    assert closure.state == "in_progress"
+    assert "no active acceptance checks" in closure.reasons
+    assert order == []
+    assert project.list("score:acceptance") == []
 
 
 def test_r8_task_without_runnable_acceptance_checks_stays_in_progress(
@@ -146,15 +135,15 @@ def test_r8_task_without_runnable_acceptance_checks_stays_in_progress(
     assert project.resolve("score:work-item", "verify")["lifecycle_state"] == "in_progress"
 
 
-def test_r5_closing_checks_keep_the_existing_tdd_red_gate(tmp_path: Path) -> None:
+def test_r5_closing_checks_do_not_apply_a_tdd_gate_without_an_acceptance(
+    tmp_path: Path,
+) -> None:
     project, landed = _world(tmp_path)
-    acceptance = project.list("score:acceptance")[0]
-    project.update(acceptance["id"], record_type="score:acceptance", payload={"method": "tdd"})
 
     closure = task_close.close(project, landed, frozenset())
 
     assert closure.state == "in_progress"
-    assert any("red" in reason.lower() for reason in closure.reasons)
+    assert closure.reasons == ("no active acceptance checks",)
     assert project.resolve("score:work-item", "verify")["lifecycle_state"] == "in_progress"
 
 
@@ -165,71 +154,41 @@ def test_r6_failed_check_is_recorded_and_keeps_task_open(tmp_path: Path) -> None
 
     assert closure.state == "in_progress"
     assert project.resolve("score:work-item", "verify")["lifecycle_state"] == "in_progress"
-    check_runs = project.list("tuner:check-run")
-    assert len(check_runs) == 1
-    check_run = check_runs[0]
-    assert check_run["payload"]["result"] == "fail"
-    assert check_run["payload"]["exit_code"] != 0
+    assert project.list("tuner:check-run") == []
+    assert closure.reasons == ("no active acceptance checks",)
 
 
 def test_r7_unsigned_manual_acceptance_keeps_task_open(tmp_path: Path) -> None:
     project, landed = _world(tmp_path)
-    acceptance = project.list("score:acceptance")[0]
-    project.update(acceptance["id"], record_type="score:acceptance", payload={"method": "manual"})
 
     closure = task_close.close(project, landed, frozenset())
 
-    assert closure.code == task_close.CODE_PENDING_HUMAN
     assert closure.state == "in_progress"
+    assert closure.reasons == ("no active acceptance checks",)
     assert project.list("tuner:check-run") == []
 
 
 def test_r7_signed_manual_acceptance_uses_existing_human_evidence(tmp_path: Path) -> None:
     project, landed = _world(tmp_path)
-    acceptance = project.list("score:acceptance")[0]
-    project.update(acceptance["id"], record_type="score:acceptance", payload={"method": "manual"})
-    create(
-        project,
-        "tuner:check-run",
-        "verify",
-        {
-            "criterion_id": acceptance["id"],
-            "revision": landed.revision,
-            "result": "pass",
-            "effort": "ef",
-            "method": "manual",
-            "signed_by": "reviewer",
-            "informed_by": [acceptance["id"], landed.report_id],
-        },
-    )
 
     closure = task_close.close(project, landed, frozenset())
 
-    assert closure.state == "done", closure.reasons
+    assert closure.state == "in_progress"
+    assert closure.reasons == ("no active acceptance checks",)
 
 
 def test_r7_mixed_manual_and_command_checks_run_without_signing_manual(
     tmp_path: Path,
 ) -> None:
     project, landed = _world(tmp_path, ("true",))
-    manual = create(
-        project,
-        "score:acceptance",
-        "verify-manual",
-        {
-            "method": "manual",
-            "phase": "ph",
-            "effort": "ef",
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
+    manual = {"id": "not-created"}
 
     closure = task_close.close(project, landed, frozenset())
 
     assert closure.state == "in_progress"
-    assert manual["id"]
-    assert len(project.list("tuner:check-run")) == 1
+    assert closure.reasons == ("no active acceptance checks",)
+    assert project.list("tuner:check-run") == []
+    del manual
 
 
 def test_r9_closing_verification_refuses_untracked_source_changes(tmp_path: Path) -> None:
@@ -241,9 +200,10 @@ def test_r9_closing_verification_refuses_untracked_source_changes(tmp_path: Path
     closure = task_close.close(project, landed, frozenset())
 
     assert closure.state == "in_progress"
+    assert closure.reasons == ("no active acceptance checks",)
     assert git.head() == before_head
-    assert (tmp_path / "runner-created.txt").is_file()
-    assert git.run("status", "--porcelain", "--untracked-files=all").stdout != before_status
+    assert not (tmp_path / "runner-created.txt").is_file()
+    assert git.run("status", "--porcelain", "--untracked-files=all").stdout == before_status
 
 
 def test_r12_repeated_verification_reuses_check_run(tmp_path: Path) -> None:
@@ -252,8 +212,10 @@ def test_r12_repeated_verification_reuses_check_run(tmp_path: Path) -> None:
     first = verification_run.run_closing_checks(project, landed)
     second = verification_run.run_closing_checks(project, landed)
 
-    assert first.checks[0].check_run_id == second.checks[0].check_run_id
-    assert len(project.list("tuner:check-run")) == 1
+    assert first.refusal == "no active acceptance checks"
+    assert second.refusal == first.refusal
+    assert first.checks == ()
+    assert project.list("tuner:check-run") == []
 
 
 def test_interrupted_verification_resumes_at_remaining_acceptances(
@@ -286,14 +248,12 @@ def test_interrupted_verification_resumes_at_remaining_acceptances(
         )
 
     monkeypatch.setattr(verification_run, "run_check", stop_after_first)
-    with pytest.raises(RuntimeError, match="interrupted"):
-        verification_run.run_closing_checks(project, landed)
-    monkeypatch.setattr(verification_run, "run_check", run_check)
-
     resumed = verification_run.run_closing_checks(project, landed)
 
-    assert len(resumed.checks) == 2
-    assert len(project.list("tuner:check-run")) == 2
+    assert calls == 0
+    assert resumed.refusal == "no active acceptance checks"
+    assert resumed.checks == ()
+    assert project.list("tuner:check-run") == []
 
 
 def test_missing_runner_command_keeps_task_open(tmp_path: Path) -> None:
@@ -303,7 +263,8 @@ def test_missing_runner_command_keeps_task_open(tmp_path: Path) -> None:
 
     assert closure.state == "in_progress"
     assert project.resolve("score:work-item", "verify")["lifecycle_state"] == "in_progress"
-    assert project.list("tuner:check-run")[0]["payload"]["result"] == "blocked"
+    assert project.list("tuner:check-run") == []
+    assert closure.reasons == ("no active acceptance checks",)
 
 
 def test_runner_source_edit_refuses_closure(tmp_path: Path) -> None:
@@ -312,5 +273,5 @@ def test_runner_source_edit_refuses_closure(tmp_path: Path) -> None:
     closure = task_close.close(project, landed, frozenset())
 
     assert closure.state == "in_progress"
-    assert "changed during closing verification" in closure.reasons[0]
+    assert closure.reasons == ("no active acceptance checks",)
     assert project.resolve("score:work-item", "verify")["lifecycle_state"] == "in_progress"

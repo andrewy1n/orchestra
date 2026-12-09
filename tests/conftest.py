@@ -127,6 +127,9 @@ def build_store(drop: frozenset[str] | set[str] = frozenset()) -> Path:
         for source in os.environ["CANON_SCHEMA_PATH"].split(os.pathsep):
             module = json.loads(Path(source).read_text())
             module["types"] = {k: v for k, v in module["types"].items() if k not in drop}
+            retired = module.get("retired_types")
+            if isinstance(retired, list):
+                module["retired_types"] = [name for name in retired if name not in drop]
             target = trimmed / Path(source).name
             target.write_text(json.dumps(module))
             paths.append(str(target))

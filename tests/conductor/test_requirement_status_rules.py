@@ -74,6 +74,7 @@ def _run(
         "tuner:check-run",
         acceptance["subject"],
         {
+            "phase": "p",
             "criterion_id": acceptance["id"],
             "result": result,
             "revision": revision,
@@ -151,6 +152,7 @@ def test_corrected_run_written_last_never_counts_as_latest() -> None:
         "tuner:check-run",
         "a-one",
         {
+            "phase": "p",
             "criterion_id": "<other>",
             "result": "pass",
             "revision": HEAD,
@@ -294,7 +296,7 @@ def test_light_phase_ids_come_from_the_phase_body() -> None:
     phase = _record(
         "score:phase",
         PHASE,
-        {"weight": "light"},
+        {"weight": "light", "effort": "e"},
         "in_progress",
         body="## Requirements\n\nR1: One.\nR2: Two.\n",
     )
@@ -307,7 +309,7 @@ def test_light_phase_ids_verify_through_acceptances() -> None:
     phase = _record(
         "score:phase",
         PHASE,
-        {"weight": "light"},
+        {"weight": "light", "effort": "e"},
         "in_progress",
         body="## Requirements\n\nR1: One.\n",
     )

@@ -8,27 +8,31 @@ from pathlib import Path
 from orchestra.canon.check_run import read_check_run
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
+from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
-from orchestra.conductor.verification.review import protected_paths, repeat_review, reviewer
+from orchestra.conductor.verification.phase_diff import Unavailable
+from orchestra.conductor.verification.phase_plan import load_phase_plan, phase_quarantines
+from orchestra.conductor.verification.review import repeat_review, reviewer, trust_surface
 from orchestra.conductor.verification.review.repair_brief import (
     ArchitectureContext,
     read_pinned_constraints,
 )
-from orchestra.score.lookups import current_phase, readable_acceptances
+from orchestra.score.lookups import readable_acceptances
 from orchestra.score.planning.artifacts import (
     load_verified_blueprint_artifacts,
     render_pinned_artifacts,
 )
 from orchestra.score.planning.blueprint import Blueprint, current_blueprint
+from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.standing_constraint import render_standing_constraint
 from orchestra.score.planning.work_item import readable_work_items
-from orchestra.score.workflow.workflow_reviews import protected_paths_approval
 from orchestra.tools import Git
 
 _BLUEPRINT_NOTE = (
     "Inputs are limited to the Locked Contract, pinned artifacts, standing constraints, "
     "architecture boundaries, the phase diff, and prior reviewer findings on repeat reviews. "
     "Implementation Plan, execution reports, check-runs, assessments, and repair passes are excluded."
+    " The Verification Plan Summary states only which obligations are proved or need an audit."
 )
 
 
@@ -80,11 +84,9 @@ def build_review_brief(
         phase_head=phase_head,
         phase=phase,
     )
-    protected = protected_paths.changed_protected_paths(work, base=base, phase_head=phase_head)
-    if protected:
-        declared = protected_paths.declared_paths(_phase_body(project, phase))
-        approval = protected_paths_approval(project.records(), phase).state if phase else "missing"
-        section = protected_paths.protected_paths_section(protected, declared, approval)
+    trust_hits = trust_surface.changed_trust_surface_paths(work, base=base, phase_head=phase_head)
+    if trust_hits:
+        section = trust_surface.trust_surface_section(trust_hits)
         brief = f"{brief.rstrip()}\n\n{section}"
     if phase is None:
         return brief
@@ -133,12 +135,10 @@ def _blueprint_review_brief(
     context = context.strip()
     if context:
         blocks.append(f"## Architecture Context\n\n{context}")
-    protected = protected_paths.changed_protected_paths(work, base=base, phase_head=phase_head)
-    if protected:
-        declared = list(blueprint.protected_paths)
-        blocks.append(
-            protected_paths.protected_paths_section(protected, declared, "current").rstrip("\n")
-        )
+    trust_hits = trust_surface.changed_trust_surface_paths(work, base=base, phase_head=phase_head)
+    if trust_hits:
+        blocks.append(trust_surface.trust_surface_section(trust_hits))
+    blocks.append(_plan_summary(project, work, records, phase, base=base, phase_head=phase_head))
     diff_label = reviewer.phase_diff_range(base, phase_head)
     phase_diff = reviewer.git_phase_diff(work, base=base, phase_head=phase_head)
     blocks.append(
@@ -160,6 +160,63 @@ def _blueprint_review_brief(
     return "\n\n".join(blocks) + "\n"
 
 
+def _plan_summary(
+    project: Project,
+    work: Path,
+    records: Sequence[Record],
+    slug: str,
+    *,
+    base: str,
+    phase_head: str,
+) -> str:
+    phase = current_phase_model(slug, records)
+    if phase is None:
+        raise RuntimeError(f"phase {slug!r} not found")
+    head = Git(work).resolve(phase_head)
+    if head is None:
+        raise RuntimeError(f"{phase_head} does not resolve in {work}")
+    config = load_project_config(work)
+    plan = load_phase_plan(
+        records,
+        phase,
+        repo=work,
+        base=base,
+        head=head,
+        config=config,
+        quarantined=phase_quarantines(records, work, project.project_root),
+    )
+    if isinstance(plan, Unavailable):
+        raise RuntimeError(f"cannot derive the verification plan: {plan.reason}")
+    proved = [
+        f"`{ob.verifiers[0] if ob.source == 'catalog' else ob.id}` ({ob.dimension})"
+        for ob in plan.blocking
+        if ob.status == "passed"
+        and (
+            ob.source == "standing-constraint"
+            or (ob.source == "catalog" and config.checks[ob.verifiers[0]].kind != "review")
+        )
+    ]
+    signals = [f"- Unbacked: `{ob.id}` — {ob.detail}" for ob in plan.unbacked]
+    signals.extend(
+        f"- `{ob.id}` {ob.status} — {ob.detail}"
+        for ob in plan.surfaced
+        if ob.source != "trust-surface" and ob.status not in ("passed", "unbacked")
+    )
+    if plan.trust_surface_hits:
+        signals.append("- Trust-surface edits: see `## Trust-surface edits`.")
+    return "\n".join(
+        [
+            "## Verification Plan Summary",
+            "",
+            f"Mechanically proved at `{head[:12]}`: {', '.join(proved) or 'nothing'}",
+            "",
+            "Audit closely:",
+            "",
+            *(signals or ["- none"]),
+        ]
+    )
+
+
 def _changed_paths(work: Path, base: str, phase_head: str) -> list[str]:
     result = Git(work).run("diff", "--name-only", f"{base}..{phase_head}")
     if result.returncode != 0:
@@ -167,13 +224,6 @@ def _changed_paths(work: Path, base: str, phase_head: str) -> list[str]:
             f"cannot list changed paths {base}..{phase_head}: {result.stderr.strip()}"
         )
     return [line for line in result.stdout.splitlines() if line]
-
-
-def _phase_body(project: Project, phase: str | None) -> str:
-    if phase is None:
-        return ""
-    record = current_phase(phase, project.records())
-    return str(record.get("body") or "") if record is not None else ""
 
 
 def _repeat_sections(work: Path, prior: Record, *, phase_head: str) -> str:

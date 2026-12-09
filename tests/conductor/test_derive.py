@@ -55,6 +55,7 @@ def _check_run(acceptance: Record, result: str, revision: str = "abc") -> Record
         "tuner:check-run",
         acceptance["subject"],
         {
+            "phase": "p",
             "criterion_id": acceptance["id"],
             "result": result,
             "revision": revision,

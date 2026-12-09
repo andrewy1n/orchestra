@@ -96,6 +96,7 @@ def _project(root: Path) -> Project:
         record_type="tuner:check-run",
         subject="adapters-only-check",
         payload={
+            "phase": "p",
             "criterion_id": criterion_id(adapters["id"]),
             "revision": HEAD,
             "result": "pass",

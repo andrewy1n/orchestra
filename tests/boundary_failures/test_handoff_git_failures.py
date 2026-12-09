@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conductor_support import EFFORT, HEAD, PHASE, Cli, Phase, ready_for_verify, seed
+from conductor_support import EFFORT, PHASE, Cli, Phase, ready_for_verify, seed
 from conftest import git
 
 from orchestra.canon.project import open_store
@@ -66,8 +66,14 @@ def _record_landing(phase: Phase) -> None:
     phase.create(
         "conductor:proof-packet",
         PHASE,
-        {"phase": PHASE, "effort": EFFORT, "revision": HEAD, "base": "main", "kind": "claims"},
-        "## Look\nl\n\n## Machine\nm\n\n## Attention\nnone\n\n## Diff\nno tree change\n",
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "revision": phase.head,
+            "base": "main",
+            "kind": "claims",
+        },
+        "## Summary\nl\n\n## Verified (Block)\nm\n\n## Surface (Human Eyes)\nnone\n\n## Advisory\nnone\n\n## Diff\nno tree change\n",
     )
     phase.create(
         "conductor:landing",
@@ -77,7 +83,7 @@ def _record_landing(phase: Phase) -> None:
             "effort": EFFORT,
             "number": 7,
             "url": "https://github.com/o/r/pull/7",
-            "head_sha": HEAD,
+            "head_sha": phase.head,
             "result": "success",
         },
     )
@@ -97,16 +103,6 @@ def _assert_git_failure(result: subprocess.CompletedProcess[str]) -> None:
     assert result.returncode != 0, result.stdout + result.stderr
     assert GIT_STDERR in result.stderr, result.stderr
     assert "Traceback" not in result.stderr, result.stderr
-
-
-@pytest.mark.parametrize("read", BRANCH_READS)
-def test_handoff_fails_when_git_cannot_read_a_done_phase_branch(
-    store: Path, cli: Cli, fail_git: Inject, read: tuple[str, str]
-) -> None:
-    _landed_phase(store, cli, "in_progress", "done")
-    fail_git(*read)
-
-    _assert_git_failure(_orchestra(store, "handoff"))
 
 
 @pytest.mark.parametrize("read", BRANCH_READS)

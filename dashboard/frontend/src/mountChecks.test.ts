@@ -47,10 +47,6 @@ function recordedFor(url: URL): Recorded | undefined {
 				q.get("id") === "R1"
 				? RECORDED.requirement
 				: undefined;
-		case "/api/needs":
-			return q.get("effort") === "alpha" && q.get("id") === RECORD_ID
-				? RECORDED.needs
-				: undefined;
 		case "/api/backlog":
 			return q.get("effort") === "alpha" && q.get("id") === IDEA_ID
 				? RECORDED.backlog
@@ -89,9 +85,9 @@ const SCREENS: ReadonlyArray<{ name: string; hash: string; text: string }> = [
 		text: "tuner:finding",
 	},
 	{
-		name: "Overlay needs",
+		name: "Retired needs bookmark",
 		hash: `#/needs/alpha/${enc(RECORD_ID)}`,
-		text: "Accept risk",
+		text: "Active phases",
 	},
 	{
 		name: "Overlay backlog",
@@ -191,7 +187,6 @@ describe("dashboard components mount against the recorded HTTP bodies", () => {
 			"journal",
 			"record",
 			"requirement",
-			"needs",
 			"backlog",
 		]) {
 			expect(RECORDED[name]?.status, name).toBe(200);

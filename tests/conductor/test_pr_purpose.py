@@ -22,7 +22,7 @@ BODY = (
     "## Exit criteria\n\n- Verify ends at the gate.\n- Close removes worktrees.\n\n"
     "## Proof\n\nkind: commands.\n\n## Landing\n\n- Branch: `phase/x`\n"
 )
-PACKET = "## Look\n\nRead the e2e output.\n\n## Machine\n\nhead abc\n\n## Attention\n\nnone\n\n## Diff\n\n1 file\n"
+PACKET = "## Summary\n\nRead the e2e output.\n\n## Verified (Block)\n\nhead abc\n\n## Surface (Human Eyes)\n\nnone\n\n## Advisory\nnone\n\n## Diff\n\n1 file\n"
 
 
 def _phase(body: str = BODY) -> Record:
@@ -65,9 +65,9 @@ def test_description_includes_proof_without_the_redundant_diff() -> None:
     body = _body()
 
     assert "## Proof packet" in body
-    assert "### Look\n\nRead the e2e output." in body
-    assert "### Machine\n\nhead abc" in body
-    assert "### Attention\n\nnone" in body
+    assert "### Summary\n\nRead the e2e output." in body
+    assert "### Verified (Block)\n\nhead abc" in body
+    assert "### Surface (Human Eyes)\n\nnone" in body
     assert "### Diff" not in body
     assert "1 file" not in body
 
@@ -79,7 +79,7 @@ def test_a_phase_without_sections_still_includes_the_proof_packet() -> None:
 
     assert pull_request_title(bare) == "Land through CI repair to close (land-to-close)"
     assert "## Proof packet" in body
-    assert "### Look" in body
+    assert "### Summary" in body
     assert "### Diff" not in body
 
 

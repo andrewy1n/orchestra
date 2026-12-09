@@ -12,11 +12,9 @@ from typing import TypeVar
 import orchestra.views.read.journal as journal
 import orchestra.views.read.store as store
 from dashboard.backend import (
-    approval,
     architecture,
     areas,
     backlog,
-    dismiss,
     hub,
     ideas,
     product,
@@ -32,15 +30,13 @@ from orchestra.canon.project import Project
 from orchestra.composer.architecture import Scope
 from orchestra.conductor.verification.requirements import is_verified
 from orchestra.views.read.phase import PhaseRow
+from orchestra.views.read.pull_requests import PullRequestListing, listing_version
 from orchestra.views.read.snapshot import (
     BacklogItem,
     EffortView,
-    NeedsYouItem,
     Snapshot,
-    landing_facts,
     load_snapshot,
     load_work_snapshot,
-    with_landing,
 )
 from orchestra.views.read.stages import refs_fingerprint
 from orchestra.views.read.task import load_task_detail
@@ -56,6 +52,15 @@ CachedResponse = (
     | schemas.RequirementResponse
 )
 T = TypeVar("T", bound=CachedResponse)
+
+
+def no_pull_requests() -> PullRequestListing:
+    return ()
+
+
+def api_token(store_token: str, pull_requests: PullRequestListing) -> str:
+    version = listing_version(pull_requests)
+    return f"{store_token}.{version}" if version else store_token
 
 
 def phase_summary(phase: PhaseRow) -> schemas.PhaseSummary:
@@ -89,6 +94,9 @@ def phase_summary(phase: PhaseRow) -> schemas.PhaseSummary:
         requirements=requirements,
         release_ready=release_ready,
         in_progress=list(phase.in_progress),
+        pull_request=schemas.PullRequest.model_validate(phase.progress.pull_request)
+        if phase.progress and phase.progress.pull_request
+        else None,
     )
 
 
@@ -105,26 +113,23 @@ def effort_summary(view: EffortView) -> schemas.EffortSummary:
         phases=[phase_summary(phase) for phase in view.phases],
         milestones=[schemas.MilestoneRow.model_validate(row) for row in view.milestones],
         tasks=[schemas.TaskRow.model_validate(row) for row in view.tasks],
-        needs_you=[schemas.NeedsYouSummary.model_validate(item) for item in view.needs_you],
+        needs_you=[schemas.NeedsYouItem.model_validate(item) for item in view.needs_you],
         backlog=[schemas.BacklogSummary.model_validate(item) for item in view.backlog],
         origin_ideas=[schemas.IdeaOrigin.model_validate(item) for item in view.origin_ideas],
     )
 
 
-def needs_payload(item: NeedsYouItem) -> schemas.NeedsYouItem:
-    choices = [
-        schemas.ConfirmChoice.model_validate(choice) for choice in approval.confirm_choices(item)
-    ]
-    return schemas.NeedsYouItem.model_validate(
-        {**vars(item), "approval": schemas.Approval(confirm_choices=choices)}
-    )
-
-
 class Cache:
-    """Snapshot and detail cache keyed by ``orchestra.views.read.store.change_token``."""
+    """Snapshot and detail cache keyed by the store change token and the pull request listing."""
 
-    def __init__(self, target: Project) -> None:
+    def __init__(
+        self,
+        target: Project,
+        read_pull_requests: Callable[[], PullRequestListing] = no_pull_requests,
+    ) -> None:
         self.target = replace(target, read_only=True)
+        self.read_pull_requests = read_pull_requests
+        self.pull_requests: PullRequestListing = ()
         self.lock = threading.Lock()
         self.snapshot_build_lock = threading.Lock()
         self.work_build_lock = threading.Lock()
@@ -142,27 +147,34 @@ class Cache:
         with self.lock:
             if refs != self.refs:
                 self.refs = refs
-                self.generation += 1
-                self.snapshot = None
-                self.work_snapshot = None
-                self.details.clear()
+                self._invalidate()
+
+    def sync_pull_requests(self) -> PullRequestListing:
+        with self.lock:
+            pull_requests = self.read_pull_requests()
+            changed = listing_version(pull_requests) != listing_version(self.pull_requests)
+            self.pull_requests = pull_requests
+            if changed:
+                self._invalidate()
+            return pull_requests
+
+    def _invalidate(self) -> None:
+        self.generation += 1
+        self.snapshot = None
+        self.work_snapshot = None
+        self.details.clear()
 
     def current(self) -> Snapshot:
         self.sync_refs()
         with self.snapshot_build_lock:
             token = self.token_only()
+            self.sync_pull_requests()
             with self.lock:
                 if self.snapshot is not None and token == self.token:
                     return self.snapshot
                 generation = self.generation
-            snapshot = load_snapshot(self.target, token=token)
-            facts = {
-                phase: fact
-                for view in snapshot.efforts
-                for phase, fact in landing_facts(view, self.target.project_root).items()
-            }
-            if facts:
-                snapshot = with_landing(self.target, snapshot, facts)
+                pull_requests = self.pull_requests
+            snapshot = load_snapshot(self.target, token=token, pull_requests=pull_requests)
             with self.lock:
                 if self.generation == generation and self.token == token:
                     self.snapshot = snapshot
@@ -172,11 +184,15 @@ class Cache:
         self.sync_refs()
         with self.work_build_lock:
             token = self.token_only()
+            self.sync_pull_requests()
             with self.lock:
                 if self.work_snapshot is not None and token == self.token:
                     return self.work_snapshot
                 generation = self.generation
-            snapshot = load_work_snapshot(self.target, now=now, token=token)
+                pull_requests = self.pull_requests
+            snapshot = load_work_snapshot(
+                self.target, now=now, token=token, pull_requests=pull_requests
+            )
             with self.lock:
                 if self.generation == generation and self.token == token:
                     self.work_snapshot = snapshot
@@ -196,26 +212,20 @@ class Cache:
         with self.lock:
             token = store.current_token(self.target)
             if token != self.token:
-                self.generation += 1
-                self.snapshot = None
-                self.work_snapshot = None
-                self.details.clear()
+                self._invalidate()
                 self.token = token
             return self.token
 
     def drop(self) -> None:
         """Clear snapshot and detail cache after a successful write."""
         with self.lock:
-            self.generation += 1
-            self.snapshot = None
-            self.work_snapshot = None
-            self.details.clear()
+            self._invalidate()
             self.token = ""
 
     def snapshot_payload(self) -> schemas.SnapshotResponse:
         snapshot = self.current()
         return schemas.SnapshotResponse(
-            token=snapshot.token,
+            token=api_token(snapshot.token, snapshot.pull_requests),
             generated_at=snapshot.generated_at.isoformat(),
             store=str(self.target.store_path),
             efforts=[effort_summary(view) for view in snapshot.efforts],
@@ -246,13 +256,18 @@ class Cache:
 class Reader:
     """Read accessors and writes behind the FastAPI routes."""
 
-    def __init__(self, target: Project) -> None:
+    def __init__(
+        self,
+        target: Project,
+        read_pull_requests: Callable[[], PullRequestListing] = no_pull_requests,
+    ) -> None:
         self.target = target
-        self.cache = Cache(target)
+        self.cache = Cache(target, read_pull_requests)
         self.read_target = self.cache.target
 
     def token(self) -> schemas.TokenResponse:
-        return schemas.TokenResponse(token=self.cache.token_only())
+        pull_requests = self.cache.sync_pull_requests()
+        return schemas.TokenResponse(token=api_token(self.cache.token_only(), pull_requests))
 
     def snapshot(self) -> schemas.SnapshotResponse:
         with self.cache.request():
@@ -306,7 +321,7 @@ class Reader:
 
     def phase(self, effort: str, phase: str) -> schemas.PhaseResponse:
         def load() -> schemas.PhaseResponse:
-            detail = load_phase_detail(self.read_target, effort, phase)
+            detail = load_phase_detail(self.read_target, effort, phase, pull_requests)
             log = load_decision_log(self.read_target, effort, phase, history=False)
             return schemas.PhaseResponse(
                 detail=schemas.PhaseDetail.model_validate(detail),
@@ -319,7 +334,9 @@ class Reader:
 
         with self.cache.request():
             self.cache.sync_refs()
-            return self.cache.remember(("phase", effort, phase), load, schemas.PhaseResponse)
+            pull_requests = self.cache.sync_pull_requests()
+            key = ("phase", effort, phase, listing_version(pull_requests))
+            return self.cache.remember(key, load, schemas.PhaseResponse)
 
     def task(self, task_id: str) -> schemas.TaskResponse:
         with self.cache.request():
@@ -368,14 +385,6 @@ class Reader:
                 schemas.RequirementResponse,
             )
 
-    def needs(self, effort: str, item_id: str) -> schemas.NeedsResponse:
-        with self.cache.request():
-            view = self.cache.effort(effort)
-        for item in view.needs_you:
-            if item.id == item_id:
-                return schemas.NeedsResponse(item=needs_payload(item))
-        raise store.ModelError(f"needs-you item {item_id} not found")
-
     def backlog(self, effort: str, item_id: str) -> schemas.BacklogResponse:
         with self.cache.request():
             view = self.cache.effort(effort)
@@ -383,19 +392,6 @@ class Reader:
             if item.id == item_id:
                 return schemas.BacklogResponse(item=schemas.BacklogItem.model_validate(item))
         raise store.ModelError(f"backlog item {item_id} not found")
-
-    def _find_needs(self, item_id: str, effort: str | None = None) -> NeedsYouItem:
-        if effort:
-            view = self.cache.effort(effort)
-            for item in view.needs_you:
-                if item.id == item_id:
-                    return item
-            raise store.ModelError(f"needs-you item {item_id} not found")
-        for view in self.cache.current().efforts:
-            for item in view.needs_you:
-                if item.id == item_id:
-                    return item
-        raise store.ModelError(f"needs-you item {item_id} not found")
 
     def _find_backlog(self, item_id: str, effort: str | None = None) -> BacklogItem:
         if effort:
@@ -409,42 +405,6 @@ class Reader:
                 if item.id == item_id:
                     return item
         raise store.ModelError(f"backlog item {item_id} not found")
-
-    def write_needs(self, body: dict[str, object]) -> schemas.OkResponse:
-        """POST /api/needs — clear a human Needs-you item through dismiss."""
-        item_id = str(body.get("id") or "").strip()
-        action = str(body.get("action") or "").strip().lower()
-        if not item_id or not action:
-            raise WriteError("missing id or action", 400)
-        effort = str(body.get("effort") or "").strip() or None
-        note_raw = body.get("note")
-        note = None if note_raw is None else str(note_raw).strip() or None
-        if approval.note_required_for(action) and not note:
-            raise WriteError("note required", 400)
-        item = self._find_needs(item_id, effort)
-        if not dismiss.is_dismissible(item.kind):
-            raise WriteError(f"cannot dismiss {item.kind}", 400)
-        revision = body.get("revision")
-        if revision is not None:
-            item = replace(item, revision=str(revision))
-        try:
-            # Always the process default; ignore any signer field on the body.
-            dismiss.dismiss_item(
-                self.target,
-                item,
-                action=action,
-                note=note,
-                signer=dismiss.default_signer() if action == "sign" else None,
-            )
-        except dismiss.DismissRefused as exc:
-            raise WriteError(str(exc), 400) from exc
-        except dismiss.DismissError as exc:
-            message = str(exc)
-            if message == dismiss.STALE_MESSAGE or "changed since opened" in message.lower():
-                raise WriteError(message, 409) from exc
-            raise WriteError(message, 400) from exc
-        self.cache.drop()
-        return schemas.OkResponse(ok=True)
 
     def write_backlog(self, body: dict[str, object]) -> schemas.OkResponse:
         """POST /api/backlog — dismiss or promote an open backlog item."""
@@ -475,7 +435,7 @@ class Reader:
 
 
 class WriteError(Exception):
-    """HTTP-mapped failure for a Needs-you or backlog write."""
+    """HTTP-mapped failure for a backlog write."""
 
     def __init__(self, message: str, status: int) -> None:
         super().__init__(message)

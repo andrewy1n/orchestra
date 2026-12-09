@@ -1,24 +1,7 @@
-["orchestra analyze"]
-0 = "the analysis has no error finding"
-1 = "the analysis has an error finding"
-2 = "usage error, unknown phase, or the store or config cannot be read"
-
-["orchestra check"]
-0 = "the check passed"
-1 = "the check failed"
-2 = "the check is blocked by a timeout or a missing command, or usage error"
-3 = "refused: manual acceptance, dirty pass, or an unusable candidate worktree"
-4 = "no run is recorded: the store, target, options or revision cannot be used"
-
 ["orchestra close"]
 0 = "close finished, had nothing to do, or the pull request is still open"
 1 = "close refused and named the path or branch"
 2 = "usage, store or gh error"
-
-["orchestra close-batch"]
-0 = "the batch is written"
-1 = "the close request is malformed"
-2 = "the close is refused, or usage or store error"
 
 ["orchestra gate"]
 0 = "the gate holds"
@@ -48,9 +31,10 @@
 2 = "usage, evidence, task, git or store error"
 3 = "the task stays open and waits for a human"
 
-["orchestra task redispatch"]
-0 = "the task has a new dispatch"
-2 = "refused, stale revision, or usage or store error"
+["orchestra levels poll"]
+0 = "the run finished"
+2 = "usage, store or config error"
+3 = "the run is still running"
 
 ["orchestra task resume"]
 0 = "the first unfinished step is named"

@@ -15,8 +15,10 @@ from orchestra.canon.project import Project, StoreBindingError
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.model_types import planning_payload
 from orchestra.conductor.tasks import land_task, wave
+from orchestra.conductor.tasks.task_checks import run_task_checks
 from orchestra.score.lookups import current_phase, latest_record, record_order
 from orchestra.score.planning.acceptance import Acceptance, read_acceptance
+from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.oracle_policy import (
     OraclePolicy,
     parse_freeze,
@@ -353,7 +355,7 @@ def assertion_level_red(record: Record) -> bool:
         from orchestra.tuner.authoring.oracle_red import is_assertion_level_red
     except ImportError as exc:
         raise OracleAdapterUnavailable(
-            "tuner is not importable; close-batch needs tuner to "
+            "tuner is not importable; task close needs tuner to "
             "classify assertion-level red for oracle-backed acceptances"
         ) from exc
     return bool(is_assertion_level_red(record))
@@ -393,7 +395,7 @@ def criterion_problem(criteria: Sequence[CriterionRequest], acceptance_ids: Sequ
                 return (
                     f"criteria entry {criterion_id!r} method={method!r} must "
                     "reference a runner-produced check_run_id (from "
-                    "orchestra check); do not invent pass/fail"
+                    "the check runner); do not invent pass/fail"
                 )
             if not entry_has(entry, "result"):
                 return (
@@ -426,10 +428,7 @@ def criterion_problem(criteria: Sequence[CriterionRequest], acceptance_ids: Sequ
                 if not entry_has(entry, field):
                     return f"criteria entry missing field: '{field}'"
             if entry.get("check_run_id"):
-                return (
-                    f"criteria entry {criterion_id!r} method=manual must not "
-                    "carry check_run_id; create the manual check-run via the batch"
-                )
+                return f"criteria entry {criterion_id!r} method=manual must not carry check_run_id"
         else:
             return f"criteria entry {criterion_id!r} has unknown method {method!r}"
     return ""
@@ -710,8 +709,11 @@ def _enforce_close_gates(
         if not _entry_passed(entry) or entry.get("method") not in RUNNER_METHODS:
             continue
         green = green_by_criterion[entry["criterion_id"]]
+        frozen = policies[entry["criterion_id"]] == "frozen"
         red = None
-        if entry["method"] == "tdd":
+        if entry["method"] == "tdd" and (
+            frozen or any(f.startswith("red_") for f in entry["_provided_fields"])
+        ):
             red = _resolve_red_check_run(entry, project=project)
             _enforce_red_first_from_store(
                 entry,
@@ -719,7 +721,7 @@ def _enforce_close_gates(
                 red=red,
                 cwd=cwd,
             )
-        if policies[entry["criterion_id"]] == "frozen":
+        if frozen:
             _enforce_oracle_gates(
                 entry,
                 green=green,
@@ -817,12 +819,26 @@ def _criterion_request(project: Project, check: land_task.CheckResult) -> Criter
         return request
     request["check_run_id"] = check.check_run_id
     provided.append("check_run_id")
+    if method != "tdd" or _oracle_policy(project, acceptance) != "frozen":
+        return request
     red = _earlier_red_id(project, check.acceptance_id, check.check_run_id)
-    if method == "tdd" and red:
+    if red:
         request["red_check_run_id"] = red
         request["revision"] = green.revision
         provided += ["red_check_run_id", "revision"]
     return request
+
+
+def _decide_landed(
+    project: Project, checks: Sequence[land_task.CheckResult], cwd: Path
+) -> CloseDecision:
+    try:
+        requests = [_criterion_request(project, check) for check in checks]
+    except CloseRefused as exc:
+        return CloseRefusal(str(exc))
+    return decide_close(
+        project, requests, acceptance_ids=[check.acceptance_id for check in checks], cwd=cwd
+    )
 
 
 def close(
@@ -851,9 +867,7 @@ def close(
         reasons.append(f"evidence result is {landed.evidence_result}")
         failed = True
     if landed.needs_human:
-        question = wave.block(project, landed.phase, f"human:{landed.task}")
-        question_id = question["id"]
-        reasons.append("the executor reported needs_human; record and resolve the decision")
+        reasons.append("the executor reported needs_human; a human must resolve it")
         pending = True
     elif landed.verdict != "pass":
         reasons.append(f"evidence verdict is {landed.verdict}, not pass")
@@ -866,22 +880,31 @@ def close(
             reasons.append(f"{check.subject}: {check.message or 'check failed'}")
             failed = True
 
+    blueprint = current_blueprint(project.records(), landed.phase)
     required = item.requirements
-    if not landed.checks and not required:
-        reasons.append("no acceptance check ran and the task names no requirement")
-        failed = True
-    if not failed and not pending:
-        unverified = [r for r in required if r not in verified]
-        if unverified:
-            reasons.append(f"requirements not verified: {', '.join(unverified)}")
+    if blueprint is None:
+        if not landed.checks and not required:
+            reasons.append("no acceptance check ran and the task names no requirement")
             failed = True
-    if not failed and not pending and landed.checks:
-        decision = decide_close(
+        if not failed and not pending:
+            unverified = [r for r in required if r not in verified]
+            if unverified:
+                reasons.append(f"requirements not verified: {', '.join(unverified)}")
+                failed = True
+    elif not failed and not pending:
+        broken = run_task_checks(
             project,
-            [_criterion_request(project, check) for check in landed.checks],
-            acceptance_ids=[check.acceptance_id for check in landed.checks],
-            cwd=tree,
+            tree,
+            phase=landed.phase,
+            effort=blueprint.effort,
+            base=wave.phase_branch(project, landed.phase),
+            revision=landed.revision,
+            work_item=item,
         )
+        reasons.extend(broken)
+        failed = bool(broken)
+    if not failed and not pending and landed.checks:
+        decision = _decide_landed(project, landed.checks, tree)
         if isinstance(decision, CloseRefusal):
             reasons.append(decision.reason)
             failed = True

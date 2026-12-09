@@ -22,34 +22,23 @@ OLD_REVISION = "0" * 40
 def _add_stale_pass(project: Project) -> None:
     create(
         project,
-        "score:acceptance",
-        "b",
-        {
-            "method": "check",
-            "phase": "ph",
-            "effort": "ef",
-            "verify_command": "true",
-            "requirement": "R1",
-        },
-    )
-    acceptance = project.resolve("score:acceptance", "b")
-    create(
-        project,
         "tuner:check-run",
         "b",
         {
-            "criterion_id": acceptance["id"],
+            "criterion_id": "R1",
             "effort": "ef",
             "method": "check",
             "result": "pass",
             "revision": OLD_REVISION,
+            "phase": "ph",
             "signed_by": "",
+            "runner": "orchestra",
         },
     )
 
 
 def test_task_close_stale_head_pass_leaves_requirement_unverified(tmp_path: Path) -> None:
-    project, repo = _world(tmp_path)
+    project, repo = _world(tmp_path, verified=False)
     _add_stale_pass(project)
     landing = land_and_close(project, repo, "a", _evidence_file(tmp_path))
     assert landing.closure.state == "in_progress"
@@ -57,11 +46,11 @@ def test_task_close_stale_head_pass_leaves_requirement_unverified(tmp_path: Path
 
 
 def test_requirement_status_stale_head_pass_is_unverified_at_the_head(tmp_path: Path) -> None:
-    project, _ = _world(tmp_path)
+    project, _ = _world(tmp_path, verified=False)
     _add_stale_pass(project)
     head = _git(_tree(project), "rev-parse", "HEAD")
     records = project.records()
-    assert requirement_status(records, "ph", OLD_REVISION)["R1"].status == "unverified"
+    assert requirement_status(records, "ph", OLD_REVISION)["R1"].status == "verified"
     assert requirement_status(records, "ph", head)["R1"].status == "unverified"
     assert not release_ready(records, "ph", head)
 
@@ -69,7 +58,7 @@ def test_requirement_status_stale_head_pass_is_unverified_at_the_head(tmp_path: 
 def test_closing_verification_stale_head_pass_leaves_requirement_unverified(
     tmp_path: Path,
 ) -> None:
-    project, _ = _world(tmp_path)
+    project, _ = _world(tmp_path, verified=False)
     _make_closing_task(project)
     _add_stale_pass(project)
     tree = _tree(project)
@@ -84,7 +73,7 @@ def test_closing_verification_stale_head_pass_leaves_requirement_unverified(
         verdict="pass",
     )
     run = verification_run.run_closing_checks(project, landed)
-    assert run.refusal == ""
+    assert run.refusal == "no active acceptance checks"
     assert "R1" not in run.verified
 
 
@@ -129,6 +118,7 @@ def _pass_at(acceptance: Record, revision: str, signed_by: str = "") -> Record:
         "tuner:check-run",
         "a1",
         {
+            "phase": "p",
             "criterion_id": acceptance["id"],
             "result": "pass",
             "revision": revision,

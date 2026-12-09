@@ -5,15 +5,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from orchestra.conductor.phases.progress.attention import ATTENTION_ORDER, AttentionItem
+from orchestra.conductor.phases.progress.attention import NeedsYouItem
 from orchestra.conductor.phases.progress.phase_progress import (
     STAGES,
+    PhasePullRequest,
     unavailable_progress,
-    visible_stages,
 )
 from orchestra.conductor.verification.requirements import is_verified
 from orchestra.views.read.phase import PhaseRow
-from orchestra.views.read.snapshot import NeedsYouItem
 from orchestra.views.read.task import TaskRow, run_fact_int
 
 BLOCKER_LIMIT = 2
@@ -72,6 +71,7 @@ class Progress:
     repairs: RepairProgress | None
     blockers: BlockerSummary
     available: bool
+    pull_request: PhasePullRequest | None = None
 
 
 def _plural(count: int, noun: str) -> str:
@@ -87,16 +87,10 @@ def _blocker_summary(blockers: list[str]) -> BlockerSummary:
     return BlockerSummary(shown, more, text, tuple(blockers))
 
 
-def is_actionable_need(need: NeedsYouItem | AttentionItem) -> bool:
-    if need.kind == "loop-route":
-        return not is_verified(need.status)
-    return need.status == "open" or (not need.status and need.kind in ATTENTION_ORDER)
-
-
 def build_progress(
     phase: PhaseRow,
     tasks: Sequence[TaskRow],
-    needs: Sequence[NeedsYouItem | AttentionItem],
+    needs: Sequence[NeedsYouItem],
 ) -> Progress:
     members = [t for t in tasks if t.phase == phase.subject and t.status != "withdrawn"]
     running = sum(1 for t in members if t.status == "running")
@@ -118,8 +112,13 @@ def build_progress(
     )
 
     evidence = phase.evidence
-    statuses = [row.status for row in evidence.requirements] if evidence else []
-    proven = sum(1 for status in statuses if is_verified(status))
+    surface = phase.progress or unavailable_progress("progress unavailable")
+    if surface.requirements:
+        statuses = [row.status for row in surface.requirements]
+        proven = statuses.count("proven")
+    else:
+        statuses = [row.status for row in evidence.requirements] if evidence else []
+        proven = sum(1 for status in statuses if is_verified(status))
     requirements = RequirementProgress(
         proven,
         len(statuses),
@@ -133,15 +132,11 @@ def build_progress(
         repairs = RepairProgress(fix_tasks, limit, f"{fix_tasks} of {limit} fix tasks used")
 
     weight = evidence.weight if evidence else "full"
-    surface = phase.progress or unavailable_progress("progress unavailable")
-    blockers = list(
-        dict.fromkeys(
-            need.text
-            for need in needs
-            if is_actionable_need(need)
-            and (need.phase == phase.subject or (not need.phase and phase.state != "done"))
-        )
-    )
+    blockers = [
+        need.text
+        for need in needs
+        if need.kind == "draft-pr-blockers" and need.phase == phase.subject
+    ]
     if surface.blocked_by:
         blockers.append(surface.reason)
     open_tasks = sum(1 for t in members if t.status != "done")
@@ -161,10 +156,11 @@ def build_progress(
         weight=weight,
         current=surface.current or "",
         reason=surface.reason,
-        stages=tuple(Stage(state.stage, state.status) for state in visible_stages(weight, surface)),
+        stages=tuple(Stage(state.stage, state.status) for state in surface.stages),
         tasks=task_progress,
         requirements=requirements,
         repairs=repairs,
         blockers=_blocker_summary(list(dict.fromkeys(blockers))),
         available=any(stage.status != "unknown" for stage in surface.stages),
+        pull_request=surface.pull_request,
     )

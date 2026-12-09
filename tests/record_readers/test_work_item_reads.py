@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project, seed_effort
+from record_readers.plant import plant
 
 from orchestra.canon.backend import open_backend
 from orchestra.canon.project import Project
@@ -91,8 +92,6 @@ READ_COMMANDS: tuple[tuple[str, ...], ...] = (
     ("view", "verification"),
     ("brief", TASK),
     ("gate", PHASE),
-    ("analyze", PHASE, "--stage", "plan"),
-    ("analyze", PHASE, "--stage", "close"),
     ("metrics", "phases"),
     ("review-brief", "--phase", PHASE, "--base", "HEAD"),
     ("store", "scan"),
@@ -100,7 +99,6 @@ READ_COMMANDS: tuple[tuple[str, ...], ...] = (
 TASK_COMMANDS: tuple[tuple[str, ...], ...] = (
     ("wave", "start", PHASE),
     ("task", "resume", TASK),
-    ("task", "redispatch", TASK, "--expected-revision", "{revision}"),
     ("task", "land", TASK, "--evidence", "{evidence}"),
 )
 COMMANDS = (*READ_COMMANDS, *TASK_COMMANDS)
@@ -139,7 +137,7 @@ def store(tmp_path: Path) -> Store:
     done = create(project, "score:phase", "p0", {"title": "Done", "ordinal": 0, "effort": EFFORT})
     project.update(done["id"], record_type="score:phase", transition="in_progress")
     project.update(done["id"], record_type="score:phase", transition="done")
-    create(
+    plant(
         project,
         "score:specification",
         PHASE,
@@ -149,7 +147,7 @@ def store(tmp_path: Path) -> Store:
     create(project, WORK_ITEM, VALID_TASK, _valid(), BODY)
     task = create(project, WORK_ITEM, TASK, _valid(), BODY)
     project.update(task["id"], record_type=WORK_ITEM, transition="in_progress")
-    create(
+    plant(
         project,
         "score:acceptance",
         VALID_TASK,
@@ -283,7 +281,7 @@ def test_wrong_type_fails_each_command_and_names_record_and_names_field(
 
 @pytest.mark.parametrize("field", list(ABSENT))
 def test_absent_optional_field_has_one_typed_result(store: Store, field: str) -> None:
-    create(
+    plant(
         store.project,
         "score:decision",
         "d1",

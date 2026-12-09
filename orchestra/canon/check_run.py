@@ -29,6 +29,7 @@ class CheckRun:
     result: CheckResult
     revision: str
     effort: str
+    phase: str | None
     method: CheckMethod
     signed_by: str
     requirement: str | None
@@ -114,6 +115,7 @@ def read_check_run(record: Record, write_order: int | None = None) -> CheckRun:
         result=_result(record, payload),
         revision=required_text(record, payload, "revision"),
         effort=required_text(record, payload, "effort"),
+        phase=optional_blank_text(record, payload, "phase"),
         method=_method(record, payload),
         signed_by=required_text(record, payload, "signed_by"),
         requirement=optional_blank_text(record, payload, "requirement"),

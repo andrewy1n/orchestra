@@ -7,7 +7,7 @@ from datetime import datetime
 
 from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.project_config import DEFAULT_EXECUTOR_SETTINGS, ExecutorSettings
-from orchestra.canon.sections import body_section_ci
+from orchestra.canon.sections import body_section, body_section_ci
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.progress.assessment_facts import (
     assessment_facts,
@@ -33,7 +33,14 @@ from orchestra.score.facts.work_item_facts import (
 )
 from orchestra.score.lookups import current_phases, live_work_items
 from orchestra.score.planning.acceptance import read_acceptance
-from orchestra.score.planning.milestone import milestone_facts, milestone_state
+from orchestra.score.planning.milestone import (
+    Criterion,
+    PhaseOutcome,
+    exit_criteria,
+    milestone_facts,
+    milestone_state,
+    phase_outcome,
+)
 from orchestra.score.planning.phase import Phase, current_phase_model, read_phase
 from orchestra.score.planning.requirements import (
     SPECIFICATION,
@@ -76,6 +83,15 @@ class PhaseRow:
 
 
 @dataclass(frozen=True)
+class MilestonePhase:
+    subject: str
+    title: str
+    ordinal: int
+    state: str
+    outcome: PhaseOutcome | None
+
+
+@dataclass(frozen=True)
 class MilestoneRow:
     subject: str
     title: str
@@ -84,6 +100,9 @@ class MilestoneRow:
     done: int
     total: int
     id: str = ""
+    outcome: str = ""
+    exit_criteria: tuple[Criterion, ...] = ()
+    phases: tuple[MilestonePhase, ...] = ()
 
 
 def _texts_for(phases: list[Record], spec: Record | None, phase: str) -> dict[str, str]:
@@ -235,6 +254,7 @@ def milestone_rows(records: list[Record], phases: list[PhaseRow]) -> list[Milest
             continue
         facts = milestone_facts(record)
         members = by_slug.get(facts.subject, [])
+        body = record.get("body") or ""
         rows.append(
             MilestoneRow(
                 subject=facts.subject,
@@ -244,6 +264,18 @@ def milestone_rows(records: list[Record], phases: list[PhaseRow]) -> list[Milest
                 done=sum(phase.state == "done" for phase in members),
                 total=len(members),
                 id=facts.id,
+                outcome=body_section(body, "Outcome"),
+                exit_criteria=exit_criteria(body, (phase.body for phase in members)),
+                phases=tuple(
+                    MilestonePhase(
+                        phase.subject,
+                        phase.title,
+                        phase.ordinal,
+                        phase.state,
+                        phase_outcome(phase.body),
+                    )
+                    for phase in members
+                ),
             )
         )
     rows.sort(key=lambda row: (row.ordinal, row.subject))

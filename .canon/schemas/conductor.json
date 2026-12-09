@@ -1,6 +1,16 @@
 {
   "namespace": "conductor",
-  "version": "1.4.0",
+  "version": "1.6.0",
+  "retired_types": [
+    "assessment",
+    "assignment",
+    "assignment-amendment",
+    "failed-attempt",
+    "integration-report",
+    "redispatch-attempt",
+    "release",
+    "repair-link"
+  ],
   "types": {
     "failed-attempt": {
       "purpose": "An approach that should not be retried as-is",
@@ -151,7 +161,7 @@
       ]
     },
     "proof-packet": {
-      "purpose": "Human-facing phase-end proof: how to look, machine pointers, attention leftovers, and diff summary",
+      "purpose": "Human-facing phase-end proof: summary, verified blocks, surfaced signals, advisories, and diff summary",
       "lifecycle": "event",
       "fields": {
         "phase": {
@@ -175,13 +185,7 @@
             "mixed"
           ]
         }
-      },
-      "sections": [
-        "Look",
-        "Machine",
-        "Attention",
-        "Diff"
-      ]
+      }
     },
     "assessment": {
       "purpose": "Given the check-runs, what the requirement's evidence means and which stage is next. A check-run does not carry this.",
