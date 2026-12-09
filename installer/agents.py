@@ -8,7 +8,7 @@ frontmatter its harness understands:
 host         rendering
 ===========  ==========================================================
 Claude Code  ``tools:`` allowlist
-OpenCode     ``mode: subagent`` plus a ``permissions:`` map
+OpenCode     ``mode: subagent`` plus a ``permissions:`` ruleset
 Cursor       ``readonly: true`` (the closest read-only agent switch)
 ===========  ==========================================================
 
@@ -43,10 +43,9 @@ HOST_DESTINATIONS = {
 DEFAULT_TOOLS = ("Read", "Grep", "Glob", "Bash")
 DEFAULT_DENY = ("Write", "Edit", "NotebookEdit")
 
-#: OpenCode gates write and apply_patch through ``edit``. Emitting a separate
-#: ``write`` key is inert, so every write-shaped tool maps to ``edit``.
-OPENCODE_DENY_KEYS = {
-    "edit": "edit",
+#: OpenCode names the shell tool ``shell`` and gates every write through ``edit``.
+OPENCODE_ACTIONS = {
+    "bash": "shell",
     "notebookedit": "edit",
     "write": "edit",
     "apply_patch": "edit",
@@ -159,6 +158,16 @@ def load(source_root: Path | str) -> CanonicalAgent:
     return agent
 
 
+def _opencode_rules(agent: CanonicalAgent) -> dict[str, str]:
+    def action(tool: str) -> str:
+        return OPENCODE_ACTIONS.get(tool.lower(), tool.lower())
+
+    rules = {action(tool): "allow" for tool in agent.tools}
+    rules.update({action(tool): "deny" for tool in agent.deny})
+    rules.setdefault("webfetch", "deny")
+    return rules
+
+
 def render(provider_id: str, agent: CanonicalAgent) -> str:
     """Render the canonical agent for one host."""
     if provider_id not in HOST_DESTINATIONS:
@@ -174,12 +183,8 @@ def render(provider_id: str, agent: CanonicalAgent) -> str:
     elif provider_id == "opencode":
         lines.append(f"mode: {agent.mode}")
         lines.append("permissions:")
-        permissions = {tool.lower(): "allow" for tool in agent.tools}
-        for tool in agent.deny:
-            permissions[OPENCODE_DENY_KEYS.get(tool.lower(), tool.lower())] = "deny"
-        permissions.setdefault("webfetch", "deny")
-        for key, value in permissions.items():
-            lines.append(f"  {key}: {value}")
+        for action, effect in _opencode_rules(agent).items():
+            lines += [f"  - action: {action}", '    resource: "*"', f"    effect: {effect}"]
     elif provider_id == "cursor":
         lines.append("readonly: true")
     lines.append("---")

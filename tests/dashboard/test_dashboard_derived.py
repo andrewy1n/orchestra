@@ -196,8 +196,6 @@ def test_phase_shows_derived_verified_status(store, cli, defs):
     assert detail.evidence is not None
     statuses = {row.id: row.status for row in detail.evidence.requirements}
     assert statuses == {"R1": "unverified", "R2": "unverified"}
-    requirement = phase_mod.load_requirement_detail(open_store(store), EFFORT, PHASE, "R1")
-    assert requirement.status == "unverified"
 
 
 def test_written_failed_assessment_wins_over_passing_check(store, cli, defs):
@@ -221,8 +219,6 @@ def test_stale_non_verified_assessment_yields_to_newer_passes(store, cli, defs):
     detail = phase_mod.load_phase_detail(open_store(store), EFFORT, PHASE)
     assert detail.evidence is not None
     assert [r.status for r in detail.evidence.requirements] == ["unverified"]
-    requirement = phase_mod.load_requirement_detail(open_store(store), EFFORT, PHASE, "R1")
-    assert requirement.status == "unverified"
 
 
 def test_snapshot_release_ready_derived(store, cli, defs):

@@ -41,12 +41,6 @@ function recordedFor(url: URL): Recorded | undefined {
 			return q.get("effort") === "alpha" ? RECORDED.journal : undefined;
 		case "/api/record":
 			return q.get("id") === RECORD_ID ? RECORDED.record : undefined;
-		case "/api/requirement":
-			return q.get("effort") === "alpha" &&
-				q.get("phase") === "p-one" &&
-				q.get("id") === "R1"
-				? RECORDED.requirement
-				: undefined;
 		case "/api/backlog":
 			return q.get("effort") === "alpha" && q.get("id") === IDEA_ID
 				? RECORDED.backlog
@@ -73,11 +67,6 @@ const SCREENS: ReadonlyArray<{ name: string; hash: string; text: string }> = [
 		name: "Overlay task",
 		hash: `#/task/${enc(TASK_ID)}`,
 		text: "placeholder text for Description.",
-	},
-	{
-		name: "Overlay requirement",
-		hash: "#/requirement/alpha/p-one/R1",
-		text: "the route keeps its body",
 	},
 	{
 		name: "Overlay record",
@@ -186,7 +175,6 @@ describe("dashboard components mount against the recorded HTTP bodies", () => {
 			"task",
 			"journal",
 			"record",
-			"requirement",
 			"backlog",
 		]) {
 			expect(RECORDED[name]?.status, name).toBe(200);

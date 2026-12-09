@@ -381,4 +381,115 @@ describe("milestone-nav Phases block", () => {
 		expect(hard2?.textContent).toContain("p-hard-2");
 		expect(hard2?.textContent).toContain("1/3");
 	});
+
+	it("renders every Exit criterion when two share identical text", async () => {
+		const duplicated = effort({
+			...milestoneEffort,
+			effort: "dashboard",
+			milestones: [
+				milestone({
+					subject: "harden",
+					title: "Harden",
+					exit_criteria: [
+						{ text: "Ships", met: true },
+						{ text: "Ships", met: false },
+					],
+				}),
+			],
+			phases: [
+				phase({
+					subject: "p-old",
+					ordinal: 1,
+					state: "done",
+					milestone: "harden",
+				}),
+			],
+		});
+		stubFetch(makeSnapshot([duplicated]));
+		await expect(mountDashboard()).resolves.not.toThrow();
+		click('[data-milestone-toggle="harden"]');
+		const root = document.querySelector('[data-milestone="harden"]')!;
+		expect(
+			[...root.querySelectorAll("[data-criterion]")].map((el) =>
+				el.textContent?.trim(),
+			),
+		).toEqual(["met Ships", "not recorded Ships"]);
+	});
+
+	it("shows Exit criteria marks, a met count, and Outcome text under a milestone", async () => {
+		const withOutcomes = effort({
+			...milestoneEffort,
+			effort: "dashboard",
+			milestones: [
+				milestone({
+					subject: "harden",
+					title: "Harden",
+					exit_criteria: [
+						{ text: "Ships", met: true },
+						{ text: "Scales", met: false },
+					],
+					phases: [
+						{
+							subject: "p-old",
+							title: "Old",
+							ordinal: 1,
+							state: "done",
+							outcome: null,
+						},
+						{
+							subject: "p-new",
+							title: "New",
+							ordinal: 2,
+							state: "done",
+							outcome: {
+								landed: "Added `blueprint check`.",
+								deviations: "",
+								deferred: "",
+								met_exit_criteria: "",
+							},
+						},
+					],
+				}),
+			],
+			phases: [
+				phase({
+					subject: "p-old",
+					ordinal: 1,
+					state: "done",
+					milestone: "harden",
+				}),
+				phase({
+					subject: "p-new",
+					ordinal: 2,
+					state: "done",
+					milestone: "harden",
+				}),
+			],
+		});
+		stubFetch(makeSnapshot([withOutcomes]));
+		await mountDashboard();
+		click('[data-milestone-toggle="harden"]');
+		const root = document.querySelector('[data-milestone="harden"]')!;
+		expect(
+			root.querySelector("[data-exit-criteria-summary]")?.textContent,
+		).toBe("Exit criteria · 1 of 2 recorded as met");
+		expect(
+			[...root.querySelectorAll("[data-criterion]")].map((el) =>
+				el.textContent?.trim(),
+			),
+		).toEqual(["met Ships", "not recorded Scales"]);
+		expect(
+			[...root.querySelectorAll("[data-phase-row]")].map((el) =>
+				el.getAttribute("data-phase-row"),
+			),
+		).toEqual(["p-new", "p-old"]);
+		expect(root.querySelector("[data-phase-landed] code")?.textContent).toBe(
+			"blueprint check",
+		);
+		expect(
+			root
+				.querySelector('[data-phase-no-outcome="p-old"]')
+				?.textContent?.trim(),
+		).toBe("No Outcome. This phase closed before Outcomes existed.");
+	});
 });

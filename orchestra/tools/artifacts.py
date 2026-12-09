@@ -31,7 +31,7 @@ _LANGUAGE_BY_SUFFIX: dict[str, str] = {
 }
 
 
-def _relative_path(raw_path: str) -> str:
+def relative_path(raw_path: str) -> str:
     if not raw_path or raw_path.startswith("/") or "\\" in raw_path:
         raise ArtifactError(f"invalid pinned artifact path: {raw_path}")
     path = PurePosixPath(raw_path)
@@ -40,8 +40,8 @@ def _relative_path(raw_path: str) -> str:
     return path.as_posix()
 
 
-def _resolve_pinned(root: Path, raw_path: str) -> tuple[str, Path]:
-    relative = _relative_path(raw_path)
+def resolve_pinned(root: Path, raw_path: str) -> tuple[str, Path]:
+    relative = relative_path(raw_path)
     root_resolved = root.resolve()
     resolved = (root_resolved / relative).resolve()
     if not resolved.is_relative_to(root_resolved):
@@ -60,7 +60,7 @@ def _decode_strict_utf8(data: bytes) -> str | None:
 def read_artifact_bytes(root: Path, artifact_paths: Sequence[str]) -> dict[str, bytes]:
     contents: dict[str, bytes] = {}
     for raw_path in artifact_paths:
-        relative, resolved = _resolve_pinned(root, raw_path)
+        relative, resolved = resolve_pinned(root, raw_path)
         contents[relative] = resolved.read_bytes()
     return contents
 
@@ -71,7 +71,7 @@ def load_pinned_artifacts_with_bytes(
     loaded: list[PinnedArtifact] = []
     contents: dict[str, bytes] = {}
     for raw_path in artifact_paths:
-        relative, resolved = _resolve_pinned(root, raw_path)
+        relative, resolved = resolve_pinned(root, raw_path)
         data = resolved.read_bytes()
         contents[relative] = data
         loaded.append(

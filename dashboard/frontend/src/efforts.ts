@@ -1,24 +1,5 @@
 import type { TaskRow } from "./api-types";
-import type { EffortView, StatusTab } from "./types";
-
-/** Statuses included by each status tab (spike / TUI vocabulary). */
-export const TAB_STATUSES: Record<StatusTab, readonly string[] | null> = {
-	active: ["running", "ready", "waiting"],
-	running: ["running"],
-	ready: ["ready"],
-	waiting: ["waiting"],
-	done: ["done", "withdrawn"],
-	all: null,
-};
-
-export const STATUS_TABS: ReadonlyArray<{ name: StatusTab; label: string }> = [
-	{ name: "active", label: "Active" },
-	{ name: "running", label: "Running" },
-	{ name: "ready", label: "Ready" },
-	{ name: "waiting", label: "Waiting" },
-	{ name: "done", label: "Done" },
-	{ name: "all", label: "All" },
-];
+import type { EffortView } from "./types";
 
 export interface VisibleEfforts {
 	shown: EffortView[];
@@ -76,44 +57,4 @@ export function scopedTasks(
 	return effort.tasks.filter(
 		(task) => phaseSubject === null || task.phase === phaseSubject,
 	);
-}
-
-/** Apply phase scope and a status tab. */
-export function filteredTasks(
-	effort: EffortView,
-	phaseSubject: string | null,
-	tab: StatusTab,
-): TaskRow[] {
-	const pool = scopedTasks(effort, phaseSubject);
-	const allow = TAB_STATUSES[tab];
-	return allow ? pool.filter((task) => allow.includes(task.status)) : pool;
-}
-
-/** Tab counts for the scoped phase. */
-export function tabCounts(
-	effort: EffortView,
-	phaseSubject: string | null,
-): Record<StatusTab, number> {
-	const pool = scopedTasks(effort, phaseSubject);
-	const out = {} as Record<StatusTab, number>;
-	for (const { name } of STATUS_TABS) {
-		const allow = TAB_STATUSES[name];
-		out[name] = allow
-			? pool.filter((task) => allow.includes(task.status)).length
-			: pool.length;
-	}
-	return out;
-}
-
-const DEFAULT_TAB_ORDER: readonly StatusTab[] = [
-	"active",
-	"done",
-	"waiting",
-	"ready",
-	"running",
-	"all",
-];
-
-export function defaultStatusTab(counts: Record<StatusTab, number>): StatusTab {
-	return DEFAULT_TAB_ORDER.find((name) => counts[name] > 0) ?? "all";
 }

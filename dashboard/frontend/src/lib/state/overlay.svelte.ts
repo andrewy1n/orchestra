@@ -9,7 +9,7 @@ import {
 	writeBody,
 } from "../../actions";
 import { getJson, postJson } from "../../api";
-import { closeDetail, type DetailTarget, leafTarget } from "../../detail";
+import { closeDetail, type LeafTarget, leafTarget } from "../../detail";
 import { detailView } from "../../detailView";
 import { defaultPhase } from "../../efforts";
 import type { RefContext } from "../../links";
@@ -31,26 +31,18 @@ class OverlayState {
 	writeError = $state("");
 	writeBusy = $state(false);
 
-	target: DetailTarget | null = $derived(leafTarget(navigation.route));
+	target: LeafTarget | null = $derived(leafTarget(navigation.route));
 
 	linkCtx: RefContext | null = $derived.by(() => {
 		const route = navigation.route;
-		const target = this.target;
 		const effort = polling.effort;
 		const efforts = polling.snapshot?.efforts ?? [];
-		const effortName =
-			target?.kind === "requirement"
-				? (route.parts[1] ?? effort?.effort ?? null)
-				: (effort?.effort ?? polling.selectedEffort ?? null);
+		const effortName = effort?.effort ?? polling.selectedEffort ?? null;
 		const view = efforts.find((row) => row.effort === effortName);
 		const phaseSubject =
 			routePhase(route, efforts)?.phase.subject ??
 			(view ? defaultPhase(view) : null);
-		const phaseName =
-			target?.kind === "requirement"
-				? (route.parts[2] ?? phaseSubject)
-				: phaseSubject;
-		return linkContext(effortName, phaseName, this.detailPayload);
+		return linkContext(effortName, phaseSubject, this.detailPayload);
 	});
 
 	overlayChoices: ConfirmChoice[] = $derived(

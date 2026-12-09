@@ -1,0 +1,66 @@
+import { type APIRequestContext, expect, type Page } from "@playwright/test";
+
+export const EFFORT = "e2e-bp";
+export const CSP =
+	"sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:";
+
+export type Theme = "light" | "dark";
+
+export function phaseUrl(phase: string): string {
+	return `/#/phase/${EFFORT}/${phase}`;
+}
+
+export async function useTheme(page: Page, theme: Theme): Promise<void> {
+	await page.addInitScript((value) => {
+		window.localStorage.setItem("theme", value);
+	}, theme);
+}
+
+interface PullRequestProbe {
+	progress: { pull_request: { state: string } | null } | null;
+}
+
+export async function waitForPullRequests(
+	request: APIRequestContext,
+): Promise<void> {
+	for (const [phase, state] of [
+		["bp-draft", "draft"],
+		["bp-merged", "merged"],
+	] as const) {
+		await expect
+			.poll(
+				async () => {
+					const response = await request.get("/api/phase", {
+						params: { effort: EFFORT, phase },
+					});
+					const body: PullRequestProbe = await response.json();
+					return body.progress?.pull_request?.state ?? null;
+				},
+				{ timeout: 30_000 },
+			)
+			.toBe(state);
+	}
+}
+
+export async function openPhase(
+	page: Page,
+	request: APIRequestContext,
+	phase: string,
+): Promise<void> {
+	await waitForPullRequests(request);
+	await page.goto(phaseUrl(phase));
+	await expect(page.locator("[data-phase-title]")).toBeVisible();
+}
+
+export async function openTab(page: Page, tab: string): Promise<void> {
+	await page.locator(`[data-phase-tab="${tab}"]`).click();
+	await expect(page.locator(`[data-phase-panel="${tab}"]`)).toBeVisible();
+}
+
+export async function expectNoHorizontalScroll(page: Page): Promise<void> {
+	const sizes = await page.evaluate(() => ({
+		scroll: document.documentElement.scrollWidth,
+		client: document.documentElement.clientWidth,
+	}));
+	expect(sizes.scroll).toBeLessThanOrEqual(sizes.client);
+}

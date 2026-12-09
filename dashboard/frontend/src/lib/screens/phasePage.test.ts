@@ -2,7 +2,13 @@
 
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseRoute } from "../../router";
+import type { PhaseResponse } from "../../api-types";
+import {
+	blueprint,
+	phaseResponse,
+	pullRequest,
+	stagesAt,
+} from "../../testing/phaseFixture";
 import type { DeepPartial, EffortView, Snapshot } from "../../types";
 
 let mounted: ReturnType<typeof mount> | undefined;
@@ -42,43 +48,14 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-const phasePayload = {
-	tabs: ["overview", "spec", "design", "tasks", "evidence"],
-	detail: {
-		subject: "phase-overview",
-		title: "Phase overview UI",
-		effort: "dashboard",
-		state: "in_progress",
-		body: "Phase notes body",
-		spec_body: "## Requirements\n\nR1: chrome",
-		design_body: "## Architecture\n\nShared chrome",
-		awaiting_signoff: false,
-		position: "Ship shared chrome",
-		tasks: [
-			{ id: "t1", subject: "t1", title: "Chrome", status: "done", wave: 1 },
-			{ id: "t2", subject: "t2", title: "Tabs", status: "ready", wave: 1 },
-			{ id: "t3", subject: "t3", title: "Verify", status: "ready", wave: 2 },
-		],
-		evidence: {
-			stage: "verify",
-			weight: "full",
-			requirements: [
-				{
-					id: "R1",
-					text: "chips",
-					status: "open",
-					latest_check: { result: "pass" },
-				},
-				{
-					id: "R5",
-					text: "nav",
-					status: "open",
-					latest_check: { result: "fail" },
-				},
-			],
-		},
-	},
-};
+let current: PhaseResponse = phaseResponse();
+
+function building(): PhaseResponse {
+	return phaseResponse(
+		{ blueprint: blueprint() },
+		{ current: "build", stages: stagesAt("build") },
+	);
+}
 
 function effort(
 	partial: DeepPartial<EffortView> & Pick<EffortView, "effort">,
@@ -126,24 +103,15 @@ async function settle() {
 	flushSync();
 }
 
-async function mountApp(hash: string) {
+async function mountApp(hash: string, payload: PhaseResponse = building()) {
+	current = payload;
 	const fetchMock = vi.fn(
 		async (input: RequestInfo | URL, _init?: RequestInit) => {
 			const url = String(input);
 			if (url.includes("/api/token")) return json({ token: snapshot.token });
 			if (url.includes("/api/areas")) return json([]);
 			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
-			if (url.includes("/api/phase")) return json(phasePayload);
-			if (url.includes("/api/requirement")) {
-				return json({
-					detail: {
-						id: "R1",
-						text: "chips",
-						status: "open",
-						phase: "phase-overview",
-					},
-				});
-			}
+			if (url.includes("/api/phase")) return json(current);
 			return json(snapshot);
 		},
 	);
@@ -163,15 +131,14 @@ async function visit(hash: string) {
 	await settle();
 }
 
-async function tabsCarrying(selector: string): Promise<string[]> {
-	const found: string[] = [];
-	for (const tab of phasePayload.tabs) {
-		await visit(
-			tab === "overview" ? PAGE : `${PAGE}/tab/${encodeURIComponent(tab)}`,
-		);
-		if (document.querySelector(`main ${selector}`)) found.push(tab);
-	}
-	return found;
+function text(selector: string): string {
+	return document.querySelector(`main ${selector}`)?.textContent ?? "";
+}
+
+function selectedTabs(): (string | null)[] {
+	return [...document.querySelectorAll("main [data-phase-tab]")]
+		.filter((el) => el.getAttribute("aria-selected") === "true")
+		.map((el) => el.getAttribute("data-phase-tab"));
 }
 
 describe("phase page", () => {
@@ -181,161 +148,222 @@ describe("phase page", () => {
 		expect(document.querySelector('[role="dialog"]')).toBeNull();
 	});
 
-	it("R4 the header shows the phase title", async () => {
+	it("R1 the header shows the title and state", async () => {
 		await mountApp(PAGE);
-		expect(
-			document.querySelector("main [data-phase-title]")?.textContent?.trim(),
-		).toBe("Phase overview UI");
+		expect(text("[data-phase-title]").trim()).toBe("Phase overview UI");
+		expect(text("[data-phase-state]")).toMatch(/in progress/i);
 	});
 
-	it("R5 the header shows the phase state", async () => {
+	it("R1 the stepper shows six stages with the current one marked", async () => {
 		await mountApp(PAGE);
-		expect(
-			document.querySelector("main [data-phase-state]")?.textContent ?? "",
-		).toMatch(/in[ _]progress/i);
-	});
-
-	it("R6 the page shows the chips of the phase", async () => {
-		await mountApp(PAGE);
-		const chips = document.querySelector("main [data-phase-chips]");
-		expect(chips).not.toBeNull();
-		expect(chips?.textContent ?? "").toMatch(/in progress/i);
-		expect(chips?.textContent ?? "").toContain("1/3 tasks");
-	});
-
-	it("R7 the page shows the next action of the phase", async () => {
-		await mountApp(PAGE);
-		expect(
-			document.querySelector("main [data-phase-next]")?.textContent ?? "",
-		).toContain("Ship shared chrome");
-	});
-
-	it("R8 the page shows one button for each requirement", async () => {
-		await mountApp(PAGE);
-		const buttons = [
-			...document.querySelectorAll<HTMLElement>("main [data-phase-req]"),
-		];
-		expect(buttons.map((el) => el.getAttribute("data-phase-req"))).toEqual([
-			"R1",
-			"R5",
+		const steps = [...document.querySelectorAll("main [data-stage]")];
+		expect(steps.map((el) => el.getAttribute("data-stage"))).toEqual([
+			"plan",
+			"build",
+			"verify",
+			"land",
+			"merge",
+			"close",
 		]);
-		expect(buttons.every((el) => el.tagName === "BUTTON")).toBe(true);
+		expect(steps.map((el) => el.getAttribute("data-state"))).toEqual([
+			"done",
+			"current",
+			"pending",
+			"pending",
+			"pending",
+			"pending",
+		]);
+		expect(steps[0]?.textContent).toContain("✓");
 	});
 
-	it("R10 the page shows the tabs of the phase", async () => {
+	it("R1 the page shows the Next line and the PR fallback", async () => {
+		await mountApp(PAGE);
+		expect(text("[data-phase-next]")).toContain("Wait for the build");
+		expect(text("[data-phase-pr]")).toContain("No pull request yet");
+	});
+
+	it("R1 a draft PR shows its badge and the blocker card", async () => {
+		await mountApp(
+			PAGE,
+			phaseResponse(
+				{ blueprint: blueprint() },
+				{
+					current: "land",
+					stages: stagesAt("land", true),
+					pull_request: pullRequest("draft"),
+					blockers: {
+						items: ["test-canon fails"],
+						more: 0,
+						shown: [],
+						text: "",
+					},
+				},
+			),
+		);
+		expect(text("[data-phase-pr]")).toContain("Draft #170");
+		expect(text("[data-phase-blockers]")).toContain("Draft PR blockers");
+		expect(text("[data-phase-blockers]")).toContain("test-canon fails");
+		expect(
+			document
+				.querySelector('main [data-stage="land"]')
+				?.getAttribute("data-state"),
+		).toBe("blocked");
+	});
+
+	it("R1 a done phase shows the Outcome with collapsible lists", async () => {
+		await mountApp(
+			PAGE,
+			phaseResponse(
+				{
+					state: "done",
+					blueprint: blueprint({
+						outcome: {
+							landed: "- shipped **it**",
+							deviations: "- one\n- two",
+							deferred: "- later",
+							met_exit_criteria: "",
+						},
+					}),
+				},
+				{
+					current: "close",
+					stages: stagesAt("done"),
+					pull_request: pullRequest("merged", 163),
+				},
+			),
+		);
+		expect(text("[data-phase-pr]")).toContain("⇄ Merged #163");
+		expect(text("[data-outcome-landed]")).toContain("shipped");
+		expect(
+			document.querySelector("main [data-outcome-landed] strong")?.textContent,
+		).toBe("it");
+		const lists = [
+			...document.querySelectorAll("main details[data-outcome-list]"),
+		];
+		expect(lists.map((el) => el.getAttribute("data-outcome-list"))).toEqual([
+			"deviations",
+			"deferred",
+		]);
+		expect(lists[0]?.querySelector("summary")?.textContent?.trim()).toBe(
+			"Deviations (2)",
+		);
+	});
+
+	it("R1 an open phase shows no Outcome", async () => {
+		await mountApp(PAGE);
+		expect(document.querySelector("main [data-phase-outcome]")).toBeNull();
+	});
+
+	it("R3 the page shows the four tabs with one empty panel", async () => {
 		await mountApp(PAGE);
 		const tabs = [...document.querySelectorAll("main [data-phase-tab]")].map(
 			(el) => el.getAttribute("data-phase-tab"),
 		);
-		expect(tabs).toEqual(phasePayload.tabs);
+		expect(tabs).toEqual(["contract", "plan", "build", "proof"]);
+		const panels = document.querySelectorAll("main [data-phase-panel]");
+		expect(panels).toHaveLength(1);
+		expect(panels[0]?.getAttribute("data-phase-panel")).toBe("build");
 	});
 
-	it("R11 the tab hash opens the page on that tab", async () => {
-		const hash = `${PAGE}/tab/spec`;
-		const route = parseRoute(hash);
-		expect(route.name).toBe("phase");
-		expect(route.parts).toEqual([
-			"phase",
-			"dashboard",
-			"phase-overview",
-			"tab",
-			"spec",
-		]);
-		await mountApp(hash);
-		const selected = [
-			...document.querySelectorAll("main [data-phase-tab]"),
-		].filter((el) => el.getAttribute("aria-selected") === "true");
-		expect(selected.map((el) => el.getAttribute("data-phase-tab"))).toEqual([
-			"spec",
-		]);
-	});
-
-	it("R12 the page shows the task graph on the tab that carries it", async () => {
+	it("R3 the default tab follows the stage", async () => {
 		await mountApp(PAGE);
-		const carrying = await tabsCarrying("[data-task-graph]");
-		expect(carrying.length).toBeGreaterThan(0);
+		expect(selectedTabs()).toEqual(["build"]);
 	});
 
-	it("R13 the page shows the evidence board on the tab that carries it", async () => {
+	it("R3 the default tab is Proof at the merge stage", async () => {
+		await mountApp(
+			PAGE,
+			phaseResponse(
+				{ blueprint: blueprint() },
+				{ current: "merge", stages: stagesAt("merge") },
+			),
+		);
+		expect(selectedTabs()).toEqual(["proof"]);
+	});
+
+	it("R3 a tab in the URL overrides the default", async () => {
+		await mountApp(`${PAGE}/tab/plan`);
+		expect(selectedTabs()).toEqual(["plan"]);
+		expect(
+			document
+				.querySelector("main [data-phase-panel]")
+				?.getAttribute("data-phase-panel"),
+		).toBe("plan");
+	});
+
+	it("R3 an unknown URL tab falls back to the default", async () => {
+		await mountApp(`${PAGE}/tab/decisions`);
+		expect(selectedTabs()).toEqual(["build"]);
+	});
+
+	it("R3 clicking a tab writes it to the URL", async () => {
 		await mountApp(PAGE);
-		const carrying = await tabsCarrying("[data-evidence-board]");
-		expect(carrying.length).toBeGreaterThan(0);
-		const board = document.querySelector("main [data-evidence-board]");
-		expect(board?.querySelector('[data-evidence-req="R1"]')).not.toBeNull();
-		expect(board?.querySelector('[data-evidence-req="R5"]')).not.toBeNull();
-	});
-
-	it("R14 the page shows the sections of the phase detail", async () => {
-		await mountApp(PAGE);
-		expect(
-			document.querySelector("main [data-detail-section]")?.textContent ?? "",
-		).toContain("Phase notes body");
-		await visit(`${PAGE}/tab/spec`);
-		expect(
-			document.querySelector("main [data-detail-section]")?.textContent ?? "",
-		).toContain("Requirements");
-		await visit(`${PAGE}/tab/design`);
-		expect(
-			document.querySelector("main [data-detail-section]")?.textContent ?? "",
-		).toContain("Architecture");
-	});
-
-	it("shows the unavailable progress note inside the summary card when progress is unavailable", async () => {
-		const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-			const url = String(input);
-			if (url.includes("/api/token")) return json({ token: snapshot.token });
-			if (url.includes("/api/areas")) return json([]);
-			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
-			if (url.includes("/api/phase")) {
-				return json({
-					...phasePayload,
-					progress: { available: false },
-				});
-			}
-			return json(snapshot);
-		});
-		vi.stubGlobal("fetch", fetchMock);
-		window.location.hash = PAGE;
-		const module = await import("../../App.svelte");
-		mounted = mount(module.default as Component, { target: document.body });
+		document
+			.querySelector<HTMLElement>('main [data-phase-tab="proof"]')
+			?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+		document
+			.querySelector<HTMLElement>('main [data-phase-tab="proof"]')
+			?.click();
 		await settle();
-
-		const chrome = document.querySelector("main [data-phase-chrome]");
-		expect(chrome).not.toBeNull();
-		const note = chrome?.querySelector("[data-progress-unavailable]");
-		expect(note?.textContent?.trim()).toBe("Phase progress is unavailable.");
-		expect(chrome?.querySelector("[data-phase-next]")).not.toBeNull();
+		expect(window.location.hash).toBe(`${PAGE}/tab/proof`);
 	});
 
-	it("shows the unavailable progress note inside the summary card when progress is omitted", async () => {
-		const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-			const url = String(input);
-			if (url.includes("/api/token")) return json({ token: snapshot.token });
-			if (url.includes("/api/areas")) return json([]);
-			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
-			if (url.includes("/api/phase")) {
-				return json({
-					...phasePayload,
-					progress: null,
-				});
-			}
-			return json(snapshot);
-		});
-		vi.stubGlobal("fetch", fetchMock);
-		window.location.hash = PAGE;
-		const module = await import("../../App.svelte");
-		mounted = mount(module.default as Component, { target: document.body });
-		await settle();
+	it("R8 a phase without a blueprint shows three read-only sections and no tabs", async () => {
+		await mountApp(
+			PAGE,
+			phaseResponse(
+				{
+					blueprint: null,
+					body: "Old phase body",
+					spec_body: "## Requirements\n\nR1: old spec",
+					design_body: "Old design",
+				},
+				{ current: "build", stages: stagesAt("build") },
+			),
+		);
+		const sections = [
+			...document.querySelectorAll("main [data-phase-section]"),
+		].map((el) => el.getAttribute("data-phase-section"));
+		expect(sections).toEqual(["phase", "specification", "design"]);
+		expect(text('[data-phase-section="phase"]')).toContain("Old phase body");
+		expect(text('[data-phase-section="specification"]')).toContain("old spec");
+		expect(text('[data-phase-section="design"]')).toContain("Old design");
+		expect(document.querySelector("main [data-phase-tabs]")).toBeNull();
+		expect(document.querySelector("main [data-phase-stepper]")).toBeNull();
+		expect(document.querySelector("main [data-requirements]")).toBeNull();
+	});
 
-		const chrome = document.querySelector("main [data-phase-chrome]");
-		expect(chrome).not.toBeNull();
-		const note = chrome?.querySelector("[data-progress-unavailable]");
-		expect(note?.textContent?.trim()).toBe("Phase progress is unavailable.");
+	it("R9 the retired requirement hash opens the phase page", async () => {
+		await mountApp("#/requirement/dashboard/phase-overview/R1");
+		expect(document.querySelector("main [data-phase-page]")).not.toBeNull();
+		expect(document.querySelector('[role="dialog"]')).toBeNull();
+		expect(window.location.hash).toBe(PAGE);
+	});
+
+	it("R9 the page shows no retired chips, requirement buttons, or task table", async () => {
+		await mountApp(PAGE);
+		for (const selector of [
+			"[data-phase-chips]",
+			"[data-phase-reqs]",
+			"[data-phase-req]",
+			"[data-task-table]",
+			"[data-status-tabs]",
+			"[data-evidence-board]",
+		]) {
+			expect(document.querySelector(`main ${selector}`)).toBeNull();
+		}
+	});
+
+	it("shows the unavailable note when progress is omitted", async () => {
+		await mountApp(PAGE, phaseResponse({ blueprint: blueprint() }, null));
+		expect(text("[data-progress-unavailable]").trim()).toBe(
+			"Phase progress is unavailable.",
+		);
 	});
 
 	it("R29 the page writes nothing to the store", async () => {
 		const fetchMock = await mountApp(PAGE);
-		for (const tab of phasePayload.tabs) {
+		for (const tab of ["contract", "plan", "build", "proof"]) {
 			await visit(`${PAGE}/tab/${tab}`);
 		}
 		expect(document.querySelector("main [data-phase-page]")).not.toBeNull();

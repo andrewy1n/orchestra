@@ -56,3 +56,66 @@ export function initialExpandedMilestones(effort: EffortView): Set<string> {
 	}
 	return expanded;
 }
+
+export interface CriterionView {
+	text: string;
+	met: boolean;
+	mark: "met" | "not recorded";
+}
+
+export interface ExitCriteriaView {
+	met: number;
+	total: number;
+	label: string;
+	items: CriterionView[];
+}
+
+export const NO_OUTCOME_NOTE =
+	"No Outcome. This phase closed before Outcomes existed.";
+
+/** Exit criteria with a met count, or null when the milestone has none. */
+export function exitCriteriaView(
+	milestone: MilestoneRow | null,
+): ExitCriteriaView | null {
+	const criteria = milestone?.exit_criteria ?? [];
+	if (criteria.length === 0) return null;
+	const met = criteria.filter((criterion) => criterion.met).length;
+	return {
+		met,
+		total: criteria.length,
+		label: `Exit criteria · ${met} of ${criteria.length} recorded as met`,
+		items: criteria.map((criterion) => ({
+			text: criterion.text,
+			met: criterion.met,
+			mark: criterion.met ? "met" : "not recorded",
+		})),
+	};
+}
+
+export interface MilestonePhaseEntry {
+	phase: PhaseRow;
+	landed: string;
+	noOutcome: boolean;
+}
+
+/** Phases of a milestone group, newest first, each with its Outcome state. */
+export function milestonePhaseEntries(
+	group: MilestoneGroup,
+	phases: PhaseRow[] = group.phases,
+): MilestonePhaseEntry[] {
+	const outcomes = new Map(
+		(group.milestone?.phases ?? []).map((entry) => [entry.subject, entry]),
+	);
+	return phases
+		.slice()
+		.sort((a, b) => b.ordinal - a.ordinal)
+		.map((phase) => {
+			const outcome = outcomes.get(phase.subject)?.outcome ?? null;
+			const landed = outcome?.landed.trim() ?? "";
+			return {
+				phase,
+				landed,
+				noOutcome: outcome === null && phase.state === "done",
+			};
+		});
+}

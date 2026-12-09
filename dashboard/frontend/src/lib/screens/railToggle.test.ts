@@ -99,7 +99,6 @@ async function mountApp(hash: string) {
 				const query = new URL(url, "http://localhost").searchParams;
 				const subject = query.get("phase") ?? "";
 				return json({
-					tabs: ["overview", "spec"],
 					detail: {
 						subject,
 						title: subject,

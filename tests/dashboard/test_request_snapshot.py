@@ -79,7 +79,6 @@ ROUTES: dict[str, Callable[[dict[str, str]], str]] = {
     "task": lambda ids: f"/api/task?id={ids['task']}",
     "journal": lambda _ids: "/api/journal?effort=e",
     "record": lambda ids: f"/api/record?id={ids['task']}",
-    "requirement": lambda _ids: "/api/requirement?effort=e&phase=p&id=R1",
     "backlog": lambda ids: f"/api/backlog?effort=e&id={ids['idea']}",
 }
 SNAPSHOT_ROUTES = ("snapshot", "hub", "backlog")

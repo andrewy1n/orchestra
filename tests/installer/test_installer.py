@@ -590,10 +590,9 @@ def test_native_opencode_installs_skills_source_plugin_and_subagent(source, proj
     meta, body = frontmatter(root / "agents" / "reviewer.md")
     text = (root / "agents" / "reviewer.md").read_text(encoding="utf-8")
     assert meta["mode"] == "subagent"
-    assert "permissions:" in text
-    assert "  edit: deny" in text
-    assert "write:" not in text
-    assert "apply_patch:" not in text
+    assert '  - action: edit\n    resource: "*"\n    effect: deny' in text
+    assert "action: write" not in text
+    assert "action: apply_patch" not in text
     assert body == load_agent(source).body
 
 

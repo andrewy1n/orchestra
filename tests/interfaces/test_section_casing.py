@@ -113,14 +113,3 @@ def test_phase_route_lists_proof_sections_as_stored(served: tuple[TestClient, st
         "Advisory",
         "Diff",
     ]
-
-
-def test_requirement_route_reads_requirements_in_any_case(
-    served: tuple[TestClient, str],
-) -> None:
-    client, _task_id = served
-    response = client.get(
-        "/api/requirement", params={"effort": "alpha", "phase": "p-one", "id": "R1"}
-    )
-    assert response.status_code == 200
-    assert response.json()["detail"]["text"] == "heading case does not matter."

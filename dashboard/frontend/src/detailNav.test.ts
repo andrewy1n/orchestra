@@ -10,8 +10,8 @@ afterEach(() => {
 describe("overlay back", () => {
 	it("returns to the previous screen instead of the dashboard", () => {
 		openHash("#/phase/dashboard/p");
-		openHash("#/requirement/dashboard/p/R1");
-		expect(window.location.hash).toBe("#/requirement/dashboard/p/R1");
+		openHash("#/task/t1");
+		expect(window.location.hash).toBe("#/task/t1");
 
 		closeDetail();
 		expect(window.location.hash).toBe("#/phase/dashboard/p");
@@ -29,7 +29,7 @@ describe("overlay back", () => {
 
 	it("treats a phase tab change as the same screen", () => {
 		openHash("#/phase/dashboard/p");
-		openHash("#/phase/dashboard/p/tab/design");
+		openHash("#/phase/dashboard/p/tab/proof");
 		closeDetail();
 		expect(window.location.hash).toBe("");
 	});

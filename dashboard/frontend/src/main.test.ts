@@ -7,7 +7,6 @@
  * R7: finished effort with no Needs you is hidden until asked.
  * R8: main pane shows the selected effort's goal.
  * R9: selecting one phase limits task rows to that phase.
- * R10: status tabs filter task rows by state.
  * R32: finished effort with Needs you stays on the rail.
  * R33: selecting all phases shows every task in the effort.
  *
@@ -18,12 +17,7 @@
 import { type Component, flushSync, type mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appSource } from "./appSource";
-import {
-	filteredTasks,
-	resolvedPhase,
-	STATUS_TABS,
-	visibleEfforts,
-} from "./efforts";
+import { resolvedPhase, scopedTasks, visibleEfforts } from "./efforts";
 import { startTokenPoller } from "./poll";
 import { mountApp } from "./testing/mountApp";
 import type { DeepPartial, EffortView, Snapshot } from "./types";
@@ -297,92 +291,8 @@ describe("web-dashboard main", () => {
 		});
 
 		expect(resolvedPhase(view, null)).toBe("phase-b");
-		const scoped = filteredTasks(view, "phase-a", "all");
+		const scoped = scopedTasks(view, "phase-a");
 		expect(scoped.map((t) => t.id)).toEqual(["ta"]);
-	});
-
-	it("R10: Status tabs Active, Running, Ready, Waiting, Done, and All limit the task rows to those states.", async () => {
-		expect(STATUS_TABS.map((t) => t.name)).toEqual([
-			"active",
-			"running",
-			"ready",
-			"waiting",
-			"done",
-			"all",
-		]);
-		expect(STATUS_TABS.map((t) => t.label)).toEqual([
-			"Active",
-			"Running",
-			"Ready",
-			"Waiting",
-			"Done",
-			"All",
-		]);
-		expect(appSource).toContain("data-tab=");
-		expect(appSource).toContain("data-status-tabs");
-
-		const view = effort({
-			effort: "dashboard",
-			phases: [
-				{
-					subject: "p",
-					title: "P",
-					ordinal: 1,
-					state: "in_progress",
-					done: 1,
-					total: 5,
-				},
-			],
-			tasks: [
-				{
-					id: "run",
-					subject: "run",
-					title: "Running",
-					phase: "p",
-					status: "running",
-				},
-				{
-					id: "rdy",
-					subject: "rdy",
-					title: "Ready",
-					phase: "p",
-					status: "ready",
-				},
-				{
-					id: "wait",
-					subject: "wait",
-					title: "Waiting",
-					phase: "p",
-					status: "waiting",
-				},
-				{
-					id: "done",
-					subject: "done",
-					title: "Done",
-					phase: "p",
-					status: "done",
-				},
-				{
-					id: "wdn",
-					subject: "wdn",
-					title: "Withdrawn",
-					phase: "p",
-					status: "withdrawn",
-				},
-			],
-		});
-
-		const ids = (tab: Parameters<typeof filteredTasks>[2]) =>
-			filteredTasks(view, "p", tab).map((t) => t.id);
-
-		expect(ids("active").sort()).toEqual(["rdy", "run", "wait"].sort());
-		expect(ids("running")).toEqual(["run"]);
-		expect(ids("ready")).toEqual(["rdy"]);
-		expect(ids("waiting")).toEqual(["wait"]);
-		expect(ids("done").sort()).toEqual(["done", "wdn"].sort());
-		expect(ids("all").sort()).toEqual(
-			["done", "rdy", "run", "wait", "wdn"].sort(),
-		);
 	});
 
 	it("R32: A finished effort that has Needs you items stays visible on the rail.", async () => {

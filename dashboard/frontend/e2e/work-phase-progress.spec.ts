@@ -255,20 +255,18 @@ for (const width of [390, 1280]) {
 			await page.getByRole("link", { name: "E2E area", exact: true }).click();
 			await page.locator('[data-area-phase="e2e-alpha/e2e-phase"]').click();
 			await expect(page).toHaveURL(/#\/phase\/e2e-alpha\/e2e-phase$/);
-			const detailProgress = page.locator(
-				"[data-phase-page] [data-phase-progress]",
-			);
-			await expect(detailProgress).toBeVisible();
-			const previous = await detailProgress.textContent();
+			await expect(
+				page.locator("[data-phase-page] [data-phase-stepper]"),
+			).toBeVisible();
 			await expect(page.locator("[data-phase-next]")).toBeVisible();
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBeLessThanOrEqual(width);
 			await page.screenshot({ path: info.outputPath("phase.png") });
 			await page.getByRole("link", { name: "Work", exact: true }).click();
-			const workProgress = page.locator(
-				'[data-work-effort="e2e-alpha"] [data-phase-progress]',
-			);
-			await expect(workProgress).toHaveText(previous ?? "", {
-				useInnerText: false,
-			});
+			await expect(
+				page.locator('[data-work-effort="e2e-alpha"] [data-phase-progress]'),
+			).toBeVisible();
 			expect(
 				await page.evaluate(() => document.documentElement.scrollWidth),
 			).toBeLessThanOrEqual(width);
@@ -303,26 +301,62 @@ for (const width of [390, 1280]) {
 	}
 }
 
-test("@r10 phase navigation retains tasks, requirements, and evidence", async ({
+test("@r10 phase page shows the stepper, PR badge, Next line, and tabs", async ({
 	page,
 }) => {
 	await page.goto("/#/phase/e2e-alpha/e2e-phase");
-	await page.locator("[data-phase-req='R1']").click();
-	await expect(page).toHaveURL(/#\/requirement\/e2e-alpha\/e2e-phase\//);
-	await page.getByRole("button", { name: "Back", exact: true }).click();
-	await page.getByRole("tab", { name: "tasks", exact: true }).click();
-	await expect(page.locator("[data-task-board]")).toBeVisible();
+	const stages = page.locator("[data-phase-page] [data-stage]");
+	await expect(stages).toHaveCount(6);
+	await expect(stages.nth(1)).toHaveAttribute("data-state", "current");
+	await expect(page.locator("[data-phase-pr]")).toContainText(
+		"No pull request yet",
+	);
+	await expect(page.locator("[data-phase-next]")).toBeVisible();
+	await expect(page.locator("[data-phase-tab]")).toHaveCount(4);
+	await expect(
+		page.locator('[data-phase-tab][aria-selected="true"]'),
+	).toHaveAttribute("data-phase-tab", "build");
 });
 
-test("@review-r9 Phase Detail shows a single task count and keeps its next action", async ({
+test("@r8 a phase without a blueprint shows three sections and no tabs", async ({
 	page,
 }) => {
-	await page.goto("/#/phase/e2e-alpha/e2e-phase");
-	const detail = page.locator("[data-phase-page]");
-	await expect(
-		detail.locator("[data-phase-progress] [data-tasks]"),
-	).toContainText("0 done");
-	await expect(detail.getByText("0/3 tasks", { exact: true })).toHaveCount(0);
-	await expect(detail.locator("[data-phase-next]")).toBeVisible();
-	await expect(detail.locator("[data-phase-req='R1']")).toBeVisible();
+	await page.goto("/#/phase/e2e-alpha/e2e-chain");
+	const sections = page.locator("[data-phase-page] [data-phase-section]");
+	await expect(sections).toHaveCount(3);
+	await expect(page.locator("[data-phase-tabs]")).toHaveCount(0);
+	await expect(page.locator("[data-phase-stepper]")).toHaveCount(0);
 });
+
+test("@r9 a retired requirement link opens the phase page", async ({
+	page,
+}) => {
+	await page.goto("/#/requirement/e2e-alpha/e2e-phase/R1");
+	await expect(page).toHaveURL(/#\/phase\/e2e-alpha\/e2e-phase$/);
+	await expect(page.locator("[data-phase-page] [data-phase-tab]")).toHaveCount(
+		4,
+	);
+});
+
+for (const width of [390, 1280]) {
+	for (const theme of ["light", "dark"]) {
+		test(`@r10 the phase page has no horizontal scroll at ${width}px in ${theme}`, async ({
+			page,
+		}) => {
+			await page.setViewportSize({ width, height: 900 });
+			await page.addInitScript(
+				(value) => window.localStorage.setItem("theme", value),
+				theme,
+			);
+			for (const phase of ["e2e-phase", "e2e-chain"]) {
+				await page.goto(`/#/phase/e2e-alpha/${phase}`);
+				await expect(page.locator("[data-phase-title]")).toBeVisible();
+				const sizes = await page.evaluate(() => ({
+					scroll: document.documentElement.scrollWidth,
+					client: document.documentElement.clientWidth,
+				}));
+				expect(sizes.scroll, phase).toBeLessThanOrEqual(sizes.client);
+			}
+		});
+	}
+}

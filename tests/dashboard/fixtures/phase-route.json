@@ -1,8 +1,5 @@
 {
   "body": {
-    "decisions": {
-      "groups": []
-    },
     "detail": {
       "awaiting_signoff": false,
       "blueprint": null,
@@ -105,13 +102,7 @@
         "wave": null
       },
       "weight": "light"
-    },
-    "tabs": [
-      "overview",
-      "spec",
-      "decisions",
-      "tasks"
-    ]
+    }
   },
   "status": 200
 }

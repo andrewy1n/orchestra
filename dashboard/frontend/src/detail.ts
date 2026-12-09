@@ -1,23 +1,16 @@
 /**
  * Detail overlays opened by hash routes.
  *
- * Each kind maps to a GET /api/… payload. Phase overlays also surface the
- * `tabs` list from `dashboard.model.tabs_for`.
+ * Each kind maps to a GET /api/… payload.
  */
 
 import { parseRoute, type Route } from "./router";
 
-export type DetailKind =
-	| "phase"
-	| "task"
-	| "requirement"
-	| "record"
-	| "backlog";
+export type DetailKind = "phase" | "task" | "record" | "backlog";
 
 const DETAIL_KINDS: ReadonlySet<string> = new Set<DetailKind>([
 	"phase",
 	"task",
-	"requirement",
 	"record",
 	"backlog",
 ]);
@@ -74,18 +67,6 @@ export function detailTarget(route: Route): DetailTarget | null {
 		return { kind, apiPath: `task?id=${enc(id)}` };
 	}
 
-	if (kind === "requirement") {
-		// #/requirement/{effort}/{phase}/{id}
-		const effort = parts[1];
-		const phase = parts[2];
-		const id = parts[3];
-		if (!effort || !phase || !id) return null;
-		return {
-			kind,
-			apiPath: `requirement?effort=${enc(effort)}&phase=${enc(phase)}&id=${enc(id)}`,
-		};
-	}
-
 	if (kind === "record") {
 		// #/record/{id}
 		const id = parts[1];
@@ -107,30 +88,26 @@ export function detailTarget(route: Route): DetailTarget | null {
 	return null;
 }
 
+export interface LeafTarget extends DetailTarget {
+	kind: Exclude<DetailKind, "phase">;
+}
+
 /** Like `detailTarget`, but null for the phase page, which is not a modal. */
-export function leafTarget(route: Route): DetailTarget | null {
+export function leafTarget(route: Route): LeafTarget | null {
 	const target = detailTarget(route);
-	return target?.kind === "phase" ? null : target;
+	if (!target || target.kind === "phase") return null;
+	return { ...target, kind: target.kind };
 }
 
 /** Hash href that opens a phase overlay (optional tab). */
 export function phaseHref(effort: string, phase: string, tab?: string): string {
 	const base = `#/phase/${enc(effort)}/${enc(phase)}`;
-	return tab && tab !== "overview" ? `${base}/tab/${enc(tab)}` : base;
+	return tab ? `${base}/tab/${enc(tab)}` : base;
 }
 
 /** Hash href that opens a task overlay. */
 export function taskHref(id: string): string {
 	return `#/task/${enc(id)}`;
-}
-
-/** Hash href that opens a requirement overlay. */
-export function requirementHref(
-	effort: string,
-	phase: string,
-	id: string,
-): string {
-	return `#/requirement/${enc(effort)}/${enc(phase)}/${enc(id)}`;
 }
 
 /** Hash href that opens an area screen. */

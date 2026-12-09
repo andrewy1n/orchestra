@@ -207,22 +207,18 @@ CASES: dict[str, tuple[str, Callable[[Seed], dict[str, str]]]] = {
     "task": ("/api/task", lambda labels: {"id": _id_of(labels, "score:work-item:t-one")}),
     "journal": ("/api/journal", lambda _l: {"effort": "alpha"}),
     "record": ("/api/record", lambda labels: {"id": _id_of(labels, "tuner:finding:human-finding")}),
-    "requirement": (
-        "/api/requirement",
-        lambda _l: {"effort": "alpha", "phase": "p-one", "id": "R1"},
-    ),
     "backlog": (
         "/api/backlog",
         lambda labels: {"effort": "alpha", "id": _id_of(labels, "composer:idea:park-me")},
+    ),
+    "artifact-unlisted": (
+        "/api/artifact",
+        lambda _l: {"effort": "alpha", "phase": "p-one", "path": "unlisted.md"},
     ),
     "error-task-unknown": ("/api/task", lambda _l: {"id": "rec-missing"}),
     "error-phase-unknown": ("/api/phase", lambda _l: {"effort": "alpha", "phase": "no-such-phase"}),
     "error-record-unknown": ("/api/record", lambda _l: {"id": "rec-missing"}),
     "journal-unknown-effort": ("/api/journal", lambda _l: {"effort": "no-such-effort"}),
-    "requirement-unknown-phase": (
-        "/api/requirement",
-        lambda _l: {"effort": "alpha", "phase": "no-such-phase", "id": "R1"},
-    ),
     "error-backlog-unknown": ("/api/backlog", lambda _l: {"effort": "alpha", "id": "rec-missing"}),
     "error-phase-missing-param": ("/api/phase", lambda _l: {"effort": "alpha"}),
 }
@@ -648,29 +644,6 @@ def _evidence_pin(root: Path, phase: str) -> dict[str, object]:
     }
 
 
-def _requirement_pin(root: Path, phase: str, requirement: str) -> dict[str, object]:
-    client = TestClient(create_app(open_store(root)), raise_server_exceptions=False)
-    response = client.get(
-        "/api/requirement", params={"effort": "alpha", "phase": phase, "id": requirement}
-    )
-    assert response.status_code == 200, response.text
-    detail = response.json()["detail"]
-    return {
-        "text": detail["text"],
-        "status": detail["status"],
-        "next": detail["next"],
-        "decisions": detail["decisions"],
-        "tasks": [[row["subject"], row["status"]] for row in detail["tasks"]],
-        "acceptances": [
-            [row["subject"], _check_view(row["check"])] for row in detail["acceptances"]
-        ],
-        "assessments": [
-            [row["status"], row["level"], row["next"], row["confidence"]]
-            for row in detail["assessments"]
-        ],
-    }
-
-
 PHASE_EVIDENCE_EXPECTED: dict[str, object] = _pins(_PIN_DIR / "fixtures/phase_evidence.json")
 
 
@@ -682,11 +655,6 @@ def test_requirement_phase_evidence_route_pins() -> None:
             "full": _evidence_pin(root, "ev-full"),
             "light": _evidence_pin(root, "ev-light"),
             "other": _evidence_pin(root, "ev-other"),
-            "full-r1": _requirement_pin(root, "ev-full", "R1"),
-            "full-r2": _requirement_pin(root, "ev-full", "R2"),
-            "full-r3": _requirement_pin(root, "ev-full", "R3"),
-            "light-r1": _requirement_pin(root, "ev-light", "R1"),
-            "other-r1": _requirement_pin(root, "ev-other", "R1"),
         }
         assert got == PHASE_EVIDENCE_EXPECTED
     finally:

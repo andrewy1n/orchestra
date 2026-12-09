@@ -474,39 +474,6 @@
         "title": "AreasResponse",
         "type": "array"
       },
-      "AssessmentView": {
-        "properties": {
-          "confidence": {
-            "title": "Confidence",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "level": {
-            "title": "Level",
-            "type": "string"
-          },
-          "next": {
-            "title": "Next",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "status",
-          "level",
-          "next",
-          "confidence"
-        ],
-        "title": "AssessmentView",
-        "type": "object"
-      },
       "BacklogItem": {
         "properties": {
           "area": {
@@ -810,81 +777,6 @@
           "choice"
         ],
         "title": "DecisionChoice",
-        "type": "object"
-      },
-      "DecisionEntry": {
-        "properties": {
-          "alternatives": {
-            "title": "Alternatives",
-            "type": "string"
-          },
-          "choice": {
-            "title": "Choice",
-            "type": "string"
-          },
-          "counter": {
-            "title": "Counter",
-            "type": "string"
-          },
-          "phase": {
-            "title": "Phase",
-            "type": "string"
-          },
-          "rationale": {
-            "title": "Rationale",
-            "type": "string"
-          },
-          "subject": {
-            "title": "Subject",
-            "type": "string"
-          },
-          "superseded": {
-            "items": {
-              "$ref": "#/components/schemas/DecisionEntry"
-            },
-            "title": "Superseded",
-            "type": "array"
-          }
-        },
-        "required": [
-          "subject",
-          "phase",
-          "choice",
-          "alternatives",
-          "rationale",
-          "counter",
-          "superseded"
-        ],
-        "title": "DecisionEntry",
-        "type": "object"
-      },
-      "DecisionLog": {
-        "properties": {
-          "groups": {
-            "items": {
-              "maxItems": 2,
-              "minItems": 2,
-              "prefixItems": [
-                {
-                  "type": "string"
-                },
-                {
-                  "items": {
-                    "$ref": "#/components/schemas/DecisionEntry"
-                  },
-                  "type": "array"
-                }
-              ],
-              "type": "array"
-            },
-            "title": "Groups",
-            "type": "array"
-          }
-        },
-        "required": [
-          "groups"
-        ],
-        "title": "DecisionLog",
         "type": "object"
       },
       "EffortSummary": {
@@ -1610,6 +1502,13 @@
             ],
             "title": "Checks Revision"
           },
+          "diagrams": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Diagrams",
+            "type": "array"
+          },
           "implementation_plan": {
             "title": "Implementation Plan",
             "type": "string"
@@ -1653,6 +1552,7 @@
         "required": [
           "requirements",
           "non_goals",
+          "diagrams",
           "implementation_plan",
           "artifacts",
           "waves",
@@ -1884,9 +1784,6 @@
       },
       "PhaseResponse": {
         "properties": {
-          "decisions": {
-            "$ref": "#/components/schemas/DecisionLog"
-          },
           "detail": {
             "$ref": "#/components/schemas/PhaseDetail"
           },
@@ -1899,19 +1796,10 @@
                 "type": "null"
               }
             ]
-          },
-          "tabs": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Tabs",
-            "type": "array"
           }
         },
         "required": [
-          "detail",
-          "tabs",
-          "decisions"
+          "detail"
         ],
         "title": "PhaseResponse",
         "type": "object"
@@ -2390,71 +2278,6 @@
         "title": "RepairRound",
         "type": "object"
       },
-      "RequirementDetail": {
-        "properties": {
-          "acceptances": {
-            "items": {
-              "$ref": "#/components/schemas/AcceptanceRow"
-            },
-            "title": "Acceptances",
-            "type": "array"
-          },
-          "assessments": {
-            "items": {
-              "$ref": "#/components/schemas/AssessmentView"
-            },
-            "title": "Assessments",
-            "type": "array"
-          },
-          "decisions": {
-            "items": {
-              "$ref": "#/components/schemas/DecisionChoice"
-            },
-            "title": "Decisions",
-            "type": "array"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "next": {
-            "title": "Next",
-            "type": "string"
-          },
-          "phase": {
-            "title": "Phase",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "tasks": {
-            "items": {
-              "$ref": "#/components/schemas/TaskRow"
-            },
-            "title": "Tasks",
-            "type": "array"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "phase",
-          "id",
-          "text",
-          "status",
-          "next",
-          "decisions",
-          "tasks",
-          "acceptances",
-          "assessments"
-        ],
-        "title": "RequirementDetail",
-        "type": "object"
-      },
       "RequirementProgress": {
         "properties": {
           "label": {
@@ -2476,18 +2299,6 @@
           "label"
         ],
         "title": "RequirementProgress",
-        "type": "object"
-      },
-      "RequirementResponse": {
-        "properties": {
-          "detail": {
-            "$ref": "#/components/schemas/RequirementDetail"
-          }
-        },
-        "required": [
-          "detail"
-        ],
-        "title": "RequirementResponse",
         "type": "object"
       },
       "RequirementRow": {
@@ -3311,6 +3122,89 @@
         "summary": "Areas"
       }
     },
+    "/api/artifact": {
+      "get": {
+        "operationId": "artifact_api_artifact_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "effort",
+            "required": true,
+            "schema": {
+              "title": "Effort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "phase",
+            "required": true,
+            "schema": {
+              "title": "Phase",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {}
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Artifact"
+      }
+    },
     "/api/backlog": {
       "get": {
         "operationId": "backlog_api_backlog_get",
@@ -3793,93 +3687,6 @@
           }
         },
         "summary": "Record"
-      }
-    },
-    "/api/requirement": {
-      "get": {
-        "operationId": "requirement_api_requirement_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "effort",
-            "required": true,
-            "schema": {
-              "title": "Effort",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "phase",
-            "required": true,
-            "schema": {
-              "title": "Phase",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "title": "Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RequirementResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Requirement"
       }
     },
     "/api/snapshot": {
