@@ -74,7 +74,9 @@ const STAGE_STATES: ReadonlySet<string> = new Set([
 ]);
 
 function stageState(value: string): StageState {
-	return STAGE_STATES.has(value) ? (value as StageState) : "unknown";
+	if (!STAGE_STATES.has(value))
+		throw new Error(`Unknown stage state: ${value}`);
+	return value as StageState;
 }
 
 export function isPhaseDone(payload: PhaseResponse): boolean {
@@ -121,7 +123,9 @@ export function prBadge(progress: Progress | null | undefined): PrBadge {
 		return { label: `⇄ ${label("Merged")}`, tone: "merged", url: pr.url };
 	if (pr.state === "closed")
 		return { label: label("Closed"), tone: "bad", url: pr.url };
-	return { label: `PR #${pr.number}`, tone: "dim", url: pr.url };
+	if (pr.state === "unknown")
+		return { label: `PR #${pr.number}`, tone: "dim", url: pr.url };
+	throw new Error(`Unknown pull request state: ${String(pr.state)}`);
 }
 
 function nextLine(

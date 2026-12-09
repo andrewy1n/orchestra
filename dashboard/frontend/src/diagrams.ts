@@ -66,11 +66,17 @@ export async function renderDiagrams(
 			);
 			target.innerHTML = svg;
 			source.hidden = true;
+			delete source.dataset.diagramError;
 		} catch (error) {
-			target.textContent = "";
+			const message = error instanceof Error ? error.message : String(error);
+			const note = document.createElement("p");
+			note.setAttribute("role", "alert");
+			note.dataset.diagramError = "";
+			note.className = "error-note";
+			note.textContent = message;
+			target.replaceChildren(note);
 			source.hidden = false;
-			source.dataset.diagramError =
-				error instanceof Error ? error.message : String(error);
+			source.dataset.diagramError = message;
 		}
 	}
 }

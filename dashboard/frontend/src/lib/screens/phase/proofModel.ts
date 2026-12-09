@@ -17,12 +17,19 @@ export interface ProofModel {
 
 export const NO_CHECKS = "No checks at HEAD yet.";
 
-const PASSING: ReadonlySet<string> = new Set([
-	"pass",
-	"passed",
-	"ok",
-	"success",
-]);
+const RESULT_PASSED: Readonly<Record<string, boolean>> = {
+	pass: true,
+	fail: false,
+	blocked: false,
+	insufficient: false,
+	skip: false,
+};
+
+function checkPassed(result: string): boolean {
+	const passed = RESULT_PASSED[result];
+	if (passed === undefined) throw new Error(`Unknown check result: ${result}`);
+	return passed;
+}
 
 export function proofModel(
 	blueprint: PhaseBlueprint,
@@ -38,7 +45,7 @@ export function proofModel(
 		checks: empty
 			? []
 			: blueprint.checks.map((check) => {
-					const passed = PASSING.has(check.run.result.toLowerCase());
+					const passed = checkPassed(check.run.result);
 					return {
 						name: check.name,
 						passed,
