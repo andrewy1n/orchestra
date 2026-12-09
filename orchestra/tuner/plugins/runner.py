@@ -3,40 +3,85 @@
 from __future__ import annotations
 
 import os
-import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from xml.etree.ElementTree import Element
+
+from orchestra.tools import CliTool, ToolTimeoutError
+
+
+@dataclass(frozen=True)
+class FileRun:
+    outcomes: dict[str, str]
+    report_written: bool
+    timed_out: bool
 
 
 def run_tests(
     worktree: Path | str,
     test_ids: Sequence[str],
     runner: Sequence[str],
+    timeout: float | None = None,
 ) -> dict[str, str]:
     """Start ``runner`` in ``worktree`` and return each id's JUnit outcome.
 
     The argv element that is exactly ``{tests}`` expands to one argument per
     id, in order. ``{report}`` inside an element becomes a temporary XML path.
     The child environment is a copy of this process with ``PYTHONPATH`` and
-    ``PYTEST_ADDOPTS`` removed.
+    ``PYTEST_ADDOPTS`` removed. When ``timeout`` seconds pass, the runner's
+    process group is killed and every id reads ``errored``.
     """
     fd, report = tempfile.mkstemp(suffix=".xml")
     os.close(fd)
+    timed_out = _execute(worktree, _expand(runner, test_ids, report), timeout)
+    if timed_out:
+        return {test_id: "errored" for test_id in test_ids}
+    grouped = _read_report(report)
+    return {test_id: _collapse(grouped.get(test_id, ())) for test_id in test_ids}
+
+
+def run_file_cases(
+    worktree: Path | str,
+    test_file: str,
+    runner: Sequence[str],
+    timeout: float | None = None,
+) -> FileRun:
+    """Run ``runner`` on one test file and return the outcome of every testcase.
+
+    Node ids read ``<file>::<Class>::<name>``. A collection error reads as the
+    bare ``test_file`` id. ``report_written`` is false when the runner left no
+    report, which separates a crashed runner from a file with no tests.
+    """
+    fd, report = tempfile.mkstemp(suffix=".xml")
+    os.close(fd)
+    try:
+        timed_out = _execute(worktree, _expand(runner, [test_file], report), timeout)
+        written = Path(report).stat().st_size > 0
+        grouped = {} if timed_out else _read_cases(report, test_file)
+    finally:
+        Path(report).unlink(missing_ok=True)
+    return FileRun(
+        outcomes={node_id: _collapse(statuses) for node_id, statuses in grouped.items()},
+        report_written=written and not timed_out,
+        timed_out=timed_out,
+    )
+
+
+def _execute(worktree: Path | str, argv: Sequence[str], timeout: float | None) -> bool:
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
     env.pop("PYTEST_ADDOPTS", None)
-    subprocess.run(
-        _expand(runner, test_ids, report),
-        cwd=worktree,
-        env=env,
-        check=False,
-        capture_output=True,
-    )
-    grouped = _read_report(report)
-    return {test_id: _collapse(grouped.get(test_id, ())) for test_id in test_ids}
+    handle = CliTool(Path(worktree)).start_process(argv, env=env)
+    try:
+        handle.wait(timeout)
+    except ToolTimeoutError:
+        handle.kill_group()
+        handle.wait()
+        return True
+    return False
 
 
 def _expand(runner: Sequence[str], test_ids: Sequence[str], report: str) -> list[str]:
@@ -47,6 +92,28 @@ def _expand(runner: Sequence[str], test_ids: Sequence[str], report: str) -> list
         else:
             argv.append(element.replace("{report}", report))
     return argv
+
+
+def _read_cases(path: str, test_file: str) -> dict[str, list[str]]:
+    report = Path(path)
+    if not report.is_file() or report.stat().st_size == 0:
+        return {}
+    grouped: dict[str, list[str]] = {}
+    for case in ET.parse(path).getroot().iter():
+        if _local(case.tag) != "testcase":
+            continue
+        node_id = _node_id(case, test_file)
+        grouped.setdefault(node_id, []).append(_status(case))
+    return grouped
+
+
+def _node_id(case: Element, test_file: str) -> str:
+    name = case.get("name") or ""
+    classname = case.get("classname")
+    if not classname:
+        return test_file
+    joined = _joined_id(case.get("file") or test_file, classname, name)
+    return joined if joined is not None else f"{test_file}::{name}"
 
 
 def _read_report(path: str) -> dict[str, list[str]]:
