@@ -1,13 +1,13 @@
 /**
  * orchestra hook adapter for OpenCode.
  *
- * Handoff injection is an optimization, not a correctness requirement: the
- * orchestra skills call `orchestra hook-start` themselves when the handoff
- * was not injected. This plugin makes that automatic on OpenCode.
+ * After a write, edit or patch tool call it runs `orchestra hook-edit
+ * --opencode` and appends any failures to the tool result. It runs no
+ * session-start or session-stop hook: the orchestra skills call
+ * `orchestra hook-start` themselves.
  *
  * It is optional. Delete this file (or install on a host without plugin
- * support) and the skills still work; `orchestra hook-stop` just
- * runs later or from the skill.
+ * support) and the skills still work.
  */
 
 import { spawn } from "node:child_process"
@@ -15,17 +15,6 @@ import { Plugin } from "@opencode/plugin"
 
 const EDIT_TIMEOUT_MS = 120_000
 const EDIT_KILL_GRACE_MS = 5_000
-
-function runHook(command, cwd) {
-  return new Promise((resolve) => {
-    const child = spawn("orchestra", [command], {
-      cwd,
-      stdio: "ignore",
-    })
-    child.on("error", resolve)
-    child.on("close", resolve)
-  })
-}
 
 function editedFiles(event) {
   if (event.status !== "completed") return []
@@ -115,35 +104,8 @@ async function checkEdit(cwd, event) {
 export default Plugin.define({
   id: "orchestra-hooks",
   async setup(ctx) {
-    const controller = new AbortController()
-    let started = false
-
-    void (async () => {
-      try {
-        for await (const event of ctx.event.subscribe({
-          signal: controller.signal,
-        })) {
-          if (event.type === "session.created" && !started) {
-            started = true
-            await runHook("hook-start", ctx.location.directory)
-            continue
-          }
-          if (event.type === "session.idle" || event.type === "session.deleted") {
-            started = false
-            await runHook("hook-stop", ctx.location.directory)
-          }
-        }
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          console.error("orchestra: hook event stream failed", error)
-        }
-      }
-    })()
-
     await ctx.tool.hook("execute.after", (event) =>
       checkEdit(ctx.location.directory, event),
     )
-
-    return () => controller.abort()
   },
 })
