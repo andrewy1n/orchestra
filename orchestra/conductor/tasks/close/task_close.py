@@ -412,6 +412,17 @@ def criterion_problem(criteria: Sequence[CriterionRequest], acceptance_ids: Sequ
                     f"criteria entry {criterion_id!r} method={method!r} must "
                     "not carry revision/signed_by; reference check_run_id only"
                 )
+            if (
+                method == "tdd"
+                and entry_has(entry, "revision")
+                and not entry.get("red_check_run_id")
+            ):
+                return (
+                    f"criteria entry {criterion_id!r} method=tdd must not "
+                    "carry revision without red-first fields "
+                    "(red_check_run_id); reference check_run_id only or "
+                    "include red evidence"
+                )
         elif method == "manual":
             for field in ("result", "revision"):
                 if not entry_has(entry, field):
@@ -698,16 +709,19 @@ def _enforce_close_gates(
         if not _entry_passed(entry) or entry.get("method") not in RUNNER_METHODS:
             continue
         green = green_by_criterion[entry["criterion_id"]]
-        if policies[entry["criterion_id"]] == "frozen":
-            red = None
-            if entry["method"] == "tdd":
-                red = _resolve_red_check_run(entry, project=project)
-                _enforce_red_first_from_store(
-                    entry,
-                    green=green,
-                    red=red,
-                    cwd=cwd,
-                )
+        frozen = policies[entry["criterion_id"]] == "frozen"
+        red = None
+        if entry["method"] == "tdd" and (
+            frozen or any(f.startswith("red_") for f in entry["_provided_fields"])
+        ):
+            red = _resolve_red_check_run(entry, project=project)
+            _enforce_red_first_from_store(
+                entry,
+                green=green,
+                red=red,
+                cwd=cwd,
+            )
+        if frozen:
             _enforce_oracle_gates(
                 entry,
                 green=green,
@@ -805,8 +819,10 @@ def _criterion_request(project: Project, check: land_task.CheckResult) -> Criter
         return request
     request["check_run_id"] = check.check_run_id
     provided.append("check_run_id")
+    if method != "tdd" or _oracle_policy(project, acceptance) != "frozen":
+        return request
     red = _earlier_red_id(project, check.acceptance_id, check.check_run_id)
-    if method == "tdd" and red:
+    if red:
         request["red_check_run_id"] = red
         request["revision"] = green.revision
         provided += ["red_check_run_id", "revision"]

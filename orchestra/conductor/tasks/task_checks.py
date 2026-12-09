@@ -34,7 +34,7 @@ def run_task_checks(
     effort: str,
     base: str,
     revision: str,
-    work_item: WorkItem | None = None,
+    work_item: WorkItem,
 ) -> tuple[str, ...]:
     """Return one reason for each blocking task-close obligation that did not pass."""
     records = project.records()

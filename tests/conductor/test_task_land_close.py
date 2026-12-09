@@ -17,6 +17,7 @@ from orchestra.conductor.tasks.close.task_close import CloseApproval, CloseRefus
 from orchestra.conductor.tasks.task_checks import run_task_checks
 from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
 from orchestra.score.planning.blueprint import compute_contract_sha256
+from orchestra.score.planning.work_item import WorkItem, read_work_item
 
 PHASE = "ph"
 EFFORT = "ef"
@@ -263,13 +264,23 @@ def _check_run_ids(project: Project) -> list[object]:
     ]
 
 
+def _item(project: Project) -> WorkItem:
+    return read_work_item(project.resolve("score:work-item", "a"))
+
+
 def test_task_checks_run_only_task_plan_obligations_matching_changed_paths(
     tmp_path: Path,
 ) -> None:
     project, tree, rev = _scoped_task(tmp_path)
 
     reasons = run_task_checks(
-        project, tree, phase=PHASE, effort=EFFORT, base=f"phase/{PHASE}", revision=rev
+        project,
+        tree,
+        phase=PHASE,
+        effort=EFFORT,
+        base=f"phase/{PHASE}",
+        revision=rev,
+        work_item=_item(project),
     )
 
     assert reasons == ()
@@ -289,7 +300,15 @@ def test_task_checks_refuse_and_run_nothing_when_plan_inputs_are_unavailable(
 ) -> None:
     project, tree, rev = _scoped_task(tmp_path)
 
-    (refusal,) = run_task_checks(project, tree, phase=phase, effort=EFFORT, base=base, revision=rev)
+    (refusal,) = run_task_checks(
+        project,
+        tree,
+        phase=phase,
+        effort=EFFORT,
+        base=base,
+        revision=rev,
+        work_item=_item(project),
+    )
 
     assert refusal.startswith(reason)
     assert not (tree / "py.marker").exists()
