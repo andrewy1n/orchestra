@@ -11,7 +11,6 @@ from pathlib import PurePosixPath
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools import Git
-from orchestra.tools.errors import ToolError
 from orchestra.tuner.authoring.lint import has_outcome_signal
 from orchestra.tuner.meta.diff import ChangedFile, changed_files, hunks
 from orchestra.tuner.meta.output import outcome
@@ -52,10 +51,7 @@ class ChurnAuditPlugin:
 
     def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
         del config
-        try:
-            return _audit(context)
-        except ToolError as error:
-            return outcome("error", PLUGIN_ID, context, f"git failed: {error}")
+        return _audit(context)
 
     def validate_result(self, result: TechniqueResult) -> None:
         if result.verdict == "skip":
@@ -153,8 +149,8 @@ def _payload(
 
 
 def _view(git: Git, fork: str, head: str, item: ChangedFile) -> _FileView:
-    base_source = "" if item.status == "A" else _show(git, fork, item.path)
-    head_source = "" if item.status == "D" else _show(git, head, item.path)
+    base_source = "" if item.status == "A" else git.show_text(fork, item.path)
+    head_source = "" if item.status == "D" else git.show_text(head, item.path)
     head_tree = _parse(head_source) if item.status != "D" else None
     base_tree = _parse(base_source)
     return _FileView(
@@ -167,22 +163,10 @@ def _view(git: Git, fork: str, head: str, item: ChangedFile) -> _FileView:
     )
 
 
-def _show(git: Git, revision: str, path: str) -> str:
-    result = git.run("show", f"{revision}:{path}")
-    if result.returncode != 0:
-        raise ToolError(
-            f"git show {revision}:{path} failed with code {result.returncode}",
-            ["git", "show"],
-            result.returncode,
-            result.stderr,
-        )
-    return result.stdout
-
-
 def _parse(source: str) -> ast.Module | None:
     try:
         return ast.parse(source)
-    except (SyntaxError, ValueError):
+    except SyntaxError:
         return None
 
 

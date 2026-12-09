@@ -24,6 +24,7 @@ DECLARATIONS = {
     "tuner/authoring": OPERATION,
     "tuner/catalog": OPERATION,
     "tuner/evidence": OPERATION,
+    "tuner/meta": OPERATION,
     "tuner/evidence/signing": OPERATION,
     "tuner/plugins": OPERATION,
     "tuner/profiles": OPERATION,

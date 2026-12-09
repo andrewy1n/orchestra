@@ -8,8 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from orchestra.tools import Git, GitResult
-from orchestra.tools.errors import ToolError
+from orchestra.tools import Git
 
 _HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _DEV_NULL = "/dev/null"
@@ -57,7 +56,7 @@ class Hunk:
 
 
 def changed_files(root: Path, base: str, head: str) -> tuple[ChangedFile, ...]:
-    out = _checked(Git(root).run("diff", "--name-status", "--no-renames", "-z", f"{base}...{head}"))
+    out = Git(root).diff_name_status(base, head)
     fields = [field for field in out.split("\0") if field]
     files = [
         ChangedFile(path=path, status=status[0])
@@ -67,11 +66,7 @@ def changed_files(root: Path, base: str, head: str) -> tuple[ChangedFile, ...]:
 
 
 def hunks(root: Path, base: str, head: str, paths: Sequence[str] = ()) -> tuple[Hunk, ...]:
-    args = ["-c", "core.quotepath=off", "diff", "-U0", "--no-color", "--no-renames"]
-    args.append(f"{base}...{head}")
-    if paths:
-        args.extend(["--", *paths])
-    return parse_hunks(_checked(Git(root).run(*args)))
+    return parse_hunks(Git(root).diff_zero_context(base, head, paths))
 
 
 def added_lines(
@@ -135,14 +130,3 @@ def _strip_prefix(raw: str, prefix: str) -> str:
     if text == _DEV_NULL:
         return text
     return text[len(prefix) :] if text.startswith(prefix) else text
-
-
-def _checked(result: GitResult) -> str:
-    if result.returncode != 0:
-        raise ToolError(
-            f"git diff failed with code {result.returncode}: {result.stderr.strip()}",
-            ["git", "diff"],
-            result.returncode,
-            result.stderr,
-        )
-    return result.stdout
