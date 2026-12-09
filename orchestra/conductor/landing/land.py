@@ -52,6 +52,7 @@ class LandRequest:
     stabilize_log: str = ""
     blocker_section: str = ""
     client: GitHubClient | None = None
+    wait_for_ci: bool = True
 
 
 @dataclass(frozen=True)
@@ -123,6 +124,7 @@ class GitHubPRAdapter:
             stabilize_log=request.stabilize_log,
             blocker_section=request.blocker_section,
             client=request.client,
+            wait_for_ci=request.wait_for_ci,
         )
         return LandingResult(
             result=result.result,
@@ -152,6 +154,7 @@ def dispatch_land(
     stabilize_log: str = "",
     blocker_section: str = "",
     client: GitHubClient | None = None,
+    wait_for_ci: bool = True,
 ) -> LandingResult:
     project_root = Path(root)
     config: ProjectConfig = load_project_config(project_root)
@@ -190,6 +193,7 @@ def dispatch_land(
             stabilize_log=stabilize_log,
             blocker_section=blocker_section,
             client=client,
+            wait_for_ci=wait_for_ci,
         ),
     )
     if not isinstance(result, LandingResult):
@@ -319,6 +323,7 @@ def land_phase(
     draft: bool = False,
     blocker_summary: str = "",
     contract_deviations: Sequence[str] = (),
+    wait_for_ci: bool = True,
 ) -> LandingResult:
     """Gate a phase, land a Ready or Draft PR from `work`, and record the landing."""
     if not draft and blocker_summary.strip():
@@ -408,6 +413,7 @@ def land_phase(
         contract_deviations=deviations,
         stabilize_log=stabilize_log,
         client=client,
+        wait_for_ci=wait_for_ci,
     )
     return _record_landing(project, phase, packet.effort, result)
 
