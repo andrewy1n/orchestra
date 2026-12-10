@@ -73,7 +73,7 @@ pool = ["cursor-fast", "claude-sonnet"]
 
 [agents.roles]
 repair = "standard"
-review = { tier = "heavy", different_provider_from = "builder" }
+review = "heavy"
 triage = "standard"
 ```
 
@@ -86,7 +86,6 @@ Runner keys:
 | `adapter` | Required. An installed `conductor.agent` plugin |
 | `model` | Optional. Absent means the CLI default |
 | `tags` | Optional list. Absent means no tags |
-| `provider` | Optional. Default: the adapter name |
 | `context` | Optional positive integer. A runner without it fails a `min_context` filter |
 | `weight` | Optional positive integer, default 1. Only `weighted` reads it |
 | `quota` | Optional `{ window, max_jobs }`. `window` is an integer with `s`, `m`, `h` or `d` |
@@ -134,11 +133,7 @@ A profile pool uses `preference`.
 | resolve | The route of the task that is merging |
 | repair | `roles.repair` |
 | review | `roles.review` |
-| outcome | `roles.outcome`, else the review tier without its provider rule |
-
-## Review provider
-
-`different_provider_from = "builder"` drops the runners of every provider that wrote code in this phase (build, batch, fix, resolve, repair). When that leaves no runner in the review pool or a higher tier pool, it drops only the provider that wrote the most jobs. Config load fails when those pools hold one provider only.
+| outcome | `roles.outcome`, else the review tier |
 
 When no runner is left, wait for the earliest quota reset or pause end. When that wait would pass `quota_wait_max_s`, use the next tier in `tier_order`, and record the move and its reason. At the top tier, stop with exit 2. A later run continues.
 
@@ -147,6 +142,10 @@ A move up leaves the profile pool. `needs` and `min_context` still apply.
 ## Ledger
 
 `<git-common-dir>/orchestra/deliver/runners.jsonl` holds one line when a job starts and one when it ends. Quotas, pauses, `least-used` and `round-robin` read it. All phases of the repository share it.
+
+## Review isolation
+
+Each job starts a new CLI process with only its prompt. The review job never resumes a build session. Selection has no rule about which provider built the code.
 
 ## Failures
 
@@ -161,7 +160,7 @@ A move up leaves the profile pool. `needs` and `min_context` still apply.
 
 - `--prefer <runner>` moves a runner to the front for this run.
 - `--exclude <runner>` drops a runner for this run.
-- `--runner <runner>` forces one runner for every job. It skips tier moves and the review provider rule. `needs`, `min_context`, pause and quota still apply.
+- `--runner <runner>` forces one runner for every job. It skips tier moves. `needs`, `min_context`, pause and quota still apply.
 
 `--prefer` and `--exclude` repeat. A preferred runner that passes the filters wins over the policy. An unknown name, or `--runner` with either other flag, is a usage error.
 
