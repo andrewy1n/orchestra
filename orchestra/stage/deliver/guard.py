@@ -7,6 +7,7 @@ import os
 from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import TypeVar
 
@@ -87,6 +88,10 @@ def change_since(root: Path, before: Snapshot) -> Change:
         if before.files.get(path) != after.files.get(path)
     )
     return Change(root, tuple(moves), tuple(paths))
+
+
+def outside(paths: Iterable[str], allowed: Sequence[str]) -> tuple[str, ...]:
+    return tuple(path for path in paths if not any(fnmatchcase(path, glob) for glob in allowed))
 
 
 def phase_records(records: Sequence[Record], phase: str) -> dict[str, dict[str, object]]:

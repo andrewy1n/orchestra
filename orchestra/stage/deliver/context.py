@@ -28,6 +28,7 @@ from orchestra.stage.deliver.guard import (
     UnsafeJob,
     change_since,
     changed_records,
+    outside,
     phase_records,
     snapshot,
     unique_roots,
@@ -94,7 +95,7 @@ class Run:
             for root, before in watched.items():
                 change = change_since(root, before)
                 if change.moves or change.paths:
-                    failures.append(f"{name} jobs changed an unowned worktree {change}")
+                    failures.append(f"an unowned worktree changed while {name} jobs ran {change}")
             after = phase_records(self.project.records(), self.phase)
             if changed := changed_records(records, after):
                 failures.append(
@@ -146,7 +147,9 @@ class Run:
         finally:
             changes = [change_since(root, start) for root, start in before]
             if broken := [
-                str(change) for change in changes if change.moves or (read_only and change.paths)
+                str(change)
+                for change in changes
+                if change.moves or outside(change.paths, job.allowed_paths)
             ]:
                 rule = "a read-only job" if read_only else "a job"
                 raise UnsafeJob(f"{role} {name}: {rule} broke the safety rules {'; '.join(broken)}")

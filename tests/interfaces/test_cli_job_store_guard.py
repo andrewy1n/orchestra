@@ -319,3 +319,18 @@ def test_a_job_read_does_not_create_a_missing_database(
 
     assert result.code != 0, result.out
     assert not (fresh_world / ".canon" / "canon.db").exists()
+
+
+def test_a_job_read_leaves_an_existing_database_untouched(
+    fresh_world: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = fresh_world / ".canon" / "canon.db"
+    with closing(sqlite3.connect(database)) as connection:
+        connection.execute("PRAGMA journal_mode=DELETE")
+    before = database.read_bytes()
+    monkeypatch.setenv("ORCHESTRA_JOB", "1")
+
+    result = invoke("canon", ["list"], fresh_world)
+
+    assert result.code == 0, (result.out, result.err)
+    assert database.read_bytes() == before

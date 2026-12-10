@@ -21,7 +21,7 @@ from orchestra.canon.project import Project
 from orchestra.stage import deliver
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import Run
-from orchestra.stage.deliver.guard import UnsafeJob
+from orchestra.stage.deliver.guard import UnsafeJob, outside
 from orchestra.stage.deliver.verify_loop import verify
 
 
@@ -50,6 +50,16 @@ def test_a_clean_run_passes_beside_an_uncommitted_file_of_the_primary_checkout(
     run = start_run(project, repo, FakeRunner())
 
     assert build(run) is None
+
+
+@pytest.mark.parametrize(
+    ("allowed", "rejected"),
+    [(("**",), ()), ((), ("a.py", "src/b.py")), (("src/**",), ("a.py",))],
+)
+def test_a_path_outside_the_allowed_globs_is_rejected(
+    allowed: tuple[str, ...], rejected: tuple[str, ...]
+) -> None:
+    assert outside(("a.py", "src/b.py"), allowed) == rejected
 
 
 def test_the_changed_files_hold_only_what_the_job_changed(tmp_path: Path) -> None:
@@ -114,7 +124,10 @@ def test_a_write_into_an_unowned_worktree_stops_the_run(tmp_path: Path, unowned:
 
     message = _stopped_build(run)
 
-    assert f"build a jobs changed an unowned worktree in {root}: changed stray.txt" in message
+    assert (
+        f"an unowned worktree changed while build a jobs ran in {root}: changed stray.txt"
+        in message
+    )
     assert (root / "stray.txt").exists()
 
 
