@@ -276,6 +276,13 @@ The example `example-land` adapter returns `skipped`. It checks the dispatch con
 
 Orchestra passes the proof packet, base branch, remote, polling limits, and config in `LandRequest`. It also passes `title` and `description`: the phase title with its slug, and the phase Problem, Approach and Exit criteria as `problem`, `approach` and `exit_criteria`. Both default to empty. The built-in GitHub adapter uses them as the PR title and as a description that says what the PR is for, followed by the proof packet. A result uses `success`, `fail`, `blocked`, `skipped`, or `pending`. `pending` means that a Ready pull request is open and that nothing waited for its CI, which happens when `LandRequest.wait_for_ci` is false and no `[merge_evidence]` adapter judges CI. Orchestra keeps the human merge decision.
 
+## Agent adapter plugins
+
+Register a class in `orchestra.conductor.agent` that implements `AgentAdapter` from
+`orchestra.conductor.agents`. Its `run` takes an `AgentJob` and returns an `AgentResult`.
+It returns a result for each runner outcome and does not raise for one.
+Set `[deliver] adapter` to the entry-point name.
+
 ## Merge evidence plugins
 
 Register a class in `orchestra.conductor.merge_evidence` that implements

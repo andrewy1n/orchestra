@@ -2,30 +2,52 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from orchestra.canon.derive import attach_derived_all
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import DeliverSettings
 from orchestra.canon.types import Record
+from orchestra.conductor.agents import (
+    READ_ONLY_ROLES,
+    AgentAdapter,
+    AgentJob,
+    AgentResult,
+    JobRole,
+)
 from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.landing.work_commit import has_work, stage_work, staged_store_paths
+from orchestra.conductor.phases.progress.close import task_worktrees
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
 from orchestra.score.lookups import live_work_items, record_order
 from orchestra.score.planning.work_item import WorkItem, read_work_item
+from orchestra.stage.deliver.guard import (
+    UnsafeJob,
+    change_since,
+    changed_records,
+    outside,
+    phase_records,
+    snapshot,
+    unique_roots,
+)
 from orchestra.stage.deliver.preflight import Ready
+from orchestra.stage.deliver.private_copies import Workplaces, bring_back, make_copy
 from orchestra.stage.deliver.progress import Progress
-from orchestra.stage.deliver.runner import AgentJob, JobFailed, JobResult, JobRole, JobRunner
 from orchestra.tools.git import Git
+
+
+class JobFailed(RuntimeError):
+    """The runner could not finish a job; a later run may."""
 
 
 @dataclass(frozen=True)
 class Run:
     project: Project
     ready: Ready
-    runner: JobRunner
+    runner: AgentAdapter
     settings: DeliverSettings
     progress: Progress
     render_brief: BriefRenderer
@@ -51,6 +73,60 @@ class Run:
         records = live_work_items(self.phase, self.project.records())
         return sorted(map(read_work_item, records), key=lambda item: item.subject)
 
+    @contextmanager
+    def job_group(self, name: str, roots: Sequence[Path]) -> Generator[None]:
+        """Fail when the jobs inside change an unowned worktree or a record of this phase."""
+        place = self.ready.place
+        owned = {root.resolve() for root in roots}
+        watched = {
+            root: snapshot(root)
+            for root in unique_roots(
+                (place.repo, place.worktree, *task_worktrees(place, self.phase))
+            )
+            if root.resolve() not in owned
+        }
+        records = phase_records(self.project.records(), self.phase)
+        failures: list[str] = []
+        try:
+            yield
+        except UnsafeJob as error:
+            failures.append(str(error))
+            raise
+        finally:
+            for root, before in watched.items():
+                change = change_since(root, before)
+                if change.moves or change.paths:
+                    failures.append(f"an unowned worktree changed while {name} jobs ran {change}")
+            after = phase_records(self.project.records(), self.phase)
+            if changed := changed_records(records, after):
+                failures.append(
+                    f"{name} jobs ran while records of phase {self.phase} changed: "
+                    f"{', '.join(changed)}"
+                )
+            if failures:
+                raise UnsafeJob("\n".join(failures))
+
+    @contextmanager
+    def parallel_group(self, name: str, jobs: Sequence[Sequence[Path]]) -> Generator[Workplaces]:
+        """Run several jobs in private copies; bring their work back when the group is safe."""
+        roots = unique_roots(root for job in jobs for root in job)
+        if len(jobs) < 2:
+            with self.job_group(name, roots):
+                yield Workplaces()
+            return
+        place = self.ready.place
+        copies = [make_copy(place.repo, root, place.base) for root in roots]
+        try:
+            with self.job_group(name, ()):
+                yield Workplaces(copies)
+        except UnsafeJob as error:
+            kept = ", ".join(str(copy.path) for copy in copies)
+            raise UnsafeJob(f"{error}\nthe work of these jobs stays in {kept}") from error
+        except BaseException:
+            bring_back(copies)
+            raise
+        bring_back(copies)
+
     def job(
         self,
         role: JobRole,
@@ -58,12 +134,56 @@ class Run:
         prompt: str,
         cwd: Path,
         extra_dirs: Sequence[Path] = (),
-    ) -> JobResult:
+    ) -> AgentResult:
         prompt_file = self.progress.file(f"{role}-{name}.md", prompt)
         self.progress.event(f"{role} {name}: job started")
-        job = AgentJob(role, prompt_file, cwd, self.settings.job_timeout_s, tuple(extra_dirs))
-        result = self.runner.run(job)
-        outcome = "failed" if result.is_error else "finished"
+        read_only = role in READ_ONLY_ROLES
+        job = AgentJob(
+            role=role,
+            prompt_file=prompt_file,
+            cwd=cwd,
+            extra_dirs=tuple(extra_dirs),
+            allowed_paths=() if read_only else ("**",),
+            tools="read-only" if read_only else "edit",
+            model=self.settings.model,
+            timeout_s=self.settings.job_timeout_s,
+            transcript_file=prompt_file.with_suffix(".transcript"),
+        )
+        roots = unique_roots((cwd, *job.extra_dirs))
+        before = [(root, snapshot(root)) for root in roots]
+        try:
+            result = self.runner.run(job)
+            self.progress.job(
+                {
+                    "role": role,
+                    "name": name,
+                    "status": result.status,
+                    "error_kind": result.error_kind,
+                    "runner": result.runner,
+                    "model": result.model,
+                    "tokens_total": result.tokens_total,
+                    "cost_usd": result.cost_usd,
+                    "duration_s": result.duration_s,
+                }
+            )
+        finally:
+            changes = [change_since(root, start) for root, start in before]
+            if broken := [
+                str(change)
+                for change in changes
+                if change.moves or outside(change.paths, job.allowed_paths)
+            ]:
+                rule = "a read-only job" if read_only else "a job"
+                raise UnsafeJob(f"{role} {name}: {rule} broke the safety rules {'; '.join(broken)}")
+        result = replace(
+            result,
+            files_changed=[
+                path if change.root == cwd else str(change.root / path)
+                for change in changes
+                for path in change.paths
+            ],
+        )
+        outcome = "finished" if result.status == "ok" else "failed"
         self.progress.event(f"{role} {name}: job {outcome} in {result.duration_s:.0f}s")
         self.progress.detail(
             f"{role} {name}: tokens {result.tokens_total}, cost {result.cost_usd}",
@@ -87,7 +207,11 @@ def commit_tree(root: Path, message: str) -> str:
     return ""
 
 
-def require(role: JobRole, name: str, result: JobResult) -> JobResult:
-    if result.is_error:
-        raise JobFailed(f"{role} job for {name} failed: {result.final_text}")
+def failure_text(result: AgentResult) -> str:
+    return f"error kind {result.error_kind}: {result.final_text}"
+
+
+def require(role: JobRole, name: str, result: AgentResult) -> AgentResult:
+    if result.status != "ok":
+        raise JobFailed(f"{role} job for {name} failed with {failure_text(result)}")
     return result

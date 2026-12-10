@@ -17,6 +17,7 @@ import pytest
 from orchestra.canon import modules
 
 SRC = Path(__file__).resolve().parents[2]
+os.environ.pop("ORCHESTRA_JOB", None)
 
 ALPHA: dict = {
     "namespace": "alpha",

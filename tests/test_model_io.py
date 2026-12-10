@@ -30,6 +30,7 @@ DECLARATIONS = {
     "tuner/profiles": OPERATION,
     "tuner/schemas": MODEL,
     "conductor": MODEL,
+    "conductor/agents": OPERATION,
     "conductor/briefs": OPERATION,
     "conductor/cli": OPERATION,
     "conductor/landing": OPERATION,

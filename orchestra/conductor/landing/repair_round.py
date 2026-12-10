@@ -10,6 +10,7 @@ from typing import Literal, TypeGuard
 
 from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, read_check_run
 from orchestra.canon.field_values import field_value
+from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.landing.landing import (
@@ -622,6 +623,7 @@ def end_repair_round(
     duration_s: float | None = None,
 ) -> RepairRoundEnd:
     """Merge parallel repair lanes back into phase HEAD and log one `conductor:repair-pass`."""
+    refuse_job_write(project.store_path)
     if outcome not in REPAIR_OUTCOMES:
         raise ValueError(f"outcome must be one of {', '.join(REPAIR_OUTCOMES)}, got {outcome!r}")
     if round_number <= 0:

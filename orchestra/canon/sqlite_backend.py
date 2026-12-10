@@ -18,6 +18,7 @@ from orchestra.canon.errors import (
     StoreError,
     StoreNotInitializedError,
 )
+from orchestra.canon.job import inside_job, refuse_job_write
 from orchestra.canon.metadata import MetadataFiles
 from orchestra.canon.oplog import fold
 from orchestra.canon.paths import validate_record_id, validate_record_type
@@ -103,10 +104,14 @@ class SqliteBackend:
         self._read_connection = ContextVar[sqlite3.Connection | None](
             "canon_sqlite_read_connection", default=None
         )
-        if self._metadata.has_config() and not read_only:
+        if self._metadata.has_config() and not self._reads_only():
             self._initialize_database()
 
+    def _reads_only(self) -> bool:
+        return self.read_only or inside_job()
+
     def _require_writable(self) -> None:
+        refuse_job_write(self.db_path)
         if self.read_only:
             raise ReadOnlyStoreError(f"store opened read-only: {self.db_path}")
 
@@ -149,7 +154,7 @@ class SqliteBackend:
         return connection
 
     def _connect(self) -> sqlite3.Connection:
-        if self.read_only:
+        if self._reads_only():
             return self._connect_read_only()
         with self._opening():
             self.data_root.mkdir(parents=True, exist_ok=True)

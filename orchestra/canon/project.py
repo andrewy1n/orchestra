@@ -18,6 +18,7 @@ from orchestra.canon.errors import (
     StoreNotInitializedError,
 )
 from orchestra.canon.index import SUPERSEDED, RecordIndex
+from orchestra.canon.job import refuse_job_write
 from orchestra.canon.record import base_record, normalize_body, now
 from orchestra.canon.schema import SchemaError, SchemaSet, TypeDef
 from orchestra.canon.types import (
@@ -313,6 +314,7 @@ class Project:
         return open_backend(self.store_path, read_only=self.read_only)
 
     def _require_writable(self) -> None:
+        refuse_job_write(self.store_path)
         if self.read_only:
             raise ReadOnlyStoreError(f"store opened read-only: {self.store_path}")
 

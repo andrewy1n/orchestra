@@ -6,19 +6,27 @@ import json
 import re
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
 from orchestra.canon.fields import record_required_text
+from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.landing.landing import task_branch
 from orchestra.conductor.tasks import wave
 from orchestra.conductor.tasks.close import task_close
 from orchestra.conductor.tasks.task_landing import land_and_close
 from orchestra.score.planning.work_item import WorkItem
 from orchestra.stage.deliver import prompts
-from orchestra.stage.deliver.context import Run, commit_tree, require
+from orchestra.stage.deliver.context import (
+    JobFailed,
+    Run,
+    commit_tree,
+    failure_text,
+    require,
+)
 from orchestra.stage.deliver.evidence import blocker_in, has_unnamed_blocker, task_evidence
-from orchestra.stage.deliver.runner import JobFailed, JobResult
+from orchestra.stage.deliver.guard import raise_unsafe
 from orchestra.tools.git import Git
 
 _INLINE = "inline"
@@ -35,7 +43,7 @@ def _task_prompts(run: Run, items: Sequence[WorkItem]) -> dict[str, prompts.Task
     return found
 
 
-def _batch_job(run: Run, tasks: Sequence[prompts.TaskPrompt]) -> list[tuple[str, JobResult, int]]:
+def _batch_job(run: Run, tasks: Sequence[prompts.TaskPrompt]) -> list[tuple[str, AgentResult]]:
     first, *rest = tasks
     if rest:
         name = f"{first.task}+{len(rest)}"
@@ -46,61 +54,74 @@ def _batch_job(run: Run, tasks: Sequence[prompts.TaskPrompt]) -> list[tuple[str,
             first.write_root,
             [task.write_root for task in rest],
         )
-        if not result.is_error and has_unnamed_blocker(result.final_text):
+        if result.status == "ok" and has_unnamed_blocker(result.final_text):
             raise JobFailed(f"batch job {name} gave a BLOCKED line that names no task")
     else:
         result = run.job("build", first.task, prompts.build_prompt(first), first.write_root)
-    share, spare = divmod(result.tokens_total or 0, len(tasks))
+    return list(zip((task.task for task in tasks), _shares(result, len(tasks)), strict=True))
+
+
+def _shares(result: AgentResult, count: int) -> list[AgentResult]:
+    each, spare = divmod(result.tokens_total or 0, count)
     return [
-        (task.task, result, share + (spare if index == 0 else 0))
-        for index, task in enumerate(tasks)
+        replace(
+            result,
+            tokens_total=None
+            if result.tokens_total is None
+            else each + (spare if not index else 0),
+            cost_usd=None if result.cost_usd is None else result.cost_usd / count,
+            duration_s=result.duration_s / count,
+        )
+        for index in range(count)
     ]
 
 
-def _single_job(run: Run, task: prompts.TaskPrompt) -> list[tuple[str, JobResult, int]]:
+def _single_job(run: Run, task: prompts.TaskPrompt) -> list[tuple[str, AgentResult]]:
     result = run.job("build", task.task, prompts.build_prompt(task), task.write_root)
-    return [(task.task, result, result.tokens_total or 0)]
+    return [(task.task, result)]
 
 
 def _build(
     run: Run, items: Sequence[WorkItem], tasks: dict[str, prompts.TaskPrompt]
-) -> tuple[dict[str, tuple[JobResult, int | None]], list[BaseException]]:
+) -> tuple[dict[str, AgentResult], list[BaseException]]:
     inline = [tasks[item.subject] for item in items if item.assignee == _INLINE]
-    jobs = [
-        partial(_single_job, run, tasks[item.subject]) for item in items if item.assignee != _INLINE
-    ]
+    singles = [tasks[item.subject] for item in items if item.assignee != _INLINE]
+    roots = [[task.write_root] for task in singles]
     if inline:
-        jobs.append(partial(_batch_job, run, inline))
-    with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
-        futures = [pool.submit(job) for job in jobs]
-    results: dict[str, tuple[JobResult, int | None]] = {}
+        roots.append([task.write_root for task in inline])
+    group = f"build {', '.join(tasks)}"
+    with run.parallel_group(group, roots) as places:
+        jobs = [partial(_single_job, run, places.task(task)) for task in singles]
+        if inline:
+            jobs.append(partial(_batch_job, run, [places.task(task) for task in inline]))
+        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+            futures = [pool.submit(job) for job in jobs]
+        raise_unsafe(futures)
+    results: dict[str, AgentResult] = {}
     raised: list[BaseException] = []
     for future in futures:
         if error := future.exception():
             raised.append(error)
             continue
-        for task, result, tokens in future.result():
-            results[task] = (result, None if result.tokens_total is None else tokens)
+        results.update((task, places.result(result)) for task, result in future.result())
     return results, raised
 
 
-def _land_once(run: Run, item: WorkItem, result: JobResult, tokens: int | None) -> tuple[int, str]:
+def _land_once(run: Run, item: WorkItem, result: AgentResult) -> tuple[int, str]:
     root = Path(item.write_root) if item.write_root else run.ready.place.worktree
     if refusal := commit_tree(root, f"feat({run.phase}): {item.subject}"):
         return task_close.CODE_FAILED, refusal
-    evidence = task_evidence(item.subject, item.kind or "deliver", result, tokens)
+    evidence = task_evidence(item.subject, item.kind or "deliver", result)
     path = run.progress.file(f"evidence-{item.subject}.json", json.dumps(evidence))
     landing = land_and_close(run.project, run.ready.place.repo, item.subject, path)
     return landing.closure.code, "; ".join(landing.closure.reasons)
 
 
-def _land(
-    run: Run, item: WorkItem, task: prompts.TaskPrompt, result: JobResult, tokens: int | None
-) -> str | None:
+def _land(run: Run, item: WorkItem, task: prompts.TaskPrompt, result: AgentResult) -> str | None:
     """Land one task, with fix jobs for refusals; return the blocker when it stays open."""
     retries = run.settings.fix_retries
     for attempt in range(retries + 1):
-        code, reasons = _land_once(run, item, result, tokens)
+        code, reasons = _land_once(run, item, result)
         if code == task_close.CODE_DONE:
             run.progress.event(f"{item.subject}: landed")
             return None
@@ -109,8 +130,9 @@ def _land(
             return f"task {item.subject}: {stopped or reasons}"
         run.progress.event(f"{item.subject}: refused, fix {attempt + 1} of {retries}: {reasons}")
         prompt = prompts.fix_prompt(task, (reasons,))
-        result = require("fix", item.subject, run.job("fix", item.subject, prompt, task.write_root))
-        tokens = result.tokens_total
+        with run.job_group(f"fix {item.subject}", [task.write_root]):
+            result = run.job("fix", item.subject, prompt, task.write_root)
+        require("fix", item.subject, result)
     return None
 
 
@@ -123,11 +145,11 @@ def _run_wave(run: Run, items: Sequence[WorkItem]) -> str | None:
     for item in items:
         if item.subject not in results:
             continue
-        result, tokens = results[item.subject]
-        if result.is_error:
-            failed.append(f"{item.subject}: {result.final_text}")
+        result = results[item.subject]
+        if result.status != "ok":
+            failed.append(f"{item.subject}: {failure_text(result)}")
             continue
-        blocker = _land(run, item, tasks[item.subject], result, tokens)
+        blocker = _land(run, item, tasks[item.subject], result)
         if blocker is None:
             landed += 1
         else:
@@ -177,7 +199,9 @@ def _resolve(run: Run, task: str) -> str | None:
     if files:
         run.progress.event(f"{task}: merge conflict in {', '.join(files)}")
         prompt = prompts.resolve_prompt(tree, task, files, _conflict_sides(run, task, files))
-        result = require("resolve", task, run.job("resolve", task, prompt, tree))
+        with run.job_group(f"resolve {task}", [tree]):
+            result = run.job("resolve", task, prompt, tree)
+        require("resolve", task, result)
         if stopped := blocker_in(result.final_text, task):
             git.text("merge", "--abort")
             return f"merge of {task}: {stopped}"

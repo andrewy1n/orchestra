@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from deliver_run_support import (
     REVIEW_PASS,
     Call,
     FakeRunner,
+    failed,
     needs_work,
     start_run,
     write_tasks,
@@ -16,14 +18,16 @@ from deliver_run_support import (
 from deliver_support import PHASE, make_world
 
 from orchestra.canon.project import Project
+from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.landing import gate
+from orchestra.conductor.landing.repair_round import RepairFailure, start_repair_round
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
+from orchestra.stage.deliver import verify_loop
 from orchestra.stage.deliver.build_loop import build
-from orchestra.stage.deliver.context import Run
-from orchestra.stage.deliver.runner import JobFailed, JobResult
+from orchestra.stage.deliver.context import JobFailed, Run
 from orchestra.stage.deliver.verify_loop import verify
 
-Repair = Callable[[Call], str | JobResult | None]
+Repair = Callable[[Call], str | AgentResult | None]
 
 
 def _remove_broken(call: Call) -> None:
@@ -32,10 +36,10 @@ def _remove_broken(call: Call) -> None:
 
 def _behaviour(
     *, broken: bool = False, repair: Repair = _remove_broken, reviews: list[str] | None = None
-) -> Callable[[Call], str | JobResult | None]:
+) -> Callable[[Call], str | AgentResult | None]:
     verdicts = list(reviews or [REVIEW_PASS])
 
-    def behave(call: Call) -> str | JobResult | None:
+    def behave(call: Call) -> str | AgentResult | None:
         if call.role == "review":
             return verdicts.pop(0) if len(verdicts) > 1 else verdicts[0]
         if call.role == "repair":
@@ -179,6 +183,34 @@ def test_a_blocking_judgment_goes_to_a_human_without_a_repair(tmp_path: Path) ->
     assert phase_repair_passes(project.records(), PHASE) == []
 
 
+def test_parallel_repair_lanes_work_in_private_copies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def repair(call: Call) -> None:
+        lane = next(iter(call.tasks))
+        (call.cwd / f"{lane}.txt").write_text("repaired\n")
+        if (call.cwd / "BROKEN").exists():
+            (call.cwd / "BROKEN").unlink()
+
+    runner = FakeRunner(_behaviour(broken=True, repair=repair))
+    _, repo, run = _built(tmp_path, runner)
+    failures = [
+        RepairFailure(f"finding:{name}", "finding", name, (f"{name}.py",)) for name in ("x", "y")
+    ]
+    monkeypatch.setattr(
+        verify_loop, "start_repair_round", partial(start_repair_round, failures=failures)
+    )
+
+    assert verify(run) is None
+
+    repairs = [call for call in runner.calls if call.role == "repair"]
+    assert len(repairs) == 2
+    assert not any(call.cwd.is_relative_to(repo) for call in repairs)
+    assert [list(call.tasks.values()) for call in repairs] == [[call.cwd] for call in repairs]
+    tree = run.ready.place.worktree
+    assert (tree / "lane-1.txt").exists() and (tree / "lane-2.txt").exists()
+
+
 def test_a_repair_job_that_hits_the_contract_records_a_contradiction(tmp_path: Path) -> None:
     runner = FakeRunner(
         _behaviour(broken=True, repair=lambda call: "BLOCKED lane-1: R1 forbids the fix")
@@ -226,12 +258,12 @@ def test_a_second_verify_reuses_the_recorded_results(tmp_path: Path) -> None:
 
 
 def test_a_repair_interrupted_by_a_job_failure_finishes_as_one_round(tmp_path: Path) -> None:
-    def fail(call: Call) -> JobResult:
+    def fail(call: Call) -> AgentResult:
         (call.cwd / "half.txt").write_text("half\n")
-        return JobResult("crash", True)
+        return failed("gone", "auth")
 
     project, repo, run = _built(tmp_path, FakeRunner(_behaviour(broken=True, repair=fail)))
-    with pytest.raises(JobFailed, match="crash"):
+    with pytest.raises(JobFailed, match="failed with error kind auth: gone"):
         verify(run)
     assert phase_repair_passes(project.records(), PHASE) == []
     runner = FakeRunner(_behaviour())

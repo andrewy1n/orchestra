@@ -17,6 +17,7 @@ _PLUGIN_GROUPS = (
     "orchestra.tuner.profiles",
     "orchestra.conductor.land",
     "orchestra.conductor.merge_evidence",
+    "orchestra.conductor.agent",
     "orchestra.plugin_api",
 )
 

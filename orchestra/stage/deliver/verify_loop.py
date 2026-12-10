@@ -27,9 +27,9 @@ from orchestra.conductor.verification.review.review_brief import build_review_br
 from orchestra.conductor.verification.review.reviewer import parse_reviewer_output
 from orchestra.score.lookups import direct_corrected_ids
 from orchestra.stage.deliver import prompts
-from orchestra.stage.deliver.context import Run, commit_tree, require
+from orchestra.stage.deliver.context import JobFailed, Run, commit_tree, require
 from orchestra.stage.deliver.evidence import blocker_in
-from orchestra.stage.deliver.runner import JobFailed
+from orchestra.stage.deliver.guard import raise_unsafe
 from orchestra.tools.git import Git
 from orchestra.tuner.catalog.select import SelectedCheck, select_checks
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
@@ -170,7 +170,9 @@ def _review(run: Run, head: str, check_id: str) -> tuple[bool, str]:
             architecture_context=run.architecture_context,
         )
         prompt = prompts.review_prompt(brief)
-        result = require("review", run.phase, run.job("review", run.phase, prompt, place.worktree))
+        with run.job_group(f"review {run.phase}", [place.worktree]):
+            result = run.job("review", run.phase, prompt, place.worktree)
+        require("review", run.phase, result)
         outcome = record_input_check(
             place.worktree,
             check_id=check_id,
@@ -260,14 +262,22 @@ def _repair_lanes(run: Run, current: _Round) -> str | None:
         brief = "\n\n".join(part for part in (lane.brief, output, extra) if part)
         return prompts.repair_prompt(lane.name, brief, Path(lane.write_root))
 
-    def work(lane: StartedLane, prompt: str) -> str | None:
+    def work(lane: StartedLane, prompt: str, root: Path) -> str | None:
         name = f"r{current.number}-{lane.name}"
-        result = require("repair", name, run.job("repair", name, prompt, Path(lane.write_root)))
+        result = require("repair", name, run.job("repair", name, prompt, root))
         return blocker_in(result.final_text, lane.name) or None
 
     first = [prompt_of(lane) for lane in current.lanes]
-    with ThreadPoolExecutor(max_workers=len(current.lanes)) as pool:
-        stopped = list(pool.map(work, current.lanes, first))
+    group = f"repair r{current.number}"
+    roots = [Path(lane.write_root) for lane in current.lanes]
+    with run.parallel_group(group, [[root] for root in roots]) as places:
+        with ThreadPoolExecutor(max_workers=len(roots)) as pool:
+            futures = [
+                pool.submit(work, lane, places.text(prompt, root), places.of(root))
+                for lane, prompt, root in zip(current.lanes, first, roots, strict=True)
+            ]
+        raise_unsafe(futures)
+        stopped = [future.result() for future in futures]
     blockers: list[str] = []
     for lane, blocker in zip(current.lanes, stopped, strict=True):
         message = f"fix({run.phase}): repair round {current.number} {lane.name}"
@@ -276,7 +286,8 @@ def _repair_lanes(run: Run, current: _Round) -> str | None:
             if not refusal:
                 break
             note = f"## The commit was refused\n\n{refusal}"
-            blocker = work(lane, prompt_of(lane, note)) or blocker
+            with run.job_group(f"{group} {lane.name}", [Path(lane.write_root)]):
+                blocker = work(lane, prompt_of(lane, note), Path(lane.write_root)) or blocker
             refusal = commit_tree(Path(lane.write_root), message)
         if refusal:
             raise JobFailed(f"repair {lane.name}: commit refused: {refusal}")

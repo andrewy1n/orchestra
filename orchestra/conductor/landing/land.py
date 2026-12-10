@@ -8,6 +8,7 @@ from typing import Protocol, runtime_checkable
 
 from orchestra.canon.errors import StoreError
 from orchestra.canon.extensions import PluginCatalogError, resolve_plugin, validate_plugin_config
+from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.canon.types import JsonObject, Record
@@ -329,6 +330,7 @@ def land_phase(
     if not draft and blocker_summary.strip():
         raise ValueError("blocker_summary requires draft=True")
     project = workspace.open()
+    refuse_job_write(project.store_path)
     missing = gate.missing_terms(gate.gate_terms(project, phase, head_worktree=work))
     if missing and not draft:
         raise LandGateError(phase, gate.format_missing(missing))

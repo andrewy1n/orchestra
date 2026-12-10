@@ -9,6 +9,7 @@ from typing import Protocol
 
 from orchestra.canon import record_payload
 from orchestra.canon.errors import StoreError
+from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project import Project
 from orchestra.canon.record import normalize_body
 from orchestra.canon.sections import body_section, body_sections
@@ -115,6 +116,7 @@ def close_phase(
         message = f"pull request {number} is MERGED; close refused"
         return CloseResult(phase, number, url, state, head_sha, False, refusals, message)
     report = milestone_report(project.records(), current)
+    refuse_job_write(project.store_path)
     actions = _apply(project, place, current, repo)
     if actions:
         message = f"pull request {number} is MERGED; phase {phase} closed"

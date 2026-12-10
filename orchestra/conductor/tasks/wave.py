@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.canon import record_payload
+from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
     DEFAULT_EXECUTOR_SETTINGS,
@@ -343,6 +344,7 @@ def _prepare(place: LandingPlace, phase: str, item: Record, closing: bool) -> tu
 
 
 def start(project: Project, repo: Path, phase: str, workdir: Path | None = None) -> WaveStart:
+    refuse_job_write(project.store_path)
     records = project.records()
     try:
         blockers = phase_blockers(records, phase)
@@ -562,6 +564,7 @@ def _merged_tasks(place: LandingPlace, records: list[Record], phase: str, task: 
 
 
 def resolve(project: Project, repo: Path, phase: str, task: str) -> WaveResolve:
+    refuse_job_write(project.store_path)
     phase_rec = _phase(project.records(), phase)
     place = phase_place(phase_rec, repo)
     tree = place.worktree

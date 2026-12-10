@@ -4,11 +4,12 @@ import json
 from pathlib import Path
 
 import pytest
+from deliver_run_support import succeeded
 
+from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.verification.evidence.evidence import parse_evidence
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.evidence import blocker_in, task_evidence
-from orchestra.stage.deliver.runner import JobResult
 
 A = prompts.TaskPrompt("a", "# Brief: a\n\nBuild a.", Path("/w/a"))
 B = prompts.TaskPrompt("b", "# Brief: b\n\nBuild b.", Path("/w/b"))
@@ -55,19 +56,21 @@ def test_the_outcome_shape_comes_from_the_deliver_brief() -> None:
     assert shape.count("###") == 4
 
 
-def _parsed(tmp_path: Path, subject: str, result: JobResult, tokens: int | None) -> object:
+def _parsed(tmp_path: Path, subject: str, result: AgentResult) -> object:
     path = tmp_path / "evidence.json"
-    path.write_text(json.dumps(task_evidence(subject, "deliver", result, tokens)))
+    path.write_text(json.dumps(task_evidence(subject, "deliver", result)))
     return parse_evidence(path)
 
 
 def test_the_evidence_of_a_finished_job_passes_and_carries_its_tokens(tmp_path: Path) -> None:
-    assert _parsed(tmp_path, "a", JobResult("ran pytest: 3 passed", False), 7) == {
+    assert _parsed(tmp_path, "a", succeeded("ran pytest: 3 passed", tokens=7)) == {
         "subject": "a",
         "kind": "deliver",
         "result": "pass",
         "verdict": "pass",
         "evidence": "ran pytest: 3 passed",
+        "runner": "fake",
+        "job_duration_s": 0.0,
         "tokens_total": 7,
     }
 
@@ -75,7 +78,7 @@ def test_the_evidence_of_a_finished_job_passes_and_carries_its_tokens(tmp_path: 
 def test_the_evidence_of_a_blocked_job_asks_for_a_human(tmp_path: Path) -> None:
     text = "I stopped.\nBLOCKED a: R1 and R2 contradict"
 
-    assert _parsed(tmp_path, "a", JobResult(text, False), None) == {
+    assert _parsed(tmp_path, "a", succeeded(text)) == {
         "subject": "a",
         "kind": "deliver",
         "result": "blocked",
@@ -83,6 +86,8 @@ def test_the_evidence_of_a_blocked_job_asks_for_a_human(tmp_path: Path) -> None:
         "evidence": text,
         "blocker": "R1 and R2 contradict",
         "needs_human": True,
+        "runner": "fake",
+        "job_duration_s": 0.0,
     }
 
 
