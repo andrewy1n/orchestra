@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
+from pathlib import Path, PurePosixPath
 
 from orchestra.canon.project_config import ProjectConfig
 
@@ -22,6 +24,22 @@ def meta_runner(config: ProjectConfig) -> tuple[str, ...]:
     if argv.count("{tests}") != 1 or not any("{report}" in item for item in argv):
         raise ValueError("[verify.meta].runner must include {tests} once and {report}")
     return tuple(argv)
+
+
+def conftest_groups(root: Path, targets: Sequence[str]) -> list[tuple[str, ...]]:
+    """Split test files that would import each other's `conftest` module in one process."""
+    groups: dict[str, list[str]] = {}
+    for target in targets:
+        groups.setdefault(_conftest_home(root, target), []).append(target)
+    return [tuple(files) for _, files in sorted(groups.items())]
+
+
+def _conftest_home(root: Path, target: str) -> str:
+    for directory in PurePosixPath(target).parents:
+        folder = root / directory
+        if (folder / "conftest.py").is_file() and not (folder / "__init__.py").is_file():
+            return directory.as_posix()
+    return ""
 
 
 def parse_source(source: str | bytes) -> ast.Module | None:
