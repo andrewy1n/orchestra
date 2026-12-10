@@ -180,3 +180,25 @@ def test_check_with_no_selected_level_runs_nothing(tmp_path: Path) -> None:
     run = run_trigger(tmp_path, "land", "rev1", base=None)
     assert run.outcomes == ()
     assert not run.blocked
+
+
+def test_a_failing_command_check_keeps_its_output(tmp_path: Path) -> None:
+    command = "echo to-stdout; echo to-stderr >&2; exit 1"
+    _write(tmp_path, _check("bad", command) + _level("task", "task-close", ["bad"]))
+    run = run_trigger(tmp_path, "task-close", "rev1", base="main")
+    assert _outcome(run, "bad").output_tail == "to-stdout\nto-stderr\n"
+
+
+def test_a_passing_command_check_keeps_no_output(tmp_path: Path) -> None:
+    _write(tmp_path, _check("ok", "echo noise") + _level("task", "task-close", ["ok"]))
+    run = run_trigger(tmp_path, "task-close", "rev1", base="main")
+    assert _outcome(run, "ok").output_tail == ""
+
+
+def test_long_output_keeps_the_end_of_both_streams(tmp_path: Path) -> None:
+    command = "printf %09000d 0; echo OUT-END; printf %09000d 0 >&2; echo ERR-END >&2; exit 1"
+    _write(tmp_path, _check("bad", command) + _level("task", "task-close", ["bad"]))
+    tail = _outcome(run_trigger(tmp_path, "task-close", "rev1", base="main"), "bad").output_tail
+    assert len(tail) == 4000
+    assert "OUT-END\n" in tail
+    assert tail.endswith("ERR-END\n")

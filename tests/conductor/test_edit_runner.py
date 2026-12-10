@@ -556,14 +556,14 @@ def test_output_tail_check_that_closes_its_output_is_still_cancelled_by_the_budg
     assert elapsed < PROMPT_RETURN_S
 
 
-def test_output_tail_is_absent_from_other_triggers_and_their_json(repo: Path) -> None:
+def test_output_tail_is_absent_from_the_json_of_a_run(repo: Path) -> None:
     _write(
         repo,
         _check("loud", "echo noise; exit 1") + _level("staged", ["loud"], trigger="commit"),
     )
     run = run_trigger(repo, "commit", "r", changed_paths=["a.py"], base=None)
     outcome = _outcome(run, "loud")
-    assert outcome.output_tail == ""
+    assert outcome.output_tail == "noise\n"
     assert set(outcome_to_json(outcome)) == {
         "check_id",
         "status",
