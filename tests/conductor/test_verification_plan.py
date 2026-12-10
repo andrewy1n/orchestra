@@ -145,6 +145,8 @@ def _work_item(
         depends_on=(),
         size=None,
         estimate_minutes=None,
+        profile=None,
+        needs=(),
         attempts=0,
         write_root="",
         dispatch_id=None,

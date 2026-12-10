@@ -57,3 +57,5 @@ Work-item body:
 ```
 
 Each work item carries `requirements` and `depends_on`. `depends_on` is `[]` when the item waits for nothing. Every requirement needs at least one work item.
+
+Set `size` on each work item: `XS`, `S`, `M`, `L` or `XL`. Set `profile` (a name from `[agents.profiles]`) and `needs` (a list of capability tags) only when they apply. Never name a runner or a model.
