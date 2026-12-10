@@ -30,7 +30,6 @@ SKILL_TABLE: Mapping[str, tuple[Section, ...]] = {
         Section("ensure-store"),
         Section("kinds-and-focus"),
         Section("deliver"),
-        Section("blueprint-template"),
         Section("reviewer-prompt"),
     ),
     "close": (
@@ -41,7 +40,7 @@ SKILL_TABLE: Mapping[str, tuple[Section, ...]] = {
 }
 
 
-def _read(name: str) -> str:
+def read_section(name: str) -> str:
     return (
         resources.files("orchestra.conductor.briefs")
         .joinpath("sections")
@@ -60,7 +59,7 @@ def render_skill_brief(
     if sections is None:
         raise ValueError(f"unknown skill {skill!r}; valid skills: {', '.join(mapping)}")
     if source is None:
-        parts = [_read(section.name).strip() for section in sections]
+        parts = [read_section(section.name).strip() for section in sections]
     else:
         parts = [
             (source / f"{section.name}.md").read_text(encoding="utf-8").strip()

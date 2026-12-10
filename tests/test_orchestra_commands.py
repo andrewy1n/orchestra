@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from conftest import REPO_ROOT
+from helpers import section_text
 
 SKILLS = REPO_ROOT / "skills"
 DELIVER = SKILLS / "deliver" / "SKILL.md"
@@ -52,4 +53,5 @@ def test_fixture_old_aff_commands_fail_and_record_names_do_not():
 def test_skills_name_no_aff_commands_and_deliver_lands():
     violations = scan_skills(SKILLS)
     assert not violations, "\n".join(violations)
-    assert "orchestra land --phase" in DELIVER.read_text()
+    assert "orchestra deliver run" in DELIVER.read_text()
+    assert "orchestra land --phase" in section_text("deliver")

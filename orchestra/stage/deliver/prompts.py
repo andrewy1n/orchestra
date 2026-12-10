@@ -1,0 +1,130 @@
+"""The fixed prompt of each agent job. No job gets a skill brief."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from orchestra.conductor.briefs.render import read_section
+
+_STORE_RULE = "Never run `canon` or `orchestra`. The driver is the only store writer."
+_BLOCKED_RULE = (
+    "If the work cannot be done without changing the Locked Contract, do not guess. "
+    "Stop and reply with the line `BLOCKED {name}: <reason>`."
+)
+_OUTCOME_SHAPE = re.compile(r"^```markdown\n(## Outcome\n.*?)^```$", re.MULTILINE | re.DOTALL)
+
+
+@dataclass(frozen=True)
+class TaskPrompt:
+    task: str
+    brief: str
+    write_root: Path
+
+
+def _join(*parts: str) -> str:
+    return "\n\n".join(part.strip() for part in parts if part.strip()) + "\n"
+
+
+def _rules(name: str, *extra: str) -> str:
+    lines = (
+        _STORE_RULE,
+        "Do not commit, push or change branches. The driver commits your work.",
+        *extra,
+        _BLOCKED_RULE.format(name=name),
+        "These rules override the brief. End with a short report of what you ran and its result.",
+    )
+    return "# Job rules\n\n" + "\n".join(f"- {line}" for line in lines)
+
+
+def build_prompt(task: TaskPrompt) -> str:
+    return _join(
+        f"# Build task `{task.task}`\n\nWork only in `{task.write_root}`.",
+        _rules(task.task),
+        task.brief,
+    )
+
+
+def batch_prompt(tasks: Sequence[TaskPrompt]) -> str:
+    briefs = [
+        f"# Task `{task.task}`\n\nwrite_root: `{task.write_root}`\n\n{task.brief.strip()}"
+        for task in tasks
+    ]
+    return _join(
+        f"# Build {len(tasks)} tasks\n\n"
+        "Build each task in its own write_root. Do not mix the changes of two tasks.",
+        _rules("<task>"),
+        *briefs,
+    )
+
+
+def fix_prompt(task: TaskPrompt, reasons: Sequence[str]) -> str:
+    refused = "\n".join(f"- {reason}" for reason in reasons)
+    return _join(
+        f"# Fix task `{task.task}`\n\nWork only in `{task.write_root}`.",
+        f"## Why `task land` refused the task\n\n{refused}",
+        _rules(task.task),
+        task.brief,
+    )
+
+
+def resolve_prompt(
+    tree: Path, task: str, files: Sequence[str], briefs: Sequence[TaskPrompt]
+) -> str:
+    listed = "\n".join(f"- `{path}`" for path in files)
+    sides = [f"# Task `{side.task}`\n\n{side.brief.strip()}" for side in briefs]
+    return _join(
+        f"# Resolve the merge of task `{task}`\n\nWork only in `{tree}`.",
+        f"## Conflicted files\n\n{listed}",
+        "Keep the behaviour of every task. Remove every conflict marker. Do not run `git add`.",
+        _rules(task),
+        *sides,
+    )
+
+
+def repair_prompt(lane: str, brief: str, write_root: Path) -> str:
+    return _join(
+        f"# Repair lane `{lane}`\n\nWork only in `{write_root}`.",
+        _rules(lane),
+        brief,
+    )
+
+
+def review_prompt(review_brief: str) -> str:
+    return _join(
+        read_section("reviewer-prompt"),
+        "# Review brief",
+        review_brief,
+        "# Reply\n\nReply with the structured block of the output schema and nothing else.",
+    )
+
+
+def outcome_shape() -> str:
+    found = _OUTCOME_SHAPE.search(read_section("deliver"))
+    if found is None:
+        raise ValueError("the deliver brief has no ## Outcome shape")
+    return found.group(1).strip()
+
+
+def outcome_prompt(
+    phase_body: str,
+    *,
+    base: str,
+    diff_stat: str,
+    exit_criteria: str,
+    blocker: str,
+) -> str:
+    return _join(
+        "# Write the Outcome of this phase\n\n"
+        f"Read the diff with `git diff {base}...HEAD`. Change no file. {_STORE_RULE}",
+        f"## Shape\n\n```markdown\n{outcome_shape()}\n```",
+        "Copy a line under `### Met exit criteria` word for word from the milestone. "
+        "Write `none` when no criterion holds.",
+        f"## Phase\n\n{phase_body.strip()}",
+        f"## Milestone exit criteria\n\n{exit_criteria.strip() or 'none'}",
+        f"## Diff stat\n\n```\n{diff_stat.strip()}\n```",
+        f"## Blocker\n\nThe phase stopped before it finished: {blocker}" if blocker else "",
+        "# Reply\n\nReply with the Markdown that starts at `## Outcome` and nothing else.",
+    )

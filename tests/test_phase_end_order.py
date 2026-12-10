@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from pathlib import Path
+from helpers import section_text
 
-ROOT = Path(__file__).resolve().parent.parent
-DELIVER = (ROOT / "skills/deliver/SKILL.md").read_text(encoding="utf-8")
+DELIVER = section_text("deliver")
 
 
 def test_order_deliver_runs_phase_verify_before_reviewer_and_land() -> None:

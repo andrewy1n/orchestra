@@ -43,6 +43,9 @@ runner = ["uv", "run", "pytest", "{tests}", "--junitxml={report}"]
 adapter = "github-pr"
 merge = "human"
 
+[deliver]
+poll_interval_s = 1
+
 [checks.review]
 kind = "review"
 plugin = "review"

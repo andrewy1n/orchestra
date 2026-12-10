@@ -125,7 +125,7 @@ TUNER_CANON_STAGE_CANON = Group(
 TUNER_CANON_STAGE_STAGE = Group(
     "tuner_canon_stage_stage",
     "orchestra.stage.cli",
-    ("install", "hook-start", "hook-stop", "hook-edit"),
+    ("deliver", "install", "hook-start", "hook-stop", "hook-edit"),
     ("_cmd_install",),
 )
 

@@ -1,0 +1,245 @@
+"""Run the waves until every work item is done and merged."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+from pathlib import Path
+
+from orchestra.canon.fields import record_required_text
+from orchestra.conductor.landing.landing import task_branch
+from orchestra.conductor.tasks import wave
+from orchestra.conductor.tasks.close import task_close
+from orchestra.conductor.tasks.task_landing import land_and_close
+from orchestra.score.planning.work_item import WorkItem
+from orchestra.stage.deliver import prompts
+from orchestra.stage.deliver.context import Run, commit_tree, require
+from orchestra.stage.deliver.evidence import blocker_in, has_unnamed_blocker, task_evidence
+from orchestra.stage.deliver.runner import JobFailed, JobResult
+from orchestra.tools.git import Git
+
+_INLINE = "inline"
+_REPORTED_BLOCKER = re.compile(r"^blocker: (.+)$", re.MULTILINE)
+
+
+def _task_prompts(run: Run, items: Sequence[WorkItem]) -> dict[str, prompts.TaskPrompt]:
+    records = run.project.records()
+    found: dict[str, prompts.TaskPrompt] = {}
+    for item in items:
+        root = Path(item.write_root) if item.write_root else run.ready.place.worktree
+        brief = run.render_brief(item.subject, records, root=root)
+        found[item.subject] = prompts.TaskPrompt(item.subject, brief, root)
+    return found
+
+
+def _batch_job(run: Run, tasks: Sequence[prompts.TaskPrompt]) -> list[tuple[str, JobResult, int]]:
+    first, *rest = tasks
+    if rest:
+        name = f"{first.task}+{len(rest)}"
+        result = run.job(
+            "batch",
+            name,
+            prompts.batch_prompt(tasks),
+            first.write_root,
+            [task.write_root for task in rest],
+        )
+        if not result.is_error and has_unnamed_blocker(result.final_text):
+            raise JobFailed(f"batch job {name} gave a BLOCKED line that names no task")
+    else:
+        result = run.job("build", first.task, prompts.build_prompt(first), first.write_root)
+    share, spare = divmod(result.tokens_total or 0, len(tasks))
+    return [
+        (task.task, result, share + (spare if index == 0 else 0))
+        for index, task in enumerate(tasks)
+    ]
+
+
+def _single_job(run: Run, task: prompts.TaskPrompt) -> list[tuple[str, JobResult, int]]:
+    result = run.job("build", task.task, prompts.build_prompt(task), task.write_root)
+    return [(task.task, result, result.tokens_total or 0)]
+
+
+def _build(
+    run: Run, items: Sequence[WorkItem], tasks: dict[str, prompts.TaskPrompt]
+) -> tuple[dict[str, tuple[JobResult, int | None]], list[BaseException]]:
+    inline = [tasks[item.subject] for item in items if item.assignee == _INLINE]
+    jobs = [
+        partial(_single_job, run, tasks[item.subject]) for item in items if item.assignee != _INLINE
+    ]
+    if inline:
+        jobs.append(partial(_batch_job, run, inline))
+    with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+        futures = [pool.submit(job) for job in jobs]
+    results: dict[str, tuple[JobResult, int | None]] = {}
+    raised: list[BaseException] = []
+    for future in futures:
+        if error := future.exception():
+            raised.append(error)
+            continue
+        for task, result, tokens in future.result():
+            results[task] = (result, None if result.tokens_total is None else tokens)
+    return results, raised
+
+
+def _land_once(run: Run, item: WorkItem, result: JobResult, tokens: int | None) -> tuple[int, str]:
+    root = Path(item.write_root) if item.write_root else run.ready.place.worktree
+    if refusal := commit_tree(root, f"feat({run.phase}): {item.subject}"):
+        return task_close.CODE_FAILED, refusal
+    evidence = task_evidence(item.subject, item.kind or "deliver", result, tokens)
+    path = run.progress.file(f"evidence-{item.subject}.json", json.dumps(evidence))
+    landing = land_and_close(run.project, run.ready.place.repo, item.subject, path)
+    return landing.closure.code, "; ".join(landing.closure.reasons)
+
+
+def _land(
+    run: Run, item: WorkItem, task: prompts.TaskPrompt, result: JobResult, tokens: int | None
+) -> str | None:
+    """Land one task, with fix jobs for refusals; return the blocker when it stays open."""
+    retries = run.settings.fix_retries
+    for attempt in range(retries + 1):
+        code, reasons = _land_once(run, item, result, tokens)
+        if code == task_close.CODE_DONE:
+            run.progress.event(f"{item.subject}: landed")
+            return None
+        stopped = blocker_in(result.final_text, item.subject)
+        if stopped or code == task_close.CODE_PENDING_HUMAN or attempt == retries:
+            return f"task {item.subject}: {stopped or reasons}"
+        run.progress.event(f"{item.subject}: refused, fix {attempt + 1} of {retries}: {reasons}")
+        prompt = prompts.fix_prompt(task, (reasons,))
+        result = require("fix", item.subject, run.job("fix", item.subject, prompt, task.write_root))
+        tokens = result.tokens_total
+    return None
+
+
+def _run_wave(run: Run, items: Sequence[WorkItem]) -> str | None:
+    tasks = _task_prompts(run, items)
+    results, raised = _build(run, items, tasks)
+    blockers: list[str] = []
+    failed: list[str] = []
+    landed = 0
+    for item in items:
+        if item.subject not in results:
+            continue
+        result, tokens = results[item.subject]
+        if result.is_error:
+            failed.append(f"{item.subject}: {result.final_text}")
+            continue
+        blocker = _land(run, item, tasks[item.subject], result, tokens)
+        if blocker is None:
+            landed += 1
+        else:
+            blockers.append(blocker)
+    run.progress.event(f"wave: {landed}/{len(items)} tasks landed")
+    for error in raised:
+        raise error
+    if failed:
+        raise JobFailed(f"build jobs failed: {'; '.join(failed)}")
+    return "; ".join(blockers) or None
+
+
+def _merging_task(run: Run) -> str | None:
+    tree = Git(run.ready.place.worktree)
+    head = tree.resolve("MERGE_HEAD")
+    if head is None:
+        return None
+    for item in run.items():
+        if tree.branch_tip(task_branch(run.phase, item.subject)) == head:
+            return item.subject
+    raise wave.WaveError(f"{run.ready.place.worktree} has a merge that no task started")
+
+
+def _conflict_sides(run: Run, task: str, files: Sequence[str]) -> list[prompts.TaskPrompt]:
+    git = Git(run.ready.place.worktree)
+    sides: list[WorkItem] = []
+    for item in run.items():
+        branch = task_branch(run.phase, item.subject)
+        if item.subject != task:
+            if git.branch_tip(branch) is None or not git.is_ancestor(branch, "HEAD"):
+                continue
+            if not set(files) & set(git.changed_paths(run.ready.place.base, branch)):
+                continue
+        sides.append(item)
+    return [_side(run, item) for item in sides]
+
+
+def _side(run: Run, item: WorkItem) -> prompts.TaskPrompt:
+    brief = f"# Brief: {item.subject}\n\n{item.record.get('body') or item.title}"
+    return prompts.TaskPrompt(item.subject, brief, run.ready.place.worktree)
+
+
+def _resolve(run: Run, task: str) -> str | None:
+    tree = run.ready.place.worktree
+    git = Git(tree)
+    files = git.text("diff", "--name-only", "--diff-filter=U").splitlines()
+    if files:
+        run.progress.event(f"{task}: merge conflict in {', '.join(files)}")
+        prompt = prompts.resolve_prompt(tree, task, files, _conflict_sides(run, task, files))
+        result = require("resolve", task, run.job("resolve", task, prompt, tree))
+        if stopped := blocker_in(result.final_text, task):
+            git.text("merge", "--abort")
+            return f"merge of {task}: {stopped}"
+        git.text("add", "-A", "--", *files)
+    outcome = wave.resolve(run.project, run.ready.place.repo, run.phase, task)
+    if outcome.ready:
+        run.progress.event(f"{task}: merge resolved")
+        return None
+    git.text("merge", "--abort")
+    return f"merge of {task}: {'; '.join(outcome.refusals)}"
+
+
+def _merge(run: Run) -> str | None:
+    conflict = _merging_task(run)
+    while True:
+        if conflict is not None and (blocker := _resolve(run, conflict)):
+            return blocker
+        end = wave.end(run.project, run.ready.place.repo, run.phase)
+        if end.merged:
+            run.progress.event(f"merged {', '.join(end.merged)}")
+        if end.conflict:
+            conflict = end.conflict
+            continue
+        done = {item.subject for item in run.items() if item.lifecycle_state == "done"}
+        stuck = [f"{task} ({why})" for task, why in end.skipped if task in done]
+        return f"done tasks did not merge: {', '.join(stuck)}" if stuck else None
+
+
+def _recorded_blocker(run: Run, items: Sequence[WorkItem]) -> str | None:
+    """A task a job gave up on stays blocked until `plan` writes a newer blueprint."""
+    open_tasks = {item.subject for item in items if item.lifecycle_state == "in_progress"}
+    reports = {
+        record["subject"]: record
+        for record in run.records_since_the_blueprint()
+        if record["record_type"] == "conductor:execution-report" and record["subject"] in open_tasks
+    }
+    blockers = [
+        f"task {task}: {found.group(1)}"
+        for task, record in sorted(reports.items())
+        if record_required_text(record, "result") == "blocked"
+        and (found := _REPORTED_BLOCKER.search(record.get("body") or ""))
+    ]
+    return "; ".join(blockers) or None
+
+
+def build(run: Run) -> str | None:
+    """Return None when every task is done and merged, else the blocker."""
+    if blocker := _merge(run):
+        return blocker
+    while True:
+        items = run.items()
+        if all(item.lifecycle_state == "done" for item in items):
+            return None
+        if blocker := _recorded_blocker(run, items):
+            return blocker
+        active = [item for item in items if item.lifecycle_state == "in_progress"]
+        if not active:
+            started = wave.start(run.project, run.ready.place.repo, run.phase)
+            names = {task.task for task in started.tasks}
+            run.progress.event(f"wave {started.wave}: started {', '.join(sorted(names))}")
+            active = [item for item in run.items() if item.subject in names]
+        blocker = _run_wave(run, active)
+        merge_blocker = _merge(run)
+        if blocker or merge_blocker:
+            return blocker or merge_blocker

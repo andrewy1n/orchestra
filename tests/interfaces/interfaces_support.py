@@ -15,6 +15,8 @@ from pathlib import Path
 from types import ModuleType
 
 from canon_support import create, make_project, seed_effort
+from deliver_run_support import PHASE_CHECKS, REVIEW_PASS
+from deliver_support import make_world
 from quarantine_support import temporary_key
 
 from orchestra.canon.cli import main as canon_main
@@ -330,6 +332,45 @@ def build_landing_world(root: Path, *, blueprint: bool = False) -> Path:
             PROOF_PACKET,
         )
     return root
+
+
+def build_deliver_world(root: Path) -> Path:
+    """A planned phase with an origin, ready for `deliver run`."""
+    land = '\n[land]\nadapter = "github-pr"\nmerge = "human"\n'
+    _, repo = make_world(root, config=PHASE_CHECKS + land)
+    origin = root / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+    _git(repo, "remote", "add", "origin", str(origin))
+    return repo
+
+
+_FAKE_CLAUDE = """#!{python}
+import json, pathlib, sys
+
+prompt = sys.stdin.read()
+tree = pathlib.Path.cwd()
+reply = "done"
+if "phase-end reviewer" in prompt:
+    reply = {review!r}
+elif prompt.startswith("# Write the Outcome"):
+    reply = {outcome!r}
+elif prompt.startswith("# Repair lane"):
+    (tree / "BROKEN").unlink()
+else:
+    (tree / "a.txt").write_text("a")
+    {build}
+print(json.dumps({{"type": "result", "is_error": False, "result": reply, "usage": {{}}}}))
+"""
+
+
+def fake_claude(build: str) -> tuple[str, str]:
+    """A `claude` executable; `build` is one more statement of a build job."""
+    headings = ("Landed", "Deviations", "Deferred", "Met exit criteria")
+    outcome = "## Outcome\n\n" + "".join(f"### {name}\n\n- none\n\n" for name in headings)
+    script = _FAKE_CLAUDE.format(
+        python=sys.executable, review=REVIEW_PASS, outcome=outcome, build=build
+    )
+    return "bin/claude", script
 
 
 def seed_view_records(root: Path) -> None:

@@ -28,6 +28,8 @@ LANDING = "conductor:landing"
 PROOF_PACKET = "conductor:proof-packet"
 
 LandingProofState = Literal["landed", "no-landing", "failed", "no-packet", "not-at-head"]
+LandingOutcome = Literal["success", "fail", "blocked", "skipped", "pending"]
+PUBLISHED_RESULTS: tuple[LandingOutcome, ...] = ("success", "pending")
 
 
 @dataclass(frozen=True)
@@ -38,9 +40,14 @@ class Landing:
     number: int
     url: str
     head_sha: str | None
-    result: Literal["success", "fail", "blocked", "skipped"]
+    result: LandingOutcome
     recorded_at: str
     record: Record
+
+    @property
+    def published(self) -> bool:
+        """A Ready pull request holds this head; `pending` means nothing waited for its CI."""
+        return self.result in PUBLISHED_RESULTS
 
 
 @dataclass(frozen=True)
@@ -55,19 +62,25 @@ class ProofPacket:
     record: Record
 
 
-def _result(
-    record: Record, payload: JsonObject
-) -> Literal["success", "fail", "blocked", "skipped"]:
+def _result(record: Record, payload: JsonObject) -> LandingOutcome:
     value = required_text(record, payload, "result")
-    if value == "success" or value == "fail" or value == "blocked" or value == "skipped":
+    if (
+        value == "success"
+        or value == "fail"
+        or value == "blocked"
+        or value == "skipped"
+        or value == "pending"
+    ):
         return value
-    raise RecordShapeError(record["id"], "result", "must be success, fail, blocked or skipped")
+    raise RecordShapeError(
+        record["id"], "result", "must be success, fail, blocked, skipped or pending"
+    )
 
 
 def read_landing(record: Record) -> Landing:
     payload = record_payload(record)
     result = _result(record, payload)
-    recorded = result == "success" or "head_sha" in payload
+    recorded = result in PUBLISHED_RESULTS or "head_sha" in payload
     head = required_text(record, payload, "head_sha") if recorded else None
     return Landing(
         id=record["id"],
@@ -75,7 +88,7 @@ def read_landing(record: Record) -> Landing:
         effort=optional_text(record, payload, "effort"),
         number=required_int(record, payload, "number"),
         url=required_text(record, payload, "url"),
-        head_sha=head if result == "success" else head or None,
+        head_sha=head if result in PUBLISHED_RESULTS else head or None,
         result=result,
         recorded_at=record.get("recorded_at", ""),
         record=record,
@@ -110,18 +123,14 @@ def latest_landing(records: Sequence[Record], phase: str) -> Landing | None:
     return read_landing(record) if record is not None else None
 
 
-def has_successful_landing(records: Sequence[Record], phase: str) -> bool:
-    return any(
-        read_landing(record).result == "success" for record in _landing_records(records, phase)
-    )
+def has_published_landing(records: Sequence[Record], phase: str) -> bool:
+    return any(read_landing(record).published for record in _landing_records(records, phase))
 
 
 def landed_head(records: Sequence[Record], phase: str) -> str | None:
-    """Return the head of the newest successful landing of a phase, or None."""
+    """Return the head of the newest published landing of a phase, or None."""
     record = latest_record(
-        record
-        for record in _landing_records(records, phase)
-        if read_landing(record).result == "success"
+        record for record in _landing_records(records, phase) if read_landing(record).published
     )
     return read_landing(record).head_sha if record is not None else None
 
@@ -352,7 +361,7 @@ def landing_proof_state(records: Sequence[Record], phase: Phase) -> LandingProof
     landing = latest_landing(records, phase.subject)
     if landing is None:
         return "no-landing"
-    if landing.result != "success":
+    if not landing.published:
         return "failed"
     try:
         packet = proof_packet(records, phase)

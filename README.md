@@ -294,8 +294,8 @@ In whatever repo you are building:
 | Skill | When |
 |---|---|
 | `align` | Optional conversation; on go, write milestones and thin phase outlines |
-| `plan` | Optional; write the blueprint and the initial work items, check them, and stop for review |
-| `deliver` | Build from the blueprint, or write one first; verify, repair, and land with no mid-run approval |
+| `plan` | Write the blueprint and the initial work items, check them, and stop for review |
+| `deliver` | Run `orchestra deliver run` and report the Ready or Draft pull request |
 | `close` | After the pull request merges, close the phase from the primary checkout |
 | `init` | First time on a repo, or a new effort subject |
 | `triage-ideas` | Assign a product area, create an area, or dismiss open ideas with no area |
@@ -313,10 +313,10 @@ upgrade, run `canon schemas sync`.
 
 `init` writes the effort and a `score:phase` record for every phase
 it can currently name (all `planned`) — not work-items. `align` writes
-milestones and thin phase outlines when the user says go. `plan` may
-write the blueprint and the initial work-items for review. `deliver`
-builds from them, or writes them when they are missing, adds the
-phase `## Outcome`, and lands the phase branch. Running `deliver`
+milestones and thin phase outlines when the user says go. `plan`
+writes the blueprint and the initial work-items for review. `deliver`
+builds from them with [`orchestra deliver run`](#deliver-run), which adds
+the phase `## Outcome` and lands the phase branch. Running `deliver`
 approves the plan. `close` runs after the pull request merges. It
 refuses an open phase with no `## Outcome`, and it reports the
 milestone's later phases and, after the last one, each Exit criterion
@@ -348,6 +348,38 @@ A one-shot that fits in one chat and is not an interrupt gets no
 records. An interrupt or a chore that may span chats gets
 `kind=incidental` on its **own** subject. Subagents must not call
 `canon` (single-writer store).
+
+## Deliver run
+
+`orchestra deliver run <phase>` builds a planned phase from one command. A
+Python loop owns the workflow. `claude -p` jobs do only the build, fix,
+resolve, repair, review and outcome work, under your `claude` login.
+
+It refuses a phase with no active blueprint, no work item, a failing
+`blueprint check` or no `## Landing` section. A refusal writes no record.
+
+| Exit code | Result |
+|---|---|
+| 0 | A Ready pull request is open |
+| 1 | A Draft pull request names the blocker |
+| 2 | Usage, store, config, job or git error, or the phase is not ready |
+
+A second run reads the store and git and continues from the first unfinished
+step. Progress goes to stderr. Prompts and the full log go to
+`<git-common-dir>/orchestra/deliver/<phase>/`.
+
+Jobs cannot run `canon` or `orchestra`. Review and outcome jobs get no edit
+tool. Every job runs with `ORCHESTRA_JOB=1`, which turns the orchestra hooks
+off. Jobs load no MCP server. A build job can still edit files outside its
+worktree, so run it only on a repo where you trust the plan.
+
+```toml
+[deliver]
+model = "claude-sonnet-5-5"   # optional; default: the claude CLI default
+job_timeout_s = 1800
+fix_retries = 2
+poll_interval_s = 10
+```
 
 ## Parked ideas
 
@@ -687,8 +719,8 @@ After the check-runs, `verify ingest` writes one `tuner:finding` for each failed
 blocking check-run of a `post-merge` or `schedule` level. It reads the gate and the area from
 `orchestra.toml` at the result revision. An unknown level or check blocks.
 
-- A `post-merge` finding goes to the phase that landed the commit. A successful
-  `conductor:landing` matches when the commit or a parent is its `head_sha`, or
+- A `post-merge` finding goes to the phase that landed the commit. A `success`
+  or `pending` `conductor:landing` matches when the commit or a parent is its `head_sha`, or
   both have the same tree. Without such a match, GitHub names the pull requests
   of the commit.
 - With no matching phase or more than one, the finding goes to the level area

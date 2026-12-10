@@ -1,6 +1,6 @@
 # Blueprint template
 
-`plan` and `deliver` write the same blueprint and work items.
+`plan` writes the blueprint and the work items that `deliver run` builds.
 
 Blueprint body:
 

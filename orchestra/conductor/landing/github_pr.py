@@ -80,6 +80,7 @@ def open_pull_request(
     client: GitHubClient,
     sleep: Callable[[float], None] | None = None,
     monotonic: Callable[[], float] | None = None,
+    wait_for_ci: bool = True,
 ) -> GitHubPRResult:
     """Publish a committed branch and wait for CI if merge_evidence is unset (unless draft)."""
     project_root = Path(root)
@@ -127,9 +128,10 @@ def open_pull_request(
                 client.set_pull_request_draft(number, draft=draft)
             if description or blocker_section or contract_deviations or stabilize_log:
                 client.update_pull_request(number, pr_title, body)
+        unwaited = not wait_for_ci and config.merge_evidence_adapter is None
         if draft:
             checks: tuple[GitHubCheck, ...] = ()
-        elif config.merge_evidence_adapter is not None:
+        elif config.merge_evidence_adapter is not None or unwaited:
             current = client.head_sha(number)
             if current != head_sha:
                 raise GitHubPRError(
@@ -154,7 +156,7 @@ def open_pull_request(
         head_sha=head_sha,
         checks=checks,
         statuses=(),
-        result="blocked" if draft else _final_result(checks),
+        result="blocked" if draft else "pending" if unwaited else _final_result(checks),
         draft=draft,
     )
 

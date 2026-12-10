@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-import time
+import sys
 from pathlib import Path
 
 import pytest
@@ -172,82 +172,37 @@ def _plan(walk: Walk) -> None:
     walk.command("orchestra", "blueprint", "check", "--phase", PHASE, "--cwd", str(walk.tree))
 
 
-def _build(walk: Walk) -> None:
-    for subject, name, _requirement, _depends_on in ITEMS:
-        started = json.loads(walk.command("orchestra", "wave", "start", PHASE, "--json"))
-        [task] = started["tasks"]
-        assert task["task"] == subject
-        (Path(task["write_root"]) / f"{name}.py").write_text("VALUE = 1\n", encoding="utf-8")
-        evidence = {
-            "subject": subject,
-            "kind": "deliver",
-            "result": "pass",
-            "verdict": "pass",
-            "evidence": f"wrote {name}.py",
-        }
-        walk.command(
-            "orchestra", "task", "land", subject,
-            "--evidence", walk.write(f"{subject}.json", json.dumps(evidence)),
-        )  # fmt: skip
-        walk.command("orchestra", "wave", "end", PHASE)
+FAKE_CLAUDE = """#!{python}
+import json, pathlib, re, sys
 
-
-def _verify(walk: Walk) -> None:
-    where = ("--cwd", str(walk.tree))
-    started = json.loads(
-        walk.command(
-            "orchestra",
-            "levels",
-            "start",
-            "--trigger",
-            "phase-verify",
-            "--phase",
-            PHASE,
-            *where,
-            cwd=walk.tree,
-        )
-    )
-    run = ("--run-id", started["run_id"])
-    deadline = time.monotonic() + 60
-    while walk.world.run("orchestra", "levels", "poll", *run, *where).returncode == 3:
-        assert time.monotonic() < deadline, "levels run did not finish"
-        time.sleep(0.1)
-    scope = ("--phase", PHASE, "--effort", EFFORT, *where)
-    walk.command("orchestra", "levels", "collect", *run, *scope, code=4, cwd=walk.tree)
-    head = walk.world.head_of(walk.tree)
-    walk.command(
-        "orchestra", "review-brief", "--phase", PHASE, "--base", "main", "--phase-head", head,
-        cwd=walk.tree,
-    )  # fmt: skip
-    walk.command(
-        "orchestra", "levels", "record", "--check", "review", "--trigger", "phase-verify",
-        "--input", walk.write("review.yaml", REVIEW_PASS), *scope,
-        cwd=walk.tree,
-    )  # fmt: skip
-    walk.command("orchestra", "gate", PHASE, *where)
+prompt = sys.stdin.read()
+reply = "done"
+if "phase-end reviewer" in prompt:
+    reply = {review!r}
+elif prompt.startswith("# Write the Outcome"):
+    reply = {outcome!r}
+else:
+    name = re.match(r"# Build task `walk-(\\w+)`", prompt).group(1)
+    pathlib.Path(name + ".py").write_text("VALUE = 1\\n")
+print(json.dumps({{"type": "result", "is_error": False, "result": reply, "usage": {{}}}}))
+"""
 
 
 def _deliver(walk: Walk) -> None:
-    walk.world.step = "deliver"
-    walk.command(
-        "canon", "list", "--type", "score:blueprint", "--where", f"payload.phase={PHASE}",
-        "--state", "active", "--full",
-    )  # fmt: skip
-    walk.command("orchestra", "blueprint", "check", "--phase", PHASE, "--cwd", str(walk.tree))
-    _build(walk)
-    _verify(walk)
-    phase = walk.record("score:phase", PHASE)
     outcome = (
-        f"{phase['body']}\n\n## Outcome\n\n### Landed\n\n- both modules\n\n"
-        f"### Deviations\n\n- none\n\n### Deferred\n\n- none\n\n### Met exit criteria\n\n- {MET}\n"
+        "## Outcome\n\n### Landed\n\n- both modules\n\n### Deviations\n\n- none\n\n"
+        f"### Deferred\n\n- none\n\n### Met exit criteria\n\n- {MET}\n"
     )
-    walk.command(
-        "canon", "supersede", "--type", "score:phase", "--id", phase["id"],
-        "--expected-revision", phase["revision"],
-        "--body-file", walk.write("outcome.md", outcome),
-    )  # fmt: skip
+    claude = walk.world.shim_dir / "claude"
+    claude.write_text(
+        FAKE_CLAUDE.format(python=sys.executable, review=REVIEW_PASS, outcome=outcome),
+        encoding="utf-8",
+    )
+    claude.chmod(0o755)
+    walk.world.step = "deliver"
     walk.command("git", "push", "-q", "origin", "main")
-    walk.command("orchestra", "land", "--phase", PHASE, "--cwd", str(walk.tree), cwd=walk.tree)
+    delivered = json.loads(walk.command("orchestra", "deliver", "run", PHASE))
+    assert delivered["result"] == "ready"
 
 
 def test_a_planned_phase_delivers_and_closes_with_skill_commands(

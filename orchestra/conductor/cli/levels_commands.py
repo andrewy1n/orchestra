@@ -7,21 +7,20 @@ import sys
 from pathlib import Path
 
 from orchestra.canon.errors import StoreError
-from orchestra.canon.extensions import resolve_plugin
-from orchestra.canon.project import Record, StoreBindingError
+from orchestra.canon.project import StoreBindingError
 from orchestra.canon.project_config import load_project_config
-from orchestra.canon.types import JsonObject, get_list
 from orchestra.canon.workspace import Access
 from orchestra.conductor.cli import levels_init
 from orchestra.conductor.cli.options import open_project, store_path, work_dir
 from orchestra.conductor.landing.landing import landing_base
 from orchestra.conductor.verification.levels import job, quarantine
 from orchestra.conductor.verification.levels.calibration import phase_calibration
+from orchestra.conductor.verification.levels.collect import collect_run
 from orchestra.conductor.verification.levels.level_bundle import (
     require_clean_head,
     write_level_bundle,
 )
-from orchestra.conductor.verification.levels.records import RESULT_BY_STATUS, write_check_run
+from orchestra.conductor.verification.levels.record_input import record_input_check
 from orchestra.conductor.verification.levels.runner import (
     AWAITING_INPUT,
     BASE_DIFF_TRIGGERS,
@@ -37,11 +36,8 @@ from orchestra.conductor.verification.levels.sarif_check import rewrite_baseline
 from orchestra.conductor.verification.levels.worker import outcome_to_json, timing_to_json
 from orchestra.tools import Git
 from orchestra.tools.command_kit import Command, CommandError, emit_json
-from orchestra.tuner.catalog.select import select_checks, validate_catalog
+from orchestra.tuner.catalog.select import validate_catalog
 from orchestra.tuner.evidence.level_stats import check_stats
-from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
-from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
-from orchestra.tuner.plugins.technique import validate_technique_result
 
 _FAILURES = (OSError, RuntimeError, StoreBindingError, StoreError, ValueError)
 _RUNNING_EXIT = 3
@@ -123,10 +119,6 @@ def _configure_record(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--input", required=True, help="File holding the plugin input")
     parser.add_argument("--trigger", required=True)
     parser.add_argument("--revision", default=None)
-
-
-def _texts(item: JsonObject, key: str) -> tuple[str, ...]:
-    return tuple(str(value) for value in get_list(item, key) or [])
 
 
 def _revision(args: argparse.Namespace, root: Path) -> str:
@@ -403,12 +395,6 @@ def _configure_stats(parser: argparse.ArgumentParser) -> None:
     _store(parser)
 
 
-def _collected_gate(item: JsonObject, gates: dict[str, str], quarantined: frozenset[str]) -> str:
-    check_id = str(item["check_id"])
-    ran_advisory = item["gate"] == "advise" or check_id in quarantined
-    return "advise" if ran_advisory and gates.get(check_id) == "advise" else "block"
-
-
 def _collect(args: argparse.Namespace) -> int:
     root = work_dir(args).resolve()
     phase = _required(args, "phase")
@@ -421,75 +407,24 @@ def _collect(args: argparse.Namespace) -> int:
         if state.get("reason") != "completed":
             emit_json({**state, "ok": False})
             return 2
-        request = job.read_request(root, args.run_id)
-        config = load_project_config(root)
         project = open_project(args, root, Access.WRITE)
-        quarantined = quarantine.quarantined_from(root, lambda: project.list(QUARANTINE_TYPE))
-        gates = {
-            s.check.id: s.gate for s in select_checks(config, str(request["trigger"]), quarantined)
-        }
-        results = get_list(state, "results") or []
-        records: list[Record] = []
-        awaiting: list[str] = []
-        blocked = False
-        pending = False
-        for item in results:
-            if not isinstance(item, dict):
-                continue
-            item["gate"] = _collected_gate(item, gates, quarantined)
-            body = item.pop("body", "")
-            status = str(item["status"])
-            blocking = item["gate"] == "block" and status not in (PASS, SKIP)
-            if status == AWAITING_INPUT:
-                awaiting.append(str(item["check_id"]))
-                pending = pending or blocking
-            elif blocking:
-                blocked = True
-            if status not in RESULT_BY_STATUS:
-                continue
-            levels = get_list(item, "levels") or []
-            exit_code = item["exit_code"]
-            duration = item["duration_s"]
-            found = item.get("new_findings")
-            attempts = item.get("attempts")
-            records.append(
-                write_check_run(
-                    project,
-                    phase=phase,
-                    effort=effort,
-                    check=config.checks[str(item["check_id"])],
-                    trigger=str(request["trigger"]),
-                    levels=tuple(str(level) for level in levels),
-                    revision=str(request["revision"]),
-                    result=RESULT_BY_STATUS[status],
-                    exit_code=exit_code if isinstance(exit_code, int) else None,
-                    duration_s=float(duration) if isinstance(duration, (int, float)) else None,
-                    timed_out=bool(item["timed_out"]),
-                    body=body if isinstance(body, str) else "",
-                    skip_reason=str(item["reason"]) if status == SKIP else None,
-                    new_findings=found if isinstance(found, int) else None,
-                    new_fingerprints=_texts(item, "new_fingerprints"),
-                    stale_baseline=_texts(item, "stale_baseline"),
-                    attempts=attempts if isinstance(attempts, int) else None,
-                    flaky=item.get("flaky") is True,
-                )
-            )
+        collected = collect_run(project, root, args.run_id, state, phase=phase, effort=effort)
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
     emit_json(
         {
-            "ok": not blocked and not pending,
+            "ok": not collected.blocked and not collected.pending,
             "op": "levels-collect",
             "run_id": args.run_id,
-            "results": results,
+            "results": collected.results,
             "levels": state.get("levels", []),
-            "awaiting_input": awaiting,
-            "records": records,
+            "awaiting_input": list(collected.awaiting),
+            "records": collected.records,
         }
     )
-    if blocked:
+    if collected.blocked:
         return 1
-    return _AWAITING_EXIT if pending else 0
+    return _AWAITING_EXIT if collected.pending else 0
 
 
 def _record(args: argparse.Namespace) -> int:
@@ -497,58 +432,20 @@ def _record(args: argparse.Namespace) -> int:
     phase = _required(args, "phase")
     effort = _required(args, "effort")
     try:
-        config = load_project_config(root)
-        check = config.checks.get(args.check)
-        if check is None:
-            raise ValueError(f"unknown check: {args.check}")
-        if check.plugin is None:
-            raise ValueError(f"check {args.check} is not an input plugin")
-        levels = tuple(
-            level.name
-            for level in config.levels.values()
-            if level.trigger == args.trigger and check.id in level.checks
-        )
-        if not levels:
-            raise ValueError(f"check {args.check} is in no level bound to {args.trigger}")
-        revision = _revision(args, root)
-        factory = resolve_plugin("tuner.verify", check.plugin).load()
-        if not callable(factory):
-            raise ValueError(f"plugin {check.plugin} is not constructible")
-        plugin = factory()
-        if not isinstance(plugin, BuiltinPlugin):
-            raise ValueError(f"plugin {check.plugin} has no run method")
-        plugin.validate_config(config)
-        text = Path(args.input).expanduser().read_text(encoding="utf-8")
-        technique = validate_technique_result(
-            plugin,
-            plugin.run(
-                config,
-                PluginContext(
-                    root=root,
-                    stage="phase",
-                    revision=revision,
-                    kind=None,
-                    domain=None,
-                    reviewer_output=text,
-                ),
-            ),
-        )
-        project = open_project(args, root, Access.WRITE)
-        record = write_check_run(
-            project,
+        recorded = record_input_check(
+            root,
+            check_id=args.check,
+            trigger=args.trigger,
+            revision=_revision(args, root),
+            text=Path(args.input).expanduser().read_text(encoding="utf-8"),
             phase=phase,
             effort=effort,
-            check=check,
-            trigger=args.trigger,
-            levels=levels,
-            revision=revision,
-            result="pass" if technique.verdict == "pass" else "fail",
-            body=text,
+            open_project=lambda: open_project(args, root, Access.WRITE),
         )
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc
-    emit_json({"ok": True, "op": "levels-record", "record": record})
-    return 0 if technique.verdict == "pass" else 1
+    emit_json({"ok": True, "op": "levels-record", "record": recorded.record})
+    return 0 if recorded.passed else 1
 
 
 def commands(extensions: tuple[Command, ...] = ()) -> list[Command]:

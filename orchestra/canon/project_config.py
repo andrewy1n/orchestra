@@ -16,6 +16,9 @@ from orchestra.tools.git import Git
 CONFIG_PATH = "orchestra.toml"
 DEFAULT_SMALL_WAVE_BUDGET_MINUTES = 15
 DEFAULT_LONE_TASK_INLINE_MINUTES = 10
+DEFAULT_JOB_TIMEOUT_SECONDS = 1800
+DEFAULT_FIX_RETRIES = 2
+DEFAULT_POLL_INTERVAL_SECONDS = 10
 StageName = Literal["task", "phase", "milestone"]
 PluginName = str
 TRIGGERS: tuple[str, ...] = (
@@ -101,6 +104,14 @@ class ExecutorSettings:
 
 
 DEFAULT_EXECUTOR_SETTINGS = ExecutorSettings()
+
+
+@dataclass(frozen=True)
+class DeliverSettings:
+    model: str | None = None
+    job_timeout_s: int = DEFAULT_JOB_TIMEOUT_SECONDS
+    fix_retries: int = DEFAULT_FIX_RETRIES
+    poll_interval_s: int = DEFAULT_POLL_INTERVAL_SECONDS
 
 
 @dataclass(frozen=True)
@@ -191,6 +202,7 @@ class ProjectConfig:
     levels: Mapping[str, LevelSpec] = field(default_factory=lambda: {})
     ci: CiSpec = field(default_factory=CiSpec)
     verification: VerificationConfig = field(default_factory=VerificationConfig)
+    deliver: DeliverSettings = field(default_factory=DeliverSettings)
 
     @property
     def executor_settings(self) -> ExecutorSettings:
@@ -276,6 +288,30 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         levels=levels,
         ci=_parse_ci(root.get("ci")),
         verification=_parse_verification(root.get("verification")),
+        deliver=_parse_deliver(root.get("deliver")),
+    )
+
+
+def _parse_deliver(value: object) -> DeliverSettings:
+    if value is None:
+        return DeliverSettings()
+    raw = _table(value, "deliver")
+    keys = ("model", "job_timeout_s", "fix_retries", "poll_interval_s")
+    for key in raw:
+        if key not in keys:
+            raise ProjectConfigError(f"deliver has an unknown key: {key}; use {', '.join(keys)}")
+    retries = raw.get("fix_retries", DEFAULT_FIX_RETRIES)
+    if type(retries) is not int or retries < 0:
+        raise ProjectConfigError("deliver.fix_retries must be a non-negative integer")
+    return DeliverSettings(
+        model=_optional_string(raw, "model", "deliver"),
+        job_timeout_s=_positive_int(
+            raw.get("job_timeout_s", DEFAULT_JOB_TIMEOUT_SECONDS), "deliver.job_timeout_s"
+        ),
+        fix_retries=retries,
+        poll_interval_s=_positive_int(
+            raw.get("poll_interval_s", DEFAULT_POLL_INTERVAL_SECONDS), "deliver.poll_interval_s"
+        ),
     )
 
 

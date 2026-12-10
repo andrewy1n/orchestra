@@ -1,0 +1,79 @@
+"""Run the deliver workflow as code; agent jobs do the leaf work."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import TextIO
+
+from orchestra.canon.project_config import DeliverSettings, load_project_config
+from orchestra.canon.workspace import Workspace
+from orchestra.conductor.cli.wave_commands import BriefRenderer
+from orchestra.conductor.landing.github_pr import github_client
+from orchestra.conductor.landing.landing import latest_landing
+from orchestra.conductor.verification.evidence.revision import revision_matches
+from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
+from orchestra.stage.deliver import preflight
+from orchestra.stage.deliver.build_loop import build
+from orchestra.stage.deliver.context import Run
+from orchestra.stage.deliver.finish import ClientFor, Delivered, finish
+from orchestra.stage.deliver.progress import Progress
+from orchestra.stage.deliver.runner import ClaudeCliRunner, JobRunner
+from orchestra.stage.deliver.verify_loop import verify
+from orchestra.tools.git import Git
+
+RunnerFor = Callable[[DeliverSettings], JobRunner]
+
+
+def claude_runner(settings: DeliverSettings) -> JobRunner:
+    return ClaudeCliRunner(settings.model)
+
+
+def log_directory(repo: Path, phase: str) -> Path:
+    return Git(repo).common_dir() / "orchestra" / "deliver" / phase
+
+
+def _landed(run: Run) -> Delivered | None:
+    landing = latest_landing(run.project.records(), run.phase)
+    if landing is None or not landing.published:
+        return None
+    head = Git(run.ready.place.worktree).head()
+    if not revision_matches(landing.head_sha or "", head):
+        return None
+    if any(item.lifecycle_state != "done" for item in run.items()):
+        return None
+    return Delivered(landing.url, False)
+
+
+def deliver(
+    workspace: Workspace,
+    repo: Path,
+    phase: str,
+    *,
+    stream: TextIO,
+    render_brief: BriefRenderer,
+    architecture_context: ArchitectureContext,
+    runner_for: RunnerFor = claude_runner,
+    client_for: ClientFor = github_client,
+) -> Delivered:
+    """Start at the first unfinished step that the store and git show."""
+    project = workspace.open()
+    ready = preflight.prepare(project, repo, phase)
+    settings = load_project_config(ready.place.worktree).deliver
+    run = Run(
+        project,
+        ready,
+        runner_for(settings),
+        settings,
+        Progress(log_directory(ready.place.repo, phase), stream),
+        render_brief,
+        architecture_context,
+    )
+    try:
+        if done := _landed(run):
+            return done
+        blocker = build(run) or verify(run)
+        return finish(run, workspace, client_for, blocker)
+    except Exception as error:
+        run.progress.detail("the run stopped", f"{type(error).__name__}: {error}")
+        raise

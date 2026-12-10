@@ -1,0 +1,99 @@
+"""Write the check-runs of a finished detached run."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from orchestra.canon.project import Project, Record
+from orchestra.canon.project_config import load_project_config
+from orchestra.canon.types import JsonObject, JsonValue, get_list
+from orchestra.conductor.verification.levels import job, quarantine
+from orchestra.conductor.verification.levels.records import RESULT_BY_STATUS, write_check_run
+from orchestra.conductor.verification.levels.runner import AWAITING_INPUT, PASS, SKIP
+from orchestra.tuner.catalog.select import select_checks
+from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
+
+
+@dataclass(frozen=True)
+class Collected:
+    results: list[JsonValue]
+    records: list[Record]
+    awaiting: tuple[str, ...]
+    blocked: bool
+    pending: bool
+
+
+def _texts(item: JsonObject, key: str) -> tuple[str, ...]:
+    return tuple(str(value) for value in get_list(item, key) or [])
+
+
+def _collected_gate(item: JsonObject, gates: dict[str, str], quarantined: frozenset[str]) -> str:
+    check_id = str(item["check_id"])
+    ran_advisory = item["gate"] == "advise" or check_id in quarantined
+    return "advise" if ran_advisory and gates.get(check_id) == "advise" else "block"
+
+
+def collect_run(
+    project: Project,
+    root: Path,
+    run_id: str,
+    state: JsonObject,
+    *,
+    phase: str,
+    effort: str,
+) -> Collected:
+    """Record each result of `state`, a completed poll of `run_id`."""
+    request = job.read_request(root, run_id)
+    config = load_project_config(root)
+    quarantined = quarantine.quarantined_from(root, lambda: project.list(QUARANTINE_TYPE))
+    gates = {
+        s.check.id: s.gate for s in select_checks(config, str(request["trigger"]), quarantined)
+    }
+    results = get_list(state, "results") or []
+    records: list[Record] = []
+    awaiting: list[str] = []
+    blocked = False
+    pending = False
+    for item in results:
+        if not isinstance(item, dict):
+            continue
+        item["gate"] = _collected_gate(item, gates, quarantined)
+        body = item.pop("body", "")
+        status = str(item["status"])
+        blocking = item["gate"] == "block" and status not in (PASS, SKIP)
+        if status == AWAITING_INPUT:
+            awaiting.append(str(item["check_id"]))
+            pending = pending or blocking
+        elif blocking:
+            blocked = True
+        if status not in RESULT_BY_STATUS:
+            continue
+        levels = get_list(item, "levels") or []
+        exit_code = item["exit_code"]
+        duration = item["duration_s"]
+        found = item.get("new_findings")
+        attempts = item.get("attempts")
+        records.append(
+            write_check_run(
+                project,
+                phase=phase,
+                effort=effort,
+                check=config.checks[str(item["check_id"])],
+                trigger=str(request["trigger"]),
+                levels=tuple(str(level) for level in levels),
+                revision=str(request["revision"]),
+                result=RESULT_BY_STATUS[status],
+                exit_code=exit_code if isinstance(exit_code, int) else None,
+                duration_s=float(duration) if isinstance(duration, (int, float)) else None,
+                timed_out=bool(item["timed_out"]),
+                body=body if isinstance(body, str) else "",
+                skip_reason=str(item["reason"]) if status == SKIP else None,
+                new_findings=found if isinstance(found, int) else None,
+                new_fingerprints=_texts(item, "new_fingerprints"),
+                stale_baseline=_texts(item, "stale_baseline"),
+                attempts=attempts if isinstance(attempts, int) else None,
+                flaky=item.get("flaky") is True,
+            )
+        )
+    return Collected(results, records, tuple(awaiting), blocked, pending)
