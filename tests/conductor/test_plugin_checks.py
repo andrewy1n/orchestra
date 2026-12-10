@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import signal
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -430,7 +431,11 @@ def test_levels_collect_stores_the_plugin_output_as_the_check_run_body(
         },
     )
     lifecycle = os.open(os.devnull, os.O_RDWR)
-    assert worker_module.run(directory, lifecycle) == 0
+    handler = signal.getsignal(signal.SIGTERM)
+    try:
+        assert worker_module.run(directory, lifecycle) == 0
+    finally:
+        signal.signal(signal.SIGTERM, handler)
     assert job.poll(tmp_path, run_id)["reason"] == "completed"
     code, doc, err = _run(
         [
