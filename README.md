@@ -548,6 +548,41 @@ When `[land].adapter` is `github-pr`, the server reads pull request states with
 one `gh pr list` call in the background and reuses the answer for 60 seconds.
 A failed or missing `gh` shows the state as unknown.
 
+### Local dashboard service
+
+On Linux or WSL with a running systemd user manager, install the dashboard
+from the primary Orchestra checkout. Git, Node/npm, and uv must be on your
+PATH. The service starts with your user manager and listens on loopback.
+
+```bash
+dashboard/bin/deploy install
+dashboard/bin/deploy status
+dashboard/bin/deploy update
+dashboard/bin/deploy rollback
+```
+
+Open <http://localhost:8765/>. If a development server already uses that port,
+stop it or pass `--port N` before the subcommand. Use the same port for all
+commands for that installation.
+
+`update` fetches `origin/main` and builds a wheel in an isolated checkout.
+It starts the candidate on a temporary loopback port and checks that it
+serves the built UI and can read Work. It then restarts the service on its
+usual port and restores the previous release if that check fails again.
+The service uses the primary checkout and Canon store selected during install.
+Releases live under `$XDG_STATE_HOME/orchestra/dashboard` (default
+`~/.local/state/orchestra/dashboard`). Deployments perform no Canon migration.
+
+Run `dashboard/bin/deploy install --auto-update` to enable a user timer that
+checks for merged changes about every five minutes. Rollback pauses automatic
+updates. Run the same install command to resume them. The timer skips a
+failed commit until `origin/main` changes. Run `dashboard/bin/deploy update`
+to retry it manually. The open page continues to refresh plan and progress
+data. Reload the page to pick up new dashboard code. View service logs with
+`journalctl --user -u orchestra-dashboard-8765.service`.
+
+### Store binding
+
 The web launcher (and `orchestra store`) pick **one** store for the git
 toplevel — local (`<toplevel>/.canon`) or global
 (`~/.canon/<toplevel name>`), never both.

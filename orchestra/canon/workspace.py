@@ -16,6 +16,8 @@ from orchestra.canon.project import (
 )
 from orchestra.tools.command_kit import CommandError
 
+ORCHESTRA_STORE_ENV = "ORCHESTRA_STORE"
+
 
 class Access(Enum):
     READ = "read"
@@ -52,7 +54,7 @@ class Workspace:
     ) -> Workspace:
         if store is not None:
             return cls._pinned(Path(store).expanduser(), access)
-        env = os.environ.get("ORCHESTRA_STORE")
+        env = os.environ.get(ORCHESTRA_STORE_ENV)
         if env:
             return cls._pinned(Path(env).expanduser(), access)
         current = start.resolve()
