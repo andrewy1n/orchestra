@@ -36,7 +36,7 @@ class ClaudeCliAdapter(CliAdapter):
     name: ClassVar[str] = "claude-cli"
     cli: ClassVar[type[CliTool]] = _Claude
 
-    def arguments(self, job: AgentJob) -> list[str]:
+    def arguments(self, job: AgentJob, prompt: str) -> list[str]:
         read_only = job.tools == "read-only"
         args = ["-p", "--output-format", "json", "--strict-mcp-config"]
         if job.model:

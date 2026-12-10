@@ -100,6 +100,65 @@ def _claude_argv(job: AgentJob) -> list[str]:
     ]
 
 
+_CODEX_STARTED = [{"type": "thread.started", "thread_id": "t"}, {"type": "turn.started"}]
+_CODEX_MESSAGE = {"type": "item.completed", "item": {"type": "agent_message", "text": "done"}}
+_CODEX_COMPLETED = {
+    "type": "turn.completed",
+    "usage": {"input_tokens": 7, "cached_input_tokens": 5, "output_tokens": 3},
+}
+_CURSOR_RESULT = {"type": "result", "subtype": "success", "is_error": False, "result": "done"}
+
+
+def _jsonl(*events: object) -> str:
+    return "".join(f"{json.dumps(event)}\n" for event in events)
+
+
+def _codex_failure(message: str) -> Output:
+    return Output(
+        _jsonl(
+            *_CODEX_STARTED,
+            {"type": "error", "message": message},
+            {"type": "turn.failed", "error": {"message": message}},
+        ),
+        code=1,
+    )
+
+
+def _codex_argv(job: AgentJob) -> list[str]:
+    argv = ["exec", "--json", "--ignore-user-config", "-C", str(job.cwd)]
+    if job.model:
+        argv += ["--model", job.model]
+    for directory in job.extra_dirs:
+        argv += ["--add-dir", str(directory)]
+    cache = job.cwd.parent / "cache"
+    return [
+        *argv,
+        "--sandbox",
+        "workspace-write" if job.tools == "edit" else "read-only",
+        "-c",
+        'shell_environment_policy.set.ORCHESTRA_JOB="1"',
+        "-c",
+        "sandbox_workspace_write.network_access=true",
+        "-c",
+        f'sandbox_workspace_write.writable_roots=["{cache}"]',
+        "-",
+    ]
+
+
+def _cursor_failure(message: str) -> Output:
+    return Output(json.dumps({**_CURSOR_RESULT, "is_error": True, "result": message}))
+
+
+def _cursor_argv(job: AgentJob) -> list[str]:
+    argv = ["-p", "--output-format", "json", "--trust"]
+    if job.model:
+        argv += ["--model", job.model]
+    for directory in job.extra_dirs:
+        argv += ["--add-dir", str(directory)]
+    mode = ["--force"] if job.tools == "edit" else ["--mode", "ask"]
+    return [*argv, *mode, "--", PROMPT]
+
+
 SPECS = (
     Spec(
         adapter="claude-cli",
@@ -110,6 +169,26 @@ SPECS = (
         failure=_claude_failure,
         argv=_claude_argv,
         stdin=PROMPT,
+    ),
+    Spec(
+        adapter="codex",
+        executable="codex",
+        success=Output(_jsonl(*_CODEX_STARTED, _CODEX_MESSAGE, _CODEX_COMPLETED)),
+        tokens_total=10,
+        cost_usd=None,
+        failure=_codex_failure,
+        argv=_codex_argv,
+        stdin=PROMPT,
+    ),
+    Spec(
+        adapter="cursor",
+        executable="cursor-agent",
+        success=Output(json.dumps(_CURSOR_RESULT)),
+        tokens_total=None,
+        cost_usd=None,
+        failure=_cursor_failure,
+        argv=_cursor_argv,
+        stdin="",
     ),
 )
 
@@ -166,6 +245,7 @@ def stub(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Mon
     (tmp_path / "prompt.md").write_text(PROMPT)
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     return Stub(request.param, tmp_path)
 
 
@@ -305,3 +385,57 @@ def test_claude_does_not_inherit_the_parent_session(stub: Stub) -> None:
     stub.run(stub.job())
 
     assert stub.seen()["nested"] is None
+
+
+def test_codex_recovers_from_an_error_that_the_turn_outlives(stub: Stub) -> None:
+    if stub.spec.adapter != "codex":
+        pytest.skip("codex output shape")
+    stub.install(
+        Output(
+            _jsonl(
+                *_CODEX_STARTED,
+                {"type": "error", "message": "Reconnecting... 2/5"},
+                {"type": "item.completed", "item": {"type": "error", "message": "fallback"}},
+                {"type": "item.completed", "item": {"type": "agent_message", "text": "first"}},
+                _CODEX_MESSAGE,
+                _CODEX_COMPLETED,
+            )
+        )
+    )
+
+    result = stub.run(stub.job())
+
+    assert (result.status, result.final_text) == ("ok", "done")
+
+
+def test_codex_reports_an_error_event_that_no_turn_outlives(stub: Stub) -> None:
+    if stub.spec.adapter != "codex":
+        pytest.skip("codex output shape")
+    stub.install(Output(_jsonl(*_CODEX_STARTED, {"type": "error", "message": "401"}), code=1))
+
+    result = stub.run(stub.job())
+
+    assert (result.status, result.error_kind, result.final_text) == ("error", "auth", "401")
+
+
+@pytest.mark.parametrize(("size", "inline"), [(100_000, True), (100_001, False)])
+def test_cursor_points_at_a_prompt_too_long_for_an_argument(
+    stub: Stub, size: int, inline: bool
+) -> None:
+    if stub.spec.adapter != "cursor":
+        pytest.skip("cursor prompt argument")
+    stub.install(stub.spec.success)
+    job = stub.job()
+    prompt = "x" * size
+    job.prompt_file.write_text(prompt)
+
+    stub.run(job)
+
+    argv = stub.seen()["argv"]
+    assert isinstance(argv, list)
+    if inline:
+        assert argv[-1] == prompt
+        assert "--add-dir" not in argv
+    else:
+        assert argv[-1] == f"Read the file {job.prompt_file} and follow the instructions in it."
+        assert argv[argv.index("--add-dir") + 1] == str(job.prompt_file.parent)

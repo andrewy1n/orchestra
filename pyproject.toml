@@ -134,6 +134,8 @@ github-actions = "orchestra.conductor.landing.github_evidence:GitHubActionsAdapt
 
 [project.entry-points."orchestra.conductor.agent"]
 claude-cli = "orchestra.conductor.agents.claude_cli:ClaudeCliAdapter"
+codex = "orchestra.conductor.agents.codex:CodexAdapter"
+cursor = "orchestra.conductor.agents.cursor:CursorAdapter"
 
 [project.entry-points."orchestra.canon.rules"]
 "composer.rules" = "orchestra.composer.idea_rules:composer_rules"
@@ -155,6 +157,8 @@ v2 = "orchestra.canon.extensions:PLUGIN_API_VERSION"
 "none__eyJ0eXBlIjoib2JqZWN0IiwiYWRkaXRpb25hbFByb3BlcnRpZXMiOmZhbHNlfQ" = "orchestra.conductor.landing.land:NoneAdapter"
 "github-pr__eyJhZGRpdGlvbmFsUHJvcGVydGllcyI6ZmFsc2UsInByb3BlcnRpZXMiOnsicmVtb3RlIjp7InR5cGUiOiJzdHJpbmcifSwicmVwb3NpdG9yeSI6eyJ0eXBlIjoic3RyaW5nIn19LCJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.landing.land:GitHubPRAdapter"
 "claude-cli__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.agents.claude_cli:ClaudeCliAdapter"
+"codex__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.agents.codex:CodexAdapter"
+"cursor__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.agents.cursor:CursorAdapter"
 "composer.rules__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.composer.idea_rules:composer_rules"
 "tuner.rules__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.tuner.evidence.check_run_rules:tuner_rules"
 "conductor.rules__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.landing.packet_rules:conductor_rules"

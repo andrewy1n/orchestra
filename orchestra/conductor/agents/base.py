@@ -40,7 +40,7 @@ class CliAdapter(ABC):
     cli: ClassVar[type[CliTool]]
 
     @abstractmethod
-    def arguments(self, job: AgentJob) -> list[str]: ...
+    def arguments(self, job: AgentJob, prompt: str) -> list[str]: ...
 
     @abstractmethod
     def read(self, stdout: str) -> Reply | None:
@@ -49,11 +49,14 @@ class CliAdapter(ABC):
     def environment(self) -> Mapping[str, str]:
         return {**os.environ, JOB_ENV: "1"}
 
+    def stdin(self, prompt: str) -> str:
+        return prompt
+
     def run(self, job: AgentJob) -> AgentResult:
         cli = self.cli(job.cwd, timeout=job.timeout_s, env=self.environment())
         prompt = job.prompt_file.read_text(encoding="utf-8")
         started = time.monotonic()
-        done = cli.attempt(self.arguments(job), prompt)
+        done = cli.attempt(self.arguments(job, prompt), self.stdin(prompt))
         code, stdout, stderr = done.returncode, done.stdout, done.stderr
         if done.timed_out:
             self._keep(job, stdout, stderr)

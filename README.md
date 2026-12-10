@@ -352,8 +352,8 @@ records. An interrupt or a chore that may span chats gets
 ## Deliver run
 
 `orchestra deliver run <phase>` builds a planned phase from one command. A
-Python loop owns the workflow. `claude -p` jobs do only the build, fix,
-resolve, repair, review and outcome work, under your `claude` login.
+Python loop owns the workflow. Agent CLI jobs do only the build, fix,
+resolve, repair, review and outcome work, under your login for that CLI.
 
 It refuses a phase with no active blueprint, no work item, a failing
 `blueprint check` or no `## Landing` section. A refusal writes no record.
@@ -369,15 +369,48 @@ step. Progress goes to stderr. Prompts and the full log go to
 `<git-common-dir>/orchestra/deliver/<phase>/`.
 
 `[deliver] adapter` picks the `orchestra.conductor.agent` plugin that runs each
-job. The built-in adapter is `claude-cli`. A failed job ends the run with exit 2,
-and the message names the error kind: `none`, `rate_limit`, `auth`, `crash` or
-`output`. The raw CLI output of each job goes next to its prompt.
+job. The default is `claude-cli`. An unknown name fails at config load. A failed
+job ends the run with exit 2, and the message names the error kind: `none`,
+`rate_limit`, `auth`, `crash` or `output`. The raw CLI output of each job goes
+next to its prompt.
 
-Jobs cannot run `canon` or `orchestra`. Review and outcome jobs get no edit
-tool. Every job runs with `ORCHESTRA_JOB=1`, which turns the orchestra hooks
-off and makes every store write fail. A test suite that writes a temporary store
-clears the variable first. Jobs load no MCP server. A build job can still edit files outside its
-worktree, so run it only on a repo where you trust the plan.
+| Adapter | CLI | Review and outcome jobs | Other jobs | Usage reported |
+|---|---|---|---|---|
+| `claude-cli` | `claude -p` | No edit tool | Edit tools | Tokens and cost |
+| `codex` | `codex exec` | `--sandbox read-only` | `--sandbox workspace-write` | Tokens |
+| `cursor` | `cursor-agent -p` | `--mode ask` | `--force` | None |
+
+`[deliver] model` goes to the picked adapter. `claude-cli` jobs load no MCP
+server. `codex` jobs ignore your Codex user config. They have network access and
+can write to your user cache directory.
+
+Every job runs with `ORCHESTRA_JOB=1`. It turns the orchestra hooks off. It makes
+`canon` and `orchestra` refuse each command that writes the store. Read commands
+work. A test suite that writes a temporary store clears the variable first.
+`claude-cli` also denies `canon` and `orchestra` to the job.
+
+### Write checks
+
+The driver checks for a write after a job. It does not prevent the write.
+
+- A job that moves the HEAD or the branch of a job root fails.
+- A review or outcome job that changes a file fails.
+- A group of jobs fails if it changes a run worktree that no job of the group
+  owns. These are the primary checkout, the phase worktree, and each task and
+  lane worktree of the phase. Your own edit there during a run also fails the group.
+- After each group, the driver checks that no record of the phase changed.
+
+A failure stops the run with exit 2 before any commit or store write. The message
+names the job, the worktree and the paths. The driver never reverts a change.
+Restore the named paths before the next run, because that run does not detect the
+same change again.
+
+The checks do not detect these two writes:
+
+- A write into the worktree of a parallel job.
+- A write outside this repository's run worktrees and primary checkout.
+
+Run `deliver run` only on a repo where you trust the plan.
 
 ```toml
 [deliver]
