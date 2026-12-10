@@ -25,10 +25,11 @@ Causes of plan-made deviations, read from the `### Deviations` of 26 phase Outco
    - Phase: `## Requires` names facts from earlier phases. `## Provides` names facts later phases may rely on. `close` confirms or breaks each Provides line.
    - Interface: each boundary requirement states Pre, Post and On-violation. Proof intent covers each Post and each On-violation line.
 7. **One template definition.** The brief, the schema and `blueprint check` read the same definition. `orchestra plan scaffold` writes the skeleton.
-8. **One section set at every level.** The milestone `## Outcome` becomes `## Goal`. The 15 stored milestones migrate by supersede. Phase `## Outcome` stays.
-9. **Rules apply forward.** The blueprint payload carries a template version. New rules apply to blueprints at that version or later. Older blueprints pass as before.
+8. **Milestone `## Outcome` becomes `## Goal`.** Phase `## Outcome` stays, because it is the result after `close`. The 15 stored milestones migrate by supersede. Milestones carry no template version.
+9. **Rules apply forward.** The blueprint payload carries a required `template_version`. `plan-templates` supersedes every active blueprint with `template_version: 1`, the current template. New rules apply from version 2. A blueprint with no `template_version`, or with an unknown one, fails `blueprint check`. It is never treated as old.
 10. **The planner eval runs before a milestone closes**, not on each skill change. It reuses `evals/seeded_defects/` and `orchestra/metrics/`.
-11. **Deviation causes.** Each Outcome deviation carries `[plan]`, `[code]`, `[env]` or `[scope]`. Untagged old deviations stay out of the metric.
+11. **Deviation causes.** Each Outcome deviation carries `[plan]`, `[code]`, `[env]` or `[scope]`. From `milestone-record` on, `close` refuses an untagged deviation. Untagged deviations in older Outcomes stay out of the metric, and the metric prints how many it excluded.
+12. **Plan review is required.** `plan` runs the plan reviewer and records `<phase>-plan-review` at the current `contract_sha256`. For a blueprint at `template_version` 2 or later, a missing, failed or stale review is a `blueprint_problems` result. `deliver` preflight refuses the phase through its existing `blueprint_problems` call. `stage/deliver/` code does not change for this.
 
 ## Rejected
 
@@ -36,7 +37,6 @@ Causes of plan-made deviations, read from the `### Deviations` of 26 phase Outco
 - **Gold example blueprints.** The model copies them. Lint errors show one short bad and good pair per rule instead.
 - **Runtime DbC library.** It duplicates types, fail-closed rules and tests.
 - **Merging `.worktrees/plan-shape-warnings`.** It branches before PR #80. Port `plan_shape.py` logic instead.
-- **Plan review as a preflight gate in `stage/deliver`.** `blueprint check` reports a missing review. Preflight already calls it.
 
 ## Design
 
@@ -47,12 +47,14 @@ Causes of plan-made deviations, read from the `### Deviations` of 26 phase Outco
 | 68 | `plan-contract-rules` | |
 | 69 | `milestone-record` | |
 | 70 | `interface-contract` | |
-| 71 | `plan-review` | After 70, so it can check interface contracts. |
+| 71 | `plan-review` | After 70, so it can check interface contracts. Makes the review required through `blueprint_problems`. |
 | 72 | `plan-freshness` | After `deliver-respond` (63) and `verify-shift-left` (64). It changes `orchestra/stage/deliver/preflight.py`. |
 
-Phases 66–71 do not change `orchestra/stage/deliver/`.
+Phases 66–71 do not change `orchestra/stage/deliver/`. Phase 71 blocks `deliver` only through the `blueprint_problems` call that preflight already makes.
 
 ## Open
 
-- The judge for the planner eval needs calibration against hand labels. `planner-eval` settles the label count.
-- The fixture store for a replayed phase holds records from before the original blueprint. `planner-eval` settles how the plan agent reads it.
+none. `planner-eval` planning settled both earlier questions:
+
+- The judge calibrates on labels from the cases: the original blueprint did not prevent its deviations, and the original plus a hand-written addendum did.
+- The planner reads a temporary store of frozen records through `CANON_STORE`, with `CANON_READONLY=1`.
