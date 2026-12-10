@@ -379,6 +379,18 @@ off and makes every store write fail. A test suite that writes a temporary store
 clears the variable first. Jobs load no MCP server. A build job can still edit files outside its
 worktree, so run it only on a repo where you trust the plan.
 
+The driver checks git and the store after the jobs. The run exits 2 before any
+commit or store write when:
+
+- a job moves HEAD or the branch of its worktree;
+- a review or outcome job changes a file;
+- the primary checkout, or a worktree of the phase that no job of the group
+  owns, changes;
+- a record of the phase changes while the jobs run.
+
+The message names the jobs and the paths or records. The driver reverts nothing,
+so restore them before the next run. Do not edit the primary checkout during a run.
+
 ```toml
 [deliver]
 adapter = "claude-cli"        # default
