@@ -397,6 +397,12 @@ work. A test suite that writes a temporary store clears the variable first.
 
 ### Write checks
 
+When two or more jobs run together, each one works in a private clone of its
+worktree, under the system temporary directory. The clone holds the uncommitted
+work and has no remote. After a safe group, the driver copies each job's changes
+into its worktree and removes the clone. After a failed check, it keeps the
+clones and names them. Gitignored files stay in the clone.
+
 The driver checks for a write after a job. It does not prevent the write.
 
 - A job that moves the HEAD or the branch of a job root fails.
@@ -413,22 +419,10 @@ same change again.
 
 The checks do not detect these two writes:
 
-- A write into the worktree of a parallel job.
+- A write into the private clone of a parallel job.
 - A write outside this repository's run worktrees and primary checkout.
 
 Run `deliver run` only on a repo where you trust the plan.
-
-The driver checks git and the store after the jobs. The run exits 2 before any
-commit or store write when:
-
-- a job moves HEAD or the branch of its worktree;
-- a review or outcome job changes a file;
-- the primary checkout, or a worktree of the phase that no job of the group
-  owns, changes;
-- a record of the phase changes while the jobs run.
-
-The message names the jobs and the paths or records. The driver reverts nothing,
-so restore them before the next run. Do not edit the primary checkout during a run.
 
 ```toml
 [deliver]

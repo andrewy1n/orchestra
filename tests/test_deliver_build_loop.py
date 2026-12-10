@@ -52,9 +52,10 @@ def test_each_subagent_task_gets_a_build_job_and_its_own_landing(tmp_path: Path)
     assert build(run) is None
 
     assert runner.roles() == ["build", "build"]
-    assert {task: root for call in runner.calls for task, root in call.tasks.items()} == {
-        task: repo / ".worktrees" / f"ph--{task}" for task in ("a", "b")
-    }
+    assert [list(call.tasks.values()) for call in runner.calls] == [
+        [call.cwd] for call in runner.calls
+    ]
+    assert len({call.cwd for call in runner.calls}) == 2
     assert _states(project) == {"a": "done", "b": "done"}
     assert _reports(project) == ["a", "b"]
     tree = run.ready.place.worktree

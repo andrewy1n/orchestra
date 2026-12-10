@@ -34,6 +34,7 @@ from orchestra.stage.deliver.guard import (
     unique_roots,
 )
 from orchestra.stage.deliver.preflight import Ready
+from orchestra.stage.deliver.private_copies import Workplaces, bring_back, make_copy
 from orchestra.stage.deliver.progress import Progress
 from orchestra.tools.git import Git
 
@@ -104,6 +105,27 @@ class Run:
                 )
             if failures:
                 raise UnsafeJob("\n".join(failures))
+
+    @contextmanager
+    def parallel_group(self, name: str, jobs: Sequence[Sequence[Path]]) -> Generator[Workplaces]:
+        """Run several jobs in private copies; bring their work back when the group is safe."""
+        roots = unique_roots(root for job in jobs for root in job)
+        if len(jobs) < 2:
+            with self.job_group(name, roots):
+                yield Workplaces()
+            return
+        place = self.ready.place
+        copies = [make_copy(place.repo, root, place.base) for root in roots]
+        try:
+            with self.job_group(name, ()):
+                yield Workplaces(copies)
+        except UnsafeJob as error:
+            kept = ", ".join(str(copy.path) for copy in copies)
+            raise UnsafeJob(f"{error}\nthe work of these jobs stays in {kept}") from error
+        except BaseException:
+            bring_back(copies)
+            raise
+        bring_back(copies)
 
     def job(
         self,

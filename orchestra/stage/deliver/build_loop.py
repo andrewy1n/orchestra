@@ -85,13 +85,15 @@ def _build(
     run: Run, items: Sequence[WorkItem], tasks: dict[str, prompts.TaskPrompt]
 ) -> tuple[dict[str, AgentResult], list[BaseException]]:
     inline = [tasks[item.subject] for item in items if item.assignee == _INLINE]
-    jobs = [
-        partial(_single_job, run, tasks[item.subject]) for item in items if item.assignee != _INLINE
-    ]
+    singles = [tasks[item.subject] for item in items if item.assignee != _INLINE]
+    roots = [[task.write_root] for task in singles]
     if inline:
-        jobs.append(partial(_batch_job, run, inline))
+        roots.append([task.write_root for task in inline])
     group = f"build {', '.join(tasks)}"
-    with run.job_group(group, [task.write_root for task in tasks.values()]):
+    with run.parallel_group(group, roots) as places:
+        jobs = [partial(_single_job, run, places.task(task)) for task in singles]
+        if inline:
+            jobs.append(partial(_batch_job, run, [places.task(task) for task in inline]))
         with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
             futures = [pool.submit(job) for job in jobs]
         raise_unsafe(futures)
@@ -101,7 +103,7 @@ def _build(
         if error := future.exception():
             raised.append(error)
             continue
-        results.update(future.result())
+        results.update((task, places.result(result)) for task, result in future.result())
     return results, raised
 
 

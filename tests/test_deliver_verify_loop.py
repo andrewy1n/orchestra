@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -19,7 +20,9 @@ from deliver_support import PHASE, make_world
 from orchestra.canon.project import Project
 from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.landing import gate
+from orchestra.conductor.landing.repair_round import RepairFailure, start_repair_round
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
+from orchestra.stage.deliver import verify_loop
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import JobFailed, Run
 from orchestra.stage.deliver.verify_loop import verify
@@ -178,6 +181,34 @@ def test_a_blocking_judgment_goes_to_a_human_without_a_repair(tmp_path: Path) ->
 
     assert runner.roles() == ["build", "review"]
     assert phase_repair_passes(project.records(), PHASE) == []
+
+
+def test_parallel_repair_lanes_work_in_private_copies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def repair(call: Call) -> None:
+        lane = next(iter(call.tasks))
+        (call.cwd / f"{lane}.txt").write_text("repaired\n")
+        if (call.cwd / "BROKEN").exists():
+            (call.cwd / "BROKEN").unlink()
+
+    runner = FakeRunner(_behaviour(broken=True, repair=repair))
+    _, repo, run = _built(tmp_path, runner)
+    failures = [
+        RepairFailure(f"finding:{name}", "finding", name, (f"{name}.py",)) for name in ("x", "y")
+    ]
+    monkeypatch.setattr(
+        verify_loop, "start_repair_round", partial(start_repair_round, failures=failures)
+    )
+
+    assert verify(run) is None
+
+    repairs = [call for call in runner.calls if call.role == "repair"]
+    assert len(repairs) == 2
+    assert not any(call.cwd.is_relative_to(repo) for call in repairs)
+    assert [list(call.tasks.values()) for call in repairs] == [[call.cwd] for call in repairs]
+    tree = run.ready.place.worktree
+    assert (tree / "lane-1.txt").exists() and (tree / "lane-2.txt").exists()
 
 
 def test_a_repair_job_that_hits_the_contract_records_a_contradiction(tmp_path: Path) -> None:

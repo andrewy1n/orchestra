@@ -262,17 +262,20 @@ def _repair_lanes(run: Run, current: _Round) -> str | None:
         brief = "\n\n".join(part for part in (lane.brief, output, extra) if part)
         return prompts.repair_prompt(lane.name, brief, Path(lane.write_root))
 
-    def work(lane: StartedLane, prompt: str) -> str | None:
+    def work(lane: StartedLane, prompt: str, root: Path) -> str | None:
         name = f"r{current.number}-{lane.name}"
-        result = require("repair", name, run.job("repair", name, prompt, Path(lane.write_root)))
+        result = require("repair", name, run.job("repair", name, prompt, root))
         return blocker_in(result.final_text, lane.name) or None
 
     first = [prompt_of(lane) for lane in current.lanes]
     group = f"repair r{current.number}"
     roots = [Path(lane.write_root) for lane in current.lanes]
-    with run.job_group(group, roots):
+    with run.parallel_group(group, [[root] for root in roots]) as places:
         with ThreadPoolExecutor(max_workers=len(roots)) as pool:
-            futures = [pool.submit(work, *job) for job in zip(current.lanes, first, strict=True)]
+            futures = [
+                pool.submit(work, lane, places.text(prompt, root), places.of(root))
+                for lane, prompt, root in zip(current.lanes, first, roots, strict=True)
+            ]
         raise_unsafe(futures)
         stopped = [future.result() for future in futures]
     blockers: list[str] = []
@@ -284,7 +287,7 @@ def _repair_lanes(run: Run, current: _Round) -> str | None:
                 break
             note = f"## The commit was refused\n\n{refusal}"
             with run.job_group(f"{group} {lane.name}", [Path(lane.write_root)]):
-                blocker = work(lane, prompt_of(lane, note)) or blocker
+                blocker = work(lane, prompt_of(lane, note), Path(lane.write_root)) or blocker
             refusal = commit_tree(Path(lane.write_root), message)
         if refusal:
             raise JobFailed(f"repair {lane.name}: commit refused: {refusal}")

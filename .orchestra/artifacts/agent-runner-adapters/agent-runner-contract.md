@@ -6,9 +6,10 @@
 AgentJob
   role             build | batch | fix | resolve | repair | review | outcome
   prompt_file      path
-  cwd              write_root or phase worktree
-  extra_dirs       other write_roots of a batch job
-  allowed_paths    globs the job may change: ** for edit roles, empty for read-only roles
+  cwd              write_root, its private clone, or the phase worktree
+  extra_dirs       other write_roots of a batch job, or their clones
+  allowed_paths    globs the job may change: ** for edit roles, empty for read-only roles;
+                   the driver fails a change outside them
   tools            read-only | edit
   model            from config; never from the blueprint
   timeout_s        int
@@ -70,6 +71,11 @@ the JSON object. On a failure the CLI prints no JSON, so the adapter reads stder
 - Under `ORCHESTRA_JOB=1`, `canon` and `orchestra` refuse every command that writes the store, with a
   non-zero exit. Read commands work. A test suite that writes a temporary store clears the variable first.
 - A deny list for `canon` and `orchestra` is a second guard where the provider has one. No rule depends on it.
+- When two or more jobs run together, each one works in a private clone of its worktree. The clone
+  holds the uncommitted work, has no remote and lists no other worktree. No job of such a group owns a
+  run worktree.
+- After a safe group, the driver copies each clone's changes into its worktree. After a failed check,
+  it keeps the clones and names them.
 - Before each job, the driver records the HEAD and branch of each job root. A job that moves either fails.
 - `files_changed` is the set of paths whose content differs between two snapshots, before and after the
   job. A snapshot holds the paths that differ from the starting HEAD plus the untracked files.
@@ -82,7 +88,7 @@ the JSON object. On a failure the CLI prints no JSON, so the adapter reads stder
   worktree and the paths. The driver never reverts a change.
 - Job text is data. The driver never runs a command that a job returns.
 
-Not detected: a write into the worktree of a parallel job, and a write outside this repository's run
+Not detected: a write into the private clone of a parallel job, and a write outside this repository's run
 worktrees and primary checkout.
 
 ## Usage record
