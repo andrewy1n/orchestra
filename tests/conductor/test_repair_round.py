@@ -157,7 +157,7 @@ def test_cluster_failures_falls_back_to_single_lane_when_any_failure_lacks_files
     assert [item.fingerprint for item in lanes[0].failures] == ["f1", "f2"]
 
 
-def test_circuit_breaker_trips_on_max_rounds_non_shrinking_and_contract_contradiction(
+def test_circuit_breaker_trips_on_max_rounds_no_progress_and_contract_contradiction(
     tmp_path: Path,
 ) -> None:
     project, _root, _tree, _head = _seed_phase_repo(tmp_path)
@@ -173,11 +173,15 @@ def test_circuit_breaker_trips_on_max_rounds_non_shrinking_and_contract_contradi
     shrinking = evaluate_circuit_breaker(passes, ("f1",), max_rounds=3)
     assert not shrinking.tripped
 
-    # Round 2 with 2 failures (same count, non-shrinking) -> trips stalled.
-    non_shrinking = evaluate_circuit_breaker(passes, ("f1", "f3"), max_rounds=3)
-    assert non_shrinking.tripped
-    assert non_shrinking.outcome == "stalled"
-    assert "did not shrink" in non_shrinking.reason
+    # Round 1 fixed f2 and a new failure appeared at the same count -> allowed.
+    replaced = evaluate_circuit_breaker(passes, ("f1", "f3"), max_rounds=3)
+    assert not replaced.tripped
+
+    # Round 1 fixed neither of its failures -> trips stalled.
+    stuck = evaluate_circuit_breaker(passes, ("f1", "f2", "f3"), max_rounds=3)
+    assert stuck.tripped
+    assert stuck.outcome == "stalled"
+    assert stuck.reason == "the last repair round fixed none of its 2 failures"
 
     # Reaching max_rounds -> trips stalled.
     _record_repair_pass(project, 2, fingerprints=["f1"], outcome="partial")
@@ -904,3 +908,76 @@ def test_collect_store_failures_ignores_phase_prefix_and_includes_effort_finding
     findings = [item.fingerprint for item in collected if item.source == "finding"]
     assert checks == ["check:tests"]
     assert findings == ["finding:effort-scoped"]
+
+
+def _finding(task: str, requirement: str, observed: str, blocking: str = "true") -> str:
+    return (
+        f"  - task: {task}\n    kind: behavior-bug\n    expected: it works\n"
+        f"    observed: {observed}\n    severity: major\n    blocking: {blocking}\n"
+        f"    requirement: {requirement}\n    trigger: any run\n    consequence: broken\n"
+    )
+
+
+def _record_review(project: Project, head: str, body: str) -> None:
+    create(
+        project,
+        "tuner:check-run",
+        PHASE,
+        {
+            "criterion_id": f"{PHASE}-review",
+            "check": "review",
+            "revision": head,
+            "result": "fail",
+            "effort": EFFORT,
+            "phase": PHASE,
+            "method": "review",
+            "signed_by": "",
+        },
+        body,
+    )
+
+
+def _review(*findings: str) -> str:
+    integration = (
+        "integration:\n  interfaces: a\n  assumptions: b\n  invariants: c\n  conflicts: none\n"
+    )
+    return "verdict: NEEDS_WORK\nfindings:\n" + "".join(findings) + integration
+
+
+def test_each_blocking_review_finding_is_its_own_failure(tmp_path: Path) -> None:
+    project, _root, _tree, head = _seed_phase_repo(tmp_path)
+    _record_review(
+        project,
+        head,
+        _review(
+            _finding("a", "R1", "a is silent"),
+            _finding("b", "R2", "b is silent"),
+            _finding("c", "R2", "only a note", blocking="false"),
+        ),
+    )
+
+    failures = collect_store_failures(project.records(), PHASE, head=head)
+
+    assert sorted(item.summary for item in failures) == ["a: a is silent", "b: b is silent"]
+    assert len({item.fingerprint for item in failures}) == 2
+    assert all(item.fingerprint.startswith("check:review:") for item in failures)
+
+
+def test_a_review_finding_keeps_its_fingerprint_when_its_wording_changes(tmp_path: Path) -> None:
+    project, _root, _tree, head = _seed_phase_repo(tmp_path)
+    _record_review(project, head, _review(_finding("a", "R1", "a is silent")))
+    (first,) = collect_store_failures(project.records(), PHASE, head=head)
+    _record_review(project, "c" * 40, _review(_finding("a", "R1", "a still says nothing")))
+
+    (again,) = collect_store_failures(project.records(), PHASE, head="c" * 40)
+
+    assert again.fingerprint == first.fingerprint
+
+
+def test_a_failed_review_with_no_blocking_finding_is_one_failure(tmp_path: Path) -> None:
+    project, _root, _tree, head = _seed_phase_repo(tmp_path)
+    _record_review(project, head, "the reviewer said no")
+
+    (failure,) = collect_store_failures(project.records(), PHASE, head=head)
+
+    assert failure.fingerprint == "check:review"

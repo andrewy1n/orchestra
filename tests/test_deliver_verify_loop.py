@@ -129,8 +129,44 @@ def test_a_repair_that_changes_nothing_ends_without_looping(tmp_path: Path) -> N
     blocker = verify(run)
 
     assert blocker is not None
-    assert "did not shrink" in blocker
+    assert "fixed none of its 1 failures" in blocker
     assert runner.roles() == ["build", "repair"]
+
+
+def _touch(call: Call) -> None:
+    (call.cwd / "BROKEN").unlink(missing_ok=True)
+    (call.cwd / f"repair-{len(list(call.cwd.glob('repair-*')))}.txt").write_text("x\n")
+
+
+def test_a_review_finding_after_a_check_repair_gets_its_own_round(tmp_path: Path) -> None:
+    runner = FakeRunner(_behaviour(broken=True, repair=_touch, reviews=[needs_work(), REVIEW_PASS]))
+    project, _, run = _built(tmp_path, runner)
+
+    assert verify(run) is None
+
+    assert runner.roles() == ["build", "repair", "review", "repair", "review"]
+    assert len(phase_repair_passes(project.records(), PHASE)) == 2
+
+
+def test_a_new_review_finding_gets_another_round(tmp_path: Path) -> None:
+    second = needs_work().replace("requirement: R1", "requirement: R1 again")
+    runner = FakeRunner(_behaviour(repair=_touch, reviews=[needs_work(), second, REVIEW_PASS]))
+    _, _, run = _built(tmp_path, runner)
+
+    assert verify(run) is None
+
+    assert runner.roles() == ["build", "review", "repair", "review", "repair", "review"]
+
+
+def test_a_review_finding_that_stays_trips_the_breaker(tmp_path: Path) -> None:
+    runner = FakeRunner(_behaviour(repair=_touch, reviews=[needs_work()]))
+    _, _, run = _built(tmp_path, runner)
+
+    blocker = verify(run)
+
+    assert blocker is not None
+    assert "fixed none of its 1 failures" in blocker
+    assert runner.roles() == ["build", "review", "repair", "review"]
 
 
 def test_a_blocking_judgment_goes_to_a_human_without_a_repair(tmp_path: Path) -> None:
