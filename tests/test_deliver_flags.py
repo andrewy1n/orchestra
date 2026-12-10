@@ -12,8 +12,10 @@ from orchestra import cli
 from orchestra.canon.project import Project
 from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.agents.ledger import Ledger, ledger_path
+from orchestra.stage.deliver import routing
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import JobFailed
+from orchestra.stage.deliver.preflight import Refused
 from orchestra.stage.deliver.routing import NoRunner, RunnerFlags
 
 _RUNNERS = ("one", "two", "three")
@@ -101,6 +103,29 @@ def test_a_refused_landing_does_not_move_a_forced_runner_up(tmp_path: Path) -> N
     assert _models(runner) == ["one", "one", "one"]
 
 
+@pytest.mark.parametrize(
+    ("argv", "model"),
+    [
+        (["--prefer", "two"], "two"),
+        (["--exclude", "one"], "two"),
+        (["--exclude", "one", "--exclude", "two"], "three"),
+        (["--runner", "three"], "three"),
+    ],
+)
+def test_a_flag_on_the_command_line_picks_the_runner_of_the_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, argv: list[str], model: str
+) -> None:
+    _, repo = _world(tmp_path)
+    runner = FakeRunner(lambda call: failed("stop", "none"))
+    monkeypatch.setattr(routing, "load_adapter", lambda name: runner)
+    monkeypatch.chdir(repo)
+    monkeypatch.delenv("ORCHESTRA_JOB", raising=False)
+
+    cli.main(["deliver", "run", PHASE, *argv])
+
+    assert _models(runner) == [model]
+
+
 def _writes(project: Project, repo: Path) -> object:
     return (
         sorted((record["id"], record["revision"]) for record in project.records()),
@@ -135,6 +160,19 @@ def test_a_bad_flag_exits_two_before_any_write(
     assert cli.main(["deliver", "run", PHASE, *argv]) == 2
 
     assert message in capsys.readouterr().err
+    assert _writes(project, repo) == before
+
+
+def test_an_unknown_name_on_a_resumed_run_is_refused_from_the_phase_worktree(
+    tmp_path: Path,
+) -> None:
+    project, repo = _world(tmp_path)
+    start_run(project, repo, FakeRunner())
+    before = _writes(project, repo)
+
+    with pytest.raises(Refused, match="unknown runner: nine"):
+        start_run(project, repo, FakeRunner(), flags=RunnerFlags(runner="nine"))
+
     assert _writes(project, repo) == before
 
 

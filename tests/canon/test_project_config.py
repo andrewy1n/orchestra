@@ -98,7 +98,7 @@ def test_plugin_parameters_are_read_from_scope_tables(tmp_path: Path) -> None:
         f"[verify.unit]\nrunner = {json.dumps(DEFAULT_RUNNER)}\n\n"
         '[verify.external]\nendpoint = "https://example.test"\n\n'
         '[land]\nadapter = "external-land"\nmerge = "human"\n'
-        '[land.config]\nregion = "west"\n',
+        '[land.config]\nregion = "west"\n[land.config.labels]\nteam = "a"\n',
         encoding="utf-8",
     )
 
@@ -106,7 +106,7 @@ def test_plugin_parameters_are_read_from_scope_tables(tmp_path: Path) -> None:
 
     assert config.verify_config["external"] == {"endpoint": "https://example.test"}
     assert config.land_adapter == "external-land"
-    assert config.land_config == {"region": "west"}
+    assert config.land_config == {"region": "west", "labels": {"team": "a"}}
 
 
 def test_unit_runner_is_required_for_each_project_config(tmp_path: Path) -> None:
