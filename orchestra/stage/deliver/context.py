@@ -130,6 +130,19 @@ class Run:
         before = [(root, snapshot(root)) for root in roots]
         try:
             result = self.runner.run(job)
+            self.progress.job(
+                {
+                    "role": role,
+                    "name": name,
+                    "status": result.status,
+                    "error_kind": result.error_kind,
+                    "runner": result.runner,
+                    "model": result.model,
+                    "tokens_total": result.tokens_total,
+                    "cost_usd": result.cost_usd,
+                    "duration_s": result.duration_s,
+                }
+            )
         finally:
             changes = [change_since(root, start) for root, start in before]
             if broken := [

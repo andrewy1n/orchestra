@@ -316,3 +316,42 @@ def test_r10_legacy_report_without_cost_fields_remains_valid(tmp_path: Path) -> 
     assert "duration_s" not in report["payload"]
     assert "dispatch_id" not in report["payload"]
     assert "tokens_total" not in report["payload"]
+
+
+def test_task_land_records_usage_and_counts_attempts_per_dispatch(tmp_path: Path) -> None:
+    project, repo, tree = _world(
+        tmp_path, dispatch_id="dispatch-1", dispatch_started_at=START.isoformat()
+    )
+    usage: JsonObject = {
+        "runner": "codex",
+        "model": "m1",
+        "cost_usd": 0.25,
+        "job_duration_s": 12.5,
+    }
+
+    def land(**changes: object) -> JsonObject:
+        path = tmp_path / "usage.json"
+        path.write_text(json.dumps({**EVIDENCE, **usage, **changes}))
+        return _report(project, land_task.land(project, repo, "cost-task", path).report_id)
+
+    first = land()
+    (tree / "fix.txt").write_text("fix\n")
+    second = land(evidence="Fixed.")
+
+    assert {name: first[name] for name in usage} == usage
+    assert (first["attempt"], second["attempt"]) == (1, 2)
+    item = project.resolve("score:work-item", "cost-task")
+    project.update(item["id"], record_type="score:work-item", payload={"dispatch_id": "dispatch-2"})
+    assert land()["attempt"] == 1
+
+
+@pytest.mark.parametrize("name", ["cost_usd", "job_duration_s"])
+@pytest.mark.parametrize("value", [-1, True, "1", float("nan")])
+def test_a_usage_amount_must_be_a_non_negative_number(
+    tmp_path: Path, name: str, value: object
+) -> None:
+    path = tmp_path / "evidence.json"
+    path.write_text(json.dumps({**EVIDENCE, name: value}))
+
+    with pytest.raises(EvidenceError, match=f"{name}.*non-negative number"):
+        parse_evidence(path)

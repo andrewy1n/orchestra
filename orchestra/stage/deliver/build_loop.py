@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
@@ -42,7 +43,7 @@ def _task_prompts(run: Run, items: Sequence[WorkItem]) -> dict[str, prompts.Task
     return found
 
 
-def _batch_job(run: Run, tasks: Sequence[prompts.TaskPrompt]) -> list[tuple[str, AgentResult, int]]:
+def _batch_job(run: Run, tasks: Sequence[prompts.TaskPrompt]) -> list[tuple[str, AgentResult]]:
     first, *rest = tasks
     if rest:
         name = f"{first.task}+{len(rest)}"
@@ -57,21 +58,32 @@ def _batch_job(run: Run, tasks: Sequence[prompts.TaskPrompt]) -> list[tuple[str,
             raise JobFailed(f"batch job {name} gave a BLOCKED line that names no task")
     else:
         result = run.job("build", first.task, prompts.build_prompt(first), first.write_root)
-    share, spare = divmod(result.tokens_total or 0, len(tasks))
+    return list(zip((task.task for task in tasks), _shares(result, len(tasks)), strict=True))
+
+
+def _shares(result: AgentResult, count: int) -> list[AgentResult]:
+    each, spare = divmod(result.tokens_total or 0, count)
     return [
-        (task.task, result, share + (spare if index == 0 else 0))
-        for index, task in enumerate(tasks)
+        replace(
+            result,
+            tokens_total=None
+            if result.tokens_total is None
+            else each + (spare if not index else 0),
+            cost_usd=None if result.cost_usd is None else result.cost_usd / count,
+            duration_s=result.duration_s / count,
+        )
+        for index in range(count)
     ]
 
 
-def _single_job(run: Run, task: prompts.TaskPrompt) -> list[tuple[str, AgentResult, int]]:
+def _single_job(run: Run, task: prompts.TaskPrompt) -> list[tuple[str, AgentResult]]:
     result = run.job("build", task.task, prompts.build_prompt(task), task.write_root)
-    return [(task.task, result, result.tokens_total or 0)]
+    return [(task.task, result)]
 
 
 def _build(
     run: Run, items: Sequence[WorkItem], tasks: dict[str, prompts.TaskPrompt]
-) -> tuple[dict[str, tuple[AgentResult, int | None]], list[BaseException]]:
+) -> tuple[dict[str, AgentResult], list[BaseException]]:
     inline = [tasks[item.subject] for item in items if item.assignee == _INLINE]
     jobs = [
         partial(_single_job, run, tasks[item.subject]) for item in items if item.assignee != _INLINE
@@ -83,36 +95,31 @@ def _build(
         with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
             futures = [pool.submit(job) for job in jobs]
         raise_unsafe(futures)
-    results: dict[str, tuple[AgentResult, int | None]] = {}
+    results: dict[str, AgentResult] = {}
     raised: list[BaseException] = []
     for future in futures:
         if error := future.exception():
             raised.append(error)
             continue
-        for task, result, tokens in future.result():
-            results[task] = (result, None if result.tokens_total is None else tokens)
+        results.update(future.result())
     return results, raised
 
 
-def _land_once(
-    run: Run, item: WorkItem, result: AgentResult, tokens: int | None
-) -> tuple[int, str]:
+def _land_once(run: Run, item: WorkItem, result: AgentResult) -> tuple[int, str]:
     root = Path(item.write_root) if item.write_root else run.ready.place.worktree
     if refusal := commit_tree(root, f"feat({run.phase}): {item.subject}"):
         return task_close.CODE_FAILED, refusal
-    evidence = task_evidence(item.subject, item.kind or "deliver", result, tokens)
+    evidence = task_evidence(item.subject, item.kind or "deliver", result)
     path = run.progress.file(f"evidence-{item.subject}.json", json.dumps(evidence))
     landing = land_and_close(run.project, run.ready.place.repo, item.subject, path)
     return landing.closure.code, "; ".join(landing.closure.reasons)
 
 
-def _land(
-    run: Run, item: WorkItem, task: prompts.TaskPrompt, result: AgentResult, tokens: int | None
-) -> str | None:
+def _land(run: Run, item: WorkItem, task: prompts.TaskPrompt, result: AgentResult) -> str | None:
     """Land one task, with fix jobs for refusals; return the blocker when it stays open."""
     retries = run.settings.fix_retries
     for attempt in range(retries + 1):
-        code, reasons = _land_once(run, item, result, tokens)
+        code, reasons = _land_once(run, item, result)
         if code == task_close.CODE_DONE:
             run.progress.event(f"{item.subject}: landed")
             return None
@@ -124,7 +131,6 @@ def _land(
         with run.job_group(f"fix {item.subject}", [task.write_root]):
             result = run.job("fix", item.subject, prompt, task.write_root)
         require("fix", item.subject, result)
-        tokens = result.tokens_total
     return None
 
 
@@ -137,11 +143,11 @@ def _run_wave(run: Run, items: Sequence[WorkItem]) -> str | None:
     for item in items:
         if item.subject not in results:
             continue
-        result, tokens = results[item.subject]
+        result = results[item.subject]
         if result.status != "ok":
             failed.append(f"{item.subject}: {failure_text(result)}")
             continue
-        blocker = _land(run, item, tasks[item.subject], result, tokens)
+        blocker = _land(run, item, tasks[item.subject], result)
         if blocker is None:
             landed += 1
         else:

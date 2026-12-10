@@ -366,7 +366,13 @@ It refuses a phase with no active blueprint, no work item, a failing
 
 A second run reads the store and git and continues from the first unfinished
 step. Progress goes to stderr. Prompts and the full log go to
-`<git-common-dir>/orchestra/deliver/<phase>/`.
+`<git-common-dir>/orchestra/deliver/<phase>/`. `jobs.jsonl` there gets one line
+per job, with its role, status, runner, model, tokens, cost and duration.
+
+`task land` records `runner`, `model`, `tokens_total`, `cost_usd`,
+`job_duration_s` and `attempt` on each execution report. A batch job splits its
+tokens, cost and duration over its tasks. `attempt` is 1 plus the number of
+earlier reports of the task from the same dispatch.
 
 `[deliver] adapter` picks the `orchestra.conductor.agent` plugin that runs each
 job. The default is `claude-cli`. An unknown name fails at config load. A failed

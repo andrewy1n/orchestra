@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 from orchestra.canon.types import JsonObject, JsonValue
@@ -22,7 +23,10 @@ TEXT_FIELDS = (
     "attempted_action",
     "retry_when",
     "blocker",
+    "runner",
+    "model",
 )
+AMOUNT_FIELDS = ("cost_usd", "job_duration_s")
 
 EVIDENCE_SCHEMA: JsonObject = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -37,6 +41,7 @@ EVIDENCE_SCHEMA: JsonObject = {
         "verdict": {"enum": list(VERDICTS)},
         "needs_human": {"type": "boolean"},
         "tokens_total": {"type": "integer", "minimum": 0},
+        **{name: {"type": "number", "minimum": 0} for name in AMOUNT_FIELDS},
     },
 }
 
@@ -64,6 +69,11 @@ def parse_evidence(path: Path) -> JsonObject:
         tokens_total = data["tokens_total"]
         if not isinstance(tokens_total, int) or isinstance(tokens_total, bool) or tokens_total < 0:
             problems.append("field 'tokens_total' must be a non-negative integer")
+    problems += [
+        f"field {name!r} must be a non-negative number"
+        for name in AMOUNT_FIELDS
+        if name in data and not _is_amount(data[name])
+    ]
     for name, allowed in (("kind", KINDS), ("result", RESULTS), ("verdict", VERDICTS)):
         if name in data and data[name] not in allowed:
             problems.append(f"field {name!r} must be one of {', '.join(allowed)}")
@@ -72,8 +82,22 @@ def parse_evidence(path: Path) -> JsonObject:
     return data
 
 
+def _is_amount(value: JsonValue) -> bool:
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return False
+    return math.isfinite(value) and value >= 0
+
+
 def _known() -> set[str]:
-    return {*TEXT_FIELDS, "kind", "result", "verdict", "needs_human", "tokens_total"}
+    return {
+        *TEXT_FIELDS,
+        *AMOUNT_FIELDS,
+        "kind",
+        "result",
+        "verdict",
+        "needs_human",
+        "tokens_total",
+    }
 
 
 def evidence_body(evidence: JsonObject) -> str:

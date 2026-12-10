@@ -1,6 +1,6 @@
 {
   "namespace": "conductor",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "retired_types": [
     "assessment",
     "assignment",
@@ -108,6 +108,26 @@
           "optional": true
         },
         "tokens_total": {
+          "type": "integer",
+          "optional": true
+        },
+        "runner": {
+          "type": "string",
+          "optional": true
+        },
+        "model": {
+          "type": "string",
+          "optional": true
+        },
+        "cost_usd": {
+          "type": "number",
+          "optional": true
+        },
+        "job_duration_s": {
+          "type": "number",
+          "optional": true
+        },
+        "attempt": {
           "type": "integer",
           "optional": true
         }

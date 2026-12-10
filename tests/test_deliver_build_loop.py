@@ -1,10 +1,20 @@
 from __future__ import annotations
 
 import io
+import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from deliver_run_support import CLEAN_CHECK, Call, FakeRunner, failed, start_run, write_tasks
+from deliver_run_support import (
+    CLEAN_CHECK,
+    Call,
+    FakeRunner,
+    failed,
+    start_run,
+    succeeded,
+    write_tasks,
+)
 from deliver_support import add_blueprint, add_item, git, make_world
 
 from orchestra.canon.project import Project
@@ -279,6 +289,77 @@ def _conflicting(call: Call) -> None:
         return
     for task, root in call.tasks.items():
         (root / "base.txt").write_text(f"{task}\n")
+
+
+def _used(call: Call) -> AgentResult:
+    write_tasks(call)
+    return replace(succeeded("done", tokens=11), model="m1", cost_usd=0.5, duration_s=8.0)
+
+
+def test_a_batch_job_splits_its_usage_over_the_reports(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "inline", "b": "inline"})
+
+    assert build(start_run(project, repo, FakeRunner(_used))) is None
+
+    usage = {
+        record["subject"]: [
+            record["payload"].get(name)
+            for name in ("runner", "model", "tokens_total", "cost_usd", "job_duration_s", "attempt")
+        ]
+        for record in project.list("conductor:execution-report")
+    }
+    assert usage == {
+        "a": ["fake", "m1", 6, 0.25, 4.0, 1],
+        "b": ["fake", "m1", 5, 0.25, 4.0, 1],
+    }
+
+
+def test_jobs_jsonl_has_one_line_per_job_with_the_whole_usage(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "inline", "b": "inline"})
+
+    def behave(call: Call) -> AgentResult:
+        result = _used(call)
+        broken = call.cwd / "BROKEN"
+        if call.role == "batch":
+            broken.write_text("x\n")
+        else:
+            broken.unlink()
+        return result
+
+    run = start_run(project, repo, FakeRunner(behave))
+
+    assert build(run) is None
+
+    text = (run.progress.directory / "jobs.jsonl").read_text()
+    batch, fix = [json.loads(line) for line in text.splitlines()]
+    assert batch == {
+        "role": "batch",
+        "name": "a+1",
+        "status": "ok",
+        "error_kind": "none",
+        "runner": "fake",
+        "model": "m1",
+        "tokens_total": 11,
+        "cost_usd": 0.5,
+        "duration_s": 8.0,
+    }
+    assert (fix["role"], fix["name"]) == ("fix", "a")
+    attempts = sorted(
+        (record["subject"], record["payload"]["attempt"])
+        for record in project.list("conductor:execution-report")
+    )
+    assert attempts == [("a", 1), ("a", 2), ("b", 1)]
+
+
+def test_a_failed_job_still_gets_a_jobs_jsonl_line(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "inline"})
+    run = start_run(project, repo, FakeRunner(lambda call: failed("slow down", "rate_limit")))
+
+    with pytest.raises(JobFailed):
+        build(run)
+
+    entry = json.loads((run.progress.directory / "jobs.jsonl").read_text())
+    assert (entry["status"], entry["error_kind"]) == ("error", "rate_limit")
 
 
 def test_a_merge_conflict_gets_a_resolve_job(tmp_path: Path) -> None:

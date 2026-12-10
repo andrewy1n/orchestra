@@ -23,7 +23,7 @@ def has_unnamed_blocker(text: str) -> bool:
     return any(found.group(1) is None for found in _BLOCKED.finditer(text))
 
 
-def task_evidence(subject: str, kind: str, result: AgentResult, tokens: int | None) -> JsonObject:
+def task_evidence(subject: str, kind: str, result: AgentResult) -> JsonObject:
     blocker = blocker_in(result.final_text, subject)
     report = result.final_text.strip()[-_REPORT_LIMIT:] or "the job returned no report"
     evidence: JsonObject = {
@@ -36,6 +36,12 @@ def task_evidence(subject: str, kind: str, result: AgentResult, tokens: int | No
     if blocker:
         evidence["blocker"] = blocker
         evidence["needs_human"] = True
-    if tokens is not None:
-        evidence["tokens_total"] = tokens
+    evidence["runner"] = result.runner
+    evidence["job_duration_s"] = round(result.duration_s, 6)
+    if result.model is not None:
+        evidence["model"] = result.model
+    if result.tokens_total is not None:
+        evidence["tokens_total"] = result.tokens_total
+    if result.cost_usd is not None:
+        evidence["cost_usd"] = result.cost_usd
     return evidence

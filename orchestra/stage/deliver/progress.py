@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from pathlib import Path
 from typing import TextIO
 
+from orchestra.canon.types import JsonObject
+
 LOG_NAME = "run.log"
+JOBS_NAME = "jobs.jsonl"
 
 
 class Progress:
@@ -28,6 +32,10 @@ class Progress:
     def detail(self, title: str, text: str) -> None:
         with self._lock:
             self._append(f"--- {title}\n{text}")
+
+    def job(self, entry: JsonObject) -> None:
+        with self._lock, (self.directory / JOBS_NAME).open("a", encoding="utf-8") as jobs:
+            jobs.write(json.dumps(entry) + "\n")
 
     def file(self, name: str, text: str) -> Path:
         with self._lock:
