@@ -11,7 +11,7 @@ from functools import partial
 from pathlib import Path
 
 from orchestra.canon.fields import record_required_text
-from orchestra.conductor.agents import AgentResult
+from orchestra.conductor.agents.base import is_array, is_object
 from orchestra.conductor.landing.landing import task_branch
 from orchestra.conductor.tasks import wave
 from orchestra.conductor.tasks.close import task_close
@@ -27,9 +27,13 @@ from orchestra.stage.deliver.context import (
 )
 from orchestra.stage.deliver.evidence import blocker_in, has_unnamed_blocker, task_evidence
 from orchestra.stage.deliver.guard import raise_unsafe
+from orchestra.stage.deliver.routing import JobRoute, RoutedResult
+from orchestra.tools.cli_tool import read_json
 from orchestra.tools.git import Git
 
 _INLINE = "inline"
+_REFUSALS_BEFORE_MOVE = 2
+_REFUSALS_LOG = "refusals.jsonl"
 _REPORTED_BLOCKER = re.compile(r"^blocker: (.+)$", re.MULTILINE)
 
 
@@ -43,7 +47,9 @@ def _task_prompts(run: Run, items: Sequence[WorkItem]) -> dict[str, prompts.Task
     return found
 
 
-def _batch_job(run: Run, tasks: Sequence[prompts.TaskPrompt]) -> list[tuple[str, AgentResult]]:
+def _batch_job(
+    run: Run, route: JobRoute, tasks: Sequence[prompts.TaskPrompt]
+) -> list[tuple[str, RoutedResult]]:
     first, *rest = tasks
     if rest:
         name = f"{first.task}+{len(rest)}"
@@ -53,15 +59,16 @@ def _batch_job(run: Run, tasks: Sequence[prompts.TaskPrompt]) -> list[tuple[str,
             prompts.batch_prompt(tasks),
             first.write_root,
             [task.write_root for task in rest],
+            route=route,
         )
         if result.status == "ok" and has_unnamed_blocker(result.final_text):
             raise JobFailed(f"batch job {name} gave a BLOCKED line that names no task")
     else:
-        result = run.job("build", first.task, prompts.build_prompt(first), first.write_root)
+        return _single_job(run, route, first)
     return list(zip((task.task for task in tasks), _shares(result, len(tasks)), strict=True))
 
 
-def _shares(result: AgentResult, count: int) -> list[AgentResult]:
+def _shares(result: RoutedResult, count: int) -> list[RoutedResult]:
     each, spare = divmod(result.tokens_total or 0, count)
     return [
         replace(
@@ -76,28 +83,38 @@ def _shares(result: AgentResult, count: int) -> list[AgentResult]:
     ]
 
 
-def _single_job(run: Run, task: prompts.TaskPrompt) -> list[tuple[str, AgentResult]]:
-    result = run.job("build", task.task, prompts.build_prompt(task), task.write_root)
+def _single_job(
+    run: Run, route: JobRoute, task: prompts.TaskPrompt
+) -> list[tuple[str, RoutedResult]]:
+    prompt = prompts.build_prompt(task)
+    result = run.job("build", task.task, prompt, task.write_root, route=route)
     return [(task.task, result)]
 
 
 def _build(
     run: Run, items: Sequence[WorkItem], tasks: dict[str, prompts.TaskPrompt]
-) -> tuple[dict[str, AgentResult], list[BaseException]]:
-    inline = [tasks[item.subject] for item in items if item.assignee == _INLINE]
-    singles = [tasks[item.subject] for item in items if item.assignee != _INLINE]
-    roots = [[task.write_root] for task in singles]
-    if inline:
-        roots.append([task.write_root for task in inline])
+) -> tuple[dict[str, RoutedResult], list[BaseException]]:
+    batches: dict[JobRoute, list[prompts.TaskPrompt]] = {}
+    singles: list[tuple[JobRoute, prompts.TaskPrompt]] = []
+    for item in items:
+        route, task = _try_route(run, item), tasks[item.subject]
+        if item.assignee == _INLINE:
+            batches.setdefault(route, []).append(task)
+        else:
+            singles.append((route, task))
+    roots = [[task.write_root] for _, task in singles]
+    roots += [[task.write_root for task in batch] for batch in batches.values()]
     group = f"build {', '.join(tasks)}"
     with run.parallel_group(group, roots) as places:
-        jobs = [partial(_single_job, run, places.task(task)) for task in singles]
-        if inline:
-            jobs.append(partial(_batch_job, run, [places.task(task) for task in inline]))
+        jobs = [partial(_single_job, run, route, places.task(task)) for route, task in singles]
+        jobs += [
+            partial(_batch_job, run, route, [places.task(task) for task in batch])
+            for route, batch in batches.items()
+        ]
         with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
             futures = [pool.submit(job) for job in jobs]
         raise_unsafe(futures)
-    results: dict[str, AgentResult] = {}
+    results: dict[str, RoutedResult] = {}
     raised: list[BaseException] = []
     for future in futures:
         if error := future.exception():
@@ -107,7 +124,7 @@ def _build(
     return results, raised
 
 
-def _land_once(run: Run, item: WorkItem, result: AgentResult) -> tuple[int, str]:
+def _land_once(run: Run, item: WorkItem, result: RoutedResult) -> tuple[int, str]:
     root = Path(item.write_root) if item.write_root else run.ready.place.worktree
     if refusal := commit_tree(root, f"feat({run.phase}): {item.subject}"):
         return task_close.CODE_FAILED, refusal
@@ -117,7 +134,47 @@ def _land_once(run: Run, item: WorkItem, result: AgentResult) -> tuple[int, str]
     return landing.closure.code, "; ".join(landing.closure.reasons)
 
 
-def _land(run: Run, item: WorkItem, task: prompts.TaskPrompt, result: AgentResult) -> str | None:
+def _refusals(run: Run, item: WorkItem) -> list[tuple[str, tuple[str, ...]]]:
+    """The tier and tier moves of each refused job of this dispatch, from every run."""
+    path = run.progress.directory / _REFUSALS_LOG
+    if not path.is_file():
+        return []
+    found: list[tuple[str, tuple[str, ...]]] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        entry = read_json(line)
+        tier = entry.get("tier") if is_object(entry) else None
+        moves = entry.get("moves") if is_object(entry) else None
+        if not is_object(entry) or not isinstance(tier, str) or not is_array(moves):
+            raise JobFailed(f"{path} is not valid; delete it to count refusals again")
+        if entry.get("task") == item.subject and entry.get("dispatch") == item.dispatch_id:
+            found.append((tier, tuple(str(move) for move in moves)))
+    return found
+
+
+def _record_refusal(run: Run, item: WorkItem, refused: RoutedResult) -> None:
+    entry = {
+        "task": item.subject,
+        "dispatch": item.dispatch_id,
+        "tier": refused.pick.tier,
+        "moves": list(refused.pick.tier_moves),
+    }
+    with (run.progress.directory / _REFUSALS_LOG).open("a", encoding="utf-8") as log:
+        log.write(json.dumps(entry) + "\n")
+
+
+def _try_route(run: Run, item: WorkItem) -> JobRoute:
+    """The route of the next try: one tier above the second refused job, once there is one."""
+    route = run.task_route(item)
+    refusals = _refusals(run, item)
+    if len(refusals) < _REFUSALS_BEFORE_MOVE:
+        return route
+    tier, moves = refusals[_REFUSALS_BEFORE_MOVE - 1]
+    if tier != route.tier and tier in run.router.settings.tier_order:
+        route = replace(route, tier=tier, moves=moves)
+    return run.moved_up(route, f"task land refused {item.subject} {_REFUSALS_BEFORE_MOVE} times")
+
+
+def _land(run: Run, item: WorkItem, task: prompts.TaskPrompt, result: RoutedResult) -> str | None:
     """Land one task, with fix jobs for refusals; return the blocker when it stays open."""
     retries = run.settings.fix_retries
     for attempt in range(retries + 1):
@@ -126,12 +183,15 @@ def _land(run: Run, item: WorkItem, task: prompts.TaskPrompt, result: AgentResul
             run.progress.event(f"{item.subject}: landed")
             return None
         stopped = blocker_in(result.final_text, item.subject)
+        if code == task_close.CODE_FAILED and not stopped:
+            _record_refusal(run, item, result)
         if stopped or code == task_close.CODE_PENDING_HUMAN or attempt == retries:
             return f"task {item.subject}: {stopped or reasons}"
         run.progress.event(f"{item.subject}: refused, fix {attempt + 1} of {retries}: {reasons}")
         prompt = prompts.fix_prompt(task, (reasons,))
         with run.job_group(f"fix {item.subject}", [task.write_root]):
-            result = run.job("fix", item.subject, prompt, task.write_root)
+            route = _try_route(run, item)
+            result = run.job("fix", item.subject, prompt, task.write_root, route=route)
         require("fix", item.subject, result)
     return None
 
@@ -199,8 +259,12 @@ def _resolve(run: Run, task: str) -> str | None:
     if files:
         run.progress.event(f"{task}: merge conflict in {', '.join(files)}")
         prompt = prompts.resolve_prompt(tree, task, files, _conflict_sides(run, task, files))
+        merging = next((item for item in run.items() if item.subject == task), None)
+        if merging is None:
+            raise JobFailed(f"merge of {task}: the phase has no work item with that name")
+        route = run.task_route(merging)
         with run.job_group(f"resolve {task}", [tree]):
-            result = run.job("resolve", task, prompt, tree)
+            result = run.job("resolve", task, prompt, tree, route=route)
         require("resolve", task, result)
         if stopped := blocker_in(result.final_text, task):
             git.text("merge", "--abort")

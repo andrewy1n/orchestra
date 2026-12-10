@@ -95,7 +95,7 @@ def test_historical_position_remains_valid_after_retirement(tmp_path: Path) -> N
     assert synced.returncode == 0, _output(synced)
     report = json.loads(synced.stdout)
     assert report["errors"] == []
-    assert report["schemas"]["score"]["to"] == "2.8.0"
+    assert report["schemas"]["score"]["to"] == "2.9.0"
 
     project = open_store(root)
     assert project.store_path.resolve().is_relative_to(root.resolve())

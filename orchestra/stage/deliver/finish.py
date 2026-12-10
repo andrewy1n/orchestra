@@ -83,7 +83,8 @@ def _write_outcome(run: Run, blocker: str) -> None:
         blocker=blocker,
     )
     with run.job_group(f"outcome {run.phase}", [place.worktree]):
-        result = run.job("outcome", run.phase, prompt, place.worktree)
+        route = run.role_route("outcome")
+        result = run.job("outcome", run.phase, prompt, place.worktree, route=route)
     require("outcome", run.phase, result)
     section = outcome_section(result.final_text).replace(
         "## Outcome\n", f"## Outcome\n\n{marker}\n", 1

@@ -1,6 +1,6 @@
 {
   "namespace": "conductor",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "retired_types": [
     "assessment",
     "assignment",
@@ -129,6 +129,28 @@
         },
         "attempt": {
           "type": "integer",
+          "optional": true
+        },
+        "pool": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
+        "policy": {
+          "type": "string",
+          "optional": true
+        },
+        "dropped": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
+        "tier_moves": {
+          "list": {
+            "type": "string"
+          },
           "optional": true
         }
       }

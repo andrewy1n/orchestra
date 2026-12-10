@@ -194,10 +194,26 @@ def _tune(args: argparse.Namespace) -> int:
 def _configure_deliver_run(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("phase", help="Phase slug with an active blueprint")
     parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
+    parser.add_argument(
+        "--prefer",
+        action="append",
+        default=[],
+        metavar="RUNNER",
+        help="Pick this runner first when it can take the job; repeat for more",
+    )
+    parser.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="RUNNER",
+        help="Never pick this runner; repeat for more",
+    )
+    parser.add_argument("--runner", metavar="RUNNER", help="Run every job on this runner")
 
 
 def _deliver_run(args: argparse.Namespace) -> int:
     from orchestra.stage import deliver
+    from orchestra.stage.deliver.routing import RunnerFlags
     from orchestra.views.cli import architecture_context, render_brief
 
     start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
@@ -210,6 +226,7 @@ def _deliver_run(args: argparse.Namespace) -> int:
             stream=sys.stderr,
             render_brief=render_brief,
             architecture_context=architecture_context,
+            flags=RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner),
         )
     except (
         ArtifactError,

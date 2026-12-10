@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from orchestra.canon.types import JsonObject
-from orchestra.conductor.agents import AgentResult
+from orchestra.stage.deliver.routing import RoutedResult
 
 _REPORT_LIMIT = 4000
 _BLOCKED = re.compile(r"^[ \t`*]*BLOCKED(?:[ \t]+([\w.-]+))?:[ \t]*(.+?)[ \t`*]*$", re.MULTILINE)
@@ -23,7 +23,7 @@ def has_unnamed_blocker(text: str) -> bool:
     return any(found.group(1) is None for found in _BLOCKED.finditer(text))
 
 
-def task_evidence(subject: str, kind: str, result: AgentResult) -> JsonObject:
+def task_evidence(subject: str, kind: str, result: RoutedResult) -> JsonObject:
     blocker = blocker_in(result.final_text, subject)
     report = result.final_text.strip()[-_REPORT_LIMIT:] or "the job returned no report"
     evidence: JsonObject = {
@@ -37,6 +37,7 @@ def task_evidence(subject: str, kind: str, result: AgentResult) -> JsonObject:
         evidence["blocker"] = blocker
         evidence["needs_human"] = True
     evidence["runner"] = result.runner
+    evidence.update(result.pick.record())
     evidence["job_duration_s"] = round(result.duration_s, 6)
     if result.model is not None:
         evidence["model"] = result.model

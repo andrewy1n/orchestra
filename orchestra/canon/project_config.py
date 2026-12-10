@@ -251,24 +251,24 @@ def load_project_config_at_revision(root: Path | str, revision: str) -> ProjectC
 
 def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
     try:
-        raw = _load_toml(text)
+        raw = load_toml(text)
     except ValueError as exc:
         raise ProjectConfigError(f"invalid TOML in {source}: {exc}") from exc
-    root = _table(raw, source)
-    verify = _table(root.get("verify"), "verify")
+    root = toml_table(raw, source)
+    verify = toml_table(root.get("verify"), "verify")
     _reject_old_sections(root, verify)
     unit_value = verify.get("unit")
-    unit = _table(unit_value, "verify.unit")
+    unit = toml_table(unit_value, "verify.unit")
     runner_value = unit.get("runner")
     if runner_value is None:
         raise ProjectConfigError("verify.unit.runner is required")
-    runner = _string_list(runner_value, "verify.unit.runner")
+    runner = string_list(runner_value, "verify.unit.runner")
     if not runner:
         raise ProjectConfigError("verify.unit.runner must be a non-empty argv list")
     if runner.count("{tests}") != 1 or not any("{report}" in arg for arg in runner):
         raise ProjectConfigError("verify.unit.runner must include {tests} once and {report}")
     land_value = root.get("land")
-    execute = _table(root.get("execute", {}), "execute")
+    execute = toml_table(root.get("execute", {}), "execute")
     small_wave_budget_minutes = _parse_small_wave_budget(execute)
     lone_task_inline_minutes = _parse_lone_task_inline(execute)
     evidence_adapter, evidence_config = _parse_merge_evidence(root.get("merge_evidence"))
@@ -297,7 +297,7 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
 def _parse_deliver(value: object) -> DeliverSettings:
     if value is None:
         return DeliverSettings()
-    raw = _table(value, "deliver")
+    raw = toml_table(value, "deliver")
     keys = ("adapter", "model", "job_timeout_s", "fix_retries", "poll_interval_s")
     for key in raw:
         if key not in keys:
@@ -307,19 +307,19 @@ def _parse_deliver(value: object) -> DeliverSettings:
         raise ProjectConfigError("deliver.fix_retries must be a non-negative integer")
     return DeliverSettings(
         adapter=_parse_agent_adapter(raw),
-        model=_optional_string(raw, "model", "deliver"),
-        job_timeout_s=_positive_int(
+        model=optional_string(raw, "model", "deliver"),
+        job_timeout_s=positive_int(
             raw.get("job_timeout_s", DEFAULT_JOB_TIMEOUT_SECONDS), "deliver.job_timeout_s"
         ),
         fix_retries=retries,
-        poll_interval_s=_positive_int(
+        poll_interval_s=positive_int(
             raw.get("poll_interval_s", DEFAULT_POLL_INTERVAL_SECONDS), "deliver.poll_interval_s"
         ),
     )
 
 
 def _parse_agent_adapter(raw: Mapping[str, object]) -> str:
-    name = _optional_string(raw, "adapter", "deliver")
+    name = optional_string(raw, "adapter", "deliver")
     if name is None:
         return DEFAULT_AGENT_ADAPTER
     try:
@@ -336,7 +336,7 @@ def _reject_old_sections(root: Mapping[str, object], verify: Mapping[str, object
     if "suite" in root:
         old.append("suite")
     land = root.get("land")
-    if _is_string_mapping(land) and "checks" in land:
+    if is_string_mapping(land) and "checks" in land:
         old.append("land.checks")
     if old:
         raise ProjectConfigError(
@@ -349,20 +349,21 @@ def _parse_checks(value: object) -> dict[str, CheckSpec]:
     if value is None:
         return {}
     return {
-        check_id: _parse_check(check_id, raw) for check_id, raw in _table(value, "checks").items()
+        check_id: _parse_check(check_id, raw)
+        for check_id, raw in toml_table(value, "checks").items()
     }
 
 
 def _parse_check(check_id: str, value: object) -> CheckSpec:
     label = f"checks.{check_id}"
-    raw = _table(value, label)
+    raw = toml_table(value, label)
     kind = raw.get("kind")
     if not isinstance(kind, str) or kind not in CHECK_KINDS:
         raise ProjectConfigError(
             f"{label}.kind must be one of {', '.join(CHECK_KINDS)}, got {kind!r}"
         )
-    command = _optional_string(raw, "command", label)
-    plugin = _optional_string(raw, "plugin", label)
+    command = optional_string(raw, "command", label)
+    plugin = optional_string(raw, "plugin", label)
     if command is not None and plugin is not None:
         raise ProjectConfigError(f"{label} declares both a command and a plugin")
     if command is None and plugin is None:
@@ -385,10 +386,10 @@ def _parse_check(check_id: str, value: object) -> CheckSpec:
         raise ProjectConfigError(
             f"{label} declares conflicting disposition ({disposition!r}) and gate ({gate!r})"
         )
-    scope = _string_list(raw.get("scope", []), f"{label}.scope")
+    scope = string_list(raw.get("scope", []), f"{label}.scope")
     if not all(scope):
         raise ProjectConfigError(f"{label}.scope must not contain empty strings")
-    surfaces = _string_list(raw.get("surfaces", []), f"{label}.surfaces")
+    surfaces = string_list(raw.get("surfaces", []), f"{label}.surfaces")
     if not all(item.strip() for item in surfaces):
         raise ProjectConfigError(f"{label}.surfaces must not contain empty strings")
     deterministic = raw.get("deterministic", False)
@@ -405,10 +406,8 @@ def _parse_check(check_id: str, value: object) -> CheckSpec:
         kind=kind,
         command=command,
         plugin=plugin,
-        cwd=_optional_string(raw, "cwd", label),
-        timeout=_positive_int(
-            raw.get("timeout", DEFAULT_CHECK_TIMEOUT_SECONDS), f"{label}.timeout"
-        ),
+        cwd=optional_string(raw, "cwd", label),
+        timeout=positive_int(raw.get("timeout", DEFAULT_CHECK_TIMEOUT_SECONDS), f"{label}.timeout"),
         gate=gate,
         scope=scope,
         deterministic=deterministic,
@@ -456,13 +455,13 @@ def _parse_levels(value: object, checks: Mapping[str, CheckSpec]) -> dict[str, L
     if value is None:
         return {}
     levels: dict[str, LevelSpec] = {}
-    for name, level_value in _table(value, "levels").items():
+    for name, level_value in toml_table(value, "levels").items():
         label = f"levels.{name}"
-        raw = _table(level_value, label)
+        raw = toml_table(level_value, label)
         trigger = raw.get("trigger")
         if not isinstance(trigger, str) or trigger not in TRIGGERS:
             raise ProjectConfigError(f"{label}.trigger names an unknown trigger: {trigger!r}")
-        listed = _string_list(raw.get("checks"), f"{label}.checks")
+        listed = string_list(raw.get("checks"), f"{label}.checks")
         for check_id in listed:
             if check_id not in checks:
                 raise ProjectConfigError(f"{label}.checks lists an unknown check: {check_id}")
@@ -472,7 +471,7 @@ def _parse_levels(value: object, checks: Mapping[str, CheckSpec]) -> dict[str, L
         levels[name] = LevelSpec(
             name=name,
             trigger=trigger,
-            budget=_positive_int(raw.get("budget"), f"{label}.budget"),
+            budget=positive_int(raw.get("budget"), f"{label}.budget"),
             checks=listed,
             gate=gate,
             area=_parse_level_area(raw, trigger, label),
@@ -481,7 +480,7 @@ def _parse_levels(value: object, checks: Mapping[str, CheckSpec]) -> dict[str, L
 
 
 def _parse_level_area(raw: Mapping[str, object], trigger: str, label: str) -> str | None:
-    area = _optional_string(raw, "area", label)
+    area = optional_string(raw, "area", label)
     if trigger in AREA_TRIGGERS and area is None:
         raise ProjectConfigError(f"{label}.area is required for the {trigger} trigger")
     if trigger not in AREA_TRIGGERS and area is not None:
@@ -492,22 +491,22 @@ def _parse_level_area(raw: Mapping[str, object], trigger: str, label: str) -> st
 def _parse_ci(value: object) -> CiSpec:
     if value is None:
         return CiSpec()
-    raw = _table(value, "ci")
+    raw = toml_table(value, "ci")
     only_value = raw.get("only", [])
     if not _is_object_list(only_value):
         raise ProjectConfigError("ci.only must be an array of tables")
     only: list[CiOnly] = []
     for index, entry in enumerate(only_value):
         label = f"ci.only[{index}]"
-        item = _table(entry, label)
-        run = _optional_string(item, "run", label)
-        reason = _optional_string(item, "reason", label)
+        item = toml_table(entry, label)
+        run = optional_string(item, "run", label)
+        reason = optional_string(item, "reason", label)
         if not run or not reason:
             raise ProjectConfigError(f"{label} requires run and reason")
         only.append(CiOnly(run=run, reason=reason))
     return CiSpec(
-        workflow=_optional_string(raw, "workflow", "ci") or "",
-        python=_optional_string(raw, "python", "ci") or "",
+        workflow=optional_string(raw, "workflow", "ci") or "",
+        python=optional_string(raw, "python", "ci") or "",
         only=tuple(only),
         workflows=_parse_ci_workflows(raw.get("workflows")),
     )
@@ -543,7 +542,7 @@ def _parse_disposition(value: object, label: str) -> Disposition | None:
 def _parse_verification(value: object) -> VerificationConfig:
     if value is None:
         return VerificationConfig()
-    raw = _table(value, "verification")
+    raw = toml_table(value, "verification")
     for key in raw:
         if key not in {"trust_surface", "domains"}:
             raise ProjectConfigError(
@@ -559,10 +558,10 @@ def _parse_domains(value: object) -> dict[str, tuple[Dimension, ...]]:
     domains: dict[str, tuple[Dimension, ...]] = dict(DEFAULT_DOMAIN_PROFILES)
     if value is None:
         return domains
-    raw = _table(value, "verification.domains")
+    raw = toml_table(value, "verification.domains")
     for domain, entry in raw.items():
         label = f"verification.domains.{domain}"
-        table = _table(entry, label)
+        table = toml_table(entry, label)
         for key in table:
             if key != "expected_dimensions":
                 raise ProjectConfigError(
@@ -571,7 +570,7 @@ def _parse_domains(value: object) -> dict[str, tuple[Dimension, ...]]:
         dims_value = table.get("expected_dimensions")
         if dims_value is None:
             raise ProjectConfigError(f"{label}.expected_dimensions is required")
-        dims_raw = _string_list(dims_value, f"{label}.expected_dimensions")
+        dims_raw = string_list(dims_value, f"{label}.expected_dimensions")
         parsed: list[Dimension] = []
         for item in dims_raw:
             parsed.append(_parse_dimension(item, "behavior", f"{label}.expected_dimensions"))
@@ -582,7 +581,7 @@ def _parse_domains(value: object) -> dict[str, tuple[Dimension, ...]]:
 def _parse_trust_surface(value: object) -> TrustSurfaceSpec:
     if value is None:
         return TrustSurfaceSpec()
-    raw = _table(value, "verification.trust_surface")
+    raw = toml_table(value, "verification.trust_surface")
     for key in raw:
         if key != "paths":
             raise ProjectConfigError(
@@ -591,7 +590,7 @@ def _parse_trust_surface(value: object) -> TrustSurfaceSpec:
     paths_value = raw.get("paths")
     if paths_value is None:
         return TrustSurfaceSpec()
-    paths = _string_list(paths_value, "verification.trust_surface.paths")
+    paths = string_list(paths_value, "verification.trust_surface.paths")
     if not all(item.strip() for item in paths):
         raise ProjectConfigError("verification.trust_surface.paths must not contain empty strings")
     deduped = list(dict.fromkeys(paths))
@@ -604,7 +603,7 @@ def _parse_ci_workflows(value: object) -> dict[str, str]:
     if value is None:
         return {}
     workflows: dict[str, str] = {}
-    for trigger, path in _table(value, "ci.workflows").items():
+    for trigger, path in toml_table(value, "ci.workflows").items():
         if trigger not in CI_WORKFLOW_TRIGGERS:
             raise ProjectConfigError(
                 f"ci.workflows has an unknown key: {trigger}; "
@@ -620,7 +619,7 @@ def _is_object_list(value: object) -> TypeGuard[list[object]]:
     return isinstance(value, list)
 
 
-def _optional_string(raw: Mapping[str, object], key: str, label: str) -> str | None:
+def optional_string(raw: Mapping[str, object], key: str, label: str) -> str | None:
     value = raw.get(key)
     if value is None:
         return None
@@ -629,19 +628,19 @@ def _optional_string(raw: Mapping[str, object], key: str, label: str) -> str | N
     return value
 
 
-def _positive_int(value: object, label: str) -> int:
+def positive_int(value: object, label: str) -> int:
     if type(value) is not int or value <= 0:
         raise ProjectConfigError(f"{label} must be a positive integer")
     return value
 
 
-def _table(value: object, label: str) -> Mapping[str, object]:
-    if not _is_string_mapping(value):
+def toml_table(value: object, label: str) -> Mapping[str, object]:
+    if not is_string_mapping(value):
         raise ProjectConfigError(f"{label} must be a TOML table")
     return value
 
 
-def _load_toml(text: str) -> object:
+def load_toml(text: str) -> object:
     if sys.version_info >= (3, 11):
         import tomllib
     else:
@@ -650,7 +649,7 @@ def _load_toml(text: str) -> object:
     return tomllib.loads(text)
 
 
-def _is_string_mapping(value: object) -> TypeGuard[Mapping[str, object]]:
+def is_string_mapping(value: object) -> TypeGuard[Mapping[str, object]]:
     return isinstance(value, dict) and all(
         isinstance(key, str)
         for key in value  # pyright: ignore[reportUnknownVariableType]  # TOML parser keys are dynamic until validated.
@@ -668,7 +667,7 @@ def _parse_verify_config(verify: Mapping[str, object]) -> Mapping[str, JsonObjec
 def _parse_merge_evidence(value: object) -> tuple[str | None, JsonObject]:
     if value is None:
         return None, {}
-    raw = _table(value, "merge_evidence")
+    raw = toml_table(value, "merge_evidence")
     adapter = raw.get("adapter")
     if not isinstance(adapter, str) or not adapter.strip():
         raise ProjectConfigError("merge_evidence.adapter must be a non-empty plugin id")
@@ -678,13 +677,13 @@ def _parse_merge_evidence(value: object) -> tuple[str | None, JsonObject]:
 def _parse_land_config(value: object) -> JsonObject:
     if value is None:
         return {}
-    raw = _table(value, "land")
+    raw = toml_table(value, "land")
     config = raw.get("config", {})
     return _json_object(config, "land.config")
 
 
 def _json_object(value: object, label: str) -> JsonObject:
-    raw = _table(value, label)
+    raw = toml_table(value, label)
     return {key: _json_value(item, f"{label}.{key}") for key, item in raw.items()}
 
 
@@ -693,7 +692,7 @@ def _json_value(value: object, label: str) -> JsonValue:
         return value
     if isinstance(value, list):
         return [_json_value(item, label) for item in value]  # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType]  # TOML values are dynamic until validated.
-    if _is_string_mapping(value):
+    if is_string_mapping(value):
         result: JsonObject = {}
         for key, item in value.items():
             result[key] = _json_value(item, f"{label}.{key}")
@@ -706,7 +705,7 @@ def _json_value(value: object, label: str) -> JsonValue:
 def _parse_replay_technique(value: object) -> str:
     if value is None:
         return "unit"
-    raw = _table(value, "verify.replay")
+    raw = toml_table(value, "verify.replay")
     technique = raw.get("technique", "unit")
     if not isinstance(technique, str) or not technique:
         raise ProjectConfigError("verify.replay.technique must be a non-empty plugin id")
@@ -730,7 +729,7 @@ def _parse_lone_task_inline(execute: Mapping[str, object]) -> int:
 def _parse_land_adapter(value: object) -> str:
     if value is None:
         return "none"
-    raw = _table(value, "land")
+    raw = toml_table(value, "land")
     adapter = raw.get("adapter", "none")
     if not isinstance(adapter, str) or not adapter:
         raise ProjectConfigError("land.adapter must be a non-empty plugin id")
@@ -740,14 +739,14 @@ def _parse_land_adapter(value: object) -> str:
 def _parse_merge_policy(value: object) -> str:
     if value is None:
         return "human"
-    raw = _table(value, "land")
+    raw = toml_table(value, "land")
     merge = raw.get("merge", "human")
     if not isinstance(merge, str) or merge != "human":
         raise ProjectConfigError("land.merge must be human")
     return merge
 
 
-def _string_list(value: object, label: str) -> tuple[str, ...]:
+def string_list(value: object, label: str) -> tuple[str, ...]:
     if not _is_string_list(value):
         raise ProjectConfigError(f"{label} must be a list of strings")
     return tuple(value)

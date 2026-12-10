@@ -14,9 +14,11 @@ from deliver_support import PHASE
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.agents import AgentJob, AgentResult, ErrorKind, JobRole
+from orchestra.conductor.agents.ledger import Ledger, ledger_path
 from orchestra.stage.deliver import preflight
 from orchestra.stage.deliver.context import Run
 from orchestra.stage.deliver.progress import Progress
+from orchestra.stage.deliver.routing import NO_FLAGS, Router, RunnerFlags
 from orchestra.views.cli import architecture_context, render_brief
 
 CLEAN_CHECK = """
@@ -83,6 +85,7 @@ class Call:
     cwd: Path
     prompt: str
     extra_dirs: tuple[Path, ...]
+    model: str | None
 
 
 def write_tasks(call: Call) -> None:
@@ -108,6 +111,7 @@ class FakeRunner:
             job.cwd,
             prompt,
             job.extra_dirs,
+            job.model,
         )
         with self._lock:
             self.calls.append(call)
@@ -120,15 +124,42 @@ class FakeRunner:
         return [call.role for call in self.calls]
 
 
+@dataclass
+class FakeClock:
+    now: float = 1000.0
+    sleeps: list[float] = field(default_factory=list)
+
+    def time(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
 def start_run(
-    project: Project, repo: Path, runner: FakeRunner, stream: io.StringIO | None = None
+    project: Project,
+    repo: Path,
+    runner: FakeRunner,
+    stream: io.StringIO | None = None,
+    clock: FakeClock | None = None,
+    flags: RunnerFlags = NO_FLAGS,
 ) -> Run:
-    ready = preflight.prepare(project, repo, PHASE)
+    ready = preflight.prepare(project, repo, PHASE, flags)
     log = repo / ".git" / "orchestra" / "deliver" / PHASE
+    clock = clock or FakeClock()
+    ledger = Ledger(ledger_path(ready.place.repo), clock.time)
     return Run(
         project,
         ready,
-        runner,
+        Router(
+            ready.agents,
+            ledger,
+            lambda spec: runner,
+            clock.time,
+            sleep=clock.sleep,
+            flags=flags,
+        ),
         load_project_config(ready.place.worktree).deliver,
         Progress(log, stream or io.StringIO()),
         render_brief,

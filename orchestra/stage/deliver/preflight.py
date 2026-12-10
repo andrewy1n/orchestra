@@ -5,6 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from orchestra.canon.agent_config import (
+    AgentSettings,
+    load_agent_settings,
+    load_agent_settings_at_revision,
+)
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.conductor.landing.landing import LandingPlace, landing_place
@@ -18,6 +23,8 @@ from orchestra.score.planning.blueprint import (
     current_blueprint_record,
 )
 from orchestra.score.planning.phase import Phase, current_phase_model
+from orchestra.score.planning.work_item import WorkItem, read_work_item
+from orchestra.stage.deliver.routing import NO_FLAGS, RunnerFlags, can_serve, task_route
 from orchestra.tools.git import Git
 
 
@@ -30,6 +37,7 @@ class Ready:
     phase: Phase
     blueprint: Blueprint
     place: LandingPlace
+    agents: AgentSettings
 
 
 def _prepare_worktree(place: LandingPlace) -> None:
@@ -44,18 +52,52 @@ def _prepare_worktree(place: LandingPlace) -> None:
     git.add_worktree(place.worktree, place.branch)
 
 
-def prepare(project: Project, repo: Path, slug: str) -> Ready:
+def _check_runner_names(place: LandingPlace, flags: RunnerFlags) -> None:
+    if not flags.names():
+        return
+    if place.worktree.is_dir():
+        agents = load_agent_settings(place.worktree, place.repo)
+    else:
+        revision = place.branch if Git(place.repo).branch_tip(place.branch) else place.base
+        agents = load_agent_settings_at_revision(place.repo, revision)
+    if unknown := [name for name in dict.fromkeys(flags.names()) if name not in agents.runners]:
+        raise Refused(
+            f"unknown runner: {', '.join(unknown)}; use one of {', '.join(agents.runners)}"
+        )
+
+
+def _route_problem(agents: AgentSettings, item: WorkItem, flags: RunnerFlags) -> str:
+    if item.profile is not None and item.profile not in agents.profiles:
+        return f"task {item.subject} names an undefined profile: {item.profile}"
+    route = task_route(agents, item)
+    if can_serve(agents, route, flags):
+        return ""
+    wanted = [f"needs {', '.join(sorted(route.needs))}"] if route.needs else []
+    profile = agents.profiles.get(item.profile) if item.profile else None
+    if profile is not None and profile.min_context is not None:
+        wanted.append(f"min_context {profile.min_context} of profile {item.profile}")
+    if flags.runner is not None:
+        wanted.append(f"--runner {flags.runner}")
+    wanted += [f"--exclude {name}" for name in flags.exclude]
+    return f"task {item.subject}: no runner of its route meets {' and '.join(wanted)}"
+
+
+def prepare(project: Project, repo: Path, slug: str, flags: RunnerFlags = NO_FLAGS) -> Ready:
+    if flags.runner is not None and (flags.prefer or flags.exclude):
+        raise Refused("--runner cannot be used with --prefer or --exclude")
     records = project.records()
     phase = current_phase_model(slug, records)
     if phase is None:
         raise Refused(f"phase {slug!r} not found")
     if current_blueprint_record(records, slug) is None:
         raise Refused(f"phase {slug!r} has no active score:blueprint; run `plan {slug}` first")
-    if not live_work_items(slug, records):
+    items = live_work_items(slug, records)
+    if not items:
         raise Refused(f"phase {slug!r} has no work items; run `plan {slug}` first")
     place = landing_place(phase, repo)
     if place is None:
         raise Refused(f"phase {slug!r} has no ## Landing section; run `align` to add it")
+    _check_runner_names(place, flags)
     _prepare_worktree(place)
     try:
         problems = blueprint_problems(records, slug, place.worktree)
@@ -64,4 +106,10 @@ def prepare(project: Project, repo: Path, slug: str) -> Ready:
         raise Refused(f"blueprint check failed: {exc}") from exc
     if blueprint is None:
         raise Refused("blueprint check failed:\n" + "\n".join(problems))
-    return Ready(phase, blueprint, place)
+    agents = load_agent_settings(place.worktree, place.repo)
+    open_items = [item for item in map(read_work_item, items) if item.lifecycle_state != "done"]
+    if unroutable := [
+        found for item in open_items if (found := _route_problem(agents, item, flags))
+    ]:
+        raise Refused("runner check failed:\n" + "\n".join(unroutable))
+    return Ready(phase, blueprint, place, agents)

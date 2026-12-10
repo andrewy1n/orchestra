@@ -67,6 +67,8 @@ def test_r14_read_work_item_exposes_payload_fields() -> None:
         depends_on=(),
         size=None,
         estimate_minutes=None,
+        profile=None,
+        needs=(),
         attempts=0,
         write_root="/work/tree",
         dispatch_id=None,
@@ -217,3 +219,12 @@ def test_r14_current_work_item_is_none_without_current_version() -> None:
 
     assert current_work_item("task", [only]) is None
     assert current_work_item("task", []) is None
+
+
+def test_plan_fields_carry_profile_and_needs_only_when_stored() -> None:
+    routed = read_work_item(_record("wi-1", payload=_valid(profile="ui", needs=["frontend"])))
+    plain = read_work_item(_record("wi-2", payload=_valid()))
+
+    assert routed.plan_fields()["profile"] == "ui"
+    assert routed.plan_fields()["needs"] == ["frontend"]
+    assert not {"profile", "needs"} & plain.plan_fields().keys()

@@ -6,10 +6,12 @@ from pathlib import Path
 import pytest
 from deliver_run_support import succeeded
 
+from orchestra.canon.agent_config import RunnerSpec
 from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.verification.evidence.evidence import parse_evidence
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.evidence import blocker_in, task_evidence
+from orchestra.stage.deliver.routing import Pick, RoutedResult
 
 A = prompts.TaskPrompt("a", "# Brief: a\n\nBuild a.", Path("/w/a"))
 B = prompts.TaskPrompt("b", "# Brief: b\n\nBuild b.", Path("/w/b"))
@@ -58,7 +60,16 @@ def test_the_outcome_shape_comes_from_the_deliver_brief() -> None:
 
 def _parsed(tmp_path: Path, subject: str, result: AgentResult) -> object:
     path = tmp_path / "evidence.json"
-    path.write_text(json.dumps(task_evidence(subject, "deliver", result)))
+    pick = Pick(RunnerSpec("fake", "claude-cli"), "light", ("fake",), "preference", (), ())
+    routed = RoutedResult(
+        result.status,
+        result.error_kind,
+        result.final_text,
+        result.runner,
+        tokens_total=result.tokens_total,
+        pick=pick,
+    )
+    path.write_text(json.dumps(task_evidence(subject, "deliver", routed)))
     return parse_evidence(path)
 
 
@@ -70,6 +81,10 @@ def test_the_evidence_of_a_finished_job_passes_and_carries_its_tokens(tmp_path: 
         "verdict": "pass",
         "evidence": "ran pytest: 3 passed",
         "runner": "fake",
+        "pool": ["fake"],
+        "policy": "preference",
+        "dropped": [],
+        "tier_moves": [],
         "job_duration_s": 0.0,
         "tokens_total": 7,
     }
@@ -87,6 +102,10 @@ def test_the_evidence_of_a_blocked_job_asks_for_a_human(tmp_path: Path) -> None:
         "blocker": "R1 and R2 contradict",
         "needs_human": True,
         "runner": "fake",
+        "pool": ["fake"],
+        "policy": "preference",
+        "dropped": [],
+        "tier_moves": [],
         "job_duration_s": 0.0,
     }
 

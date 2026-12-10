@@ -281,7 +281,8 @@ Orchestra passes the proof packet, base branch, remote, polling limits, and conf
 Register a class in `orchestra.conductor.agent` that implements `AgentAdapter` from
 `orchestra.conductor.agents`. Its `run` takes an `AgentJob` and returns an `AgentResult`.
 It returns a result for each runner outcome and does not raise for one.
-Set `[deliver] adapter` to the entry-point name.
+Set the `adapter` of an `[agents]` runner to the entry-point name. Without an `[agents]` table,
+set `[deliver] adapter`. See [runner pools](../README.md#runner-pools).
 
 ## Merge evidence plugins
 

@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import time
 from pathlib import Path
 from typing import TextIO
 
 from orchestra.canon.job import refuse_job_write
-from orchestra.canon.project_config import DeliverSettings, load_project_config
+from orchestra.canon.project_config import load_project_config
 from orchestra.canon.workspace import Workspace
-from orchestra.conductor.agents import AgentAdapter, load_adapter
+from orchestra.conductor.agents.ledger import Clock, Ledger, ledger_path
 from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.landing.github_pr import github_client
 from orchestra.conductor.landing.landing import latest_landing
@@ -20,14 +20,16 @@ from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import Run
 from orchestra.stage.deliver.finish import ClientFor, Delivered, finish
 from orchestra.stage.deliver.progress import Progress
+from orchestra.stage.deliver.routing import (
+    NO_FLAGS,
+    AdapterFor,
+    Router,
+    RunnerFlags,
+    Sleep,
+    configured_adapter,
+)
 from orchestra.stage.deliver.verify_loop import verify
 from orchestra.tools.git import Git
-
-RunnerFor = Callable[[DeliverSettings], AgentAdapter]
-
-
-def configured_runner(settings: DeliverSettings) -> AgentAdapter:
-    return load_adapter(settings.adapter)
 
 
 def log_directory(repo: Path, phase: str) -> Path:
@@ -54,18 +56,28 @@ def deliver(
     stream: TextIO,
     render_brief: BriefRenderer,
     architecture_context: ArchitectureContext,
-    runner_for: RunnerFor = configured_runner,
+    adapter_for: AdapterFor = configured_adapter,
     client_for: ClientFor = github_client,
+    clock: Clock = time.time,
+    sleep: Sleep = time.sleep,
+    flags: RunnerFlags = NO_FLAGS,
 ) -> Delivered:
     """Start at the first unfinished step that the store and git show."""
     project = workspace.open()
     refuse_job_write(project.store_path)
-    ready = preflight.prepare(project, repo, phase)
+    ready = preflight.prepare(project, repo, phase, flags)
     settings = load_project_config(ready.place.worktree).deliver
     run = Run(
         project,
         ready,
-        runner_for(settings),
+        Router(
+            ready.agents,
+            Ledger(ledger_path(ready.place.repo), clock),
+            adapter_for,
+            clock,
+            sleep=sleep,
+            flags=flags,
+        ),
         settings,
         Progress(log_directory(ready.place.repo, phase), stream),
         render_brief,
