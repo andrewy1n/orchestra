@@ -292,7 +292,7 @@ def test_refusals_of_an_earlier_run_count_toward_the_tier_move(tmp_path: Path) -
 
     assert build(start_run(project, repo, runner)) is not None
 
-    assert _models(runner) == ["one", "one", "one", "three"]
+    assert _models(runner) == ["one", "one", "three", "three"]
 
 
 def _three_tiers(*, settings: str = "") -> str:
@@ -367,3 +367,28 @@ def test_a_route_with_an_undefined_profile_names_the_task_and_the_profile(
 
     with pytest.raises(NoRunner, match="task a names an undefined profile: gone"):
         task_route(run.router.settings, replace(item, profile="gone"))
+
+
+def test_a_later_run_moves_up_without_fix_retries(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, "[deliver]\nfix_retries = 0\n" + _agents())
+    runner = FakeRunner(_stays_broken)
+
+    for _ in range(3):
+        assert build(start_run(project, repo, runner)) is not None
+
+    assert _models(runner) == ["one", "one", "three"]
+    assert _jobs(repo)[-1]["tier_moves"] == ["light -> heavy: task land refused a 2 times"]
+
+
+def test_a_later_run_moves_up_from_the_tier_of_the_refused_jobs(tmp_path: Path) -> None:
+    config = "[deliver]\nfix_retries = 1\n" + _three_tiers(settings="quota_wait_max_s = 0\n")
+    project, repo = _world(tmp_path, config)
+    clock = FakeClock()
+    _pause(repo, clock, "one")
+    runner = FakeRunner(_stays_broken)
+    assert build(start_run(project, repo, runner, clock=clock)) is not None
+    clock.now += 10_000
+
+    assert build(start_run(project, repo, runner, clock=clock)) is not None
+
+    assert _models(runner) == ["three", "three", "two", "two"]
