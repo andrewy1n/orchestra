@@ -9,6 +9,7 @@ from deliver_support import add_blueprint, add_item, git, make_world
 
 from orchestra.canon.project import Project
 from orchestra.stage.deliver.build_loop import build
+from orchestra.stage.deliver.context import commit_tree
 from orchestra.stage.deliver.runner import JobFailed, JobResult
 
 
@@ -240,6 +241,14 @@ def test_a_task_commit_takes_a_changed_schema_snapshot(tmp_path: Path) -> None:
 
     assert (run.ready.place.worktree / ".canon" / "schemas" / "new.json").exists()
     assert git(run.ready.place.worktree, "status", "--porcelain", "--", ".canon/schemas") == ""
+
+
+def test_a_failed_git_add_is_returned_as_the_commit_refusal(tmp_path: Path) -> None:
+    _, repo = _world(tmp_path, {"a": "inline"})
+    (repo / "new.txt").write_text("new\n")
+    (repo / ".git" / "index.lock").write_text("")
+
+    assert commit_tree(repo, "feat: new").startswith("git add failed: ")
 
 
 def test_a_batch_blocker_that_names_no_task_stops_the_run(tmp_path: Path) -> None:

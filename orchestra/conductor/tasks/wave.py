@@ -23,9 +23,9 @@ from orchestra.conductor.landing.landing import (
     task_branch,
     task_worktree,
 )
+from orchestra.conductor.landing.work_commit import stage_work
 from orchestra.conductor.tasks.execution_cost import new_dispatch_markers
 from orchestra.conductor.tasks.task_checks import run_task_checks
-from orchestra.conductor.tasks.work_commit import stage_work
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, acceptance_latest
 from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
@@ -570,10 +570,8 @@ def resolve(project: Project, repo: Path, phase: str, task: str) -> WaveResolve:
     refusals = _guard_refusals(tree)
     if refusals:
         return WaveResolve(phase, task, tuple(refusals))
-    try:
-        stage_work(Git(tree))
-    except ToolError as error:
-        raise _wave_error(error) from error
+    if refusal := stage_work(Git(tree)):
+        raise WaveError(refusal)
     branch = task_branch(phase, task)
     merged_tree = _git_text(tree, "write-tree")
     commit = _git_text(

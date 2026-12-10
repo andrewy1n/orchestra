@@ -313,9 +313,9 @@ def _commit(worktree: Path, relative: str) -> None:
     git(worktree, "commit", "-qm", f"touch {relative}")
 
 
-def test_canon_only_commit_after_review_holds(store: Path, cli: Cli) -> None:
+def test_unversioned_store_commit_after_review_holds(store: Path, cli: Cli) -> None:
     phase, worktree, _ = _worktree_phase(store, cli)
-    _commit(worktree, ".canon/config.json")
+    _commit(worktree, ".canon/log.jsonl")
     assert phase.missing() == []
     assert _orchestra(store, "gate", PHASE).returncode == 0
 
@@ -330,6 +330,14 @@ def test_code_commit_after_review_refuses(store: Path, cli: Cli) -> None:
     assert result.returncode == 1
     assert "reviewer-pass-at-head" in result.stdout
     assert "src/new.py" in result.stdout
+
+
+@pytest.mark.parametrize("relative", [".canon/schemas/conductor.json", ".canon/config.json"])
+def test_versioned_store_commit_after_review_refuses(store: Path, cli: Cli, relative: str) -> None:
+    phase, worktree, _ = _worktree_phase(store, cli)
+    _commit(worktree, relative)
+    assert phase.missing() == ["reviewer-pass-at-head"]
+    assert relative in phase.term("reviewer-pass-at-head").detail
 
 
 def test_head_that_does_not_descend_from_review_refuses(store: Path, cli: Cli) -> None:

@@ -17,6 +17,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import LandingPlace, phase_place
+from orchestra.conductor.landing.work_commit import is_unversioned_store_path
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
 from orchestra.conductor.verification.phase_diff import Unavailable
@@ -28,8 +29,6 @@ from orchestra.score.workflow.workflow_blockers import is_open_finding
 from orchestra.tools import Git
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import select_checks
-
-METADATA_DIR = ".canon/"
 
 
 @dataclass(frozen=True)
@@ -79,7 +78,7 @@ def _descent_term(
     if diff.returncode != 0:
         return Term(name, False, f"git diff {reviewed}..{head} failed: {diff.stderr.strip()}")
     changed = [path for path in diff.stdout.split("\0") if path]
-    other = [path for path in changed if not path.startswith(METADATA_DIR)]
+    other = [path for path in changed if not is_unversioned_store_path(path)]
     if other:
         try:
             other = _paths_needing_review(git, reviewed, head, base, other)
@@ -92,8 +91,7 @@ def _descent_term(
         return Term(
             name,
             False,
-            f"paths changed after review outside .canon/ (compared with base {base}): "
-            f"{', '.join(other)}",
+            f"paths changed after review (compared with base {base}): {', '.join(other)}",
         )
     return Term(name, True)
 
