@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from dashboard import deploy
-from dashboard.deploy import DeployError, Deployment, Releases
+from dashboard.deployment import __main__ as deploy
+from dashboard.deployment.__main__ import DeployError, Deployment, Releases
 from orchestra.tools import Git
 
 
@@ -139,6 +139,7 @@ def test_install_binds_the_primary_store_and_enables_the_timer(
         calls.append(("update",))
 
     monkeypatch.delenv("CANON_STORE", raising=False)
+    monkeypatch.delenv("ORCHESTRA_STORE", raising=False)
     monkeypatch.setattr(Deployment, "control", control)
     monkeypatch.setattr(Deployment, "update", update)
     deployment.install(auto_update=True)
@@ -231,7 +232,8 @@ def test_automatic_update_skips_when_paused(
     state.mkdir(parents=True)
     (state / "paused").touch()
     (state / "last-update").write_text("rollback succeeded", encoding="utf-8")
-    monkeypatch.setattr(deploy, "__file__", str(deployment.source / "dashboard" / "deploy.py"))
+    launcher = deployment.source / "dashboard" / "deployment" / "__main__.py"
+    monkeypatch.setattr(deploy, "__file__", str(launcher))
     monkeypatch.setattr(sys, "argv", ["deploy", "update", "--automatic"])
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
 

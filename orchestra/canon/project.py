@@ -43,6 +43,7 @@ from orchestra.canon.validation import (
 from orchestra.tools.git import Git
 
 Location = Literal["local", "global"]
+CANON_STORE_ENV = "CANON_STORE"
 _LOCAL_BINDING = "store-binding.local.json"
 _COMMITTED_BINDING = "store-binding.json"
 _BINDING_VALUES = frozenset({"local", "global"})
@@ -338,9 +339,9 @@ def open_store(
         chosen = Path(store)
         return _open(root, chosen, Binding(_location(root, chosen), "argument"), read_only)
 
-    if "CANON_STORE" in os.environ:
-        chosen = Path(os.environ["CANON_STORE"])
-        return _open(root, chosen, Binding(_location(root, chosen), "CANON_STORE"), read_only)
+    if CANON_STORE_ENV in os.environ:
+        chosen = Path(os.environ[CANON_STORE_ENV])
+        return _open(root, chosen, Binding(_location(root, chosen), CANON_STORE_ENV), read_only)
 
     return _open_bound(root, read_only)
 

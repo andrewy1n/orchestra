@@ -18,7 +18,8 @@ from typing import ClassVar
 from urllib.request import urlopen
 
 from orchestra.canon.errors import StoreError
-from orchestra.canon.project import StoreBindingError, open_store
+from orchestra.canon.project import CANON_STORE_ENV
+from orchestra.canon.workspace import ORCHESTRA_STORE_ENV, Access, StoreNotReady, Workspace
 from orchestra.tools import CliTool, Git, JsonValue, ToolError, ToolTimeoutError
 
 
@@ -115,12 +116,14 @@ class Deployment:
         launcher = self.source / "dashboard" / "bin" / "deploy"
         if not launcher.is_file():
             raise DeployError(f"Dashboard deploy launcher is missing: {launcher}")
-        target = open_store(self.project, read_only=True)
+        target = Workspace.resolve(self.project, access=Access.READ).open()
+        if target.project_root != self.project:
+            raise DeployError(f"Select a Canon store for the primary checkout at {self.project}.")
         _write(self.state / "project", str(self.project))
         _write(self.state / "store", str(target.store_path))
         self.units.mkdir(parents=True, exist_ok=True)
         python = _unit_quote(str(self.live / "bin" / "python"), command=True)
-        store = _unit_quote(f"CANON_STORE={target.store_path}")
+        store = _unit_quote(f"{CANON_STORE_ENV}={target.store_path}")
         path = _unit_quote(f"PATH={os.environ.get('PATH', os.defpath)}")
         working_directory = str(target.project_root).replace("%", "%%")
         if working_directory != working_directory.rstrip() or "\n" in working_directory:
@@ -134,7 +137,7 @@ Description=Orchestra dashboard on port {self.port}
 WorkingDirectory={working_directory}
 Environment={store}
 Environment={path}
-UnsetEnvironment=ORCHESTRA_STORE
+UnsetEnvironment={ORCHESTRA_STORE_ENV}
 ExecStart={python} -I -m dashboard.backend.server --port {self.port}
 Restart=on-failure
 RestartSec=3
@@ -289,8 +292,8 @@ WantedBy=timers.target
         url = f"http://127.0.0.1:{port}"
         python = self.state / "versions" / release / "bin" / "python"
         env = dict(os.environ)
-        env.pop("ORCHESTRA_STORE", None)
-        env["CANON_STORE"] = (self.state / "store").read_text(encoding="utf-8")
+        env.pop(ORCHESTRA_STORE_ENV, None)
+        env[CANON_STORE_ENV] = (self.state / "store").read_text(encoding="utf-8")
         with tempfile.TemporaryFile() as log:
             process = CliTool(self.project).start_process(
                 [str(python), "-I", "-m", "dashboard.backend.server", "--port", str(port)],
@@ -450,7 +453,7 @@ def main() -> int:
     port: int = args.port
     if not 1 <= port <= 65535:
         parser.error("--port must be between 1 and 65535")
-    source = Path(__file__).resolve().parents[1]
+    source = Path(__file__).resolve().parents[2]
     try:
         project = Git(source).primary_checkout()
         state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state").resolve()
@@ -488,7 +491,7 @@ def main() -> int:
             except (
                 DeployError,
                 OSError,
-                StoreBindingError,
+                StoreNotReady,
                 StoreError,
                 ToolError,
                 ValueError,
@@ -496,7 +499,11 @@ def main() -> int:
                 _write(last, f"{args.command} failed: {error}\n")
                 raise
             _write(last, f"{args.command} succeeded\n")
-    except (DeployError, OSError, StoreBindingError, StoreError, ToolError, ValueError) as error:
+    except (DeployError, OSError, StoreNotReady, StoreError, ToolError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
     return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
