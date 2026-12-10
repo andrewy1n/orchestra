@@ -13,10 +13,10 @@ from deliver_support import PHASE
 
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
+from orchestra.conductor.agents import AgentJob, AgentResult, ErrorKind, JobRole
 from orchestra.stage.deliver import preflight
 from orchestra.stage.deliver.context import Run
 from orchestra.stage.deliver.progress import Progress
-from orchestra.stage.deliver.runner import AgentJob, JobResult, JobRole
 from orchestra.views.cli import architecture_context, render_brief
 
 CLEAN_CHECK = """
@@ -68,6 +68,14 @@ def needs_work(severity: str = "blocker") -> str:
     )
 
 
+def succeeded(text: str, tokens: int | None = None) -> AgentResult:
+    return AgentResult("ok", "none", text, "fake", tokens_total=tokens)
+
+
+def failed(text: str, kind: ErrorKind = "crash") -> AgentResult:
+    return AgentResult("error", kind, text, "fake")
+
+
 @dataclass(frozen=True)
 class Call:
     role: JobRole
@@ -82,7 +90,7 @@ def write_tasks(call: Call) -> None:
         (root / f"{task}.txt").write_text(f"{task}\n")
 
 
-Behaviour = Callable[[Call], "str | JobResult | None"]
+Behaviour = Callable[[Call], "str | AgentResult | None"]
 
 
 @dataclass
@@ -91,7 +99,7 @@ class FakeRunner:
     calls: list[Call] = field(default_factory=list)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def run(self, job: AgentJob) -> JobResult:
+    def run(self, job: AgentJob) -> AgentResult:
         prompt = job.prompt_file.read_text()
         found = _SINGLE.findall(prompt) or _BATCH.findall(prompt)
         call = Call(
@@ -104,9 +112,9 @@ class FakeRunner:
         with self._lock:
             self.calls.append(call)
         answer = self.behave(call)
-        if isinstance(answer, JobResult):
+        if isinstance(answer, AgentResult):
             return answer
-        return JobResult(answer or "done", False, tokens_total=10)
+        return succeeded(answer or "done", tokens=10)
 
     def roles(self) -> list[JobRole]:
         return [call.role for call in self.calls]

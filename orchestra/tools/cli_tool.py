@@ -5,6 +5,7 @@ import os
 import signal
 import subprocess
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, ClassVar, Literal, Protocol, TypeAlias, overload
 
@@ -172,6 +173,30 @@ def _exit_error(argv: Sequence[str], returncode: int, stderr: str) -> ToolError:
     return ToolError(message, argv, returncode, stderr)
 
 
+@dataclass(frozen=True)
+class Attempt:
+    """How one run ended; `returncode` is None when the program did not start or finish."""
+
+    returncode: int | None
+    stdout: str = ""
+    stderr: str = ""
+    timed_out: bool = False
+
+
+def _decoded(output: object) -> str:
+    if isinstance(output, bytes):
+        return output.decode("utf-8", errors="replace")
+    return output if isinstance(output, str) else ""
+
+
+def read_json(text: str) -> JsonValue:
+    """Return None for text that is not JSON."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return None
+
+
 class CliTool:
     executable: ClassVar[str]
     min_version: ClassVar[Version] = Version(0, 0)
@@ -252,6 +277,26 @@ class CliTool:
         if result.returncode != 0:
             raise _exit_error(argv, result.returncode, result.stderr)
         return result
+
+    def attempt(self, args: Sequence[str], input: str | None) -> Attempt:
+        """Run once and report every outcome, with the output of a failed or stopped run."""
+        argv = [self.executable, *args]
+        try:
+            done = self._run(
+                argv,
+                cwd=self._cwd,
+                input=input,
+                timeout=self._timeout,
+                capture_output=True,
+                text=True,
+                check=False,
+                env=self._env,
+            )
+        except OSError as error:
+            return Attempt(None, stderr=f"cannot run {argv[0]}: {error}")
+        except subprocess.TimeoutExpired as error:
+            return Attempt(None, _decoded(error.stdout), _decoded(error.stderr), timed_out=True)
+        return Attempt(done.returncode, done.stdout, done.stderr)
 
     def _execute_bytes(
         self, args: Sequence[str], input: bytes | None

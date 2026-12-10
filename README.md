@@ -368,6 +368,11 @@ A second run reads the store and git and continues from the first unfinished
 step. Progress goes to stderr. Prompts and the full log go to
 `<git-common-dir>/orchestra/deliver/<phase>/`.
 
+`[deliver] adapter` picks the `orchestra.conductor.agent` plugin that runs each
+job. The built-in adapter is `claude-cli`. A failed job ends the run with exit 2,
+and the message names the error kind: `none`, `rate_limit`, `auth`, `crash` or
+`output`. The raw CLI output of each job goes next to its prompt.
+
 Jobs cannot run `canon` or `orchestra`. Review and outcome jobs get no edit
 tool. Every job runs with `ORCHESTRA_JOB=1`, which turns the orchestra hooks
 off and makes every store write fail. A test suite that writes a temporary store
@@ -376,7 +381,8 @@ worktree, so run it only on a repo where you trust the plan.
 
 ```toml
 [deliver]
-model = "claude-sonnet-5-5"   # optional; default: the claude CLI default
+adapter = "claude-cli"        # default
+model = "claude-sonnet-5-5"   # optional; default: the CLI default
 job_timeout_s = 1800
 fix_retries = 2
 poll_interval_s = 10

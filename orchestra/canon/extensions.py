@@ -18,6 +18,7 @@ PluginScope = Literal[
     "tuner.profiles",
     "conductor.land",
     "conductor.merge_evidence",
+    "conductor.agent",
     "canon.rules",
 ]
 PLUGIN_GROUPS: Mapping[PluginScope, str] = {
@@ -26,6 +27,7 @@ PLUGIN_GROUPS: Mapping[PluginScope, str] = {
     "tuner.profiles": "orchestra.tuner.profiles",
     "conductor.land": "orchestra.conductor.land",
     "conductor.merge_evidence": "orchestra.conductor.merge_evidence",
+    "conductor.agent": "orchestra.conductor.agent",
     "canon.rules": "orchestra.canon.rules",
 }
 PLUGIN_API_VERSION = "2"

@@ -7,15 +7,16 @@ from pathlib import Path
 
 import pytest
 from canon_support import create
-from deliver_run_support import PHASE_CHECKS, REVIEW_PASS, Call, FakeRunner, write_tasks
+from deliver_run_support import PHASE_CHECKS, REVIEW_PASS, Call, FakeRunner, failed, write_tasks
 from deliver_support import PHASE, git, make_world
 
 from orchestra.canon.project import Project
 from orchestra.canon.workspace import Workspace
+from orchestra.conductor.agents import AgentResult, JobRole
 from orchestra.conductor.landing.github_pr import GitHubClient, github_client
 from orchestra.stage.deliver import Delivered, deliver
+from orchestra.stage.deliver.context import JobFailed
 from orchestra.stage.deliver.finish import ClientFor, outcome_section
-from orchestra.stage.deliver.runner import JobFailed, JobResult, JobRole
 from orchestra.tools.github import GitHubCheck
 from orchestra.views.cli import architecture_context, render_brief
 
@@ -73,7 +74,7 @@ class _NoChecks:
         raise AssertionError("deliver run waited for pull request checks")
 
 
-def _behave(call: Call) -> str | JobResult | None:
+def _behave(call: Call) -> str | AgentResult | None:
     if call.role == "review":
         return REVIEW_PASS
     if call.role == "outcome":
@@ -129,7 +130,7 @@ def test_a_clean_run_writes_the_outcome_and_lands_ready(tmp_path: Path) -> None:
 def test_a_blocked_task_lands_a_draft_that_names_it(tmp_path: Path) -> None:
     project, repo = make_world(tmp_path, config=CONFIG)
 
-    def behave(call: Call) -> str | JobResult | None:
+    def behave(call: Call) -> str | AgentResult | None:
         return "BLOCKED a: R1 is impossible" if call.role == "build" else _behave(call)
 
     runner = FakeRunner(behave)
@@ -142,7 +143,7 @@ def test_a_blocked_task_lands_a_draft_that_names_it(tmp_path: Path) -> None:
     assert git(repo, "rev-list", "--count", f"main..phase/{PHASE}") == "1"
 
 
-def _blocked_then(call: Call) -> str | JobResult | None:
+def _blocked_then(call: Call) -> str | AgentResult | None:
     if call.role == "build":
         return "BLOCKED a: R1 is impossible"
     if call.role == "outcome":
@@ -223,13 +224,13 @@ def test_failing_land_checks_land_a_draft(tmp_path: Path) -> None:
     assert (delivered.draft, delivered.blocker) == (True, "land checks failed: ship")
 
 
-def _fail_once(role: JobRole) -> Callable[[Call], str | JobResult | None]:
-    failed: list[JobRole] = []
+def _fail_once(role: JobRole) -> Callable[[Call], str | AgentResult | None]:
+    stopped: list[JobRole] = []
 
-    def behave(call: Call) -> str | JobResult | None:
-        if call.role == role and not failed:
-            failed.append(role)
-            return JobResult("killed", True)
+    def behave(call: Call) -> str | AgentResult | None:
+        if call.role == role and not stopped:
+            stopped.append(role)
+            return failed("killed")
         return _behave(call)
 
     return behave
@@ -293,7 +294,7 @@ def test_the_log_says_why_a_run_stopped(tmp_path: Path) -> None:
         _deliver(repo, FakeRunner(_fail_once("review")))
 
     log = (repo / ".git" / "orchestra" / "deliver" / PHASE / "run.log").read_text()
-    assert "JobFailed: review job for ph failed: killed" in log
+    assert "JobFailed: review job for ph failed with error kind crash: killed" in log
 
 
 def test_a_ready_land_does_not_wait_for_pull_request_checks(tmp_path: Path) -> None:

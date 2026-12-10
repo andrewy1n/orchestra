@@ -17,6 +17,7 @@ def test_conductor_root_holds_only_shared_types_and_the_operation_packages():
     entries = {path.name for path in root.iterdir() if path.name != "__pycache__"}
     assert entries == {
         "__init__.py",
+        "agents",
         "model_types.py",
         "workspace_types.py",
         "briefs",

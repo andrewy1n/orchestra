@@ -10,15 +10,21 @@ from functools import partial
 from pathlib import Path
 
 from orchestra.canon.fields import record_required_text
+from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.landing.landing import task_branch
 from orchestra.conductor.tasks import wave
 from orchestra.conductor.tasks.close import task_close
 from orchestra.conductor.tasks.task_landing import land_and_close
 from orchestra.score.planning.work_item import WorkItem
 from orchestra.stage.deliver import prompts
-from orchestra.stage.deliver.context import Run, commit_tree, require
+from orchestra.stage.deliver.context import (
+    JobFailed,
+    Run,
+    commit_tree,
+    failure_text,
+    require,
+)
 from orchestra.stage.deliver.evidence import blocker_in, has_unnamed_blocker, task_evidence
-from orchestra.stage.deliver.runner import JobFailed, JobResult
 from orchestra.tools.git import Git
 
 _INLINE = "inline"
@@ -35,7 +41,7 @@ def _task_prompts(run: Run, items: Sequence[WorkItem]) -> dict[str, prompts.Task
     return found
 
 
-def _batch_job(run: Run, tasks: Sequence[prompts.TaskPrompt]) -> list[tuple[str, JobResult, int]]:
+def _batch_job(run: Run, tasks: Sequence[prompts.TaskPrompt]) -> list[tuple[str, AgentResult, int]]:
     first, *rest = tasks
     if rest:
         name = f"{first.task}+{len(rest)}"
@@ -46,7 +52,7 @@ def _batch_job(run: Run, tasks: Sequence[prompts.TaskPrompt]) -> list[tuple[str,
             first.write_root,
             [task.write_root for task in rest],
         )
-        if not result.is_error and has_unnamed_blocker(result.final_text):
+        if result.status == "ok" and has_unnamed_blocker(result.final_text):
             raise JobFailed(f"batch job {name} gave a BLOCKED line that names no task")
     else:
         result = run.job("build", first.task, prompts.build_prompt(first), first.write_root)
@@ -57,14 +63,14 @@ def _batch_job(run: Run, tasks: Sequence[prompts.TaskPrompt]) -> list[tuple[str,
     ]
 
 
-def _single_job(run: Run, task: prompts.TaskPrompt) -> list[tuple[str, JobResult, int]]:
+def _single_job(run: Run, task: prompts.TaskPrompt) -> list[tuple[str, AgentResult, int]]:
     result = run.job("build", task.task, prompts.build_prompt(task), task.write_root)
     return [(task.task, result, result.tokens_total or 0)]
 
 
 def _build(
     run: Run, items: Sequence[WorkItem], tasks: dict[str, prompts.TaskPrompt]
-) -> tuple[dict[str, tuple[JobResult, int | None]], list[BaseException]]:
+) -> tuple[dict[str, tuple[AgentResult, int | None]], list[BaseException]]:
     inline = [tasks[item.subject] for item in items if item.assignee == _INLINE]
     jobs = [
         partial(_single_job, run, tasks[item.subject]) for item in items if item.assignee != _INLINE
@@ -73,7 +79,7 @@ def _build(
         jobs.append(partial(_batch_job, run, inline))
     with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
         futures = [pool.submit(job) for job in jobs]
-    results: dict[str, tuple[JobResult, int | None]] = {}
+    results: dict[str, tuple[AgentResult, int | None]] = {}
     raised: list[BaseException] = []
     for future in futures:
         if error := future.exception():
@@ -84,7 +90,9 @@ def _build(
     return results, raised
 
 
-def _land_once(run: Run, item: WorkItem, result: JobResult, tokens: int | None) -> tuple[int, str]:
+def _land_once(
+    run: Run, item: WorkItem, result: AgentResult, tokens: int | None
+) -> tuple[int, str]:
     root = Path(item.write_root) if item.write_root else run.ready.place.worktree
     if refusal := commit_tree(root, f"feat({run.phase}): {item.subject}"):
         return task_close.CODE_FAILED, refusal
@@ -95,7 +103,7 @@ def _land_once(run: Run, item: WorkItem, result: JobResult, tokens: int | None) 
 
 
 def _land(
-    run: Run, item: WorkItem, task: prompts.TaskPrompt, result: JobResult, tokens: int | None
+    run: Run, item: WorkItem, task: prompts.TaskPrompt, result: AgentResult, tokens: int | None
 ) -> str | None:
     """Land one task, with fix jobs for refusals; return the blocker when it stays open."""
     retries = run.settings.fix_retries
@@ -124,8 +132,8 @@ def _run_wave(run: Run, items: Sequence[WorkItem]) -> str | None:
         if item.subject not in results:
             continue
         result, tokens = results[item.subject]
-        if result.is_error:
-            failed.append(f"{item.subject}: {result.final_text}")
+        if result.status != "ok":
+            failed.append(f"{item.subject}: {failure_text(result)}")
             continue
         blocker = _land(run, item, tasks[item.subject], result, tokens)
         if blocker is None:

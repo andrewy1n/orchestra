@@ -9,6 +9,7 @@ from deliver_run_support import (
     REVIEW_PASS,
     Call,
     FakeRunner,
+    failed,
     needs_work,
     start_run,
     write_tasks,
@@ -16,14 +17,14 @@ from deliver_run_support import (
 from deliver_support import PHASE, make_world
 
 from orchestra.canon.project import Project
+from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.landing import gate
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
 from orchestra.stage.deliver.build_loop import build
-from orchestra.stage.deliver.context import Run
-from orchestra.stage.deliver.runner import JobFailed, JobResult
+from orchestra.stage.deliver.context import JobFailed, Run
 from orchestra.stage.deliver.verify_loop import verify
 
-Repair = Callable[[Call], str | JobResult | None]
+Repair = Callable[[Call], str | AgentResult | None]
 
 
 def _remove_broken(call: Call) -> None:
@@ -32,10 +33,10 @@ def _remove_broken(call: Call) -> None:
 
 def _behaviour(
     *, broken: bool = False, repair: Repair = _remove_broken, reviews: list[str] | None = None
-) -> Callable[[Call], str | JobResult | None]:
+) -> Callable[[Call], str | AgentResult | None]:
     verdicts = list(reviews or [REVIEW_PASS])
 
-    def behave(call: Call) -> str | JobResult | None:
+    def behave(call: Call) -> str | AgentResult | None:
         if call.role == "review":
             return verdicts.pop(0) if len(verdicts) > 1 else verdicts[0]
         if call.role == "repair":
@@ -226,12 +227,12 @@ def test_a_second_verify_reuses_the_recorded_results(tmp_path: Path) -> None:
 
 
 def test_a_repair_interrupted_by_a_job_failure_finishes_as_one_round(tmp_path: Path) -> None:
-    def fail(call: Call) -> JobResult:
+    def fail(call: Call) -> AgentResult:
         (call.cwd / "half.txt").write_text("half\n")
-        return JobResult("crash", True)
+        return failed("gone", "auth")
 
     project, repo, run = _built(tmp_path, FakeRunner(_behaviour(broken=True, repair=fail)))
-    with pytest.raises(JobFailed, match="crash"):
+    with pytest.raises(JobFailed, match="failed with error kind auth: gone"):
         verify(run)
     assert phase_repair_passes(project.records(), PHASE) == []
     runner = FakeRunner(_behaviour())

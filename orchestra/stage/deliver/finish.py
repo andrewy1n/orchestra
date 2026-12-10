@@ -15,8 +15,7 @@ from orchestra.conductor.landing.github_pr import GitHubClient
 from orchestra.score.lookups import current_version
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.stage.deliver import prompts
-from orchestra.stage.deliver.context import Run, require
-from orchestra.stage.deliver.runner import JobFailed
+from orchestra.stage.deliver.context import JobFailed, Run, require
 from orchestra.tools.git import Git
 
 ClientFor = Callable[[Path], GitHubClient]

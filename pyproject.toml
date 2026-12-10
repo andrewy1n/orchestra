@@ -34,6 +34,7 @@ packages = [
     "orchestra.composer",
     "orchestra.composer.schemas",
     "orchestra.conductor",
+    "orchestra.conductor.agents",
     "orchestra.conductor.phases",
     "orchestra.conductor.phases.progress",
     "orchestra.conductor.phases.workflow",
@@ -131,6 +132,9 @@ github-pr = "orchestra.conductor.landing.land:GitHubPRAdapter"
 [project.entry-points."orchestra.conductor.merge_evidence"]
 github-actions = "orchestra.conductor.landing.github_evidence:GitHubActionsAdapter"
 
+[project.entry-points."orchestra.conductor.agent"]
+claude-cli = "orchestra.conductor.agents.claude_cli:ClaudeCliAdapter"
+
 [project.entry-points."orchestra.canon.rules"]
 "composer.rules" = "orchestra.composer.idea_rules:composer_rules"
 "conductor.rules" = "orchestra.conductor.landing.packet_rules:conductor_rules"
@@ -150,6 +154,7 @@ v2 = "orchestra.canon.extensions:PLUGIN_API_VERSION"
 "meta-sensitivity__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.tuner.meta.sensitivity:SensitivityPlugin"
 "none__eyJ0eXBlIjoib2JqZWN0IiwiYWRkaXRpb25hbFByb3BlcnRpZXMiOmZhbHNlfQ" = "orchestra.conductor.landing.land:NoneAdapter"
 "github-pr__eyJhZGRpdGlvbmFsUHJvcGVydGllcyI6ZmFsc2UsInByb3BlcnRpZXMiOnsicmVtb3RlIjp7InR5cGUiOiJzdHJpbmcifSwicmVwb3NpdG9yeSI6eyJ0eXBlIjoic3RyaW5nIn19LCJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.landing.land:GitHubPRAdapter"
+"claude-cli__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.agents.claude_cli:ClaudeCliAdapter"
 "composer.rules__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.composer.idea_rules:composer_rules"
 "tuner.rules__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.tuner.evidence.check_run_rules:tuner_rules"
 "conductor.rules__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.landing.packet_rules:conductor_rules"

@@ -10,6 +10,13 @@ from orchestra.canon.derive import attach_derived_all
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import DeliverSettings
 from orchestra.canon.types import Record
+from orchestra.conductor.agents import (
+    READ_ONLY_ROLES,
+    AgentAdapter,
+    AgentJob,
+    AgentResult,
+    JobRole,
+)
 from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.landing.work_commit import has_work, stage_work, staged_store_paths
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
@@ -17,15 +24,18 @@ from orchestra.score.lookups import live_work_items, record_order
 from orchestra.score.planning.work_item import WorkItem, read_work_item
 from orchestra.stage.deliver.preflight import Ready
 from orchestra.stage.deliver.progress import Progress
-from orchestra.stage.deliver.runner import AgentJob, JobFailed, JobResult, JobRole, JobRunner
 from orchestra.tools.git import Git
+
+
+class JobFailed(RuntimeError):
+    """The runner could not finish a job; a later run may."""
 
 
 @dataclass(frozen=True)
 class Run:
     project: Project
     ready: Ready
-    runner: JobRunner
+    runner: AgentAdapter
     settings: DeliverSettings
     progress: Progress
     render_brief: BriefRenderer
@@ -58,12 +68,23 @@ class Run:
         prompt: str,
         cwd: Path,
         extra_dirs: Sequence[Path] = (),
-    ) -> JobResult:
+    ) -> AgentResult:
         prompt_file = self.progress.file(f"{role}-{name}.md", prompt)
         self.progress.event(f"{role} {name}: job started")
-        job = AgentJob(role, prompt_file, cwd, self.settings.job_timeout_s, tuple(extra_dirs))
+        read_only = role in READ_ONLY_ROLES
+        job = AgentJob(
+            role=role,
+            prompt_file=prompt_file,
+            cwd=cwd,
+            extra_dirs=tuple(extra_dirs),
+            allowed_paths=() if read_only else ("**",),
+            tools="read-only" if read_only else "edit",
+            model=self.settings.model,
+            timeout_s=self.settings.job_timeout_s,
+            transcript_file=prompt_file.with_suffix(".transcript"),
+        )
         result = self.runner.run(job)
-        outcome = "failed" if result.is_error else "finished"
+        outcome = "finished" if result.status == "ok" else "failed"
         self.progress.event(f"{role} {name}: job {outcome} in {result.duration_s:.0f}s")
         self.progress.detail(
             f"{role} {name}: tokens {result.tokens_total}, cost {result.cost_usd}",
@@ -87,7 +108,11 @@ def commit_tree(root: Path, message: str) -> str:
     return ""
 
 
-def require(role: JobRole, name: str, result: JobResult) -> JobResult:
-    if result.is_error:
-        raise JobFailed(f"{role} job for {name} failed: {result.final_text}")
+def failure_text(result: AgentResult) -> str:
+    return f"error kind {result.error_kind}: {result.final_text}"
+
+
+def require(role: JobRole, name: str, result: AgentResult) -> AgentResult:
+    if result.status != "ok":
+        raise JobFailed(f"{role} job for {name} failed with {failure_text(result)}")
     return result

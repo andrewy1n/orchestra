@@ -17,6 +17,7 @@ CONFIG_PATH = "orchestra.toml"
 DEFAULT_SMALL_WAVE_BUDGET_MINUTES = 15
 DEFAULT_LONE_TASK_INLINE_MINUTES = 10
 DEFAULT_JOB_TIMEOUT_SECONDS = 1800
+DEFAULT_AGENT_ADAPTER = "claude-cli"
 DEFAULT_FIX_RETRIES = 2
 DEFAULT_POLL_INTERVAL_SECONDS = 10
 StageName = Literal["task", "phase", "milestone"]
@@ -108,6 +109,7 @@ DEFAULT_EXECUTOR_SETTINGS = ExecutorSettings()
 
 @dataclass(frozen=True)
 class DeliverSettings:
+    adapter: str = DEFAULT_AGENT_ADAPTER
     model: str | None = None
     job_timeout_s: int = DEFAULT_JOB_TIMEOUT_SECONDS
     fix_retries: int = DEFAULT_FIX_RETRIES
@@ -296,7 +298,7 @@ def _parse_deliver(value: object) -> DeliverSettings:
     if value is None:
         return DeliverSettings()
     raw = _table(value, "deliver")
-    keys = ("model", "job_timeout_s", "fix_retries", "poll_interval_s")
+    keys = ("adapter", "model", "job_timeout_s", "fix_retries", "poll_interval_s")
     for key in raw:
         if key not in keys:
             raise ProjectConfigError(f"deliver has an unknown key: {key}; use {', '.join(keys)}")
@@ -304,6 +306,7 @@ def _parse_deliver(value: object) -> DeliverSettings:
     if type(retries) is not int or retries < 0:
         raise ProjectConfigError("deliver.fix_retries must be a non-negative integer")
     return DeliverSettings(
+        adapter=_parse_agent_adapter(raw),
         model=_optional_string(raw, "model", "deliver"),
         job_timeout_s=_positive_int(
             raw.get("job_timeout_s", DEFAULT_JOB_TIMEOUT_SECONDS), "deliver.job_timeout_s"
@@ -313,6 +316,17 @@ def _parse_deliver(value: object) -> DeliverSettings:
             raw.get("poll_interval_s", DEFAULT_POLL_INTERVAL_SECONDS), "deliver.poll_interval_s"
         ),
     )
+
+
+def _parse_agent_adapter(raw: Mapping[str, object]) -> str:
+    name = _optional_string(raw, "adapter", "deliver")
+    if name is None:
+        return DEFAULT_AGENT_ADAPTER
+    try:
+        resolve_plugin("conductor.agent", name, key="deliver.adapter")
+    except PluginCatalogError as exc:
+        raise ProjectConfigError(str(exc)) from exc
+    return name
 
 
 def _reject_old_sections(root: Mapping[str, object], verify: Mapping[str, object]) -> None:

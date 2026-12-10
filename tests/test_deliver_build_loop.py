@@ -4,13 +4,13 @@ import io
 from pathlib import Path
 
 import pytest
-from deliver_run_support import CLEAN_CHECK, Call, FakeRunner, start_run, write_tasks
+from deliver_run_support import CLEAN_CHECK, Call, FakeRunner, failed, start_run, write_tasks
 from deliver_support import add_blueprint, add_item, git, make_world
 
 from orchestra.canon.project import Project
+from orchestra.conductor.agents import AgentResult
 from orchestra.stage.deliver.build_loop import build
-from orchestra.stage.deliver.context import commit_tree
-from orchestra.stage.deliver.runner import JobFailed, JobResult
+from orchestra.stage.deliver.context import JobFailed, commit_tree
 
 
 def _states(project: Project) -> dict[str, str]:
@@ -137,13 +137,13 @@ def test_a_blocked_job_stops_without_a_fix_job_and_keeps_the_other_tasks(tmp_pat
 def test_a_failed_job_raises_and_a_second_run_finishes_the_task_once(tmp_path: Path) -> None:
     project, repo = _world(tmp_path, {"a": "subagent", "b": "subagent"})
 
-    def behave(call: Call) -> JobResult | None:
+    def behave(call: Call) -> AgentResult | None:
         if "b" in call.tasks:
-            return JobResult("rate limit", True)
+            return failed("slow down", "rate_limit")
         write_tasks(call)
         return None
 
-    with pytest.raises(JobFailed, match="rate limit"):
+    with pytest.raises(JobFailed, match="b: error kind rate_limit: slow down"):
         build(start_run(project, repo, FakeRunner(behave)))
     assert _states(project) == {"a": "done", "b": "in_progress"}
 

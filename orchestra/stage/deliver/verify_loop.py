@@ -27,9 +27,8 @@ from orchestra.conductor.verification.review.review_brief import build_review_br
 from orchestra.conductor.verification.review.reviewer import parse_reviewer_output
 from orchestra.score.lookups import direct_corrected_ids
 from orchestra.stage.deliver import prompts
-from orchestra.stage.deliver.context import Run, commit_tree, require
+from orchestra.stage.deliver.context import JobFailed, Run, commit_tree, require
 from orchestra.stage.deliver.evidence import blocker_in
-from orchestra.stage.deliver.runner import JobFailed
 from orchestra.tools.git import Git
 from orchestra.tuner.catalog.select import SelectedCheck, select_checks
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
