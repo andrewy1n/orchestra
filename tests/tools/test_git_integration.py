@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from orchestra.tools import Git, ToolError
 
 
@@ -81,3 +83,15 @@ def test_primary_checkout_from_linked_worktree(tmp_path: Path) -> None:
     assert Git(linked).root() == linked.resolve()
     assert Git(linked).primary_checkout() == repo.resolve()
     assert Git(repo / "sub").primary_checkout() == repo.resolve()
+
+
+def test_a_symbolic_ref_is_absent_when_unset_and_raises_when_git_fails(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git = Git(repo)
+    git.text("init", "-b", "main")
+
+    assert git.symbolic_target("refs/remotes/origin/HEAD") is None
+
+    with pytest.raises(ToolError):
+        Git(tmp_path).symbolic_target("refs/remotes/origin/HEAD")

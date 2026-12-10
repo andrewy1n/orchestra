@@ -21,7 +21,7 @@ from orchestra.canon.project import Project
 from orchestra.stage import deliver
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import Run
-from orchestra.stage.deliver.guard import UnsafeJob, outside
+from orchestra.stage.deliver.guard import UnsafeJob, change_since, outside, snapshot
 from orchestra.stage.deliver.verify_loop import verify
 
 
@@ -154,21 +154,52 @@ def _publish(repo: Path, branch: str, commit: str) -> None:
     git(repo, "update-ref", f"refs/remotes/origin/{branch}", commit)
 
 
+def _set_default(repo: Path, branch: str) -> None:
+    git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", f"refs/remotes/origin/{branch}")
+
+
+@pytest.mark.parametrize("default", ["main", "trunk"])
 def test_a_pull_of_the_default_branch_in_the_primary_checkout_does_not_stop_the_run(
-    tmp_path: Path,
+    tmp_path: Path, default: str
 ) -> None:
     project, repo = _world(tmp_path)
     (repo / "mine.txt").write_text("an uncommitted file of the human\n")
+    git(repo, "switch", "-qC", default)
+    _set_default(repo, default)
 
     def behave(call: Call) -> None:
         write_tasks(call)
-        _publish(repo, "main", _commit(repo, "upstream.txt"))
+        _publish(repo, default, _commit(repo, "upstream.txt"))
 
     assert build(start_run(project, repo, FakeRunner(behave))) is None
 
 
+def test_a_pull_without_origin_head_stops_the_run(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path)
+
+    def behave(call: Call) -> None:
+        _publish(repo, "main", _commit(repo, "upstream.txt"))
+
+    message = _stopped_build(start_run(project, repo, FakeRunner(behave)))
+
+    assert "HEAD moved" in message
+
+
+def test_only_a_snapshot_that_follows_pulls_accepts_one(tmp_path: Path) -> None:
+    _, repo = _world(tmp_path)
+    _set_default(repo, "main")
+    strict, following = snapshot(repo), snapshot(repo, follows_pull=True)
+
+    _publish(repo, "main", _commit(repo, "upstream.txt"))
+
+    assert change_since(repo, strict).moves
+    assert not change_since(repo, following).moves
+    assert not change_since(repo, following).paths
+
+
 def test_a_write_next_to_a_pull_still_stops_the_run(tmp_path: Path) -> None:
     project, repo = _world(tmp_path)
+    _set_default(repo, "main")
 
     def behave(call: Call) -> None:
         _publish(repo, "main", _commit(repo, "upstream.txt"))
@@ -182,6 +213,7 @@ def test_a_write_next_to_a_pull_still_stops_the_run(tmp_path: Path) -> None:
 def test_an_unpublished_commit_in_the_primary_checkout_stops_the_run(tmp_path: Path) -> None:
     project, repo = _world(tmp_path)
     _publish(repo, "main", git(repo, "rev-parse", "HEAD"))
+    _set_default(repo, "main")
 
     def behave(call: Call) -> None:
         _commit(repo, "local.txt")
@@ -195,6 +227,7 @@ def test_an_unpublished_commit_in_the_primary_checkout_stops_the_run(tmp_path: P
 def test_a_move_back_to_an_older_published_commit_stops_the_run(tmp_path: Path) -> None:
     project, repo = _world(tmp_path)
     _publish(repo, "main", _commit(repo, "newer.txt"))
+    _set_default(repo, "main")
 
     def behave(call: Call) -> None:
         git(repo, "reset", "-q", "--hard", "HEAD~1")
@@ -207,6 +240,7 @@ def test_a_move_back_to_an_older_published_commit_stops_the_run(tmp_path: Path) 
 def test_a_published_commit_on_another_branch_stops_the_run(tmp_path: Path) -> None:
     project, repo = _world(tmp_path)
     git(repo, "switch", "-qc", "feature")
+    _set_default(repo, "main")
 
     def behave(call: Call) -> None:
         _publish(repo, "feature", _commit(repo, "upstream.txt"))
