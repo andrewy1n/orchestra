@@ -11,7 +11,7 @@ from typing import Literal
 
 from orchestra.canon.agent_config import AgentSettings, Policy, RunnerSpec
 from orchestra.canon.types import JsonObject
-from orchestra.conductor.agents import AgentAdapter, AgentJob, AgentResult, ErrorKind, load_adapter
+from orchestra.conductor.agents import AgentAdapter, AgentJob, AgentResult, load_adapter
 from orchestra.conductor.agents.ledger import Clock, Ledger
 from orchestra.conductor.agents.selection import Route, Selection, route_for, select_runner
 from orchestra.score.planning.work_item import WorkItem
@@ -54,6 +54,7 @@ class JobRoute:
 @dataclass(frozen=True)
 class Pick:
     runner: RunnerSpec
+    tier: str
     pool: tuple[str, ...]
     policy: Policy
     dropped: tuple[str, ...]
@@ -87,6 +88,8 @@ def configured_adapter(runner: RunnerSpec) -> AgentAdapter:
 
 
 def task_route(settings: AgentSettings, item: WorkItem) -> JobRoute:
+    if item.profile is not None and item.profile not in settings.profiles:
+        raise NoRunner(f"task {item.subject} names an undefined profile: {item.profile}")
     tier = settings.sizes[item.size or DEFAULT_SIZE]
     return JobRoute(tier, item.profile, frozenset(item.needs))
 
@@ -132,7 +135,8 @@ def moved_up(
     higher = settings.tier_order[settings.tier_order.index(job.tier) + 1 :]
     if not higher or flags.runner is not None:
         return job
-    moved = replace(job, tier=higher[0], moves=(f"{job.tier} -> {higher[0]}: {reason}",))
+    move = f"{job.tier} -> {higher[0]}: {reason}"
+    moved = replace(job, tier=higher[0], moves=(*job.moves, move))
     return moved if can_serve(settings, moved, flags) else job
 
 
@@ -172,7 +176,9 @@ class Router:
                     )
                     if selection.runner is not None:
                         runner = selection.runner
-                        pick = Pick(runner, route.pool, route.policy, tuple(dropped), tuple(moves))
+                        pick = Pick(
+                            runner, tier, route.pool, route.policy, tuple(dropped), tuple(moves)
+                        )
                         adapter = self._adapter_for(runner)
                         return Claim(pick, adapter, self._ledger.start(runner.name, route.pool))
                 if selection.returns_at is None:
@@ -187,12 +193,8 @@ class Router:
 
     def run(self, claim: Claim, job: AgentJob) -> RoutedResult:
         runner = claim.pick.runner
-        error_kind: ErrorKind = "crash"
-        try:
-            result = claim.adapter.run(replace(job, model=runner.model))
-            error_kind = result.error_kind
-        finally:
-            self._ledger.end(claim.ticket, runner.name, error_kind)
+        result = claim.adapter.run(replace(job, model=runner.model))
+        self._ledger.end(claim.ticket, runner.name, result.error_kind)
         return RoutedResult(
             status=result.status,
             error_kind=result.error_kind,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -14,17 +15,17 @@ from deliver_run_support import (
     start_run,
     write_tasks,
 )
-from deliver_support import PHASE, add_blueprint, add_item, git, make_world
+from deliver_support import BLUEPRINT_BODY, PHASE, add_blueprint, add_item, git, make_world
 
 from orchestra import cli
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.agents import AgentResult, ErrorKind
-from orchestra.conductor.agents.ledger import Ledger, ledger_path
+from orchestra.conductor.agents.ledger import JobEnd, Ledger, ledger_path
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import JobFailed, Run
 from orchestra.stage.deliver.guard import UnsafeJob
-from orchestra.stage.deliver.routing import NoRunner
+from orchestra.stage.deliver.routing import NoRunner, task_route
 
 _RUNNERS = ("one", "two", "three", "special")
 
@@ -292,3 +293,77 @@ def test_refusals_of_an_earlier_run_count_toward_the_tier_move(tmp_path: Path) -
     assert build(start_run(project, repo, runner)) is not None
 
     assert _models(runner) == ["one", "one", "one", "three"]
+
+
+def _three_tiers(*, settings: str = "") -> str:
+    config = _agents(("one",), settings=settings)
+    return (
+        config.replace('["light", "heavy"]', '["light", "heavy", "max"]')
+        + '[agents.tiers.max]\npool = ["two"]\npolicy = "preference"\n'
+    )
+
+
+def test_the_tier_move_starts_from_the_tier_of_the_refused_jobs(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, _three_tiers(settings="quota_wait_max_s = 0\n"))
+    clock = FakeClock()
+    _pause(repo, clock, "one")
+    runner = FakeRunner(_stays_broken)
+
+    assert build(start_run(project, repo, runner, clock=clock)) is not None
+
+    assert _models(runner) == ["three", "three", "two"]
+    assert _jobs(repo)[-1]["tier_moves"] == [
+        "light -> heavy: the wait passes quota_wait_max_s 0",
+        "heavy -> max: task land refused a 2 times",
+    ]
+
+
+def test_later_fix_jobs_stay_one_tier_up(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, "[deliver]\nfix_retries = 3\n" + _three_tiers())
+    runner = FakeRunner(_stays_broken)
+
+    assert build(start_run(project, repo, runner)) is not None
+
+    assert _models(runner) == ["one", "one", "three", "three"]
+
+
+def test_a_blocked_report_is_not_a_refusal(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, "[deliver]\nfix_retries = 1\n" + _agents())
+    blocked = FakeRunner(lambda call: "BLOCKED a: the contract is wrong")
+    assert build(start_run(project, repo, blocked)) is not None
+    (blueprint,) = project.list("score:blueprint")
+    project.supersede(
+        blueprint["id"],
+        record_type="score:blueprint",
+        body=BLUEPRINT_BODY.replace("## Architecture", "Replanned.\n\n## Architecture"),
+        expected_revision=blueprint["revision"],
+    )
+    runner = FakeRunner(_stays_broken)
+
+    assert build(start_run(project, repo, runner)) is not None
+
+    assert _models(runner) == ["one", "one"]
+
+
+def test_an_exception_from_the_driver_is_not_a_runner_fault(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, _agents())
+
+    def interrupted(call: Call) -> AgentResult:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        _job(start_run(project, repo, FakeRunner(interrupted)))
+
+    lines = Ledger(ledger_path(repo)).lines()
+    assert not [line for line in lines if isinstance(line, JobEnd)]
+
+
+def test_a_route_with_an_undefined_profile_names_the_task_and_the_profile(
+    tmp_path: Path,
+) -> None:
+    project, repo = _world(tmp_path, _agents())
+    run = start_run(project, repo, FakeRunner())
+    (item,) = run.items()
+
+    with pytest.raises(NoRunner, match="task a names an undefined profile: gone"):
+        task_route(run.router.settings, replace(item, profile="gone"))

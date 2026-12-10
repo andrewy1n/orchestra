@@ -10,7 +10,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
-from orchestra.canon.fields import record_optional_text, record_required_text
+from orchestra.canon.fields import record_required_text
 from orchestra.conductor.landing.landing import task_branch
 from orchestra.conductor.tasks import wave
 from orchestra.conductor.tasks.close import task_close
@@ -31,6 +31,7 @@ from orchestra.tools.git import Git
 
 _INLINE = "inline"
 _REFUSALS_BEFORE_MOVE = 2
+_REFUSALS_LOG = "refusals.jsonl"
 _REPORTED_BLOCKER = re.compile(r"^blocker: (.+)$", re.MULTILINE)
 
 
@@ -131,40 +132,43 @@ def _land_once(run: Run, item: WorkItem, result: RoutedResult) -> tuple[int, str
     return landing.closure.code, "; ".join(landing.closure.reasons)
 
 
-def _earlier_refusals(run: Run, item: WorkItem) -> int:
-    """Each report of an open task from this dispatch is a landing that did not close it."""
-    if item.dispatch_id is None:
-        return 0
-    return sum(
-        record["subject"] == item.subject
-        and record_optional_text(record, "dispatch_id") == item.dispatch_id
-        for record in run.project.list("conductor:execution-report")
-    )
+def _count_refusal(run: Run, item: WorkItem) -> int:
+    """The refusals of this dispatch, with those of earlier runs; a blocker is not one."""
+    path = run.progress.directory / _REFUSALS_LOG
+    refusal = json.dumps([item.subject, item.dispatch_id])
+    earlier = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    with path.open("a", encoding="utf-8") as log:
+        log.write(refusal + "\n")
+    return earlier.count(refusal) + 1
 
 
-def _fix_route(run: Run, item: WorkItem, refusals: int) -> JobRoute:
+def _moved_route(run: Run, item: WorkItem, refused: RoutedResult, refusals: int) -> JobRoute:
     route = run.task_route(item)
-    if refusals < _REFUSALS_BEFORE_MOVE:
-        return route
+    if refused.pick.tier != route.tier:
+        route = replace(route, tier=refused.pick.tier, moves=refused.pick.tier_moves)
     return run.moved_up(route, f"task land refused {item.subject} {refusals} times")
 
 
 def _land(run: Run, item: WorkItem, task: prompts.TaskPrompt, result: RoutedResult) -> str | None:
     """Land one task, with fix jobs for refusals; return the blocker when it stays open."""
     retries = run.settings.fix_retries
-    earlier = _earlier_refusals(run, item)
+    moved: JobRoute | None = None
     for attempt in range(retries + 1):
         code, reasons = _land_once(run, item, result)
         if code == task_close.CODE_DONE:
             run.progress.event(f"{item.subject}: landed")
             return None
         stopped = blocker_in(result.final_text, item.subject)
+        refused = code == task_close.CODE_FAILED and not stopped
+        refusals = _count_refusal(run, item) if refused else 0
         if stopped or code == task_close.CODE_PENDING_HUMAN or attempt == retries:
             return f"task {item.subject}: {stopped or reasons}"
         run.progress.event(f"{item.subject}: refused, fix {attempt + 1} of {retries}: {reasons}")
+        if moved is None and refusals >= _REFUSALS_BEFORE_MOVE:
+            moved = _moved_route(run, item, result, refusals)
         prompt = prompts.fix_prompt(task, (reasons,))
         with run.job_group(f"fix {item.subject}", [task.write_root]):
-            route = _fix_route(run, item, earlier + attempt + 1)
+            route = moved or run.task_route(item)
             result = run.job("fix", item.subject, prompt, task.write_root, route=route)
         require("fix", item.subject, result)
     return None

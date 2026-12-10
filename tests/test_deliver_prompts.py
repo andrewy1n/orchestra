@@ -60,7 +60,7 @@ def test_the_outcome_shape_comes_from_the_deliver_brief() -> None:
 
 def _parsed(tmp_path: Path, subject: str, result: AgentResult) -> object:
     path = tmp_path / "evidence.json"
-    pick = Pick(RunnerSpec("fake", "claude-cli"), ("fake",), "preference", (), ())
+    pick = Pick(RunnerSpec("fake", "claude-cli"), "light", ("fake",), "preference", (), ())
     routed = RoutedResult(
         result.status,
         result.error_kind,

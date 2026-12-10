@@ -28,7 +28,7 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     ),
     "brief": (),
     "deliver": (),
-    "deliver run": ("--cwd",),
+    "deliver run": ("--cwd", "--exclude", "--prefer", "--runner"),
     "hook-start": ("--claude", "--cursor"),
     "hook-stop": ("--claude", "--cursor"),
     "hook-edit": ("--claude", "--cursor", "--opencode"),
