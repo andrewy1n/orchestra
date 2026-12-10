@@ -354,3 +354,13 @@ def test_land_full_scope_records_every_blocking_check_fresh_or_reused(world: Wor
     assert runs["other"]["scope_digest"] == scope_digest(
         world.repo, ("docs/**",), _git(world.repo, "rev-parse", "HEAD")
     )
+
+
+def test_a_failed_land_check_records_its_output(world: World) -> None:
+    world.configure(deterministic=False, command="echo why-it-failed; exit 1")
+    head = _git(world.repo, "rev-parse", "HEAD")
+
+    run_land_levels(world.project, world.repo, PHASE, head, EFFORT)
+
+    (run,) = world.project.list(CHECK_RUN_TYPE)
+    assert (run.get("body") or "").strip() == "why-it-failed"

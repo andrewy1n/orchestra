@@ -194,7 +194,7 @@ def _review(run: Run, head: str, check_id: str) -> tuple[bool, str]:
 
 
 def _failure_output(run: Run, revision: str, fingerprints: Sequence[str]) -> str:
-    """What a repair job needs per failure; a command check records no output of its own."""
+    """What a repair job needs per failure: the recorded output and the command to run."""
     runs = _runs_at(run, revision)
     checks = load_project_config(run.ready.place.worktree).checks
     findings = {record["subject"]: record for record in run.project.list("tuner:finding")}

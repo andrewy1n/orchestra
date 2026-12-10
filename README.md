@@ -717,7 +717,8 @@ fast. When every work item is done, `deliver` runs the checks bound to
 `[levels.<name>]` fields: `trigger`, `budget` in seconds, `checks`, and an
 optional `gate` (default `block`). A `post-merge` or `schedule` level also
 needs `area`, the subject of a `composer:area`. Other levels refuse `area`. Every check fails closed: a config error,
-a missing plugin, a crashed runner, or a timeout never passes.
+a missing plugin, a crashed runner, or a timeout never passes. A failed command
+check records the last 4000 characters of its output in its check-run body.
 Loading fails with an error that names `[checks]` and `[levels]` when
 the retired stage, suite, or land-check sections are present.
 
@@ -940,7 +941,8 @@ reads CI for the exact PR head SHA. See [Merge evidence](#merge-evidence).
 Every plugin returns `skip` with a reason when the diff has nothing in its scope,
 and `error` when it fails to run, including a timeout or an unresolvable `base` or
 `head`. A plugin failure on a `surface` check is surfaced and
-never blocks. The check-run body is JSON: `plugin`, `kind`, `domain`, `base`, `head`,
+never blocks. `meta-diff-coverage` runs the tests of each unpackaged directory
+with its own `conftest.py` in a separate process. The check-run body is JSON: `plugin`, `kind`, `domain`, `base`, `head`,
 `summary`, and the finding lists. The Proof Packet and the Reviewer brief show the
 `summary` and each non-empty list with its count, capped at 10 lines. The
 rest stays in the check-run body.

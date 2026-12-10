@@ -261,7 +261,6 @@ checks = ["ruff-check", "ruff-format", "types"]
 [levels.phase]
 trigger = "phase-verify"
 budget = 7200
-gate = "advise"
 checks = [
   "test-canon",
   "test-tuner",

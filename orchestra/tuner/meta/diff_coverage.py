@@ -6,6 +6,7 @@ import ast
 import json
 import os
 import tempfile
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -16,7 +17,7 @@ from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools import CliTool, Git, RunFn, RunTimeout, run_subprocess
 from orchestra.tuner.meta.diff import ChangedFile, added_lines, changed_files
 from orchestra.tuner.meta.output import outcome, require_calibration
-from orchestra.tuner.meta.runner import meta_runner, parse_source
+from orchestra.tuner.meta.runner import conftest_groups, meta_runner, parse_source
 from orchestra.tuner.meta.targets import TargetSelection, select_test_targets
 from orchestra.tuner.meta.testroots import is_test_path, test_roots
 from orchestra.tuner.plugins.api import PluginContext
@@ -30,6 +31,7 @@ Arc = tuple[int, int]
 _STRIPPED_ENV = ("PYTHONPATH", "PYTEST_ADDOPTS")
 _STRIPPED_ENV_PREFIX = "COVERAGE_"
 _STDERR_TAIL = 400
+_MEASURABLE_EXIT_CODES = (0, 1, 5)
 
 
 @dataclass(frozen=True)
@@ -230,24 +232,37 @@ class DiffCoveragePlugin:
         with tempfile.TemporaryDirectory(prefix="orchestra-diff-coverage-") as scratch:
             data = Path(scratch) / "coverage.data"
             report = Path(scratch) / "coverage.json"
-            command = [
-                *prefix,
-                "-m",
-                "coverage",
-                "run",
-                "--branch",
-                f"--data-file={data}",
-                "-m",
-                *_expand(runner[split + 1 :], targets, Path(scratch) / "junit.xml"),
-            ]
-            run = tool.invoke(command)
-            if run.timed_out:
-                return Stop(
-                    "error",
-                    f"coverage run over {len(targets)} test files timed out after {timeout:g}s",
+            deadline = time.monotonic() + timeout
+            stderr = ""
+            slow = f"coverage run over {len(targets)} test files timed out after {timeout:g}s"
+            for number, group in enumerate(conftest_groups(context.root, targets)):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return Stop("error", slow)
+                junit = Path(scratch) / f"junit-{number}.xml"
+                run = _Interpreter(
+                    context.root, run=self._run, timeout=remaining, env=_child_env()
+                ).invoke(
+                    [
+                        *prefix,
+                        "-m",
+                        "coverage",
+                        "run",
+                        "--append",
+                        "--branch",
+                        f"--data-file={data}",
+                        "-m",
+                        *_expand(runner[split + 1 :], group, junit),
+                    ]
                 )
+                if run.timed_out:
+                    return Stop("error", slow)
+                stderr = run.stderr
+                if run.returncode not in _MEASURABLE_EXIT_CODES:
+                    detail = _tail(run.stdout) or _tail(run.stderr)
+                    return Stop("error", f"coverage run could not run the tests: {detail}")
             if not data.is_file():
-                return Stop("error", f"coverage run wrote no data: {_tail(run.stderr)}")
+                return Stop("error", f"coverage run wrote no data: {_tail(stderr)}")
             export = tool.invoke(
                 [
                     *prefix,

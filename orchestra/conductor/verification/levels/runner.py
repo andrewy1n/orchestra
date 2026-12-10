@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import FrameType
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.errors import StoreError
@@ -49,6 +49,8 @@ COMMIT_TRIGGER = "commit"
 BASE_DIFF_TRIGGERS = frozenset({"task-close", "phase-verify"})
 CHANGED_PATH_TRIGGERS = BASE_DIFF_TRIGGERS | {COMMIT_TRIGGER}
 INPUT_KINDS = frozenset({"human", "review"})
+OUTPUT_TAIL_LIMIT = 4000
+_STDERR_SHARE = OUTPUT_TAIL_LIMIT // 4
 
 
 _PLUGIN_STATUS = {"pass": PASS, "fail": FAIL, "skip": SKIP, "error": FAIL}
@@ -63,7 +65,20 @@ class _Completed(Protocol):
     def returncode(self) -> int: ...
 
 
+@runtime_checkable
+class _Captured(Protocol):
+    stdout: str
+    stderr: str
+
+
 Runner = Callable[..., _Completed]
+
+
+def _captured_tail(result: _Completed) -> str:
+    if not isinstance(result, _Captured):
+        return ""
+    errors = result.stderr[-_STDERR_SHARE:]
+    return result.stdout[-(OUTPUT_TAIL_LIMIT - len(errors)) :] + errors
 
 
 @dataclass(frozen=True)
@@ -204,6 +219,7 @@ def run_check(
 ) -> CheckOutcome:
     check = selected.check
     exits: list[int] = []
+    tails: list[str] = []
     verdicts: list[SarifVerdict] = []
     tried: list[int] = []
 
@@ -295,13 +311,17 @@ def run_check(
         return expand_files(text, files) if files else text
 
     def execute(text: str) -> int:
-        exits.append(runner(text, cwd=cwd, env=env, timeout=check.timeout).returncode)
+        result = runner(text, cwd=cwd, env=env, timeout=check.timeout)
+        exits.append(result.returncode)
+        tails.append(_captured_tail(result))
         return exits[-1]
 
     def attempt() -> tuple[str, int | None, str]:
         if not check.sarif:
             exit_code = execute(expand(command))
-            return PASS if exit_code == 0 else FAIL, exit_code, ""
+            if exit_code == 0:
+                return PASS, exit_code, ""
+            return FAIL, exit_code, tails[-1]
         verdict = judge_sarif(
             root, check, command, expand=expand, execute=execute, partial=narrowed
         )
