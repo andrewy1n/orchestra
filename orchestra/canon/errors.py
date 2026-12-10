@@ -1,3 +1,6 @@
+from orchestra.tools.command_kit import CommandError
+
+
 class StoreError(Exception):
     pass
 
@@ -19,6 +22,10 @@ class StoreLockError(StoreError):
 
 
 class ReadOnlyStoreError(StoreError):
+    pass
+
+
+class JobWriteError(ReadOnlyStoreError, CommandError):
     pass
 
 

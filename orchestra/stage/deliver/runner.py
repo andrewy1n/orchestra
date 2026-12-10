@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, Literal, Protocol, TypeGuard
 
-from orchestra.stage.hooks import JOB_ENV
+from orchestra.canon.job import JOB_ENV
 from orchestra.tools.cli_tool import CliTool, RunTimeout
 from orchestra.tools.errors import ToolNotFoundError
 

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TextIO, TypeGuard
 
 from orchestra.canon.backend import open_backend
+from orchestra.canon.job import inside_job
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import CONFIG_PATH
 from orchestra.canon.types import JsonObject, JsonValue, Record
@@ -40,12 +41,6 @@ MAX_CONSTRAINT_STATEMENT_CHARS = 220
 CLAUDE = "--claude"
 CURSOR = "--cursor"
 OPENCODE = "--opencode"
-
-JOB_ENV = "ORCHESTRA_JOB"
-
-
-def _inside_job() -> bool:
-    return os.environ.get(JOB_ENV) == "1"
 
 
 def _is_json_object(value: object) -> TypeGuard[JsonObject]:
@@ -360,7 +355,7 @@ def _edit_feedback(fmt: str, stdin: TextIO) -> str | None:
 
 
 def run_edit_hook(fmt: str, stdin: TextIO | None = None) -> int:
-    if _inside_job():
+    if inside_job():
         return 0
     try:
         text = _edit_feedback(fmt, stdin if stdin is not None else sys.stdin)
@@ -373,7 +368,7 @@ def run_edit_hook(fmt: str, stdin: TextIO | None = None) -> int:
 
 
 def run(command: str, fmt: str, stdin: TextIO | None = None) -> int:
-    if _inside_job():
+    if inside_job():
         return 0
     try:
         data = read_hook_input(stdin if stdin is not None else sys.stdin)

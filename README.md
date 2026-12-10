@@ -370,7 +370,8 @@ step. Progress goes to stderr. Prompts and the full log go to
 
 Jobs cannot run `canon` or `orchestra`. Review and outcome jobs get no edit
 tool. Every job runs with `ORCHESTRA_JOB=1`, which turns the orchestra hooks
-off. Jobs load no MCP server. A build job can still edit files outside its
+off and makes every store write fail. A test suite that writes a temporary store
+clears the variable first. Jobs load no MCP server. A build job can still edit files outside its
 worktree, so run it only on a repo where you trust the plan.
 
 ```toml

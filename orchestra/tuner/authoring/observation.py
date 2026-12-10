@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TypeGuard
 
+from orchestra.canon.errors import JobWriteError
 from orchestra.canon.project import NoArtifactStoreError, Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.workspace import Access, StoreNotReady, Workspace
@@ -89,7 +90,7 @@ def record_observation(
             subject=subject,
             payload=payload,
         )
-    except RuntimeError:
+    except (JobWriteError, RuntimeError):
         raise
     except Exception as exc:
         raise RuntimeError(str(exc)) from exc
@@ -120,6 +121,8 @@ def maybe_record_observation(
             subject=subject,
         )
         return record is not None
+    except JobWriteError:
+        raise
     except Exception as exc:
         print(f"observation record skipped: {exc}", file=sys.stderr)
         return False
@@ -170,6 +173,8 @@ def maybe_record_verdict_observation(
             cwd, at=at, base=base, claim_ids=claim_ids, result=result
         )
         return record is not None
+    except JobWriteError:
+        raise
     except Exception as exc:
         print(f"observation record skipped: {exc}", file=sys.stderr)
         return False
