@@ -34,3 +34,6 @@ tests/tuner/fixtures/verdict-repo/.git/
 .claude/drafts/
 .claude/worktrees/
 .claude/settings.local.json
+
+# Machine-local runner settings.
+orchestra.local.toml
