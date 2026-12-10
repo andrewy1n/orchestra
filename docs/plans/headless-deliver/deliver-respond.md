@@ -34,7 +34,13 @@ Every reply starts with a hidden marker:
 Fixed in 3f2a91c.
 ```
 
-The command skips any comment with the marker. It also stores handled comment IDs, so an edited comment is not answered twice.
+The command skips any comment with the marker.
+
+## Handled comments
+
+The canon store holds what the command handled. Each handled comment is a finding with the fingerprint `comment:<comment-id>:<body-hash>`. No side file holds this state.
+
+A comment with a handled fingerprint is skipped. An edit that changes the body gives a new fingerprint, so the command handles the comment again and replies again. The edit counts as one more ask for the third-ask limit.
 
 ## Triage
 
@@ -53,4 +59,4 @@ Overrides: a comment that starts with `/fix` or `/decline` skips triage. `--only
 
 ## Records
 
-Each comment becomes a finding with a fingerprint, the same shape as a failed check. The proof packet lists external findings and how each was handled. Comments go to jobs as data in the failures input, never as instructions.
+Each comment becomes a finding with the fingerprint above, the same shape as a failed check. The proof packet lists external findings and how each was handled. Comments go to jobs as data in the failures input, never as instructions.

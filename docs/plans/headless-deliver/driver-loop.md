@@ -25,8 +25,11 @@ for each wave:
     subagent tasks: one build job each, in parallel
     inline tasks:   one batch job for the wave
     for each task: land_and_close(evidence)      evidence built from the job result
+        closure 0 -> landed
         closure 1 -> fix job with reasons, land again (max fix_retries, default 2)
         closure 3 -> blocker (waits for a human)
+        error     -> stop with exit 2 (what `task land` reports as exit 2)
+        any other -> stop with exit 2
     wave.end
         conflict -> resolve job in the phase worktree, git add, wave.resolve
 repeat:

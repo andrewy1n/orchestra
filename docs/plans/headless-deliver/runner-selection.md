@@ -3,6 +3,12 @@
 ## Config
 
 ```toml
+[agents]
+tier_order = ["light", "standard", "heavy"]   # lowest first
+quota_wait_max_s = 900
+pause_after_faults = 3                        # runner faults in a row
+cooldown_s = 900
+
 [agents.runners.claude-haiku]
 adapter = "claude-cli"
 model = "claude-haiku-5-5"
@@ -19,6 +25,26 @@ model = "<set locally>"
 tags = ["python"]
 quota = { window = "5h", max_jobs = 40 }
 
+[agents.runners.claude-opus]
+adapter = "claude-cli"
+model = "claude-opus-5-5"
+tags = ["python", "frontend"]
+
+[agents.runners.codex-std]
+adapter = "codex"
+model = "<set locally>"
+tags = ["python"]
+
+[agents.runners.codex-high]
+adapter = "codex"
+model = "<set locally>"
+tags = ["python"]
+
+[agents.runners.cursor-fast]
+adapter = "cursor"
+model = "<set locally>"
+tags = ["frontend"]
+
 [agents.sizes]            # work-item size -> tier
 XS = "light"
 S  = "light"
@@ -34,6 +60,10 @@ policy = "preference"
 pool = ["claude-sonnet", "codex-std"]
 policy = "least-used"
 
+[agents.tiers.heavy]
+pool = ["claude-opus", "codex-high"]
+policy = "preference"
+
 [agents.profiles.careful]
 pool = ["claude-opus", "codex-high"]
 min_context = 200000
@@ -47,12 +77,14 @@ review = { tier = "heavy", different_provider_from = "builder" }
 triage = "standard"
 ```
 
+Config load fails on any reference to an undefined runner, tier or profile, and names it. This covers pools, `sizes`, `roles` and `tier_order`. It also fails when a defined tier is missing from `tier_order`.
+
 `orchestra.local.toml` is untracked. It may add or change `[agents]` only. It never changes `[checks]`, `[levels]`, `[land]` or any other section. Load fails when it tries.
 
 ## Work-item fields
 
 - `size`: exists today. Config maps it to a tier.
-- `profile`: optional name. When config lacks the profile, use the tier pool and log a warning.
+- `profile`: optional name. When config lacks the profile, stop before the first wave and name it.
 - `needs`: optional capability tags. When no configured runner has a tag, stop before the first wave and name it.
 
 ## Picking a runner
@@ -72,14 +104,14 @@ For each job:
 | `round-robin` | Rotate |
 | `weighted` | Random by weight |
 
-When no runner is left: wait for the earliest quota reset. When that wait passes a limit, use the next tier up.
+When no runner is left, wait for the earliest quota reset or pause end. When that wait would pass `quota_wait_max_s`, use the next tier in `tier_order`, and record the move and its reason in the execution report. At the top tier, stop with exit 2. A later run continues.
 
 ## Failures
 
 | Failure | Action |
 |---|---|
-| `rate_limit`, `auth`, `crash` | Runner fault. Retry the same job on another runner in the pool. Pause a runner after repeated faults; resume after a cooldown. |
-| `task land` refuses twice | Code fault. The next try uses the next tier up. |
+| `rate_limit`, `auth`, `crash` | Runner fault. Retry the same job on another runner in the pool. Pause a runner after `pause_after_faults` faults in a row. Use it again after `cooldown_s`. |
+| `task land` refuses twice | Code fault. The next try uses the next tier in `tier_order`, and the execution report records the move. At the top tier, the try stays there. The `fix_retries` limit then applies. |
 
 ## Flags
 

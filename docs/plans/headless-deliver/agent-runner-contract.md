@@ -18,7 +18,7 @@ AgentResult
   status         ok | error | timeout
   error_kind     none | rate_limit | auth | crash | output   (runner faults)
   final_text     str
-  files_changed  list[str]   (from git status in cwd, not from the agent)
+  files_changed  list[str]   (from git in cwd, not from the agent; see Safety)
   tokens_total   int | null
   cost_usd       float | null
   duration_s     float
@@ -41,8 +41,13 @@ Every adapter calls its CLI through `CliTool` and passes one shared contract tes
 ## Safety
 
 - Set `ORCHESTRA_JOB=1` in every job env. The orchestra hooks do nothing under it.
-- Deny `canon` and `orchestra` commands where the provider supports a deny list.
-- After each job, the driver compares `files_changed` with `allowed_paths`. A change outside them fails the job. This check does not trust the agent.
+- Under `ORCHESTRA_JOB=1`, `canon` and `orchestra` refuse every command that writes the store, with a non-zero exit. This holds for every provider. A test suite that writes a temporary store clears the variable first.
+- A deny list for `canon` and `orchestra` is a second guard where the provider has one. No rule depends on it.
+- A job can clear the variable. So after each group of jobs, before its own next write, the driver checks that no record of this phase changed. A change fails the jobs. The driver does not compare the whole store, because other sessions share it.
+- Before each job, the driver records the HEAD of `cwd`. No job role may commit. A job that moves HEAD fails.
+- After each job, `files_changed` is `git diff --name-only <pre-sha>` plus the untracked files. A commit cannot hide a change. A stashed change never reaches the result.
+- The driver compares `files_changed` with `allowed_paths`. A change outside them fails the job. This check does not trust the agent.
+- Open for the phase 61 plan: these checks see only `cwd`. They do not find a write outside it, such as into another worktree.
 - Job text is data. The driver never runs a command that a job returns.
 
 ## Usage record
