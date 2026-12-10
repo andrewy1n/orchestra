@@ -158,7 +158,22 @@ def _rewrite_phase(project: Project) -> None:
     )
 
 
-@pytest.mark.parametrize("write", [_write_report, _rewrite_phase])
+def _write_check_run(project: Project) -> None:
+    payload = {
+        "phase": PHASE,
+        "criterion_id": "other",
+        "method": "check",
+        "effort": project.list("score:effort")[0]["subject"],
+        "revision": "abc",
+        "result": "pass",
+        "evidence_kind": "integration",
+        "runner": "orchestra",
+        "signed_by": "",
+    }
+    create(project, "tuner:check-run", "other", payload, "log")
+
+
+@pytest.mark.parametrize("write", [_write_report, _rewrite_phase, _write_check_run])
 def test_a_phase_record_that_a_job_writes_stops_the_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write: Callable[[Project], None]
 ) -> None:

@@ -238,6 +238,11 @@ class Stub:
         return json.loads((self.root / "seen.json").read_text())
 
 
+CLAUDE_ONLY = pytest.mark.parametrize("stub", [SPECS[0]], indirect=True, ids=["claude-cli"])
+CODEX_ONLY = pytest.mark.parametrize("stub", [SPECS[1]], indirect=True, ids=["codex"])
+CURSOR_ONLY = pytest.mark.parametrize("stub", [SPECS[2]], indirect=True, ids=["cursor"])
+
+
 @pytest.fixture(params=SPECS, ids=lambda spec: spec.adapter)
 def stub(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Stub:
     (tmp_path / "bin").mkdir()
@@ -369,17 +374,15 @@ def test_a_job_that_outruns_its_timeout_keeps_its_partial_output(stub: Stub) -> 
     assert result.transcript.read_text() == "partial"
 
 
+@CLAUDE_ONLY
 def test_claude_reads_the_result_from_a_message_list(stub: Stub) -> None:
-    if stub.spec.adapter != "claude-cli":
-        pytest.skip("claude output shape")
     stub.install(Output(json.dumps([{"type": "system"}, _CLAUDE_RESULT])))
 
     assert stub.run(stub.job()).final_text == "done"
 
 
+@CLAUDE_ONLY
 def test_claude_does_not_inherit_the_parent_session(stub: Stub) -> None:
-    if stub.spec.adapter != "claude-cli":
-        pytest.skip("claude environment")
     stub.install(stub.spec.success)
 
     stub.run(stub.job())
@@ -387,9 +390,8 @@ def test_claude_does_not_inherit_the_parent_session(stub: Stub) -> None:
     assert stub.seen()["nested"] is None
 
 
+@CODEX_ONLY
 def test_codex_recovers_from_an_error_that_the_turn_outlives(stub: Stub) -> None:
-    if stub.spec.adapter != "codex":
-        pytest.skip("codex output shape")
     stub.install(
         Output(
             _jsonl(
@@ -408,9 +410,8 @@ def test_codex_recovers_from_an_error_that_the_turn_outlives(stub: Stub) -> None
     assert (result.status, result.final_text) == ("ok", "done")
 
 
+@CODEX_ONLY
 def test_codex_reports_an_error_event_that_no_turn_outlives(stub: Stub) -> None:
-    if stub.spec.adapter != "codex":
-        pytest.skip("codex output shape")
     stub.install(Output(_jsonl(*_CODEX_STARTED, {"type": "error", "message": "401"}), code=1))
 
     result = stub.run(stub.job())
@@ -418,12 +419,11 @@ def test_codex_reports_an_error_event_that_no_turn_outlives(stub: Stub) -> None:
     assert (result.status, result.error_kind, result.final_text) == ("error", "auth", "401")
 
 
+@CURSOR_ONLY
 @pytest.mark.parametrize(("size", "inline"), [(100_000, True), (100_001, False)])
 def test_cursor_points_at_a_prompt_too_long_for_an_argument(
     stub: Stub, size: int, inline: bool
 ) -> None:
-    if stub.spec.adapter != "cursor":
-        pytest.skip("cursor prompt argument")
     stub.install(stub.spec.success)
     job = stub.job()
     prompt = "x" * size

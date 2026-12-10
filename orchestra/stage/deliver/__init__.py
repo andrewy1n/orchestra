@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
+from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project_config import DeliverSettings, load_project_config
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents import AgentAdapter, load_adapter
@@ -58,6 +59,7 @@ def deliver(
 ) -> Delivered:
     """Start at the first unfinished step that the store and git show."""
     project = workspace.open()
+    refuse_job_write(project.store_path)
     ready = preflight.prepare(project, repo, phase)
     settings = load_project_config(ready.place.worktree).deliver
     run = Run(

@@ -97,6 +97,12 @@ def _legacy_suite_run(root: Path) -> None:
     )
 
 
+def _uncommitted_task_work(root: Path) -> None:
+    tree = root / ".worktrees" / "p1--a"
+    assert tree.is_dir()
+    (tree / "pending.txt").write_text("pending\n", encoding="utf-8")
+
+
 EFFORT_PAYLOAD = '{"goal": "g", "kind": "deliver"}'
 APPLY_CREATE = json.dumps(
     {
@@ -194,7 +200,8 @@ ORCHESTRA_WRITES = [
     Write(_pinned("idea_success")),
     Write(_pinned("place_success")),
     Write(_pinned("wave_start_success")),
-    Write(_pinned("task_land_success")),
+    Write(_pinned("wave_resolve_blueprint_success")),
+    Write(_pinned("task_land_success"), _uncommitted_task_work),
     Write(_pinned("task_land_blueprint_success")),
     Write(_pinned("land_success")),
     Write(_pinned("land_blueprint_success")),
@@ -234,6 +241,24 @@ def _store_state(root: Path) -> dict[str, object]:
     return state
 
 
+def _git_state(root: Path) -> dict[str, str]:
+    state: dict[str, str] = {}
+    for directory in root.parent.glob(f"{root.name}*"):
+        for marker in sorted(directory.rglob("HEAD")):
+            git_dir = marker.parent
+            if not (git_dir / "objects").is_dir():
+                continue
+            state[str(git_dir)] = "\n".join(
+                _git(git_dir, *args)
+                for args in (
+                    ("symbolic-ref", "--quiet", "HEAD"),
+                    ("for-each-ref",),
+                    ("worktree", "list", "--porcelain"),
+                )
+            )
+    return state
+
+
 def _arrange(
     write: Write, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[Path, list[str]]:
@@ -252,14 +277,14 @@ def test_a_job_cannot_write_the_store(
     write: Write, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root, argv = _arrange(write, request, monkeypatch)
-    before = _store_state(root)
+    before = _store_state(root), _git_state(root)
 
     monkeypatch.setenv("ORCHESTRA_JOB", "1")
     result = invoke(write.case.tool, argv, root, write.case.stdin)
 
     assert result.code != 0, (result.out, result.err)
     assert "inside an agent job" in result.out + result.err
-    assert _store_state(root) == before
+    assert (_store_state(root), _git_state(root)) == before
 
 
 @pytest.mark.parametrize("write", WRITES)

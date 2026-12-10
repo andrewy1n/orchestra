@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.canon import record_payload
+from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.landing.work_commit import has_work, stage_work, staged_store_paths
@@ -107,6 +108,7 @@ def acceptances_for(project: Project, task: str, phase: str) -> list[Record]:
 
 
 def land(project: Project, repo: Path, task: str, evidence_path: Path) -> LandedTask:
+    refuse_job_write(project.store_path)
     received_at = utc_now()
     evidence: JsonObject = parse_evidence(evidence_path)
     if evidence["subject"] != task:
