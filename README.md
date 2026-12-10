@@ -719,8 +719,8 @@ After the check-runs, `verify ingest` writes one `tuner:finding` for each failed
 blocking check-run of a `post-merge` or `schedule` level. It reads the gate and the area from
 `orchestra.toml` at the result revision. An unknown level or check blocks.
 
-- A `post-merge` finding goes to the phase that landed the commit. A successful
-  `conductor:landing` matches when the commit or a parent is its `head_sha`, or
+- A `post-merge` finding goes to the phase that landed the commit. A `success`
+  or `pending` `conductor:landing` matches when the commit or a parent is its `head_sha`, or
   both have the same tree. Without such a match, GitHub names the pull requests
   of the commit.
 - With no matching phase or more than one, the finding goes to the level area
