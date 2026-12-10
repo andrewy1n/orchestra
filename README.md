@@ -575,9 +575,10 @@ Releases live under `$XDG_STATE_HOME/orchestra/dashboard` (default
 
 Run `dashboard/bin/deploy install --auto-update` to enable a user timer that
 checks for merged changes about every five minutes. Rollback pauses automatic
-updates. Run the same install command to resume them. The open page continues
-to refresh plan and progress data. Reload the page to pick up new dashboard
-code. Service logs are available with
+updates. Run the same install command to resume them. The timer skips a
+failed commit until `origin/main` changes. Run `dashboard/bin/deploy update`
+to retry it manually. The open page continues to refresh plan and progress
+data. Reload the page to pick up new dashboard code. View service logs with
 `journalctl --user -u orchestra-dashboard-8765.service`.
 
 ### Store binding
