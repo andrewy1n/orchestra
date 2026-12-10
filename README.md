@@ -410,6 +410,8 @@ The driver checks for a write after a job. It does not prevent the write.
 - A group of jobs fails if it changes a run worktree that no job of the group
   owns. These are the primary checkout, the phase worktree, and each task and
   lane worktree of the phase. Your own edit there during a run also fails the group.
+  A pull of the default branch does not: the branch must keep its name and only
+  move forward to commits that `origin` has.
 - After each group, the driver checks that no record of the phase changed.
 
 A failure stops the run with exit 2 before any commit or store write. The message

@@ -143,6 +143,79 @@ def test_a_further_edit_of_an_already_dirty_primary_file_stops_the_run(tmp_path:
     assert "changed base.txt" in message
 
 
+def _commit(repo: Path, name: str) -> str:
+    (repo / name).write_text(f"{name}\n")
+    git(repo, "add", name)
+    git(repo, "commit", "-qm", name)
+    return git(repo, "rev-parse", "HEAD")
+
+
+def _publish(repo: Path, branch: str, commit: str) -> None:
+    git(repo, "update-ref", f"refs/remotes/origin/{branch}", commit)
+
+
+def test_a_pull_of_the_default_branch_in_the_primary_checkout_does_not_stop_the_run(
+    tmp_path: Path,
+) -> None:
+    project, repo = _world(tmp_path)
+    (repo / "mine.txt").write_text("an uncommitted file of the human\n")
+
+    def behave(call: Call) -> None:
+        write_tasks(call)
+        _publish(repo, "main", _commit(repo, "upstream.txt"))
+
+    assert build(start_run(project, repo, FakeRunner(behave))) is None
+
+
+def test_a_write_next_to_a_pull_still_stops_the_run(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path)
+
+    def behave(call: Call) -> None:
+        _publish(repo, "main", _commit(repo, "upstream.txt"))
+        (repo / "stray.txt").write_text("stray\n")
+
+    message = _stopped_build(start_run(project, repo, FakeRunner(behave)))
+
+    assert f"jobs ran in {repo}: changed stray.txt" in message
+
+
+def test_an_unpublished_commit_in_the_primary_checkout_stops_the_run(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path)
+    _publish(repo, "main", git(repo, "rev-parse", "HEAD"))
+
+    def behave(call: Call) -> None:
+        _commit(repo, "local.txt")
+
+    message = _stopped_build(start_run(project, repo, FakeRunner(behave)))
+
+    assert "HEAD moved" in message
+    assert "changed local.txt" in message
+
+
+def test_a_move_back_to_an_older_published_commit_stops_the_run(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path)
+    _publish(repo, "main", _commit(repo, "newer.txt"))
+
+    def behave(call: Call) -> None:
+        git(repo, "reset", "-q", "--hard", "HEAD~1")
+
+    message = _stopped_build(start_run(project, repo, FakeRunner(behave)))
+
+    assert "HEAD moved" in message
+
+
+def test_a_published_commit_on_another_branch_stops_the_run(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path)
+    git(repo, "switch", "-qc", "feature")
+
+    def behave(call: Call) -> None:
+        _publish(repo, "feature", _commit(repo, "upstream.txt"))
+
+    message = _stopped_build(start_run(project, repo, FakeRunner(behave)))
+
+    assert "HEAD moved" in message
+
+
 def _write_report(project: Project) -> None:
     payload = {"work_item": "a", "result": "pass", "verdict": "pass", "revision": "abc"}
     create(project, "conductor:execution-report", "a", payload)
