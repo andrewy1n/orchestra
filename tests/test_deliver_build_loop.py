@@ -9,6 +9,7 @@ from deliver_support import add_blueprint, add_item, git, make_world
 
 from orchestra.canon.project import Project
 from orchestra.stage.deliver.build_loop import build
+from orchestra.stage.deliver.context import commit_tree
 from orchestra.stage.deliver.runner import JobFailed, JobResult
 
 
@@ -225,6 +226,29 @@ def test_a_staged_store_file_goes_to_a_fix_job_and_never_enters_a_commit(tmp_pat
     assert runner.roles() == ["build", "fix"]
     assert ".canon/stray.json" in runner.calls[1].prompt
     assert "stray.json" not in git(repo, "log", "--name-only", "phase/ph")
+
+
+def test_a_task_commit_takes_a_changed_schema_snapshot(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "inline"})
+
+    def behave(call: Call) -> None:
+        write_tasks(call)
+        (call.cwd / ".canon" / "schemas" / "new.json").write_text("{}\n")
+
+    run = start_run(project, repo, FakeRunner(behave))
+
+    assert build(run) is None
+
+    assert (run.ready.place.worktree / ".canon" / "schemas" / "new.json").exists()
+    assert git(run.ready.place.worktree, "status", "--porcelain", "--", ".canon/schemas") == ""
+
+
+def test_a_failed_git_add_is_returned_as_the_commit_refusal(tmp_path: Path) -> None:
+    _, repo = _world(tmp_path, {"a": "inline"})
+    (repo / "new.txt").write_text("new\n")
+    (repo / ".git" / "index.lock").write_text("")
+
+    assert commit_tree(repo, "feat: new").startswith("git add failed: ")
 
 
 def test_a_batch_blocker_that_names_no_task_stops_the_run(tmp_path: Path) -> None:

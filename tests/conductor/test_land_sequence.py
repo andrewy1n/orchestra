@@ -245,9 +245,9 @@ def test_r17_proceeds_after_a_canon_only_commit(store: Path, cli: Cli) -> None:
     use_adapter(phase, "github-pr")
     _review_repo_head(phase)
     (phase.repo / ".canon").mkdir()
-    (phase.repo / ".canon" / "config.json").write_text("{}", encoding="utf-8")
-    git(phase.repo, "add", ".canon/config.json")
-    git(phase.repo, "commit", "-qm", "canon metadata")
+    (phase.repo / ".canon" / "log.jsonl").write_text("{}", encoding="utf-8")
+    git(phase.repo, "add", ".canon/log.jsonl")
+    git(phase.repo, "commit", "-qm", "canon log")
     _packet(phase)
 
     result = land_through(phase, FakeGh())

@@ -8,6 +8,7 @@ from pathlib import Path
 from orchestra.canon import record_payload
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
+from orchestra.conductor.landing.work_commit import has_work, stage_work, staged_store_paths
 from orchestra.conductor.tasks.execution_cost import (
     ExecutionCostError,
     landing_cost_fields,
@@ -87,16 +88,14 @@ def _verify_evidence_revision(tree: Path, claimed: object) -> None:
 
 def _commit(tree: Path, phase: str, task: str) -> str:
     git = Git(tree)
-    staged = git.text("diff", "--cached", "--name-only", "--", ".canon")
-    if staged:
+    if staged := staged_store_paths(git):
         raise LandError(
-            f"staged .canon changes would enter the task commit; unstage them: {staged.split()[0]}"
+            f"staged .canon changes would enter the task commit; unstage them: {staged[0]}"
         )
-    if not git.text("status", "--porcelain", "--", ".", ":!.canon"):
+    if not has_work(git):
         return ""
-    added = git.run("add", "-A", "--", ".", ":!.canon")
-    if added.returncode != 0:
-        raise LandError(f"git add failed: {added.stderr.strip() or added.stdout.strip()}")
+    if refusal := stage_work(git):
+        raise LandError(refusal)
     committed = git.run("commit", "-q", "-m", f"feat({phase}): {task}")
     if committed.returncode != 0:
         raise LandError(f"commit failed: {committed.stderr.strip() or committed.stdout.strip()}")
