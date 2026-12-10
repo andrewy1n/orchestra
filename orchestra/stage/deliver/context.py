@@ -100,7 +100,7 @@ class Run:
         place = self.ready.place
         owned = {root.resolve() for root in roots}
         watched = {
-            root: snapshot(root)
+            root: snapshot(root, follows_pull=root == place.repo)
             for root in unique_roots(
                 (place.repo, place.worktree, *task_worktrees(place, self.phase))
             )
