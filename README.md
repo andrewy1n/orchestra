@@ -367,15 +367,17 @@ It refuses a phase with no active blueprint, no work item, a failing
 A second run reads the store and git and continues from the first unfinished
 step. Progress goes to stderr. Prompts and the full log go to
 `<git-common-dir>/orchestra/deliver/<phase>/`. `jobs.jsonl` there gets one line
-per job, with its role, status, runner, model, tokens, cost and duration.
+per job, with its role, status, runner, model, tokens, cost, duration and pick.
 
 `task land` records `runner`, `model`, `tokens_total`, `cost_usd`,
 `job_duration_s` and `attempt` on each execution report. A batch job splits its
 tokens, cost and duration over its tasks. `attempt` is 1 plus the number of
-earlier reports of the task from the same dispatch.
+earlier reports of the task from the same dispatch. The pick is `runner`,
+`pool`, `policy`, `dropped` and `tier_moves`.
 
-`[deliver] adapter` picks the `orchestra.conductor.agent` plugin that runs each
-job. The default is `claude-cli`. An unknown name fails at config load. A failed
+Without an `[agents]` table, `[deliver] adapter` picks the
+`orchestra.conductor.agent` plugin that runs each job. The default is
+`claude-cli`. An unknown name fails at config load. A failed
 job ends the run with exit 2, and the message names the error kind: `none`,
 `rate_limit`, `auth`, `crash` or `output`. The raw CLI output of each job goes
 next to its prompt.
@@ -386,9 +388,69 @@ next to its prompt.
 | `codex` | `codex exec` | `--sandbox read-only` | `--sandbox workspace-write` | Tokens |
 | `cursor` | `cursor-agent -p` | `--mode ask` | `--force` | None |
 
-`[deliver] model` goes to the picked adapter. `claude-cli` jobs load no MCP
+The model of the runner goes to its adapter. `claude-cli` jobs load no MCP
 server. `codex` jobs ignore your Codex user config. They have network access and
 can write to your user cache directory.
+
+### Runner pools
+
+An `[agents]` table in `orchestra.toml` replaces `[deliver] adapter` and `model`.
+Setting either key beside it fails config load. An untracked
+`orchestra.local.toml` in the primary checkout may add or change `[agents]` only.
+
+```toml
+[agents]
+tier_order = ["light", "heavy"]   # lowest first
+
+[agents.runners.haiku]
+adapter = "claude-cli"
+model = "claude-haiku-5-5"
+tags = ["python"]
+
+[agents.runners.opus]
+adapter = "claude-cli"
+model = "claude-opus-5-5"
+tags = ["python", "frontend"]
+
+[agents.tiers.light]
+pool = ["haiku"]
+policy = "preference"   # or least-used, round-robin, weighted
+
+[agents.tiers.heavy]
+pool = ["opus"]
+policy = "preference"
+
+[agents.sizes]
+XS = "light"
+S = "light"
+M = "light"
+L = "heavy"
+XL = "heavy"
+
+[agents.roles]
+repair = "light"
+review = "heavy"
+```
+
+A runner also takes `context`, `weight` and `quota = { window = "5h", max_jobs = 40 }`.
+`[agents.profiles.<name>]` takes a `pool` and a `min_context`.
+
+| Job | Route |
+|---|---|
+| build, fix, resolve | The `size` (default `M`), `profile` and `needs` of the task |
+| batch | One job for each distinct route of the inline tasks in a wave |
+| repair, review | `roles.repair`, `roles.review` |
+| outcome | `roles.outcome`, else the review tier |
+
+Each job drops the runners of its pool that miss a `needs` tag or `min_context`,
+then paused runners, then runners at their quota. The pool policy picks one of the
+rest. When no runner of a pool has the capabilities, the job moves to the next
+tier. When a capable runner is only paused or at its quota, the run stops with
+exit 2. The run refuses a task with an undefined profile, or with `needs` that no
+runner of its route has.
+
+`<git-common-dir>/orchestra/deliver/runners.jsonl` records the start and end of
+each job for quotas, pauses and policies.
 
 Every job runs with `ORCHESTRA_JOB=1`. It turns the orchestra hooks off. It makes
 `canon` and `orchestra` refuse each command that writes the store. Read commands

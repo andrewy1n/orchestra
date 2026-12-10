@@ -14,9 +14,11 @@ from deliver_support import PHASE
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.agents import AgentJob, AgentResult, ErrorKind, JobRole
+from orchestra.conductor.agents.ledger import Ledger, ledger_path
 from orchestra.stage.deliver import preflight
 from orchestra.stage.deliver.context import Run
 from orchestra.stage.deliver.progress import Progress
+from orchestra.stage.deliver.routing import Router
 from orchestra.views.cli import architecture_context, render_brief
 
 CLEAN_CHECK = """
@@ -83,6 +85,7 @@ class Call:
     cwd: Path
     prompt: str
     extra_dirs: tuple[Path, ...]
+    model: str | None
 
 
 def write_tasks(call: Call) -> None:
@@ -108,6 +111,7 @@ class FakeRunner:
             job.cwd,
             prompt,
             job.extra_dirs,
+            job.model,
         )
         with self._lock:
             self.calls.append(call)
@@ -128,7 +132,7 @@ def start_run(
     return Run(
         project,
         ready,
-        runner,
+        Router(ready.agents, Ledger(ledger_path(ready.place.repo)), lambda spec: runner),
         load_project_config(ready.place.worktree).deliver,
         Progress(log, stream or io.StringIO()),
         render_brief,

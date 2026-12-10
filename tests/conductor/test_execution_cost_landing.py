@@ -345,6 +345,33 @@ def test_task_land_records_usage_and_counts_attempts_per_dispatch(tmp_path: Path
     assert land()["attempt"] == 1
 
 
+def test_task_land_records_how_the_runner_was_picked(tmp_path: Path) -> None:
+    project, repo, _ = _world(tmp_path)
+    picked: JsonObject = {
+        "runner": "codex-high",
+        "pool": ["claude-opus", "codex-high"],
+        "policy": "preference",
+        "dropped": ["claude-opus: quota"],
+        "tier_moves": ["light -> heavy: no runner passes needs"],
+    }
+    path = tmp_path / "picked.json"
+    path.write_text(json.dumps({**EVIDENCE, **picked}))
+
+    report = _report(project, land_task.land(project, repo, "cost-task", path).report_id)
+
+    assert {name: report[name] for name in picked} == picked
+
+
+@pytest.mark.parametrize("name", ["pool", "dropped", "tier_moves"])
+@pytest.mark.parametrize("value", ["a", [1], None])
+def test_a_pick_list_must_hold_strings(tmp_path: Path, name: str, value: object) -> None:
+    path = tmp_path / "evidence.json"
+    path.write_text(json.dumps({**EVIDENCE, name: value}))
+
+    with pytest.raises(EvidenceError, match=f"{name}.*list of strings"):
+        parse_evidence(path)
+
+
 @pytest.mark.parametrize("name", ["cost_usd", "job_duration_s"])
 @pytest.mark.parametrize("value", [-1, True, "1", float("nan")])
 def test_a_usage_amount_must_be_a_non_negative_number(

@@ -171,7 +171,8 @@ def _review(run: Run, head: str, check_id: str) -> tuple[bool, str]:
         )
         prompt = prompts.review_prompt(brief)
         with run.job_group(f"review {run.phase}", [place.worktree]):
-            result = run.job("review", run.phase, prompt, place.worktree)
+            route = run.role_route("review")
+            result = run.job("review", run.phase, prompt, place.worktree, route=route)
         require("review", run.phase, result)
         outcome = record_input_check(
             place.worktree,
@@ -264,7 +265,8 @@ def _repair_lanes(run: Run, current: _Round) -> str | None:
 
     def work(lane: StartedLane, prompt: str, root: Path) -> str | None:
         name = f"r{current.number}-{lane.name}"
-        result = require("repair", name, run.job("repair", name, prompt, root))
+        done = run.job("repair", name, prompt, root, route=run.role_route("repair"))
+        result = require("repair", name, done)
         return blocker_in(result.final_text, lane.name) or None
 
     first = [prompt_of(lane) for lane in current.lanes]

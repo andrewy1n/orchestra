@@ -73,7 +73,7 @@ def test_the_changed_files_hold_only_what_the_job_changed(tmp_path: Path) -> Non
     tree = run.ready.place.worktree
     (tree / "earlier.txt").write_text("left by an earlier step\n")
 
-    result = run.job("build", "a", "prompt", tree)
+    result = run.job("build", "a", "prompt", tree, route=run.role_route("repair"))
 
     assert result.files_changed == ["base.txt", "new.txt"]
 

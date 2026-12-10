@@ -58,7 +58,11 @@ def git(root: Path, *args: str) -> str:
 
 
 def add_item(
-    project: Project, slug: str, depends_on: Sequence[str] = (), executor: str = "inline"
+    project: Project,
+    slug: str,
+    depends_on: Sequence[str] = (),
+    executor: str = "inline",
+    routing: Mapping[str, str | list[str]] | None = None,
 ) -> None:
     create(
         project,
@@ -73,6 +77,7 @@ def add_item(
             "executor": executor,
             "requirements": ["R1"],
             "depends_on": list(depends_on),
+            **(routing or {}),
         },
         f"## Description\n\nDo {slug}.\n\n## Approach\n\nJust {slug}.",
     )

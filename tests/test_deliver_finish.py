@@ -91,7 +91,7 @@ def _deliver(repo: Path, runner: FakeRunner, client_for: ClientFor = github_clie
         stream=io.StringIO(),
         render_brief=render_brief,
         architecture_context=architecture_context,
-        runner_for=lambda settings: runner,
+        adapter_for=lambda spec: runner,
         client_for=client_for,
     )
 

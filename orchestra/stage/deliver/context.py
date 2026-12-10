@@ -6,6 +6,7 @@ from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Literal
 
 from orchestra.canon.derive import attach_derived_all
 from orchestra.canon.project import Project
@@ -13,7 +14,6 @@ from orchestra.canon.project_config import DeliverSettings
 from orchestra.canon.types import Record
 from orchestra.conductor.agents import (
     READ_ONLY_ROLES,
-    AgentAdapter,
     AgentJob,
     AgentResult,
     JobRole,
@@ -36,6 +36,7 @@ from orchestra.stage.deliver.guard import (
 from orchestra.stage.deliver.preflight import Ready
 from orchestra.stage.deliver.private_copies import Workplaces, bring_back, make_copy
 from orchestra.stage.deliver.progress import Progress
+from orchestra.stage.deliver.routing import JobRoute, RoutedResult, Router, role_route, task_route
 from orchestra.tools.git import Git
 
 
@@ -47,7 +48,7 @@ class JobFailed(RuntimeError):
 class Run:
     project: Project
     ready: Ready
-    runner: AgentAdapter
+    router: Router
     settings: DeliverSettings
     progress: Progress
     render_brief: BriefRenderer
@@ -72,6 +73,12 @@ class Run:
     def items(self) -> list[WorkItem]:
         records = live_work_items(self.phase, self.project.records())
         return sorted(map(read_work_item, records), key=lambda item: item.subject)
+
+    def task_route(self, item: WorkItem) -> JobRoute:
+        return task_route(self.router.settings, item)
+
+    def role_route(self, role: Literal["repair", "review", "outcome"]) -> JobRoute:
+        return role_route(self.router.settings, role)
 
     @contextmanager
     def job_group(self, name: str, roots: Sequence[Path]) -> Generator[None]:
@@ -134,7 +141,9 @@ class Run:
         prompt: str,
         cwd: Path,
         extra_dirs: Sequence[Path] = (),
-    ) -> AgentResult:
+        *,
+        route: JobRoute,
+    ) -> RoutedResult:
         prompt_file = self.progress.file(f"{role}-{name}.md", prompt)
         self.progress.event(f"{role} {name}: job started")
         read_only = role in READ_ONLY_ROLES
@@ -145,14 +154,14 @@ class Run:
             extra_dirs=tuple(extra_dirs),
             allowed_paths=() if read_only else ("**",),
             tools="read-only" if read_only else "edit",
-            model=self.settings.model,
+            model=None,
             timeout_s=self.settings.job_timeout_s,
             transcript_file=prompt_file.with_suffix(".transcript"),
         )
         roots = unique_roots((cwd, *job.extra_dirs))
         before = [(root, snapshot(root)) for root in roots]
         try:
-            result = self.runner.run(job)
+            result = self.router.run(route, job)
             self.progress.job(
                 {
                     "role": role,
@@ -164,6 +173,7 @@ class Run:
                     "tokens_total": result.tokens_total,
                     "cost_usd": result.cost_usd,
                     "duration_s": result.duration_s,
+                    **result.pick.record(),
                 }
             )
         finally:

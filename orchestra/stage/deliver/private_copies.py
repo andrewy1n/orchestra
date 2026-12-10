@@ -8,11 +8,14 @@ import tempfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TypeVar
 
 from orchestra.conductor.agents import AgentResult
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.guard import Snapshot, change_since, snapshot
 from orchestra.tools.git import Git
+
+_Result = TypeVar("_Result", bound=AgentResult)
 
 
 @dataclass(frozen=True)
@@ -76,7 +79,7 @@ class Workplaces:
         root = task.write_root
         return prompts.TaskPrompt(task.task, self.text(task.brief, root), self.of(root))
 
-    def result(self, result: AgentResult) -> AgentResult:
+    def result(self, result: _Result) -> _Result:
         def real(text: str) -> str:
             for copy in self.copies:
                 text = text.replace(str(copy.path), str(copy.root))
