@@ -10,7 +10,6 @@ from functools import partial
 from pathlib import Path
 
 from orchestra.canon.fields import record_required_text
-from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import task_branch
 from orchestra.conductor.tasks import wave
 from orchestra.conductor.tasks.close import task_close
@@ -208,17 +207,11 @@ def _merge(run: Run) -> str | None:
 def _recorded_blocker(run: Run, items: Sequence[WorkItem]) -> str | None:
     """A task a job gave up on stays blocked until `plan` writes a newer blueprint."""
     open_tasks = {item.subject for item in items if item.lifecycle_state == "in_progress"}
-    reports: dict[str, Record] = {}
-    planned = False
-    for record in run.ordered_records():
-        if record["id"] == run.ready.blueprint.record["id"]:
-            planned = True
-        elif (
-            planned
-            and record["record_type"] == "conductor:execution-report"
-            and record["subject"] in open_tasks
-        ):
-            reports[record["subject"]] = record
+    reports = {
+        record["subject"]: record
+        for record in run.records_since_the_blueprint()
+        if record["record_type"] == "conductor:execution-report" and record["subject"] in open_tasks
+    }
     blockers = [
         f"task {task}: {found.group(1)}"
         for task, record in sorted(reports.items())

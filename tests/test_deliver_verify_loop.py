@@ -155,7 +155,7 @@ def test_a_repair_job_that_hits_the_contract_records_a_contradiction(tmp_path: P
     assert done.outcome == "contract-contradiction"
 
 
-def test_a_recorded_contradiction_still_blocks_a_later_run(tmp_path: Path) -> None:
+def test_a_recorded_contradiction_blocks_until_a_newer_blueprint(tmp_path: Path) -> None:
     def repair(call: Call) -> str:
         (call.cwd / "BROKEN").unlink()
         return "BLOCKED lane-1: R1 forbids the fix"
@@ -166,6 +166,15 @@ def test_a_recorded_contradiction_still_blocks_a_later_run(tmp_path: Path) -> No
 
     assert verify(start_run(project, repo, runner)) == "repair lane-1: R1 forbids the fix"
     assert runner.calls == []
+
+    planned = project.resolve("score:blueprint", PHASE)
+    project.supersede(
+        planned["id"],
+        record_type="score:blueprint",
+        body=(planned.get("body") or "").replace("- base.txt", "- a.txt"),
+    )
+
+    assert verify(start_run(project, repo, runner)) is None
 
 
 def test_a_second_verify_reuses_the_recorded_results(tmp_path: Path) -> None:

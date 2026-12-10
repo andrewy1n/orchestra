@@ -11,6 +11,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.project_config import DeliverSettings
 from orchestra.canon.types import Record
 from orchestra.conductor.cli.wave_commands import BriefRenderer
+from orchestra.conductor.landing.gate import METADATA_DIR
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
 from orchestra.score.lookups import live_work_items, record_order
 from orchestra.score.planning.work_item import WorkItem, read_work_item
@@ -38,6 +39,13 @@ class Run:
         """Oldest first; plain `records()` cannot order two writes of one second."""
         records = self.project.records()
         return sorted(attach_derived_all(records, self.project.derived(records)), key=record_order)
+
+    def records_since_the_blueprint(self) -> list[Record]:
+        """A blocker older than the current blueprint belongs to an earlier contract."""
+        records = self.ordered_records()
+        blueprint = self.ready.blueprint.record["id"]
+        planned = next(index for index, record in enumerate(records) if record["id"] == blueprint)
+        return records[planned + 1 :]
 
     def items(self) -> list[WorkItem]:
         records = live_work_items(self.phase, self.project.records())
@@ -67,6 +75,8 @@ class Run:
 def commit_tree(root: Path, message: str) -> str:
     """Commit a worktree; return why it could not, else an empty string."""
     git = Git(root)
+    if staged := git.text("diff", "--cached", "--name-only", "--", METADATA_DIR):
+        return f"unstage the store files with `git restore --staged`: {', '.join(staged.split())}"
     paths = ("--", ".", ":!.canon")
     if not git.text("status", "--porcelain", *paths):
         return ""

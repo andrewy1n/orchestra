@@ -8,7 +8,6 @@ from deliver_run_support import CLEAN_CHECK, Call, FakeRunner, start_run, write_
 from deliver_support import add_blueprint, add_item, git, make_world
 
 from orchestra.canon.project import Project
-from orchestra.conductor.tasks.land_task import LandError
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.runner import JobFailed, JobResult
 
@@ -208,18 +207,24 @@ def test_a_blocked_task_stays_blocked_until_a_newer_blueprint(tmp_path: Path) ->
     assert second.roles() == ["build"]
 
 
-def test_a_staged_store_file_never_enters_a_task_commit(tmp_path: Path) -> None:
+def test_a_staged_store_file_goes_to_a_fix_job_and_never_enters_a_commit(tmp_path: Path) -> None:
     project, repo = _world(tmp_path, {"a": "inline"})
 
     def behave(call: Call) -> None:
+        if call.role == "fix":
+            git(call.cwd, "restore", "--staged", ".canon/stray.json")
+            return
         write_tasks(call)
         (call.cwd / ".canon" / "stray.json").write_text("{}\n")
         git(call.cwd, "add", "-f", ".canon/stray.json")
 
-    with pytest.raises(LandError, match=r"staged \.canon changes"):
-        build(start_run(project, repo, FakeRunner(behave)))
+    runner = FakeRunner(behave)
 
-    assert "stray.json" not in git(repo, "log", "--name-only", "task/ph/a")
+    assert build(start_run(project, repo, runner)) is None
+
+    assert runner.roles() == ["build", "fix"]
+    assert ".canon/stray.json" in runner.calls[1].prompt
+    assert "stray.json" not in git(repo, "log", "--name-only", "phase/ph")
 
 
 def _conflicting(call: Call) -> None:

@@ -311,7 +311,7 @@ def _repair(run: Run) -> str | None:
 
 
 def _contradiction(run: Run) -> str | None:
-    for done in phase_repair_passes(run.project.records(), run.phase):
+    for done in phase_repair_passes(run.records_since_the_blueprint(), run.phase):
         if done.outcome == "contract-contradiction":
             return done.summary
     return None
