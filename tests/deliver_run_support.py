@@ -124,15 +124,34 @@ class FakeRunner:
         return [call.role for call in self.calls]
 
 
+@dataclass
+class FakeClock:
+    now: float = 1000.0
+    sleeps: list[float] = field(default_factory=list)
+
+    def time(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
 def start_run(
-    project: Project, repo: Path, runner: FakeRunner, stream: io.StringIO | None = None
+    project: Project,
+    repo: Path,
+    runner: FakeRunner,
+    stream: io.StringIO | None = None,
+    clock: FakeClock | None = None,
 ) -> Run:
     ready = preflight.prepare(project, repo, PHASE)
     log = repo / ".git" / "orchestra" / "deliver" / PHASE
+    clock = clock or FakeClock()
+    ledger = Ledger(ledger_path(ready.place.repo), clock.time)
     return Run(
         project,
         ready,
-        Router(ready.agents, Ledger(ledger_path(ready.place.repo)), lambda spec: runner),
+        Router(ready.agents, ledger, lambda spec: runner, clock.time, sleep=clock.sleep),
         load_project_config(ready.place.worktree).deliver,
         Progress(log, stream or io.StringIO()),
         render_brief,

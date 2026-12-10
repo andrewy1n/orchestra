@@ -10,7 +10,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
-from orchestra.canon.fields import record_required_text
+from orchestra.canon.fields import record_optional_text, record_required_text
 from orchestra.conductor.landing.landing import task_branch
 from orchestra.conductor.tasks import wave
 from orchestra.conductor.tasks.close import task_close
@@ -30,6 +30,7 @@ from orchestra.stage.deliver.routing import JobRoute, RoutedResult
 from orchestra.tools.git import Git
 
 _INLINE = "inline"
+_REFUSALS_BEFORE_MOVE = 2
 _REPORTED_BLOCKER = re.compile(r"^blocker: (.+)$", re.MULTILINE)
 
 
@@ -130,9 +131,28 @@ def _land_once(run: Run, item: WorkItem, result: RoutedResult) -> tuple[int, str
     return landing.closure.code, "; ".join(landing.closure.reasons)
 
 
+def _earlier_refusals(run: Run, item: WorkItem) -> int:
+    """Each report of an open task from this dispatch is a landing that did not close it."""
+    if item.dispatch_id is None:
+        return 0
+    return sum(
+        record["subject"] == item.subject
+        and record_optional_text(record, "dispatch_id") == item.dispatch_id
+        for record in run.project.list("conductor:execution-report")
+    )
+
+
+def _fix_route(run: Run, item: WorkItem, refusals: int) -> JobRoute:
+    route = run.task_route(item)
+    if refusals < _REFUSALS_BEFORE_MOVE:
+        return route
+    return run.moved_up(route, f"task land refused {item.subject} {refusals} times")
+
+
 def _land(run: Run, item: WorkItem, task: prompts.TaskPrompt, result: RoutedResult) -> str | None:
     """Land one task, with fix jobs for refusals; return the blocker when it stays open."""
     retries = run.settings.fix_retries
+    earlier = _earlier_refusals(run, item)
     for attempt in range(retries + 1):
         code, reasons = _land_once(run, item, result)
         if code == task_close.CODE_DONE:
@@ -144,7 +164,7 @@ def _land(run: Run, item: WorkItem, task: prompts.TaskPrompt, result: RoutedResu
         run.progress.event(f"{item.subject}: refused, fix {attempt + 1} of {retries}: {reasons}")
         prompt = prompts.fix_prompt(task, (reasons,))
         with run.job_group(f"fix {item.subject}", [task.write_root]):
-            route = run.task_route(item)
+            route = _fix_route(run, item, earlier + attempt + 1)
             result = run.job("fix", item.subject, prompt, task.write_root, route=route)
         require("fix", item.subject, result)
     return None

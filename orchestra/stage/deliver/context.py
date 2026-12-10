@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
@@ -25,6 +25,7 @@ from orchestra.conductor.verification.review.repair_brief import ArchitectureCon
 from orchestra.score.lookups import live_work_items, record_order
 from orchestra.score.planning.work_item import WorkItem, read_work_item
 from orchestra.stage.deliver.guard import (
+    Snapshot,
     UnsafeJob,
     change_since,
     changed_records,
@@ -36,7 +37,16 @@ from orchestra.stage.deliver.guard import (
 from orchestra.stage.deliver.preflight import Ready
 from orchestra.stage.deliver.private_copies import Workplaces, bring_back, make_copy
 from orchestra.stage.deliver.progress import Progress
-from orchestra.stage.deliver.routing import JobRoute, RoutedResult, Router, role_route, task_route
+from orchestra.stage.deliver.routing import (
+    Claim,
+    JobRoute,
+    NoRunner,
+    RoutedResult,
+    Router,
+    moved_up,
+    role_route,
+    task_route,
+)
 from orchestra.tools.git import Git
 
 
@@ -53,6 +63,7 @@ class Run:
     progress: Progress
     render_brief: BriefRenderer
     architecture_context: ArchitectureContext
+    _group_checks: list[Callable[[], list[str]]] = field(default_factory=list)
 
     @property
     def phase(self) -> str:
@@ -80,6 +91,9 @@ class Run:
     def role_route(self, role: Literal["repair", "review", "outcome"]) -> JobRoute:
         return role_route(self.router.settings, role)
 
+    def moved_up(self, route: JobRoute, reason: str) -> JobRoute:
+        return moved_up(self.router.settings, route, reason)
+
     @contextmanager
     def job_group(self, name: str, roots: Sequence[Path]) -> Generator[None]:
         """Fail when the jobs inside change an unowned worktree or a record of this phase."""
@@ -93,25 +107,37 @@ class Run:
             if root.resolve() not in owned
         }
         records = phase_records(self.project.records(), self.phase)
+
+        def broken() -> list[str]:
+            found: list[str] = []
+            for root, before in watched.items():
+                change = change_since(root, before)
+                if change.moves or change.paths:
+                    found.append(f"an unowned worktree changed while {name} jobs ran {change}")
+            after = phase_records(self.project.records(), self.phase)
+            if changed := changed_records(records, after):
+                found.append(
+                    f"{name} jobs ran while records of phase {self.phase} changed: "
+                    f"{', '.join(changed)}"
+                )
+            return found
+
         failures: list[str] = []
+        self._group_checks.append(broken)
         try:
             yield
         except UnsafeJob as error:
             failures.append(str(error))
             raise
         finally:
-            for root, before in watched.items():
-                change = change_since(root, before)
-                if change.moves or change.paths:
-                    failures.append(f"an unowned worktree changed while {name} jobs ran {change}")
-            after = phase_records(self.project.records(), self.phase)
-            if changed := changed_records(records, after):
-                failures.append(
-                    f"{name} jobs ran while records of phase {self.phase} changed: "
-                    f"{', '.join(changed)}"
-                )
+            self._group_checks.remove(broken)
+            failures += [found for found in broken() if not any(found in old for old in failures)]
             if failures:
                 raise UnsafeJob("\n".join(failures))
+
+    def _check_before_retry(self) -> None:
+        if failures := [found for broken in self._group_checks for found in broken()]:
+            raise UnsafeJob("\n".join(failures))
 
     @contextmanager
     def parallel_group(self, name: str, jobs: Sequence[Sequence[Path]]) -> Generator[Workplaces]:
@@ -144,6 +170,7 @@ class Run:
         *,
         route: JobRoute,
     ) -> RoutedResult:
+        """Run a job, again on another runner after each runner fault."""
         prompt_file = self.progress.file(f"{role}-{name}.md", prompt)
         self.progress.event(f"{role} {name}: job started")
         read_only = role in READ_ONLY_ROLES
@@ -159,12 +186,54 @@ class Run:
             transcript_file=prompt_file.with_suffix(".transcript"),
         )
         roots = unique_roots((cwd, *job.extra_dirs))
+        before: list[tuple[Path, Snapshot]] = []
+        failed: list[str] = []
+        result: RoutedResult | None = None
+        while True:
+            claim = self.router.claim(route, failed, self.progress.event)
+            if isinstance(claim, NoRunner):
+                if result is None:
+                    raise claim
+                self.progress.event(f"{role} {name}: {claim}")
+                break
+            for move in claim.pick.tier_moves:
+                self.progress.event(f"{role} {name}: tier {move}")
+            before = before or [(root, snapshot(root)) for root in roots]
+            if failed:
+                transcript = prompt_file.with_suffix(f".{len(failed) + 1}.transcript")
+                job = replace(job, transcript_file=transcript)
+            result = self._attempt(name, claim, job, roots)
+            if result.error_kind == "none":
+                break
+            self._check_before_retry()
+            failed.append(result.runner)
+            self.progress.event(f"{role} {name}: runner {result.runner} fault {result.error_kind}")
+        changes = [change_since(root, start) for root, start in before]
+        result = replace(
+            result,
+            files_changed=[
+                path if change.root == cwd else str(change.root / path)
+                for change in changes
+                for path in change.paths
+            ],
+        )
+        outcome = "finished" if result.status == "ok" else "failed"
+        self.progress.event(f"{role} {name}: job {outcome} in {result.duration_s:.0f}s")
+        self.progress.detail(
+            f"{role} {name}: tokens {result.tokens_total}, cost {result.cost_usd}",
+            result.final_text,
+        )
+        return result
+
+    def _attempt(
+        self, name: str, claim: Claim, job: AgentJob, roots: Sequence[Path]
+    ) -> RoutedResult:
         before = [(root, snapshot(root)) for root in roots]
         try:
-            result = self.router.run(route, job)
+            result = self.router.run(claim, job)
             self.progress.job(
                 {
-                    "role": role,
+                    "role": job.role,
                     "name": name,
                     "status": result.status,
                     "error_kind": result.error_kind,
@@ -183,22 +252,10 @@ class Run:
                 for change in changes
                 if change.moves or outside(change.paths, job.allowed_paths)
             ]:
-                rule = "a read-only job" if read_only else "a job"
-                raise UnsafeJob(f"{role} {name}: {rule} broke the safety rules {'; '.join(broken)}")
-        result = replace(
-            result,
-            files_changed=[
-                path if change.root == cwd else str(change.root / path)
-                for change in changes
-                for path in change.paths
-            ],
-        )
-        outcome = "finished" if result.status == "ok" else "failed"
-        self.progress.event(f"{role} {name}: job {outcome} in {result.duration_s:.0f}s")
-        self.progress.detail(
-            f"{role} {name}: tokens {result.tokens_total}, cost {result.cost_usd}",
-            result.final_text,
-        )
+                rule = "a read-only job" if job.tools == "read-only" else "a job"
+                raise UnsafeJob(
+                    f"{job.role} {name}: {rule} broke the safety rules {'; '.join(broken)}"
+                )
         return result
 
 

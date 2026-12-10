@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -13,12 +13,14 @@ from orchestra.canon.agent_config import AgentSettings, Policy, RunnerSpec
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.agents import AgentAdapter, AgentJob, AgentResult, ErrorKind, load_adapter
 from orchestra.conductor.agents.ledger import Clock, Ledger
-from orchestra.conductor.agents.selection import Route, route_for, select_runner
+from orchestra.conductor.agents.selection import Route, Selection, route_for, select_runner
 from orchestra.score.planning.work_item import WorkItem
 
 DEFAULT_SIZE = "M"
 
 AdapterFor = Callable[[RunnerSpec], AgentAdapter]
+Sleep = Callable[[float], None]
+Report = Callable[[str], None]
 
 
 class NoRunner(RuntimeError):
@@ -30,6 +32,7 @@ class JobRoute:
     tier: str
     profile: str | None = None
     needs: frozenset[str] = frozenset()
+    moves: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -47,6 +50,15 @@ class Pick:
             "dropped": list(self.dropped),
             "tier_moves": list(self.tier_moves),
         }
+
+
+@dataclass(frozen=True)
+class Claim:
+    """A runner that the ledger counts as busy with one job."""
+
+    pick: Pick
+    adapter: AgentAdapter
+    ticket: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -71,6 +83,9 @@ def role_route(settings: AgentSettings, role: Literal["repair", "review", "outco
 def _climb(settings: AgentSettings, job: JobRoute) -> Iterator[tuple[str, Route]]:
     """The route of a job, then the pool of each higher tier."""
     first = route_for(settings, job.tier, profile=job.profile, needs=job.needs)
+    if job.moves:
+        tier_route = route_for(settings, job.tier, needs=job.needs)
+        first = replace(tier_route, min_context=first.min_context)
     yield job.tier, first
     for tier in settings.tier_order[settings.tier_order.index(job.tier) + 1 :]:
         higher = route_for(settings, tier, needs=job.needs)
@@ -85,6 +100,15 @@ def can_serve(settings: AgentSettings, job: JobRoute) -> bool:
     )
 
 
+def moved_up(settings: AgentSettings, job: JobRoute, reason: str) -> JobRoute:
+    """The route one tier up; the same route when no higher tier can serve the job."""
+    higher = settings.tier_order[settings.tier_order.index(job.tier) + 1 :]
+    if not higher:
+        return job
+    moved = replace(job, tier=higher[0], moves=(f"{job.tier} -> {higher[0]}: {reason}",))
+    return moved if can_serve(settings, moved) else job
+
+
 class Router:
     def __init__(
         self,
@@ -93,55 +117,75 @@ class Router:
         adapter_for: AdapterFor = configured_adapter,
         clock: Clock = time.time,
         rng: random.Random | None = None,
+        sleep: Sleep = time.sleep,
     ) -> None:
         self.settings: AgentSettings = settings
         self._ledger: Ledger = ledger
         self._adapter_for: AdapterFor = adapter_for
         self._clock: Clock = clock
         self._rng: random.Random = rng or random.Random()
+        self._sleep: Sleep = sleep
         self._lock: threading.Lock = threading.Lock()
 
-    def run(self, route: JobRoute, job: AgentJob) -> RoutedResult:
-        with self._lock:
-            pick = self._pick(route)
-            adapter = self._adapter_for(pick.runner)
-            ticket = self._ledger.start(pick.runner.name, pick.pool)
+    def claim(self, job: JobRoute, failed: Collection[str], report: Report) -> Claim | NoRunner:
+        """Wait or move up tiers until a runner that has not failed the job is free."""
+        dropped: dict[str, None] = {}
+        moves = list(job.moves)
+        left: tuple[str, str] | None = None
+        for tier, route in _climb(self.settings, job):
+            if left is not None:
+                moves.append(f"{left[0]} -> {tier}: {left[1]}")
+            while True:
+                with self._lock:
+                    selection = self._select(route, failed)
+                    dropped.update(
+                        dict.fromkeys(f"{item.runner}: {item.step}" for item in selection.dropped)
+                    )
+                    if selection.runner is not None:
+                        runner = selection.runner
+                        pick = Pick(runner, route.pool, route.policy, tuple(dropped), tuple(moves))
+                        adapter = self._adapter_for(runner)
+                        return Claim(pick, adapter, self._ledger.start(runner.name, route.pool))
+                if selection.returns_at is None:
+                    break
+                wait = max(selection.returns_at - self._clock(), 0.0)
+                if wait > self.settings.quota_wait_max_s:
+                    break
+                report(f"no runner is left in tier {tier}; waiting {wait:.0f}s")
+                self._sleep(wait)
+            left = tier, self._why_left(selection)
+        return NoRunner(f"no runner can take the job; dropped {', '.join(dropped)}")
+
+    def run(self, claim: Claim, job: AgentJob) -> RoutedResult:
+        runner = claim.pick.runner
         error_kind: ErrorKind = "crash"
         try:
-            result = adapter.run(replace(job, model=pick.runner.model))
+            result = claim.adapter.run(replace(job, model=runner.model))
             error_kind = result.error_kind
         finally:
-            self._ledger.end(ticket, pick.runner.name, error_kind)
+            self._ledger.end(claim.ticket, runner.name, error_kind)
         return RoutedResult(
             status=result.status,
             error_kind=result.error_kind,
             final_text=result.final_text,
-            runner=pick.runner.name,
+            runner=runner.name,
             model=result.model,
             files_changed=result.files_changed,
             tokens_total=result.tokens_total,
             cost_usd=result.cost_usd,
             duration_s=result.duration_s,
             transcript=result.transcript,
-            pick=pick,
+            pick=claim.pick,
         )
 
-    def _pick(self, job: JobRoute) -> Pick:
+    def _select(self, route: Route, failed: Collection[str]) -> Selection:
         history = self._ledger.lines()
-        dropped: list[str] = []
-        moves: list[str] = []
-        left: tuple[str, str] | None = None
-        for tier, route in _climb(self.settings, job):
-            if left is not None:
-                moves.append(f"{left[0]} -> {tier}: {left[1]}")
-            selection = select_runner(self.settings, route, history, self._clock, self._rng)
-            dropped += [f"{item.runner}: {item.step}" for item in selection.dropped]
-            if selection.runner is not None:
-                return Pick(
-                    selection.runner, route.pool, route.policy, tuple(dropped), tuple(moves)
-                )
-            if selection.returns_at is not None:
-                break
-            steps = dict.fromkeys(item.step for item in selection.dropped)
-            left = tier, f"no runner passes {', '.join(steps)}"
-        raise NoRunner(f"no runner can take the job; dropped {', '.join(dropped)}")
+        return select_runner(self.settings, route, history, self._clock, self._rng, failed)
+
+    def _why_left(self, selection: Selection) -> str:
+        if selection.returns_at is not None:
+            return f"the wait passes quota_wait_max_s {self.settings.quota_wait_max_s}"
+        steps = dict.fromkeys(item.step for item in selection.dropped)
+        if "failed" in steps:
+            return "every capable runner failed the job"
+        return f"no runner passes {', '.join(steps)}"

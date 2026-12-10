@@ -11,7 +11,7 @@ from orchestra.canon.agent_config import AgentSettings, Policy, Quota, RunnerSpe
 from orchestra.conductor.agents.ledger import Clock, JobEnd, JobStart, LedgerLine
 from orchestra.conductor.agents.types import ErrorKind
 
-DropStep = Literal["needs", "min_context", "paused", "quota"]
+DropStep = Literal["needs", "min_context", "failed", "paused", "quota"]
 
 _PAUSING_FAULTS: tuple[ErrorKind, ...] = ("rate_limit", "auth", "crash")
 _LEAST_USED_SECONDS = 24 * 3600
@@ -66,6 +66,7 @@ def select_runner(
     history: Sequence[LedgerLine],
     clock: Clock,
     rng: random.Random,
+    failed: Collection[str] = (),
 ) -> Selection:
     now = clock()
     available: list[str] = []
@@ -78,6 +79,9 @@ def select_runner(
             continue
         if route.min_context is not None and (spec.context or 0) < route.min_context:
             dropped.append(Dropped(name, "min_context"))
+            continue
+        if name in failed:
+            dropped.append(Dropped(name, "failed"))
             continue
         paused_until = _paused_until(settings, name, history)
         quota_until = _quota_until(spec.quota, name, history, now)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import time
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -11,6 +12,7 @@ from deliver_run_support import (
     PHASE_CHECKS,
     REVIEW_PASS,
     Call,
+    FakeClock,
     FakeRunner,
     needs_work,
     start_run,
@@ -224,15 +226,18 @@ def test_needs_that_only_a_higher_tier_meets_move_the_job_up_and_are_recorded(
     assert {name: report["payload"][name] for name in expected} == expected
 
 
-def test_a_pool_with_only_paused_runners_stops_the_run(tmp_path: Path) -> None:
-    project, repo = _world(tmp_path, {"a": {"size": "S"}}, _agents())
+def test_a_long_pause_of_the_top_tier_stops_the_run(tmp_path: Path) -> None:
+    config = _agents().replace("[agents]\n", "[agents]\nquota_wait_max_s = 0\n")
+    project, repo = _world(tmp_path, {"a": {"size": "S"}}, config)
     ledger = Ledger(ledger_path(repo))
-    for _ in range(3):
-        ledger.end(ledger.start("light", ("light",)), "light", "crash")
+    for tier in _TIERS:
+        for _ in range(3):
+            ledger.end(ledger.start(tier, (tier,)), tier, "crash")
+    clock = FakeClock(now=time.time())
     runner = FakeRunner()
 
     with pytest.raises(NoRunner, match="light: paused"):
-        build(start_run(project, repo, runner))
+        build(start_run(project, repo, runner, clock=clock))
 
     assert runner.calls == []
 

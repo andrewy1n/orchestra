@@ -377,9 +377,9 @@ earlier reports of the task from the same dispatch. The pick is `runner`,
 
 Without an `[agents]` table, `[deliver] adapter` picks the
 `orchestra.conductor.agent` plugin that runs each job. The default is
-`claude-cli`. An unknown name fails at config load. A failed
-job ends the run with exit 2, and the message names the error kind: `none`,
-`rate_limit`, `auth`, `crash` or `output`. The raw CLI output of each job goes
+`claude-cli`. An unknown name fails at config load. A job that stays failed
+ends the run with exit 2, and the message names the error kind: `none`,
+`rate_limit`, `auth`, `crash` or `output`. The raw CLI output of each attempt goes
 next to its prompt.
 
 | Adapter | CLI | Review and outcome jobs | Other jobs | Usage reported |
@@ -444,10 +444,21 @@ A runner also takes `context`, `weight` and `quota = { window = "5h", max_jobs =
 
 Each job drops the runners of its pool that miss a `needs` tag or `min_context`,
 then paused runners, then runners at their quota. The pool policy picks one of the
-rest. When no runner of a pool has the capabilities, the job moves to the next
-tier. When a capable runner is only paused or at its quota, the run stops with
-exit 2. The run refuses a task with an undefined profile, or with `needs` that no
+rest. The run refuses a task with an undefined profile, or with `needs` that no
 runner of its route has.
+
+A job with a `rate_limit`, `auth`, `crash` or `output` fault runs again on another
+runner, and keeps the partial work. A job tries each runner once at most. The
+`none` error kind is a model failure and gets no retry. A runner pauses after
+`pause_after_faults` (default 3) `rate_limit`, `auth` or `crash` faults in a row,
+and returns after `cooldown_s` (default 900).
+
+When no runner of a pool is left, the run waits for the earliest quota reset or
+pause end, if that wait is at most `quota_wait_max_s` (default 900). Otherwise the
+job moves to the next tier of `tier_order`. At the top tier the run exits 2, and a
+later run continues. After `task land` refuses a task twice, its next fix job runs
+one tier up. A move up leaves the profile pool. Each move and its reason go to the
+log, `jobs.jsonl` and the execution report.
 
 `<git-common-dir>/orchestra/deliver/runners.jsonl` records the start and end of
 each job for quotas, pauses and policies.
