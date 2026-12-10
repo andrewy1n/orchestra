@@ -20,7 +20,14 @@ from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import Run
 from orchestra.stage.deliver.finish import ClientFor, Delivered, finish
 from orchestra.stage.deliver.progress import Progress
-from orchestra.stage.deliver.routing import AdapterFor, Router, Sleep, configured_adapter
+from orchestra.stage.deliver.routing import (
+    NO_FLAGS,
+    AdapterFor,
+    Router,
+    RunnerFlags,
+    Sleep,
+    configured_adapter,
+)
 from orchestra.stage.deliver.verify_loop import verify
 from orchestra.tools.git import Git
 
@@ -53,11 +60,12 @@ def deliver(
     client_for: ClientFor = github_client,
     clock: Clock = time.time,
     sleep: Sleep = time.sleep,
+    flags: RunnerFlags = NO_FLAGS,
 ) -> Delivered:
     """Start at the first unfinished step that the store and git show."""
     project = workspace.open()
     refuse_job_write(project.store_path)
-    ready = preflight.prepare(project, repo, phase)
+    ready = preflight.prepare(project, repo, phase, flags)
     settings = load_project_config(ready.place.worktree).deliver
     run = Run(
         project,
@@ -68,6 +76,7 @@ def deliver(
             adapter_for,
             clock,
             sleep=sleep,
+            flags=flags,
         ),
         settings,
         Progress(log_directory(ready.place.repo, phase), stream),

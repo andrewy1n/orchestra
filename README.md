@@ -435,6 +435,14 @@ review = "heavy"
 A runner also takes `context`, `weight` and `quota = { window = "5h", max_jobs = 40 }`.
 `[agents.profiles.<name>]` takes a `pool` and a `min_context`.
 
+A work item picks its route with three fields:
+
+| Field | Effect |
+|---|---|
+| `size` | `[agents.sizes]` maps it to a tier. No `size` means `M` |
+| `profile` | Optional name of a profile. Its `pool` replaces the tier pool |
+| `needs` | Optional tags. The runner must have each one |
+
 | Job | Route |
 |---|---|
 | build, fix, resolve | The `size` (default `M`), `profile` and `needs` of the task |
@@ -442,10 +450,34 @@ A runner also takes `context`, `weight` and `quota = { window = "5h", max_jobs =
 | repair, review | `roles.repair`, `roles.review` |
 | outcome | `roles.outcome`, else the review tier |
 
-Each job drops the runners of its pool that miss a `needs` tag or `min_context`,
-then paused runners, then runners at their quota. The pool policy picks one of the
-rest. The run refuses a task with an undefined profile, or with `needs` that no
-runner of its route has.
+Each job picks its runner in these steps:
+
+1. Start from the profile pool, else the tier pool of the size or role.
+2. Drop runners that miss a `needs` tag or are below `min_context`.
+3. Drop paused runners.
+4. Drop runners at their quota for the current window.
+5. Apply the policy of the pool. A profile pool uses `preference`.
+
+| Policy | Picks |
+|---|---|
+| `preference` | The first runner in pool order |
+| `least-used` | The runner with the fewest jobs in the last 24 hours |
+| `round-robin` | The next runner after the last pick from the pool |
+| `weighted` | A random runner, by `weight` |
+
+The run refuses a task with an undefined profile. It also refuses a task that no
+runner of its route, or of a higher tier, can serve.
+
+Three flags of `deliver run` change the pick for one run:
+
+| Flag | Effect |
+|---|---|
+| `--prefer <runner>` | The runner wins over the policy when its pool has it and it passes the filters. Repeats |
+| `--exclude <runner>` | Drops the runner. Repeats |
+| `--runner <runner>` | Runs every job on this runner, with no tier move. `needs`, `min_context`, pause and quota still apply |
+
+An unknown runner name, or `--runner` with either other flag, exits 2 and writes
+nothing. Without `[agents]`, the runner name is the adapter name.
 
 A job with a `rate_limit`, `auth`, `crash` or `output` fault runs again on another
 runner, and keeps the partial work. A job tries each runner once at most. The

@@ -28,6 +28,22 @@ class NoRunner(RuntimeError):
 
 
 @dataclass(frozen=True)
+class RunnerFlags:
+    """The `--prefer`, `--exclude` and `--runner` choices of one run."""
+
+    prefer: tuple[str, ...] = ()
+    exclude: tuple[str, ...] = ()
+    runner: str | None = None
+
+    def names(self) -> tuple[str, ...]:
+        forced = () if self.runner is None else (self.runner,)
+        return (*self.prefer, *self.exclude, *forced)
+
+
+NO_FLAGS = RunnerFlags()
+
+
+@dataclass(frozen=True)
 class JobRoute:
     tier: str
     profile: str | None = None
@@ -80,33 +96,44 @@ def role_route(settings: AgentSettings, role: Literal["repair", "review", "outco
     return JobRoute(tier)
 
 
-def _climb(settings: AgentSettings, job: JobRoute) -> Iterator[tuple[str, Route]]:
-    """The route of a job, then the pool of each higher tier."""
+def _climb(
+    settings: AgentSettings, job: JobRoute, flags: RunnerFlags
+) -> Iterator[tuple[str, Route]]:
+    """The route of a job, then the pool of each higher tier unless a runner is forced."""
     first = route_for(settings, job.tier, profile=job.profile, needs=job.needs)
     if job.moves:
         tier_route = route_for(settings, job.tier, needs=job.needs)
         first = replace(tier_route, min_context=first.min_context)
-    yield job.tier, first
+    if flags.runner is not None:
+        yield job.tier, replace(first, pool=(flags.runner,), policy="preference")
+        return
+    exclude = frozenset(flags.exclude)
+    yield job.tier, replace(first, prefer=flags.prefer, exclude=exclude)
     for tier in settings.tier_order[settings.tier_order.index(job.tier) + 1 :]:
         higher = route_for(settings, tier, needs=job.needs)
-        yield tier, replace(higher, min_context=first.min_context)
+        yield (
+            tier,
+            replace(higher, min_context=first.min_context, prefer=flags.prefer, exclude=exclude),
+        )
 
 
-def can_serve(settings: AgentSettings, job: JobRoute) -> bool:
+def can_serve(settings: AgentSettings, job: JobRoute, flags: RunnerFlags = NO_FLAGS) -> bool:
     """Whether some runner has the capabilities, whatever its pause and quota state."""
     return any(
         select_runner(settings, route, (), time.time, random.Random()).runner is not None
-        for _, route in _climb(settings, job)
+        for _, route in _climb(settings, job, flags)
     )
 
 
-def moved_up(settings: AgentSettings, job: JobRoute, reason: str) -> JobRoute:
+def moved_up(
+    settings: AgentSettings, job: JobRoute, reason: str, flags: RunnerFlags = NO_FLAGS
+) -> JobRoute:
     """The route one tier up; the same route when no higher tier can serve the job."""
     higher = settings.tier_order[settings.tier_order.index(job.tier) + 1 :]
-    if not higher:
+    if not higher or flags.runner is not None:
         return job
     moved = replace(job, tier=higher[0], moves=(f"{job.tier} -> {higher[0]}: {reason}",))
-    return moved if can_serve(settings, moved) else job
+    return moved if can_serve(settings, moved, flags) else job
 
 
 class Router:
@@ -118,8 +145,10 @@ class Router:
         clock: Clock = time.time,
         rng: random.Random | None = None,
         sleep: Sleep = time.sleep,
+        flags: RunnerFlags = NO_FLAGS,
     ) -> None:
         self.settings: AgentSettings = settings
+        self.flags: RunnerFlags = flags
         self._ledger: Ledger = ledger
         self._adapter_for: AdapterFor = adapter_for
         self._clock: Clock = clock
@@ -132,7 +161,7 @@ class Router:
         dropped: dict[str, None] = {}
         moves = list(job.moves)
         left: tuple[str, str] | None = None
-        for tier, route in _climb(self.settings, job):
+        for tier, route in _climb(self.settings, job, self.flags):
             if left is not None:
                 moves.append(f"{left[0]} -> {tier}: {left[1]}")
             while True:

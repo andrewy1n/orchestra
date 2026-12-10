@@ -11,7 +11,7 @@ from orchestra.canon.agent_config import AgentSettings, Policy, Quota, RunnerSpe
 from orchestra.conductor.agents.ledger import Clock, JobEnd, JobStart, LedgerLine
 from orchestra.conductor.agents.types import ErrorKind
 
-DropStep = Literal["needs", "min_context", "failed", "paused", "quota"]
+DropStep = Literal["exclude", "needs", "min_context", "failed", "paused", "quota"]
 
 _PAUSING_FAULTS: tuple[ErrorKind, ...] = ("rate_limit", "auth", "crash")
 _LEAST_USED_SECONDS = 24 * 3600
@@ -23,6 +23,8 @@ class Route:
     policy: Policy
     needs: frozenset[str] = frozenset()
     min_context: int | None = None
+    prefer: tuple[str, ...] = ()
+    exclude: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,9 @@ def select_runner(
     returns: list[float] = []
     for name in route.pool:
         spec = settings.runners[name]
+        if name in route.exclude:
+            dropped.append(Dropped(name, "exclude"))
+            continue
         if not route.needs <= spec.tags:
             dropped.append(Dropped(name, "needs"))
             continue
@@ -95,7 +100,9 @@ def select_runner(
         returns.append(max(paused_until, quota_until))
     if not available:
         return Selection(None, tuple(dropped), min(returns, default=None))
-    picked = _apply_policy(settings, route, available, history, now, rng)
+    picked = next((name for name in route.prefer if name in available), None)
+    if picked is None:
+        picked = _apply_policy(settings, route, available, history, now, rng)
     return Selection(settings.runners[picked], tuple(dropped))
 
 

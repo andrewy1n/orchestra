@@ -92,7 +92,7 @@ class Run:
         return role_route(self.router.settings, role)
 
     def moved_up(self, route: JobRoute, reason: str) -> JobRoute:
-        return moved_up(self.router.settings, route, reason)
+        return moved_up(self.router.settings, route, reason, self.router.flags)
 
     @contextmanager
     def job_group(self, name: str, roots: Sequence[Path]) -> Generator[None]:

@@ -18,7 +18,7 @@ from orchestra.conductor.agents.ledger import Ledger, ledger_path
 from orchestra.stage.deliver import preflight
 from orchestra.stage.deliver.context import Run
 from orchestra.stage.deliver.progress import Progress
-from orchestra.stage.deliver.routing import Router
+from orchestra.stage.deliver.routing import NO_FLAGS, Router, RunnerFlags
 from orchestra.views.cli import architecture_context, render_brief
 
 CLEAN_CHECK = """
@@ -143,15 +143,23 @@ def start_run(
     runner: FakeRunner,
     stream: io.StringIO | None = None,
     clock: FakeClock | None = None,
+    flags: RunnerFlags = NO_FLAGS,
 ) -> Run:
-    ready = preflight.prepare(project, repo, PHASE)
+    ready = preflight.prepare(project, repo, PHASE, flags)
     log = repo / ".git" / "orchestra" / "deliver" / PHASE
     clock = clock or FakeClock()
     ledger = Ledger(ledger_path(ready.place.repo), clock.time)
     return Run(
         project,
         ready,
-        Router(ready.agents, ledger, lambda spec: runner, clock.time, sleep=clock.sleep),
+        Router(
+            ready.agents,
+            ledger,
+            lambda spec: runner,
+            clock.time,
+            sleep=clock.sleep,
+            flags=flags,
+        ),
         load_project_config(ready.place.worktree).deliver,
         Progress(log, stream or io.StringIO()),
         render_brief,

@@ -15,6 +15,7 @@ from orchestra.canon.project_config import (
     ProjectConfigError,
     is_string_mapping,
     load_project_config,
+    load_project_config_at_revision,
     load_toml,
     optional_string,
     positive_int,
@@ -82,7 +83,23 @@ class AgentSettings:
 def load_agent_settings(worktree: Path, primary: Path) -> AgentSettings:
     """Merge the phase worktree's `[agents]` with the primary checkout's local file."""
     deliver = load_project_config(worktree).deliver
-    tracked = _read_toml(worktree / CONFIG_PATH)
+    return _merged_settings(deliver, _read_toml(worktree / CONFIG_PATH), primary)
+
+
+def load_agent_settings_at_revision(primary: Path, revision: str) -> AgentSettings:
+    """The settings that a worktree of `revision` would give, without that worktree."""
+    deliver = load_project_config_at_revision(primary, revision).deliver
+    source = f"{CONFIG_PATH} at {revision}"
+    try:
+        text = Git(primary).show_text(revision, CONFIG_PATH)
+    except ToolError as exc:
+        raise ProjectConfigError(f"cannot read {source}: {exc}") from exc
+    return _merged_settings(deliver, _parse_toml(text, source), primary)
+
+
+def _merged_settings(
+    deliver: DeliverSettings, tracked: Mapping[str, object], primary: Path
+) -> AgentSettings:
     local = _read_local(primary)
     sources = [source["agents"] for source in (tracked, local) if "agents" in source]
     if not sources:
@@ -111,12 +128,18 @@ def _single_runner(deliver: DeliverSettings) -> AgentSettings:
 
 def _read_toml(path: Path) -> Mapping[str, object]:
     try:
-        raw = load_toml(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise ProjectConfigError(f"cannot read project config: {path}") from exc
+    return _parse_toml(text, str(path))
+
+
+def _parse_toml(text: str, source: str) -> Mapping[str, object]:
+    try:
+        raw = load_toml(text)
     except ValueError as exc:
-        raise ProjectConfigError(f"invalid TOML in {path}: {exc}") from exc
-    return toml_table(raw, str(path))
+        raise ProjectConfigError(f"invalid TOML in {source}: {exc}") from exc
+    return toml_table(raw, source)
 
 
 def _read_local(primary: Path) -> Mapping[str, object]:
