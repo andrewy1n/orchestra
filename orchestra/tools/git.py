@@ -203,6 +203,24 @@ class Git(CliTool):
     def current_branch(self) -> str:
         return self.text("symbolic-ref", "--short", "HEAD")
 
+    def branch_or_none(self) -> str | None:
+        args = ("symbolic-ref", "--short", "--quiet", "HEAD")
+        result = self.run(*args)
+        if result.returncode == 1:
+            return None
+        if result.returncode != 0:
+            raise self._failure(args, result)
+        return result.stdout.strip()
+
+    def differing_paths(self, revision: str) -> tuple[str, ...]:
+        """Tracked paths whose work tree or index differs from a revision."""
+        out = self._checked("diff", "--name-only", "--no-renames", "-z", revision, "--").stdout
+        return tuple(path for path in out.split("\0") if path)
+
+    def untracked_paths(self) -> tuple[str, ...]:
+        out = self._checked("ls-files", "--others", "--exclude-standard", "-z").stdout
+        return tuple(path for path in out.split("\0") if path)
+
     def status_porcelain(self) -> str:
         return self._checked("status", "--porcelain").stdout.removesuffix("\n")
 

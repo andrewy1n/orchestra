@@ -82,7 +82,9 @@ def _write_outcome(run: Run, blocker: str) -> None:
         exit_criteria=_exit_criteria(run, phase),
         blocker=blocker,
     )
-    result = require("outcome", run.phase, run.job("outcome", run.phase, prompt, place.worktree))
+    with run.job_group(f"outcome {run.phase}", [place.worktree]):
+        result = run.job("outcome", run.phase, prompt, place.worktree)
+    require("outcome", run.phase, result)
     section = outcome_section(result.final_text).replace(
         "## Outcome\n", f"## Outcome\n\n{marker}\n", 1
     )

@@ -25,6 +25,7 @@ from orchestra.stage.deliver.context import (
     require,
 )
 from orchestra.stage.deliver.evidence import blocker_in, has_unnamed_blocker, task_evidence
+from orchestra.stage.deliver.guard import raise_unsafe
 from orchestra.tools.git import Git
 
 _INLINE = "inline"
@@ -77,8 +78,11 @@ def _build(
     ]
     if inline:
         jobs.append(partial(_batch_job, run, inline))
-    with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
-        futures = [pool.submit(job) for job in jobs]
+    group = f"build {', '.join(tasks)}"
+    with run.job_group(group, [task.write_root for task in tasks.values()]):
+        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+            futures = [pool.submit(job) for job in jobs]
+        raise_unsafe(futures)
     results: dict[str, tuple[AgentResult, int | None]] = {}
     raised: list[BaseException] = []
     for future in futures:
@@ -117,7 +121,9 @@ def _land(
             return f"task {item.subject}: {stopped or reasons}"
         run.progress.event(f"{item.subject}: refused, fix {attempt + 1} of {retries}: {reasons}")
         prompt = prompts.fix_prompt(task, (reasons,))
-        result = require("fix", item.subject, run.job("fix", item.subject, prompt, task.write_root))
+        with run.job_group(f"fix {item.subject}", [task.write_root]):
+            result = run.job("fix", item.subject, prompt, task.write_root)
+        require("fix", item.subject, result)
         tokens = result.tokens_total
     return None
 
@@ -185,7 +191,9 @@ def _resolve(run: Run, task: str) -> str | None:
     if files:
         run.progress.event(f"{task}: merge conflict in {', '.join(files)}")
         prompt = prompts.resolve_prompt(tree, task, files, _conflict_sides(run, task, files))
-        result = require("resolve", task, run.job("resolve", task, prompt, tree))
+        with run.job_group(f"resolve {task}", [tree]):
+            result = run.job("resolve", task, prompt, tree)
+        require("resolve", task, result)
         if stopped := blocker_in(result.final_text, task):
             git.text("merge", "--abort")
             return f"merge of {task}: {stopped}"

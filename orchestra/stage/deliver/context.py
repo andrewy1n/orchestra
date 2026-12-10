@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from orchestra.canon.derive import attach_derived_all
@@ -19,9 +20,18 @@ from orchestra.conductor.agents import (
 )
 from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.landing.work_commit import has_work, stage_work, staged_store_paths
+from orchestra.conductor.phases.progress.close import task_worktrees
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
 from orchestra.score.lookups import live_work_items, record_order
 from orchestra.score.planning.work_item import WorkItem, read_work_item
+from orchestra.stage.deliver.guard import (
+    UnsafeJob,
+    change_since,
+    changed_records,
+    phase_records,
+    snapshot,
+    unique_roots,
+)
 from orchestra.stage.deliver.preflight import Ready
 from orchestra.stage.deliver.progress import Progress
 from orchestra.tools.git import Git
@@ -61,6 +71,39 @@ class Run:
         records = live_work_items(self.phase, self.project.records())
         return sorted(map(read_work_item, records), key=lambda item: item.subject)
 
+    @contextmanager
+    def job_group(self, name: str, roots: Sequence[Path]) -> Generator[None]:
+        """Fail when the jobs inside change an unowned worktree or a record of this phase."""
+        place = self.ready.place
+        owned = {root.resolve() for root in roots}
+        watched = {
+            root: snapshot(root)
+            for root in unique_roots(
+                (place.repo, place.worktree, *task_worktrees(place, self.phase))
+            )
+            if root.resolve() not in owned
+        }
+        records = phase_records(self.project.records(), self.phase)
+        failures: list[str] = []
+        try:
+            yield
+        except UnsafeJob as error:
+            failures.append(str(error))
+            raise
+        finally:
+            for root, before in watched.items():
+                change = change_since(root, before)
+                if change.moves or change.paths:
+                    failures.append(f"{name} jobs changed an unowned worktree {change}")
+            after = phase_records(self.project.records(), self.phase)
+            if changed := changed_records(records, after):
+                failures.append(
+                    f"{name} jobs ran while records of phase {self.phase} changed: "
+                    f"{', '.join(changed)}"
+                )
+            if failures:
+                raise UnsafeJob("\n".join(failures))
+
     def job(
         self,
         role: JobRole,
@@ -83,7 +126,25 @@ class Run:
             timeout_s=self.settings.job_timeout_s,
             transcript_file=prompt_file.with_suffix(".transcript"),
         )
-        result = self.runner.run(job)
+        roots = unique_roots((cwd, *job.extra_dirs))
+        before = [(root, snapshot(root)) for root in roots]
+        try:
+            result = self.runner.run(job)
+        finally:
+            changes = [change_since(root, start) for root, start in before]
+            if broken := [
+                str(change) for change in changes if change.moves or (read_only and change.paths)
+            ]:
+                rule = "a read-only job" if read_only else "a job"
+                raise UnsafeJob(f"{role} {name}: {rule} broke the safety rules {'; '.join(broken)}")
+        result = replace(
+            result,
+            files_changed=[
+                path if change.root == cwd else str(change.root / path)
+                for change in changes
+                for path in change.paths
+            ],
+        )
         outcome = "finished" if result.status == "ok" else "failed"
         self.progress.event(f"{role} {name}: job {outcome} in {result.duration_s:.0f}s")
         self.progress.detail(

@@ -136,6 +136,10 @@ def record_optional_text(record: Record, field: str) -> str | None:
     return optional_text(record, record_payload(record), field)
 
 
+def record_optional_blank_text(record: Record, field: str) -> str | None:
+    return optional_blank_text(record, record_payload(record), field)
+
+
 def record_required_int(record: Record, field: str) -> int:
     return required_int(record, record_payload(record), field)
 
