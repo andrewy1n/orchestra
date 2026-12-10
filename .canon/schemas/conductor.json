@@ -1,6 +1,6 @@
 {
   "namespace": "conductor",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "retired_types": [
     "assessment",
     "assignment",
@@ -300,7 +300,8 @@
             "success",
             "fail",
             "blocked",
-            "skipped"
+            "skipped",
+            "pending"
           ]
         }
       }

@@ -526,6 +526,42 @@ def test_github_pr_publishes_without_polling_when_ci_evidence_is_configured(tmp_
     assert all(not event.startswith("checks:") for event in client.events)
 
 
+def test_a_ready_pull_request_that_nothing_waited_for_is_pending(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    _write_project(root)
+    client = FakeGitHub()
+    client.head = _git(root, "rev-parse", "HEAD")
+
+    result = open_pull_request(
+        root,
+        "## Look\nProof packet body\n",
+        client=client,
+        poll_interval_s=1,
+        timeout_s=10,
+        wait_for_ci=False,
+    )
+
+    assert (result.result, result.number, result.checks) == ("pending", 42, ())
+    assert all(not event.startswith("checks:") for event in client.events)
+
+
+def test_a_pending_pull_request_still_has_to_hold_the_published_head(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    _write_project(root)
+    client = FakeGitHub()
+    client.head = "other"
+
+    with pytest.raises(GitHubPRError, match="published pull request head is other"):
+        open_pull_request(
+            root,
+            "## Look\nProof packet body\n",
+            client=client,
+            poll_interval_s=1,
+            timeout_s=10,
+            wait_for_ci=False,
+        )
+
+
 def test_existing_draft_pull_request_is_marked_ready(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     _write_project(root)

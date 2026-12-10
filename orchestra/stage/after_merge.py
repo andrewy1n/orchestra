@@ -115,7 +115,7 @@ def _owner(
             for record in records
             if record["record_type"] == LANDING and record["id"] not in corrected
         )
-        if landing.result == "success"
+        if landing.published
     ]
     if not landings:
         return None

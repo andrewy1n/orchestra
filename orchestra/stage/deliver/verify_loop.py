@@ -55,11 +55,27 @@ def _is_array(value: object) -> TypeGuard[list[object]]:
     return isinstance(value, list)
 
 
+def _bad_state(path: Path) -> JobFailed:
+    return JobFailed(f"{path} is not valid; delete it to start that step again")
+
+
 def _read_state(path: Path) -> dict[str, object] | None:
     if not path.is_file():
         return None
-    value: object = json.loads(path.read_text(encoding="utf-8"))
-    return value if _is_object(value) else None
+    try:
+        value: object = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise _bad_state(path) from error
+    if not _is_object(value):
+        raise _bad_state(path)
+    return value
+
+
+def _state_text(state: dict[str, object], key: str, path: Path) -> str:
+    value = state.get(key)
+    if not isinstance(value, str) or not value:
+        raise _bad_state(path)
+    return value
 
 
 def _selected(run: Run) -> tuple[SelectedCheck, ...]:
@@ -87,8 +103,8 @@ def _started_run(run: Run, head: str) -> str:
     tree = run.ready.place.worktree
     state_path = run.progress.directory / _LEVELS_STATE
     state = _read_state(state_path)
-    if state is not None and state.get("revision") == head:
-        run_id = str(state.get("run_id"))
+    if state is not None and _state_text(state, "revision", state_path) == head:
+        run_id = _state_text(state, "run_id", state_path)
         known = (tree / ".suite" / "levels" / run_id).is_dir()
         if known and job.poll(tree, run_id).get("reason") != "crashed":
             return run_id
@@ -201,31 +217,37 @@ def _failure_output(run: Run, revision: str, fingerprints: Sequence[str]) -> str
 
 
 def _pending_round(run: Run) -> _Round | None:
-    state = _read_state(run.progress.directory / _REPAIR_STATE)
+    path = run.progress.directory / _REPAIR_STATE
+    state = _read_state(path)
     if state is None:
         return None
-    number, base, lanes = state.get("number"), state.get("base_revision"), state.get("lanes")
-    if not isinstance(number, int) or not isinstance(base, str) or not _is_array(lanes):
-        raise JobFailed(f"{run.progress.directory / _REPAIR_STATE} is not a repair round")
+    number, lanes = state.get("number"), state.get("lanes")
+    if not isinstance(number, int) or not _is_array(lanes) or not lanes:
+        raise _bad_state(path)
+    base = _state_text(state, "base_revision", path)
     if any(done.round == number for done in phase_repair_passes(run.project.records(), run.phase)):
-        (run.progress.directory / _REPAIR_STATE).unlink()
+        path.unlink()
         return None
-    return _Round(number, base, tuple(_lane(entry) for entry in lanes if _is_object(entry)))
+    return _Round(number, base, tuple(_lane(entry, path) for entry in lanes))
 
 
-def _texts(value: object) -> tuple[str, ...]:
-    return tuple(str(item) for item in value) if _is_array(value) else ()
+def _texts(value: object, path: Path) -> tuple[str, ...]:
+    if not _is_array(value):
+        raise _bad_state(path)
+    return tuple(str(item) for item in value)
 
 
-def _lane(entry: dict[str, object]) -> StartedLane:
+def _lane(entry: object, path: Path) -> StartedLane:
+    if not _is_object(entry):
+        raise _bad_state(path)
     return StartedLane(
-        name=str(entry["name"]),
-        write_root=str(entry["write_root"]),
-        branch=str(entry["branch"]),
-        files=_texts(entry.get("files")),
-        requirements=_texts(entry.get("requirements")),
-        failure_fingerprints=_texts(entry.get("failure_fingerprints")),
-        brief=str(entry["brief"]),
+        name=_state_text(entry, "name", path),
+        write_root=_state_text(entry, "write_root", path),
+        branch=_state_text(entry, "branch", path),
+        files=_texts(entry.get("files"), path),
+        requirements=_texts(entry.get("requirements"), path),
+        failure_fingerprints=_texts(entry.get("failure_fingerprints"), path),
+        brief=_state_text(entry, "brief", path),
     )
 
 

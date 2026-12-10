@@ -17,7 +17,7 @@ from orchestra.conductor.tasks.task_landing import land_and_close
 from orchestra.score.planning.work_item import WorkItem
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.context import Run, commit_tree, require
-from orchestra.stage.deliver.evidence import blocker_in, task_evidence
+from orchestra.stage.deliver.evidence import blocker_in, has_unnamed_blocker, task_evidence
 from orchestra.stage.deliver.runner import JobFailed, JobResult
 from orchestra.tools.git import Git
 
@@ -46,6 +46,8 @@ def _batch_job(run: Run, tasks: Sequence[prompts.TaskPrompt]) -> list[tuple[str,
             first.write_root,
             [task.write_root for task in rest],
         )
+        if not result.is_error and has_unnamed_blocker(result.final_text):
+            raise JobFailed(f"batch job {name} gave a BLOCKED line that names no task")
     else:
         result = run.job("build", first.task, prompts.build_prompt(first), first.write_root)
     share, spare = divmod(result.tokens_total or 0, len(tasks))

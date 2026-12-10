@@ -274,7 +274,7 @@ region = "west"
 
 The example `example-land` adapter returns `skipped`. It checks the dispatch contract without opening a pull request.
 
-Orchestra passes the proof packet, base branch, remote, polling limits, and config in `LandRequest`. It also passes `title` and `description`: the phase title with its slug, and the phase Problem, Approach and Exit criteria as `problem`, `approach` and `exit_criteria`. Both default to empty. The built-in GitHub adapter uses them as the PR title and as a description that says what the PR is for, followed by the proof packet. A result uses `success`, `fail`, `blocked`, or `skipped`. Orchestra keeps the human merge decision.
+Orchestra passes the proof packet, base branch, remote, polling limits, and config in `LandRequest`. It also passes `title` and `description`: the phase title with its slug, and the phase Problem, Approach and Exit criteria as `problem`, `approach` and `exit_criteria`. Both default to empty. The built-in GitHub adapter uses them as the PR title and as a description that says what the PR is for, followed by the proof packet. A result uses `success`, `fail`, `blocked`, `skipped`, or `pending`. `pending` means that a Ready pull request is open and that nothing waited for its CI, which happens when `LandRequest.wait_for_ci` is false and no `[merge_evidence]` adapter judges CI. Orchestra keeps the human merge decision.
 
 ## Merge evidence plugins
 

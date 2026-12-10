@@ -205,3 +205,24 @@ def test_a_repair_interrupted_by_a_job_failure_finishes_as_one_round(tmp_path: P
     assert runner.roles() == ["repair", "review"]
     (done,) = phase_repair_passes(project.records(), PHASE)
     assert (done.round, done.outcome) == (1, "repaired")
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("levels.json", "[]"),
+        ("levels.json", "not json"),
+        ("levels.json", '{"revision": "abc"}x'),
+        ("repair.json", '{"number": 1, "base_revision": "abc", "lanes": []}'),
+        ("repair.json", '{"number": 1, "base_revision": "abc", "lanes": ["lane-1"]}'),
+        ("repair.json", '{"number": 1, "base_revision": "abc", "lanes": [{"name": "l"}]}'),
+    ],
+)
+def test_a_damaged_state_file_stops_the_run_and_names_itself(
+    tmp_path: Path, name: str, content: str
+) -> None:
+    _, _, run = _built(tmp_path, FakeRunner(_behaviour()))
+    (run.progress.directory / name).write_text(content)
+
+    with pytest.raises(JobFailed, match=name):
+        verify(run)

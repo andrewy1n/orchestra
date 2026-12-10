@@ -19,6 +19,10 @@ def blocker_in(text: str, name: str) -> str:
     return ""
 
 
+def has_unnamed_blocker(text: str) -> bool:
+    return any(found.group(1) is None for found in _BLOCKED.finditer(text))
+
+
 def task_evidence(subject: str, kind: str, result: JobResult, tokens: int | None) -> JsonObject:
     blocker = blocker_in(result.final_text, subject)
     report = result.final_text.strip()[-_REPORT_LIMIT:] or "the job returned no report"

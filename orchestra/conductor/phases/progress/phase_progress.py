@@ -14,7 +14,7 @@ from orchestra.conductor.landing.gate import format_missing, gate_terms_for, mis
 from orchestra.conductor.landing.landing import (
     LandingProofError,
     LandingProofState,
-    has_successful_landing,
+    has_published_landing,
     landing_proof_state,
     latest_pull_request,
     parse_landing,
@@ -483,7 +483,7 @@ def blueprint_phase_requirements(
 ) -> dict[str, BlueprintRequirement]:
     def proof_holds() -> bool:
         if phase.record["lifecycle_state"] == "done":
-            return has_successful_landing(records, phase.subject)
+            return has_published_landing(records, phase.subject)
         return not _gate_missing(project, records, phase, git)
 
     return blueprint_requirement_status(records, phase.subject, proof_holds=proof_holds)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +22,8 @@ from orchestra.tools.git import Git
 ClientFor = Callable[[Path], GitHubClient]
 
 _SUBSECTIONS = ("Landed", "Deviations", "Deferred", "Met exit criteria")
+_MARKER_START = "<!-- orchestra:outcome "
+_OUTCOME_BLOCK = re.compile(r"^## Outcome[ \t]*$.*?(?=^## |\Z)", re.MULTILINE | re.DOTALL)
 
 
 class LandFailed(RuntimeError):
@@ -58,23 +62,35 @@ def outcome_section(text: str) -> str:
     return f"## Outcome\n\n{section}\n"
 
 
+def _marker(head: str, blocker: str) -> str:
+    digest = hashlib.sha256(blocker.encode()).hexdigest()[:12]
+    return f"<!-- orchestra:outcome head={head} blocker={digest} -->"
+
+
 def _write_outcome(run: Run, blocker: str) -> None:
+    """Rewrite an Outcome of this driver for other code or another blocker; keep any other."""
     phase = _phase(run)
-    if body_section(phase.body, "Outcome"):
-        return
     place = run.ready.place
+    marker = _marker(Git(place.worktree).head(), blocker)
+    written = body_section(phase.body, "Outcome")
+    if written and (marker in written or _MARKER_START not in written):
+        return
+    body = _OUTCOME_BLOCK.sub("", phase.body).rstrip()
     prompt = prompts.outcome_prompt(
-        phase.body,
+        body,
         base=place.base,
         diff_stat=Git(place.worktree).text("diff", "--stat", f"{place.base}...HEAD"),
         exit_criteria=_exit_criteria(run, phase),
         blocker=blocker,
     )
     result = require("outcome", run.phase, run.job("outcome", run.phase, prompt, place.worktree))
+    section = outcome_section(result.final_text).replace(
+        "## Outcome\n", f"## Outcome\n\n{marker}\n", 1
+    )
     run.project.supersede(
         phase.id,
         record_type="score:phase",
-        body=f"{phase.body.rstrip()}\n\n{outcome_section(result.final_text)}",
+        body=f"{body}\n\n{section}",
         expected_revision=phase.record["revision"],
     )
     run.progress.event("outcome recorded")
@@ -112,6 +128,8 @@ def _commit_for_a_pull_request(run: Run) -> None:
 
 
 def finish(run: Run, workspace: Workspace, client_for: ClientFor, blocker: str | None) -> Delivered:
+    if blocker:
+        _commit_for_a_pull_request(run)
     _write_outcome(run, blocker or "")
     if not blocker:
         tree = run.ready.place.worktree
@@ -120,7 +138,9 @@ def finish(run: Run, workspace: Workspace, client_for: ClientFor, blocker: str |
             blocker = "the phase gate does not hold: " + "; ".join(gate.format_missing(missing))
     if not blocker:
         result = _land(run, workspace, client_for, "")
-        if result.result in ("success", "skipped"):
+        if result.result == "pending":
+            run.progress.event(f"{result.url}: pull request checks were not awaited")
+        if result.result in ("success", "pending", "skipped"):
             return Delivered(result.url, False)
         blocker = f"land checks failed: {_failed_checks(result)}"
     _commit_for_a_pull_request(run)

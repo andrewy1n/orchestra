@@ -35,7 +35,7 @@ def log_directory(repo: Path, phase: str) -> Path:
 
 def _landed(run: Run) -> Delivered | None:
     landing = latest_landing(run.project.records(), run.phase)
-    if landing is None or landing.result != "success":
+    if landing is None or not landing.published:
         return None
     head = Git(run.ready.place.worktree).head()
     if not revision_matches(landing.head_sha or "", head):

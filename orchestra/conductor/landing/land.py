@@ -198,7 +198,7 @@ def dispatch_land(
     )
     if not isinstance(result, LandingResult):
         raise ValueError("landing adapter must return LandingResult")
-    if result.result not in ("success", "fail", "blocked", "skipped"):
+    if result.result not in ("success", "fail", "blocked", "skipped", "pending"):
         raise ValueError(f"landing adapter returned invalid result: {result.result!r}")
     if not _valid_landing_fields(result):
         raise ValueError("landing adapter returned malformed structured output")

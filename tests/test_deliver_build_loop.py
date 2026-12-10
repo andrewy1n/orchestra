@@ -227,6 +227,28 @@ def test_a_staged_store_file_goes_to_a_fix_job_and_never_enters_a_commit(tmp_pat
     assert "stray.json" not in git(repo, "log", "--name-only", "phase/ph")
 
 
+def test_a_batch_blocker_that_names_no_task_stops_the_run(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "inline", "b": "inline"})
+
+    with pytest.raises(JobFailed, match="names no task"):
+        build(start_run(project, repo, FakeRunner(lambda call: "BLOCKED: cannot")))
+
+    assert _states(project) == {"a": "in_progress", "b": "in_progress"}
+    assert _reports(project) == []
+
+
+def test_a_batch_blocker_holds_only_the_task_it_names(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "inline", "b": "inline"})
+
+    def behave(call: Call) -> str:
+        write_tasks(call)
+        return "BLOCKED a: cannot"
+
+    assert build(start_run(project, repo, FakeRunner(behave))) == "task a: cannot"
+
+    assert _states(project) == {"a": "in_progress", "b": "done"}
+
+
 def _conflicting(call: Call) -> None:
     if call.role == "resolve":
         (call.cwd / "base.txt").write_text("a and b\n")

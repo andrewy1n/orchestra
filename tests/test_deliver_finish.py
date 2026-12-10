@@ -142,6 +142,66 @@ def test_a_blocked_task_lands_a_draft_that_names_it(tmp_path: Path) -> None:
     assert git(repo, "rev-list", "--count", f"main..phase/{PHASE}") == "1"
 
 
+def _blocked_then(call: Call) -> str | JobResult | None:
+    if call.role == "build":
+        return "BLOCKED a: R1 is impossible"
+    if call.role == "outcome":
+        return OUTCOME.replace("- a\n", "- nothing, R1 is impossible\n")
+    return _behave(call)
+
+
+def _replan(project: Project) -> None:
+    planned = project.resolve("score:blueprint", PHASE)
+    project.supersede(
+        planned["id"],
+        record_type="score:blueprint",
+        body=(planned.get("body") or "").replace("- base.txt", "- a.txt"),
+    )
+
+
+def test_a_replanned_phase_replaces_the_outcome_of_its_blocked_run(tmp_path: Path) -> None:
+    project, repo = make_world(tmp_path, config=CONFIG)
+    assert _deliver(repo, FakeRunner(_blocked_then)).draft
+    assert "R1 is impossible" in _phase_body(project)
+    _replan(project)
+    runner = FakeRunner(_behave)
+
+    assert _deliver(repo, runner) == Delivered("", False)
+
+    body = _phase_body(project)
+    assert body.count("## Outcome") == 1
+    assert "impossible" not in body
+    assert [name for name in ("## Problem", "## Landing") if name not in body] == []
+    assert "impossible" not in runner.calls[-1].prompt
+
+
+def test_a_second_blocked_run_keeps_the_outcome_of_the_first(tmp_path: Path) -> None:
+    project, repo = make_world(tmp_path, config=CONFIG)
+    _deliver(repo, FakeRunner(_blocked_then))
+    before = _phase_body(project)
+    runner = FakeRunner(_blocked_then)
+
+    assert _deliver(repo, runner).draft
+
+    assert runner.calls == []
+    assert _phase_body(project) == before
+
+
+def test_an_outcome_written_by_hand_is_never_replaced(tmp_path: Path) -> None:
+    project, repo = make_world(tmp_path, config=CONFIG)
+    phase = project.resolve("score:phase", PHASE)
+    written = OUTCOME.replace("- a\n", "- written by hand\n")
+    project.supersede(
+        phase["id"], record_type="score:phase", body=f"{phase.get('body')}\n\n{written}"
+    )
+    runner = FakeRunner(_behave)
+
+    _deliver(repo, runner)
+
+    assert "outcome" not in runner.roles()
+    assert "written by hand" in _phase_body(project)
+
+
 def test_a_gate_that_does_not_hold_lands_a_draft(tmp_path: Path) -> None:
     _, repo = make_world(tmp_path, config=CONFIG.replace('["clean", "review"]', '["clean"]'))
 
@@ -238,7 +298,7 @@ def test_the_log_says_why_a_run_stopped(tmp_path: Path) -> None:
 
 def test_a_ready_land_does_not_wait_for_pull_request_checks(tmp_path: Path) -> None:
     config = PHASE_CHECKS + '\n[land]\nadapter = "github-pr"\nmerge = "human"\n'
-    _, repo = make_world(tmp_path, config=config)
+    project, repo = make_world(tmp_path, config=config)
     origin = tmp_path / "origin.git"
     git(repo, "init", "-q", "--bare", str(origin))
     git(repo, "remote", "add", "origin", str(origin))
@@ -246,6 +306,13 @@ def test_a_ready_land_does_not_wait_for_pull_request_checks(tmp_path: Path) -> N
     delivered = _deliver(repo, FakeRunner(_behave), _NoChecks)
 
     assert delivered == Delivered("https://github.com/o/r/pull/7", False)
+    (landing,) = project.list("conductor:landing")
+    assert landing["payload"]["result"] == "pending"
+    log = (repo / ".git" / "orchestra" / "deliver" / PHASE / "run.log").read_text()
+    assert "pull request checks were not awaited" in log
+    again = FakeRunner(_behave)
+    assert _deliver(repo, again, _NoChecks) == delivered
+    assert again.calls == []
 
 
 def test_the_outcome_keeps_only_its_own_section() -> None:

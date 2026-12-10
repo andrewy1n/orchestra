@@ -51,7 +51,7 @@ def _project(tmp_path: Path) -> Project:
     pinned = initialized["schemas"]
     assert isinstance(pinned, dict)
     assert pinned.get("score") == "2.8.0"
-    assert pinned.get("conductor") == "1.6.0"
+    assert pinned.get("conductor") == "1.7.0"
     project = open_store(repo, store=store)
     assert project.store_path.resolve().is_relative_to(tmp_path.resolve())
     return project
