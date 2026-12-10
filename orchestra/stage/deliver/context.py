@@ -11,7 +11,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.project_config import DeliverSettings
 from orchestra.canon.types import Record
 from orchestra.conductor.cli.wave_commands import BriefRenderer
-from orchestra.conductor.landing.gate import METADATA_DIR
+from orchestra.conductor.tasks.work_commit import has_work, stage_work, staged_store_paths
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
 from orchestra.score.lookups import live_work_items, record_order
 from orchestra.score.planning.work_item import WorkItem, read_work_item
@@ -75,13 +75,12 @@ class Run:
 def commit_tree(root: Path, message: str) -> str:
     """Commit a worktree; return why it could not, else an empty string."""
     git = Git(root)
-    if staged := git.text("diff", "--cached", "--name-only", "--", METADATA_DIR):
-        return f"unstage the store files with `git restore --staged`: {', '.join(staged.split())}"
-    paths = ("--", ".", ":!.canon")
-    if not git.text("status", "--porcelain", *paths):
+    if staged := staged_store_paths(git):
+        return f"unstage the store files with `git restore --staged`: {', '.join(staged)}"
+    if not has_work(git):
         return ""
-    git.text("add", "-A", *paths)
-    committed = git.run("commit", "-q", "-m", message, *paths)
+    stage_work(git)
+    committed = git.run("commit", "-q", "-m", message)
     if committed.returncode != 0:
         return f"commit failed: {committed.stderr.strip() or committed.stdout.strip()}"
     return ""

@@ -85,6 +85,18 @@ def test_unstaged_canon_changes_stay_out_of_the_task_commit(tmp_path: Path) -> N
     assert files == ["work.txt"]
 
 
+def test_versioned_canon_metadata_goes_into_the_task_commit(tmp_path: Path) -> None:
+    project, repo, tree = _world(tmp_path)
+    (tree / ".canon" / "schemas").mkdir(parents=True)
+    (tree / ".canon" / "schemas" / "new.json").write_text("{}\n")
+    (tree / ".canon" / "config.json").write_text("{}\n")
+    (tree / ".canon" / "extra.json").write_text("{}\n")
+    _git(tree, "add", ".canon/config.json")
+    land_task.land(project, repo, "a", _evidence_file(tmp_path))
+    files = _git(tree, "show", "--name-only", "--format=", "HEAD").splitlines()
+    assert files == [".canon/config.json", ".canon/schemas/new.json"]
+
+
 def test_evidence_for_another_revision_is_refused(tmp_path: Path) -> None:
     project, repo, tree = _world(tmp_path)
     (tree / "work.txt").write_text("work\n")

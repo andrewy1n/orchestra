@@ -56,6 +56,22 @@ def test_resolve_marker_check_ignores_unchanged_files_that_hold_marker_text(
     assert result.ready, result.refusals
 
 
+def test_resolve_commits_a_changed_schema_snapshot_and_no_other_store_file(
+    tmp_path: Path,
+) -> None:
+    project, repo, tree = _conflict(tmp_path)
+    (tree / "shared.txt").write_text("from a\nfrom b\n")
+    _git(tree, "add", "shared.txt")
+    (tree / ".canon" / "schemas").mkdir(parents=True, exist_ok=True)
+    (tree / ".canon" / "schemas" / "new.json").write_text("{}\n")
+    (tree / ".canon" / "extra.json").write_text("{}\n")
+    result = wave.resolve(project, repo, PHASE, "b")
+    assert result.ready, result.refusals
+    committed = _git(tree, "ls-tree", "-r", "--name-only", "HEAD", "--", ".canon").splitlines()
+    assert ".canon/schemas/new.json" in committed
+    assert ".canon/extra.json" not in committed
+
+
 def test_resolve_refused_leaves_the_question_open_and_writes_no_record(tmp_path: Path) -> None:
     project, repo, tree = _conflict(tmp_path)
     before = len(project.records())
