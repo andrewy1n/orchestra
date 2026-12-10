@@ -199,21 +199,24 @@ def _failure_output(run: Run, revision: str, fingerprints: Sequence[str]) -> str
     blocks: list[str] = []
     for fingerprint in fingerprints:
         source, _, name = fingerprint.partition(":")
+        if source == "check":
+            name = name.partition(":")[0]
         record = None
         if source == "check" and name in runs:
             record = runs[name].record
         elif source == "finding":
             record = findings.get(name)
+        label = f"{source}:{name}"
         body = (record.get("body") or "").strip() if record is not None else ""
         if body:
-            blocks.append(f"## Output of {fingerprint}\n\n{body[-_OUTPUT_LIMIT:]}")
+            blocks.append(f"## Output of {label}\n\n{body[-_OUTPUT_LIMIT:]}")
         check = checks.get(name) if source == "check" else None
         if check is not None and check.command:
             blocks.append(
-                f"## Command of {fingerprint}\n\n```\n{check.command}\n```\n\n"
+                f"## Command of {label}\n\n```\n{check.command}\n```\n\n"
                 f"It failed{f' in `{check.cwd}`' if check.cwd else ''}. Run it to see why."
             )
-    return "\n\n".join(blocks)
+    return "\n\n".join(dict.fromkeys(blocks))
 
 
 def _pending_round(run: Run) -> _Round | None:

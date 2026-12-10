@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -28,6 +29,7 @@ from orchestra.conductor.verification.review.repair_brief import (
     ArchitectureContext,
     build_repair_brief,
 )
+from orchestra.conductor.verification.review.reviewer import parse_reviewer_output
 from orchestra.score.lookups import direct_corrected_ids
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
@@ -243,15 +245,31 @@ def collect_store_failures(
                 )
             )
         elif run := _failing_phase_check_run(record, phase, head):
-            check_name = run.check_name
-            collected.append(
-                RepairFailure(
-                    fingerprint=f"check:{check_name}",
-                    source="check",
-                    summary=f"{check_name} failed ({run.result})",
-                )
-            )
+            collected.extend(_check_failures(run))
     return _dedupe_failures(collected)
+
+
+def _check_failures(run: CheckRun) -> list[RepairFailure]:
+    """One failure per check, but one per blocking finding of a review.
+
+    The breaker compares fingerprints, so a new finding must not look like the repaired one.
+    """
+    name = run.check_name
+    observed: dict[str, list[str]] = {}
+    if run.method == "review":
+        for finding in parse_reviewer_output(run.record.get("body") or "")["findings"]:
+            if not finding.get("blocking"):
+                continue
+            identity = "\0".join((finding["task"], finding["kind"], finding.get("requirement", "")))
+            digest = hashlib.sha256(identity.encode()).hexdigest()[:12]
+            summary = f"{finding['task']}: {finding['observed']}"
+            observed.setdefault(f"check:{name}:{digest}", []).append(summary)
+    if not observed:
+        return [RepairFailure(f"check:{name}", "check", f"{name} failed ({run.result})")]
+    return [
+        RepairFailure(fingerprint, "check", "; ".join(summaries))
+        for fingerprint, summaries in observed.items()
+    ]
 
 
 def _dedupe_failures(failures: Sequence[RepairFailure]) -> tuple[RepairFailure, ...]:
@@ -335,10 +353,10 @@ def evaluate_circuit_breaker(
             prior_fingerprints=prior,
             current_fingerprints=current,
         )
-    if prior and len(current) >= len(prior):
+    if prior and set(prior) <= set(current):
         return CircuitBreakerDecision(
             tripped=True,
-            reason=f"failure fingerprint set did not shrink ({len(prior)} -> {len(current)})",
+            reason=f"the last repair round fixed none of its {len(prior)} failures",
             outcome="stalled",
             round_number=next_round,
             prior_fingerprints=prior,
