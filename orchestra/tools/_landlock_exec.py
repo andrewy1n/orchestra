@@ -131,8 +131,6 @@ def apply_landlock(writable_paths: Sequence[Path]) -> None:
     o_path = getattr(os, "O_PATH", 0)
     try:
         for path in writable_paths:
-            if not path.exists():
-                continue
             flags = o_path | os.O_CLOEXEC
             parent_fd = os.open(str(path), flags)
             try:

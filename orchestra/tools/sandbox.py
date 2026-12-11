@@ -10,11 +10,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar, Literal
 
+from orchestra.tools import _landlock_exec
 from orchestra.tools._landlock_exec import landlock_abi
 from orchestra.tools.cli_tool import Attempt, CliTool
 
 SandboxBackend = Literal["landlock", "seatbelt"]
 
+_LANDLOCK_EXEC_SCRIPT = Path(_landlock_exec.__file__).resolve()
 _SEATBELT_EXECUTABLE = "/usr/bin/sandbox-exec"
 _LINUX_DEVICES: tuple[Path, ...] = (
     Path("/dev/null"),
@@ -108,17 +110,23 @@ def _resolve_backend(backend: SandboxBackend | None) -> SandboxBackend:
     return probe.backend
 
 
+def _require_existing(paths: Sequence[Path]) -> None:
+    missing = [str(path) for path in paths if not path.exists()]
+    if missing:
+        raise SandboxError(f"sandbox writable path does not exist: {', '.join(missing)}")
+
+
 def _landlock_args(argv: Sequence[str], policy: SandboxPolicy) -> list[str]:
-    writable = [
-        str(path)
-        for path in _dedupe_paths((*policy.writable_paths, *_LINUX_DEVICES))
-        if path.exists()
-    ]
+    _require_existing(policy.writable_paths)
+    devices = tuple(device for device in _LINUX_DEVICES if device.exists())
+    writable = [str(path) for path in _dedupe_paths((*policy.writable_paths, *devices))]
     payload = json.dumps({"writable": writable}, ensure_ascii=False)
-    return ["-m", "orchestra.tools._landlock_exec", payload, "--", *argv]
+    # `-I` omits cwd and PYTHONPATH so an agent-editable worktree cannot shadow the jailer.
+    return ["-I", str(_LANDLOCK_EXEC_SCRIPT), payload, "--", *argv]
 
 
 def _seatbelt_args(argv: Sequence[str], policy: SandboxPolicy) -> list[str]:
+    _require_existing(policy.writable_paths)
     return ["-p", seatbelt_profile(policy.writable_paths), "--", *argv]
 
 

@@ -323,6 +323,11 @@ def _parse_deliver(value: object) -> DeliverSettings:
     writable = string_list(raw.get("sandbox_writable_paths", []), "deliver.sandbox_writable_paths")
     if not all(item.strip() for item in writable):
         raise ProjectConfigError("deliver.sandbox_writable_paths must not contain empty strings")
+    for item in writable:
+        if not Path(item).expanduser().is_absolute():
+            raise ProjectConfigError(
+                f"deliver.sandbox_writable_paths entries must be absolute (or start with ~): {item!r}"
+            )
     return DeliverSettings(
         adapter=_parse_agent_adapter(raw),
         model=optional_string(raw, "model", "deliver"),

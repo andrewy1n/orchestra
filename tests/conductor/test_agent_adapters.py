@@ -540,3 +540,120 @@ def test_a_missing_executable_under_sandbox_is_a_crash(
 
     assert (result.status, result.error_kind, result.transcript) == ("error", "crash", None)
     assert f"cannot run {stub.spec.executable}" in result.final_text
+
+
+@CLAUDE_ONLY
+@pytest.mark.parametrize("refresh_mode", ["in_place", "atomic_rename"])
+def test_claude_sandbox_carries_settings_and_persists_oauth_refresh(
+    stub: Stub, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refresh_mode: str
+) -> None:
+    probe = probe_sandbox()
+    if not probe.available:
+        pytest.skip(probe.reason)
+    fake_home = tmp_path / "home"
+    claude_dir = fake_home / ".claude"
+    claude_dir.mkdir(parents=True)
+    creds = claude_dir / ".credentials.json"
+    creds.write_text('{"token":"old"}')
+    creds.chmod(0o600)
+    (claude_dir / "settings.json").write_text('{"theme":"dark"}')
+    (claude_dir / "settings.local.json").write_text('{"local":true}')
+    (claude_dir / "CLAUDE.md").write_text("# user instructions\n")
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+    report_dir = tmp_path / "report"
+    report_dir.mkdir()
+    script = stub.root / "bin" / stub.spec.executable
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        "from pathlib import Path\n"
+        "cfg = Path(os.environ['CLAUDE_CONFIG_DIR'])\n"
+        "def try_write(path):\n"
+        "    try:\n"
+        "        path.write_text('mutated')\n"
+        "        return 'written'\n"
+        "    except PermissionError:\n"
+        "        return 'blocked'\n"
+        f"if {refresh_mode!r} == 'in_place':\n"
+        "    (cfg / '.credentials.json').write_text('{\"token\":\"refreshed-in-place\"}')\n"
+        "else:\n"
+        "    tmp = cfg / '.credentials.json.tmp'\n"
+        '    tmp.write_text(\'{"token":"refreshed-atomic"}\')\n'
+        "    os.replace(tmp, cfg / '.credentials.json')\n"
+        "seen = {\n"
+        "    'settings': (cfg / 'settings.json').read_text(),\n"
+        "    'local': (cfg / 'settings.local.json').read_text(),\n"
+        "    'claude_md': (cfg / 'CLAUDE.md').read_text(),\n"
+        "    'settings_write': try_write(cfg / 'settings.json'),\n"
+        f"    'claude_dir_write': try_write(Path({str(claude_dir / 'stray.txt')!r})),\n"
+        "}\n"
+        f"Path({str(report_dir / 'seen.json')!r}).write_text(json.dumps(seen))\n"
+        f"sys.stdout.write({stub.spec.success.stdout!r})\n"
+    )
+    script.chmod(0o755)
+
+    job = AgentJob(
+        role="build",
+        prompt_file=stub.root / "prompt.md",
+        cwd=stub.root / "tree",
+        extra_dirs=(),
+        allowed_paths=("**",),
+        tools="edit",
+        model=None,
+        timeout_s=30,
+        transcript_file=stub.root / "job.transcript",
+        sandbox=True,
+        sandbox_writable_paths=(report_dir,),
+    )
+    assert stub.run(job).status == "ok"
+
+    seen = json.loads((report_dir / "seen.json").read_text())
+    assert seen["settings"] == '{"theme":"dark"}'
+    assert seen["local"] == '{"local":true}'
+    assert seen["claude_md"] == "# user instructions\n"
+    assert seen["settings_write"] == "blocked"
+    assert seen["claude_dir_write"] == "blocked"
+    expected = (
+        '{"token":"refreshed-in-place"}'
+        if refresh_mode == "in_place"
+        else '{"token":"refreshed-atomic"}'
+    )
+    assert creds.read_text() == expected
+    assert creds.stat().st_mode & 0o777 == 0o600
+
+
+@CLAUDE_ONLY
+def test_claude_sandbox_context_handles_api_key_and_keychain_fallback(
+    stub: Stub, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_home = tmp_path / "home"
+    claude_dir = fake_home / ".claude"
+    claude_dir.mkdir(parents=True)
+    (claude_dir / "settings.json").write_text("{}")
+    claude_json = fake_home / ".claude.json"
+    claude_json.write_text("{}")
+    monkeypatch.setenv("HOME", str(fake_home))
+
+    from orchestra.conductor.agents.claude_cli import ClaudeCliAdapter
+
+    adapter = ClaudeCliAdapter()
+    job = stub.job()
+
+    api_scratch = tmp_path / "api-scratch"
+    api_scratch.mkdir()
+    with adapter.sandbox_context(job, api_scratch, {"ANTHROPIC_API_KEY": "sk-test"}) as (
+        writable,
+        env,
+    ):
+        assert writable == ()
+        cfg = Path(env["CLAUDE_CONFIG_DIR"])
+        assert cfg == api_scratch / "claude"
+        assert (cfg / "settings.json").is_symlink()
+
+    keychain_scratch = tmp_path / "keychain-scratch"
+    keychain_scratch.mkdir()
+    with adapter.sandbox_context(job, keychain_scratch, {}) as (writable, env):
+        assert env == {}
+        assert set(writable) == {claude_dir, claude_json}

@@ -7,7 +7,8 @@ import shutil
 import tempfile
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, TypeGuard
@@ -69,11 +70,12 @@ class CliAdapter(ABC):
     def stdin(self, prompt: str) -> str:
         return prompt
 
-    def sandbox_setup(
+    @contextmanager
+    def sandbox_context(
         self, job: AgentJob, scratch: Path, env: Mapping[str, str]
-    ) -> tuple[Sequence[Path], Mapping[str, str]]:
-        """Return adapter-specific writable paths and env overrides inside the sandbox."""
-        return (), {}
+    ) -> Generator[tuple[Sequence[Path], Mapping[str, str]]]:
+        """Yield adapter-specific writable paths and env overrides inside the sandbox."""
+        yield (), {}
 
     def _run_attempt(
         self, job: AgentJob, args: Sequence[str], stdin_text: str, env: Mapping[str, str]
@@ -91,32 +93,32 @@ class CliAdapter(ABC):
             scratch = Path(scratch_dir)
             job_tmp = scratch / "tmp"
             job_tmp.mkdir()
-            adapter_paths, adapter_env = self.sandbox_setup(job, scratch, env)
-            writable: list[Path] = []
-            if job.tools == "edit":
-                writable.extend((job.cwd, *job.extra_dirs))
-            writable.append(scratch)
-            writable.extend(_default_cache_paths(env))
-            writable.extend(adapter_paths)
-            writable.extend(path.expanduser() for path in job.sandbox_writable_paths)
-            sandbox_env = {
-                "GIT_OPTIONAL_LOCKS": "0",
-                "TMPDIR": str(job_tmp),
-                "TEMP": str(job_tmp),
-                "TMP": str(job_tmp),
-                "SEMGREP_LOG_FILE": str(job_tmp / "semgrep.log"),
-                "SEMGREP_SETTINGS_FILE": str(job_tmp / "semgrep_settings.yml"),
-                **adapter_env,
-            }
-            policy = SandboxPolicy(tuple(writable), sandbox_env)
-            return attempt_sandboxed(
-                [executable, *args],
-                policy,
-                cwd=job.cwd,
-                input=stdin_text,
-                timeout=job.timeout_s,
-                env=env,
-            )
+            with self.sandbox_context(job, scratch, env) as (adapter_paths, adapter_env):
+                writable: list[Path] = []
+                if job.tools == "edit":
+                    writable.extend((job.cwd, *job.extra_dirs))
+                writable.append(scratch)
+                writable.extend(_default_cache_paths(env))
+                writable.extend(adapter_paths)
+                writable.extend(path.expanduser() for path in job.sandbox_writable_paths)
+                sandbox_env = {
+                    "GIT_OPTIONAL_LOCKS": "0",
+                    "TMPDIR": str(job_tmp),
+                    "TEMP": str(job_tmp),
+                    "TMP": str(job_tmp),
+                    "SEMGREP_LOG_FILE": str(job_tmp / "semgrep.log"),
+                    "SEMGREP_SETTINGS_FILE": str(job_tmp / "semgrep_settings.yml"),
+                    **adapter_env,
+                }
+                policy = SandboxPolicy(tuple(writable), sandbox_env)
+                return attempt_sandboxed(
+                    [executable, *args],
+                    policy,
+                    cwd=job.cwd,
+                    input=stdin_text,
+                    timeout=job.timeout_s,
+                    env=env,
+                )
 
     def run(self, job: AgentJob) -> AgentResult:
         env = self.environment()

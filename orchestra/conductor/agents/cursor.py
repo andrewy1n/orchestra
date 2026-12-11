@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
 
@@ -36,14 +37,18 @@ class CursorAdapter(CliAdapter):
         args += ["--mode", "ask"] if job.tools == "read-only" else ["--force"]
         return [*args, "--", prompt]
 
-    def sandbox_setup(
+    @contextmanager
+    def sandbox_context(
         self, job: AgentJob, scratch: Path, env: Mapping[str, str]
-    ) -> tuple[Sequence[Path], Mapping[str, str]]:
+    ) -> Generator[tuple[Sequence[Path], Mapping[str, str]]]:
         home = Path.home()
         config_home = (
             Path(env["XDG_CONFIG_HOME"]) if env.get("XDG_CONFIG_HOME") else home / ".config"
         )
-        return (home / ".cursor", config_home / "cursor"), {}
+        existing = tuple(
+            path for path in (home / ".cursor", config_home / "cursor") if path.exists()
+        )
+        yield existing, {}
 
     def stdin(self, prompt: str) -> str:
         return ""

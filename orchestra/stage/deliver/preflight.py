@@ -116,6 +116,13 @@ def prepare(project: Project, repo: Path, slug: str, flags: RunnerFlags = NO_FLA
                 f"deliver sandbox is unavailable: {probe.reason}; "
                 "set [deliver] sandbox = 'off' to use the legacy guard instead"
             )
+        missing = [
+            raw for raw in deliver.sandbox_writable_paths if not Path(raw).expanduser().exists()
+        ]
+        if missing:
+            raise Refused(
+                f"deliver.sandbox_writable_paths path does not exist: {', '.join(missing)}"
+            )
     agents = load_agent_settings(place.worktree, place.repo)
     open_items = [item for item in map(read_work_item, items) if item.lifecycle_state != "done"]
     if unroutable := [

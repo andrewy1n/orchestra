@@ -112,3 +112,22 @@ def test_an_unavailable_sandbox_is_refused_unless_disabled(
     )
     ready = preflight.prepare(opt_out_project, opt_out_repo, PHASE)
     assert ready.place.worktree == opt_out_repo / ".worktrees" / PHASE
+
+
+def test_a_missing_sandbox_writable_path_is_refused_in_preflight(tmp_path: Path) -> None:
+    missing = tmp_path / "no-such-cache"
+    project, repo = make_world(
+        tmp_path / "required",
+        config=f'[deliver]\nsandbox_writable_paths = ["{missing}"]\n',
+    )
+
+    message = _refusal(project, repo)
+    assert "deliver.sandbox_writable_paths path does not exist" in message
+    assert str(missing) in message
+
+    off_project, off_repo = make_world(
+        tmp_path / "off",
+        config=f'[deliver]\nsandbox = "off"\nsandbox_writable_paths = ["{missing}"]\n',
+    )
+    ready = preflight.prepare(off_project, off_repo, PHASE)
+    assert ready.place.worktree == off_repo / ".worktrees" / PHASE

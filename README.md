@@ -515,7 +515,13 @@ write sandbox with no extra packages to install: Linux Landlock on Linux/WSL2
   directly in their own worktrees and your own edits or pulls in the primary
   checkout do not stop the run.
 - Preflight refuses to start when `sandbox = "required"` and the host OS lacks a
-  supported sandbox.
+  supported sandbox or a configured `sandbox_writable_paths` entry does not exist.
+  Entries in `sandbox_writable_paths` must be absolute paths (or start with `~`).
+- On macOS hosts using Keychain auth for `claude-cli` (no `~/.claude/.credentials.json`
+  and no `ANTHROPIC_API_KEY`), sandboxed `claude-cli` jobs fall back to sharing writable
+  `~/.claude` and `~/.claude.json`, which can race on `~/.claude.json` under parallel
+  Claude jobs. Set `ANTHROPIC_API_KEY` or use file-based credentials for per-job config
+  isolation.
 
 The driver also checks after each job that its owned root did not move HEAD or
 switch branches, that read-only jobs changed no files, and that no record of the

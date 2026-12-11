@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
 
@@ -68,11 +69,12 @@ class CodexAdapter(CliAdapter):
         args += ["--sandbox", "read-only" if job.tools == "read-only" else "workspace-write"]
         return [*args, *_overrides(), "-"]
 
-    def sandbox_setup(
+    @contextmanager
+    def sandbox_context(
         self, job: AgentJob, scratch: Path, env: Mapping[str, str]
-    ) -> tuple[Sequence[Path], Mapping[str, str]]:
+    ) -> Generator[tuple[Sequence[Path], Mapping[str, str]]]:
         codex_home = Path(env["CODEX_HOME"]) if env.get("CODEX_HOME") else Path.home() / ".codex"
-        return (codex_home,), {}
+        yield (codex_home,) if codex_home.exists() else (), {}
 
     def read(self, stdout: str) -> Reply | None:
         text: str | None = None
