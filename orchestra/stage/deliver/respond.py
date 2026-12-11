@@ -93,9 +93,7 @@ def _response_pass_index(passes: Sequence[RepairPass], findings: Sequence[Findin
     )
 
 
-def _sync_branch(
-    run: Run, remote_head: str, pending_base: str | None, findings: Sequence[Finding]
-) -> None:
+def _sync_branch(run: Run, remote_head: str, pending_base: str | None) -> None:
     git = Git(run.ready.place.worktree)
     head = git.head()
     if head == remote_head:
@@ -105,12 +103,7 @@ def _sync_branch(
     if git.is_ancestor(head, remote_head) and not pending_base:
         git.text("merge", "--ff-only", remote_head)
         return
-    passes = phase_repair_passes(run.project.records(), run.phase)
-    response_passes = passes[_response_pass_index(passes, findings) :]
-    if git.is_ancestor(remote_head, head) and (
-        (pending_base is not None and git.is_ancestor(remote_head, pending_base))
-        or any(done.result_revision == head for done in response_passes)
-    ):
+    if git.is_ancestor(remote_head, head):
         return
     raise Refused("the phase branch does not hold the pull request head and cannot fast-forward")
 
@@ -159,7 +152,7 @@ def prepare_response(
     findings = comment_findings(run)
     draft = client.pull_request_is_draft(landing.number)
     posted = posted_replies(comments, reviewers, client.account_login())
-    _sync_branch(run, remote_head, pending_base, findings)
+    _sync_branch(run, remote_head, pending_base)
     return Response(landing, draft, comments, reviewers, selected, posted, findings)
 
 
@@ -422,7 +415,20 @@ def _publish(
     return result
 
 
-def _reply_text(finding: Finding, draft: bool, passes: Sequence[RepairPass]) -> str:
+def _how_to_answer(kind: str) -> str:
+    if kind == "line":
+        return "Reply in this thread with `/fix` or `/decline`."
+    if kind in ("conversation", "review"):
+        return (
+            "Edit the original comment so it starts with `/fix` or `/decline`. "
+            "A new comment does not clear the escalation."
+        )
+    raise JobFailed("a comment has an invalid recorded thread")
+
+
+def _reply_text(
+    finding: Finding, draft: bool, passes: Sequence[RepairPass], *, kind: str = ""
+) -> str:
     state = finding.record["lifecycle_state"]
     reason = safe_comment_text(external_comment_reason(finding))
     if state == "supported":
@@ -433,7 +439,7 @@ def _reply_text(finding: Finding, draft: bool, passes: Sequence[RepairPass]) -> 
             return f"Changed in {commit[:7]}. The pull request is a Draft; see its blockers."
         return f"Fixed in {commit[:7]}."
     if state == "disputed":
-        return f"Needs your decision: {reason}\n\nReply with `/fix` or `/decline`."
+        return f"Needs your decision: {reason}\n\n{_how_to_answer(kind)}"
     if state in ("refuted", "retracted"):
         return f"Not changed: {reason}"
     raise JobFailed(f"{finding.claim} is still awaiting repair")
@@ -460,8 +466,10 @@ def _reply(
         if not isinstance(thread, list) or len(thread) != 2:
             raise JobFailed(f"{finding.claim} has no recorded thread")
         kind, root = thread
+        if not isinstance(kind, str):
+            raise JobFailed(f"{finding.claim} has an invalid recorded thread")
         marker = f"{REPLY_MARKER} finding={fingerprint} -->"
-        reply = f"{marker}\n{_reply_text(finding, delivered.draft, passes)}"
+        reply = f"{marker}\n{_reply_text(finding, delivered.draft, passes, kind=kind)}"
         if kind == "line" and isinstance(root, int) and not isinstance(root, bool):
             client.reply_to_review_comment(number, root, reply)
         elif kind in ("conversation", "review"):

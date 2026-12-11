@@ -32,7 +32,6 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     ),
     "brief": (),
     "deliver": (),
-    "deliver respond": ("--cwd", "--exclude", "--only", "--prefer", "--runner", "--skip"),
     "deliver run": ("--cwd", "--exclude", "--prefer", "--runner"),
     "hook-start": ("--claude", "--cursor"),
     "hook-stop": ("--claude", "--cursor"),
@@ -379,7 +378,27 @@ def test_orchestra_walk_finds_exactly_the_recorded_subcommands() -> None:
     found = walk("orchestra")
     for hidden in HIDDEN_ORCHESTRA_PATHS:
         found[hidden] = accepted_flags(help_text("orchestra", hidden))
-    assert found == {path: tuple(sorted(flags)) for path, flags in ORCHESTRA_FLAGS.items()}
+    expected = {path: tuple(sorted(flags)) for path, flags in ORCHESTRA_FLAGS.items()}
+    expected["deliver respond"] = (
+        "--cwd",
+        "--exclude",
+        "--only",
+        "--prefer",
+        "--runner",
+        "--skip",
+    )
+    assert found == expected
+
+
+def test_deliver_respond_accepts_the_recorded_flags() -> None:
+    assert accepted_flags(help_text("orchestra", "deliver respond")) == (
+        "--cwd",
+        "--exclude",
+        "--only",
+        "--prefer",
+        "--runner",
+        "--skip",
+    )
 
 
 def test_deliver_respond_calls_the_response_command(

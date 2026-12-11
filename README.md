@@ -629,8 +629,8 @@ later `deliver run` of the phase.
      comment is a different thread and does not clear the escalation.
 2. Run `orchestra deliver respond <phase>` again.
 
-After a contract contradiction, `/fix` escalates again. Use `/decline`, or revise
-the blueprint first.
+After a contract contradiction, `/fix` escalates again. `/decline` retracts the
+escalation, and the pull request stays a Draft until the blueprint changes.
 
 ## Parked ideas
 

@@ -284,7 +284,7 @@ def test_escalation_lands_draft_and_prefix_runs_checks(tmp_path: Path) -> None:
     assert client.events == ["push", "draft", "land", "reply"]
     assert "https://example.test/comment/1: Changes the contract" in client.body
     assert "Needs your decision: Changes the contract" in client.replies[0]
-    assert "Reply with `/fix` or `/decline`." in client.replies[0]
+    assert "Reply in this thread with `/fix` or `/decline`." in client.replies[0]
 
     client.rows += (_row(2, "/decline", 1),)
     assert not _respond(run, client, runner).draft
@@ -293,6 +293,50 @@ def test_escalation_lands_draft_and_prefix_runs_checks(tmp_path: Path) -> None:
     assert any(
         finding.record["lifecycle_state"] == "retracted" for finding in comment_findings(run)
     )
+
+
+def _replace_comment(
+    rows: tuple[dict[str, JsonValue], ...], number: int, body: str
+) -> tuple[dict[str, JsonValue], ...]:
+    return tuple({**row, "body": body} if row["id"] == number else row for row in rows)
+
+
+@pytest.mark.parametrize("source", ["conversation", "review"])
+def test_an_open_comment_is_cleared_by_editing_it(tmp_path: Path, source: str) -> None:
+    def work(call: Call) -> str | None:
+        if call.role == "triage":
+            return '[{"id":1,"class":"escalate","reason":"Changes the contract"}]'
+        return _publish_jobs(call)
+
+    runner = FakeRunner(work)
+    run, client = _world(tmp_path, runner, _PUBLISH_CONFIG)
+    comment = _row(1, "Please change the contract")
+    if source == "conversation":
+        client.conversation = (comment,)
+    else:
+        client.reviews = ({**comment, "state": "COMMENTED"},)
+
+    assert _respond(run, client, runner).draft
+    reply = client.replies[0]
+    assert "Needs your decision: Changes the contract" in reply
+    assert "Edit the original comment so it starts with `/fix` or `/decline`." in reply
+    assert "A new comment does not clear the escalation." in reply
+
+    client.conversation += (_row(2, "/decline"),)
+    assert _respond(run, client, runner).draft
+    (open_finding,) = [
+        finding for finding in comment_findings(run) if finding.basis.endswith("/comment/1")
+    ]
+    assert open_finding.record["lifecycle_state"] == "disputed"
+
+    if source == "conversation":
+        client.conversation = _replace_comment(client.conversation, 1, "/decline")
+    else:
+        client.reviews = _replace_comment(client.reviews, 1, "/decline")
+    assert not _respond(run, client, runner).draft
+    cleared = next(finding for finding in comment_findings(run) if finding.id == open_finding.id)
+    assert cleared.record["lifecycle_state"] == "retracted"
+    assert cleared.needs == "none"
 
 
 def test_one_round_keeps_comment_text_as_bounded_json_and_resumes(tmp_path: Path) -> None:
@@ -377,6 +421,19 @@ def test_stalled_fix_escalates_and_an_override_retracts_it(
     old = next(item for item in comment_findings(run) if item.id == finding.id)
     assert old.record["lifecycle_state"] == "retracted"
     assert old.needs == "none"
+
+
+def test_a_branch_that_is_only_ahead_holds_the_pull_request_head(tmp_path: Path) -> None:
+    run, client = _world(tmp_path, FakeRunner(_publish_jobs), _PUBLISH_CONFIG)
+    client.rows = (_row(1, "/decline out of scope"),)
+    (client.root / "local-fix.txt").write_text("fix\n")
+    git(client.root, "add", "local-fix.txt")
+    git(client.root, "commit", "-qm", "local fix")
+    local = git(client.root, "rev-parse", "HEAD")
+
+    prepare_response(run, client)
+
+    assert git(client.root, "rev-parse", "HEAD") == local
 
 
 def test_a_branch_that_is_only_behind_fast_forwards(tmp_path: Path) -> None:
