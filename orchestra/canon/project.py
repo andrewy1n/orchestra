@@ -234,16 +234,18 @@ class Project:
         record_id: str,
         *,
         record_type: str | None = None,
+        transition: str | None = None,
         payload: JsonObject | None = None,
         body: str | None = None,
         expected_revision: str | None = _CURRENT_REVISION,
     ) -> MutationResult:
-        """Write a successor under a new id. Returns `record` and `predecessor`."""
+        """Write a successor under a new id, optionally transitioning its initial state."""
         self._require_writable()
         store, schemas = self._session()
         op: JsonObject = {
             "id": record_id,
             "type": record_type,
+            "transition": transition,
             "payload": payload,
             "body": body,
             "expected_revision": expected_revision,
@@ -455,7 +457,7 @@ def _open(root: Path, store: Path, binding: Binding, read_only: bool) -> Project
 _OP_KEYS = {
     "create": {"op", "type", "subject", "payload", "body", "time", "provenance"},
     "update": {"op", "id", "type", "transition", "payload", "body", "expected_revision"},
-    "supersede": {"op", "id", "type", "payload", "body", "expected_revision"},
+    "supersede": {"op", "id", "type", "transition", "payload", "body", "expected_revision"},
     "correct": {"op", "id", "type", "subject", "payload", "body", "expected_revision"},
 }
 
@@ -636,6 +638,12 @@ def _supersede_record(store: Backend, schemas: SchemaSet, op: JsonObject) -> Mut
         provenance=old.get("provenance"),
         recorded_at=stamp,
     )
+    transition = op.get("transition")
+    if transition is not None:
+        reject_supersede_via_update(type_def, transition)
+        check_transition(type_def, successor["lifecycle_state"], transition)
+        assert isinstance(transition, str)
+        successor["lifecycle_state"] = transition
     unchanged_body = normalize_body(successor.get("body") or "") == normalize_body(
         old.get("body") or ""
     )
