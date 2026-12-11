@@ -10,7 +10,7 @@
     return `${item.effort}/${item.id}`;
   }
 
-  async function copyPrompt(item: NeedsYouItem) {
+  async function copyPrompt(item: NeedsYouItem): Promise<void> {
     try {
       await navigator.clipboard.writeText(item.prompt);
       copy = { key: keyOf(item), ok: true };
@@ -37,11 +37,12 @@
       type="button"
       variant="outline"
       size="xs"
+      class="pointer-coarse:min-h-11"
       title={item.prompt}
       data-copy-prompt
       onclick={() => copyPrompt(item)}
     >
-      {result ? (result.ok ? "Copied" : "Copy failed") : "Copy prompt"}
+      <span aria-live="polite">{result ? (result.ok ? "Copied" : "Copy failed") : "Copy prompt"}</span>
     </Button>
     {#if result && !result.ok}
       <code class="needs-prompt">{item.prompt}</code>

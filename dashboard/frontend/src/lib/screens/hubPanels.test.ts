@@ -188,17 +188,18 @@ describe("hub panels", () => {
 		expect(document.querySelectorAll("[data-panel]")).toHaveLength(0);
 	});
 
-	it("R11 the mounted hub only copies prompts and fires no non-GET request", async () => {
+	it("R11 the attention panel only copies prompts and the hub fires no non-GET request", async () => {
 		await mountHub({
 			active_phases: activePhases,
 			needs_you: needsYou,
 		});
-		expect(panel("needs-you")).not.toBeNull();
+		const attention = panel("needs-you");
+		expect(attention).not.toBeNull();
 		const hub = document.querySelector("[data-hub]");
 		expect(hub).not.toBeNull();
 		expect(hub?.querySelectorAll("form, input")).toHaveLength(0);
 		expect(
-			[...hub!.querySelectorAll("button")].map((button) =>
+			[...attention!.querySelectorAll("[data-needs] button")].map((button) =>
 				button.textContent?.trim(),
 			),
 		).toEqual(["Copy prompt", "Copy prompt"]);

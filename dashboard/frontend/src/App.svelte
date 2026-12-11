@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import PanelLeft from "@lucide/svelte/icons/panel-left";
   import { onMount } from "svelte";
   import AreasExplorer from "$lib/screens/AreasExplorer.svelte";
   import CommandPalette from "$lib/screens/CommandPalette.svelte";
@@ -28,6 +30,8 @@
 
   let theme: Theme = $state(loadTheme());
   let paletteOpen = $state(false);
+  let railOpen = $state(false);
+  let main: HTMLElement;
 
   bindPolling();
   bindJournal();
@@ -48,6 +52,9 @@
   const railLevel = $derived(
     railItems(navigation.route, polling.snapshot, areas.items, areas.loaded, polling.selectedEffort).level,
   );
+  const railLabel = $derived(
+    railLevel === "area" ? "Areas" : railLevel === "phase" ? "Phases" : "Efforts",
+  );
 
   $effect(() => {
     applyTheme(theme);
@@ -60,24 +67,46 @@
     saveTheme(theme);
   }
 
+  function focusMain(event: MouseEvent): void {
+    event.preventDefault();
+    main.focus();
+  }
+
+  function onRailNavigate(): void {
+    if (railOpen) main.focus({ preventScroll: true });
+    railOpen = false;
+  }
+
   onMount(() => navigation.listen());
 </script>
 
 <svelte:window onkeydowncapture={(event) => handleKey(event, onToggleTheme, () => (paletteOpen = true))} />
 
 <div class="app" inert={target || overlay.pendingWrite || paletteOpen ? true : undefined}>
+  <a class="skip-link" href="#main-content" onclick={focusMain}>Skip to content</a>
   <TopBar {theme} {onToggleTheme} onOpenSearch={() => (paletteOpen = true)} />
 
   <div
     class="layout"
     class:no-rail={railLevel === "product"}
+    class:rail-open={railOpen}
   >
     {#if railLevel !== "product"}
-      <input class="rail-toggle" id="rail-toggle" type="checkbox" />
-      <Rail />
+      <button
+        class="rail-disclosure"
+        type="button"
+        aria-controls="context-navigation"
+        aria-expanded={railOpen}
+        onclick={() => (railOpen = !railOpen)}
+      >
+        <PanelLeft size={16} aria-hidden="true" />
+        <span>{railLabel}</span>
+        <ChevronDown size={16} aria-hidden="true" />
+      </button>
+      <Rail onNavigate={onRailNavigate} />
     {/if}
 
-    <main class="main" data-route={navigation.route.name}>
+    <main class="main" id="main-content" tabindex="-1" bind:this={main} data-route={navigation.route.name}>
       {#if navigation.route.name === "journal"}
         <Journal />
       {:else if navigation.route.name === "home"}
@@ -99,15 +128,6 @@
       {/if}
     </main>
 
-    {#if railLevel !== "product"}
-      <label class="rail-toggle-label" for="rail-toggle"
-        >{railLevel === "area"
-          ? "Areas"
-          : railLevel === "phase"
-            ? "Phases"
-            : "Efforts"}</label
-      >
-    {/if}
   </div>
 
   <StatusBar />

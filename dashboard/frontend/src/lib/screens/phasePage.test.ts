@@ -173,7 +173,7 @@ describe("phase page", () => {
 			"pending",
 			"pending",
 		]);
-		expect(steps[0]?.textContent).toContain("✓");
+		expect(steps[0]?.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
 	});
 
 	it("R1 the page shows the Next line and the PR fallback", async () => {
