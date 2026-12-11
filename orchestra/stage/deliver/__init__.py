@@ -86,6 +86,14 @@ def deliver(
     try:
         if done := _landed(run):
             return done
+        phase_record = ready.phase.record
+        if phase_record["lifecycle_state"] == "planned":
+            project.update(
+                phase_record["id"],
+                record_type="score:phase",
+                transition="in_progress",
+                expected_revision=phase_record["revision"],
+            )
         blocker = build(run) or verify(run)
         return finish(run, workspace, client_for, blocker)
     except Exception as error:

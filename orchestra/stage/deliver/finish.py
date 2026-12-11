@@ -93,6 +93,7 @@ def _write_outcome(run: Run, blocker: str) -> None:
         phase.id,
         record_type="score:phase",
         body=f"{body}\n\n{section}",
+        transition="in_progress" if phase.record["lifecycle_state"] == "in_progress" else None,
         expected_revision=phase.record["revision"],
     )
     run.progress.event("outcome recorded")
