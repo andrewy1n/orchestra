@@ -10,8 +10,9 @@
   type WorkArea = { subject: string; title: string; efforts: Map<string, WorkEffort> };
 
   const drafts = $derived(
-    new Set(hub.data?.needs_you.filter((item) => item.kind === "draft-pr-blockers")
-      .map((item) => item.href)),
+    new Map((hub.data?.needs_you ?? [])
+      .filter((item) => item.kind === "draft-pr-blockers")
+      .map((item) => [item.href, item.details ?? [item.text]])),
   );
   const groups = $derived.by(() => {
     const areas = new Map<string, WorkArea>();
@@ -55,7 +56,7 @@
                   </header>
                   <div class="work-cards">
                     {#each effort.phases as item (item.href)}
-                      <PhaseCard {item} blockersInAttention={drafts.has(item.href)} />
+                      <PhaseCard {item} draftChecksInAttention={drafts.get(item.href)} />
                     {/each}
                   </div>
                 </section>

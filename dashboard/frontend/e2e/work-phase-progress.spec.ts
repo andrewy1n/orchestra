@@ -225,8 +225,24 @@ test("Work summarizes draft checks and reveals their full details on demand", as
 		"Check current revision for tests",
 		"Get approval on the current revision",
 	];
+	const independent = "human gate: confirm rollout";
 	await openWork(page, {
 		...hub,
+		active_phases: [
+			{
+				...first,
+				progress: {
+					...progress,
+					reason: independent,
+					blockers: {
+						shown: checks,
+						more: 1,
+						text: checks.join("; "),
+						items: [...checks, independent],
+					},
+				},
+			},
+		],
 		needs_you: [
 			{
 				kind: "draft-pr-blockers",
@@ -247,15 +263,16 @@ test("Work summarizes draft checks and reveals their full details on demand", as
 		attention.getByText("2 gate checks need attention."),
 	).toBeVisible();
 	await expect(page.getByText(checks[0], { exact: true })).toBeHidden();
+	const gate = page.locator("[data-phase-card]").first().locator("[data-gate]");
+	await expect(gate.getByText(independent)).toBeVisible();
 	await attention.getByText("View blockers", { exact: true }).click();
 	for (const check of checks)
 		await expect(attention.getByText(check, { exact: true })).toBeVisible();
 	await expect(
 		attention.getByRole("button", { name: "Copy prompt" }),
 	).toBeVisible();
-	await expect(
-		page.locator("[data-phase-card]").first().locator("[data-gate]"),
-	).toHaveCount(0);
+	for (const check of checks)
+		await expect(gate.getByText(check, { exact: true })).toHaveCount(0);
 });
 
 test("@r11 distinguishes empty Work, a failed read, and unavailable phase progress", async ({

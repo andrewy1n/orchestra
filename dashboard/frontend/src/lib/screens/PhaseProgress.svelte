@@ -4,8 +4,13 @@
 
   let {
     progress,
-    blockersInAttention,
-  }: { progress: Progress | null | undefined; blockersInAttention: boolean } = $props();
+    draftChecksInAttention,
+  }: { progress: Progress | null | undefined; draftChecksInAttention: string[] } = $props();
+
+  const blockedStage = $derived(progress?.stages.some((stage) => stage.state === "blocked"));
+  const blockers = $derived(progress?.blockers.items.filter((detail) =>
+    !draftChecksInAttention.includes(detail) || (blockedStage && detail === progress?.reason),
+  ) ?? []);
 
   const taskSegments = $derived(progress ? [
     { state: "done", count: progress.tasks.done },
@@ -17,7 +22,6 @@
 {#if !progress?.available}
   <p class="empty-note" data-progress-unavailable>Phase progress is unavailable.</p>
 {:else}
-  {@const blockers = progress.blockers.items}
   <div class="phase-progress" data-phase-progress>
     <ol class="pc-stepper" aria-label="Phase stages">
       {#each progress.stages as stage (stage.id)}
@@ -77,12 +81,12 @@
       {/if}
     </div>
 
-    {#if progress.reason && progress.reason !== blockers[0]}
+    {#if progress.reason && !blockers.includes(progress.reason) && !draftChecksInAttention.includes(progress.reason)}
       <p class="pc-progress-reason" data-progress-reason>
         {progress.reason === "ready-to-close" ? "Ready to close." : progress.reason}
       </p>
     {/if}
-    {#if blockers.length && !blockersInAttention}
+    {#if blockers.length}
       <div class="pc-gate" data-gate>
         <p class="pc-blocker" data-blocker>{blockers[0]}</p>
         {#if blockers.length > 1}

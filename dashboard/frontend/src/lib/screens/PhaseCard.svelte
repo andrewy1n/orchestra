@@ -6,7 +6,7 @@
   import { firstSentence, relativeTime } from "../../hubText";
   import PhaseProgress from "./PhaseProgress.svelte";
 
-  let { item, blockersInAttention = false }: { item: HubItem; blockersInAttention?: boolean } = $props();
+  let { item, draftChecksInAttention = [] }: { item: HubItem; draftChecksInAttention?: string[] } = $props();
   const blocked = $derived(Boolean(item.progress?.blockers.items.length ||
     item.progress?.stages.some((stage) => stage.state === "blocked")));
 </script>
@@ -31,5 +31,5 @@
       <span data-reason>{item.running ? relativeTime(item.updated_at) : item.reason}</span>
     </div>
   </header>
-  <PhaseProgress progress={item.progress} {blockersInAttention} />
+  <PhaseProgress progress={item.progress} {draftChecksInAttention} />
 </article>

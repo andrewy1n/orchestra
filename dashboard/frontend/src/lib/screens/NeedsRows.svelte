@@ -43,11 +43,12 @@
   {@const result = copy?.key === keyOf(item) ? copy : null}
   {@const draft = item.kind === "draft-pr-blockers"}
   {@const details = item.details ?? []}
-  <div class="lrow needs-row" class:draft data-needs={item.id}>
+  {@const draftChecksPassed = draft && item.details != null && details.length === 0}
+  <div class="lrow needs-row" data-needs={item.id}>
     <span class="needs-kind" data-need-kind={item.kind}>{NEED_KIND_LABELS[item.kind]}</span>
     <a class="needs-link" href={item.href}>
       <span class="needs-title">
-        {#if draft}<CircleAlert size={14} aria-hidden="true" />{/if}
+        {#if draft && !draftChecksPassed}<CircleAlert size={14} aria-hidden="true" />{/if}
         {item.title}
       </span>
       <span class="needs-where" data-need-where>
@@ -60,14 +61,14 @@
           One gate check needs attention.
         {:else if draft && details.length > 1}
           {details.length} gate checks need attention.
-        {:else if draft}
+        {:else if draft && !draftChecksPassed}
           Review the draft’s gate checks.
         {:else}
           {item.text}
         {/if}
       </span>
     </a>
-    {#if draft}
+    {#if draft && !draftChecksPassed}
       <details class="needs-details">
         <summary>View blockers <ChevronDown size={14} aria-hidden="true" /></summary>
         {#if details.length}

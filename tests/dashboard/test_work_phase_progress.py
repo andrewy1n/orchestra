@@ -4,10 +4,13 @@ import pytest
 from fastapi.testclient import TestClient
 from test_review_stage import EFFORT, _project_with_phases
 
+from dashboard.backend.progress import build_progress
 from dashboard.backend.server.app import create_app
 from dashboard.backend.server.schemas import NeedsYouItem
 from orchestra.canon.project import Project, open_store
+from orchestra.conductor.phases.progress.attention import needs_you_items
 from orchestra.tools.github import GitHubPullRequest
+from orchestra.views.read.phase import PhaseRow
 from orchestra.views.read.pull_requests import PullRequestListing
 
 
@@ -127,6 +130,38 @@ def test_a_draft_pull_request_names_the_missing_gate_terms(
     assert need.details
     assert all(detail.startswith("missing ") for detail in need.details)
     assert need.details == blockers
+
+
+@pytest.mark.parametrize(
+    ("gate_missing", "expected"),
+    [
+        (None, ("The missing gate terms are not available.",)),
+        ((), ()),
+    ],
+    ids=["unavailable", "passed"],
+)
+def test_draft_reports_unavailable_checks_without_blocking_on_passed_checks(
+    tmp_path: Path, gate_missing: tuple[str, ...] | None, expected: tuple[str, ...]
+) -> None:
+    project, _ = _project_with_phases(tmp_path, "current")
+    _landed_phase(project, "blocked")
+    records = project.list("score:phase") + project.list("conductor:landing")
+    needs = needs_you_items(
+        records,
+        EFFORT,
+        pull_requests={},
+        gate_missing={} if gate_missing is None else {"current": gate_missing},
+        branch_merged=(),
+    )
+    [need] = needs
+    assert need.kind == "draft-pr-blockers"
+    assert need.details == expected
+    assert need.text == (expected[0] if expected else "No gate term is missing.")
+
+    phase = PhaseRow(
+        subject="current", title="Current", ordinal=1, state="in_progress", done=0, total=0
+    )
+    assert build_progress(phase, (), needs).blockers.items == expected
 
 
 def test_a_pull_request_that_awaits_merge_is_not_a_phase_blocker(tmp_path: Path) -> None:
