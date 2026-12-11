@@ -1,6 +1,8 @@
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 from orchestra.conductor.landing.review_comments import (
     ReviewCommentClient,
     posted_replies,
@@ -8,7 +10,7 @@ from orchestra.conductor.landing.review_comments import (
     select_comments,
 )
 from orchestra.tools import JsonValue
-from orchestra.tools.github import GitHubGh
+from orchestra.tools.github import GitHubError, GitHubGh
 
 
 def _row(number: int, login: str, body: str, **fields: JsonValue) -> dict[str, JsonValue]:
@@ -73,6 +75,41 @@ def test_handled_fingerprint_skips_only_that_body_version(tmp_path: Path) -> Non
     assert select_comments([original, edited], ["reviewer"], handled=[original.fingerprint]) == (
         edited,
     )
+
+
+def test_malformed_comment_rows_stop_intake(tmp_path: Path) -> None:
+    class Rows(GitHubGh):
+        def __init__(
+            self, line: tuple[dict[str, JsonValue], ...], review: tuple[dict[str, JsonValue], ...]
+        ) -> None:
+            super().__init__(tmp_path)
+            self.line = line
+            self.review = review
+
+        def list_review_comments(self, number: int) -> tuple[dict[str, JsonValue], ...]:
+            return self.line
+
+        def list_conversation_comments(self, number: int) -> tuple[dict[str, JsonValue], ...]:
+            return ()
+
+        def list_reviews(self, number: int) -> tuple[dict[str, JsonValue], ...]:
+            return self.review
+
+    valid = _row(1, "reviewer", "Please fix")
+    missing_url = {key: value for key, value in valid.items() if key != "html_url"}
+    rejected = (
+        ((), (_row(2, "reviewer", "Review", state=1),)),
+        (({**valid, "id": True},), ()),
+        ((missing_url,), ()),
+        (({**valid, "user": "reviewer"},), ()),
+        (({**valid, "user": {"login": ""}},), ()),
+        (({**valid, "in_reply_to_id": "thread"},), ()),
+    )
+    for line, review in rejected:
+        with pytest.raises(GitHubError, match="unexpected"):
+            read_comments(Rows(line, review), 7)
+    (anonymous,) = read_comments(Rows(({**valid, "user": None},), ()), 7)
+    assert anonymous.login is None
 
 
 def test_posted_replies_require_a_trusted_author_and_initial_marker(tmp_path: Path) -> None:

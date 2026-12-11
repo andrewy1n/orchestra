@@ -25,7 +25,7 @@ from orchestra import cli
 from orchestra.canon.agent_config import RunnerSpec
 from orchestra.canon.project import Project
 from orchestra.canon.workspace import Workspace
-from orchestra.conductor.agents import AgentJob, AgentResult, JobRole
+from orchestra.conductor.agents import READ_ONLY_ROLES, AgentJob, AgentResult, JobRole
 from orchestra.conductor.agents.ledger import Ledger, ledger_path
 from orchestra.stage.deliver import deliver, preflight
 from orchestra.stage.deliver.build_loop import build
@@ -146,6 +146,7 @@ def test_the_triage_job_takes_its_role_or_the_review_tier(
 
     agents = preflight.prepare(project, repo, PHASE).agents
 
+    assert "triage" in READ_ONLY_ROLES
     assert role_route(agents, "triage").tier == tier
 
 

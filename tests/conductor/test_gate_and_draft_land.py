@@ -488,6 +488,50 @@ def test_land_ready_pr_includes_stabilize_log_and_contract_deviations(tmp_path: 
     assert "Round 1 (repaired)" in body
 
 
+def test_ready_land_refreshes_a_packet_that_omits_external_comments(tmp_path: Path) -> None:
+    project, root, worktree, head = _seed_blueprint_phase(tmp_path)
+    url = "https://github.com/o/r/pull/7#discussion_r9"
+    create(
+        project,
+        "tuner:finding",
+        "comment:9:hash",
+        {
+            "claim": "comment 9",
+            "needs": "none",
+            "basis": url,
+            "invalidated_when": "the comment body changes",
+            "phase": PHASE,
+            "effort": EFFORT,
+        },
+    )
+    create(
+        project,
+        "conductor:proof-packet",
+        PHASE,
+        {"phase": PHASE, "effort": EFFORT, "revision": head, "base": "main", "kind": "claims"},
+        "## Summary\n\nAll green.\n\n## Verified (Block)\n\n- tests: pass\n\n"
+        "## Surface (Human Eyes)\n\nNone.\n\n## Advisory\nnone\n\n## Diff\n\n1 file.\n",
+    )
+    client = _RecordingGitHub(head)
+
+    result = land.land_phase(
+        Workspace(root),
+        PHASE,
+        worktree,
+        client,
+        base="main",
+        remote="origin",
+        poll_interval_s=1,
+        timeout_s=10,
+    )
+
+    assert result.succeeded
+    _branch, _base, _title, body, is_draft = client.created[0]
+    assert is_draft is False
+    assert url in body
+    assert "## External comments" in body
+
+
 def test_blocker_summary_without_draft_exits(tmp_path: Path) -> None:
     result = invoke(
         "orchestra",

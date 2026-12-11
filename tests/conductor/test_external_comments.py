@@ -5,14 +5,23 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 from canon_support import create
 from test_gate_and_draft_land import EFFORT, PHASE, _seed_blueprint_phase
 
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
-from orchestra.conductor.landing.external_comments import replace_external_comments
+from orchestra.canon.types import Record
+from orchestra.conductor.landing.external_comments import (
+    _class_name,
+    external_comment_reason,
+    repair_commit_for,
+    replace_external_comments,
+)
 from orchestra.conductor.landing.proof import render_proof_body
+from orchestra.conductor.verification.repair_pass import phase_repair_passes
 from orchestra.score.planning.phase import read_phase
+from orchestra.tuner.evidence.records import read_finding
 
 FIX_URL = "https://github.com/o/r/pull/7#discussion_r9"
 OPEN_FIX_URL = "https://github.com/o/r/pull/7#discussion_r1"
@@ -110,6 +119,61 @@ def test_a_body_without_the_section_gains_it_at_the_end() -> None:
     assert updated.startswith("## What this PR is for\n\nShip the gate.\n\n## External comments\n")
     assert updated.rstrip().endswith("<!-- orchestra:external-end -->")
     assert "- https://example.test/new — decline — out of scope" in updated
+
+
+def test_comment_reasons_and_empty_sections_follow_the_record(tmp_path: Path) -> None:
+    project, _root, _worktree, _head = _seed_blueprint_phase(tmp_path)
+    marker = "<!-- orchestra:reply finding=comment:1:hash -->"
+    fingerprint = _comment(project, "1", "refuted", DECLINE_URL, note=marker)
+    create(
+        project,
+        "conductor:repair-pass",
+        f"{PHASE}-r1",
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "round": 1,
+            "base_revision": "abc",
+            "result_revision": EARLIER,
+            "lanes": ["lane-1"],
+            "commits": [],
+            "failure_fingerprints": [f"finding:{fingerprint}"],
+            "addressed": [f"finding:{fingerprint}"],
+            "outcome": "repaired",
+        },
+        "## Summary\n\nA different comment.\n",
+    )
+    create(
+        project,
+        "conductor:repair-pass",
+        f"{PHASE}-r2",
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "round": 2,
+            "base_revision": "abc",
+            "result_revision": LANDED,
+            "lanes": ["lane-1"],
+            "commits": [],
+            "failure_fingerprints": ["finding:other"],
+            "addressed": ["finding:other"],
+            "outcome": "repaired",
+        },
+        "## Summary\n\nNo commit list.\n",
+    )
+    finding = read_finding(project.resolve("tuner:finding", fingerprint))
+    passes = phase_repair_passes(project.records(), PHASE)
+
+    assert external_comment_reason(finding) == ""
+    assert repair_commit_for(passes, fingerprint) == EARLIER
+    section = "plain section without markers"
+    assert replace_external_comments("kept\n", "  ") == "kept\n"
+    assert replace_external_comments("", section) == f"{section}\n"
+    assert replace_external_comments("kept\n", section).endswith(f"\n\n{section}\n")
+    unknown: Record = {**finding.record}
+    unknown["lifecycle_state"] = "open"
+    with pytest.raises(ValueError, match="which has no class"):
+        _class_name(read_finding(unknown))
 
 
 def test_proof_packet_lists_each_external_comment_with_its_class_and_commit_or_reason(

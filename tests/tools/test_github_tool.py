@@ -54,6 +54,32 @@ def test_comment_api_writes_bodies_on_stdin(tmp_path: Path) -> None:
         assert json.loads(call.kwargs["input"]) == {"body": body}
 
 
+def test_comment_api_rejects_unexpected_payloads(tmp_path: Path) -> None:
+    root = "repos/{owner}/{repo}"
+    pages = ("gh", "api", f"{root}/pulls/7/comments", "--paginate", "--slurp")
+    user = ("gh", "api", "user")
+    pull = ("gh", "api", f"{root}/pulls/7")
+    cases = (
+        (user, "{}", "no login", "login"),
+        (pages, "{}", "unexpected", "pages"),
+        (pages, "[1]", "unexpected", "page"),
+        (pages, "[[1]]", "unexpected", "row"),
+        (pull, "[]", "unexpected", "body"),
+        (pull, '{"body":1}', "unexpected", "body"),
+    )
+    for command, payload, message, kind in cases:
+        client = GitHubGh(tmp_path, run=scripted(GitHubGh, {command: payload}))
+        with pytest.raises(GitHubError, match=message):
+            if kind == "login":
+                client.account_login()
+            elif kind == "body":
+                client.pull_request_body(7)
+            else:
+                client.list_review_comments(7)
+    client = GitHubGh(tmp_path, run=scripted(GitHubGh, {pull: '{"body":null}'}))
+    assert client.pull_request_body(7) == ""
+
+
 def _conductor_modules_defining(class_name: str) -> list[str]:
     root = Path(orchestra.conductor.__file__).parent
     found: list[str] = []

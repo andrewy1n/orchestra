@@ -447,6 +447,49 @@ def test_a_failed_review_older_than_the_passing_one_is_not_repeated(tmp_path: Pa
     assert "## Prior review" not in prompt and "repair-0.txt" not in prompt
 
 
+def test_oversized_comment_evidence_stops_the_repair(tmp_path: Path) -> None:
+    runner = FakeRunner(_behaviour(broken=True))
+    project, _, run = _built(tmp_path, runner)
+    _fix_comment(project, "1")
+    record = project.resolve("tuner:finding", "comment:1:hash")
+    project.update(
+        record["id"],
+        body=str(record.get("body") or "").replace(
+            "```json", "```json\n" + ("x" * verify_loop.OUTPUT_LIMIT), 1
+        ),
+    )
+
+    with pytest.raises(JobFailed, match="invalid evidence"):
+        verify(run, ResponseScope(0, (COMMENT,)))
+
+
+def test_resuming_a_comment_repair_that_changes_nothing_reports_the_blocker(
+    tmp_path: Path,
+) -> None:
+    runner = FakeRunner(_behaviour(repair=lambda call: None))
+    project, _, run = _built(tmp_path, runner)
+    _fix_comment(project, "1")
+    worktree = run.ready.place.worktree
+    state = {
+        "number": 1,
+        "base_revision": git(worktree, "rev-parse", "HEAD"),
+        "lanes": [
+            {
+                "name": "lane-1",
+                "write_root": str(worktree),
+                "branch": git(worktree, "rev-parse", "--abbrev-ref", "HEAD"),
+                "files": [],
+                "requirements": [],
+                "failure_fingerprints": ["finding:comment:1:hash"],
+                "brief": "Repair the comment.",
+            }
+        ],
+    }
+    (run.progress.directory / "repair.json").write_text(json.dumps(state))
+
+    assert verify(run) == "the repair job made no changes"
+
+
 def test_comment_text_reaches_the_jobs_only_inside_a_json_block(tmp_path: Path) -> None:
     runner = FakeRunner(_behaviour(broken=True))
     project, _, run = _built(tmp_path, runner)

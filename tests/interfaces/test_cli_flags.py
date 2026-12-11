@@ -5,10 +5,14 @@ from __future__ import annotations
 import contextlib
 import io
 import re
+from pathlib import Path
 
 import pytest
+from deliver_support import PHASE, make_world
 
 from interfaces.interfaces_support import ENTRY_POINTS
+from orchestra import cli
+from orchestra.stage import deliver
 
 ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "": (),
@@ -376,6 +380,27 @@ def test_orchestra_walk_finds_exactly_the_recorded_subcommands() -> None:
     for hidden in HIDDEN_ORCHESTRA_PATHS:
         found[hidden] = accepted_flags(help_text("orchestra", hidden))
     assert found == {path: tuple(sorted(flags)) for path, flags in ORCHESTRA_FLAGS.items()}
+
+
+def test_deliver_respond_calls_the_response_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, repo = make_world(tmp_path)
+    monkeypatch.chdir(repo)
+
+    def respond(*args: object, **kwargs: object) -> deliver.Delivered:
+        assert args[2] == PHASE
+        assert kwargs["only"] == [4]
+        assert kwargs["skip"] == [9]
+        return deliver.Delivered("https://example.test/pull/1", False)
+
+    def run_deliver(*args: object, **kwargs: object) -> deliver.Delivered:
+        raise AssertionError("deliver run")
+
+    monkeypatch.setattr(deliver, "respond_to_reviews", respond)
+    monkeypatch.setattr(deliver, "deliver", run_deliver)
+
+    assert cli.main(["deliver", "respond", PHASE, "--only", "4", "--skip", "9"]) == 0
 
 
 def test_canon_walk_finds_exactly_the_recorded_subcommands() -> None:

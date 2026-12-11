@@ -10,16 +10,31 @@ from deliver_run_support import PHASE_CHECKS, REVIEW_PASS, Call, FakeRunner, sta
 from deliver_support import EFFORT, PHASE, git, make_world
 from test_deliver_finish import OUTCOME
 
+from orchestra.canon.types import Record
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing.landing import LANDING, landing_payload
 from orchestra.conductor.landing.repair_round import end_repair_round
+from orchestra.conductor.landing.review_comments import ReviewComment
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
 from orchestra.stage.deliver import Delivered, respond_to_reviews
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import JobFailed, Run
 from orchestra.stage.deliver.preflight import Refused
-from orchestra.stage.deliver.respond import comment_findings, prepare_response, repair_response
+from orchestra.stage.deliver.respond import (
+    RepairedResponse,
+    _evidence,
+    _reply,
+    _reply_text,
+    comment_findings,
+    prepare_response,
+    repair_response,
+)
+from orchestra.stage.deliver.routing import RunnerFlags
+from orchestra.stage.deliver.triage import Classified
+from orchestra.stage.deliver.verify_loop import OUTPUT_LIMIT
+from orchestra.tools.errors import ToolError
 from orchestra.tools.github import GitHubGh, JsonValue
+from orchestra.tuner.evidence.records import read_finding
 from orchestra.views.cli import architecture_context, render_brief
 
 _REVIEW = '\n[review.external]\nreviewers = ["reviewer"]\n'
@@ -364,6 +379,36 @@ def test_stalled_fix_escalates_and_an_override_retracts_it(
     assert old.needs == "none"
 
 
+def test_a_branch_that_is_only_behind_fast_forwards(tmp_path: Path) -> None:
+    run, client = _world(tmp_path, FakeRunner(_publish_jobs), _PUBLISH_CONFIG)
+    ahead = client.head
+    parent = git(client.root, "rev-parse", "HEAD^")
+    git(client.root, "reset", "--hard", parent)
+    client.rows = (_row(1, "/decline out of scope"),)
+
+    prepare_response(run, client)
+
+    assert git(client.root, "rev-parse", "HEAD") == ahead
+
+
+def test_a_missing_remote_head_is_fetched_before_the_refusal(tmp_path: Path) -> None:
+    run, client = _world(tmp_path, FakeRunner(_publish_jobs), _PUBLISH_CONFIG)
+    client.head = "a" * 40
+    client.rows = (_row(1, "/decline out of scope"),)
+
+    with pytest.raises(ToolError, match="origin"):
+        prepare_response(run, client)
+
+
+def test_a_role_without_a_runner_is_refused(tmp_path: Path) -> None:
+    run, client = _world(tmp_path, FakeRunner())
+    run.router.flags = RunnerFlags((), ("claude-cli",), None)
+    client.rows = (_row(1, "/decline out of scope"),)
+
+    with pytest.raises(Refused, match="no runner can serve"):
+        prepare_response(run, client)
+
+
 def test_refusals_and_invalid_triage_leave_store_unchanged(tmp_path: Path) -> None:
     def work(call: Call) -> str | None:
         if call.role == "build":
@@ -473,3 +518,63 @@ def test_response_breaker_escalates_a_fix_and_lands_draft(tmp_path: Path) -> Non
     assert client.replies[0].startswith("<!-- orchestra:reply finding=")
     assert "The pull request is a Draft; see its blockers." in client.replies[0]
     assert "Needs your decision: repair stopped" in client.replies[1]
+
+
+def test_a_thread_longer_than_the_repair_limit_is_cut() -> None:
+    comment = ReviewComment(1, "line", "reviewer", "/fix the defect", "https://example.test/1")
+    thread = tuple(
+        ReviewComment(index, "line", "reviewer", "context", f"https://example.test/{index}", 1)
+        for index in range(2, 400)
+    )
+    evidence = _evidence(Classified(comment, "fix", "a defect in scope"), (comment, *thread))
+    match = _JSON.search(evidence)
+    assert match is not None
+    payload = json.loads(match.group(1))
+    assert isinstance(payload, dict)
+    kept = payload["thread"]
+    assert isinstance(kept, list)
+    assert len(kept) < len(thread)
+    assert len(evidence) <= OUTPUT_LIMIT
+
+
+def test_replies_record_a_posted_marker_and_refuse_a_bad_thread(tmp_path: Path) -> None:
+    run, client = _world(tmp_path, FakeRunner())
+    client.rows = (_row(1, "/decline this request"),)
+    response = prepare_response(run, client)
+    repaired = repair_response(run, response)
+    (finding,) = repaired.pending
+    fingerprint = finding.record["subject"]
+    posted = _row(9, f"<!-- orchestra:reply finding={fingerprint} -->\nNot changed.", 1)
+    posted["user"] = {"login": "account"}
+    client.rows += (posted,)
+    delivered = Delivered(response.landing.url, False)
+
+    _reply(run, client, response, repaired, delivered)
+
+    assert client.replies == []
+    (recorded,) = comment_findings(run)
+    assert recorded.resolution_note == posted["body"]
+    client.rows = (client.rows[0],)
+    record: Record = {**finding.record}
+    record["lifecycle_state"] = "supported"
+    with pytest.raises(JobFailed, match="no recorded repair commit"):
+        _reply_text(read_finding(record), False, ())
+    record["lifecycle_state"] = "asserted"
+    with pytest.raises(JobFailed, match="awaiting repair"):
+        _reply_text(read_finding(record), False, ())
+
+    def retarget(thread_key: list[str | int]) -> RepairedResponse:
+        body = finding.record.get("body") or ""
+        match = _JSON.search(body)
+        assert match is not None
+        data = json.loads(match.group(1))
+        assert isinstance(data, dict)
+        data["thread_key"] = thread_key
+        updated: Record = {**finding.record}
+        updated["body"] = body[: match.start(1)] + json.dumps(data) + body[match.end(1) :]
+        return RepairedResponse((read_finding(updated),), repaired.scope, None)
+
+    with pytest.raises(JobFailed, match="no recorded thread"):
+        _reply(run, client, response, retarget(["nope"]), delivered)
+    with pytest.raises(JobFailed, match="invalid recorded thread"):
+        _reply(run, client, response, retarget(["other", 1]), delivered)
