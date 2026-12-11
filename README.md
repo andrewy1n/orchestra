@@ -500,34 +500,37 @@ Every job runs with `ORCHESTRA_JOB=1`. It turns the orchestra hooks off. It make
 work. A test suite that writes a temporary store clears the variable first.
 `claude-cli` also denies `canon` and `orchestra` to the job.
 
-### Write checks
+### Sandboxing and write checks
 
-When two or more jobs run together, each one works in a private clone of its
-worktree, under the system temporary directory. The clone holds the uncommitted
-work and has no remote. After a safe group, the driver copies each job's changes
-into its worktree and removes the clone. After a failed check, it keeps the
-clones and names them. Gitignored files stay in the clone.
+By default (`[deliver] sandbox = "required"`), each agent job runs inside an OS
+write sandbox with no extra packages to install: Linux Landlock on Linux/WSL2
+(kernel 5.13+) and `/usr/bin/sandbox-exec` (Seatbelt) on macOS.
 
-The driver checks for a write after a job. It does not prevent the write.
+- Edit jobs may write only to their assigned worktree(s), a per-job temporary
+  directory, user tool caches (`$XDG_CACHE_HOME`, `$XDG_DATA_HOME/uv`), the
+  adapter's CLI state, and any paths listed in `[deliver] sandbox_writable_paths`.
+- Read-only jobs (`review`, `outcome`) get no worktree write access.
+- The primary checkout, shared `.git` directory, sibling worktrees, and live
+  Canon store stay read-only (`GIT_OPTIONAL_LOCKS=0`), so parallel jobs run
+  directly in their own worktrees and your own edits or pulls in the primary
+  checkout do not stop the run.
+- Preflight refuses to start when `sandbox = "required"` and the host OS lacks a
+  supported sandbox or a configured `sandbox_writable_paths` entry does not exist.
+  Entries in `sandbox_writable_paths` must be absolute paths (or start with `~`).
+- On macOS hosts using Keychain auth for `claude-cli` (no `~/.claude/.credentials.json`
+  and no `ANTHROPIC_API_KEY`), sandboxed `claude-cli` jobs fall back to sharing writable
+  `~/.claude` and `~/.claude.json`, which can race on `~/.claude.json` under parallel
+  Claude jobs. Set `ANTHROPIC_API_KEY` or use file-based credentials for per-job config
+  isolation.
 
-- A job that moves the HEAD or the branch of a job root fails.
-- A review or outcome job that changes a file fails.
-- A group of jobs fails if it changes a run worktree that no job of the group
-  owns. These are the primary checkout, the phase worktree, and each task and
-  lane worktree of the phase. Your own edit there during a run also fails the group.
-  A pull in the primary checkout does not: it must stay on the branch that
-  `origin/HEAD` names and only move forward to commits that `origin` has.
-- After each group, the driver checks that no record of the phase changed.
+The driver also checks after each job that its owned root did not move HEAD or
+switch branches, that read-only jobs changed no files, and that no record of the
+phase changed.
 
-A failure stops the run with exit 2 before any commit or store write. The message
-names the job, the worktree and the paths. The driver never reverts a change.
-Restore the named paths before the next run, because that run does not detect the
-same change again.
-
-The checks do not detect these two writes:
-
-- A write into the private clone of a parallel job.
-- A write outside this repository's run worktrees and primary checkout.
+Set `[deliver] sandbox = "off"` to opt out of OS sandboxing and use the legacy
+post-hoc guard instead: parallel jobs run in private temporary clones and the
+driver fails the group if any unowned run worktree (including the primary
+checkout, except a fast-forward pull of `origin/HEAD`) changes while jobs run.
 
 Run `deliver run` only on a repo where you trust the plan.
 
@@ -538,6 +541,8 @@ model = "claude-sonnet-5-5"   # optional; default: the CLI default
 job_timeout_s = 1800
 fix_retries = 2
 poll_interval_s = 10
+sandbox = "required"          # "required" (default) or "off"
+sandbox_writable_paths = []   # optional extra writable directories
 ```
 
 ## Parked ideas

@@ -86,6 +86,7 @@ class Call:
     prompt: str
     extra_dirs: tuple[Path, ...]
     model: str | None
+    sandbox: bool = False
 
 
 def write_tasks(call: Call) -> None:
@@ -112,6 +113,7 @@ class FakeRunner:
             prompt,
             job.extra_dirs,
             job.model,
+            job.sandbox,
         )
         with self._lock:
             self.calls.append(call)

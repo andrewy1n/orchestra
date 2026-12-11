@@ -107,6 +107,11 @@ class ExecutorSettings:
 DEFAULT_EXECUTOR_SETTINGS = ExecutorSettings()
 
 
+SandboxMode = Literal["required", "off"]
+SANDBOX_MODES: tuple[SandboxMode, ...] = ("required", "off")
+DEFAULT_SANDBOX_MODE: SandboxMode = "required"
+
+
 @dataclass(frozen=True)
 class DeliverSettings:
     adapter: str = DEFAULT_AGENT_ADAPTER
@@ -114,6 +119,8 @@ class DeliverSettings:
     job_timeout_s: int = DEFAULT_JOB_TIMEOUT_SECONDS
     fix_retries: int = DEFAULT_FIX_RETRIES
     poll_interval_s: int = DEFAULT_POLL_INTERVAL_SECONDS
+    sandbox: SandboxMode = DEFAULT_SANDBOX_MODE
+    sandbox_writable_paths: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -298,13 +305,29 @@ def _parse_deliver(value: object) -> DeliverSettings:
     if value is None:
         return DeliverSettings()
     raw = toml_table(value, "deliver")
-    keys = ("adapter", "model", "job_timeout_s", "fix_retries", "poll_interval_s")
+    keys = (
+        "adapter",
+        "model",
+        "job_timeout_s",
+        "fix_retries",
+        "poll_interval_s",
+        "sandbox",
+        "sandbox_writable_paths",
+    )
     for key in raw:
         if key not in keys:
             raise ProjectConfigError(f"deliver has an unknown key: {key}; use {', '.join(keys)}")
     retries = raw.get("fix_retries", DEFAULT_FIX_RETRIES)
     if type(retries) is not int or retries < 0:
         raise ProjectConfigError("deliver.fix_retries must be a non-negative integer")
+    writable = string_list(raw.get("sandbox_writable_paths", []), "deliver.sandbox_writable_paths")
+    if not all(item.strip() for item in writable):
+        raise ProjectConfigError("deliver.sandbox_writable_paths must not contain empty strings")
+    for item in writable:
+        if not Path(item).expanduser().is_absolute():
+            raise ProjectConfigError(
+                f"deliver.sandbox_writable_paths entries must be absolute (or start with ~): {item!r}"
+            )
     return DeliverSettings(
         adapter=_parse_agent_adapter(raw),
         model=optional_string(raw, "model", "deliver"),
@@ -315,6 +338,19 @@ def _parse_deliver(value: object) -> DeliverSettings:
         poll_interval_s=positive_int(
             raw.get("poll_interval_s", DEFAULT_POLL_INTERVAL_SECONDS), "deliver.poll_interval_s"
         ),
+        sandbox=_parse_sandbox_mode(raw.get("sandbox")),
+        sandbox_writable_paths=writable,
+    )
+
+
+def _parse_sandbox_mode(value: object) -> SandboxMode:
+    if value is None:
+        return DEFAULT_SANDBOX_MODE
+    for candidate in SANDBOX_MODES:
+        if value == candidate:
+            return candidate
+    raise ProjectConfigError(
+        f"deliver.sandbox must be one of {', '.join(SANDBOX_MODES)}, got {value!r}"
     )
 
 

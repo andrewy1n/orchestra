@@ -13,9 +13,11 @@ from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import JobFailed
 from orchestra.stage.deliver.guard import UnsafeJob
 
+_SANDBOX_OFF = '[deliver]\nsandbox = "off"\n'
 
-def _world(tmp_path: Path) -> tuple[Project, Path]:
-    project, repo = make_world(tmp_path, items={}, blueprint=False)
+
+def _world(tmp_path: Path, config: str = _SANDBOX_OFF) -> tuple[Project, Path]:
+    project, repo = make_world(tmp_path, items={}, blueprint=False, config=config)
     add_item(project, "a", executor="subagent")
     add_item(project, "b", executor="subagent")
     add_blueprint(project)
@@ -105,3 +107,22 @@ def test_a_failed_parallel_job_keeps_its_partial_work_for_the_next_run(tmp_path:
 
     assert build(start_run(project, repo, FakeRunner(finish))) is None
     assert found == ["half\n"]
+
+
+def test_parallel_sandboxed_jobs_run_directly_in_their_real_worktrees(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, config="")
+
+    def behave(call: Call) -> None:
+        assert call.sandbox is True
+        task = next(iter(call.tasks))
+        assert call.cwd == _task_tree(repo, task)
+        write_tasks(call)
+
+    runner = FakeRunner(behave)
+    run = start_run(project, repo, runner)
+
+    assert build(run) is None
+
+    tree = run.ready.place.worktree
+    assert (tree / "a.txt").read_text() == "a\n"
+    assert (tree / "b.txt").read_text() == "b\n"

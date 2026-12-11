@@ -1,0 +1,171 @@
+"""OS-enforced write sandboxing for subprocesses (Linux Landlock and macOS Seatbelt)."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import ClassVar, Literal
+
+from orchestra.tools import _landlock_exec
+from orchestra.tools._landlock_exec import landlock_abi
+from orchestra.tools.cli_tool import Attempt, CliTool
+
+SandboxBackend = Literal["landlock", "seatbelt"]
+
+_LANDLOCK_EXEC_SCRIPT = Path(_landlock_exec.__file__).resolve()
+_SEATBELT_EXECUTABLE = "/usr/bin/sandbox-exec"
+_LINUX_DEVICES: tuple[Path, ...] = (
+    Path("/dev/null"),
+    Path("/dev/zero"),
+    Path("/dev/full"),
+    Path("/dev/tty"),
+    Path("/dev/pts"),
+    Path("/dev/ptmx"),
+)
+
+
+class SandboxError(RuntimeError):
+    """The host OS sandbox cannot be used."""
+
+
+@dataclass(frozen=True)
+class SandboxProbe:
+    available: bool
+    backend: SandboxBackend | None
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class SandboxPolicy:
+    """Paths that a sandboxed command may write to, plus extra env vars."""
+
+    writable_paths: tuple[Path, ...]
+    env: Mapping[str, str] = field(default_factory=lambda: {})
+
+
+def probe_sandbox() -> SandboxProbe:
+    """Report whether the current host provides an OS write sandbox."""
+    if sys.platform.startswith("linux"):
+        abi = landlock_abi()
+        if abi is not None and abi >= 1:
+            return SandboxProbe(True, "landlock")
+        return SandboxProbe(
+            False,
+            None,
+            "Linux Landlock is unavailable on this kernel (requires Linux >= 5.13 with Landlock enabled)",
+        )
+    if sys.platform == "darwin":
+        if Path(_SEATBELT_EXECUTABLE).is_file() and os.access(_SEATBELT_EXECUTABLE, os.X_OK):
+            return SandboxProbe(True, "seatbelt")
+        return SandboxProbe(False, None, f"{_SEATBELT_EXECUTABLE} is missing or not executable")
+    return SandboxProbe(False, None, f"OS sandbox is not supported on {sys.platform}")
+
+
+def _escape_seatbelt(text: str) -> str:
+    return text.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _dedupe_paths(paths: Sequence[Path]) -> list[Path]:
+    seen: set[str] = set()
+    ordered: list[Path] = []
+    for path in paths:
+        for candidate in (path, path.resolve()):
+            key = str(candidate)
+            if key not in seen:
+                seen.add(key)
+                ordered.append(candidate)
+    return ordered
+
+
+def seatbelt_profile(writable_paths: Sequence[Path]) -> str:
+    """Build a macOS Seatbelt profile that denies all file writes outside `writable_paths`."""
+    rules: list[str] = [
+        '    (literal "/dev/null")',
+        '    (literal "/dev/zero")',
+        '    (literal "/dev/full")',
+        '    (literal "/dev/tty")',
+        '    (literal "/dev/dtracehelper")',
+        '    (regex #"^/dev/ttys[0-9]+$")',
+    ]
+    for path in _dedupe_paths(writable_paths):
+        escaped = _escape_seatbelt(str(path))
+        if path.is_file() and not path.is_dir():
+            rules.append(f'    (literal "{escaped}")')
+        else:
+            rules.append(f'    (subpath "{escaped}")')
+    allowed = "\n".join(rules)
+    return f"(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n{allowed}\n)\n"
+
+
+def _resolve_backend(backend: SandboxBackend | None) -> SandboxBackend:
+    if backend is not None:
+        return backend
+    probe = probe_sandbox()
+    if not probe.available or probe.backend is None:
+        raise SandboxError(probe.reason or "OS sandbox is unavailable")
+    return probe.backend
+
+
+def _require_existing(paths: Sequence[Path]) -> None:
+    missing = [str(path) for path in paths if not path.exists()]
+    if missing:
+        raise SandboxError(f"sandbox writable path does not exist: {', '.join(missing)}")
+
+
+def _landlock_args(argv: Sequence[str], policy: SandboxPolicy) -> list[str]:
+    _require_existing(policy.writable_paths)
+    devices = tuple(device for device in _LINUX_DEVICES if device.exists())
+    writable = [str(path) for path in _dedupe_paths((*policy.writable_paths, *devices))]
+    payload = json.dumps({"writable": writable}, ensure_ascii=False)
+    # `-I` omits cwd and PYTHONPATH so an agent-editable worktree cannot shadow the jailer.
+    return ["-I", str(_LANDLOCK_EXEC_SCRIPT), payload, "--", *argv]
+
+
+def _seatbelt_args(argv: Sequence[str], policy: SandboxPolicy) -> list[str]:
+    _require_existing(policy.writable_paths)
+    return ["-p", seatbelt_profile(policy.writable_paths), "--", *argv]
+
+
+def wrap_command(
+    argv: Sequence[str],
+    policy: SandboxPolicy,
+    *,
+    backend: SandboxBackend | None = None,
+) -> list[str]:
+    """Return the sandbox-wrapped argv for `argv` under `policy`."""
+    chosen = _resolve_backend(backend)
+    if chosen == "landlock":
+        return [sys.executable, *_landlock_args(argv, policy)]
+    return [_SEATBELT_EXECUTABLE, *_seatbelt_args(argv, policy)]
+
+
+class _LandlockTool(CliTool):
+    executable: ClassVar[str] = sys.executable
+
+
+class _SeatbeltTool(CliTool):
+    executable: ClassVar[str] = _SEATBELT_EXECUTABLE
+
+
+def attempt_sandboxed(
+    argv: Sequence[str],
+    policy: SandboxPolicy,
+    *,
+    cwd: Path,
+    input: str | None,
+    timeout: float | None,
+    env: Mapping[str, str],
+    backend: SandboxBackend | None = None,
+) -> Attempt:
+    """Run `argv` inside the host OS write sandbox through `CliTool`."""
+    chosen = _resolve_backend(backend)
+    merged_env = {**env, **policy.env}
+    if chosen == "landlock":
+        tool: CliTool = _LandlockTool(cwd, timeout=timeout, env=merged_env)
+        return tool.attempt(_landlock_args(argv, policy), input)
+    tool = _SeatbeltTool(cwd, timeout=timeout, env=merged_env)
+    return tool.attempt(_seatbelt_args(argv, policy), input)
