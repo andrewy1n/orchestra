@@ -6,6 +6,14 @@
   import { navigation } from "$lib/state/route.svelte";
   import KindBadge from "./KindBadge.svelte";
 
+  let { onNavigate }: { onNavigate: () => void } = $props();
+
+  function followLink(event: MouseEvent): void {
+    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      onNavigate();
+    }
+  }
+
   const rail = $derived(
     railItems(
       navigation.route,
@@ -55,16 +63,17 @@
 </script>
 
 {#if rail.level !== "product"}
-  <nav class="rail" data-rail-level={rail.level} aria-label={heading}>
+  <nav class="rail" id="context-navigation" data-rail-level={rail.level} aria-label={heading}>
     {#if rail.level === "area"}
       <a
         class={[
-          "mb-3 grid w-full grid-cols-[14px_1fr] items-baseline gap-2 rounded-md border border-transparent px-2 py-[7px] text-sm no-underline hover:bg-muted pointer-coarse:min-h-11",
+          "mb-3 grid w-full grid-cols-[10px_minmax(0,1fr)] items-baseline gap-2 rounded-md border border-transparent px-3 py-2 text-sm no-underline hover:bg-muted pointer-coarse:min-h-11",
           onProductOverview &&
-            "border-border bg-muted shadow-[inset_2px_0_0_var(--brand)]",
+            "bg-accent text-[var(--brand)]",
         ]}
         data-rail-overview
         href="#/areas"
+        onclick={followLink}
         aria-current={onProductOverview ? "page" : undefined}
       >
         <span
@@ -87,13 +96,14 @@
       {#each shown as item (item.key)}
         <a
           class={[
-            "grid w-full grid-cols-[14px_1fr] items-baseline gap-2 rounded-md border border-transparent px-2 py-[7px] text-sm no-underline hover:bg-muted pointer-coarse:min-h-11",
+            "grid w-full grid-cols-[10px_minmax(0,1fr)] items-baseline gap-2 rounded-md border border-transparent px-3 py-2 text-sm no-underline hover:bg-muted pointer-coarse:min-h-11",
             item.current &&
-              "border-border bg-muted shadow-[inset_2px_0_0_var(--brand)]",
-            item.finished && "text-muted-foreground",
+              "bg-accent text-[var(--brand)]",
+            item.finished && !item.current && "text-muted-foreground",
           ]}
           data-rail-item={item.key}
           href={item.href}
+          onclick={followLink}
           aria-current={item.current ? "page" : undefined}
         >
           <span

@@ -3,8 +3,8 @@
  *
  * Dark mode is expressed as the `dark` class on `<html>` so Tailwind's
  * class-based variant (declared in `app.css`) can switch the whole page.
- * The same element also carries `data-theme`, which selects the token set
- * borrowed from the design spike (`html[data-theme="dark"]`). The chosen theme
+ * The same element also carries `data-theme`, which selects the dashboard
+ * color tokens (`html[data-theme="dark"]`). The chosen theme
  * is kept in `localStorage`; with none stored, a load starts light and the OS
  * preference is ignored.
  */

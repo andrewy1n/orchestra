@@ -28,6 +28,20 @@ function computed(locator: Locator, property: keyof CSSStyleDeclaration) {
 
 const THEMES: Theme[] = ["light", "dark"];
 
+test("the selected phase tab labels and controls the visible panel", async ({
+	page,
+}) => {
+	await openPhase(page);
+	const tab = page.getByRole("tab", { name: "Plan" });
+	await tab.click();
+	const panel = page.getByRole("tabpanel", { name: "Plan" });
+	await expect(panel).toBeVisible();
+	await expect(panel).toHaveAttribute(
+		"id",
+		(await tab.getAttribute("aria-controls"))!,
+	);
+});
+
 for (const theme of THEMES) {
 	const label = theme === "dark" ? "R5 dark:" : "R5";
 	test(`${label} the active phase tab differs from an inactive one in background or shadow`, async ({

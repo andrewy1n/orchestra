@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 const srcDir = path.dirname(fileURLToPath(import.meta.url));
 const cssPath = path.join(srcDir, "app.css");
 
-const TYPE_TOKENS = ["xs", "sm", "base", "xl"] as const;
+const TYPE_TOKENS = ["xs", "sm", "base", "xl", "2xl", "3xl"] as const;
 const ALLOWED_SIZE = new RegExp(
 	`^(inherit|var\\(--text-(${TYPE_TOKENS.join("|")})\\))$`,
 );
@@ -86,10 +86,10 @@ describe("type scale source scan", () => {
 		expect(report(hits)).toBe("");
 	});
 
-	it("R10 no named Tailwind size utility falls outside the four tokens", () => {
+	it("R10 no named Tailwind size utility falls outside the type scale", () => {
 		const hits = scan(
 			/(?<![\w-])text-(?:[2-9]?xl|lg|\dxs)(?![\w-])/g,
-			(match) => match[0] === "text-xl",
+			(match) => TYPE_TOKENS.some((token) => match[0] === `text-${token}`),
 		);
 		expect(report(hits)).toBe("");
 	});
@@ -101,7 +101,7 @@ describe("type scale source scan", () => {
 		expect(report(hits)).toBe("");
 	});
 
-	it("R10 app.css defines the four type tokens in @theme", () => {
+	it("R10 app.css defines the type scale in @theme", () => {
 		const css = stripCssComments(readFileSync(cssPath, "utf8"));
 		const theme = [...css.matchAll(/@theme[^{]*\{([\s\S]*?)\n\}/g)]
 			.map((match) => match[1])
@@ -110,6 +110,8 @@ describe("type scale source scan", () => {
 		expect(theme).toMatch(/--text-sm:\s*0?\.875rem/);
 		expect(theme).toMatch(/--text-base:\s*1rem/);
 		expect(theme).toMatch(/--text-xl:\s*1\.25rem/);
+		expect(theme).toMatch(/--text-2xl:\s*1\.5rem/);
+		expect(theme).toMatch(/--text-3xl:\s*1\.875rem/);
 	});
 
 	it("R11 app.css does not define the --sans token", () => {

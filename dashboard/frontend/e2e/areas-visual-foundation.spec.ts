@@ -1,16 +1,16 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { SnapshotResponse } from "../src/api-types.js";
 
-test("@r6 uses the Ivory and Brass surface and accent in both appearances", async ({
+test("@r6 uses the dashboard surface and accent tokens in both appearances", async ({
 	page,
 }) => {
 	await page.goto("/#/areas");
 	const root = page.locator("html");
-	await expect(root).toHaveCSS("--background", "#f5f1e8");
-	await expect(root).toHaveCSS("--brand", "#815415");
+	await expect(root).toHaveCSS("--background", "#f5f7fb");
+	await expect(root).toHaveCSS("--brand", "#264fad");
 	await page.getByRole("switch").click();
-	await expect(root).toHaveCSS("--background", "#1b1916");
-	await expect(root).toHaveCSS("--brand", "#efd18a");
+	await expect(root).toHaveCSS("--background", "#101520");
+	await expect(root).toHaveCSS("--brand", "#a9bfff");
 });
 
 test("@r7 replaces legacy architecture bookmarks and omits the tab", async ({

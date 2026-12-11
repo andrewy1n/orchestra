@@ -9,7 +9,7 @@ const ROUTES = [
 	"/#/journal",
 ];
 
-const ALLOWED_SIZES = [12, 14, 16, 20];
+const ALLOWED_SIZES = [12, 14, 16, 20, 24, 30];
 
 interface TextElement {
 	selector: string;
@@ -106,7 +106,7 @@ for (const theme of THEMES) {
 
 for (const theme of THEMES) {
 	const label = theme === "dark" ? "R9 dark:" : "R9";
-	test(`${label} every text element on the main screens uses 12, 14, 16 or 20px`, async ({
+	test(`${label} every text element on the main screens uses the shared type scale`, async ({
 		page,
 	}) => {
 		const offenders: string[] = [];
@@ -117,6 +117,10 @@ for (const theme of THEMES) {
 				await expect(page.locator("html")).toHaveClass(DARK_CLASS);
 			}
 			const elements = await collectTextElements(page);
+			const heading = page.locator("main h1");
+			if (await heading.count()) {
+				await expect(heading.first()).toHaveCSS("font-size", "30px");
+			}
 			expect(elements.length, `${url} has text`).toBeGreaterThan(0);
 			for (const element of elements) {
 				if (!ALLOWED_SIZES.includes(element.size)) {
