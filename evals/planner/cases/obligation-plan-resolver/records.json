@@ -1,0 +1,233 @@
+[
+  {
+    "id": "rec-5ba9e668-01fc-4176-be20-bd8deca9f90f",
+    "record_type": "score:phase",
+    "subject": "obligation-plan-resolver",
+    "payload": {
+      "title": "Enrich check metadata and derive typed VerificationPlan obligations",
+      "ordinal": 26,
+      "effort": "evidence-layer",
+      "milestone": "verification-model"
+    },
+    "body": "## Problem\n\n`orchestra.toml` currently models verification only by execution cadence and runtime budget (`[levels.*]`), flattening check semantics to `static | dynamic | review | human` and leaving standing constraints wired only to legacy `score:design` pins.\n\n## Approach\n\nExtend `[checks.*]` in `project_config.py` with `dimension`, `fidelity`, and `disposition` (`block | surface | advise`) plus backward-compatible defaults and `[verification.domains.*]` profiles; implement pure `resolve_verification_plan(...)` in `orchestra/conductor/verification/plan.py` joining catalog checks, Blueprint requirements/domain, touched `composer:component`s, active `score:standing-constraint`s, and `base..head` trust-surface hits; expose the derived plan in `orchestra view verification`. Follow `docs/plans/verification-model/config-and-plan-schema.md`.\n\n## Exit criteria\n\n- `CheckSpec` validates `dimension`, `fidelity`, and `disposition` and infers sensible defaults for legacy configs; root `orchestra.toml` is annotated.\n- Pure `resolve_verification_plan(...)` derives typed `Obligation`s for both `task` and `phase` scopes, binds active standing constraints without legacy `score:design` pins, and marks uncovered domain dimensions as `unbacked` (`surface`).\n- `orchestra view verification` renders the derived plan cleanly (read-only) and passes `basedpyright`, `ruff`, `lint-imports`, and tests.\n\n## Landing\n\n- Repo: `/home/andrewyin/orchestra`\n- Worktree: `/home/andrewyin/orchestra/.worktrees/obligation-plan-resolver`\n- Branch: `phase/obligation-plan-resolver`\n- Base: `phase/trust-surface-no-hooks`\n",
+    "lifecycle_state": "planned",
+    "recorded_at": "2026-12-08T05:03:53+00:00"
+  },
+  {
+    "id": "rec-78d5d068-ca39-4871-8224-54547d3c74b9",
+    "record_type": "score:milestone",
+    "subject": "verification-model",
+    "payload": {
+      "title": "Obligation-based verification model without local hooks",
+      "ordinal": 1,
+      "effort": "evidence-layer"
+    },
+    "body": "## Outcome\n\nOrchestra uses an obligation-based verification model that separates what must hold (`dimension`, `fidelity`, `disposition`) from when checks run (`[levels.*]`), removes local edit/pre-commit hook banning in favor of `base..head` trust-surface surfacing and CI authority, keeps tasks fast and local, empowers the blocking AI reviewer with the derived Verification Plan, and replaces mandatory TDD ceremony with diff-scoped meta-verifiers.\n\nMilestone plan and contract artifacts: `docs/plans/verification-model/README.md` (with `config-and-plan-schema.md`, `proof-packet-and-review-contract.md`, and `meta-verifiers-spec.md`).\n\n## Exit criteria\n\n- Local edit/commit gate-file banning hooks are removed; trust-surface edits and test churn surface transparently in Proof Packets and Reviewer briefs.\n- Verifiers declare `dimension`, `fidelity`, and `disposition` (`block | surface | advise`), and a pure resolver derives a typed `VerificationPlan` from `orchestra.toml`, Blueprints, touched paths, and standing constraints.\n- Task-close runs fast, task-local checks only; phase gate evaluates `block` obligations at `HEAD` (including blocking reviewer); Proof Packets render `Verified (Block) / Surface (Human Eyes) / Advisory`.\n- Meta-verifiers (`meta-trust-surface`, `meta-test-churn`, `meta-base-replay`, `meta-diff-coverage`, `meta-sensitivity`) run on phase diffs and replace mandatory task TDD red-first gating.\n",
+    "lifecycle_state": "planned",
+    "recorded_at": "2026-12-08T02:39:45+00:00"
+  },
+  {
+    "id": "rec-94cc3f6b-b966-4d0d-a54a-085e2ca87919",
+    "record_type": "score:phase",
+    "subject": "meta-verifiers",
+    "payload": {
+      "title": "Diff-scoped meta-verifiers for trust, test churn, base replay, coverage, and sensitivity",
+      "ordinal": 28,
+      "effort": "evidence-layer",
+      "milestone": "verification-model"
+    },
+    "body": "## Problem\n\nWithout local hooks or mandatory TDD ceremony, Orchestra needs automated diff-scoped meta-verifiers (\"checking the checks\") to detect weakened policies, deleted/skipped tests, bug-fix tests that never failed on `base`, uncovered changed branches, and tests that fail to notice reverted or mutated logic.\n\n## Approach\n\nImplement and register `tuner.verify` meta-verifier plugins (`meta-trust-surface`, `meta-test-churn`, `meta-base-replay`, `meta-diff-coverage`, `meta-sensitivity`) reusing existing `tuner/authoring/{audit,lint}.py`, `scripts/check_lint_config.py`, and `orchestra.tools.Git`; calibrate dispositions by kind/domain (`meta-base-replay` blocks on `repair`, surfaces on `deliver`, inverts on `refactor`; `meta-sensitivity` skips `refactor` and caps hunks/mutants); wire them into root `orchestra.toml` and update docs (`README.md`, `CONCEPTS.md`, `DESIGN.md`). Follow `docs/plans/verification-model/meta-verifiers-spec.md`.\n\n## Exit criteria\n\n- All five meta-verifier plugins run strictly on `base..head` diffs, respect timeout/mutant/hunk caps, and record structured check-runs surfaced into the Proof Packet and Reviewer brief.\n- `meta-base-replay` blocks a `repair` phase whose new/changed tests already pass on `base`; `meta-trust-surface` surfaces trust-surface edits and blocks unruled suppressions/policy weakenings.\n- `meta-diff-coverage` and `meta-sensitivity` surface uncovered changed branches, `not_noticed` hunks, and surviving mutants without blocking inner-loop progress; CI parity and full test suite pass.\n\n## Landing\n\n- Repo: `/home/andrewyin/orchestra`\n- Worktree: `/home/andrewyin/orchestra/.worktrees/meta-verifiers`\n- Branch: `phase/meta-verifiers`\n- Base: `main`\n",
+    "lifecycle_state": "planned",
+    "recorded_at": "2026-12-08T02:40:20+00:00"
+  },
+  {
+    "id": "rec-bb07f4e4-5b71-489f-9758-6a235f73d3fe",
+    "record_type": "score:phase",
+    "subject": "trust-surface-no-hooks",
+    "payload": {
+      "title": "Drop local hook banning and surface trust-surface diffs",
+      "ordinal": 25,
+      "effort": "evidence-layer",
+      "milestone": "verification-model"
+    },
+    "body": "## Problem\n\nLocal edit-time and pre-commit gate-file banning hooks (`.claude/hooks/gate_file_guard.py`, `.githooks/pre-commit`, `.claude/gate-protected-paths.txt`) and the `protected-paths-match-blueprint` gate term create constant setup and inner-loop friction while still being a leaky local trust boundary.\n\n## Approach\n\nRemove local gate-file hook banning and `protected-paths` gate blocking, add `[verification.trust_surface]` to `orchestra.toml` (read from `base`, never trusting `HEAD` to hide its own edits), and surface `base..head` trust-surface edits in the Proof Packet and Reviewer brief. Follow `docs/plans/verification-model/README.md`, `config-and-plan-schema.md`, and `proof-packet-and-review-contract.md`. Note the one-time human removal of the 3 `ALWAYS_HUMAN` `.claude/` hook files.\n\n## Exit criteria\n\n- `[verification.trust_surface]` parses and validates in `project_config.py`, defaulting to `(\"orchestra.toml\",)` and reading patterns from `base`.\n- `gate.py` no longer blocks on `protected-paths-match-blueprint`; `.githooks/pre-commit` gate-file guard and hook-banning references in `AGENTS.md`, `README.md`, and briefs are removed (with `.claude/` guard files removed once by human approval).\n- Proof Packets and Reviewer briefs surface any `base..head` edits to `trust_surface.paths` without blocking inner-loop edits or commits.\n\n## Landing\n\n- Repo: `/home/andrewyin/orchestra`\n- Worktree: `/home/andrewyin/orchestra/.worktrees/trust-surface-no-hooks`\n- Branch: `phase/trust-surface-no-hooks`\n- Base: `main`\n",
+    "lifecycle_state": "planned",
+    "recorded_at": "2026-12-08T02:40:13+00:00"
+  },
+  {
+    "id": "rec-e71b625e-018d-48f5-8ed3-660fda59e384",
+    "record_type": "score:phase",
+    "subject": "phase-gate-and-proof-packet",
+    "payload": {
+      "title": "Plan-driven phase gate, structured Proof Packet, Reviewer brief, and fast task-close",
+      "ordinal": 27,
+      "effort": "evidence-layer",
+      "milestone": "verification-model"
+    },
+    "body": "## Problem\n\nTask closing still enforces heavy TDD red-first ceremony, `gate.py` checks flat commands rather than typed obligations, `proof.py` outputs an unstructured command list, and the AI reviewer lacks visibility into which obligations were mechanically proved versus unbacked or trust-surface modified.\n\n## Approach\n\nDrive `task-close`, `review-brief`, `gate`, and `proof` from the derived `VerificationPlan`: narrow `task-close` to fast, task-local checks only and retire mandatory task TDD red-first refusal; simplify `gate.py` to `work-items-done` + all `block` obligations at `HEAD` (including blocking reviewer); render Proof Packets into `Verified (Block)`, `Surface (Human Eyes)`, and `Advisory` with silence-on-green; feed the Verification Plan summary into `review_brief.py` and `reviewer-prompt.md` (and regenerate agent prompts). Follow `docs/plans/verification-model/proof-packet-and-review-contract.md`.\n\n## Exit criteria\n\n- `task-close` runs only fast, task-local checks (`scope == \"task\"`) and does not require red-before-green ceremony.\n- `gate.py` passes iff all initial work-items are `done` and all `block` obligations pass at `HEAD` (including blocking reviewer); `surface` and `advise` never block; Draft PR remains available.\n- `proof.py` renders `Verified (Block) / Surface (Human Eyes) / Advisory`, and `review_brief.py` includes proved vs. unbacked obligations and surfaced signals while excluding builder self-reports.\n\n## Landing\n\n- Repo: `/home/andrewyin/orchestra`\n- Worktree: `/home/andrewyin/orchestra/.worktrees/phase-gate-and-proof-packet`\n- Branch: `phase/phase-gate-and-proof-packet`\n- Base: `main`\n",
+    "lifecycle_state": "planned",
+    "recorded_at": "2026-12-08T02:40:18+00:00"
+  },
+  {
+    "id": "rec-60e7f3a0-1b97-49cb-b74d-b18e8d0f01ff",
+    "record_type": "score:effort",
+    "subject": "evidence-layer",
+    "payload": {
+      "goal": "Tuner is Orchestra's verification layer: each repo declares its checks and the levels that run them at Orchestra's triggers, and every result is recorded evidence that the gates read.",
+      "kind": "deliver",
+      "status": "open",
+      "autonomy": "auto-plan"
+    },
+    "body": "",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-01T23:32:19+00:00"
+  },
+  {
+    "id": "rec-0ab18111-fd37-49ff-9ede-f40250cbb4ca",
+    "record_type": "composer:component",
+    "subject": "orchestra-cli",
+    "payload": {
+      "area": "workflow"
+    },
+    "body": "## Responsibility\n\nDispatches workflow commands and renders planning, progress, and evidence views.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:56+00:00"
+  },
+  {
+    "id": "rec-14225121-78ae-4681-8c8c-9f7a404e892e",
+    "record_type": "composer:component",
+    "subject": "dashboard",
+    "payload": {
+      "area": "dashboard"
+    },
+    "body": "## Responsibility\n\nServes the web dashboard and exposes project progress and records through the FastAPI backend.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:57+00:00"
+  },
+  {
+    "id": "rec-30439ef7-329d-43e5-8e92-5f39cdd0b313",
+    "record_type": "composer:component",
+    "subject": "session-hooks",
+    "payload": {
+      "area": "workflow"
+    },
+    "body": "## Responsibility\n\nProvides workflow handoff and current phase context to agent sessions.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:58+00:00"
+  },
+  {
+    "id": "rec-35a5a0f1-4fb7-42e9-b02c-325746edfb87",
+    "record_type": "composer:component",
+    "subject": "score",
+    "payload": {
+      "area": "workflow"
+    },
+    "body": "## Responsibility\n\nDefines and reads planning records, including phases, requirements, work items, and approvals.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:52+00:00"
+  },
+  {
+    "id": "rec-5f5dcb73-94c3-48a5-bcb4-6306da4f7b28",
+    "record_type": "composer:component",
+    "subject": "tuner",
+    "payload": {
+      "area": "evidence"
+    },
+    "body": "## Responsibility\n\nInterprets check results and evaluates claims against recorded evidence.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:54+00:00"
+  },
+  {
+    "id": "rec-922a3148-1a93-4ba9-83fb-24e589c2b9e8",
+    "record_type": "composer:component",
+    "subject": "composer",
+    "payload": {
+      "area": "engineering"
+    },
+    "body": "## Responsibility\n\nModels the product, its areas and ideas, and the architecture of the system.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:55+00:00"
+  },
+  {
+    "id": "rec-a3980aa4-2ff2-4d01-88b6-0f7484178c3d",
+    "record_type": "composer:component",
+    "subject": "canon",
+    "payload": {
+      "area": "store"
+    },
+    "body": "## Responsibility\n\nStores plan and evidence records and validates their schemas, references, and lifecycle transitions.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:51+00:00"
+  },
+  {
+    "id": "rec-fdb73f19-68c0-4e1d-b471-6d1bf66902b1",
+    "record_type": "composer:component",
+    "subject": "conductor",
+    "payload": {
+      "area": "workflow"
+    },
+    "body": "## Responsibility\n\nUses planning records, evidence, and Git state to decide the next workflow action and enforce landing gates.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:53+00:00"
+  },
+  {
+    "id": "rec-739cea33-70de-4605-80ba-58b867aa7e07",
+    "record_type": "composer:interface",
+    "subject": "workflow-commands",
+    "payload": {
+      "connects": [
+        "orchestra-cli",
+        "conductor"
+      ]
+    },
+    "body": "## Provides\n\nFollow a workflow command from the Orchestra CLI to the workflow engine.\n\n1. **Dispatch the command.** The CLI registers commands and sends workflow arguments to Conductor.\n   `orchestra/cli.py` \u00b7 `orchestra/conductor/cli/workflow_commands.py`\n2. **Determine the next action.** The workflow combines the run's scope with each phase's current progress.\n   `orchestra/conductor/phases/workflow/workflow.py`\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T09:12:36+00:00"
+  },
+  {
+    "id": "rec-9b9c130b-5fc1-419e-80b5-bc2b7b6e9f2b",
+    "record_type": "composer:interface",
+    "subject": "record-store",
+    "payload": {
+      "connects": [
+        "canon",
+        "score",
+        "tuner",
+        "conductor"
+      ]
+    },
+    "body": "## Provides\n\nCanon exposes the shared store of planning and evidence records.\n\n1. **Resolve the project store.** A workspace opens the store selected by the repository binding.\n   `orchestra/canon/workspace.py`\n2. **Read and write records.** Callers use the Project API to retrieve records or make validated lifecycle changes.\n   `orchestra/canon/project.py`\n3. **Interpret typed records.** Score reads planning records, and Tuner reads verification evidence.\n   `orchestra/score/planning/phase.py` \u00b7 `orchestra/tuner/evidence/records.py`\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T09:12:33+00:00"
+  },
+  {
+    "id": "rec-a9362cd7-044c-46f7-b992-abe50b962007",
+    "record_type": "composer:interface",
+    "subject": "phase-progress",
+    "payload": {
+      "connects": [
+        "conductor",
+        "dashboard",
+        "session-hooks"
+      ]
+    },
+    "body": "## Provides\n\nFollow a phase from its planning records to the stage shown in the dashboard.\n\n1. **Collect phase facts.** `phase_facts()` reads reviews, task state, and the relevant Git refs.\n   `orchestra/conductor/phases/progress/phase_progress.py`\n2. **Determine the stage.** `assess()` turns those facts into a `PhaseProgress` with the current stage and its reason.\n   `orchestra/conductor/phases/progress/phase_progress.py`\n3. **Share the result.** The dashboard uses the shared snapshot, and session hooks use phase progress in the handoff.\n   `orchestra/views/read/stages.py` \u00b7 `orchestra/stage/hooks.py`\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T09:12:31+00:00"
+  },
+  {
+    "id": "rec-ce2558a5-e64c-4549-a70e-54a07b0347a3",
+    "record_type": "composer:interface",
+    "subject": "verify-a-change",
+    "payload": {
+      "connects": [
+        "score",
+        "conductor",
+        "tuner"
+      ]
+    },
+    "body": "## Provides\n\nFollow verification evidence from an acceptance criterion to the phase landing gate.\n\n1. **Read the acceptance criteria.** The planning records say which checks demonstrate that a requirement is met.\n   `orchestra/score/planning/acceptance.py`\n2. **Match evidence to the revision.** Conductor selects eligible check-runs for the acceptance and code revision under evaluation.\n   `orchestra/conductor/verification/evidence/head_evidence.py`\n3. **Evaluate the landing terms.** The phase gate checks requirement evidence and other conditions before landing.\n   `orchestra/conductor/landing/gate.py`\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T09:12:39+00:00"
+  }
+]

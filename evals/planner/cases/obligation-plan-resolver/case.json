@@ -1,0 +1,12 @@
+{
+  "phase": "obligation-plan-resolver",
+  "plan_time": "2026-12-08T05:05:29+00:00",
+  "base_revision": "2bb980c2fcfc4bb7a563e8440567ae89c1ad48b0",
+  "deviations": [
+    {
+      "id": "import-layers",
+      "text": "Moved `glob_regex`/`is_protected` into `orchestra/conductor/verification/path_match.py` (and moved `LandingSpec`/`parse_landing`/`landing_base_ref` into `orchestra/score/planning/phase.py`, plus added `Git.try_merge_base` in `orchestra/tools/git.py`) to keep `verification < verification/review < landing` import order and `test_git_client_only` / `test_domain_except_guard` contracts intact.",
+      "cause": "A"
+    }
+  ]
+}

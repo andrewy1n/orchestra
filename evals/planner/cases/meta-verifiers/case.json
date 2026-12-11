@@ -1,0 +1,22 @@
+{
+  "phase": "meta-verifiers",
+  "plan_time": "2026-12-09T06:50:34+00:00",
+  "base_revision": "da486250cd9f57c37a94b4ab3c6765f67d641ed8",
+  "deviations": [
+    {
+      "id": "domain-exceptions",
+      "text": "Repairs added a `[verify.meta]` runner table, `orchestra/tuner/meta/targets.py` and `runner.py`, and eight entries in `tests/guards/domain_except.toml`.",
+      "cause": "A"
+    },
+    {
+      "id": "draft-repair",
+      "text": "The repair circuit breaker tripped once. The PR landed as a Draft and left Draft after follow-up fixes.",
+      "cause": "B"
+    },
+    {
+      "id": "replay-scope",
+      "text": "Review follow-ups added `tuner/meta/testroots.py` (tests are files under the pytest `testpaths`), `tuner/meta/changed_tests.py` (a change outside every test replays the whole file) and `conductor/verification/levels/calibration.py`.",
+      "cause": "B"
+    }
+  ]
+}
