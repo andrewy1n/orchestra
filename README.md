@@ -448,7 +448,7 @@ A work item picks its route with three fields:
 | build, fix, resolve | The `size` (default `M`), `profile` and `needs` of the task |
 | batch | One job for each distinct route of the inline tasks in a wave |
 | repair, review | `roles.repair`, `roles.review` |
-| outcome | `roles.outcome`, else the review tier |
+| outcome, triage | `roles.outcome`, `roles.triage`, else the review tier |
 
 Each job picks its runner in these steps:
 
