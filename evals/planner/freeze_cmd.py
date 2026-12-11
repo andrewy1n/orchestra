@@ -1,0 +1,167 @@
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TypeAlias
+
+from orchestra.canon.backend import Backend, open_backend
+from orchestra.canon.errors import StoreError
+from orchestra.canon.index import SUPERSEDED, RecordIndex
+from orchestra.canon.project import StoreBindingError, open_store
+from orchestra.canon.types import JsonObject, Record
+from orchestra.tools import RunFn
+from orchestra.tools.errors import ToolError
+from orchestra.tools.git import Git
+
+SubParsers: TypeAlias = "argparse._SubParsersAction[argparse.ArgumentParser]"
+DEFAULT_CASES = Path(__file__).parent / "cases"
+
+_PROJECT_TYPES = (
+    "composer:component",
+    "composer:interface",
+    "composer:architecture-decision",
+    "score:standing-constraint",
+)
+_ARTIFACT = re.compile(r"(?<![\w./-])(?:docs|\.orchestra/artifacts)/[\w./-]*\w\.\w+")
+
+
+class FreezeError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class _Frozen:
+    plan_time: str
+    blueprint: str
+    outline: str
+    records: list[Record]
+
+
+def register(subparsers: SubParsers) -> None:
+    parser = subparsers.add_parser("freeze", help="freeze a phase into a case")
+    parser.add_argument("phase")
+    parser.add_argument("--case-id", required=True)
+    parser.add_argument("--cases", type=Path, default=DEFAULT_CASES)
+    parser.add_argument("--repo", type=Path, default=Path("."))
+    parser.add_argument("--force", action="store_true", help="overwrite an existing case")
+
+
+def run(args: argparse.Namespace, run: RunFn, confirm: Callable[[str], bool]) -> int:
+    try:
+        _freeze_case(args.repo, args.phase, args.cases, args.case_id, args.force, run)
+    except (FreezeError, StoreError, StoreBindingError, ToolError, OSError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    return 0
+
+
+def _freeze_case(
+    repo: Path, phase: str, cases: Path, case_id: str, force: bool, run: RunFn
+) -> None:
+    if case_id in ("", "..") or Path(case_id).name != case_id:
+        raise FreezeError(f"case id must be a folder name: {case_id!r}")
+    folder = cases / case_id
+    if folder.exists() and not force:
+        raise FreezeError(f"case already exists: {folder} (use --force to overwrite)")
+
+    project = open_store(repo, read_only=True)
+    backend = open_backend(project.store_path, read_only=True)
+    with backend.read_transaction():
+        frozen = _read_phase(backend, phase)
+
+    git = Git(repo, run=run)
+    base = git.text("rev-list", "-1", "--first-parent", f"--before={frozen.plan_time}", "main")
+    if not base:
+        raise FreezeError(f"main has no commit at or before {frozen.plan_time}")
+    missing = [
+        path
+        for path in dict.fromkeys(_ARTIFACT.findall(frozen.outline))
+        if git.show_bytes(base, path) is None
+    ]
+
+    folder.mkdir(parents=True, exist_ok=True)
+    _write_json(folder / "records.json", [_entry(record) for record in frozen.records])
+    (folder / "blueprint.md").write_text(frozen.blueprint, encoding="utf-8")
+    _write_json(
+        folder / "case.json",
+        {"phase": phase, "plan_time": frozen.plan_time, "base_revision": base, "deviations": []},
+    )
+    print(f"froze {len(frozen.records)} records into {folder}")
+    for path in missing:
+        print(f"missing from base tree: {path}")
+
+
+def _read_phase(backend: Backend, slug: str) -> _Frozen:
+    blueprints = [
+        (first, write_order)
+        for record_id, record, write_order in backend.iter_ordered_records("score:blueprint")
+        if record["payload"].get("phase") == slug
+        and (first := backend.read_chain(record_id)[0]["record"]) is not None
+    ]
+    if not blueprints:
+        raise FreezeError(f"phase {slug!r} has no blueprint")
+    blueprint, _ = min(blueprints, key=lambda item: (item[0]["recorded_at"], item[1]))
+    plan_time = blueprint["recorded_at"]
+
+    phases = RecordIndex(_active_at(backend, "score:phase", plan_time))
+    phase = _require(phases, "score:phase", slug, plan_time)
+    selected = [phase]
+    milestone = phase["payload"].get("milestone")
+    if isinstance(milestone, str):
+        milestones = RecordIndex(_active_at(backend, "score:milestone", plan_time))
+        selected.append(_require(milestones, "score:milestone", milestone, plan_time))
+        selected.extend(
+            other
+            for other in phases.of_type("score:phase")
+            if other["payload"].get("milestone") == milestone and other["id"] != phase["id"]
+        )
+
+    efforts = RecordIndex(_active_at(backend, "score:effort", plan_time))
+    names = dict.fromkeys(str(record["payload"].get("effort")) for record in selected)
+    selected.extend(_require(efforts, "score:effort", name, plan_time) for name in names)
+    for record_type in _PROJECT_TYPES:
+        selected.extend(_active_at(backend, record_type, plan_time))
+    return _Frozen(plan_time, blueprint.get("body", ""), phase.get("body", ""), selected)
+
+
+def _active_at(backend: Backend, record_type: str, plan_time: str) -> list[Record]:
+    active: list[Record] = []
+    for current in backend.list_records(record_type):
+        # Update and supersede restamp `recorded_at`, so only the chain has the earlier revisions.
+        revision: Record | None = None
+        for op in backend.read_chain(current["id"]):
+            record = op["record"]
+            if record is not None and record["recorded_at"] <= plan_time:
+                revision = record
+        if revision is not None and revision["lifecycle_state"] != SUPERSEDED:
+            active.append(revision)
+    return active
+
+
+def _require(index: RecordIndex, record_type: str, subject: str, plan_time: str) -> Record:
+    found = index.resolve_subject(record_type, subject)
+    if found is None:
+        raise FreezeError(f"no {record_type} {subject!r} was active at {plan_time}")
+    return found
+
+
+def _entry(record: Record) -> JsonObject:
+    # Relationships point at superseded records, which the case does not hold.
+    return {
+        "id": record["id"],
+        "record_type": record["record_type"],
+        "subject": record["subject"],
+        "payload": record["payload"],
+        "body": record.get("body", ""),
+        "lifecycle_state": record["lifecycle_state"],
+        "recorded_at": record["recorded_at"],
+    }
+
+
+def _write_json(path: Path, value: JsonObject | list[JsonObject]) -> None:
+    path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
