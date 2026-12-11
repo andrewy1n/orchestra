@@ -48,7 +48,7 @@ def _landed(run: Run) -> Delivered | None:
     return Delivered(landing.url, False)
 
 
-def deliver(
+def prepare_run(
     workspace: Workspace,
     repo: Path,
     phase: str,
@@ -57,17 +57,16 @@ def deliver(
     render_brief: BriefRenderer,
     architecture_context: ArchitectureContext,
     adapter_for: AdapterFor = configured_adapter,
-    client_for: ClientFor = github_client,
     clock: Clock = time.time,
     sleep: Sleep = time.sleep,
     flags: RunnerFlags = NO_FLAGS,
-) -> Delivered:
-    """Start at the first unfinished step that the store and git show."""
+) -> Run:
+    """Run deliver preflight and construct the context used by its drivers."""
     project = workspace.open()
     refuse_job_write(project.store_path)
     ready = preflight.prepare(project, repo, phase, flags)
     settings = load_project_config(ready.place.worktree).deliver
-    run = Run(
+    return Run(
         project,
         ready,
         Router(
@@ -83,12 +82,41 @@ def deliver(
         render_brief,
         architecture_context,
     )
+
+
+def deliver(
+    workspace: Workspace,
+    repo: Path,
+    phase: str,
+    *,
+    stream: TextIO,
+    render_brief: BriefRenderer,
+    architecture_context: ArchitectureContext,
+    adapter_for: AdapterFor = configured_adapter,
+    client_for: ClientFor = github_client,
+    clock: Clock = time.time,
+    sleep: Sleep = time.sleep,
+    flags: RunnerFlags = NO_FLAGS,
+) -> Delivered:
+    """Start at the first unfinished step that the store and git show."""
+    run = prepare_run(
+        workspace,
+        repo,
+        phase,
+        stream=stream,
+        render_brief=render_brief,
+        architecture_context=architecture_context,
+        adapter_for=adapter_for,
+        clock=clock,
+        sleep=sleep,
+        flags=flags,
+    )
     try:
         if done := _landed(run):
             return done
-        phase_record = ready.phase.record
+        phase_record = run.ready.phase.record
         if phase_record["lifecycle_state"] == "planned":
-            project.update(
+            run.project.update(
                 phase_record["id"],
                 record_type="score:phase",
                 transition="in_progress",

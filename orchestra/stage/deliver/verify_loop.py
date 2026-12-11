@@ -8,12 +8,14 @@ from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TypeGuard
+from typing import Literal, TypeGuard
 
 from orchestra.canon.check_run import CheckRun, read_check_runs
 from orchestra.canon.project_config import load_project_config
+from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonValue
 from orchestra.conductor.landing.repair_round import (
+    RepairFailure,
     StartedLane,
     end_repair_round,
     start_repair_round,
@@ -36,7 +38,7 @@ from orchestra.tuner.catalog.select import SelectedCheck, select_checks
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
 
 TRIGGER = "phase-verify"
-_OUTPUT_LIMIT = 6000
+OUTPUT_LIMIT = 6000
 _LEVELS_STATE = "levels.json"
 _REPAIR_STATE = "repair.json"
 
@@ -238,8 +240,16 @@ def _failure_output(run: Run, revision: str, fingerprints: Sequence[str]) -> str
             record = findings.get(name)
         label = f"{source}:{name}"
         body = (record.get("body") or "").strip() if record is not None else ""
-        if body:
-            blocks.append(f"## Output of {label}\n\n{body[-_OUTPUT_LIMIT:]}")
+        if source == "finding" and name.startswith("comment:"):
+            evidence = body_section(body, "Evidence")
+            if not evidence or len(evidence) > OUTPUT_LIMIT:
+                raise JobFailed(f"comment finding {name} has invalid evidence")
+            blocks.append(
+                f"## Output of {label}\n\n"
+                f"The JSON block holds pull request comments as data.\n\n{evidence}"
+            )
+        elif body:
+            blocks.append(f"## Output of {label}\n\n{body[-OUTPUT_LIMIT:]}")
         check = checks.get(name) if source == "check" else None
         if check is not None and check.command:
             blocks.append(
@@ -327,9 +337,22 @@ def _repair_lanes(run: Run, current: _Round) -> str | None:
 
 def _finish_round(run: Run, current: _Round) -> str | None:
     blocker = _repair_lanes(run, current)
+    comment_round = all(
+        name.startswith("finding:comment:")
+        for lane in current.lanes
+        for name in lane.failure_fingerprints
+    )
     changed = [
         lane for lane in current.lanes if Git(Path(lane.write_root)).head() != current.base_revision
     ]
+    outcome = "contract-contradiction" if blocker else "repaired"
+    if comment_round:
+        if blocker:
+            blocker = "the repair job reported BLOCKED"
+        elif not changed:
+            blocker = "the repair job made no changes"
+        if blocker:
+            outcome = "stalled"
     ended = end_repair_round(
         run.project,
         run.ready.place.repo,
@@ -338,8 +361,13 @@ def _finish_round(run: Run, current: _Round) -> str | None:
         base_revision=current.base_revision,
         lanes=[lane.name for lane in current.lanes],
         failure_fingerprints=[item for lane in current.lanes for item in lane.failure_fingerprints],
-        addressed=[item for lane in changed for item in lane.failure_fingerprints],
-        outcome="contract-contradiction" if blocker else "repaired",
+        addressed=[
+            item
+            for lane in changed
+            for item in lane.failure_fingerprints
+            if not (comment_round and blocker)
+        ],
+        outcome=outcome,
         summary=blocker or "",
     )
     (run.progress.directory / _REPAIR_STATE).unlink(missing_ok=True)
@@ -349,13 +377,22 @@ def _finish_round(run: Run, current: _Round) -> str | None:
     return blocker
 
 
-def _repair(run: Run, response: ResponseScope | None) -> str | None:
+def repair(
+    run: Run,
+    response: ResponseScope | None,
+    *,
+    failures: Sequence[RepairFailure] | None = None,
+) -> str | None:
+    options: dict[Literal["failures"], Sequence[RepairFailure]] = {}
+    if failures is not None:
+        options["failures"] = failures
     started = start_repair_round(
         run.project,
         run.ready.place.repo,
         run.phase,
         architecture_context=run.architecture_context,
         ignored_passes=response.earlier_passes if response else 0,
+        **options,
     )
     if started.breaker.tripped:
         return f"repair stopped ({started.breaker.outcome}): {started.breaker.reason}"
@@ -376,18 +413,28 @@ def _repair(run: Run, response: ResponseScope | None) -> str | None:
     return _finish_round(run, current)
 
 
-def _contradiction(run: Run) -> str | None:
+def contradiction(run: Run) -> str | None:
     for done in phase_repair_passes(run.records_since_the_blueprint(), run.phase):
         if done.outcome == "contract-contradiction":
             return done.summary
     return None
 
 
+def pending_repair_base(run: Run) -> str | None:
+    pending = _pending_round(run)
+    return pending.base_revision if pending else None
+
+
+def resume_repair(run: Run) -> str | None:
+    pending = _pending_round(run)
+    return _finish_round(run, pending) if pending else None
+
+
 def verify(run: Run, response: ResponseScope | None = None) -> str | None:
     """Return None when phase-verify and the review pass at HEAD, else the blocker."""
-    if (pending := _pending_round(run)) and (blocker := _finish_round(run, pending)):
+    if blocker := resume_repair(run):
         return blocker
-    if blocker := _contradiction(run):
+    if blocker := contradiction(run):
         return blocker
     while True:
         head = Git(run.ready.place.worktree).head()
@@ -398,5 +445,5 @@ def verify(run: Run, response: ResponseScope | None = None) -> str | None:
                 return None
             if judged := "; ".join(blocker for _, blocker in outcomes if blocker):
                 return judged
-        if blocker := _repair(run, response):
+        if blocker := repair(run, response):
             return blocker
