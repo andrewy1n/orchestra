@@ -141,7 +141,8 @@ def test_a_model_failure_gets_no_retry(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("breaks", ["head", "primary checkout"])
 def test_an_unsafe_attempt_is_never_retried(tmp_path: Path, breaks: str) -> None:
-    project, repo = _world(tmp_path, _agents())
+    extra = '[deliver]\nsandbox = "off"\n' if breaks == "primary checkout" else ""
+    project, repo = _world(tmp_path, extra + _agents())
 
     def behave(call: Call) -> AgentResult:
         if breaks == "head":

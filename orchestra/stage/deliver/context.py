@@ -99,13 +99,17 @@ class Run:
         """Fail when the jobs inside change an unowned worktree or a record of this phase."""
         place = self.ready.place
         owned = {root.resolve() for root in roots}
-        watched = {
-            root: snapshot(root, follows_pull=root == place.repo)
-            for root in unique_roots(
-                (place.repo, place.worktree, *task_worktrees(place, self.phase))
-            )
-            if root.resolve() not in owned
-        }
+        watched = (
+            {
+                root: snapshot(root, follows_pull=root == place.repo)
+                for root in unique_roots(
+                    (place.repo, place.worktree, *task_worktrees(place, self.phase))
+                )
+                if root.resolve() not in owned
+            }
+            if self.settings.sandbox == "off"
+            else {}
+        )
         records = phase_records(self.project.records(), self.phase)
 
         def broken() -> list[str]:
@@ -141,9 +145,9 @@ class Run:
 
     @contextmanager
     def parallel_group(self, name: str, jobs: Sequence[Sequence[Path]]) -> Generator[Workplaces]:
-        """Run several jobs in private copies; bring their work back when the group is safe."""
+        """Run parallel jobs directly when sandboxed, or in private copies when sandbox is off."""
         roots = unique_roots(root for job in jobs for root in job)
-        if len(jobs) < 2:
+        if self.settings.sandbox != "off" or len(jobs) < 2:
             with self.job_group(name, roots):
                 yield Workplaces()
             return
@@ -184,6 +188,10 @@ class Run:
             model=None,
             timeout_s=self.settings.job_timeout_s,
             transcript_file=prompt_file.with_suffix(".transcript"),
+            sandbox=self.settings.sandbox != "off",
+            sandbox_writable_paths=tuple(
+                Path(path).expanduser() for path in self.settings.sandbox_writable_paths
+            ),
         )
         roots = unique_roots((cwd, *job.extra_dirs))
         before: list[tuple[Path, Snapshot]] = []

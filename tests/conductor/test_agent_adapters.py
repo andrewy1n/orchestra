@@ -18,6 +18,7 @@ from orchestra.conductor.agents import (
     ToolMode,
     load_adapter,
 )
+from orchestra.tools.sandbox import probe_sandbox
 
 PROMPT = "do the task\n"
 
@@ -439,3 +440,103 @@ def test_cursor_points_at_a_prompt_too_long_for_an_argument(
     else:
         assert argv[-1] == f"Read the file {job.prompt_file} and follow the instructions in it."
         assert argv[argv.index("--add-dir") + 1] == str(job.prompt_file.parent)
+
+
+def test_a_sandboxed_job_blocks_writes_outside_its_assigned_roots(
+    stub: Stub, tmp_path: Path
+) -> None:
+    probe = probe_sandbox()
+    if not probe.available:
+        pytest.skip(probe.reason)
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir()
+    report_dir = tmp_path / "report"
+    report_dir.mkdir()
+    script = stub.root / "bin" / stub.spec.executable
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        "from pathlib import Path\n"
+        f"outside = Path({str(outside_dir)!r})\n"
+        "def try_write(path):\n"
+        "    try:\n"
+        "        path.write_text('x')\n"
+        "        return 'written'\n"
+        "    except PermissionError:\n"
+        "        return 'blocked'\n"
+        "seen = {\n"
+        "    'argv': sys.argv[1:],\n"
+        "    'git_locks': os.environ.get('GIT_OPTIONAL_LOCKS'),\n"
+        "    'tmpdir': os.environ.get('TMPDIR'),\n"
+        "    'outside': try_write(outside / 'stray.txt'),\n"
+        "    'cwd_write': try_write(Path.cwd() / 'owned.txt'),\n"
+        "}\n"
+        f"Path({str(report_dir / 'seen.json')!r}).write_text(json.dumps(seen))\n"
+        f"sys.stdout.write({stub.spec.success.stdout!r})\n"
+    )
+    script.chmod(0o755)
+
+    edit_job = AgentJob(
+        role="build",
+        prompt_file=stub.root / "prompt.md",
+        cwd=stub.root / "tree",
+        extra_dirs=(),
+        allowed_paths=("**",),
+        tools="edit",
+        model=None,
+        timeout_s=30,
+        transcript_file=stub.root / "edit.transcript",
+        sandbox=True,
+        sandbox_writable_paths=(report_dir,),
+    )
+    assert stub.run(edit_job).status == "ok"
+    edit_seen = json.loads((report_dir / "seen.json").read_text())
+    assert edit_seen["git_locks"] == "0"
+    assert edit_seen["outside"] == "blocked"
+    assert edit_seen["cwd_write"] == "written"
+    if stub.spec.adapter == "codex":
+        assert "danger-full-access" in edit_seen["argv"]
+    if stub.spec.adapter == "cursor":
+        assert "--sandbox" in edit_seen["argv"]
+        assert edit_seen["argv"][edit_seen["argv"].index("--sandbox") + 1] == "disabled"
+
+    ro_job = AgentJob(
+        role="review",
+        prompt_file=stub.root / "prompt.md",
+        cwd=stub.root / "tree",
+        extra_dirs=(),
+        allowed_paths=(),
+        tools="read-only",
+        model=None,
+        timeout_s=30,
+        transcript_file=stub.root / "ro.transcript",
+        sandbox=True,
+        sandbox_writable_paths=(report_dir,),
+    )
+    assert stub.run(ro_job).status == "ok"
+    ro_seen = json.loads((report_dir / "seen.json").read_text())
+    assert ro_seen["outside"] == "blocked"
+    assert ro_seen["cwd_write"] == "blocked"
+
+
+def test_a_missing_executable_under_sandbox_is_a_crash(
+    stub: Stub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", str(stub.root / "bin"))
+    job = AgentJob(
+        role="build",
+        prompt_file=stub.root / "prompt.md",
+        cwd=stub.root / "tree",
+        extra_dirs=(),
+        allowed_paths=("**",),
+        tools="edit",
+        model=None,
+        timeout_s=30,
+        transcript_file=stub.root / "job.transcript",
+        sandbox=True,
+    )
+
+    result = stub.run(job)
+
+    assert (result.status, result.error_kind, result.transcript) == ("error", "crash", None)
+    assert f"cannot run {stub.spec.executable}" in result.final_text

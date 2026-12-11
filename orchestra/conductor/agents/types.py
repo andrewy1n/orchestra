@@ -25,6 +25,8 @@ class AgentJob:
     model: str | None
     timeout_s: int
     transcript_file: Path
+    sandbox: bool = False
+    sandbox_writable_paths: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True)

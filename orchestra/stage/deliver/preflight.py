@@ -12,6 +12,7 @@ from orchestra.canon.agent_config import (
 )
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
+from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.landing.landing import LandingPlace, landing_place
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
 from orchestra.conductor.phases.progress.close import CloseError
@@ -26,6 +27,7 @@ from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.planning.work_item import WorkItem, read_work_item
 from orchestra.stage.deliver.routing import NO_FLAGS, RunnerFlags, can_serve, task_route
 from orchestra.tools.git import Git
+from orchestra.tools.sandbox import probe_sandbox
 
 
 class Refused(RuntimeError):
@@ -106,6 +108,14 @@ def prepare(project: Project, repo: Path, slug: str, flags: RunnerFlags = NO_FLA
         raise Refused(f"blueprint check failed: {exc}") from exc
     if blueprint is None:
         raise Refused("blueprint check failed:\n" + "\n".join(problems))
+    deliver = load_project_config(place.worktree).deliver
+    if deliver.sandbox == "required":
+        probe = probe_sandbox()
+        if not probe.available:
+            raise Refused(
+                f"deliver sandbox is unavailable: {probe.reason}; "
+                "set [deliver] sandbox = 'off' to use the legacy guard instead"
+            )
     agents = load_agent_settings(place.worktree, place.repo)
     open_items = [item for item in map(read_work_item, items) if item.lifecycle_state != "done"]
     if unroutable := [

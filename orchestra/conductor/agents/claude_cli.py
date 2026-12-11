@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import ClassVar
 
 from orchestra.conductor.agents.base import CliAdapter, Reply, is_array, is_object
@@ -51,6 +52,19 @@ class ClaudeCliAdapter(CliAdapter):
 
     def environment(self) -> Mapping[str, str]:
         return {key: value for key, value in super().environment().items() if key != "CLAUDECODE"}
+
+    def sandbox_setup(
+        self, job: AgentJob, scratch: Path, env: Mapping[str, str]
+    ) -> tuple[Sequence[Path], Mapping[str, str]]:
+        home = Path.home()
+        creds = home / ".claude" / ".credentials.json"
+        if creds.is_file() or "ANTHROPIC_API_KEY" in env:
+            config_dir = scratch / "claude"
+            config_dir.mkdir()
+            if creds.is_file():
+                (config_dir / ".credentials.json").symlink_to(creds)
+            return (), {"CLAUDE_CONFIG_DIR": str(config_dir)}
+        return (home / ".claude", home / ".claude.json"), {}
 
     def read(self, stdout: str) -> Reply | None:
         value = read_json(stdout)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import ClassVar
 
 from orchestra.conductor.agents.base import CliAdapter, Reply, is_object
@@ -29,8 +31,19 @@ class CursorAdapter(CliAdapter):
             prompt = f"Read the file {job.prompt_file} and follow the instructions in it."
         for directory in directories:
             args += ["--add-dir", str(directory)]
+        if job.sandbox:
+            args += ["--sandbox", "disabled"]
         args += ["--mode", "ask"] if job.tools == "read-only" else ["--force"]
         return [*args, "--", prompt]
+
+    def sandbox_setup(
+        self, job: AgentJob, scratch: Path, env: Mapping[str, str]
+    ) -> tuple[Sequence[Path], Mapping[str, str]]:
+        home = Path.home()
+        config_home = (
+            Path(env["XDG_CONFIG_HOME"]) if env.get("XDG_CONFIG_HOME") else home / ".config"
+        )
+        return (home / ".cursor", config_home / "cursor"), {}
 
     def stdin(self, prompt: str) -> str:
         return ""

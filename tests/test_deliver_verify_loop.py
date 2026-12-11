@@ -52,8 +52,10 @@ def _behaviour(
     return behave
 
 
-def _built(tmp_path: Path, runner: FakeRunner) -> tuple[Project, Path, Run]:
-    project, repo = make_world(tmp_path, config=PHASE_CHECKS)
+def _built(
+    tmp_path: Path, runner: FakeRunner, *, config: str = PHASE_CHECKS
+) -> tuple[Project, Path, Run]:
+    project, repo = make_world(tmp_path, config=config)
     run = start_run(project, repo, runner)
     assert build(run) is None
     return project, repo, run
@@ -183,10 +185,40 @@ def test_a_blocking_judgment_goes_to_a_human_without_a_repair(tmp_path: Path) ->
     assert phase_repair_passes(project.records(), PHASE) == []
 
 
-def test_parallel_repair_lanes_work_in_private_copies(
+def test_parallel_repair_lanes_work_in_private_copies_when_sandbox_is_off(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def repair(call: Call) -> None:
+        lane = next(iter(call.tasks))
+        (call.cwd / f"{lane}.txt").write_text("repaired\n")
+        if (call.cwd / "BROKEN").exists():
+            (call.cwd / "BROKEN").unlink()
+
+    runner = FakeRunner(_behaviour(broken=True, repair=repair))
+    config = PHASE_CHECKS.replace("poll_interval_s = 1", 'poll_interval_s = 1\nsandbox = "off"')
+    _, repo, run = _built(tmp_path, runner, config=config)
+    failures = [
+        RepairFailure(f"finding:{name}", "finding", name, (f"{name}.py",)) for name in ("x", "y")
+    ]
+    monkeypatch.setattr(
+        verify_loop, "start_repair_round", partial(start_repair_round, failures=failures)
+    )
+
+    assert verify(run) is None
+
+    repairs = [call for call in runner.calls if call.role == "repair"]
+    assert len(repairs) == 2
+    assert not any(call.cwd.is_relative_to(repo) for call in repairs)
+    assert [list(call.tasks.values()) for call in repairs] == [[call.cwd] for call in repairs]
+    tree = run.ready.place.worktree
+    assert (tree / "lane-1.txt").exists() and (tree / "lane-2.txt").exists()
+
+
+def test_parallel_repair_lanes_run_directly_in_real_worktrees_when_sandboxed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def repair(call: Call) -> None:
+        assert call.sandbox is True
         lane = next(iter(call.tasks))
         (call.cwd / f"{lane}.txt").write_text("repaired\n")
         if (call.cwd / "BROKEN").exists():
@@ -205,8 +237,7 @@ def test_parallel_repair_lanes_work_in_private_copies(
 
     repairs = [call for call in runner.calls if call.role == "repair"]
     assert len(repairs) == 2
-    assert not any(call.cwd.is_relative_to(repo) for call in repairs)
-    assert [list(call.tasks.values()) for call in repairs] == [[call.cwd] for call in repairs]
+    assert all(call.cwd.is_relative_to(repo / ".worktrees") for call in repairs)
     tree = run.ready.place.worktree
     assert (tree / "lane-1.txt").exists() and (tree / "lane-2.txt").exists()
 

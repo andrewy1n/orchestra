@@ -15,12 +15,18 @@ def _load(tmp_path: Path, section: str) -> DeliverSettings:
 
 
 def test_a_config_without_a_deliver_section_uses_the_defaults(tmp_path: Path) -> None:
-    assert _load(tmp_path, "") == DeliverSettings("claude-cli", None, 1800, 2, 10)
+    assert _load(tmp_path, "") == DeliverSettings("claude-cli", None, 1800, 2, 10, "required", ())
 
 
 def test_the_deliver_section_sets_each_value(tmp_path: Path) -> None:
-    section = '[deliver]\nadapter = "claude-cli"\nmodel = "m"\njob_timeout_s = 5\nfix_retries = 0\npoll_interval_s = 3\n'
-    assert _load(tmp_path, section) == DeliverSettings("claude-cli", "m", 5, 0, 3)
+    section = (
+        '[deliver]\nadapter = "claude-cli"\nmodel = "m"\njob_timeout_s = 5\n'
+        'fix_retries = 0\npoll_interval_s = 3\nsandbox = "off"\n'
+        'sandbox_writable_paths = ["/tmp/extra"]\n'
+    )
+    assert _load(tmp_path, section) == DeliverSettings(
+        "claude-cli", "m", 5, 0, 3, "off", ("/tmp/extra",)
+    )
 
 
 @pytest.mark.parametrize(
@@ -34,6 +40,8 @@ def test_the_deliver_section_sets_each_value(tmp_path: Path) -> None:
         ("fix_retries = -1", "deliver.fix_retries must be a non-negative integer"),
         ("fix_retries = true", "deliver.fix_retries must be a non-negative integer"),
         ('poll_interval_s = "1"', "deliver.poll_interval_s must be a positive integer"),
+        ('sandbox = "maybe"', "deliver.sandbox must be one of required, off"),
+        ('sandbox_writable_paths = [""]', "deliver.sandbox_writable_paths must not contain empty"),
     ],
 )
 def test_a_bad_deliver_value_is_a_config_error(tmp_path: Path, line: str, message: str) -> None:

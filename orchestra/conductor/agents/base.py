@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import os
+import shutil
+import tempfile
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import ClassVar, TypeGuard
 
 from orchestra.canon.job import JOB_ENV
 from orchestra.conductor.agents.errors import classify
 from orchestra.conductor.agents.types import AgentJob, AgentResult, ErrorKind, Status
-from orchestra.tools.cli_tool import CliTool
+from orchestra.tools.cli_tool import Attempt, CliTool
+from orchestra.tools.sandbox import SandboxPolicy, attempt_sandboxed
 
 _DETAIL_LIMIT = 2000
 
@@ -23,6 +27,19 @@ def is_object(value: object) -> TypeGuard[dict[str, object]]:
 
 def is_array(value: object) -> TypeGuard[list[object]]:
     return isinstance(value, list)
+
+
+def _default_cache_paths(env: Mapping[str, str]) -> list[Path]:
+    cache_home = (
+        Path(env["XDG_CACHE_HOME"]) if env.get("XDG_CACHE_HOME") else Path.home() / ".cache"
+    )
+    data_home = (
+        Path(env["XDG_DATA_HOME"]) if env.get("XDG_DATA_HOME") else Path.home() / ".local" / "share"
+    )
+    uv_data = data_home / "uv"
+    cache_home.mkdir(parents=True, exist_ok=True)
+    uv_data.mkdir(parents=True, exist_ok=True)
+    return [cache_home, uv_data]
 
 
 @dataclass(frozen=True)
@@ -52,15 +69,65 @@ class CliAdapter(ABC):
     def stdin(self, prompt: str) -> str:
         return prompt
 
+    def sandbox_setup(
+        self, job: AgentJob, scratch: Path, env: Mapping[str, str]
+    ) -> tuple[Sequence[Path], Mapping[str, str]]:
+        """Return adapter-specific writable paths and env overrides inside the sandbox."""
+        return (), {}
+
+    def _run_attempt(
+        self, job: AgentJob, args: Sequence[str], stdin_text: str, env: Mapping[str, str]
+    ) -> Attempt:
+        if not job.sandbox:
+            cli = self.cli(job.cwd, timeout=job.timeout_s, env=env)
+            return cli.attempt(args, stdin_text)
+        executable = shutil.which(self.cli.executable, path=env.get("PATH"))
+        if executable is None:
+            return Attempt(
+                None,
+                stderr=f"cannot run {self.cli.executable}: No such file or directory",
+            )
+        with tempfile.TemporaryDirectory(prefix="orchestra-sandbox-") as scratch_dir:
+            scratch = Path(scratch_dir)
+            job_tmp = scratch / "tmp"
+            job_tmp.mkdir()
+            adapter_paths, adapter_env = self.sandbox_setup(job, scratch, env)
+            writable: list[Path] = []
+            if job.tools == "edit":
+                writable.extend((job.cwd, *job.extra_dirs))
+            writable.append(scratch)
+            writable.extend(_default_cache_paths(env))
+            writable.extend(adapter_paths)
+            writable.extend(path.expanduser() for path in job.sandbox_writable_paths)
+            sandbox_env = {
+                "GIT_OPTIONAL_LOCKS": "0",
+                "TMPDIR": str(job_tmp),
+                "TEMP": str(job_tmp),
+                "TMP": str(job_tmp),
+                "SEMGREP_LOG_FILE": str(job_tmp / "semgrep.log"),
+                "SEMGREP_SETTINGS_FILE": str(job_tmp / "semgrep_settings.yml"),
+                **adapter_env,
+            }
+            policy = SandboxPolicy(tuple(writable), sandbox_env)
+            return attempt_sandboxed(
+                [executable, *args],
+                policy,
+                cwd=job.cwd,
+                input=stdin_text,
+                timeout=job.timeout_s,
+                env=env,
+            )
+
     def run(self, job: AgentJob) -> AgentResult:
-        cli = self.cli(job.cwd, timeout=job.timeout_s, env=self.environment())
+        env = self.environment()
         prompt = job.prompt_file.read_text(encoding="utf-8")
         started = time.monotonic()
-        done = cli.attempt(self.arguments(job, prompt), self.stdin(prompt))
+        done = self._run_attempt(job, self.arguments(job, prompt), self.stdin(prompt), env)
         code, stdout, stderr = done.returncode, done.stdout, done.stderr
+        executable = self.cli.executable
         if done.timed_out:
             self._keep(job, stdout, stderr)
-            reply = Reply(f"{cli.executable} timed out after {job.timeout_s}s", True)
+            reply = Reply(f"{executable} timed out after {job.timeout_s}s", True)
             return self._result(job, started, "timeout", "crash", reply)
         if code is None:
             return self._result(job, started, "error", "crash", Reply(stderr, True))
@@ -72,9 +139,9 @@ class CliAdapter(ABC):
         if reply is not None and code == 0:
             return self._result(job, started, "ok", "none", reply)
         detail = (stderr or stdout).strip()[-_DETAIL_LIMIT:]
-        message = f"{cli.executable} exited with code {code} and no result: {detail}"
+        message = f"{executable} exited with code {code} and no result: {detail}"
         if reply is not None:
-            message = f"{cli.executable} exited with code {code}: {detail}"
+            message = f"{executable} exited with code {code}: {detail}"
         kind = classify(detail, "output" if code == 0 else "crash")
         failed = Reply(
             message,

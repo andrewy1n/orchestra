@@ -7,6 +7,7 @@ from deliver_support import BLUEPRINT_BODY, PHASE, add_blueprint, git, make_worl
 
 from orchestra.canon.project import Project
 from orchestra.stage.deliver import preflight
+from orchestra.tools.sandbox import SandboxProbe
 
 
 def _snapshot(project: Project) -> list[tuple[str, str]]:
@@ -90,3 +91,24 @@ def test_a_worktree_on_another_branch_is_refused(tmp_path: Path) -> None:
     git(repo, "worktree", "add", "-q", "-b", "other", str(repo / ".worktrees" / PHASE), "main")
 
     assert "is on other, not phase/ph" in _refusal(project, repo)
+
+
+def test_an_unavailable_sandbox_is_refused_unless_disabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        preflight,
+        "probe_sandbox",
+        lambda: SandboxProbe(False, None, "kernel too old"),
+    )
+    project, repo = make_world(tmp_path)
+
+    message = _refusal(project, repo)
+    assert "deliver sandbox is unavailable: kernel too old" in message
+    assert "sandbox = 'off'" in message
+
+    opt_out_project, opt_out_repo = make_world(
+        tmp_path / "opt-out", config='[deliver]\nsandbox = "off"\n'
+    )
+    ready = preflight.prepare(opt_out_project, opt_out_repo, PHASE)
+    assert ready.place.worktree == opt_out_repo / ".worktrees" / PHASE

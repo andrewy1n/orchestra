@@ -24,6 +24,8 @@ from orchestra.stage.deliver.context import Run
 from orchestra.stage.deliver.guard import UnsafeJob, change_since, outside, snapshot
 from orchestra.stage.deliver.verify_loop import verify
 
+_SANDBOX_OFF = '[deliver]\nsandbox = "off"\n'
+
 
 def _world(tmp_path: Path, config: str = "") -> tuple[Project, Path]:
     project, repo = make_world(tmp_path, items={}, blueprint=False, config=config)
@@ -107,12 +109,27 @@ def test_a_job_that_switches_the_branch_stops_the_run(tmp_path: Path) -> None:
     assert "branch changed from task/ph/a to elsewhere" in message
 
 
+def test_primary_checkout_edits_and_branch_switches_do_not_stop_a_sandboxed_run(
+    tmp_path: Path,
+) -> None:
+    project, repo = _world(tmp_path)
+
+    def behave(call: Call) -> None:
+        assert call.sandbox is True
+        write_tasks(call)
+        (repo / "human.txt").write_text("edited by human during deliver\n")
+        git(repo, "switch", "-qc", "human-branch")
+
+    assert build(start_run(project, repo, FakeRunner(behave))) is None
+
+
 @pytest.mark.parametrize("unowned", [".", ".worktrees/phase-ph", ".worktrees/ph--other"])
 def test_a_write_into_an_unowned_worktree_stops_the_run(tmp_path: Path, unowned: str) -> None:
-    project, repo = _world(tmp_path)
+    project, repo = _world(tmp_path, _SANDBOX_OFF)
     written: list[Path] = []
 
     def behave(call: Call) -> None:
+        assert call.sandbox is False
         write_tasks(call)
         (written[0] / "stray.txt").write_text("stray\n")
 
@@ -132,7 +149,7 @@ def test_a_write_into_an_unowned_worktree_stops_the_run(tmp_path: Path, unowned:
 
 
 def test_a_further_edit_of_an_already_dirty_primary_file_stops_the_run(tmp_path: Path) -> None:
-    project, repo = _world(tmp_path)
+    project, repo = _world(tmp_path, _SANDBOX_OFF)
     (repo / "base.txt").write_text("edited before the run\n")
 
     def behave(call: Call) -> None:
@@ -162,7 +179,7 @@ def _set_default(repo: Path, branch: str) -> None:
 def test_a_pull_of_the_default_branch_in_the_primary_checkout_does_not_stop_the_run(
     tmp_path: Path, default: str
 ) -> None:
-    project, repo = _world(tmp_path)
+    project, repo = _world(tmp_path, _SANDBOX_OFF)
     (repo / "mine.txt").write_text("an uncommitted file of the human\n")
     git(repo, "switch", "-qC", default)
     _set_default(repo, default)
@@ -175,7 +192,7 @@ def test_a_pull_of_the_default_branch_in_the_primary_checkout_does_not_stop_the_
 
 
 def test_a_pull_without_origin_head_stops_the_run(tmp_path: Path) -> None:
-    project, repo = _world(tmp_path)
+    project, repo = _world(tmp_path, _SANDBOX_OFF)
 
     def behave(call: Call) -> None:
         _publish(repo, "main", _commit(repo, "upstream.txt"))
@@ -198,7 +215,7 @@ def test_only_a_snapshot_that_follows_pulls_accepts_one(tmp_path: Path) -> None:
 
 
 def test_a_write_next_to_a_pull_still_stops_the_run(tmp_path: Path) -> None:
-    project, repo = _world(tmp_path)
+    project, repo = _world(tmp_path, _SANDBOX_OFF)
     _set_default(repo, "main")
 
     def behave(call: Call) -> None:
@@ -211,7 +228,7 @@ def test_a_write_next_to_a_pull_still_stops_the_run(tmp_path: Path) -> None:
 
 
 def test_an_unpublished_commit_in_the_primary_checkout_stops_the_run(tmp_path: Path) -> None:
-    project, repo = _world(tmp_path)
+    project, repo = _world(tmp_path, _SANDBOX_OFF)
     _publish(repo, "main", git(repo, "rev-parse", "HEAD"))
     _set_default(repo, "main")
 
@@ -225,7 +242,7 @@ def test_an_unpublished_commit_in_the_primary_checkout_stops_the_run(tmp_path: P
 
 
 def test_a_move_back_to_an_older_published_commit_stops_the_run(tmp_path: Path) -> None:
-    project, repo = _world(tmp_path)
+    project, repo = _world(tmp_path, _SANDBOX_OFF)
     _publish(repo, "main", _commit(repo, "newer.txt"))
     _set_default(repo, "main")
 
@@ -238,7 +255,7 @@ def test_a_move_back_to_an_older_published_commit_stops_the_run(tmp_path: Path) 
 
 
 def test_a_published_commit_on_another_branch_stops_the_run(tmp_path: Path) -> None:
-    project, repo = _world(tmp_path)
+    project, repo = _world(tmp_path, _SANDBOX_OFF)
     git(repo, "switch", "-qc", "feature")
     _set_default(repo, "main")
 
