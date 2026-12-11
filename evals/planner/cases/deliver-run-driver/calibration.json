@@ -1,0 +1,4 @@
+{
+  "test-layout": "The layout guard forbids tests/stage/. Place the driver tests under tests/.",
+  "skill-text-tests": "Existing tests pin the old deliver skill text. Update them to assert against the generated brief section and make the plan walk exercise deliver run."
+}

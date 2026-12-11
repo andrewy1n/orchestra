@@ -1,0 +1,3 @@
+{
+  "import-layers": "Imports flow from verification to verification/review to landing. Put shared path matching in verification, put landing-spec parsing in score planning, and use the Git client for merge-base lookup."
+}

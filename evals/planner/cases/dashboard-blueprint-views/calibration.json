@@ -1,0 +1,4 @@
+{
+  "narrow-layout": "The Build tab must fit a 390 px viewport without horizontal page scrolling.",
+  "unknown-states": "Reject unknown stage states, PR states, requirement statuses, and check results, and show a phase-page error note. Accept pass, fail, blocked, insufficient, and skip as check results."
+}

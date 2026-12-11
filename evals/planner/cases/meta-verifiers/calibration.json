@@ -1,0 +1,5 @@
+{
+  "domain-exceptions": "The repository domain guard requires explicit entries in tests/guards/domain_except.toml for the new meta-verifier boundaries. The runner also needs a dedicated [verify.meta] table and a shared test-target resolver.",
+  "draft-repair": "When a hunk is inside a test body, replay and classify only the affected tests so unrelated passing tests do not affect the repair verdict.",
+  "replay-scope": "Resolve tests through pytest testpaths. Replay the whole test file when a change falls outside every test body."
+}
