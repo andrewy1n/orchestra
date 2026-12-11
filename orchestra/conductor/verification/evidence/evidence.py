@@ -25,7 +25,9 @@ TEXT_FIELDS = (
     "blocker",
     "runner",
     "model",
+    "policy",
 )
+LIST_FIELDS = ("pool", "dropped", "tier_moves")
 AMOUNT_FIELDS = ("cost_usd", "job_duration_s")
 
 EVIDENCE_SCHEMA: JsonObject = {
@@ -39,6 +41,7 @@ EVIDENCE_SCHEMA: JsonObject = {
         "kind": {"enum": list(KINDS)},
         "result": {"enum": list(RESULTS)},
         "verdict": {"enum": list(VERDICTS)},
+        **{name: {"type": "array", "items": {"type": "string"}} for name in LIST_FIELDS},
         "needs_human": {"type": "boolean"},
         "tokens_total": {"type": "integer", "minimum": 0},
         **{name: {"type": "number", "minimum": 0} for name in AMOUNT_FIELDS},
@@ -63,6 +66,11 @@ def parse_evidence(path: Path) -> JsonObject:
     for name in TEXT_FIELDS:
         if name in data and not isinstance(data[name], str):
             problems.append(f"field {name!r} must be a string")
+    problems += [
+        f"field {name!r} must be a list of strings"
+        for name in LIST_FIELDS
+        if name in data and not _is_texts(data[name])
+    ]
     if "needs_human" in data and not isinstance(data["needs_human"], bool):
         problems.append("field 'needs_human' must be a boolean")
     if "tokens_total" in data:
@@ -82,6 +90,10 @@ def parse_evidence(path: Path) -> JsonObject:
     return data
 
 
+def _is_texts(value: JsonValue) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
 def _is_amount(value: JsonValue) -> bool:
     if not isinstance(value, int | float) or isinstance(value, bool):
         return False
@@ -91,6 +103,7 @@ def _is_amount(value: JsonValue) -> bool:
 def _known() -> set[str]:
     return {
         *TEXT_FIELDS,
+        *LIST_FIELDS,
         *AMOUNT_FIELDS,
         "kind",
         "result",

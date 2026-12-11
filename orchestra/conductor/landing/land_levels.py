@@ -64,7 +64,7 @@ def run_land_levels(
     if key is None:
         print("signing disabled: no signing key", file=sys.stderr)
     kinds = {check_id: check.kind for check_id, check in config.checks.items()}
-    payloads: list[JsonObject] = []
+    payloads: list[tuple[JsonObject, str]] = []
     for outcome in run.outcomes:
         payload = build_check_run_payload(
             subject=phase,
@@ -97,9 +97,9 @@ def run_land_levels(
                 )
                 return ("signing key",)
             payload = with_signature(payload, signature)
-        payloads.append(payload)
-    for payload in payloads:
-        project.create(record_type=CHECK_RUN_TYPE, subject=phase, payload=payload)
+        payloads.append((payload, outcome.output_tail))
+    for payload, body in payloads:
+        project.create(record_type=CHECK_RUN_TYPE, subject=phase, payload=payload, body=body)
     _report(run)
     return tuple(o.check_id for o in run.outcomes if _is_blocking_failure(o))
 

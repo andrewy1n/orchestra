@@ -11,10 +11,10 @@ test("R7 the area page has one h1 holding the area title", async ({ page }) => {
 	await expect(headings).toContainText("E2E area");
 });
 
-test("R8 the area page h1 renders at 20px", async ({ page }) => {
+test("R8 the area page h1 uses the desktop heading size", async ({ page }) => {
 	await page.goto(AREA_URL);
 	await expect(page.locator("[data-area-screen]")).toBeVisible();
-	await expect(page.locator("main h1")).toHaveCSS("font-size", "20px");
+	await expect(page.locator("main h1")).toHaveCSS("font-size", "30px");
 });
 
 test("R9 the Areas overview has one h1 reading Product overview", async ({

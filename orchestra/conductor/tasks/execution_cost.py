@@ -70,7 +70,16 @@ def landing_cost_fields(
     tokens_total = evidence.get("tokens_total")
     if isinstance(tokens_total, int) and not isinstance(tokens_total, bool):
         fields["tokens_total"] = tokens_total
-    for name in ("runner", "model", "cost_usd", "job_duration_s"):
+    for name in (
+        "runner",
+        "model",
+        "cost_usd",
+        "job_duration_s",
+        "pool",
+        "policy",
+        "dropped",
+        "tier_moves",
+    ):
         if name in evidence:
             fields[name] = evidence[name]
     return fields

@@ -83,7 +83,8 @@ def _write_outcome(run: Run, blocker: str) -> None:
         blocker=blocker,
     )
     with run.job_group(f"outcome {run.phase}", [place.worktree]):
-        result = run.job("outcome", run.phase, prompt, place.worktree)
+        route = run.role_route("outcome")
+        result = run.job("outcome", run.phase, prompt, place.worktree, route=route)
     require("outcome", run.phase, result)
     section = outcome_section(result.final_text).replace(
         "## Outcome\n", f"## Outcome\n\n{marker}\n", 1
@@ -92,6 +93,7 @@ def _write_outcome(run: Run, blocker: str) -> None:
         phase.id,
         record_type="score:phase",
         body=f"{body}\n\n{section}",
+        transition="in_progress" if phase.record["lifecycle_state"] == "in_progress" else None,
         expected_revision=phase.record["revision"],
     )
     run.progress.event("outcome recorded")

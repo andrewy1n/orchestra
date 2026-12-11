@@ -21,7 +21,7 @@
   {:else if phase.payload && phase.chrome}
     {@const detail = phase.payload.detail}
     <header class="phase-head">
-      <h1 class="phase-title" data-phase-title>{phase.chrome.title}</h1>
+      <h1 data-phase-title>{phase.chrome.title}</h1>
       <Badge class="h-6 capitalize" variant={chipVariant(phase.chrome.stateTone)} data-phase-state>
         {phase.chrome.state}
       </Badge>

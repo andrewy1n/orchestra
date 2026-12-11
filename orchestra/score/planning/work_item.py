@@ -19,6 +19,8 @@ _PLAN_FIELDS = (
     "depends_on",
     "size",
     "estimate_minutes",
+    "profile",
+    "needs",
 )
 
 
@@ -40,6 +42,8 @@ class WorkItem:
     depends_on: tuple[str, ...]
     size: str | None
     estimate_minutes: int | None
+    profile: str | None
+    needs: tuple[str, ...]
     attempts: int
     write_root: str
     dispatch_id: str | None
@@ -72,6 +76,8 @@ def read_work_item(record: Record) -> WorkItem:
         depends_on=optional_text_list(record, payload, "depends_on"),
         size=_optional_string(record, payload, "size"),
         estimate_minutes=_optional_integer(record, payload, "estimate_minutes"),
+        profile=_optional_string(record, payload, "profile"),
+        needs=optional_text_list(record, payload, "needs"),
         attempts=0 if attempts is None else attempts,
         write_root=_optional_string(record, payload, "write_root") or "",
         dispatch_id=_optional_string(record, payload, "dispatch_id"),

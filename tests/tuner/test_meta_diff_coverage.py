@@ -650,3 +650,42 @@ def test_coverage_run_measures_only_the_selected_tests_and_reports_them(tmp_path
     assert output["tests_selected"] == ["tests/pkg/test_uses_app.py"]
     assert output["tests_dropped"] == 0
     assert "1 test file selected" in str(output["summary"])
+
+
+def _write(root: Path, files: dict[str, str]) -> None:
+    for name, body in files.items():
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(body, encoding="utf-8")
+
+
+def test_test_trees_with_their_own_conftest_are_measured_together(tmp_path: Path) -> None:
+    root = _make_repo(tmp_path, _config_text(_pytest_runner()))
+    _write(
+        root,
+        {
+            "app.py": SIGN_APP,
+            "tests/conftest.py": "POSITIVE = 3\n",
+            "tests/test_top.py": "from conftest import POSITIVE\nfrom app import sign\n\n\n"
+            "def test_positive():\n    assert sign(POSITIVE) == 1\n",
+            "tests/nested/conftest.py": "NEGATIVE = -3\n",
+            "tests/nested/test_nested.py": "from conftest import NEGATIVE\nfrom app import sign\n"
+            "\n\ndef test_negative():\n    assert sign(NEGATIVE) == -1\n",
+        },
+    )
+    _commit(root, "feature")
+
+    verdict, output = _run(root)
+
+    assert verdict == "pass"
+    assert output["executed_branches"] == 2
+
+
+def test_tests_that_cannot_be_collected_are_an_error_not_zero_coverage(tmp_path: Path) -> None:
+    root = _make_repo(tmp_path, _config_text(_pytest_runner()))
+    _feature(root, SIGN_APP, "from app import missing\n")
+
+    verdict, output = _run(root)
+
+    assert verdict == "error"
+    assert "could not run the tests" in str(output["summary"])

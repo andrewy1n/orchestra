@@ -6,7 +6,7 @@ import hashlib
 import os
 from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import Future
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import TypeVar
@@ -36,6 +36,7 @@ class Snapshot:
     head: str
     branch: str | None
     files: Mapping[str, str]
+    follows_pull: bool = False
 
 
 def _content_hash(path: Path) -> str:
@@ -50,14 +51,14 @@ def _is_linked_worktree(path: Path) -> bool:
     return (path / ".git").is_file()
 
 
-def snapshot(root: Path, base: str | None = None) -> Snapshot:
+def snapshot(root: Path, base: str | None = None, *, follows_pull: bool = False) -> Snapshot:
     """Hash each path of a worktree that differs from `base`, which defaults to HEAD."""
     git = Git(root)
     head = git.head()
     tracked = git.differing_paths(base or head)
     untracked = (path for path in git.untracked_paths() if not _is_linked_worktree(root / path))
     files = {path: _content_hash(root / path) for path in (*tracked, *untracked)}
-    return Snapshot(head, git.branch_or_none(), files)
+    return Snapshot(head, git.branch_or_none(), files, follows_pull)
 
 
 @dataclass(frozen=True)
@@ -73,9 +74,27 @@ class Change:
         return f"in {self.root}: {'; '.join(parts)}"
 
 
+def _pulled_head(root: Path, before: Snapshot) -> str | None:
+    """The new HEAD when the default branch only moved forward to commits that origin has."""
+    git = Git(root)
+    head = git.head()
+    branch = git.branch_or_none()
+    if head == before.head or branch is None or branch != before.branch:
+        return None
+    if git.symbolic_target("refs/remotes/origin/HEAD") != f"origin/{branch}":
+        return None
+    published = git.resolve(f"refs/remotes/origin/{branch}")
+    if published is None:
+        return None
+    forward = git.is_ancestor(before.head, head) and git.is_ancestor(head, published)
+    return head if forward else None
+
+
 def change_since(root: Path, before: Snapshot) -> Change:
     if not root.is_dir():
         return Change(root, ("the worktree was removed",), ())
+    if before.follows_pull and (pulled := _pulled_head(root, before)):
+        before = replace(before, head=pulled)
     after = snapshot(root, before.head)
     moves: list[str] = []
     if after.head != before.head:

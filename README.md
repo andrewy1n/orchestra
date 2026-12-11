@@ -367,17 +367,19 @@ It refuses a phase with no active blueprint, no work item, a failing
 A second run reads the store and git and continues from the first unfinished
 step. Progress goes to stderr. Prompts and the full log go to
 `<git-common-dir>/orchestra/deliver/<phase>/`. `jobs.jsonl` there gets one line
-per job, with its role, status, runner, model, tokens, cost and duration.
+per job, with its role, status, runner, model, tokens, cost, duration and pick.
 
 `task land` records `runner`, `model`, `tokens_total`, `cost_usd`,
 `job_duration_s` and `attempt` on each execution report. A batch job splits its
 tokens, cost and duration over its tasks. `attempt` is 1 plus the number of
-earlier reports of the task from the same dispatch.
+earlier reports of the task from the same dispatch. The pick is `runner`,
+`pool`, `policy`, `dropped` and `tier_moves`.
 
-`[deliver] adapter` picks the `orchestra.conductor.agent` plugin that runs each
-job. The default is `claude-cli`. An unknown name fails at config load. A failed
-job ends the run with exit 2, and the message names the error kind: `none`,
-`rate_limit`, `auth`, `crash` or `output`. The raw CLI output of each job goes
+Without an `[agents]` table, `[deliver] adapter` picks the
+`orchestra.conductor.agent` plugin that runs each job. The default is
+`claude-cli`. An unknown name fails at config load. A job that stays failed
+ends the run with exit 2, and the message names the error kind: `none`,
+`rate_limit`, `auth`, `crash` or `output`. The raw CLI output of each attempt goes
 next to its prompt.
 
 | Adapter | CLI | Review and outcome jobs | Other jobs | Usage reported |
@@ -386,41 +388,149 @@ next to its prompt.
 | `codex` | `codex exec` | `--sandbox read-only` | `--sandbox workspace-write` | Tokens |
 | `cursor` | `cursor-agent -p` | `--mode ask` | `--force` | None |
 
-`[deliver] model` goes to the picked adapter. `claude-cli` jobs load no MCP
+The model of the runner goes to its adapter. `claude-cli` jobs load no MCP
 server. `codex` jobs ignore your Codex user config. They have network access and
 can write to your user cache directory.
+
+### Runner pools
+
+An `[agents]` table in `orchestra.toml` replaces `[deliver] adapter` and `model`.
+Setting either key beside it fails config load. An untracked
+`orchestra.local.toml` in the primary checkout may add or change `[agents]` only.
+
+```toml
+[agents]
+tier_order = ["light", "heavy"]   # lowest first
+
+[agents.runners.haiku]
+adapter = "claude-cli"
+model = "claude-haiku-5-5"
+tags = ["python"]
+
+[agents.runners.opus]
+adapter = "claude-cli"
+model = "claude-opus-5-5"
+tags = ["python", "frontend"]
+
+[agents.tiers.light]
+pool = ["haiku"]
+policy = "preference"   # or least-used, round-robin, weighted
+
+[agents.tiers.heavy]
+pool = ["opus"]
+policy = "preference"
+
+[agents.sizes]
+XS = "light"
+S = "light"
+M = "light"
+L = "heavy"
+XL = "heavy"
+
+[agents.roles]
+repair = "light"
+review = "heavy"
+```
+
+A runner also takes `context`, `weight` and `quota = { window = "5h", max_jobs = 40 }`.
+`[agents.profiles.<name>]` takes a `pool` and a `min_context`.
+
+A work item picks its route with three fields:
+
+| Field | Effect |
+|---|---|
+| `size` | `[agents.sizes]` maps it to a tier. No `size` means `M` |
+| `profile` | Optional name of a profile. Its `pool` replaces the tier pool |
+| `needs` | Optional tags. The runner must have each one |
+
+| Job | Route |
+|---|---|
+| build, fix, resolve | The `size` (default `M`), `profile` and `needs` of the task |
+| batch | One job for each distinct route of the inline tasks in a wave |
+| repair, review | `roles.repair`, `roles.review` |
+| outcome | `roles.outcome`, else the review tier |
+
+Each job picks its runner in these steps:
+
+1. Start from the profile pool, else the tier pool of the size or role.
+2. Drop runners that miss a `needs` tag or are below `min_context`.
+3. Drop paused runners.
+4. Drop runners at their quota for the current window.
+5. Apply the policy of the pool. A profile pool uses `preference`.
+
+| Policy | Picks |
+|---|---|
+| `preference` | The first runner in pool order |
+| `least-used` | The runner with the fewest jobs in the last 24 hours |
+| `round-robin` | The next runner after the last pick from the pool |
+| `weighted` | A random runner, by `weight` |
+
+The run refuses a task with an undefined profile. It also refuses a task that no
+runner of its route, or of a higher tier, can serve.
+
+Three flags of `deliver run` change the pick for one run:
+
+| Flag | Effect |
+|---|---|
+| `--prefer <runner>` | The runner wins over the policy when its pool has it and it passes the filters. Repeats |
+| `--exclude <runner>` | Drops the runner. Repeats |
+| `--runner <runner>` | Runs every job on this runner, with no tier move. `needs`, `min_context`, pause and quota still apply |
+
+An unknown runner name, or `--runner` with either other flag, exits 2 and writes
+nothing. Without `[agents]`, the runner name is the adapter name.
+
+A job with a `rate_limit`, `auth`, `crash` or `output` fault runs again on another
+runner, and keeps the partial work. A job tries each runner once at most. The
+`none` error kind is a model failure and gets no retry. A runner pauses after
+`pause_after_faults` (default 3) `rate_limit`, `auth` or `crash` faults in a row,
+and returns after `cooldown_s` (default 900).
+
+When no runner of a pool is left, the run waits for the earliest quota reset or
+pause end, if that wait is at most `quota_wait_max_s` (default 900). Otherwise the
+job moves to the next tier of `tier_order`. At the top tier the run exits 2, and a
+later run continues. After `task land` refuses a task twice, its next fix job runs
+one tier up. A move up leaves the profile pool. Each move and its reason go to the
+log, `jobs.jsonl` and the execution report.
+
+`<git-common-dir>/orchestra/deliver/runners.jsonl` records the start and end of
+each job for quotas, pauses and policies.
 
 Every job runs with `ORCHESTRA_JOB=1`. It turns the orchestra hooks off. It makes
 `canon` and `orchestra` refuse each command that writes the store. Read commands
 work. A test suite that writes a temporary store clears the variable first.
 `claude-cli` also denies `canon` and `orchestra` to the job.
 
-### Write checks
+### Sandboxing and write checks
 
-When two or more jobs run together, each one works in a private clone of its
-worktree, under the system temporary directory. The clone holds the uncommitted
-work and has no remote. After a safe group, the driver copies each job's changes
-into its worktree and removes the clone. After a failed check, it keeps the
-clones and names them. Gitignored files stay in the clone.
+By default (`[deliver] sandbox = "required"`), each agent job runs inside an OS
+write sandbox with no extra packages to install: Linux Landlock on Linux/WSL2
+(kernel 5.13+) and `/usr/bin/sandbox-exec` (Seatbelt) on macOS.
 
-The driver checks for a write after a job. It does not prevent the write.
+- Edit jobs may write only to their assigned worktree(s), a per-job temporary
+  directory, user tool caches (`$XDG_CACHE_HOME`, `$XDG_DATA_HOME/uv`), the
+  adapter's CLI state, and any paths listed in `[deliver] sandbox_writable_paths`.
+- Read-only jobs (`review`, `outcome`) get no worktree write access.
+- The primary checkout, shared `.git` directory, sibling worktrees, and live
+  Canon store stay read-only (`GIT_OPTIONAL_LOCKS=0`), so parallel jobs run
+  directly in their own worktrees and your own edits or pulls in the primary
+  checkout do not stop the run.
+- Preflight refuses to start when `sandbox = "required"` and the host OS lacks a
+  supported sandbox or a configured `sandbox_writable_paths` entry does not exist.
+  Entries in `sandbox_writable_paths` must be absolute paths (or start with `~`).
+- On macOS hosts using Keychain auth for `claude-cli` (no `~/.claude/.credentials.json`
+  and no `ANTHROPIC_API_KEY`), sandboxed `claude-cli` jobs fall back to sharing writable
+  `~/.claude` and `~/.claude.json`, which can race on `~/.claude.json` under parallel
+  Claude jobs. Set `ANTHROPIC_API_KEY` or use file-based credentials for per-job config
+  isolation.
 
-- A job that moves the HEAD or the branch of a job root fails.
-- A review or outcome job that changes a file fails.
-- A group of jobs fails if it changes a run worktree that no job of the group
-  owns. These are the primary checkout, the phase worktree, and each task and
-  lane worktree of the phase. Your own edit there during a run also fails the group.
-- After each group, the driver checks that no record of the phase changed.
+The driver also checks after each job that its owned root did not move HEAD or
+switch branches, that read-only jobs changed no files, and that no record of the
+phase changed.
 
-A failure stops the run with exit 2 before any commit or store write. The message
-names the job, the worktree and the paths. The driver never reverts a change.
-Restore the named paths before the next run, because that run does not detect the
-same change again.
-
-The checks do not detect these two writes:
-
-- A write into the private clone of a parallel job.
-- A write outside this repository's run worktrees and primary checkout.
+Set `[deliver] sandbox = "off"` to opt out of OS sandboxing and use the legacy
+post-hoc guard instead: parallel jobs run in private temporary clones and the
+driver fails the group if any unowned run worktree (including the primary
+checkout, except a fast-forward pull of `origin/HEAD`) changes while jobs run.
 
 Run `deliver run` only on a repo where you trust the plan.
 
@@ -431,6 +541,8 @@ model = "claude-sonnet-5-5"   # optional; default: the CLI default
 job_timeout_s = 1800
 fix_retries = 2
 poll_interval_s = 10
+sandbox = "required"          # "required" (default) or "off"
+sandbox_writable_paths = []   # optional extra writable directories
 ```
 
 ## Parked ideas
@@ -547,6 +659,41 @@ Pass `--port N` to pick the port.
 When `[land].adapter` is `github-pr`, the server reads pull request states with
 one `gh pr list` call in the background and reuses the answer for 60 seconds.
 A failed or missing `gh` shows the state as unknown.
+
+### Local dashboard service
+
+On Linux or WSL with a running systemd user manager, install the dashboard
+from the primary Orchestra checkout. Git, Node/npm, and uv must be on your
+PATH. The service starts with your user manager and listens on loopback.
+
+```bash
+dashboard/bin/deploy install
+dashboard/bin/deploy status
+dashboard/bin/deploy update
+dashboard/bin/deploy rollback
+```
+
+Open <http://localhost:8765/>. If a development server already uses that port,
+stop it or pass `--port N` before the subcommand. Use the same port for all
+commands for that installation.
+
+`update` fetches `origin/main` and builds a wheel in an isolated checkout.
+It starts the candidate on a temporary loopback port and checks that it
+serves the built UI and can read Work. It then restarts the service on its
+usual port and restores the previous release if that check fails again.
+The service uses the primary checkout and Canon store selected during install.
+Releases live under `$XDG_STATE_HOME/orchestra/dashboard` (default
+`~/.local/state/orchestra/dashboard`). Deployments perform no Canon migration.
+
+Run `dashboard/bin/deploy install --auto-update` to enable a user timer that
+checks for merged changes about every five minutes. Rollback pauses automatic
+updates. Run the same install command to resume them. The timer skips a
+failed commit until `origin/main` changes. Run `dashboard/bin/deploy update`
+to retry it manually. The open page continues to refresh plan and progress
+data. Reload the page to pick up new dashboard code. View service logs with
+`journalctl --user -u orchestra-dashboard-8765.service`.
+
+### Store binding
 
 The web launcher (and `orchestra store`) pick **one** store for the git
 toplevel — local (`<toplevel>/.canon`) or global
@@ -717,7 +864,8 @@ fast. When every work item is done, `deliver` runs the checks bound to
 `[levels.<name>]` fields: `trigger`, `budget` in seconds, `checks`, and an
 optional `gate` (default `block`). A `post-merge` or `schedule` level also
 needs `area`, the subject of a `composer:area`. Other levels refuse `area`. Every check fails closed: a config error,
-a missing plugin, a crashed runner, or a timeout never passes.
+a missing plugin, a crashed runner, or a timeout never passes. A failed command
+check records the last 4000 characters of its output in its check-run body.
 Loading fails with an error that names `[checks]` and `[levels]` when
 the retired stage, suite, or land-check sections are present.
 
@@ -940,7 +1088,8 @@ reads CI for the exact PR head SHA. See [Merge evidence](#merge-evidence).
 Every plugin returns `skip` with a reason when the diff has nothing in its scope,
 and `error` when it fails to run, including a timeout or an unresolvable `base` or
 `head`. A plugin failure on a `surface` check is surfaced and
-never blocks. The check-run body is JSON: `plugin`, `kind`, `domain`, `base`, `head`,
+never blocks. `meta-diff-coverage` runs the tests of each unpackaged directory
+with its own `conftest.py` in a separate process. The check-run body is JSON: `plugin`, `kind`, `domain`, `base`, `head`,
 `summary`, and the finding lists. The Proof Packet and the Reviewer brief show the
 `summary` and each non-empty list with its count, capped at 10 lines. The
 rest stays in the check-run body.

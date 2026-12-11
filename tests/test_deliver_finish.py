@@ -9,7 +9,9 @@ import pytest
 from canon_support import create
 from deliver_run_support import PHASE_CHECKS, REVIEW_PASS, Call, FakeRunner, failed, write_tasks
 from deliver_support import PHASE, git, make_world
+from fastapi.testclient import TestClient
 
+from dashboard.backend.server.app import create_app
 from orchestra.canon.project import Project
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents import AgentResult, JobRole
@@ -91,7 +93,7 @@ def _deliver(repo: Path, runner: FakeRunner, client_for: ClientFor = github_clie
         stream=io.StringIO(),
         render_brief=render_brief,
         architecture_context=architecture_context,
-        runner_for=lambda settings: runner,
+        adapter_for=lambda spec: runner,
         client_for=client_for,
     )
 
@@ -176,16 +178,29 @@ def test_a_replanned_phase_replaces_the_outcome_of_its_blocked_run(tmp_path: Pat
     assert "impossible" not in runner.calls[-1].prompt
 
 
-def test_a_second_blocked_run_keeps_the_outcome_of_the_first(tmp_path: Path) -> None:
+def test_a_blocked_phase_stays_visible_in_the_hub_on_retry(tmp_path: Path) -> None:
     project, repo = make_world(tmp_path, config=CONFIG)
-    _deliver(repo, FakeRunner(_blocked_then))
-    before = _phase_body(project)
-    runner = FakeRunner(_blocked_then)
+    with TestClient(create_app(project)) as client:
+        assert client.get("/api/hub").json()["active_phases"] == []
 
-    assert _deliver(repo, runner).draft
+        def blocked(call: Call) -> str | AgentResult | None:
+            if call.role == "build":
+                assert project.resolve("score:phase", PHASE)["lifecycle_state"] == "in_progress"
+            return _blocked_then(call)
 
-    assert runner.calls == []
-    assert _phase_body(project) == before
+        assert _deliver(repo, FakeRunner(blocked)).draft
+        before = project.resolve("score:phase", PHASE)
+        cards = client.get("/api/hub").json()["active_phases"]
+        assert [card["subject"] for card in cards] == [PHASE]
+
+        runner = FakeRunner(_blocked_then)
+        assert _deliver(repo, runner).draft
+
+        assert runner.calls == []
+        assert project.resolve("score:phase", PHASE) == before
+        assert [card["subject"] for card in client.get("/api/hub").json()["active_phases"]] == [
+            PHASE
+        ]
 
 
 def test_an_outcome_written_by_hand_is_never_replaced(tmp_path: Path) -> None:

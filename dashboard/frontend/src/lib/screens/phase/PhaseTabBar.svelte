@@ -11,15 +11,15 @@
   }: { active: PhaseTab; onselect: (tab: PhaseTab) => void; children?: Snippet } = $props();
 </script>
 
-<Tabs.Root value={active} onValueChange={(tab) => onselect(tab as PhaseTab)}>
-  <Tabs.List variant="line" class="flex-wrap" data-phase-tabs>
+<Tabs.Root class="grid min-w-0 gap-3" value={active} onValueChange={(tab) => onselect(tab as PhaseTab)}>
+  <Tabs.List class="phase-tabs" aria-label="Phase details" data-phase-tabs>
     {#each PHASE_TABS as tab (tab)}
-      <Tabs.Trigger class="pointer-coarse:min-h-11" value={tab} data-phase-tab={tab}>
+      <Tabs.Trigger class="phase-tab" value={tab} data-phase-tab={tab}>
         {PHASE_TAB_LABELS[tab]}
       </Tabs.Trigger>
     {/each}
   </Tabs.List>
+  <Tabs.Content value={active} class="min-w-0 rounded-lg border bg-card p-4 focus-visible:outline-2 focus-visible:outline-ring" data-phase-panel={active}>
+    {@render children?.()}
+  </Tabs.Content>
 </Tabs.Root>
-<div class="min-w-0 rounded-[10px] border bg-card p-3.5 empty:hidden" data-phase-panel={active}>
-  {@render children?.()}
-</div>

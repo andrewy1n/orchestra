@@ -10,12 +10,14 @@ async function openJournal(page: Page) {
 	await expect(page.locator("[data-journal-list]")).toBeVisible();
 }
 
-test("R12 the journal title is an h1 at 20px", async ({ page }) => {
+test("R12 the journal title is an h1 at the desktop heading size", async ({
+	page,
+}) => {
 	await openJournal(page);
 	const title = page.locator("[data-journal-screen] h1");
 	await expect(title).toHaveCount(1);
 	await expect(title).toContainText("Journal");
-	await expect(title).toHaveCSS("font-size", "20px");
+	await expect(title).toHaveCSS("font-size", "30px");
 });
 
 test("R13 the journal Back control is a shadcn Button", async ({ page }) => {

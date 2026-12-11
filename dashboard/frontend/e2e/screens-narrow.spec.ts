@@ -95,33 +95,45 @@ test("R27 the breadcrumb shows the current page label at 420px", async ({
 	}
 });
 
-async function expectToggleLabel(page: Page, url: string) {
+async function expectContextNavigation(page: Page, url: string, label: string) {
 	await open(page, url);
-	const label = page.locator("label.rail-toggle-label");
-	await expect(label).toBeVisible();
-	await label.scrollIntoViewIfNeeded();
-	await expect(label).toBeInViewport();
+	const toggle = page.getByRole("button", { name: label, exact: true });
+	await expect(toggle).toBeInViewport();
+	const bounds = (await toggle.boundingBox())!;
+	const main = (await page.locator("main").boundingBox())!;
+	expect(bounds.y + bounds.height).toBeLessThanOrEqual(main.y);
 }
 
-test("R28 the rail toggle label is visible on the phase page at 420px", async ({
+test("R28 the Phases disclosure is above the phase content at 420px", async ({
 	page,
 }) => {
-	await expectToggleLabel(page, PHASES[0]);
+	await expectContextNavigation(page, PHASES[0], "Phases");
 });
 
-test("R29 the rail toggle label is visible on the effort page at 420px", async ({
+test("R29 the Efforts disclosure is above the effort content at 420px", async ({
 	page,
 }) => {
-	await expectToggleLabel(page, EFFORT);
+	await expectContextNavigation(page, EFFORT, "Efforts");
 });
 
-test("R30 a click on the rail toggle label makes the rail visible at 420px", async ({
+test("R30 the keyboard opens contextual navigation and follows a phase link", async ({
 	page,
 }) => {
 	await open(page, PHASES[0]);
-	await expect(page.locator(".rail")).toBeHidden();
-	await page.locator("label.rail-toggle-label").click();
-	await expect(page.locator(".rail")).toBeVisible();
+	const toggle = page.getByRole("button", { name: "Phases", exact: true });
+	const rail = page.locator("#context-navigation");
+	await expect(toggle).toHaveAttribute("aria-expanded", "false");
+	await expect(rail).toBeHidden();
+	await toggle.focus();
+	await page.keyboard.press("Enter");
+	await expect(toggle).toHaveAttribute("aria-expanded", "true");
+	await expect(rail).toBeVisible();
+	await page.keyboard.press("Tab");
+	await expect(rail.locator("a").first()).toBeFocused();
+	await rail.locator("a:not([aria-current])").first().press("Enter");
+	await expect(page).not.toHaveURL(/\/e2e-phase$/);
+	await expect(toggle).toHaveAttribute("aria-expanded", "false");
+	await expect(page.locator("main")).toBeFocused();
 });
 
 test("R31 the phase tab list encloses every phase tab at 420px", async ({
@@ -173,9 +185,10 @@ test("R32 the top bar contains a wrapped breadcrumb label at 700px", async ({
 			barBottom: bar.getBoundingClientRect().bottom,
 			labelBottom: label.getBoundingClientRect().bottom,
 			labelHeight: label.getBoundingClientRect().height,
+			lineHeight: Number.parseFloat(getComputedStyle(label).lineHeight),
 		};
 	});
-	expect(fit.labelHeight).toBeGreaterThan(46);
+	expect(fit.labelHeight).toBeGreaterThan(fit.lineHeight);
 	expect(fit.scrollHeight).toBeLessThanOrEqual(fit.clientHeight);
 	expect(fit.barBottom).toBeGreaterThanOrEqual(fit.labelBottom);
 });
@@ -187,7 +200,7 @@ test.describe("coarse pointer", () => {
 		isMobile: false,
 	});
 
-	test("R33 the top bar stays 46px tall on a coarse pointer with a one-line breadcrumb at 700px", async ({
+	test("R33 primary navigation and controls have 44px touch targets at 700px", async ({
 		page,
 	}) => {
 		await open(page, EFFORT);
@@ -195,12 +208,72 @@ test.describe("coarse pointer", () => {
 			() => matchMedia("(pointer: coarse)").matches,
 		);
 		expect(coarse).toBe(true);
-		const height = await page.evaluate(
-			() =>
-				(
-					document.querySelector(".topbar") as HTMLElement
-				).getBoundingClientRect().height,
-		);
-		expect(height).toBe(46);
+		for (const control of await page
+			.locator(".top-tab, .search-trigger, .theme-switch, .rail-disclosure")
+			.all()) {
+			const size = (await control.boundingBox())!;
+			expect(size.height).toBeGreaterThanOrEqual(44);
+			expect(size.width).toBeGreaterThanOrEqual(44);
+		}
 	});
+});
+
+test("Work, Ideas and phase details reflow to 320px", async ({ page }) => {
+	await page.setViewportSize({ width: 320, height: 760 });
+	for (const url of [HOME, "/#/ideas", PHASES[0]]) {
+		await expectNoScroll(page, url);
+		await expect(page.locator("main h1")).toHaveCSS("font-size", "24px");
+		expect(
+			await page.locator("main").evaluate((main) => main.scrollWidth),
+		).toBeLessThanOrEqual(320);
+	}
+});
+
+test("the six-stage phase stepper fits one row at 390px and two balanced rows at 320px", async ({
+	page,
+}) => {
+	await open(page, PHASES[0]);
+	const steps = page.locator("[data-phase-stepper] li");
+	for (const [width, rows] of [
+		[390, [6]],
+		[320, [3, 3]],
+	] as const) {
+		await page.setViewportSize({ width, height: 760 });
+		const counts = await steps.evaluateAll((items) => {
+			const rows = new Map<number, number>();
+			for (const item of items) {
+				const y = item.getBoundingClientRect().top;
+				rows.set(y, (rows.get(y) ?? 0) + 1);
+			}
+			return [...rows.values()];
+		});
+		expect(counts, `${width}px`).toEqual(rows);
+	}
+});
+
+test("the Work shortcut focuses the active phases on a phone", async ({
+	page,
+}) => {
+	await open(page, HOME);
+	await page.getByRole("button", { name: "Active phases" }).click();
+	await expect(
+		page.getByRole("heading", { name: /Active phases/ }),
+	).toBeFocused();
+});
+
+test("the Work attention panel reveals additional items on demand", async ({
+	page,
+}) => {
+	await open(page, HOME);
+	const attention = page.locator('[data-panel="needs-you"]');
+	const toggle = attention.getByRole("button", { name: /Show \d+ more/ });
+	const second = attention.locator("[data-needs]").nth(1);
+	await expect(second).toBeHidden();
+	await toggle.press("Enter");
+	await expect(second).toBeVisible();
+	const collapse = attention.getByRole("button", { name: "Show fewer" });
+	await expect(collapse).toHaveAttribute("aria-expanded", "true");
+	await collapse.press("Enter");
+	await expect(second).toBeHidden();
+	await expect(toggle).toBeFocused();
 });

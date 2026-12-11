@@ -204,7 +204,11 @@ class Git(CliTool):
         return self.text("symbolic-ref", "--short", "HEAD")
 
     def branch_or_none(self) -> str | None:
-        args = ("symbolic-ref", "--short", "--quiet", "HEAD")
+        return self.symbolic_target("HEAD")
+
+    def symbolic_target(self, ref: str) -> str | None:
+        """The short name a symbolic ref points at; None when the ref is not symbolic."""
+        args = ("symbolic-ref", "--short", "--quiet", ref)
         result = self.run(*args)
         if result.returncode == 1:
             return None

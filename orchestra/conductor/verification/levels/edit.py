@@ -11,6 +11,7 @@ from typing import ClassVar
 
 from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.verification.levels.runner import (
+    OUTPUT_TAIL_LIMIT,
     TIMEOUT,
     CheckOutcome,
     LevelTiming,
@@ -24,7 +25,6 @@ from orchestra.tuner.catalog import SelectedCheck, select_checks
 
 EDIT_TRIGGER = "edit"
 CANCELLED = "cancelled"
-OUTPUT_TAIL_LIMIT = 4000
 _READ_BYTES = 65536
 _DRAIN_READS = 16
 _POLL_S = 0.05

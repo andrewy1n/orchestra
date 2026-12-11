@@ -1,6 +1,6 @@
 {
   "namespace": "score",
-  "version": "2.8.0",
+  "version": "2.9.0",
   "retired_types": [
     "acceptance",
     "constraint",
@@ -207,6 +207,16 @@
         },
         "estimate_minutes": {
           "type": "integer",
+          "optional": true
+        },
+        "profile": {
+          "type": "string",
+          "optional": true
+        },
+        "needs": {
+          "list": {
+            "type": "string"
+          },
           "optional": true
         },
         "attempts": {

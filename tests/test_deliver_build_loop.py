@@ -310,8 +310,8 @@ def test_a_batch_job_splits_its_usage_over_the_reports(tmp_path: Path) -> None:
         for record in project.list("conductor:execution-report")
     }
     assert usage == {
-        "a": ["fake", "m1", 6, 0.25, 4.0, 1],
-        "b": ["fake", "m1", 5, 0.25, 4.0, 1],
+        "a": ["claude-cli", "m1", 6, 0.25, 4.0, 1],
+        "b": ["claude-cli", "m1", 5, 0.25, 4.0, 1],
     }
 
 
@@ -338,11 +338,15 @@ def test_jobs_jsonl_has_one_line_per_job_with_the_whole_usage(tmp_path: Path) ->
         "name": "a+1",
         "status": "ok",
         "error_kind": "none",
-        "runner": "fake",
+        "runner": "claude-cli",
         "model": "m1",
         "tokens_total": 11,
         "cost_usd": 0.5,
         "duration_s": 8.0,
+        "pool": ["claude-cli"],
+        "policy": "preference",
+        "dropped": [],
+        "tier_moves": [],
     }
     assert (fix["role"], fix["name"]) == ("fix", "a")
     attempts = sorted(
