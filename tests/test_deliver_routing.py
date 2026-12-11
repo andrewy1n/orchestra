@@ -141,7 +141,7 @@ def test_inline_tasks_share_a_batch_job_only_when_their_routes_are_equal(tmp_pat
     project, repo = _world(
         tmp_path,
         {"a": {"size": "XS"}, "b": {"size": "S"}, "c": {"size": "L"}, "d": {}},
-        _agents(),
+        '[deliver]\nsandbox = "off"\n' + _agents(),
         executor="inline",
     )
     cwds: list[bool] = []
