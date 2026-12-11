@@ -3,6 +3,7 @@ import importlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -10,6 +11,47 @@ import orchestra.conductor
 from orchestra.tools import JsonValue
 from orchestra.tools.github import GitHubError, GitHubGh, GitHubPullRequest
 from orchestra.tools.testing import ScriptedRun, scripted
+
+
+def test_comment_api_reads_all_pages_and_uses_configured_repository(tmp_path: Path) -> None:
+    root = "repos/o/r"
+    responses = {
+        ("gh", "api", "user"): '{"login":"Reviewer"}',
+        ("gh", "api", f"{root}/pulls/7"): '{"body":"Description\\n"}',
+        ("gh", "api", f"{root}/pulls/7/comments", "--paginate", "--slurp"): (
+            '[[{"id":1}],[{"id":2}]]'
+        ),
+        ("gh", "api", f"{root}/issues/7/comments", "--paginate", "--slurp"): "[[]]",
+        ("gh", "api", f"{root}/pulls/7/reviews", "--paginate", "--slurp"): '[[{"id":3}]]',
+    }
+    run = scripted(GitHubGh, responses)
+    client = GitHubGh(tmp_path, adapter_config={"repository": "o/r"}, run=run)
+
+    assert client.account_login() == "Reviewer"
+    assert client.pull_request_body(7) == "Description\n"
+    assert client.list_review_comments(7) == ({"id": 1}, {"id": 2})
+    assert client.list_conversation_comments(7) == ()
+    assert client.list_reviews(7) == ({"id": 3},)
+
+
+def test_comment_api_writes_bodies_on_stdin(tmp_path: Path) -> None:
+    root = "repos/{owner}/{repo}"
+    commands = (
+        ("gh", "api", f"{root}/pulls/7/comments/12/replies", "--method", "POST", "--input", "-"),
+        ("gh", "api", f"{root}/issues/7/comments", "--method", "POST", "--input", "-"),
+        ("gh", "api", f"{root}/pulls/7", "--method", "PATCH", "--input", "-"),
+    )
+    run = Mock(side_effect=scripted(GitHubGh, dict.fromkeys(commands, "{}")))
+    client = GitHubGh(tmp_path, run=run)
+    body = 'Reply with "quotes"\nand a new line'
+
+    client.reply_to_review_comment(7, 12, body)
+    client.post_conversation_comment(7, body)
+    client.update_pull_request_body(7, body)
+
+    for call, command in zip(run.call_args_list[1:], commands, strict=True):
+        assert tuple(call.args[0]) == command
+        assert json.loads(call.kwargs["input"]) == {"body": body}
 
 
 def _conductor_modules_defining(class_name: str) -> list[str]:
