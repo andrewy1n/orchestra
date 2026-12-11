@@ -29,22 +29,25 @@ npm run e2e        # Playwright
 
 ## Dashboard design
 
-Work gives phase progress the wider column and keeps decisions and blockers
-alongside it. At narrower widths, the first attention item stays visible and
-the remaining items can be expanded. Phase cards keep their stage, task and
-requirement labels as the bars and stage markers reflow. [Carbon dashboard
+Work puts phase progress first and keeps actions alongside it on wider screens.
+Task and requirement counts describe progress. Explicit gates appear as blockers,
+with draft check details available through a disclosure. [Carbon dashboard
 guidance](https://carbon-website-git-pictograms-docs.carbon-design-system.vercel.app/data-visualization/dashboards)
+
+Ideas scopes the backlog by area and groups results by type. Each group starts
+with two ideas and can expand independently. Search includes the full group.
 
 Keep Work, Areas and Ideas visible at every width. At 900 CSS pixels and below,
 put the contextual navigation behind a disclosure above the page. Target
 320 CSS pixels for reflow and keep horizontal scrolling local to content
 that requires two dimensions. [W3C reflow guidance](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html)
 
-Use the shared Inter type scale and theme tokens in `src/app.css`. Blue
-identifies the current view and in-progress work, green indicates completed
-work, and amber and red signal attention and failure. Pair each status color
-with a label or shape. Pointer-coarse navigation and primary controls use
-44-pixel targets.
+Use the shared Inter type scale and theme tokens in `src/app.css`. Dark is the
+default appearance. Keep controls and routine progress neutral, with green
+for confirmed proof or completion and muted red for an actual block or
+failure. Pair status color with a label or icon. Pointer-coarse navigation
+and primary controls use 44-pixel targets. Work, Ideas and phase details
+show layout-shaped placeholders after a brief delay on the initial read.
 
 ## Cursor Cloud
 

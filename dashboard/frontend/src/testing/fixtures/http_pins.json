@@ -101,14 +101,10 @@
 					"progress": {
 						"available": true,
 						"blockers": {
-							"items": [
-								"human gate: human-finding",
-								"1 task not done",
-								"1 requirement not proven"
-							],
-							"more": 1,
-							"shown": ["human gate: human-finding", "1 task not done"],
-							"text": "human gate: human-finding; 1 task not done +1 more"
+							"items": ["human gate: human-finding"],
+							"more": 0,
+							"shown": ["human gate: human-finding"],
+							"text": "human gate: human-finding"
 						},
 						"current": "build",
 						"pull_request": null,
@@ -147,7 +143,7 @@
 						],
 						"tasks": {
 							"done": 0,
-							"label": "0 of 1 done · wave 1",
+							"label": "0 of 1 done, wave 1",
 							"remaining": 1,
 							"running": 0,
 							"total": 1,
@@ -166,6 +162,7 @@
 			"generated_at": "<timestamp>",
 			"needs_you": [
 				{
+					"details": null,
 					"effort": "",
 					"href": "#/ideas",
 					"id": "ideas-to-triage",
@@ -179,6 +176,7 @@
 			],
 			"work_next": [
 				{
+					"details": null,
 					"effort": "",
 					"href": "#/ideas",
 					"id": "ideas-to-triage",
@@ -324,14 +322,10 @@
 			"progress": {
 				"available": true,
 				"blockers": {
-					"items": [
-						"human gate: human-finding",
-						"1 task not done",
-						"1 requirement not proven"
-					],
-					"more": 1,
-					"shown": ["human gate: human-finding", "1 task not done"],
-					"text": "human gate: human-finding; 1 task not done +1 more"
+					"items": ["human gate: human-finding"],
+					"more": 0,
+					"shown": ["human gate: human-finding"],
+					"text": "human gate: human-finding"
 				},
 				"current": "build",
 				"pull_request": null,
@@ -370,7 +364,7 @@
 				],
 				"tasks": {
 					"done": 0,
-					"label": "0 of 1 done · wave 1",
+					"label": "0 of 1 done, wave 1",
 					"remaining": 1,
 					"running": 0,
 					"total": 1,

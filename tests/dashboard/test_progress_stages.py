@@ -79,10 +79,11 @@ def test_light_phase_card_carries_the_current_stage_and_reason() -> None:
     assert (card.current, card.reason) == ("verify", "reviewer")
 
 
-def test_light_phase_card_blocker_names_the_merge_reason_for_an_unmerged_branch() -> None:
+def test_light_phase_card_reports_an_unmerged_branch_as_waiting() -> None:
     card = build_progress(phase_row("light", "unmerged"), [], [])
 
-    assert card.blockers.shown == ("merge: awaiting-merge",)
+    assert card.reason == "awaiting-merge"
+    assert card.blockers.items == ()
 
 
 @pytest.fixture()

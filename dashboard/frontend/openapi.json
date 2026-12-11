@@ -1345,6 +1345,20 @@
       },
       "NeedsYouItem": {
         "properties": {
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
           "effort": {
             "title": "Effort",
             "type": "string"

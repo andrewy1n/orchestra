@@ -19,7 +19,7 @@
     <ol class="phase-stepper m-0 grid list-none gap-1.5 p-0" aria-label="Phase stages" data-phase-stepper>
       {#each chrome.steps as step (step.id)}
         <li
-          class="flex min-w-0 items-center gap-1 border-t-3 border-[var(--line)] pt-1.5 text-xs text-muted-foreground data-[state=blocked]:border-[var(--warn)] data-[state=blocked]:font-bold data-[state=blocked]:text-[var(--warn)] data-[state=current]:border-[var(--brand)] data-[state=current]:font-bold data-[state=current]:text-[var(--brand)] data-[state=done]:border-[var(--done)] data-[state=done]:text-[var(--done)] [overflow-wrap:anywhere]"
+          class="flex min-w-0 items-center gap-1 border-t-3 border-[var(--line)] pt-1.5 text-xs text-muted-foreground data-[state=blocked]:border-[var(--fail)] data-[state=blocked]:font-bold data-[state=blocked]:text-[var(--fail)] data-[state=current]:border-[var(--brand)] data-[state=current]:font-bold data-[state=current]:text-[var(--brand)] data-[state=done]:border-[var(--done)] data-[state=done]:text-[var(--done)] [overflow-wrap:anywhere]"
           data-stage={step.id}
           data-state={step.state}
           aria-current={step.state === "current" ? "step" : undefined}

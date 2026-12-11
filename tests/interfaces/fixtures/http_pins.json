@@ -12,7 +12,8 @@
      "text": "1 open idea has no area or no kind.",
      "prompt": "Run `triage-ideas`.",
      "href": "#/ideas",
-     "updated_at": "<timestamp>"
+     "updated_at": "<timestamp>",
+     "details": null
     }
    ],
    "needs_you": [
@@ -25,7 +26,8 @@
      "text": "1 open idea has no area or no kind.",
      "prompt": "Run `triage-ideas`.",
      "href": "#/ideas",
-     "updated_at": "<timestamp>"
+     "updated_at": "<timestamp>",
+     "details": null
     }
    ],
    "active_phases": [
@@ -76,7 +78,7 @@
        "remaining": 1,
        "total": 1,
        "wave": 1,
-       "label": "0 of 1 done \u00b7 wave 1"
+       "label": "0 of 1 done, wave 1"
       },
       "requirements": {
        "proven": 0,
@@ -86,15 +88,12 @@
       "repairs": null,
       "blockers": {
        "shown": [
-        "human gate: human-finding",
-        "1 task not done"
+        "human gate: human-finding"
        ],
-       "more": 1,
-       "text": "human gate: human-finding; 1 task not done +1 more",
+       "more": 0,
+       "text": "human gate: human-finding",
        "items": [
-        "human gate: human-finding",
-        "1 task not done",
-        "1 requirement not proven"
+        "human gate: human-finding"
        ]
       },
       "available": true,
@@ -230,7 +229,7 @@
      "remaining": 1,
      "total": 1,
      "wave": 1,
-     "label": "0 of 1 done \u00b7 wave 1"
+     "label": "0 of 1 done, wave 1"
     },
     "requirements": {
      "proven": 0,
@@ -240,15 +239,12 @@
     "repairs": null,
     "blockers": {
      "shown": [
-      "human gate: human-finding",
-      "1 task not done"
+      "human gate: human-finding"
      ],
-     "more": 1,
-     "text": "human gate: human-finding; 1 task not done +1 more",
+     "more": 0,
+     "text": "human gate: human-finding",
      "items": [
-      "human gate: human-finding",
-      "1 task not done",
-      "1 requirement not proven"
+      "human gate: human-finding"
      ]
     },
     "available": true,

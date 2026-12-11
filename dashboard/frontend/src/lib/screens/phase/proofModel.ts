@@ -56,7 +56,7 @@ export function packetModel(proof: ProofView | null): PacketModel | null {
 	if (proof.base) parts.push(`base ${proof.base}`);
 	return {
 		heading: "Proof Packet",
-		meta: parts.filter(Boolean).join(" · "),
+		meta: parts.filter(Boolean).join(", "),
 		sections: proof.sections.map(({ title, body }) => ({ title, body })),
 	};
 }

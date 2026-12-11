@@ -43,16 +43,16 @@ describe("loadTheme", () => {
 		expect(loadTheme(memoryStorage({ theme: "light" }))).toBe("light");
 	});
 
-	it("returns light when nothing is stored", () => {
-		expect(loadTheme(memoryStorage())).toBe("light");
+	it("returns dark when nothing is stored", () => {
+		expect(loadTheme(memoryStorage())).toBe("dark");
 	});
 
-	it("returns light for an unknown stored value", () => {
-		expect(loadTheme(memoryStorage({ theme: "Dark" }))).toBe("light");
+	it("returns dark for an unknown stored value", () => {
+		expect(loadTheme(memoryStorage({ theme: "Dark" }))).toBe("dark");
 	});
 
-	it("returns light when storage throws", () => {
-		expect(loadTheme(throwingStorage)).toBe("light");
+	it("returns dark when storage throws", () => {
+		expect(loadTheme(throwingStorage)).toBe("dark");
 	});
 });
 

@@ -111,7 +111,7 @@ describe("proof model", () => {
 		};
 		const packet = proofModel(blueprint(), null, proof).packet;
 		expect(packet?.heading).toBe("Proof Packet");
-		expect(packet?.meta).toBe("claims · at abcdef1 · base main");
+		expect(packet?.meta).toBe("claims, at abcdef1, base main");
 		expect(packet?.sections.map((s) => s.title)).toEqual([
 			"Summary",
 			"Verified (Block)",
@@ -128,7 +128,7 @@ describe("proof model", () => {
 			base: "",
 			sections: [],
 		});
-		expect(packet?.meta).toBe("demo · at abcdef1");
+		expect(packet?.meta).toBe("demo, at abcdef1");
 	});
 
 	it("has no packet when proof is null", () => {

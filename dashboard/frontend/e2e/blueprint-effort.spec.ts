@@ -25,7 +25,7 @@ test("@r6 a milestone shows its Exit criteria marks and the met count", async ({
 	await openMilestone(page);
 	const criteria = page.locator(`${MILESTONE} [data-exit-criteria]`);
 	await expect(criteria.locator("[data-exit-criteria-summary]")).toHaveText(
-		"Exit criteria · 1 of 3 recorded as met",
+		"Exit criteria, 1 of 3 recorded as met",
 	);
 	await criteria.locator("summary").click();
 	await expect(criteria.locator("[data-criterion]")).toHaveCount(3);

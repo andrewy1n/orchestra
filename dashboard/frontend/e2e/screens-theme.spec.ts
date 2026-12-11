@@ -46,30 +46,34 @@ test("R2 a load with theme dark in localStorage renders the dark theme", async (
 	expect(await rootTheme(page)).toEqual({ dataTheme: "dark", dark: true });
 });
 
-test("R3 a load with no stored theme renders the light theme", async ({
-	page,
-}) => {
-	await page.goto(ROUTE);
-	await page.reload();
-	await expect(page.locator(".theme-switch")).toHaveAttribute(
-		"aria-checked",
-		"false",
-	);
-	expect(await rootTheme(page)).toEqual({ dataTheme: "light", dark: false });
-	expect(
-		await page.evaluate(() => window.localStorage.getItem("theme")),
-	).toBeNull();
-});
+test.describe("default theme", () => {
+	test.use({ storageState: { cookies: [], origins: [] } });
 
-test("R4 a load with an unknown stored theme renders the light theme", async ({
-	page,
-}) => {
-	await seedTheme(page, "solarized");
-	await page.goto(ROUTE);
-	await page.reload();
-	await expect(page.locator(".theme-switch")).toHaveAttribute(
-		"aria-checked",
-		"false",
-	);
-	expect(await rootTheme(page)).toEqual({ dataTheme: "light", dark: false });
+	test("R3 a load with no stored theme renders the dark theme", async ({
+		page,
+	}) => {
+		await page.goto(ROUTE);
+		await page.reload();
+		await expect(page.locator(".theme-switch")).toHaveAttribute(
+			"aria-checked",
+			"true",
+		);
+		expect(await rootTheme(page)).toEqual({ dataTheme: "dark", dark: true });
+		expect(
+			await page.evaluate(() => window.localStorage.getItem("theme")),
+		).toBeNull();
+	});
+
+	test("R4 a load with an unknown stored theme renders the dark theme", async ({
+		page,
+	}) => {
+		await seedTheme(page, "solarized");
+		await page.goto(ROUTE);
+		await page.reload();
+		await expect(page.locator(".theme-switch")).toHaveAttribute(
+			"aria-checked",
+			"true",
+		);
+		expect(await rootTheme(page)).toEqual({ dataTheme: "dark", dark: true });
+	});
 });

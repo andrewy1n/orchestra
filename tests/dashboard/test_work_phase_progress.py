@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from test_review_stage import EFFORT, _project_with_phases
 
 from dashboard.backend.server.app import create_app
+from dashboard.backend.server.schemas import NeedsYouItem
 from orchestra.canon.project import Project, open_store
 from orchestra.tools.github import GitHubPullRequest
 from orchestra.views.read.pull_requests import PullRequestListing
@@ -100,7 +101,7 @@ def _listed(is_draft: bool) -> PullRequestListing:
     )
 
 
-def _needs_and_blockers(client: TestClient) -> tuple[list[dict[str, str]], list[str]]:
+def _needs_and_blockers(client: TestClient) -> tuple[list[NeedsYouItem], list[str]]:
     hub = client.get("/api/hub")
     detail = client.get("/api/phase", params={"effort": EFFORT, "phase": "current"})
     assert hub.is_success, hub.text
@@ -108,7 +109,7 @@ def _needs_and_blockers(client: TestClient) -> tuple[list[dict[str, str]], list[
     [card] = hub.json()["active_phases"]
     blockers = detail.json()["progress"]["blockers"]["items"]
     assert card["progress"]["blockers"]["items"] == blockers
-    return hub.json()["needs_you"], blockers
+    return [NeedsYouItem.model_validate(item) for item in hub.json()["needs_you"]], blockers
 
 
 @pytest.mark.parametrize("pull_requests", [(), _listed(is_draft=True)], ids=["no-gh", "listed"])
@@ -121,10 +122,11 @@ def test_a_draft_pull_request_names_the_missing_gate_terms(
     with TestClient(create_app(project, lambda: pull_requests)) as client:
         [need], blockers = _needs_and_blockers(client)
 
-    assert (need["kind"], need["phase"]) == ("draft-pr-blockers", "current")
-    assert need["href"] == f"#/phase/{EFFORT}/current"
-    assert need["text"].startswith("missing ")
-    assert need["text"] in blockers
+    assert (need.kind, need.phase) == ("draft-pr-blockers", "current")
+    assert need.href == f"#/phase/{EFFORT}/current"
+    assert need.details
+    assert all(detail.startswith("missing ") for detail in need.details)
+    assert need.details == blockers
 
 
 def test_a_pull_request_that_awaits_merge_is_not_a_phase_blocker(tmp_path: Path) -> None:
@@ -134,8 +136,8 @@ def test_a_pull_request_that_awaits_merge_is_not_a_phase_blocker(tmp_path: Path)
     with TestClient(create_app(project, lambda: _listed(is_draft=False))) as client:
         [need], blockers = _needs_and_blockers(client)
 
-    assert need["kind"] == "pr-awaiting-merge"
-    assert not {need["title"], need["text"]} & set(blockers)
+    assert need.kind == "pr-awaiting-merge"
+    assert not {need.title, need.text} & set(blockers)
 
 
 def test_a_finished_effort_keeps_its_unmet_milestone_on_the_hub(store: Path) -> None:

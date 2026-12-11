@@ -1,5 +1,4 @@
 <script lang="ts">
-  import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import type { NeedsYouItem } from "../../api-types";
   import NeedsRows from "./NeedsRows.svelte";
 
@@ -9,10 +8,7 @@
 
 <section class="work-attention" class:expanded data-panel="needs-you">
   <header class="work-attention-head">
-    <h2 class="hub-section">
-      <CircleAlert size={17} aria-hidden="true" />
-      Needs you <span class="hub-count">{items.length}</span>
-    </h2>
+    <h2 class="hub-section">Needs you</h2>
     {#if items.length > 1}
       <button
         class="work-attention-toggle"

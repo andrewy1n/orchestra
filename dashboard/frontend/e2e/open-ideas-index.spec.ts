@@ -100,16 +100,17 @@ test("@r4 combines the area and kind filters and restores them on reload", async
 }) => {
 	await stubIdeas(page);
 	await page.goto("/#/ideas");
-	const area = page.getByRole("combobox", { name: "Filter by area" });
+	const areas = page.getByRole("navigation", { name: "Ideas by product area" });
 	const kind = page.getByRole("combobox", { name: "Filter by kind" });
-	await area.selectOption({ label: "Dashboard" });
+	await areas.getByRole("link", { name: /^Dashboard / }).click();
 	await kind.selectOption({ label: "Evaluate" });
+	await expect(page).toHaveURL(/#\/ideas\?area=dashboard&kind=evaluate$/);
 	await expect(page.locator("[data-open-idea]")).toHaveCount(1);
 	await expect(page.getByText("Measure cold start")).toBeVisible();
 	await page.reload();
 	await expect(page.getByText("Measure cold start")).toBeVisible();
 	await expect(page.locator("[data-open-idea]")).toHaveCount(1);
-	await area.selectOption({ label: "All areas" });
+	await areas.getByRole("link", { name: /^All areas / }).click();
 	await expect(page.locator("[data-open-idea]")).toHaveCount(2);
 });
 
@@ -173,9 +174,18 @@ for (const width of [390, 1280]) {
 			await browse.focus();
 			await page.keyboard.press("Enter");
 			await expect(page).toHaveURL(/#\/ideas\?area=e2e-area$/);
-			await expect(
-				page.getByRole("combobox", { name: "Filter by area" }),
-			).toHaveValue("area:e2e-area");
+			if (width === 390) {
+				await expect(
+					page.getByRole("combobox", { name: "Filter by area" }),
+				).toHaveValue("area:e2e-area");
+			} else {
+				const areas = page.getByRole("navigation", {
+					name: "Ideas by product area",
+				});
+				await expect(
+					areas.getByRole("link", { name: /^E2E area / }),
+				).toHaveAttribute("aria-current", "page");
+			}
 			await expect(page.locator("[data-open-idea]")).toHaveCount(1);
 			await expect(page.getByText("Scoped idea")).toBeVisible();
 			expect(
@@ -210,15 +220,15 @@ test("keeps an open idea from a closed effort readable without a broken action",
 	await expect(
 		page.getByRole("link", { name: "Idea from a closed effort" }),
 	).toHaveCount(0);
-	await expect(page.getByRole("link", { name: "Billing" })).toHaveAttribute(
-		"href",
-		"#/area/billing",
-	);
+	await expect(
+		page.getByRole("link", { name: "Billing", exact: true }),
+	).toHaveAttribute("href", "#/area/billing");
 });
 
 test("@release-review @r5 the Unassigned selector keeps ideas without an area", async ({
 	page,
 }) => {
+	await page.setViewportSize({ width: 390, height: 850 });
 	await stubIdeas(page);
 	await page.goto("/#/ideas");
 	await expect(page.getByText("Review older proposal")).toBeVisible();
@@ -228,6 +238,55 @@ test("@release-review @r5 the Unassigned selector keeps ideas without an area", 
 	await expect(page).toHaveURL(/#\/ideas\?area=$/);
 	await expect(page.locator("[data-open-idea]")).toHaveCount(1);
 	await expect(page.getByText("Review older proposal")).toBeVisible();
+});
+
+test("Ideas expands one type at a time and searches the entire group", async ({
+	page,
+}) => {
+	await stubIdeas(page, {
+		...index,
+		ideas: [
+			...index.ideas,
+			...Array.from({ length: 3 }, (_, count) => ({
+				...index.ideas[0],
+				id: `rec-history-${count}`,
+				subject: `history-${count}`,
+				text: `Phase history ${count}`,
+			})),
+		],
+	});
+	await page.goto("/#/ideas");
+	const deliver = page.getByRole("region", { name: "Deliver", exact: true });
+	await expect(deliver.locator("[data-open-idea]")).toHaveCount(2);
+	await deliver
+		.getByRole("button", { name: "Show 2 more Deliver ideas" })
+		.press("Enter");
+	await expect(deliver.locator("[data-open-idea]")).toHaveCount(4);
+	await deliver
+		.getByRole("button", { name: "Show fewer Deliver ideas" })
+		.press("Enter");
+	await expect(deliver.locator("[data-open-idea]")).toHaveCount(2);
+	await page
+		.getByRole("searchbox", { name: "Search ideas" })
+		.fill("Phase history 2");
+	await expect(deliver.locator("[data-open-idea]")).toHaveCount(1);
+	await expect(deliver.getByText("Phase history 2")).toBeVisible();
+});
+
+test("Ideas reserves its layout during an initial read", async ({ page }) => {
+	let release = () => {};
+	const pending = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route("**/api/ideas", async (route) => {
+		await pending;
+		await route.fulfill({ json: index });
+	});
+	await page.goto("/#/ideas");
+	await expect(page.locator('[data-loading-skeleton="ideas"]')).toBeVisible();
+	release();
+	await expect(page.locator('[data-loading-skeleton="ideas"]')).toHaveCount(0);
+	await expect(page.getByRole("heading", { name: "Deliver" })).toBeVisible();
 });
 
 test("@release-review @r8 closing an idea returns to the exact filtered index", async ({

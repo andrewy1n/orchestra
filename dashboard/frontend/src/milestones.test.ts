@@ -223,7 +223,7 @@ describe("exitCriteriaView", () => {
 				],
 			}),
 		);
-		expect(view?.label).toBe("Exit criteria · 1 of 2 recorded as met");
+		expect(view?.label).toBe("Exit criteria, 1 of 2 recorded as met");
 		expect(view?.items.map((item) => item.mark)).toEqual([
 			"met",
 			"not recorded",

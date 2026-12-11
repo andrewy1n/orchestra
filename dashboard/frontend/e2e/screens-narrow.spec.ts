@@ -251,14 +251,16 @@ test("the six-stage phase stepper fits one row at 390px and two balanced rows at
 	}
 });
 
-test("the Work shortcut focuses the active phases on a phone", async ({
+test("Work leaves active phases in a named region without a duplicate heading", async ({
 	page,
 }) => {
 	await open(page, HOME);
-	await page.getByRole("button", { name: "Active phases" }).click();
 	await expect(
-		page.getByRole("heading", { name: /Active phases/ }),
-	).toBeFocused();
+		page.getByRole("region", { name: "Active phases" }),
+	).toBeVisible();
+	await expect(
+		page.getByRole("heading", { name: "Active phases" }),
+	).toHaveCount(0);
 });
 
 test("the Work attention panel reveals additional items on demand", async ({
