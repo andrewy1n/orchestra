@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
+from orchestra.canon.sections import body_section
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
 from orchestra.score.lookups import direct_corrected_ids
@@ -45,7 +46,7 @@ def _reason(note: str | None) -> str:
     return " ".join(text.split())
 
 
-def _commit_for(passes: Sequence[RepairPass], fingerprint: str) -> str:
+def repair_commit_for(passes: Sequence[RepairPass], fingerprint: str) -> str:
     names = {fingerprint, f"finding:{fingerprint}"}
     for repair in reversed(passes):
         if names.isdisjoint(repair.addressed):
@@ -81,10 +82,32 @@ def _comments(records: Sequence[Record], phase: str) -> list[Finding]:
     return found
 
 
-def _entry(finding: Finding, commit: str) -> str:
-    handling = f"`{commit}`" if commit else _reason(finding.resolution_note)
+def safe_comment_text(text: str) -> str:
+    return text.replace("@", "@\u200b").replace("<!--", "&lt;!--")
+
+
+def external_comment_marker(finding: Finding) -> str:
+    return f"<!-- orchestra:external finding={finding.record['subject']} -->"
+
+
+def external_comment_reason(finding: Finding) -> str:
+    if finding.record["lifecycle_state"] == "retracted":
+        return "A later comment answered the escalation."
+    reason = body_section(finding.record.get("body") or "", "Consequence")
+    if reason.startswith("Reason: "):
+        return reason.removeprefix("Reason: ")
+    return _reason(finding.resolution_note)
+
+
+def _entry(finding: Finding, passes: Sequence[RepairPass]) -> str:
+    commit = (
+        repair_commit_for(passes, finding.record["subject"])
+        if finding.record["lifecycle_state"] == "supported"
+        else ""
+    )
+    handling = f"`{commit}`" if commit else safe_comment_text(external_comment_reason(finding))
     shown = f" — {handling}" if handling else ""
-    return f"- {finding.basis} — {_class_name(finding)}{shown}"
+    return f"- {finding.basis} — {_class_name(finding)}{shown} {external_comment_marker(finding)}"
 
 
 def render_external_comments(records: Sequence[Record], phase: str) -> str:
@@ -93,9 +116,7 @@ def render_external_comments(records: Sequence[Record], phase: str) -> str:
     if not comments:
         return ""
     passes = phase_repair_passes(records, phase)
-    lines = [
-        _entry(finding, _commit_for(passes, finding.record["subject"])) for finding in comments
-    ]
+    lines = [_entry(finding, passes) for finding in comments]
     body = "\n".join(lines)
     return f"## External comments\n\n{EXTERNAL_START}\n{body}\n{EXTERNAL_END}"
 
@@ -108,7 +129,7 @@ def replace_external_comments(body: str, section: str) -> str:
     found = _BLOCK.search(cleaned)
     block = found.group(0) if found is not None else cleaned
     if _BLOCK.search(body):
-        return _BLOCK.sub(block, body)
+        return _BLOCK.sub(lambda match: block, body, count=1)
     if not body.strip():
         return f"{cleaned}\n"
     return f"{body.rstrip()}\n\n{cleaned}\n"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from canon_support import create
@@ -183,7 +184,9 @@ def test_proof_packet_lists_each_external_comment_with_its_class_and_commit_or_r
         "External comments",
         "Diff",
     ]
-    assert sections["External comments"] == (
+    section = sections["External comments"]
+    assert section.count("<!-- orchestra:external finding=comment:") == 4
+    assert re.sub(r" <!-- orchestra:external finding=[^>]+ -->", "", section) == (
         "<!-- orchestra:external -->\n"
         f"- {OPEN_FIX_URL} — fix\n"
         f"- {DECLINE_URL} — decline — contradicts the blueprint\n"

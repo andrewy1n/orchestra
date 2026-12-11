@@ -9,9 +9,19 @@ from dataclasses import dataclass
 from orchestra.canon.project_config import load_project_config_at_revision
 from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonObject, JsonValue
-from orchestra.conductor.landing.landing import Landing, latest_landing
+from orchestra.canon.workspace import Workspace
+from orchestra.conductor.landing.external_comments import (
+    external_comment_marker,
+    external_comment_reason,
+    render_external_comments,
+    repair_commit_for,
+    replace_external_comments,
+    safe_comment_text,
+)
+from orchestra.conductor.landing.landing import Landing, latest_pull_request
 from orchestra.conductor.landing.repair_round import RepairFailure
 from orchestra.conductor.landing.review_comments import (
+    REPLY_MARKER,
     ReviewComment,
     ReviewCommentClient,
     posted_replies,
@@ -21,7 +31,8 @@ from orchestra.conductor.landing.review_comments import (
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
 from orchestra.score.lookups import direct_corrected_ids
 from orchestra.stage.deliver import triage, verify_loop
-from orchestra.stage.deliver.context import Run
+from orchestra.stage.deliver.context import JobFailed, Run
+from orchestra.stage.deliver.finish import Delivered, finish
 from orchestra.stage.deliver.preflight import Refused
 from orchestra.stage.deliver.routing import can_serve
 from orchestra.tools.git import Git
@@ -117,7 +128,7 @@ def prepare_response(
     for role in ("triage", "repair", "review", "outcome"):
         if not can_serve(run.ready.agents, run.role_route(role), run.router.flags):
             raise Refused(f"runner check failed: no runner can serve {role}")
-    landing = latest_landing(run.project.records(), run.phase)
+    landing = latest_pull_request(run.project.records(), run.phase)
     if landing is None or not landing.number:
         raise Refused(f"phase {run.phase!r} has no landing with a pull request")
     state, remote_head = client.pull_request_state(landing.number)
@@ -175,6 +186,7 @@ def _evidence(decision: triage.Classified, readable: Sequence[ReviewComment]) ->
             "url": comment.url,
             "thread_key": list(comment.thread_key),
             "thread": context,
+            "prefix": triage.prefix_class(comment.body),
         }
         return f"```json\n{json.dumps(data)}\n```"
 
@@ -199,10 +211,6 @@ def finding_data(finding: Finding) -> JsonValue:
     evidence = _section(finding, "Evidence")
     data: JsonValue = json.loads(evidence.removeprefix("```json\n").removesuffix("\n```"))
     return data
-
-
-def finding_reason(finding: Finding) -> str:
-    return _section(finding, "Consequence").removeprefix("Reason: ")
 
 
 def _body(evidence: str, reason: str, follow_up: str) -> str:
@@ -304,8 +312,9 @@ def repair_response(run: Run, response: Response) -> RepairedResponse:
         handled=handled,
     )
 
-    pending_base = verify_loop.pending_repair_base(run)
-    resume_blocker = verify_loop.resume_repair(run)
+    has_pending = bool(decisions) or any(not item.resolution_note for item in findings.values())
+    pending_base = verify_loop.pending_repair_base(run) if has_pending else None
+    resume_blocker = verify_loop.resume_repair(run) if has_pending else None
     passes = phase_repair_passes(run.project.records(), run.phase)
     if (
         pending_base
@@ -343,26 +352,19 @@ def repair_response(run: Run, response: Response) -> RepairedResponse:
     for fingerprint, reply in response.posted.items():
         finding = findings.get(fingerprint)
         if finding is not None and not finding.resolution_note:
-            findings[fingerprint] = read_finding(
-                run.project.update(
-                    finding.id,
-                    record_type=FINDING_TYPE,
-                    payload={"resolution_note": reply},
-                    expected_revision=finding.record["revision"],
-                )
-            )
+            findings[fingerprint] = _record_reply(run, finding, reply)
     pending = tuple(
         finding for _, finding in sorted(findings.items()) if not finding.resolution_note
     )
     requested = tuple(
         data
         for finding in pending
-        if finding.record["lifecycle_state"] != "retracted"
+        if finding.record["lifecycle_state"] == "supported"
         and isinstance(data := finding_data(finding), dict)
         and data.get("class") == "fix"
     )
     escalations = [
-        f"{finding.basis}: {finding_reason(finding)}"
+        f"{finding.basis}: {safe_comment_text(external_comment_reason(finding))}"
         for _, finding in sorted(findings.items())
         if finding.record["lifecycle_state"] == "disputed"
     ]
@@ -371,3 +373,111 @@ def repair_response(run: Run, response: Response) -> RepairedResponse:
         verify_loop.ResponseScope(earlier, requested),
         "\n".join(escalations) or resume_blocker,
     )
+
+
+def _record_reply(run: Run, finding: Finding, reply: str) -> Finding:
+    return read_finding(
+        run.project.update(
+            finding.id,
+            record_type=FINDING_TYPE,
+            payload={"resolution_note": reply},
+            expected_revision=finding.record["revision"],
+        )
+    )
+
+
+def _prefixed(finding: Finding) -> bool:
+    data = finding_data(finding)
+    return isinstance(data, dict) and data.get("prefix") in ("fix", "decline")
+
+
+def _publish(
+    run: Run,
+    workspace: Workspace,
+    client: ReviewCommentClient,
+    response: Response,
+    repaired: RepairedResponse,
+) -> Delivered:
+    landing = response.landing
+    result = Delivered(landing.url, response.draft)
+    live = client.pull_request_body(landing.number)
+    at_landing = Git(run.ready.place.worktree).head() == landing.head_sha
+    unpublished = tuple(
+        finding
+        for finding in repaired.pending
+        if not at_landing or external_comment_marker(finding) not in live
+    )
+    if not at_landing or (response.draft and any(map(_prefixed, unpublished))):
+        verification_blocker = verify_loop.verify(run, repaired.scope)
+        blockers = dict.fromkeys(filter(None, (repaired.blocker, verification_blocker)))
+        result = finish(run, workspace, lambda path: client, "\n".join(blockers) or None)
+    elif any(finding.record["lifecycle_state"] == "disputed" for finding in unpublished):
+        result = finish(run, workspace, lambda path: client, repaired.blocker)
+
+    live = client.pull_request_body(landing.number)
+    section = render_external_comments(run.project.records(), run.phase)
+    updated = replace_external_comments(live, section)
+    if updated != live:
+        client.update_pull_request_body(landing.number, updated)
+    return result
+
+
+def _reply_text(finding: Finding, draft: bool, passes: Sequence[RepairPass]) -> str:
+    state = finding.record["lifecycle_state"]
+    reason = safe_comment_text(external_comment_reason(finding))
+    if state == "supported":
+        commit = repair_commit_for(passes, finding.record["subject"])
+        if not commit:
+            raise JobFailed(f"{finding.claim} has no recorded repair commit")
+        if draft:
+            return f"Changed in {commit[:7]}. The pull request is a Draft; see its blockers."
+        return f"Fixed in {commit[:7]}."
+    if state == "disputed":
+        return f"Needs your decision: {reason}\n\nReply with `/fix` or `/decline`."
+    if state in ("refuted", "retracted"):
+        return f"Not changed: {reason}"
+    raise JobFailed(f"{finding.claim} is still awaiting repair")
+
+
+def _reply(
+    run: Run,
+    client: ReviewCommentClient,
+    response: Response,
+    repaired: RepairedResponse,
+    delivered: Delivered,
+) -> None:
+    number = response.landing.number
+    passes = phase_repair_passes(run.project.records(), run.phase)
+    account = client.account_login()
+    for finding in repaired.pending:
+        fingerprint = finding.record["subject"]
+        posted = posted_replies(read_comments(client, number), response.reviewers, account)
+        if fingerprint in posted:
+            _record_reply(run, finding, posted[fingerprint])
+            continue
+        data = finding_data(finding)
+        thread = data.get("thread_key") if isinstance(data, dict) else None
+        if not isinstance(thread, list) or len(thread) != 2:
+            raise JobFailed(f"{finding.claim} has no recorded thread")
+        kind, root = thread
+        marker = f"{REPLY_MARKER} finding={fingerprint} -->"
+        reply = f"{marker}\n{_reply_text(finding, delivered.draft, passes)}"
+        if kind == "line" and isinstance(root, int) and not isinstance(root, bool):
+            client.reply_to_review_comment(number, root, reply)
+        elif kind in ("conversation", "review"):
+            reply += f"\n\n[Original comment]({finding.basis})"
+            client.post_conversation_comment(number, reply)
+        else:
+            raise JobFailed(f"{finding.claim} has an invalid recorded thread")
+        _record_reply(run, finding, reply)
+
+
+def publish_response(
+    run: Run, workspace: Workspace, client: ReviewCommentClient, response: Response
+) -> Delivered:
+    repaired = repair_response(run, response)
+    if not repaired.pending:
+        return Delivered(response.landing.url, response.draft)
+    delivered = _publish(run, workspace, client, response, repaired)
+    _reply(run, client, response, repaired, delivered)
+    return delivered

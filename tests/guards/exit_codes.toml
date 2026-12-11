@@ -3,6 +3,11 @@
 1 = "close refused and named the path or branch"
 2 = "usage, store or gh error"
 
+["orchestra deliver respond"]
+0 = "the pull request is Ready"
+1 = "the pull request is a Draft"
+2 = "usage, store, config, job, gh or git error, or the phase is not ready"
+
 ["orchestra deliver run"]
 0 = "a Ready pull request is open"
 1 = "a Draft pull request names the blocker"

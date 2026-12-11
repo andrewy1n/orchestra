@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import TextIO
 
@@ -13,6 +14,7 @@ from orchestra.conductor.agents.ledger import Clock, Ledger, ledger_path
 from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.landing.github_pr import github_client
 from orchestra.conductor.landing.landing import latest_landing
+from orchestra.conductor.landing.review_comments import ReviewCommentClient
 from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
 from orchestra.stage.deliver import preflight
@@ -20,6 +22,7 @@ from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import Run
 from orchestra.stage.deliver.finish import ClientFor, Delivered, finish
 from orchestra.stage.deliver.progress import Progress
+from orchestra.stage.deliver.respond import prepare_response, publish_response
 from orchestra.stage.deliver.routing import (
     NO_FLAGS,
     AdapterFor,
@@ -126,4 +129,41 @@ def deliver(
         return finish(run, workspace, client_for, blocker)
     except Exception as error:
         run.progress.detail("the run stopped", f"{type(error).__name__}: {error}")
+        raise
+
+
+def respond_to_reviews(
+    workspace: Workspace,
+    repo: Path,
+    phase: str,
+    *,
+    stream: TextIO,
+    render_brief: BriefRenderer,
+    architecture_context: ArchitectureContext,
+    adapter_for: AdapterFor = configured_adapter,
+    client_for: Callable[[Path], ReviewCommentClient] = github_client,
+    clock: Clock = time.time,
+    sleep: Sleep = time.sleep,
+    flags: RunnerFlags = NO_FLAGS,
+    only: Collection[int] = (),
+    skip: Collection[int] = (),
+) -> Delivered:
+    run = prepare_run(
+        workspace,
+        repo,
+        phase,
+        stream=stream,
+        render_brief=render_brief,
+        architecture_context=architecture_context,
+        adapter_for=adapter_for,
+        clock=clock,
+        sleep=sleep,
+        flags=flags,
+    )
+    try:
+        client = client_for(run.ready.place.worktree)
+        response = prepare_response(run, client, only=only, skip=skip)
+        return publish_response(run, workspace, client, response)
+    except Exception as error:
+        run.progress.detail("the response stopped", f"{type(error).__name__}: {error}")
         raise

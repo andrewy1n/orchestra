@@ -545,6 +545,15 @@ sandbox = "required"          # "required" (default) or "off"
 sandbox_writable_paths = []   # optional extra writable directories
 ```
 
+## Deliver respond
+
+A phase with all work items done and an open pull request can handle external
+review with `orchestra deliver respond <phase>`. Set the trusted logins in
+`[review.external].reviewers` in `orchestra.toml` at the Landing base. Use
+`--only <comment-id>` and `--skip <comment-id>` to narrow the selection. The
+command accepts the same runner flags and exit codes as `deliver run`. It
+publishes the response before replying and resumes unfinished replies on a rerun.
+
 ## Parked ideas
 
 A `composer:idea` parks deferred work on an effort until it is
