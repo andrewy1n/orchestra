@@ -12,6 +12,7 @@ from typing import TypeGuard
 
 from orchestra.canon.check_run import CheckRun, read_check_runs
 from orchestra.canon.project_config import load_project_config
+from orchestra.canon.types import JsonValue
 from orchestra.conductor.landing.repair_round import (
     StartedLane,
     end_repair_round,
@@ -38,6 +39,12 @@ TRIGGER = "phase-verify"
 _OUTPUT_LIMIT = 6000
 _LEVELS_STATE = "levels.json"
 _REPAIR_STATE = "repair.json"
+
+
+@dataclass(frozen=True)
+class ResponseScope:
+    earlier_passes: int
+    requested: tuple[JsonValue, ...]
 
 
 @dataclass(frozen=True)
@@ -156,7 +163,25 @@ def _judgments(text: str) -> str:
     )
 
 
-def _review(run: Run, head: str, check_id: str) -> tuple[bool, str]:
+def _passed_revision(run: Run, head: str, check_id: str) -> str | None:
+    records = run.ordered_records()
+    corrected = direct_corrected_ids(records)
+    git = Git(run.ready.place.worktree)
+    for check_run in reversed(read_check_runs(records)):
+        if (
+            check_run.id not in corrected
+            and check_run.phase == run.phase
+            and check_run.trigger == TRIGGER
+            and check_run.check_name == check_id
+            and check_run.result == "pass"
+            and (revision := git.resolve(check_run.revision)) is not None
+            and git.is_ancestor(revision, head)
+        ):
+            return revision
+    return None
+
+
+def _review(run: Run, head: str, check_id: str, response: ResponseScope | None) -> tuple[bool, str]:
     """Return whether the review passed, and the blocker when only a human can settle it."""
     recorded = _runs_at(run, head).get(check_id)
     if recorded is None:
@@ -168,6 +193,8 @@ def _review(run: Run, head: str, check_id: str) -> tuple[bool, str]:
             phase_head=head,
             phase=run.phase,
             architecture_context=run.architecture_context,
+            since=_passed_revision(run, head, check_id) if response else None,
+            requested=response.requested if response else (),
         )
         prompt = prompts.review_prompt(brief)
         with run.job_group(f"review {run.phase}", [place.worktree]):
@@ -322,12 +349,13 @@ def _finish_round(run: Run, current: _Round) -> str | None:
     return blocker
 
 
-def _repair(run: Run) -> str | None:
+def _repair(run: Run, response: ResponseScope | None) -> str | None:
     started = start_repair_round(
         run.project,
         run.ready.place.repo,
         run.phase,
         architecture_context=run.architecture_context,
+        ignored_passes=response.earlier_passes if response else 0,
     )
     if started.breaker.tripped:
         return f"repair stopped ({started.breaker.outcome}): {started.breaker.reason}"
@@ -355,7 +383,7 @@ def _contradiction(run: Run) -> str | None:
     return None
 
 
-def verify(run: Run) -> str | None:
+def verify(run: Run, response: ResponseScope | None = None) -> str | None:
     """Return None when phase-verify and the review pass at HEAD, else the blocker."""
     if (pending := _pending_round(run)) and (blocker := _finish_round(run, pending)):
         return blocker
@@ -365,10 +393,10 @@ def verify(run: Run) -> str | None:
         head = Git(run.ready.place.worktree).head()
         if not _blocked(run, head):
             reviews = [item.check.id for item in _selected(run) if item.check.kind == "review"]
-            outcomes = [_review(run, head, check_id) for check_id in reviews]
+            outcomes = [_review(run, head, check_id, response) for check_id in reviews]
             if all(passed for passed, _ in outcomes):
                 return None
             if judged := "; ".join(blocker for _, blocker in outcomes if blocker):
                 return judged
-        if blocker := _repair(run):
+        if blocker := _repair(run, response):
             return blocker
