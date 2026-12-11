@@ -1,0 +1,184 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from evals.planner.calls import (
+    CallResult,
+    Claude,
+    DeviationScore,
+    deviation_call,
+    equivalence_call,
+    planner_call,
+    planner_prompt,
+)
+from evals.planner.cases import Case, Deviation
+from orchestra.conductor.briefs.render import render_skill_brief
+from orchestra.tools.cli_tool import Attempt
+from orchestra.tools.git import Git
+from orchestra.tools.testing import ScriptedRun
+
+REPO = Path(__file__).resolve().parents[2]
+BLUEPRINT = (
+    "## Contract\n### Requirements\n- **R1:** Refuse writes.\n  - On violation: Report the failure."
+)
+ITEM = {"subject": "guard", "title": "Guard", "requirements": ["R1"], "depends_on": [], "body": ""}
+PLAN = {"blueprint": BLUEPRINT, "work_items": [ITEM]}
+ARGS = (
+    "claude",
+    "--print",
+    "--model",
+    "haiku",
+    "--output-format",
+    "json",
+    "--setting-sources",
+    "user",
+    "--no-session-persistence",
+)
+JUDGE_ARGS = (*ARGS, "--tools", "")
+
+
+@pytest.fixture
+def case(tmp_path: Path) -> Case:
+    records = tmp_path / "records.json"
+    records.write_text("[]", encoding="utf-8")
+    return Case(
+        "replay",
+        "original-phase",
+        "2025-01-01T00:00:00Z",
+        Git(REPO).text("rev-parse", "HEAD").strip(),
+        (Deviation("d1", "Writes made", "A"), Deviation("d2", "Read fails", "B")),
+        records,
+        tmp_path / "blueprint.md",
+        {},
+    )
+
+
+def envelope(result: str, *, is_error: bool = False) -> str:
+    return json.dumps(
+        {
+            "result": result,
+            "is_error": is_error,
+            "usage": {
+                "input_tokens": 1,
+                "cache_creation_input_tokens": 2,
+                "cache_read_input_tokens": 3,
+                "output_tokens": 4,
+            },
+        }
+    )
+
+
+def scripted_reply(response: str, *, judge: bool = False) -> ScriptedRun:
+    return ScriptedRun(Claude, {JUDGE_ARGS if judge else ARGS: response}, Claude.min_version)
+
+
+def test_planner_prompt_uses_current_plan_sections(case: Case) -> None:
+    prompt = planner_prompt(REPO, case.phase)
+    assert prompt.startswith(render_skill_brief("plan"))
+    assert "Phase: original-phase" in prompt
+    assert "write nothing" in prompt
+
+
+def test_planner_returns_plan_and_uses_read_only_fixture(case: Case) -> None:
+    run = scripted_reply(envelope(json.dumps(PLAN)))
+    result = planner_call(case, "haiku", run, source_repo=REPO)
+    assert result == CallResult(PLAN, 10, None)
+    assert run.calls.count(ARGS) == 1
+    env = run.envs[-1]
+    assert env is not None
+    assert env["CANON_READONLY"] == "1"
+    assert "CANON_STORE" in env
+
+
+@pytest.mark.parametrize(
+    ("reply", "reason", "tokens"),
+    [
+        ("not an envelope", "unparsable", 0),
+        (envelope("not a plan"), "unparsable", 10),
+        (envelope(json.dumps({**PLAN, "blueprint": "## Approach"})), "missing ## Contract", 10),
+        (envelope(json.dumps({**PLAN, "work_items": [{}]})), "expected a string", 10),
+        (envelope("Claude usage limit reached", is_error=True), "usage_limit", 10),
+        ("Claude usage limit reached", "usage_limit", 0),
+    ],
+)
+def test_invalid_planner_call_is_incomplete(
+    case: Case, reply: str, reason: str, tokens: int
+) -> None:
+    result = planner_call(case, "haiku", scripted_reply(reply), source_repo=REPO)
+    assert result.parsed is None
+    assert result.tokens == tokens
+    assert result.incomplete_reason is not None
+    assert reason in result.incomplete_reason
+
+
+def score_line(deviation: str, verdict: str, quote: str = "Refuse writes.") -> str:
+    return json.dumps({"id": deviation, "verdict": verdict, "reason": "Evidence.", "quote": quote})
+
+
+def test_deviation_judge_returns_one_score_per_deviation(case: Case) -> None:
+    text = "\n".join((score_line("d1", "prevented"), score_line("d2", "not_prevented")))
+    run = scripted_reply(envelope(text), judge=True)
+    result = deviation_call(case, BLUEPRINT, "haiku", run, source_repo=REPO)
+    assert result == CallResult(
+        {
+            "d1": DeviationScore("prevented", 'Evidence. "Refuse writes."'),
+            "d2": DeviationScore("not_prevented", 'Evidence. "Refuse writes."'),
+        },
+        10,
+        None,
+    )
+    assert run.calls.count(JUDGE_ARGS) == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "unparsable",
+        score_line("d1", "prevented"),
+        "\n".join((score_line("d1", "prevented"), score_line("d1", "not_prevented"))),
+        "\n".join(
+            (score_line("d1", "prevented", "Invented evidence"), score_line("d2", "prevented"))
+        ),
+        "\n".join((score_line("d1", "maybe"), score_line("d2", "prevented"))),
+    ],
+)
+def test_invalid_deviation_judgment_is_incomplete(case: Case, text: str) -> None:
+    run = scripted_reply(envelope(text), judge=True)
+    result = deviation_call(case, BLUEPRINT, "haiku", run, source_repo=REPO)
+    assert result.parsed is None
+    assert result.tokens == 10
+    assert result.incomplete_reason is not None
+
+
+@pytest.mark.parametrize("verdict", ["equivalent", "different", "probably equivalent"])
+def test_equivalence_judge(verdict: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    prompts: list[str] = []
+    attempt = Claude.attempt
+
+    def record(self: Claude, args: list[str], prompt: str) -> Attempt:
+        prompts.append(prompt)
+        return attempt(self, args, prompt)
+
+    monkeypatch.setattr(Claude, "attempt", record)
+    run = scripted_reply(envelope(verdict), judge=True)
+    result = equivalence_call(
+        BLUEPRINT + "\n### Proof intent\n- R2: Excluded detail",
+        BLUEPRINT.replace("### Requirements\n", "").replace(
+            "Report the failure.", "Stop immediately."
+        ),
+        "haiku",
+        run,
+        source_repo=REPO,
+    )
+    assert run.calls.count(JUDGE_ARGS) == 1
+    (prompt,) = prompts
+    assert "Report the failure." in prompt and "Stop immediately." in prompt
+    assert "Excluded detail" not in prompt
+    if verdict == "probably equivalent":
+        assert result.parsed is None
+        assert result.incomplete_reason is not None
+    else:
+        assert result == CallResult(verdict, 10, None)

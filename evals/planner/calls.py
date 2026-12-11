@@ -1,0 +1,264 @@
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Generic, Literal, TypedDict, TypeVar
+
+from evals.planner.cases import Case
+from evals.planner.fixture import call_fixture
+from orchestra.canon.sections import body_section, body_sections, body_subsections
+from orchestra.conductor.briefs.render import render_skill_brief
+from orchestra.score.planning.blueprint import requirement_entries
+from orchestra.tools import CliTool, JsonValue, RunFn, ToolError
+
+JUDGE_PROMPT = Path(__file__).with_name("judge.md")
+USAGE_FIELDS = (
+    "input_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+    "output_tokens",
+)
+USAGE_LIMIT = re.compile(r"usage limit", re.IGNORECASE)
+PLANNER_OUTPUT = """For this evaluation, read and analyze as instructed above, but write nothing.
+Do not create or modify records or files. Return only one JSON object, without Markdown fences:
+{"blueprint": "<complete Markdown blueprint body>", "work_items": [
+  {"subject": "...", "title": "...", "requirements": ["R1"], "depends_on": [], "body": "..."}
+]}
+Use lists of strings for requirements and depends_on. Include the ## Contract heading.
+"""
+
+
+class WorkItem(TypedDict):
+    subject: str
+    title: str
+    requirements: list[str]
+    depends_on: list[str]
+    body: str
+
+
+class Plan(TypedDict):
+    blueprint: str
+    work_items: list[WorkItem]
+
+
+@dataclass(frozen=True)
+class DeviationScore:
+    verdict: Literal["prevented", "not_prevented"]
+    reason: str
+
+
+Equivalence = Literal["equivalent", "different"]
+T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class CallResult(Generic[T]):
+    parsed: T | None
+    tokens: int
+    incomplete_reason: str | None
+
+
+class Claude(CliTool):
+    executable = "claude"
+
+    def call(
+        self, prompt: str, model: str, parse: Callable[[str], T], *, judge: bool
+    ) -> CallResult[T]:
+        args = [
+            "--print",
+            "--model",
+            model,
+            "--output-format",
+            "json",
+            "--setting-sources",
+            "user",
+            "--no-session-persistence",
+        ]
+        if judge:
+            args.extend(("--tools", ""))
+        try:
+            self._check_version()
+        except ToolError as error:
+            return CallResult(None, 0, _failure(f"{error} {error.stderr}"))
+        attempt = self.attempt(args, prompt)
+        try:
+            envelope = _object(attempt.stdout)
+        except ValueError as error:
+            failure = _failure(f"{attempt.stdout} {attempt.stderr}")
+            if attempt.returncode != 0 or failure == "usage_limit":
+                return CallResult(None, 0, failure)
+            return CallResult(None, 0, f"unparsable envelope: {error}")
+        tokens = _tokens(envelope.get("usage"))
+        if attempt.returncode != 0 or envelope.get("is_error") is True:
+            return CallResult(None, tokens, _failure(f"{attempt.stdout} {attempt.stderr}"))
+        try:
+            return CallResult(parse(_string(envelope.get("result"))), tokens, None)
+        except ValueError as error:
+            return CallResult(None, tokens, f"unparsable: {error}")
+
+
+def _failure(text: str) -> str:
+    return "usage_limit" if USAGE_LIMIT.search(text) else "failed"
+
+
+def _tokens(usage: JsonValue) -> int:
+    if not isinstance(usage, dict):
+        return 0
+    return sum(
+        value
+        for name in USAGE_FIELDS
+        if isinstance(value := usage.get(name), int) and not isinstance(value, bool)
+    )
+
+
+def _object(text: str) -> dict[str, JsonValue]:
+    value: JsonValue = json.loads(text)
+    if not isinstance(value, dict):
+        raise ValueError("expected a JSON object")
+    return value
+
+
+def _string(value: JsonValue) -> str:
+    if not isinstance(value, str):
+        raise ValueError("expected a string")
+    return value
+
+
+def _strings(value: JsonValue) -> list[str]:
+    if not isinstance(value, list):
+        raise ValueError("expected a list of strings")
+    return [_string(item) for item in value]
+
+
+def _work_item(value: JsonValue) -> WorkItem:
+    if not isinstance(value, dict):
+        raise ValueError("expected a work item object")
+    return {
+        "subject": _string(value.get("subject")),
+        "title": _string(value.get("title")),
+        "requirements": _strings(value.get("requirements")),
+        "depends_on": _strings(value.get("depends_on")),
+        "body": _string(value.get("body")),
+    }
+
+
+def _parse_plan(text: str) -> Plan:
+    value = _object(text)
+    blueprint = _string(value.get("blueprint"))
+    if "Contract" not in body_sections(blueprint):
+        raise ValueError("blueprint is missing ## Contract")
+    items = value.get("work_items")
+    if not isinstance(items, list):
+        raise ValueError("expected a work_items list")
+    return {"blueprint": blueprint, "work_items": [_work_item(item) for item in items]}
+
+
+def planner_prompt(source_repo: Path, phase: str) -> str:
+    sections = source_repo / "orchestra" / "conductor" / "briefs" / "sections"
+    return f"{render_skill_brief('plan', source=sections)}\n\nPhase: {phase}\n\n{PLANNER_OUTPUT}"
+
+
+def _records(path: Path) -> list[dict[str, JsonValue]]:
+    value: JsonValue = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, list):
+        raise ValueError(f"{path}: expected a list of record objects")
+    records: list[dict[str, JsonValue]] = []
+    for row in value:
+        if not isinstance(row, dict):
+            raise ValueError(f"{path}: expected a list of record objects")
+        records.append(row)
+    return records
+
+
+def planner_call(case: Case, model: str, run: RunFn, *, source_repo: Path) -> CallResult[Plan]:
+    prompt = planner_prompt(source_repo, case.phase)
+    with call_fixture(
+        source_repo, case.base_revision, _records(case.records), plan_time=case.plan_time
+    ) as (tree, env):
+        return Claude(tree, run=run, timeout=1800.0, env=env).call(
+            prompt, model, _parse_plan, judge=False
+        )
+
+
+def _deviation_scores(text: str, blueprint: str, expected: set[str]) -> dict[str, DeviationScore]:
+    scores: dict[str, DeviationScore] = {}
+    for line in text.strip().splitlines():
+        row = _object(line)
+        deviation = _string(row.get("id"))
+        verdict = _string(row.get("verdict"))
+        reason = _string(row.get("reason"))
+        quote = _string(row.get("quote"))
+        if deviation not in expected or deviation in scores:
+            raise ValueError(f"unexpected or repeated deviation ID {deviation!r}")
+        if verdict != "prevented" and verdict != "not_prevented":
+            raise ValueError(f"invalid verdict for {deviation}")
+        if (
+            not reason.strip()
+            or reason.splitlines() != [reason]
+            or not quote.strip()
+            or quote.splitlines() != [quote]
+            or quote not in blueprint
+        ):
+            raise ValueError(
+                f"expected a one-line reason and verbatim blueprint quote for {deviation}"
+            )
+        scores[deviation] = DeviationScore(verdict, f'{reason} "{quote}"')
+    if missing := expected - scores.keys():
+        raise ValueError(f"missing deviation IDs: {', '.join(sorted(missing))}")
+    return scores
+
+
+def _judge_prompt(mode: str, data: JsonValue) -> str:
+    instructions = JUDGE_PROMPT.read_text(encoding="utf-8")
+    return f"{instructions}\n\nMode: {mode}\n\nInput JSON:\n{json.dumps(data, ensure_ascii=False)}"
+
+
+def deviation_call(
+    case: Case, blueprint: str, model: str, run: RunFn, *, source_repo: Path
+) -> CallResult[dict[str, DeviationScore]]:
+    prompt = _judge_prompt(
+        "deviations",
+        {
+            "blueprint": blueprint,
+            "deviations": [{"id": item.id, "text": item.text} for item in case.deviations],
+        },
+    )
+
+    def parse(text: str) -> dict[str, DeviationScore]:
+        return _deviation_scores(text, blueprint, {item.id for item in case.deviations})
+
+    return Claude(source_repo, run=run, timeout=1800.0).call(prompt, model, parse, judge=True)
+
+
+def _parse_equivalence(text: str) -> Equivalence:
+    verdict = text.strip()
+    if verdict == "equivalent" or verdict == "different":
+        return verdict
+    raise ValueError("expected equivalent or different")
+
+
+def _requirements(blueprint: str) -> list[JsonValue]:
+    contract = body_section(blueprint, "Contract")
+    subsections = body_subsections(contract)
+    requirements = subsections.get("Requirements")
+    if requirements is None:
+        requirements = f"\n{contract}".split("\n### ", 1)[0]
+    return [
+        {"id": requirement, "text": text}
+        for requirement, text in requirement_entries(requirements).items()
+    ]
+
+
+def equivalence_call(
+    first_blueprint: str, second_blueprint: str, model: str, run: RunFn, *, source_repo: Path
+) -> CallResult[Equivalence]:
+    prompt = _judge_prompt(
+        "equivalence",
+        {"first": _requirements(first_blueprint), "second": _requirements(second_blueprint)},
+    )
+    return Claude(source_repo, run=run, timeout=1800.0).call(
+        prompt, model, _parse_equivalence, judge=True
+    )
