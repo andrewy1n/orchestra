@@ -4,11 +4,6 @@
   "base_revision": "8f60b3eacaca589ad17bf56245f4de67f911d757",
   "deviations": [
     {
-      "id": "narrow-layout",
-      "text": "`.app` now has `grid-template-columns: minmax(0, 1fr)`. Without it, the Build tab made the page scroll sideways at 390 px.",
-      "cause": "B"
-    },
-    {
       "id": "unknown-states",
       "text": "Unknown stage states, PR states, requirement statuses, and check results now throw, and the phase page shows an error note. Check results use the canon values `pass`, `fail`, `blocked`, `insufficient`, and `skip`.",
       "cause": "B"

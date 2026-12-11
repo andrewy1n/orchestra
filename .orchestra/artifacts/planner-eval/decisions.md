@@ -9,7 +9,7 @@ Causes of plan-made deviations, read from the `### Deviations` of 26 phase Outco
 | Cause | Examples |
 |---|---|
 | A. Ungrounded repo facts | `deliver-run-driver`: a layout guard forbids `tests/stage/`. `obligation-plan-resolver`: modules moved for import layers. `meta-verifiers`: 8 new `domain_except` entries. `phase-gate-and-proof-packet`: a schema rule would fail 270 stored packets. `deliver-run-driver`: tests pinned old skill text. |
-| B. Contract gaps found at review | `meta-verifiers`: base-replay scope, then a Draft PR. `dashboard-blueprint-views`: unknown states, 390 px layout. `blueprint-read-models`: no fallback for a landed PR. |
+| B. Contract gaps found at review | `meta-verifiers`: base-replay scope, then a Draft PR. `dashboard-blueprint-views`: unknown states. The 390 px layout item is excluded from calibration because the original blueprint already requires no horizontal scrolling at 390 px and its proof intent includes viewport width. `blueprint-read-models`: no fallback for a landed PR. |
 | C. Human decisions during the build | `phase-gate-and-proof-packet`: `kind=human` disposition. |
 | D. Plan stale before the build | `brief-facts-check`: PRs 160 and 167 retired its targets. |
 | E. Cross-phase drift | `opencode-drop-lifecycle-hooks` reversed a non-goal of the phase before it. |
