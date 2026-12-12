@@ -5,8 +5,6 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from orchestra.canon.errors import StoreError
-from orchestra.canon.workspace import Access, open_for_command
 from orchestra.tools.command_kit import Command, CommandError
 
 
@@ -18,6 +16,8 @@ def _configure(status: argparse.ArgumentParser) -> None:
 
 
 def _status(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.workspace import Access, open_for_command
     from orchestra.views.read.landing import require_ref
     from orchestra.views.read.snapshot import load_snapshot
     from orchestra.views.read.store import ModelError

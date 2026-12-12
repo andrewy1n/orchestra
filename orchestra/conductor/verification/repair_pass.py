@@ -14,10 +14,10 @@ from orchestra.canon.fields import (
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import Record
+from orchestra.conductor.verification.repair_outcomes import REPAIR_OUTCOMES as REPAIR_OUTCOMES
 from orchestra.score.lookups import direct_corrected_ids
 
 REPAIR_PASS_TYPE = "conductor:repair-pass"
-REPAIR_OUTCOMES = ("repaired", "partial", "stalled", "contract-contradiction")
 
 
 @dataclass(frozen=True)

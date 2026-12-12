@@ -18,7 +18,7 @@ from orchestra.views import cli as views_cli
 from orchestra.views import status as views_status
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="orchestra",
         description=(
@@ -26,7 +26,9 @@ def build_parser() -> argparse.ArgumentParser:
             "and store access through the artifact library."
         ),
     )
-    sub = parser.add_subparsers(dest="command", required=True)
+    sub: command_kit.SubparserGroup = parser.add_subparsers(dest="command", required=True)
+    if argv is not None:
+        sub = command_kit.selected_subparsers(sub, argv)
     scan, recover = stage_cli.store_operations()
     command_kit.mount(sub, views_cli.commands())
     command_kit.mount(sub, stage_cli.commands())
@@ -50,7 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    parser = build_parser()
+    parser = build_parser(argv)
     args, extra = parser.parse_known_args(argv)
     if extra and not getattr(args, "passthrough", False):
         parser.error(f"unrecognized arguments: {' '.join(extra)}")

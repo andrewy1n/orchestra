@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 
-from orchestra.conductor.briefs.render import render_skill_brief
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 
 
@@ -16,6 +15,8 @@ def _configure_brief(brief: argparse.ArgumentParser) -> None:
 
 
 def _brief(args: argparse.Namespace) -> int:
+    from orchestra.conductor.briefs.render import render_skill_brief
+
     try:
         text = render_skill_brief(args.skill)
     except ValueError as exc:

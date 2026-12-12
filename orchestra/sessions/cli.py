@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 
-from orchestra.sessions import aggregate, report
 from orchestra.tools.command_kit import Command, CommandError
 
 
@@ -32,6 +31,8 @@ def _configure_aggregate(parser: argparse.ArgumentParser) -> None:
 
 
 def _report(args: argparse.Namespace) -> int:
+    from orchestra.sessions import report
+
     try:
         return report(args.root, records=args.records)
     except OSError as exc:
@@ -39,6 +40,8 @@ def _report(args: argparse.Namespace) -> int:
 
 
 def _aggregate(args: argparse.Namespace) -> int:
+    from orchestra.sessions import aggregate
+
     try:
         return aggregate(args.report)
     except OSError as exc:

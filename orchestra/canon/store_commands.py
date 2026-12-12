@@ -8,16 +8,13 @@ import sys
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from orchestra.canon.backend import open_backend
-from orchestra.canon.errors import StoreError
-from orchestra.canon.project import Project, StoreBindingError, open_store
-from orchestra.canon.sync import init_store
-from orchestra.canon.types import JsonObject, Record
-from orchestra.canon.validation import ValidationError
-from orchestra.canon.workspace import Access, open_for_command
 from orchestra.tools.command_kit import Command, CommandError, emit_json
-from orchestra.tools.git import Git
+
+if TYPE_CHECKING:
+    from orchestra.canon.project import Project
+    from orchestra.canon.types import JsonObject, Record
 
 STORE_SCHEMAS = ("score", "conductor", "tuner")
 
@@ -36,8 +33,8 @@ class RecoveryOutcome:
     fresh_proof_required: bool
 
 
-Scanner = Callable[[Sequence[Record]], list[StoreFinding]]
-Recoverer = Callable[[Project, bool], RecoveryOutcome]
+Scanner = Callable[[Sequence["Record"]], list[StoreFinding]]
+Recoverer = Callable[["Project", bool], RecoveryOutcome]
 
 
 def _cwd(args: argparse.Namespace) -> Path:
@@ -45,6 +42,8 @@ def _cwd(args: argparse.Namespace) -> Path:
 
 
 def _checkout_root(directory: Path) -> Path:
+    from orchestra.tools.git import Git
+
     if not directory.is_dir():
         return directory.resolve()
     found = Git(directory).find_root()
@@ -105,6 +104,9 @@ def dispatch_store(project: Project, argv: list[str]) -> tuple[object, int]:
 
 
 def run_store_path(args: argparse.Namespace) -> int:
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access, open_for_command
+
     try:
         project = open_for_command(_cwd(args), Access.READ, probe=False)
     except (OSError, StoreBindingError) as exc:
@@ -123,6 +125,10 @@ def run_store_path(args: argparse.Namespace) -> int:
 
 
 def run_store_scan(args: argparse.Namespace, scan: Scanner) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access, open_for_command
+
     project = open_for_command(_cwd(args), Access.READ)
     try:
         findings = scan(project.records())
@@ -137,6 +143,11 @@ def run_store_scan(args: argparse.Namespace, scan: Scanner) -> int:
 
 
 def run_store_recover(args: argparse.Namespace, recover: Recoverer) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.validation import ValidationError
+    from orchestra.canon.workspace import Access, open_for_command
+
     access = Access.WRITE if args.apply else Access.READ
     project = open_for_command(_cwd(args), access)
     try:
@@ -148,6 +159,10 @@ def run_store_recover(args: argparse.Namespace, recover: Recoverer) -> int:
 
 
 def run_store_run(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access, open_for_command
+
     argv = list(args.args)
     if argv and argv[0] == "--":
         argv = argv[1:]
@@ -164,6 +179,11 @@ def run_store_run(args: argparse.Namespace) -> int:
 
 
 def run_store_ensure(args: argparse.Namespace) -> int:
+    from orchestra.canon.backend import open_backend
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError, open_store
+    from orchestra.canon.sync import init_store
+
     root = _checkout_root(_cwd(args))
     artifacts = root / ".canon"
     try:

@@ -7,28 +7,15 @@ import json
 import sys
 from dataclasses import asdict
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from orchestra.canon.check_run import CHECK_RUN_TYPE, check_run_record, read_check_run
-from orchestra.canon.errors import RecordShapeError
-from orchestra.canon.extensions import PLUGIN_GROUPS, PluginCatalogError, list_plugins
-from orchestra.canon.types import JsonObject
-from orchestra.canon.workspace import Access, open_for_command
+from orchestra.canon.plugin_groups import PLUGIN_GROUPS
 from orchestra.tools import command_kit
 from orchestra.tools.command_kit import Command, CommandError
-from orchestra.tuner.authoring.audit import AuditError, AuditTrailError, run_audit
-from orchestra.tuner.authoring.authoring import AuthoringError, add_claim, freeze
-from orchestra.tuner.authoring.lint import find_claim_findings, find_new_skips, find_no_assert
-from orchestra.tuner.authoring.observation import (
-    list_observations,
-    maybe_record_verdict_observation,
-)
-from orchestra.tuner.authoring.oracle_red import is_assertion_level_red
-from orchestra.tuner.evidence.binding import BindingError, bind_observation, recheck, unbind
-from orchestra.tuner.evidence.signing.attestation import emit, verify
-from orchestra.tuner.evidence.verdict import run_verdict
 from orchestra.tuner.plugins.evidence_kind import TEMPLATES
-from orchestra.tuner.plugins.manifest import ManifestError
-from orchestra.tuner.plugins.technique import TechniqueContractError
+
+if TYPE_CHECKING:
+    from orchestra.canon.types import JsonObject
 
 __all__ = ["commands", "main"]
 
@@ -65,6 +52,8 @@ def _configure_plugins_list(listing: argparse.ArgumentParser) -> None:
 
 
 def _plugins_list(args: argparse.Namespace) -> int:
+    from orchestra.canon.extensions import list_plugins
+
     descriptors = sorted(list_plugins(args.scope), key=lambda item: (item.scope, item.plugin_id))
     if args.format == "json":
         print(json.dumps([asdict(item) for item in descriptors], sort_keys=True))
@@ -104,6 +93,12 @@ def _configure_verdict(verdict: argparse.ArgumentParser) -> None:
 
 
 def _verdict(args: argparse.Namespace) -> int:
+    from orchestra.canon.extensions import PluginCatalogError
+    from orchestra.tuner.authoring.observation import maybe_record_verdict_observation
+    from orchestra.tuner.evidence.verdict import run_verdict
+    from orchestra.tuner.plugins.manifest import ManifestError
+    from orchestra.tuner.plugins.technique import TechniqueContractError
+
     work = _work(args)
     try:
         payload = run_verdict(work, args.at, args.base, args.claim_ids, provenance=args.provenance)
@@ -136,6 +131,8 @@ def _configure_attest_emit(parser: argparse.ArgumentParser) -> None:
 
 
 def _attest_emit(args: argparse.Namespace) -> int:
+    from orchestra.tuner.evidence.signing.attestation import emit
+
     signed = emit(_read_json(args.input), key_path=args.key)
     command_kit.emit_json(signed, compact=True)
     return 0
@@ -153,6 +150,8 @@ def _configure_attest_verify(parser: argparse.ArgumentParser) -> None:
 
 
 def _attest_verify(args: argparse.Namespace) -> int:
+    from orchestra.tuner.evidence.signing.attestation import verify
+
     attestation = _read_json(args.input)
     allow = Path(args.allowlist).read_bytes()
     ok, reason = verify(
@@ -179,6 +178,8 @@ def _report(findings: list[str]) -> int:
 
 
 def _lint_no_assert(args: argparse.Namespace) -> int:
+    from orchestra.tuner.authoring.lint import find_no_assert
+
     return _report(find_no_assert([Path(p) for p in args.paths]))
 
 
@@ -190,6 +191,9 @@ def _configure_lint_new_skips(parser: argparse.ArgumentParser) -> None:
 
 
 def _lint_new_skips(args: argparse.Namespace) -> int:
+    from orchestra.tuner.authoring.lint import find_new_skips
+    from orchestra.tuner.plugins.manifest import ManifestError
+
     try:
         findings = find_new_skips(_work(args), args.base, args.head, claim_id=args.claim_id)
     except ManifestError as exc:
@@ -198,6 +202,8 @@ def _lint_new_skips(args: argparse.Namespace) -> int:
 
 
 def _lint_claims(args: argparse.Namespace) -> int:
+    from orchestra.tuner.authoring.lint import find_claim_findings
+
     try:
         findings = find_claim_findings(_work(args))
     except (OSError, ValueError) as exc:
@@ -220,6 +226,8 @@ def _configure_claim_add(parser: argparse.ArgumentParser) -> None:
 
 
 def _claim_add(args: argparse.Namespace) -> int:
+    from orchestra.tuner.authoring.authoring import AuthoringError, add_claim
+
     try:
         add_claim(_work(args), args.claim_id, args.text, args.tests)
     except AuthoringError as exc:
@@ -233,6 +241,8 @@ def _configure_freeze(parser: argparse.ArgumentParser) -> None:
 
 
 def _freeze(args: argparse.Namespace) -> int:
+    from orchestra.tuner.authoring.authoring import AuthoringError, freeze
+
     try:
         freeze(_work(args), args.claim_ids)
     except AuthoringError as exc:
@@ -268,6 +278,9 @@ def _configure_audit(parser: argparse.ArgumentParser) -> None:
 
 
 def _audit(args: argparse.Namespace) -> int:
+    from orchestra.tuner.authoring.audit import AuditError, AuditTrailError, run_audit
+    from orchestra.tuner.plugins.manifest import ManifestError
+
     try:
         payload = run_audit(
             _work(args),
@@ -299,6 +312,9 @@ def _configure_trail(parser: argparse.ArgumentParser) -> None:
 
 
 def _trail(args: argparse.Namespace) -> int:
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.tuner.authoring.observation import list_observations
+
     work = _work(args)
     open_for_command(work, Access.READ, store=work)
     try:
@@ -318,6 +334,9 @@ def _configure_bind(parser: argparse.ArgumentParser) -> None:
 
 
 def _bind(args: argparse.Namespace) -> int:
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.tuner.evidence.binding import BindingError, bind_observation
+
     work = _work(args)
     open_for_command(work, Access.WRITE, store=work)
     try:
@@ -340,6 +359,9 @@ def _configure_unbind(parser: argparse.ArgumentParser) -> None:
 
 
 def _unbind(args: argparse.Namespace) -> int:
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.tuner.evidence.binding import BindingError, unbind
+
     work = _work(args)
     open_for_command(work, Access.WRITE, store=work)
     try:
@@ -356,6 +378,10 @@ def _configure_recheck(parser: argparse.ArgumentParser) -> None:
 
 
 def _recheck(args: argparse.Namespace) -> int:
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.tuner.evidence.binding import BindingError, recheck
+    from orchestra.tuner.plugins.manifest import ManifestError
+
     work = _work(args)
     open_for_command(work, Access.WRITE, store=work)
     try:
@@ -375,6 +401,10 @@ def _configure_assertion_red(parser: argparse.ArgumentParser) -> None:
 
 
 def _assertion_red(args: argparse.Namespace) -> int:
+    from orchestra.canon.check_run import CHECK_RUN_TYPE, check_run_record, read_check_run
+    from orchestra.canon.errors import RecordShapeError
+    from orchestra.tuner.authoring.oracle_red import is_assertion_level_red
+
     try:
         record = _read_json(args.path)
     except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:

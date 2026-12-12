@@ -6,28 +6,16 @@ import argparse
 import json
 from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from orchestra.canon.errors import RecordShapeError, StoreError
-from orchestra.canon.project import StoreBindingError
-from orchestra.canon.types import JsonValue
-from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
-from orchestra.conductor.landing.repair_round import (
-    DEFAULT_MAX_REPAIR_ROUNDS,
-    RepairFailure,
-    RepairRoundError,
-    end_repair_round,
-    parse_failures_json,
-    phase_head_revision,
-    plan_repair_round,
-    start_repair_round,
-)
-from orchestra.conductor.verification.repair_pass import REPAIR_OUTCOMES
-from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
-from orchestra.score.planning.artifacts import ArtifactError
+from orchestra.conductor.verification.repair_outcomes import REPAIR_OUTCOMES
 from orchestra.tools.command_kit import Command, CommandError, emit_json
-from orchestra.tools.errors import ToolError
-from orchestra.tools.git import Git
+
+if TYPE_CHECKING:
+    from orchestra.canon.types import JsonValue
+    from orchestra.conductor.landing.repair_round import RepairFailure
+    from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
 
 _STORE_HELP = (
     "Store repo root (default: $ORCHESTRA_STORE, then resolve from --cwd). "
@@ -36,6 +24,8 @@ _STORE_HELP = (
 
 
 def _read_failures(path_arg: str | None) -> tuple[RepairFailure, ...] | None:
+    from orchestra.conductor.landing.repair_round import parse_failures_json
+
     if path_arg is None:
         return None
     path = Path(path_arg).expanduser()
@@ -54,6 +44,8 @@ def _read_failures(path_arg: str | None) -> tuple[RepairFailure, ...] | None:
 
 
 def _configure_plan(parser: argparse.ArgumentParser) -> None:
+    from orchestra.conductor.landing.repair_round import DEFAULT_MAX_REPAIR_ROUNDS
+
     parser.add_argument("--phase", required=True, help="Phase slug")
     parser.add_argument("--failures-file", default=None, help="JSON file of structured failures")
     parser.add_argument(
@@ -114,6 +106,11 @@ def _configure_end(parser: argparse.ArgumentParser) -> None:
 
 
 def _plan(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import RecordShapeError, StoreError
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.landing.repair_round import phase_head_revision, plan_repair_round
+    from orchestra.tools.git import Git
+
     start = work_dir(args)
     project = open_project(args, start, Access.READ)
     failures = _read_failures(args.failures_file)
@@ -166,6 +163,14 @@ def _plan(args: argparse.Namespace) -> int:
 
 
 def _start(args: argparse.Namespace, architecture_context: ArchitectureContext) -> int:
+    from orchestra.canon.errors import RecordShapeError, StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.landing.repair_round import RepairRoundError, start_repair_round
+    from orchestra.score.planning.artifacts import ArtifactError
+    from orchestra.tools.errors import ToolError
+    from orchestra.tools.git import Git
+
     start = work_dir(args)
     project = open_project(args, start, Access.READ)
     failures = _read_failures(args.failures_file)
@@ -229,6 +234,13 @@ def _start(args: argparse.Namespace, architecture_context: ArchitectureContext) 
 
 
 def _end(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import RecordShapeError, StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.landing.repair_round import RepairRoundError, end_repair_round
+    from orchestra.tools.errors import ToolError
+    from orchestra.tools.git import Git
+
     start = work_dir(args)
     project = open_project(args, start, Access.WRITE)
     try:

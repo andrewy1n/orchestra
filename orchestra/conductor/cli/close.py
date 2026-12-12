@@ -3,19 +3,15 @@
 from __future__ import annotations
 
 import argparse
+from typing import TYPE_CHECKING
 
-from orchestra.canon.errors import StoreError
-from orchestra.canon.project import StoreBindingError
-from orchestra.canon.types import JsonObject
-from orchestra.canon.validation import ValidationError
-from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
-from orchestra.conductor.landing.github_pr import GitHubPRError, github_client
-from orchestra.conductor.phases.progress import close
-from orchestra.score.planning.milestone import MilestoneReport
 from orchestra.tools.command_kit import Command, CommandError, emit_json, fail
-from orchestra.tools.errors import ToolError
-from orchestra.tools.git import Git
+
+if TYPE_CHECKING:
+    from orchestra.canon.types import JsonObject
+    from orchestra.conductor.phases.progress import close
+    from orchestra.score.planning.milestone import MilestoneReport
 
 
 def _configure_close(parser: argparse.ArgumentParser) -> None:
@@ -40,6 +36,15 @@ def _configure_close(parser: argparse.ArgumentParser) -> None:
 
 
 def _close(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.validation import ValidationError
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.landing.github_pr import GitHubPRError, github_client
+    from orchestra.conductor.phases.progress import close
+    from orchestra.tools.errors import ToolError
+    from orchestra.tools.git import Git
+
     if bool(args.phase) == bool(args.all):
         raise CommandError("pass exactly one of --phase and --all")
     work = work_dir(args).resolve()

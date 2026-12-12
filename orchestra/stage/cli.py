@@ -2,21 +2,16 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from orchestra.canon.errors import StoreError
-from orchestra.canon.project import StoreBindingError
-from orchestra.canon.project_config import ProjectConfigError, load_project_config
-from orchestra.canon.store_commands import Recoverer, Scanner
-from orchestra.canon.workspace import Access, open_for_command, resolve_for_command
-from orchestra.score.planning.artifacts import ArtifactError
-from orchestra.stage import store_tools
-from orchestra.stage.after_merge import AfterMergeError
-from orchestra.stage.ingest import Commit, FetchError, ingest_results
-from orchestra.stage.level_tune import proposals, write_ideas
 from orchestra.tools.command_kit import Command, CommandError, emit_json
-from orchestra.tools.git import Git
-from orchestra.tuner.evidence.bundle import BundleError
+
+if TYPE_CHECKING:
+    from orchestra.canon.project import Project
+    from orchestra.canon.store_commands import Recoverer, RecoveryOutcome, Scanner, StoreFinding
+    from orchestra.canon.types import Record
 
 
 def _configure_install(install: argparse.ArgumentParser) -> None:
@@ -91,7 +86,19 @@ def _configure_install(install: argparse.ArgumentParser) -> None:
 
 
 def store_operations() -> tuple[Scanner, Recoverer]:
-    return store_tools.scan, store_tools.recover
+    return _scan_store, _recover_store
+
+
+def _scan_store(records: Sequence[Record]) -> list[StoreFinding]:
+    from orchestra.stage.store_tools import scan
+
+    return scan(records)
+
+
+def _recover_store(project: Project, apply: bool) -> RecoveryOutcome:
+    from orchestra.stage.store_tools import recover
+
+    return recover(project, apply)
 
 
 def _configure_hook(hook: argparse.ArgumentParser) -> None:
@@ -147,6 +154,12 @@ def _configure_ingest(parser: argparse.ArgumentParser) -> None:
 
 
 def _ingest(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.stage.after_merge import AfterMergeError
+    from orchestra.stage.ingest import Commit, FetchError, ingest_results
+    from orchestra.tuner.evidence.bundle import BundleError
+
     root = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
     store = Path(args.store).expanduser() if args.store else None
     project = open_for_command(root, Access.WRITE, store=store)
@@ -176,6 +189,11 @@ def _configure_tune(parser: argparse.ArgumentParser) -> None:
 
 
 def _tune(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project_config import ProjectConfigError, load_project_config
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.stage.level_tune import proposals, write_ideas
+
     root = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
     store = Path(args.store).expanduser() if args.store else None
     project = open_for_command(root, Access.WRITE, store=store)
@@ -212,8 +230,13 @@ def _configure_deliver_run(parser: argparse.ArgumentParser) -> None:
 
 
 def _deliver_run(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access, resolve_for_command
+    from orchestra.score.planning.artifacts import ArtifactError
     from orchestra.stage import deliver
     from orchestra.stage.deliver.routing import RunnerFlags
+    from orchestra.tools.git import Git
     from orchestra.views.cli import architecture_context, render_brief
 
     start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()

@@ -16,9 +16,9 @@ from test_oracle_red import (
 )
 from test_verdict import APP_GREEN, APP_RED, CLAIM, VERIFY, _repo
 
-import orchestra.tuner.cli as cli_mod
 from orchestra.tuner.authoring.oracle_red import is_assertion_level_red
 from orchestra.tuner.cli import main
+from orchestra.tuner.evidence import verdict as verdict_mod
 from orchestra.tuner.evidence.verdict import run_verdict
 
 
@@ -85,7 +85,7 @@ def _arm_store_spy(monkeypatch) -> list[str]:
     import orchestra.tuner.evidence.binding as binding_mod
     import orchestra.tuner.evidence.verdict as verdict_mod
 
-    for module in (verdict_mod, observation_mod, binding_mod, cli_mod):
+    for module in (verdict_mod, observation_mod, binding_mod, verdict_mod):
         if hasattr(module, "open_store"):
             monkeypatch.setattr(module, "open_store", spy_open)
         project_cls = getattr(module, "Project", None)
@@ -103,7 +103,7 @@ def test_verdict_gate_command_calls_run_verdict(tmp_path: Path, monkeypatch, cap
     assert not (root / ".canon").exists()
     opened = _arm_store_spy(monkeypatch)
     seen: dict = {}
-    real = cli_mod.run_verdict
+    real = verdict_mod.run_verdict
 
     def wrapped(cwd, at, base_rev, claim_ids, provenance=False):
         seen["before"] = list(opened)
@@ -115,7 +115,7 @@ def test_verdict_gate_command_calls_run_verdict(tmp_path: Path, monkeypatch, cap
         seen["claim_ids"] = list(claim_ids)
         return result
 
-    monkeypatch.setattr(cli_mod, "run_verdict", wrapped)
+    monkeypatch.setattr(verdict_mod, "run_verdict", wrapped)
     code = main(["verdict", "--cwd", str(root), "--base", base, "--at", head, CLAIM])
     captured = capsys.readouterr()
     assert seen.get("result"), "orchestra verify verdict calls run_verdict"

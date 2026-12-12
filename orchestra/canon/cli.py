@@ -8,49 +8,16 @@ import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
 
-from orchestra.canon.backend import open_backend
-from orchestra.canon.derive import attach_derived_all, compute_derived
-from orchestra.canon.errors import (
-    PartialStoreError,
-    StaleWriteError,
-    StoreError,
-    StoreLockError,
-    StoreNotInitializedError,
-)
-from orchestra.canon.git_backend import GitContextError, assert_git_context
-from orchestra.canon.merge import (
-    MergeError,
-    merge_store,
-    parse_namespace_map,
-    parse_subject_renames,
-)
-from orchestra.canon.modules import discover
-from orchestra.canon.project import NoArtifactStoreError, Project, StoreBindingError, open_store
-from orchestra.canon.query import (
-    QueryError,
-    compile_grep,
-    order_by_path,
-    order_by_recorded_at,
-    parse_where,
-    record_matches,
-    summarize,
-)
-from orchestra.canon.schema import SchemaError, TypeDef
+from orchestra.canon.errors import StoreError
 from orchestra.canon.store_commands import commands as commands
-from orchestra.canon.sync import add_namespace, init_store, sync_store
-from orchestra.canon.transfer import export_ops, import_ops
-from orchestra.canon.types import (
-    JsonObject,
-    JsonValue,
-    Record,
-    get_list,
-    get_object,
-    get_string,
-)
-from orchestra.canon.validation import ValidationError
-from orchestra.canon.workspace import StoreNotReady, Workspace
+
+if TYPE_CHECKING:
+    from orchestra.canon.project import Project
+    from orchestra.canon.schema import TypeDef
+    from orchestra.canon.types import JsonObject, JsonValue, Record
+    from orchestra.canon.workspace import StoreNotReady
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -271,6 +238,17 @@ def _emit_tsv(records: Sequence[Mapping[str, object]], *, fields: str | None) ->
 
 
 def _error_response(exc: Exception) -> tuple[JsonObject, int]:
+    from orchestra.canon.errors import (
+        PartialStoreError,
+        StaleWriteError,
+        StoreLockError,
+        StoreNotInitializedError,
+    )
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.schema import SchemaError
+    from orchestra.canon.validation import ValidationError
+    from orchestra.canon.workspace import StoreNotReady
+
     message = str(exc)
     if isinstance(exc, StaleWriteError):
         return {"error": "stale_write", "message": message}, EXIT_STALE
@@ -313,6 +291,9 @@ def _binding_file_present(root: Path) -> bool:
 
 
 def _command_project(args: CanonArgs) -> Project:
+    from orchestra.canon.project import open_store
+    from orchestra.canon.workspace import Workspace
+
     root = _required(args.root)
     if args.store:
         return open_store(root, store=args.store)
@@ -334,6 +315,11 @@ def _target(args: CanonArgs, project: Project) -> Record:
 
 
 def cmd_init(args: CanonArgs) -> int:
+    from orchestra.canon.backend import open_backend
+    from orchestra.canon.git_backend import GitContextError, assert_git_context
+    from orchestra.canon.project import StoreBindingError, open_store
+    from orchestra.canon.sync import init_store
+
     root = Path(_required(args.root))
     try:
         assert_git_context(root)
@@ -435,6 +421,17 @@ def cmd_get(args: CanonArgs) -> int:
 
 
 def cmd_list(args: CanonArgs) -> int:
+    from orchestra.canon.derive import attach_derived_all, compute_derived
+    from orchestra.canon.query import (
+        QueryError,
+        compile_grep,
+        order_by_path,
+        order_by_recorded_at,
+        parse_where,
+        record_matches,
+        summarize,
+    )
+
     project = _command_project(args)
     schemas = project.schemas()
     resolved_type = schemas.resolve_type(args.type) if args.type else None
@@ -579,6 +576,8 @@ def cmd_validate(args: CanonArgs) -> int:
 
 
 def cmd_backup(args: CanonArgs) -> int:
+    from orchestra.canon.backend import open_backend
+
     project = _command_project(args)
     backend = open_backend(project.store_path)
     path = backend.backup(args.keep)
@@ -587,6 +586,9 @@ def cmd_backup(args: CanonArgs) -> int:
 
 
 def cmd_export(args: CanonArgs) -> int:
+    from orchestra.canon.backend import open_backend
+    from orchestra.canon.transfer import export_ops
+
     backend = open_backend(_command_project(args).store_path)
     with Path(_required(args.out)).open("w", encoding="utf-8", newline="\n") as out:
         count = export_ops(backend, out)
@@ -595,6 +597,9 @@ def cmd_export(args: CanonArgs) -> int:
 
 
 def cmd_import(args: CanonArgs) -> int:
+    from orchestra.canon.backend import open_backend
+    from orchestra.canon.transfer import import_ops
+
     backend = open_backend(_command_project(args).store_path)
     with Path(_required(args.source)).open(encoding="utf-8") as src:
         count = import_ops(backend, src)
@@ -603,6 +608,9 @@ def cmd_import(args: CanonArgs) -> int:
 
 
 def cmd_schemas_sync(args: CanonArgs) -> int:
+    from orchestra.canon.backend import open_backend
+    from orchestra.canon.sync import sync_store
+
     project = _command_project(args)
     result = sync_store(open_backend(project.store_path))
     _emit_json(result)
@@ -610,6 +618,9 @@ def cmd_schemas_sync(args: CanonArgs) -> int:
 
 
 def cmd_schemas_add(args: CanonArgs) -> int:
+    from orchestra.canon.backend import open_backend
+    from orchestra.canon.sync import add_namespace
+
     project = _command_project(args)
     result = add_namespace(open_backend(project.store_path), _required(args.namespace))
     _emit_json(result)
@@ -617,6 +628,15 @@ def cmd_schemas_add(args: CanonArgs) -> int:
 
 
 def cmd_merge(args: CanonArgs) -> int:
+    from orchestra.canon.backend import open_backend
+    from orchestra.canon.merge import (
+        MergeError,
+        merge_store,
+        parse_namespace_map,
+        parse_subject_renames,
+    )
+    from orchestra.canon.types import get_list, get_object, get_string
+
     project = _command_project(args)
     try:
         summary = merge_store(
@@ -684,6 +704,8 @@ def _type_summary(type_def: TypeDef) -> object:
 
 
 def _module_summaries(modules: Mapping[str, JsonObject]) -> dict[str, object]:
+    from orchestra.canon.types import get_list, get_object
+
     summaries: dict[str, object] = {}
     for namespace, module in modules.items():
         version = module["version"]
@@ -709,10 +731,16 @@ def _module_summaries(modules: Mapping[str, JsonObject]) -> dict[str, object]:
 
 
 def _no_store_here(error: StoreNotReady) -> bool:
+    from orchestra.canon.project import NoArtifactStoreError
+
     return error.cause is None or isinstance(error.cause, NoArtifactStoreError)
 
 
 def cmd_schemas_show(args: CanonArgs) -> int:
+    from orchestra.canon.modules import discover
+    from orchestra.canon.schema import SchemaError
+    from orchestra.canon.workspace import StoreNotReady
+
     try:
         schemas = _command_project(args).schemas()
     except StoreNotReady as exc:
@@ -1003,13 +1031,18 @@ def main(argv: list[str] | None = None) -> int:
     except _BodyArgError as exc:
         _emit_json({"error": "invalid_body", "message": str(exc)})
         return EXIT_ERROR
-    except (StoreError, ValidationError, StoreBindingError, StoreNotReady) as exc:
-        payload, code = _error_response(exc)
+    except Exception as exc:
+        from orchestra.canon.project import StoreBindingError
+        from orchestra.canon.validation import ValidationError
+        from orchestra.canon.workspace import StoreNotReady
+
+        if isinstance(exc, (StoreError, ValidationError, StoreBindingError, StoreNotReady)):
+            payload, code = _error_response(exc)
+        else:
+            payload = {"error": "internal", "message": f"{type(exc).__name__}: {exc}"}
+            code = EXIT_ERROR
         _emit_json(payload)
         return code
-    except Exception as exc:
-        _emit_json({"error": "internal", "message": f"{type(exc).__name__}: {exc}"})
-        return EXIT_ERROR
 
 
 if __name__ == "__main__":

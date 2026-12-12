@@ -11,6 +11,7 @@ import orchestra.canon.project as project
 import orchestra.canon.store_commands as store_commands
 from orchestra.canon.sqlite_backend import SqliteBackend
 from orchestra.tools import Git, ToolError
+from orchestra.tools import git as git_module
 
 
 def _missing(
@@ -48,7 +49,7 @@ def _patch(monkeypatch: pytest.MonkeyPatch, module: object, run: Callable[..., o
 def test_cli_checkout_root_raises_when_git_is_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _patch(monkeypatch, store_commands, _missing)
+    _patch(monkeypatch, git_module, _missing)
 
     with pytest.raises(ToolError):
         store_commands._checkout_root(tmp_path)
@@ -57,7 +58,7 @@ def test_cli_checkout_root_raises_when_git_is_missing(
 def test_cli_checkout_root_raises_when_git_is_too_old(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _patch(monkeypatch, store_commands, _old_git)
+    _patch(monkeypatch, git_module, _old_git)
 
     with pytest.raises(ToolError):
         store_commands._checkout_root(tmp_path)
