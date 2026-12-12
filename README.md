@@ -842,8 +842,9 @@ and worker count on the same machine.
 
 The three Python test groups above are the `test-canon`, `test-tuner`, and
 `test-orchestra` checks in `[checks]` of the root `orchestra.toml`. The
-`phase` level binds them to the `phase-verify` trigger. The `task` level
-runs static checks, impacted tests, and meta-verifiers on the task diff.
+`phase` level binds them to the `phase-verify` trigger. At `task-close`, the
+`task` level runs static checks, `test-impacted`, and meta-verifiers on the
+task diff.
 When every work item is done, `deliver` runs the checks bound to
 `phase-verify` — agents must not waive them; a human changes `[checks]` and
 `[levels]` in `orchestra.toml` instead.

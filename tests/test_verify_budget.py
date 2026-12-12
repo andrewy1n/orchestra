@@ -16,14 +16,17 @@ def _testing_section(name: str) -> str:
     return re.sub(r"\s+", " ", section)
 
 
-def test_phase_suite_is_documented_while_task_close_checks_stay_static():
+def test_phase_suite_and_task_close_checks_are_documented() -> None:
     reviewer = (REPO_ROOT / "agents" / "reviewer.md").read_text()
     assert "tier-2" not in reviewer and "tier2" not in reviewer
 
     readme = _testing_section("README.md")
     assert "`[checks.<id>]`" in readme
     assert "`phase-verify`" in readme
-    assert "The `task` level binds only static checks to the `task-close` trigger" in readme
+    assert (
+        "At `task-close`, the `task` level runs static checks, `test-impacted`, "
+        "and meta-verifiers on the task diff." in readme
+    )
     for kind in ("static", "dynamic", "review", "human"):
         assert kind in readme
     for gate in ("block", "advise"):
