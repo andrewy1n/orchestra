@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+
+import pytest
+
+from interfaces.cli_golden_support import (
+    TARGETS,
+    canon_main,
+    capture,
+    cases,
+    golden_path,
+    load_golden,
+    orchestra_main,
+)
+
+COMPONENT_CLI = re.compile(
+    r"^orchestra\.(?:[a-z_]+\.cli(?:\.[a-z_]+)?|cli|views\.status|tools\.command_kit)$"
+)
+ALLOWLIST = frozenset(
+    {
+        "orchestra.tools.errors",
+    }
+)
+PROBE = (
+    "import importlib, json, sys\n"
+    "importlib.import_module(sys.argv[1])\n"
+    "print(json.dumps({name: hasattr(module, '__path__') for name, module in sys.modules.items()"
+    " if name == 'orchestra' or name.startswith('orchestra.')}))\n"
+)
+
+
+def _golden_params(target: str) -> list[object]:
+    return [pytest.param(name, id=f"{target}:{name}") for name in load_golden(target)]
+
+
+@pytest.mark.parametrize("name", _golden_params("orchestra"))
+def test_orchestra_output_matches_golden(name: str) -> None:
+    entry = load_golden("orchestra")[name]
+    argv = entry["argv"]
+    assert isinstance(argv, list)
+    assert capture(orchestra_main, [str(a) for a in argv]) == entry
+
+
+@pytest.mark.parametrize("name", _golden_params("canon"))
+def test_canon_output_matches_golden(name: str) -> None:
+    entry = load_golden("canon")[name]
+    argv = entry["argv"]
+    assert isinstance(argv, list)
+    assert capture(canon_main, [str(a) for a in argv]) == entry
+
+
+@pytest.mark.parametrize("target", sorted(TARGETS))
+def test_golden_files_cover_every_leaf_command(target: str) -> None:
+    build, _ = TARGETS[target]
+    assert golden_path(target).is_file()
+    assert set(load_golden(target)) == set(cases(build()))
+
+
+def _loaded_modules(module: str) -> dict[str, bool]:
+    result = subprocess.run(
+        [sys.executable, "-c", PROBE, module],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    loaded: dict[str, bool] = json.loads(result.stdout)
+    return loaded
+
+
+@pytest.mark.xfail(strict=True, reason="implementation imports move into handlers")
+@pytest.mark.parametrize("module", ["orchestra.cli", "orchestra.canon.cli"])
+def test_importing_cli_loads_no_implementation_module(module: str) -> None:
+    unexpected = sorted(
+        name
+        for name, is_package in _loaded_modules(module).items()
+        if not is_package and not COMPONENT_CLI.match(name) and name not in ALLOWLIST
+    )
+    assert unexpected == []

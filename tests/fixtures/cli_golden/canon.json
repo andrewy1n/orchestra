@@ -1,0 +1,179 @@
+{
+ "help": {
+  "argv": [
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon [-h] [--root ROOT] [--store STORE] [--read-only]\n             {init,create,update,supersede,correct,apply,get,list,validate,backup,export,import,schemas,merge} ...\n\nGit-backed typed record store\n\npositional arguments:\n  {init,create,update,supersede,correct,apply,get,list,validate,backup,export,import,schemas,merge}\n    init                Initialize a store (requires git context)\n    create              Create a new record\n    update              Transition or patch an existing record\n    supersede           Supersede with a new record id\n    correct             Append a correcting successor to an event record; the\n                        original stays\n    apply               Run many create/update/supersede/correct ops from\n                        NDJSON\n    get                 Fetch one record\n    list                List records\n    validate            Validate every record and reference in the store\n    backup              Back up a SQLite store\n    export              Export deterministic operation JSONL\n    import              Import operation JSONL into an empty SQLite store\n    schemas             Manage the schema modules of a store\n    merge               Merge every record of another store into this one\n\noptions:\n  -h, --help            show this help message and exit\n  --root ROOT           Project root (default: cwd)\n  --store STORE         Store root path\n  --read-only           Refuse every mutating command\n                        (init/create/update/supersede/correct/apply/schemas\n                        sync/schemas add); reads still work (default:\n                        $CANON_READONLY=1)\n"
+ },
+ "help apply": {
+  "argv": [
+   "apply",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon apply [-h] [--file FILE] [input]\n\npositional arguments:\n  input        NDJSON file of {op, type, id, ...} operations, or '-' for stdin\n               (default '-')\n\noptions:\n  -h, --help   show this help message and exit\n  --file FILE  NDJSON input path (alias for positional input)\n"
+ },
+ "help backup": {
+  "argv": [
+   "backup",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon backup [-h] [--keep KEEP]\n\noptions:\n  -h, --help   show this help message and exit\n  --keep KEEP\n"
+ },
+ "help correct": {
+  "argv": [
+   "correct",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon correct [-h] [--type TYPE] [--id ID] [--subject SUBJECT]\n                     [--expected-revision EXPECTED_REVISION]\n                     [--payload PAYLOAD] [--payload-file PAYLOAD_FILE]\n                     [-p key=value] [--body BODY] [--body-file BODY_FILE]\n\noptions:\n  -h, --help            show this help message and exit\n  --type TYPE           Qualified or short record type\n  --id ID               Record id\n  --subject SUBJECT     With --type and no --id, target the latest record with\n                        this subject\n  --expected-revision EXPECTED_REVISION\n                        Exact revision string, or '@current' to re-read and\n                        use whatever is current\n  --payload PAYLOAD     JSON payload overrides for the successor object\n  --payload-file PAYLOAD_FILE\n                        Read JSON payload overrides for the successor from\n                        file ('-' for stdin)\n  -p, --set key=value   Set one payload field; the value is JSON-decoded when\n                        possible (repeatable)\n  --body BODY           Markdown body for the successor (default: the\n                        original's body)\n  --body-file BODY_FILE\n                        Read Markdown body from file ('-' for stdin)\n"
+ },
+ "help create": {
+  "argv": [
+   "create",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon create [-h] --type TYPE --subject SUBJECT [--payload PAYLOAD]\n                    [--payload-file PAYLOAD_FILE] [-p key=value] [--body BODY]\n                    [--body-file BODY_FILE]\n\noptions:\n  -h, --help            show this help message and exit\n  --type TYPE           Qualified or short record type\n  --subject SUBJECT     Record subject\n  --payload PAYLOAD     JSON payload object\n  --payload-file PAYLOAD_FILE\n                        Read JSON payload from file ('-' for stdin)\n  -p, --set key=value   Set one payload field; the value is JSON-decoded when\n                        possible (repeatable)\n  --body BODY           Markdown body text\n  --body-file BODY_FILE\n                        Read Markdown body from file ('-' for stdin)\n"
+ },
+ "help export": {
+  "argv": [
+   "export",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon export [-h] --out OUT [--store STORE]\n\noptions:\n  -h, --help     show this help message and exit\n  --out OUT      Destination JSONL file\n  --store STORE  Store root path\n"
+ },
+ "help get": {
+  "argv": [
+   "get",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon get [-h] [--type TYPE] --id ID [--field FIELD | --body-only]\n\noptions:\n  -h, --help     show this help message and exit\n  --type TYPE    Qualified or short record type; narrows a wrong-type error\n  --id ID\n  --field FIELD  Emit one dot-separated field from the record\n  --body-only    Emit only the Markdown body\n"
+ },
+ "help import": {
+  "argv": [
+   "import",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon import [-h] [--store STORE] source\n\npositional arguments:\n  source         Source JSONL file\n\noptions:\n  -h, --help     show this help message and exit\n  --store STORE  Store root path\n"
+ },
+ "help init": {
+  "argv": [
+   "init",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon init [-h] [--schemas SCHEMAS]\n\noptions:\n  -h, --help         show this help message and exit\n  --schemas SCHEMAS  Comma-separated namespaces of installed schema modules,\n                     e.g. score,conductor,tuner\n"
+ },
+ "help list": {
+  "argv": [
+   "list",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon list [-h] [--type TYPE] [--state STATE]\n                  [--where payload.<field>=<value>] [--subject SUBJECT]\n                  [--exact-subject] [--grep GREP] [--full] [--since SINCE]\n                  [--until UNTIL] [--has-inbound <relationship_type>]\n                  [--order-by FIELD] [--desc] [--limit N] [--fields FIELDS]\n                  [--format {json,ndjson,table,tsv}]\n\noptions:\n  -h, --help            show this help message and exit\n  --type TYPE\n  --state STATE\n  --where payload.<field>=<value>\n                        Filter by payload.<field> or derived.<field>\n                        (repeatable; AND). Supports =, !=, and =any_of:a,b,c.\n                        Nested paths (payload.a.b) walk dicts. derived fields\n                        (e.g. derived.ready) are computed at read time. Values\n                        are JSON-decoded when possible.\n  --subject SUBJECT     Match records whose subject equals this value, or\n                        starts with it (exact-or-prefix)\n  --exact-subject       Make --subject an exact-only match\n  --grep GREP           Case-insensitive regex match against the record body\n                        (not frontmatter fields)\n  --full                Emit full records (including body) instead of the\n                        default compact summary\n  --since SINCE         Only records with recorded_at >= this ISO-8601\n                        timestamp\n  --until UNTIL         Only records with recorded_at <= this ISO-8601\n                        timestamp\n  --has-inbound <relationship_type>\n                        Only records with at least one inbound relationship of\n                        this type (derived.referenced_by; repeatable, AND\n                        semantics)\n  --order-by FIELD      Sort matched records by recorded_at, subject,\n                        lifecycle_state, or a dotted\n                        payload.<field>/derived.<field> path (oldest/ascending\n                        first; missing values sort first)\n  --desc                Reverse the active --order-by sort\n  --limit N             Return at most N matched records after filter and sort\n  --fields FIELDS       Comma-separated fields to emit (dot paths supported)\n  --format {json,ndjson,table,tsv}\n"
+ },
+ "help merge": {
+  "argv": [
+   "merge",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon merge [-h] [--namespace OLD=NEW]\n                   [--rename-subject NS:TYPE:OLD=NEW] [--format {table,json}]\n                   source\n\npositional arguments:\n  source                Source store directory (a .canon-style directory)\n\noptions:\n  -h, --help            show this help message and exit\n  --namespace OLD=NEW   Rename a source namespace\n  --rename-subject NS:TYPE:OLD=NEW\n                        Rename a subject, and the references to it, while\n                        merging\n  --format {table,json}\n"
+ },
+ "help schemas add": {
+  "argv": [
+   "schemas",
+   "add",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon schemas add [-h] namespace\n\npositional arguments:\n  namespace\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "help schemas show": {
+  "argv": [
+   "schemas",
+   "show",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon schemas show [-h] [--type TYPE] [namespace]\n\npositional arguments:\n  namespace    Print this namespace's full module\n\noptions:\n  -h, --help   show this help message and exit\n  --type TYPE  Print one type: purpose, lifecycle, transitions, fields\n"
+ },
+ "help schemas sync": {
+  "argv": [
+   "schemas",
+   "sync",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon schemas sync [-h]\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "help supersede": {
+  "argv": [
+   "supersede",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon supersede [-h] [--type TYPE] [--id ID] [--subject SUBJECT]\n                       [--expected-revision EXPECTED_REVISION]\n                       [--payload PAYLOAD] [--payload-file PAYLOAD_FILE]\n                       [-p key=value] [--body BODY] [--body-file BODY_FILE]\n\noptions:\n  -h, --help            show this help message and exit\n  --type TYPE           Qualified or short record type\n  --id ID               Record id\n  --subject SUBJECT     With --type and no --id, target the latest record with\n                        this subject\n  --expected-revision EXPECTED_REVISION\n                        Exact revision string, or '@current' to re-read and\n                        use whatever is current\n  --payload PAYLOAD     JSON payload for the successor object\n  --payload-file PAYLOAD_FILE\n                        Read JSON payload for the successor from file ('-' for\n                        stdin)\n  -p, --set key=value   Set one payload field; the value is JSON-decoded when\n                        possible (repeatable)\n  --body BODY           Markdown body for the successor (default: the\n                        predecessor's body)\n  --body-file BODY_FILE\n                        Read Markdown body from file ('-' for stdin)\n"
+ },
+ "help update": {
+  "argv": [
+   "update",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon update [-h] [--type TYPE] [--id ID] [--subject SUBJECT]\n                    [--transition TRANSITION]\n                    [--expected-revision EXPECTED_REVISION]\n                    [--payload PAYLOAD] [--payload-file PAYLOAD_FILE]\n                    [-p key=value] [--body BODY] [--body-file BODY_FILE]\n\noptions:\n  -h, --help            show this help message and exit\n  --type TYPE           Qualified or short record type\n  --id ID               Record id\n  --subject SUBJECT     With --type and no --id, target the latest record with\n                        this subject\n  --transition TRANSITION\n                        Target lifecycle state; omit to patch payload/body in\n                        place\n  --expected-revision EXPECTED_REVISION\n                        Exact revision string, or '@current' to re-read and\n                        use whatever is current\n  --payload PAYLOAD     JSON payload updates object\n  --payload-file PAYLOAD_FILE\n                        Read JSON payload updates from file ('-' for stdin)\n  -p, --set key=value   Set one payload field; the value is JSON-decoded when\n                        possible (repeatable)\n  --body BODY           Markdown body text (replaces the current body)\n  --body-file BODY_FILE\n                        Read Markdown body from file ('-' for stdin)\n"
+ },
+ "help validate": {
+  "argv": [
+   "validate",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon validate [-h] [--format {json,text}]\n\noptions:\n  -h, --help            show this help message and exit\n  --format {json,text}  json prints {status, errors}; text prints one error\n                        per line\n"
+ },
+ "no-argument": {
+  "argv": [],
+  "exit_code": 2,
+  "stderr": "usage: canon [-h] [--root ROOT] [--store STORE] [--read-only]\n             {init,create,update,supersede,correct,apply,get,list,validate,backup,export,import,schemas,merge} ...\ncanon: error: the following arguments are required: command\n",
+  "stdout": ""
+ },
+ "unknown-command": {
+  "argv": [
+   "no-such-command"
+  ],
+  "exit_code": 2,
+  "stderr": "usage: canon [-h] [--root ROOT] [--store STORE] [--read-only]\n             {init,create,update,supersede,correct,apply,get,list,validate,backup,export,import,schemas,merge} ...\ncanon: error: argument command: invalid choice: 'no-such-command' (choose from init, create, update, supersede, correct, apply, get, list, validate, backup, export, import, schemas, merge)\n",
+  "stdout": ""
+ },
+ "unknown-option": {
+  "argv": [
+   "--no-such-option"
+  ],
+  "exit_code": 2,
+  "stderr": "usage: canon [-h] [--root ROOT] [--store STORE] [--read-only]\n             {init,create,update,supersede,correct,apply,get,list,validate,backup,export,import,schemas,merge} ...\ncanon: error: the following arguments are required: command\n",
+  "stdout": ""
+ }
+}

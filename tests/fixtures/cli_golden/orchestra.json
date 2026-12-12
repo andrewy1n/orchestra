@@ -1,0 +1,701 @@
+{
+ "help": {
+  "argv": [
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra [-h]\n                 {handoff,view,brief,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,review-brief,repair-brief,gate,repair,levels,blueprint-hash,effort,store,idea,place} ...\n\norchestra CLI: checks, levels, reviewer briefs, and store access through the\nartifact library.\n\npositional arguments:\n  {handoff,view,brief,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,review-brief,repair-brief,gate,repair,levels,blueprint-hash,effort,store,idea,place}\n    handoff             Print the handoff markdown\n    view                Print a derived view as markdown\n    brief               Print one work-item's brief\n    deliver             Build, verify and land a planned phase\n    install             Install orchestra payload for one or more agent hosts\n    hook-start          SessionStart hook: inject the handoff\n    hook-stop           Stop hook: block on validation errors new this session\n    hook-edit           PostToolUse hook: run the edit checks\n    status              Print running, ready, and needs-you counts per effort\n    metrics             Measure done phases from the store\n    verify              Verdict, attestation, claims, audit, and evidence\n                        binding\n    plugins             List installed plugins\n    sessions            Summarize Claude Code session transcripts\n    workflow            Print the brief for a skill\n    blueprint           Blueprint tools\n    wave                Start and end the waves of a phase\n    task                Manage one task\n    land                Run the phase gate and publish the pull request\n    merge-evidence      Refresh the CI evidence and show the merge\n                        recommendation\n    close               After the pull request merges, remove the phase\n                        worktrees and branches and close the phase\n    review-brief        Build the phase-end reviewer brief from allowed store\n                        records and git diff <base>..<phase-head>\n    repair-brief        Build a lane repair brief from the Locked Contract,\n                        failures, and prior repair passes\n    gate                Check the phase gate; exit 1 and name each missing\n                        term when it does not hold\n    repair              Cluster failures into parallel repair lanes, check\n                        convergence, and record repair passes\n    levels              Level checks and CI parity\n    blueprint-hash      Print the contract_sha256 of a blueprint body\n    effort              Effort settings\n    store               Open the bound store and read or write it through the\n                        library\n    idea                Capture an open composer idea from a title\n    place               Place an effort in a composer area\n\noptions:\n  -h, --help            show this help message and exit\n"
+ },
+ "help blueprint check": {
+  "argv": [
+   "blueprint",
+   "check",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra blueprint check [-h] --phase PHASE [--json] [--cwd CWD]\n                                 [--store DIR]\n\noptions:\n  -h, --help     show this help message and exit\n  --phase PHASE  Phase slug\n  --json         Print one JSON object\n  --cwd CWD      Worktree that holds the pinned artifacts (default: process\n                 cwd)\n  --store DIR    Store repo root (default: $ORCHESTRA_STORE, then resolve from\n                 --cwd). An explicit --store or $ORCHESTRA_STORE beats\n                 $CANON_STORE\n"
+ },
+ "help blueprint-hash": {
+  "argv": [
+   "blueprint-hash",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra blueprint-hash [-h] [--artifact ARTIFACT] [--cwd CWD]\n                                body_file\n\npositional arguments:\n  body_file            Blueprint body with a ## Contract section\n\noptions:\n  -h, --help           show this help message and exit\n  --artifact ARTIFACT  Pinned artifact path (repeatable)\n  --cwd CWD            Directory the artifact paths start from (default: cwd)\n"
+ },
+ "help brief": {
+  "argv": [
+   "brief",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra brief [-h] subject\n\npositional arguments:\n  subject     Work-item subject\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "help close": {
+  "argv": [
+   "close",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra close [-h] [--phase PHASE] [--all] [--cwd CWD] [--store DIR]\n\nAfter the pull request merges, close removes the worktrees and branches of the\nphase and closes the phase. Run it from the main checkout.\n\noptions:\n  -h, --help     show this help message and exit\n  --phase PHASE  Phase slug\n  --all          Close every landed phase that still has work to close\n  --cwd CWD      Directory inside the repo (default: cwd)\n  --store DIR    Store repo root (default: $ORCHESTRA_STORE, then resolve from\n                 --cwd). An explicit --store or $ORCHESTRA_STORE beats\n                 $CANON_STORE\n"
+ },
+ "help deliver run": {
+  "argv": [
+   "deliver",
+   "run",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra deliver run [-h] [--cwd CWD] [--prefer RUNNER]\n                             [--exclude RUNNER] [--runner RUNNER]\n                             phase\n\npositional arguments:\n  phase             Phase slug with an active blueprint\n\noptions:\n  -h, --help        show this help message and exit\n  --cwd CWD         Directory inside the repo (default: cwd)\n  --prefer RUNNER   Pick this runner first when it can take the job; repeat\n                    for more\n  --exclude RUNNER  Never pick this runner; repeat for more\n  --runner RUNNER   Run every job on this runner\n"
+ },
+ "help effort autonomy": {
+  "argv": [
+   "effort",
+   "autonomy",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra effort autonomy [-h] [--migrate] [--apply] [--json]\n                                 [--cwd CWD] [--store DIR]\n                                 [effort] [level]\n\npositional arguments:\n  effort       Effort slug\n  level        gated, auto-plan, or auto-phases\n\noptions:\n  -h, --help   show this help message and exit\n  --migrate    Map autonomy constraints to levels\n  --apply      With --migrate, write the changes\n  --json       Print one JSON object\n  --cwd CWD    Directory inside the repo (default: cwd)\n  --store DIR  Store repo root\n"
+ },
+ "help gate": {
+  "argv": [
+   "gate",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra gate [-h] [--json] [--cwd CWD] [--store DIR] phase\n\npositional arguments:\n  phase        Phase slug\n\noptions:\n  -h, --help   show this help message and exit\n  --json       Print one JSON object\n  --cwd CWD    Phase worktree whose HEAD the gate checks (default: the Landing\n               worktree)\n  --store DIR  Store repo root (default: $ORCHESTRA_STORE, then resolve from\n               --cwd, else cwd). An explicit --store or $ORCHESTRA_STORE beats\n               $CANON_STORE\n"
+ },
+ "help handoff": {
+  "argv": [
+   "handoff",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra handoff [-h] [--effort EFFORT]\n\noptions:\n  -h, --help       show this help message and exit\n  --effort EFFORT  Limit to one effort slug\n"
+ },
+ "help hook-edit": {
+  "argv": [
+   "hook-edit",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra hook-edit [-h] (--claude | --cursor | --opencode)\n\noptions:\n  -h, --help  show this help message and exit\n  --claude    Claude Code input and output\n  --cursor    Cursor input and output\n  --opencode  OpenCode input and output\n"
+ },
+ "help hook-start": {
+  "argv": [
+   "hook-start",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra hook-start [-h] [--claude | --cursor]\n\noptions:\n  -h, --help  show this help message and exit\n  --claude    Claude Code output\n  --cursor    Plain output (default)\n"
+ },
+ "help hook-stop": {
+  "argv": [
+   "hook-stop",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra hook-stop [-h] [--claude | --cursor]\n\noptions:\n  -h, --help  show this help message and exit\n  --claude    Claude Code output\n  --cursor    Plain output (default)\n"
+ },
+ "help idea": {
+  "argv": [
+   "idea",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra idea [-h] [--area AREA] [--effort EFFORT] [--source SOURCE]\n                      --kind {deliver,repair,evaluate}\n                      [--label {performance,flake,refactor,tooling,security,docs}]\n                      [--body-file BODY_FILE]\n                      title\n\npositional arguments:\n  title                 Idea title; subject is the slugified title\n\noptions:\n  -h, --help            show this help message and exit\n  --area AREA           composer:area subject slug\n  --effort EFFORT       score:effort subject slug\n  --source SOURCE       Idea source text\n  --kind {deliver,repair,evaluate}\n                        Kind of work the idea asks for\n  --label {performance,flake,refactor,tooling,security,docs}\n                        Idea label; repeat for several\n  --body-file BODY_FILE\n                        Append this file's text to the idea body below the\n                        title\n"
+ },
+ "help install": {
+  "argv": [
+   "install",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra install [-h] [--only HOST] [--all]\n                         [--scope {project,global} | --global] [--list]\n                         [--copy] [--dry-run] [--uninstall] [--interactive |\n                         --non-interactive] [--home DIR]\n\noptions:\n  -h, --help            show this help message and exit\n  --only HOST           Install only this provider id; repeat for more\n                        (default: detected hosts)\n  --all                 Select every provider in the matrix\n  --scope {project,global}\n                        Install into the project or the user directories\n  --global              Alias for --scope global\n  --list, -l            Print the provider matrix with project/global\n                        detection\n  --copy                Copy payload instead of symlinking to this checkout\n  --dry-run             Print the plan and write nothing\n  --uninstall           Remove exactly what the adapter registered\n  --interactive         Force the host wizard even when standard input is not\n                        a TTY\n  --non-interactive, --yes, -y\n                        Never prompt; use --only/--all or detected hosts\n  --home DIR            Redirect the whole install under DIR (tests, throwaway\n                        homes)\n"
+ },
+ "help land": {
+  "argv": [
+   "land",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra land [-h] --phase PHASE [--cwd CWD] [--base BASE]\n                      [--remote REMOTE] [--poll-interval POLL_INTERVAL]\n                      [--timeout TIMEOUT] [--draft]\n                      [--blocker-summary BLOCKER_SUMMARY]\n                      [--blocker-file BLOCKER_FILE]\n                      [--contract-deviation CONTRACT_DEVIATION] [--store DIR]\n\nRun the phase gate and publish a Ready PR, or pass --draft to publish a Draft\nPR with blockers and Contract Deviations when the repair circuit breaker\ntrips.\n\noptions:\n  -h, --help            show this help message and exit\n  --phase PHASE         Phase slug\n  --cwd CWD             Phase worktree (default: process cwd)\n  --base BASE           Pull request base branch\n  --remote REMOTE       Git remote to publish\n  --poll-interval POLL_INTERVAL\n                        CI polling interval in seconds\n  --timeout TIMEOUT     Maximum CI wait in seconds\n  --draft               Publish a Draft PR with blockers and recommended\n                        options when the circuit breaker trips\n  --blocker-summary BLOCKER_SUMMARY\n                        Blocker summary text to include in a Draft PR\n  --blocker-file BLOCKER_FILE\n                        Path to a markdown/text blocker summary file for a\n                        Draft PR\n  --contract-deviation CONTRACT_DEVIATION\n                        Explicit Contract Deviation note to surface on the PR\n                        (repeatable)\n  --store DIR           Store repo root (default: $ORCHESTRA_STORE, then\n                        resolve from --cwd). An explicit --store or\n                        $ORCHESTRA_STORE beats $CANON_STORE\n"
+ },
+ "help levels baseline": {
+  "argv": [
+   "levels",
+   "baseline",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra levels baseline [-h] [--cwd CWD] check\n\npositional arguments:\n  check       SARIF check whose baseline is rewritten\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Project root (default: cwd)\n"
+ },
+ "help levels cancel": {
+  "argv": [
+   "levels",
+   "cancel",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra levels cancel [-h] [--cwd CWD] --run-id RUN_ID\n\noptions:\n  -h, --help       show this help message and exit\n  --cwd CWD        Project root (default: cwd)\n  --run-id RUN_ID\n"
+ },
+ "help levels collect": {
+  "argv": [
+   "levels",
+   "collect",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra levels collect [-h] [--cwd CWD] --run-id RUN_ID [--store DIR]\n                                [--phase PHASE] [--effort EFFORT]\n\noptions:\n  -h, --help       show this help message and exit\n  --cwd CWD        Project root (default: cwd)\n  --run-id RUN_ID\n  --store DIR      Store repo root\n  --phase PHASE    Subject the check-runs attach to\n  --effort EFFORT  Effort slug for the check-runs\n"
+ },
+ "help levels init": {
+  "argv": [
+   "levels",
+   "init",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra levels init [-h] [--cwd CWD] [--write]\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Project root (default: cwd)\n  --write     Add the proposal after a human approved it\n"
+ },
+ "help levels parity": {
+  "argv": [
+   "levels",
+   "parity",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra levels parity [-h] [--cwd CWD]\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Project root (default: cwd)\n"
+ },
+ "help levels poll": {
+  "argv": [
+   "levels",
+   "poll",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra levels poll [-h] [--cwd CWD] --run-id RUN_ID\n\noptions:\n  -h, --help       show this help message and exit\n  --cwd CWD        Project root (default: cwd)\n  --run-id RUN_ID\n"
+ },
+ "help levels quarantine": {
+  "argv": [
+   "levels",
+   "quarantine",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra levels quarantine [-h] [--cwd CWD] [--store DIR]\n                                   --check CHECK --reason REASON\n                                   --expires EXPIRES --approver APPROVER\n                                   --key KEY\n\noptions:\n  -h, --help           show this help message and exit\n  --cwd CWD            Project root (default: cwd)\n  --store DIR          Store repo root\n  --check CHECK        Catalog check to quarantine\n  --reason REASON      Why the check is quarantined\n  --expires EXPIRES    Last active UTC date, YYYY-MM-DD\n  --approver APPROVER  Human who approves and signs\n  --key KEY            SSH private key of the approver\n"
+ },
+ "help levels record": {
+  "argv": [
+   "levels",
+   "record",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra levels record [-h] [--cwd CWD] [--store DIR] [--phase PHASE]\n                               [--effort EFFORT] --check CHECK --input INPUT\n                               --trigger TRIGGER [--revision REVISION]\n\noptions:\n  -h, --help           show this help message and exit\n  --cwd CWD            Project root (default: cwd)\n  --store DIR          Store repo root\n  --phase PHASE        Subject the check-runs attach to\n  --effort EFFORT      Effort slug for the check-runs\n  --check CHECK        Check id of an input plugin\n  --input INPUT        File holding the plugin input\n  --trigger TRIGGER\n  --revision REVISION\n"
+ },
+ "help levels run": {
+  "argv": [
+   "levels",
+   "run",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra levels run [-h] [--cwd CWD] (--trigger TRIGGER |\n                            --check CHECK | --level LEVEL) [--bundle BUNDLE]\n                            [--key KEY] [--revision REVISION] [--base BASE]\n                            [--phase PHASE] [--store DIR]\n\noptions:\n  -h, --help           show this help message and exit\n  --cwd CWD            Project root (default: cwd)\n  --trigger TRIGGER    Trigger whose levels run\n  --check CHECK        One catalog check to run without records\n  --level LEVEL        One level to run without a phase or records\n  --bundle BUNDLE      Signed result bundle to write\n  --key KEY            SSH private key that signs the bundle\n  --revision REVISION  Revision to stamp (default: HEAD)\n  --base BASE          Base ref for scoped diffs\n  --phase PHASE        Phase whose Landing base is the diff base\n  --store DIR          Store repo root\n"
+ },
+ "help levels start": {
+  "argv": [
+   "levels",
+   "start",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra levels start [-h] [--cwd CWD] --trigger TRIGGER\n                              [--revision REVISION] [--base BASE]\n                              [--phase PHASE] [--store DIR]\n\noptions:\n  -h, --help           show this help message and exit\n  --cwd CWD            Project root (default: cwd)\n  --trigger TRIGGER    Trigger whose levels run\n  --revision REVISION  Revision to stamp (default: HEAD)\n  --base BASE          Base ref for scoped diffs\n  --phase PHASE        Phase whose Landing base is the diff base\n  --store DIR          Store repo root\n"
+ },
+ "help levels stats": {
+  "argv": [
+   "levels",
+   "stats",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra levels stats [-h] [--cwd CWD] [--store DIR]\n\noptions:\n  -h, --help   show this help message and exit\n  --cwd CWD    Project root (default: cwd)\n  --store DIR  Store repo root\n"
+ },
+ "help levels tune": {
+  "argv": [
+   "levels",
+   "tune",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra levels tune [-h] [--cwd CWD] [--store DIR]\n\noptions:\n  -h, --help   show this help message and exit\n  --cwd CWD    Repository root (default: process cwd)\n  --store DIR  Store repo root\n"
+ },
+ "help merge-evidence": {
+  "argv": [
+   "merge-evidence",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra merge-evidence [-h] --phase PHASE [--cwd CWD] [--store DIR]\n\noptions:\n  -h, --help     show this help message and exit\n  --phase PHASE  Phase slug\n  --cwd CWD      Working directory (default: process cwd)\n  --store DIR    Store repo root\n"
+ },
+ "help metrics compare": {
+  "argv": [
+   "metrics",
+   "compare",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra metrics compare [-h] [--json] boundary [directory]\n\npositional arguments:\n  boundary    Phase whose landing time splits the done phases\n  directory   Project directory\n\noptions:\n  -h, --help  show this help message and exit\n  --json      Print the comparison as JSON\n"
+ },
+ "help metrics phases": {
+  "argv": [
+   "metrics",
+   "phases",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra metrics phases [-h] [--effort EFFORT] [--json] [directory]\n\npositional arguments:\n  directory        Project directory\n\noptions:\n  -h, --help       show this help message and exit\n  --effort EFFORT  Only phases of this effort\n  --json           Print the rows as JSON\n"
+ },
+ "help metrics repairs": {
+  "argv": [
+   "metrics",
+   "repairs",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra metrics repairs [-h] --since SINCE [directory]\n\npositional arguments:\n  directory      Project directory\n\noptions:\n  -h, --help     show this help message and exit\n  --since SINCE  Only commits on or after this date\n"
+ },
+ "help place": {
+  "argv": [
+   "place",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra place [-h] effort area\n\npositional arguments:\n  effort      score:effort subject slug\n  area        composer:area subject slug\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "help plugins list": {
+  "argv": [
+   "plugins",
+   "list",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra plugins list [-h]\n                              [--scope {composer.ideas,tuner.verify,tuner.profiles,conductor.land,conductor.merge_evidence,conductor.agent,canon.rules}]\n                              [--format {table,json}]\n\noptions:\n  -h, --help            show this help message and exit\n  --scope {composer.ideas,tuner.verify,tuner.profiles,conductor.land,conductor.merge_evidence,conductor.agent,canon.rules}\n  --format {table,json}\n"
+ },
+ "help repair end": {
+  "argv": [
+   "repair",
+   "end",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra repair end [-h] --phase PHASE --round ROUND\n                            --base-revision BASE_REVISION --lane LANE\n                            --fingerprint FINGERPRINT [--addressed ADDRESSED]\n                            [--outcome {repaired,partial,stalled,contract-contradiction}]\n                            [--summary SUMMARY] [--duration-s DURATION_S]\n                            [--json] [--cwd CWD] [--store DIR]\n\noptions:\n  -h, --help            show this help message and exit\n  --phase PHASE         Phase slug\n  --round ROUND         Repair round number\n  --base-revision BASE_REVISION\n                        Phase HEAD before this round\n  --lane LANE           Lane name participating in this round (repeatable)\n  --fingerprint FINGERPRINT\n                        Failure fingerprint targeted by this round\n                        (repeatable)\n  --addressed ADDRESSED\n                        Failure fingerprint addressed by this round\n                        (repeatable)\n  --outcome {repaired,partial,stalled,contract-contradiction}\n                        Round outcome (default: repaired)\n  --summary SUMMARY     Human-readable summary for the repair pass\n  --duration-s DURATION_S\n                        Optional round duration in seconds\n  --json                Print one JSON object\n  --cwd CWD             Directory inside the repo (default: cwd)\n  --store DIR           Store repo root (default: $ORCHESTRA_STORE, then\n                        resolve from --cwd). An explicit --store or\n                        $ORCHESTRA_STORE beats $CANON_STORE\n"
+ },
+ "help repair plan": {
+  "argv": [
+   "repair",
+   "plan",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra repair plan [-h] --phase PHASE\n                             [--failures-file FAILURES_FILE]\n                             [--max-rounds MAX_ROUNDS]\n                             [--contract-contradiction] [--json] [--cwd CWD]\n                             [--store DIR]\n\noptions:\n  -h, --help            show this help message and exit\n  --phase PHASE         Phase slug\n  --failures-file FAILURES_FILE\n                        JSON file of structured failures\n  --max-rounds MAX_ROUNDS\n                        Circuit breaker max repair rounds (default: 3)\n  --contract-contradiction\n                        Signal that fixing the failure contradicts the Locked\n                        Contract\n  --json                Print one JSON object\n  --cwd CWD             Directory inside the repo (default: cwd)\n  --store DIR           Store repo root (default: $ORCHESTRA_STORE, then\n                        resolve from --cwd). An explicit --store or\n                        $ORCHESTRA_STORE beats $CANON_STORE\n"
+ },
+ "help repair start": {
+  "argv": [
+   "repair",
+   "start",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra repair start [-h] --phase PHASE\n                              [--failures-file FAILURES_FILE]\n                              [--max-rounds MAX_ROUNDS]\n                              [--contract-contradiction] [--json] [--cwd CWD]\n                              [--store DIR]\n\noptions:\n  -h, --help            show this help message and exit\n  --phase PHASE         Phase slug\n  --failures-file FAILURES_FILE\n                        JSON file of structured failures\n  --max-rounds MAX_ROUNDS\n                        Circuit breaker max repair rounds (default: 3)\n  --contract-contradiction\n                        Signal that fixing the failure contradicts the Locked\n                        Contract\n  --json                Print one JSON object\n  --cwd CWD             Directory inside the repo (default: cwd)\n  --store DIR           Store repo root (default: $ORCHESTRA_STORE, then\n                        resolve from --cwd). An explicit --store or\n                        $ORCHESTRA_STORE beats $CANON_STORE\n"
+ },
+ "help repair-brief": {
+  "argv": [
+   "repair-brief",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra repair-brief [-h] --phase PHASE [--cwd CWD] [--store DIR]\n                              [--lane LANE] [--touches TOUCHES]\n                              [--requirements REQUIREMENTS]\n                              [--failures-file FAILURES_FILE] [--out OUT]\n\noptions:\n  -h, --help            show this help message and exit\n  --phase PHASE         Phase slug\n  --cwd CWD             Worktree path (default: process cwd)\n  --store DIR           Store repo root (default: $ORCHESTRA_STORE, then\n                        resolve from --cwd). An explicit --store or\n                        $ORCHESTRA_STORE beats $CANON_STORE\n  --lane LANE           Lane name for parallel repair\n  --touches TOUCHES     Path owned by this lane (repeatable)\n  --requirements REQUIREMENTS\n                        Requirement ID to scope the Locked Contract\n                        (repeatable)\n  --failures-file FAILURES_FILE\n                        Path to JSON or text failure cluster for this lane\n  --out OUT             Brief path, or '-' for stdout (default)\n"
+ },
+ "help review-brief": {
+  "argv": [
+   "review-brief",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra review-brief [-h] [--cwd CWD] [--base BASE]\n                              [--phase-head PHASE_HEAD] [--phase PHASE]\n                              [--store DIR] [--out OUT]\n\noptions:\n  -h, --help            show this help message and exit\n  --cwd CWD             Worktree the diff comes from (default: process cwd)\n  --base BASE           Diff base revision (default: main)\n  --phase-head PHASE_HEAD\n                        Phase head revision (default: HEAD)\n  --phase PHASE         Include records for this phase only\n  --store DIR           Store repo root (default: $ORCHESTRA_STORE, then\n                        resolve from --cwd). An explicit --store or\n                        $ORCHESTRA_STORE beats $CANON_STORE\n  --out OUT             Brief path, or '-' for stdout (default)\n"
+ },
+ "help sessions aggregate": {
+  "argv": [
+   "sessions",
+   "aggregate",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra sessions aggregate [-h] [report]\n\npositional arguments:\n  report      report JSONL path, or '-' for stdin (default)\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "help sessions report": {
+  "argv": [
+   "sessions",
+   "report",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra sessions report [-h] [--records] [root]\n\npositional arguments:\n  root        Transcript root (default: ~/.claude/projects)\n\noptions:\n  -h, --help  show this help message and exit\n  --records   Attach matched record counts to each session\n"
+ },
+ "help status": {
+  "argv": [
+   "status",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra status [-h] [--count] [directory]\n\npositional arguments:\n  directory   Project directory (default: current directory)\n\noptions:\n  -h, --help  show this help message and exit\n  --count     Print only the total needs-you count\n"
+ },
+ "help store ensure": {
+  "argv": [
+   "store",
+   "ensure",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra store ensure [-h] [--cwd CWD] [--json]\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Directory (default: cwd)\n  --json      Print the created paths and store readiness as JSON\n"
+ },
+ "help store path": {
+  "argv": [
+   "store",
+   "path",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra store path [-h] [--cwd CWD] [--json]\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Directory (default: cwd)\n  --json      Print the resolved root, store, and binding as JSON\n"
+ },
+ "help store recover-evidence": {
+  "argv": [
+   "store",
+   "recover-evidence",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra store recover-evidence [-h] [--cwd CWD] [--apply]\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Directory (default: cwd)\n  --apply     Apply recoverable changes\n"
+ },
+ "help store run": {
+  "argv": [
+   "store",
+   "run",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra store run [-h] [--cwd CWD] ...\n\npositional arguments:\n  args        library arguments, after '--'\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Directory (default: cwd)\n"
+ },
+ "help store scan": {
+  "argv": [
+   "store",
+   "scan",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra store scan [-h] [--cwd CWD] [--json]\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Directory (default: cwd)\n  --json      Print one JSON object per finding\n"
+ },
+ "help task land": {
+  "argv": [
+   "task",
+   "land",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra task land [-h] [--evidence EVIDENCE] [--schema] [--json]\n                           [--cwd CWD] [--store DIR]\n                           [task]\n\npositional arguments:\n  task                 Work-item subject\n\noptions:\n  -h, --help           show this help message and exit\n  --evidence EVIDENCE  Evidence JSON file\n  --schema             Print the evidence JSON schema\n  --json               Print one JSON object\n  --cwd CWD            Directory inside the repo (default: cwd)\n  --store DIR          Store repo root\n"
+ },
+ "help task resume": {
+  "argv": [
+   "task",
+   "resume",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra task resume [-h] [--json] [--cwd CWD] [--store DIR] task\n\npositional arguments:\n  task         Work-item subject\n\noptions:\n  -h, --help   show this help message and exit\n  --json       Print one JSON object\n  --cwd CWD    Directory inside the repo (default: cwd)\n  --store DIR  Store repo root\n"
+ },
+ "help verify assertion-red": {
+  "argv": [
+   "verify",
+   "assertion-red",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra verify assertion-red [-h] [path]\n\npositional arguments:\n  path        Check-run JSON path (default: stdin)\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "help verify attest emit": {
+  "argv": [
+   "verify",
+   "attest",
+   "emit",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra verify attest emit [-h] --key KEY [--input INPUT]\n\noptions:\n  -h, --help     show this help message and exit\n  --key KEY      SSH private key path for signing\n  --input INPUT  Verdict JSON path (default: stdin)\n"
+ },
+ "help verify attest verify": {
+  "argv": [
+   "verify",
+   "attest",
+   "verify",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra verify attest verify [-h] --allowlist ALLOWLIST\n                                      --commit COMMIT\n                                      --manifest-hash MANIFEST_HASH\n                                      [--input INPUT]\n\noptions:\n  -h, --help            show this help message and exit\n  --allowlist ALLOWLIST\n                        allowed_signers file path\n  --commit COMMIT       Expected commit SHA the attestation must bind\n  --manifest-hash MANIFEST_HASH\n                        Expected manifest hash the attestation must bind\n  --input INPUT         Attestation JSON path (default: stdin)\n"
+ },
+ "help verify audit": {
+  "argv": [
+   "verify",
+   "audit",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra verify audit [-h] [--cwd CWD] --base BASE --head HEAD\n                              [--test NODE] [--mutants MUTANTS]\n                              [--max-mutants MAX_MUTANTS] [--probes PROBES]\n                              [--require-trail]\n\noptions:\n  -h, --help            show this help message and exit\n  --cwd CWD             Git repository (default: process cwd)\n  --base BASE           Base revision\n  --head HEAD           Head revision\n  --test NODE           Extra claim test node id (repeatable)\n  --mutants MUTANTS     JSON file of mutant proposals\n  --max-mutants MAX_MUTANTS\n                        Cap how many mutants from the file are considered\n                        (default: 20)\n  --probes PROBES       Probe declaration JSON (default: .tuner/probes.json at\n                        head)\n  --require-trail       Return an operational error if the observation trail\n                        cannot be saved\n"
+ },
+ "help verify bind": {
+  "argv": [
+   "verify",
+   "bind",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra verify bind [-h] [--cwd CWD] --observation OBSERVATION\n                             --claim CLAIM --base BASE --head HEAD\n\noptions:\n  -h, --help            show this help message and exit\n  --cwd CWD             Repository root (default: process cwd)\n  --observation OBSERVATION\n                        Observation record id\n  --claim CLAIM         Claim id the observation earns\n  --base BASE           Pinned base revision\n  --head HEAD           Pinned head revision\n"
+ },
+ "help verify claim add": {
+  "argv": [
+   "verify",
+   "claim",
+   "add",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra verify claim add [-h] [--cwd CWD] --id CLAIM_ID --text TEXT\n                                  [--test NODE]\n\noptions:\n  -h, --help     show this help message and exit\n  --cwd CWD      Repository root (default: process cwd)\n  --id CLAIM_ID  Claim id\n  --text TEXT    Claim text\n  --test NODE    Oracle test node id (repeatable)\n"
+ },
+ "help verify freeze": {
+  "argv": [
+   "verify",
+   "freeze",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra verify freeze [-h] [--cwd CWD] [CLAIM ...]\n\npositional arguments:\n  CLAIM       Claim ids (default: all)\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Repository root (default: process cwd)\n"
+ },
+ "help verify ingest": {
+  "argv": [
+   "verify",
+   "ingest",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra verify ingest [-h] (--bundle BUNDLE | --commit COMMIT)\n                               [--cwd CWD] [--store DIR]\n\noptions:\n  -h, --help       show this help message and exit\n  --bundle BUNDLE  Signed result bundle to ingest\n  --commit COMMIT  Full commit sha whose CI bundles to fetch and ingest\n  --cwd CWD        Repository root (default: process cwd)\n  --store DIR      Store repo root\n"
+ },
+ "help verify lint claims": {
+  "argv": [
+   "verify",
+   "lint",
+   "claims",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra verify lint claims [-h] [--cwd CWD]\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Repository root (default: process cwd)\n"
+ },
+ "help verify lint new-skips": {
+  "argv": [
+   "verify",
+   "lint",
+   "new-skips",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra verify lint new-skips [-h] [--cwd CWD] --base BASE\n                                       --head HEAD\n                                       CLAIM\n\npositional arguments:\n  CLAIM        Claim id whose witnesses to compare\n\noptions:\n  -h, --help   show this help message and exit\n  --cwd CWD    Git repository (default: process cwd)\n  --base BASE  Base revision\n  --head HEAD  Head revision\n"
+ },
+ "help verify lint no-assert": {
+  "argv": [
+   "verify",
+   "lint",
+   "no-assert",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra verify lint no-assert [-h] PATH [PATH ...]\n\npositional arguments:\n  PATH        Witness test source files to scan\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "help verify recheck": {
+  "argv": [
+   "verify",
+   "recheck",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra verify recheck [-h] [--cwd CWD] --claim CLAIM\n\noptions:\n  -h, --help     show this help message and exit\n  --cwd CWD      Repository root (default: process cwd)\n  --claim CLAIM  Claim id to re-judge\n"
+ },
+ "help verify runner-template": {
+  "argv": [
+   "verify",
+   "runner-template",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra verify runner-template [-h] {interaction,unit}\n\npositional arguments:\n  {interaction,unit}\n\noptions:\n  -h, --help          show this help message and exit\n"
+ },
+ "help verify trail": {
+  "argv": [
+   "verify",
+   "trail",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra verify trail [-h] [--cwd CWD] [--claim CLAIM]\n                              [--technique TECHNIQUE]\n\noptions:\n  -h, --help            show this help message and exit\n  --cwd CWD             Repository root (default: process cwd)\n  --claim CLAIM         Only observations that reference this claim id\n  --technique TECHNIQUE\n                        Only observations with this technique name\n"
+ },
+ "help verify unbind": {
+  "argv": [
+   "verify",
+   "unbind",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra verify unbind [-h] [--cwd CWD] --id ID\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Repository root (default: process cwd)\n  --id ID     Binding record id\n"
+ },
+ "help verify verdict": {
+  "argv": [
+   "verify",
+   "verdict",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra verify verdict [-h] [--cwd CWD] --at AT [--base BASE]\n                                [--provenance] [--require-trail]\n                                CLAIM [CLAIM ...]\n\npositional arguments:\n  CLAIM            Claim ids to judge\n\noptions:\n  -h, --help       show this help message and exit\n  --cwd CWD        Git repository (default: process cwd)\n  --at AT          Revision where oracle tests must pass\n  --base BASE      Revision where oracle tests must fail on an assertion\n                   (default: common ancestor with main)\n  --provenance     Also require git provenance: oracle lands first, oracle-\n                   only commit, distinct signers\n  --require-trail  Return an operational error if the observation trail cannot\n                   be saved\n"
+ },
+ "help view": {
+  "argv": [
+   "view",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra view [-h] [--effort EFFORT] [--phase PHASE] [--json]\n                      [--kind KIND] [--label LABEL] [--delivered]\n                      [--dismissed] [--area AREA] [--component COMPONENT]\n                      [--interface INTERFACE] [--revision REVISION]\n                      {plan,status,verification,roadmap,architecture}\n\npositional arguments:\n  {plan,status,verification,roadmap,architecture}\n\noptions:\n  -h, --help            show this help message and exit\n  --effort EFFORT       Limit to one effort slug\n  --phase PHASE         Verification: derive plan for one phase slug\n  --json                Verification: emit machine-readable JSON\n  --kind KIND           Roadmap: limit ideas to one kind\n  --label LABEL         Roadmap: limit ideas to one label\n  --delivered           Roadmap: show delivered ideas\n  --dismissed           Roadmap: show dismissed ideas\n  --area AREA           Architecture: limit to one area\n  --component COMPONENT\n                        Architecture: limit to one component\n  --interface INTERFACE\n                        Architecture: limit to one interface\n  --revision REVISION   Architecture: revision for constraint outcomes\n"
+ },
+ "help wave end": {
+  "argv": [
+   "wave",
+   "end",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra wave end [-h] [--json] [--cwd CWD] [--store DIR] phase\n\npositional arguments:\n  phase        Phase slug\n\noptions:\n  -h, --help   show this help message and exit\n  --json       Print one JSON object\n  --cwd CWD    Directory inside the repo (default: cwd)\n  --store DIR  Store repo root\n"
+ },
+ "help wave resolve": {
+  "argv": [
+   "wave",
+   "resolve",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra wave resolve [-h] [--json] [--cwd CWD] [--store DIR]\n                              phase task\n\npositional arguments:\n  phase        Phase slug\n  task         Task slug whose merge conflicted\n\noptions:\n  -h, --help   show this help message and exit\n  --json       Print one JSON object\n  --cwd CWD    Directory inside the repo (default: cwd)\n  --store DIR  Store repo root\n"
+ },
+ "help wave start": {
+  "argv": [
+   "wave",
+   "start",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra wave start [-h] [--json] [--cwd CWD] [--store DIR] phase\n\npositional arguments:\n  phase        Phase slug\n\noptions:\n  -h, --help   show this help message and exit\n  --json       Print one JSON object\n  --cwd CWD    Directory inside the repo (default: cwd)\n  --store DIR  Store repo root\n"
+ },
+ "help workflow brief": {
+  "argv": [
+   "workflow",
+   "brief",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra workflow brief [-h] --skill SKILL [--json] [--cwd CWD]\n                                [--store DIR]\n\noptions:\n  -h, --help     show this help message and exit\n  --skill SKILL  Skill name\n  --json         Print one JSON object\n  --cwd CWD      Directory used to resolve the store\n  --store DIR    Store repo root\n"
+ },
+ "no-argument": {
+  "argv": [],
+  "exit_code": 2,
+  "stderr": "usage: orchestra [-h]\n                 {handoff,view,brief,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,review-brief,repair-brief,gate,repair,levels,blueprint-hash,effort,store,idea,place} ...\norchestra: error: the following arguments are required: command\n",
+  "stdout": ""
+ },
+ "unknown-command": {
+  "argv": [
+   "no-such-command"
+  ],
+  "exit_code": 2,
+  "stderr": "usage: orchestra [-h]\n                 {handoff,view,brief,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,review-brief,repair-brief,gate,repair,levels,blueprint-hash,effort,store,idea,place} ...\norchestra: error: argument command: invalid choice: 'no-such-command' (choose from handoff, view, brief, deliver, install, hook-start, hook-stop, hook-edit, status, metrics, verify, plugins, sessions, workflow, blueprint, wave, task, land, merge-evidence, close, review-brief, repair-brief, gate, repair, levels, blueprint-hash, effort, store, idea, place)\n",
+  "stdout": ""
+ },
+ "unknown-option": {
+  "argv": [
+   "--no-such-option"
+  ],
+  "exit_code": 2,
+  "stderr": "usage: orchestra [-h]\n                 {handoff,view,brief,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,review-brief,repair-brief,gate,repair,levels,blueprint-hash,effort,store,idea,place} ...\norchestra: error: the following arguments are required: command\n",
+  "stdout": ""
+ }
+}
