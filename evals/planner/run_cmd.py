@@ -60,12 +60,16 @@ def _check_resume(path: Path, expected: dict[str, JsonValue]) -> None:
 
 def _pending(folder: Path) -> int:
     plans = [folder / f"plan-{number}.json" for number in RUNS]
-    lost = [path.is_file() and read_object(path).get("result") is None for path in plans]
-    wanted = list(plans)
-    wanted.extend(folder / f"judge-{number}.json" for number in RUNS if not lost[number - 1])
-    if not any(lost):
-        wanted.append(folder / "equivalence.json")
-    return sum(not path.is_file() for path in wanted)
+    plan_pending = [not path.is_file() or read_object(path).get("result") is None for path in plans]
+    judges = [folder / f"judge-{number}.json" for number in RUNS]
+    judge_pending = sum(
+        not path.is_file() or read_object(path).get("result") is None for path in judges
+    )
+    equivalence = folder / "equivalence.json"
+    equivalence_pending = (
+        not equivalence.is_file() or read_object(equivalence).get("result") is None
+    )
+    return sum(plan_pending) + judge_pending + int(equivalence_pending)
 
 
 def _encode_plan(plan: Plan) -> JsonValue:

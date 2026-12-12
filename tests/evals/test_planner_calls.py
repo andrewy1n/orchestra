@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -10,17 +11,19 @@ from evals.planner.calls import (
     CallResult,
     Claude,
     DeviationScore,
+    _planner_readable_paths,
     deviation_call,
     equivalence_call,
     planner_call,
     planner_prompt,
 )
 from evals.planner.cases import Case, Deviation
+from evals.planner.fixture import call_fixture
 from orchestra.conductor.briefs.render import render_skill_brief
 from orchestra.tools import run_subprocess
 from orchestra.tools.cli_tool import Attempt
 from orchestra.tools.git import Git
-from orchestra.tools.sandbox import SandboxPolicy
+from orchestra.tools.sandbox import SandboxPolicy, attempt_sandboxed
 from orchestra.tools.testing import ScriptedRun
 
 REPO = Path(__file__).resolve().parents[2]
@@ -29,7 +32,7 @@ BLUEPRINT = (
 )
 ITEM = {"subject": "guard", "title": "Guard", "requirements": ["R1"], "depends_on": [], "body": ""}
 PLAN = {"blueprint": BLUEPRINT, "work_items": [ITEM]}
-ARGS = (
+BASE_ARGS = (
     "claude",
     "--print",
     "--model",
@@ -42,7 +45,8 @@ ARGS = (
     "--restricted",
     "--strict-mcp-config",
 )
-JUDGE_ARGS = (*ARGS, "--tools", "")
+ARGS = (*BASE_ARGS, "--tools", "Read,Glob,Grep,Bash")
+JUDGE_ARGS = (*BASE_ARGS, "--tools", "")
 
 
 @pytest.fixture
@@ -144,6 +148,51 @@ def test_production_planner_call_limits_writes_to_the_temporary_fixture(
     assert REPO not in policies[0].writable_paths
     assert policies[0].readable_paths is not None
     assert REPO not in policies[0].readable_paths
+
+
+def test_sandboxed_canon_reads_the_fixture_and_cannot_read_the_shared_store(
+    case: Case,
+) -> None:
+    with call_fixture(REPO, case.base_revision, [], plan_time=case.plan_time) as (tree, env):
+        scratch = tree.parent
+        claude_path = shutil.which("claude")
+        canon_path = shutil.which("canon")
+        python_path = shutil.which("python3")
+        assert claude_path is not None
+        assert canon_path is not None
+        assert python_path is not None
+        readable_paths = tuple(
+            path
+            for path in _planner_readable_paths(scratch, Path(claude_path).resolve())
+            if path != scratch
+        )
+        policy = SandboxPolicy((scratch,), readable_paths=readable_paths)
+        listed = attempt_sandboxed(
+            [str(Path(canon_path).resolve()), "list", "--format", "json"],
+            policy,
+            cwd=tree,
+            input=None,
+            timeout=30,
+            env=env,
+        )
+        shared_db = Path.home() / ".canon/orchestra/canon.db"
+        blocked = attempt_sandboxed(
+            [
+                str(Path(python_path).resolve()),
+                "-c",
+                f"open({str(shared_db)!r}, 'rb').read(1)",
+            ],
+            policy,
+            cwd=tree,
+            input=None,
+            timeout=30,
+            env=env,
+        )
+
+    assert listed.returncode == 0, listed.stderr
+    assert json.loads(listed.stdout)["count"] == 0
+    assert blocked.returncode != 0
+    assert "PermissionError" in blocked.stderr
 
 
 @pytest.mark.parametrize(

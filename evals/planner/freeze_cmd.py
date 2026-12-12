@@ -6,6 +6,7 @@ import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TypeAlias
 
@@ -98,20 +99,25 @@ def _freeze_case(
 
 
 def _read_phase(backend: Backend, slug: str) -> _Frozen:
-    blueprints: list[tuple[Record, int, str]] = []
-    for record_id, _, write_order in backend.iter_ordered_records("score:blueprint"):
-        chain = backend.read_chain(record_id)
-        first_op = next((op for op in chain if op["record"] is not None), None)
+    blueprints: list[tuple[Record, str]] = []
+    for _, chain in backend.iter_chains():
+        first_op = next(
+            (op for op in chain if op.get("outcome") == "accepted" and op["record"] is not None),
+            None,
+        )
         if first_op is None or first_op["record"] is None:
             continue
         first = first_op["record"]
-        if first["payload"].get("phase") == slug:
+        if first["record_type"] == "score:blueprint" and first["payload"].get("phase") == slug:
             applied_at = first_op.get("applied_at")
-            cutoff = applied_at if isinstance(applied_at, str) else first["recorded_at"]
-            blueprints.append((first, write_order, cutoff))
+            if not isinstance(applied_at, str):
+                raise FreezeError(f"blueprint {first['id']} has no applied_at timestamp")
+            blueprints.append((first, applied_at))
     if not blueprints:
         raise FreezeError(f"phase {slug!r} has no blueprint")
-    blueprint, _, cutoff = min(blueprints, key=lambda item: (item[0]["recorded_at"], item[1]))
+    blueprint, cutoff = min(
+        blueprints, key=lambda item: (_instant(item[0]["recorded_at"]), _instant(item[1]))
+    )
     plan_time = blueprint["recorded_at"]
 
     phases = RecordIndex(_active_at(backend, "score:phase", plan_time, cutoff))
@@ -142,29 +148,44 @@ def _active_at(
     backend: Backend, record_type: str, plan_time: str, applied_cutoff: str
 ) -> list[Record]:
     active: list[Record] = []
-    for current in backend.list_records(record_type):
-        # Update and supersede restamp `recorded_at`, so only the chain has the earlier revisions.
+    plan_instant = _instant(plan_time)
+    cutoff_instant = _instant(applied_cutoff)
+    for _, chain in backend.iter_chains():
         revision: Record | None = None
-        for op in backend.read_chain(current["id"]):
+        for op in chain:
+            if op.get("outcome") != "accepted":
+                continue
             record = op["record"]
             applied_at = op.get("applied_at")
-            operation_time = (
-                applied_at
-                if isinstance(applied_at, str)
-                else record["recorded_at"]
-                if record is not None
-                else None
-            )
+            if isinstance(applied_at, str):
+                operation_time = _instant(applied_at)
+            elif record is not None:
+                operation_time = _instant(record["recorded_at"])
+            else:
+                raise FreezeError("delete operation has no applied_at timestamp")
+            if operation_time > cutoff_instant:
+                continue
+            if op["kind"] == "delete" or record is None:
+                revision = None
+                continue
             if (
-                record is not None
-                and record["recorded_at"] <= plan_time
-                and operation_time is not None
-                and operation_time <= applied_cutoff
+                record["record_type"] == record_type
+                and _instant(record["recorded_at"]) <= plan_instant
             ):
                 revision = record
         if revision is not None and revision["lifecycle_state"] != SUPERSEDED:
             active.append(revision)
     return active
+
+
+def _instant(value: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise FreezeError(f"invalid timestamp {value!r}") from error
+    if parsed.tzinfo is None:
+        raise FreezeError(f"timestamp has no timezone: {value!r}")
+    return parsed.astimezone(timezone.utc)
 
 
 def _require(index: RecordIndex, record_type: str, subject: str, plan_time: str) -> Record:

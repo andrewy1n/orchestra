@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -147,6 +148,8 @@ class Claude(CliTool):
         ]
         if judge:
             args.extend(("--tools", ""))
+        else:
+            args.extend(("--tools", "Read,Glob,Grep,Bash"))
         try:
             self._check_version()
         except ToolError as error:
@@ -169,9 +172,11 @@ class Claude(CliTool):
 
 
 def _planner_readable_paths(scratch: Path, executable: Path) -> tuple[Path, ...]:
-    candidates = (
+    candidates: list[Path] = [
         scratch,
         executable,
+        Path(sys.executable).resolve(),
+        Path(sys.prefix),
         Path("/usr"),
         Path("/lib"),
         Path("/lib64"),
@@ -181,10 +186,32 @@ def _planner_readable_paths(scratch: Path, executable: Path) -> tuple[Path, ...]
         Path("/etc/passwd"),
         Path("/dev/null"),
         Path("/dev/urandom"),
-        Path("/proc"),
         Path.home() / ".claude" / ".credentials.json",
         Path.home() / ".claude.json",
-    )
+    ]
+    required = {"canon", "orchestra"}
+    for command in (
+        "canon",
+        "orchestra",
+        "python",
+        "python3",
+        "git",
+        "uv",
+        "uvx",
+        "rg",
+        "pytest",
+        "basedpyright",
+        "ruff",
+    ):
+        command_path = shutil.which(command)
+        if command_path is None:
+            if command in required:
+                raise SandboxError(f"required planner command is unavailable: {command}")
+            continue
+        resolved = Path(command_path).resolve()
+        candidates.append(resolved)
+        if resolved.parent.name == "bin":
+            candidates.append(resolved.parent.parent)
     return tuple(path for path in candidates if path.exists())
 
 

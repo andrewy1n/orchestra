@@ -49,7 +49,6 @@ class CallLog:
             result = saved.get("result")
             if result is not None:
                 return result
-            path.unlink()
         self._ask()
         outcome = call()
         self._made += 1
@@ -95,6 +94,10 @@ def write_json(path: Path, data: dict[str, JsonValue]) -> None:
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     temporary.replace(path)
+
+
+def _pending(path: Path) -> bool:
+    return not path.is_file() or read_object(path).get("result") is None
 
 
 def prompt_commit(repo: Path, paths: tuple[str, ...]) -> str:
@@ -161,7 +164,7 @@ def _calibrate(args: argparse.Namespace, run: RunFn, confirm: Callable[[str], bo
                     "prevented",
                 )
             )
-    log = CallLog(sum(not path.is_file() for path, *_ in planned), confirm)
+    log = CallLog(sum(_pending(path) for path, *_ in planned), confirm)
     agreed = labels = incomplete = 0
     for path, case, blueprint, label in planned:
         scores = log.fetch(

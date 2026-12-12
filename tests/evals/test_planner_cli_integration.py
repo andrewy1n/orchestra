@@ -16,7 +16,7 @@ from orchestra.tools.git import Git
 from orchestra.tools.testing import ScriptedRun
 
 REPO = Path(__file__).resolve().parents[2]
-ARGS = (
+BASE_ARGS = (
     "claude",
     "--print",
     "--model",
@@ -29,7 +29,8 @@ ARGS = (
     "--restricted",
     "--strict-mcp-config",
 )
-JUDGE_ARGS = (*ARGS, "--tools", "")
+ARGS = (*BASE_ARGS, "--tools", "Read,Glob,Grep,Bash")
+JUDGE_ARGS = (*BASE_ARGS, "--tools", "")
 ORIGINAL = "## Contract\n### Requirements\n- **R1:** Refuse writes.\n"
 ADDENDUM = "SAFEGUARD"
 PLAN = {"blueprint": f"{ORIGINAL}{ADDENDUM}\n", "work_items": []}
@@ -133,7 +134,7 @@ def planner_eval(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Eval:
     def scripted_by_prompt(self: Claude, args: list[str], prompt: str) -> Attempt:
         done = attempt(self, args, prompt)
         state.prompts.append(prompt)
-        if "--tools" not in args:
+        if "--tools" not in args or args[args.index("--tools") + 1] != "":
             return done
         return Attempt(done.returncode, envelope(state.judge_reply(prompt)), done.stderr)
 
@@ -180,6 +181,10 @@ def test_calibration_saves_unparsable_judgments_as_incomplete(
         json.loads(path.read_text())["incomplete_reason"].startswith("unparsable") for path in saved
     )
     assert all(json.loads(path.read_text())["result"] is None for path in saved)
+    planner_eval.questions.clear()
+    assert planner_eval.invoke("calibrate", lambda _: False) == 1
+    assert "up to 3 model calls" in planner_eval.questions[0]
+    assert all(path.is_file() for path in saved)
     monkeypatch.setattr(planner_eval, "judge_reply", Eval.judge_reply.__get__(planner_eval, Eval))
     assert planner_eval.invoke("calibrate") == 0
     assert json.loads((planner_eval.campaign / "calibration.json").read_text())["agreement"] == 1.0
@@ -255,6 +260,23 @@ def test_usage_limit_stops_and_saves_nothing(
     assert "usage limit" in capsys.readouterr().err
     assert len(planner_eval.prompts) == 1
     assert not list((planner_eval.campaign / "calls").rglob("*.json"))
+
+
+def test_resume_counts_possible_calls_after_incomplete_plans(
+    planner_eval: Eval, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert planner_eval.invoke("calibrate") == 0
+    planner_eval.prompts.clear()
+    planner_eval.plan_reply = envelope("not a plan")
+    assert planner_eval.invoke("run") == 0
+    assert len(planner_eval.prompts) == 2
+    planner_eval.prompts.clear()
+    planner_eval.questions.clear()
+    planner_eval.plan_reply = envelope(json.dumps(PLAN))
+    assert planner_eval.invoke("run") == 0
+    assert "up to 5 model calls" in planner_eval.questions[0]
+    assert len(planner_eval.prompts) == 5
+    capsys.readouterr()
 
 
 def test_all_incomplete_case_reports_na(

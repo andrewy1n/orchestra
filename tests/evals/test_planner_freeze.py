@@ -149,8 +149,10 @@ def seeded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Seeded:
 
     clock.time = AFTER
     store.supersede(original["id"], body="## Contract\nSecond.\n## Implementation Plan\nB.\n")
+    backend.delete_record("score:blueprint", original["id"])
     store.update(current["record"]["id"], transition="in_progress")
     store.supersede(old_component["id"], body="## Responsibility\nRewritten.\n")
+    backend.delete_record("composer:component", old_component["id"])
     component(store, "late", COMPONENT_BODY)
     create(
         store,
