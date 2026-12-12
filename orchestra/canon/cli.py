@@ -8,55 +8,27 @@ import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TypeVar
+from typing import TYPE_CHECKING, NoReturn, TypeVar
 
-from orchestra.canon.backend import open_backend
-from orchestra.canon.derive import attach_derived_all, compute_derived
-from orchestra.canon.errors import (
-    PartialStoreError,
-    StaleWriteError,
-    StoreError,
-    StoreLockError,
-    StoreNotInitializedError,
-)
-from orchestra.canon.git_backend import GitContextError, assert_git_context
-from orchestra.canon.merge import (
-    MergeError,
-    merge_store,
-    parse_namespace_map,
-    parse_subject_renames,
-)
-from orchestra.canon.modules import discover
-from orchestra.canon.project import NoArtifactStoreError, Project, StoreBindingError, open_store
-from orchestra.canon.query import (
-    QueryError,
-    compile_grep,
-    order_by_path,
-    order_by_recorded_at,
-    parse_where,
-    record_matches,
-    summarize,
-)
-from orchestra.canon.schema import SchemaError, TypeDef
-from orchestra.canon.store_commands import commands as commands
-from orchestra.canon.sync import add_namespace, init_store, sync_store
-from orchestra.canon.transfer import export_ops, import_ops
-from orchestra.canon.types import (
-    JsonObject,
-    JsonValue,
-    Record,
-    get_list,
-    get_object,
-    get_string,
-)
-from orchestra.canon.validation import ValidationError
-from orchestra.canon.workspace import StoreNotReady, Workspace
+if TYPE_CHECKING:
+    from orchestra.canon.project import Project
+    from orchestra.canon.schema import TypeDef
+    from orchestra.canon.store_commands import Recoverer, Scanner
+    from orchestra.canon.types import JsonObject, JsonValue, Record
+    from orchestra.canon.workspace import StoreNotReady
+    from orchestra.tools.command_kit import Command
 
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_STALE = 2
 EXIT_TRANSITION = 3
 EXIT_VALIDATION = 4
+
+
+def commands(*, scan: Scanner, recover: Recoverer) -> list[Command]:
+    from orchestra.canon.store_commands import commands
+
+    return commands(scan=scan, recover=recover)
 
 
 class CanonArgs(argparse.Namespace):
@@ -142,6 +114,8 @@ def _emit_json(data: object) -> None:
 
 
 def _load_payload(raw: str | None) -> JsonObject:
+    from orchestra.canon.errors import StoreError
+
     if not raw:
         return {}
     data: JsonValue = json.loads(raw)
@@ -151,6 +125,8 @@ def _load_payload(raw: str | None) -> JsonObject:
 
 
 def _load_payload_args(args: CanonArgs) -> JsonObject:
+    from orchestra.canon.errors import StoreError
+
     payload: JsonObject = {}
     payload_file = getattr(args, "payload_file", None)
     if payload_file:
@@ -271,6 +247,18 @@ def _emit_tsv(records: Sequence[Mapping[str, object]], *, fields: str | None) ->
 
 
 def _error_response(exc: Exception) -> tuple[JsonObject, int]:
+    from orchestra.canon.errors import (
+        PartialStoreError,
+        StaleWriteError,
+        StoreError,
+        StoreLockError,
+        StoreNotInitializedError,
+    )
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.schema import SchemaError
+    from orchestra.canon.validation import ValidationError
+    from orchestra.canon.workspace import StoreNotReady
+
     message = str(exc)
     if isinstance(exc, StaleWriteError):
         return {"error": "stale_write", "message": message}, EXIT_STALE
@@ -302,7 +290,7 @@ def _error_response(exc: Exception) -> tuple[JsonObject, int]:
             actual = message.split(" is '", 1)[1].split("', not ", 1)[0]
             return {"error": "wrong_type", "message": message, "actual_type": actual}, EXIT_ERROR
         return {"error": "store", "message": message}, EXIT_ERROR
-    raise exc
+    return {"error": "internal", "message": f"{type(exc).__name__}: {exc}"}, EXIT_ERROR
 
 
 def _binding_file_present(root: Path) -> bool:
@@ -313,6 +301,9 @@ def _binding_file_present(root: Path) -> bool:
 
 
 def _command_project(args: CanonArgs) -> Project:
+    from orchestra.canon.project import open_store
+    from orchestra.canon.workspace import Workspace
+
     root = _required(args.root)
     if args.store:
         return open_store(root, store=args.store)
@@ -321,7 +312,7 @@ def _command_project(args: CanonArgs) -> Project:
     return Workspace.resolve(Path(root)).open()
 
 
-class _MissingTarget(StoreError):
+class _MissingTarget(Exception):
     pass
 
 
@@ -334,6 +325,11 @@ def _target(args: CanonArgs, project: Project) -> Record:
 
 
 def cmd_init(args: CanonArgs) -> int:
+    from orchestra.canon.backend import open_backend
+    from orchestra.canon.git_backend import GitContextError, assert_git_context
+    from orchestra.canon.project import StoreBindingError, open_store
+    from orchestra.canon.sync import init_store
+
     root = Path(_required(args.root))
     try:
         assert_git_context(root)
@@ -435,6 +431,17 @@ def cmd_get(args: CanonArgs) -> int:
 
 
 def cmd_list(args: CanonArgs) -> int:
+    from orchestra.canon.derive import attach_derived_all, compute_derived
+    from orchestra.canon.query import (
+        QueryError,
+        compile_grep,
+        order_by_path,
+        order_by_recorded_at,
+        parse_where,
+        record_matches,
+        summarize,
+    )
+
     project = _command_project(args)
     schemas = project.schemas()
     resolved_type = schemas.resolve_type(args.type) if args.type else None
@@ -579,6 +586,8 @@ def cmd_validate(args: CanonArgs) -> int:
 
 
 def cmd_backup(args: CanonArgs) -> int:
+    from orchestra.canon.backend import open_backend
+
     project = _command_project(args)
     backend = open_backend(project.store_path)
     path = backend.backup(args.keep)
@@ -587,6 +596,9 @@ def cmd_backup(args: CanonArgs) -> int:
 
 
 def cmd_export(args: CanonArgs) -> int:
+    from orchestra.canon.backend import open_backend
+    from orchestra.canon.transfer import export_ops
+
     backend = open_backend(_command_project(args).store_path)
     with Path(_required(args.out)).open("w", encoding="utf-8", newline="\n") as out:
         count = export_ops(backend, out)
@@ -595,6 +607,9 @@ def cmd_export(args: CanonArgs) -> int:
 
 
 def cmd_import(args: CanonArgs) -> int:
+    from orchestra.canon.backend import open_backend
+    from orchestra.canon.transfer import import_ops
+
     backend = open_backend(_command_project(args).store_path)
     with Path(_required(args.source)).open(encoding="utf-8") as src:
         count = import_ops(backend, src)
@@ -603,6 +618,9 @@ def cmd_import(args: CanonArgs) -> int:
 
 
 def cmd_schemas_sync(args: CanonArgs) -> int:
+    from orchestra.canon.backend import open_backend
+    from orchestra.canon.sync import sync_store
+
     project = _command_project(args)
     result = sync_store(open_backend(project.store_path))
     _emit_json(result)
@@ -610,6 +628,9 @@ def cmd_schemas_sync(args: CanonArgs) -> int:
 
 
 def cmd_schemas_add(args: CanonArgs) -> int:
+    from orchestra.canon.backend import open_backend
+    from orchestra.canon.sync import add_namespace
+
     project = _command_project(args)
     result = add_namespace(open_backend(project.store_path), _required(args.namespace))
     _emit_json(result)
@@ -617,6 +638,15 @@ def cmd_schemas_add(args: CanonArgs) -> int:
 
 
 def cmd_merge(args: CanonArgs) -> int:
+    from orchestra.canon.backend import open_backend
+    from orchestra.canon.merge import (
+        MergeError,
+        merge_store,
+        parse_namespace_map,
+        parse_subject_renames,
+    )
+    from orchestra.canon.types import get_list, get_object, get_string
+
     project = _command_project(args)
     try:
         summary = merge_store(
@@ -684,6 +714,8 @@ def _type_summary(type_def: TypeDef) -> object:
 
 
 def _module_summaries(modules: Mapping[str, JsonObject]) -> dict[str, object]:
+    from orchestra.canon.types import get_list, get_object
+
     summaries: dict[str, object] = {}
     for namespace, module in modules.items():
         version = module["version"]
@@ -709,10 +741,16 @@ def _module_summaries(modules: Mapping[str, JsonObject]) -> dict[str, object]:
 
 
 def _no_store_here(error: StoreNotReady) -> bool:
+    from orchestra.canon.project import NoArtifactStoreError
+
     return error.cause is None or isinstance(error.cause, NoArtifactStoreError)
 
 
 def cmd_schemas_show(args: CanonArgs) -> int:
+    from orchestra.canon.modules import discover
+    from orchestra.canon.schema import SchemaError
+    from orchestra.canon.workspace import StoreNotReady
+
     try:
         schemas = _command_project(args).schemas()
     except StoreNotReady as exc:
@@ -773,34 +811,23 @@ def _add_revision_arg(p: argparse.ArgumentParser, default: str | None) -> None:
     )
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="canon", description="Git-backed typed record store")
-    parser.add_argument("--root", default=None, help="Project root (default: cwd)")
-    parser.add_argument("--store", default=None, help="Store root path")
-    parser.add_argument(
-        "--read-only",
-        action="store_true",
-        dest="read_only",
-        help="Refuse every mutating command (init/create/update/supersede/correct/apply/"
-        "schemas sync/schemas add); reads still work (default: $CANON_READONLY=1)",
-    )
-    sub = parser.add_subparsers(dest="command", required=True)
-
-    p_init = sub.add_parser("init", help="Initialize a store (requires git context)")
+def _configure_init(p_init: argparse.ArgumentParser) -> None:
     p_init.add_argument(
         "--schemas",
         help="Comma-separated namespaces of installed schema modules, e.g. score,conductor,tuner",
     )
     p_init.set_defaults(func=cmd_init)
 
-    p_create = sub.add_parser("create", help="Create a new record")
+
+def _configure_create(p_create: argparse.ArgumentParser) -> None:
     p_create.add_argument("--type", required=True, help="Qualified or short record type")
     p_create.add_argument("--subject", required=True, help="Record subject")
     _add_payload_args(p_create)
     _add_body_args(p_create, "Markdown body text")
     p_create.set_defaults(func=cmd_create)
 
-    p_update = sub.add_parser("update", help="Transition or patch an existing record")
+
+def _configure_update(p_update: argparse.ArgumentParser) -> None:
     _add_target_args(p_update)
     p_update.add_argument(
         "--transition",
@@ -811,25 +838,24 @@ def build_parser() -> argparse.ArgumentParser:
     _add_body_args(p_update, "Markdown body text (replaces the current body)")
     p_update.set_defaults(func=cmd_update)
 
-    p_sup = sub.add_parser("supersede", help="Supersede with a new record id")
+
+def _configure_supersede(p_sup: argparse.ArgumentParser) -> None:
     _add_target_args(p_sup)
     _add_revision_arg(p_sup, _CURRENT_REVISION)
     _add_payload_args(p_sup, "payload for the successor")
     _add_body_args(p_sup, "Markdown body for the successor (default: the predecessor's body)")
     p_sup.set_defaults(func=cmd_supersede)
 
-    p_correct = sub.add_parser(
-        "correct", help="Append a correcting successor to an event record; the original stays"
-    )
+
+def _configure_correct(p_correct: argparse.ArgumentParser) -> None:
     _add_target_args(p_correct)
     _add_revision_arg(p_correct, None)
     _add_payload_args(p_correct, "payload overrides for the successor")
     _add_body_args(p_correct, "Markdown body for the successor (default: the original's body)")
     p_correct.set_defaults(func=cmd_correct)
 
-    p_apply = sub.add_parser(
-        "apply", help="Run many create/update/supersede/correct ops from NDJSON"
-    )
+
+def _configure_apply(p_apply: argparse.ArgumentParser) -> None:
     p_apply.add_argument(
         "input",
         nargs="?",
@@ -839,7 +865,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_apply.add_argument("--file", help="NDJSON input path (alias for positional input)")
     p_apply.set_defaults(func=cmd_apply)
 
-    p_get = sub.add_parser("get", help="Fetch one record")
+
+def _configure_get(p_get: argparse.ArgumentParser) -> None:
     p_get.add_argument("--type", help="Qualified or short record type; narrows a wrong-type error")
     p_get.add_argument("--id", required=True)
     get_shape = p_get.add_mutually_exclusive_group()
@@ -847,7 +874,8 @@ def build_parser() -> argparse.ArgumentParser:
     get_shape.add_argument("--body-only", action="store_true", help="Emit only the Markdown body")
     p_get.set_defaults(func=cmd_get)
 
-    p_list = sub.add_parser("list", help="List records")
+
+def _configure_list(p_list: argparse.ArgumentParser) -> None:
     p_list.add_argument("--type")
     p_list.add_argument("--state")
     p_list.add_argument(
@@ -913,7 +941,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_list.add_argument("--format", choices=["json", "ndjson", "table", "tsv"], default="json")
     p_list.set_defaults(func=cmd_list)
 
-    p_validate = sub.add_parser("validate", help="Validate every record and reference in the store")
+
+def _configure_validate(p_validate: argparse.ArgumentParser) -> None:
     p_validate.add_argument(
         "--format",
         choices=["json", "text"],
@@ -922,21 +951,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_validate.set_defaults(func=cmd_validate)
 
-    p_backup = sub.add_parser("backup", help="Back up a SQLite store")
+
+def _configure_backup(p_backup: argparse.ArgumentParser) -> None:
     p_backup.add_argument("--keep", type=int, default=14)
     p_backup.set_defaults(func=cmd_backup)
 
-    p_export = sub.add_parser("export", help="Export deterministic operation JSONL")
+
+def _configure_export(p_export: argparse.ArgumentParser) -> None:
     p_export.add_argument("--out", required=True, help="Destination JSONL file")
     p_export.add_argument("--store", default=argparse.SUPPRESS, help="Store root path")
     p_export.set_defaults(func=cmd_export)
 
-    p_import = sub.add_parser("import", help="Import operation JSONL into an empty SQLite store")
+
+def _configure_import(p_import: argparse.ArgumentParser) -> None:
     p_import.add_argument("source", help="Source JSONL file")
     p_import.add_argument("--store", default=argparse.SUPPRESS, help="Store root path")
     p_import.set_defaults(func=cmd_import)
 
-    p_schemas = sub.add_parser("schemas", help="Manage the schema modules of a store")
+
+def _configure_schemas(p_schemas: argparse.ArgumentParser) -> None:
     schemas_sub = p_schemas.add_subparsers(dest="schemas_command", required=True)
     p_sync = schemas_sub.add_parser(
         "sync", help="Copy installed modules into the store, run migrations, then validate"
@@ -952,7 +985,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_show.add_argument("--type", help="Print one type: purpose, lifecycle, transitions, fields")
     p_show.set_defaults(func=cmd_schemas_show)
 
-    p_merge = sub.add_parser("merge", help="Merge every record of another store into this one")
+
+def _configure_merge(p_merge: argparse.ArgumentParser) -> None:
     p_merge.add_argument("source", help="Source store directory (a .canon-style directory)")
     p_merge.add_argument(
         "--namespace",
@@ -972,11 +1006,80 @@ def build_parser() -> argparse.ArgumentParser:
     p_merge.add_argument("--format", choices=["table", "json"], default="table")
     p_merge.set_defaults(func=cmd_merge)
 
+
+_COMMANDS: dict[str, tuple[str, Callable[[argparse.ArgumentParser], None]]] = {
+    "init": ("Initialize a store (requires git context)", _configure_init),
+    "create": ("Create a new record", _configure_create),
+    "update": ("Transition or patch an existing record", _configure_update),
+    "supersede": ("Supersede with a new record id", _configure_supersede),
+    "correct": (
+        "Append a correcting successor to an event record; the original stays",
+        _configure_correct,
+    ),
+    "apply": ("Run many create/update/supersede/correct ops from NDJSON", _configure_apply),
+    "get": ("Fetch one record", _configure_get),
+    "list": ("List records", _configure_list),
+    "validate": ("Validate every record and reference in the store", _configure_validate),
+    "backup": ("Back up a SQLite store", _configure_backup),
+    "export": ("Export deterministic operation JSONL", _configure_export),
+    "import": ("Import operation JSONL into an empty SQLite store", _configure_import),
+    "schemas": ("Manage the schema modules of a store", _configure_schemas),
+    "merge": ("Merge every record of another store into this one", _configure_merge),
+}
+
+
+def _add_global_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--root", default=None, help="Project root (default: cwd)")
+    parser.add_argument("--store", default=None, help="Store root path")
+    parser.add_argument(
+        "--read-only",
+        action="store_true",
+        dest="read_only",
+        help="Refuse every mutating command (init/create/update/supersede/correct/apply/"
+        "schemas sync/schemas add); reads still work (default: $CANON_READONLY=1)",
+    )
+
+
+class _CommandProbe(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        raise argparse.ArgumentError(None, message)
+
+
+class _Selection(argparse.Namespace):
+    help: bool
+    remaining: list[str]
+
+
+def _selected_command(argv: list[str]) -> str | None:
+    probe = _CommandProbe(add_help=False)
+    _add_global_options(probe)
+    probe.add_argument("-h", "--help", action="store_true")
+    probe.add_argument("remaining", nargs=argparse.REMAINDER)
+    try:
+        selection, _ = probe.parse_known_args(argv, namespace=_Selection())
+    except argparse.ArgumentError:
+        return None
+    if selection.help or not selection.remaining:
+        return None
+    candidate = selection.remaining[0]
+    return candidate if candidate in _COMMANDS else None
+
+
+def build_parser(*, selected: str | None = None) -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="canon", description="Git-backed typed record store")
+    _add_global_options(parser)
+    # Keep the full command list in root usage, including on argument errors.
+    metavar = "{" + ",".join(_COMMANDS) + "}" if selected else None
+    sub = parser.add_subparsers(dest="command", required=True, metavar=metavar)
+    for name, (help_text, configure) in _COMMANDS.items():
+        if selected is None or name == selected:
+            configure(sub.add_parser(name, help=help_text))
     return parser
 
 
 def _dispatch(argv: list[str] | None = None) -> int:
-    parser = build_parser()
+    argv = sys.argv[1:] if argv is None else argv
+    parser = build_parser(selected=_selected_command(argv))
     args = parser.parse_args(argv, namespace=CanonArgs())
     args.root_given = bool(args.root)
     args.root = Path(args.root).resolve() if args.root else Path.cwd()
@@ -1003,13 +1106,10 @@ def main(argv: list[str] | None = None) -> int:
     except _BodyArgError as exc:
         _emit_json({"error": "invalid_body", "message": str(exc)})
         return EXIT_ERROR
-    except (StoreError, ValidationError, StoreBindingError, StoreNotReady) as exc:
+    except Exception as exc:
         payload, code = _error_response(exc)
         _emit_json(payload)
         return code
-    except Exception as exc:
-        _emit_json({"error": "internal", "message": f"{type(exc).__name__}: {exc}"})
-        return EXIT_ERROR
 
 
 if __name__ == "__main__":

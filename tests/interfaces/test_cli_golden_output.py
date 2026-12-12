@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import subprocess
@@ -13,9 +14,11 @@ from interfaces.cli_golden_support import (
     capture,
     cases,
     golden_path,
+    leaf_paths,
     load_golden,
     orchestra_main,
 )
+from orchestra.canon import cli as canon_cli
 
 COMPONENT_CLI = re.compile(
     r"^orchestra\.(?:[a-z_]+\.cli(?:\.[a-z_]+)?|cli|views\.status|tools\.command_kit)$"
@@ -53,6 +56,33 @@ def test_canon_output_matches_golden(name: str) -> None:
     assert capture(canon_main, [str(a) for a in argv]) == entry
 
 
+def test_canon_mounts_only_command_after_global_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    build_parser = canon_cli.build_parser
+    mounted: list[tuple[str, ...]] = []
+
+    def track_parser(*, selected: str | None = None) -> argparse.ArgumentParser:
+        parser = build_parser(selected=selected)
+        mounted.extend(leaf_paths(parser))
+        return parser
+
+    monkeypatch.setattr(canon_cli, "build_parser", track_parser)
+    argv = [
+        "--root",
+        "list",
+        "--store=get",
+        "--read-only",
+        "create",
+        "--type",
+        "test",
+        "--subject",
+        "test",
+    ]
+    result = capture(canon_main, argv)
+    assert mounted == [("create",)]
+    assert result["exit_code"] == canon_cli.EXIT_ERROR
+    assert json.loads(str(result["stdout"]))["error"] == "read_only"
+
+
 @pytest.mark.parametrize("target", sorted(TARGETS))
 def test_golden_files_cover_every_leaf_command(target: str) -> None:
     build, _ = TARGETS[target]
@@ -71,8 +101,18 @@ def _loaded_modules(module: str) -> dict[str, bool]:
     return loaded
 
 
-@pytest.mark.xfail(strict=True, reason="implementation imports move into handlers")
-@pytest.mark.parametrize("module", ["orchestra.cli", "orchestra.canon.cli"])
+@pytest.mark.parametrize(
+    "module",
+    [
+        pytest.param(
+            "orchestra.cli",
+            marks=pytest.mark.xfail(
+                strict=True, reason="implementation imports move into handlers"
+            ),
+        ),
+        "orchestra.canon.cli",
+    ],
+)
 def test_importing_cli_loads_no_implementation_module(module: str) -> None:
     unexpected = sorted(
         name
