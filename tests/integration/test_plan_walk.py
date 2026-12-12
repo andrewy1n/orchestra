@@ -226,6 +226,7 @@ def test_a_planned_phase_delivers_and_closes_with_skill_commands(
     assert closed["ready"] is True
     assert closed["milestone"] == {
         "subject": MILESTONE,
+        "goal": "Ship the module.",
         "later_phases": [],
         "exit_criteria": [
             {"criterion": MET, "met": True},

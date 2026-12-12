@@ -7,7 +7,7 @@ from datetime import datetime
 
 from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.project_config import DEFAULT_EXECUTOR_SETTINGS, ExecutorSettings
-from orchestra.canon.sections import body_section, body_section_ci
+from orchestra.canon.sections import body_section_ci
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.progress.assessment_facts import (
     assessment_facts,
@@ -38,6 +38,7 @@ from orchestra.score.planning.milestone import (
     PhaseOutcome,
     exit_criteria,
     milestone_facts,
+    milestone_goal,
     milestone_state,
     phase_outcome,
 )
@@ -100,7 +101,7 @@ class MilestoneRow:
     done: int
     total: int
     id: str = ""
-    outcome: str = ""
+    goal: str = ""
     exit_criteria: tuple[Criterion, ...] = ()
     phases: tuple[MilestonePhase, ...] = ()
 
@@ -264,7 +265,7 @@ def milestone_rows(records: list[Record], phases: list[PhaseRow]) -> list[Milest
                 done=sum(phase.state == "done" for phase in members),
                 total=len(members),
                 id=facts.id,
-                outcome=body_section(body, "Outcome"),
+                goal=milestone_goal(body),
                 exit_criteria=exit_criteria(body, (phase.body for phase in members)),
                 phases=tuple(
                     MilestonePhase(

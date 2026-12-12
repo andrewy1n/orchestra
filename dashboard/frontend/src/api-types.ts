@@ -680,12 +680,12 @@ export interface components {
             done: number;
             /** Exit Criteria */
             exit_criteria: components["schemas"]["Criterion"][];
+            /** Goal */
+            goal: string;
             /** Id */
             id: string;
             /** Ordinal */
             ordinal: number;
-            /** Outcome */
-            outcome: string;
             /** Phases */
             phases: components["schemas"]["MilestonePhase"][];
             /** State */

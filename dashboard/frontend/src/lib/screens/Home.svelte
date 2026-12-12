@@ -157,7 +157,14 @@
                 {/if}
               </button>
               {#if isOpen}
+                {@const goal = group.milestone?.goal ?? ""}
                 {@const criteria = exitCriteriaView(group.milestone)}
+                {#if goal}
+                  <div class="milestone-goal" data-milestone-goal>
+                    <p class="milestone-goal-label" data-milestone-goal-label>Goal</p>
+                    <div class="md">{@html renderMarkdown(goal)}</div>
+                  </div>
+                {/if}
                 {#if criteria}
                   <details class="exit-criteria" data-exit-criteria>
                     <summary data-exit-criteria-summary>{criteria.label}</summary>

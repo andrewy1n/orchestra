@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 
 import pytest
@@ -415,7 +417,7 @@ def test_snapshot_returns_milestone_criteria_and_phase_outcomes(project: Project
     assert response.status_code == 200, response.text
     [effort] = schemas.SnapshotResponse.model_validate(response.json()).efforts
     [milestone] = effort.milestones
-    assert milestone.outcome == "The dashboard reads blueprints."
+    assert milestone.goal == "The dashboard reads blueprints."
     assert [(row.text, row.met) for row in milestone.exit_criteria] == [
         ("The API returns the blueprint.", True),
         ("The page shows the blueprint.", False),
@@ -426,6 +428,54 @@ def test_snapshot_returns_milestone_criteria_and_phase_outcomes(project: Project
     ]
     assert milestone.phases[0].outcome is not None
     assert milestone.phases[0].outcome.deferred == "- The pages."
+
+
+def test_snapshot_reads_milestone_goal_apart_from_phase_outcome(project: Project) -> None:
+    create(
+        project,
+        "score:milestone",
+        "m1",
+        {"title": "Read models", "ordinal": 1, "effort": EFFORT},
+        "## Goal\n\nCarry the milestone purpose.\n\n"
+        "## Outcome\n\nSchema still stores this heading.\n\n"
+        "## Exit criteria\n\n- The API returns the blueprint.\n",
+    )
+    _phase(project, body=PHASE_BODY + OUTCOME, states=("in_progress", "done"), milestone="m1")
+
+    client = TestClient(create_app(project))
+    response = client.get("/api/snapshot")
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    [effort] = schemas.SnapshotResponse.model_validate(payload).efforts
+    [milestone] = effort.milestones
+    assert milestone.goal == "Carry the milestone purpose."
+    assert milestone.phases[0].outcome is not None
+    assert milestone.phases[0].outcome.landed == "- The API."
+    raw = payload["efforts"][0]["milestones"][0]
+    assert raw["goal"] == "Carry the milestone purpose."
+    assert "outcome" not in raw
+    assert raw["phases"][0]["outcome"]["landed"] == "- The API."
+
+    document = client.get("/openapi.json").json()
+    row = document["components"]["schemas"]["MilestoneRow"]
+    assert row["properties"]["goal"]["type"] == "string"
+    assert "goal" in row["required"]
+    assert "outcome" not in row["properties"]
+    assert "outcome" in document["components"]["schemas"]["MilestonePhase"]["properties"]
+    committed = json.loads(
+        (Path(__file__).resolve().parents[2] / "dashboard/frontend/openapi.json").read_text()
+    )
+    committed_row = committed["components"]["schemas"]["MilestoneRow"]
+    assert committed_row["properties"]["goal"]["type"] == "string"
+    assert "goal" in committed_row["required"]
+    types = (
+        Path(__file__).resolve().parents[2] / "dashboard/frontend/src/api-types.ts"
+    ).read_text()
+    block = re.search(r"MilestoneRow: \{(?P<body>.*?)\n        \};", types, re.S)
+    assert block is not None
+    assert "goal: string;" in block.group("body")
+    assert "outcome:" not in block.group("body")
 
 
 def test_contract_diagrams_come_from_a_diagrams_subsection_and_requirement_text(
