@@ -5,12 +5,19 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
 from orchestra.canon.backend import Backend, open_backend
-from orchestra.canon.derive import compute_derived, with_stored_id, with_write_order
+from orchestra.canon.derive import (
+    attach_derived_all,
+    compute_derived,
+    eligible_record_types,
+    stored_id,
+    with_stored_id,
+    with_write_order,
+)
 from orchestra.canon.errors import (
     ReadOnlyStoreError,
     StaleWriteError,
@@ -19,6 +26,7 @@ from orchestra.canon.errors import (
 )
 from orchestra.canon.index import SUPERSEDED, RecordIndex
 from orchestra.canon.job import refuse_job_write
+from orchestra.canon.query import RecordQuery
 from orchestra.canon.record import base_record, normalize_body, now
 from orchestra.canon.schema import SchemaError, SchemaSet, TypeDef
 from orchestra.canon.types import (
@@ -123,6 +131,48 @@ class Project:
         return [
             with_stored_id(with_write_order(record, write_order), record_id)
             for record_id, record, write_order in store.iter_ordered_records()
+        ]
+
+    def select_records(self, query: RecordQuery) -> list[Record]:
+        """Return matching stored records with write order, in store order.
+
+        Use a counter from the current store epoch for changed_after. Records
+        present when tracking began are the counter-zero baseline; deleted
+        records have no stored row to return.
+        """
+        store, schemas = self._session()
+        return self._select_records(store, self._resolve_query(query, schemas))
+
+    def select_for_list(self, query: RecordQuery) -> list[Record]:
+        """Attach list output's derived values from the same snapshot as the selection."""
+        store, schemas = self._session()
+        query = self._resolve_query(query, schemas)
+        with store.read_transaction():
+            selected = self._select_records(store, query)
+            if not selected:
+                return selected
+            if query == RecordQuery():
+                return attach_derived_all(selected, compute_derived(selected, schemas))
+            # Dependencies resolve within a type. Inbound relationships can cross types.
+            eligible = eligible_record_types(schemas)
+            needed = tuple(sorted(eligible.intersection(r["record_type"] for r in selected)))
+            context = dict(store.derivation_records(needed))
+            context.update((stored_id(record), record) for record in selected)
+            return attach_derived_all(selected, compute_derived(list(context.values()), schemas))
+
+    @staticmethod
+    def _resolve_query(query: RecordQuery, schemas: SchemaSet) -> RecordQuery:
+        if query.record_types is None:
+            return query
+        return replace(
+            query, record_types=tuple(schemas.resolve_type(t) for t in query.record_types)
+        )
+
+    @staticmethod
+    def _select_records(store: Backend, query: RecordQuery) -> list[Record]:
+        return [
+            with_stored_id(with_write_order(record, write_order), record_id)
+            for record_id, record, write_order in store.select_records(query)
         ]
 
     def derived(self, records: list[Record] | None = None) -> dict[str, DerivedValues]:

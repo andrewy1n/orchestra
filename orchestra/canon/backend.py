@@ -11,6 +11,7 @@ from typing import Protocol, runtime_checkable
 
 from orchestra.canon.errors import StoreError
 from orchestra.canon.metadata import MetadataFiles
+from orchestra.canon.query import RecordQuery
 from orchestra.canon.types import JsonObject, Record, StoredOp
 
 
@@ -33,6 +34,10 @@ class Backend(Protocol):
     def iter_ordered_records(
         self, record_type: str | None = None
     ) -> Iterator[tuple[str, Record, int]]: ...
+    def select_records(self, query: RecordQuery) -> Iterator[tuple[str, Record, int]]: ...
+    def derivation_records(
+        self, eligible_types: tuple[str, ...]
+    ) -> Iterator[tuple[str, Record]]: ...
     def write_order(self, record_id: str) -> int: ...
     def list_records(
         self, record_type: str | None = None, lifecycle_state: str | None = None
