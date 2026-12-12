@@ -1,6 +1,6 @@
 # Blueprint template
 
-`plan` writes the blueprint and the work items that `deliver run` builds. `orchestra plan scaffold` prints the version-1 blueprint body. It copies the phase outline's `## Requires` into `### Local decisions`. Set payload `template_version` to 1.
+`plan` writes the blueprint and the work items that `deliver run` builds. `orchestra plan scaffold` prints the blueprint body and copies the phase outline's `## Requires` into `### Local decisions`. For a first plan, set payload `template_version` to the latest supported version (1). Keep the active blueprint's version for a narrow replan. Use `--full-replan` to scaffold the latest version when the user asks to move versions.
 
 Blueprint body:
 

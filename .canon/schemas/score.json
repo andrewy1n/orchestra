@@ -1,6 +1,6 @@
 {
   "namespace": "score",
-  "version": "2.10.0",
+  "version": "2.11.0",
   "retired_types": [
     "acceptance",
     "constraint",
@@ -100,9 +100,11 @@
         }
       },
       "sections": [
-        "Outcome",
+        "Goal",
         "Exit criteria"
-      ]
+      ],
+      "superseded_section_aliases": {"Goal": "Outcome"},
+      "supersede_preserve_state": true
     },
     "phase": {
       "purpose": "The plan for one phase of the project: problem, approach, and exit criteria",
@@ -608,7 +610,7 @@
         },
         "template_version": {
           "type": "integer",
-          "optional": true
+          "optional_when_superseded": true
         }
       },
       "sections": [

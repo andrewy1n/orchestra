@@ -19,6 +19,7 @@ from orchestra.conductor.phases.progress.blueprint_check import (
     blueprint_problems,
 )
 from orchestra.conductor.phases.progress.close import ARCHITECTURE_SECTION
+from orchestra.score.planning import templates
 from orchestra.score.planning.blueprint import compute_contract_sha256, contract_requirements
 from orchestra.score.planning.templates import (
     BLUEPRINT,
@@ -233,3 +234,47 @@ def test_scaffold_command_names_a_missing_phase(
 
     assert code == 2
     assert "no score:phase with subject 'missing'" in capsys.readouterr().err
+
+
+def test_first_plan_and_requested_full_replan_use_latest_template(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    newer = templates.Template((*BLUEPRINT.headings, templates.Heading("New section")))
+    monkeypatch.setitem(templates._BLUEPRINT_TEMPLATES, 2, newer)
+    project = make_project(tmp_path / "repo")
+    create(project, "score:effort", "ef", {"goal": "Ship", "kind": "deliver"})
+    create(
+        project,
+        "score:phase",
+        "ph",
+        {"title": "Phase", "ordinal": 1, "effort": "ef"},
+        _phase_body(None),
+    )
+    assert _run_scaffold(project, "ph") == 0
+    assert "## New section" in capsys.readouterr().out
+    assert "latest supported version (2)" in blueprint_brief()
+
+    body = blueprint_scaffold(version=1)
+    first = project.create(
+        record_type="score:blueprint",
+        subject="ph",
+        payload={
+            "phase": "ph",
+            "effort": "ef",
+            "domain": "general",
+            "requirements": ["R1"],
+            "template_version": 1,
+            "contract_sha256": compute_contract_sha256(body_sections(body)["Contract"]),
+        },
+        body=body,
+    )
+    assert _run_scaffold(project, "ph") == 0
+    assert capsys.readouterr().out == body
+    replan = project.supersede(
+        first["id"], body=body.replace("<path>", "src/main.py"), expected_revision=first["revision"]
+    )["record"]
+    assert replan["payload"]["template_version"] == 1
+
+    root = str(project.project_root)
+    assert main(["plan", "scaffold", "ph", "--full-replan", "--cwd", root, "--store", root]) == 0
+    assert "## New section" in capsys.readouterr().out

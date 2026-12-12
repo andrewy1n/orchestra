@@ -91,10 +91,10 @@ def _criteria(text: str) -> tuple[str, ...]:
 
 
 def milestone_goal(body: str) -> str:
-    """Settled `## Goal`, or the schema heading while records still store that name."""
+    """Read the Goal, including legacy revisions that called it Outcome."""
     heading = next(item for item in MILESTONE.headings if item.name == "Goal")
     settled = body_section(body, heading.name)
-    stored = body_section(body, heading.enforced_name())
+    stored = body_section(body, "Outcome")
     return settled or stored
 
 

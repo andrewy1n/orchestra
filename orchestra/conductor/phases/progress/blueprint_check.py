@@ -15,17 +15,17 @@ from orchestra.score.planning.blueprint import (
     read_blueprint,
 )
 from orchestra.score.planning.templates import (
-    CURRENT_TEMPLATE_VERSION,
     WORK_ITEM,
     blueprint_at,
     childless_sections,
+    latest_template_version,
     parent_sections,
     supported_template_version,
 )
 from orchestra.score.planning.work_item import read_work_item
 
 BLUEPRINT_SECTIONS: Mapping[str, tuple[str, ...]] = parent_sections(
-    blueprint_at(CURRENT_TEMPLATE_VERSION)
+    blueprint_at(latest_template_version())
 )
 _APPROACH = next(
     heading.enforced_name() for heading in WORK_ITEM.headings if heading.name == "Approach"
@@ -106,12 +106,12 @@ def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tup
     problems: list[str] = []
     if version is None:
         problems.append("blueprint: template_version is missing or unknown")
-        version = CURRENT_TEMPLATE_VERSION
-    problems.extend(_template_problems(body, version))
+    else:
+        problems.extend(_template_problems(body, version))
     if listed and not requirements:
         problems.append("blueprint: ### Requirements defines no requirement")
     problems.extend(_work_item_problems(records, phase, requirements))
-    if problems:
+    if version is None or problems:
         return tuple(problems)
     for name in childless_sections(blueprint_at(version)):
         parse_architecture_updates(sections.get(name, ""))

@@ -13,7 +13,7 @@ MILESTONE = "walk-milestone"
 PHASE = "walk-phase"
 MET = "The module returns one."
 UNMET = "The module is published."
-MILESTONE_BODY = f"## Outcome\n\nShip the module.\n\n## Exit criteria\n\n- {MET}\n- {UNMET}\n"
+MILESTONE_BODY = f"## Goal\n\nShip the module.\n\n## Exit criteria\n\n- {MET}\n- {UNMET}\n"
 PHASE_BODY = """## Problem
 
 The walk phase needs two modules.

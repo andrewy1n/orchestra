@@ -129,6 +129,7 @@ def _blueprint(project: Project, contract: str = CONTRACT) -> None:
             "requirements": ["R1", "R2"],
             "artifacts": ["design/contract.md"],
             "protected_paths": [],
+            "template_version": 1,
             "contract_sha256": compute_contract_sha256(body_sections(contract)["Contract"]),
         },
         contract,
@@ -402,7 +403,7 @@ def test_snapshot_returns_milestone_criteria_and_phase_outcomes(project: Project
         "score:milestone",
         "m1",
         {"title": "Read models", "ordinal": 1, "effort": EFFORT},
-        "## Outcome\n\nThe dashboard reads blueprints.\n\n## Exit criteria\n\n"
+        "## Goal\n\nThe dashboard reads blueprints.\n\n## Exit criteria\n\n"
         "- The API returns the blueprint.\n- The page shows the\n  blueprint.\n",
     )
     _phase(project, body=PHASE_BODY + OUTCOME, states=("in_progress", "done"), milestone="m1")

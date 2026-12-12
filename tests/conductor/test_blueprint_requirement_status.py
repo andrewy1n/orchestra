@@ -66,6 +66,7 @@ def project(tmp_path: Path) -> Project:
             "domain": "general",
             "requirements": ["R1", "R2"],
             "protected_paths": [],
+            "template_version": 1,
             "contract_sha256": compute_contract_sha256(body_sections(CONTRACT)["Contract"]),
         },
         CONTRACT,

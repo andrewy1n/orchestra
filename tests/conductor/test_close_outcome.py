@@ -17,7 +17,7 @@ SHIPS = "The thing ships."
 GOAL = "Carry the milestone purpose."
 STORED = "Schema still stores this heading."
 DOCUMENTED = "The thing is documented."
-MILESTONE_BODY = f"""## Outcome
+MILESTONE_BODY = f"""## Goal
 
 Ship the thing.
 
@@ -43,7 +43,7 @@ def _join_milestone(project: Project, met: str = "", criteria: str = "") -> None
         "score:milestone",
         MILESTONE,
         {"title": "Ship", "ordinal": 1, "effort": "alpha"},
-        f"## Outcome\n\no\n\n## Exit criteria\n\n{criteria}\n" if criteria else MILESTONE_BODY,
+        f"## Goal\n\no\n\n## Exit criteria\n\n{criteria}\n" if criteria else MILESTONE_BODY,
     )
     phase = project.resolve("score:phase", PHASE)
     project.update(

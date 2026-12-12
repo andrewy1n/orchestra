@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Collection
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path
 
 from orchestra.canon.backend import Backend, open_backend
@@ -18,7 +19,15 @@ QUALIFIED = re.compile(r"^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$")
 FIELD_NAME = re.compile(r"^[a-z_][a-z0-9_]*$")
 SEMVER = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 MODULE_KEYS = {"namespace", "version", "types", "migrations", "enums", "retired_types"}
-TYPE_KEYS = {"purpose", "lifecycle", "fields", "sections", "supersede_only"}
+TYPE_KEYS = {
+    "purpose",
+    "lifecycle",
+    "fields",
+    "sections",
+    "supersede_only",
+    "superseded_section_aliases",
+    "supersede_preserve_state",
+}
 SCALARS = ("string", "integer", "number", "boolean")
 MIGRATION_KEYS = {"from", "to", "rename_type", "rename_field", "map_enum", "drop_field"}
 DEPENDS_ON = "depends_on"
@@ -37,6 +46,8 @@ class TypeDef:
     sections: tuple[str, ...]
     supersede_only: bool = False
     retired: bool = False
+    superseded_section_aliases: dict[str, str] = dataclass_field(default_factory=dict)
+    supersede_preserve_state: bool = False
 
     @property
     def namespace(self) -> str:
@@ -83,7 +94,7 @@ def check_form(form: JsonValue, where: str, *, top: bool, enums: Collection[str]
     kind = _form_kind(form_object, where)
     allowed: set[str] = {kind}
     if top:
-        allowed.add("optional")
+        allowed.update(("optional", "optional_when_superseded"))
     if kind == "ref":
         allowed.add("pin")
     if kind == "enum" and top:
@@ -93,6 +104,10 @@ def check_form(form: JsonValue, where: str, *, top: bool, enums: Collection[str]
         raise SchemaError(f"{where}: unknown keys {unknown}")
     if "optional" in form_object and not isinstance(form_object["optional"], bool):
         raise SchemaError(f"{where}: optional must be a boolean")
+    if "optional_when_superseded" in form_object and not isinstance(
+        form_object["optional_when_superseded"], bool
+    ):
+        raise SchemaError(f"{where}: optional_when_superseded must be a boolean")
     if "pin" in form_object and not isinstance(form_object["pin"], bool):
         raise SchemaError(f"{where}: pin must be a boolean")
     value = form_object[kind]
@@ -253,6 +268,23 @@ def validate_module(data: JsonValue, source: str = "module") -> JsonObject:
             sections is None or not all(isinstance(s, str) and s for s in sections)
         ):
             raise SchemaError(f"{where}: sections must be a list of headings")
+        aliases = get_object(type_spec, "superseded_section_aliases")
+        if "superseded_section_aliases" in type_spec and (
+            not LIFECYCLES[lifecycle_name].supersedable
+            or aliases is None
+            or any(
+                name not in (sections or ()) or not isinstance(alias, str) or not alias
+                for name, alias in aliases.items()
+            )
+        ):
+            raise SchemaError(f"{where}: invalid superseded_section_aliases")
+        if "supersede_preserve_state" in type_spec and (
+            lifecycle_name != "staged"
+            or not isinstance(type_spec["supersede_preserve_state"], bool)
+        ):
+            raise SchemaError(
+                f"{where}: supersede_preserve_state must be a boolean on staged types"
+            )
     _check_retired_types(module, types, source)
     check_migrations(module.get("migrations", []), f"{source}: migrations")
     return module
@@ -334,6 +366,12 @@ def type_defs(module: JsonObject) -> dict[str, TypeDef]:
             fields=fields,
             supersede_only=spec.get("supersede_only") is True,
             retired=name in retired_set,
+            superseded_section_aliases={
+                heading: alias
+                for heading, alias in (get_object(spec, "superseded_section_aliases") or {}).items()
+                if isinstance(alias, str)
+            },
+            supersede_preserve_state=spec.get("supersede_preserve_state") is True,
             sections=tuple(
                 section
                 for section in (get_list(spec, "sections") or ())

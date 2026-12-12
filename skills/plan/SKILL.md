@@ -39,7 +39,12 @@ canon supersede --type score:phase --id <phase-id> \
 ```
 
 3. Write the blueprint body with `orchestra plan scaffold <phase-slug>`.
-   The same headings are in `orchestra workflow brief --skill plan`. Pinned
+   For a first plan, use the latest supported integer `template_version`
+   listed in the blueprint template. For a narrow replan, keep the active
+   blueprint's version and change only the affected parts. When the user
+   asks for a full replan to move versions, pass `--full-replan` to scaffold
+   and set `template_version` to the latest supported version in the supersede.
+   The latest headings are in `orchestra workflow brief --skill plan`. Pinned
    files go under `.orchestra/artifacts/<phase-slug>/` in the phase worktree.
    Create the worktree only for pinned files, and commit them there. Name
    each one in the `artifacts` payload field and pass it with `--artifact`.
@@ -59,7 +64,7 @@ canon create --type score:blueprint \
 ```bash
 canon supersede --type score:blueprint --id <blueprint-id> \
   --expected-revision <revision> \
-  --payload '{"requirements":["R1"],"template_version":1,"contract_sha256":"sha256:<hex>"}' \
+  --payload '{"requirements":["R1"],"contract_sha256":"sha256:<hex>"}' \
   --body-file "<blueprint-body.md>"
 ```
 

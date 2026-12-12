@@ -1,16 +1,9 @@
-"""Heading trees for milestone, phase outline, blueprint, and phase artifact bodies.
-
-Briefs render ``enforced_name``. A heading whose ``schema_name`` is set still
-uses that name in the schema until the migration item stores the settled name.
-"""
+"""Heading trees for milestone, phase outline, blueprint, and phase artifact bodies."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-
-SUPPORTED_TEMPLATE_VERSIONS: tuple[int, ...] = (1,)
-CURRENT_TEMPLATE_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -19,10 +12,9 @@ class Heading:
     children: tuple[Heading, ...] = ()
     placeholder: str = ""
     schema_required: bool = False
-    schema_name: str | None = None
 
     def enforced_name(self) -> str:
-        return self.name if self.schema_name is None else self.schema_name
+        return self.name
 
 
 @dataclass(frozen=True)
@@ -36,7 +28,6 @@ MILESTONE = Template(
             "Goal",
             placeholder="<what this milestone achieves>",
             schema_required=True,
-            schema_name="Outcome",
         ),
         Heading(
             "Exit criteria",
@@ -103,6 +94,9 @@ BLUEPRINT = Template(
     )
 )
 
+_BLUEPRINT_TEMPLATES = {1: BLUEPRINT}
+
+
 WORK_ITEM = Template(
     (
         Heading("Description", placeholder="<what to build>", schema_required=True),
@@ -138,14 +132,19 @@ def childless_sections(template: Template) -> tuple[str, ...]:
     return tuple(heading.enforced_name() for heading in template.headings if not heading.children)
 
 
+def latest_template_version() -> int:
+    return max(_BLUEPRINT_TEMPLATES)
+
+
 def blueprint_at(version: int) -> Template:
-    if version not in SUPPORTED_TEMPLATE_VERSIONS:
+    template = _BLUEPRINT_TEMPLATES.get(version)
+    if template is None:
         raise ValueError(f"unknown template version {version}")
-    return BLUEPRINT
+    return template
 
 
 def supported_template_version(value: object) -> int | None:
-    if type(value) is int and value in SUPPORTED_TEMPLATE_VERSIONS:
+    if type(value) is int and value in _BLUEPRINT_TEMPLATES:
         return value
     return None
 
@@ -156,22 +155,16 @@ def render_body(template: Template, *, overrides: Mapping[str, str] | None = Non
     return "\n\n".join(blocks) + "\n"
 
 
-def blueprint_scaffold(*, requires: str = "") -> str:
+def blueprint_scaffold(*, requires: str = "", version: int | None = None) -> str:
     text = requires.strip()
     overrides = {"Local decisions": text} if text else None
-    return render_body(BLUEPRINT, overrides=overrides)
+    selected = latest_template_version() if version is None else version
+    return render_body(blueprint_at(selected), overrides=overrides)
 
 
 def milestone_brief() -> str:
-    goal = next(heading for heading in MILESTONE.headings if heading.name == "Goal")
     body = render_body(MILESTONE).rstrip("\n")
-    return (
-        "# Milestone template\n\n"
-        f"The settled heading is `## {goal.name}`. "
-        f"Schema enforcement still requires `## {goal.enforced_name()}` "
-        "until the milestone migration, so write the body below.\n\n"
-        f"```markdown\n{body}\n```"
-    )
+    return f"# Milestone template\n\n```markdown\n{body}\n```"
 
 
 def phase_outline_brief() -> str:
@@ -205,15 +198,17 @@ def phase_artifact_brief() -> str:
 
 
 def blueprint_brief() -> str:
-    blueprint = render_body(BLUEPRINT).rstrip("\n")
+    latest = latest_template_version()
+    blueprint = render_body(blueprint_at(latest)).rstrip("\n")
     work_item = render_body(WORK_ITEM).rstrip("\n")
     return (
         "# Blueprint template\n\n"
         "`plan` writes the blueprint and the work items that `deliver run` builds. "
-        f"`orchestra plan scaffold` prints the version-{CURRENT_TEMPLATE_VERSION} "
-        "blueprint body. It copies the phase outline's `## Requires` into "
-        "`### Local decisions`. Set payload `template_version` to "
-        f"{CURRENT_TEMPLATE_VERSION}.\n\n"
+        f"`orchestra plan scaffold` prints the blueprint body and copies the phase "
+        "outline's `## Requires` into `### Local decisions`. For a first plan, "
+        f"set payload `template_version` to the latest supported version ({latest}). "
+        "Keep the active blueprint's version for a narrow replan. Use "
+        "`--full-replan` to scaffold the latest version when the user asks to move versions.\n\n"
         "Blueprint body:\n\n"
         f"```markdown\n{blueprint}\n```\n\n"
         "Write `none` in a subsection that has nothing to say.\n\n"

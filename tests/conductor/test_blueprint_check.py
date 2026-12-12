@@ -8,7 +8,7 @@ from interfaces.interfaces_support import Result, invoke
 
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
-from orchestra.canon.types import JsonObject
+from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
 from orchestra.score.planning.blueprint import compute_contract_sha256
 
@@ -238,14 +238,22 @@ def test_an_unknown_and_an_uncarried_requirement_are_named(project: Project) -> 
     )
 
 
-@pytest.mark.parametrize("version", [None, 9])
+@pytest.mark.parametrize("version", [None, 9, "1", True, 1.0, []])
 def test_a_missing_or_unknown_template_version_is_refused(
-    project: Project, version: int | None
+    project: Project, version: JsonValue
 ) -> None:
-    _blueprint(project, version=version)
+    _blueprint(project)
     _item(project)
+    records = project.records()
+    blueprint = next(record for record in records if record["record_type"] == "score:blueprint")
+    if version is None:
+        del blueprint["payload"]["template_version"]
+    else:
+        blueprint["payload"]["template_version"] = version
 
-    assert _problems(project) == ("blueprint: template_version is missing or unknown",)
+    assert blueprint_problems(records, PHASE, project.project_root) == (
+        "blueprint: template_version is missing or unknown",
+    )
 
 
 @pytest.mark.parametrize("subject", ["fix-build", "verify-build"])

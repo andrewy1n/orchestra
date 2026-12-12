@@ -5,14 +5,22 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from orchestra.canon import record_payload
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import StoreBindingError
 from orchestra.canon.sections import body_section, body_sections
+from orchestra.canon.validation import ValidationError
 from orchestra.canon.workspace import Access, open_for_command
 from orchestra.score.lookups import current_phase
 from orchestra.score.planning import autonomy
 from orchestra.score.planning.artifacts import ArtifactError, compute_blueprint_contract_sha256
-from orchestra.score.planning.templates import blueprint_scaffold
+from orchestra.score.planning.blueprint import current_blueprint_record
+from orchestra.score.planning.template_cutover import migrate_template_v1
+from orchestra.score.planning.templates import (
+    blueprint_scaffold,
+    latest_template_version,
+    supported_template_version,
+)
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 
 
@@ -103,17 +111,47 @@ def _configure_scaffold(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("phase", help="Phase slug; its ## Requires is copied into Local decisions")
     parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
     parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
+    parser.add_argument(
+        "--full-replan", action="store_true", help="Use the latest supported blueprint version"
+    )
 
 
 def _scaffold(args: argparse.Namespace) -> int:
     start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
     pinned = Path(args.store).expanduser() if args.store else None
     project = open_for_command(start, Access.READ, store=pinned)
-    record = current_phase(args.phase, project.records())
+    records = project.records()
+    record = current_phase(args.phase, records)
     if record is None:
         raise CommandError(f"no score:phase with subject {args.phase!r}")
     requires = body_section(record.get("body") or "", "Requires")
-    print(blueprint_scaffold(requires=requires), end="")
+    existing = current_blueprint_record(records, args.phase)
+    version = latest_template_version()
+    if existing is not None and not args.full_replan:
+        existing_version = supported_template_version(
+            record_payload(existing).get("template_version")
+        )
+        if existing_version is None:
+            raise CommandError("active blueprint template_version is missing or unknown")
+        version = existing_version
+    print(blueprint_scaffold(requires=requires, version=version), end="")
+    return 0
+
+
+def _configure_cutover(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
+    parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
+
+
+def _cutover(args: argparse.Namespace) -> int:
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    pinned = Path(args.store).expanduser() if args.store else None
+    project = open_for_command(start, Access.WRITE, store=pinned)
+    try:
+        count = migrate_template_v1(project)
+    except (StoreError, ValidationError) as exc:
+        raise CommandError(str(exc)) from exc
+    print(f"superseded {count} planning records")
     return 0
 
 
@@ -128,6 +166,12 @@ def commands() -> list[Command]:
                     "Print the blueprint skeleton for a phase",
                     configure=_configure_scaffold,
                     handle=_scaffold,
+                ),
+                Command(
+                    "migrate-template-v1",
+                    "Install Score 2.11 and supersede legacy plans",
+                    configure=_configure_cutover,
+                    handle=_cutover,
                 ),
             ),
         ),

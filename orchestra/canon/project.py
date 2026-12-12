@@ -19,6 +19,7 @@ from orchestra.canon.errors import (
 )
 from orchestra.canon.index import SUPERSEDED, RecordIndex
 from orchestra.canon.job import refuse_job_write
+from orchestra.canon.modules import InstalledModule
 from orchestra.canon.record import base_record, normalize_body, now
 from orchestra.canon.schema import SchemaError, SchemaSet, TypeDef
 from orchestra.canon.types import (
@@ -29,6 +30,7 @@ from orchestra.canon.types import (
     OperationResult,
     Record,
     RecordChange,
+    get_object,
 )
 from orchestra.canon.validation import (
     ValidationError,
@@ -303,15 +305,51 @@ class Project:
             results.append(result)
         return results
 
-    def apply_at_snapshot(self, operations: Iterable[JsonObject], change_token: str) -> None:
-        """Apply a batch atomically only if its source snapshot is still current."""
+    def apply_at_snapshot(
+        self,
+        operations: Iterable[JsonObject],
+        change_token: str,
+        *,
+        validate: bool = False,
+        schema_upgrade: tuple[str, InstalledModule] | None = None,
+    ) -> None:
+        """Apply a batch atomically, optionally upgrading a schema with its records."""
         self._require_writable()
-        store, schemas = self._session()
+        store = self._backend()
         with store.transaction():
             if store.change_token() != change_token:
                 raise StaleWriteError("store changed since the snapshot")
+            config = store.load_config()
+            schemas = SchemaSet.load(store, config)
+            upgrading_namespace = None
+            if schema_upgrade is not None:
+                expected_version, module = schema_upgrade
+                if schemas.versions.get(module.namespace) != expected_version:
+                    raise StaleWriteError(f"{module.namespace} schema changed since the snapshot")
+                schemas = SchemaSet({**schemas.modules, module.namespace: module.module})
+                upgrading_namespace = module.namespace
             for operation in operations:
-                _apply_operation(store, schemas, operation)
+                _apply_operation(store, schemas, operation, upgrading_namespace=upgrading_namespace)
+            if validate or schema_upgrade is not None:
+                errors = validate_store(schemas, backend=store)
+                if errors:
+                    raise ValidationError("\n".join(errors))
+            if schema_upgrade is not None:
+                _, module = schema_upgrade
+                previous = store.read_snapshot(module.namespace)
+                versions = get_object(config, "schemas")
+                assert previous is not None and versions is not None
+                new_config: JsonObject = {
+                    **config,
+                    "schemas": {**versions, module.namespace: module.version},
+                }
+                try:
+                    store.write_snapshot(module.namespace, module.text)
+                    store.write_config(new_config)
+                except (OSError, StoreError):
+                    store.write_snapshot(module.namespace, previous)
+                    store.write_config(config)
+                    raise
 
     def _backend(self) -> Backend:
         return open_backend(self.store_path, read_only=self.read_only)
@@ -620,12 +658,23 @@ def _successor_payload(op: JsonObject, old: Record) -> JsonObject:
     return {**(old.get("payload") or {}), **_payload_object(op.get("payload"))}
 
 
-def _supersede_record(store: Backend, schemas: SchemaSet, op: JsonObject) -> MutationResult:
+def _supersede_record(
+    store: Backend,
+    schemas: SchemaSet,
+    op: JsonObject,
+    *,
+    upgrading_namespace: str | None = None,
+) -> MutationResult:
     old = _read_for_update(store, schemas, op, verb="supersede")
     type_def = schemas.types[old["record_type"]]
     reject_retired_type(type_def)
     reject_event_mutation(type_def)
-    check_transition(type_def, old["lifecycle_state"], SUPERSEDED)
+    if not (
+        type_def.supersede_preserve_state
+        and old["lifecycle_state"] == "withdrawn"
+        and op.get("transition") == "withdrawn"
+    ):
+        check_transition(type_def, old["lifecycle_state"], SUPERSEDED)
     stamp = now()
     successor = base_record(
         type_def,
@@ -641,13 +690,18 @@ def _supersede_record(store: Backend, schemas: SchemaSet, op: JsonObject) -> Mut
     transition = op.get("transition")
     if transition is not None:
         reject_supersede_via_update(type_def, transition)
-        check_transition(type_def, successor["lifecycle_state"], transition)
+        if not (type_def.supersede_preserve_state and transition == old["lifecycle_state"]):
+            check_transition(type_def, successor["lifecycle_state"], transition)
         assert isinstance(transition, str)
         successor["lifecycle_state"] = transition
     unchanged_body = normalize_body(successor.get("body") or "") == normalize_body(
         old.get("body") or ""
     )
-    if successor["payload"] == (old.get("payload") or {}) and unchanged_body:
+    if (
+        type_def.namespace != upgrading_namespace
+        and successor["payload"] == (old.get("payload") or {})
+        and unchanged_body
+    ):
         raise ValidationError(
             f"supersede of {old['id']} ({old['subject']}) changes nothing; "
             "the payload and body equal the active revision"
@@ -698,7 +752,13 @@ def _correct_record(store: Backend, schemas: SchemaSet, op: JsonObject) -> Mutat
     return {"ok": True, "op": "correct", "record": stored, "predecessor": old}
 
 
-def _apply_operation(store: Backend, schemas: SchemaSet, op: JsonValue) -> OperationResult:
+def _apply_operation(
+    store: Backend,
+    schemas: SchemaSet,
+    op: JsonValue,
+    *,
+    upgrading_namespace: str | None = None,
+) -> OperationResult:
     if not isinstance(op, dict):
         raise StoreError("operation must be an object")
     verb = op.get("op")
@@ -722,7 +782,7 @@ def _apply_operation(store: Backend, schemas: SchemaSet, op: JsonValue) -> Opera
     if verb == "update":
         return {"ok": True, "op": "update", "record": _update_record(store, schemas, op)}
     if verb == "supersede":
-        return _supersede_record(store, schemas, op)
+        return _supersede_record(store, schemas, op, upgrading_namespace=upgrading_namespace)
     return _correct_record(store, schemas, op)
 
 

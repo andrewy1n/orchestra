@@ -115,6 +115,7 @@ def _blueprint(
             "artifacts": artifacts,
             "standing_constraints": constraints,
             "protected_paths": protected,
+            "template_version": 1,
             "contract_sha256": _contract_sha256(project.project_root, artifacts),
         },
         f"## Contract\n\n{CONTRACT.strip()}\n\n## Implementation Plan\n\n{IMPL_PLAN}\n",
@@ -440,6 +441,7 @@ def test_review_brief_fails_when_a_pinned_constraint_is_missing(tmp_path: Path) 
         "domain": "api-data",
         "requirements": ["R1"],
         "standing_constraints": ["missing-constraint"],
+        "template_version": 1,
         "contract_sha256": compute_contract_sha256(contract),
     }
     record: Record = {

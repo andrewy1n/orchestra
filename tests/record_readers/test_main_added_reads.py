@@ -115,6 +115,7 @@ def world(tmp_path: Path) -> World:
             "effort": EFFORT,
             "domain": "api-data",
             "requirements": ["R1"],
+            "template_version": 1,
             "contract_sha256": compute_contract_sha256(CONTRACT),
         },
         f"## Contract\n\n{CONTRACT}\n\n## Implementation Plan\n\nAdd the guard.\n",

@@ -53,7 +53,7 @@ def _milestone(
         "score:milestone",
         subject,
         {"title": f"Title of {subject}", "ordinal": ordinal, "effort": effort},
-        f"## Outcome\n\no\n\n## Exit criteria\n\n{listed}\n",
+        f"## Goal\n\no\n\n## Exit criteria\n\n{listed}\n",
     )
 
 
