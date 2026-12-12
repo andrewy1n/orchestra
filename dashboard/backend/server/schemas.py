@@ -125,6 +125,7 @@ class NeedsYouItem(Model):
     prompt: str
     href: str
     updated_at: Timestamp | None
+    details: list[str] | None = None
 
 
 class BacklogSummary(Model):

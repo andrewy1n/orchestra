@@ -1,0 +1,17 @@
+{
+  "phase": "deliver-run-driver",
+  "plan_time": "2026-12-09T22:16:41+00:00",
+  "base_revision": "b2f15f85d1fba05503a45a377bbcc633ae5e00e3",
+  "deviations": [
+    {
+      "id": "test-layout",
+      "text": "The tests are in `tests/`, not `tests/stage/`: a layout guard forbids that directory.",
+      "cause": "A"
+    },
+    {
+      "id": "skill-text-tests",
+      "text": "Tests that pinned the old deliver skill text now read the brief section. The plan walk runs `deliver run`.",
+      "cause": "A"
+    }
+  ]
+}

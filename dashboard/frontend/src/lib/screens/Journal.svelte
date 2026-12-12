@@ -18,7 +18,7 @@
     </Button>
     <h1 class="text-xl font-semibold text-foreground">
       Journal{#if journal.effortName}
-        {" "}· {journal.effortName}{/if}
+        {", "}{journal.effortName}{/if}
     </h1>
   </header>
   <Input

@@ -38,7 +38,7 @@ function progress(over: Partial<Progress> = {}): Progress {
 			remaining: 2,
 			total: 6,
 			wave: 2,
-			label: "3 of 6 · wave 2",
+			label: "3 of 6, wave 2",
 		},
 		requirements: { proven: 3, total: 5, label: "3 of 5 proven" },
 		repairs: null,
@@ -198,7 +198,7 @@ describe("phase card tasks", () => {
 			"flex-grow: 2",
 		);
 		expect(text(row?.querySelector("[data-label]"))).toBe(
-			"3 done · 1 running · 2 remaining",
+			"3 done, 1 running, 2 remaining",
 		);
 	});
 

@@ -65,6 +65,7 @@ class NeedsYouItem:
     href: str
     phase: str = ""
     updated_at: datetime | None = None
+    details: tuple[str, ...] | None = None
 
 
 def _recorded_at(record: Record) -> datetime:
@@ -78,6 +79,8 @@ def _phase_item(
     text: str,
     prompt: str,
     updated_at: datetime,
+    *,
+    details: tuple[str, ...] | None = None,
 ) -> NeedsYouItem:
     return NeedsYouItem(
         kind=kind,
@@ -89,6 +92,7 @@ def _phase_item(
         href=hash_route("phase", phase.effort, phase.subject),
         phase=phase.subject,
         updated_at=updated_at,
+        details=details,
     )
 
 
@@ -155,16 +159,21 @@ def _pull_request_item(
         return None
     if gate_missing is None:
         text = "The missing gate terms are not available."
+        details = (text,)
     else:
         text = "; ".join(gate_missing) or "No gate term is missing."
+        details = gate_missing
+    checks_passed = gate_missing == ()
+    verb = "Update" if checks_passed else "Unblock"
+    action = "update" if checks_passed else "clear the blockers on"
     return _phase_item(
         "draft-pr-blockers",
         phase,
-        f"Unblock draft PR #{drafted.number}",
+        f"{verb} draft PR #{drafted.number}",
         text,
-        f"Run `deliver {phase.subject}` to clear the blockers on draft PR #{drafted.number} "
-        f"({drafted.url}).",
+        f"Run `deliver {phase.subject}` to {action} draft PR #{drafted.number} ({drafted.url}).",
         stamp,
+        details=details,
     )
 
 

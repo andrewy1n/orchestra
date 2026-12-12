@@ -83,7 +83,7 @@ export function exitCriteriaView(
 	return {
 		met,
 		total: criteria.length,
-		label: `Exit criteria · ${met} of ${criteria.length} recorded as met`,
+		label: `Exit criteria, ${met} of ${criteria.length} recorded as met`,
 		items: criteria.map((criterion) => ({
 			text: criterion.text,
 			met: criterion.met,

@@ -52,7 +52,7 @@ function recordedFor(url: URL): Recorded | undefined {
 const enc = encodeURIComponent;
 
 const SCREENS: ReadonlyArray<{ name: string; hash: string; text: string }> = [
-	{ name: "Hub", hash: "", text: "Active phases" },
+	{ name: "Hub", hash: "", text: "first phase" },
 	{ name: "ProductIndex", hash: "#/areas", text: "Invoices." },
 	{
 		name: "Legacy Architecture bookmark",
@@ -76,7 +76,7 @@ const SCREENS: ReadonlyArray<{ name: string; hash: string; text: string }> = [
 	{
 		name: "Retired needs bookmark",
 		hash: `#/needs/alpha/${enc(RECORD_ID)}`,
-		text: "Active phases",
+		text: "first phase",
 	},
 	{
 		name: "Overlay backlog",

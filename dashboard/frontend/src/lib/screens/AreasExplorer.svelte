@@ -286,7 +286,7 @@
                             <span class="milestone-title">{group.title}</span>
                             {#if group.milestone}
                               <span class="milestone-meta">
-                                {String(group.milestone.state || "").replace(/_/g, " ")} · {group.milestone.done}/{group.milestone.total}
+                                {String(group.milestone.state || "").replace(/_/g, " ")}, {group.milestone.done}/{group.milestone.total}
                               </span>
                             {:else}
                               <span class="milestone-meta">

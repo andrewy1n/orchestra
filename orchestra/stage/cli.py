@@ -229,7 +229,27 @@ def _configure_deliver_run(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--runner", metavar="RUNNER", help="Run every job on this runner")
 
 
-def _deliver_run(args: argparse.Namespace) -> int:
+def _configure_deliver_respond(parser: argparse.ArgumentParser) -> None:
+    _configure_deliver_run(parser)
+    parser.add_argument(
+        "--only",
+        type=int,
+        action="append",
+        default=[],
+        metavar="COMMENT-ID",
+        help="Select only these reviewer comments; repeat for more",
+    )
+    parser.add_argument(
+        "--skip",
+        type=int,
+        action="append",
+        default=[],
+        metavar="COMMENT-ID",
+        help="Skip this comment when selecting new work; repeat for more",
+    )
+
+
+def _deliver_command(args: argparse.Namespace, *, respond: bool) -> int:
     from orchestra.canon.errors import StoreError
     from orchestra.canon.project import StoreBindingError
     from orchestra.canon.workspace import Access, resolve_for_command
@@ -242,15 +262,30 @@ def _deliver_run(args: argparse.Namespace) -> int:
     start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
     workspace = resolve_for_command(start, Access.WRITE)
     try:
-        delivered = deliver.deliver(
-            workspace,
-            Git(start).primary_checkout(),
-            args.phase,
-            stream=sys.stderr,
-            render_brief=render_brief,
-            architecture_context=architecture_context,
-            flags=RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner),
-        )
+        repo = Git(start).primary_checkout()
+        flags = RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner)
+        if respond:
+            delivered = deliver.respond_to_reviews(
+                workspace,
+                repo,
+                args.phase,
+                stream=sys.stderr,
+                render_brief=render_brief,
+                architecture_context=architecture_context,
+                flags=flags,
+                only=args.only,
+                skip=args.skip,
+            )
+        else:
+            delivered = deliver.deliver(
+                workspace,
+                repo,
+                args.phase,
+                stream=sys.stderr,
+                render_brief=render_brief,
+                architecture_context=architecture_context,
+                flags=flags,
+            )
     except (
         ArtifactError,
         LookupError,
@@ -264,7 +299,7 @@ def _deliver_run(args: argparse.Namespace) -> int:
     emit_json(
         {
             "ok": not delivered.draft,
-            "op": "deliver-run",
+            "op": "deliver-respond" if respond else "deliver-run",
             "phase": args.phase,
             "result": "draft" if delivered.draft else "ready",
             "url": delivered.url,
@@ -272,6 +307,14 @@ def _deliver_run(args: argparse.Namespace) -> int:
         }
     )
     return 1 if delivered.draft else 0
+
+
+def _deliver_run(args: argparse.Namespace) -> int:
+    return _deliver_command(args, respond=False)
+
+
+def _deliver_respond(args: argparse.Namespace) -> int:
+    return _deliver_command(args, respond=True)
 
 
 def level_commands() -> tuple[Command, ...]:
@@ -307,6 +350,12 @@ def commands() -> list[Command]:
                     "Run the waves, checks, review and repairs, then open the pull request",
                     configure=_configure_deliver_run,
                     handle=_deliver_run,
+                ),
+                Command(
+                    "respond",
+                    "Handle external review comments on a phase pull request",
+                    configure=_configure_deliver_respond,
+                    handle=_deliver_respond,
                 ),
             ),
         ),

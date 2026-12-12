@@ -124,6 +124,16 @@ class DeliverSettings:
 
 
 @dataclass(frozen=True)
+class ReviewExternalSettings:
+    reviewers: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ReviewSettings:
+    external: ReviewExternalSettings = field(default_factory=ReviewExternalSettings)
+
+
+@dataclass(frozen=True)
 class CheckSpec:
     id: str
     kind: str
@@ -212,6 +222,7 @@ class ProjectConfig:
     ci: CiSpec = field(default_factory=CiSpec)
     verification: VerificationConfig = field(default_factory=VerificationConfig)
     deliver: DeliverSettings = field(default_factory=DeliverSettings)
+    review: ReviewSettings = field(default_factory=ReviewSettings)
 
     @property
     def executor_settings(self) -> ExecutorSettings:
@@ -298,6 +309,7 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         ci=_parse_ci(root.get("ci")),
         verification=_parse_verification(root.get("verification")),
         deliver=_parse_deliver(root.get("deliver")),
+        review=_parse_review(root.get("review")),
     )
 
 
@@ -341,6 +353,42 @@ def _parse_deliver(value: object) -> DeliverSettings:
         sandbox=_parse_sandbox_mode(raw.get("sandbox")),
         sandbox_writable_paths=writable,
     )
+
+
+def _parse_review(value: object) -> ReviewSettings:
+    if value is None:
+        return ReviewSettings()
+    raw = toml_table(value, "review")
+    for key in raw:
+        if key != "external":
+            raise ProjectConfigError(f"review has an unknown key: {key}; use external")
+    return ReviewSettings(external=_parse_review_external(raw.get("external")))
+
+
+def _parse_review_external(value: object) -> ReviewExternalSettings:
+    if value is None:
+        return ReviewExternalSettings()
+    raw = toml_table(value, "review.external")
+    for key in raw:
+        if key != "reviewers":
+            raise ProjectConfigError(f"review.external has an unknown key: {key}; use reviewers")
+    if "reviewers" not in raw:
+        return ReviewExternalSettings()
+    return ReviewExternalSettings(reviewers=_login_list(raw["reviewers"]))
+
+
+def _login_list(value: object) -> tuple[str, ...]:
+    label = "review.external.reviewers"
+    if not _is_string_list(value):
+        raise ProjectConfigError(f"{label} must be a list of non-empty logins")
+    logins = tuple(value)
+    if any(not _is_login(login) for login in logins):
+        raise ProjectConfigError(f"{label} must be a list of non-empty logins")
+    return logins
+
+
+def _is_login(value: str) -> bool:
+    return bool(value) and not any(character.isspace() for character in value)
 
 
 def _parse_sandbox_mode(value: object) -> SandboxMode:

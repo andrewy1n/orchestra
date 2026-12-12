@@ -91,7 +91,7 @@ async function openWork(page: Page, data: HubResponse = hub) {
 	await page.goto("/#/");
 }
 
-test("@r1 needs you precedes phases, copies a prompt, and links to its target", async ({
+test("@r1 needs you follows phases, copies a prompt, and links to its target", async ({
 	context,
 	page,
 }) => {
@@ -112,15 +112,15 @@ test("@r1 needs you precedes phases, copies a prompt, and links to its target", 
 		"[data-hub] :is([data-active-phases], [data-panel='needs-you'])",
 	);
 	await expect(sections).toHaveCount(2);
-	await expect(sections.first()).toHaveAttribute("data-panel", "needs-you");
-	const copy = sections.first().getByRole("button");
+	await expect(sections.last()).toHaveAttribute("data-panel", "needs-you");
+	const copy = sections.last().getByRole("button");
 	await expect(copy).toHaveText("Copy prompt");
 	await copy.click();
 	await expect(copy).toHaveText("Copied");
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
 		need.prompt,
 	);
-	await sections.first().getByRole("link").click();
+	await sections.last().getByRole("link").click();
 	await expect(page).toHaveURL(/#\/phase\/e2e-alpha\/e2e-phase$/);
 });
 
@@ -216,6 +216,63 @@ test("@r7 expands additional blockers inline and shows repair use", async ({
 	await expect(card.getByText("1 of 3 fix tasks used")).toBeVisible();
 	await card.getByText("2 more blockers").click();
 	await expect(card.getByText("Human confirmation is pending")).toBeVisible();
+});
+
+test("Work summarizes draft checks and reveals their full details on demand", async ({
+	page,
+}) => {
+	const checks = [
+		"Check current revision for tests",
+		"Get approval on the current revision",
+	];
+	const independent = "human gate: confirm rollout";
+	await openWork(page, {
+		...hub,
+		active_phases: [
+			{
+				...first,
+				progress: {
+					...progress,
+					reason: independent,
+					blockers: {
+						shown: checks,
+						more: 1,
+						text: checks.join("; "),
+						items: [...checks, independent],
+					},
+				},
+			},
+		],
+		needs_you: [
+			{
+				kind: "draft-pr-blockers",
+				id: "draft-pr-blockers:e2e-phase",
+				effort: first.effort,
+				phase: first.subject,
+				title: "Unblock draft PR #12",
+				text: checks.join("; "),
+				details: checks,
+				prompt: "Rerun deliver for e2e-phase.",
+				href: first.href,
+				updated_at: null,
+			},
+		],
+	});
+	const attention = page.locator('[data-panel="needs-you"]');
+	await expect(
+		attention.getByText("2 gate checks need attention."),
+	).toBeVisible();
+	await expect(page.getByText(checks[0], { exact: true })).toBeHidden();
+	const gate = page.locator("[data-phase-card]").first().locator("[data-gate]");
+	await expect(gate.getByText(independent)).toBeVisible();
+	await attention.getByText("View blockers", { exact: true }).click();
+	for (const check of checks)
+		await expect(attention.getByText(check, { exact: true })).toBeVisible();
+	await expect(
+		attention.getByRole("button", { name: "Copy prompt" }),
+	).toBeVisible();
+	for (const check of checks)
+		await expect(gate.getByText(check, { exact: true })).toHaveCount(0);
 });
 
 test("@r11 distinguishes empty Work, a failed read, and unavailable phase progress", async ({

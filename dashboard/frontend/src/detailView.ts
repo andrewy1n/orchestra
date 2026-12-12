@@ -97,7 +97,7 @@ function taskDetail(payload: unknown): DetailViewModel {
 
 	return {
 		who: title,
-		ctx: [str(detail.effort), str(detail.phase)].filter(Boolean).join(" · "),
+		ctx: [str(detail.effort), str(detail.phase)].filter(Boolean).join(", "),
 		chips,
 		sections: sections.length ? sections : [{ title: "Task", body: title }],
 		probe: lines(title, subject, status, description, ...links),
@@ -144,7 +144,7 @@ function backlogDetail(payload: unknown): DetailViewModel {
 	].filter(Boolean);
 	return {
 		who: subject || "backlog",
-		ctx: [status, source].filter(Boolean).join(" · "),
+		ctx: [status, source].filter(Boolean).join(", "),
 		chips,
 		sections: [
 			{

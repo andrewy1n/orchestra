@@ -117,7 +117,7 @@
         id: `effort:${effort.effort}`,
         group: "Efforts",
         title: effort.effort,
-        subtitle: [effort.area, effort.kind].filter(Boolean).join(" · ") || "Effort",
+        subtitle: [effort.area, effort.kind].filter(Boolean).join(", ") || "Effort",
         href: effortHref(effort.effort),
         keywords: `${effort.effort} ${effort.area} ${effort.goal}`.toLowerCase(),
       });
@@ -126,7 +126,7 @@
           id: `phase:${effort.effort}/${phase.subject}`,
           group: "Phases",
           title: phase.title || phase.subject,
-          subtitle: `${effort.effort} · ${phase.state.replaceAll("_", " ")}`,
+          subtitle: `${effort.effort}, ${phase.state.replaceAll("_", " ")}`,
           href: phaseHref(effort.effort, phase.subject),
           keywords: `${phase.title} ${phase.subject} ${effort.effort}`.toLowerCase(),
         });
@@ -141,7 +141,7 @@
         id: `idea:${idea.id || idea.subject}`,
         group: "Ideas",
         title: idea.text || idea.subject,
-        subtitle: [idea.area || "Unassigned", idea.kind].filter(Boolean).join(" · "),
+        subtitle: [idea.area || "Unassigned", idea.kind].filter(Boolean).join(", "),
         href,
         keywords: `${idea.text} ${idea.subject} ${idea.area} ${idea.labels.join(" ")}`.toLowerCase(),
       });
@@ -254,7 +254,7 @@
       {/if}
     </div>
     <footer class="flex items-center justify-between border-t border-[var(--line)] px-3 py-1.5 text-xs text-muted-foreground">
-      <span>↑↓ navigate · Enter open</span>
+      <span>↑↓ navigate, Enter open</span>
       <span>Esc close</span>
     </footer>
   </Dialog.Content>
