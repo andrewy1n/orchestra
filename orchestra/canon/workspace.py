@@ -14,6 +14,7 @@ from orchestra.canon.project import (
     bound_store_path,
     open_store,
 )
+from orchestra.canon.sqlite_backend import SqliteBackend
 from orchestra.tools.command_kit import CommandError
 
 ORCHESTRA_STORE_ENV = "ORCHESTRA_STORE"
@@ -120,3 +121,9 @@ def open_for_command(
         raise CommandError(not_ready_message(error, start), refused_exit) from error
     except StoreError as error:
         raise CommandError(f"store error: {error}", refused_exit) from error
+
+
+def data_dir(project: Project) -> Path:
+    """Return the directory that holds the store's data files, such as `canon.db`."""
+    backend = open_backend(project.store_path, read_only=True)
+    return backend.data_root if isinstance(backend, SqliteBackend) else project.store_path

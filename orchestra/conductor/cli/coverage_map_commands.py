@@ -7,7 +7,7 @@ from pathlib import Path
 
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import StoreBindingError
-from orchestra.canon.workspace import Access
+from orchestra.canon.workspace import Access, data_dir
 from orchestra.conductor.cli.options import open_project, work_dir
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 from orchestra.tuner.selection.coverage_map import build_coverage_map
@@ -53,7 +53,7 @@ def _build(args: argparse.Namespace) -> int:
 def _fetch(args: argparse.Namespace) -> int:
     root = work_dir(args).resolve()
     try:
-        store_dir = open_project(args, root, Access.READ).store_path
+        store_dir = data_dir(open_project(args, root, Access.READ))
         stored = fetch_coverage_map(root, store_dir)
     except _FAILURES as error:
         raise CommandError(f"cannot fetch the coverage map: {error}") from error

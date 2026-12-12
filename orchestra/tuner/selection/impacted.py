@@ -7,12 +7,10 @@ import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path, PurePosixPath
 
-from orchestra.canon.backend import open_backend
 from orchestra.canon.errors import StoreError
-from orchestra.canon.project import StoreBindingError, open_store
 from orchestra.canon.project_config import ProjectConfig
-from orchestra.canon.sqlite_backend import SqliteBackend
 from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.canon.workspace import Access, StoreNotReady, Workspace, data_dir
 from orchestra.tools import Git, ToolError, run_subprocess
 from orchestra.tuner.meta.diff import ChangedFile, changed_files
 from orchestra.tuner.meta.output import outcome
@@ -58,12 +56,10 @@ def coverage_map_path(root: Path) -> Path:
     checkout = Git(root).find_primary_checkout()
     start = checkout if checkout is not None else root
     try:
-        project = open_store(start, read_only=True)
-    except (StoreBindingError, StoreError):
+        project = Workspace.resolve(start, access=Access.READ).open()
+        return data_dir(project) / MAP_FILENAME
+    except (StoreNotReady, StoreError):
         return start / MAP_FILENAME
-    backend = open_backend(project.store_path, read_only=True)
-    data_root = backend.data_root if isinstance(backend, SqliteBackend) else project.store_path
-    return data_root / MAP_FILENAME
 
 
 def always_patterns(config: ProjectConfig) -> tuple[str, ...]:

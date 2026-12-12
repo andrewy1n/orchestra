@@ -13,6 +13,7 @@ from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_run
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import is_string_mapping
 from orchestra.canon.sections import body_sections
+from orchestra.canon.workspace import data_dir
 from orchestra.conductor.tasks import wave
 from orchestra.conductor.tasks.task_checks import run_task_checks
 from orchestra.score.planning.blueprint import compute_contract_sha256
@@ -216,6 +217,11 @@ def _task(tmp_path: Path, config: str = _CONFIG) -> tuple[Project, Path, str]:
     _git(tree, "commit", "-qm", "cover app")
     _write_map(tree)
     return project, tree, _git(tree, "rev-parse", "HEAD")
+
+
+def test_selection_reads_the_map_where_fetch_stores_it(tmp_path: Path) -> None:
+    project, tree, _ = _task(tmp_path)
+    assert impacted.coverage_map_path(tree) == data_dir(project) / MAP_FILENAME
 
 
 def _write_map(tree: Path) -> None:
