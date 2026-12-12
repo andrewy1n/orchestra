@@ -88,7 +88,7 @@ class Project:
         return self._backend().load_config()
 
     def change_token(self) -> str:
-        """Return an opaque token that changes when stored records change."""
+        """Return an opaque token that changes on every accepted write, import, and merge."""
         return self._backend().change_token()
 
     def probe_records(self) -> None:
@@ -348,9 +348,13 @@ def open_store(
     return _open_bound(root, read_only)
 
 
-def bound_store_path(directory: str | Path) -> Path:
-    """Return the store directory that the binding of `directory` names, ignoring CANON_STORE."""
-    return _open_bound(_project_root(directory), False).store_path
+def bound_store_path(directory: str | Path, *, read_only: bool = False) -> Path:
+    """Return the store directory that the binding of `directory` names, ignoring CANON_STORE.
+
+    A read-only resolution raises `StoreError` when the store has no ``record_refs``
+    schema, instead of installing that schema.
+    """
+    return _open_bound(_project_root(directory), read_only).store_path
 
 
 def _open_bound(root: Path, read_only: bool) -> Project:

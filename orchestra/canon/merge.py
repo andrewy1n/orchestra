@@ -10,6 +10,7 @@ from orchestra.canon.paths import PathValidationError, validate_namespace, valid
 from orchestra.canon.record import prepare_record
 from orchestra.canon.revision import with_revision
 from orchestra.canon.schema import SchemaSet, ref_targets
+from orchestra.canon.sqlite_backend import rotate_store_epoch
 from orchestra.canon.types import JsonObject, JsonValue, Record, StoredOp
 from orchestra.canon.validation import validate_store
 
@@ -197,6 +198,7 @@ def merge_store(
             if moved["subject"] != record["subject"]:
                 key = (moved["record_type"], record["subject"], moved["subject"])
                 renamed[key] = renamed.get(key, 0) + 1
+        rotate_store_epoch(target)
 
     errors = validate_store(schemas, backend=target)
     type_counts: JsonObject = {}
