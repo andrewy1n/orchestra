@@ -75,3 +75,13 @@ def test_all_case_problems_are_reported(tmp_path: Path, capsys: pytest.CaptureFi
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.splitlines() == raised.value.errors
+
+
+def test_duplicate_deviation_ids_are_rejected(tmp_path: Path) -> None:
+    folder = _write_case(tmp_path, "duplicate-id")
+    metadata = json.loads((folder / "case.json").read_text())
+    metadata["deviations"].append(dict(metadata["deviations"][0]))
+    (folder / "case.json").write_text(json.dumps(metadata))
+
+    with pytest.raises(CaseSetError, match="duplicate deviation id"):
+        load_case_set(tmp_path)

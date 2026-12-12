@@ -34,7 +34,13 @@ def _result(path: Path) -> JsonValue:
 
 def _score(folder: Path, case_id: str, deviations: list[str]) -> _CaseScore:
     prevented = judged = incomplete = 0
+    complete_plans = 0
     for number in RUNS:
+        plan = _result(folder / f"plan-{number}.json")
+        if plan is None:
+            incomplete += 1
+            continue
+        complete_plans += 1
         scores = _result(folder / f"judge-{number}.json")
         if scores is None:
             incomplete += 1
@@ -42,6 +48,8 @@ def _score(folder: Path, case_id: str, deviations: list[str]) -> _CaseScore:
         judged += len(deviations)
         prevented += sum(verdict_of(scores, item) == "prevented" for item in deviations)
     equivalence = _result(folder / "equivalence.json")
+    if complete_plans == len(RUNS) and not isinstance(equivalence, str):
+        incomplete += 1
     return _CaseScore(
         case_id,
         prevented,

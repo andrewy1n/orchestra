@@ -163,6 +163,14 @@ def test_fixture_lists_only_frozen_records_and_refuses_writes(
         }
         assert tree_objects
         assert not source_objects & tree_objects
+        later_revision = git(repo, "rev-parse", "HEAD")
+        assert later_revision != base
+        hidden_revision = subprocess.run(
+            ["git", "-C", str(tree), "cat-file", "-e", f"{later_revision}^{{commit}}"],
+            capture_output=True,
+            text=True,
+        )
+        assert hidden_revision.returncode != 0
 
         listed = canon(tree, env, "list")
         assert listed.returncode == 0, listed.stderr

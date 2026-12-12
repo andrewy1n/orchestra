@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Generic, Literal, TypedDict, TypeVar
@@ -12,9 +13,10 @@ from evals.planner.fixture import call_fixture
 from orchestra.canon.sections import body_section, body_sections, body_subsections
 from orchestra.conductor.briefs.render import render_skill_brief
 from orchestra.score.planning.blueprint import requirement_entries
-from orchestra.tools import CliTool, JsonValue, RunFn, ToolError
+from orchestra.tools import CliTool, JsonValue, RunFn, ToolError, run_subprocess
+from orchestra.tools.cli_tool import Attempt
+from orchestra.tools.sandbox import SandboxError, SandboxPolicy, attempt_sandboxed
 
-JUDGE_PROMPT = Path(__file__).with_name("judge.md")
 USAGE_FIELDS = (
     "input_tokens",
     "cache_creation_input_tokens",
@@ -63,6 +65,57 @@ class CallResult(Generic[T]):
 
 class Claude(CliTool):
     executable = "claude"
+
+    def __init__(
+        self,
+        cwd: Path,
+        *,
+        run: RunFn,
+        timeout: float | None,
+        env: Mapping[str, str] | None = None,
+        sandbox_root: Path | None = None,
+    ) -> None:
+        super().__init__(cwd, run=run, timeout=timeout, env=env)
+        self._call_cwd: Path = cwd
+        self._call_timeout: float | None = timeout
+        self._call_env: dict[str, str] = dict(env if env is not None else os.environ)
+        self._sandbox_root: Path | None = sandbox_root if run is run_subprocess else None
+
+    def attempt(self, args: Sequence[str], input: str | None) -> Attempt:
+        if self._sandbox_root is None:
+            return super().attempt(args, input)
+        scratch = self._sandbox_root / "planner-call-runtime"
+        temporary = scratch / "tmp"
+        cache = scratch / "cache"
+        data = scratch / "data"
+        for directory in (temporary, cache, data):
+            directory.mkdir(parents=True, exist_ok=True)
+        sandbox_env = {
+            **self._call_env,
+            "TMPDIR": str(temporary),
+            "TEMP": str(temporary),
+            "TMP": str(temporary),
+            "XDG_CACHE_HOME": str(cache),
+            "XDG_DATA_HOME": str(data),
+            "GIT_OPTIONAL_LOCKS": "0",
+        }
+        policy = SandboxPolicy((self._sandbox_root,), sandbox_env)
+        try:
+            return attempt_sandboxed(
+                [self.executable, *args],
+                policy,
+                cwd=self._call_cwd,
+                input=input,
+                timeout=self._call_timeout,
+                env=self._call_env,
+            )
+        except SandboxError as error:
+            raise ToolError(
+                f"planner write sandbox is unavailable: {error}",
+                [self.executable, *args],
+                None,
+                "",
+            ) from error
 
     def call(
         self, prompt: str, model: str, parse: Callable[[str], T], *, judge: bool
@@ -178,9 +231,13 @@ def planner_call(case: Case, model: str, run: RunFn, *, source_repo: Path) -> Ca
     with call_fixture(
         source_repo, case.base_revision, _records(case.records), plan_time=case.plan_time
     ) as (tree, env):
-        return Claude(tree, run=run, timeout=1800.0, env=env).call(
-            prompt, model, _parse_plan, judge=False
-        )
+        return Claude(
+            tree,
+            run=run,
+            timeout=1800.0,
+            env=env,
+            sandbox_root=tree.parent,
+        ).call(prompt, model, _parse_plan, judge=False)
 
 
 def _deviation_scores(text: str, blueprint: str, expected: set[str]) -> dict[str, DeviationScore]:
@@ -211,8 +268,8 @@ def _deviation_scores(text: str, blueprint: str, expected: set[str]) -> dict[str
     return scores
 
 
-def _judge_prompt(mode: str, data: JsonValue) -> str:
-    instructions = JUDGE_PROMPT.read_text(encoding="utf-8")
+def _judge_prompt(mode: str, data: JsonValue, source_repo: Path) -> str:
+    instructions = (source_repo / "evals/planner/judge.md").read_text(encoding="utf-8")
     return f"{instructions}\n\nMode: {mode}\n\nInput JSON:\n{json.dumps(data, ensure_ascii=False)}"
 
 
@@ -225,6 +282,7 @@ def deviation_call(
             "blueprint": blueprint,
             "deviations": [{"id": item.id, "text": item.text} for item in case.deviations],
         },
+        source_repo,
     )
 
     def parse(text: str) -> dict[str, DeviationScore]:
@@ -258,6 +316,7 @@ def equivalence_call(
     prompt = _judge_prompt(
         "equivalence",
         {"first": _requirements(first_blueprint), "second": _requirements(second_blueprint)},
+        source_repo,
     )
     return Claude(source_repo, run=run, timeout=1800.0).call(
         prompt, model, _parse_equivalence, judge=True

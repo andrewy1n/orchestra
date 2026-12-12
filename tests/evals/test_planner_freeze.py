@@ -141,6 +141,7 @@ def seeded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Seeded:
 
     clock.time = PLAN_TIME
     original = blueprint(store, "target-blueprint", FIRST_BLUEPRINT)
+    store.update(current["record"]["id"], body=outline("A revision recorded in the same second."))
 
     clock.time = AFTER
     store.supersede(original["id"], body="## Contract\nSecond.\n## Implementation Plan\nB.\n")

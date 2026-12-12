@@ -67,19 +67,15 @@ def call_fixture(
 
 
 def _checkout(source_repo: Path, base_revision: str, dest: Path) -> Path:
-    Git(source_repo).text(
-        "clone",
-        "--quiet",
-        "--no-hardlinks",
-        "--config",
-        "maintenance.auto=false",
-        "--config",
-        "gc.auto=0",
-        str(source_repo.resolve()),
-        str(dest.resolve()),
-    )
+    dest.mkdir(parents=True)
     clone = Git(dest)
-    clone.text("checkout", "--quiet", "--detach", base_revision)
+    clone.text("init", "--quiet")
+    clone.text("config", "maintenance.auto", "false")
+    clone.text("config", "gc.auto", "0")
+    clone.text(
+        "fetch", "--quiet", "--depth=1", "--no-tags", str(source_repo.resolve()), base_revision
+    )
+    clone.text("checkout", "--quiet", "--detach", "FETCH_HEAD")
     for ref in clone.text("for-each-ref", "--format=%(refname)").splitlines():
         if ref:
             clone.text("update-ref", "-d", ref)

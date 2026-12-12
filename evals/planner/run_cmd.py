@@ -29,6 +29,7 @@ RUNS = (1, 2)
 PLANNER_SOURCES = (
     *(f"orchestra/conductor/briefs/sections/{s.name}.md" for s in SKILL_TABLE["plan"]),
     "orchestra/conductor/briefs/render.py",
+    "evals/planner/calls.py",
     "skills/plan",
 )
 _MIN_AGREEMENT = 0.9

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -16,8 +17,10 @@ from evals.planner.calls import (
 )
 from evals.planner.cases import Case, Deviation
 from orchestra.conductor.briefs.render import render_skill_brief
+from orchestra.tools import run_subprocess
 from orchestra.tools.cli_tool import Attempt
 from orchestra.tools.git import Git
+from orchestra.tools.sandbox import SandboxPolicy
 from orchestra.tools.testing import ScriptedRun
 
 REPO = Path(__file__).resolve().parents[2]
@@ -93,6 +96,40 @@ def test_planner_returns_plan_and_uses_read_only_fixture(case: Case) -> None:
     assert "CANON_STORE" in env
 
 
+def test_production_planner_call_limits_writes_to_the_temporary_fixture(
+    case: Case, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    policies: list[SandboxPolicy] = []
+
+    def no_version_check(_: Claude) -> None:
+        return None
+
+    def scripted_sandbox(
+        argv: Sequence[str],
+        policy: SandboxPolicy,
+        *,
+        cwd: Path,
+        input: str | None,
+        timeout: float | None,
+        env: Mapping[str, str],
+    ) -> Attempt:
+        assert argv[0] == "claude"
+        assert cwd.is_relative_to(policy.writable_paths[0])
+        assert input is not None
+        assert timeout == 1800.0
+        assert Path(env["CANON_STORE"]).is_relative_to(policy.writable_paths[0])
+        policies.append(policy)
+        return Attempt(0, envelope(json.dumps(PLAN)))
+
+    monkeypatch.setattr(Claude, "_check_version", no_version_check)
+    monkeypatch.setattr("evals.planner.calls.attempt_sandboxed", scripted_sandbox)
+    result = planner_call(case, "haiku", run_subprocess, source_repo=REPO)
+    assert result.parsed == PLAN
+    assert len(policies) == 1
+    assert len(policies[0].writable_paths) == 1
+    assert REPO not in policies[0].writable_paths
+
+
 @pytest.mark.parametrize(
     ("reply", "reason", "tokens"),
     [
@@ -131,6 +168,25 @@ def test_deviation_judge_returns_one_score_per_deviation(case: Case) -> None:
         None,
     )
     assert run.calls.count(JUDGE_ARGS) == 1
+
+
+def test_deviation_judge_reads_the_prompt_from_the_selected_repository(
+    case: Case, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prompt_file = tmp_path / "evals" / "planner" / "judge.md"
+    prompt_file.parent.mkdir(parents=True)
+    prompt_file.write_text("Selected repository judge instructions.", encoding="utf-8")
+    prompts: list[str] = []
+    attempt = Claude.attempt
+
+    def capture(self: Claude, args: Sequence[str], prompt: str) -> Attempt:
+        prompts.append(prompt)
+        return attempt(self, args, prompt)
+
+    monkeypatch.setattr(Claude, "attempt", capture)
+    run = scripted_reply(envelope(score_line("d1", "prevented")), judge=True)
+    deviation_call(case, BLUEPRINT, "haiku", run, source_repo=tmp_path)
+    assert prompts and "Selected repository judge instructions." in prompts[0]
 
 
 @pytest.mark.parametrize(

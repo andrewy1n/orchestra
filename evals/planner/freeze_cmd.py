@@ -97,23 +97,28 @@ def _freeze_case(
 
 
 def _read_phase(backend: Backend, slug: str) -> _Frozen:
-    blueprints = [
-        (first, write_order)
-        for record_id, record, write_order in backend.iter_ordered_records("score:blueprint")
-        if record["payload"].get("phase") == slug
-        and (first := backend.read_chain(record_id)[0]["record"]) is not None
-    ]
+    blueprints: list[tuple[Record, int, str]] = []
+    for record_id, _, write_order in backend.iter_ordered_records("score:blueprint"):
+        chain = backend.read_chain(record_id)
+        first_op = next((op for op in chain if op["record"] is not None), None)
+        if first_op is None or first_op["record"] is None:
+            continue
+        first = first_op["record"]
+        if first["payload"].get("phase") == slug:
+            applied_at = first_op.get("applied_at")
+            cutoff = applied_at if isinstance(applied_at, str) else first["recorded_at"]
+            blueprints.append((first, write_order, cutoff))
     if not blueprints:
         raise FreezeError(f"phase {slug!r} has no blueprint")
-    blueprint, _ = min(blueprints, key=lambda item: (item[0]["recorded_at"], item[1]))
+    blueprint, _, cutoff = min(blueprints, key=lambda item: (item[0]["recorded_at"], item[1]))
     plan_time = blueprint["recorded_at"]
 
-    phases = RecordIndex(_active_at(backend, "score:phase", plan_time))
+    phases = RecordIndex(_active_at(backend, "score:phase", plan_time, cutoff))
     phase = _require(phases, "score:phase", slug, plan_time)
     selected = [phase]
     milestone = phase["payload"].get("milestone")
     if isinstance(milestone, str):
-        milestones = RecordIndex(_active_at(backend, "score:milestone", plan_time))
+        milestones = RecordIndex(_active_at(backend, "score:milestone", plan_time, cutoff))
         selected.append(_require(milestones, "score:milestone", milestone, plan_time))
         selected.extend(
             other
@@ -121,22 +126,37 @@ def _read_phase(backend: Backend, slug: str) -> _Frozen:
             if other["payload"].get("milestone") == milestone and other["id"] != phase["id"]
         )
 
-    efforts = RecordIndex(_active_at(backend, "score:effort", plan_time))
+    efforts = RecordIndex(_active_at(backend, "score:effort", plan_time, cutoff))
     names = dict.fromkeys(str(record["payload"].get("effort")) for record in selected)
     selected.extend(_require(efforts, "score:effort", name, plan_time) for name in names)
     for record_type in _PROJECT_TYPES:
-        selected.extend(_active_at(backend, record_type, plan_time))
+        selected.extend(_active_at(backend, record_type, plan_time, cutoff))
     return _Frozen(plan_time, blueprint.get("body", ""), phase.get("body", ""), selected)
 
 
-def _active_at(backend: Backend, record_type: str, plan_time: str) -> list[Record]:
+def _active_at(
+    backend: Backend, record_type: str, plan_time: str, applied_cutoff: str
+) -> list[Record]:
     active: list[Record] = []
     for current in backend.list_records(record_type):
         # Update and supersede restamp `recorded_at`, so only the chain has the earlier revisions.
         revision: Record | None = None
         for op in backend.read_chain(current["id"]):
             record = op["record"]
-            if record is not None and record["recorded_at"] <= plan_time:
+            applied_at = op.get("applied_at")
+            operation_time = (
+                applied_at
+                if isinstance(applied_at, str)
+                else record["recorded_at"]
+                if record is not None
+                else None
+            )
+            if (
+                record is not None
+                and record["recorded_at"] <= plan_time
+                and operation_time is not None
+                and operation_time <= applied_cutoff
+            ):
                 revision = record
         if revision is not None and revision["lifecycle_state"] != SUPERSEDED:
             active.append(revision)

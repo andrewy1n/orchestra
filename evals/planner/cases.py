@@ -61,6 +61,7 @@ def _load_deviations(
         return ()
     entries: list[object] = raw
     deviations: list[Deviation] = []
+    seen_ids: set[str] = set()
     for index, entry in enumerate(entries, start=1):
         label = f"{case_id}: deviation {index}"
         if not isinstance(entry, dict):
@@ -70,6 +71,10 @@ def _load_deviations(
         deviation_id = _required_string(fields, "id", label, errors)
         if deviation_id:
             label = f"{case_id}: deviation {deviation_id}"
+            if deviation_id in seen_ids:
+                errors.append(f"{label}: duplicate deviation id")
+            else:
+                seen_ids.add(deviation_id)
         text = _required_string(fields, "text", label, errors)
         cause = fields.get("cause")
         if deviation_id and calibration is not None and deviation_id not in calibration:

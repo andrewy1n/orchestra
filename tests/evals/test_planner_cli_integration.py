@@ -189,6 +189,7 @@ def test_run_is_refused_on_low_agreement(
     ("path", "key"),
     [
         ("orchestra/conductor/briefs/sections/plan.md", "planner_prompt_commit"),
+        ("evals/planner/calls.py", "planner_prompt_commit"),
         ("skills/plan/SKILL.md", "planner_prompt_commit"),
         ("evals/planner/judge.md", "judge_prompt_commit"),
     ],
@@ -250,4 +251,21 @@ def test_all_incomplete_case_reports_na(
     assert capsys.readouterr().out == (
         "replay: prevented n/a, equivalence n/a, incomplete 2\n"
         "total: prevented n/a, equivalent n/a, incomplete 2\n"
+    )
+
+
+def test_incomplete_equivalence_counts_toward_report(
+    planner_eval: Eval, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert planner_eval.invoke("calibrate") == 0
+    assert planner_eval.invoke("run") == 0
+    equivalence = planner_eval.campaign / "calls" / "replay" / "equivalence.json"
+    saved = json.loads(equivalence.read_text())
+    saved["result"] = None
+    equivalence.write_text(json.dumps(saved))
+    capsys.readouterr()
+    assert planner_eval.report() == 0
+    assert capsys.readouterr().out == (
+        "replay: prevented 4/4 (100%), equivalence n/a, incomplete 1\n"
+        "total: prevented 4/4 (100%), equivalent n/a, incomplete 1\n"
     )
