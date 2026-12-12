@@ -13,6 +13,7 @@ from typing import Generic, Literal, TypedDict, TypeVar
 from evals.planner.cases import Case
 from evals.planner.fixture import call_fixture
 from orchestra.canon.sections import body_section, body_sections, body_subsections
+from orchestra.canon.workspace import Access, Workspace
 from orchestra.conductor.briefs.render import render_skill_brief
 from orchestra.score.planning.blueprint import requirement_entries
 from orchestra.tools import CliTool, JsonValue, RunFn, ToolError, run_subprocess
@@ -213,6 +214,18 @@ def _planner_readable_paths(scratch: Path, executable: Path) -> tuple[Path, ...]
         candidates.append(resolved)
         if resolved.parent.name == "bin" and resolved.parent.parent != Path.home():
             candidates.append(resolved.parent.parent)
+    live_store = Workspace.resolve(Path(__file__).resolve().parents[2], access=Access.READ)
+    protected_store = live_store.open().store_path.resolve()
+    for candidate in candidates:
+        resolved = candidate.resolve()
+        if candidate.is_dir() and (
+            resolved == protected_store or resolved in protected_store.parents
+        ):
+            raise SandboxError(
+                f"planner runtime read path contains the live Canon store: {candidate}"
+            )
+        if not candidate.is_dir() and resolved == protected_store:
+            raise SandboxError(f"planner runtime read path is the live Canon store: {candidate}")
     return tuple(path for path in candidates if path.exists())
 
 

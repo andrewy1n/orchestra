@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import os
 import tempfile
+import uuid
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -9,11 +11,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from orchestra.canon.backend import Backend, open_backend
+from orchestra.canon.backend import open_backend
 from orchestra.canon.errors import StoreError
 from orchestra.canon.index import RecordIndex
 from orchestra.canon.modules import discover
-from orchestra.canon.record import base_record
+from orchestra.canon.record import base_record, prepare_record
+from orchestra.canon.revision import with_revision
 from orchestra.canon.schema import SchemaSet, TypeDef, ref_targets
 from orchestra.canon.sync import init_store
 from orchestra.canon.types import JsonObject, JsonValue, Record
@@ -23,6 +26,7 @@ from orchestra.canon.validation import (
     validate_phase_effort,
     validate_record,
 )
+from orchestra.tools import CliTool
 from orchestra.tools.git import Git
 
 
@@ -32,6 +36,10 @@ class _Ref:
     targets: tuple[str, ...]
     value: str
     pinned: bool
+
+
+class _Canon(CliTool):
+    executable = "canon"
 
 
 @dataclass(frozen=True)
@@ -125,8 +133,36 @@ def _seed_store(store: Path, records: Sequence[Mapping[str, JsonValue]], plan_ti
     schemas = SchemaSet.load(backend, backend.load_config())
     items = _items(records, plan_time, backend.new_id)
     index = RecordIndex()
+    snapshots: list[tuple[Record, bool]] = []
     for item in _order(schemas, items):
-        index.add(_write_item(backend, schemas, index, item))
+        record = _write_item(schemas, index, item)
+        index.add(record)
+        snapshots.append((record, schemas.types[record["record_type"]].lifecycle.appends_only))
+    source = store.parent / "seed-records.jsonl"
+    with source.open("w", encoding="utf-8", newline="\n") as output:
+        for record, appends_only in sorted(
+            snapshots, key=lambda row: (row[0]["record_type"], row[0]["id"])
+        ):
+            operation = {
+                "seq": 1,
+                "op_id": uuid.uuid4().hex,
+                "kind": "checkpoint",
+                "outcome": "accepted",
+                "applied_at": record["recorded_at"],
+                "record": record,
+            }
+            envelope: dict[str, object] = {
+                "record_type": record["record_type"],
+                "record_id": record["id"],
+                "seq": 1,
+                "op": operation,
+            }
+            if appends_only:
+                envelope["history"] = [record]
+            output.write(json.dumps(envelope, ensure_ascii=False, separators=(",", ":")) + "\n")
+    result = _Canon(store).attempt(["import", str(source), "--store", str(store)], None)
+    if result.returncode != 0:
+        raise StoreError(f"canon import failed: {result.stderr.strip()}")
     return store
 
 
@@ -312,7 +348,7 @@ def _matches(ref: _Ref, item: _Item) -> bool:
     return item.subject == ref.value
 
 
-def _write_item(backend: Backend, schemas: SchemaSet, index: RecordIndex, item: _Item) -> Record:
+def _write_item(schemas: SchemaSet, index: RecordIndex, item: _Item) -> Record:
     type_def = schemas.types[item.record_type]
     reject_retired_type(type_def)
     record = base_record(
@@ -328,14 +364,7 @@ def _write_item(backend: Backend, schemas: SchemaSet, index: RecordIndex, item: 
     _require_one_active(type_def, index, record)
     validate_record(schemas, record, index)
     validate_phase_effort(record, schemas, index)
-    stored = backend.create_record(record)
-    if type_def.lifecycle.appends_only:
-        try:
-            backend.archive_history(stored)
-        except Exception:
-            backend.delete_record(stored["record_type"], stored["id"])
-            raise
-    return stored
+    return with_revision(prepare_record(record))
 
 
 def _require_one_active(type_def: TypeDef, index: RecordIndex, record: Record) -> None:

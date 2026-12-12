@@ -160,15 +160,27 @@ def test_sandbox_restricts_reads_to_the_readable_paths(tmp_path: Path) -> None:
     (allowed / "visible.txt").write_text("visible\n")
     secret = forbidden / "secret.txt"
     secret.write_text("secret\n")
-    cat = Path("/usr/bin/cat")
-    if not cat.is_file():
-        pytest.skip("/usr/bin/cat is unavailable")
     readable = tuple(
-        path for path in (allowed, cat, Path("/usr"), Path("/lib"), Path("/lib64")) if path.exists()
+        path
+        for path in (
+            Path(sys.executable).resolve(),
+            Path(sys.prefix),
+            Path(sys.base_prefix),
+            Path("/usr"),
+            Path("/lib"),
+            Path("/lib64"),
+            Path("/dev/urandom"),
+        )
+        if path.exists()
     )
     policy = SandboxPolicy((allowed,), readable_paths=readable)
+    command = [
+        sys.executable,
+        "-c",
+        "from pathlib import Path; import sys; print(Path(sys.argv[1]).read_text(), end='')",
+    ]
     shown = attempt_sandboxed(
-        [str(cat), str(allowed / "visible.txt")],
+        [*command, str(allowed / "visible.txt")],
         policy,
         cwd=allowed,
         input=None,
@@ -176,7 +188,7 @@ def test_sandbox_restricts_reads_to_the_readable_paths(tmp_path: Path) -> None:
         env=dict(os.environ),
     )
     hidden = attempt_sandboxed(
-        [str(cat), str(secret)],
+        [*command, str(secret)],
         policy,
         cwd=allowed,
         input=None,

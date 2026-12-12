@@ -27,13 +27,7 @@ class Case:
     deviations: tuple[Deviation, ...]
     records: Path
     blueprint: Path
-    calibration: dict[str, Calibration]
-
-
-@dataclass(frozen=True)
-class Calibration:
-    addendum: str
-    label: str
+    calibration: dict[str, str]
 
 
 def _read_object(path: Path, errors: list[str]) -> dict[str, object] | None:
@@ -60,7 +54,7 @@ def _required_string(fields: dict[str, object], key: str, label: str, errors: li
 
 
 def _load_deviations(
-    raw: object, case_id: str, calibration: dict[str, Calibration] | None, errors: list[str]
+    raw: object, case_id: str, calibration: dict[str, str] | None, errors: list[str]
 ) -> tuple[Deviation, ...]:
     if not isinstance(raw, list) or not raw:
         errors.append(f"{case_id}: deviations must be a nonempty list")
@@ -101,21 +95,13 @@ def _load_case(folder: Path, errors: list[str]) -> Case | None:
             errors.append(f"{folder.name}: missing {path.name}")
 
     raw_calibration = _read_object(folder / "calibration.json", errors)
-    calibration: dict[str, Calibration] = {}
+    calibration: dict[str, str] = {}
     if raw_calibration is not None:
-        for deviation_id, entry in raw_calibration.items():
+        for deviation_id in raw_calibration:
             label = f"{folder.name}: calibration.json"
-            if isinstance(entry, str):
-                calibration[deviation_id] = Calibration(entry, "prevented")
-            elif isinstance(entry, dict):
-                addendum = _required_string(entry, "addendum", label, errors)
-                expected = entry.get("label")
-                if expected not in ("prevented", "not_prevented"):
-                    errors.append(f"{label}: label must be prevented or not_prevented")
-                else:
-                    calibration[deviation_id] = Calibration(addendum, expected)
-            else:
-                errors.append(f"{label}: {deviation_id} must be a string or object")
+            addendum = _required_string(raw_calibration, deviation_id, label, errors)
+            if addendum:
+                calibration[deviation_id] = addendum
 
     meta = _read_object(folder / "case.json", errors)
     if meta is None:

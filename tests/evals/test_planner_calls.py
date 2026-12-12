@@ -19,11 +19,12 @@ from evals.planner.calls import (
 )
 from evals.planner.cases import Case, Deviation
 from evals.planner.fixture import call_fixture
+from orchestra.canon.validation import ValidationError
 from orchestra.conductor.briefs.render import render_skill_brief
 from orchestra.tools import run_subprocess
 from orchestra.tools.cli_tool import Attempt
 from orchestra.tools.git import Git
-from orchestra.tools.sandbox import SandboxPolicy, attempt_sandboxed
+from orchestra.tools.sandbox import SandboxError, SandboxPolicy, attempt_sandboxed
 from orchestra.tools.testing import ScriptedRun
 
 REPO = Path(__file__).resolve().parents[2]
@@ -194,6 +195,60 @@ def test_sandboxed_canon_reads_the_fixture_and_cannot_read_the_shared_store(
     assert json.loads(listed.stdout)["count"] == 0
     assert blocked.returncode != 0
     assert "PermissionError" in blocked.stderr
+
+
+def test_live_store_inside_runtime_read_tree_prevents_sandbox_launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Store:
+        store_path = Path("/usr/local/canon-live").resolve()
+
+    class StoreWorkspace:
+        def open(self) -> Store:
+            return Store()
+
+    monkeypatch.setattr(
+        "evals.planner.calls.Workspace.resolve", lambda *_args, **_kwargs: StoreWorkspace()
+    )
+
+    with pytest.raises(SandboxError, match="contains the live Canon store"):
+        _planner_readable_paths(tmp_path, Path(shutil.which("claude") or "/usr/bin/claude"))
+
+
+def test_dangling_frozen_record_stops_production_planner_before_model_call(
+    tmp_path: Path,
+) -> None:
+    records = tmp_path / "records.json"
+    records.write_text(
+        json.dumps(
+            [
+                {
+                    "record_type": "score:phase",
+                    "subject": "planner-eval",
+                    "payload": {"title": "Planner eval", "ordinal": 1, "effort": "missing"},
+                    "body": "## Problem\nPlan it.\n## Approach\nImplement it.\n## Exit criteria\nIt works.\n",
+                    "recorded_at": "2024-01-01T00:00:00+00:00",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    case = Case(
+        "dangling",
+        "planner-eval",
+        "2024-01-01T00:00:00+00:00",
+        Git(REPO).text("rev-parse", "HEAD").strip(),
+        (Deviation("d1", "A missing effort", "A"),),
+        records,
+        tmp_path / "blueprint.md",
+        {"d1": "Require the effort."},
+    )
+    run = ScriptedRun(Claude, {}, Claude.min_version)
+
+    with pytest.raises(ValidationError, match="missing"):
+        planner_call(case, "haiku", run, source_repo=REPO)
+
+    assert run.calls == []
 
 
 @pytest.mark.parametrize(

@@ -158,13 +158,12 @@ def _calibrate(args: argparse.Namespace, run: RunFn, confirm: Callable[[str], bo
         original = case.blueprint.read_text(encoding="utf-8")
         planned.append((saved / case.id / "original.json", case, original, "not_prevented"))
         for number, deviation in enumerate(case.deviations, start=1):
-            calibration = case.calibration[deviation.id]
             planned.append(
                 (
                     saved / case.id / f"addendum-{number}.json",
                     replace(case, deviations=(deviation,)),
-                    f"{original}\n\n{calibration.addendum}",
-                    calibration.label,
+                    f"{original}\n\n{case.calibration[deviation.id]}",
+                    "prevented",
                 )
             )
     log = CallLog(sum(_pending(path) for path, *_ in planned), confirm)

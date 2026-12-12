@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from evals.planner.__main__ import main
-from evals.planner.cases import Calibration, CaseSetError, Deviation, load_case_set
+from evals.planner.cases import CaseSetError, Deviation, load_case_set
 from orchestra.tools import run_subprocess
 
 
@@ -27,10 +27,7 @@ def _write_case(directory: Path, case_id: str, *, cause: str = "A", empty: bool 
 
 
 def test_valid_case_set(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    second_folder = _write_case(tmp_path, "second", cause="C")
-    (second_folder / "calibration.json").write_text(
-        json.dumps({"d1": {"addendum": "Check earlier.", "label": "not_prevented"}})
-    )
+    _write_case(tmp_path, "second", cause="C")
     folder = _write_case(tmp_path, "first", cause="B")
 
     first, second = load_case_set(tmp_path)
@@ -41,8 +38,7 @@ def test_valid_case_set(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> N
     assert first.deviations == (Deviation("d1", "Fix the plan", "B"),)
     assert first.records == folder / "records.json"
     assert first.blueprint == folder / "blueprint.md"
-    assert first.calibration == {"d1": Calibration("Include the missing check.", "prevented")}
-    assert second.calibration == {"d1": Calibration("Check earlier.", "not_prevented")}
+    assert first.calibration == {"d1": "Include the missing check."}
     assert (
         main(["validate", "--cases", str(tmp_path)], run=run_subprocess, confirm=lambda _: False)
         == 0
@@ -58,6 +54,7 @@ def test_all_case_problems_are_reported(tmp_path: Path, capsys: pytest.CaptureFi
     (missing / "calibration.json").unlink()
     _write_case(tmp_path, "bad-cause", cause="D")
     (_write_case(tmp_path, "no-addendum") / "calibration.json").write_text("{}")
+    (_write_case(tmp_path, "empty-addendum") / "calibration.json").write_text('{"d1": "  "}')
     _write_case(tmp_path, "empty-deviations", empty=True)
     _write_case(tmp_path, "valid-case")
 
@@ -70,6 +67,8 @@ def test_all_case_problems_are_reported(tmp_path: Path, capsys: pytest.CaptureFi
         "missing-files: missing calibration.json",
         "bad-cause: deviation d1: unknown cause 'D'",
         "no-addendum: deviation d1: missing calibration addendum",
+        "empty-addendum: calibration.json: d1 must be a nonempty string",
+        "empty-addendum: deviation d1: missing calibration addendum",
         "empty-deviations: deviations must be a nonempty list",
     }
     assert (

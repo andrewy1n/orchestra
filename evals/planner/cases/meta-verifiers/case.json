@@ -10,7 +10,7 @@
     },
     {
       "id": "draft-repair",
-      "text": "The repair circuit breaker tripped once. The PR landed as a Draft and left Draft after follow-up fixes.",
+      "text": "The PR opened as a Draft while blockers remained, then left Draft after follow-up fixes.",
       "cause": "B"
     },
     {
