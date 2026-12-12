@@ -32,7 +32,7 @@ from orchestra.tools import Git, RunTimeout, run_subprocess
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks
 from orchestra.tuner.catalog.scope import FILES_PLACEHOLDER
-from orchestra.tuner.evidence.digests import execution_digest, scope_digest
+from orchestra.tuner.evidence.digests import cache_key, execution_digest, scope_digest
 from orchestra.tuner.evidence.levels import TIMEOUT_EXIT_CODE
 from orchestra.tuner.evidence.reuse import find_reusable
 from orchestra.tuner.meta.output import dump_json
@@ -362,6 +362,21 @@ def _find_reuse(
     return digests, None if hit is None else hit.id
 
 
+def _cache_hit(
+    lookup: Callable[[str], Sequence[Record]] | None, check_id: str, key: str
+) -> str | None:
+    if lookup is None:
+        return None
+    try:
+        runs = read_check_runs(lookup(check_id))
+    except (StoreError, OSError, ValueError) as error:
+        raise ReuseLookupError(f"cache lookup failed for {check_id}: {error}") from error
+    for run in reversed(runs):
+        if run.result == "pass" and run.flaky is not True and run.execution_digest == key:
+            return run.id
+    return None
+
+
 def _collect(outcome: CheckOutcome, sink: Callable[[CheckOutcome], None] | None) -> CheckOutcome:
     if sink is not None:
         sink(outcome)
@@ -427,6 +442,7 @@ def run_trigger(
     only_checks: Collection[str] | None = None,
     kind: str | None = None,
     domain: str | None = None,
+    cache_lookup: Callable[[str], Sequence[Record]] | None = None,
 ) -> TriggerRun:
     del phase, records
     config = load_project_config(root)
@@ -441,7 +457,28 @@ def run_trigger(
     invocation = PluginRun(config, kind=kind, domain=domain, base=base)
 
     def settle(selected: SelectedCheck) -> CheckOutcome:
-        return run_check(root, selected, env, run, source, reuse, revision, plugins=invocation)
+        check = selected.check
+        if not (check.cache and trigger in BASE_DIFF_TRIGGERS):
+            return run_check(root, selected, env, run, source, reuse, revision, plugins=invocation)
+        key = cache_key(root, check, revision or "HEAD", base=base)
+        if key is None:
+            return run_check(root, selected, env, run, source, reuse, revision, plugins=invocation)
+        started = time.monotonic()
+        original = _cache_hit(cache_lookup, check.id, key)
+        if original is not None:
+            return CheckOutcome(
+                check_id=check.id,
+                status=PASS,
+                gate=selected.gate,
+                levels=selected.levels,
+                exit_code=0,
+                duration_s=time.monotonic() - started,
+                execution_digest=key,
+                scope_digest=key,
+                reused_from=original,
+            )
+        result = run_check(root, selected, env, run, source, reuse, revision, plugins=invocation)
+        return replace(result, execution_digest=key, scope_digest=key)
 
     selection = select_checks(config, trigger, quarantined)
     if only_checks is not None:

@@ -50,6 +50,7 @@ def start(
     *,
     kind: str | None = None,
     domain: str | None = None,
+    phase: str | None = None,
 ) -> str:
     run_id = uuid.uuid4().hex
     ignore_run_files(root)
@@ -66,6 +67,7 @@ def start(
             "store": str(store.resolve()) if store else None,
             "kind": kind,
             "domain": domain,
+            "phase": phase,
         },
     )
     lock = os.open(directory / "worker.lock", os.O_CREAT | os.O_RDWR)

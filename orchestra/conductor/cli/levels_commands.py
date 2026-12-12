@@ -345,6 +345,7 @@ def _start(args: argparse.Namespace) -> int:
             store_path(args),
             kind=kind,
             domain=domain,
+            phase=args.phase,
         )
     except _FAILURES as exc:
         raise CommandError(str(exc)) from exc

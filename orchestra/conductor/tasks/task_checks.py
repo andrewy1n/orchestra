@@ -5,10 +5,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
+from orchestra.canon.check_run import CHECK_RUN_TYPE
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.levels import run_trigger
+from orchestra.conductor.verification.levels.cache_lookup import phase_cache_lookup
 from orchestra.conductor.verification.levels.calibration import known_calibration
 from orchestra.conductor.verification.levels.quarantine import quarantined_from
 from orchestra.conductor.verification.levels.records import RESULT_BY_STATUS, write_check_run
@@ -73,6 +75,7 @@ def run_task_checks(
         quarantined=quarantined,
         kind=kind,
         domain=domain,
+        cache_lookup=phase_cache_lookup(lambda: project.list(CHECK_RUN_TYPE), phase, TASK_TRIGGER),
         only_checks={
             ob.verifiers[0]
             for ob in plan(records).obligations
@@ -94,6 +97,9 @@ def run_task_checks(
             timed_out=outcome.timed_out,
             body=outcome.output_tail,
             skip_reason=outcome.reason if outcome.status == SKIP else None,
+            execution_digest=outcome.execution_digest,
+            scope_digest=outcome.scope_digest,
+            reused_from=outcome.reused_from,
         )
 
     failed_checks = {
