@@ -38,7 +38,7 @@ canon supersede --type score:phase --id <phase-id> \
   --expected-revision <revision> --body-file "<phase-body.md>"
 ```
 
-3. Write the blueprint body with `orchestra plan scaffold --phase <phase-slug>`.
+3. Write the blueprint body with `orchestra plan scaffold <phase-slug>`.
    The same headings are in `orchestra workflow brief --skill plan`. Pinned
    files go under `.orchestra/artifacts/<phase-slug>/` in the phase worktree.
    Create the worktree only for pinned files, and commit them there. Name
