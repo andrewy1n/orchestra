@@ -106,8 +106,7 @@ def test_canon_mounts_only_command_after_global_options(monkeypatch: pytest.Monk
 @pytest.mark.parametrize("target", sorted(TARGETS))
 def test_golden_files_cover_every_leaf_command(target: str) -> None:
     build, _ = TARGETS[target]
-    if not golden_path(target).is_file():
-        pytest.skip(f"no golden file for Python {sys.version_info.major}.{sys.version_info.minor}")
+    assert golden_path(target).is_file()
     assert set(load_golden(target)) == set(cases(build()))
 
 
@@ -146,6 +145,12 @@ def test_full_parser_build_loads_no_landing_or_project_module() -> None:
         [sys.executable, "-c", probe], capture_output=True, text=True, check=True
     )
     assert json.loads(result.stdout) == []
+
+
+def test_orchestra_root_parser_has_no_options_besides_help() -> None:
+    parser = root_cli.build_parser()
+    options = {flag for action in parser._actions for flag in action.option_strings}
+    assert options == {"-h", "--help"}
 
 
 def test_orchestra_mounts_only_selected_command() -> None:

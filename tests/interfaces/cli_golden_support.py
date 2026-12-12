@@ -83,8 +83,7 @@ def golden_path(target: str) -> Path:
 
 
 def load_golden(target: str) -> dict[str, Entry]:
-    path = golden_path(target)
-    return json.loads(path.read_text()) if path.is_file() else {}
+    return json.loads(golden_path(target).read_text())
 
 
 def generate(target: str) -> dict[str, Entry]:

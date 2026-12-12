@@ -44,6 +44,16 @@
   "stderr": "",
   "stdout": "usage: orchestra close [-h] [--phase PHASE] [--all] [--cwd CWD] [--store DIR]\n\nAfter the pull request merges, close removes the worktrees and branches of the\nphase and closes the phase. Run it from the main checkout.\n\noptions:\n  -h, --help     show this help message and exit\n  --phase PHASE  Phase slug\n  --all          Close every landed phase that still has work to close\n  --cwd CWD      Directory inside the repo (default: cwd)\n  --store DIR    Store repo root (default: $ORCHESTRA_STORE, then resolve from\n                 --cwd). An explicit --store or $ORCHESTRA_STORE beats\n                 $CANON_STORE\n"
  },
+ "help deliver respond": {
+  "argv": [
+   "deliver",
+   "respond",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra deliver respond [-h] [--cwd CWD] [--prefer RUNNER]\n                                 [--exclude RUNNER] [--runner RUNNER]\n                                 [--only COMMENT-ID] [--skip COMMENT-ID]\n                                 phase\n\npositional arguments:\n  phase              Phase slug with an active blueprint\n\noptions:\n  -h, --help         show this help message and exit\n  --cwd CWD          Directory inside the repo (default: cwd)\n  --prefer RUNNER    Pick this runner first when it can take the job; repeat\n                     for more\n  --exclude RUNNER   Never pick this runner; repeat for more\n  --runner RUNNER    Run every job on this runner\n  --only COMMENT-ID  Select only these reviewer comments; repeat for more\n  --skip COMMENT-ID  Skip this comment when selecting new work; repeat for\n                     more\n"
+ },
  "help deliver run": {
   "argv": [
    "deliver",
