@@ -67,7 +67,7 @@ from orchestra.score.planning.work_item import read_work_item
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE
 from orchestra.views.read.journal import JournalItem, load_journal
 from orchestra.views.read.journal import ordered as journal_ordered
-from orchestra.views.read.landing import RefReader, rev_parse_token
+from orchestra.views.read.landing import RefReader
 from orchestra.views.read.phase import (
     LIVE_PHASE_STATES,
     MilestoneRow,
@@ -492,8 +492,9 @@ def load_snapshot(
     target: Project,
     now: datetime | None = None,
     token: str | None = None,
-    read_ref: RefReader = rev_parse_token,
+    read_ref: RefReader | None = None,
     pull_requests: PullRequestListing = (),
+    strict_refs: bool = False,
 ) -> Snapshot:
     token = token or change_token(target)
     with store.pinned_token(token):
@@ -503,6 +504,7 @@ def load_snapshot(
             token,
             read_ref,
             pull_requests,
+            strict_refs,
         )
 
 
@@ -510,10 +512,11 @@ def _load_snapshot(
     target: Project,
     now: datetime,
     token: str,
-    read_ref: RefReader,
+    read_ref: RefReader | None,
     pull_requests: PullRequestListing,
+    strict_refs: bool,
 ) -> Snapshot:
-    progress = load_phase_progress(target, token, read_ref, pull_requests)
+    progress = load_phase_progress(target, token, read_ref, pull_requests, strict_refs)
     listed = _list_all(target, _SNAPSHOT_TYPES, token)
     settings = configured_executor_settings(target)
     goals = [

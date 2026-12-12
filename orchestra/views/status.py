@@ -18,14 +18,13 @@ def _configure(status: argparse.ArgumentParser) -> None:
 
 
 def _status(args: argparse.Namespace) -> int:
-    from orchestra.views.read.landing import require_ref
     from orchestra.views.read.snapshot import load_snapshot
     from orchestra.views.read.store import ModelError
 
     start = Path(args.directory) if args.directory else Path.cwd()
     target = open_for_command(start, Access.READ)
     try:
-        snapshot = load_snapshot(target, read_ref=require_ref)
+        snapshot = load_snapshot(target, strict_refs=True)
     except (StoreError, ModelError, OSError) as exc:
         raise CommandError(str(exc), 1) from exc
     if args.count:

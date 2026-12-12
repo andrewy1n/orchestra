@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -65,9 +65,43 @@ def rev_parse_token(root: Path, *refs: str) -> str | None:
         return None
 
 
-def require_ref(root: Path, ref: str) -> str | None:
-    """Object name of ref, or None when the ref is missing. Raises ToolError when git fails."""
-    return Git(root, timeout=_TIMEOUT).find_ref(ref, outside_is_missing=True)
+_REF_RULES = (
+    "{}",
+    "refs/{}",
+    "refs/tags/{}",
+    "refs/heads/{}",
+    "refs/remotes/{}",
+    "refs/remotes/{}/HEAD",
+)
+
+
+def read_refs(root: Path, refs: Collection[str], *, strict: bool = False) -> dict[str, str | None]:
+    """Object names for refs from one for-each-ref call; a missing ref maps to None.
+
+    A short ref resolves with the same precedence as rev-parse. When strict is false,
+    a git failure reads every ref as missing.
+    """
+    wanted = sorted(set(refs))
+    if not wanted:
+        return {}
+    patterns = sorted({rule.format(ref) for ref in wanted for rule in _REF_RULES})
+    try:
+        found = Git(root, timeout=_TIMEOUT).ref_names(*patterns)
+    except ToolError as error:
+        if strict and not _outside_repository(error):
+            raise
+        return dict.fromkeys(wanted)
+    return {
+        ref: next(
+            (found[name] for name in (rule.format(ref) for rule in _REF_RULES) if name in found),
+            None,
+        )
+        for ref in wanted
+    }
+
+
+def _outside_repository(error: ToolError) -> bool:
+    return error.returncode == 128 and "not a git repository" in error.stderr
 
 
 def phase_landing(root: Path, body: str, subject: str) -> Landing | None:

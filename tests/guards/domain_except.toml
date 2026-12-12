@@ -673,6 +673,13 @@ index = 0
 reason = "records unavailable progress carrying the error text"
 
 [[handler]]
+path = "orchestra/views/read/landing.py"
+function = "read_refs"
+catches = ["ToolError"]
+index = 0
+reason = "reads every ref as missing unless the caller asks for strict reads"
+
+[[handler]]
 path = "orchestra/views/read/stages.py"
 function = "refs_fingerprint"
 catches = ["_READ_ERRORS"]
