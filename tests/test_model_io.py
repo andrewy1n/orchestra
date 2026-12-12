@@ -23,6 +23,7 @@ DECLARATIONS = {
     "tuner/cli.py": OPERATION,
     "tuner/authoring": OPERATION,
     "tuner/catalog": OPERATION,
+    "tuner/selection": OPERATION,
     "tuner/evidence": OPERATION,
     "tuner/meta": OPERATION,
     "tuner/evidence/signing": OPERATION,

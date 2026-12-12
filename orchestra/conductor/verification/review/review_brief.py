@@ -181,7 +181,7 @@ def _blueprint_review_brief(
 def _is_delta_review(work: Path, prior: Record, *, phase_head: str) -> bool:
     reviewed = read_check_run(prior).revision
     git = Git(work)
-    if git.run("merge-base", "--is-ancestor", reviewed, phase_head).returncode != 0:
+    if not git.is_ancestor(reviewed, phase_head):
         return False
     names = git.run("diff", "--name-only", "--no-renames", f"{reviewed}..{phase_head}")
     if names.returncode != 0:

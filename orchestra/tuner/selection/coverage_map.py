@@ -151,7 +151,7 @@ def _write_coverage_map(path: Path, coverage_map: CoverageMap) -> None:
 def read_coverage_map(path: Path, *, expected_commit: str | None = None) -> CoverageMap | FullSuite:
     """Read a map, optionally requiring the commit requested by the caller."""
     try:
-        payload: JsonValue = json.loads(path.read_text(encoding="utf-8"))
+        document: JsonValue = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return FullSuite("missing-map", str(path))
     except (ValueError, RecursionError):
@@ -159,15 +159,15 @@ def read_coverage_map(path: Path, *, expected_commit: str | None = None) -> Cove
     except OSError as error:
         return FullSuite("unreadable-map", str(error))
 
-    if not isinstance(payload, dict):
+    if not isinstance(document, dict):
         return FullSuite("malformed-map", "invalid map structure")
-    version = payload.get("schema_version")
+    version = document.get("schema_version")
     if type(version) is not int or version != SCHEMA_VERSION:
         return FullSuite("malformed-map", "invalid schema version")
-    commit = payload.get("commit")
+    commit = document.get("commit")
     if not isinstance(commit, str) or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit) is None:
         return FullSuite("malformed-map", "invalid commit")
-    raw_entries = payload.get("entries")
+    raw_entries = document.get("entries")
     if not isinstance(raw_entries, dict) or not raw_entries:
         return FullSuite("malformed-map", "missing or empty entries")
 
