@@ -1,0 +1,12 @@
+{
+  "phase": "dashboard-blueprint-views",
+  "plan_time": "2026-12-08T21:58:45+00:00",
+  "base_revision": "8f60b3eacaca589ad17bf56245f4de67f911d757",
+  "deviations": [
+    {
+      "id": "unknown-states",
+      "text": "Unknown stage states, PR states, requirement statuses, and check results now throw, and the phase page shows an error note. Check results use the canon values `pass`, `fail`, `blocked`, `insufficient`, and `skip`.",
+      "cause": "B"
+    }
+  ]
+}

@@ -1,0 +1,260 @@
+[
+  {
+    "id": "rec-79c6ef82-14b6-40e7-83c2-64cec8b3763f",
+    "record_type": "score:phase",
+    "subject": "deliver-run-driver",
+    "payload": {
+      "title": "Deliver run driver",
+      "ordinal": 60,
+      "effort": "workflow-loop",
+      "milestone": "headless-deliver"
+    },
+    "body": "## Problem\n\nThe parent agent session runs `deliver` one step per turn. Each turn re-reads the whole phase. That costs about 60% of phase tokens and about half the active time.\n\n## Approach\n\nAdd `orchestra deliver run <phase>`. A Python loop calls the existing wave, task, levels, gate, repair, and land functions directly. It calls the `claude-cli` runner for build, fix, resolve, repair, review, and outcome jobs. Each job gets a fixed prompt from `brief`, `review-brief`, or `repair-brief`, and no skill brief. Small tasks in one wave go to one job. Each task still lands separately. The loop builds evidence files from the job results and the task diff. It refuses to start without an active blueprint, work items, and a passing `blueprint check`. It resumes from canon. It stops at a Ready PR, or at a Draft PR on a contract contradiction or an exhausted limit. The process is the only store writer. The `deliver` skill becomes a thin wrapper.\n\n## Exit criteria\n\n- `deliver run` lands a phase end to end with a fake runner in tests.\n- It refuses a phase with no blueprint and names `plan`.\n- A killed run resumes and leaves the same records as an uninterrupted run.\n- Retry and repair limits open a Draft PR with the blocker.\n- `AGENTS.md` says \"parent process\" for the store-writer rule.\n\n## Landing\n\n- Repo: `/home/andrewyin/orchestra`\n- Worktree: `/home/andrewyin/orchestra/.worktrees/deliver-run-driver`\n- Branch: `phase/deliver-run-driver`\n- Base: `main`\n",
+    "lifecycle_state": "planned",
+    "recorded_at": "2026-12-09T22:13:18+00:00"
+  },
+  {
+    "id": "rec-f86ea853-58cb-4c3e-b2ba-696fa2b2bfcd",
+    "record_type": "score:milestone",
+    "subject": "headless-deliver",
+    "payload": {
+      "title": "Headless deliver",
+      "ordinal": 3,
+      "effort": "workflow-loop"
+    },
+    "body": "## Outcome\n\nA planned phase builds, verifies, and lands from one CLI command, `orchestra deliver run <phase>`, with no agent session. A Python loop owns the workflow. Model calls do only leaf jobs: build, fix, resolve, repair, review, and outcome. Each job runs through a provider adapter, picked by fixed rules from runner pools in config. `plan` writes the blueprint and owns every decision. `deliver` makes no workflow decisions. It stops at a Ready or Draft PR. `orchestra deliver respond <phase>` handles PR review comments.\n\nBaseline (`meta-verifiers`): about 6.5 h active, 629 parent turns, about 190M tokens, about 4 phase-verify rounds.\n\n## Exit criteria\n\n- `orchestra deliver run` lands a real phase with no manual step.\n- Median active time per phase is at least 10x lower than the baseline.\n- Tokens per phase are at least 85% lower than the baseline.\n- At least two providers build tasks through `conductor.agent` adapters.\n- `deliver respond` answers every PR comment from the configured login.\n",
+    "lifecycle_state": "planned",
+    "recorded_at": "2026-12-09T22:13:17+00:00"
+  },
+  {
+    "id": "rec-0377832d-a89f-4104-bbfe-2fc1adbe81a7",
+    "record_type": "score:phase",
+    "subject": "agent-runner-adapters",
+    "payload": {
+      "title": "Agent runner adapters",
+      "ordinal": 61,
+      "effort": "workflow-loop",
+      "milestone": "headless-deliver"
+    },
+    "body": "## Problem\n\n`deliver run` can call only Claude. You have runners from several providers.\n\n## Approach\n\nAdd a `conductor.agent` entry-point group, loaded through `resolve_plugin` like `conductor.land`. Define `AgentJob` (role, prompt file, write_root, allowed paths, tools, model, timeout) and `AgentResult` (status, final message, files changed, tokens, cost, duration, transcript path). Write `claude-cli`, `codex`, and `cursor` adapters over `CliTool`. Record runner, tokens, cost, duration, and first-try pass in new `conductor:execution-report` payload fields. Model names come from config only. This replaces the withdrawn `spawn-adapter` phase.\n\n## Exit criteria\n\n- Each adapter passes one shared contract test suite with a stubbed CLI.\n- A job that writes outside its `write_root` fails.\n- An unknown adapter name fails at config load.\n- Execution reports carry the usage fields, and the schema snapshot is updated.\n\n## Landing\n\n- Repo: `/home/andrewyin/orchestra`\n- Worktree: `/home/andrewyin/orchestra/.worktrees/agent-runner-adapters`\n- Branch: `phase/agent-runner-adapters`\n- Base: `main`\n",
+    "lifecycle_state": "planned",
+    "recorded_at": "2026-12-09T22:13:19+00:00"
+  },
+  {
+    "id": "rec-05f7c9c6-1cc7-495e-9a0a-a2d39aa18a46",
+    "record_type": "score:phase",
+    "subject": "verify-shift-left",
+    "payload": {
+      "title": "Shift verification to task close",
+      "ordinal": 64,
+      "effort": "workflow-loop",
+      "milestone": "headless-deliver"
+    },
+    "body": "## Problem\n\nPhase-verify finds most failures late. That causes about 4 verify rounds per phase. `test-orchestra` (median 280 s) and `meta-sensitivity` (median 491 s) re-run in full each round.\n\n## Approach\n\nAt task close, run the tests that cover the changed files and the diff-scoped meta-verifiers on the task diff. Cache check results by check name and a hash of each check's inputs, and skip unchanged checks. Pick tests from a per-test coverage map that the `schedule` level rebuilds. Limit `meta-sensitivity` to changed lines and run its cases in parallel. After a repair, review only the repair diff against the earlier findings.\n\n## Exit criteria\n\n- A cached check does not run when its inputs are unchanged, and runs when one input changes.\n- Median phase-verify rounds per phase drop to 1 or fewer over the next 5 phases.\n- `land` and CI still run the full suite.\n\n## Landing\n\n- Repo: `/home/andrewyin/orchestra`\n- Worktree: `/home/andrewyin/orchestra/.worktrees/verify-shift-left`\n- Branch: `phase/verify-shift-left`\n- Base: `main`\n",
+    "lifecycle_state": "planned",
+    "recorded_at": "2026-12-09T22:13:22+00:00"
+  },
+  {
+    "id": "rec-42cd40b5-3715-42d4-b8e9-20edc94d8f3a",
+    "record_type": "score:phase",
+    "subject": "deliver-respond",
+    "payload": {
+      "title": "Respond to PR review comments",
+      "ordinal": 63,
+      "effort": "workflow-loop",
+      "milestone": "headless-deliver"
+    },
+    "body": "## Problem\n\nPR review comments arrive after `deliver run` exits. Fixing them is manual.\n\n## Approach\n\nAdd `orchestra deliver respond <phase>`. Read PR comments from logins in `[review.external].reviewers`. Skip comments with the `<!-- orchestra:reply -->` marker and comments already handled. One triage job sorts each comment against the blueprint: fix, decline, or escalate. A `/fix` or `/decline` prefix overrides triage. Fix items go through the `deliver run` repair loop, checks, and a review of the fix diff. Push to the phase branch and reply to each comment. Escalate converts the PR to Draft. A thread that asks a third time escalates. Comments pass to jobs as data in the failures file.\n\n## Exit criteria\n\n- Tests cover marker skip, the handled-ID skip, the prefix overrides, and the third-ask escalation.\n- Comments from other logins are ignored.\n- Each handled comment gets one reply that names the commit or the reason.\n\n## Landing\n\n- Repo: `/home/andrewyin/orchestra`\n- Worktree: `/home/andrewyin/orchestra/.worktrees/deliver-respond`\n- Branch: `phase/deliver-respond`\n- Base: `main`\n",
+    "lifecycle_state": "planned",
+    "recorded_at": "2026-12-09T22:13:21+00:00"
+  },
+  {
+    "id": "rec-514c9562-cf23-4b4b-abef-881856a15fdf",
+    "record_type": "score:phase",
+    "subject": "retire-deliver-steps",
+    "payload": {
+      "title": "Retire agent-run deliver steps",
+      "ordinal": 65,
+      "effort": "workflow-loop",
+      "milestone": "headless-deliver"
+    },
+    "body": "## Problem\n\nThe `deliver` skill text and the agent-only steps remain after `deliver run` replaces them.\n\n## Approach\n\nStart only after `deliver run` lands earlier phases with no manual step. Remove the step text and exit-code tables from the deliver brief, `levels poll` as the wait (confirm its callers first), and agent-written evidence files. Keep `wave`, `task land`, and `repair` as plumbing commands under a separate help heading. Update `AGENTS.md` and the README Testing section.\n\n## Exit criteria\n\n- No skill or brief tells an agent to run deliver steps by hand.\n- The plumbing commands still work for recovery.\n- A search finds no retired names in skills, briefs, or docs.\n\n## Landing\n\n- Repo: `/home/andrewyin/orchestra`\n- Worktree: `/home/andrewyin/orchestra/.worktrees/retire-deliver-steps`\n- Branch: `phase/retire-deliver-steps`\n- Base: `main`\n",
+    "lifecycle_state": "planned",
+    "recorded_at": "2026-12-09T22:13:23+00:00"
+  },
+  {
+    "id": "rec-51eb23ea-2b4b-474c-8e78-d694ed94b4f1",
+    "record_type": "score:phase",
+    "subject": "runner-pools",
+    "payload": {
+      "title": "Runner pools and selection",
+      "ordinal": 62,
+      "effort": "workflow-loop",
+      "milestone": "headless-deliver"
+    },
+    "body": "## Problem\n\nOne runner per job cannot follow your quotas, preferences, or task needs.\n\n## Approach\n\nAdd an `[agents]` config with runners, tier pools, and profiles. Map work-item `size` to a tier in config. Add work-item fields `profile` and `needs`. `plan` sets them and never names runners. Pick a runner by fixed steps: capability tags, then health, then quota, then the pool policy (`preference`, `least-used`, `round-robin`, `weighted`). Pause a runner after repeated rate-limit, auth, or crash errors. A runner error retries on another runner. A task refused twice moves up one tier. Check capabilities before the first wave. Add `--prefer`, `--exclude`, and `--runner` flags. Read an untracked `orchestra.local.toml` that may change runners only. Record each pick and its reason.\n\n## Exit criteria\n\n- Selection tests cover each filter step and each policy.\n- A missing `needs` capability stops the run before the first wave.\n- A missing profile falls back to the tier pool with a warning.\n- `orchestra.local.toml` cannot change checks or levels.\n\n## Landing\n\n- Repo: `/home/andrewyin/orchestra`\n- Worktree: `/home/andrewyin/orchestra/.worktrees/runner-pools`\n- Branch: `phase/runner-pools`\n- Base: `main`\n",
+    "lifecycle_state": "planned",
+    "recorded_at": "2026-12-09T22:13:20+00:00"
+  },
+  {
+    "id": "rec-c5ad1d8e-fc4b-4f37-96cc-af50c19b5251",
+    "record_type": "score:effort",
+    "subject": "workflow-loop",
+    "payload": {
+      "goal": "The se-workflow loop maps efforts to product areas, closes finished efforts, runs phases in parallel, and settles the approach with the user before planning",
+      "kind": "deliver",
+      "autonomy": "auto-plan"
+    },
+    "body": "",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-11-07T09:19:13+00:00"
+  },
+  {
+    "id": "rec-0ab18111-fd37-49ff-9ede-f40250cbb4ca",
+    "record_type": "composer:component",
+    "subject": "orchestra-cli",
+    "payload": {
+      "area": "workflow"
+    },
+    "body": "## Responsibility\n\nDispatches workflow commands and renders planning, progress, and evidence views.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:56+00:00"
+  },
+  {
+    "id": "rec-14225121-78ae-4681-8c8c-9f7a404e892e",
+    "record_type": "composer:component",
+    "subject": "dashboard",
+    "payload": {
+      "area": "dashboard"
+    },
+    "body": "## Responsibility\n\nServes the web dashboard and exposes project progress and records through the FastAPI backend.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:57+00:00"
+  },
+  {
+    "id": "rec-30439ef7-329d-43e5-8e92-5f39cdd0b313",
+    "record_type": "composer:component",
+    "subject": "session-hooks",
+    "payload": {
+      "area": "workflow"
+    },
+    "body": "## Responsibility\n\nProvides workflow handoff and current phase context to agent sessions.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:58+00:00"
+  },
+  {
+    "id": "rec-35a5a0f1-4fb7-42e9-b02c-325746edfb87",
+    "record_type": "composer:component",
+    "subject": "score",
+    "payload": {
+      "area": "workflow"
+    },
+    "body": "## Responsibility\n\nDefines and reads planning records, including phases, requirements, work items, and approvals.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:52+00:00"
+  },
+  {
+    "id": "rec-5f5dcb73-94c3-48a5-bcb4-6306da4f7b28",
+    "record_type": "composer:component",
+    "subject": "tuner",
+    "payload": {
+      "area": "evidence"
+    },
+    "body": "## Responsibility\n\nInterprets check results and evaluates claims against recorded evidence.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:54+00:00"
+  },
+  {
+    "id": "rec-922a3148-1a93-4ba9-83fb-24e589c2b9e8",
+    "record_type": "composer:component",
+    "subject": "composer",
+    "payload": {
+      "area": "engineering"
+    },
+    "body": "## Responsibility\n\nModels the product, its areas and ideas, and the architecture of the system.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:55+00:00"
+  },
+  {
+    "id": "rec-a3980aa4-2ff2-4d01-88b6-0f7484178c3d",
+    "record_type": "composer:component",
+    "subject": "canon",
+    "payload": {
+      "area": "store"
+    },
+    "body": "## Responsibility\n\nStores plan and evidence records and validates their schemas, references, and lifecycle transitions.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:51+00:00"
+  },
+  {
+    "id": "rec-fdb73f19-68c0-4e1d-b471-6d1bf66902b1",
+    "record_type": "composer:component",
+    "subject": "conductor",
+    "payload": {
+      "area": "workflow"
+    },
+    "body": "## Responsibility\n\nUses planning records, evidence, and Git state to decide the next workflow action and enforce landing gates.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:53+00:00"
+  },
+  {
+    "id": "rec-739cea33-70de-4605-80ba-58b867aa7e07",
+    "record_type": "composer:interface",
+    "subject": "workflow-commands",
+    "payload": {
+      "connects": [
+        "orchestra-cli",
+        "conductor"
+      ]
+    },
+    "body": "## Provides\n\nFollow a workflow command from the Orchestra CLI to the workflow engine.\n\n1. **Dispatch the command.** The CLI registers commands and sends workflow arguments to Conductor.\n   `orchestra/cli.py` \u00b7 `orchestra/conductor/cli/workflow_commands.py`\n2. **Determine the next action.** The workflow combines the run's scope with each phase's current progress.\n   `orchestra/conductor/phases/workflow/workflow.py`\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T09:12:36+00:00"
+  },
+  {
+    "id": "rec-9b9c130b-5fc1-419e-80b5-bc2b7b6e9f2b",
+    "record_type": "composer:interface",
+    "subject": "record-store",
+    "payload": {
+      "connects": [
+        "canon",
+        "score",
+        "tuner",
+        "conductor"
+      ]
+    },
+    "body": "## Provides\n\nCanon exposes the shared store of planning and evidence records.\n\n1. **Resolve the project store.** A workspace opens the store selected by the repository binding.\n   `orchestra/canon/workspace.py`\n2. **Read and write records.** Callers use the Project API to retrieve records or make validated lifecycle changes.\n   `orchestra/canon/project.py`\n3. **Interpret typed records.** Score reads planning records, and Tuner reads verification evidence.\n   `orchestra/score/planning/phase.py` \u00b7 `orchestra/tuner/evidence/records.py`\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T09:12:33+00:00"
+  },
+  {
+    "id": "rec-a9362cd7-044c-46f7-b992-abe50b962007",
+    "record_type": "composer:interface",
+    "subject": "phase-progress",
+    "payload": {
+      "connects": [
+        "conductor",
+        "dashboard",
+        "session-hooks"
+      ]
+    },
+    "body": "## Provides\n\nFollow a phase from its planning records to the stage shown in the dashboard.\n\n1. **Collect phase facts.** `phase_facts()` reads reviews, task state, and the relevant Git refs.\n   `orchestra/conductor/phases/progress/phase_progress.py`\n2. **Determine the stage.** `assess()` turns those facts into a `PhaseProgress` with the current stage and its reason.\n   `orchestra/conductor/phases/progress/phase_progress.py`\n3. **Share the result.** The dashboard uses the shared snapshot, and session hooks use phase progress in the handoff.\n   `orchestra/views/read/stages.py` \u00b7 `orchestra/stage/hooks.py`\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T09:12:31+00:00"
+  },
+  {
+    "id": "rec-ce2558a5-e64c-4549-a70e-54a07b0347a3",
+    "record_type": "composer:interface",
+    "subject": "verify-a-change",
+    "payload": {
+      "connects": [
+        "score",
+        "conductor",
+        "tuner"
+      ]
+    },
+    "body": "## Provides\n\nFollow verification evidence from an acceptance criterion to the phase landing gate.\n\n1. **Read the acceptance criteria.** The planning records say which checks demonstrate that a requirement is met.\n   `orchestra/score/planning/acceptance.py`\n2. **Match evidence to the revision.** Conductor selects eligible check-runs for the acceptance and code revision under evaluation.\n   `orchestra/conductor/verification/evidence/head_evidence.py`\n3. **Evaluate the landing terms.** The phase gate checks requirement evidence and other conditions before landing.\n   `orchestra/conductor/landing/gate.py`\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T09:12:39+00:00"
+  }
+]
