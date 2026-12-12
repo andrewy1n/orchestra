@@ -172,6 +172,7 @@ def test_builtins_use_installed_entry_points() -> None:
         "meta-test-churn",
         "meta-trust-surface",
         "review",
+        "test-impacted",
         "unit",
     )
 

@@ -58,6 +58,7 @@ packages = [
     "orchestra.tuner.catalog",
     "orchestra.tuner.authoring",
     "orchestra.tuner.meta",
+    "orchestra.tuner.selection",
     "orchestra.tuner.schemas",
     "orchestra.stage",
     "orchestra.stage.deliver",
@@ -120,6 +121,7 @@ meta-test-churn = "orchestra.tuner.meta.churn:ChurnAuditPlugin"
 meta-base-replay = "orchestra.tuner.meta.base_replay:BaseReplayPlugin"
 meta-diff-coverage = "orchestra.tuner.meta.diff_coverage:DiffCoveragePlugin"
 meta-sensitivity = "orchestra.tuner.meta.sensitivity:SensitivityPlugin"
+test-impacted = "orchestra.tuner.selection.impacted:ImpactedPlugin"
 
 [project.entry-points."orchestra.tuner.profiles"]
 go = "orchestra.tuner.profiles.go:GoDetector"
@@ -156,6 +158,7 @@ v2 = "orchestra.canon.extensions:PLUGIN_API_VERSION"
 "meta-base-replay__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.tuner.meta.base_replay:BaseReplayPlugin"
 "meta-diff-coverage__eyJwcm9wZXJ0aWVzIjp7ImNvdmVyYWdlX2pzb24iOnsidHlwZSI6InN0cmluZyJ9fSwidHlwZSI6Im9iamVjdCJ9" = "orchestra.tuner.meta.diff_coverage:DiffCoveragePlugin"
 "meta-sensitivity__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.tuner.meta.sensitivity:SensitivityPlugin"
+"test-impacted__eyJwcm9wZXJ0aWVzIjp7ImFsd2F5cyI6eyJ0eXBlIjoiYXJyYXkifX0sInR5cGUiOiJvYmplY3QifQ" = "orchestra.tuner.selection.impacted:ImpactedPlugin"
 "none__eyJ0eXBlIjoib2JqZWN0IiwiYWRkaXRpb25hbFByb3BlcnRpZXMiOmZhbHNlfQ" = "orchestra.conductor.landing.land:NoneAdapter"
 "github-pr__eyJhZGRpdGlvbmFsUHJvcGVydGllcyI6ZmFsc2UsInByb3BlcnRpZXMiOnsicmVtb3RlIjp7InR5cGUiOiJzdHJpbmcifSwicmVwb3NpdG9yeSI6eyJ0eXBlIjoic3RyaW5nIn19LCJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.landing.land:GitHubPRAdapter"
 "claude-cli__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.agents.claude_cli:ClaudeCliAdapter"
