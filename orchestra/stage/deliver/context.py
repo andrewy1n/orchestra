@@ -88,7 +88,7 @@ class Run:
     def task_route(self, item: WorkItem) -> JobRoute:
         return task_route(self.router.settings, item)
 
-    def role_route(self, role: Literal["repair", "review", "outcome"]) -> JobRoute:
+    def role_route(self, role: Literal["repair", "review", "outcome", "triage"]) -> JobRoute:
         return role_route(self.router.settings, role)
 
     def moved_up(self, route: JobRoute, reason: str) -> JobRoute:

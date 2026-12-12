@@ -25,7 +25,7 @@ from orchestra import cli
 from orchestra.canon.agent_config import RunnerSpec
 from orchestra.canon.project import Project
 from orchestra.canon.workspace import Workspace
-from orchestra.conductor.agents import AgentJob, AgentResult, JobRole
+from orchestra.conductor.agents import READ_ONLY_ROLES, AgentJob, AgentResult, JobRole
 from orchestra.conductor.agents.ledger import Ledger, ledger_path
 from orchestra.stage.deliver import deliver, preflight
 from orchestra.stage.deliver.build_loop import build
@@ -135,6 +135,19 @@ def test_the_outcome_job_falls_back_to_the_review_tier(
     agents = preflight.prepare(project, repo, PHASE).agents
 
     assert role_route(agents, "outcome").tier == tier
+
+
+@pytest.mark.parametrize(("extra", "tier"), [('triage = "scribe"\n', "scribe"), ("", "judge")])
+def test_the_triage_job_takes_its_role_or_the_review_tier(
+    tmp_path: Path, extra: str, tier: str
+) -> None:
+    config = _agents(outcome=False).replace("[agents.profiles", f"{extra}[agents.profiles")
+    project, repo = make_world(tmp_path, config=config)
+
+    agents = preflight.prepare(project, repo, PHASE).agents
+
+    assert "triage" in READ_ONLY_ROLES
+    assert role_route(agents, "triage").tier == tier
 
 
 def test_inline_tasks_share_a_batch_job_only_when_their_routes_are_equal(tmp_path: Path) -> None:

@@ -382,7 +382,7 @@ ends the run with exit 2, and the message names the error kind: `none`,
 `rate_limit`, `auth`, `crash` or `output`. The raw CLI output of each attempt goes
 next to its prompt.
 
-| Adapter | CLI | Review and outcome jobs | Other jobs | Usage reported |
+| Adapter | CLI | Review, outcome and triage jobs | Other jobs | Usage reported |
 |---|---|---|---|---|
 | `claude-cli` | `claude -p` | No edit tool | Edit tools | Tokens and cost |
 | `codex` | `codex exec` | `--sandbox read-only` | `--sandbox workspace-write` | Tokens |
@@ -448,7 +448,7 @@ A work item picks its route with three fields:
 | build, fix, resolve | The `size` (default `M`), `profile` and `needs` of the task |
 | batch | One job for each distinct route of the inline tasks in a wave |
 | repair, review | `roles.repair`, `roles.review` |
-| outcome | `roles.outcome`, else the review tier |
+| outcome, triage | `roles.outcome`, `roles.triage`, else the review tier |
 
 Each job picks its runner in these steps:
 
@@ -468,7 +468,7 @@ Each job picks its runner in these steps:
 The run refuses a task with an undefined profile. It also refuses a task that no
 runner of its route, or of a higher tier, can serve.
 
-Three flags of `deliver run` change the pick for one run:
+Three flags of `deliver run` and `deliver respond` change the pick for one run:
 
 | Flag | Effect |
 |---|---|
@@ -509,7 +509,7 @@ write sandbox with no extra packages to install: Linux Landlock on Linux/WSL2
 - Edit jobs may write only to their assigned worktree(s), a per-job temporary
   directory, user tool caches (`$XDG_CACHE_HOME`, `$XDG_DATA_HOME/uv`), the
   adapter's CLI state, and any paths listed in `[deliver] sandbox_writable_paths`.
-- Read-only jobs (`review`, `outcome`) get no worktree write access.
+- Read-only jobs (`review`, `outcome`, `triage`) get no worktree write access.
 - The primary checkout, shared `.git` directory, sibling worktrees, and live
   Canon store stay read-only (`GIT_OPTIONAL_LOCKS=0`), so parallel jobs run
   directly in their own worktrees and your own edits or pulls in the primary
@@ -544,6 +544,93 @@ poll_interval_s = 10
 sandbox = "required"          # "required" (default) or "off"
 sandbox_writable_paths = []   # optional extra writable directories
 ```
+
+## Deliver respond
+
+`orchestra deliver respond <phase>` handles review comments on the pull request
+of a phase. A human runs it.
+
+```bash
+orchestra deliver respond <phase> [--only <comment-id>]... [--skip <comment-id>]...
+    [--prefer <runner>]... [--exclude <runner>]... [--runner <runner>]
+```
+
+`--only` and `--skip` select the new comments. They do not drop a comment that an
+earlier run recorded and did not answer. The runner flags are the flags of
+[Runner pools](#runner-pools).
+
+The command refuses to start in these cases. A refusal writes no record and posts
+nothing.
+
+- A check of `deliver run` fails, or a work item is not done.
+- The phase has no open pull request.
+- The reviewer list is empty, or `--only` names no comment of a reviewer.
+- The phase worktree is not clean, and no repair round is pending.
+- The phase branch diverged from the pull request head. The command
+  fast-forwards a branch that is only behind.
+
+### Reviewers
+
+```toml
+[review.external]
+reviewers = ["your-github-login"]
+```
+
+The command reads this list from `orchestra.toml` at the Landing base, not from
+the phase branch. Logins match without regard to case.
+
+The command reads line comments, conversation comments and review bodies from
+these logins only. It skips pending reviews, empty review bodies and its own
+replies. Add the login of each review bot that you trust.
+
+### Classes
+
+A comment that starts with `/fix` or `/decline` gets that class. Otherwise, a
+comment in a thread with two handled comments gets `escalate`. A `triage` job
+sorts all other comments against the blueprint.
+
+| Class | Rule | Action |
+|---|---|---|
+| `fix` | A defect, and the fix stays within the blueprint and task scope | Repair, then reply with the commit |
+| `decline` | Contradicts the blueprint, is out of scope, or asks for no change | Reply with the reason |
+| `escalate` | The fix would change the contract | Change no code, make the pull request a Draft and ask for a decision |
+
+A thread is a line comment with its replies. Each conversation comment and each
+review body is its own thread. An edit of a comment body makes the comment new.
+
+A `fix` comment becomes `escalate` when the repair job changes nothing or reports
+`BLOCKED`, when the repair-round limit or breaker stops the repair, or when the
+phase has a contract contradiction since its blueprint.
+
+### Results
+
+All `fix` comments go to one repair round. A new head gets `phase-verify` and a
+review before the pull request can be Ready. The command pushes before it
+replies. The proof packet and the pull request body list each comment with its
+class and its commit or reason.
+
+| Exit code | Result |
+|---|---|
+| 0 | The pull request is Ready |
+| 1 | The pull request is a Draft |
+| 2 | Usage, store, config, job, `gh` or git error, or the phase is not ready |
+
+A second run reads the store, git and the pull request. It continues the
+unfinished work and posts no reply twice.
+
+### Clear an escalation
+
+An open escalation keeps the pull request a Draft. It also blocks the gate of a
+later `deliver run` of the phase.
+
+1. Start a comment with `/fix` or `/decline`:
+   - For a line comment, reply in its thread.
+   - For a conversation comment or a review body, edit that comment. A new
+     comment is a different thread and does not clear the escalation.
+2. Run `orchestra deliver respond <phase>` again.
+
+After a contract contradiction, `/fix` escalates again. `/decline` retracts the
+escalation, and the pull request stays a Draft until the blueprint changes.
 
 ## Parked ideas
 
@@ -605,6 +692,7 @@ subcommands and shells to `canon` for store reads/writes:
 | `wave` | Start, end, and resolve the task waves of a phase. |
 | `task` | Land one task, or name the step where an interrupted task resumes. |
 | `review-brief` | Build the phase-end reviewer brief from records and a diff. |
+| `deliver` | `run` builds, verifies and lands a planned phase. `respond` handles external review comments on its pull request. |
 | `blueprint check` | Check a phase blueprint and its work items against the template. Writes no records. |
 | `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, run one level by name, check CI parity, and propose a starting catalog. |
 | `gate` | Check that work-items are done and each blocking verification-plan obligation holds at `--cwd`'s HEAD when given; exit 1 and name each missing term. |
