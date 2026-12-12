@@ -106,7 +106,7 @@ def seatbelt_profile(
     )
     if readable_paths is not None:
         read_rules: list[str] = []
-        for path in _dedupe_paths(readable_paths):
+        for path in _dedupe_paths((*readable_paths, *writable_paths)):
             escaped = _escape_seatbelt(str(path))
             if path.is_file() and not path.is_dir():
                 read_rules.append(f'    (literal "{escaped}")')

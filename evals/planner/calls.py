@@ -13,7 +13,7 @@ from typing import Generic, Literal, TypedDict, TypeVar
 from evals.planner.cases import Case
 from evals.planner.fixture import call_fixture
 from orchestra.canon.sections import body_section, body_sections, body_subsections
-from orchestra.canon.workspace import Access, Workspace
+from orchestra.canon.workspace import Access, StoreNotReady, Workspace
 from orchestra.conductor.briefs.render import render_skill_brief
 from orchestra.score.planning.blueprint import requirement_entries
 from orchestra.tools import CliTool, JsonValue, RunFn, ToolError, run_subprocess
@@ -77,12 +77,14 @@ class Claude(CliTool):
         timeout: float | None,
         env: Mapping[str, str] | None = None,
         sandbox_root: Path | None = None,
+        source_repo: Path | None = None,
     ) -> None:
         super().__init__(cwd, run=run, timeout=timeout, env=env)
         self._call_cwd: Path = cwd
         self._call_timeout: float | None = timeout
         self._call_env: dict[str, str] = dict(env if env is not None else os.environ)
         self._sandbox_root: Path | None = sandbox_root if run is run_subprocess else None
+        self._source_repo: Path = source_repo or Path(__file__).resolve().parents[2]
 
     def attempt(self, args: Sequence[str], input: str | None) -> Attempt:
         if self._sandbox_root is None:
@@ -117,7 +119,9 @@ class Claude(CliTool):
                 SandboxPolicy(
                     (self._sandbox_root,),
                     sandbox_env,
-                    readable_paths=_planner_readable_paths(self._sandbox_root, executable_path),
+                    readable_paths=_planner_readable_paths(
+                        self._sandbox_root, executable_path, source_repo=self._source_repo
+                    ),
                 ),
                 cwd=self._call_cwd,
                 input=input,
@@ -160,7 +164,7 @@ class Claude(CliTool):
             envelope = _object(attempt.stdout)
         except ValueError as error:
             failure = _failure(f"{attempt.stdout} {attempt.stderr}")
-            if attempt.returncode != 0 or failure == "usage_limit":
+            if failure == "usage_limit":
                 return CallResult(None, 0, failure)
             return CallResult(None, 0, f"unparsable envelope: {error}")
         tokens = _tokens(envelope.get("usage"))
@@ -172,7 +176,9 @@ class Claude(CliTool):
             return CallResult(None, tokens, f"unparsable: {error}")
 
 
-def _planner_readable_paths(scratch: Path, executable: Path) -> tuple[Path, ...]:
+def _planner_readable_paths(
+    scratch: Path, executable: Path, *, source_repo: Path | None = None
+) -> tuple[Path, ...]:
     candidates: list[Path] = [
         scratch,
         executable,
@@ -214,19 +220,46 @@ def _planner_readable_paths(scratch: Path, executable: Path) -> tuple[Path, ...]
         candidates.append(resolved)
         if resolved.parent.name == "bin" and resolved.parent.parent != Path.home():
             candidates.append(resolved.parent.parent)
-    live_store = Workspace.resolve(Path(__file__).resolve().parents[2], access=Access.READ)
-    protected_store = live_store.open().store_path.resolve()
+    repo = source_repo or Path(__file__).resolve().parents[2]
+    protected_stores = _configured_live_store_paths(repo)
     for candidate in candidates:
         resolved = candidate.resolve()
-        if candidate.is_dir() and (
-            resolved == protected_store or resolved in protected_store.parents
-        ):
-            raise SandboxError(
-                f"planner runtime read path contains the live Canon store: {candidate}"
-            )
-        if not candidate.is_dir() and resolved == protected_store:
-            raise SandboxError(f"planner runtime read path is the live Canon store: {candidate}")
+        for protected_store in protected_stores:
+            if candidate.is_dir() and (
+                resolved == protected_store or resolved in protected_store.parents
+            ):
+                raise SandboxError(
+                    f"planner runtime read path contains the live Canon store: {candidate}"
+                )
+            if not candidate.is_dir() and resolved == protected_store:
+                raise SandboxError(
+                    f"planner runtime read path is the live Canon store: {candidate}"
+                )
     return tuple(path for path in candidates if path.exists())
+
+
+def _configured_live_store_paths(source_repo: Path) -> tuple[Path, ...]:
+    paths: set[Path] = {
+        (Path.home() / ".canon" / "orchestra").resolve(),
+        (Path.home() / ".canon" / source_repo.name).resolve(),
+        (source_repo / ".canon").resolve(),
+    }
+    canon_store = os.environ.get("CANON_STORE")
+    if canon_store:
+        configured = Path(canon_store).expanduser()
+        paths.add((configured if configured.is_absolute() else source_repo / configured).resolve())
+    orchestra_store = os.environ.get("ORCHESTRA_STORE")
+    if orchestra_store:
+        root = Path(orchestra_store).expanduser()
+        root = (root if root.is_absolute() else source_repo / root).resolve()
+        paths.update((root, (root / ".canon").resolve()))
+    try:
+        project = Workspace.resolve(source_repo, access=Access.READ).open()
+    except StoreNotReady:
+        pass
+    else:
+        paths.add(project.store_path.resolve())
+    return tuple(sorted(paths))
 
 
 def _failure(text: str) -> str:
@@ -320,6 +353,7 @@ def planner_call(case: Case, model: str, run: RunFn, *, source_repo: Path) -> Ca
             timeout=1800.0,
             env=env,
             sandbox_root=tree.parent,
+            source_repo=source_repo,
         ).call(prompt, model, _parse_plan, judge=False)
 
 
@@ -396,9 +430,13 @@ def _requirements(blueprint: str) -> list[JsonValue]:
 def equivalence_call(
     first_blueprint: str, second_blueprint: str, model: str, run: RunFn, *, source_repo: Path
 ) -> CallResult[Equivalence]:
+    first_requirements = _requirements(first_blueprint)
+    second_requirements = _requirements(second_blueprint)
+    if not first_requirements or not second_requirements:
+        return CallResult(None, 0, "a blueprint has no recognizable requirements")
     prompt = _judge_prompt(
         "equivalence",
-        {"first": _requirements(first_blueprint), "second": _requirements(second_blueprint)},
+        {"first": first_requirements, "second": second_requirements},
         source_repo,
     )
     return Claude(source_repo, run=run, timeout=1800.0).call(

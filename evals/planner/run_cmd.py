@@ -68,6 +68,14 @@ def _pending(folder: Path) -> int:
     return sum(plan_pending) + judge_pending + int(equivalence_pending)
 
 
+def _call_paths(folder: Path) -> list[Path]:
+    return [
+        *(folder / f"plan-{number}.json" for number in RUNS),
+        *(folder / f"judge-{number}.json" for number in RUNS),
+        folder / "equivalence.json",
+    ]
+
+
 def _encode_plan(plan: Plan) -> JsonValue:
     return {
         "blueprint": plan["blueprint"],
@@ -141,7 +149,8 @@ def _campaign(args: argparse.Namespace, run: RunFn, confirm: Callable[[str], boo
         ]
         write_json(record, {**expected, "cases": listed})
     folders = {case.id: campaign_dir / "calls" / case.id for case in cases}
-    log = CallLog(sum(_pending(folder) for folder in folders.values()), confirm)
+    saved_paths = [path for folder in folders.values() for path in _call_paths(folder)]
+    log = CallLog(sum(_pending(folder) for folder in folders.values()), confirm, saved_paths)
     for case in cases:
         _run_case(case, folders[case.id], model, run, repo, log)
     if log.failed:

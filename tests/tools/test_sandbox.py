@@ -41,6 +41,8 @@ def test_seatbelt_profile_distinguishes_files_directories_and_escapes_quotes(
     assert f'(literal "{allowed_file.resolve()}")' in read_restricted
     assert read_restricted.index("(allow file-write*") < read_restricted.index("(deny file-read*)")
     assert read_restricted.index("(deny file-read*)") < read_restricted.index("(allow file-read*")
+    escaped_dir = str(allowed_dir.resolve()).replace(chr(34), chr(92) + chr(34))
+    assert f'(subpath "{escaped_dir}")' in read_restricted
 
 
 def test_wrap_command_builds_argv_for_each_backend(tmp_path: Path) -> None:

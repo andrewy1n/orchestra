@@ -200,19 +200,35 @@ def test_sandboxed_canon_reads_the_fixture_and_cannot_read_the_shared_store(
 def test_live_store_inside_runtime_read_tree_prevents_sandbox_launch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    class Store:
-        store_path = Path("/usr/local/canon-live").resolve()
-
-    class StoreWorkspace:
-        def open(self) -> Store:
-            return Store()
-
-    monkeypatch.setattr(
-        "evals.planner.calls.Workspace.resolve", lambda *_args, **_kwargs: StoreWorkspace()
-    )
+    monkeypatch.setenv("CANON_STORE", "/usr/local/canon-live")
 
     with pytest.raises(SandboxError, match="contains the live Canon store"):
         _planner_readable_paths(tmp_path, Path(shutil.which("claude") or "/usr/bin/claude"))
+
+
+def test_external_evaluator_checkout_needs_no_initialized_live_store(tmp_path: Path) -> None:
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    repo = tmp_path / "external-repo"
+    readable = _planner_readable_paths(scratch, Path("/usr/bin/claude"), source_repo=repo)
+
+    assert Path("/usr") in readable
+
+
+def test_unparsable_nonzero_planner_output_is_incomplete(
+    case: Case, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = scripted_reply("unused")
+
+    def nonzero_reply(self: Claude, args: Sequence[str], input: str | None) -> Attempt:
+        return Attempt(1, "not an envelope", "CLI reported an error")
+
+    monkeypatch.setattr(Claude, "attempt", nonzero_reply)
+    result = planner_call(case, "haiku", run, source_repo=REPO)
+
+    assert result.parsed is None
+    assert result.incomplete_reason is not None
+    assert "unparsable envelope" in result.incomplete_reason
 
 
 def test_dangling_frozen_record_stops_production_planner_before_model_call(
@@ -359,3 +375,14 @@ def test_equivalence_judge(verdict: str, monkeypatch: pytest.MonkeyPatch) -> Non
         assert result.incomplete_reason is not None
     else:
         assert result == CallResult(verdict, 10, None)
+
+
+def test_equivalence_requires_recognized_requirements() -> None:
+    run = scripted_reply(envelope("equivalent"), judge=True)
+    prose_contract = "## Contract\nThe planner should make a good plan.\n"
+
+    result = equivalence_call(prose_contract, BLUEPRINT, "haiku", run, source_repo=REPO)
+
+    assert result.parsed is None
+    assert result.incomplete_reason == "a blueprint has no recognizable requirements"
+    assert run.calls.count(JUDGE_ARGS) == 0

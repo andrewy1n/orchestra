@@ -28,11 +28,16 @@ class CampaignStop(Exception):
 
 
 class CallLog:
-    def __init__(self, pending: int, confirm: Callable[[str], bool]) -> None:
+    def __init__(
+        self,
+        pending: int,
+        confirm: Callable[[str], bool],
+        saved_paths: list[Path] | None = None,
+    ) -> None:
         self._pending: int = pending
         self._confirm: Callable[[str], bool] = confirm
-        self._made: int = 0
-        self._tokens: int = 0
+        self._made, self._tokens = saved_call_history(saved_paths or [])
+        self._run_made: int = 0
         self.failed: int = 0
 
     def fetch(
@@ -42,44 +47,53 @@ class CallLog:
         encode: Callable[[T], JsonValue],
         *,
         keep_incomplete: bool,
+        retry_incomplete: bool = False,
     ) -> JsonValue:
         """Return the saved or new result, or None for an incomplete call."""
         if path.is_file():
             saved = read_object(path)
-            return saved.get("result")
+            result = saved.get("result")
+            if result is not None or not retry_incomplete:
+                return result
         self._ask()
         outcome = call()
         self._made += 1
         self._tokens += outcome.tokens
+        self._run_made += 1
+        self._pending = max(0, self._pending - 1)
         if outcome.incomplete_reason == "usage_limit":
             raise CampaignStop("usage limit reached; resume the campaign later")
         result = None if outcome.parsed is None else encode(outcome.parsed)
         if outcome.incomplete_reason == "failed":
             self.failed += 1
         elif result is not None or keep_incomplete:
-            write_json(
-                path,
-                {
-                    "result": result,
-                    "tokens": outcome.tokens,
-                    "incomplete_reason": outcome.incomplete_reason,
-                },
-            )
+            current: dict[str, JsonValue] = {
+                "result": result,
+                "tokens": outcome.tokens,
+                "incomplete_reason": outcome.incomplete_reason,
+            }
+            if path.is_file():
+                prior = read_object(path)
+                history = _attempts(prior)
+                history.append(dict(current))
+                current["attempts"] = history
+            write_json(path, current)
         self._after_call()
         return result
 
     def _ask(self) -> None:
-        if self._made == 0 and not self._confirm(
+        if self._run_made == 0 and not self._confirm(
             f"This will make up to {self._pending} model calls. Continue?"
         ):
             raise CampaignStop("declined before the first call")
 
     def _after_call(self) -> None:
         if self._made == _CHECK_AFTER:
-            projected = self._tokens // self._made * self._pending
+            total_calls = self._made + self._pending
+            projected = self._tokens // self._made * total_calls
             if not self._confirm(
                 f"After {_CHECK_AFTER} calls the projected total is {projected} tokens "
-                f"for up to {self._pending} calls. Continue?"
+                f"for up to {total_calls} calls. Continue?"
             ):
                 raise CampaignStop("declined after the first calls; saved results stay")
 
@@ -98,8 +112,36 @@ def write_json(path: Path, data: dict[str, JsonValue]) -> None:
     temporary.replace(path)
 
 
+def _attempts(saved: dict[str, JsonValue]) -> list[JsonValue]:
+    attempts = saved.get("attempts")
+    if isinstance(attempts, list) and all(isinstance(attempt, dict) for attempt in attempts):
+        return list(attempts)
+    return [
+        {
+            "result": saved.get("result"),
+            "tokens": saved.get("tokens", 0),
+            "incomplete_reason": saved.get("incomplete_reason"),
+        }
+    ]
+
+
+def saved_call_history(paths: list[Path]) -> tuple[int, int]:
+    made = tokens = 0
+    for path in paths:
+        if not path.is_file():
+            continue
+        for attempt in _attempts(read_object(path)):
+            if not isinstance(attempt, dict):
+                continue
+            made += 1
+            value = attempt.get("tokens")
+            if isinstance(value, int) and not isinstance(value, bool):
+                tokens += value
+    return made, tokens
+
+
 def _pending(path: Path) -> bool:
-    return not path.is_file()
+    return not path.is_file() or read_object(path).get("result") is None
 
 
 def prompt_commit(repo: Path, paths: tuple[str, ...]) -> str:
@@ -166,7 +208,8 @@ def _calibrate(args: argparse.Namespace, run: RunFn, confirm: Callable[[str], bo
                     "prevented",
                 )
             )
-    log = CallLog(sum(_pending(path) for path, *_ in planned), confirm)
+    planned_paths = [path for path, *_ in planned]
+    log = CallLog(sum(_pending(path) for path in planned_paths), confirm, planned_paths)
     agreed = labels = incomplete = 0
     for path, case, blueprint, label in planned:
         scores = log.fetch(
@@ -176,6 +219,7 @@ def _calibrate(args: argparse.Namespace, run: RunFn, confirm: Callable[[str], bo
             ),
             encode_scores,
             keep_incomplete=True,
+            retry_incomplete=True,
         )
         if scores is None:
             incomplete += 1

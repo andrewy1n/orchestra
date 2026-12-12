@@ -183,14 +183,21 @@ def test_calibration_saves_unparsable_judgments_as_incomplete(
     assert all(json.loads(path.read_text())["result"] is None for path in saved)
     planner_eval.questions.clear()
     assert planner_eval.invoke("calibrate", lambda _: False) == 1
-    assert planner_eval.questions == []
+    assert "up to 3 model calls" in planner_eval.questions[0]
     assert all(path.is_file() for path in saved)
     original = {path: path.read_bytes() for path in saved}
     planner_eval.questions.clear()
     monkeypatch.setattr(planner_eval, "judge_reply", Eval.judge_reply.__get__(planner_eval, Eval))
-    assert planner_eval.invoke("calibrate") == 1
-    assert planner_eval.questions == []
-    assert {path: path.read_bytes() for path in saved} == original
+    planner_eval.prompts.clear()
+    assert planner_eval.invoke("calibrate") == 0
+    assert len(planner_eval.prompts) == 3
+    assert json.loads((planner_eval.campaign / "calibration.json").read_text())["agreement"] == 1.0
+    for path in saved:
+        attempts = json.loads(path.read_text())["attempts"]
+        assert len(attempts) == 2
+        assert attempts[0]["result"] is None
+        assert attempts[1]["result"] is not None
+    assert all(path.read_bytes() != original[path] for path in saved)
 
 
 def test_run_is_refused_without_calibration(
@@ -249,8 +256,26 @@ def test_resume_skips_saved_calls(planner_eval: Eval) -> None:
     assert len(planner_eval.prompts) == 3
     assert planner_eval.invoke("run") == 0
     assert len(planner_eval.prompts) == 5
+
+
+def test_resume_projects_after_third_call_across_restart(planner_eval: Eval) -> None:
+    assert planner_eval.invoke("calibrate") == 0
+    folder = planner_eval.campaign / "calls" / "replay"
+    folder.mkdir(parents=True)
+    for number in (1, 2):
+        (folder / f"plan-{number}.json").write_text(
+            json.dumps({"result": PLAN, "tokens": 10, "incomplete_reason": None})
+        )
+    planner_eval.prompts.clear()
+    planner_eval.questions.clear()
+
     assert planner_eval.invoke("run") == 0
-    assert len(planner_eval.prompts) == 5
+
+    assert len(planner_eval.prompts) == 3
+    assert "up to 3 model calls" in planner_eval.questions[0]
+    assert "After 3 calls the projected total is 50 tokens" in planner_eval.questions[1]
+    assert planner_eval.invoke("run") == 0
+    assert len(planner_eval.prompts) == 3
 
 
 def test_usage_limit_stops_and_saves_nothing(
