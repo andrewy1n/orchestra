@@ -94,16 +94,6 @@ def seatbelt_profile(
         '    (literal "/dev/dtracehelper")',
         '    (regex #"^/dev/ttys[0-9]+$")',
     ]
-    if readable_paths is not None:
-        rules.append("    (deny file-read*)")
-        read_rules: list[str] = []
-        for path in _dedupe_paths(readable_paths):
-            escaped = _escape_seatbelt(str(path))
-            if path.is_file() and not path.is_dir():
-                read_rules.append(f'    (literal "{escaped}")')
-            else:
-                read_rules.append(f'    (subpath "{escaped}")')
-        rules.extend(("    (allow file-read*", *read_rules, "    )"))
     for path in _dedupe_paths(writable_paths):
         escaped = _escape_seatbelt(str(path))
         if path.is_file() and not path.is_dir():
@@ -111,7 +101,20 @@ def seatbelt_profile(
         else:
             rules.append(f'    (subpath "{escaped}")')
     allowed = "\n".join(rules)
-    return f"(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n{allowed}\n)\n"
+    profile = (
+        f"(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n{allowed}\n)\n"
+    )
+    if readable_paths is not None:
+        read_rules: list[str] = []
+        for path in _dedupe_paths(readable_paths):
+            escaped = _escape_seatbelt(str(path))
+            if path.is_file() and not path.is_dir():
+                read_rules.append(f'    (literal "{escaped}")')
+            else:
+                read_rules.append(f'    (subpath "{escaped}")')
+        profile += "(deny file-read*)\n"
+        profile += "\n".join(("(allow file-read*", *read_rules, ")")) + "\n"
+    return profile
 
 
 def _resolve_backend(backend: SandboxBackend | None) -> SandboxBackend:

@@ -166,6 +166,7 @@ def test_sandboxed_canon_reads_the_fixture_and_cannot_read_the_shared_store(
             for path in _planner_readable_paths(scratch, Path(claude_path).resolve())
             if path != scratch
         )
+        assert Path.home() not in readable_paths
         policy = SandboxPolicy((scratch,), readable_paths=readable_paths)
         listed = attempt_sandboxed(
             [str(Path(canon_path).resolve()), "list", "--format", "json"],

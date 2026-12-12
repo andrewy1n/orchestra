@@ -177,6 +177,7 @@ def _planner_readable_paths(scratch: Path, executable: Path) -> tuple[Path, ...]
         executable,
         Path(sys.executable).resolve(),
         Path(sys.prefix),
+        Path(sys.base_prefix),
         Path("/usr"),
         Path("/lib"),
         Path("/lib64"),
@@ -210,7 +211,7 @@ def _planner_readable_paths(scratch: Path, executable: Path) -> tuple[Path, ...]
             continue
         resolved = Path(command_path).resolve()
         candidates.append(resolved)
-        if resolved.parent.name == "bin":
+        if resolved.parent.name == "bin" and resolved.parent.parent != Path.home():
             candidates.append(resolved.parent.parent)
     return tuple(path for path in candidates if path.exists())
 

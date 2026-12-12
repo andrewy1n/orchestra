@@ -60,15 +60,11 @@ def _check_resume(path: Path, expected: dict[str, JsonValue]) -> None:
 
 def _pending(folder: Path) -> int:
     plans = [folder / f"plan-{number}.json" for number in RUNS]
-    plan_pending = [not path.is_file() or read_object(path).get("result") is None for path in plans]
+    plan_pending = [not path.is_file() for path in plans]
     judges = [folder / f"judge-{number}.json" for number in RUNS]
-    judge_pending = sum(
-        not path.is_file() or read_object(path).get("result") is None for path in judges
-    )
+    judge_pending = sum(not path.is_file() for path in judges)
     equivalence = folder / "equivalence.json"
-    equivalence_pending = (
-        not equivalence.is_file() or read_object(equivalence).get("result") is None
-    )
+    equivalence_pending = not equivalence.is_file()
     return sum(plan_pending) + judge_pending + int(equivalence_pending)
 
 

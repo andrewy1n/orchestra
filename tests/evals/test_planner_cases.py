@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from evals.planner.__main__ import main
-from evals.planner.cases import CaseSetError, Deviation, load_case_set
+from evals.planner.cases import Calibration, CaseSetError, Deviation, load_case_set
 from orchestra.tools import run_subprocess
 
 
@@ -27,7 +27,10 @@ def _write_case(directory: Path, case_id: str, *, cause: str = "A", empty: bool 
 
 
 def test_valid_case_set(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    _write_case(tmp_path, "second", cause="C")
+    second_folder = _write_case(tmp_path, "second", cause="C")
+    (second_folder / "calibration.json").write_text(
+        json.dumps({"d1": {"addendum": "Check earlier.", "label": "not_prevented"}})
+    )
     folder = _write_case(tmp_path, "first", cause="B")
 
     first, second = load_case_set(tmp_path)
@@ -38,7 +41,8 @@ def test_valid_case_set(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> N
     assert first.deviations == (Deviation("d1", "Fix the plan", "B"),)
     assert first.records == folder / "records.json"
     assert first.blueprint == folder / "blueprint.md"
-    assert first.calibration == {"d1": "Include the missing check."}
+    assert first.calibration == {"d1": Calibration("Include the missing check.", "prevented")}
+    assert second.calibration == {"d1": Calibration("Check earlier.", "not_prevented")}
     assert (
         main(["validate", "--cases", str(tmp_path)], run=run_subprocess, confirm=lambda _: False)
         == 0

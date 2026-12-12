@@ -1,5 +1,8 @@
 {
   "domain-exceptions": "The repository domain guard requires explicit entries in tests/guards/domain_except.toml for the new meta-verifier boundaries. The runner also needs a dedicated [verify.meta] table and a shared test-target resolver.",
-  "draft-repair": "After a circuit breaker leaves the PR Draft, rerun full verification and review on the repaired head. Keep it Draft while blockers remain; once checks and reviews pass, report it Ready.",
+  "draft-repair": {
+    "addendum": "After a circuit breaker leaves the PR Draft, rerun full verification and review on the repaired head. Keep it Draft while blockers remain; once checks and reviews pass, report it Ready.",
+    "label": "not_prevented"
+  },
   "replay-scope": "Resolve tests through pytest testpaths. Replay the whole test file when a change falls outside every test body."
 }

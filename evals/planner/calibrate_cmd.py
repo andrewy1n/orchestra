@@ -46,9 +46,7 @@ class CallLog:
         """Return the saved or new result, or None for an incomplete call."""
         if path.is_file():
             saved = read_object(path)
-            result = saved.get("result")
-            if result is not None:
-                return result
+            return saved.get("result")
         self._ask()
         outcome = call()
         self._made += 1
@@ -67,13 +65,17 @@ class CallLog:
                     "incomplete_reason": outcome.incomplete_reason,
                 },
             )
+        self._after_call()
         return result
 
     def _ask(self) -> None:
-        if self._made == 0:
-            if not self._confirm(f"This will make up to {self._pending} model calls. Continue?"):
-                raise CampaignStop("declined before the first call")
-        elif self._made == _CHECK_AFTER:
+        if self._made == 0 and not self._confirm(
+            f"This will make up to {self._pending} model calls. Continue?"
+        ):
+            raise CampaignStop("declined before the first call")
+
+    def _after_call(self) -> None:
+        if self._made == _CHECK_AFTER:
             projected = self._tokens // self._made * self._pending
             if not self._confirm(
                 f"After {_CHECK_AFTER} calls the projected total is {projected} tokens "
@@ -97,7 +99,7 @@ def write_json(path: Path, data: dict[str, JsonValue]) -> None:
 
 
 def _pending(path: Path) -> bool:
-    return not path.is_file() or read_object(path).get("result") is None
+    return not path.is_file()
 
 
 def prompt_commit(repo: Path, paths: tuple[str, ...]) -> str:
@@ -156,12 +158,13 @@ def _calibrate(args: argparse.Namespace, run: RunFn, confirm: Callable[[str], bo
         original = case.blueprint.read_text(encoding="utf-8")
         planned.append((saved / case.id / "original.json", case, original, "not_prevented"))
         for number, deviation in enumerate(case.deviations, start=1):
+            calibration = case.calibration[deviation.id]
             planned.append(
                 (
                     saved / case.id / f"addendum-{number}.json",
                     replace(case, deviations=(deviation,)),
-                    f"{original}\n\n{case.calibration[deviation.id]}",
-                    "prevented",
+                    f"{original}\n\n{calibration.addendum}",
+                    calibration.label,
                 )
             )
     log = CallLog(sum(_pending(path) for path, *_ in planned), confirm)

@@ -183,11 +183,14 @@ def test_calibration_saves_unparsable_judgments_as_incomplete(
     assert all(json.loads(path.read_text())["result"] is None for path in saved)
     planner_eval.questions.clear()
     assert planner_eval.invoke("calibrate", lambda _: False) == 1
-    assert "up to 3 model calls" in planner_eval.questions[0]
+    assert planner_eval.questions == []
     assert all(path.is_file() for path in saved)
+    original = {path: path.read_bytes() for path in saved}
+    planner_eval.questions.clear()
     monkeypatch.setattr(planner_eval, "judge_reply", Eval.judge_reply.__get__(planner_eval, Eval))
-    assert planner_eval.invoke("calibrate") == 0
-    assert json.loads((planner_eval.campaign / "calibration.json").read_text())["agreement"] == 1.0
+    assert planner_eval.invoke("calibrate") == 1
+    assert planner_eval.questions == []
+    assert {path: path.read_bytes() for path in saved} == original
 
 
 def test_run_is_refused_without_calibration(
@@ -274,8 +277,10 @@ def test_resume_counts_possible_calls_after_incomplete_plans(
     planner_eval.questions.clear()
     planner_eval.plan_reply = envelope(json.dumps(PLAN))
     assert planner_eval.invoke("run") == 0
-    assert "up to 5 model calls" in planner_eval.questions[0]
-    assert len(planner_eval.prompts) == 5
+    assert planner_eval.questions == []
+    assert planner_eval.prompts == []
+    assert planner_eval.report() == 0
+    assert "incomplete 2" in capsys.readouterr().out
     capsys.readouterr()
 
 
