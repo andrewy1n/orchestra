@@ -127,7 +127,7 @@ def test_production_planner_call_limits_writes_to_the_temporary_fixture(
         timeout: float | None,
         env: Mapping[str, str],
     ) -> Attempt:
-        assert argv[0] == "claude"
+        assert Path(argv[0]).is_absolute()
         assert cwd.is_relative_to(policy.writable_paths[0])
         assert input is not None
         assert timeout == 1800.0
@@ -142,6 +142,8 @@ def test_production_planner_call_limits_writes_to_the_temporary_fixture(
     assert len(policies) == 1
     assert len(policies[0].writable_paths) == 1
     assert REPO not in policies[0].writable_paths
+    assert policies[0].readable_paths is not None
+    assert REPO not in policies[0].readable_paths
 
 
 @pytest.mark.parametrize(

@@ -45,7 +45,11 @@ class CallLog:
     ) -> JsonValue:
         """Return the saved or new result, or None for an incomplete call."""
         if path.is_file():
-            return read_object(path).get("result")
+            saved = read_object(path)
+            result = saved.get("result")
+            if result is not None:
+                return result
+            path.unlink()
         self._ask()
         outcome = call()
         self._made += 1

@@ -36,6 +36,10 @@ def test_seatbelt_profile_distinguishes_files_directories_and_escapes_quotes(
     assert f'(literal "{allowed_file.resolve()}")' in profile
     assert '(literal "/dev/null")' in profile
 
+    read_restricted = seatbelt_profile((allowed_dir,), (allowed_file,))
+    assert "(deny file-read*)" in read_restricted
+    assert f'(literal "{allowed_file.resolve()}")' in read_restricted
+
 
 def test_wrap_command_builds_argv_for_each_backend(tmp_path: Path) -> None:
     policy = SandboxPolicy((tmp_path,))
@@ -143,6 +147,45 @@ print("ALL_OK")
     assert (allowed / "ok.txt").read_text() == "ok\n"
     assert secret.read_text() == "untouched\n"
     assert not (forbidden / "stray.txt").exists()
+
+
+def test_sandbox_restricts_reads_to_the_readable_paths(tmp_path: Path) -> None:
+    _require_host_sandbox()
+    allowed = tmp_path / "allowed"
+    forbidden = tmp_path / "forbidden"
+    allowed.mkdir()
+    forbidden.mkdir()
+    (allowed / "visible.txt").write_text("visible\n")
+    secret = forbidden / "secret.txt"
+    secret.write_text("secret\n")
+    cat = Path("/usr/bin/cat")
+    if not cat.is_file():
+        pytest.skip("/usr/bin/cat is unavailable")
+    readable = tuple(
+        path for path in (allowed, cat, Path("/usr"), Path("/lib"), Path("/lib64")) if path.exists()
+    )
+    policy = SandboxPolicy((allowed,), readable_paths=readable)
+    shown = attempt_sandboxed(
+        [str(cat), str(allowed / "visible.txt")],
+        policy,
+        cwd=allowed,
+        input=None,
+        timeout=30,
+        env=dict(os.environ),
+    )
+    hidden = attempt_sandboxed(
+        [str(cat), str(secret)],
+        policy,
+        cwd=allowed,
+        input=None,
+        timeout=30,
+        env=dict(os.environ),
+    )
+
+    assert shown.returncode == 0, shown.stderr
+    assert shown.stdout == "visible\n"
+    assert hidden.returncode != 0
+    assert secret.read_text() == "secret\n"
 
 
 def test_sandbox_blocks_git_mutations_while_allowing_worktree_edits_and_diffs(

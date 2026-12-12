@@ -180,6 +180,9 @@ def test_calibration_saves_unparsable_judgments_as_incomplete(
         json.loads(path.read_text())["incomplete_reason"].startswith("unparsable") for path in saved
     )
     assert all(json.loads(path.read_text())["result"] is None for path in saved)
+    monkeypatch.setattr(planner_eval, "judge_reply", Eval.judge_reply.__get__(planner_eval, Eval))
+    assert planner_eval.invoke("calibrate") == 0
+    assert json.loads((planner_eval.campaign / "calibration.json").read_text())["agreement"] == 1.0
 
 
 def test_run_is_refused_without_calibration(

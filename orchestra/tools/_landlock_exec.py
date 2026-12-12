@@ -18,7 +18,10 @@ _LANDLOCK_CREATE_RULESET_VERSION = 1 << 0
 _LANDLOCK_RULE_PATH_BENEATH = 1
 _PR_SET_NO_NEW_PRIVS = 38
 
+_FS_EXECUTE = 1 << 0
 _FS_WRITE_FILE = 1 << 1
+_FS_READ_FILE = 1 << 2
+_FS_READ_DIR = 1 << 3
 _FS_REMOVE_DIR = 1 << 4
 _FS_REMOVE_FILE = 1 << 5
 _FS_MAKE_CHAR = 1 << 6
@@ -110,14 +113,20 @@ def _rights_for(abi: int) -> tuple[int, int]:
     return dir_rights, file_rights
 
 
-def apply_landlock(writable_paths: Sequence[Path]) -> None:
-    """Restrict the current process so only `writable_paths` may be modified."""
+def apply_landlock(
+    writable_paths: Sequence[Path], readable_paths: Sequence[Path] | None = None
+) -> None:
+    """Restrict the current process to the requested filesystem paths."""
     abi = landlock_abi()
     if abi is None:
         raise OSError(errno.ENOSYS, "Linux Landlock is unavailable on this kernel")
     libc = _libc()
     dir_rights, file_rights = _rights_for(abi)
-    attr = _RulesetAttr(handled_access_fs=dir_rights)
+    read_rights = _FS_READ_FILE | _FS_READ_DIR | _FS_EXECUTE
+    handled = dir_rights | file_rights
+    if readable_paths is not None:
+        handled |= read_rights
+    attr = _RulesetAttr(handled_access_fs=handled)
     ruleset_fd = _check(
         _syscall(
             libc,
@@ -135,6 +144,12 @@ def apply_landlock(writable_paths: Sequence[Path]) -> None:
             parent_fd = os.open(str(path), flags)
             try:
                 rights = dir_rights if path.is_dir() else file_rights
+                if readable_paths is not None:
+                    rights |= _FS_READ_FILE
+                    if path.is_dir():
+                        rights |= _FS_READ_DIR | _FS_EXECUTE
+                    elif os.access(path, os.X_OK):
+                        rights |= _FS_EXECUTE
                 rule = _PathBeneathAttr(allowed_access=rights, parent_fd=parent_fd)
                 _check(
                     _syscall(
@@ -149,6 +164,34 @@ def apply_landlock(writable_paths: Sequence[Path]) -> None:
                 )
             finally:
                 os.close(parent_fd)
+        if readable_paths is not None:
+            read_rules: dict[Path, int] = {}
+            for path in readable_paths:
+                resolved = path.resolve()
+                for parent in reversed(resolved.parents):
+                    read_rules.setdefault(parent, _FS_READ_DIR)
+                allowed = read_rights if resolved.is_dir() else _FS_READ_FILE
+                if not resolved.is_dir() and os.access(resolved, os.X_OK):
+                    allowed |= _FS_EXECUTE
+                read_rules[resolved] = read_rules.get(resolved, 0) | allowed
+            for path, allowed in read_rules.items():
+                flags = o_path | os.O_CLOEXEC
+                parent_fd = os.open(str(path), flags)
+                try:
+                    rule = _PathBeneathAttr(allowed_access=allowed, parent_fd=parent_fd)
+                    _check(
+                        _syscall(
+                            libc,
+                            _SYS_LANDLOCK_ADD_RULE,
+                            ctypes.c_int(ruleset_fd),
+                            ctypes.c_int(_LANDLOCK_RULE_PATH_BENEATH),
+                            ctypes.byref(rule),
+                            ctypes.c_uint32(0),
+                        ),
+                        f"landlock_add_rule({path})",
+                    )
+                finally:
+                    os.close(parent_fd)
         _check(_prctl_no_new_privs(libc), "prctl(PR_SET_NO_NEW_PRIVS)")
         _check(
             _syscall(
@@ -163,7 +206,7 @@ def apply_landlock(writable_paths: Sequence[Path]) -> None:
         os.close(ruleset_fd)
 
 
-def _parse_writable(raw: str) -> list[Path]:
+def _parse_policy(raw: str) -> tuple[list[Path], list[Path] | None]:
     parsed: object = json.loads(raw)
     if not isinstance(parsed, dict):
         raise ValueError("sandbox policy must be a JSON object")
@@ -175,7 +218,17 @@ def _parse_writable(raw: str) -> list[Path]:
         if not isinstance(item, str):
             raise ValueError("sandbox writable path must be a string")
         paths.append(Path(item))
-    return paths
+    readable_raw: object = parsed.get("readable")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]  # JSON dict values are dynamic until validated.
+    if readable_raw is None:
+        return paths, None
+    if not isinstance(readable_raw, list):
+        raise ValueError("sandbox readable paths must be a list")
+    readable: list[Path] = []
+    for item in readable_raw:  # pyright: ignore[reportUnknownVariableType]  # JSON list elements are validated below.
+        if not isinstance(item, str):
+            raise ValueError("sandbox readable path must be a string")
+        readable.append(Path(item))
+    return paths, readable
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -183,9 +236,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if len(args) < 3 or args[1] != "--":
         print("usage: _landlock_exec <policy-json> -- <command> [args...]", file=sys.stderr)
         return 2
-    writable = _parse_writable(args[0])
+    writable, readable = _parse_policy(args[0])
     target = args[2:]
-    apply_landlock(writable)
+    apply_landlock(writable, readable)
     os.execvp(target[0], target)
 
 

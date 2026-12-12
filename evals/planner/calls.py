@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -99,11 +100,23 @@ class Claude(CliTool):
             "XDG_DATA_HOME": str(data),
             "GIT_OPTIONAL_LOCKS": "0",
         }
-        policy = SandboxPolicy((self._sandbox_root,), sandbox_env)
         try:
+            executable = shutil.which(self.executable)
+            if executable is None:
+                raise ToolError(
+                    "claude executable disappeared before its sandboxed call",
+                    [self.executable, *args],
+                    None,
+                    "",
+                )
+            executable_path = Path(executable).resolve()
             return attempt_sandboxed(
-                [self.executable, *args],
-                policy,
+                [str(executable_path), *args],
+                SandboxPolicy(
+                    (self._sandbox_root,),
+                    sandbox_env,
+                    readable_paths=_planner_readable_paths(self._sandbox_root, executable_path),
+                ),
                 cwd=self._call_cwd,
                 input=input,
                 timeout=self._call_timeout,
@@ -111,7 +124,7 @@ class Claude(CliTool):
             )
         except SandboxError as error:
             raise ToolError(
-                f"planner write sandbox is unavailable: {error}",
+                f"planner filesystem sandbox is unavailable: {error}",
                 [self.executable, *args],
                 None,
                 "",
@@ -153,6 +166,26 @@ class Claude(CliTool):
             return CallResult(parse(_string(envelope.get("result"))), tokens, None)
         except ValueError as error:
             return CallResult(None, tokens, f"unparsable: {error}")
+
+
+def _planner_readable_paths(scratch: Path, executable: Path) -> tuple[Path, ...]:
+    candidates = (
+        scratch,
+        executable,
+        Path("/usr"),
+        Path("/lib"),
+        Path("/lib64"),
+        Path("/etc/ssl/certs"),
+        Path("/etc/resolv.conf"),
+        Path("/etc/hosts"),
+        Path("/etc/passwd"),
+        Path("/dev/null"),
+        Path("/dev/urandom"),
+        Path("/proc"),
+        Path.home() / ".claude" / ".credentials.json",
+        Path.home() / ".claude.json",
+    )
+    return tuple(path for path in candidates if path.exists())
 
 
 def _failure(text: str) -> str:

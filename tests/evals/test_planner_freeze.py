@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,6 +17,7 @@ from orchestra.canon.project import Project, open_store
 from orchestra.canon.sync import init_store
 from orchestra.canon.types import JsonObject, Record
 from orchestra.tools import run_subprocess
+from orchestra.tools.git import Git
 
 BEFORE = "2024-01-01T00:00:00+00:00"
 PLAN_TIME = "2024-02-01T00:00:00+00:00"
@@ -52,10 +52,7 @@ class Seeded:
 
 def git(repo: Path, *args: str, date: str = BEFORE) -> str:
     env = {**os.environ, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}
-    result = subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=env
-    )
-    return result.stdout.strip()
+    return Git(repo, env=env).text(*args).strip()
 
 
 def commit(repo: Path, path: str, date: str) -> str:

@@ -41,10 +41,11 @@ class SandboxProbe:
 
 @dataclass(frozen=True)
 class SandboxPolicy:
-    """Paths that a sandboxed command may write to, plus extra env vars."""
+    """Paths a sandboxed command may write to or, when set, read from."""
 
     writable_paths: tuple[Path, ...]
     env: Mapping[str, str] = field(default_factory=lambda: {})
+    readable_paths: tuple[Path, ...] | None = None
 
 
 def probe_sandbox() -> SandboxProbe:
@@ -81,8 +82,10 @@ def _dedupe_paths(paths: Sequence[Path]) -> list[Path]:
     return ordered
 
 
-def seatbelt_profile(writable_paths: Sequence[Path]) -> str:
-    """Build a macOS Seatbelt profile that denies all file writes outside `writable_paths`."""
+def seatbelt_profile(
+    writable_paths: Sequence[Path], readable_paths: Sequence[Path] | None = None
+) -> str:
+    """Build a macOS Seatbelt profile for the requested read and write paths."""
     rules: list[str] = [
         '    (literal "/dev/null")',
         '    (literal "/dev/zero")',
@@ -91,6 +94,16 @@ def seatbelt_profile(writable_paths: Sequence[Path]) -> str:
         '    (literal "/dev/dtracehelper")',
         '    (regex #"^/dev/ttys[0-9]+$")',
     ]
+    if readable_paths is not None:
+        rules.append("    (deny file-read*)")
+        read_rules: list[str] = []
+        for path in _dedupe_paths(readable_paths):
+            escaped = _escape_seatbelt(str(path))
+            if path.is_file() and not path.is_dir():
+                read_rules.append(f'    (literal "{escaped}")')
+            else:
+                read_rules.append(f'    (subpath "{escaped}")')
+        rules.extend(("    (allow file-read*", *read_rules, "    )"))
     for path in _dedupe_paths(writable_paths):
         escaped = _escape_seatbelt(str(path))
         if path.is_file() and not path.is_dir():
@@ -117,17 +130,22 @@ def _require_existing(paths: Sequence[Path]) -> None:
 
 
 def _landlock_args(argv: Sequence[str], policy: SandboxPolicy) -> list[str]:
-    _require_existing(policy.writable_paths)
+    paths = (*policy.writable_paths, *(policy.readable_paths or ()))
+    _require_existing(paths)
     devices = tuple(device for device in _LINUX_DEVICES if device.exists())
     writable = [str(path) for path in _dedupe_paths((*policy.writable_paths, *devices))]
-    payload = json.dumps({"writable": writable}, ensure_ascii=False)
+    payload_data: dict[str, object] = {"writable": writable}
+    if policy.readable_paths is not None:
+        payload_data["readable"] = [str(path) for path in policy.readable_paths]
+    payload = json.dumps(payload_data, ensure_ascii=False)
     # `-I` omits cwd and PYTHONPATH so an agent-editable worktree cannot shadow the jailer.
     return ["-I", str(_LANDLOCK_EXEC_SCRIPT), payload, "--", *argv]
 
 
 def _seatbelt_args(argv: Sequence[str], policy: SandboxPolicy) -> list[str]:
-    _require_existing(policy.writable_paths)
-    return ["-p", seatbelt_profile(policy.writable_paths), "--", *argv]
+    paths = (*policy.writable_paths, *(policy.readable_paths or ()))
+    _require_existing(paths)
+    return ["-p", seatbelt_profile(policy.writable_paths, policy.readable_paths), "--", *argv]
 
 
 def wrap_command(

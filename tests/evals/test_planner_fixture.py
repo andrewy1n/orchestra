@@ -2,22 +2,22 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 from pathlib import Path
 
 import pytest
 
 from evals.planner.fixture import _checkout, call_fixture
-from orchestra.canon.project import open_store
+from orchestra.canon.backend import Backend, open_backend
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.validation import ValidationError
-from orchestra.tools.cli_tool import CliTool
+from orchestra.tools.cli_tool import Attempt, CliTool
+from orchestra.tools.git import Git
 from orchestra.tools.testing import ScriptedRun
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PLAN_TIME = "2024-01-01T00:00:00+00:00"
 EARLY = "2020-06-01T00:00:00+00:00"
-LATE = "2024-06-01T00:00:00+00:00"
+LATE = "2023-12-31T23:30:00-02:00"
 PHASE_BODY = "## Problem\nNeed a plan.\n## Approach\nWrite it.\n## Exit criteria\nIt exists.\n"
 WORK_BODY = "## Description\nDo the work.\n"
 
@@ -26,28 +26,28 @@ class Model(CliTool):
     executable = "model"
 
 
+class Canon(CliTool):
+    executable = "canon"
+
+
 def git(repo: Path, *args: str) -> str:
-    result = subprocess.run(
-        ["git", "-C", str(repo), *args],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return result.stdout.strip()
+    return Git(repo, env=_clean_git_env()).text(*args).strip()
 
 
-def canon(tree: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["canon", *args],
-        cwd=tree,
-        env=env,
-        capture_output=True,
-        text=True,
-    )
+def _clean_git_env() -> dict[str, str]:
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"}
+    }
 
 
-def real_record_count() -> int:
-    return len(open_store(REPO_ROOT, read_only=True).records())
+def canon(tree: Path, env: dict[str, str], *args: str) -> Attempt:
+    return Canon(tree, timeout=None, env=env).attempt(args, None)
+
+
+def real_record_count(backend: Backend) -> int:
+    return sum(1 for _ in backend.iter_records())
 
 
 def effort(subject: str, recorded_at: str, goal: str = "Ship") -> JsonObject:
@@ -131,12 +131,17 @@ def test_fixture_lists_only_frozen_records_and_refuses_writes(
     monkeypatch.setenv("ORCHESTRA_STORE", str(REPO_ROOT))
     monkeypatch.setenv("EVAL_MARKER", "kept")
     before_refs = git(repo, "for-each-ref")
-    before = real_record_count()
+    real_store = open_backend(REPO_ROOT / ".canon", read_only=True)
+    before = real_record_count(real_store)
+    monkeypatch.setenv("GIT_DIR", str(repo / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(repo))
     with call_fixture(repo, base, frozen_records(), plan_time=PLAN_TIME) as (tree, env):
         assert env["CANON_READONLY"] == "1"
         assert env["EVAL_MARKER"] == "kept"
         assert env["PATH"] == os.environ["PATH"]
         assert "ORCHESTRA_STORE" not in env
+        assert "GIT_DIR" not in env
+        assert "GIT_WORK_TREE" not in env
         store = Path(env["CANON_STORE"])
         assert store.is_dir()
         assert tree not in store.parents
@@ -146,11 +151,7 @@ def test_fixture_lists_only_frozen_records_and_refuses_writes(
         assert git(tree, "status", "--porcelain") == ""
         assert git(tree, "for-each-ref") == ""
         assert git(tree, "remote") == ""
-        detached = subprocess.run(
-            ["git", "-C", str(tree), "symbolic-ref", "-q", "HEAD"],
-            capture_output=True,
-            text=True,
-        )
+        detached = Git(tree, env=env).run("symbolic-ref", "-q", "HEAD")
         assert detached.returncode != 0
         config = git(tree, "config", "--local", "--list").splitlines()
         assert "maintenance.auto=false" in config
@@ -165,11 +166,7 @@ def test_fixture_lists_only_frozen_records_and_refuses_writes(
         assert not source_objects & tree_objects
         later_revision = git(repo, "rev-parse", "HEAD")
         assert later_revision != base
-        hidden_revision = subprocess.run(
-            ["git", "-C", str(tree), "cat-file", "-e", f"{later_revision}^{{commit}}"],
-            capture_output=True,
-            text=True,
-        )
+        hidden_revision = Git(tree, env=env).run("cat-file", "-e", f"{later_revision}^{{commit}}")
         assert hidden_revision.returncode != 0
 
         listed = canon(tree, env, "list")
@@ -207,12 +204,12 @@ def test_fixture_lists_only_frozen_records_and_refuses_writes(
         )
         assert created.returncode != 0
         assert json.loads(created.stdout)["error"] == "read_only"
-        assert real_record_count() == before
+        assert real_record_count(real_store) == before
         held_tree = tree
         held_store = store
     assert not held_tree.exists()
     assert not held_store.exists()
-    assert real_record_count() == before
+    assert real_record_count(real_store) == before
     assert git(repo, "for-each-ref") == before_refs
     assert git(repo, "status", "--porcelain") == ""
 
@@ -226,32 +223,10 @@ def test_checkout_ignores_inherited_git_repository_overrides(
     monkeypatch.setenv("GIT_WORK_TREE", str(repo))
     monkeypatch.setenv("GIT_INDEX_FILE", str(repo / ".git/index"))
     tree = _checkout(repo, base, tmp_path / "tree")
-    clean_env = {
-        key: value
-        for key, value in os.environ.items()
-        if key not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"}
-    }
+    clean_env = _clean_git_env()
     assert (tree / "a.txt").read_text() == "base\n"
-    assert (
-        subprocess.run(
-            ["git", "-C", str(repo), "rev-parse", "HEAD"],
-            check=True,
-            capture_output=True,
-            text=True,
-            env=clean_env,
-        ).stdout.strip()
-        == current
-    )
-    assert (
-        subprocess.run(
-            ["git", "-C", str(repo), "status", "--porcelain"],
-            check=True,
-            capture_output=True,
-            text=True,
-            env=clean_env,
-        ).stdout
-        == ""
-    )
+    assert Git(repo, env=clean_env).text("rev-parse", "HEAD").strip() == current
+    assert Git(repo, env=clean_env).text("status", "--porcelain") == ""
 
 
 def test_dangling_reference_raises_before_the_scripted_model_run(

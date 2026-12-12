@@ -6,6 +6,7 @@ from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 from orchestra.canon.backend import Backend, open_backend
@@ -68,6 +69,24 @@ def call_fixture(
 
 def _checkout(source_repo: Path, base_revision: str, dest: Path) -> Path:
     dest.mkdir(parents=True)
+    clone = Git(dest, env=_git_environment())
+    clone.text("init", "--quiet")
+    clone.text("config", "maintenance.auto", "false")
+    clone.text("config", "gc.auto", "0")
+    clone.text(
+        "fetch", "--quiet", "--depth=1", "--no-tags", str(source_repo.resolve()), base_revision
+    )
+    clone.text("checkout", "--quiet", "--detach", "FETCH_HEAD")
+    for ref in clone.text("for-each-ref", "--format=%(refname)").splitlines():
+        if ref:
+            clone.text("update-ref", "-d", ref)
+    for remote in clone.text("remote").splitlines():
+        if remote:
+            clone.text("remote", "remove", remote)
+    return dest
+
+
+def _git_environment() -> dict[str, str]:
     git_env = dict(os.environ)
     for name in (
         "GIT_DIR",
@@ -87,25 +106,11 @@ def _checkout(source_repo: Path, base_revision: str, dest: Path) -> Path:
             git_env.pop(name)
     git_env["GIT_CONFIG_NOSYSTEM"] = "1"
     git_env["GIT_CONFIG_GLOBAL"] = os.devnull
-    clone = Git(dest, env=git_env)
-    clone.text("init", "--quiet")
-    clone.text("config", "maintenance.auto", "false")
-    clone.text("config", "gc.auto", "0")
-    clone.text(
-        "fetch", "--quiet", "--depth=1", "--no-tags", str(source_repo.resolve()), base_revision
-    )
-    clone.text("checkout", "--quiet", "--detach", "FETCH_HEAD")
-    for ref in clone.text("for-each-ref", "--format=%(refname)").splitlines():
-        if ref:
-            clone.text("update-ref", "-d", ref)
-    for remote in clone.text("remote").splitlines():
-        if remote:
-            clone.text("remote", "remove", remote)
-    return dest
+    return git_env
 
 
 def _environment(store: Path) -> dict[str, str]:
-    env = dict(os.environ)
+    env = _git_environment()
     # Workspace.resolve selects ORCHESTRA_STORE before CANON_STORE.
     env.pop("ORCHESTRA_STORE", None)
     env["CANON_STORE"] = str(store.resolve())
@@ -129,11 +134,22 @@ def _items(
     records: Sequence[Mapping[str, JsonValue]], plan_time: str, new_id: Callable[[], str]
 ) -> list[_Item]:
     chosen: list[_Item] = []
+    cutoff = _instant(plan_time)
     for raw in records:
         item = _item(raw, plan_time, new_id)
-        if item is not None:
+        if item is not None and _instant(item.recorded_at) <= cutoff:
             chosen.append(item)
     return chosen
+
+
+def _instant(value: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise StoreError(f"invalid timestamp {value!r}") from error
+    if parsed.tzinfo is None:
+        raise StoreError(f"timestamp has no timezone: {value!r}")
+    return parsed.astimezone(timezone.utc)
 
 
 def _item(raw: Mapping[str, JsonValue], plan_time: str, new_id: Callable[[], str]) -> _Item | None:
@@ -214,7 +230,7 @@ def _stamp(raw: Mapping[str, JsonValue], subject: str, plan_time: str) -> str | 
     stamp = raw["recorded_at"]
     if not isinstance(stamp, str) or not stamp:
         raise StoreError(f"{subject}: recorded_at must be a timestamp")
-    if stamp > plan_time:
+    if _instant(stamp) > _instant(plan_time):
         return None
     return stamp
 
