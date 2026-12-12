@@ -652,8 +652,8 @@ def test_blueprint_repeat_review_appends_prior_findings(
     assert "## Affected callers" in brief
     repair_diff = brief.split("## Repair diff", 1)[1].split("## Affected callers", 1)[0]
     assert DIFF_LINE in repair_diff
-    phase_diff_at = brief.index("## Phase diff")
-    assert brief.index("## Prior review") > phase_diff_at
+    assert "## Phase diff" not in brief
+    assert f"git diff {base}..{head}" in brief.split("## Full phase diff", 1)[1]
     for sentinel in (
         IMPL_PLAN,
         "## Implementation Plan",
@@ -717,3 +717,88 @@ def test_repair_brief_dedupes_pinned_constraints_by_record_id(
     assert "**adapter-boundary** (area: payments)" in kept
     assert STANDING_RULE in kept
     assert STANDING_BASIS in kept
+
+
+def _fail_review(project: Project, revision: str) -> None:
+    create(
+        project,
+        "tuner:check-run",
+        f"{PHASE}-review",
+        {
+            "criterion_id": f"{PHASE}-review",
+            "phase": PHASE,
+            "revision": revision,
+            "result": "fail",
+            "effort": EFFORT,
+            "method": "review",
+            "signed_by": "",
+            "evidence_kind": "review",
+        },
+        f"verdict: NEEDS_WORK\n\n{PRIOR_FINDING}\n",
+    )
+
+
+def _brief(project: Project, root: Path, base: str, head: str) -> str:
+    return build_review_brief(
+        project,
+        root,
+        base=base,
+        phase_head=head,
+        phase=PHASE,
+        architecture_context=lambda _records, _paths: ("", frozenset[str]()),
+    )
+
+
+def test_first_review_brief_holds_the_full_phase_diff(
+    blueprint_phase: tuple[Path, str, str],
+) -> None:
+    root, base, head = blueprint_phase
+    text = _brief(open_store(root), root, base, head)
+    assert DIFF_LINE in text.split("## Phase diff", 1)[1]
+    assert "## Repair diff" not in text
+
+
+def test_repeat_review_brief_omits_phase_diff_and_holds_repair_and_prior_review(
+    blueprint_phase: tuple[Path, str, str],
+) -> None:
+    root, base, head = blueprint_phase
+    project = open_store(root)
+    _fail_review(project, head)
+    _write(root, "payments/fix.py", "REPAIR-DIFF-SENTINEL = 1\n")
+    repaired = _commit(root, "payments/fix.py", message="Repair the gateway")
+    text = _brief(project, root, base, repaired)
+    assert "## Phase diff" not in text
+    assert DIFF_LINE not in text
+    assert "REPAIR-DIFF-SENTINEL" in text.split("## Repair diff", 1)[1]
+    assert PRIOR_FINDING in text.split("## Prior review", 1)[1]
+    assert f"git diff {base}..{repaired}" in text
+    assert "## Locked Contract" in text
+
+
+def test_repeat_review_brief_keeps_phase_diff_for_a_non_ancestor_revision(
+    blueprint_phase: tuple[Path, str, str],
+) -> None:
+    root, base, head = blueprint_phase
+    git = Git(root)
+    git.text("switch", "-c", "side", base)
+    _write(root, "side.txt", "side\n")
+    side = _commit(root, "side.txt", message="Side commit")
+    git.text("switch", "phase")
+    project = open_store(root)
+    _fail_review(project, side)
+    text = _brief(project, root, base, head)
+    assert DIFF_LINE in text.split("## Phase diff", 1)[1]
+    assert "## Repair diff" in text
+
+
+def test_repeat_review_brief_keeps_phase_diff_for_an_expanded_review(
+    blueprint_phase: tuple[Path, str, str],
+) -> None:
+    root, base, head = blueprint_phase
+    project = open_store(root)
+    _fail_review(project, head)
+    _write(root, "pkg/schemas/thing.json", "{}\n")
+    repaired = _commit(root, "pkg/schemas/thing.json", message="Change a schema")
+    text = _brief(project, root, base, repaired)
+    assert DIFF_LINE in text.split("## Phase diff", 1)[1]
+    assert "## Expanded review" in text
