@@ -132,6 +132,22 @@ def test_importing_cli_loads_no_implementation_module(module: str) -> None:
     assert unexpected == []
 
 
+def test_full_parser_build_loads_no_landing_or_project_module() -> None:
+    probe = (
+        "import json, sys\n"
+        "from orchestra import cli\n"
+        "cli.build_parser()\n"
+        "print(json.dumps(sorted(name for name in sys.modules"
+        " if name.startswith('orchestra.conductor.landing.')"
+        " and name != 'orchestra.conductor.landing.repair_limits'"
+        " or name == 'orchestra.canon.project')))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, text=True, check=True
+    )
+    assert json.loads(result.stdout) == []
+
+
 def test_orchestra_mounts_only_selected_command() -> None:
     mounted = leaf_paths(root_cli.build_parser(["levels", "run"]))
     assert ("levels", "run") in mounted

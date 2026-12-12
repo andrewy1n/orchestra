@@ -44,7 +44,7 @@ def _read_failures(path_arg: str | None) -> tuple[RepairFailure, ...] | None:
 
 
 def _configure_plan(parser: argparse.ArgumentParser) -> None:
-    from orchestra.conductor.landing.repair_round import DEFAULT_MAX_REPAIR_ROUNDS
+    from orchestra.conductor.landing.repair_limits import DEFAULT_MAX_REPAIR_ROUNDS
 
     parser.add_argument("--phase", required=True, help="Phase slug")
     parser.add_argument("--failures-file", default=None, help="JSON file of structured failures")
