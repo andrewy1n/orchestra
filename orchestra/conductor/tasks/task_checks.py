@@ -100,6 +100,8 @@ def run_task_checks(
             execution_digest=outcome.execution_digest,
             scope_digest=outcome.scope_digest,
             reused_from=outcome.reused_from,
+            attempts=outcome.attempts,
+            flaky=outcome.flaky,
         )
 
     failed_checks = {

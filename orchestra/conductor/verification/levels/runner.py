@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import signal
 import threading
@@ -363,16 +364,19 @@ def _find_reuse(
 
 
 def _cache_hit(
-    lookup: Callable[[str], Sequence[Record]] | None, check_id: str, key: str
+    lookup: Callable[[str], Sequence[Record]], check_id: str, key: str, scope: str
 ) -> str | None:
-    if lookup is None:
-        return None
     try:
         runs = read_check_runs(lookup(check_id))
     except (StoreError, OSError, ValueError) as error:
         raise ReuseLookupError(f"cache lookup failed for {check_id}: {error}") from error
     for run in reversed(runs):
-        if run.result == "pass" and run.flaky is not True and run.execution_digest == key:
+        if (
+            run.result == "pass"
+            and run.flaky is not True
+            and run.execution_digest == key
+            and run.scope_digest == scope
+        ):
             return run.id
     return None
 
@@ -458,13 +462,34 @@ def run_trigger(
 
     def settle(selected: SelectedCheck) -> CheckOutcome:
         check = selected.check
-        if not (check.cache and trigger in BASE_DIFF_TRIGGERS):
-            return run_check(root, selected, env, run, source, reuse, revision, plugins=invocation)
+        paths = source
+
+        def execute() -> CheckOutcome:
+            return run_check(root, selected, env, run, paths, reuse, revision, plugins=invocation)
+
+        if cache_lookup is None or not (check.cache and trigger in BASE_DIFF_TRIGGERS):
+            return execute()
+        files: tuple[str, ...] = ()
+        if check.command is not None and check.scope and source is not None:
+            changed = source()
+
+            def scoped_paths() -> Sequence[str] | Unavailable:
+                return changed
+
+            paths = scoped_paths
+            if isinstance(changed, Unavailable):
+                return execute()
+            in_scope = paths_in_scope(check.scope, changed)
+            if not in_scope:
+                return execute()
+            if FILES_PLACEHOLDER in check.command:
+                files = tuple(in_scope)
         key = cache_key(root, check, revision or "HEAD", base=base)
         if key is None:
-            return run_check(root, selected, env, run, source, reuse, revision, plugins=invocation)
+            return execute()
+        scope = hashlib.sha256("\0".join(files).encode()).hexdigest() if files else key
         started = time.monotonic()
-        original = _cache_hit(cache_lookup, check.id, key)
+        original = _cache_hit(cache_lookup, check.id, key, scope)
         if original is not None:
             return CheckOutcome(
                 check_id=check.id,
@@ -474,11 +499,10 @@ def run_trigger(
                 exit_code=0,
                 duration_s=time.monotonic() - started,
                 execution_digest=key,
-                scope_digest=key,
+                scope_digest=scope,
                 reused_from=original,
             )
-        result = run_check(root, selected, env, run, source, reuse, revision, plugins=invocation)
-        return replace(result, execution_digest=key, scope_digest=key)
+        return replace(execute(), execution_digest=key, scope_digest=scope)
 
     selection = select_checks(config, trigger, quarantined)
     if only_checks is not None:
