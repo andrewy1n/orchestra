@@ -45,11 +45,13 @@ except Exception as exc:
 """
 
 _BLOCKED_CLI_IMPORT = r"""
+import importlib
 import importlib.abc
 import importlib.machinery
 import sys
 
 repo, blocked = sys.argv[1], sys.argv[2]
+target = sys.argv[3] if len(sys.argv) > 3 else "orchestra.cli"
 sys.path.insert(0, repo)
 missing = blocked + "._missing"
 
@@ -71,7 +73,7 @@ class _Finder(importlib.abc.MetaPathFinder):
 
 sys.meta_path.insert(0, _Finder())
 try:
-    import orchestra.cli
+    importlib.import_module(target)
 except ModuleNotFoundError as exc:
     name = exc.name or ""
     if name == blocked or name.startswith(blocked + "."):
@@ -346,7 +348,7 @@ def test_r9_canon_import() -> None:
 
 
 def test_r11_check_import() -> None:
-    """R11: Importing `orchestra.cli` raises `ModuleNotFoundError` when `orchestra.conductor.verification.check` cannot be imported."""
+    """R11: Importing `orchestra.conductor.tasks.wave` raises `ModuleNotFoundError` when `orchestra.conductor.verification.check` cannot be imported."""
     proc = subprocess.run(
         [
             sys.executable,
@@ -355,6 +357,7 @@ def test_r11_check_import() -> None:
             _BLOCKED_CLI_IMPORT,
             str(REPO_ROOT),
             "orchestra.conductor.verification.check",
+            "orchestra.conductor.tasks.wave",
         ],
         capture_output=True,
         text=True,

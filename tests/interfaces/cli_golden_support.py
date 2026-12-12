@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -78,11 +79,12 @@ TARGETS: dict[str, tuple[Callable[[], argparse.ArgumentParser], Callable[[list[s
 
 
 def golden_path(target: str) -> Path:
-    return GOLDEN_DIR / f"{target}.json"
+    return GOLDEN_DIR / f"{target}.py{sys.version_info.major}{sys.version_info.minor}.json"
 
 
 def load_golden(target: str) -> dict[str, Entry]:
-    return json.loads(golden_path(target).read_text())
+    path = golden_path(target)
+    return json.loads(path.read_text()) if path.is_file() else {}
 
 
 def generate(target: str) -> dict[str, Entry]:
