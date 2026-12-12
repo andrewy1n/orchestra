@@ -1,6 +1,6 @@
 {
   "namespace": "score",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "retired_types": [
     "acceptance",
     "constraint",
@@ -605,6 +605,10 @@
         },
         "contract_sha256": {
           "type": "string"
+        },
+        "template_version": {
+          "type": "integer",
+          "optional": true
         }
       },
       "sections": [

@@ -139,8 +139,9 @@ canon create --type score:milestone \
   --body-file "<milestone-body.md>"
 ```
 
-   `<milestone-body.md>` has `## Outcome` and `## Exit criteria`;
-   every section needs non-empty text.
+   `<milestone-body.md>` uses the milestone template in
+   `orchestra workflow brief --skill init`. Every schema-required
+   section needs non-empty text.
 
    Then for each phase in step 5's list (skip entirely for
    incidental), `create --type score:phase`, `ordinal` starting at
@@ -159,9 +160,10 @@ canon create --type score:phase \
 ```
 
    Omit `milestone` from the payload when the phase is ungrouped.
-   `<phase-body.md>` has `## Problem`, `## Approach`, `## Exit
-   criteria` headings; every section needs non-empty text or the
-   record is rejected. Write each exit criterion with how it is
+   `<phase-body.md>` uses the phase outline in
+   `orchestra workflow brief --skill init`. Every schema-required
+   section needs non-empty text or the record is rejected. Write each
+   exit criterion with how it is
    verified, for example "`<cmd>` renders X against a seeded store
    (integration test)", not only the outcome.
 

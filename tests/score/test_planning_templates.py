@@ -1,0 +1,211 @@
+"""The planning templates, briefs, version-1 checker, and Score schemas agree."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from canon_support import create, make_project
+from conftest import REPO_ROOT
+
+from orchestra.canon.sections import body_sections, body_subsections
+from orchestra.cli import main
+from orchestra.conductor.briefs.render import render_skill_brief
+from orchestra.conductor.phases.progress.blueprint_check import (
+    BLUEPRINT_SECTIONS,
+    blueprint_problems,
+)
+from orchestra.conductor.phases.progress.close import ARCHITECTURE_SECTION
+from orchestra.score.planning.blueprint import compute_contract_sha256, contract_requirements
+from orchestra.score.planning.templates import (
+    BLUEPRINT,
+    MILESTONE,
+    PHASE_ARTIFACT,
+    PHASE_OUTLINE,
+    WORK_ITEM,
+    blueprint_at,
+    blueprint_brief,
+    blueprint_scaffold,
+    childless_sections,
+    parent_sections,
+    schema_section_names,
+)
+
+PACKAGED = REPO_ROOT / "orchestra" / "score" / "schemas" / "score.json"
+TRACKED = REPO_ROOT / ".canon" / "schemas" / "score.json"
+TEMPLATE_FILE = (
+    REPO_ROOT / "orchestra" / "conductor" / "briefs" / "sections" / "blueprint-template.md"
+)
+RECORD_TEMPLATES = {
+    "milestone": MILESTONE,
+    "phase": PHASE_OUTLINE,
+    "blueprint": BLUEPRINT,
+    "work-item": WORK_ITEM,
+}
+
+
+def _schema(path: Path) -> dict[str, object]:
+    loaded: object = json.loads(path.read_text(encoding="utf-8"))
+    assert isinstance(loaded, dict)
+    return loaded
+
+
+def _sections(document: dict[str, object], name: str) -> list[str]:
+    types = document["types"]
+    assert isinstance(types, dict)
+    record = types[name]
+    assert isinstance(record, dict)
+    sections = record["sections"]
+    assert isinstance(sections, list)
+    assert all(isinstance(section, str) for section in sections)
+    return sections
+
+
+def test_packaged_and_tracked_schemas_match_the_template() -> None:
+    assert PACKAGED.read_text(encoding="utf-8") == TRACKED.read_text(encoding="utf-8")
+    packaged = _schema(PACKAGED)
+    for name, template in RECORD_TEMPLATES.items():
+        assert _sections(packaged, name) == list(schema_section_names(template))
+
+
+def test_version_1_checker_uses_the_blueprint_heading_tree() -> None:
+    assert blueprint_at(1) is BLUEPRINT
+    assert parent_sections(BLUEPRINT) == BLUEPRINT_SECTIONS
+    assert childless_sections(BLUEPRINT) == (ARCHITECTURE_SECTION,)
+
+
+def test_blueprint_template_file_is_the_rendered_definition() -> None:
+    assert TEMPLATE_FILE.read_text(encoding="utf-8") == blueprint_brief() + "\n"
+
+
+def test_init_and_align_briefs_render_the_outline_and_artifact() -> None:
+    init = render_skill_brief("init")
+    align = render_skill_brief("align")
+    goal = next(heading for heading in MILESTONE.headings if heading.name == "Goal")
+    for brief in (init, align):
+        assert f"## {goal.name}" in brief
+        assert f"## {goal.enforced_name()}" in brief
+        for heading in PHASE_OUTLINE.headings:
+            assert f"## {heading.enforced_name()}" in brief
+    assert "Phase `## Outcome`" in init
+    for heading in PHASE_ARTIFACT.headings:
+        assert f"## {heading.enforced_name()}" in align
+    assert "docs/plans/<milestone>/<phase-slug>.md" in align
+
+
+def test_plan_brief_renders_the_blueprint_and_work_item_trees() -> None:
+    brief = render_skill_brief("plan")
+    for template in (BLUEPRINT, WORK_ITEM):
+        for heading in template.headings:
+            assert f"## {heading.enforced_name()}" in brief
+            for child in heading.children:
+                assert f"### {child.enforced_name()}" in brief
+    assert "template_version" in brief
+    assert "orchestra plan scaffold" in brief
+
+
+def test_scaffold_is_a_version_1_body_whose_hash_ignores_template_version(tmp_path: Path) -> None:
+    requires = "The earlier phase shipped the store."
+    body = blueprint_scaffold(requires=requires)
+    assert "template_version" not in body
+    sections = body_sections(body)
+    listed = body_subsections(sections["Contract"])["Requirements"]
+    assert contract_requirements(listed) == [("R1", "<requirement>")]
+    assert requires in sections["Implementation Plan"]
+    assert "Local decisions" in body
+
+    project = make_project(tmp_path / "repo")
+    create(project, "score:effort", "ef", {"goal": "Ship", "kind": "deliver"})
+    create(
+        project,
+        "score:phase",
+        "ph",
+        {"title": "Phase", "ordinal": 1, "effort": "ef"},
+        "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n",
+    )
+    create(
+        project,
+        "score:blueprint",
+        "ph",
+        {
+            "phase": "ph",
+            "effort": "ef",
+            "domain": "general",
+            "requirements": ["R1"],
+            "template_version": 1,
+            "contract_sha256": compute_contract_sha256(sections["Contract"]),
+        },
+        body,
+    )
+    create(
+        project,
+        "score:work-item",
+        "build",
+        {
+            "title": "Build",
+            "assignee": "agent",
+            "effort": "ef",
+            "phase": "ph",
+            "requirements": ["R1"],
+            "depends_on": [],
+        },
+        "## Description\n\nBuild it.\n\n## Approach\n\nWrite it.\n",
+    )
+
+    assert blueprint_problems(project.records(), "ph", project.project_root) == ()
+
+
+def test_scaffold_command_copies_requires_and_prints_the_skeleton(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = make_project(tmp_path / "repo")
+    create(project, "score:effort", "ef", {"goal": "Ship", "kind": "deliver"})
+    create(
+        project,
+        "score:phase",
+        "ph",
+        {"title": "Phase", "ordinal": 1, "effort": "ef"},
+        "## Problem\n\np\n\n## Requires\n\nCopied phase context.\n\n## Approach\n\na\n\n"
+        "## Exit criteria\n\ne\n",
+    )
+
+    code = main(
+        [
+            "plan",
+            "scaffold",
+            "--phase",
+            "ph",
+            "--cwd",
+            str(project.project_root),
+            "--store",
+            str(project.project_root),
+        ]
+    )
+    captured = capsys.readouterr()
+
+    assert code == 0, captured.err
+    assert captured.out == blueprint_scaffold(requires="Copied phase context.")
+    assert "Copied phase context." in captured.out
+
+
+def test_scaffold_command_names_a_missing_phase(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = make_project(tmp_path / "repo")
+
+    code = main(
+        [
+            "plan",
+            "scaffold",
+            "--phase",
+            "missing",
+            "--cwd",
+            str(project.project_root),
+            "--store",
+            str(project.project_root),
+        ]
+    )
+
+    assert code == 2
+    assert "no score:phase with subject 'missing'" in capsys.readouterr().err

@@ -3,12 +3,10 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from orchestra.canon import record_payload
 from orchestra.canon.sections import body_sections, body_subsections
 from orchestra.canon.types import Record
-from orchestra.conductor.phases.progress.close import (
-    ARCHITECTURE_SECTION,
-    parse_architecture_updates,
-)
+from orchestra.conductor.phases.progress.close import parse_architecture_updates
 from orchestra.score.lookups import live_work_items
 from orchestra.score.planning.artifacts import load_verified_blueprint_artifacts
 from orchestra.score.planning.blueprint import (
@@ -16,19 +14,31 @@ from orchestra.score.planning.blueprint import (
     current_blueprint_record,
     read_blueprint,
 )
+from orchestra.score.planning.templates import (
+    CURRENT_TEMPLATE_VERSION,
+    WORK_ITEM,
+    blueprint_at,
+    childless_sections,
+    parent_sections,
+    supported_template_version,
+)
 from orchestra.score.planning.work_item import read_work_item
 
-BLUEPRINT_SECTIONS: Mapping[str, tuple[str, ...]] = {
-    "Contract": ("Requirements", "Proof intent", "Non-goals"),
-    "Implementation Plan": ("Touchpoints", "Local decisions", "Risks and open questions"),
-}
+BLUEPRINT_SECTIONS: Mapping[str, tuple[str, ...]] = parent_sections(
+    blueprint_at(CURRENT_TEMPLATE_VERSION)
+)
+_APPROACH = next(
+    heading.enforced_name() for heading in WORK_ITEM.headings if heading.name == "Approach"
+)
 _BANNED_PREFIXES = ("fix-", "verify-")
 
 
-def _template_problems(body: str) -> list[str]:
+def _template_problems(body: str, version: int) -> list[str]:
+    template = blueprint_at(version)
     sections = body_sections(body)
     problems: list[str] = []
-    for name, parts in BLUEPRINT_SECTIONS.items():
+    bare_sections = childless_sections(template)
+    for name, parts in parent_sections(template).items():
         text = sections.get(name, "")
         if not text:
             problems.append(f"blueprint: missing section ## {name}")
@@ -38,12 +48,14 @@ def _template_problems(body: str) -> list[str]:
             for part in parts
             if not found.get(part)
         )
-        if ARCHITECTURE_SECTION in found:
-            problems.append(
-                f"blueprint: ### {ARCHITECTURE_SECTION} must be a ## section, not part of ## {name}"
-            )
-    if not sections.get(ARCHITECTURE_SECTION):
-        problems.append(f"blueprint: missing section ## {ARCHITECTURE_SECTION}")
+        problems.extend(
+            f"blueprint: ### {bare} must be a ## section, not part of ## {name}"
+            for bare in bare_sections
+            if bare in found
+        )
+    problems.extend(
+        f"blueprint: missing section ## {bare}" for bare in bare_sections if not sections.get(bare)
+    )
     return problems
 
 
@@ -60,8 +72,8 @@ def _work_item_problems(
         name = f"work item {item.subject}"
         if item.subject.startswith(_BANNED_PREFIXES):
             problems.append(f"{name}: fix-* and verify-* work items are not allowed")
-        if not body_sections(record.get("body") or "").get("Approach"):
-            problems.append(f"{name}: missing section ## Approach")
+        if not body_sections(record.get("body") or "").get(_APPROACH):
+            problems.append(f"{name}: missing section ## {_APPROACH}")
         if not item.requirements:
             problems.append(f"{name}: missing field requirements")
         if "depends_on" not in item.plan_fields():
@@ -90,13 +102,19 @@ def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tup
     sections = body_sections(body)
     listed = body_subsections(sections.get("Contract", "")).get("Requirements", "")
     requirements = tuple(requirement for requirement, _ in contract_requirements(listed))
-    problems = _template_problems(body)
+    version = supported_template_version(record_payload(record).get("template_version"))
+    problems: list[str] = []
+    if version is None:
+        problems.append("blueprint: template_version is missing or unknown")
+        version = CURRENT_TEMPLATE_VERSION
+    problems.extend(_template_problems(body, version))
     if listed and not requirements:
         problems.append("blueprint: ### Requirements defines no requirement")
     problems.extend(_work_item_problems(records, phase, requirements))
     if problems:
         return tuple(problems)
-    parse_architecture_updates(sections.get(ARCHITECTURE_SECTION, ""))
+    for name in childless_sections(blueprint_at(version)):
+        parse_architecture_updates(sections.get(name, ""))
     blueprint = read_blueprint(record)
     load_verified_blueprint_artifacts(root, blueprint)
     return tuple(

@@ -1,4 +1,4 @@
-"""CLI wiring for `orchestra effort` and `orchestra blueprint-hash`."""
+"""CLI wiring for `orchestra effort`, `orchestra plan`, and `orchestra blueprint-hash`."""
 
 from __future__ import annotations
 
@@ -7,10 +7,12 @@ from pathlib import Path
 
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import StoreBindingError
-from orchestra.canon.sections import body_sections
+from orchestra.canon.sections import body_section, body_sections
 from orchestra.canon.workspace import Access, open_for_command
+from orchestra.score.lookups import current_phase
 from orchestra.score.planning import autonomy
 from orchestra.score.planning.artifacts import ArtifactError, compute_blueprint_contract_sha256
+from orchestra.score.planning.templates import blueprint_scaffold
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 
 
@@ -97,8 +99,42 @@ def _blueprint_hash(args: argparse.Namespace) -> int:
     return 0
 
 
+def _configure_scaffold(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--phase", default=None, help="Copy this phase's ## Requires into Local decisions"
+    )
+    parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
+    parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
+
+
+def _scaffold(args: argparse.Namespace) -> int:
+    requires = ""
+    if args.phase:
+        start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+        pinned = Path(args.store).expanduser() if args.store else None
+        project = open_for_command(start, Access.READ, store=pinned)
+        record = current_phase(args.phase, project.records())
+        if record is None:
+            raise CommandError(f"no score:phase with subject {args.phase!r}")
+        requires = body_section(record.get("body") or "", "Requires")
+    print(blueprint_scaffold(requires=requires), end="")
+    return 0
+
+
 def commands() -> list[Command]:
     return [
+        Command(
+            "plan",
+            "Planning templates",
+            children=(
+                Command(
+                    "scaffold",
+                    "Print the version-1 blueprint skeleton",
+                    configure=_configure_scaffold,
+                    handle=_scaffold,
+                ),
+            ),
+        ),
         Command(
             "blueprint-hash",
             "Print the contract_sha256 of a blueprint body",

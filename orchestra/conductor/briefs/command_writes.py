@@ -21,6 +21,7 @@ READ_ONLY: frozenset[str] = frozenset(
         "metrics compare",
         "metrics phases",
         "metrics repairs",
+        "plan scaffold",
         "plugins list",
         "repair plan",
         "repair start",

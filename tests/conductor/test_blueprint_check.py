@@ -57,22 +57,24 @@ def project(tmp_path: Path) -> Project:
     return built
 
 
-def _blueprint(project: Project, body: str = BODY, digest: str | None = None) -> None:
+def _blueprint(
+    project: Project,
+    body: str = BODY,
+    digest: str | None = None,
+    version: int | None = 1,
+) -> None:
     contract = body_sections(body)["Contract"]
-    create(
-        project,
-        "score:blueprint",
-        PHASE,
-        {
-            "phase": PHASE,
-            "effort": EFFORT,
-            "domain": "general",
-            "requirements": ["R1", "R2"],
-            "protected_paths": [],
-            "contract_sha256": digest or compute_contract_sha256(contract),
-        },
-        body,
-    )
+    payload: JsonObject = {
+        "phase": PHASE,
+        "effort": EFFORT,
+        "domain": "general",
+        "requirements": ["R1", "R2"],
+        "protected_paths": [],
+        "contract_sha256": digest or compute_contract_sha256(contract),
+    }
+    if version is not None:
+        payload["template_version"] = version
+    create(project, "score:blueprint", PHASE, payload, body)
 
 
 def _item(
@@ -234,6 +236,16 @@ def test_an_unknown_and_an_uncarried_requirement_are_named(project: Project) -> 
         "work item build: unknown requirement R9",
         "work items: no work item carries R2",
     )
+
+
+@pytest.mark.parametrize("version", [None, 9])
+def test_a_missing_or_unknown_template_version_is_refused(
+    project: Project, version: int | None
+) -> None:
+    _blueprint(project, version=version)
+    _item(project)
+
+    assert _problems(project) == ("blueprint: template_version is missing or unknown",)
 
 
 @pytest.mark.parametrize("subject", ["fix-build", "verify-build"])

@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
+from orchestra.score.planning.templates import blueprint_brief, skill_template_appendix
+
 
 @dataclass(frozen=True)
 class Section:
@@ -40,7 +42,15 @@ SKILL_TABLE: Mapping[str, tuple[Section, ...]] = {
 }
 
 
+def _section_text(name: str, source: Path | None) -> str:
+    if source is None or name == "blueprint-template":
+        return read_section(name)
+    return (source / f"{name}.md").read_text(encoding="utf-8")
+
+
 def read_section(name: str) -> str:
+    if name == "blueprint-template":
+        return blueprint_brief()
     return (
         resources.files("orchestra.conductor.briefs")
         .joinpath("sections")
@@ -58,12 +68,9 @@ def render_skill_brief(
     sections = mapping.get(skill)
     if sections is None:
         raise ValueError(f"unknown skill {skill!r}; valid skills: {', '.join(mapping)}")
-    if source is None:
-        parts = [read_section(section.name).strip() for section in sections]
-    else:
-        parts = [
-            (source / f"{section.name}.md").read_text(encoding="utf-8").strip()
-            for section in sections
-        ]
+    parts = [_section_text(section.name, source).strip() for section in sections]
     text = "\n\n".join(parts)
+    appendix = skill_template_appendix(skill)
+    if appendix:
+        text = f"{text}\n\n{appendix}"
     return text.replace("{phase}", "<phase-slug>").replace("{effort}", "<effort-slug>")

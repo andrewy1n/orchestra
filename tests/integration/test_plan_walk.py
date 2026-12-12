@@ -156,7 +156,8 @@ def _plan(walk: Walk) -> None:
         "canon", "create", "--type", "score:blueprint", "--subject", PHASE,
         "--payload", json.dumps(
             {"phase": PHASE, "effort": EFFORT, "domain": "general", "requirements": ["R1", "R2"],
-             "protected_paths": [], "artifacts": [ARTIFACT], "contract_sha256": digest}
+             "protected_paths": [], "artifacts": [ARTIFACT], "template_version": 1,
+             "contract_sha256": digest}
         ),
         "--body-file", body,
     )  # fmt: skip

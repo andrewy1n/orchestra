@@ -1521,6 +1521,7 @@ COMMAND_WRITES_SUCCESS = [
         "auto-plan",
         out="alpha: autonomy auto-plan",
     ),
+    orchestra("plan_scaffold_success", "bare", 0, "plan", "scaffold", out="## Contract\n"),
     orchestra(
         "place_success",
         "fresh",
