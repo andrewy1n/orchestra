@@ -10,11 +10,19 @@ def test_repo_has_no_separate_check_list_file() -> None:
     assert not list(ROOT.glob("ci-*.toml"))
 
 
-def test_task_level_runs_lint_format_and_types_at_task_close() -> None:
+def test_task_level_runs_static_impacted_and_meta_checks_at_task_close() -> None:
     config = load_project_config(ROOT)
     level = config.levels["task"]
     assert level.trigger == "task-close"
-    assert set(level.checks) == {"ruff-check", "ruff-format", "types"}
+    assert set(level.checks) == {
+        "ruff-check",
+        "ruff-format",
+        "types",
+        "test-impacted",
+        "meta-trust-surface",
+        "meta-test-churn",
+        "meta-diff-coverage",
+    }
 
 
 def test_phase_level_runs_unit_suites_and_review_at_phase_verify() -> None:
@@ -47,6 +55,18 @@ def test_land_level_carries_every_former_land_check_and_ci_parity() -> None:
 
 def test_real_ci_workflow_agrees_with_the_catalog() -> None:
     assert ci_parity.problems(ROOT) == []
+
+
+def test_land_level_runs_all_three_test_suites_without_input_filters() -> None:
+    config = load_project_config(ROOT)
+    suites = {"test-canon", "test-tuner", "test-orchestra"}
+    assert suites <= set(config.levels["land"].checks)
+    assert all(not config.checks[check].inputs for check in suites)
+
+
+def test_scheduled_level_builds_the_coverage_map() -> None:
+    config = load_project_config(ROOT)
+    assert "coverage-map" in config.levels["scheduled"].checks
 
 
 def _land_order() -> list[str]:

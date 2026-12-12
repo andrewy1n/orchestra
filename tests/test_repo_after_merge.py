@@ -17,7 +17,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SECRET = "TUNER_SIGNING_KEY"
 LEVELS = [
     ("post-merge", "post-merge", {"test-canon", "test-tuner", "semgrep-scan"}),
-    ("scheduled", "schedule", {"test-orchestra", "semgrep-assertion-baseline"}),
+    (
+        "scheduled",
+        "schedule",
+        {"test-orchestra", "semgrep-assertion-baseline", "coverage-map"},
+    ),
 ]
 NAMES = [name for name, _, _ in LEVELS]
 PINNED = re.compile(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}")
@@ -178,11 +182,26 @@ def test_editable_install_metadata_is_ignored() -> None:
 def test_bundle_is_uploaded_even_when_a_check_fails(name: str) -> None:
     after = _steps(name)[_level_step(name) + 1 :]
     uploads = [s for s in after if str(s.get("uses", "")).startswith("actions/upload-artifact@")]
-    assert len(uploads) == 1, uploads
-    assert uploads[0].get("if") in ("always()", "${{ !cancelled() }}", "${{ always() }}")
-    options = _mapping(uploads[0].get("with"))
-    assert options.get("name") == f"tuner-bundle-{name}"
+    bundles = [
+        step for step in uploads if _mapping(step.get("with")).get("name") == f"tuner-bundle-{name}"
+    ]
+    assert len(bundles) == 1, uploads
+    assert bundles[0].get("if") in ("always()", "${{ !cancelled() }}", "${{ always() }}")
+    options = _mapping(bundles[0].get("with"))
     assert options.get("path") == f"${{{{ runner.temp }}}}/{_flag(name, '--bundle')}"
+
+
+def test_scheduled_job_uploads_the_coverage_map() -> None:
+    uploads = [
+        step
+        for step in _steps("scheduled")
+        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+        and _mapping(step.get("with")).get("name") == "coverage-map"
+    ]
+    assert len(uploads) == 1, uploads
+    options = _mapping(uploads[0].get("with"))
+    assert options.get("path") == "${{ runner.temp }}/coverage-map.json"
+    assert options.get("if-no-files-found") == "error"
 
 
 def test_scheduled_builds_the_frontend_before_the_level_run() -> None:

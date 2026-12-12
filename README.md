@@ -843,8 +843,8 @@ and worker count on the same machine.
 The three Python test groups above are the `test-canon`, `test-tuner`, and
 `test-orchestra` checks in `[checks]` of the root `orchestra.toml`. The
 `phase` level binds them to the `phase-verify` trigger. The `task` level
-binds only static checks to the `task-close` trigger, so a task close stays
-fast. When every work item is done, `deliver` runs the checks bound to
+runs static checks, impacted tests, and meta-verifiers on the task diff.
+When every work item is done, `deliver` runs the checks bound to
 `phase-verify` — agents must not waive them; a human changes `[checks]` and
 `[levels]` in `orchestra.toml` instead.
 
@@ -1046,7 +1046,8 @@ check documented Canon invocations against the registered schema modules.
 
 Five `tuner.verify` plugins check the checks. Each one reads only `base..head`, so it
 never reports debt that was already in the repo. The `phase` level in `orchestra.toml`
-binds them to `phase-verify`. They replace mandatory red-first TDD: a test run at
+binds them to `phase-verify`. Trust surface, test churn, and diff coverage also run
+on the task diff at task close. They replace mandatory red-first TDD: a test run at
 `base` shows whether a new test could fail, and no hook or task gate enforces it.
 
 | Check | Question | Disposition |

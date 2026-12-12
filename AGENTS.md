@@ -56,6 +56,7 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
   are surfaced in Proof Packets and Reviewer briefs; CI on the PR head is the
   authoritative seal.
 - The meta-verifier checks (`meta-trust-surface`, `meta-test-churn`, `meta-base-replay`,
-  `meta-diff-coverage`, `meta-sensitivity`) run at `phase-verify` on `base..head`. Do not add local
-  edit or commit hooks, or a task-level red-first gate, to enforce them. See
+  `meta-diff-coverage`, `meta-sensitivity`) run at `phase-verify` on `base..head`.
+  Trust surface, test churn, and diff coverage also run at task close on the task diff.
+  Do not add local edit or commit hooks, or a task-level red-first gate, to enforce them. See
   [Meta-verifiers](README.md#meta-verifiers).

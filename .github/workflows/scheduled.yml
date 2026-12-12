@@ -43,7 +43,6 @@ jobs:
           umask 077
           printf '%s\n' "$TUNER_SIGNING_KEY" > "$RUNNER_TEMP/tuner-signing-key"
       - run: uv run orchestra levels run --level scheduled --bundle "$RUNNER_TEMP/tuner-bundle-scheduled.json" --key "$RUNNER_TEMP/tuner-signing-key"
-      - run: uv run orchestra coverage-map build --out "$RUNNER_TEMP/coverage-map.json"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: coverage-map
