@@ -7,14 +7,16 @@ import json
 import sqlite3
 from collections import Counter
 from collections.abc import Callable, Iterator
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
+from types import CodeType
 from typing import Literal, ParamSpec
 
 import pytest
 
 from orchestra.canon import cli as canon_cli
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.verification.evidence.head_evidence import (
@@ -23,6 +25,8 @@ from orchestra.conductor.verification.evidence.head_evidence import (
     acceptance_runs,
 )
 from orchestra.conductor.verification.requirements import requirement_status
+from orchestra.score.lookups import PreparedRecordsError, prepare_records, records_of_type
+from orchestra.score.planning.work_item import read_work_item
 from orchestra.views import cli as view_cli
 from orchestra.views import render as views
 from orchestra.views import status as status_cli
@@ -97,22 +101,12 @@ class ReadCounts:
 
             return counted
 
-        load_catalog = store.load_catalog
-
-        def counted_catalog(project: Project, token: str) -> store.Catalog:
-            catalog = load_catalog(project, token)
-            if isinstance(catalog.records, CountedRecords):
-                return catalog
-            counted = replace(catalog, records=self.count(catalog.records))
-            store._catalog_cache[catalog.key] = counted
-            return counted
-
         monkeypatch.setattr(sqlite3, "connect", traced_connect)
         monkeypatch.setattr(Project, "records", count_result(Project.records))
         monkeypatch.setattr(Project, "list", count_result(Project.list))
         monkeypatch.setattr(views, "load_records", count_result(views.load_records))
         monkeypatch.setattr(store, "_catalog_cache", {})
-        monkeypatch.setattr(store, "load_catalog", counted_catalog)
+        monkeypatch.setattr(store, "readable_acceptances", count_result(store.readable_acceptances))
         monkeypatch.setattr(stages, "_cache", {})
 
     def count(self, records: list[Record]) -> CountedRecords:
@@ -143,19 +137,19 @@ class ReadCounts:
 
 GOLDENS = Path(__file__).with_name("real_shape_goldens")
 SNAPSHOT_TIME = datetime.fromisoformat("2026-01-03T00:00:00+00:00")
-# Full-list visits, including the token scan, and SQLite statements on the
-# pre-optimization checkout (main at 4929c5348).
-REFERENCE_COUNTS = {
-    "status": (63_607_032, 20),
-    "status-count": (63_607_032, 20),
-    "handoff": (23_123_592, 20),
-    "view-plan": (70_434_324, 20),
-    "view-status": (126_939_600, 20),
-    "view-verification": (59_627_304, 20),
-    "dashboard-snapshot": (63_607_032, 12),
-    "list-phases": (171_540, 40),
-    "get-record": (0, 56),
-    "change-token": (34_308, 8),
+# Full-list visits include token rows. SQL limits include connection setup and
+# the reference-schema check added by the SQLite migration.
+READ_LIMITS = {
+    "status": (20 * 34_308, 64),
+    "status-count": (20 * 34_308, 64),
+    "handoff": (20 * 34_308, 64),
+    "view-plan": (18 * 34_308, 64),
+    "view-status": (16 * 34_308, 64),
+    "view-verification": (18 * 34_308, 64),
+    "dashboard-snapshot": (20 * 34_308, 36),
+    "list-phases": (171_540, 43),
+    "get-record": (0, 58),
+    "change-token": (0, 20),
 }
 
 
@@ -197,7 +191,7 @@ def _read_case(name: str, fixture: Fixture) -> str | None:
     return None
 
 
-@pytest.mark.parametrize("name", REFERENCE_COUNTS)
+@pytest.mark.parametrize("name", READ_LIMITS)
 def test_real_shape_read_paths(
     name: str,
     real_shape: Fixture,
@@ -209,7 +203,18 @@ def test_real_shape_read_paths(
         monkeypatch.delenv(name_to_clear, raising=False)
     monkeypatch.setenv("ORCHESTRA_NOW", SNAPSHOT_TIME.isoformat())
     counts = ReadCounts(monkeypatch)
-    serialized = _read_case(name, real_shape)
+    if name in {"status", "handoff"}:
+        profiler = cProfile.Profile()
+        serialized = profiler.runcall(_read_case, name, real_shape)
+        parses = {
+            entry.code.co_name: entry.callcount
+            for entry in profiler.getstats()
+            if isinstance(entry.code, CodeType)
+            and entry.code.co_name in {"read_work_item", "read_acceptance", "_read_check_run"}
+        }
+        assert parses == {"read_work_item": 1691, "read_acceptance": 3382, "_read_check_run": 18365}
+    else:
+        serialized = _read_case(name, real_shape)
     output = capsys.readouterr()
     assert not output.err
     if name not in {"list-phases", "get-record", "change-token"}:
@@ -223,14 +228,39 @@ def test_real_shape_read_paths(
                 assert json.loads(output.out)["count"] == 250
             case "get-record":
                 assert json.loads(output.out)["id"] == real_shape.record_id
-    visits, statements = REFERENCE_COUNTS[name]
+    visits, statements = READ_LIMITS[name]
     assert counts.visits <= visits
     assert 0 < counts.statements <= statements
+
+
+def test_prepared_records_skip_only_the_identical_sequence(real_shape: Fixture) -> None:
+    records = CountedRecords(_project(real_shape, read_only=True).records())
+    with prepare_records(records):
+        before = records.visits
+        assert len(records_of_type(records, "score:phase")) == 270
+        assert records.visits == before
+        copied = CountedRecords(list(records))
+        assert len(records_of_type(copied, "score:phase")) == 270
+        assert copied.visits == len(records)
+        with pytest.raises(PreparedRecordsError):
+            records_of_type(copied[1:], "score:phase")
 
 
 @pytest.fixture
 def fixture(tmp_path: Path) -> Fixture:
     return build_fixture(tmp_path / "store", 100)
+
+
+def test_typed_cache_rejects_a_malformed_replacement(fixture: Fixture) -> None:
+    records = _project(fixture, read_only=True).records()
+    task = next(record for record in records if record["record_type"] == "score:work-item")
+    malformed: Record = {**task, "payload": {**task["payload"], "effort": None}}
+    with prepare_records(records):
+        parsed = read_work_item(task)
+        for _ in range(2):
+            with pytest.raises(RecordShapeError, match="effort"):
+                read_work_item(malformed)
+        assert read_work_item(task) is parsed
 
 
 def _project(fixture: Fixture, *, read_only: bool = False) -> Project:

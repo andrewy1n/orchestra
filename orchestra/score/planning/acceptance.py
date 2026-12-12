@@ -7,6 +7,7 @@ from typing import Literal
 from orchestra.canon import record_payload
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.fields import optional_blank_text, optional_text_list, required_text
+from orchestra.canon.typed_cache import cache_typed_record
 from orchestra.canon.types import JsonObject, JsonValue, Record
 
 ACCEPTANCE_TYPE = "score:acceptance"
@@ -76,6 +77,7 @@ def acceptance_phase(record: Mapping[str, JsonValue] | Record) -> str | None:
     return value or None
 
 
+@cache_typed_record(Acceptance)
 def read_acceptance(record: Record) -> Acceptance:
     payload = record_payload(record)
     effort = required_text(record, payload, "effort")

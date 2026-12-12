@@ -20,7 +20,7 @@ from orchestra.conductor.verification.requirements import (
     VERIFIED,
     RequirementState,
 )
-from orchestra.score.lookups import latest_record
+from orchestra.score.lookups import latest_record, records_by_id, records_by_subject
 from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.phase import Phase, landing_base_ref
 from orchestra.score.planning.standing_constraint import (
@@ -211,7 +211,7 @@ def pinned_constraints(
     ids = pinned_constraint_ids(records, phase, changed_paths=changed_paths)
     if not ids:
         return []
-    by_id = {record["id"]: record for record in records}
+    by_id = records_by_id(records)
     constraints: list[Record] = []
     for pinned_id in ids:
         pinned = by_id.get(pinned_id)
@@ -224,13 +224,8 @@ def pinned_constraints(
 
 
 def _newer_id(records: Sequence[Record], pinned: Record) -> str | None:
-    for record in records:
-        if (
-            record["record_type"] == RECORD_TYPE
-            and record["lifecycle_state"] == "active"
-            and record["subject"] == pinned["subject"]
-            and record["id"] != pinned["id"]
-        ):
+    for record in records_by_subject(records, RECORD_TYPE, pinned["subject"]):
+        if record["lifecycle_state"] == "active" and record["id"] != pinned["id"]:
             return record["id"]
     return None
 

@@ -19,7 +19,7 @@ from orchestra.conductor.phases.progress.release_facts import (
     is_release_ready,
     release_state,
 )
-from orchestra.conductor.phases.workflow.signoff import awaiting_signoff
+from orchestra.conductor.phases.workflow.signoff import SignoffIndex
 from orchestra.conductor.verification.requirements import (
     UNVERIFIED,
     RequirementStatus,
@@ -31,7 +31,7 @@ from orchestra.score.facts.work_item_facts import (
     record_scope,
     tasks_by_requirement,
 )
-from orchestra.score.lookups import current_phases, live_work_items
+from orchestra.score.lookups import LIVE_WORK_ITEM_STATES, WorkItemOwners, current_phases
 from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.milestone import (
     Criterion,
@@ -196,18 +196,22 @@ def phase_rows(
     *,
     settings: ExecutorSettings = DEFAULT_EXECUTOR_SETTINGS,
     progress_by_phase: dict[str, PhaseProgress] | None = None,
+    signoff_owners: WorkItemOwners | None = None,
 ) -> list[PhaseRow]:
     evidence_by_phase = evidence_by_phase or {}
     suite_runs = suite_labels(checks or [])
+    signoff = SignoffIndex(signoff_owners or tasks, acceptances or [], checks or [])
+    by_phase: dict[str | None, list[Record]] = {}
+    for task in tasks:
+        if task["lifecycle_state"] in LIVE_WORK_ITEM_STATES:
+            by_phase.setdefault(record_scope(task).phase, []).append(task)
     rows: list[PhaseRow] = []
     for phase in current_phase_models(records):
         record = phase.record
         if record["lifecycle_state"] not in LIVE_PHASE_STATES:
             continue
-        members = live_work_items(phase.subject, tasks)
-        awaiting = awaiting_signoff(
-            record["lifecycle_state"], members, tasks, acceptances or [], checks or []
-        )
+        members = by_phase.get(phase.subject, [])
+        awaiting = signoff.awaiting(record["lifecycle_state"], members)
         elapsed = phase_elapsed(
             [
                 TimedTask(row.id, row.wave, row.estimate_minutes, row.executor)

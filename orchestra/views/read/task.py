@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 
@@ -34,20 +35,21 @@ from orchestra.conductor.tasks.task_detail import (
 from orchestra.score.facts.detail_facts import ACCEPTANCE_TYPE, WORK_ITEM_TYPE
 from orchestra.score.facts.work_item_facts import (
     executor_task,
-    record_scope,
     task_plan,
     work_item_facts,
     work_item_status,
 )
 from orchestra.score.lookups import (
-    LIVE_WORK_ITEM_STATES,
+    WorkItemOwners,
     dependencies,
-    owning_work_item,
     record_order,
+    records_by_prefix,
+    work_item_owners,
 )
 from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.effort import record_effort
 from orchestra.score.planning.executor import task_executor
+from orchestra.score.planning.work_item import read_work_item
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
 from orchestra.views.read.records import (
     INACTIVE_STATES,
@@ -257,24 +259,45 @@ def _task_assignments(assignments: list[Record], record: Record) -> list[Record]
     return assignments_of(record, assignments)
 
 
+@dataclass(frozen=True)
+class _References:
+    groups: Mapping[str, list[Record]]
+    positions: Mapping[str, int]
+
+    def matching(self, names: Iterable[str]) -> list[Record]:
+        return sorted(
+            (record for name in names if name for record in self.groups.get(name, ())),
+            key=lambda record: self.positions[record["id"]],
+        )
+
+
+def _by_reference(records: list[Record], reference: Callable[[Record], str | None]) -> _References:
+    grouped: dict[str, list[Record]] = {}
+    positions: dict[str, int] = {}
+    for index, record in enumerate(records):
+        if (name := reference(record)) is not None:
+            grouped.setdefault(name, []).append(record)
+            positions[record["id"]] = index
+    return _References(grouped, positions)
+
+
 def _last_record_at(
     record: Record,
     assignments: list[Record],
-    amendments: list[Record],
-    reports: list[Record],
-    checks: list[Record],
-    work_items: list[Record],
+    amendments: _References,
+    reports: _References,
+    checks: dict[str, list[Record]],
+    owners: WorkItemOwners,
 ) -> datetime | None:
     """Latest assignment / amendment / execution-report / check-run stamp for a running task."""
     names = {record["id"], record["subject"]}
-    mine = _task_assignments(assignments, record)
-    stamps = [recorded_at(a) for a in mine]
-    assignment_names = names | {a["id"] for a in mine} | {a["subject"] for a in mine}
+    stamps = [recorded_at(a) for a in assignments]
+    assignment_names = names | {a["id"] for a in assignments} | {a["subject"] for a in assignments}
+    stamps.extend(recorded_at(amendment) for amendment in amendments.matching(assignment_names))
+    stamps.extend(recorded_at(report) for report in reports.matching(names))
     stamps.extend(
-        recorded_at(a) for a in amendments if referenced_assignment(a) in assignment_names
+        recorded_at(c) for c in checks.get(record["subject"], ()) if belongs(c, record, owners)
     )
-    stamps.extend(recorded_at(r) for r in reports if referenced_work_item(r) in names)
-    stamps.extend(recorded_at(c) for c in checks if belongs(c, record, work_items))
     return max(stamps, default=None)
 
 
@@ -287,12 +310,29 @@ def task_rows(
     phases: list[Record] | None = None,
     *,
     settings: ExecutorSettings = DEFAULT_EXECUTOR_SETTINGS,
+    catalog: store.Catalog | None = None,
 ) -> list[TaskRow]:
     by_subject = {record["subject"]: record for record in sorted(records, key=recorded_at)}
-    assignments = assignments or []
-    amendments = amendments or []
-    reports = reports or []
-    checks = checks or []
+    running = any(record["lifecycle_state"] == "in_progress" for record in records)
+    if catalog is not None:
+        fields = catalog.prepared.by_field
+        positions = catalog.prepared.positions
+        assignment_index = _References(fields.get((ASSIGNMENT, "work_item"), {}), positions)
+        amendment_index = _References(
+            fields.get((ASSIGNMENT_AMENDMENT_TYPE, "assignment"), {}), positions
+        )
+        report_index = _References(fields.get((EXECUTION_REPORT_TYPE, "work_item"), {}), positions)
+    else:
+        assignment_index = _by_reference(assignments or [], referenced_work_item)
+        amendment_index = _by_reference(amendments or [] if running else [], referenced_assignment)
+        report_index = _by_reference(reports or [] if running else [], referenced_work_item)
+    if running and catalog is not None:
+        effort = read_work_item(records[0]).effort
+        check_index = catalog.prepared.checks_by_effort_prefix.get(effort, {})
+        owners = catalog.prepared.owners_by_effort.get(effort)
+    else:
+        check_index = records_by_prefix(checks or []) if running else {}
+        owners = work_item_owners(records) if running else None
     budgets = {
         phase["subject"]: retry_max_redispatches(phase.get("body") or "")
         for phase in (phases or [])
@@ -311,11 +351,14 @@ def task_rows(
             continue
         plan = task_plan(record)
         depends_on = [by_subject[ref] for ref in dependencies(record) if ref in by_subject]
-        assignee, write_root = assigned_to(record, assignments)
-        running_since = _assigned_at(assignments, record) if status == "running" else None
+        own_assignments = assignment_index.matching({record["id"], record["subject"]})
+        assignee, write_root = assigned_to(record, own_assignments)
+        running_since = _assigned_at(own_assignments, record) if status == "running" else None
         last_record_at = (
-            _last_record_at(record, assignments, amendments, reports, checks, records)
-            if running_since is not None
+            _last_record_at(
+                record, own_assignments, amendment_index, report_index, check_index, owners
+            )
+            if running_since is not None and owners is not None
             else None
         )
         phase = plan.phase
@@ -368,16 +411,9 @@ def _linked(ids: list[str], rows: dict[str, TaskRow]) -> list[LinkedTask]:
     ]
 
 
-def belongs(record: Record, task: Record, work_items: list[Record]) -> bool:
-    phase = record_scope(task).phase
-    candidates = [
-        item
-        for item in work_items
-        if item["id"] == task["id"]
-        or (item["lifecycle_state"] in LIVE_WORK_ITEM_STATES and record_scope(item).phase == phase)
-    ]
-    owner = owning_work_item(record["subject"], candidates)
-    if owner is None or owner["id"] != task["id"]:
+def belongs(record: Record, task: Record, work_items: list[Record] | WorkItemOwners) -> bool:
+    owners = work_items if isinstance(work_items, WorkItemOwners) else work_item_owners(work_items)
+    if not owners.owns(record["subject"], task):
         return False
     effort = record_effort(task) or ""
     own = record_effort(record)
@@ -516,14 +552,16 @@ def load_task_detail(target: Project, work_item_id: str) -> TaskDetail:
     }
     by_subject = {row.subject: row for row in rows.values()}
     mine = next((r for r in records if r["id"] == work_item_id), item)
-    work_items = [
-        item,
-        *(r for r in records if r["record_type"] == WORK_ITEM_TYPE and r["id"] != work_item_id),
-    ]
+    owners = work_item_owners(
+        [
+            item,
+            *(r for r in records if r["record_type"] == WORK_ITEM_TYPE and r["id"] != work_item_id),
+        ]
+    )
     names = {work_item_id, slug}
     of_type: dict[str, list[Record]] = {}
     for record in records:
-        if record["id"] != work_item_id and belongs(record, item, work_items):
+        if record["id"] != work_item_id and belongs(record, item, owners):
             of_type.setdefault(record["record_type"], []).append(record)
     assignments = [r for r in of_type.get(ASSIGNMENT, []) if referenced_work_item(r) in names]
     assignment_names = names | {r["id"] for r in assignments} | {r["subject"] for r in assignments}

@@ -233,7 +233,7 @@ def gate_terms(
 
 
 def gate_terms_for(
-    records: list[Record],
+    records: Sequence[Record],
     phase: Phase,
     place: LandingPlace,
     *,

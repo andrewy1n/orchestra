@@ -37,7 +37,7 @@ def hook_handoff_sections(
             views.HOOK_VIEW,
             name,
             groups[name],
-            [],
+            {},
             records,
             link=False,
             progress=progress,

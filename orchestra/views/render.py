@@ -44,7 +44,7 @@ from orchestra.conductor.phases.progress.attention import (
 )
 from orchestra.conductor.phases.progress.effort_status import EffortStatus
 from orchestra.conductor.phases.progress.effort_status import effort_statuses as _effort_statuses
-from orchestra.conductor.phases.progress.phase_progress import PhaseProgress, phase_counts
+from orchestra.conductor.phases.progress.phase_progress import PhaseProgress, count_phase_items
 from orchestra.conductor.tasks.assignment import task_assignment
 from orchestra.conductor.tasks.task_detail import ASSIGNMENT_AMENDMENT_TYPE
 from orchestra.conductor.verification.requirements import RequirementIndex, requirement_status
@@ -71,7 +71,13 @@ from orchestra.score.facts.work_item_facts import (
     work_item_facts,
 )
 from orchestra.score.facts.workspace_facts import DESIGN_TYPE, POSITION_TYPE
-from orchestra.score.lookups import current_phases, prepare_records, readable_acceptances
+from orchestra.score.lookups import (
+    current_phases,
+    live_work_items,
+    prepare_records,
+    readable_acceptances,
+    records_of_type,
+)
 from orchestra.score.planning.artifacts import (
     ArtifactError,
     PinnedArtifact,
@@ -94,6 +100,7 @@ from orchestra.score.planning.standing_constraint import (
 from orchestra.score.planning.work_item import read_work_item, readable_work_items
 from orchestra.score.workflow.workflow_blockers import (
     QUESTION_TYPE,
+    HumanGate,
     HumanGateKind,
     human_gates,
 )
@@ -442,11 +449,8 @@ def _group_key(record: Record, view: View, role: Role) -> str:
     return str(field_value(record, group_by, record.get("subject", "default")))
 
 
-def _group_ordinal(name: str, order_field: str, records: list[Record]) -> int | None:
-    candidates = sorted(
-        (r for r in records if r.get("subject") == name), key=lambda r: r.get("id", "")
-    )
-    for candidate in candidates:
+def _group_ordinal(order_field: str, records: list[Record]) -> int | None:
+    for candidate in sorted(records, key=lambda record: record.get("id", "")):
         value = integer_field(candidate, order_field)
         if value is not None:
             return value
@@ -456,9 +460,14 @@ def _group_ordinal(name: str, order_field: str, records: list[Record]) -> int | 
 def _group_sort_key(
     order_field: str | None, records: list[Record]
 ) -> Callable[[str], tuple[int, tuple[int, str] | tuple[str]]]:
+    by_subject: dict[str, list[Record]] = {}
+    if order_field:
+        for record in records:
+            by_subject.setdefault(record["subject"], []).append(record)
+
     def key(name: str) -> tuple[int, tuple[int, str] | tuple[str]]:
         if order_field:
-            ordinal = _group_ordinal(name, order_field, records)
+            ordinal = _group_ordinal(order_field, by_subject.get(name, []))
             if ordinal is not None:
                 return (0, (ordinal, name))
         return (1, (name,))
@@ -475,10 +484,8 @@ def _executor_bits(
     wave = _derived_value(record, "wave")
     members = [
         candidate
-        for candidate in records
-        if candidate["record_type"] == WORK_ITEM_TYPE
-        and candidate.get("lifecycle_state") == "planned"
-        and record_scope(candidate).phase == phase
+        for candidate in live_work_items(phase, records)
+        if candidate.get("lifecycle_state") == "planned"
         and effort_of(candidate) == effort_of(record)
         and _derived_value(candidate, "wave") == wave
         and (wave is not None or candidate["id"] == record["id"])
@@ -553,11 +560,20 @@ def _phase_derived_lines(
     stage: PhaseProgress | None = None,
     head_of: HeadOf | None = None,
 ) -> list[str]:
-    effort_records = _effort_pool(records, effort)
-    progress = phase_counts(effort_records, phase)
+    members = [
+        item
+        for item in live_work_items(phase, records)
+        if effort is None or effort_of(item) in (None, effort)
+    ]
+    progress = count_phase_items(members)
     stage_text = _stage_text(stage)
     head = head_of(phase) if head_of is not None else None
-    statuses = requirement_status(effort_records, phase, head, index=requirement_index)
+    statuses = requirement_status(
+        _effort_pool(records, effort) if requirement_index is None else records,
+        phase,
+        head,
+        index=requirement_index,
+    )
     constraints = standing_constraint_status(records, phase, head)
     if progress.total == 0 and not statuses and not constraints and not stage_text:
         return []
@@ -607,7 +623,7 @@ def _stage_text(progress: PhaseProgress | None) -> str:
 def _status_bits(
     record: Record,
     view: View,
-    tally: list[Record],
+    tally: Mapping[str, list[Record]],
     records: list[Record],
     settings: ExecutorSettings = DEFAULT_EXECUTOR_SETTINGS,
 ) -> list[str]:
@@ -630,9 +646,7 @@ def _status_bits(
     if view.tally_type:
         subject = record.get("subject", "")
         passed = failed = 0
-        for candidate in tally:
-            if not subject_related(subject, candidate.get("subject", "")):
-                continue
+        for candidate in tally.get(subject, ()):
             if read_check_run(candidate).result in FAILING_RESULT_VALUES:
                 failed += 1
             else:
@@ -667,7 +681,7 @@ def _record_line(record: Record, role: Role, extra_bits: list[str], link: bool =
 def group_records(
     view: View, records: list[Record], effort: str | None
 ) -> dict[str, dict[str, list[Record]]]:
-    scoped = [r for r in records if _in_effort(r, effort)]
+    scoped = records if effort is None else [r for r in records if _in_effort(r, effort)]
     groups: dict[str, dict[str, list[Record]]] = {}
     gates: dict[str, list[Record]] | None = None
     for role in view.roles:
@@ -676,12 +690,20 @@ def group_records(
         else:
             if gates is None:
                 gates = {}
-                for human_gate in human_gates(scoped):
-                    gates.setdefault(human_gate.kind, []).append(human_gate.record)
+                with prepare_records(scoped):
+                    for human_gate in human_gates(scoped):
+                        gates.setdefault(human_gate.kind, []).append(human_gate.record)
             picked = [r for r in gates.get(role.gate, []) if r["record_type"] == role.record_type]
         for record in picked:
             if role.name == "pending-phase-close":
-                progress = phase_counts(_effort_pool(scoped, effort_of(record)), record["subject"])
+                record_effort = effort_of(record)
+                members = [
+                    item
+                    for item in live_work_items(record["subject"], records)
+                    if _in_effort(item, effort)
+                    and (record_effort is None or effort_of(item) in (None, record_effort))
+                ]
+                progress = count_phase_items(members)
                 if not progress.total or progress.done != progress.total:
                     continue
             key = _group_key(record, view, role)
@@ -694,7 +716,7 @@ def group_lines(
     view: View,
     name: str,
     group: dict[str, list[Record]],
-    tally: list[Record],
+    tally: Mapping[str, list[Record]],
     records: list[Record],
     *,
     link: bool = True,
@@ -754,8 +776,8 @@ _GATE_HEADINGS: tuple[tuple[HumanGateKind, str], ...] = (
 )
 
 
-def _gate_section_lines(records: list[Record], effort: str) -> list[str]:
-    rows = gate_rows(records, effort)
+def _gate_section_lines(records: list[Record], effort: str, gates: list[HumanGate]) -> list[str]:
+    rows = gate_rows(records, effort, gates=gates)
     lines: list[str] = []
     for kind, heading in _GATE_HEADINGS:
         found = [
@@ -847,30 +869,40 @@ def render_view(
         records = derive_roadmap_ideas(records, delivered=delivered, dismissed=dismissed)
     if view.name == "plan":
         settings = executor_settings_at(root or Path.cwd())
-    requirement_index = (
-        RequirementIndex(_effort_pool(records, effort))
-        if view.show_phase_derived or view.phase_derived_section
-        else None
-    )
-    tally = [r for r in records if r["record_type"] == view.tally_type] if view.tally_type else []
-    groups = group_records(view, records, effort)
-    labels: Mapping[str, EffortStatus] = {}
-    if view.effort_status:
-        labels = statuses if statuses is not None else effort_statuses(records)
-    for name in labels:
-        if effort in (None, name):
-            groups.setdefault(name, {})
-
-    missing = {
-        phase: found.gate_missing
-        for phase, found in (progress or {}).items()
-        if found.gate_missing is not None
-    }
-    merged = {phase for phase, found in (progress or {}).items() if found.current == "close"}
     with prepare_records(records):
+        requirement_index = None
+        if view.show_phase_derived or view.phase_derived_section:
+            scoped = _effort_pool(records, effort)
+            with prepare_records(scoped):
+                requirement_index = RequirementIndex(scoped)
+        tally: dict[str, list[Record]] = {}
+        if view.tally_type:
+            for candidate in records_of_type(records, view.tally_type):
+                subject = candidate["subject"]
+                if not subject:
+                    continue
+                tally.setdefault(subject, []).append(candidate)
+                for index, character in enumerate(subject):
+                    if index and not character.isalnum():
+                        tally.setdefault(subject[:index], []).append(candidate)
+        groups = group_records(view, records, effort)
+        labels: Mapping[str, EffortStatus] = {}
+        if view.effort_status:
+            labels = statuses if statuses is not None else effort_statuses(records)
+        for name in labels:
+            if effort in (None, name):
+                groups.setdefault(name, {})
+
+        missing = {
+            phase: found.gate_missing
+            for phase, found in (progress or {}).items()
+            if found.gate_missing is not None
+        }
+        merged = {phase for phase, found in (progress or {}).items() if found.current == "close"}
+        gates = human_gates(records) if labels else []
         attention = {
             name: [
-                *_gate_section_lines(records, name),
+                *_gate_section_lines(records, name, gates),
                 *_needs_lines(
                     []
                     if status == "closed"
@@ -891,37 +923,37 @@ def render_view(
             if status != "closed"
         }
 
-    lines = [
-        f"# {view.title}",
-        "",
-        "> Derived view — not authoritative. Edit underlying records, not this file.",
-        "",
-    ]
-    if view.product_overview:
-        lines += _product_lines(records)
-    if not groups:
-        lines += ["_No matching records._", ""]
-    for name in sorted(groups, key=_group_sort_key(view.order_by, records)):
-        lines += group_lines(
-            view,
-            name,
-            groups[name],
-            tally,
-            records,
-            effort=effort,
-            settings=settings,
-            requirement_index=requirement_index,
-            progress=progress,
-            status=labels.get(name),
-            head_of=head_of,
-            after_goal=overview.get(name, ()),
-        )
-        lines += attention.get(name, [])
-    if groups and view.phase_derived_section:
-        lines += _phase_section_lines(
-            groups, records, effort, requirement_index, progress or {}, head_of
-        )
-    return "\n".join(lines)
+        lines = [
+            f"# {view.title}",
+            "",
+            "> Derived view — not authoritative. Edit underlying records, not this file.",
+            "",
+        ]
+        if view.product_overview:
+            lines += _product_lines(records)
+        if not groups:
+            lines += ["_No matching records._", ""]
+        for name in sorted(groups, key=_group_sort_key(view.order_by, records)):
+            lines += group_lines(
+                view,
+                name,
+                groups[name],
+                tally,
+                records,
+                effort=effort,
+                settings=settings,
+                requirement_index=requirement_index,
+                progress=progress,
+                status=labels.get(name),
+                head_of=head_of,
+                after_goal=overview.get(name, ()),
+            )
+            lines += attention.get(name, [])
+        if groups and view.phase_derived_section:
+            lines += _phase_section_lines(
+                groups, records, effort, requirement_index, progress or {}, head_of
+            )
+        return "\n".join(lines)
 
 
 def _phase_section_lines(
