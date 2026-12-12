@@ -11,7 +11,7 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.oplog import fold
 from orchestra.canon.paths import validate_record_id, validate_record_type
 from orchestra.canon.revision import compute_revision
-from orchestra.canon.sqlite_backend import SqliteBackend
+from orchestra.canon.sqlite_backend import SqliteBackend, rotate_store_epoch
 from orchestra.canon.types import JsonValue, Record, StoredOp
 
 
@@ -187,4 +187,5 @@ def import_ops(backend: Backend, src: TextIO) -> int:
                 raise StoreError(f"import line {line_no}{identity}: {exc}") from exc
         if key is not None:
             _restore(backend, *key, ops, history)
+        rotate_store_epoch(backend)
     return count

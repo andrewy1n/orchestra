@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import json
 import sqlite3
 import uuid
@@ -12,11 +11,13 @@ from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from orchestra.canon.backend import Backend
 from orchestra.canon.errors import (
     ReadOnlyStoreError,
     StaleWriteError,
     StoreError,
     StoreNotInitializedError,
+    UnmigratedStoreError,
 )
 from orchestra.canon.job import inside_job, refuse_job_write
 from orchestra.canon.metadata import MetadataFiles
@@ -24,7 +25,7 @@ from orchestra.canon.oplog import fold
 from orchestra.canon.paths import validate_record_id, validate_record_type
 from orchestra.canon.record import prepare_record
 from orchestra.canon.revision import compute_revision, with_revision
-from orchestra.canon.types import JsonObject, Record, StoredOp
+from orchestra.canon.types import JsonObject, JsonValue, Record, StoredOp
 from orchestra.tools.git import Git
 
 
@@ -76,6 +77,113 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 INSERT OR IGNORE INTO meta VALUES ('format', 'canon-sqlite/1');
 """
 
+_REF_FIELDS: tuple[str, ...] = (
+    "effort",
+    "milestone",
+    "phase",
+    "work_item",
+    "assignment",
+    "acceptance",
+)
+_REFS_GATE = "record_refs_schema"
+_CHANGE_EPOCH = "change_epoch"
+_CHANGE_COUNTER = "change_counter"
+_UNMIGRATED_MESSAGE = "store is missing the record_refs schema; run `canon validate` to migrate it"
+_TOKEN_SQL = (
+    "SELECT "
+    "MAX(CASE WHEN key = 'change_epoch' THEN value END), "
+    "MAX(CASE WHEN key = 'change_counter' THEN value END) "
+    "FROM meta WHERE key IN ('change_epoch', 'change_counter')"
+)
+
+
+def _scalar_ref_insert(payload: str, record_id: str, field: str, source: str) -> str:
+    return (
+        "INSERT INTO record_refs(record_id, field, subject) "
+        f"SELECT {record_id}, '{field}', json_extract({payload}, '$.{field}') "
+        f"{source}"
+        f"WHERE json_type({payload}, '$.{field}') = 'text' "
+        f"AND json_extract({payload}, '$.{field}') != ''"
+    )
+
+
+def _depends_ref_insert(payload: str, record_id: str, source: str) -> str:
+    return (
+        "INSERT INTO record_refs(record_id, field, subject) "
+        f"SELECT DISTINCT {record_id}, 'depends_on', ref_entry.value "
+        f"{source}"
+        f"WHERE json_type({payload}, '$.depends_on') = 'array' "
+        "AND ref_entry.type = 'text' "
+        "AND ref_entry.value != ''"
+    )
+
+
+def _ref_inserts(payload: str, record_id: str, *, from_records: bool) -> list[str]:
+    if from_records:
+        scalar_source = "FROM records "
+        depends_source = f"FROM records JOIN json_each({payload}, '$.depends_on') AS ref_entry "
+    else:
+        scalar_source = ""
+        depends_source = f"FROM json_each({payload}, '$.depends_on') AS ref_entry "
+    statements = [
+        _scalar_ref_insert(payload, record_id, field, scalar_source) for field in _REF_FIELDS
+    ]
+    statements.append(_depends_ref_insert(payload, record_id, depends_source))
+    return statements
+
+
+def _counter_bump() -> str:
+    return (
+        "UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) "
+        f"WHERE key = '{_CHANGE_COUNTER}'"
+    )
+
+
+def _trigger_sql() -> tuple[str, str, str]:
+    inserts = ";\n".join(_ref_inserts("NEW.payload_json", "NEW.record_id", from_records=False))
+    bump = _counter_bump()
+    insert_trigger = (
+        "CREATE TRIGGER records_refs_insert AFTER INSERT ON records\n"
+        "BEGIN\n"
+        "DELETE FROM record_refs WHERE record_id = NEW.record_id;\n"
+        f"{inserts};\n"
+        f"{bump};\n"
+        "END"
+    )
+    update_trigger = (
+        "CREATE TRIGGER records_refs_update AFTER UPDATE ON records\n"
+        "BEGIN\n"
+        "DELETE FROM record_refs WHERE record_id IN (OLD.record_id, NEW.record_id);\n"
+        f"{inserts};\n"
+        f"{bump};\n"
+        "END"
+    )
+    delete_trigger = (
+        "CREATE TRIGGER records_refs_delete AFTER DELETE ON records\n"
+        "BEGIN\n"
+        "DELETE FROM record_refs WHERE record_id = OLD.record_id;\n"
+        f"{bump};\n"
+        "END"
+    )
+    return insert_trigger, update_trigger, delete_trigger
+
+
+def _reference_rows(payload: JsonValue) -> set[tuple[str, str]]:
+    """Return ``(field, subject)`` pairs stored for one payload."""
+    if not isinstance(payload, dict):
+        return set()
+    rows: set[tuple[str, str]] = set()
+    for field in _REF_FIELDS:
+        value = payload.get(field)
+        if isinstance(value, str) and value != "":
+            rows.add((field, value))
+    depends_on = payload.get("depends_on")
+    if isinstance(depends_on, list):
+        for entry in depends_on:
+            if isinstance(entry, str) and entry != "":
+                rows.add(("depends_on", entry))
+    return rows
+
 
 def _applied_at() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
@@ -101,11 +209,15 @@ class SqliteBackend:
         self.db_path = data_root / "canon.db"
         self._metadata = MetadataFiles(config_root)
         self._active: sqlite3.Connection | None = None
+        self._refs_ready = False
         self._read_connection = ContextVar[sqlite3.Connection | None](
             "canon_sqlite_read_connection", default=None
         )
         if self._metadata.has_config() and not self._reads_only():
             self._initialize_database()
+        elif self._reads_only() and self.db_path.is_file():
+            connection = self._connect_read_only()
+            connection.close()
 
     def _reads_only(self) -> bool:
         return self.read_only or inside_job()
@@ -131,8 +243,68 @@ class SqliteBackend:
                 connection.execute("PRAGMA journal_mode=WAL")
                 connection.execute("PRAGMA synchronous=NORMAL")
                 connection.executescript(_SCHEMA)
+                self._migrate_record_refs(connection)
             finally:
                 connection.close()
+
+    def _migrate_record_refs(self, connection: sqlite3.Connection) -> None:
+        """Install ``record_refs`` and the change counter when the gate key is absent.
+
+        The DDL, backfill, epoch, and counter commit in one transaction. A present
+        gate key means a previous open already did that work.
+        """
+        if connection.execute("SELECT 1 FROM meta WHERE key=?", (_REFS_GATE,)).fetchone():
+            return
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            if connection.execute("SELECT 1 FROM meta WHERE key=?", (_REFS_GATE,)).fetchone():
+                connection.commit()
+                return
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS record_refs ("
+                "record_id TEXT NOT NULL, field TEXT NOT NULL, subject TEXT NOT NULL, "
+                "PRIMARY KEY (record_id, field, subject))"
+            )
+            connection.execute("DELETE FROM record_refs")
+            for statement in _ref_inserts(
+                "records.payload_json", "records.record_id", from_records=True
+            ):
+                connection.execute(statement)
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS record_refs_field_subject "
+                "ON record_refs(field, subject)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS record_refs_record_id ON record_refs(record_id)"
+            )
+            for name in (
+                "records_refs_insert",
+                "records_refs_update",
+                "records_refs_delete",
+            ):
+                connection.execute(f"DROP TRIGGER IF EXISTS {name}")
+            for statement in _trigger_sql():
+                connection.execute(statement)
+            epoch = uuid.uuid4().hex
+            connection.execute(
+                "INSERT INTO meta(key, value) VALUES (?, '0') "
+                "ON CONFLICT(key) DO UPDATE SET value='0'",
+                (_CHANGE_COUNTER,),
+            )
+            connection.execute(
+                "INSERT INTO meta(key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (_CHANGE_EPOCH, epoch),
+            )
+            connection.execute(
+                "INSERT INTO meta(key, value) VALUES (?, '1') "
+                "ON CONFLICT(key) DO UPDATE SET value='1'",
+                (_REFS_GATE,),
+            )
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
 
     def _connect_read_only(self) -> sqlite3.Connection:
         if not self.db_path.is_file():
@@ -148,6 +320,13 @@ class SqliteBackend:
                 connection.execute("PRAGMA busy_timeout=10000")
                 connection.execute("PRAGMA query_only=ON")
                 connection.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()
+                if not self._refs_ready:
+                    row = connection.execute(
+                        "SELECT 1 FROM meta WHERE key=?", (_REFS_GATE,)
+                    ).fetchone()
+                    if row is None:
+                        raise UnmigratedStoreError(_UNMIGRATED_MESSAGE)
+                    self._refs_ready = True
             except BaseException:
                 connection.close()
                 raise
@@ -573,6 +752,7 @@ class SqliteBackend:
                         errors.append(f"{row[0]}: materialized record differs from stored content")
                 except (ValueError, KeyError, TypeError) as exc:
                     errors.append(f"{row[0]}: malformed materialized record: {exc}")
+            self._append_record_ref_errors(connection, records, errors)
             for record_id, ops in self.iter_chains():
                 if fold(ops) != records.pop(record_id, None):
                     errors.append(f"{record_id}: materialized record differs from op fold")
@@ -606,14 +786,58 @@ class SqliteBackend:
             isinstance(other, SqliteBackend) and self.db_path.resolve() == other.db_path.resolve()
         )
 
+    def _append_record_ref_errors(
+        self,
+        connection: sqlite3.Connection,
+        records: dict[str, Record],
+        errors: list[str],
+    ) -> None:
+        stored: dict[str, set[tuple[str, str]]] = {}
+        for record_id, field, subject in connection.execute(
+            "SELECT record_id, field, subject FROM record_refs"
+        ):
+            stored.setdefault(record_id, set()).add((field, subject))
+        for record_id, record in records.items():
+            expected = _reference_rows(record.get("payload"))
+            actual = stored.pop(record_id, set())
+            if actual != expected:
+                missing = sorted(expected - actual)
+                extra = sorted(actual - expected)
+                errors.append(
+                    f"{record_id}: record_refs differ from payload "
+                    f"(missing {missing!r}, extra {extra!r})"
+                )
+        for record_id, actual in sorted(stored.items()):
+            errors.append(
+                f"{record_id}: record_refs differ from payload "
+                f"(missing {[]!r}, extra {sorted(actual)!r})"
+            )
+
     def change_token(self) -> str:
         with self._reader() as connection:
-            rows = connection.execute(
-                "SELECT record_id, revision FROM records ORDER BY record_id"
-            ).fetchall()
-        return hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+            row = connection.execute(_TOKEN_SQL).fetchone()
+        if row is None or row[0] is None or row[1] is None:
+            raise UnmigratedStoreError(_UNMIGRATED_MESSAGE)
+        return f"{row[0]}:{row[1]}"
+
+    def rotate_change_epoch(self) -> None:
+        """Replace the change-token epoch. Import and merge call this once."""
+        with self.transaction(), self._reader() as connection:
+            updated = connection.execute(
+                "UPDATE meta SET value=? WHERE key=?",
+                (uuid.uuid4().hex, _CHANGE_EPOCH),
+            ).rowcount
+        if updated != 1:
+            raise UnmigratedStoreError(_UNMIGRATED_MESSAGE)
 
     def backup(self, keep: int = 14) -> str:
+        """Copy the database into the backups directory.
+
+        Copying a backup file over the live database restores that file's change
+        epoch and counter. A later write increments the counter only, so it can
+        repeat a change token already seen for that epoch. ``canon import`` and
+        ``canon merge`` write a new epoch; copying a backup file back does not.
+        """
         self._require_writable()
         if self._active is not None:
             raise StoreError("cannot back up during a write transaction")
@@ -649,3 +873,10 @@ class SqliteBackend:
             return True
         newest = max(path.stat().st_mtime for path in backups)
         return datetime.now(timezone.utc).timestamp() - newest > max_age.total_seconds()
+
+
+def rotate_store_epoch(backend: Backend) -> None:
+    """Write a new change-token epoch on a SQLite store."""
+    if not isinstance(backend, SqliteBackend):
+        raise StoreError("a change epoch requires a SQLite store")
+    backend.rotate_change_epoch()
