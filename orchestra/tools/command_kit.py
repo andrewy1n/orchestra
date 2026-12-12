@@ -4,7 +4,7 @@ import argparse
 import json
 import sys
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from orchestra.tools.errors import ToolError
@@ -18,13 +18,19 @@ class SubparserGroup(Protocol):
 class _SelectedSubparsers:
     group: SubparserGroup
     selected: str | None
+    names: set[str] = field(default_factory=set[str])
 
     def add_parser(self, name: str, *, help: str) -> argparse.ArgumentParser | None:
+        self.names.add(name)
         parser = self.group.add_parser(name, help=help)
         return parser if name == self.selected else None
 
+    @property
+    def selects_known_command(self) -> bool:
+        return self.selected in self.names
 
-def selected_subparsers(group: SubparserGroup, argv: Sequence[str]) -> SubparserGroup:
+
+def selected_subparsers(group: SubparserGroup, argv: Sequence[str]) -> _SelectedSubparsers:
     # The root has no positional arguments before the verb and only has a help option.
     selected = next((word for word in argv if word == "-" or not word.startswith("-")), None)
     return _SelectedSubparsers(group, selected)

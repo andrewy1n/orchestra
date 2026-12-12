@@ -27,8 +27,10 @@ def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
         ),
     )
     sub: command_kit.SubparserGroup = parser.add_subparsers(dest="command", required=True)
+    selection = None
     if argv is not None:
-        sub = command_kit.selected_subparsers(sub, argv)
+        selection = command_kit.selected_subparsers(sub, argv)
+        sub = selection
     scan, recover = stage_cli.store_operations()
     command_kit.mount(sub, views_cli.commands())
     command_kit.mount(sub, stage_cli.commands())
@@ -47,6 +49,8 @@ def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
     command_kit.mount(sub, score_cli.commands())
     command_kit.mount(sub, canon_cli.commands(scan=scan, recover=recover))
     command_kit.mount(sub, composer_cli.commands())
+    if selection is not None and not selection.selects_known_command:
+        return build_parser()
     return parser
 
 

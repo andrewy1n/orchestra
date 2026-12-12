@@ -18,6 +18,7 @@ from interfaces.cli_golden_support import (
     load_golden,
     orchestra_main,
 )
+from orchestra import cli as root_cli
 from orchestra.canon import cli as canon_cli
 
 COMPONENT_CLI = re.compile(
@@ -128,3 +129,14 @@ def test_importing_cli_loads_no_implementation_module(module: str) -> None:
         if not COMPONENT_CLI.match(name) and name not in ALLOWLIST
     )
     assert unexpected == []
+
+
+def test_orchestra_mounts_only_selected_command() -> None:
+    mounted = leaf_paths(root_cli.build_parser(["levels", "run"]))
+    assert ("levels", "run") in mounted
+    assert ("deliver", "run") not in mounted
+
+
+@pytest.mark.parametrize("argv", [[], ["--help"], ["-h"], ["no-such-command"]])
+def test_orchestra_builds_full_parser_without_known_command(argv: list[str]) -> None:
+    assert leaf_paths(root_cli.build_parser(argv)) == leaf_paths(root_cli.build_parser())
