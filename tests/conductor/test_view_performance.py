@@ -4,12 +4,14 @@ import argparse
 import cProfile
 import gzip
 import json
+import shutil
 import sqlite3
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
+from time import perf_counter
 from types import CodeType
 from typing import Literal, ParamSpec
 
@@ -611,3 +613,47 @@ def test_fixture_writes_ignore_parent_store_selection(
     assert len(project.records()) == fixture.records + 1
     assert sentinel_project.change_token() == before
     assert len(sentinel_project.records()) == sentinel.records
+
+
+def _refuse_full_read(_target: Project) -> list[Record]:
+    raise AssertionError("refresh read every record")
+
+
+def test_real_shape_dashboard_refresh_reads_only_the_changed_record(
+    real_shape: Fixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    copied = tmp_path / "store"
+    shutil.copytree(real_shape.root, copied)
+    project = open_store(copied, store=copied / ".canon")
+    counts = ReadCounts(monkeypatch)
+    store.load_catalog(project, project.change_token())
+    project.create(
+        record_type="composer:idea",
+        subject="refresh-probe",
+        payload={
+            "effort": project.list("score:effort")[0]["subject"],
+            "status": "open",
+            "kind": "deliver",
+        },
+        body="## Problem\n\nP",
+    )
+    token = project.change_token()
+    counts.record_selects = 0
+    counts.token_rows = 0
+    with monkeypatch.context() as refusing:
+        refusing.setattr(Project, "records", _refuse_full_read)
+        started = perf_counter()
+        refreshed = store.load_catalog(project, token)
+        elapsed = perf_counter() - started
+    with capsys.disabled():
+        print(f"\ndashboard catalog refresh after one write: {elapsed:.2f}s")
+    assert counts.record_selects == 1
+    assert counts.token_rows == 0
+    assert refreshed.token == token
+    store._catalog_cache.clear()
+    cold = store.load_catalog(project, token)
+    assert refreshed.records == cold.records
+    assert refreshed.skipped == cold.skipped

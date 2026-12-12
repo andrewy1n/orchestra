@@ -83,6 +83,13 @@ _CURRENT_REVISION = "@current"
 
 
 @dataclass(frozen=True)
+class RecordChanges:
+    token: str
+    records: list[Record]
+    total: int
+
+
+@dataclass(frozen=True)
 class Project:
     """A project root and the single store opened for it."""
 
@@ -142,6 +149,27 @@ class Project:
         """
         store, schemas = self._session()
         return self._select_records(store, self._resolve_query(query, schemas))
+
+    def records_changed_since(self, token: str) -> RecordChanges | None:
+        """Return the records changed after `token`, read on one snapshot with the current token.
+
+        Return None when `token` is from another epoch or ahead of the store. The caller then
+        reloads every record.
+        """
+        epoch, _, raw_counter = token.rpartition(":")
+        if not epoch or not raw_counter.isdigit():
+            return None
+        store, schemas = self._session()
+        with store.read_transaction():
+            current = store.change_token()
+            current_epoch, _, current_counter = current.rpartition(":")
+            if current_epoch != epoch or int(current_counter) < int(raw_counter):
+                return None
+            changed = self._select_records(
+                store,
+                self._resolve_query(RecordQuery(changed_after=int(raw_counter)), schemas),
+            )
+            return RecordChanges(current, changed, store.record_count())
 
     def select_for_list(self, query: RecordQuery) -> list[Record]:
         """Attach list output's derived values from the same snapshot as the selection."""

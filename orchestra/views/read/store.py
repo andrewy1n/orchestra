@@ -5,10 +5,10 @@ from __future__ import annotations
 import contextlib
 import threading
 from collections.abc import Generator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from orchestra.canon.check_run import readable_records
-from orchestra.canon.derive import attach_derived_all
+from orchestra.canon.derive import attach_derived_all, stored_id
 from orchestra.canon.errors import StoreError
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project import Project
@@ -38,6 +38,7 @@ class Catalog:
     skipped: frozenset[str]
     prepared: PreparedRecords
     declared_types: frozenset[str] | None
+    stored: dict[str, Record] = field(default_factory=dict[str, Record], repr=False, compare=False)
 
 
 _catalog_lock = threading.Lock()
@@ -88,8 +89,33 @@ def pinned(catalog: Catalog) -> Generator[None, None, None]:
         _pin.catalog = previous_catalog
 
 
+def _read_stored(
+    target: Project, previous: Catalog | None, token: str
+) -> tuple[str, dict[str, Record]]:
+    """Return the stored records by id, reading only the records changed since `previous`."""
+    if previous is not None:
+        changes = target.records_changed_since(previous.token)
+        if changes is not None:
+            held = dict(previous.stored)
+            for record in changes.records:
+                held[stored_id(record)] = record
+            if len(held) == changes.total:
+                if len(held) != len(previous.stored):
+                    held = dict(sorted(held.items(), key=lambda item: _store_order(item[1])))
+                return changes.token, held
+    return token, {stored_id(record): record for record in target.records()}
+
+
+def _store_order(record: Record) -> tuple[str, str]:
+    return record["record_type"], stored_id(record)
+
+
 def load_catalog(target: Project, token: str) -> Catalog:
     """Read the store's catalog at this token.
+
+    A change in the same store epoch reads only the records changed after the last counter.
+    A new epoch, or a record count that does not match, reloads every record. Derived values
+    and indexes are rebuilt over the whole set.
 
     Raises ModelError on a failed read and RecordShapeError on a malformed record.
     """
@@ -99,10 +125,10 @@ def load_catalog(target: Project, token: str) -> Catalog:
         if cached and cached.token == token:
             return cached
         try:
-            records = target.records()
+            token, stored = _read_stored(target, cached, token)
         except (StoreError, OSError, ValueError) as exc:
             raise ModelError(f"catalog read failed: {exc}") from exc
-        checked = check_record_shapes(records)
+        checked = check_record_shapes(list(stored.values()))
         try:
             derived = target.derived(checked.usable)
         except (StoreError, OSError, ValueError) as exc:
@@ -126,6 +152,7 @@ def load_catalog(target: Project, token: str) -> Catalog:
             checked.skipped | dropped,
             prepared,
             _read_declared_types(target),
+            stored,
         )
         _catalog_cache[key] = catalog
         return catalog
@@ -202,6 +229,6 @@ def list_records(
         rows = [row for row in rows if row.get("lifecycle_state") == state]
     if subject:
         rows = [row for row in rows if (row.get("subject") or "").startswith(subject)]
-    for field, expected in (payload or {}).items():
-        rows = [row for row in rows if payload_field_equals(row, field, expected)]
+    for name, expected in (payload or {}).items():
+        rows = [row for row in rows if payload_field_equals(row, name, expected)]
     return rows

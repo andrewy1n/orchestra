@@ -608,6 +608,11 @@ class SqliteBackend:
             ).fetchone()
         return row[0] or 0
 
+    def record_count(self) -> int:
+        with self._reader() as connection:
+            row = connection.execute("SELECT COUNT(*) FROM records").fetchone()
+        return int(row[0])
+
     def _iter_rows(
         self, record_type: str | None, errors: list[str] | None
     ) -> Iterator[tuple[str, Record, int]]:
