@@ -845,6 +845,45 @@ The three Python test groups above are the `test-canon`, `test-tuner`, and
 `phase` level binds them to the `phase-verify` trigger. At `task-close`, the
 `task` level runs static checks, `test-impacted`, and meta-verifiers on the
 task diff.
+
+`test-impacted` reads the coverage map and runs the test files that cover each
+changed source file, plus each test file the task diff or the phase branch adds
+or changes. It also runs the guard tests named by `[verify.test-impacted].always`
+(`tests/guards/**` and `tests/test_*_guard.py`). Those tests read source as text,
+so coverage never records the link. The selected files run in one `pytest -n auto`
+call. The check runs all three test commands (`test-canon`, `test-tuner`, and
+`test-orchestra`) in any of these cases.
+
+- The map is missing, unreadable, or malformed.
+- A changed source or other non-test file has no map entry, including non-Python files.
+- The diff changes `orchestra.toml`, `pyproject.toml`, `uv.lock`, or a `conftest.py`.
+- The local `main` ref needed to identify the phase's test changes is unavailable.
+
+`orchestra coverage-map build --out <path>` writes a file-level map. Each source file names
+the test files that execute it, and the map records the commit it was built at.
+The `scheduled` level runs that build, and the scheduled CI job uploads the map.
+`orchestra coverage-map fetch` uses `gh` to store the newest map from the latest
+successful `scheduled.yml` run on `main`, as `coverage-map.json` beside the canon
+store. Selection reads that file. Fetch refuses a malformed map and names
+`malformed-map`. A read that requires a commit names `stale-map` when the map
+was built at another commit. Selection still uses a readable map from an older
+commit, and a changed file with no entry runs the full suite.
+
+A check opts into the cache with `cache = true`. At `task-close` and
+`phase-verify`, an unchanged key skips the check. The recorded run is a pass
+with `reused_from` set to that earlier run. The key is the check name, the
+check definition in `orchestra.toml` (command or plugin, cwd, timeout, scope,
+`inputs`, and `tools`), the Python version, the `--version` of each tool in
+`tools`, the blobs of `orchestra.toml`, `pyproject.toml`, and `uv.lock`, and a
+hash of the files matching `inputs`.
+With no `inputs`, that hash covers the whole tracked tree. A plugin check also
+includes the resolved base commit and the head tree. A changed definition,
+input, policy file, or tool version re-runs the check. A tool that fails to
+print a version makes the check run. The lookup uses a passing, non-flaky
+check-run of the same phase, check, and trigger. Test selection applies at task
+close. `phase-verify` keeps the three full test checks and can reuse their cached
+results. `land` and CI run the full suite.
+
 When every work item is done, `deliver` runs the checks bound to
 `phase-verify` — agents must not waive them; a human changes `[checks]` and
 `[levels]` in `orchestra.toml` instead.
@@ -861,6 +900,9 @@ When every work item is done, `deliver` runs the checks bound to
 | `sarif` | boolean | The command writes SARIF to `{sarif}`. The baseline decides the result |
 | `retries` | integer | Extra attempts for a check that is not deterministic. Default 0. A pass after a retry is recorded as flaky |
 | `ok_exit_codes` | integers | Exit codes of a `sarif` command that mean it ran. Required when `sarif` is true |
+| `cache` | boolean | Default false. At `task-close` and `phase-verify`, skip the check when its cache key is unchanged. Refused together with `sarif` |
+| `inputs` | globs | Files hashed into the cache key. Empty hashes the whole tracked tree |
+| `tools` | names | Executables whose `--version` joins the cache key, besides Python |
 
 `[levels.<name>]` fields: `trigger`, `budget` in seconds, `checks`, and an
 optional `gate` (default `block`). A `post-merge` or `schedule` level also
@@ -1047,8 +1089,9 @@ check documented Canon invocations against the registered schema modules.
 
 Five `tuner.verify` plugins check the checks. Each one reads only `base..head`, so it
 never reports debt that was already in the repo. The `phase` level in `orchestra.toml`
-binds them to `phase-verify`. Trust surface, test churn, and diff coverage also run
-on the task diff at task close. They replace mandatory red-first TDD: a test run at
+binds all five to `phase-verify`. `meta-trust-surface`, `meta-test-churn`, and
+`meta-diff-coverage` also run on the task diff at task close. `meta-base-replay` and
+`meta-sensitivity` stay at `phase-verify`. They replace mandatory red-first TDD: a test run at
 `base` shows whether a new test could fail, and no hook or task gate enforces it.
 
 | Check | Question | Disposition |
@@ -1098,6 +1141,13 @@ with its own `conftest.py` in a separate process. The check-run body is JSON: `p
 `summary`, and the finding lists. The Proof Packet and the Reviewer brief show the
 `summary` and each non-empty list with its count, capped at 10 lines. The
 rest stays in the check-run body.
+
+After a failed review, the next brief keeps Locked Contract, Pinned Artifacts,
+Standing Constraints, Architecture Context, and the trust-surface section. It
+replaces `## Phase diff` with the repair diff (`## Repair diff`) and the earlier
+findings (`## Prior review`), and names `git diff <base>..<phase-head>` for the
+full phase range. A repair that touches a shared contract, a permission
+boundary, or integration behavior keeps the full phase diff in the brief as well.
 
 ### Regression tests
 
