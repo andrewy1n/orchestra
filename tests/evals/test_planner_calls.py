@@ -131,6 +131,7 @@ def test_production_planner_call_limits_writes_to_the_temporary_fixture(
     policies: list[SandboxPolicy] = []
     claude_path = tmp_path / "claude"
     claude_path.write_text("stub\n", encoding="utf-8")
+    claude_path.chmod(0o755)
     monkeypatch.setenv("PATH", os.pathsep.join((str(claude_path.parent), os.environ["PATH"])))
 
     def no_version_check(_: Claude) -> None:
@@ -146,6 +147,7 @@ def test_production_planner_call_limits_writes_to_the_temporary_fixture(
         env: Mapping[str, str],
     ) -> Attempt:
         assert Path(argv[0]).is_absolute()
+        assert Path(argv[0]) == claude_path.resolve()
         assert cwd.is_relative_to(policy.writable_paths[0])
         assert input is not None
         assert timeout == 1800.0
