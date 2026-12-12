@@ -9,11 +9,13 @@ import pytest
 from canon_support import create, make_project
 from conftest import REPO_ROOT
 
+from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections, body_subsections
 from orchestra.cli import main
 from orchestra.conductor.briefs.render import render_skill_brief
 from orchestra.conductor.phases.progress.blueprint_check import (
     BLUEPRINT_SECTIONS,
+    _template_problems,
     blueprint_problems,
 )
 from orchestra.conductor.phases.progress.close import ARCHITECTURE_SECTION
@@ -156,8 +158,53 @@ def test_scaffold_is_a_version_1_body_whose_hash_ignores_template_version(tmp_pa
     assert blueprint_problems(project.records(), "ph", project.project_root) == ()
 
 
-def test_scaffold_command_copies_requires_and_prints_the_skeleton(
+def _run_scaffold(project: Project, phase: str) -> int:
+    root = str(project.project_root)
+    return main(["plan", "scaffold", phase, "--cwd", root, "--store", root])
+
+
+def _phase_body(requires: str | None) -> str:
+    middle = "" if requires is None else f"## Requires\n\n{requires}\n\n"
+    return f"## Problem\n\np\n\n{middle}## Approach\n\na\n\n## Exit criteria\n\ne\n"
+
+
+def test_scaffold_command_copies_current_requires_and_passes_the_section_check(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = make_project(tmp_path / "repo")
+    create(project, "score:effort", "ef", {"goal": "Ship", "kind": "deliver"})
+    old = create(
+        project,
+        "score:phase",
+        "ph",
+        {"title": "Phase", "ordinal": 1, "effort": "ef"},
+        _phase_body("Superseded requirement."),
+    )
+    project.supersede(
+        old["id"], body=_phase_body("Copied phase context."), expected_revision=old["revision"]
+    )
+
+    code = _run_scaffold(project, "ph")
+    captured = capsys.readouterr()
+
+    assert code == 0, captured.err
+    assert captured.out == blueprint_scaffold(requires="Copied phase context.")
+    assert "Superseded requirement." not in captured.out
+    assert _template_problems(captured.out, 1) == []
+    sections = body_sections(captured.out)
+    for heading in BLUEPRINT.headings:
+        assert heading.name in sections
+        assert set(body_subsections(sections[heading.name])) == {
+            child.name for child in heading.children
+        }
+    assert ARCHITECTURE_SECTION in sections
+    local = body_subsections(sections["Implementation Plan"])["Local decisions"]
+    assert "Copied phase context." in local
+
+
+@pytest.mark.parametrize("requires", [None, ""])
+def test_scaffold_command_keeps_the_placeholder_without_requires(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], requires: str | None
 ) -> None:
     project = make_project(tmp_path / "repo")
     create(project, "score:effort", "ef", {"goal": "Ship", "kind": "deliver"})
@@ -166,27 +213,15 @@ def test_scaffold_command_copies_requires_and_prints_the_skeleton(
         "score:phase",
         "ph",
         {"title": "Phase", "ordinal": 1, "effort": "ef"},
-        "## Problem\n\np\n\n## Requires\n\nCopied phase context.\n\n## Approach\n\na\n\n"
-        "## Exit criteria\n\ne\n",
+        _phase_body(requires),
     )
 
-    code = main(
-        [
-            "plan",
-            "scaffold",
-            "--phase",
-            "ph",
-            "--cwd",
-            str(project.project_root),
-            "--store",
-            str(project.project_root),
-        ]
-    )
+    code = _run_scaffold(project, "ph")
     captured = capsys.readouterr()
 
     assert code == 0, captured.err
-    assert captured.out == blueprint_scaffold(requires="Copied phase context.")
-    assert "Copied phase context." in captured.out
+    assert captured.out == blueprint_scaffold()
+    assert _template_problems(captured.out, 1) == []
 
 
 def test_scaffold_command_names_a_missing_phase(
@@ -194,18 +229,7 @@ def test_scaffold_command_names_a_missing_phase(
 ) -> None:
     project = make_project(tmp_path / "repo")
 
-    code = main(
-        [
-            "plan",
-            "scaffold",
-            "--phase",
-            "missing",
-            "--cwd",
-            str(project.project_root),
-            "--store",
-            str(project.project_root),
-        ]
-    )
+    code = _run_scaffold(project, "missing")
 
     assert code == 2
     assert "no score:phase with subject 'missing'" in capsys.readouterr().err

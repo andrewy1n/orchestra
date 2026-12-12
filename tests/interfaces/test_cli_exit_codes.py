@@ -1521,7 +1521,16 @@ COMMAND_WRITES_SUCCESS = [
         "auto-plan",
         out="alpha: autonomy auto-plan",
     ),
-    orchestra("plan_scaffold_success", "bare", 0, "plan", "scaffold", out="## Contract\n"),
+    orchestra("plan_scaffold_success", "shared", 0, "plan", "scaffold", "p1", out="## Contract\n"),
+    orchestra(
+        "plan_scaffold_unknown_phase",
+        "shared",
+        2,
+        "plan",
+        "scaffold",
+        "nope",
+        err="no score:phase with subject 'nope'",
+    ),
     orchestra(
         "place_success",
         "fresh",

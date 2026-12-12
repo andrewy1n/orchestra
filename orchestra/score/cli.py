@@ -100,23 +100,19 @@ def _blueprint_hash(args: argparse.Namespace) -> int:
 
 
 def _configure_scaffold(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "--phase", default=None, help="Copy this phase's ## Requires into Local decisions"
-    )
+    parser.add_argument("phase", help="Phase slug; its ## Requires is copied into Local decisions")
     parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
     parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
 
 
 def _scaffold(args: argparse.Namespace) -> int:
-    requires = ""
-    if args.phase:
-        start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
-        pinned = Path(args.store).expanduser() if args.store else None
-        project = open_for_command(start, Access.READ, store=pinned)
-        record = current_phase(args.phase, project.records())
-        if record is None:
-            raise CommandError(f"no score:phase with subject {args.phase!r}")
-        requires = body_section(record.get("body") or "", "Requires")
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    pinned = Path(args.store).expanduser() if args.store else None
+    project = open_for_command(start, Access.READ, store=pinned)
+    record = current_phase(args.phase, project.records())
+    if record is None:
+        raise CommandError(f"no score:phase with subject {args.phase!r}")
+    requires = body_section(record.get("body") or "", "Requires")
     print(blueprint_scaffold(requires=requires), end="")
     return 0
 
@@ -129,7 +125,7 @@ def commands() -> list[Command]:
             children=(
                 Command(
                     "scaffold",
-                    "Print the version-1 blueprint skeleton",
+                    "Print the blueprint skeleton for a phase",
                     configure=_configure_scaffold,
                     handle=_scaffold,
                 ),
