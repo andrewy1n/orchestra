@@ -1,0 +1,85 @@
+from pathlib import Path
+
+import pytest
+
+from orchestra.tools import Git
+from orchestra.tuner.selection.coverage_map import (
+    FullSuite,
+    build_coverage_map,
+    read_coverage_map,
+    select_test_files,
+)
+
+
+def test_build_and_select(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    git = Git(root)
+    git.text("init")
+    git.text(
+        "-c",
+        "user.name=Coverage Test",
+        "-c",
+        "user.email=coverage@example.test",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "Fixture",
+    )
+    (root / "pytest.ini").touch()
+    (root / "shared.py").write_text("def shared():\n    return 1\n", encoding="utf-8")
+    (root / "first.py").write_text("def first():\n    return 2\n", encoding="utf-8")
+    (root / "test_first.py").write_text(
+        "from first import first\nfrom shared import shared\n\n"
+        "def test_first():\n    assert first() + shared() == 3\n",
+        encoding="utf-8",
+    )
+    (root / "test_second.py").write_text(
+        "from shared import shared\n\ndef test_second():\n    assert shared() == 1\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PYTEST_XDIST_AUTO_NUM_WORKERS", "2")
+    destination = tmp_path / "store" / "coverage-map.json"
+
+    built = build_coverage_map(root, destination)
+
+    assert built.commit == git.head()
+    assert built.entries["first.py"] == ("test_first.py",)
+    assert built.entries["shared.py"] == ("test_first.py", "test_second.py")
+    assert read_coverage_map(destination) == built
+    assert select_test_files(destination, ["first.py", "shared.py"]) == (
+        "test_first.py",
+        "test_second.py",
+    )
+    assert read_coverage_map(destination, expected_commit="0" * 40) == FullSuite(
+        "stale-map", built.commit
+    )
+    assert select_test_files(destination, ["first.py", "unseen.py"]) == FullSuite(
+        "unmapped-path", "unseen.py"
+    )
+    for path in ("orchestra.toml", "pyproject.toml", "uv.lock", "nested/conftest.py"):
+        assert select_test_files(destination, [path]) == FullSuite("suite-wide-change", path)
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        "{",
+        '{"schema_version": true, "commit": "' + "a" * 40 + '", "entries": {}}',
+        '{"schema_version": 1, "commit": "bad", "entries": {"source.py": ["test.py"]}}',
+        '{"schema_version": 1, "commit": "'
+        + "a" * 40
+        + '", "entries": {"source.py": ["../test.py"]}}',
+    ],
+)
+def test_missing_and_malformed_map(tmp_path: Path, contents: str) -> None:
+    path = tmp_path / "coverage-map.json"
+    assert select_test_files(path, ["source.py"]) == FullSuite("missing-map", str(path))
+
+    path.write_text(contents, encoding="utf-8")
+
+    result = select_test_files(path, ["source.py"])
+    assert isinstance(result, FullSuite)
+    assert result.reason == "malformed-map"

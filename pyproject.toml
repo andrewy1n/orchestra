@@ -88,6 +88,7 @@ dashboard = ["frontend/dist/**/*"]
 [dependency-groups]
 dev = [
     "pytest",
+    "pytest-cov>=7.1.0",
     "pytest-xdist",
     "pytest-rerunfailures",
     "httpx",
