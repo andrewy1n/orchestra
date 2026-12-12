@@ -12,6 +12,7 @@ from conftest import Cli, Site, make_git_repo
 from orchestra.canon.backend import open_backend
 from orchestra.canon.errors import StoreError, UnmigratedStoreError
 from orchestra.canon.project import Project, open_store
+from orchestra.canon.query import RecordQuery
 from orchestra.canon.sqlite_backend import SqliteBackend
 from orchestra.canon.types import JsonObject
 from orchestra.canon.workspace import Access, Workspace
@@ -454,3 +455,61 @@ def test_validate_reports_a_tampered_record_ref(refs_project: Project, cli: Cli)
     assert result.code != 0
     assert "record_refs" in result.out
     assert "tampered" in result.out
+
+
+def test_select_dependencies_and_changes(refs_project: Project, cli: Cli) -> None:
+    base = refs_project.create(record_type="refs:item", subject="base", payload={"title": "Base"})
+    child = refs_project.create(
+        record_type="refs:item",
+        subject="child",
+        payload={"title": "Child", "phase": "base", "depends_on": ["base"]},
+    )
+    before = refs_project.records()
+    _, counter = token_parts(refs_project.change_token())
+    assert refs_project.select_records(RecordQuery(references=(("depends_on", "base"),))) == [
+        r for r in before if r["id"] == child["id"]
+    ]
+    assert refs_project.select_records(RecordQuery(references_subject="base")) == [
+        r for r in before if r["id"] == child["id"]
+    ]
+
+    listed = cli.ok("list", "--where", 'payload.depends_on=["base"]')
+    assert listed is not None
+    assert [r["id"] for r in listed["records"]] == [child["id"]]
+    scalar = cli.ok("list", "--where", "payload.depends_on=base")
+    assert scalar is not None and scalar["count"] == 0
+
+    refs_project.update(base["id"], payload={"title": "Updated"})
+    refs_project.update(base["id"], payload={"title": "Updated again"})
+    after = refs_project.records()
+    assert refs_project.select_records(RecordQuery(changed_after=counter)) == [
+        r for r in after if r["id"] == base["id"]
+    ]
+
+    with _connect(refs_project) as connection:
+        connection.execute(
+            "UPDATE records SET record_json=json_set(record_json, '$.body', 'tampered') "
+            "WHERE record_id=?",
+            (base["id"],),
+        )
+    with pytest.raises(StoreError, match="revision tamper"):
+        refs_project.select_records(RecordQuery(changed_after=counter))
+
+
+def test_query_upgrade_starts_new_counter_epoch(refs_project: Project) -> None:
+    original = refs_project.create(
+        record_type="refs:item", subject="original", payload={"title": "Original"}
+    )
+    old_epoch, _ = token_parts(refs_project.change_token())
+    with _connect(refs_project) as connection:
+        connection.execute("UPDATE meta SET value='1' WHERE key=?", (_GATE,))
+
+    with pytest.raises(UnmigratedStoreError):
+        open_store(refs_project.project_root, read_only=True)
+    upgraded = open_store(refs_project.project_root)
+    epoch, counter = token_parts(upgraded.change_token())
+    assert epoch != old_epoch
+    assert counter == 0
+    assert upgraded.select_records(RecordQuery(changed_after=counter)) == []
+    upgraded.update(original["id"], payload={"title": "Updated"})
+    assert upgraded.select_records(RecordQuery(changed_after=counter)) == upgraded.records()

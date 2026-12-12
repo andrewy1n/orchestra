@@ -18,6 +18,7 @@ import pytest
 from orchestra.canon import cli as canon_cli
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project, open_store
+from orchestra.canon.query import REFERENCE_FIELDS, RecordQuery
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.verification.evidence.head_evidence import (
     EvidenceIndex,
@@ -75,6 +76,7 @@ P = ParamSpec("P")
 class ReadCounts:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.statements = 0
+        self.record_selects = 0
         self.token_rows = 0
         self.records: list[CountedRecords] = []
         connect = sqlite3.connect
@@ -114,8 +116,10 @@ class ReadCounts:
         self.records.append(counted)
         return counted
 
-    def trace(self, _statement: str) -> None:
+    def trace(self, statement: str) -> None:
         self.statements += 1
+        if statement.startswith("SELECT records.record_json"):
+            self.record_selects += 1
 
     def count_token_row(
         self, cursor: sqlite3.Cursor, row: tuple[object, ...]
@@ -244,6 +248,75 @@ def test_prepared_records_skip_only_the_identical_sequence(real_shape: Fixture) 
         assert copied.visits == len(records)
         with pytest.raises(PreparedRecordsError):
             records_of_type(copied[1:], "score:phase")
+
+
+def test_select_records_matches_real_shape_python_filters(
+    real_shape: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(real_shape, read_only=True)
+    records = project.records()
+    counts = ReadCounts(monkeypatch)
+
+    def check(query: RecordQuery, expected: list[Record]) -> None:
+        before = counts.record_selects
+        assert project.select_records(query) == expected
+        assert counts.record_selects == before + 1
+
+    types = ("score:phase", "score:work-item")
+    check(RecordQuery(record_types=types), [r for r in records if r["record_type"] in types])
+    check(
+        RecordQuery(record_types=types, lifecycle_state="done"),
+        [r for r in records if r["record_type"] in types and r["lifecycle_state"] == "done"],
+    )
+    for field in REFERENCE_FIELDS:
+        subject = next(
+            (value for r in records if isinstance(value := r["payload"].get(field), str)),
+            real_shape.task,
+        )
+        check(
+            RecordQuery(references=((field, subject),)),
+            [
+                r
+                for r in records
+                if r["payload"].get(field) == subject
+                or (
+                    field == "depends_on"
+                    and isinstance(dependencies := r["payload"].get(field), list)
+                    and subject in dependencies
+                )
+            ],
+        )
+    subject = real_shape.task
+    check(
+        RecordQuery(references_subject=subject),
+        [r for r in records if any(r["payload"].get(f) == subject for f in REFERENCE_FIELDS)],
+    )
+    counter = int(project.change_token().rsplit(":", 1)[1]) - 10
+    check(
+        RecordQuery(changed_after=counter),
+        [r for r in records if r.get("derived", {}).get("write_order", 0) > counter],
+    )
+
+
+# Captured with the list handler from main at 4929c5348.
+LIST_GOLDEN_CASES = {
+    "list-type": ("--type", "score:phase"),
+    "list-state": ("--state", "planned"),
+    "list-reference": ("--type", "score:work-item", "--where", "payload.phase=benchmark-phase-000"),
+}
+
+
+@pytest.mark.parametrize("name", LIST_GOLDEN_CASES)
+def test_list_sql_filters_match_main(
+    name: str, real_shape: Fixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["list", *LIST_GOLDEN_CASES[name], "--limit", "4"]
+    args = canon_cli.build_parser().parse_args(argv, namespace=canon_cli.CanonArgs())
+    args.root = real_shape.root
+    args.store = str(real_shape.root / ".canon")
+    assert canon_cli.cmd_list(args) == 0
+    golden = GOLDENS / f"{name}.txt.gz"
+    assert capsys.readouterr().out == gzip.decompress(golden.read_bytes()).decode()
 
 
 @pytest.fixture
