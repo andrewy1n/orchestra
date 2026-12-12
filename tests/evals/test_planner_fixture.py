@@ -9,6 +9,8 @@ import pytest
 from evals.planner.fixture import _checkout, call_fixture
 from orchestra.canon.backend import Backend, open_backend
 from orchestra.canon.errors import StoreError
+from orchestra.canon.modules import discover
+from orchestra.canon.sync import init_store
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.validation import ValidationError
 from orchestra.tools.cli_tool import Attempt, CliTool
@@ -129,10 +131,14 @@ def test_fixture_lists_only_frozen_records_and_refuses_writes(
 ) -> None:
     repo, base = source
     monkeypatch.delenv("CANON_STORE", raising=False)
-    monkeypatch.setenv("ORCHESTRA_STORE", str(REPO_ROOT))
+    global_store_path = repo.parent / "global-store"
+    backend = open_backend(global_store_path)
+    installed = discover()
+    init_store(backend, sorted(installed), installed)
+    monkeypatch.setenv("ORCHESTRA_STORE", str(global_store_path))
     monkeypatch.setenv("EVAL_MARKER", "kept")
     before_refs = git(repo, "for-each-ref")
-    real_store = open_backend(REPO_ROOT / ".canon", read_only=True)
+    real_store = open_backend(global_store_path, read_only=True)
     before = real_record_count(real_store)
     monkeypatch.setenv("GIT_DIR", str(repo / ".git"))
     monkeypatch.setenv("GIT_WORK_TREE", str(repo))

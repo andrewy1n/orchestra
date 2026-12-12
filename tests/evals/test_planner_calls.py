@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 from collections.abc import Mapping, Sequence
@@ -125,9 +126,12 @@ def test_planner_returns_plan_and_uses_read_only_fixture(case: Case) -> None:
 
 
 def test_production_planner_call_limits_writes_to_the_temporary_fixture(
-    case: Case, monkeypatch: pytest.MonkeyPatch
+    case: Case, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     policies: list[SandboxPolicy] = []
+    claude_path = tmp_path / "claude"
+    claude_path.write_text("stub\n", encoding="utf-8")
+    monkeypatch.setenv("PATH", os.pathsep.join((str(claude_path.parent), os.environ["PATH"])))
 
     def no_version_check(_: Claude) -> None:
         return None

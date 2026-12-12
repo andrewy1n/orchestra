@@ -106,12 +106,20 @@ def _blueprint(plan: JsonValue) -> str:
     return blueprint
 
 
-def _run_case(case: Case, folder: Path, model: str, run: RunFn, repo: Path, log: CallLog) -> None:
+def _run_case(
+    case: Case,
+    folder: Path,
+    model: str,
+    run: RunFn,
+    repo: Path,
+    log: CallLog,
+    sandbox: bool,
+) -> None:
     blueprints: dict[int, str] = {}
     for number in RUNS:
         plan = log.fetch(
             folder / f"plan-{number}.json",
-            lambda: planner_call(case, model, run, source_repo=repo),
+            lambda: planner_call(case, model, run, source_repo=repo, sandbox=sandbox),
             _encode_plan,
             keep_incomplete=True,
         )
@@ -159,7 +167,7 @@ def _campaign(args: argparse.Namespace, run: RunFn, confirm: Callable[[str], boo
     saved_paths = [path for folder in folders.values() for path in _call_paths(folder)]
     log = CallLog(sum(_pending(folder) for folder in folders.values()), confirm, saved_paths)
     for case in cases:
-        _run_case(case, folders[case.id], model, run, repo, log)
+        _run_case(case, folders[case.id], model, run, repo, log, args.sandbox)
     if log.failed:
         print(f"{log.failed} calls failed; run again to retry them")
 

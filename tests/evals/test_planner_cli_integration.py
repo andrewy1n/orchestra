@@ -83,7 +83,7 @@ class Eval:
 
         argv = [verb, "--campaign-dir", str(self.campaign), "--model", "haiku"]
         argv += ["--cases", str(self.cases), "--repo", str(self.repo)]
-        return main(argv, run=run, confirm=ask)
+        return main(argv, run=run, confirm=ask, sandbox=False)
 
     def report(self) -> int:
         run = ScriptedRun(Claude, {}, Claude.min_version)

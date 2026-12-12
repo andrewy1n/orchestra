@@ -26,13 +26,20 @@ def _verbs() -> dict[str, ModuleType]:
     return table
 
 
-def main(argv: Sequence[str], *, run: RunFn, confirm: Callable[[str], bool]) -> int:
+def main(
+    argv: Sequence[str],
+    *,
+    run: RunFn,
+    confirm: Callable[[str], bool],
+    sandbox: bool = True,
+) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals.planner")
     subparsers = parser.add_subparsers(dest="verb", required=True)
     table = _verbs()
     for module in table.values():
         module.register(subparsers)
     args = parser.parse_args(list(argv))
+    args.sandbox = sandbox
     return int(table[args.verb].run(args, run, confirm))
 
 
