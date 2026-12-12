@@ -9,7 +9,7 @@ import platform
 import statistics
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -28,7 +28,7 @@ from orchestra.tools.git import Git
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAT = "orchestra-cli-benchmark/1"
-FIXTURE_VERSION = "planning-evidence/3"
+FIXTURE_VERSION = "planning-evidence/4"
 STAMP = "2026-01-01T00:00:00+00:00"
 PROJECT_CONFIG = """[verify.unit]
 runner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]
@@ -47,7 +47,7 @@ class Fixture:
     fingerprint: str
 
 
-def build_fixture(root: Path, size: int) -> Fixture:
+def build_fixture(root: Path, size: int = 100, *, real_shape: bool = False) -> Fixture:
     if size < 20:
         raise ValueError("fixture size must be at least 20")
     root.mkdir(parents=True, exist_ok=False)
@@ -101,6 +101,11 @@ def build_fixture(root: Path, size: int) -> Fixture:
         if schemas.types[record_type].lifecycle.appends_only:
             backend.archive_history(stored)
         return record_id
+
+    if real_shape:
+        with backend.transaction():
+            task, task_id = _seed_real_shape(add)
+        return Fixture(root, count, task, task_id, signature.hexdigest())
 
     first_task = ""
     first_id = ""
@@ -197,6 +202,152 @@ def build_fixture(root: Path, size: int) -> Fixture:
     return Fixture(root, count, first_task, first_id, signature.hexdigest())
 
 
+AddRecord = Callable[[str, str, JsonObject, str, str | None], str]
+
+
+def _seed_real_shape(add: AddRecord) -> tuple[str, str]:
+    # Match the published store totals. Model the remaining history with
+    # multiple paired dispatch/report attempts and acceptance criteria per task.
+    efforts = [f"benchmark-effort-{index:02d}" for index in range(18)]
+    phases = [f"benchmark-phase-{index:03d}" for index in range(270)]
+    for effort in efforts:
+        add(
+            "score:effort",
+            effort,
+            {"goal": "Measure CLI planning reads", "kind": "deliver", "status": "open"},
+            "",
+            None,
+        )
+    contract = "### Requirements\n\nR1: Produce the fixed benchmark result."
+    for index, phase in enumerate(phases):
+        effort = efforts[index % len(efforts)]
+        done = index >= 20
+        add(
+            "score:phase",
+            phase,
+            {"title": phase, "ordinal": index // len(efforts) + 1, "effort": effort},
+            "## Problem\n\nMeasure planning reads.\n\n## Approach\n\nUse fixed fixtures.\n\n## Exit criteria\n\nAll criteria pass.\n",
+            "done" if done else "in_progress",
+        )
+        add(
+            "score:blueprint",
+            phase,
+            {
+                "phase": phase,
+                "effort": effort,
+                "domain": "general",
+                "requirements": ["R1"],
+                "contract_sha256": compute_contract_sha256(contract),
+            },
+            f"## Contract\n\n{contract}\n\n## Implementation Plan\n\nFixed benchmark plan.\n",
+            None,
+        )
+        if done:
+            add(
+                "conductor:landing",
+                phase,
+                {
+                    "phase": phase,
+                    "effort": effort,
+                    "number": index,
+                    "url": f"https://example.invalid/pull/{index}",
+                    "head_sha": "benchmark-revision",
+                    "result": "success",
+                },
+                "",
+                None,
+            )
+
+    first_id = ""
+    for index in range(1691):
+        phase_index = index % len(phases)
+        phase = phases[phase_index]
+        effort = efforts[phase_index % len(efforts)]
+        task = f"benchmark-task-{index:04d}"
+        state = "planned" if index < 9 else "in_progress" if index < 15 else "done"
+        task_id = add(
+            "score:work-item",
+            task,
+            {
+                "title": task,
+                "phase": phase,
+                "effort": effort,
+                "kind": "deliver",
+                "assignee": "",
+                "requirements": ["R1"],
+                "depends_on": [],
+            },
+            "## Description\n\nProduce the fixed benchmark result.\n\n## Approach\n\nRun the acceptance check.\n",
+            state,
+        )
+        if index == 0:
+            first_id = task_id
+
+        acceptances = [
+            add(
+                "score:acceptance",
+                f"{task}-check-{check}",
+                {
+                    "phase": phase,
+                    "effort": effort,
+                    "requirement": "R1",
+                    "criterion": "The benchmark result is present.",
+                    "method": "check",
+                    "verify_command": "true",
+                },
+                "",
+                None,
+            )
+            for check in range(2)
+        ]
+        attempts = 3 if state == "done" else int(state == "in_progress")
+        for attempt in range(attempts):
+            event = f"{task}-attempt-{attempt}"
+            add(
+                "conductor:assignment",
+                event,
+                {"work_item": task, "executor": "benchmark-executor", "effort": effort},
+                "## Orientation\n\nRun the acceptance check.\n",
+                None,
+            )
+            if state == "done":
+                add(
+                    "conductor:execution-report",
+                    event,
+                    {
+                        "work_item": task,
+                        "assignment": event,
+                        "effort": effort,
+                        "result": "completed",
+                        "verdict": "pass",
+                        "revision": "benchmark-revision",
+                    },
+                    "Produced the fixed benchmark result.",
+                    None,
+                )
+        if state == "planned":
+            continue
+        for run in range(11 if index < 1554 else 10):
+            add(
+                "tuner:check-run",
+                f"{task}-run-{run}",
+                {
+                    "criterion_id": acceptances[run % len(acceptances)],
+                    "revision": "benchmark-revision",
+                    "result": "fail" if run == 0 else "pass",
+                    "effort": effort,
+                    "phase": phase,
+                    "method": "check",
+                    "signed_by": "",
+                    "requirement": "R1",
+                    "evidence_kind": "unit",
+                },
+                "",
+                None,
+            )
+    return "benchmark-task-0000", first_id
+
+
 def clean_environment() -> dict[str, str]:
     return {
         key: value
@@ -246,6 +397,9 @@ def cases(fixture: Fixture) -> list[Case]:
             "filtered",
         ),
         Case("canon-validate", ("orchestra.canon", "validate"), "validate"),
+        Case("orchestra-status", ("orchestra.cli", "status"), "summary"),
+        Case("orchestra-status-count", ("orchestra.cli", "status", "--count"), "count"),
+        Case("dashboard-snapshot", ("scripts.benchmark_cli", "_snapshot"), "snapshot"),
         Case("handoff", ("orchestra.cli", "handoff"), "# Project Handoff"),
         Case("plan", ("orchestra.cli", "view", "plan"), "# Project Plan"),
         Case("status", ("orchestra.cli", "view", "status"), "# Project Status"),
@@ -255,6 +409,16 @@ def cases(fixture: Fixture) -> list[Case]:
 
 
 def validate_output(case: Case, stdout: str, fixture: Fixture) -> str | None:
+    if case.check == "summary":
+        return (
+            None
+            if "benchmark-effort" in stdout and "needs-you " in stdout
+            else "missing effort summary"
+        )
+    if case.check == "count":
+        return None if stdout.strip().isdecimal() else "missing needs-you count"
+    if case.check == "snapshot":
+        return None if "benchmark-effort" in stdout else "missing snapshot effort"
     if case.check.endswith("-help"):
         expected = "usage: orchestra" if case.check == "orchestra-help" else "usage: canon"
         return None if expected in stdout else f"missing help usage: {expected}"
@@ -395,7 +559,13 @@ def measure(case: Case, fixture: Fixture, repeat: int, timeout: float) -> JsonOb
 
 
 def run_benchmarks(
-    sizes: Sequence[int], repeat: int, timeout: float, selected: Sequence[str], output: Path
+    sizes: Sequence[int],
+    repeat: int,
+    timeout: float,
+    selected: Sequence[str],
+    output: Path,
+    *,
+    real_shape: bool = False,
 ) -> int:
     if repeat < 1 or not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("repeat and timeout must be positive")
@@ -422,8 +592,12 @@ def run_benchmarks(
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="orchestra-cli-benchmark-") as directory:
-        for size in sizes:
-            fixture = build_fixture(Path(directory) / f"store-{size}", size)
+        fixtures = (
+            (build_fixture(Path(directory) / "real-shape", real_shape=True),)
+            if real_shape
+            else (build_fixture(Path(directory) / f"store-{size}", size) for size in sizes)
+        )
+        for fixture in fixtures:
             available = cases(fixture)
             unknown = set(selected) - {case.name for case in available}
             if unknown:
@@ -440,7 +614,10 @@ def run_benchmarks(
                     if isinstance(median, (int, float))
                     else str(result.get("error"))
                 )
-                print(f"{size:6d}  {case.name:22s} {result['status']}: {timing}", flush=True)
+                print(
+                    f"{fixture.records:6d}  {case.name:22s} {result['status']}: {timing}",
+                    flush=True,
+                )
     return int(
         any(isinstance(result, dict) and result.get("status") != "pass" for result in results)
     )
@@ -500,6 +677,15 @@ def compare(before: JsonObject, after: JsonObject) -> list[str]:
     return lines
 
 
+def _snapshot() -> int:
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.views.read.snapshot import load_snapshot
+
+    snapshot = load_snapshot(open_for_command(Path.cwd(), Access.READ))
+    print(json.dumps([effort.effort for effort in snapshot.efforts]))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Measure CLI processes against fixed temporary stores."
@@ -507,21 +693,35 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run")
     run.add_argument("--output", type=Path, required=True)
-    run.add_argument("--sizes", nargs="+", type=int, default=[100, 1000, 6000])
+    shape = run.add_mutually_exclusive_group()
+    shape.add_argument("--sizes", nargs="+", type=int, default=[100, 1000, 6000])
+    shape.add_argument(
+        "--real-shape", action="store_true", help="Use the fixed fixture of about 34,000 records"
+    )
     run.add_argument("--repeat", type=int, default=3)
-    run.add_argument("--timeout", type=float, default=10)
+    run.add_argument("--timeout", type=float, help="Seconds per sample (10 scaled, 300 real-shape)")
     run.add_argument("--cases", nargs="+", default=[])
     comparison = sub.add_parser("compare")
     comparison.add_argument("before", type=Path)
     comparison.add_argument("after", type=Path)
+    sub.add_parser("_snapshot")
     args = parser.parse_args(argv)
     try:
         if args.command == "compare":
             print("\n".join(compare(read_report(args.before), read_report(args.after))))
             return 0
+        if args.command == "_snapshot":
+            return _snapshot()
         if len(set(args.sizes)) != len(args.sizes) or any(size < 20 for size in args.sizes):
             raise ValueError("sizes must be unique integers of at least 20")
-        return run_benchmarks(args.sizes, args.repeat, args.timeout, args.cases, args.output)
+        return run_benchmarks(
+            args.sizes,
+            args.repeat,
+            args.timeout if args.timeout is not None else (300 if args.real_shape else 10),
+            args.cases,
+            args.output,
+            real_shape=args.real_shape,
+        )
     except (OSError, ToolError, ValueError) as exc:
         print(f"benchmark: {exc}", file=sys.stderr)
         return 2

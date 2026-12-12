@@ -1,11 +1,20 @@
 from __future__ import annotations
 
+import argparse
 import cProfile
-from collections.abc import Iterator
+import gzip
+import json
+import sqlite3
+from collections import Counter
+from collections.abc import Callable, Iterator
+from dataclasses import asdict, replace
+from datetime import datetime
 from pathlib import Path
+from typing import Literal, ParamSpec
 
 import pytest
 
+from orchestra.canon import cli as canon_cli
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.verification.evidence.head_evidence import (
@@ -14,7 +23,10 @@ from orchestra.conductor.verification.evidence.head_evidence import (
     acceptance_runs,
 )
 from orchestra.conductor.verification.requirements import requirement_status
+from orchestra.views import cli as view_cli
 from orchestra.views import render as views
+from orchestra.views import status as status_cli
+from orchestra.views.read import snapshot, stages, store
 from scripts.benchmark_cli import Fixture, build_fixture
 
 
@@ -27,6 +39,193 @@ class CountedRecords(list[Record]):
         for record in super().__iter__():
             self.visits += 1
             yield record
+
+
+@pytest.fixture(scope="session")
+def real_shape(tmp_path_factory: pytest.TempPathFactory) -> Fixture:
+    return build_fixture(tmp_path_factory.mktemp("real-shape") / "store", real_shape=True)
+
+
+def test_real_shape_distribution(real_shape: Fixture) -> None:
+    records = _project(real_shape, read_only=True).records()
+    assert Counter(r["record_type"] for r in records) == {
+        "score:effort": 18,
+        "score:phase": 270,
+        "score:blueprint": 270,
+        "score:work-item": 1691,
+        "score:acceptance": 3382,
+        "conductor:assignment": 5034,
+        "conductor:execution-report": 5028,
+        "conductor:landing": 250,
+        "tuner:check-run": 18365,
+    }
+    assert (
+        sum(r["record_type"] == "score:phase" and r["lifecycle_state"] == "done" for r in records)
+        == 250
+    )
+
+
+P = ParamSpec("P")
+
+
+class ReadCounts:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.statements = 0
+        self.token_rows = 0
+        self.records: list[CountedRecords] = []
+        connect = sqlite3.connect
+
+        def traced_connect(
+            database: str | Path,
+            *,
+            uri: bool = False,
+            timeout: float = 5,
+            isolation_level: Literal["DEFERRED", "IMMEDIATE", "EXCLUSIVE"] | None = "DEFERRED",
+        ) -> sqlite3.Connection:
+            connection = connect(
+                database, uri=uri, timeout=timeout, isolation_level=isolation_level
+            )
+            connection.set_trace_callback(self.trace)
+            connection.row_factory = self.count_token_row
+            return connection
+
+        def count_result(
+            read: Callable[P, list[Record]],
+        ) -> Callable[P, list[Record]]:
+            def counted(*args: P.args, **kwargs: P.kwargs) -> list[Record]:
+                return self.count(read(*args, **kwargs))
+
+            return counted
+
+        load_catalog = store.load_catalog
+
+        def counted_catalog(project: Project, token: str) -> store.Catalog:
+            catalog = load_catalog(project, token)
+            if isinstance(catalog.records, CountedRecords):
+                return catalog
+            counted = replace(catalog, records=self.count(catalog.records))
+            store._catalog_cache[catalog.key] = counted
+            return counted
+
+        monkeypatch.setattr(sqlite3, "connect", traced_connect)
+        monkeypatch.setattr(Project, "records", count_result(Project.records))
+        monkeypatch.setattr(Project, "list", count_result(Project.list))
+        monkeypatch.setattr(views, "load_records", count_result(views.load_records))
+        monkeypatch.setattr(store, "_catalog_cache", {})
+        monkeypatch.setattr(store, "load_catalog", counted_catalog)
+        monkeypatch.setattr(stages, "_cache", {})
+
+    def count(self, records: list[Record]) -> CountedRecords:
+        counted = CountedRecords(records)
+        self.records.append(counted)
+        return counted
+
+    def trace(self, _statement: str) -> None:
+        self.statements += 1
+
+    def count_token_row(
+        self, cursor: sqlite3.Cursor, row: tuple[object, ...]
+    ) -> tuple[object, ...]:
+        columns = cursor.description
+        if (
+            columns
+            and len(columns) == 2
+            and columns[0][0] == "record_id"
+            and columns[1][0] == "revision"
+        ):
+            self.token_rows += 1
+        return row
+
+    @property
+    def visits(self) -> int:
+        return self.token_rows + sum(records.visits for records in self.records)
+
+
+GOLDENS = Path(__file__).with_name("real_shape_goldens")
+SNAPSHOT_TIME = datetime.fromisoformat("2026-01-03T00:00:00+00:00")
+# Full-list visits, including the token scan, and SQLite statements on the
+# pre-optimization checkout (main at 4929c5348).
+REFERENCE_COUNTS = {
+    "status": (63_607_032, 20),
+    "status-count": (63_607_032, 20),
+    "handoff": (23_123_592, 20),
+    "view-plan": (70_434_324, 20),
+    "view-status": (126_939_600, 20),
+    "view-verification": (59_627_304, 20),
+    "dashboard-snapshot": (63_607_032, 12),
+    "list-phases": (171_540, 40),
+    "get-record": (0, 56),
+    "change-token": (34_308, 8),
+}
+
+
+def _read_case(name: str, fixture: Fixture) -> str | None:
+    if name == "dashboard-snapshot":
+        result = asdict(
+            snapshot.load_snapshot(_project(fixture, read_only=True), now=SNAPSHOT_TIME)
+        )
+        del result["token"]  # The store token is opaque and changes format across implementations.
+        return json.dumps(result, sort_keys=True, default=str, separators=(",", ":")) + "\n"
+    if name == "change-token":
+        assert _project(fixture, read_only=True).change_token()
+        return None
+    if name in {"list-phases", "get-record"}:
+        argv = (
+            ["list", "--type", "score:phase", "--state", "done"]
+            if name == "list-phases"
+            else ["get", "--id", fixture.record_id]
+        )
+        args = canon_cli.build_parser().parse_args(argv, namespace=canon_cli.CanonArgs())
+        args.root = fixture.root
+        args.store = str(fixture.root / ".canon")
+        assert args.func is not None
+        assert args.func(args) == 0
+        return None
+    if name in {"status", "status-count"}:
+        command = status_cli.commands()[0]
+        argv = ["--count"] if name == "status-count" else []
+    elif name == "handoff":
+        command = next(command for command in view_cli.commands() if command.name == "handoff")
+        argv = []
+    else:
+        command = next(command for command in view_cli.commands() if command.name == "view")
+        argv = [name.removeprefix("view-")]
+    parser = argparse.ArgumentParser()
+    assert command.configure is not None and command.handle is not None
+    command.configure(parser)
+    assert command.handle(parser.parse_args(argv)) == 0
+    return None
+
+
+@pytest.mark.parametrize("name", REFERENCE_COUNTS)
+def test_real_shape_read_paths(
+    name: str,
+    real_shape: Fixture,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(real_shape.root)
+    for name_to_clear in ("ORCHESTRA_STORE", "CANON_STORE"):
+        monkeypatch.delenv(name_to_clear, raising=False)
+    monkeypatch.setenv("ORCHESTRA_NOW", SNAPSHOT_TIME.isoformat())
+    counts = ReadCounts(monkeypatch)
+    serialized = _read_case(name, real_shape)
+    output = capsys.readouterr()
+    assert not output.err
+    if name not in {"list-phases", "get-record", "change-token"}:
+        golden = GOLDENS / f"{name}.txt.gz"
+        assert (serialized if serialized is not None else output.out) == gzip.decompress(
+            golden.read_bytes()
+        ).decode()
+    else:
+        match name:
+            case "list-phases":
+                assert json.loads(output.out)["count"] == 250
+            case "get-record":
+                assert json.loads(output.out)["id"] == real_shape.record_id
+    visits, statements = REFERENCE_COUNTS[name]
+    assert counts.visits <= visits
+    assert 0 < counts.statements <= statements
 
 
 @pytest.fixture
