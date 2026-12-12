@@ -6,11 +6,12 @@ import shutil
 import tempfile
 import threading
 from collections.abc import Callable, Generator, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from queue import Queue
-from typing import Generic, TypeVar
+from typing import TypeVar
 
 from orchestra.tools import Git
 
@@ -40,39 +41,51 @@ def home_env(home: Path) -> dict[str, str]:
 class WorkerPool:
     """Run jobs on detached worktrees, one worktree and home per worker.
 
-    A single worker runs on the caller thread, in order. Each additional worker
-    has its own thread, and that thread uses only its own worktree.
+    A single worker runs on the caller thread, in order. With more workers, each
+    thread is bound to one worker and uses only that worktree.
     """
 
     def __init__(self, workers: tuple[Worker, ...]) -> None:
         if not workers:
             raise ValueError("worker pool needs at least one worker")
         self.workers = workers
-        self._queue: Queue[Callable[[Worker], None] | None] = Queue()
-        self._threads: list[threading.Thread] = []
-        if len(workers) == 1:
-            return
-        for index, worker in enumerate(workers):
-            thread = threading.Thread(
-                target=self._loop, args=(worker,), name=f"meta-sensitivity-{index}"
+        self._unbound: Queue[Worker] = Queue()
+        for worker in workers:
+            self._unbound.put(worker)
+        self._bound = threading.local()
+        self._executor: ThreadPoolExecutor | None = (
+            None
+            if len(workers) == 1
+            else ThreadPoolExecutor(
+                max_workers=len(workers),
+                thread_name_prefix="meta-sensitivity",
+                initializer=self._bind,
             )
-            thread.start()
-            self._threads.append(thread)
+        )
+
+    def _bind(self) -> None:
+        self._bound.worker = self._unbound.get_nowait()
+
+    def _on_bound_worker(self, run: Callable[[Worker], _Value]) -> _Value:
+        worker: Worker = self._bound.worker
+        return run(worker)
+
+    def _submit(self, run: Callable[[Worker], _Value]) -> Future[_Value]:
+        assert self._executor is not None
+        return self._executor.submit(self._on_bound_worker, run)
 
     def map(self, jobs: Sequence[_Job], run: Callable[[Worker, _Job], _Value]) -> list[_Value]:
         if len(self.workers) == 1:
             worker = self.workers[0]
             return [run(worker, job) for job in jobs]
-        assignments: list[_Assignment[_Value]] = []
+        futures: list[Future[_Value]] = []
         for job in jobs:
 
             def run_job(worker: Worker, job: _Job = job) -> _Value:
                 return run(worker, job)
 
-            assignments.append(_assignment(run_job))
-        for assignment in assignments:
-            self._queue.put(assignment)
-        return _collect(assignments)
+            futures.append(self._submit(run_job))
+        return _collect(futures)
 
     def map_budgeted(
         self,
@@ -96,7 +109,7 @@ class WorkerPool:
                 results.append(run(worker, job, timeout))
             return results, False
         free = threading.Semaphore(len(self.workers))
-        assignments: list[_Assignment[_Value]] = []
+        futures: list[Future[_Value]] = []
         stopped = False
         for job in jobs:
             free.acquire()
@@ -104,8 +117,7 @@ class WorkerPool:
                 timeout = allowance()
             except BaseException:
                 free.release()
-                for assignment in assignments:
-                    assignment.done.wait()
+                wait(futures)
                 raise
             if timeout is None:
                 free.release()
@@ -115,58 +127,19 @@ class WorkerPool:
             def run_job(worker: Worker, job: _Job = job, timeout: float = timeout) -> _Value:
                 return run(worker, job, timeout)
 
-            assignment = _assignment(run_job, release=free.release)
-            assignments.append(assignment)
-            self._queue.put(assignment)
-        return _collect(assignments), stopped
+            future = self._submit(run_job)
+            future.add_done_callback(lambda _done: free.release())
+            futures.append(future)
+        return _collect(futures), stopped
 
     def close(self) -> None:
-        for _ in self._threads:
-            self._queue.put(None)
-        for thread in self._threads:
-            thread.join()
-
-    def _loop(self, worker: Worker) -> None:
-        while True:
-            job = self._queue.get()
-            if job is None:
-                return
-            job(worker)
+        if self._executor is not None:
+            self._executor.shutdown(wait=True)
 
 
-@dataclass
-class _Assignment(Generic[_Value]):
-    run: Callable[[Worker], _Value]
-    done: threading.Event
-    held: list[_Value]
-    release: Callable[[], None] | None = None
-    error: BaseException | None = None
-
-    def __call__(self, worker: Worker) -> None:
-        try:
-            self.held.append(self.run(worker))
-        except BaseException as exc:
-            self.error = exc
-        finally:
-            if self.release is not None:
-                self.release()
-            self.done.set()
-
-
-def _assignment(
-    run: Callable[[Worker], _Value], release: Callable[[], None] | None = None
-) -> _Assignment[_Value]:
-    return _Assignment(run, threading.Event(), [], release)
-
-
-def _collect(assignments: Sequence[_Assignment[_Value]]) -> list[_Value]:
-    for assignment in assignments:
-        assignment.done.wait()
-    for assignment in assignments:
-        if assignment.error is not None:
-            raise assignment.error
-        assert assignment.held
-    return [assignment.held[0] for assignment in assignments]
+def _collect(futures: Sequence[Future[_Value]]) -> list[_Value]:
+    wait(futures)
+    return [future.result() for future in futures]
 
 
 @contextmanager

@@ -148,17 +148,20 @@ def _write_coverage_map(path: Path, coverage_map: CoverageMap) -> None:
         temporary_path.unlink(missing_ok=True)
 
 
+def _unreadable(path: Path, error: Exception) -> FullSuite:
+    if isinstance(error, FileNotFoundError):
+        return FullSuite("missing-map", str(path))
+    if isinstance(error, OSError):
+        return FullSuite("unreadable-map", str(error))
+    return FullSuite("malformed-map", str(path))
+
+
 def read_coverage_map(path: Path, *, expected_commit: str | None = None) -> CoverageMap | FullSuite:
     """Read a map, optionally requiring the commit requested by the caller."""
     try:
         document: JsonValue = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return FullSuite("missing-map", str(path))
-    except (ValueError, RecursionError):
-        return FullSuite("malformed-map", str(path))
-    except OSError as error:
-        return FullSuite("unreadable-map", str(error))
-
+    except (OSError, ValueError, RecursionError) as error:
+        return _unreadable(path, error)
     if not isinstance(document, dict):
         return FullSuite("malformed-map", "invalid map structure")
     version = document.get("schema_version")

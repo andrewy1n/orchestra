@@ -7,11 +7,10 @@ import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path, PurePosixPath
 
-from orchestra.canon.errors import StoreError
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, JsonValue
-from orchestra.canon.workspace import Access, StoreNotReady, Workspace, data_dir
-from orchestra.tools import Git, ToolError, run_subprocess
+from orchestra.canon.workspace import Access, Workspace, data_dir
+from orchestra.tools import Git, run_subprocess
 from orchestra.tuner.meta.diff import ChangedFile, changed_files
 from orchestra.tuner.meta.output import outcome
 from orchestra.tuner.meta.paths import matches_any
@@ -55,11 +54,8 @@ def coverage_map_path(root: Path) -> Path:
     """Return ``<store data dir>/coverage-map.json`` for the checkout that owns ``root``."""
     checkout = Git(root).find_primary_checkout()
     start = checkout if checkout is not None else root
-    try:
-        project = Workspace.resolve(start, access=Access.READ).open()
-        return data_dir(project) / MAP_FILENAME
-    except (StoreNotReady, StoreError):
-        return start / MAP_FILENAME
+    project = Workspace.resolve(start, access=Access.READ).open()
+    return data_dir(project) / MAP_FILENAME
 
 
 def always_patterns(config: ProjectConfig) -> tuple[str, ...]:
@@ -118,11 +114,8 @@ class ImpactedPlugin:
 
     def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
         runner = self._run or run_argv
-        try:
-            patterns = always_patterns(config)
-            chosen = _choose(context, self._map_path or coverage_map_path(context.root), patterns)
-        except (ToolError, ValueError) as error:
-            return outcome("error", PLUGIN_ID, context, str(error))
+        patterns = always_patterns(config)
+        chosen = _choose(context, self._map_path or coverage_map_path(context.root), patterns)
         if isinstance(chosen, FullSuite):
             return _run_full(config, context, runner, chosen)
         return _run_selected(config, context, runner, chosen)
