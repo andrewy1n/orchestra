@@ -5,6 +5,7 @@ from __future__ import annotations
 from orchestra.conductor.cli import (
     blueprint_commands,
     close,
+    coverage_map_commands,
     land,
     levels_commands,
     merge_evidence,
@@ -33,6 +34,7 @@ def commands(
         *land.commands(),
         *merge_evidence.commands(),
         *close.commands(),
+        *coverage_map_commands.commands(),
         *phase_commands.commands(architecture_context),
         *repair_commands.commands(architecture_context),
         *levels_commands.commands(level_extensions),
