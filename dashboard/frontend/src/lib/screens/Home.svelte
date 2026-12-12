@@ -34,7 +34,7 @@
 
   function milestoneMeta(state: string, done: number, total: number): string {
     const label = String(state || "").replace(/_/g, " ");
-    return [label, `${done}/${total}`].filter(Boolean).join(" · ");
+    return [label, `${done}/${total}`].filter(Boolean).join(", ");
   }
 
   function matchesPhase(phase: PhaseRow): boolean {

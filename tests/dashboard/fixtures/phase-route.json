@@ -48,15 +48,13 @@
       "available": true,
       "blockers": {
         "items": [
-          "human gate: human-finding",
-          "1 requirement not proven"
+          "human gate: human-finding"
         ],
         "more": 0,
         "shown": [
-          "human gate: human-finding",
-          "1 requirement not proven"
+          "human gate: human-finding"
         ],
-        "text": "human gate: human-finding; 1 requirement not proven"
+        "text": "human gate: human-finding"
       },
       "current": "plan",
       "pull_request": null,

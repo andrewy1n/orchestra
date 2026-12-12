@@ -6,11 +6,11 @@ test("@r6 uses the dashboard surface and accent tokens in both appearances", asy
 }) => {
 	await page.goto("/#/areas");
 	const root = page.locator("html");
-	await expect(root).toHaveCSS("--background", "#f5f7fb");
-	await expect(root).toHaveCSS("--brand", "#264fad");
+	await expect(root).toHaveCSS("--background", "#f4f4f5");
+	await expect(root).toHaveCSS("--brand", "#383a41");
 	await page.getByRole("switch").click();
-	await expect(root).toHaveCSS("--background", "#101520");
-	await expect(root).toHaveCSS("--brand", "#a9bfff");
+	await expect(root).toHaveCSS("--background", "#151619");
+	await expect(root).toHaveCSS("--brand", "#edeef0");
 });
 
 test("@r7 replaces legacy architecture bookmarks and omits the tab", async ({

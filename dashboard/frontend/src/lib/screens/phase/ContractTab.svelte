@@ -35,7 +35,7 @@
         <div class="col-span-full min-w-0 min-[600px]:col-span-1">
           <MarkdownBlock body={req.text} {linkCtx} />
           <div class="mt-0.5 text-xs text-muted-foreground" data-requirement-proof>
-            Proof: {req.proof} · Tasks: {req.tasks}
+            Proof: {req.proof}, Tasks: {req.tasks}
           </div>
         </div>
       </div>

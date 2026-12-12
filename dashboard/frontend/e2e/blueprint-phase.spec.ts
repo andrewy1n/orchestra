@@ -156,7 +156,7 @@ test("@r2 the Contract tab lists requirements with status, proof, and tasks", as
 	await expect(first).toContainText("The stepper shows every stage.");
 	await expect(first.locator("[data-requirement-status]")).toHaveText("built");
 	await expect(first.locator("[data-requirement-proof]")).toHaveText(
-		"Proof: Playwright checks the stepper. · Tasks: bp-build-1",
+		"Proof: Playwright checks the stepper., Tasks: bp-build-1",
 	);
 	const second = page.locator('[data-requirement="R2"]');
 	await expect(second.locator("[data-requirement-status]")).toHaveText(

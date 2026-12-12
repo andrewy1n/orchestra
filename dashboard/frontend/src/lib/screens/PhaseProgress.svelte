@@ -1,7 +1,16 @@
 <script lang="ts">
+  import Check from "@lucide/svelte/icons/check";
   import type { Progress } from "../../api-types";
 
-  let { progress }: { progress: Progress | null | undefined } = $props();
+  let {
+    progress,
+    draftChecksInAttention,
+  }: { progress: Progress | null | undefined; draftChecksInAttention: string[] } = $props();
+
+  const blockedStage = $derived(progress?.stages.some((stage) => stage.state === "blocked"));
+  const blockers = $derived(progress?.blockers.items.filter((detail) =>
+    !draftChecksInAttention.includes(detail) || (blockedStage && detail === progress?.reason),
+  ) ?? []);
 
   const taskSegments = $derived(progress ? [
     { state: "done", count: progress.tasks.done },
@@ -13,7 +22,6 @@
 {#if !progress?.available}
   <p class="empty-note" data-progress-unavailable>Phase progress is unavailable.</p>
 {:else}
-  {@const blockers = progress.blockers.items}
   <div class="phase-progress" data-phase-progress>
     <ol class="pc-stepper" aria-label="Phase stages">
       {#each progress.stages as stage (stage.id)}
@@ -24,7 +32,6 @@
           aria-current={stage.id === progress.current ? "step" : undefined}
           title={stage.id === progress.current ? progress.reason || undefined : undefined}
         >
-          <span class="pc-stage-mark" aria-hidden="true"></span>
           <span data-stage-label>{stage.id}</span>
           <span class="sr-only"> {stage.state}</span>
         </li>
@@ -42,7 +49,7 @@
           {/each}
         </span>
         <span class="pc-label" data-label>
-          {progress.tasks.done} done · {progress.tasks.running} running · {progress.tasks.remaining} remaining
+          {progress.tasks.done} done, {progress.tasks.running} running, {progress.tasks.remaining} remaining
         </span>
       {:else}
         <span class="pc-label" data-label>No tasks yet</span>
@@ -63,14 +70,21 @@
         >
           <span class="pc-fill" style:width={`${100 * progress.requirements.proven / progress.requirements.total}%`}></span>
         </span>
-        <span class="pc-label">{progress.requirements.label}</span>
+        <span class="pc-label">
+          {#if progress.requirements.proven === progress.requirements.total}
+            <Check class="pc-proven" size={13} aria-hidden="true" />
+          {/if}
+          {progress.requirements.label}
+        </span>
       {:else}
         <span class="pc-label">No requirements yet</span>
       {/if}
     </div>
 
-    {#if progress.reason && progress.reason !== blockers[0]}
-      <p class="pc-progress-reason" data-progress-reason>{progress.reason}</p>
+    {#if progress.reason && !blockers.includes(progress.reason) && !draftChecksInAttention.includes(progress.reason)}
+      <p class="pc-progress-reason" data-progress-reason>
+        {progress.reason === "ready-to-close" ? "Ready to close." : progress.reason}
+      </p>
     {/if}
     {#if blockers.length}
       <div class="pc-gate" data-gate>

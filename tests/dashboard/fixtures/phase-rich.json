@@ -150,16 +150,13 @@
       "available": true,
       "blockers": {
         "items": [
-          "human gate: human-finding",
-          "3 tasks not done",
-          "2 requirements not proven"
+          "human gate: human-finding"
         ],
-        "more": 1,
+        "more": 0,
         "shown": [
-          "human gate: human-finding",
-          "3 tasks not done"
+          "human gate: human-finding"
         ],
-        "text": "human gate: human-finding; 3 tasks not done +1 more"
+        "text": "human gate: human-finding"
       },
       "current": "build",
       "pull_request": null,
@@ -202,7 +199,7 @@
       ],
       "tasks": {
         "done": 0,
-        "label": "0 of 3 done · wave 1",
+        "label": "0 of 3 done, wave 1",
         "remaining": 2,
         "running": 1,
         "total": 3,

@@ -5,13 +5,13 @@
  * class-based variant (declared in `app.css`) can switch the whole page.
  * The same element also carries `data-theme`, which selects the dashboard
  * color tokens (`html[data-theme="dark"]`). The chosen theme
- * is kept in `localStorage`; with none stored, a load starts light and the OS
+ * is kept in `localStorage`; with none stored, a load starts dark and the OS
  * preference is ignored.
  */
 
 export type Theme = "light" | "dark";
 
-export const DEFAULT_THEME: Theme = "light";
+export const DEFAULT_THEME: Theme = "dark";
 
 const STORAGE_KEY = "theme";
 

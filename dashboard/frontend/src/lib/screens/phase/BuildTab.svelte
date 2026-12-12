@@ -25,7 +25,7 @@
           {#each wave.cards as card (card.subject)}
             <div class="rounded-md border border-l-4 px-2 py-1.5 text-sm {borders[card.tone]}" data-work-card={card.subject} data-tone={card.tone}>
               {card.title}
-              <small class="block text-muted-foreground">{card.statusLabel} · {card.subject}</small>
+              <small class="block text-muted-foreground">{card.statusLabel}, {card.subject}</small>
             </div>
           {/each}
         </div>
