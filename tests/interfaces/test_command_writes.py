@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Iterator, Mapping
+from functools import partial
 from pathlib import Path
 
 import pytest
+from deliver_run_support import FakeRunner
+from test_deliver_respond import _PUBLISH_CONFIG, _publish_jobs, _row, _world
 
 from interfaces.interfaces_support import (
     build_blueprint_wave_world,
@@ -24,6 +27,7 @@ from orchestra.conductor.briefs.command_writes import (
     WRITES_ANY_RECORD_TYPE,
     WRITES_ONLY_ON_APPLY_AGAINST_LEGACY_EVIDENCE,
 )
+from orchestra.stage import deliver
 
 Snapshot = dict[str, tuple[str, str]]
 
@@ -120,6 +124,25 @@ def test_every_declared_command_matches_its_writes(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
     observed = _observe(_cases(), tmp_path_factory)
+    runner = FakeRunner(_publish_jobs)
+    run, client = _world(tmp_path_factory.mktemp("respond"), runner, _PUBLISH_CONFIG)
+    client.rows = (_row(1, "/fix a defect"),)
+    root = run.ready.place.repo
+    before = _snapshot(root)
+    argv = ("deliver", "respond", run.phase)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            deliver,
+            "respond_to_reviews",
+            partial(
+                deliver.respond_to_reviews,
+                adapter_for=lambda spec: runner,
+                client_for=lambda tree: client,
+            ),
+        )
+        result = invoke("orchestra", list(argv), root)
+    assert result.code == 0, result.err
+    observed[_command_path(argv)] = _written_types(before, _snapshot(root))
     assert observed
     assert _problems(COMMAND_WRITES, observed) == []
 

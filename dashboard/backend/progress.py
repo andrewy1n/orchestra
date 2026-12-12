@@ -7,7 +7,6 @@ from dataclasses import dataclass
 
 from orchestra.conductor.phases.progress.attention import NeedsYouItem
 from orchestra.conductor.phases.progress.phase_progress import (
-    STAGES,
     PhasePullRequest,
     unavailable_progress,
 )
@@ -18,8 +17,6 @@ from orchestra.views.read.task import TaskRow, run_fact_int
 BLOCKER_LIMIT = 2
 DEFAULT_FIX_TASK_LIMIT = 3
 _FINISHED = ("done", "withdrawn")
-_READY_TO_CLOSE = "ready-to-close"
-_REASONED_FROM = STAGES.index("verify")
 
 
 @dataclass(frozen=True)
@@ -74,15 +71,11 @@ class Progress:
     pull_request: PhasePullRequest | None = None
 
 
-def _plural(count: int, noun: str) -> str:
-    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
-
-
 def _blocker_summary(blockers: list[str]) -> BlockerSummary:
     shown = tuple(blockers[:BLOCKER_LIMIT])
     more = len(blockers) - len(shown)
     if not blockers:
-        return BlockerSummary((), 0, "Nothing blocks close", ())
+        return BlockerSummary((), 0, "No blockers recorded", ())
     text = "; ".join(shown) + (f" +{more} more" if more else "")
     return BlockerSummary(shown, more, text, tuple(blockers))
 
@@ -101,7 +94,7 @@ def build_progress(
     else:
         label = f"{phase.done} of {phase.total} done"
         if wave is not None:
-            label += f" · wave {wave}"
+            label += f", wave {wave}"
     task_progress = TaskProgress(
         done=phase.done,
         running=running,
@@ -133,24 +126,13 @@ def build_progress(
 
     weight = evidence.weight if evidence else "full"
     blockers = [
-        need.text
+        detail
         for need in needs
         if need.kind == "draft-pr-blockers" and need.phase == phase.subject
+        for detail in (need.details if need.details is not None else (need.text,))
     ]
     if surface.blocked_by:
         blockers.append(surface.reason)
-    open_tasks = sum(1 for t in members if t.status != "done")
-    if open_tasks:
-        blockers.append(f"{_plural(open_tasks, 'task')} not done")
-    if len(statuses) - proven:
-        blockers.append(f"{_plural(len(statuses) - proven, 'requirement')} not proven")
-    if (
-        not surface.blocked_by
-        and surface.current is not None
-        and STAGES.index(surface.current) >= _REASONED_FROM
-        and surface.reason not in ("", _READY_TO_CLOSE)
-    ):
-        blockers.append(f"{surface.current}: {surface.reason}")
 
     return Progress(
         weight=weight,

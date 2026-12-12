@@ -1,0 +1,17 @@
+{
+  "phase": "phase-gate-and-proof-packet",
+  "plan_time": "2026-12-08T18:48:46+00:00",
+  "base_revision": "8f60b3eacaca589ad17bf56245f4de67f911d757",
+  "deviations": [
+    {
+      "id": "human-default",
+      "text": "An unannotated `kind = \"human\"` check has disposition `block`, not `surface`. The user accepted this, and the blueprint schema table now says so.",
+      "cause": "C"
+    },
+    {
+      "id": "historical-packets",
+      "text": "The proof packet shape is enforced by a write rule, not by `sections` in the schema, because that list would fail about 270 stored packets in `canon validate`.",
+      "cause": "A"
+    }
+  ]
+}

@@ -56,6 +56,14 @@ WRITES_ONLY_ON_APPLY_AGAINST_LEGACY_EVIDENCE: frozenset[str] = frozenset({"store
 
 COMMAND_WRITES: dict[str, tuple[str, ...]] = {
     "close": ("score:phase",),
+    "deliver respond": (
+        "conductor:landing",
+        "conductor:proof-packet",
+        "conductor:repair-pass",
+        "score:phase",
+        "tuner:check-run",
+        "tuner:finding",
+    ),
     "deliver run": (
         "conductor:execution-report",
         "conductor:landing",

@@ -13,6 +13,12 @@ export default defineConfig({
 		baseURL: BASE_URL,
 		headless: true,
 		trace: "retain-on-failure",
+		storageState: {
+			cookies: [],
+			origins: [
+				{ origin: BASE_URL, localStorage: [{ name: "theme", value: "light" }] },
+			],
+		},
 	},
 	projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 	webServer: {

@@ -8,6 +8,7 @@ from pathlib import Path
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import DIMENSIONS, load_project_config
 from orchestra.canon.types import Record
+from orchestra.conductor.landing.external_comments import render_external_comments
 from orchestra.conductor.landing.gate import Term, evidence_head
 from orchestra.conductor.landing.landing import ProofPacket, phase_place, read_proof_packet
 from orchestra.conductor.landing.packet_rules import PROOF_PACKET
@@ -177,6 +178,8 @@ def render_proof_body(
         else f"- **Evidence:** read at the reviewed commit `{evidence[:12]}`\n"
     )
     stat = git.text("diff", "--stat", f"{fork}..{head}") or "no tree change"
+    external = render_external_comments(records, phase.subject)
+    comments = f"{external}\n\n" if external else ""
     return (
         "## Summary\n\n"
         f"- **Phase:** {title}\n"
@@ -186,6 +189,7 @@ def render_proof_body(
         f"## Verified (Block)\n\n{verified}\n\n"
         f"## Surface (Human Eyes)\n\n{surface}\n\n"
         f"## Advisory\n\n{advisory}\n\n"
+        f"{comments}"
         f"## Diff\n\n```\n{stat}\n```\n"
     )
 

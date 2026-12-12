@@ -472,7 +472,7 @@ describe("milestone-nav Phases block", () => {
 		const root = document.querySelector('[data-milestone="harden"]')!;
 		expect(
 			root.querySelector("[data-exit-criteria-summary]")?.textContent,
-		).toBe("Exit criteria · 1 of 2 recorded as met");
+		).toBe("Exit criteria, 1 of 2 recorded as met");
 		expect(
 			[...root.querySelectorAll("[data-criterion]")].map((el) =>
 				el.textContent?.trim(),

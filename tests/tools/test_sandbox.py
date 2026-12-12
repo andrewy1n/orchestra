@@ -36,6 +36,14 @@ def test_seatbelt_profile_distinguishes_files_directories_and_escapes_quotes(
     assert f'(literal "{allowed_file.resolve()}")' in profile
     assert '(literal "/dev/null")' in profile
 
+    read_restricted = seatbelt_profile((allowed_dir,), (allowed_file,))
+    assert "(deny file-read*)" in read_restricted
+    assert f'(literal "{allowed_file.resolve()}")' in read_restricted
+    assert read_restricted.index("(allow file-write*") < read_restricted.index("(deny file-read*)")
+    assert read_restricted.index("(deny file-read*)") < read_restricted.index("(allow file-read*")
+    escaped_dir = str(allowed_dir.resolve()).replace(chr(34), chr(92) + chr(34))
+    assert f'(subpath "{escaped_dir}")' in read_restricted
+
 
 def test_wrap_command_builds_argv_for_each_backend(tmp_path: Path) -> None:
     policy = SandboxPolicy((tmp_path,))
@@ -143,6 +151,105 @@ print("ALL_OK")
     assert (allowed / "ok.txt").read_text() == "ok\n"
     assert secret.read_text() == "untouched\n"
     assert not (forbidden / "stray.txt").exists()
+
+
+def test_sandbox_restricts_reads_to_the_readable_paths(tmp_path: Path) -> None:
+    _require_host_sandbox()
+    allowed = tmp_path / "allowed"
+    forbidden = tmp_path / "forbidden"
+    allowed.mkdir()
+    forbidden.mkdir()
+    (allowed / "visible.txt").write_text("visible\n")
+    secret = forbidden / "secret.txt"
+    secret.write_text("secret\n")
+    readable = tuple(
+        path
+        for path in (
+            Path(sys.executable).resolve(),
+            Path(sys.prefix),
+            Path(sys.base_prefix),
+            Path("/usr"),
+            Path("/lib"),
+            Path("/lib64"),
+            Path("/dev/urandom"),
+        )
+        if path.exists()
+    )
+    policy = SandboxPolicy((allowed,), readable_paths=readable)
+    command = [
+        sys.executable,
+        "-c",
+        "from pathlib import Path; import sys; print(Path(sys.argv[1]).read_text(), end='')",
+    ]
+    shown = attempt_sandboxed(
+        [*command, str(allowed / "visible.txt")],
+        policy,
+        cwd=allowed,
+        input=None,
+        timeout=30,
+        env=dict(os.environ),
+    )
+    hidden = attempt_sandboxed(
+        [*command, str(secret)],
+        policy,
+        cwd=allowed,
+        input=None,
+        timeout=30,
+        env=dict(os.environ),
+    )
+    sibling_listing = attempt_sandboxed(
+        [
+            sys.executable,
+            "-c",
+            "import os, sys; os.listdir(sys.argv[1])",
+            str(forbidden),
+        ],
+        policy,
+        cwd=allowed,
+        input=None,
+        timeout=30,
+        env=dict(os.environ),
+    )
+
+    assert shown.returncode == 0, shown.stderr
+    assert shown.stdout == "visible\n"
+    assert hidden.returncode != 0
+    assert sibling_listing.returncode != 0
+    assert "PermissionError" in sibling_listing.stderr
+    assert secret.read_text() == "secret\n"
+
+
+def test_sandbox_writable_paths_remain_readable(tmp_path: Path) -> None:
+    _require_host_sandbox()
+    writable = tmp_path / "writable"
+    writable.mkdir()
+    readable = tuple(
+        path
+        for path in (
+            Path(sys.executable).resolve(),
+            Path(sys.prefix),
+            Path(sys.base_prefix),
+            Path("/usr"),
+            Path("/lib"),
+            Path("/dev/urandom"),
+        )
+        if path.exists()
+    )
+    attempt = attempt_sandboxed(
+        [
+            sys.executable,
+            "-c",
+            "from pathlib import Path; p = Path('state.txt'); p.write_text('saved'); "
+            "assert p.read_text() == 'saved'",
+        ],
+        SandboxPolicy((writable,), readable_paths=readable),
+        cwd=writable,
+        input=None,
+        timeout=30,
+        env=dict(os.environ),
+    )
+
+    assert attempt.returncode == 0, attempt.stderr
 
 
 def test_sandbox_blocks_git_mutations_while_allowing_worktree_edits_and_diffs(

@@ -164,10 +164,10 @@ function links(root: Element): HTMLAnchorElement[] {
 }
 
 describe("hub layout", () => {
-	it("puts Needs you before the grouped active phases", async () => {
+	it("puts the grouped phases before Needs you in reading order", async () => {
 		await mountHub(full());
 		expect(
-			precedes(one('[data-panel="needs-you"]'), one("[data-active-phases]")),
+			precedes(one("[data-active-phases]"), one('[data-panel="needs-you"]')),
 		).toBe(true);
 		expect(document.querySelector("[data-work-next]")).toBeNull();
 	});

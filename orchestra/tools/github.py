@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -154,6 +155,65 @@ class GitHubGh(CliTool):
 
     def _repository_flags(self) -> list[str]:
         return ["-R", self._repository] if self._repository else []
+
+    def _api_repository(self) -> str:
+        return f"repos/{self._repository or '{owner}/{repo}'}"
+
+    def account_login(self) -> str:
+        data = self._json("api", "user")
+        login = data.get("login") if isinstance(data, dict) else None
+        if not isinstance(login, str) or not login:
+            raise GitHubError("gh api user returned no login")
+        return login
+
+    def _api_pages(self, path: str) -> tuple[dict[str, JsonValue], ...]:
+        pages = self._json("api", path, "--paginate", "--slurp")
+        if not isinstance(pages, list):
+            raise GitHubError(f"gh api {path} returned an unexpected page list")
+        rows: list[dict[str, JsonValue]] = []
+        for page in pages:
+            if not isinstance(page, list):
+                raise GitHubError(f"gh api {path} returned an unexpected page")
+            for row in page:
+                if not isinstance(row, dict):
+                    raise GitHubError(f"gh api {path} returned an unexpected row")
+                rows.append(row)
+        return tuple(rows)
+
+    def list_review_comments(self, number: int) -> tuple[dict[str, JsonValue], ...]:
+        return self._api_pages(f"{self._api_repository()}/pulls/{number}/comments")
+
+    def list_conversation_comments(self, number: int) -> tuple[dict[str, JsonValue], ...]:
+        return self._api_pages(f"{self._api_repository()}/issues/{number}/comments")
+
+    def list_reviews(self, number: int) -> tuple[dict[str, JsonValue], ...]:
+        return self._api_pages(f"{self._api_repository()}/pulls/{number}/reviews")
+
+    def _write_api_body(self, path: str, method: Literal["POST", "PATCH"], body: str) -> None:
+        self._text(
+            "api", path, "--method", method, "--input", "-", input=json.dumps({"body": body})
+        )
+
+    def reply_to_review_comment(self, number: int, top_level_comment_id: int, body: str) -> None:
+        path = f"{self._api_repository()}/pulls/{number}/comments/{top_level_comment_id}/replies"
+        self._write_api_body(path, "POST", body)
+
+    def post_conversation_comment(self, number: int, body: str) -> None:
+        self._write_api_body(f"{self._api_repository()}/issues/{number}/comments", "POST", body)
+
+    def pull_request_body(self, number: int) -> str:
+        path = f"{self._api_repository()}/pulls/{number}"
+        data = self._json("api", path)
+        if isinstance(data, dict) and "body" in data:
+            body = data["body"]
+            if body is None:
+                return ""
+            if isinstance(body, str):
+                return body
+        raise GitHubError(f"gh api {path} returned an unexpected pull request body")
+
+    def update_pull_request_body(self, number: int, body: str) -> None:
+        self._write_api_body(f"{self._api_repository()}/pulls/{number}", "PATCH", body)
 
     def find_pull_request(self, head: str) -> tuple[int, str] | None:
         data = self._json(
