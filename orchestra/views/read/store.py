@@ -6,7 +6,6 @@ import contextlib
 import threading
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
-from functools import cached_property
 
 from orchestra.canon.check_run import readable_records
 from orchestra.canon.derive import attach_derived_all, stored_id
@@ -41,12 +40,17 @@ class Catalog:
     read_declared_types: Callable[[], frozenset[str] | None] = field(repr=False, compare=False)
     stored: dict[str, Record] = field(default_factory=dict[str, Record], repr=False, compare=False)
 
-    @cached_property
+    @property
     def declared_types(self) -> frozenset[str] | None:
-        return self.read_declared_types()
+        with _declared_lock:
+            if "_declared" not in self.__dict__:
+                self.__dict__["_declared"] = self.read_declared_types()
+            declared: frozenset[str] | None = self.__dict__["_declared"]
+            return declared
 
 
 _catalog_lock = threading.Lock()
+_declared_lock = threading.Lock()
 _catalog_cache: dict[str, Catalog] = {}
 _pin = threading.local()
 
