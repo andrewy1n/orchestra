@@ -166,7 +166,7 @@ def _calibrate(args: argparse.Namespace, run: RunFn, confirm: Callable[[str], bo
                 case, blueprint, model, run, source_repo=repo
             ),
             encode_scores,
-            keep_incomplete=False,
+            keep_incomplete=True,
         )
         if scores is None:
             incomplete += 1

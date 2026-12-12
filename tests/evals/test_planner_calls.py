@@ -39,6 +39,8 @@ ARGS = (
     "--setting-sources",
     "user",
     "--no-session-persistence",
+    "--restricted",
+    "--strict-mcp-config",
 )
 JUDGE_ARGS = (*ARGS, "--tools", "")
 
@@ -83,6 +85,18 @@ def test_planner_prompt_uses_current_plan_sections(case: Case) -> None:
     assert prompt.startswith(render_skill_brief("plan"))
     assert "Phase: original-phase" in prompt
     assert "write nothing" in prompt
+
+
+def test_planner_prompt_rejects_a_different_selected_renderer(case: Case, tmp_path: Path) -> None:
+    selected_repo = tmp_path / "repo"
+    renderer = selected_repo / "orchestra/conductor/briefs/render.py"
+    renderer.parent.mkdir(parents=True)
+    renderer.write_text("# different renderer", encoding="utf-8")
+    calls = selected_repo / "evals/planner/calls.py"
+    calls.parent.mkdir(parents=True)
+    calls.write_bytes((REPO / "evals/planner/calls.py").read_bytes())
+    with pytest.raises(ValueError, match="different planner brief renderer"):
+        planner_prompt(selected_repo, case.phase)
 
 
 def test_planner_returns_plan_and_uses_read_only_fixture(case: Case) -> None:

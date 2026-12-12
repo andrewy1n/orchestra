@@ -26,6 +26,8 @@ ARGS = (
     "--setting-sources",
     "user",
     "--no-session-persistence",
+    "--restricted",
+    "--strict-mcp-config",
 )
 JUDGE_ARGS = (*ARGS, "--tools", "")
 ORIGINAL = "## Contract\n### Requirements\n- **R1:** Refuse writes.\n"
@@ -164,6 +166,20 @@ def test_calibrate_then_run_then_report(
         "replay: prevented 4/4 (100%), equivalence equivalent, incomplete 0\n"
         "total: prevented 4/4 (100%), equivalent 1/1 (100%), incomplete 0\n"
     )
+
+
+def test_calibration_saves_unparsable_judgments_as_incomplete(
+    planner_eval: Eval, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(planner_eval, "judge_reply", lambda _: "not a judgment")
+    assert planner_eval.invoke("calibrate") == 1
+    assert "judge calls are incomplete" in capsys.readouterr().err
+    saved = list((planner_eval.campaign / "calibration").rglob("*.json"))
+    assert len(saved) == 3
+    assert all(
+        json.loads(path.read_text())["incomplete_reason"].startswith("unparsable") for path in saved
+    )
+    assert all(json.loads(path.read_text())["result"] is None for path in saved)
 
 
 def test_run_is_refused_without_calibration(

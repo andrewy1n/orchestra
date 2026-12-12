@@ -14,6 +14,7 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.index import SUPERSEDED, RecordIndex
 from orchestra.canon.project import StoreBindingError, open_store
 from orchestra.canon.types import JsonObject, Record
+from orchestra.score.planning.standing_constraint import is_current_constraint
 from orchestra.tools import RunFn
 from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
@@ -130,7 +131,10 @@ def _read_phase(backend: Backend, slug: str) -> _Frozen:
     names = dict.fromkeys(str(record["payload"].get("effort")) for record in selected)
     selected.extend(_require(efforts, "score:effort", name, plan_time) for name in names)
     for record_type in _PROJECT_TYPES:
-        selected.extend(_active_at(backend, record_type, plan_time, cutoff))
+        records = _active_at(backend, record_type, plan_time, cutoff)
+        if record_type == "score:standing-constraint":
+            records = [record for record in records if is_current_constraint(record)]
+        selected.extend(records)
     return _Frozen(plan_time, blueprint.get("body", ""), phase.get("body", ""), selected)
 
 

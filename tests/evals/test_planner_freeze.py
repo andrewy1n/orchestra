@@ -135,6 +135,13 @@ def seeded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Seeded:
     create(store, "score:phase", "sibling", phase_payload("Sibling"), outline("Beside."))
     create(store, "score:phase", "outsider", phase_payload("Outsider", None), outline("Away."))
     old_component = component(store, "kernel", COMPONENT_BODY)
+    create(
+        store,
+        "score:standing-constraint",
+        "retired-rule",
+        {"area": "core", "rule": "Retired.", "check": "Never.", "retired": True},
+        "## Basis\nRetired before the plan.\n",
+    )
 
     clock.time = "2024-01-15T00:00:00+00:00"
     current = store.supersede(first["id"], body=outline(f"Read `{MENTIONED}` and {ABSENT}."))

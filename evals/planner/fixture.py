@@ -68,7 +68,26 @@ def call_fixture(
 
 def _checkout(source_repo: Path, base_revision: str, dest: Path) -> Path:
     dest.mkdir(parents=True)
-    clone = Git(dest)
+    git_env = dict(os.environ)
+    for name in (
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_CONFIG",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_COUNT",
+    ):
+        git_env.pop(name, None)
+    for name in tuple(git_env):
+        if name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")):
+            git_env.pop(name)
+    git_env["GIT_CONFIG_NOSYSTEM"] = "1"
+    git_env["GIT_CONFIG_GLOBAL"] = os.devnull
+    clone = Git(dest, env=git_env)
     clone.text("init", "--quiet")
     clone.text("config", "maintenance.auto", "false")
     clone.text("config", "gc.auto", "0")

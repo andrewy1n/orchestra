@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from evals.planner.fixture import call_fixture
+from evals.planner.fixture import _checkout, call_fixture
 from orchestra.canon.project import open_store
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.validation import ValidationError
@@ -215,6 +215,43 @@ def test_fixture_lists_only_frozen_records_and_refuses_writes(
     assert real_record_count() == before
     assert git(repo, "for-each-ref") == before_refs
     assert git(repo, "status", "--porcelain") == ""
+
+
+def test_checkout_ignores_inherited_git_repository_overrides(
+    source: tuple[Path, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base = source
+    current = git(repo, "rev-parse", "HEAD")
+    monkeypatch.setenv("GIT_DIR", str(repo / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(repo))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(repo / ".git/index"))
+    tree = _checkout(repo, base, tmp_path / "tree")
+    clean_env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"}
+    }
+    assert (tree / "a.txt").read_text() == "base\n"
+    assert (
+        subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=clean_env,
+        ).stdout.strip()
+        == current
+    )
+    assert (
+        subprocess.run(
+            ["git", "-C", str(repo), "status", "--porcelain"],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=clean_env,
+        ).stdout
+        == ""
+    )
 
 
 def test_dangling_reference_raises_before_the_scripted_model_run(

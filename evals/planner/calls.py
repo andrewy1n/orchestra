@@ -129,6 +129,8 @@ class Claude(CliTool):
             "--setting-sources",
             "user",
             "--no-session-persistence",
+            "--restricted",
+            "--strict-mcp-config",
         ]
         if judge:
             args.extend(("--tools", ""))
@@ -210,6 +212,13 @@ def _parse_plan(text: str) -> Plan:
 
 
 def planner_prompt(source_repo: Path, phase: str) -> str:
+    renderer = Path(render_skill_brief.__code__.co_filename).resolve()
+    selected_renderer = source_repo / "orchestra/conductor/briefs/render.py"
+    selected_calls = source_repo / "evals/planner/calls.py"
+    if not renderer.is_file() or renderer.read_bytes() != selected_renderer.read_bytes():
+        raise ValueError("selected repository uses a different planner brief renderer")
+    if Path(__file__).resolve().read_bytes() != selected_calls.read_bytes():
+        raise ValueError("selected repository uses different planner prompt assembly")
     sections = source_repo / "orchestra" / "conductor" / "briefs" / "sections"
     return f"{render_skill_brief('plan', source=sections)}\n\nPhase: {phase}\n\n{PLANNER_OUTPUT}"
 
