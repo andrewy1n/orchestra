@@ -8,28 +8,12 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib import metadata
-from typing import Literal, TypeGuard
+from typing import TypeGuard
 
+from orchestra.canon.plugin_groups import PLUGIN_GROUPS as PLUGIN_GROUPS
+from orchestra.canon.plugin_groups import PluginScope as PluginScope
 from orchestra.canon.types import JsonObject, JsonValue
 
-PluginScope = Literal[
-    "composer.ideas",
-    "tuner.verify",
-    "tuner.profiles",
-    "conductor.land",
-    "conductor.merge_evidence",
-    "conductor.agent",
-    "canon.rules",
-]
-PLUGIN_GROUPS: Mapping[PluginScope, str] = {
-    "composer.ideas": "orchestra.composer.ideas",
-    "tuner.verify": "orchestra.tuner.verify",
-    "tuner.profiles": "orchestra.tuner.profiles",
-    "conductor.land": "orchestra.conductor.land",
-    "conductor.merge_evidence": "orchestra.conductor.merge_evidence",
-    "conductor.agent": "orchestra.conductor.agent",
-    "canon.rules": "orchestra.canon.rules",
-}
 PLUGIN_API_VERSION = "2"
 PLUGIN_API_GROUP = "orchestra.plugin_api"
 PLUGIN_CONFIG_GROUP = "orchestra.plugin_config"

@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from orchestra.canon.errors import StoreError
-from orchestra.canon.project import StoreBindingError
-from orchestra.canon.sections import body_sections
-from orchestra.canon.workspace import Access, open_for_command
-from orchestra.score.planning import autonomy
-from orchestra.score.planning.artifacts import ArtifactError, compute_blueprint_contract_sha256
 from orchestra.tools.command_kit import Command, CommandError, emit_json
+
+if TYPE_CHECKING:
+    from orchestra.score.planning import autonomy
 
 
 def _configure_autonomy(set_autonomy: argparse.ArgumentParser) -> None:
@@ -52,6 +50,11 @@ def _print_migration(report: autonomy.MigrationReport, *, as_json: bool) -> None
 
 
 def _autonomy(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.score.planning import autonomy
+
     start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
     pinned = Path(args.store).expanduser() if args.store else None
     writes = not args.migrate or args.apply
@@ -85,6 +88,9 @@ def _configure_blueprint_hash(parser: argparse.ArgumentParser) -> None:
 
 
 def _blueprint_hash(args: argparse.Namespace) -> int:
+    from orchestra.canon.sections import body_sections
+    from orchestra.score.planning.artifacts import ArtifactError, compute_blueprint_contract_sha256
+
     root = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
     try:
         body = Path(args.body_file).expanduser().read_text(encoding="utf-8")

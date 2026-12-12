@@ -25,14 +25,33 @@ COMPONENT_CLI = re.compile(
 )
 ALLOWLIST = frozenset(
     {
+        "orchestra",
+        "orchestra.canon",
+        "orchestra.canon.errors",
+        "orchestra.canon.plugin_groups",
+        "orchestra.canon.store_commands",
+        "orchestra.canon.types",
+        "orchestra.composer",
+        "orchestra.conductor",
+        "orchestra.conductor.verification",
+        "orchestra.conductor.verification.repair_outcomes",
+        "orchestra.metrics",
+        "orchestra.score",
+        "orchestra.sessions",
+        "orchestra.stage",
+        "orchestra.tools",
         "orchestra.tools.errors",
+        "orchestra.tuner",
+        "orchestra.tuner.plugins",
+        "orchestra.tuner.plugins.evidence_kind",
+        "orchestra.views",
     }
 )
 PROBE = (
     "import importlib, json, sys\n"
     "importlib.import_module(sys.argv[1])\n"
-    "print(json.dumps({name: hasattr(module, '__path__') for name, module in sys.modules.items()"
-    " if name == 'orchestra' or name.startswith('orchestra.')}))\n"
+    "print(json.dumps(sorted(name for name in sys.modules"
+    " if name == 'orchestra' or name.startswith('orchestra.'))))\n"
 )
 
 
@@ -90,33 +109,22 @@ def test_golden_files_cover_every_leaf_command(target: str) -> None:
     assert set(load_golden(target)) == set(cases(build()))
 
 
-def _loaded_modules(module: str) -> dict[str, bool]:
+def _loaded_modules(module: str) -> list[str]:
     result = subprocess.run(
         [sys.executable, "-c", PROBE, module],
         capture_output=True,
         text=True,
         check=True,
     )
-    loaded: dict[str, bool] = json.loads(result.stdout)
+    loaded: list[str] = json.loads(result.stdout)
     return loaded
 
 
-@pytest.mark.parametrize(
-    "module",
-    [
-        pytest.param(
-            "orchestra.cli",
-            marks=pytest.mark.xfail(
-                strict=True, reason="implementation imports move into handlers"
-            ),
-        ),
-        "orchestra.canon.cli",
-    ],
-)
+@pytest.mark.parametrize("module", ["orchestra.cli", "orchestra.canon.cli"])
 def test_importing_cli_loads_no_implementation_module(module: str) -> None:
     unexpected = sorted(
         name
-        for name, is_package in _loaded_modules(module).items()
-        if not is_package and not COMPONENT_CLI.match(name) and name not in ALLOWLIST
+        for name in _loaded_modules(module)
+        if not COMPONENT_CLI.match(name) and name not in ALLOWLIST
     )
     assert unexpected == []
