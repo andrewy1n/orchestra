@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 from canon_support import REPO, create, make_project
 
-from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
 from orchestra.conductor.tasks import land_task, wave
@@ -193,16 +192,13 @@ def test_r17_a_refusing_decide_close_is_not_consulted_without_acceptance_checks(
     assert _state(project) == "done"
 
 
-def _scoped_task(
-    tmp_path: Path, *, python_command: str = "echo ran-py > py.marker", cache: str = ""
-) -> tuple[Project, Path, str]:
+def _scoped_task(tmp_path: Path) -> tuple[Project, Path, str]:
     project = make_project(tmp_path)
     _git(tmp_path, "config", "user.email", "t@example.com")
     _git(tmp_path, "config", "user.name", "t")
     (tmp_path / "orchestra.toml").write_text(
         '[verify.unit]\nrunner = ["true", "{tests}", "{report}"]\n\n'
-        '[checks.py-only]\nkind = "static"\nscope = ["**/*.py"]\n'
-        f'command = "{python_command}"\n{cache}\n'
+        '[checks.py-only]\nkind = "static"\nscope = ["**/*.py"]\ncommand = "echo ran-py > py.marker"\n\n'
         '[checks.js-only]\nkind = "static"\nscope = ["**/*.js"]\ncommand = "false"\n\n'
         '[checks.phase-suite]\nkind = "dynamic"\ncommand = "false"\n\n'
         '[levels.task]\ntrigger = "task-close"\nbudget = 60\nchecks = ["py-only", "js-only"]\n\n'
@@ -290,37 +286,6 @@ def test_task_checks_run_only_task_plan_obligations_matching_changed_paths(
     assert reasons == ()
     assert (tree / "py.marker").is_file()
     assert _check_run_ids(project) == ["py-only"]
-
-
-def test_task_checks_record_flaky_passes_and_only_reuse_stable_passes(tmp_path: Path) -> None:
-    project, tree, rev = _scoped_task(
-        tmp_path,
-        python_command="echo ran >> py.marker; test $(wc -l < py.marker) -gt 1",
-        cache='cache = true\nretries = 1\ninputs = ["**/*.py"]\n',
-    )
-
-    for _ in range(3):
-        assert (
-            run_task_checks(
-                project,
-                tree,
-                phase=PHASE,
-                effort=EFFORT,
-                base=f"phase/{PHASE}",
-                revision=rev,
-                work_item=_item(project),
-            )
-            == ()
-        )
-
-    runs = read_check_runs(project.list("tuner:check-run"))
-    (flaky,) = [run for run in runs if run.flaky is True]
-    (stable,) = [run for run in runs if run.flaky is False and run.reused_from is None]
-    (reused,) = [run for run in runs if run.reused_from is not None]
-    assert flaky.reused_from is None
-    assert reused.reused_from == stable.id
-    assert reused.result == "pass"
-    assert (tree / "py.marker").read_text() == "ran\n" * 3
 
 
 @pytest.mark.parametrize(

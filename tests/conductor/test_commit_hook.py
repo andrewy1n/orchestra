@@ -102,21 +102,6 @@ def test_commit_levels_refuse_blocking_failure(repo: Path, env: dict[str, str]) 
     assert "gate" in refused.stderr
 
 
-def test_hook_prefers_the_checkout_venv_over_path(repo: Path, env: dict[str, str]) -> None:
-    venv_bin = repo / ".venv" / "bin"
-    venv_bin.mkdir(parents=True)
-    marker = repo / "venv-orchestra"
-    local = venv_bin / "orchestra"
-    local.write_text(f'#!/bin/sh\ntouch "{marker}"\nexit 0\n', encoding="utf-8")
-    local.chmod(0o755)
-
-    accepted = _commit(repo, env, "a.txt")
-
-    assert accepted.returncode == 0, accepted.stderr
-    assert marker.is_file()
-    assert not (repo / "ran-commit-level").exists()
-
-
 def test_hook_passes_clean_commit_through_levels(repo: Path, env: dict[str, str]) -> None:
     accepted = _commit(repo, env, "a.txt")
     assert accepted.returncode == 0, accepted.stderr

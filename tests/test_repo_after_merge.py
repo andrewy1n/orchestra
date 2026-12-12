@@ -17,11 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SECRET = "TUNER_SIGNING_KEY"
 LEVELS = [
     ("post-merge", "post-merge", {"test-canon", "test-tuner", "semgrep-scan"}),
-    (
-        "scheduled",
-        "schedule",
-        {"test-orchestra", "semgrep-assertion-baseline", "coverage-map"},
-    ),
+    ("scheduled", "schedule", {"test-orchestra", "semgrep-assertion-baseline"}),
 ]
 NAMES = [name for name, _, _ in LEVELS]
 PINNED = re.compile(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}")
@@ -111,6 +107,9 @@ def test_repo_binds_the_level_to_its_trigger_in_the_engineering_area(
     name: str, trigger: str, checks: set[str]
 ) -> None:
     levels = load_project_config(ROOT).levels
+    assert "coverage-map" in set(levels["scheduled"].checks)
+    if name == "scheduled":
+        checks = checks | {"coverage-map"}
     assert name in levels
     level = levels[name]
     assert (level.trigger, level.area) == (trigger, "engineering")
@@ -180,6 +179,13 @@ def test_editable_install_metadata_is_ignored() -> None:
 
 @pytest.mark.parametrize("name", NAMES)
 def test_bundle_is_uploaded_even_when_a_check_fails(name: str) -> None:
+    coverage = [
+        step
+        for step in _steps("scheduled")
+        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+        and _mapping(step.get("with")).get("name") == "coverage-map"
+    ]
+    assert len(coverage) == 1
     after = _steps(name)[_level_step(name) + 1 :]
     uploads = [s for s in after if str(s.get("uses", "")).startswith("actions/upload-artifact@")]
     bundles = [

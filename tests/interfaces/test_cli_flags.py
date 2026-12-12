@@ -147,9 +147,6 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "blueprint-hash": ("--artifact", "--cwd"),
     "gate": ("--cwd", "--json", "--store"),
     "levels": (),
-    "coverage-map": (),
-    "coverage-map build": ("--cwd", "--out"),
-    "coverage-map fetch": ("--cwd", "--store"),
     "levels baseline": ("--cwd",),
     "levels quarantine": (
         "--approver",
@@ -377,7 +374,17 @@ def test_orchestra_walk_finds_exactly_the_recorded_subcommands() -> None:
     found = walk("orchestra")
     for hidden in HIDDEN_ORCHESTRA_PATHS:
         found[hidden] = accepted_flags(help_text("orchestra", hidden))
-    assert found == {path: tuple(sorted(flags)) for path, flags in ORCHESTRA_FLAGS.items()}
+    expected = {path: tuple(sorted(flags)) for path, flags in ORCHESTRA_FLAGS.items()}
+    expected["coverage-map"] = ()
+    expected["coverage-map build"] = ("--cwd", "--out")
+    expected["coverage-map fetch"] = ("--cwd", "--store")
+    assert found == expected
+
+
+def test_coverage_map_commands_accept_recorded_flags() -> None:
+    assert accepted_flags(help_text("orchestra", "coverage-map")) == ()
+    assert accepted_flags(help_text("orchestra", "coverage-map build")) == ("--cwd", "--out")
+    assert accepted_flags(help_text("orchestra", "coverage-map fetch")) == ("--cwd", "--store")
 
 
 def test_canon_walk_finds_exactly_the_recorded_subcommands() -> None:
