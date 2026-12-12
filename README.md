@@ -1078,7 +1078,10 @@ the replay to the whole file, and so does a deletion outside a test function. A
 For `refactor`, `meta-base-replay` is inverted: characterization tests are
 expected to pass at `base`, and a failure there surfaces a possible behavior change.
 `meta-sensitivity` adds capped AST micro-mutation to hunk revert for `api-data` and
-`guard-security`.
+`guard-security`. It mutates changed lines only, and judges hunk and mutant cases on a
+pool of at most 4 workers. Each worker has its own detached worktree and temporary home.
+`[verify.meta-sensitivity] workers = 1` runs those cases one at a time. The caps stay
+15 hunks, 20 mutants, and a 90s mutation budget.
 
 HEAD and CI integrity needs no plugin. A `block` obligation counts only a
 check-run recorded at the exact `HEAD` of a clean tree. A pass on a stale SHA or a

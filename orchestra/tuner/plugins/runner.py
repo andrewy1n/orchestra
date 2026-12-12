@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import tempfile
 import xml.etree.ElementTree as ET
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from xml.etree.ElementTree import Element
@@ -49,17 +49,20 @@ def run_file_cases(
     test_file: str,
     runner: Sequence[str],
     timeout: float | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
 ) -> FileRun:
     """Run ``runner`` on one test file and return the outcome of every testcase.
 
     Node ids read ``<file>::<Class>::<name>``. A collection error reads as the
     bare ``test_file`` id. ``report_written`` is false when the runner left no
     report, which separates a crashed runner from a file with no tests.
+    ``env`` replaces named variables in the child environment.
     """
     fd, report = tempfile.mkstemp(suffix=".xml")
     os.close(fd)
     try:
-        timed_out = _execute(worktree, _expand(runner, [test_file], report), timeout)
+        timed_out = _execute(worktree, _expand(runner, [test_file], report), timeout, env)
         written = Path(report).stat().st_size > 0
         grouped = {} if timed_out else _read_cases(report, test_file)
     finally:
@@ -71,10 +74,17 @@ def run_file_cases(
     )
 
 
-def _execute(worktree: Path | str, argv: Sequence[str], timeout: float | None) -> bool:
+def _execute(
+    worktree: Path | str,
+    argv: Sequence[str],
+    timeout: float | None,
+    env_overlay: Mapping[str, str] | None = None,
+) -> bool:
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
     env.pop("PYTEST_ADDOPTS", None)
+    if env_overlay is not None:
+        env.update(env_overlay)
     handle = CliTool(Path(worktree)).start_process(argv, env=env)
     try:
         handle.wait(timeout)

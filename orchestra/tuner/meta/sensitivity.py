@@ -1,12 +1,19 @@
-"""M4: revert one hunk at a time and micro-mutate changed lines to see whether tests notice."""
+"""M4: revert one hunk at a time and micro-mutate changed lines to see whether tests notice.
+
+Hunk and mutant cases run on a pool of at most four workers. Each worker has its
+own detached worktree and temporary home. ``workers = 1`` runs the cases serially.
+"""
 
 from __future__ import annotations
 
 import itertools
+import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeVar
 
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, JsonValue
@@ -24,12 +31,20 @@ from orchestra.tuner.meta.output import outcome, render, require_calibration
 from orchestra.tuner.meta.runner import meta_runner
 from orchestra.tuner.meta.targets import TargetSelection, select_test_targets
 from orchestra.tuner.meta.testroots import is_test_path, test_roots
-from orchestra.tuner.meta.worktree import detached_worktree, reset_worktree, reverse_apply
+from orchestra.tuner.meta.worktree import (
+    Worker,
+    WorkerPool,
+    home_env,
+    reset_worktree,
+    reverse_apply,
+    worker_pool,
+)
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.runner import run_file_cases
 from orchestra.tuner.plugins.technique import TechniqueResult, Verdict
 
 PLUGIN_ID = "meta-sensitivity"
+MAX_WORKERS = 4
 MAX_HUNKS = 15
 MAX_MUTANTS = 20
 MUTANT_BUDGET_SECONDS = 90.0
@@ -51,6 +66,8 @@ _INERT_KINDS = (
     hunk_kind.IMPORT,
     hunk_kind.ANNOTATION,
 )
+_Job = TypeVar("_Job")
+_Value = TypeVar("_Value")
 
 
 @dataclass(frozen=True)
@@ -120,7 +137,7 @@ class _MutationRun:
 class _Session:
     def __init__(
         self,
-        tree: Path,
+        pool: WorkerPool,
         root: Path,
         changes: Sequence[ChangedFile],
         roots: Sequence[str],
@@ -129,8 +146,8 @@ class _Session:
         deadline: float,
         clock: Callable[[], float],
     ) -> None:
-        self.tree = tree
         self.deadline = deadline
+        self._pool = pool
         self._clock = clock
         self._root = root
         self._roots = roots
@@ -139,42 +156,92 @@ class _Session:
         self._baseline_timeout = baseline_timeout
         self._selections: dict[str, TargetSelection] = {}
         self._baselines: dict[tuple[str, ...], _Observation] = {}
+        self._lock = threading.Lock()
+        # Checkout and apply share the repository lock, so one worker mutates a tree at a time.
+        self._git = threading.Lock()
 
     def targets(self, path: str) -> tuple[str, ...]:
         return self.selection(path).files
 
     def selection(self, path: str) -> TargetSelection:
-        if path not in self._selections:
-            self._selections[path] = select_test_targets(
-                self._root, self._changes, [path], self._roots, related_diffed_only=True
-            )
-        return self._selections[path]
+        with self._lock:
+            cached = self._selections.get(path)
+        if cached is not None:
+            return cached
+        selected = select_test_targets(
+            self._root, self._changes, [path], self._roots, related_diffed_only=True
+        )
+        with self._lock:
+            return self._selections.setdefault(path, selected)
 
     def selections(self) -> dict[str, TargetSelection]:
-        return dict(self._selections)
+        with self._lock:
+            return dict(self._selections)
 
     def remaining(self) -> float:
         return self.deadline - self._clock()
 
+    def map(self, jobs: Sequence[_Job], run: Callable[[Worker, _Job], _Value]) -> list[_Value]:
+        return self._pool.map(jobs, run)
+
+    def map_budgeted(
+        self,
+        jobs: Sequence[_Job],
+        run: Callable[[Worker, _Job, float], _Value],
+        allowance: Callable[[], float | None],
+    ) -> tuple[list[_Value], bool]:
+        return self._pool.map_budgeted(jobs, run, allowance)
+
+    def source_tree(self) -> Path:
+        worker = self._pool.workers[0]
+        self.reset(worker)
+        return worker.tree
+
+    def reset(self, worker: Worker) -> None:
+        with self._git:
+            reset_worktree(worker.tree)
+
+    @contextmanager
+    def editing(self, worker: Worker) -> Generator[Path]:
+        with self._git:
+            reset_worktree(worker.tree)
+            yield worker.tree
+
     def measure_baselines(self, paths: Sequence[str]) -> None:
-        reset_worktree(self.tree)
+        missing: list[tuple[str, ...]] = []
+        seen: set[tuple[str, ...]] = set()
         for path in paths:
             targets = self.targets(path)
-            if targets and targets not in self._baselines:
-                limit = min(self._baseline_timeout, self.remaining())
-                self._baselines[targets] = (
-                    _observe(self.tree, targets, self._runner, limit)
-                    if limit > 0
-                    else _Observation({}, OUT_OF_TIME)
-                )
+            if not targets or targets in seen:
+                continue
+            with self._lock:
+                cached = targets in self._baselines
+            if cached:
+                continue
+            seen.add(targets)
+            missing.append(targets)
+        if not missing:
+            return
+        measured = self._pool.map(missing, self._measure)
+        with self._lock:
+            for targets, observation in zip(missing, measured, strict=True):
+                self._baselines[targets] = observation
 
-    def judge(self, path: str, timeout: float) -> _Label:
+    def _measure(self, worker: Worker, targets: tuple[str, ...]) -> _Observation:
+        self.reset(worker)
+        limit = min(self._baseline_timeout, self.remaining())
+        if limit <= 0:
+            return _Observation({}, OUT_OF_TIME)
+        return _observe(worker.tree, targets, self._runner, limit, worker.home)
+
+    def judge(self, path: str, timeout: float, worker: Worker) -> _Label:
         targets = self.targets(path)
         if not targets:
             return _Label(INCONCLUSIVE, "no tests found for this file")
         if self.remaining() <= 0:
             return _Label(INCONCLUSIVE, OUT_OF_TIME)
-        base = self._baselines.get(targets)
+        with self._lock:
+            base = self._baselines.get(targets)
         if base is None:
             return _Label(INCONCLUSIVE, OUT_OF_TIME)
         if base.failure is not None:
@@ -186,7 +253,13 @@ class _Session:
         passing = [node for node, state in base.outcomes.items() if state == "passed"]
         if not passing:
             return _Label(INCONCLUSIVE, "no targeted test passes at head")
-        observed = _observe(self.tree, targets, self._runner, min(timeout, self.remaining()))
+        observed = _observe(
+            worker.tree,
+            targets,
+            self._runner,
+            min(timeout, self.remaining()),
+            worker.home,
+        )
         if observed.failure is not None:
             return _Label(INCONCLUSIVE, observed.failure)
         if any(observed.outcomes.get(node) == "assertion_failed" for node in passing):
@@ -228,10 +301,12 @@ class SensitivityPlugin:
 
     def validate_config(self, config: ProjectConfig) -> None:
         meta_runner(config)
+        _worker_count(config)
 
     def execution_definition(self, config: ProjectConfig) -> JsonObject:
         return {
             "runner_argv": list(meta_runner(config)),
+            "workers": _worker_count(config),
             "max_hunks": self._max_hunks,
             "max_mutants": self._max_mutants,
             "budget_seconds": self._budget,
@@ -259,6 +334,7 @@ class SensitivityPlugin:
         if context.domain == SKIPPED_DOMAIN:
             return _result("skip", context, "the refactor domain skips sensitivity checks")
         runner = list(meta_runner(config))
+        workers = _worker_count(config)
         if not runner:
             return _result("skip", context, "no test runner is configured")
         changes = changed_files(context.root, context.base_revision, context.phase_head)
@@ -271,9 +347,9 @@ class SensitivityPlugin:
         candidates, skipped = self._candidate_hunks(context, paths)
         if not candidates:
             return _result("pass", context, "no source hunks to revert", skipped=skipped)
-        with detached_worktree(context.root, context.phase_head) as tree:
+        with worker_pool(context.root, context.phase_head, workers) as pool:
             session = _Session(
-                tree,
+                pool,
                 context.root,
                 changes,
                 roots,
@@ -286,7 +362,11 @@ class SensitivityPlugin:
                 return _result("skip", context, "no tests found for the changed surface")
             examined = candidates[: self._max_hunks]
             session.measure_baselines(sorted({hunk.path for hunk in examined}))
-            labelled = [self._label(session, hunk) for hunk in examined]
+
+            def on_hunk(worker: Worker, hunk: Hunk) -> _HunkResult:
+                return self._label(worker, session, hunk)
+
+            labelled = session.map(examined, on_hunk)
             mutation = self._mutate(config, context, session, changes)
             selections = session.selections()
         return self._finish(context, candidates, labelled, skipped, mutation, selections)
@@ -313,11 +393,12 @@ class SensitivityPlugin:
         kept.sort(key=lambda hunk: (not hunk_kind.is_control_flow(hunk), hunk.path, hunk.new_start))
         return kept, skipped
 
-    def _label(self, session: _Session, hunk: Hunk) -> _HunkResult:
+    def _label(self, worker: Worker, session: _Session, hunk: Hunk) -> _HunkResult:
         end = hunk.new_start if hunk.new_count == 0 else hunk.new_start + hunk.new_count - 1
-        reset_worktree(session.tree)
-        if reverse_apply(session.tree, hunk.patch):
-            label = session.judge(hunk.path, self._test_timeout)
+        with session.editing(worker) as tree:
+            applied = reverse_apply(tree, hunk.patch)
+        if applied:
+            label = session.judge(hunk.path, self._test_timeout, worker)
         else:
             label = _Label(INCONCLUSIVE, "hunk does not revert cleanly")
         return _HunkResult(hunk.path, hunk.new_start, end, label)
@@ -334,9 +415,9 @@ class SensitivityPlugin:
         sources = changed_sources(context, changes)
         lines, coverage = self._covered_lines(config, context, session, changes, sources)
         deadline = min(self._clock() + self._budget, session.deadline)
-        reset_worktree(session.tree)
+        tree = session.source_tree()
         groups = [
-            generate_mutations(path, (session.tree / path).read_bytes(), lines[path])
+            generate_mutations(path, (tree / path).read_bytes(), lines[path])
             for path in sorted(sources)
         ]
         candidates = [
@@ -345,27 +426,31 @@ class SensitivityPlugin:
             for mutation in group
             if mutation is not None
         ]
-        session.measure_baselines(sorted({item.path for item in candidates[: self._max_mutants]}))
-        results: list[_MutantResult] = []
-        exhausted = False
-        for mutation in candidates[: self._max_mutants]:
+        planned_mutations = candidates[: self._max_mutants]
+        session.measure_baselines(sorted({item.path for item in planned_mutations}))
+
+        def allowance() -> float | None:
             now = self._clock()
             if now >= deadline:
-                exhausted = True
-                break
-            timeout = min(self._test_timeout, deadline - now)
-            results.append(self._run_mutant(session, mutation, timeout))
-        reset_worktree(session.tree)
+                return None
+            return min(self._test_timeout, deadline - now)
+
+        def on_mutant(worker: Worker, mutation: Mutation, timeout: float) -> _MutantResult:
+            return self._run_mutant(session, worker, mutation, timeout)
+
+        results, exhausted = session.map_budgeted(planned_mutations, on_mutant, allowance)
         planned = min(len(candidates), self._max_mutants)
         return _MutationRun(
             tuple(results), len(candidates), planned, len(candidates) > planned, exhausted, coverage
         )
 
-    def _run_mutant(self, session: _Session, mutation: Mutation, timeout: float) -> _MutantResult:
-        reset_worktree(session.tree)
-        target = session.tree / mutation.path
-        target.write_bytes(apply_mutation(target.read_bytes(), mutation))
-        label = session.judge(mutation.path, timeout)
+    def _run_mutant(
+        self, session: _Session, worker: Worker, mutation: Mutation, timeout: float
+    ) -> _MutantResult:
+        with session.editing(worker) as tree:
+            target = tree / mutation.path
+            target.write_bytes(apply_mutation(target.read_bytes(), mutation))
+        label = session.judge(mutation.path, timeout, worker)
         status = {NOTICED: KILLED, NOT_NOTICED: SURVIVED}.get(label.label, INCONCLUSIVE)
         return _MutantResult(mutation, status, label.reason)
 
@@ -451,16 +536,24 @@ class SensitivityPlugin:
         return result
 
 
+def _worker_count(config: ProjectConfig) -> int:
+    value = config.verify_config.get(PLUGIN_ID, {}).get("workers", MAX_WORKERS)
+    if type(value) is not int or not 1 <= value <= MAX_WORKERS:
+        raise ValueError(f"[verify.{PLUGIN_ID}].workers must be an integer from 1 to {MAX_WORKERS}")
+    return value
+
+
 def _observe(
-    tree: Path, targets: Sequence[str], runner: Sequence[str], timeout: float
+    tree: Path, targets: Sequence[str], runner: Sequence[str], timeout: float, home: Path
 ) -> _Observation:
     deadline = time.monotonic() + timeout
     outcomes: dict[str, str] = {}
+    env = home_env(home)
     for target in targets:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return _Observation(outcomes, "timeout")
-        run = run_file_cases(tree, target, runner, remaining)
+        run = run_file_cases(tree, target, runner, remaining, env=env)
         if run.timed_out:
             return _Observation(outcomes, "timeout")
         if not run.report_written:
