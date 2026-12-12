@@ -79,7 +79,7 @@ INSERT OR IGNORE INTO meta VALUES ('format', 'canon-sqlite/1');
 """
 
 _REFS_GATE = "record_refs_schema"
-_REFS_VERSION = "2"
+_REFS_VERSION = "3"
 _CHANGE_EPOCH = "change_epoch"
 _CHANGE_COUNTER = "change_counter"
 _UNMIGRATED_MESSAGE = "store is missing the record_refs schema; run `canon validate` to migrate it"
@@ -138,34 +138,37 @@ def _trigger_sql() -> tuple[str, str, str]:
     inserts = ";\n".join(_ref_inserts("NEW.payload_json", "NEW.record_id", from_records=False))
     bump = _counter_bump()
     stamp = (
-        "INSERT OR REPLACE INTO record_changes(record_id, counter) "
-        f"SELECT NEW.record_id, CAST(value AS INTEGER) FROM meta WHERE key = '{_CHANGE_COUNTER}'"
+        "INSERT INTO record_changes(record_id, counter) "
+        f"SELECT {{}}.record_id, CAST(value AS INTEGER) FROM meta WHERE key = '{_CHANGE_COUNTER}' "
+        "ON CONFLICT(record_id) DO UPDATE SET counter=excluded.counter"
     )
+    new_stamp = stamp.format("NEW")
+    old_stamp = stamp.format("OLD")
     insert_trigger = (
         "CREATE TRIGGER records_refs_insert AFTER INSERT ON records\n"
         "BEGIN\n"
         "DELETE FROM record_refs WHERE record_id = NEW.record_id;\n"
         f"{inserts};\n"
         f"{bump};\n"
-        f"{stamp};\n"
+        f"{new_stamp};\n"
         "END"
     )
     update_trigger = (
         "CREATE TRIGGER records_refs_update AFTER UPDATE ON records\n"
         "BEGIN\n"
         "DELETE FROM record_refs WHERE record_id IN (OLD.record_id, NEW.record_id);\n"
-        "DELETE FROM record_changes WHERE record_id = OLD.record_id;\n"
         f"{inserts};\n"
         f"{bump};\n"
-        f"{stamp};\n"
+        f"{old_stamp};\n"
+        f"{new_stamp};\n"
         "END"
     )
     delete_trigger = (
         "CREATE TRIGGER records_refs_delete AFTER DELETE ON records\n"
         "BEGIN\n"
         "DELETE FROM record_refs WHERE record_id = OLD.record_id;\n"
-        "DELETE FROM record_changes WHERE record_id = OLD.record_id;\n"
         f"{bump};\n"
+        f"{old_stamp};\n"
         "END"
     )
     return insert_trigger, update_trigger, delete_trigger
@@ -260,8 +263,8 @@ class SqliteBackend:
     def _migrate_record_refs(self, connection: sqlite3.Connection) -> None:
         """Install the current reference and change-tracking schema.
 
-        The DDL, backfill, epoch, and counter commit in one transaction. Upgrading
-        v1 starts a new epoch at counter zero, since v1 has no per-record counters.
+        The DDL, backfill, epoch, and counter commit in one transaction. A migration
+        starts a new epoch at counter zero so cached readers reload their baseline.
         """
         if connection.execute(
             "SELECT 1 FROM meta WHERE key=? AND value=?", (_REFS_GATE, _REFS_VERSION)
@@ -608,10 +611,15 @@ class SqliteBackend:
             ).fetchone()
         return row[0] or 0
 
-    def record_count(self) -> int:
+    def deleted_since(self, counter: int) -> tuple[str, ...]:
         with self._reader() as connection:
-            row = connection.execute("SELECT COUNT(*) FROM records").fetchone()
-        return int(row[0])
+            rows = connection.execute(
+                "SELECT changes.record_id FROM record_changes AS changes "
+                "LEFT JOIN records USING (record_id) "
+                "WHERE changes.counter > ? AND records.record_id IS NULL",
+                (counter,),
+            ).fetchall()
+        return tuple(str(row[0]) for row in rows)
 
     def _iter_rows(
         self, record_type: str | None, errors: list[str] | None
@@ -912,7 +920,8 @@ class SqliteBackend:
             row = connection.execute(_TOKEN_SQL).fetchone()
         if row is None or row[0] is None or row[1] is None:
             raise UnmigratedStoreError(_UNMIGRATED_MESSAGE)
-        return f"{row[0]}:{row[1]}"
+        # Keep the opaque token at the established 64 hexadecimal characters.
+        return f"{row[0]}{int(row[1]):032x}"
 
     def rotate_change_epoch(self) -> None:
         """Replace the change-token epoch. Import and merge call this once."""

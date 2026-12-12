@@ -18,6 +18,7 @@ from typing import Literal, ParamSpec
 import pytest
 
 from orchestra.canon import cli as canon_cli
+from orchestra.canon.check_run import read_check_run
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.query import REFERENCE_FIELDS, RecordQuery
@@ -380,7 +381,7 @@ def test_select_records_matches_real_shape_python_filters(
         RecordQuery(references_subject=subject),
         [r for r in records if any(r["payload"].get(f) == subject for f in REFERENCE_FIELDS)],
     )
-    counter = int(project.change_token().rsplit(":", 1)[1]) - 10
+    counter = int(project.change_token()[32:], 16) - 10
     check(
         RecordQuery(changed_after=counter),
         [r for r in records if r.get("derived", {}).get("write_order", 0) > counter],
@@ -414,7 +415,9 @@ def fixture(tmp_path: Path) -> Fixture:
 
 
 def test_typed_cache_rejects_a_malformed_replacement(fixture: Fixture) -> None:
-    records = _project(fixture, read_only=True).records()
+    project = _project(fixture, read_only=True)
+    catalog = store.load_catalog(project, project.change_token())
+    records = catalog.records
     task = next(record for record in records if record["record_type"] == "score:work-item")
     malformed: Record = {**task, "payload": {**task["payload"], "effort": None}}
     with prepare_records(records):
@@ -423,6 +426,14 @@ def test_typed_cache_rejects_a_malformed_replacement(fixture: Fixture) -> None:
             with pytest.raises(RecordShapeError, match="effort"):
                 read_work_item(malformed)
         assert read_work_item(task) is parsed
+    with store.pinned(catalog):
+        uncatalogued: Record = {**task, "id": "outside-catalog"}
+        assert read_work_item(uncatalogued) is not read_work_item(uncatalogued)
+        check = next(record for record in records if record["record_type"] == "tuner:check-run")
+        run = read_check_run(check)
+        override = read_check_run(check, run.write_order + 1)
+        assert override.write_order == run.write_order + 1
+        assert read_check_run(check) is run
 
 
 def _project(fixture: Fixture, *, read_only: bool = False) -> Project:

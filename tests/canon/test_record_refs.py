@@ -102,11 +102,9 @@ def payload_triples(project: Project) -> set[tuple[str, str, str]]:
 
 
 def token_parts(token: str) -> tuple[str, int]:
-    epoch, counter = token.split(":", 1)
-    assert epoch
-    assert all(char in "0123456789abcdef" for char in epoch)
-    assert counter.isdigit()
-    return epoch, int(counter)
+    assert len(token) == 64
+    assert all(char in "0123456789abcdef" for char in token)
+    return token[:32], int(token[32:], 16)
 
 
 def meta_value(project: Project, key: str) -> str | None:
@@ -404,6 +402,8 @@ def test_unmigrated_store_errors_when_read_only_and_migrates_when_writable(
         open_store(repo, read_only=True)
     with pytest.raises(UnmigratedStoreError, match="canon validate"):
         Workspace.resolve(repo, access=Access.READ)
+    with pytest.raises(UnmigratedStoreError, match="canon validate"):
+        Workspace.resolve(repo, store=repo, access=Access.READ)
 
     migrated = Workspace.resolve(repo, access=Access.WRITE).open()
     assert stored_triples(migrated) == expected
@@ -431,6 +431,9 @@ def test_unmigrated_store_errors_when_read_only_and_migrates_when_writable(
     assert stored_triples(migrated) == payload_triples(migrated)
 
     strip_record_refs(migrated)
+    pinned = Workspace.resolve(repo, store=repo, access=Access.WRITE).open()
+    assert stored_triples(pinned) == payload_triples(pinned)
+    strip_record_refs(pinned)
     validated = cli("validate", "--format", "json")
     assert validated.code == 0, validated.out + validated.err
     assert stored_triples(open_store(repo)) == payload_triples(open_store(repo))
@@ -447,6 +450,9 @@ def test_validate_reports_a_tampered_record_ref(refs_project: Project, cli: Cli)
             "INSERT INTO record_refs(record_id, field, subject) VALUES (?, 'phase', 'tampered')",
             (record["id"],),
         )
+        connection.execute(
+            "INSERT INTO record_refs(record_id, field, subject) VALUES ('orphan', 'phase', 'gone')"
+        )
     errors = refs_project.validate()
     assert any(
         "record_refs differ from payload" in error and "tampered" in error for error in errors
@@ -455,9 +461,14 @@ def test_validate_reports_a_tampered_record_ref(refs_project: Project, cli: Cli)
     assert result.code != 0
     assert "record_refs" in result.out
     assert "tampered" in result.out
+    assert "orphan: record_refs differ from payload" in result.out
 
 
 def test_select_dependencies_and_changes(refs_project: Project, cli: Cli) -> None:
+    assert refs_project.records_changed_since("invalid token") is None
+    with pytest.raises(ValueError, match="SQLite counter"):
+        refs_project.select_records(RecordQuery(changed_after=-1))
+
     base = refs_project.create(record_type="refs:item", subject="base", payload={"title": "Base"})
     child = refs_project.create(
         record_type="refs:item",
@@ -478,6 +489,11 @@ def test_select_dependencies_and_changes(refs_project: Project, cli: Cli) -> Non
     assert [r["id"] for r in listed["records"]] == [child["id"]]
     scalar = cli.ok("list", "--where", "payload.depends_on=base")
     assert scalar is not None and scalar["count"] == 0
+    mixed = cli.ok("list", "--where", "payload.phase=base", "--where", "subject=child")
+    assert mixed is not None
+    assert [r["id"] for r in mixed["records"]] == [child["id"]]
+    excluded = cli.ok("list", "--where", "payload.phase=base", "--where", "subject=base")
+    assert excluded is not None and excluded["count"] == 0
 
     refs_project.update(base["id"], payload={"title": "Updated"})
     refs_project.update(base["id"], payload={"title": "Updated again"})
@@ -485,6 +501,9 @@ def test_select_dependencies_and_changes(refs_project: Project, cli: Cli) -> Non
     assert refs_project.select_records(RecordQuery(changed_after=counter)) == [
         r for r in after if r["id"] == base["id"]
     ]
+    assert refs_project.select_records(
+        RecordQuery(record_types=("refs:item",), lifecycle_state=child["lifecycle_state"])
+    ) == [r for r in after if r["lifecycle_state"] == child["lifecycle_state"]]
 
     with _connect(refs_project) as connection:
         connection.execute(
@@ -513,3 +532,40 @@ def test_query_upgrade_starts_new_counter_epoch(refs_project: Project) -> None:
     assert upgraded.select_records(RecordQuery(changed_after=counter)) == []
     upgraded.update(original["id"], payload={"title": "Updated"})
     assert upgraded.select_records(RecordQuery(changed_after=counter)) == upgraded.records()
+
+
+def test_changes_report_deleted_records_alongside_insertions(refs_project: Project) -> None:
+    original = refs_project.create(
+        record_type="refs:item", subject="original", payload={"title": "Original"}
+    )
+    token = refs_project.change_token()
+    backend = open_backend(refs_project.store_path)
+    backend.delete_record("refs:item", original["id"])
+    replacement = refs_project.create(
+        record_type="refs:item", subject="replacement", payload={"title": "Replacement"}
+    )
+
+    changes = refs_project.records_changed_since(token)
+    assert changes is not None
+    assert changes.token == refs_project.change_token()
+    assert changes.deleted == (original["id"],)
+    assert [record["id"] for record in changes.records] == [replacement["id"]]
+
+
+def test_reference_migration_rolls_back_on_invalid_payload_json(refs_project: Project) -> None:
+    record = refs_project.create(
+        record_type="refs:item", subject="broken", payload={"title": "Broken"}
+    )
+    strip_record_refs(refs_project)
+    with _connect(refs_project) as connection:
+        connection.execute(
+            "UPDATE records SET payload_json='invalid json' WHERE record_id=?", (record["id"],)
+        )
+    with pytest.raises(StoreError, match="malformed JSON"):
+        open_store(refs_project.project_root).records()
+    assert meta_value(refs_project, _GATE) is None
+    with _connect(refs_project) as connection:
+        assert (
+            connection.execute("SELECT name FROM sqlite_master WHERE name='record_refs'").fetchone()
+            is None
+        )

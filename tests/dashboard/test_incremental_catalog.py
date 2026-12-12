@@ -82,7 +82,7 @@ def _cold_snapshot(project: Project) -> dict[str, object]:
 
 
 def _token_counter(project: Project) -> int:
-    return int(project.change_token().rsplit(":", 1)[1])
+    return int(project.change_token()[32:], 16)
 
 
 def _first_task(project: Project) -> Record:
@@ -145,13 +145,13 @@ def test_a_new_epoch_reloads_the_full_catalog(project: Project, reads: Reads) ->
     reads.reset()
 
     with sqlite3.connect(project.store_path / "canon.db") as connection:
-        connection.execute("UPDATE meta SET value='rotated' WHERE key='change_epoch'")
+        connection.execute("UPDATE meta SET value=? WHERE key='change_epoch'", ("f" * 32,))
     refreshed = reader.snapshot().model_dump()
     del refreshed["generated_at"]
 
     assert reads.full_reads == 1
     assert reads.selected_rows == 0
-    assert refreshed["token"].startswith("rotated:")
+    assert refreshed["token"] == project.change_token()
     assert refreshed == _cold_snapshot(project)
 
 
@@ -175,18 +175,22 @@ def test_a_counter_behind_the_cache_reloads_the_full_catalog(
     assert refreshed == _cold_snapshot(project)
 
 
-def test_a_deleted_record_reloads_the_full_catalog(project: Project, reads: Reads) -> None:
+def test_a_deleted_record_refreshes_without_a_full_catalog_read(
+    project: Project, reads: Reads
+) -> None:
     reader = service.Reader(project)
     reader.snapshot()
-    reads.reset()
-
     idea = project.list("composer:idea")[0]
     with sqlite3.connect(project.store_path / "canon.db") as connection:
         connection.execute("DELETE FROM records WHERE record_id=?", (idea["id"],))
+    reads.reset()
+
     refreshed = reader.snapshot().model_dump()
     del refreshed["generated_at"]
 
-    assert reads.full_reads == 1
+    assert reads.full_reads == 0
+    assert reads.record_selects == 1
+    assert reads.selected_rows == 0
     assert refreshed == _cold_snapshot(project)
 
 

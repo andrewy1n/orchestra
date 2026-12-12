@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
+from canon_support import make_project
 
-from orchestra.conductor.landing.landing import LandingPlace
+from orchestra.canon.types import Record
 from orchestra.tools import Git, GitResult
 from orchestra.views.read import landing, stages
 
@@ -68,28 +68,40 @@ def test_read_refs_uses_one_for_each_ref_call_and_matches_rev_parse(
     assert found["main"] == _git(root, "rev-parse", "HEAD")
 
 
-def test_read_refs_outside_repository_reads_missing(tmp_path: Path) -> None:
+def test_read_refs_outside_repository_reads_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
     assert landing.read_refs(tmp_path, ["main"], strict=True) == {"main": None}
 
 
 def test_refs_fingerprint_batches_per_repository_and_matches_per_ref_reader(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, counting: type[CountingGit]
+    tmp_path: Path, counting: type[CountingGit]
 ) -> None:
     first = _repo(tmp_path / "one")
     second = _repo(tmp_path / "two")
-    places = {
-        "a": LandingPlace(first, first, "work", "main"),
-        "b": LandingPlace(first, first, "gone", "origin/main"),
-        "c": LandingPlace(second, second, "work", "main"),
-    }
-    records = {name: {"subject": name, "lifecycle_state": "in_progress"} for name in places}
-    monkeypatch.setattr(stages, "current_phases", lambda _records: records)
-    monkeypatch.setattr(stages, "read_phase", lambda record: record["subject"])
-    monkeypatch.setattr(stages, "phase_place", lambda name, _root: places[name])
-    target = SimpleNamespace(project_root=tmp_path)
+    target = make_project(tmp_path / "project")
+    records: list[Record] = []
+    for name, repo, branch, base in (
+        ("a", first, "work", "main"),
+        ("b", first, "gone", "origin/main"),
+        ("c", second, "work", "main"),
+    ):
+        records.append(
+            {
+                "id": f"phase-{name}",
+                "record_type": "score:phase",
+                "subject": name,
+                "lifecycle_state": "in_progress",
+                "payload": {"title": name, "effort": "effort", "ordinal": 1},
+                "revision": "",
+                "recorded_at": "2026-01-01T00:00:00Z",
+                "relationships": {},
+                "body": f"## Landing\n\nRepo: {repo}\nBranch: {branch}\nBase: {base}\n",
+            }
+        )
 
-    batched = stages.refs_fingerprint(target, [])  # pyright: ignore[reportArgumentType]
+    batched = stages.refs_fingerprint(target, records)
     assert counting.subcommands == ["for-each-ref", "for-each-ref"]
-    per_ref = stages.refs_fingerprint(target, [], _per_ref)  # pyright: ignore[reportArgumentType]
-    assert batched == per_ref
+    assert batched == stages.refs_fingerprint(target, records, _per_ref)
     assert "missing" in batched

@@ -156,7 +156,7 @@ def _same(actual: object, expected: object) -> bool:
 
 def payload_value_matches(payload_json: str, field: str, expected_json: str) -> bool:
     payload: JsonObject = json.loads(payload_json)
-    return _same(payload.get(field, _MISSING), json.loads(expected_json))
+    return _same(resolve_path(payload, field), json.loads(expected_json))
 
 
 def where_matches(record: Record, filters: list[tuple[str, str, str, JsonValue]]) -> bool:

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import contextlib
 import threading
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 
 from orchestra.canon.check_run import readable_records
 from orchestra.canon.derive import attach_derived_all, stored_id
@@ -37,8 +38,12 @@ class Catalog:
     by_type: dict[str, list[Record]]
     skipped: frozenset[str]
     prepared: PreparedRecords
-    declared_types: frozenset[str] | None
+    read_declared_types: Callable[[], frozenset[str] | None] = field(repr=False, compare=False)
     stored: dict[str, Record] = field(default_factory=dict[str, Record], repr=False, compare=False)
+
+    @cached_property
+    def declared_types(self) -> frozenset[str] | None:
+        return self.read_declared_types()
 
 
 _catalog_lock = threading.Lock()
@@ -97,17 +102,23 @@ def _read_stored(
         changes = target.records_changed_since(previous.token)
         if changes is not None:
             held = dict(previous.stored)
+            for record_id in changes.deleted:
+                held.pop(record_id, None)
+            needs_sort = False
             for record in changes.records:
-                held[stored_id(record)] = record
-            if len(held) == changes.total:
-                if len(held) != len(previous.stored):
-                    held = dict(sorted(held.items(), key=lambda item: _store_order(item[1])))
-                return changes.token, held
+                record_id = stored_id(record)
+                old = held.get(record_id)
+                if old is None or old.get("record_type") != record.get("record_type"):
+                    needs_sort = True
+                held[record_id] = record
+            if needs_sort:
+                held = dict(sorted(held.items(), key=lambda item: _store_order(item[1])))
+            return changes.token, held
     return token, {stored_id(record): record for record in target.records()}
 
 
 def _store_order(record: Record) -> tuple[str, str]:
-    return record["record_type"], stored_id(record)
+    return str(record.get("record_type", "")), stored_id(record)
 
 
 def load_catalog(target: Project, token: str) -> Catalog:
@@ -151,7 +162,7 @@ def load_catalog(target: Project, token: str) -> Catalog:
             prepared.by_type,
             checked.skipped | dropped,
             prepared,
-            _read_declared_types(target),
+            lambda: _read_declared_types(target),
             stored,
         )
         _catalog_cache[key] = catalog

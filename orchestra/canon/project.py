@@ -86,7 +86,7 @@ _CURRENT_REVISION = "@current"
 class RecordChanges:
     token: str
     records: list[Record]
-    total: int
+    deleted: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -156,20 +156,19 @@ class Project:
         Return None when `token` is from another epoch or ahead of the store. The caller then
         reloads every record.
         """
-        epoch, _, raw_counter = token.rpartition(":")
-        if not epoch or not raw_counter.isdigit():
+        if len(token) != 64 or any(char not in "0123456789abcdef" for char in token):
             return None
+        epoch, counter = token[:32], int(token[32:], 16)
         store, schemas = self._session()
         with store.read_transaction():
             current = store.change_token()
-            current_epoch, _, current_counter = current.rpartition(":")
-            if current_epoch != epoch or int(current_counter) < int(raw_counter):
+            if current[:32] != epoch or int(current[32:], 16) < counter:
                 return None
             changed = self._select_records(
                 store,
-                self._resolve_query(RecordQuery(changed_after=int(raw_counter)), schemas),
+                self._resolve_query(RecordQuery(changed_after=counter), schemas),
             )
-            return RecordChanges(current, changed, store.record_count())
+            return RecordChanges(current, changed, store.deleted_since(counter))
 
     def select_for_list(self, query: RecordQuery) -> list[Record]:
         """Attach list output's derived values from the same snapshot as the selection."""
@@ -529,8 +528,6 @@ def _open(root: Path, store: Path, binding: Binding, read_only: bool) -> Project
             raise StoreNotInitializedError(
                 f"Store at {store} has no database file, and a read-only open does not create one"
             )
-        with reader.read_transaction():
-            pass
     return Project(
         project_root=root, store_path=store.resolve(), binding=binding, read_only=read_only
     )
