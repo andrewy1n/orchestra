@@ -18,22 +18,18 @@ def _configure(status: argparse.ArgumentParser) -> None:
 
 
 def _status(args: argparse.Namespace) -> int:
-    from orchestra.views.read.snapshot import load_snapshot
-    from orchestra.views.read.store import ModelError
+    from orchestra.views.read.status_scope import status_count, status_lines
 
     start = Path(args.directory) if args.directory else Path.cwd()
     target = open_for_command(start, Access.READ)
     try:
-        snapshot = load_snapshot(target, strict_refs=True)
-    except (StoreError, ModelError, OSError) as exc:
+        if args.count:
+            print(status_count(target))
+            return 0
+        for line in status_lines(target):
+            print(line)
+    except (StoreError, OSError) as exc:
         raise CommandError(str(exc), 1) from exc
-    if args.count:
-        print(len(snapshot.project_needs) + sum(len(view.needs_you) for view in snapshot.efforts))
-        return 0
-    for view in snapshot.efforts:
-        running = sum(task.status == "running" for task in view.tasks)
-        ready = sum(task.status == "ready" for task in view.tasks)
-        print(f"{view.effort}: running {running}, ready {ready}, needs-you {len(view.needs_you)}")
     return 0
 
 

@@ -9,7 +9,7 @@ import sqlite3
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
 from types import CodeType
@@ -34,6 +34,7 @@ from orchestra.views import cli as view_cli
 from orchestra.views import render as views
 from orchestra.views import status as status_cli
 from orchestra.views.read import snapshot, stages, store
+from orchestra.views.read.status_scope import status_count, status_lines
 from scripts.benchmark_cli import Fixture, build_fixture
 
 
@@ -108,6 +109,7 @@ class ReadCounts:
         monkeypatch.setattr(sqlite3, "connect", traced_connect)
         monkeypatch.setattr(Project, "records", count_result(Project.records))
         monkeypatch.setattr(Project, "list", count_result(Project.list))
+        monkeypatch.setattr(Project, "select_records", count_result(Project.select_records))
         monkeypatch.setattr(views, "load_records", count_result(views.load_records))
         monkeypatch.setattr(store, "_catalog_cache", {})
         monkeypatch.setattr(store, "readable_acceptances", count_result(store.readable_acceptances))
@@ -144,10 +146,13 @@ class ReadCounts:
 GOLDENS = Path(__file__).with_name("real_shape_goldens")
 SNAPSHOT_TIME = datetime.fromisoformat("2026-01-03T00:00:00+00:00")
 # Full-list visits include token rows. SQL limits include connection setup and
-# the reference-schema check added by the SQLite migration.
+# the reference-schema check added by the SQLite migration. Status visits are
+# two passes over the scoped efforts, phases, work items, and milestones
+# (2 * 1979). A full-catalog read exceeds that. Statement counts include one
+# connection per scoped query.
 READ_LIMITS = {
-    "status": (20 * 34_308, 64),
-    "status-count": (20 * 34_308, 64),
+    "status": (3_958, 212),
+    "status-count": (3_958, 220),
     "handoff": (20 * 34_308, 64),
     "view-plan": (18 * 34_308, 64),
     "view-status": (16 * 34_308, 64),
@@ -218,7 +223,14 @@ def test_real_shape_read_paths(
             if isinstance(entry.code, CodeType)
             and entry.code.co_name in {"read_work_item", "read_acceptance", "_read_check_run"}
         }
-        assert parses == {"read_work_item": 1691, "read_acceptance": 3382, "_read_check_run": 18365}
+        if name == "status":
+            assert parses == {"read_work_item": 3_382}
+        else:
+            assert parses == {
+                "read_work_item": 1691,
+                "read_acceptance": 3382,
+                "_read_check_run": 18365,
+            }
     else:
         serialized = _read_case(name, real_shape)
     output = capsys.readouterr()
@@ -235,8 +247,83 @@ def test_real_shape_read_paths(
             case "get-record":
                 assert json.loads(output.out)["id"] == real_shape.record_id
     visits, statements = READ_LIMITS[name]
-    assert counts.visits <= visits
-    assert 0 < counts.statements <= statements
+    assert counts.visits <= visits, f"{name} visits {counts.visits} > {visits}"
+    assert 0 < counts.statements <= statements, (
+        f"{name} statements {counts.statements} > {statements}"
+    )
+
+
+def test_status_matches_snapshot_counts(fixture: Fixture) -> None:
+    project = _project(fixture)
+    project.create(
+        record_type="conductor:landing",
+        subject="benchmark-phase-000",
+        payload={
+            "phase": "benchmark-phase-000",
+            "effort": "benchmark-effort",
+            "number": 7,
+            "url": "https://example.invalid/pull/7",
+            "head_sha": "abc",
+            "result": "blocked",
+        },
+    )
+    project.create(
+        record_type="composer:idea",
+        subject="loose-idea",
+        payload={"status": "open", "kind": "deliver"},
+    )
+    project.create(
+        record_type="score:effort",
+        subject="closed-effort",
+        payload={"goal": "Closed", "kind": "deliver", "status": "closed"},
+    )
+    done = project.create(
+        record_type="score:phase",
+        subject="benchmark-phase-done",
+        payload={"title": "Done", "ordinal": 2, "effort": "benchmark-effort"},
+        body=("## Problem\n\nDone.\n\n## Approach\n\nDone.\n\n## Exit criteria\n\nDone.\n"),
+    )
+    project.update(done["id"], transition="in_progress")
+    project.update(done["id"], transition="done")
+    project.create(
+        record_type="conductor:landing",
+        subject="benchmark-phase-done",
+        payload={
+            "phase": "benchmark-phase-done",
+            "effort": "benchmark-effort",
+            "number": 8,
+            "url": "https://example.invalid/pull/8",
+            "head_sha": "def",
+            "result": "success",
+        },
+    )
+    finished = project.create(
+        record_type="score:effort",
+        subject="finished-effort",
+        payload={"goal": "Ship the done phase", "kind": "deliver", "status": "open"},
+    )
+    finished_phase = project.create(
+        record_type="score:phase",
+        subject="finished-phase",
+        payload={"title": "Finished", "ordinal": 1, "effort": finished["subject"]},
+        body=("## Problem\n\nDone.\n\n## Approach\n\nDone.\n\n## Exit criteria\n\nDone.\n"),
+    )
+    project.update(finished_phase["id"], transition="in_progress")
+    project.update(finished_phase["id"], transition="done")
+    now = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    viewed = snapshot.load_snapshot(project, now=now, strict_refs=True)
+    expected = [
+        (
+            f"{view.effort}: running {sum(task.status == 'running' for task in view.tasks)}, "
+            f"ready {sum(task.status == 'ready' for task in view.tasks)}, "
+            f"needs-you {len(view.needs_you)}"
+        )
+        for view in viewed.efforts
+    ]
+    assert status_lines(project, now) == expected
+    assert status_count(project, now) == len(viewed.project_needs) + sum(
+        len(view.needs_you) for view in viewed.efforts
+    )
 
 
 def test_prepared_records_skip_only_the_identical_sequence(real_shape: Fixture) -> None:
