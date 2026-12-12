@@ -197,10 +197,25 @@ def test_sandbox_restricts_reads_to_the_readable_paths(tmp_path: Path) -> None:
         timeout=30,
         env=dict(os.environ),
     )
+    sibling_listing = attempt_sandboxed(
+        [
+            sys.executable,
+            "-c",
+            "import os, sys; os.listdir(sys.argv[1])",
+            str(forbidden),
+        ],
+        policy,
+        cwd=allowed,
+        input=None,
+        timeout=30,
+        env=dict(os.environ),
+    )
 
     assert shown.returncode == 0, shown.stderr
     assert shown.stdout == "visible\n"
     assert hidden.returncode != 0
+    assert sibling_listing.returncode != 0
+    assert "PermissionError" in sibling_listing.stderr
     assert secret.read_text() == "secret\n"
 
 

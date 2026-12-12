@@ -168,8 +168,6 @@ def apply_landlock(
             read_rules: dict[Path, int] = {}
             for path in readable_paths:
                 resolved = path.resolve()
-                for parent in reversed(resolved.parents):
-                    read_rules.setdefault(parent, _FS_READ_DIR)
                 allowed = read_rights if resolved.is_dir() else _FS_READ_FILE
                 if not resolved.is_dir() and os.access(resolved, os.X_OK):
                     allowed |= _FS_EXECUTE

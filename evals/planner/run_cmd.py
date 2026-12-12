@@ -39,12 +39,19 @@ def register(subparsers: SubParsers) -> None:
     add_arguments(subparsers.add_parser("run", help="run the planner on each case and judge it"))
 
 
-def _require_calibration(campaign_dir: Path, model: str, judge_commit: str) -> None:
+def _require_calibration(
+    campaign_dir: Path, model: str, judge_commit: str, expected_case_set_hash: str
+) -> None:
     path = campaign_dir / CALIBRATION
     saved = read_object(path) if path.is_file() else {}
-    if saved.get("model") != model or saved.get("judge_prompt_commit") != judge_commit:
+    if (
+        saved.get("model") != model
+        or saved.get("judge_prompt_commit") != judge_commit
+        or saved.get("case_set_hash") != expected_case_set_hash
+    ):
         raise CampaignStop(
-            f"no calibration for model {model!r} and judge commit {judge_commit}; run calibrate"
+            f"no calibration for model {model!r}, judge commit {judge_commit} and case set "
+            f"{expected_case_set_hash}; run calibrate"
         )
     agreement = saved.get("agreement")
     if not isinstance(agreement, float) or agreement < _MIN_AGREEMENT:
@@ -137,12 +144,12 @@ def _campaign(args: argparse.Namespace, run: RunFn, confirm: Callable[[str], boo
         "model": model,
         "planner_prompt_commit": prompt_commit(repo, PLANNER_SOURCES),
         "judge_prompt_commit": (judge_commit := prompt_commit(repo, JUDGE_SOURCES)),
-        "case_set_hash": case_set_hash(cases),
+        "case_set_hash": (frozen_case_set_hash := case_set_hash(cases)),
     }
     record = campaign_dir / "campaign.json"
     if record.is_file():
         _check_resume(record, expected)
-    _require_calibration(campaign_dir, model, judge_commit)
+    _require_calibration(campaign_dir, model, judge_commit, frozen_case_set_hash)
     if not record.is_file():
         listed: list[JsonValue] = [
             {"id": case.id, "deviations": [item.id for item in case.deviations]} for case in cases

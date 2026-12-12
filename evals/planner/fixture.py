@@ -262,7 +262,7 @@ def _relationships(value: JsonValue | None, subject: str) -> dict[str, list[str]
 
 def _stamp(raw: Mapping[str, JsonValue], subject: str, plan_time: str) -> str | None:
     if "recorded_at" not in raw:
-        return plan_time
+        raise StoreError(f"{subject}: recorded_at is required")
     stamp = raw["recorded_at"]
     if not isinstance(stamp, str) or not stamp:
         raise StoreError(f"{subject}: recorded_at must be a timestamp")

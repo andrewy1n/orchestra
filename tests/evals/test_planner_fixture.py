@@ -8,6 +8,7 @@ import pytest
 
 from evals.planner.fixture import _checkout, call_fixture
 from orchestra.canon.backend import Backend, open_backend
+from orchestra.canon.errors import StoreError
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.validation import ValidationError
 from orchestra.tools.cli_tool import Attempt, CliTool
@@ -212,6 +213,18 @@ def test_fixture_lists_only_frozen_records_and_refuses_writes(
     assert real_record_count(real_store) == before
     assert git(repo, "for-each-ref") == before_refs
     assert git(repo, "status", "--porcelain") == ""
+
+
+def test_fixture_rejects_frozen_record_without_recorded_at(source: tuple[Path, str]) -> None:
+    repo, base = source
+    record = effort("workflow", EARLY)
+    del record["recorded_at"]
+
+    with (
+        pytest.raises(StoreError, match="workflow: recorded_at is required"),
+        call_fixture(repo, base, [record], plan_time=PLAN_TIME),
+    ):
+        pytest.fail("fixture accepted a record without recorded_at")
 
 
 def test_checkout_ignores_inherited_git_repository_overrides(

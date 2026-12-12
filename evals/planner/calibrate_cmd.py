@@ -193,7 +193,8 @@ def _calibrate(args: argparse.Namespace, run: RunFn, confirm: Callable[[str], bo
     model: str = args.model
     cases = load_case_set(args.cases)
     commit = prompt_commit(repo, JUDGE_SOURCES)
-    key = hashlib.sha256(f"{model}\0{commit}\0{case_set_hash(cases)}".encode()).hexdigest()
+    frozen_case_set_hash = case_set_hash(cases)
+    key = hashlib.sha256(f"{model}\0{commit}\0{frozen_case_set_hash}".encode()).hexdigest()
     saved = campaign_dir / "calibration" / key
     planned: list[tuple[Path, Case, str, str]] = []
     for case in cases:
@@ -232,7 +233,12 @@ def _calibrate(args: argparse.Namespace, run: RunFn, confirm: Callable[[str], bo
     agreement = agreed / labels
     write_json(
         campaign_dir / CALIBRATION,
-        {"model": model, "judge_prompt_commit": commit, "agreement": agreement},
+        {
+            "model": model,
+            "judge_prompt_commit": commit,
+            "case_set_hash": frozen_case_set_hash,
+            "agreement": agreement,
+        },
     )
     print(f"agreement: {agreement:.3f} ({agreed}/{labels})")
 

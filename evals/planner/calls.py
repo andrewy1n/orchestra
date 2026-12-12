@@ -16,7 +16,7 @@ from orchestra.canon.sections import body_section, body_sections, body_subsectio
 from orchestra.canon.workspace import Access, StoreNotReady, Workspace
 from orchestra.conductor.briefs.render import render_skill_brief
 from orchestra.score.planning.blueprint import requirement_entries
-from orchestra.tools import CliTool, JsonValue, RunFn, ToolError, run_subprocess
+from orchestra.tools import CliTool, JsonValue, RunFn, ToolError
 from orchestra.tools.cli_tool import Attempt
 from orchestra.tools.sandbox import SandboxError, SandboxPolicy, attempt_sandboxed
 
@@ -83,7 +83,7 @@ class Claude(CliTool):
         self._call_cwd: Path = cwd
         self._call_timeout: float | None = timeout
         self._call_env: dict[str, str] = dict(env if env is not None else os.environ)
-        self._sandbox_root: Path | None = sandbox_root if run is run_subprocess else None
+        self._sandbox_root: Path | None = sandbox_root
         self._source_repo: Path = source_repo or Path(__file__).resolve().parents[2]
 
     def attempt(self, args: Sequence[str], input: str | None) -> Attempt:
@@ -342,7 +342,14 @@ def _records(path: Path) -> list[dict[str, JsonValue]]:
     return records
 
 
-def planner_call(case: Case, model: str, run: RunFn, *, source_repo: Path) -> CallResult[Plan]:
+def planner_call(
+    case: Case,
+    model: str,
+    run: RunFn,
+    *,
+    source_repo: Path,
+    sandbox: bool = True,
+) -> CallResult[Plan]:
     prompt = planner_prompt(source_repo, case.phase)
     with call_fixture(
         source_repo, case.base_revision, _records(case.records), plan_time=case.plan_time
@@ -352,7 +359,7 @@ def planner_call(case: Case, model: str, run: RunFn, *, source_repo: Path) -> Ca
             run=run,
             timeout=1800.0,
             env=env,
-            sandbox_root=tree.parent,
+            sandbox_root=tree.parent if sandbox else None,
             source_repo=source_repo,
         ).call(prompt, model, _parse_plan, judge=False)
 

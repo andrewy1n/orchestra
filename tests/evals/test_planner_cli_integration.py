@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 
 from evals.planner.__main__ import main
+from evals.planner.calibrate_cmd import case_set_hash
 from evals.planner.calls import Claude
+from evals.planner.cases import load_case_set
 from evals.planner.run_cmd import PLANNER_SOURCES
 from orchestra.tools.cli_tool import Attempt
 from orchestra.tools.git import Git
@@ -150,6 +152,7 @@ def test_calibrate_then_run_then_report(
     saved = json.loads((planner_eval.campaign / "calibration.json").read_text())
     assert saved["model"] == "haiku"
     assert saved["agreement"] == 1.0
+    assert saved["case_set_hash"] == case_set_hash(load_case_set(planner_eval.cases))
     assert saved["judge_prompt_commit"] == Git(planner_eval.repo).text("rev-parse", "HEAD")
     assert len(planner_eval.prompts) == 3
 
@@ -247,6 +250,20 @@ def test_calibration_for_an_old_judge_prompt_is_refused(
     planner_eval.commit("evals/planner/judge.md")
     assert planner_eval.invoke("run") == 1
     assert "no calibration" in capsys.readouterr().err
+
+
+def test_run_is_refused_when_case_set_changed_after_calibration(
+    planner_eval: Eval, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert planner_eval.invoke("calibrate") == 0
+    calibration = planner_eval.cases / "replay" / "calibration.json"
+    calibration.write_text(json.dumps({"d1": "Changed safeguard.", "d2": ADDENDUM}))
+    planner_eval.prompts.clear()
+
+    assert planner_eval.invoke("run") == 1
+
+    assert "no calibration" in capsys.readouterr().err
+    assert planner_eval.prompts == []
 
 
 def test_resume_skips_saved_calls(planner_eval: Eval) -> None:

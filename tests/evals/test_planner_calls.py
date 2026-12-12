@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from orchestra.conductor.briefs.render import render_skill_brief
 from orchestra.tools import run_subprocess
 from orchestra.tools.cli_tool import Attempt
 from orchestra.tools.git import Git
-from orchestra.tools.sandbox import SandboxError, SandboxPolicy, attempt_sandboxed
+from orchestra.tools.sandbox import SandboxError, SandboxPolicy, attempt_sandboxed, probe_sandbox
 from orchestra.tools.testing import ScriptedRun
 
 REPO = Path(__file__).resolve().parents[2]
@@ -46,6 +47,14 @@ BASE_ARGS = (
     "--restricted",
     "--strict-mcp-config",
 )
+
+
+def _require_host_sandbox() -> None:
+    probe = probe_sandbox()
+    if not probe.available:
+        pytest.skip(probe.reason)
+
+
 ARGS = (*BASE_ARGS, "--tools", "Read,Glob,Grep,Bash")
 JUDGE_ARGS = (*BASE_ARGS, "--tools", "")
 
@@ -106,7 +115,7 @@ def test_planner_prompt_rejects_a_different_selected_renderer(case: Case, tmp_pa
 
 def test_planner_returns_plan_and_uses_read_only_fixture(case: Case) -> None:
     run = scripted_reply(envelope(json.dumps(PLAN)))
-    result = planner_call(case, "haiku", run, source_repo=REPO)
+    result = planner_call(case, "haiku", run, source_repo=REPO, sandbox=False)
     assert result == CallResult(PLAN, 10, None)
     assert run.calls.count(ARGS) == 1
     env = run.envs[-1]
@@ -152,22 +161,18 @@ def test_production_planner_call_limits_writes_to_the_temporary_fixture(
 
 
 def test_sandboxed_canon_reads_the_fixture_and_cannot_read_the_shared_store(
-    case: Case,
+    case: Case, tmp_path: Path
 ) -> None:
+    _require_host_sandbox()
+    claude_path = tmp_path / "claude-stub"
+    claude_path.write_text("stub\n", encoding="utf-8")
+    forbidden = tmp_path / "newer-records.txt"
+    forbidden.write_text("live checkout data\n", encoding="utf-8")
     with call_fixture(REPO, case.base_revision, [], plan_time=case.plan_time) as (tree, env):
         scratch = tree.parent
-        claude_path = shutil.which("claude")
         canon_path = shutil.which("canon")
-        python_path = shutil.which("python3")
-        assert claude_path is not None
         assert canon_path is not None
-        assert python_path is not None
-        readable_paths = tuple(
-            path
-            for path in _planner_readable_paths(scratch, Path(claude_path).resolve())
-            if path != scratch
-        )
-        assert Path.home() not in readable_paths
+        readable_paths = _planner_readable_paths(scratch, claude_path.resolve(), source_repo=REPO)
         policy = SandboxPolicy((scratch,), readable_paths=readable_paths)
         listed = attempt_sandboxed(
             [str(Path(canon_path).resolve()), "list", "--format", "json"],
@@ -177,12 +182,11 @@ def test_sandboxed_canon_reads_the_fixture_and_cannot_read_the_shared_store(
             timeout=30,
             env=env,
         )
-        shared_db = Path.home() / ".canon/orchestra/canon.db"
         blocked = attempt_sandboxed(
             [
-                str(Path(python_path).resolve()),
+                sys.executable,
                 "-c",
-                f"open({str(shared_db)!r}, 'rb').read(1)",
+                f"open({str(forbidden)!r}, 'rb').read(1)",
             ],
             policy,
             cwd=tree,
@@ -224,7 +228,7 @@ def test_unparsable_nonzero_planner_output_is_incomplete(
         return Attempt(1, "not an envelope", "CLI reported an error")
 
     monkeypatch.setattr(Claude, "attempt", nonzero_reply)
-    result = planner_call(case, "haiku", run, source_repo=REPO)
+    result = planner_call(case, "haiku", run, source_repo=REPO, sandbox=False)
 
     assert result.parsed is None
     assert result.incomplete_reason is not None
@@ -262,7 +266,7 @@ def test_dangling_frozen_record_stops_production_planner_before_model_call(
     run = ScriptedRun(Claude, {}, Claude.min_version)
 
     with pytest.raises(ValidationError, match="missing"):
-        planner_call(case, "haiku", run, source_repo=REPO)
+        planner_call(case, "haiku", run, source_repo=REPO, sandbox=False)
 
     assert run.calls == []
 
@@ -281,7 +285,7 @@ def test_dangling_frozen_record_stops_production_planner_before_model_call(
 def test_invalid_planner_call_is_incomplete(
     case: Case, reply: str, reason: str, tokens: int
 ) -> None:
-    result = planner_call(case, "haiku", scripted_reply(reply), source_repo=REPO)
+    result = planner_call(case, "haiku", scripted_reply(reply), source_repo=REPO, sandbox=False)
     assert result.parsed is None
     assert result.tokens == tokens
     assert result.incomplete_reason is not None
