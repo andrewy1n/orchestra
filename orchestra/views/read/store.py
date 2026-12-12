@@ -12,8 +12,15 @@ from orchestra.canon.derive import attach_derived_all
 from orchestra.canon.errors import StoreError
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project import Project
+from orchestra.canon.typed_cache import TypedRecords, use_typed_records
 from orchestra.canon.types import Record
-from orchestra.score.lookups import readable_acceptances
+from orchestra.score.lookups import (
+    PreparedRecords,
+    build_prepared,
+    finish_prepared,
+    readable_acceptances,
+    use_catalog,
+)
 from orchestra.score.planning.work_item import readable_work_items
 from orchestra.views.read.shape import check_record_shapes
 
@@ -29,6 +36,8 @@ class Catalog:
     records: list[Record]
     by_type: dict[str, list[Record]]
     skipped: frozenset[str]
+    prepared: PreparedRecords
+    declared_types: frozenset[str] | None
 
 
 _catalog_lock = threading.Lock()
@@ -72,7 +81,8 @@ def pinned(catalog: Catalog) -> Generator[None, None, None]:
     _pin.token = catalog.token
     _pin.catalog = catalog
     try:
-        yield
+        with use_catalog(catalog.prepared):
+            yield
     finally:
         _pin.token = previous_token
         _pin.catalog = previous_catalog
@@ -99,16 +109,33 @@ def load_catalog(target: Project, token: str) -> Catalog:
             raise ModelError(f"catalog read failed: {exc}") from exc
         for record_id in checked.corrected:
             derived.setdefault(record_id, {})["corrected"] = True
-        rows = readable_acceptances(
-            readable_work_items(readable_records(attach_derived_all(checked.usable, derived)))
-        )
-        by_type: dict[str, list[Record]] = {}
-        for row in rows:
-            by_type.setdefault(row["record_type"], []).append(row)
+        typed = TypedRecords()
+        with use_typed_records(typed):
+            rows = readable_acceptances(
+                readable_work_items(readable_records(attach_derived_all(checked.usable, derived)))
+            )
+        prepared = build_prepared(rows, typed)
+        finish_prepared(prepared)
+        typed.sealed = True
         dropped = {row["id"] for row in checked.usable} - {row["id"] for row in rows}
-        catalog = Catalog(key, token, rows, by_type, checked.skipped | dropped)
+        catalog = Catalog(
+            key,
+            token,
+            rows,
+            prepared.by_type,
+            checked.skipped | dropped,
+            prepared,
+            _read_declared_types(target),
+        )
         _catalog_cache[key] = catalog
         return catalog
+
+
+def catalog_at_token(target: Project, token: str) -> Catalog:
+    view = pinned_catalog()
+    if view is not None and view.key == str(target.store_path) and view.token == token:
+        return view
+    return load_catalog(target, token)
 
 
 def _catalog_view(target: Project) -> Catalog:
@@ -128,6 +155,13 @@ def catalog_records(target: Project) -> list[Record]:
 
 def declared_record_types(target: Project) -> frozenset[str] | None:
     """Record type ids from the store's schema snapshots, or None if unreadable."""
+    catalog = pinned_catalog()
+    if catalog is not None and catalog.key == str(target.store_path):
+        return catalog.declared_types
+    return _read_declared_types(target)
+
+
+def _read_declared_types(target: Project) -> frozenset[str] | None:
     try:
         return frozenset(target.schemas().types)
     except (StoreError, OSError, ValueError):
@@ -149,7 +183,7 @@ def get_record(target: Project, record_id: str, record_type: str | None = None) 
     view = _catalog_view(target)
     if record_id in view.skipped:
         raise ModelError(f"record {record_id} not found")
-    derived = next((row for row in view.records if row.get("id") == record_id), None)
+    derived = view.prepared.by_id.get(record_id)
     return derived or record
 
 

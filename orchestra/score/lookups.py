@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import contextvars
-from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from threading import RLock
 
 from orchestra.canon import record_payload
+from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_run
 from orchestra.canon.errors import RecordShapeError
+from orchestra.canon.payload_view import payload_field_equals, payload_items
+from orchestra.canon.typed_cache import TypedRecords, use_typed_records
 from orchestra.canon.types import Record
 from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, Acceptance, read_acceptance
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE, WorkItem, read_work_item
@@ -31,48 +35,139 @@ class PreparedRecordsError(ValueError):
 
 
 @dataclass
-class _Prepared:
+class PreparedRecords:
+    source: Sequence[Record]
+    typed: TypedRecords
     source_ids: tuple[str, ...]
     corrected: set[str]
     phases: dict[str, Record]
     by_type: dict[str, list[Record]]
+    by_field: dict[tuple[str, str], dict[str, list[Record]]]
+    by_id: dict[str, Record]
+    positions: dict[str, int]
+    by_subject: dict[tuple[str, str], list[Record]]
+    owners: WorkItemOwners | None = None
+    task_phases_by_effort: dict[str, dict[str | None, list[Record]]] = field(
+        default_factory=dict[str, dict[str | None, list[Record]]]
+    )
+    owners_by_effort: dict[str, WorkItemOwners] = field(default_factory=dict)
+    checks_by_effort_prefix: dict[str, dict[str, list[Record]]] = field(
+        default_factory=dict[str, dict[str, list[Record]]]
+    )
     lists: dict[str, list[Record]] = field(default_factory=dict[str, list[Record]])
     work_items: dict[str | None, list[Record]] | None = None
     acceptances: dict[str, list[Acceptance]] | None = None
     objects: dict[str, object] = field(default_factory=dict[str, object])
+    lock: RLock = field(default_factory=RLock)
 
 
-_prepared: contextvars.ContextVar[_Prepared | None] = contextvars.ContextVar(
+_prepared: contextvars.ContextVar[PreparedRecords | None] = contextvars.ContextVar(
     "prepared_records", default=None
 )
 
 
-def _active() -> _Prepared | None:
-    return _prepared.get()
+_catalog: contextvars.ContextVar[PreparedRecords | None] = contextvars.ContextVar(
+    "prepared_catalog", default=None
+)
 
 
 @contextmanager
-def prepare_records(records: Sequence[Record]) -> Generator[None, None, None]:
-    """Reuse one corrected-id set and type index for repeated reads of ``records``."""
+def use_catalog(prepared: PreparedRecords) -> Generator[None, None, None]:
+    token = _catalog.set(prepared)
+    try:
+        with use_typed_records(prepared.typed):
+            yield
+    finally:
+        _catalog.reset(token)
+
+
+def _active() -> PreparedRecords | None:
+    return _prepared.get()
+
+
+def build_prepared(records: Sequence[Record], typed: TypedRecords) -> PreparedRecords:
     corrected = _corrected_ids(records)
     by_type: dict[str, list[Record]] = {}
+    by_field: dict[tuple[str, str], dict[str, list[Record]]] = {}
+    by_subject: dict[tuple[str, str], list[Record]] = {}
+    by_id: dict[str, Record] = {}
+    source_ids: list[str] = []
     for record in records:
-        by_type.setdefault(record["record_type"], []).append(record)
-    token = _prepared.set(
-        _Prepared(
-            tuple(record["id"] for record in records),
-            corrected,
-            _phases_from(records, corrected),
-            by_type,
-        )
+        record_type = record["record_type"]
+        record_id = record["id"]
+        by_id[record_id] = record
+        source_ids.append(record_id)
+        by_type.setdefault(record_type, []).append(record)
+        by_subject.setdefault((record_type, record["subject"]), []).append(record)
+        for name, value in payload_items(record):
+            if name in ("phase", "work_item", "assignment") and isinstance(value, str):
+                by_field.setdefault((record_type, name), {}).setdefault(value, []).append(record)
+    return PreparedRecords(
+        records,
+        typed,
+        tuple(source_ids),
+        corrected,
+        _phases_from(by_type.get("score:phase", ()), corrected),
+        by_type,
+        by_field,
+        by_id,
+        {record_id: index for index, record_id in enumerate(source_ids)},
+        by_subject,
     )
+
+
+def finish_prepared(prepared: PreparedRecords) -> None:
+    with use_prepared(prepared):
+        prepared.work_items = _work_items_by_phase(prepared.source)
+        prepared.acceptances = _acceptances_by_phase(prepared.source)
+        work_items = prepared.by_type.get(WORK_ITEM_TYPE, [])
+        prepared.owners = WorkItemOwners(work_items)
+        tasks_by_effort: dict[str, list[Record]] = {}
+        for record in work_items:
+            item = read_work_item(record)
+            tasks_by_effort.setdefault(item.effort, []).append(record)
+            phases = prepared.task_phases_by_effort.setdefault(item.effort, {})
+            phases.setdefault(item.phase, []).append(record)
+        prepared.owners_by_effort.update(
+            (effort, WorkItemOwners(tasks)) for effort, tasks in tasks_by_effort.items()
+        )
+        checks_by_effort: dict[str, list[Record]] = {}
+        for record in prepared.by_type.get(CHECK_RUN_TYPE, ()):
+            checks_by_effort.setdefault(read_check_run(record).effort, []).append(record)
+        prepared.checks_by_effort_prefix.update(
+            (effort, records_by_prefix(checks)) for effort, checks in checks_by_effort.items()
+        )
+
+
+@contextmanager
+def use_prepared(prepared: PreparedRecords) -> Generator[None, None, None]:
+    token = _prepared.set(prepared)
     try:
-        yield
+        with use_typed_records(prepared.typed):
+            yield
     finally:
         _prepared.reset(token)
 
 
-def _same_ids(prepared: _Prepared, records: Sequence[Record]) -> bool:
+@contextmanager
+def prepare_records(records: Sequence[Record]) -> Generator[None, None, None]:
+    active = _active()
+    if active is not None and records is active.source:
+        yield
+        return
+    catalog = _catalog.get()
+    if catalog is not None and records is catalog.source:
+        with use_prepared(catalog):
+            yield
+        return
+    typed = catalog.typed if catalog is not None else TypedRecords()
+    with use_prepared(build_prepared(records, typed)):
+        yield
+
+
+def _same_ids(prepared: PreparedRecords, records: Sequence[Record]) -> bool:
+    if records is prepared.source:
+        return True
     ids = prepared.source_ids
     return len(records) == len(ids) and all(
         record["id"] == expected for record, expected in zip(records, ids, strict=True)
@@ -82,13 +177,17 @@ def _same_ids(prepared: _Prepared, records: Sequence[Record]) -> bool:
 def same_prepared_source(records: Sequence[Record]) -> bool:
     """Whether ``records`` is the active prepared sequence, in the same order."""
     prepared = _active()
-    return prepared is not None and _same_ids(prepared, records)
+    if prepared is not None:
+        return _same_ids(prepared, records)
+    catalog = _catalog.get()
+    return catalog is not None and records is catalog.source
 
 
-def _prepared_for(records: Sequence[Record]) -> _Prepared | None:
+def _prepared_for(records: Sequence[Record]) -> PreparedRecords | None:
     prepared = _active()
     if prepared is None:
-        return None
+        catalog = _catalog.get()
+        return catalog if catalog is not None and records is catalog.source else None
     if _same_ids(prepared, records):
         return prepared
     raise PreparedRecordsError(
@@ -103,15 +202,47 @@ def records_of_type(records: Sequence[Record], record_type: str) -> Sequence[Rec
     return [record for record in records if record["record_type"] == record_type]
 
 
+def records_by_field(
+    records: Sequence[Record], record_type: str, field: str, value: str
+) -> Sequence[Record]:
+    prepared = _prepared_for(records)
+    if prepared is not None:
+        return prepared.by_field.get((record_type, field), {}).get(value, ())
+    return [
+        record
+        for record in records_of_type(records, record_type)
+        if payload_field_equals(record, field, value)
+    ]
+
+
+def records_by_subject(
+    records: Sequence[Record], record_type: str, subject: str
+) -> Sequence[Record]:
+    prepared = _prepared_for(records)
+    if prepared is not None:
+        return prepared.by_subject.get((record_type, subject), ())
+    return [
+        record for record in records_of_type(records, record_type) if record["subject"] == subject
+    ]
+
+
+def records_by_id(records: Sequence[Record]) -> Mapping[str, Record]:
+    prepared = _prepared_for(records)
+    if prepared is not None:
+        return prepared.by_id
+    return {record["id"]: record for record in records}
+
+
 def cached_object(records: Sequence[Record], key: str, build: Callable[[], object]) -> object:
     prepared = _prepared_for(records)
     if prepared is None:
         return build()
-    found = prepared.objects.get(key)
-    if found is None:
-        found = build()
-        prepared.objects[key] = found
-    return found
+    with prepared.lock:
+        found = prepared.objects.get(key)
+        if found is None:
+            found = build()
+            prepared.objects[key] = found
+        return found
 
 
 def cached_records(
@@ -120,30 +251,24 @@ def cached_records(
     prepared = _prepared_for(records)
     if prepared is None:
         return build()
-    found = prepared.lists.get(key)
-    if found is None:
-        found = build()
-        prepared.lists[key] = found
-    return found
+    with prepared.lock:
+        found = prepared.lists.get(key)
+        if found is None:
+            found = build()
+            prepared.lists[key] = found
+        return found
 
 
 def phase_versions(slug: str, records: Sequence[Record]) -> list[Record]:
-    return [
-        record
-        for record in records
-        if record["record_type"] == "score:phase" and record["subject"] == slug
-    ]
+    return [record for record in records_by_subject(records, "score:phase", slug)]
 
 
 def current_version(record_type: str, subject: str, records: Sequence[Record]) -> Record | None:
     corrected = corrected_ids(records)
     return latest_record(
         record
-        for record in records
-        if record["record_type"] == record_type
-        and record["subject"] == subject
-        and record["lifecycle_state"] != "superseded"
-        and record["id"] not in corrected
+        for record in records_by_subject(records, record_type, subject)
+        if record["lifecycle_state"] != "superseded" and record["id"] not in corrected
     )
 
 
@@ -193,7 +318,7 @@ def _work_items_by_phase(records: Sequence[Record]) -> dict[str | None, list[Rec
     return grouped
 
 
-def live_work_items(slug: str, records: Sequence[Record]) -> list[Record]:
+def live_work_items(slug: str | None, records: Sequence[Record]) -> list[Record]:
     prepared = _prepared_for(records)
     if prepared is None:
         return _work_items_by_phase(records).get(slug, [])
@@ -238,6 +363,52 @@ def owning_work_item(subject: str, work_items: Sequence[Record]) -> Record | Non
     return max(matching, key=lambda item: len(item["subject"]), default=None)
 
 
+def subject_prefixes(subject: str) -> Iterator[str]:
+    yield subject
+    for index in range(len(subject) - 1, -1, -1):
+        if subject[index] == "-":
+            yield subject[:index]
+
+
+def records_by_prefix(records: Sequence[Record]) -> dict[str, list[Record]]:
+    grouped: dict[str, list[Record]] = {}
+    for record in records:
+        for prefix in subject_prefixes(record["subject"]):
+            grouped.setdefault(prefix, []).append(record)
+    return grouped
+
+
+class WorkItemOwners:
+    def __init__(self, items: Sequence[Record]) -> None:
+        self.live: dict[tuple[str | None, str], tuple[int, Record]] = {}
+        self.positions: dict[str, int] = {}
+        for position, item in enumerate(items):
+            self.positions.setdefault(item["id"], position)
+            if item["lifecycle_state"] in LIVE_WORK_ITEM_STATES:
+                key = (read_work_item(item).phase, item["subject"])
+                self.live.setdefault(key, (position, item))
+
+    def owns(self, subject: str, task: Record) -> bool:
+        phase = read_work_item(task).phase
+        position = self.positions.get(task["id"])
+        for prefix in subject_prefixes(subject):
+            candidate = self.live.get((phase, prefix))
+            if prefix == task["subject"] and position is not None:
+                return candidate is None or position <= candidate[0]
+            if candidate is not None:
+                return candidate[1]["id"] == task["id"]
+        return False
+
+
+def work_item_owners(items: Sequence[Record]) -> WorkItemOwners:
+    prepared = _active()
+    if prepared is not None and items is prepared.by_type.get(WORK_ITEM_TYPE):
+        if prepared.owners is None:
+            prepared.owners = WorkItemOwners(items)
+        return prepared.owners
+    return WorkItemOwners(items)
+
+
 def _readable_acceptances(records: Iterable[Record]) -> Iterator[tuple[Record, Acceptance | None]]:
     stored = list(records)
     corrected = _corrected_ids(r for r in stored if r["record_type"] == ACCEPTANCE_TYPE)
@@ -269,7 +440,7 @@ def active_acceptances(records: Iterable[Record]) -> list[Acceptance]:
 
 def _acceptances_by_phase(records: Sequence[Record]) -> dict[str, list[Acceptance]]:
     grouped: dict[str, list[Acceptance]] = {}
-    for acceptance in active_acceptances(records):
+    for acceptance in active_acceptances(records_of_type(records, ACCEPTANCE_TYPE)):
         grouped.setdefault(acceptance.phase or "", []).append(acceptance)
     return grouped
 
@@ -313,9 +484,11 @@ def _corrected_ids(records: Iterable[Record]) -> set[str]:
 
 
 def corrected_ids(records: Iterable[Record]) -> set[str]:
-    if _active() is None:
+    if _active() is None and _catalog.get() is None:
         return _corrected_ids(records)
     if not isinstance(records, Sequence):
+        if _active() is None:
+            return _corrected_ids(records)
         raise PreparedRecordsError(
             "prepared record cache does not match the records passed to this read"
         )

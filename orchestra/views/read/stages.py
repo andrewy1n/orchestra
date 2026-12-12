@@ -118,16 +118,17 @@ def load_phase_progress(
     read_ref: RefReader = rev_parse_token,
     pull_requests: PullRequestListing = (),
 ) -> dict[str, PhaseProgress]:
-    with store.pinned_token(token):
-        records = store.catalog_records(target)
-    key = str(target.store_path)
-    version = "\n".join(
-        (token, listing_version(pull_requests), refs_fingerprint(target, records, read_ref))
-    )
-    with _cache_lock:
-        cached = _cache.get(key)
-        if cached is not None and cached[0] == version:
-            return cached[1]
-        found = assess_phases(target, records, pull_requests)
-        _cache[key] = (version, found)
-        return found
+    catalog = store.catalog_at_token(target, token)
+    with store.pinned(catalog):
+        records = catalog.records
+        key = str(target.store_path)
+        version = "\n".join(
+            (token, listing_version(pull_requests), refs_fingerprint(target, records, read_ref))
+        )
+        with _cache_lock:
+            cached = _cache.get(key)
+            if cached is not None and cached[0] == version:
+                return cached[1]
+            found = assess_phases(target, records, pull_requests)
+            _cache[key] = (version, found)
+            return found

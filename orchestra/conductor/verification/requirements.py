@@ -103,7 +103,7 @@ def _phase_requirement_ids(records: list[Record], phase: str, current: Record | 
 class RequirementIndex:
     """Requirement lookups for one unchanged record snapshot."""
 
-    def __init__(self, records: list[Record]) -> None:
+    def __init__(self, records: Sequence[Record]) -> None:
         self.by_id: dict[str, Record] = {}
         self.evidence = EvidenceIndex(records)
         self.phases = current_phases(records)
@@ -197,7 +197,7 @@ def _passes_after(derived: RequirementStatus, written: Record, by_id: dict[str, 
 
 
 def requirement_status(
-    records: list[Record],
+    records: Sequence[Record],
     phase: str,
     head: str | None = None,
     *,

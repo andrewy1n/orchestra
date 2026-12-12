@@ -393,6 +393,13 @@ def _work_item_stamps(records: list[Record]) -> dict[str, datetime]:
     return stamps
 
 
+def _tasks_by_phase(tasks: list[Record]) -> dict[str | None, list[Record]]:
+    grouped: dict[str | None, list[Record]] = {}
+    for task in tasks:
+        grouped.setdefault(read_work_item(task).phase, []).append(task)
+    return grouped
+
+
 def _phase_updated_at(
     row: PhaseRow,
     phase_records: list[Record],
@@ -402,8 +409,11 @@ def _phase_updated_at(
     checks: list[Record],
     check_stamps: dict[str, datetime] | None = None,
     work_stamps: dict[str, datetime] | None = None,
+    tasks_by_phase: dict[str | None, list[Record]] | None = None,
 ) -> datetime | None:
-    members = [task for task in tasks if read_work_item(task).phase == row.subject]
+    if tasks_by_phase is None:
+        tasks_by_phase = _tasks_by_phase(tasks)
+    members = tasks_by_phase.get(row.subject, [])
     names = {task["id"] for task in members} | {task["subject"] for task in members}
     stamps = [recorded_at(record) for record in phase_records if record["id"] == row.id]
     stamps.extend(recorded_at(task) for task in members)
@@ -496,7 +506,7 @@ def load_snapshot(
     pull_requests: PullRequestListing = (),
 ) -> Snapshot:
     token = token or change_token(target)
-    with store.pinned_token(token):
+    with store.pinned(store.catalog_at_token(target, token)):
         return _load_snapshot(
             target,
             now or datetime.now(timezone.utc),
@@ -513,6 +523,7 @@ def _load_snapshot(
     read_ref: RefReader,
     pull_requests: PullRequestListing,
 ) -> Snapshot:
+    catalog = store.catalog_at_token(target, token)
     progress = load_phase_progress(target, token, read_ref, pull_requests)
     listed = _list_all(target, _SNAPSHOT_TYPES, token)
     settings = configured_executor_settings(target)
@@ -599,20 +610,23 @@ def _load_snapshot(
             evidence_by_phase,
             settings=settings,
             progress_by_phase=progress,
+            signoff_owners=catalog.prepared.owners_by_effort.get(effort),
         )
         check_stamps = _max_check_stamp_by_phase(effort_tasks, effort_checks)
+        tasks_by_phase = catalog.prepared.task_phases_by_effort.get(effort, {})
         phase_rows = [
             replace(
                 row,
                 updated_at=_phase_updated_at(
                     row,
-                    phases.get(effort, []),
+                    [catalog.prepared.by_id[row.id]],
                     effort_tasks,
                     listed[ASSIGNMENT],
                     listed[EXECUTION_REPORT_TYPE],
                     effort_checks,
                     check_stamps,
                     work_stamps,
+                    tasks_by_phase,
                 ),
             )
             for row in phase_rows
@@ -645,6 +659,7 @@ def _load_snapshot(
                     effort_checks,
                     phases.get(effort, []),
                     settings=settings,
+                    catalog=catalog,
                 ),
                 needs_you=progress_needs(every_record, effort, progress),
                 activity=activity.get(effort, []),
@@ -709,9 +724,16 @@ def load_work_snapshot(
     target = replace(target, read_only=True)
     now = now or datetime.now(timezone.utc)
     token = token or change_token(target)
+    with store.pinned(store.catalog_at_token(target, token)):
+        return _load_work_snapshot(target, now, token, pull_requests)
+
+
+def _load_work_snapshot(
+    target: Project, now: datetime, token: str, pull_requests: PullRequestListing
+) -> Snapshot:
     progress = load_phase_progress(target, token, pull_requests=pull_requests)
-    with store.pinned_token(token):
-        every_record = store.catalog_records(target)
+    catalog = store.catalog_at_token(target, token)
+    every_record = catalog.records
     listed: dict[str, list[Record]] = {record_type: [] for record_type in _WORK_TYPES}
     for record in every_record:
         type_records = listed.get(record["record_type"])
@@ -765,6 +787,7 @@ def load_work_snapshot(
         }
         active_tasks = [task for task in tasks if record_scope(task).phase in active_subjects]
         check_stamps = _max_check_stamp_by_phase(tasks, checks)
+        tasks_by_phase = catalog.prepared.task_phases_by_effort.get(effort, {})
         rows: list[PhaseRow] = []
         for current in phase_models:
             if current.record["lifecycle_state"] != "in_progress":
@@ -789,7 +812,7 @@ def load_work_snapshot(
                 )
             [row] = build_phase_rows(
                 [current.record],
-                tasks,
+                tasks_by_phase.get(phase, []),
                 evidence_by_phase={phase: evidence} if evidence is not None else None,
                 settings=settings,
                 progress_by_phase=progress,
@@ -799,13 +822,14 @@ def load_work_snapshot(
                     row,
                     updated_at=_phase_updated_at(
                         row,
-                        phases,
+                        [current.record],
                         tasks,
                         listed[ASSIGNMENT],
                         listed[EXECUTION_REPORT_TYPE],
                         checks,
                         check_stamps,
                         work_stamps,
+                        tasks_by_phase,
                     ),
                 )
             )

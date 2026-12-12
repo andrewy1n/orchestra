@@ -41,6 +41,7 @@ from orchestra.score.lookups import (
     live_work_items,
     prepare_records,
     record_order,
+    records_by_field,
 )
 from orchestra.score.lookups import dependencies as item_dependencies
 from orchestra.score.planning.analyze import task_plan_error
@@ -184,7 +185,10 @@ def is_draft(records: Sequence[Record], phase: str, state: PullRequestState | No
 
 
 def phase_counts(records: Sequence[Record], phase: str) -> PhaseCounts:
-    items = live_work_items(phase, records)
+    return count_phase_items(live_work_items(phase, records))
+
+
+def count_phase_items(items: Sequence[Record]) -> PhaseCounts:
     counts = {state: 0 for state in LIVE_WORK_ITEM_STATES}
     for item in items:
         counts[item["lifecycle_state"]] += 1
@@ -377,22 +381,20 @@ def review_readiness(records: Sequence[Record], phase: Phase, step: Step) -> Rea
             return Readiness(True)
         if step == "tasks":
             return Readiness(False, "tasks review requires work-items")
-    readiness = step_readiness(list(records), phase.subject, step)
+    readiness = step_readiness(records, phase.subject, step)
     if readiness.status != "ready":
         return Readiness(False, readiness.reason or f"{step} review is {readiness.status}")
     return Readiness(True)
 
 
 def task_facts(records: Sequence[Record], phase: str) -> tuple[TaskFact, ...]:
-    reports = [
-        record for record in records if record["record_type"] == "conductor:execution-report"
-    ]
     facts: list[TaskFact] = []
     for item in live_work_items(phase, records):
-        own = [
-            report for report in reports if report["payload"].get("work_item") == item["subject"]
-        ]
-        report = max(own, key=record_order) if own else None
+        report = max(
+            records_by_field(records, "conductor:execution-report", "work_item", item["subject"]),
+            key=record_order,
+            default=None,
+        )
         verdict = (
             ExecutionVerdict(_text(report, "result"), _text(report, "verdict"))
             if report is not None
@@ -407,7 +409,7 @@ def acceptance_holds(
 ) -> tuple[AcceptanceHold, ...]:
     return tuple(
         AcceptanceHold(requirement, status.status != UNVERIFIED, is_verified(status.status))
-        for requirement, status in requirement_status(list(records), phase, head).items()
+        for requirement, status in requirement_status(records, phase, head).items()
     )
 
 
@@ -434,10 +436,10 @@ def requires_integration_report(records: Sequence[Record], phase: str) -> bool:
 def integration_state(records: Sequence[Record], phase: Phase) -> IntegrationState:
     reports = [
         record
-        for record in records
-        if record["record_type"] == "conductor:integration-report"
-        and record["payload"].get("phase") == phase.subject
-        and record["payload"].get("effort") == phase.effort
+        for record in records_by_field(
+            records, "conductor:integration-report", "phase", phase.subject
+        )
+        if record["payload"].get("effort") == phase.effort
     ]
     if not reports and (
         phase.weight == "light" or not requires_integration_report(records, phase.subject)
@@ -452,7 +454,7 @@ def integration_state(records: Sequence[Record], phase: Phase) -> IntegrationSta
 
 
 def _review_head(records: Sequence[Record], phase: Phase) -> str | None:
-    index = EvidenceIndex(list(records))
+    index = EvidenceIndex(records)
     review = latest_review(index, phase.subject, phase.effort)
     return (index.check_run(review).revision if review is not None else "") or None
 
@@ -464,7 +466,7 @@ def _gate_missing(
     git: Callable[[Path], Git],
 ) -> tuple[str, ...]:
     terms = gate_terms_for(
-        list(records),
+        records,
         phase,
         phase_place(phase, project.project_root),
         store=project.project_root,
@@ -495,7 +497,7 @@ def verify_facts(
     phase: Phase,
     git: Callable[[Path], Git] = Git,
 ) -> VerifyFacts:
-    index = EvidenceIndex(list(records))
+    index = EvidenceIndex(records)
     review = latest_review(index, phase.subject, phase.effort)
     head = index.check_run(review).revision if review is not None else ""
     at_head = review_at_head(index, phase.subject, phase.effort, head).holds
@@ -525,7 +527,7 @@ def verify_step(
 def _gates(records: Sequence[Record], phase: Phase) -> tuple[HumanGateFact, ...]:
     return tuple(
         HumanGateFact(blocker.record["subject"])
-        for blocker in phase_blockers(list(records), phase.subject)
+        for blocker in phase_blockers(records, phase.subject)
     )
 
 

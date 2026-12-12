@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from orchestra.canon import record_payload
 from orchestra.canon.types import Record
-from orchestra.score.lookups import latest_record
+from orchestra.score.lookups import latest_record, records_by_field, same_prepared_source
 from orchestra.score.planning.work_item import read_work_item
 
 ASSIGNMENT = "conductor:assignment"
@@ -56,13 +56,20 @@ def task_assignment(work_item: Record, records: list[Record]) -> TaskAssignment 
     write_root = item.write_root or None
     if assignee is None or write_root is None:
         names = {work_item["id"], work_item["subject"]}
-        written = latest_record(
-            [
+        candidates = (
+            (
+                assignment
+                for name in names - {""}
+                for assignment in records_by_field(records, ASSIGNMENT, "work_item", name)
+            )
+            if same_prepared_source(records)
+            else (
                 r
                 for r in records
-                if r["record_type"] == ASSIGNMENT and _text(r, "work_item") in names
-            ]
+                if r["record_type"] == ASSIGNMENT and referenced_work_item(r) in names
+            )
         )
+        written = latest_record(candidates)
         if written is not None:
             assignee = assignee or _text(written, "assignee") or _text(written, "executor")
             write_root = write_root or _text(written, "write_root")

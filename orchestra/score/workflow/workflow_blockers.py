@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -71,7 +72,7 @@ def _is_blocking_question(record: Record) -> bool:
     return _is_open_question(record) and record["payload"].get("blocking") is True
 
 
-def _plan_review_phase(record: Record, records: list[Record]) -> str | None:
+def _plan_review_phase(record: Record, records: Sequence[Record]) -> str | None:
     scope = _payload_text(record, "scope")
     if not scope.startswith("plan-review:"):
         return None
@@ -83,7 +84,7 @@ def _plan_review_phase(record: Record, records: list[Record]) -> str | None:
     return subject if not declared or declared == subject else None
 
 
-def open_plan_reviews(records: list[Record], phases: tuple[str, ...]) -> list[Record]:
+def open_plan_reviews(records: Sequence[Record], phases: tuple[str, ...]) -> list[Record]:
     return [
         record
         for record in records_of_type(records, QUESTION_TYPE)
@@ -91,7 +92,7 @@ def open_plan_reviews(records: list[Record], phases: tuple[str, ...]) -> list[Re
     ]
 
 
-def _uncorrected_manual_checks(records: list[Record]) -> list[Record]:
+def _uncorrected_manual_checks(records: Sequence[Record]) -> list[Record]:
     def build() -> list[Record]:
         corrected = corrected_ids(records)
         return [
@@ -112,20 +113,22 @@ def _latest_among(acceptance: Record, runs: list[Record]) -> Record | None:
     return latest_record(run for run in runs if read_check_run(run).criterion_id in names)
 
 
-def latest_manual_check(acceptance: Record, records: list[Record]) -> Record | None:
+def latest_manual_check(acceptance: Record, records: Sequence[Record]) -> Record | None:
     return _latest_among(acceptance, _uncorrected_manual_checks(records))
 
 
-def unsigned_manual_checks(records: list[Record]) -> list[Record]:
+def unsigned_manual_checks(records: Sequence[Record]) -> list[Record]:
     runs = _uncorrected_manual_checks(records)
     criteria = {run["id"]: read_check_run(run).criterion_id for run in runs}
+    by_criterion: dict[str, list[Record]] = {}
+    for run in runs:
+        by_criterion.setdefault(criteria[run["id"]], []).append(run)
     claimed: set[str] = set()
     latest_runs: list[Record] = []
-    for acceptance in records:
-        if acceptance["record_type"] != "score:acceptance":
-            continue
-        names = check_run_criteria(acceptance)
-        owned = [run for run in runs if criteria[run["id"]] in names]
+    for acceptance in records_of_type(records, "score:acceptance"):
+        owned = [
+            run for name in check_run_criteria(acceptance) for run in by_criterion.get(name, ())
+        ]
         claimed.update(run["id"] for run in owned)
         deciding = latest_record(owned)
         if deciding is not None:
@@ -144,7 +147,7 @@ def unsigned_manual_checks(records: list[Record]) -> list[Record]:
     return unsigned
 
 
-def human_gates(records: list[Record]) -> list[HumanGate]:
+def human_gates(records: Sequence[Record]) -> list[HumanGate]:
     gates: list[HumanGate] = []
     for record in records:
         if _is_blocking_question(record):
@@ -208,7 +211,7 @@ def _phase_chain(phase: Record, phases: dict[str, Record]) -> set[str]:
     return found
 
 
-def _blocker_candidates(records: list[Record]) -> list[Record]:
+def _blocker_candidates(records: Sequence[Record]) -> list[Record]:
     def build() -> list[Record]:
         kinds = {"tuner:finding", QUESTION_TYPE}
         return [record for record in records if record["record_type"] in kinds]
@@ -216,7 +219,7 @@ def _blocker_candidates(records: list[Record]) -> list[Record]:
     return cached_records(records, "workflow-blockers", build)
 
 
-def phase_blockers(records: list[Record], phase_slug: str) -> list[WorkflowBlocker]:
+def phase_blockers(records: Sequence[Record], phase_slug: str) -> list[WorkflowBlocker]:
     phases = current_phases(records)
     phase = phases.get(phase_slug)
     if phase is None:
