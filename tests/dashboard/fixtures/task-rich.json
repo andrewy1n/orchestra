@@ -13,13 +13,21 @@
         }
       ],
       "body": "## Description\n\nplaceholder text for Description.\n",
+      "cost_usd": null,
       "decisions": [],
       "depends_on": [],
+      "dropped": [],
       "effort": "alpha",
       "estimate_minutes": 30,
       "executor": "inline",
       "id": "<score:work-item:task-ready>",
+      "job_duration_s": null,
+      "model": "",
+      "needs": [],
       "phase": "p-work",
+      "policy": "",
+      "pool": [],
+      "profile": "",
       "related": [
         {
           "id": "<tuner:finding:task-ready-claim>",
@@ -31,10 +39,12 @@
       "requirements": [
         "R1"
       ],
+      "runner": "",
       "running_since": null,
       "size": "M",
       "status": "ready",
       "subject": "task-ready",
+      "tier_moves": [],
       "timeline": [
         {
           "body": "",
@@ -54,6 +64,8 @@
         }
       ],
       "title": "title of task-ready",
+      "tokens_total": null,
+      "touches": [],
       "wave": 1,
       "write_root": ""
     }

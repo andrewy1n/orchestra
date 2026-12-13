@@ -112,9 +112,53 @@
             "title": "Body",
             "type": "string"
           },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "dropped": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dropped",
+            "type": "array"
+          },
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "job_duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Duration S"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "policy": {
+            "title": "Policy",
+            "type": "string"
+          },
+          "pool": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pool",
+            "type": "array"
           },
           "recorded_at": {
             "title": "Recorded At",
@@ -123,6 +167,28 @@
           "result": {
             "title": "Result",
             "type": "string"
+          },
+          "runner": {
+            "title": "Runner",
+            "type": "string"
+          },
+          "tier_moves": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tier Moves",
+            "type": "array"
+          },
+          "tokens_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Total"
           },
           "verdict": {
             "title": "Verdict",
@@ -134,7 +200,16 @@
           "recorded_at",
           "result",
           "verdict",
-          "body"
+          "body",
+          "runner",
+          "model",
+          "tokens_total",
+          "cost_usd",
+          "job_duration_s",
+          "pool",
+          "policy",
+          "dropped",
+          "tier_moves"
         ],
         "title": "AgentReport",
         "type": "object"
@@ -779,6 +854,164 @@
         "title": "DecisionChoice",
         "type": "object"
       },
+      "DeliverEvent": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excerpt"
+          },
+          "fields": {
+            "additionalProperties": true,
+            "title": "Fields",
+            "type": "object"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "stats": {
+            "additionalProperties": true,
+            "title": "Stats",
+            "type": "object"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "group",
+          "scope",
+          "kind",
+          "summary",
+          "issue",
+          "stats",
+          "fields",
+          "excerpt"
+        ],
+        "title": "DeliverEvent",
+        "type": "object"
+      },
+      "DeliverResponse": {
+        "properties": {
+          "event_groups": {
+            "items": {
+              "$ref": "#/components/schemas/EventGroup"
+            },
+            "title": "Event Groups",
+            "type": "array"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "role_costs": {
+            "items": {
+              "$ref": "#/components/schemas/RoleCost"
+            },
+            "title": "Role Costs",
+            "type": "array"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runners": {
+            "$ref": "#/components/schemas/RunnersResponse"
+          },
+          "task_attempts": {
+            "items": {
+              "$ref": "#/components/schemas/TaskAttempt"
+            },
+            "title": "Task Attempts",
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/DeliverTotals"
+          }
+        },
+        "required": [
+          "phase",
+          "run",
+          "event_groups",
+          "task_attempts",
+          "role_costs",
+          "totals",
+          "runners"
+        ],
+        "title": "DeliverResponse",
+        "type": "object"
+      },
+      "DeliverTotals": {
+        "properties": {
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "elapsed_s": {
+            "title": "Elapsed S",
+            "type": "number"
+          },
+          "tokens_total": {
+            "title": "Tokens Total",
+            "type": "integer"
+          },
+          "verify_rounds": {
+            "title": "Verify Rounds",
+            "type": "integer"
+          },
+          "wait_s": {
+            "title": "Wait S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cost_usd",
+          "tokens_total",
+          "verify_rounds",
+          "elapsed_s",
+          "wait_s"
+        ],
+        "title": "DeliverTotals",
+        "type": "object"
+      },
       "EffortSummary": {
         "properties": {
           "area": {
@@ -886,6 +1119,68 @@
           "error"
         ],
         "title": "ErrorBody",
+        "type": "object"
+      },
+      "EventCount": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "count"
+        ],
+        "title": "EventCount",
+        "type": "object"
+      },
+      "EventGroup": {
+        "properties": {
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/EventCount"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/DeliverEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "tokens_total": {
+            "title": "Tokens Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "group",
+          "step",
+          "events",
+          "counts",
+          "cost_usd",
+          "tokens_total"
+        ],
+        "title": "EventGroup",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -2391,6 +2686,277 @@
         "title": "RequirementRow",
         "type": "object"
       },
+      "RoleCost": {
+        "properties": {
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "jobs": {
+            "title": "Jobs",
+            "type": "integer"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "share": {
+            "title": "Share",
+            "type": "number"
+          },
+          "tokens_total": {
+            "title": "Tokens Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "role",
+          "jobs",
+          "tokens_total",
+          "cost_usd",
+          "share"
+        ],
+        "title": "RoleCost",
+        "type": "object"
+      },
+      "RunFlags": {
+        "properties": {
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Exclude",
+            "type": "array"
+          },
+          "prefer": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Prefer",
+            "type": "array"
+          },
+          "runner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runner"
+          }
+        },
+        "required": [
+          "prefer",
+          "exclude",
+          "runner"
+        ],
+        "title": "RunFlags",
+        "type": "object"
+      },
+      "RunState": {
+        "properties": {
+          "blocker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocker"
+          },
+          "flags": {
+            "$ref": "#/components/schemas/RunFlags"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "pid": {
+            "title": "Pid",
+            "type": "integer"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "waiting_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Reason"
+          },
+          "waiting_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Until"
+          }
+        },
+        "required": [
+          "pid",
+          "phase",
+          "status",
+          "stage",
+          "started_at",
+          "updated_at",
+          "flags",
+          "waiting_until",
+          "waiting_reason",
+          "blocker"
+        ],
+        "title": "RunState",
+        "type": "object"
+      },
+      "RunnerStatus": {
+        "properties": {
+          "cooldown_end": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cooldown End"
+          },
+          "fault_streak": {
+            "title": "Fault Streak",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase"
+          },
+          "quota_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Max"
+          },
+          "quota_reset": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Reset"
+          },
+          "quota_used": {
+            "title": "Quota Used",
+            "type": "integer"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "phase",
+          "role",
+          "task",
+          "fault_streak",
+          "cooldown_end",
+          "quota_used",
+          "quota_max",
+          "quota_reset"
+        ],
+        "title": "RunnerStatus",
+        "type": "object"
+      },
+      "RunnersResponse": {
+        "properties": {
+          "runners": {
+            "items": {
+              "$ref": "#/components/schemas/RunnerStatus"
+            },
+            "title": "Runners",
+            "type": "array"
+          },
+          "tiers": {
+            "items": {
+              "$ref": "#/components/schemas/TierPool"
+            },
+            "title": "Tiers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tiers",
+          "runners"
+        ],
+        "title": "RunnersResponse",
+        "type": "object"
+      },
       "SnapshotResponse": {
         "properties": {
           "efforts": {
@@ -2496,6 +3062,150 @@
         "title": "StoredRecord",
         "type": "object"
       },
+      "TaskAttempt": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "dropped": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dropped",
+            "type": "array"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "error_kind": {
+            "title": "Error Kind",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "policy": {
+            "title": "Policy",
+            "type": "string"
+          },
+          "pool": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pool",
+            "type": "array"
+          },
+          "prompt_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt File"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "runner": {
+            "title": "Runner",
+            "type": "string"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "tier_moves": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tier Moves",
+            "type": "array"
+          },
+          "tokens_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Total"
+          },
+          "transcript_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transcript File"
+          }
+        },
+        "required": [
+          "task",
+          "role",
+          "runner",
+          "status",
+          "error_kind",
+          "at",
+          "duration_s",
+          "tokens_total",
+          "cost_usd",
+          "model",
+          "pool",
+          "policy",
+          "dropped",
+          "tier_moves",
+          "prompt_file",
+          "transcript_file",
+          "running"
+        ],
+        "title": "TaskAttempt",
+        "type": "object"
+      },
       "TaskDetail": {
         "properties": {
           "acceptances": {
@@ -2527,6 +3237,17 @@
             "title": "Body",
             "type": "string"
           },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
           "decisions": {
             "items": {
               "type": "string"
@@ -2539,6 +3260,13 @@
               "$ref": "#/components/schemas/LinkedTask"
             },
             "title": "Depends On",
+            "type": "array"
+          },
+          "dropped": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dropped",
             "type": "array"
           },
           "effort": {
@@ -2564,8 +3292,45 @@
             "title": "Id",
             "type": "string"
           },
+          "job_duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Duration S"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
           "phase": {
             "title": "Phase",
+            "type": "string"
+          },
+          "policy": {
+            "title": "Policy",
+            "type": "string"
+          },
+          "pool": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pool",
+            "type": "array"
+          },
+          "profile": {
+            "title": "Profile",
             "type": "string"
           },
           "related": {
@@ -2581,6 +3346,10 @@
             },
             "title": "Requirements",
             "type": "array"
+          },
+          "runner": {
+            "title": "Runner",
+            "type": "string"
           },
           "running_since": {
             "anyOf": [
@@ -2605,6 +3374,13 @@
             "title": "Subject",
             "type": "string"
           },
+          "tier_moves": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tier Moves",
+            "type": "array"
+          },
           "timeline": {
             "items": {
               "$ref": "#/components/schemas/TimelineEvent"
@@ -2615,6 +3391,24 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "tokens_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Total"
+          },
+          "touches": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Touches",
+            "type": "array"
           },
           "wave": {
             "anyOf": [
@@ -2654,7 +3448,19 @@
           "estimate_minutes",
           "executor",
           "agent_work",
-          "write_root"
+          "write_root",
+          "profile",
+          "needs",
+          "touches",
+          "runner",
+          "model",
+          "tokens_total",
+          "cost_usd",
+          "job_duration_s",
+          "pool",
+          "policy",
+          "dropped",
+          "tier_moves"
         ],
         "title": "TaskDetail",
         "type": "object"
@@ -2726,11 +3532,29 @@
             "title": "Attempts",
             "type": "integer"
           },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
           "depends_on": {
             "items": {
               "type": "string"
             },
             "title": "Depends On",
+            "type": "array"
+          },
+          "dropped": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dropped",
             "type": "array"
           },
           "estimate_minutes": {
@@ -2752,6 +3576,17 @@
             "title": "Id",
             "type": "string"
           },
+          "job_duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Duration S"
+          },
           "last_record_at": {
             "anyOf": [
               {
@@ -2763,13 +3598,50 @@
             ],
             "title": "Last Record At"
           },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
           "phase": {
             "title": "Phase",
             "type": "string"
           },
+          "policy": {
+            "title": "Policy",
+            "type": "string"
+          },
+          "pool": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pool",
+            "type": "array"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "requirements": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Requirements",
+            "type": "array"
+          },
           "retry_budget": {
             "title": "Retry Budget",
             "type": "integer"
+          },
+          "runner": {
+            "title": "Runner",
+            "type": "string"
           },
           "running_since": {
             "anyOf": [
@@ -2794,9 +3666,34 @@
             "title": "Subject",
             "type": "string"
           },
+          "tier_moves": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tier Moves",
+            "type": "array"
+          },
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "tokens_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Total"
+          },
+          "touches": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Touches",
+            "type": "array"
           },
           "waits_on": {
             "items": {
@@ -2838,9 +3735,48 @@
           "last_record_at",
           "attempts",
           "retry_budget",
-          "write_root"
+          "write_root",
+          "profile",
+          "needs",
+          "touches",
+          "requirements",
+          "runner",
+          "model",
+          "tokens_total",
+          "cost_usd",
+          "job_duration_s",
+          "pool",
+          "policy",
+          "dropped",
+          "tier_moves"
         ],
         "title": "TaskRow",
+        "type": "object"
+      },
+      "TierPool": {
+        "properties": {
+          "policy": {
+            "title": "Policy",
+            "type": "string"
+          },
+          "runners": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Runners",
+            "type": "array"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tier",
+          "policy",
+          "runners"
+        ],
+        "title": "TierPool",
         "type": "object"
       },
       "TimelineEvent": {
@@ -2892,6 +3828,24 @@
           "token"
         ],
         "title": "TokenResponse",
+        "type": "object"
+      },
+      "TranscriptResponse": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "text",
+          "truncated"
+        ],
+        "title": "TranscriptResponse",
         "type": "object"
       },
       "ValidationError": {
@@ -3343,6 +4297,171 @@
         "summary": "Write Backlog"
       }
     },
+    "/api/deliver": {
+      "get": {
+        "operationId": "deliver_api_deliver_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "effort",
+            "required": true,
+            "schema": {
+              "title": "Effort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "phase",
+            "required": true,
+            "schema": {
+              "title": "Phase",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliverResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deliver"
+      }
+    },
+    "/api/deliver/transcript": {
+      "get": {
+        "operationId": "deliver_transcript_api_deliver_transcript_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "effort",
+            "required": true,
+            "schema": {
+              "title": "Effort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "phase",
+            "required": true,
+            "schema": {
+              "title": "Phase",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "title": "File",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deliver Transcript"
+      }
+    },
     "/api/hub": {
       "get": {
         "operationId": "hub_api_hub_get",
@@ -3701,6 +4820,54 @@
           }
         },
         "summary": "Record"
+      }
+    },
+    "/api/runners": {
+      "get": {
+        "operationId": "runners_api_runners_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnersResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Runners"
       }
     },
     "/api/snapshot": {

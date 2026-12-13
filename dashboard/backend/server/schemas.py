@@ -50,6 +50,19 @@ class TaskRow(Model):
     attempts: int
     retry_budget: int
     write_root: str
+    profile: str
+    needs: list[str]
+    touches: list[str]
+    requirements: list[str]
+    runner: str
+    model: str
+    tokens_total: int | None
+    cost_usd: float | None
+    job_duration_s: float | None
+    pool: list[str]
+    policy: str
+    dropped: list[str]
+    tier_moves: list[str]
 
 
 class Criterion(Model):
@@ -410,6 +423,15 @@ class AgentReport(Model):
     result: str
     verdict: str
     body: str
+    runner: str
+    model: str
+    tokens_total: int | None
+    cost_usd: float | None
+    job_duration_s: float | None
+    pool: list[str]
+    policy: str
+    dropped: list[str]
+    tier_moves: list[str]
 
 
 class AgentWork(Model):
@@ -441,6 +463,18 @@ class TaskDetail(Model):
     executor: str
     agent_work: list[AgentWork]
     write_root: str
+    profile: str
+    needs: list[str]
+    touches: list[str]
+    runner: str
+    model: str
+    tokens_total: int | None
+    cost_usd: float | None
+    job_duration_s: float | None
+    pool: list[str]
+    policy: str
+    dropped: list[str]
+    tier_moves: list[str]
 
 
 class TaskResponse(Model):
@@ -614,3 +648,123 @@ class BacklogItem(Model):
 
 class BacklogResponse(Model):
     item: BacklogItem
+
+
+class RunFlags(Model):
+    prefer: list[str]
+    exclude: list[str]
+    runner: str | None
+
+
+class RunState(Model):
+    pid: int
+    phase: str
+    status: str
+    stage: str
+    started_at: str
+    updated_at: str
+    flags: RunFlags
+    waiting_until: str | None
+    waiting_reason: str | None
+    blocker: str | None
+
+
+class DeliverEvent(Model):
+    at: str
+    group: str
+    scope: str
+    kind: str
+    summary: str
+    issue: str | None
+    stats: dict[str, object]
+    fields: dict[str, object]
+    excerpt: str | None
+
+
+class EventCount(Model):
+    kind: str
+    count: int
+
+
+class EventGroup(Model):
+    group: str
+    step: str
+    events: list[DeliverEvent]
+    counts: list[EventCount]
+    cost_usd: float
+    tokens_total: int
+
+
+class TaskAttempt(Model):
+    task: str
+    role: str
+    runner: str
+    status: str
+    error_kind: str
+    at: str | None
+    duration_s: float | None
+    tokens_total: int | None
+    cost_usd: float | None
+    model: str
+    pool: list[str]
+    policy: str
+    dropped: list[str]
+    tier_moves: list[str]
+    prompt_file: str | None
+    transcript_file: str | None
+    running: bool
+
+
+class RoleCost(Model):
+    role: str
+    jobs: int
+    tokens_total: int
+    cost_usd: float
+    share: float
+
+
+class DeliverTotals(Model):
+    cost_usd: float
+    tokens_total: int
+    verify_rounds: int
+    elapsed_s: float
+    wait_s: float
+
+
+class TierPool(Model):
+    tier: str
+    policy: str
+    runners: list[str]
+
+
+class RunnerStatus(Model):
+    name: str
+    state: str
+    phase: str | None
+    role: str | None
+    task: str | None
+    fault_streak: int
+    cooldown_end: float | None
+    quota_used: int
+    quota_max: int | None
+    quota_reset: float | None
+
+
+class RunnersResponse(Model):
+    tiers: list[TierPool]
+    runners: list[RunnerStatus]
+
+
+class DeliverResponse(Model):
+    phase: str
+    run: RunState | None
+    event_groups: list[EventGroup]
+    task_attempts: list[TaskAttempt]
+    role_costs: list[RoleCost]
+    totals: DeliverTotals
+    runners: RunnersResponse
+
+
+class TranscriptResponse(Model):
+    text: str
+    truncated: bool
