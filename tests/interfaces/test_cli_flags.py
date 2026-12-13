@@ -379,6 +379,9 @@ def test_orchestra_walk_finds_exactly_the_recorded_subcommands() -> None:
     for hidden in HIDDEN_ORCHESTRA_PATHS:
         found[hidden] = accepted_flags(help_text("orchestra", hidden))
     expected = {path: tuple(sorted(flags)) for path, flags in ORCHESTRA_FLAGS.items()}
+    expected["coverage-map"] = ()
+    expected["coverage-map build"] = ("--cwd", "--out")
+    expected["coverage-map fetch"] = ("--cwd", "--store")
     expected["deliver respond"] = (
         "--cwd",
         "--exclude",
@@ -388,6 +391,12 @@ def test_orchestra_walk_finds_exactly_the_recorded_subcommands() -> None:
         "--skip",
     )
     assert found == expected
+
+
+def test_coverage_map_commands_accept_recorded_flags() -> None:
+    assert accepted_flags(help_text("orchestra", "coverage-map")) == ()
+    assert accepted_flags(help_text("orchestra", "coverage-map build")) == ("--cwd", "--out")
+    assert accepted_flags(help_text("orchestra", "coverage-map fetch")) == ("--cwd", "--store")
 
 
 def test_deliver_respond_accepts_the_recorded_flags() -> None:

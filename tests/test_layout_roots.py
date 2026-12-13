@@ -30,4 +30,5 @@ def test_tuner_root_holds_only_its_cli_plugin_verifier_and_the_packages():
         "plugins",
         "profiles",
         "schemas",
+        "selection",
     }

@@ -151,6 +151,9 @@ class CheckSpec:
     fidelity: Fidelity = "static"
     disposition: Disposition | None = None
     surfaces: tuple[str, ...] = ()
+    cache: bool = False
+    inputs: tuple[str, ...] = ()
+    tools: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -485,6 +488,17 @@ def _parse_check(check_id: str, value: object) -> CheckSpec:
     if retries and deterministic:
         raise ProjectConfigError(f"{label}.retries needs a check that is not deterministic")
     sarif, ok_exit_codes = _parse_sarif_fields(raw, command, plugin, label)
+    cache = raw.get("cache", False)
+    if not isinstance(cache, bool):
+        raise ProjectConfigError(f"{label}.cache must be a boolean")
+    if cache and sarif:
+        raise ProjectConfigError(f"{label} declares both cache and sarif")
+    inputs = string_list(raw.get("inputs", []), f"{label}.inputs")
+    if not all(item.strip() for item in inputs):
+        raise ProjectConfigError(f"{label}.inputs must not contain empty strings")
+    tools = string_list(raw.get("tools", []), f"{label}.tools")
+    if not all(item.strip() for item in tools):
+        raise ProjectConfigError(f"{label}.tools must not contain empty strings")
     return CheckSpec(
         id=check_id,
         kind=kind,
@@ -502,6 +516,9 @@ def _parse_check(check_id: str, value: object) -> CheckSpec:
         fidelity=fidelity,
         disposition=disposition,
         surfaces=surfaces,
+        cache=cache,
+        inputs=inputs,
+        tools=tools,
     )
 
 

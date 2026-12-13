@@ -51,12 +51,13 @@ can stop counting. Blocking failures go to repair rounds.
 [Checks](README.md#testing) · [Evidence selection](orchestra/conductor/verification/evidence/head_evidence.py)
 
 **Meta-verifiers** check the checks. Five plugins run at `phase-verify` on
-`base..head` only: `meta-trust-surface` (edits to verification config and weakened
+`base..head`: `meta-trust-surface` (edits to verification config and weakened
 lint or type rules), `meta-test-churn` (deleted, skipped, assertion-less or
 mock-heavy tests), `meta-base-replay` (do the new tests fail at `base`),
 `meta-diff-coverage` (are the added lines and branches executed) and
-`meta-sensitivity` (do tests notice a reverted hunk or a flipped condition). They
-replace mandatory red-first TDD. Only unruled suppressions and policy weakenings block,
+`meta-sensitivity` (do tests notice a reverted hunk or a flipped condition).
+`meta-trust-surface`, `meta-test-churn`, and `meta-diff-coverage` also run at
+task close on the task diff. They replace mandatory red-first TDD. Only unruled suppressions and policy weakenings block,
 plus a `repair` whose new tests all pass at `base`. The rest are surfaced in the proof
 packet and the reviewer brief as a summary and capped lists. A blocking check also
 needs a pass at the exact clean `HEAD`, and CI at the PR head SHA seals the merge.
@@ -89,7 +90,7 @@ deviated, what is deferred, and which milestone Exit criteria now hold.
 | **Area** | A named part of the product used to organize ideas and efforts. |
 | **Blueprint** | The one record that holds a phase's contract and implementation plan. |
 | **Check-run** | The recorded result of one check at one revision, such as `pass` or `fail`. |
-| **Meta-verifier** | A `phase-verify` plugin that checks the checks and tests on `base..head`. |
+| **Meta-verifier** | A plugin that checks the checks and tests on a diff. All five run at `phase-verify`. Trust surface, test churn, and diff coverage also run at task close. |
 | **Closed** | The phase has been marked `done`. For a phase landed through GitHub, close follows merge. |
 | **Effort** | A continuing objective that can span several phases. |
 | **Focus** | The effort the current chat is working on. |

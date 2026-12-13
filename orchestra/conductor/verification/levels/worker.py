@@ -9,6 +9,7 @@ from pathlib import Path
 from types import FrameType
 
 from orchestra.canon.types import JsonObject
+from orchestra.conductor.verification.levels.cache_lookup import store_cache_lookup
 from orchestra.conductor.verification.levels.quarantine import read_quarantined
 from orchestra.conductor.verification.levels.runner import (
     CheckOutcome,
@@ -32,6 +33,11 @@ def outcome_to_json(outcome: CheckOutcome) -> JsonObject:
         "timed_out": outcome.timed_out,
         "reason": outcome.reason,
     }
+    if outcome.execution_digest is not None:
+        value["execution_digest"] = outcome.execution_digest
+        value["scope_digest"] = outcome.scope_digest
+    if outcome.reused_from is not None:
+        value["reused_from"] = outcome.reused_from
     if outcome.new_findings is not None:
         value["new_findings"] = outcome.new_findings
         value["new_fingerprints"] = list(outcome.new_fingerprints)
@@ -87,6 +93,17 @@ def run(run_dir: Path, lifecycle_fd: int) -> int:
         queued(None)
         store = request.get("store")
         quarantined = read_quarantined(Path(request["root"]), Path(store) if store else None)
+        phase = request.get("phase")
+        lookup = (
+            store_cache_lookup(
+                Path(request["root"]),
+                Path(store) if store else None,
+                phase,
+                request["trigger"],
+            )
+            if isinstance(phase, str)
+            else None
+        )
         finished = run_trigger(
             Path(request["root"]),
             request["trigger"],
@@ -97,6 +114,7 @@ def run(run_dir: Path, lifecycle_fd: int) -> int:
             quarantined=quarantined,
             kind=request["kind"],
             domain=request["domain"],
+            cache_lookup=lookup,
         )
         timings = list(finished.levels)
         reason = "completed"

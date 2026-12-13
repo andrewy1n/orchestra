@@ -74,6 +74,9 @@ def collect_run(
         duration = item["duration_s"]
         found = item.get("new_findings")
         attempts = item.get("attempts")
+        digest = item.get("execution_digest")
+        scope = item.get("scope_digest")
+        original = item.get("reused_from")
         records.append(
             write_check_run(
                 project,
@@ -94,6 +97,9 @@ def collect_run(
                 stale_baseline=_texts(item, "stale_baseline"),
                 attempts=attempts if isinstance(attempts, int) else None,
                 flaky=item.get("flaky") is True,
+                execution_digest=digest if isinstance(digest, str) else None,
+                scope_digest=scope if isinstance(scope, str) else None,
+                reused_from=original if isinstance(original, str) else None,
             )
         )
     return Collected(results, records, tuple(awaiting), blocked, pending)

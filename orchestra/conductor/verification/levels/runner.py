@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import signal
 import threading
@@ -33,7 +34,7 @@ from orchestra.tools import CliTool, Git, RunTimeout
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks
 from orchestra.tuner.catalog.scope import FILES_PLACEHOLDER
-from orchestra.tuner.evidence.digests import execution_digest, scope_digest
+from orchestra.tuner.evidence.digests import cache_key, execution_digest, scope_digest
 from orchestra.tuner.evidence.levels import TIMEOUT_EXIT_CODE
 from orchestra.tuner.evidence.reuse import find_reusable
 from orchestra.tuner.meta.output import dump_json
@@ -381,6 +382,24 @@ def _find_reuse(
     return digests, None if hit is None else hit.id
 
 
+def _cache_hit(
+    lookup: Callable[[str], Sequence[Record]], check_id: str, key: str, scope: str
+) -> str | None:
+    try:
+        runs = read_check_runs(lookup(check_id))
+    except (StoreError, OSError, ValueError) as error:
+        raise ReuseLookupError(f"cache lookup failed for {check_id}: {error}") from error
+    for run in reversed(runs):
+        if (
+            run.result == "pass"
+            and run.flaky is not True
+            and run.execution_digest == key
+            and run.scope_digest == scope
+        ):
+            return run.id
+    return None
+
+
 def _collect(outcome: CheckOutcome, sink: Callable[[CheckOutcome], None] | None) -> CheckOutcome:
     if sink is not None:
         sink(outcome)
@@ -447,6 +466,7 @@ def run_trigger(
     only_checks: Collection[str] | None = None,
     kind: str | None = None,
     domain: str | None = None,
+    cache_lookup: Callable[[str], Sequence[Record]] | None = None,
 ) -> TriggerRun:
     del phase, records
     config = load_project_config(root)
@@ -461,9 +481,60 @@ def run_trigger(
     invocation = PluginRun(config, kind=kind, domain=domain, base=base)
 
     def settle(selected: SelectedCheck) -> CheckOutcome:
-        return run_check(
-            root, selected, env, run, source, reuse, revision, plugins=invocation, on_queue=on_queue
-        )
+        check = selected.check
+        paths = source
+
+        def execute() -> CheckOutcome:
+            return run_check(
+                root,
+                selected,
+                env,
+                run,
+                paths,
+                reuse,
+                revision,
+                plugins=invocation,
+                on_queue=on_queue,
+            )
+
+        if cache_lookup is None or not (check.cache and trigger in BASE_DIFF_TRIGGERS):
+            return execute()
+        files: tuple[str, ...] = ()
+        if check.command is not None and check.scope and source is not None:
+            changed = source()
+
+            def scoped_paths() -> Sequence[str] | Unavailable:
+                return changed
+
+            paths = scoped_paths
+            if isinstance(changed, Unavailable):
+                return execute()
+            in_scope = paths_in_scope(check.scope, changed)
+            if not in_scope:
+                return execute()
+            if FILES_PLACEHOLDER in check.command:
+                files = tuple(in_scope)
+        if not revision:
+            return execute()
+        key = cache_key(root, check, revision, base=base)
+        if key is None:
+            return execute()
+        scope = hashlib.sha256("\0".join(files).encode()).hexdigest() if files else key
+        started = time.monotonic()
+        original = _cache_hit(cache_lookup, check.id, key, scope)
+        if original is not None:
+            return CheckOutcome(
+                check_id=check.id,
+                status=PASS,
+                gate=selected.gate,
+                levels=selected.levels,
+                exit_code=0,
+                duration_s=time.monotonic() - started,
+                execution_digest=key,
+                scope_digest=scope,
+                reused_from=original,
+            )
+        return replace(execute(), execution_digest=key, scope_digest=scope)
 
     selection = select_checks(config, trigger, quarantined)
     if only_checks is not None:

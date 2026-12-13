@@ -149,6 +149,7 @@ def test_builtins_only_are_registered() -> None:
         "meta-test-churn",
         "meta-trust-surface",
         "review",
+        "test-impacted",
         "unit",
     )
 

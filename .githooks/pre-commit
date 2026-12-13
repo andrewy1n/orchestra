@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 
 def declares_commit_levels() -> bool:
@@ -15,12 +17,21 @@ def declares_commit_levels() -> bool:
     return re.search(r'^\s*trigger\s*=\s*"commit"\s*$', text, re.MULTILINE) is not None
 
 
+def orchestra_argv() -> list[str]:
+    # Plugins registered on this branch are installed in the checkout venv.
+    # The orchestra executable on PATH may be an older install without them.
+    local = Path(".venv/bin/orchestra")
+    if local.is_file() and os.access(local, os.X_OK):
+        return [str(local)]
+    return ["orchestra"]
+
+
 def run_commit_levels() -> int:
     if not declares_commit_levels():
         return 0
     try:
         return subprocess.run(
-            ["orchestra", "levels", "run", "--trigger", "commit"], check=False
+            [*orchestra_argv(), "levels", "run", "--trigger", "commit"], check=False
         ).returncode
     except FileNotFoundError:
         print("pre-commit failed closed: orchestra is not on PATH", file=sys.stderr)

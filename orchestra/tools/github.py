@@ -396,6 +396,32 @@ class GitHubGh(CliTool):
             runs.append(GitHubRun(number, status))
         return tuple(runs)
 
+    def latest_successful_run(self, workflow: str, branch: str) -> int | None:
+        data = self._json(
+            "run",
+            "list",
+            "--workflow",
+            workflow,
+            "--branch",
+            branch,
+            "--status",
+            "success",
+            "--limit",
+            "1",
+            "--json",
+            "databaseId",
+            *self._repository_flags(),
+        )
+        if not isinstance(data, list) or len(data) > 1:
+            raise GitHubError("gh run list returned an unexpected shape")
+        if not data:
+            return None
+        item = data[0]
+        number = item.get("databaseId") if isinstance(item, dict) else None
+        if isinstance(number, bool) or not isinstance(number, int):
+            raise GitHubError("gh run list returned an unexpected shape")
+        return number
+
     def run_artifacts(self, run_number: int) -> tuple[GitHubArtifact, ...]:
         repository = self._repository or "{owner}/{repo}"
         data = self._json(
