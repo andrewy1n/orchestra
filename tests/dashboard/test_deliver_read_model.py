@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,6 @@ from orchestra.conductor.agents.telemetry import (
     run_state_path,
     write_run_state,
 )
-from orchestra.tools.git import Git
 from orchestra.views.read.deliver import (
     DeliverTotals,
     EventGroup,
@@ -90,12 +90,25 @@ review = "heavy"
 """
 
 
+def _git(root: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+
+
 def _repo(tmp_path: Path, config: str = CONFIG) -> Path:
     root = tmp_path / "repo"
     root.mkdir()
-    git = Git(root)
-    git.run("init", "-q")
-    git.run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init", "--allow-empty")
+    _git(root, "init", "-q")
+    _git(
+        root,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-qm",
+        "init",
+        "--allow-empty",
+    )
     (root / "orchestra.toml").write_text(config)
     return root
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -433,10 +432,8 @@ def _totals(
 
 def _elapsed(run: RunState | None, attempts: Sequence[TaskAttempt]) -> float:
     if run is not None:
-        started = _parse_time(run.started_at)
-        updated = _parse_time(run.updated_at)
-        if started is not None and updated is not None:
-            return max(0.0, (updated - started).total_seconds())
+        elapsed = (_parse_time(run.updated_at) - _parse_time(run.started_at)).total_seconds()
+        return max(0.0, elapsed)
     return sum(attempt.duration_s or 0.0 for attempt in attempts)
 
 
@@ -446,11 +443,8 @@ def _wait_seconds(event: DeliverEvent) -> float:
     return _number(event.stats, "duration_s")
 
 
-def _parse_time(value: str) -> datetime | None:
-    try:
-        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
+def _parse_time(value: str) -> datetime:
+    moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if moment.tzinfo is None:
         return moment.replace(tzinfo=timezone.utc)
     return moment
@@ -515,19 +509,15 @@ def _whole(fields: JsonObject, key: str) -> int:
 
 def _stat_token(path: Path) -> str:
     label = f"{path.parent.name}/{path.name}"
-    try:
-        info = os.stat(path)
-    except FileNotFoundError:
+    if not path.is_file():
         return f"{label}:missing"
+    info = path.stat()
     return f"{label}:{info.st_mtime_ns}:{info.st_size}"
 
 
 def _utf8_tail(raw: bytes) -> str:
-    for start in range(4):
-        if start >= len(raw):
-            return ""
-        try:
-            return raw[start:].decode("utf-8")
-        except UnicodeDecodeError:
-            continue
-    return raw.decode("utf-8", errors="ignore")
+    start = 0
+    limit = min(len(raw), 3)
+    while start < limit and 0x80 <= raw[start] <= 0xBF:
+        start += 1
+    return raw[start:].decode("utf-8")

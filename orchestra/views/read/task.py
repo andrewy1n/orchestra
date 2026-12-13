@@ -340,7 +340,7 @@ _NO_REPORT = ReportFacts(result="", verdict="", revision="")
 
 
 def _latest_report_facts(reports: list[Record]) -> ReportFacts:
-    return report_facts(max(reports, key=recorded_at)) if reports else _NO_REPORT
+    return report_facts(max(reports, key=record_order)) if reports else _NO_REPORT
 
 
 def task_rows(
