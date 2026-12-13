@@ -153,6 +153,13 @@ disposition = "block"
 command = "uv run python scripts/check_lint_config.py"
 scope = ["**/*.py", "**/*.pyi", "**/pyproject.toml", "**/*pyright*", "**/ruff.toml", "**/.ruff.toml", "uv.lock"]
 
+[checks.python-policy]
+kind = "static"
+dimension = "architecture"
+fidelity = "static"
+disposition = "block"
+command = "uv run python scripts/check_lint_config.py"
+
 [checks.import-boundaries]
 kind = "static"
 dimension = "architecture"
@@ -770,3 +777,11 @@ umask 077
 printf '%s\n' "$TUNER_SIGNING_KEY" > "$RUNNER_TEMP/tuner-signing-key"
 '''
 reason = "writes the signing key from the repository secret for a level run"
+
+[[ci.only]]
+run = "npx playwright install --with-deps chromium"
+reason = "installs the browser for the end-to-end job"
+
+[[ci.only]]
+run = "npm run e2e"
+reason = "browser end-to-end job runs only in CI"
