@@ -170,6 +170,7 @@ class Router:
         self._sleep: Sleep = sleep
         self._lock: threading.Lock = threading.Lock()
         self._progress: Progress | None = progress
+        self._quota_waits: dict[object, float] = {}
 
     def claim(
         self,
@@ -273,8 +274,11 @@ class Router:
             self._sleep(wait)
             return
         until = timestamp_from_unix(returns_at)
-        self._progress.update_run(status="waiting", waiting_until=until, waiting_reason="quota")
+        wait_id = object()
         try:
+            with self._lock:
+                self._quota_waits[wait_id] = returns_at
+                self._update_wait_state(self._progress)
             self._progress.structured_event(
                 "WAIT",
                 f"no runner is left in tier {tier}; waiting {wait:.0f}s",
@@ -286,11 +290,27 @@ class Router:
             )
             self._sleep(wait)
         finally:
-            self._progress.update_run(status="running", clear_waiting=True)
+            with self._lock:
+                self._quota_waits.pop(wait_id, None)
+                self._update_wait_state(self._progress)
+
+    def _update_wait_state(self, progress: Progress) -> None:
+        if self._quota_waits:
+            progress.update_run(
+                status="waiting",
+                waiting_until=timestamp_from_unix(min(self._quota_waits.values())),
+                waiting_reason="quota",
+            )
+        else:
+            progress.update_run(status="running", clear_waiting=True)
 
     def run(self, claim: Claim, job: AgentJob) -> RoutedResult:
         runner = claim.pick.runner
-        result = claim.adapter.run(replace(job, model=runner.model))
+        try:
+            result = claim.adapter.run(replace(job, model=runner.model))
+        except Exception:
+            self._ledger.end(claim.ticket, runner.name, "crash")
+            raise
         self._ledger.end(claim.ticket, runner.name, result.error_kind)
         return RoutedResult(
             status=result.status,

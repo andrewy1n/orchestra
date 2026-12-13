@@ -142,9 +142,10 @@ def deliver(
         else:
             run.progress.finish_run("done")
         return delivered
-    except Exception as error:
-        run.progress.detail("the run stopped", f"{type(error).__name__}: {error}")
-        run.progress.finish_run("failed", f"{type(error).__name__}: {error}")
+    except (Exception, KeyboardInterrupt) as error:
+        reason = f"{type(error).__name__}: {error}"
+        run.progress.detail("the run stopped", reason)
+        run.progress.finish_run("failed", reason)
         raise
 
 

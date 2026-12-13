@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -219,15 +220,6 @@ class Run:
             self._check_before_retry()
             failed.append(result.runner)
             self.progress.event(f"{role} {name}: runner {result.runner} fault {result.error_kind}")
-            self.progress.structured_event(
-                "FAULT",
-                f"{role} {name}: runner {result.runner} fault {result.error_kind}",
-                group=role,
-                scope=name,
-                issue=result.error_kind,
-                excerpt=excerpt_text(result.final_text),
-                fields=json_object(runner=result.runner, error_kind=result.error_kind, role=role),
-            )
         changes = [change_since(root, start) for root, start in before]
         result = replace(
             result,
@@ -251,8 +243,22 @@ class Run:
         before = [(root, snapshot(root)) for root in roots]
         prompt_name, transcript_name = job.prompt_file.name, job.transcript_file.name
         self._record_start(name, claim, job, prompt_name, transcript_name)
+        started = time.monotonic()
         try:
-            result = self.router.run(claim, job)
+            try:
+                result = self.router.run(claim, job)
+            except (Exception, KeyboardInterrupt) as error:
+                failed = RoutedResult(
+                    status="error",
+                    error_kind="none" if isinstance(error, KeyboardInterrupt) else "crash",
+                    final_text=f"{type(error).__name__}: {error}",
+                    runner=claim.pick.runner.name,
+                    model=claim.pick.runner.model,
+                    duration_s=time.monotonic() - started,
+                    pick=claim.pick,
+                )
+                self._record_end(name, claim, job, failed, prompt_name, transcript_name)
+                raise
             self._record_end(name, claim, job, result, prompt_name, transcript_name)
         finally:
             changes = [change_since(root, start) for root, start in before]
@@ -349,6 +355,19 @@ class Run:
                 transcript_file=transcript_name,
             ),
         )
+
+        if result.error_kind != "none":
+            self.progress.structured_event(
+                "FAULT",
+                f"{job.role} {name}: runner {result.runner} fault {result.error_kind}",
+                group=job.role,
+                scope=name,
+                issue=result.error_kind,
+                excerpt=excerpt_text(result.final_text),
+                fields=json_object(
+                    runner=result.runner, error_kind=result.error_kind, role=job.role
+                ),
+            )
 
 
 def commit_tree(root: Path, message: str) -> str:

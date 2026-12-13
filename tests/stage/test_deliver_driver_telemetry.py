@@ -5,8 +5,10 @@ from __future__ import annotations
 import io
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import Event
 
 import pytest
 from deliver_run_support import (
@@ -27,7 +29,7 @@ from test_deliver_finish import CONFIG, Delivered, _behave, _fail_once
 
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents import AgentResult
-from orchestra.conductor.agents.ledger import JobStart, Ledger, ledger_path
+from orchestra.conductor.agents.ledger import JobEnd, JobStart, Ledger, ledger_path
 from orchestra.conductor.agents.telemetry import (
     JobEndEntry,
     JobStartEntry,
@@ -42,7 +44,7 @@ from orchestra.stage.deliver import deliver
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import JobFailed
 from orchestra.stage.deliver.guard import UnsafeJob
-from orchestra.stage.deliver.routing import NO_FLAGS, RunnerFlags
+from orchestra.stage.deliver.routing import NO_FLAGS, Claim, NoRunner, RunnerFlags
 from orchestra.stage.deliver.verify_loop import verify
 from orchestra.views.cli import architecture_context, render_brief
 
@@ -304,6 +306,85 @@ def test_a_quota_wait_records_waiting_and_clears_it(tmp_path: Path) -> None:
     assert (
         "waiting 100s" in (repo / ".git" / "orchestra" / "deliver" / PHASE / "run.log").read_text()
     )
+
+
+def test_one_quota_wait_ending_keeps_the_other_wait_visible(tmp_path: Path) -> None:
+    config = _agents(("one",), settings="quota_wait_max_s = 100\ncooldown_s = 100\n")
+    project, repo = fault_world(tmp_path, config)
+    entered = (Event(), Event())
+    release = (Event(), Event())
+
+    class Watch(FakeClock):
+        def sleep(self, seconds: float) -> None:
+            index = int(entered[0].is_set())
+            entered[index].set()
+            assert release[index].wait(timeout=10)
+
+    clock = Watch()
+    _pause(repo, clock, "one")
+    run = start_run(project, repo, FakeRunner(), clock=clock, flags=RunnerFlags(runner="one"))
+
+    def claim(task: str) -> Claim | NoRunner:
+        return run.router.claim(
+            run.role_route("repair"), (), run.progress.event, phase=PHASE, role="repair", task=task
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            first = pool.submit(claim, "first")
+            assert entered[0].wait(timeout=10)
+            second = pool.submit(claim, "second")
+            assert entered[1].wait(timeout=10)
+            clock.now += 100
+            release[0].set()
+            assert isinstance(first.result(timeout=10), Claim)
+            waiting = read_run_state(repo, PHASE)
+            assert waiting is not None and waiting.status == "waiting"
+            assert waiting.waiting_until == _iso(clock.now)
+        finally:
+            for ready in release:
+                ready.set()
+        second.result(timeout=10)
+    state = read_run_state(repo, PHASE)
+    assert state is not None and state.status == "running"
+    assert state.waiting_until is None and state.waiting_reason is None
+
+
+@pytest.mark.parametrize("error", [RuntimeError("adapter failed"), KeyboardInterrupt()])
+def test_adapter_exceptions_close_the_job_and_run(tmp_path: Path, error: BaseException) -> None:
+    _, repo = make_world(tmp_path, config=CONFIG)
+
+    def explode(call: Call) -> None:
+        (job,) = read_jobs(repo, PHASE)
+        assert isinstance(job, JobStartEntry)
+        raise error
+
+    with pytest.raises(type(error)):
+        _run(repo, FakeRunner(explode))
+
+    start, end = read_jobs(repo, PHASE)
+    assert isinstance(start, JobStartEntry) and isinstance(end, JobEndEntry)
+    assert end.job_id == start.job_id
+    assert end.transcript_file == start.transcript_file
+    assert end.status == "error"
+    ledger = Ledger(ledger_path(repo)).lines()
+    assert isinstance(ledger[0], JobStart) and ledger[0].job == end.job_id
+    faults = [event for event in read_events(repo, PHASE) if event.kind == "FAULT"]
+    if isinstance(error, KeyboardInterrupt):
+        assert end.error_kind == "none"
+        assert len(ledger) == 1
+        assert not faults
+    else:
+        assert end.error_kind == "crash"
+        _, ledger_end = ledger
+        assert isinstance(ledger_end, JobEnd) and ledger_end.job == end.job_id
+        assert ledger_end.error_kind == "crash"
+        (fault,) = faults
+        assert fault.issue == "crash"
+        assert type(error).__name__ in (fault.excerpt or "")
+    state = read_run_state(repo, PHASE)
+    assert state is not None and state.status == "failed"
+    assert type(error).__name__ in (state.blocker or "")
 
 
 def test_a_blocker_finishes_blocked_and_a_gate_blocker_is_an_event(tmp_path: Path) -> None:
