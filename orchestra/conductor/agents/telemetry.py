@@ -1,0 +1,576 @@
+"""Per-phase deliver run, event, and job logs under the git common directory.
+
+The contract lives in `orchestra.conductor` so a deliver writer and a dashboard
+reader can share it without `dashboard` importing `orchestra.stage`.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Literal, TypeVar, get_args
+
+from orchestra.canon.agent_config import POLICIES, Policy
+from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.conductor.agents.types import ErrorKind, Status
+from orchestra.tools.cli_tool import read_json
+from orchestra.tools.git import Git
+
+RunStatus = Literal["running", "waiting", "done", "blocked", "failed", "stopped"]
+StoredRunStatus = Literal["running", "waiting", "done", "blocked", "failed"]
+EventKind = Literal[
+    "WAVE",
+    "ROUTING",
+    "FAULT",
+    "REFUSED",
+    "JOB",
+    "MERGE",
+    "VERIFY",
+    "REPAIR",
+    "WAIT",
+    "BLOCKED",
+]
+_STORED_STATUSES: tuple[StoredRunStatus, ...] = get_args(StoredRunStatus)
+_EVENT_KINDS: tuple[EventKind, ...] = get_args(EventKind)
+_JOB_STATUSES: tuple[Status, ...] = get_args(Status)
+_ERROR_KINDS: tuple[ErrorKind, ...] = get_args(ErrorKind)
+_Row = TypeVar("_Row")
+
+
+class TelemetryError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunFlags:
+    prefer: tuple[str, ...] = ()
+    exclude: tuple[str, ...] = ()
+    runner: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunState:
+    pid: int
+    phase: str
+    status: RunStatus
+    stage: str
+    started_at: str
+    updated_at: str
+    flags: RunFlags = RunFlags()
+    waiting_until: str | None = None
+    waiting_reason: str | None = None
+    blocker: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class DeliverEvent:
+    at: str
+    group: str
+    scope: str
+    kind: EventKind
+    summary: str
+    issue: str | None = None
+    stats: JsonObject = field(default_factory=dict)
+    fields: JsonObject = field(default_factory=dict)
+    excerpt: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class JobStartEntry:
+    job_id: str
+    at: str
+    role: str
+    name: str
+    runner: str
+    event: Literal["start"] = "start"
+    model: str | None = None
+    prompt_file: str | None = None
+    transcript_file: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class JobEndEntry:
+    role: str
+    name: str
+    runner: str
+    status: Status
+    error_kind: ErrorKind
+    duration_s: float
+    pool: tuple[str, ...]
+    policy: Policy
+    dropped: tuple[str, ...]
+    tier_moves: tuple[str, ...]
+    event: Literal["end"] = "end"
+    job_id: str | None = None
+    at: str | None = None
+    model: str | None = None
+    prompt_file: str | None = None
+    transcript_file: str | None = None
+    tokens_total: int | None = None
+    cost_usd: float | None = None
+
+
+JobLogEntry = JobStartEntry | JobEndEntry
+
+
+def deliver_root(repo: Path) -> Path:
+    return Git(repo).common_dir() / "orchestra" / "deliver"
+
+
+def phase_deliver_dir(repo: Path, phase: str) -> Path:
+    _check_phase(phase)
+    return deliver_root(repo) / phase
+
+
+def run_state_path(repo: Path, phase: str) -> Path:
+    return phase_deliver_dir(repo, phase) / "run.json"
+
+
+def events_path(repo: Path, phase: str) -> Path:
+    return phase_deliver_dir(repo, phase) / "events.jsonl"
+
+
+def jobs_path(repo: Path, phase: str) -> Path:
+    return phase_deliver_dir(repo, phase) / "jobs.jsonl"
+
+
+def write_run_state(repo: Path, state: RunState) -> None:
+    if state.status == "stopped":
+        raise TelemetryError("stopped is reported when the driver pid is gone; it is not stored")
+    if state.pid <= 0:
+        raise TelemetryError("pid must be a positive integer")
+    _atomic_write(run_state_path(repo, state.phase), _dump(run_state_to_json(state)))
+
+
+def read_run_state(repo: Path, phase: str) -> RunState | None:
+    """Return the run record. A `running` record whose pid is gone is `stopped`."""
+    path = run_state_path(repo, phase)
+    if not path.is_file():
+        return None
+    try:
+        state = parse_run_state(_object_text(path.read_text(encoding="utf-8")))
+    except TelemetryError as exc:
+        raise TelemetryError(f"{path}: {exc}") from exc
+    if state.phase != phase:
+        raise TelemetryError(f"{path} records phase {state.phase!r}")
+    if state.status == "running" and not _process_alive(state.pid):
+        return replace(state, status="stopped")
+    return state
+
+
+def append_event(repo: Path, phase: str, event: DeliverEvent) -> None:
+    _append_jsonl(events_path(repo, phase), event_to_json(event))
+
+
+def read_events(repo: Path, phase: str) -> list[DeliverEvent]:
+    return _read_jsonl(events_path(repo, phase), parse_event)
+
+
+def append_job(repo: Path, phase: str, entry: JobLogEntry) -> None:
+    _append_jsonl(jobs_path(repo, phase), job_to_json(entry))
+
+
+def read_jobs(repo: Path, phase: str) -> list[JobLogEntry]:
+    return _read_jsonl(jobs_path(repo, phase), parse_job)
+
+
+def read_deliver_transcript(repo: Path, phase: str, name: str) -> str:
+    """Read one bare `.transcript` or `.md` file inside the phase deliver directory."""
+    _check_transcript_name(name)
+    directory = phase_deliver_dir(repo, phase)
+    root = directory.resolve()
+    deliver = deliver_root(repo).resolve()
+    if not root.is_relative_to(deliver):
+        raise TelemetryError("phase deliver directory escapes the deliver root")
+    candidate = directory / name
+    try:
+        resolved = candidate.resolve(strict=True)
+    except FileNotFoundError:
+        raise TelemetryError(f"transcript {name!r} is not in the phase deliver directory") from None
+    if not resolved.is_relative_to(root):
+        raise TelemetryError(f"transcript {name!r} resolves outside the phase deliver directory")
+    if not resolved.is_file():
+        raise TelemetryError(f"transcript {name!r} is not a file")
+    return resolved.read_text(encoding="utf-8")
+
+
+def run_state_to_json(state: RunState) -> JsonObject:
+    flags: JsonObject = {
+        "prefer": _json_strings(state.flags.prefer),
+        "exclude": _json_strings(state.flags.exclude),
+    }
+    if state.flags.runner is not None:
+        flags["runner"] = state.flags.runner
+    entry: JsonObject = {
+        "pid": state.pid,
+        "phase": state.phase,
+        "status": state.status,
+        "stage": state.stage,
+        "started_at": state.started_at,
+        "updated_at": state.updated_at,
+        "flags": flags,
+    }
+    _put(entry, "waiting_until", state.waiting_until)
+    _put(entry, "waiting_reason", state.waiting_reason)
+    _put(entry, "blocker", state.blocker)
+    return entry
+
+
+def parse_run_state(entry: JsonObject) -> RunState:
+    status = _stored_status(entry.get("status"))
+    pid = _required_int(entry, "pid")
+    if pid <= 0:
+        raise TelemetryError("pid must be a positive integer")
+    return RunState(
+        pid=pid,
+        phase=_required_phase(entry),
+        status=status,
+        stage=_required_text(entry, "stage"),
+        started_at=_required_text(entry, "started_at"),
+        updated_at=_required_text(entry, "updated_at"),
+        flags=_parse_flags(entry.get("flags")),
+        waiting_until=_optional_text(entry, "waiting_until"),
+        waiting_reason=_optional_text(entry, "waiting_reason"),
+        blocker=_optional_text(entry, "blocker"),
+    )
+
+
+def event_to_json(event: DeliverEvent) -> JsonObject:
+    entry: JsonObject = {
+        "at": event.at,
+        "group": event.group,
+        "scope": event.scope,
+        "kind": event.kind,
+        "summary": event.summary,
+        "stats": event.stats,
+        "fields": event.fields,
+    }
+    _put(entry, "issue", event.issue)
+    _put(entry, "excerpt", event.excerpt)
+    return entry
+
+
+def parse_event(entry: JsonObject) -> DeliverEvent:
+    return DeliverEvent(
+        at=_required_text(entry, "at"),
+        group=_required_text(entry, "group"),
+        scope=_required_text(entry, "scope"),
+        kind=_event_kind(entry.get("kind")),
+        summary=_required_text(entry, "summary"),
+        issue=_optional_text(entry, "issue"),
+        stats=_optional_object(entry, "stats"),
+        fields=_optional_object(entry, "fields"),
+        excerpt=_optional_text(entry, "excerpt"),
+    )
+
+
+def job_to_json(entry: JobLogEntry) -> JsonObject:
+    if isinstance(entry, JobStartEntry):
+        body: JsonObject = {
+            "event": entry.event,
+            "job_id": entry.job_id,
+            "at": entry.at,
+            "role": entry.role,
+            "name": entry.name,
+            "runner": entry.runner,
+        }
+        _put(body, "model", entry.model)
+        _put(body, "prompt_file", entry.prompt_file)
+        _put(body, "transcript_file", entry.transcript_file)
+        return body
+    body = {
+        "event": entry.event,
+        "role": entry.role,
+        "name": entry.name,
+        "runner": entry.runner,
+        "status": entry.status,
+        "error_kind": entry.error_kind,
+        "duration_s": entry.duration_s,
+        "pool": _json_strings(entry.pool),
+        "policy": entry.policy,
+        "dropped": _json_strings(entry.dropped),
+        "tier_moves": _json_strings(entry.tier_moves),
+    }
+    _put(body, "job_id", entry.job_id)
+    _put(body, "at", entry.at)
+    _put(body, "model", entry.model)
+    _put(body, "prompt_file", entry.prompt_file)
+    _put(body, "transcript_file", entry.transcript_file)
+    _put(body, "tokens_total", entry.tokens_total)
+    _put(body, "cost_usd", entry.cost_usd)
+    return body
+
+
+def parse_job(entry: JsonObject) -> JobLogEntry:
+    """Parse one jobs.jsonl object. A line with no `event` is an end record."""
+    event = entry.get("event", "end")
+    if event == "start":
+        return _parse_job_start(entry)
+    if event == "end":
+        return _parse_job_end(entry)
+    raise TelemetryError("event must be start or end")
+
+
+def _parse_job_start(entry: JsonObject) -> JobStartEntry:
+    return JobStartEntry(
+        job_id=_required_text(entry, "job_id"),
+        at=_required_text(entry, "at"),
+        role=_required_text(entry, "role"),
+        name=_required_text(entry, "name"),
+        runner=_required_text(entry, "runner"),
+        model=_optional_text(entry, "model"),
+        prompt_file=_optional_text(entry, "prompt_file"),
+        transcript_file=_optional_text(entry, "transcript_file"),
+    )
+
+
+def _parse_job_end(entry: JsonObject) -> JobEndEntry:
+    return JobEndEntry(
+        role=_required_text(entry, "role"),
+        name=_required_text(entry, "name"),
+        runner=_required_text(entry, "runner"),
+        status=_job_status(entry.get("status")),
+        error_kind=_error_kind(entry.get("error_kind")),
+        duration_s=_required_number(entry, "duration_s"),
+        pool=_required_strings(entry, "pool"),
+        policy=_policy(entry.get("policy")),
+        dropped=_required_strings(entry, "dropped"),
+        tier_moves=_required_strings(entry, "tier_moves"),
+        job_id=_optional_text(entry, "job_id"),
+        at=_optional_text(entry, "at"),
+        model=_optional_text(entry, "model"),
+        prompt_file=_optional_text(entry, "prompt_file"),
+        transcript_file=_optional_text(entry, "transcript_file"),
+        tokens_total=_optional_int(entry, "tokens_total"),
+        cost_usd=_optional_number(entry, "cost_usd"),
+    )
+
+
+def _parse_flags(value: JsonValue | None) -> RunFlags:
+    if value is None:
+        return RunFlags()
+    if not isinstance(value, dict):
+        raise TelemetryError("flags must be an object")
+    runner = value.get("runner")
+    if runner is not None and not isinstance(runner, str):
+        raise TelemetryError("flags.runner must be a string")
+    return RunFlags(
+        prefer=_strings(value.get("prefer"), "flags.prefer"),
+        exclude=_strings(value.get("exclude"), "flags.exclude"),
+        runner=runner,
+    )
+
+
+def _strings(value: JsonValue | None, label: str) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    return _string_tuple(value, label)
+
+
+def _required_strings(entry: JsonObject, key: str) -> tuple[str, ...]:
+    if key not in entry:
+        raise TelemetryError(f"{key} is required")
+    return _string_tuple(entry[key], key)
+
+
+def _string_tuple(value: JsonValue, label: str) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        raise TelemetryError(f"{label} must be a list of strings")
+    names = tuple(item for item in value if isinstance(item, str))
+    if len(names) != len(value):
+        raise TelemetryError(f"{label} must be a list of strings")
+    return names
+
+
+def _required_phase(entry: JsonObject) -> str:
+    phase = _required_text(entry, "phase")
+    _check_phase(phase)
+    return phase
+
+
+def _required_text(entry: JsonObject, key: str) -> str:
+    if key not in entry:
+        raise TelemetryError(f"{key} is required")
+    value = entry[key]
+    if isinstance(value, str):
+        return value
+    raise TelemetryError(f"{key} must be a string")
+
+
+def _optional_text(entry: JsonObject, key: str) -> str | None:
+    if key not in entry or entry[key] is None:
+        return None
+    value = entry[key]
+    if isinstance(value, str):
+        return value
+    raise TelemetryError(f"{key} must be a string")
+
+
+def _required_int(entry: JsonObject, key: str) -> int:
+    if key not in entry:
+        raise TelemetryError(f"{key} is required")
+    return _int(entry[key], key)
+
+
+def _optional_int(entry: JsonObject, key: str) -> int | None:
+    if key not in entry or entry[key] is None:
+        return None
+    return _int(entry[key], key)
+
+
+def _int(value: JsonValue, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TelemetryError(f"{label} must be an integer")
+    return value
+
+
+def _required_number(entry: JsonObject, key: str) -> float:
+    if key not in entry:
+        raise TelemetryError(f"{key} is required")
+    return _number(entry[key], key)
+
+
+def _optional_number(entry: JsonObject, key: str) -> float | None:
+    if key not in entry or entry[key] is None:
+        return None
+    return _number(entry[key], key)
+
+
+def _number(value: JsonValue, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise TelemetryError(f"{label} must be a number")
+    return float(value)
+
+
+def _optional_object(entry: JsonObject, key: str) -> JsonObject:
+    if key not in entry or entry[key] is None:
+        return {}
+    value = entry[key]
+    if isinstance(value, dict):
+        return value
+    raise TelemetryError(f"{key} must be an object")
+
+
+def _stored_status(value: JsonValue | None) -> StoredRunStatus:
+    for status in _STORED_STATUSES:
+        if value == status:
+            return status
+    raise TelemetryError("status must be running, waiting, done, blocked, or failed")
+
+
+def _event_kind(value: JsonValue | None) -> EventKind:
+    for kind in _EVENT_KINDS:
+        if value == kind:
+            return kind
+    raise TelemetryError(
+        "kind must be WAVE, ROUTING, FAULT, REFUSED, JOB, MERGE, VERIFY, REPAIR, WAIT, or BLOCKED"
+    )
+
+
+def _job_status(value: JsonValue | None) -> Status:
+    for status in _JOB_STATUSES:
+        if value == status:
+            return status
+    raise TelemetryError("status must be ok, error, or timeout")
+
+
+def _error_kind(value: JsonValue | None) -> ErrorKind:
+    for kind in _ERROR_KINDS:
+        if value == kind:
+            return kind
+    raise TelemetryError("error_kind must be none, rate_limit, auth, crash, or output")
+
+
+def _policy(value: JsonValue | None) -> Policy:
+    for policy in POLICIES:
+        if value == policy:
+            return policy
+    raise TelemetryError("policy must be preference, least-used, round-robin, or weighted")
+
+
+def _check_phase(phase: str) -> None:
+    if phase in {"", ".", ".."} or "/" in phase or "\\" in phase or "\x00" in phase:
+        raise TelemetryError(f"phase {phase!r} is not a single directory name")
+
+
+def _check_transcript_name(name: str) -> None:
+    if name in {"", ".", ".."} or "/" in name or "\\" in name or "\x00" in name or ".." in name:
+        raise TelemetryError(f"transcript {name!r} is not a bare filename")
+    if not name.endswith((".transcript", ".md")):
+        raise TelemetryError(f"transcript {name!r} must end in .transcript or .md")
+
+
+def _process_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _put(entry: JsonObject, key: str, value: JsonValue | None) -> None:
+    if value is not None:
+        entry[key] = value
+
+
+def _json_strings(items: tuple[str, ...]) -> list[JsonValue]:
+    return [item for item in items]
+
+
+def _dump(entry: JsonObject) -> str:
+    return json.dumps(entry, sort_keys=True) + "\n"
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def _append_jsonl(path: Path, entry: JsonObject) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        handle.write(_dump(entry))
+        handle.flush()
+
+
+def _read_jsonl(path: Path, parse: Callable[[JsonObject], _Row]) -> list[_Row]:
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_SH)
+        text = handle.read()
+    rows: list[_Row] = []
+    for number, line in enumerate(text.splitlines(), 1):
+        label = f"{path}:{number}"
+        try:
+            rows.append(parse(_object_text(line)))
+        except TelemetryError as exc:
+            raise TelemetryError(f"{label}: {exc}") from exc
+    return rows
+
+
+def _object_text(text: str) -> JsonObject:
+    parsed = read_json(text)
+    if isinstance(parsed, dict):
+        return parsed
+    raise TelemetryError("value is not a JSON object")
