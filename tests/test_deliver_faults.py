@@ -76,7 +76,11 @@ def _models(runner: FakeRunner) -> list[str | None]:
 
 def _jobs(repo: Path) -> list[JsonObject]:
     text = (repo / ".git" / "orchestra" / "deliver" / PHASE / "jobs.jsonl").read_text()
-    return [json.loads(line) for line in text.splitlines()]
+    return [
+        row
+        for row in (json.loads(line) for line in text.splitlines())
+        if row.get("event", "end") == "end"
+    ]
 
 
 def _moves(payload: JsonObject) -> list[str]:

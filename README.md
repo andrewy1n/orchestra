@@ -365,9 +365,12 @@ It refuses a phase with no active blueprint, no work item, a failing
 | 2 | Usage, store, config, job or git error, or the phase is not ready |
 
 A second run reads the store and git and continues from the first unfinished
-step. Progress goes to stderr. Prompts and the full log go to
-`<git-common-dir>/orchestra/deliver/<phase>/`. `jobs.jsonl` there gets one line
-per job, with its role, status, runner, model, tokens, cost, duration and pick.
+step. Progress goes to stderr and `run.log`. The same directory,
+`<git-common-dir>/orchestra/deliver/<phase>/`, also holds `run.json` (pid, stage,
+status, CLI flags, and any quota wait), `events.jsonl` (structured events), and
+`jobs.jsonl`. Each attempt appends a start line before the runner and an end
+line after it. The end line has the role, status, runner, model, tokens, cost,
+duration, pick, and the bare prompt and transcript filenames.
 
 `task land` records `runner`, `model`, `tokens_total`, `cost_usd`,
 `job_duration_s` and `attempt` on each execution report. A batch job splits its
@@ -490,10 +493,12 @@ pause end, if that wait is at most `quota_wait_max_s` (default 900). Otherwise t
 job moves to the next tier of `tier_order`. At the top tier the run exits 2, and a
 later run continues. After `task land` refuses a task twice, its next fix job runs
 one tier up. A move up leaves the profile pool. Each move and its reason go to the
-log, `jobs.jsonl` and the execution report.
+log, `events.jsonl`, `jobs.jsonl` and the execution report. A quota or pause wait
+records `waiting_until` and `waiting_reason` on `run.json` until it ends.
 
 `<git-common-dir>/orchestra/deliver/runners.jsonl` records the start and end of
-each job for quotas, pauses and policies.
+each job for quotas, pauses and policies. A start line from `deliver run` includes
+the phase, role, and task.
 
 Every job runs with `ORCHESTRA_JOB=1`. It turns the orchestra hooks off. It makes
 `canon` and `orchestra` refuse each command that writes the store. Read commands

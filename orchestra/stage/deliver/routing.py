@@ -15,6 +15,13 @@ from orchestra.conductor.agents import AgentAdapter, AgentJob, AgentResult, load
 from orchestra.conductor.agents.ledger import Clock, Ledger
 from orchestra.conductor.agents.selection import Route, Selection, route_for, select_runner
 from orchestra.score.planning.work_item import WorkItem
+from orchestra.stage.deliver.progress import (
+    Progress,
+    excerpt_text,
+    json_object,
+    json_strings,
+    timestamp_from_unix,
+)
 
 DEFAULT_SIZE = "M"
 
@@ -152,6 +159,7 @@ class Router:
         rng: random.Random | None = None,
         sleep: Sleep = time.sleep,
         flags: RunnerFlags = NO_FLAGS,
+        progress: Progress | None = None,
     ) -> None:
         self.settings: AgentSettings = settings
         self.flags: RunnerFlags = flags
@@ -161,8 +169,18 @@ class Router:
         self._rng: random.Random = rng or random.Random()
         self._sleep: Sleep = sleep
         self._lock: threading.Lock = threading.Lock()
+        self._progress: Progress | None = progress
 
-    def claim(self, job: JobRoute, failed: Collection[str], report: Report) -> Claim | NoRunner:
+    def claim(
+        self,
+        job: JobRoute,
+        failed: Collection[str],
+        report: Report,
+        *,
+        phase: str,
+        role: str,
+        task: str,
+    ) -> Claim | NoRunner:
         """Wait or move up tiers until a runner that has not failed the job is free."""
         dropped: dict[str, None] = {}
         moves = list(job.moves)
@@ -182,16 +200,93 @@ class Router:
                             runner, tier, route.pool, route.policy, tuple(dropped), tuple(moves)
                         )
                         adapter = self._adapter_for(runner)
-                        return Claim(pick, adapter, self._ledger.start(runner.name, route.pool))
+                        ticket = self._ledger.start(runner.name, route.pool, phase, role, task)
+                        self._note_route(role, task, pick, ticket)
+                        return Claim(pick, adapter, ticket)
                 if selection.returns_at is None:
                     break
                 wait = max(selection.returns_at - self._clock(), 0.0)
                 if wait > self.settings.quota_wait_max_s:
                     break
                 report(f"no runner is left in tier {tier}; waiting {wait:.0f}s")
-                self._sleep(wait)
+                self._note_wait(role, task, tier, wait, selection.returns_at)
             left = tier, self._why_left(selection)
+        self._note_unrouted(
+            role,
+            task,
+            left[0] if left is not None else job.tier,
+            tuple(dropped),
+            tuple(moves),
+        )
         return NoRunner(f"no runner can take the job; dropped {', '.join(dropped)}")
+
+    def _note_route(self, role: str, task: str, pick: Pick, ticket: str) -> None:
+        if self._progress is None:
+            return
+        summary = f"{role} {task}: {pick.runner.name}"
+        if pick.tier_moves:
+            summary = f"{summary}; {pick.tier_moves[-1]}"
+        policy: str = pick.policy
+        self._progress.structured_event(
+            "ROUTING",
+            summary,
+            group=role,
+            scope=task,
+            stats=json_object(dropped=len(pick.dropped), tier_moves=len(pick.tier_moves)),
+            fields=json_object(
+                runner=pick.runner.name,
+                tier=pick.tier,
+                policy=policy,
+                pool=json_strings(pick.pool),
+                dropped=json_strings(pick.dropped),
+                tier_moves=json_strings(pick.tier_moves),
+                job_id=ticket,
+            ),
+        )
+
+    def _note_unrouted(
+        self,
+        role: str,
+        task: str,
+        tier: str,
+        dropped: tuple[str, ...],
+        moves: tuple[str, ...],
+    ) -> None:
+        if self._progress is None:
+            return
+        self._progress.structured_event(
+            "ROUTING",
+            f"no runner can take the job; dropped {', '.join(dropped)}",
+            group=role,
+            scope=task,
+            issue="no-runner",
+            excerpt=excerpt_text(", ".join(dropped)),
+            fields=json_object(
+                tier=tier,
+                dropped=json_strings(dropped),
+                tier_moves=json_strings(moves),
+            ),
+        )
+
+    def _note_wait(self, role: str, task: str, tier: str, wait: float, returns_at: float) -> None:
+        if self._progress is None:
+            self._sleep(wait)
+            return
+        until = timestamp_from_unix(returns_at)
+        self._progress.update_run(status="waiting", waiting_until=until, waiting_reason="quota")
+        try:
+            self._progress.structured_event(
+                "WAIT",
+                f"no runner is left in tier {tier}; waiting {wait:.0f}s",
+                group=role,
+                scope=task,
+                issue="quota",
+                stats=json_object(wait_s=wait),
+                fields=json_object(tier=tier, wait_s=wait, waiting_until=until),
+            )
+            self._sleep(wait)
+        finally:
+            self._progress.update_run(status="running", clear_waiting=True)
 
     def run(self, claim: Claim, job: AgentJob) -> RoutedResult:
         runner = claim.pick.runner

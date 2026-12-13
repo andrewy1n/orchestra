@@ -11,6 +11,7 @@ from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents.ledger import Clock, Ledger, ledger_path
+from orchestra.conductor.agents.telemetry import RunFlags
 from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.landing.github_pr import github_client
 from orchestra.conductor.landing.landing import latest_landing
@@ -69,6 +70,9 @@ def prepare_run(
     refuse_job_write(project.store_path)
     ready = preflight.prepare(project, repo, phase, flags)
     settings = load_project_config(ready.place.worktree).deliver
+    progress = Progress(
+        log_directory(ready.place.repo, phase), stream, repo=ready.place.repo, phase=phase
+    )
     return Run(
         project,
         ready,
@@ -79,9 +83,10 @@ def prepare_run(
             clock,
             sleep=sleep,
             flags=flags,
+            progress=progress,
         ),
         settings,
-        Progress(log_directory(ready.place.repo, phase), stream),
+        progress,
         render_brief,
         architecture_context,
     )
@@ -115,7 +120,12 @@ def deliver(
         flags=flags,
     )
     try:
+        run.progress.open_run(
+            RunFlags(prefer=flags.prefer, exclude=flags.exclude, runner=flags.runner)
+        )
         if done := _landed(run):
+            run.progress.update_run(stage="finish")
+            run.progress.finish_run("done")
             return done
         phase_record = run.ready.phase.record
         if phase_record["lifecycle_state"] == "planned":
@@ -126,9 +136,15 @@ def deliver(
                 expected_revision=phase_record["revision"],
             )
         blocker = build(run) or verify(run)
-        return finish(run, workspace, client_for, blocker)
+        delivered = finish(run, workspace, client_for, blocker)
+        if delivered.draft:
+            run.progress.finish_run("blocked", delivered.blocker)
+        else:
+            run.progress.finish_run("done")
+        return delivered
     except Exception as error:
         run.progress.detail("the run stopped", f"{type(error).__name__}: {error}")
+        run.progress.finish_run("failed", f"{type(error).__name__}: {error}")
         raise
 
 

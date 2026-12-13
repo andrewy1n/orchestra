@@ -27,6 +27,7 @@ from orchestra.stage.deliver.context import (
 )
 from orchestra.stage.deliver.evidence import blocker_in, has_unnamed_blocker, task_evidence
 from orchestra.stage.deliver.guard import raise_unsafe
+from orchestra.stage.deliver.progress import excerpt_text, json_object, json_strings
 from orchestra.stage.deliver.routing import JobRoute, RoutedResult
 from orchestra.tools.cli_tool import read_json
 from orchestra.tools.git import Git
@@ -188,6 +189,15 @@ def _land(run: Run, item: WorkItem, task: prompts.TaskPrompt, result: RoutedResu
         if stopped or code == task_close.CODE_PENDING_HUMAN or attempt == retries:
             return f"task {item.subject}: {stopped or reasons}"
         run.progress.event(f"{item.subject}: refused, fix {attempt + 1} of {retries}: {reasons}")
+        run.progress.structured_event(
+            "REFUSED",
+            f"{item.subject}: refused, fix {attempt + 1} of {retries}: {reasons}",
+            group="land",
+            scope=item.subject,
+            issue="refused",
+            excerpt=excerpt_text(reasons),
+            fields=json_object(attempt=attempt + 1, retries=retries, reasons=reasons),
+        )
         prompt = prompts.fix_prompt(task, (reasons,))
         with run.job_group(f"fix {item.subject}", [task.write_root]):
             route = _try_route(run, item)
@@ -258,6 +268,15 @@ def _resolve(run: Run, task: str) -> str | None:
     files = git.text("diff", "--name-only", "--diff-filter=U").splitlines()
     if files:
         run.progress.event(f"{task}: merge conflict in {', '.join(files)}")
+        run.progress.structured_event(
+            "MERGE",
+            f"{task}: merge conflict in {', '.join(files)}",
+            group="merge",
+            scope=task,
+            issue="conflict",
+            excerpt=excerpt_text(", ".join(files)),
+            fields=json_object(task=task, files=json_strings(files)),
+        )
         prompt = prompts.resolve_prompt(tree, task, files, _conflict_sides(run, task, files))
         merging = next((item for item in run.items() if item.subject == task), None)
         if merging is None:
@@ -273,6 +292,13 @@ def _resolve(run: Run, task: str) -> str | None:
     outcome = wave.resolve(run.project, run.ready.place.repo, run.phase, task)
     if outcome.ready:
         run.progress.event(f"{task}: merge resolved")
+        run.progress.structured_event(
+            "MERGE",
+            f"{task}: merge resolved",
+            group="merge",
+            scope=task,
+            fields=json_object(task=task, resolved=True),
+        )
         return None
     git.text("merge", "--abort")
     return f"merge of {task}: {'; '.join(outcome.refusals)}"
@@ -286,6 +312,13 @@ def _merge(run: Run) -> str | None:
         end = wave.end(run.project, run.ready.place.repo, run.phase)
         if end.merged:
             run.progress.event(f"merged {', '.join(end.merged)}")
+            run.progress.structured_event(
+                "MERGE",
+                f"merged {', '.join(end.merged)}",
+                group="merge",
+                scope=run.phase,
+                fields=json_object(merged=json_strings(end.merged)),
+            )
         if end.conflict:
             conflict = end.conflict
             continue
@@ -311,23 +344,42 @@ def _recorded_blocker(run: Run, items: Sequence[WorkItem]) -> str | None:
     return "; ".join(blockers) or None
 
 
+def _stop(run: Run, blocker: str) -> str:
+    run.progress.record_blocked("build", run.phase, blocker)
+    return blocker
+
+
 def build(run: Run) -> str | None:
     """Return None when every task is done and merged, else the blocker."""
+    run.progress.update_run(stage="build")
     if blocker := _merge(run):
-        return blocker
+        return _stop(run, blocker)
     while True:
         items = run.items()
         if all(item.lifecycle_state == "done" for item in items):
             return None
         if blocker := _recorded_blocker(run, items):
-            return blocker
+            return _stop(run, blocker)
         active = [item for item in items if item.lifecycle_state == "in_progress"]
         if not active:
             started = wave.start(run.project, run.ready.place.repo, run.phase)
             names = {task.task for task in started.tasks}
-            run.progress.event(f"wave {started.wave}: started {', '.join(sorted(names))}")
+            task_names = sorted(names)
+            run.progress.event(f"wave {started.wave}: started {', '.join(task_names)}")
+            stats = json_object(tasks=len(task_names))
+            if isinstance(started.wave, int):
+                stats["wave"] = started.wave
+            run.progress.structured_event(
+                "WAVE",
+                f"wave {started.wave}: started {', '.join(task_names)}",
+                group=f"wave-{started.wave}",
+                scope=run.phase,
+                stats=stats,
+                fields=json_object(tasks=json_strings(task_names)),
+            )
             active = [item for item in run.items() if item.subject in names]
         blocker = _run_wave(run, active)
         merge_blocker = _merge(run)
-        if blocker or merge_blocker:
-            return blocker or merge_blocker
+        found = blocker or merge_blocker
+        if found:
+            return _stop(run, found)

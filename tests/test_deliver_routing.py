@@ -73,7 +73,11 @@ def _models(runner: FakeRunner) -> list[tuple[JobRole, str, str | None]]:
 
 def _jobs(repo: Path) -> list[dict[str, object]]:
     text = (repo / ".git" / "orchestra" / "deliver" / PHASE / "jobs.jsonl").read_text()
-    return [json.loads(line) for line in text.splitlines()]
+    return [
+        row
+        for row in (json.loads(line) for line in text.splitlines())
+        if row.get("event", "end") == "end"
+    ]
 
 
 def test_each_job_role_takes_its_route(tmp_path: Path) -> None:
