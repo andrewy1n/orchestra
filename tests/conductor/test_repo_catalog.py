@@ -124,6 +124,7 @@ def test_frontend_e2e_runs_after_build_in_phase_and_land() -> None:
         order = config.levels[name].checks
         assert order.index("frontend-install") < order.index("frontend-build")
         assert order.index("frontend-build") < order.index("frontend-e2e")
+        assert order.index("frontend-build") < order.index("test-packaging")
         assert order.index("frontend-install") < order.index("frontend-install-chromium")
         assert order.index("frontend-install-chromium") < order.index("frontend-e2e")
         assert order.index("frontend-build") < order.index("wheel-smoke")
