@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ast
 import importlib
 import shutil
 import subprocess
@@ -73,20 +72,8 @@ def _section(config: dict[str, object], *keys: str) -> dict[str, object]:
 
 
 def _assert_canon_exports(*names: str) -> None:
-    module_path = ROOT / "orchestra" / "canon" / "__init__.py"
-    assert module_path.is_file(), "orchestra.canon module is missing"
-    source = module_path.read_text(encoding="utf-8")
-    module = ast.parse(source)
-    exports: set[str] = set()
-    for statement in module.body:
-        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            exports.add(statement.name)
-        elif isinstance(statement, ast.ImportFrom):
-            exports.update(alias.asname or alias.name for alias in statement.names)
-        elif isinstance(statement, (ast.Assign, ast.AnnAssign)):
-            targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
-            exports.update(target.id for target in targets if isinstance(target, ast.Name))
-    missing = set(names) - exports
+    module = importlib.import_module("orchestra.canon")
+    missing = {name for name in names if not hasattr(module, name)}
     assert not missing, f"orchestra.canon does not export: {', '.join(sorted(missing))}"
 
 

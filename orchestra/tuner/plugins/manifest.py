@@ -18,18 +18,10 @@ from orchestra.canon.project_config import ProjectConfigError, load_project_conf
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools.errors import ToolError, ToolNotFoundError
 from orchestra.tools.git import Git
+from orchestra.tuner.plugins.evidence_kind import DEFAULT_RUNNER as DEFAULT_RUNNER
 
 MANIFEST_PATH = ".tuner/manifest.json"
 ALLOWLIST_PATH = ".tuner/allowed_signers"
-DEFAULT_RUNNER = (
-    "python3",
-    "-m",
-    "pytest",
-    "-o",
-    "junit_family=xunit1",
-    "{tests}",
-    "--junitxml={report}",
-)
 
 _HASH_RE = re.compile(r"^sha256:[0-9a-fA-F]{64}$")
 EvidenceKind = Literal["unit", "integration", "interaction"]

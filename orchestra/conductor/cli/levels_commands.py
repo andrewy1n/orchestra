@@ -5,44 +5,25 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from orchestra.canon.errors import StoreError
-from orchestra.canon.project import StoreBindingError
-from orchestra.canon.project_config import load_project_config
-from orchestra.canon.workspace import Access
 from orchestra.conductor.cli import levels_init
 from orchestra.conductor.cli.options import open_project, store_path, work_dir
-from orchestra.conductor.landing.landing import landing_base
-from orchestra.conductor.verification.levels import job, quarantine
-from orchestra.conductor.verification.levels.calibration import phase_calibration
-from orchestra.conductor.verification.levels.collect import collect_run
-from orchestra.conductor.verification.levels.level_bundle import (
-    require_clean_head,
-    write_level_bundle,
-)
-from orchestra.conductor.verification.levels.record_input import record_input_check
-from orchestra.conductor.verification.levels.runner import (
-    AWAITING_INPUT,
-    BASE_DIFF_TRIGGERS,
-    COMMIT_TRIGGER,
-    PASS,
-    SKIP,
-    CheckOutcome,
-    run_single,
-    run_trigger,
-    runnable_level,
-)
-from orchestra.conductor.verification.levels.sarif_check import rewrite_baseline
-from orchestra.conductor.verification.levels.worker import outcome_to_json, timing_to_json
-from orchestra.tools import Git
 from orchestra.tools.command_kit import Command, CommandError, emit_json
-from orchestra.tuner.catalog.select import validate_catalog
-from orchestra.tuner.evidence.level_stats import check_stats
 
-_FAILURES = (OSError, RuntimeError, StoreBindingError, StoreError, ValueError)
+if TYPE_CHECKING:
+    from orchestra.conductor.verification.levels.runner import CheckOutcome
+
 _RUNNING_EXIT = 3
 _AWAITING_EXIT = 4
 _DIFF_FLAGS = ("revision", "base", "phase", "store")
+
+
+def _failures() -> tuple[type[Exception], ...]:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+
+    return (OSError, RuntimeError, StoreBindingError, StoreError, ValueError)
 
 
 def _cwd(parser: argparse.ArgumentParser) -> None:
@@ -122,6 +103,8 @@ def _configure_record(parser: argparse.ArgumentParser) -> None:
 
 
 def _revision(args: argparse.Namespace, root: Path) -> str:
+    from orchestra.tools import Git
+
     if args.revision:
         return str(args.revision)
     head = Git(root).head()
@@ -138,6 +121,10 @@ def _required(args: argparse.Namespace, name: str) -> str:
 
 
 def _base(args: argparse.Namespace, root: Path) -> str | None:
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.landing.landing import landing_base
+    from orchestra.conductor.verification.levels.runner import BASE_DIFF_TRIGGERS
+
     if args.base:
         return str(args.base)
     if args.trigger not in BASE_DIFF_TRIGGERS:
@@ -151,12 +138,17 @@ def _base(args: argparse.Namespace, root: Path) -> str | None:
 
 
 def _calibration(args: argparse.Namespace, root: Path) -> tuple[str | None, str | None]:
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.verification.levels.calibration import phase_calibration
+
     if not args.phase:
         return None, None
     return phase_calibration(open_project(args, root, Access.READ).records(), str(args.phase))
 
 
 def _selection(args: argparse.Namespace, root: Path) -> tuple[str, str | None]:
+    from orchestra.conductor.verification.levels.runner import BASE_DIFF_TRIGGERS, runnable_level
+
     if args.level is None:
         return str(args.trigger), _base(args, root)
     trigger = runnable_level(root, args.level).trigger
@@ -173,9 +165,12 @@ def _require_bundle_flags(args: argparse.Namespace) -> None:
 
 
 def _warnings(root: Path) -> list[str]:
+    from orchestra.canon.project_config import load_project_config
+    from orchestra.tuner.catalog.select import validate_catalog
+
     try:
         found = list(validate_catalog(load_project_config(root)))
-    except _FAILURES as exc:
+    except _failures() as exc:
         raise CommandError(str(exc)) from exc
     for warning in found:
         print(f"warning: {warning}", file=sys.stderr)
@@ -208,9 +203,12 @@ def _refuse_ignored_flags(args: argparse.Namespace) -> None:
 
 
 def _run_single(root: Path, check: str, warnings: list[str]) -> int:
+    from orchestra.conductor.verification.levels.runner import PASS, run_single
+    from orchestra.conductor.verification.levels.worker import outcome_to_json
+
     try:
         outcome = run_single(root, check)
-    except _FAILURES as exc:
+    except _failures() as exc:
         raise CommandError(str(exc)) from exc
     _warn_stale(outcome, warnings)
     passed = outcome.status == PASS
@@ -230,6 +228,9 @@ def _warn_stale(outcome: CheckOutcome, warnings: list[str]) -> None:
 
 
 def _baseline(args: argparse.Namespace) -> int:
+    from orchestra.canon.project_config import load_project_config
+    from orchestra.conductor.verification.levels.sarif_check import rewrite_baseline
+
     root = work_dir(args).resolve()
     try:
         check = load_project_config(root).checks.get(args.check)
@@ -238,13 +239,17 @@ def _baseline(args: argparse.Namespace) -> int:
         if not check.sarif:
             raise ValueError(f"check {args.check} is not a sarif check")
         findings = rewrite_baseline(root, args.check)
-    except _FAILURES as exc:
+    except _failures() as exc:
         raise CommandError(f"cannot rewrite the baseline: {type(exc).__name__}: {exc}") from exc
     emit_json({"ok": True, "op": "levels-baseline", "check": args.check, "findings": findings})
     return 0
 
 
 def _quarantine(args: argparse.Namespace) -> int:
+    from orchestra.canon.project_config import load_project_config
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.verification.levels import quarantine
+
     root = work_dir(args).resolve()
     try:
         payload = quarantine.quarantine_payload(
@@ -260,13 +265,27 @@ def _quarantine(args: argparse.Namespace) -> int:
         payload = quarantine.sign_quarantine(payload, Path(args.key))
         quarantine.require_verified_signature(root, payload)
         record = quarantine.write_quarantine(project, args.check, payload)
-    except _FAILURES as exc:
+    except _failures() as exc:
         raise CommandError(str(exc)) from exc
     emit_json({"ok": True, "op": "levels-quarantine", "record": record})
     return 0
 
 
 def _run(args: argparse.Namespace) -> int:
+    from orchestra.conductor.verification.levels import quarantine
+    from orchestra.conductor.verification.levels.level_bundle import (
+        require_clean_head,
+        write_level_bundle,
+    )
+    from orchestra.conductor.verification.levels.runner import (
+        AWAITING_INPUT,
+        COMMIT_TRIGGER,
+        PASS,
+        SKIP,
+        run_trigger,
+    )
+    from orchestra.conductor.verification.levels.worker import outcome_to_json, timing_to_json
+
     _require_bundle_flags(args)
     if args.check:
         _refuse_ignored_flags(args)
@@ -302,7 +321,7 @@ def _run(args: argparse.Namespace) -> int:
                 key=Path(args.key).expanduser(),
                 out=Path(args.bundle),
             )
-    except _FAILURES as exc:
+    except _failures() as exc:
         raise CommandError(str(exc)) from exc
     if trigger == COMMIT_TRIGGER:
         for outcome in finished.outcomes:
@@ -333,6 +352,8 @@ def _run(args: argparse.Namespace) -> int:
 
 
 def _start(args: argparse.Namespace) -> int:
+    from orchestra.conductor.verification.levels import job
+
     root = work_dir(args).resolve()
     warnings = _warnings(root)
     try:
@@ -346,7 +367,7 @@ def _start(args: argparse.Namespace) -> int:
             kind=kind,
             domain=domain,
         )
-    except _FAILURES as exc:
+    except _failures() as exc:
         raise CommandError(str(exc)) from exc
     emit_json(
         {
@@ -361,30 +382,38 @@ def _start(args: argparse.Namespace) -> int:
 
 
 def _poll(args: argparse.Namespace) -> int:
+    from orchestra.conductor.verification.levels import job
+
     try:
         state = job.poll(work_dir(args).resolve(), args.run_id)
-    except _FAILURES as exc:
+    except _failures() as exc:
         raise CommandError(str(exc)) from exc
     emit_json(state)
     return _RUNNING_EXIT if state["state"] == job.RUNNING else 0
 
 
 def _cancel(args: argparse.Namespace) -> int:
+    from orchestra.conductor.verification.levels import job
+
     try:
         state = job.cancel(work_dir(args).resolve(), args.run_id)
-    except _FAILURES as exc:
+    except _failures() as exc:
         raise CommandError(str(exc)) from exc
     emit_json({"ok": True, "op": "levels-cancel", "run_id": args.run_id, "state": state})
     return 0
 
 
 def _stats(args: argparse.Namespace) -> int:
+    from orchestra.canon.project_config import load_project_config
+    from orchestra.canon.workspace import Access
+    from orchestra.tuner.evidence.level_stats import check_stats
+
     root = work_dir(args).resolve()
     try:
         config = load_project_config(root)
         records = open_project(args, root, Access.READ).records()
         found = check_stats(records, config, root)
-    except _FAILURES as exc:
+    except _failures() as exc:
         raise CommandError(f"cannot read level stats: {type(exc).__name__}: {exc}") from exc
     emit_json({"ok": True, "checks": {name: stats.to_json() for name, stats in found.items()}})
     return 0
@@ -396,6 +425,10 @@ def _configure_stats(parser: argparse.ArgumentParser) -> None:
 
 
 def _collect(args: argparse.Namespace) -> int:
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.verification.levels import job
+    from orchestra.conductor.verification.levels.collect import collect_run
+
     root = work_dir(args).resolve()
     phase = _required(args, "phase")
     effort = _required(args, "effort")
@@ -409,7 +442,7 @@ def _collect(args: argparse.Namespace) -> int:
             return 2
         project = open_project(args, root, Access.WRITE)
         collected = collect_run(project, root, args.run_id, state, phase=phase, effort=effort)
-    except _FAILURES as exc:
+    except _failures() as exc:
         raise CommandError(str(exc)) from exc
     emit_json(
         {
@@ -428,6 +461,9 @@ def _collect(args: argparse.Namespace) -> int:
 
 
 def _record(args: argparse.Namespace) -> int:
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.verification.levels.record_input import record_input_check
+
     root = work_dir(args).resolve()
     phase = _required(args, "phase")
     effort = _required(args, "effort")
@@ -442,7 +478,7 @@ def _record(args: argparse.Namespace) -> int:
             effort=effort,
             open_project=lambda: open_project(args, root, Access.WRITE),
         )
-    except _FAILURES as exc:
+    except _failures() as exc:
         raise CommandError(str(exc)) from exc
     emit_json({"ok": True, "op": "levels-record", "record": recorded.record})
     return 0 if recorded.passed else 1

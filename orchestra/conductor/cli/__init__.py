@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from orchestra.conductor.cli import (
     blueprint_commands,
     close,
@@ -14,8 +16,10 @@ from orchestra.conductor.cli import (
     workflow_commands,
 )
 from orchestra.conductor.cli.wave_commands import BriefRenderer
-from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
 from orchestra.tools.command_kit import Command
+
+if TYPE_CHECKING:
+    from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
 
 __all__ = ["BriefRenderer", "commands"]
 
