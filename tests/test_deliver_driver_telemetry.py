@@ -35,6 +35,7 @@ from orchestra.conductor.agents.telemetry import (
     JobStartEntry,
     RunFlags,
     RunState,
+    TelemetryError,
     read_events,
     read_jobs,
     read_run_state,
@@ -44,9 +45,11 @@ from orchestra.stage.deliver import deliver
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import JobFailed
 from orchestra.stage.deliver.guard import UnsafeJob
+from orchestra.stage.deliver.progress import Progress
 from orchestra.stage.deliver.routing import NO_FLAGS, Claim, NoRunner, RunnerFlags
 from orchestra.stage.deliver.verify_loop import verify
 from orchestra.views.cli import architecture_context, render_brief
+from orchestra.views.read.deliver import phase_deliver_view
 
 
 def _iso(value: float) -> str:
@@ -147,6 +150,13 @@ def test_deliver_run_writes_the_log_the_events_and_tagged_job_starts(tmp_path: P
         _bare(started.transcript_file, ".transcript")
         assert started.prompt_file == ended.prompt_file
         assert started.transcript_file == ended.transcript_file
+    ended_events = [
+        event for event in events if event.kind == "JOB" and event.fields.get("point") == "end"
+    ]
+    assert ended_events
+    assert all(event.stats.get("tokens_total") == 10 for event in ended_events)
+    view = phase_deliver_view(repo, PHASE)
+    assert sum(group.tokens_total for group in view.event_groups) == 10 * len(ended_events)
 
 
 def test_a_runner_fault_emits_a_fault_and_retries_on_the_next_runner(tmp_path: Path) -> None:
@@ -370,14 +380,14 @@ def test_adapter_exceptions_close_the_job_and_run(tmp_path: Path, error: BaseExc
     ledger = Ledger(ledger_path(repo)).lines()
     assert isinstance(ledger[0], JobStart) and ledger[0].job == end.job_id
     faults = [event for event in read_events(repo, PHASE) if event.kind == "FAULT"]
+    _, ledger_end = ledger
+    assert isinstance(ledger_end, JobEnd) and ledger_end.job == end.job_id
     if isinstance(error, KeyboardInterrupt):
         assert end.error_kind == "none"
-        assert len(ledger) == 1
+        assert ledger_end.error_kind == "none"
         assert not faults
     else:
         assert end.error_kind == "crash"
-        _, ledger_end = ledger
-        assert isinstance(ledger_end, JobEnd) and ledger_end.job == end.job_id
         assert ledger_end.error_kind == "crash"
         (fault,) = faults
         assert fault.issue == "crash"
@@ -461,3 +471,9 @@ def test_a_failed_run_can_be_resumed_and_an_unsafe_job_still_aborts(tmp_path: Pa
     assert unsafe_state.status == "failed"
     assert unsafe_state.blocker is not None and unsafe_state.blocker.startswith("UnsafeJob:")
     assert project.resolve("score:phase", PHASE)["lifecycle_state"] in {"planned", "in_progress"}
+
+
+def test_update_run_before_open_is_rejected(tmp_path: Path) -> None:
+    progress = Progress(tmp_path / "logs", io.StringIO(), repo=tmp_path, phase=PHASE)
+    with pytest.raises(TelemetryError, match="run is not open"):
+        progress.update_run(stage="build")

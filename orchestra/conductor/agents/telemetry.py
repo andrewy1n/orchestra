@@ -46,6 +46,14 @@ class TelemetryError(RuntimeError):
     pass
 
 
+class TelemetryInputError(TelemetryError):
+    """The caller named a phase or transcript that the contract rejects."""
+
+
+class TranscriptNotFound(TelemetryError):
+    """The named transcript is not in the phase deliver directory."""
+
+
 @dataclass(frozen=True, kw_only=True)
 class RunFlags:
     prefer: tuple[str, ...] = ()
@@ -105,9 +113,9 @@ class JobEndEntry:
     policy: Policy
     dropped: tuple[str, ...]
     tier_moves: tuple[str, ...]
+    job_id: str
+    at: str
     event: Literal["end"] = "end"
-    job_id: str | None = None
-    at: str | None = None
     model: str | None = None
     prompt_file: str | None = None
     transcript_file: str | None = None
@@ -202,16 +210,20 @@ def _transcript_path(repo: Path, phase: str, name: str) -> Path:
     root = directory.resolve()
     deliver = deliver_root(repo).resolve()
     if not root.is_relative_to(deliver):
-        raise TelemetryError("phase deliver directory escapes the deliver root")
+        raise TelemetryInputError("phase deliver directory escapes the deliver root")
     candidate = directory / name
     try:
         resolved = candidate.resolve(strict=True)
     except FileNotFoundError:
-        raise TelemetryError(f"transcript {name!r} is not in the phase deliver directory") from None
+        raise TranscriptNotFound(
+            f"transcript {name!r} is not in the phase deliver directory"
+        ) from None
     if not resolved.is_relative_to(root):
-        raise TelemetryError(f"transcript {name!r} resolves outside the phase deliver directory")
+        raise TelemetryInputError(
+            f"transcript {name!r} resolves outside the phase deliver directory"
+        )
     if not resolved.is_file():
-        raise TelemetryError(f"transcript {name!r} is not a file")
+        raise TelemetryInputError(f"transcript {name!r} is not a file")
     return resolved
 
 
@@ -311,9 +323,9 @@ def job_to_json(entry: JobLogEntry) -> JsonObject:
         "policy": entry.policy,
         "dropped": _json_strings(entry.dropped),
         "tier_moves": _json_strings(entry.tier_moves),
+        "job_id": entry.job_id,
+        "at": entry.at,
     }
-    _put(body, "job_id", entry.job_id)
-    _put(body, "at", entry.at)
     _put(body, "model", entry.model)
     _put(body, "prompt_file", entry.prompt_file)
     _put(body, "transcript_file", entry.transcript_file)
@@ -323,8 +335,8 @@ def job_to_json(entry: JobLogEntry) -> JsonObject:
 
 
 def parse_job(entry: JsonObject) -> JobLogEntry:
-    """Parse one jobs.jsonl object. A line with no `event` is an end record."""
-    event = entry.get("event", "end")
+    """Parse one jobs.jsonl object."""
+    event = _required_text(entry, "event")
     if event == "start":
         return _parse_job_start(entry)
     if event == "end":
@@ -357,8 +369,8 @@ def _parse_job_end(entry: JsonObject) -> JobEndEntry:
         policy=_policy(entry.get("policy")),
         dropped=_required_strings(entry, "dropped"),
         tier_moves=_required_strings(entry, "tier_moves"),
-        job_id=_optional_text(entry, "job_id"),
-        at=_optional_text(entry, "at"),
+        job_id=_required_text(entry, "job_id"),
+        at=_required_text(entry, "at"),
         model=_optional_text(entry, "model"),
         prompt_file=_optional_text(entry, "prompt_file"),
         transcript_file=_optional_text(entry, "transcript_file"),
@@ -511,14 +523,14 @@ def _policy(value: JsonValue | None) -> Policy:
 
 def _check_phase(phase: str) -> None:
     if phase in {"", ".", ".."} or "/" in phase or "\\" in phase or "\x00" in phase:
-        raise TelemetryError(f"phase {phase!r} is not a single directory name")
+        raise TelemetryInputError(f"phase {phase!r} is not a single directory name")
 
 
 def _check_transcript_name(name: str) -> None:
     if name in {"", ".", ".."} or "/" in name or "\\" in name or "\x00" in name or ".." in name:
-        raise TelemetryError(f"transcript {name!r} is not a bare filename")
+        raise TelemetryInputError(f"transcript {name!r} is not a bare filename")
     if not name.endswith((".transcript", ".md")):
-        raise TelemetryError(f"transcript {name!r} must end in .transcript or .md")
+        raise TelemetryInputError(f"transcript {name!r} must end in .transcript or .md")
 
 
 def _process_alive(pid: int) -> bool:

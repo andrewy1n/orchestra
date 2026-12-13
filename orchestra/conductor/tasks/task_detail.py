@@ -50,9 +50,17 @@ class TimelineEntry:
     revision: str
 
 
+class ReportFactsError(ValueError):
+    """A report payload field is present and has the wrong type."""
+
+
 def _text(payload: JsonObject, key: str) -> str:
-    value = payload.get(key)
-    return value if isinstance(value, str) else ""
+    if key not in payload or payload[key] is None:
+        return ""
+    value = payload[key]
+    if isinstance(value, str):
+        return value
+    raise ReportFactsError(f"{key} must be a string")
 
 
 def assignment_executor(record: Record) -> str:
@@ -60,22 +68,33 @@ def assignment_executor(record: Record) -> str:
 
 
 def _int(fields: JsonObject, key: str) -> int | None:
-    value = fields.get(key)
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
+    if key not in fields or fields[key] is None:
+        return None
+    value = fields[key]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ReportFactsError(f"{key} must be an integer")
+    return value
 
 
 def _number(fields: JsonObject, key: str) -> float | None:
-    value = fields.get(key)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if key not in fields or fields[key] is None:
         return None
+    value = fields[key]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ReportFactsError(f"{key} must be a number")
     return float(value)
 
 
 def _texts(fields: JsonObject, key: str) -> tuple[str, ...]:
-    value = fields.get(key)
-    if not isinstance(value, list):
+    if key not in fields or fields[key] is None:
         return ()
-    return tuple(item for item in value if isinstance(item, str))
+    value = fields[key]
+    if not isinstance(value, list):
+        raise ReportFactsError(f"{key} must be a list of strings")
+    names = tuple(item for item in value if isinstance(item, str))
+    if len(names) != len(value):
+        raise ReportFactsError(f"{key} must be a list of strings")
+    return names
 
 
 def report_facts(record: Record) -> ReportFacts:

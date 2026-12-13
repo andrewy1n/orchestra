@@ -31,6 +31,7 @@ STAMP = "2026-12-13T07:00:00Z"
 def project(tmp_path: Path) -> Project:
     project = make_project(tmp_path / "repo")
     create(project, "score:effort", EFFORT, {"goal": "Ship", "kind": "deliver"})
+    create(project, "score:phase", PHASE, {"title": "Phase one", "ordinal": 1, "effort": EFFORT})
     return project
 
 
@@ -114,7 +115,7 @@ def test_deliver_rejects_a_corrupt_event_log(project: Project, client: TestClien
 
     response = client.get("/api/deliver", params=_query())
 
-    assert response.status_code == 400
+    assert response.status_code == 500
 
 
 def test_deliver_without_logs_is_empty_not_an_error(client: TestClient) -> None:
@@ -127,10 +128,19 @@ def test_deliver_without_logs_is_empty_not_an_error(client: TestClient) -> None:
     assert body["task_attempts"] == []
 
 
+def test_deliver_unknown_effort_and_phase_are_not_found(client: TestClient) -> None:
+    missing_effort = client.get("/api/deliver", params={"effort": "no-such", "phase": PHASE})
+    missing_phase = client.get("/api/deliver", params={"effort": EFFORT, "phase": "no-such"})
+
+    assert missing_effort.status_code == 404
+    assert missing_phase.status_code == 404
+    assert "error" in missing_effort.json()
+    assert "error" in missing_phase.json()
+
+
 def test_deliver_falls_back_to_canon_execution_reports(
     project: Project, client: TestClient
 ) -> None:
-    create(project, "score:phase", PHASE, {"title": "Phase one", "ordinal": 1, "effort": EFFORT})
     create(
         project,
         "score:work-item",

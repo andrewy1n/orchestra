@@ -12,7 +12,7 @@ from typing import Literal
 from orchestra.canon.derive import attach_derived_all
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import DeliverSettings
-from orchestra.canon.types import Record
+from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.agents import (
     READ_ONLY_ROLES,
     AgentJob,
@@ -337,6 +337,11 @@ class Run:
                 cost_usd=result.cost_usd,
             )
         )
+        stats: JsonObject = {}
+        if result.cost_usd is not None:
+            stats["cost_usd"] = result.cost_usd
+        if result.tokens_total is not None:
+            stats["tokens_total"] = result.tokens_total
         self.progress.structured_event(
             "JOB",
             f"{job.role} {name}: {result.status} on {result.runner}",
@@ -344,6 +349,7 @@ class Run:
             scope=name,
             issue=None if result.status == "ok" else result.error_kind,
             excerpt=None if result.status == "ok" else excerpt_text(result.final_text),
+            stats=json_object(**stats) if stats else None,
             fields=json_object(
                 point="end",
                 role=job.role,

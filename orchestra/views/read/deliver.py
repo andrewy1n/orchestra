@@ -30,6 +30,7 @@ from orchestra.conductor.agents.telemetry import (
     JobLogEntry,
     JobStartEntry,
     RunState,
+    TelemetryError,
     deliver_root,
     read_deliver_transcript_tail,
     read_events,
@@ -44,6 +45,8 @@ from orchestra.tools.git import Git
 DeliverStep = Literal["step", "wave", "verify", "repair"]
 RunnerState = Literal["busy", "idle", "paused", "quota"]
 _LOG_NAMES = ("run.json", "events.jsonl", "jobs.jsonl")
+_TRANSCRIPT_SUFFIXES = (".transcript", ".md")
+_LIVE_STATUSES = ("running", "waiting")
 _TAIL_BYTES = 65536
 
 
@@ -149,17 +152,18 @@ def phase_deliver_view(
     now: float | None = None,
 ) -> PhaseDeliverView:
     """Assemble one phase's deliver view. Reports cover tasks that have no job log."""
+    moment = time.time() if now is None else now
     run = read_run_state(repo, phase)
     events = read_events(repo, phase)
-    attempts = _attempts(phase, read_jobs(repo, phase), tasks, reports)
+    attempts = _attempts(phase, read_jobs(repo, phase), tasks, reports, run)
     return PhaseDeliverView(
         phase=phase,
         run=run,
         event_groups=_event_groups(events),
         task_attempts=tuple(attempts),
         role_costs=_role_costs(attempts),
-        totals=_totals(run, events, attempts),
-        runners=runner_pools(repo, now=now),
+        totals=_totals(run, events, attempts, moment),
+        runners=runner_pools(repo, now=moment),
     )
 
 
@@ -169,7 +173,7 @@ def runner_pools(repo: Path, *, now: float | None = None) -> RunnerPoolsView:
     git = Git(repo)
     settings = load_agent_settings(git.root(), git.primary_checkout())
     history = Ledger(ledger_path(repo)).lines()
-    open_jobs = _open_assignments(history)
+    open_jobs = _open_assignments(repo, history)
     tiers = tuple(
         TierPool(tier=name, policy=settings.tiers[name].policy, runners=settings.tiers[name].pool)
         for name in settings.tier_order
@@ -198,9 +202,9 @@ def read_deliver_transcript(
 
 
 def deliver_fingerprint(repo: Path) -> str:
-    """Stat the runner ledger and each phase's run, event, and job logs."""
+    """Stat the runner ledger and each phase's run, event, job, and transcript files."""
     root = deliver_root(repo)
-    lines = [_stat_token(root / "runners.jsonl")]
+    lines = [_stat_token(ledger_path(repo))]
     if root.is_dir():
         phases = sorted(
             (path for path in root.iterdir() if path.is_dir()),
@@ -209,6 +213,15 @@ def deliver_fingerprint(repo: Path) -> str:
         for phase_dir in phases:
             for name in _LOG_NAMES:
                 lines.append(_stat_token(phase_dir / name))
+            transcripts = sorted(
+                (
+                    path
+                    for path in phase_dir.iterdir()
+                    if path.is_file() and path.name.endswith(_TRANSCRIPT_SUFFIXES)
+                ),
+                key=lambda path: path.name,
+            )
+            lines.extend(_stat_token(path) for path in transcripts)
     return "\n".join(lines)
 
 
@@ -217,8 +230,9 @@ def _attempts(
     jobs: Sequence[JobLogEntry],
     tasks: Sequence[Record],
     reports: Sequence[Record],
+    run: RunState | None,
 ) -> list[TaskAttempt]:
-    attempts = _job_attempts(jobs)
+    attempts = _job_attempts(jobs, _run_is_live(run))
     items = _phase_items(tasks, phase)
     index = {key: item for item in items for key in (item.subject, item.id)}
     covered = _covered_names(attempts, items)
@@ -254,26 +268,26 @@ def _attempts(
     return attempts
 
 
-def _job_attempts(entries: Sequence[JobLogEntry]) -> list[TaskAttempt]:
+def _job_attempts(entries: Sequence[JobLogEntry], live: bool) -> list[TaskAttempt]:
     starts = {entry.job_id: entry for entry in entries if isinstance(entry, JobStartEntry)}
-    ended = {entry.job_id for entry in entries if isinstance(entry, JobEndEntry) and entry.job_id}
+    ended = {entry.job_id for entry in entries if isinstance(entry, JobEndEntry)}
     attempts: list[TaskAttempt] = []
     for entry in entries:
         if isinstance(entry, JobStartEntry):
             if entry.job_id not in ended:
-                attempts.append(_open_attempt(entry))
+                attempts.append(_open_attempt(entry, live))
             continue
-        start = starts.get(entry.job_id) if entry.job_id is not None else None
+        start = starts.get(entry.job_id)
         attempts.append(_closed_attempt(start, entry))
     return attempts
 
 
-def _open_attempt(start: JobStartEntry) -> TaskAttempt:
+def _open_attempt(start: JobStartEntry, live: bool) -> TaskAttempt:
     return TaskAttempt(
         task=start.name,
         role=start.role,
         runner=start.runner,
-        status="running",
+        status="running" if live else "interrupted",
         error_kind="none",
         at=start.at,
         duration_s=None,
@@ -286,7 +300,7 @@ def _open_attempt(start: JobStartEntry) -> TaskAttempt:
         tier_moves=(),
         prompt_file=start.prompt_file,
         transcript_file=start.transcript_file,
-        running=True,
+        running=live,
     )
 
 
@@ -297,7 +311,7 @@ def _closed_attempt(start: JobStartEntry | None, end: JobEndEntry) -> TaskAttemp
         runner=end.runner,
         status=end.status,
         error_kind=end.error_kind,
-        at=end.at or (None if start is None else start.at),
+        at=end.at,
         duration_s=end.duration_s,
         tokens_total=end.tokens_total,
         cost_usd=end.cost_usd,
@@ -388,7 +402,7 @@ def _role_costs(attempts: Sequence[TaskAttempt]) -> tuple[RoleCost, ...]:
     tokens: dict[str, int] = {}
     cost: dict[str, float] = {}
     for attempt in attempts:
-        if attempt.running:
+        if attempt.running or attempt.status == "interrupted":
             continue
         role = attempt.role
         if role not in jobs:
@@ -413,21 +427,29 @@ def _role_costs(attempts: Sequence[TaskAttempt]) -> tuple[RoleCost, ...]:
 
 
 def _totals(
-    run: RunState | None, events: Sequence[DeliverEvent], attempts: Sequence[TaskAttempt]
+    run: RunState | None,
+    events: Sequence[DeliverEvent],
+    attempts: Sequence[TaskAttempt],
+    now: float,
 ) -> DeliverTotals:
-    finished = [attempt for attempt in attempts if not attempt.running]
+    finished = [
+        attempt for attempt in attempts if not attempt.running and attempt.status != "interrupted"
+    ]
     return DeliverTotals(
         cost_usd=sum(attempt.cost_usd or 0.0 for attempt in finished),
         tokens_total=sum(attempt.tokens_total or 0 for attempt in finished),
-        verify_rounds=sum(1 for event in events if event.kind == "VERIFY"),
-        elapsed_s=_elapsed(run, finished),
+        verify_rounds=sum(
+            1 for event in events if event.kind == "VERIFY" and event.group == "phase-verify"
+        ),
+        elapsed_s=_elapsed(run, finished, now),
         wait_s=sum(_wait_seconds(event) for event in events if event.kind == "WAIT"),
     )
 
 
-def _elapsed(run: RunState | None, attempts: Sequence[TaskAttempt]) -> float:
+def _elapsed(run: RunState | None, attempts: Sequence[TaskAttempt], now: float) -> float:
     if run is not None:
-        elapsed = (_parse_time(run.updated_at) - _parse_time(run.started_at)).total_seconds()
+        end = now if _run_is_live(run) else _parse_time(run.updated_at).timestamp()
+        elapsed = end - _parse_time(run.started_at).timestamp()
         return max(0.0, elapsed)
     return sum(attempt.duration_s or 0.0 for attempt in attempts)
 
@@ -477,26 +499,45 @@ def _runner_status(
     )
 
 
-def _open_assignments(history: Sequence[LedgerLine]) -> dict[str, JobStart]:
+def _open_assignments(repo: Path, history: Sequence[LedgerLine]) -> dict[str, JobStart]:
     ended = {line.job for line in history if isinstance(line, JobEnd)}
     latest: dict[str, JobStart] = {}
     for line in history:
         if isinstance(line, JobStart):
             latest[line.runner] = line
-    return {runner: start for runner, start in latest.items() if start.job not in ended}
+    open_jobs: dict[str, JobStart] = {}
+    for runner, start in latest.items():
+        if start.job in ended:
+            continue
+        if start.phase is not None and not _phase_is_live(repo, start.phase):
+            continue
+        open_jobs[runner] = start
+    return open_jobs
+
+
+def _run_is_live(run: RunState | None) -> bool:
+    return run is not None and run.status in _LIVE_STATUSES
+
+
+def _phase_is_live(repo: Path, phase: str) -> bool:
+    return _run_is_live(read_run_state(repo, phase))
 
 
 def _number(fields: JsonObject, key: str) -> float:
-    value = fields.get(key)
-    if isinstance(value, bool) or not isinstance(value, int | float):
+    if key not in fields or fields[key] is None:
         return 0.0
+    value = fields[key]
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise TelemetryError(f"{key} must be a number")
     return float(value)
 
 
 def _whole(fields: JsonObject, key: str) -> int:
-    value = fields.get(key)
-    if isinstance(value, bool) or not isinstance(value, int):
+    if key not in fields or fields[key] is None:
         return 0
+    value = fields[key]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TelemetryError(f"{key} must be an integer")
     return value
 
 

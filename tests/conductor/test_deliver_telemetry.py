@@ -308,7 +308,7 @@ def test_job_start_and_end_round_trip(tmp_path: Path) -> None:
     assert read_jobs(repo, PHASE) == [started, ended]
 
 
-def test_a_legacy_jobs_line_without_event_is_an_end_record(tmp_path: Path) -> None:
+def test_a_jobs_line_without_event_is_rejected(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     path = jobs_path(repo, PHASE)
     path.parent.mkdir(parents=True)
@@ -355,35 +355,8 @@ def test_a_legacy_jobs_line_without_event_is_an_end_record(tmp_path: Path) -> No
         encoding="utf-8",
     )
 
-    assert read_jobs(repo, PHASE) == [
-        JobEndEntry(
-            role="batch",
-            name="a+1",
-            runner="claude-cli",
-            status="ok",
-            error_kind="none",
-            duration_s=8.0,
-            pool=("claude-cli",),
-            policy="preference",
-            dropped=(),
-            tier_moves=(),
-            model="m1",
-            tokens_total=11,
-            cost_usd=0.5,
-        ),
-        JobEndEntry(
-            role="fix",
-            name="a",
-            runner="claude-cli",
-            status="error",
-            error_kind="rate_limit",
-            duration_s=1.0,
-            pool=("claude-cli",),
-            policy="least-used",
-            dropped=("claude-cli: failed",),
-            tier_moves=("light -> heavy: quota",),
-        ),
-    ]
+    with pytest.raises(TelemetryError, match="event is required"):
+        read_jobs(repo, PHASE)
 
 
 def test_a_legacy_runner_line_omits_phase_role_and_task(tmp_path: Path) -> None:
@@ -490,3 +463,32 @@ def test_a_missing_transcript_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(TelemetryError, match="not in the phase"):
         read_deliver_transcript(repo, PHASE, "missing.transcript")
+
+
+def test_a_jobs_end_without_job_id_is_rejected(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    path = jobs_path(repo, PHASE)
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps(
+            {
+                "event": "end",
+                "role": "build",
+                "name": "a",
+                "status": "ok",
+                "error_kind": "none",
+                "runner": "claude-cli",
+                "duration_s": 1,
+                "pool": ["claude-cli"],
+                "policy": "preference",
+                "dropped": [],
+                "tier_moves": [],
+                "at": UPDATED,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(TelemetryError, match="job_id is required"):
+        read_jobs(repo, PHASE)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -246,7 +247,7 @@ def test_events_group_into_steps_with_counts_and_cost(tmp_path: Path) -> None:
     )
     verify = DeliverEvent(
         at=UPDATED,
-        group="verify",
+        group="phase-verify",
         scope=PHASE,
         kind="VERIFY",
         summary="checks passed",
@@ -254,7 +255,7 @@ def test_events_group_into_steps_with_counts_and_cost(tmp_path: Path) -> None:
     )
     wait = DeliverEvent(
         at=UPDATED,
-        group="verify",
+        group="phase-verify",
         scope=PHASE,
         kind="WAIT",
         summary="quota",
@@ -290,7 +291,7 @@ def test_events_group_into_steps_with_counts_and_cost(tmp_path: Path) -> None:
             tokens_total=100,
         ),
         EventGroup(
-            group="verify",
+            group="phase-verify",
             step="verify",
             events=(verify, wait),
             counts=(("VERIFY", 1), ("WAIT", 1)),
@@ -378,6 +379,8 @@ def test_job_costs_sum_by_role_and_keep_routing_on_each_attempt(tmp_path: Path) 
             tier_moves=(),
             tokens_total=300,
             cost_usd=3.0,
+            job_id="job-review",
+            at=UPDATED,
         ),
     )
     append_job(
@@ -422,7 +425,7 @@ def test_job_costs_sum_by_role_and_keep_routing_on_each_attempt(tmp_path: Path) 
             runner="opus",
             status="error",
             error_kind="rate_limit",
-            at=None,
+            at=UPDATED,
             duration_s=5.0,
             tokens_total=300,
             cost_usd=3.0,
@@ -439,7 +442,7 @@ def test_job_costs_sum_by_role_and_keep_routing_on_each_attempt(tmp_path: Path) 
             task="gamma",
             role="build",
             runner="haiku",
-            status="running",
+            status="interrupted",
             error_kind="none",
             at=UPDATED,
             duration_s=None,
@@ -452,7 +455,7 @@ def test_job_costs_sum_by_role_and_keep_routing_on_each_attempt(tmp_path: Path) 
             tier_moves=(),
             prompt_file="0002-build.md",
             transcript_file="0002-build.transcript",
-            running=True,
+            running=False,
         ),
     )
     assert view.role_costs == (
@@ -535,6 +538,8 @@ def test_a_job_log_keeps_its_cost_and_a_report_fills_a_task_with_no_job(tmp_path
             tier_moves=(),
             tokens_total=10,
             cost_usd=2.0,
+            job_id="job-alpha",
+            at=UPDATED,
         ),
     )
     append_job(
@@ -553,6 +558,8 @@ def test_a_job_log_keeps_its_cost_and_a_report_fills_a_task_with_no_job(tmp_path
             tier_moves=(),
             tokens_total=10,
             cost_usd=2.0,
+            job_id="job-beta",
+            at=UPDATED,
         ),
     )
     tasks = (
@@ -588,6 +595,7 @@ def test_runner_pools_report_pause_quota_and_the_open_assignment(tmp_path: Path)
     ledger.end("p3", "paused", "crash")
     limited = ledger.start("limited", ("limited",))
     ledger.end(limited, "limited", "none")
+    write_run_state(repo, _state())
     ledger.start("busy", ("busy",), PHASE, "build", "alpha")
 
     view = phase_deliver_view(repo, PHASE, now=NOW)
@@ -650,9 +658,7 @@ def test_runner_pools_report_pause_quota_and_the_open_assignment(tmp_path: Path)
     )
 
 
-def test_fingerprint_changes_when_a_deliver_log_changes_and_ignores_transcripts(
-    tmp_path: Path,
-) -> None:
+def test_fingerprint_changes_when_a_deliver_log_or_transcript_changes(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     first = deliver_fingerprint(repo)
     assert deliver_fingerprint(repo) == first
@@ -666,7 +672,9 @@ def test_fingerprint_changes_when_a_deliver_log_changes_and_ignores_transcripts(
     assert deliver_fingerprint(repo) == with_phase
 
     transcript.write_text("trace\nmore\n", encoding="utf-8")
-    assert deliver_fingerprint(repo) == with_phase
+    grown = deliver_fingerprint(repo)
+    assert grown != with_phase
+    assert deliver_fingerprint(repo) == grown
 
     jobs = directory / "jobs.jsonl"
     jobs.write_text('{"event":"end"}\n', encoding="utf-8")
@@ -730,3 +738,109 @@ def test_transcript_tail_is_bounded_and_an_escaping_symlink_is_refused(tmp_path:
         read_deliver_transcript(repo, PHASE, "up.transcript")
     with pytest.raises(ValueError, match="max_bytes"):
         read_deliver_transcript(repo, PHASE, "0001-build.transcript", max_bytes=-1)
+
+
+def test_a_live_run_counts_elapsed_from_now(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    write_run_state(repo, _state())
+    started = datetime.fromisoformat(STARTED.replace("Z", "+00:00")).timestamp()
+
+    view = phase_deliver_view(repo, PHASE, now=started + 45)
+
+    assert view.totals.elapsed_s == 45.0
+
+
+def test_a_dead_run_leaves_an_open_job_interrupted_and_the_runner_idle(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, AGENTS)
+    write_run_state(repo, _state(pid=_dead_pid()))
+    append_job(
+        repo,
+        PHASE,
+        JobStartEntry(
+            job_id="job-open",
+            at=STARTED,
+            role="build",
+            name="alpha",
+            runner="busy",
+        ),
+    )
+    Ledger(ledger_path(repo)).start("busy", ("busy",), PHASE, "build", "alpha")
+
+    view = phase_deliver_view(repo, PHASE, now=NOW)
+
+    assert view.run is not None and view.run.status == "stopped"
+    assert view.task_attempts[0].running is False
+    assert view.task_attempts[0].status == "interrupted"
+    busy = next(runner for runner in view.runners.runners if runner.name == "busy")
+    assert busy.state != "busy"
+    assert busy.phase is None
+
+
+def test_a_live_open_job_keeps_the_runner_busy(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, AGENTS)
+    write_run_state(repo, _state())
+    append_job(
+        repo,
+        PHASE,
+        JobStartEntry(
+            job_id="job-open",
+            at=STARTED,
+            role="build",
+            name="alpha",
+            runner="busy",
+        ),
+    )
+    Ledger(ledger_path(repo)).start("busy", ("busy",), PHASE, "build", "alpha")
+
+    view = phase_deliver_view(repo, PHASE, now=NOW)
+
+    assert view.task_attempts[0].running is True
+    busy = next(runner for runner in view.runners.runners if runner.name == "busy")
+    assert busy.state == "busy"
+
+
+def test_malformed_event_stats_are_rejected(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    append_event(
+        repo,
+        PHASE,
+        DeliverEvent(
+            at=STARTED,
+            group="wave-1",
+            scope=PHASE,
+            kind="JOB",
+            summary="done",
+            stats={"cost_usd": "nope", "tokens_total": 10},
+        ),
+    )
+
+    with pytest.raises(TelemetryError, match="cost_usd must be a number"):
+        phase_deliver_view(repo, PHASE)
+
+
+def test_review_verify_events_do_not_count_as_verify_rounds(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    append_event(
+        repo,
+        PHASE,
+        DeliverEvent(
+            at=STARTED,
+            group="phase-verify",
+            scope=PHASE,
+            kind="VERIFY",
+            summary="checks passed",
+        ),
+    )
+    append_event(
+        repo,
+        PHASE,
+        DeliverEvent(
+            at=UPDATED,
+            group="review",
+            scope=PHASE,
+            kind="VERIFY",
+            summary="review: PASS",
+        ),
+    )
+
+    assert phase_deliver_view(repo, PHASE).totals.verify_rounds == 1

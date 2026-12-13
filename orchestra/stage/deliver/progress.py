@@ -24,11 +24,12 @@ from orchestra.conductor.agents.telemetry import (
     RunFlags,
     RunState,
     StoredRunStatus,
+    TelemetryError,
     append_event,
     append_job,
+    phase_deliver_dir,
     write_run_state,
 )
-from orchestra.tools.git import Git
 
 LOG_NAME = "run.log"
 _EXCERPT_LIMIT = 240
@@ -70,7 +71,7 @@ def json_object(**entries: JsonValue) -> JsonObject:
 
 
 def log_directory(repo: Path, phase: str) -> Path:
-    return Git(repo).common_dir() / "orchestra" / "deliver" / phase
+    return phase_deliver_dir(repo, phase)
 
 
 def recent_events(directory: Path, limit: int = 10) -> list[str]:
@@ -120,7 +121,7 @@ class Progress:
         with self._lock:
             state = self._state
             if state is None:
-                return
+                raise TelemetryError("run is not open")
             if clear_waiting:
                 next_until: str | None = None
                 next_reason: str | None = None

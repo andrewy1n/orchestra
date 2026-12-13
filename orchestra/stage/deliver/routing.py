@@ -159,7 +159,8 @@ class Router:
         rng: random.Random | None = None,
         sleep: Sleep = time.sleep,
         flags: RunnerFlags = NO_FLAGS,
-        progress: Progress | None = None,
+        *,
+        progress: Progress,
     ) -> None:
         self.settings: AgentSettings = settings
         self.flags: RunnerFlags = flags
@@ -169,7 +170,7 @@ class Router:
         self._rng: random.Random = rng or random.Random()
         self._sleep: Sleep = sleep
         self._lock: threading.Lock = threading.Lock()
-        self._progress: Progress | None = progress
+        self._progress: Progress = progress
         self._quota_waits: dict[object, float] = {}
 
     def claim(
@@ -222,8 +223,6 @@ class Router:
         return NoRunner(f"no runner can take the job; dropped {', '.join(dropped)}")
 
     def _note_route(self, role: str, task: str, pick: Pick, ticket: str) -> None:
-        if self._progress is None:
-            return
         summary = f"{role} {task}: {pick.runner.name}"
         if pick.tier_moves:
             summary = f"{summary}; {pick.tier_moves[-1]}"
@@ -253,8 +252,6 @@ class Router:
         dropped: tuple[str, ...],
         moves: tuple[str, ...],
     ) -> None:
-        if self._progress is None:
-            return
         self._progress.structured_event(
             "ROUTING",
             f"no runner can take the job; dropped {', '.join(dropped)}",
@@ -270,9 +267,6 @@ class Router:
         )
 
     def _note_wait(self, role: str, task: str, tier: str, wait: float, returns_at: float) -> None:
-        if self._progress is None:
-            self._sleep(wait)
-            return
         until = timestamp_from_unix(returns_at)
         wait_id = object()
         try:
@@ -308,6 +302,9 @@ class Router:
         runner = claim.pick.runner
         try:
             result = claim.adapter.run(replace(job, model=runner.model))
+        except KeyboardInterrupt:
+            self._ledger.end(claim.ticket, runner.name, "none")
+            raise
         except Exception:
             self._ledger.end(claim.ticket, runner.name, "crash")
             raise

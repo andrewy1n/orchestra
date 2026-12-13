@@ -26,9 +26,16 @@ from dashboard.backend.phase import load_phase_detail
 from dashboard.backend.server import schemas
 from orchestra.canon.project import Project
 from orchestra.composer.architecture import Scope
-from orchestra.conductor.agents.telemetry import TelemetryError
+from orchestra.conductor.agents.telemetry import (
+    TelemetryError,
+    TelemetryInputError,
+    TranscriptNotFound,
+    phase_deliver_dir,
+)
 from orchestra.conductor.tasks.task_detail import EXECUTION_REPORT_TYPE
 from orchestra.conductor.verification.requirements import is_verified
+from orchestra.score.facts.detail_facts import PHASE_TYPE
+from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE
 from orchestra.tools.errors import ToolError
 from orchestra.views.read.deliver import (
@@ -318,14 +325,17 @@ class Reader:
 
     def deliver(self, effort: str, phase: str) -> schemas.DeliverResponse:
         with self.cache.request():
+            self._require_deliver_phase(effort, phase)
             tasks = records_by_effort(list_records(self.read_target, WORK_ITEM_TYPE))
             reports = list_records(self.read_target, EXECUTION_REPORT_TYPE)
         try:
             view = phase_deliver_view(
                 self.target.project_root, phase, tasks=tasks.get(effort, []), reports=reports
             )
-        except TelemetryError as exc:
+        except TelemetryInputError as exc:
             raise WriteError(str(exc), 400) from exc
+        except TelemetryError as exc:
+            raise WriteError(str(exc), 500) from exc
         return schemas.DeliverResponse(
             phase=view.phase,
             run=None if view.run is None else schemas.RunState.model_validate(view.run),
@@ -337,15 +347,33 @@ class Reader:
         )
 
     def deliver_transcript(self, effort: str, phase: str, file: str) -> schemas.TranscriptResponse:
+        with self.cache.request():
+            self._require_deliver_phase(effort, phase)
         try:
             tail = read_deliver_transcript(self.target.project_root, phase, file)
+        except TranscriptNotFound as exc:
+            raise WriteError(str(exc), 404) from exc
+        except TelemetryInputError as exc:
+            raise WriteError(str(exc), 400) from exc
         except TelemetryError as exc:
-            status = 404 if "is not in the phase" in str(exc) else 400
-            raise WriteError(str(exc), status) from exc
+            raise WriteError(str(exc), 500) from exc
         return schemas.TranscriptResponse.model_validate(tail)
 
     def runners(self) -> schemas.RunnersResponse:
-        return runners_response(runner_pools(self.target.project_root))
+        try:
+            return runners_response(runner_pools(self.target.project_root))
+        except TelemetryError as exc:
+            raise WriteError(str(exc), 500) from exc
+
+    def _require_deliver_phase(self, effort: str, phase: str) -> None:
+        try:
+            phase_deliver_dir(self.target.project_root, phase)
+        except TelemetryInputError as exc:
+            raise WriteError(str(exc), 400) from exc
+        self.cache.effort(effort)
+        phases = records_by_effort(list_records(self.read_target, PHASE_TYPE)).get(effort, [])
+        if current_phase_model(phase, phases) is None:
+            raise store.ModelError(f"phase {phase} not found in {effort}")
 
     def snapshot(self) -> schemas.SnapshotResponse:
         with self.cache.request():

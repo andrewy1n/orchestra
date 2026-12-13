@@ -187,10 +187,23 @@ def respond_to_reviews(
             sleep=sleep,
             flags=flags,
         )
+        opened = False
         try:
+            run.progress.open_run(
+                RunFlags(prefer=flags.prefer, exclude=flags.exclude, runner=flags.runner)
+            )
+            opened = True
             client = client_for(run.ready.place.worktree)
             response = prepare_response(run, client, only=only, skip=skip)
-            return publish_response(run, workspace, client, response)
+            delivered = publish_response(run, workspace, client, response)
+            if delivered.draft:
+                run.progress.finish_run("blocked", delivered.blocker)
+            else:
+                run.progress.finish_run("done")
+            return delivered
         except Exception as error:
-            run.progress.detail("the response stopped", f"{type(error).__name__}: {error}")
+            reason = f"{type(error).__name__}: {error}"
+            run.progress.detail("the response stopped", reason)
+            if opened:
+                run.progress.finish_run("failed", reason)
             raise
