@@ -14,6 +14,7 @@ from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing import gate
+from orchestra.conductor.landing.external_comments import render_external_comments
 from orchestra.conductor.landing.github_pr import (
     DirtyTreeError,
     GitHubClient,
@@ -382,7 +383,9 @@ def land_phase(
         )
         return _record_landing(project, phase, effort, result)
 
-    if packet is None and blueprint is not None:
+    external = render_external_comments(records, phase)
+    stale_comments = bool(external and packet and external not in (packet.record.get("body") or ""))
+    if (packet is None or stale_comments) and blueprint is not None:
         packet = create_proof_packet(
             project, work, current, head=head, base=base, deviations=deviations
         )

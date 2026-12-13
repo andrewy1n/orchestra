@@ -14,6 +14,9 @@ merge = "human"
 [merge_evidence]
 adapter = "github-actions"
 
+[review.external]
+reviewers = ["andrewy1n"]
+
 [verification.trust_surface]
 paths = [
   "orchestra.toml",

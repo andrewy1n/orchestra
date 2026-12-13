@@ -330,16 +330,16 @@ def _clean() -> list[TaskRow]:
     return [_task("a"), _task("b")]
 
 
-def test_r12_nothing_blocking_says_nothing_blocks_close():
+def test_r12_nothing_blocking_has_no_recorded_blockers():
     result = _progress(_clean(), "verified")
 
     assert result.blockers.shown == ()
     assert result.blockers.more == 0
-    assert result.blockers.text == "Nothing blocks close"
+    assert result.blockers.text == "No blockers recorded"
 
 
 def test_r12_one_blocker_is_listed_alone():
-    result = _progress(_clean(), "verified", assessed=AWAITING_MERGE)
+    result = _progress(_clean(), "verified", needs=[_need("q1", "Pick a theme")])
 
     assert len(result.blockers.shown) == 1
     assert result.blockers.more == 0
@@ -389,39 +389,41 @@ def test_r12_only_the_draft_blockers_of_this_phase_block_close():
     assert blockers.shown == ("Mine",)
 
 
-def test_r12_unfinished_tasks_block_close():
+def test_r12_unfinished_tasks_are_reported_as_progress():
     tasks = [_task("a"), _task("b", "running", 2)]
 
-    blockers = _progress(tasks, "verified").blockers
+    progress = _progress(tasks, "verified")
 
-    assert len(blockers.shown) == 1
-    assert "task" in blockers.shown[0].lower()
+    assert progress.tasks.running == 1
+    assert progress.blockers.items == ()
 
 
 def test_r12_phase_with_no_tasks_has_no_tasks_blocker():
     blockers = _progress([], "verified").blockers
 
     assert blockers.shown == ()
-    assert blockers.text == "Nothing blocks close"
+    assert blockers.text == "No blockers recorded"
 
 
-def test_r12_unproven_requirements_block_close():
-    blockers = _progress(_clean(), "verified", "failed").blockers
+def test_r12_unproven_requirements_are_reported_as_progress():
+    progress = _progress(_clean(), "verified", "failed")
 
-    assert len(blockers.shown) == 1
-    assert "requirement" in blockers.shown[0].lower()
-
-
-def test_r12_a_missing_review_blocks_close_with_the_verify_reason():
-    blockers = _progress(_clean(), "verified", assessed=NO_REVIEW).blockers
-
-    assert blockers.shown == ("verify: reviewer",)
+    assert progress.requirements.proven < progress.requirements.total
+    assert progress.blockers.items == ()
 
 
-def test_r12_an_unmerged_branch_blocks_close_with_the_close_reason():
-    blockers = _progress(_clean(), "verified", assessed=AWAITING_MERGE).blockers
+def test_r12_verify_reason_is_preserved_while_waiting_for_review():
+    progress = _progress(_clean(), "verified", assessed=NO_REVIEW)
 
-    assert blockers.shown == ("merge: awaiting-merge",)
+    assert progress.reason == "reviewer"
+    assert progress.blockers.items == ()
+
+
+def test_r12_awaiting_merge_is_a_stage_reason():
+    progress = _progress(_clean(), "verified", assessed=AWAITING_MERGE)
+
+    assert progress.reason == "awaiting-merge"
+    assert progress.blockers.items == ()
 
 
 def test_r12_a_phase_ready_to_close_has_no_stage_blocker():
@@ -442,16 +444,14 @@ def test_r12_a_blocked_phase_names_what_blocks_it():
     assert blockers.shown == ("human gate: sign-off",)
 
 
-def test_r12_every_kind_of_blocker_together_lists_two_and_counts_the_rest():
+def test_r12_a_draft_blocker_is_listed_without_repeating_progress():
     tasks = [_task("a"), _task("b", "waiting", 2)]
     needs = [_need("q1", "Pick a theme")]
 
     blockers = _progress(tasks, "failed", needs=needs, assessed=AWAITING_MERGE).blockers
 
-    assert blockers.shown[0] == "Pick a theme"
-    assert len(blockers.shown) == 2
-    assert blockers.more == 2
-    assert "+2 more" in blockers.text
+    assert blockers.items == ("Pick a theme",)
+    assert blockers.more == 0
 
 
 @pytest.fixture()

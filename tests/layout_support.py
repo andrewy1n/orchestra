@@ -130,7 +130,7 @@ def old_path_imports(root: Path, moved: dict[str, list[str]]) -> list[str]:
 
 
 ENTRY_POINT_GROUPS = frozenset({"orchestra.conductor.land", "orchestra.conductor.merge_evidence"})
-TEXT_SCAN_EXCLUDED = ("evals/seeded_defects/cases/", GUARD_TEST)
+TEXT_SCAN_EXCLUDED = ("evals/seeded_defects/cases/", "evals/planner/cases/", GUARD_TEST)
 
 
 def _tracked_text(root: Path) -> list[tuple[str, str]]:

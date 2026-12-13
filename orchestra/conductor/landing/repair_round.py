@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Literal, TypeGuard
 
@@ -447,6 +447,7 @@ def plan_repair_round(
     head: str | None = None,
     max_rounds: int = DEFAULT_MAX_REPAIR_ROUNDS,
     contract_contradiction: bool = False,
+    ignored_passes: int = 0,
 ) -> RepairPlan:
     """Evaluate circuit breaker and cluster failures for the next repair round."""
     if current_phase_model(phase, records) is None:
@@ -459,11 +460,12 @@ def plan_repair_round(
     )
     fingerprints = tuple(item.fingerprint for item in active_failures)
     breaker = evaluate_circuit_breaker(
-        prior,
+        prior[ignored_passes:],
         fingerprints,
         max_rounds=max_rounds,
         contract_contradiction=contract_contradiction,
     )
+    breaker = replace(breaker, round_number=prior[-1].round + 1 if prior else 1)
     lanes = () if breaker.tripped else cluster_failures(active_failures)
     return RepairPlan(
         phase=phase,
@@ -512,6 +514,7 @@ def start_repair_round(
     failures: Sequence[RepairFailure] | None = None,
     max_rounds: int = DEFAULT_MAX_REPAIR_ROUNDS,
     contract_contradiction: bool = False,
+    ignored_passes: int = 0,
 ) -> RepairRoundStart:
     """Prepare 1..N lane worktrees and briefs for a repair round if the circuit breaker allows it."""
     records = project.records()
@@ -533,6 +536,7 @@ def start_repair_round(
         head=base_revision,
         max_rounds=max_rounds,
         contract_contradiction=contract_contradiction,
+        ignored_passes=ignored_passes,
     )
     if plan.breaker.tripped or not plan.lanes:
         return RepairRoundStart(

@@ -1,0 +1,296 @@
+[
+  {
+    "id": "rec-55484198-5604-4ce4-8407-21f7f176e8f9",
+    "record_type": "score:phase",
+    "subject": "dashboard-blueprint-views",
+    "payload": {
+      "title": "Dashboard pages for blueprints, outcomes, and merged PRs",
+      "ordinal": 59,
+      "effort": "workflow-loop",
+      "milestone": "blueprint-workflow",
+      "weight": "full"
+    },
+    "body": "## Problem\n\nThe phase page, effort page, and Needs you list are built around specification, design, decisions, and requirement assessments. They cannot show a blueprint, repair rounds, a phase Outcome, or a merged PR.\n\n## Approach\n\nBuild after `blueprint-read-models` merges. Pin `docs/plans/dashboard-blueprint-views/prototype.html` as the UI reference. Values marked \"sample\" in it are invented.\n\nPhase page: stepper, next step, PR badge, Outcome for a done phase, then the tabs Contract, Plan, Build, and Proof. The default tab follows the state: Build during the build; Proof from Draft PR to merged; Contract otherwise.\n\nEffort page: milestones with Exit criteria and phases with their Outcomes. Needs you: one row per item with a copy prompt.\n\nArtifacts: serve only the paths that the blueprint lists. Open HTML in a sandbox with no access to the API. Read from the phase worktree before the merge and from `main` after it. Add Mermaid and load it only for a page with a diagram.\n\nA phase without a blueprint shows its phase, specification, and design text read-only. Remove the requirement page, the decisions tab, and the old status chips.\n\nThis is the last phase of `blueprint-workflow`. Its Outcome lists each milestone Exit criterion that holds, including those from phases without an Outcome.\n\n## Exit criteria\n\n- The phase page shows Contract, artifacts, diagrams, Implementation Plan, build waves with repair rounds, Outcome, head checks, and PR state.\n- The effort page shows milestones, Exit criteria, and phase Outcomes.\n- An artifact path that the blueprint does not list is refused, and artifact HTML cannot call the API.\n- Pages work in light and dark themes and in desktop and narrow layouts.\n- The requirement page, decisions tab, and old status chips are gone.\n- Python, frontend unit, type, lint, HTTP fixture, and Playwright checks pass.\n\n## Landing\n\n- Repo: `/home/andrewyin/orchestra`\n- Worktree: `/home/andrewyin/orchestra/.worktrees/dashboard-blueprint-views`\n- Branch: `phase/dashboard-blueprint-views`\n- Base: `main`\n",
+    "lifecycle_state": "planned",
+    "recorded_at": "2026-12-08T09:24:42+00:00"
+  },
+  {
+    "id": "rec-bef90af5-4792-4a1c-8df8-29b3a1ed6059",
+    "record_type": "score:milestone",
+    "subject": "blueprint-workflow",
+    "payload": {
+      "title": "Simplified blueprint workflow with plan review and PR sign-off",
+      "ordinal": 2,
+      "effort": "workflow-loop"
+    },
+    "body": "## Outcome\n\nSimplify Orchestra's planning, verification, repair, and architecture loop into three core workflow skills (`align`, `deliver`, `close`), one unified `score:blueprint` artifact per phase (Locked Contract + Adaptable Implementation Plan), parallel batched repair rounds (`conductor:repair-pass`), slim architecture context (`composer:component`, `interface`, `architecture-decision`), one optional blueprint review before the build, and one human sign-off at PR review. Each phase replans against the outcomes of earlier phases.\n\n### Settled One-Way Doors\n- **Store cutover:** Add schema-level `retired_types` in `orchestra.canon` so historical records remain valid under `canon validate` while new writes of retired types are refused once cutover lands.\n- **Artifact storage:** Pinned prototypes, tokens, SVGs, and diagrams live under `.orchestra/artifacts/<phase>/` (visible to subagents, independent reviewer, and GitHub PR), merge with the phase, and stay on `main`.\n- **Verification:** Retire `score:acceptance`, `orchestra check`, `orchestra close-batch`, and `spec/design/plan-approve` triggers. Keep `orchestra.toml` `[checks]`/`[levels]` (`commit`, `task-close`, `phase-verify`, `land`) and optional `tuner` verdict plugin.\n- **Align handoff:** `align` persists Milestone + thin phase outlines + milestone artifacts when settled. `plan` (optional) or `deliver` compiles each phase's concrete `score:blueprint` JIT against current `main`, the milestone, and earlier phase Outcomes. Running `deliver` is the approval of the blueprint.\n- **Phase outcome:** Before land, `deliver` supersedes the phase record with `## Outcome` (what landed, deviations, deferred items). It replaces `score:position`. `close` reports milestone Exit criteria as met or unmet when the last phase closes, and does not block.\n- **Architecture:** Keep `composer:component` (with `module_prefixes`), `composer:interface`, `composer:architecture-decision` (sole ADR type), and `score:standing-constraint`. Retire `architecture-proposal`, `constraint-change`, `architecture-approval`, and `architecture-reconciliation`; apply blueprint-declared architecture updates on `close`.\n- **Repairs & PR sign-off:** Zero mid-execution human approvals. Failures/findings at `HEAD` are clustered by file overlap into 1..N parallel lanes and logged as one `conductor:repair-pass`. Circuit breaker (max 3 rounds, non-shrinking failure set, or Contract contradiction) opens a Draft PR with blockers and options.\n\n## Exit criteria\n\n- `orchestra.canon` enforces `retired_types` on new writes while historical records validate cleanly.\n- `score:blueprint` (Locked Contract with `contract_sha256`, domain addenda, proof intent, grounded Implementation Plan) and `conductor:repair-pass` replace retired planning/repair records.\n- `orchestra brief`, `review-brief`, and `repair-brief` inject pinned `.orchestra/artifacts/` and auto-match `composer:component.module_prefixes` context.\n- Parallel repair rounds, 4-check `orchestra gate`, and Ready/Draft PR landing work end-to-end with zero mid-execution prompts.\n- `align`, `deliver`, and `close` replace the 8 retired workflow skills across all installed hosts.\n- The dashboard renders `score:blueprint`, build waves + repair passes, slim architecture context, and the simplified `Needs you` queue.\n- `plan` writes a blueprint and work items that pass `orchestra blueprint check`, and stops for review.\n- Every phase that closes after `plan-step` lands has a `## Outcome`, and `close` reports the milestone Exit criteria.\n",
+    "lifecycle_state": "planned",
+    "recorded_at": "2026-12-07T09:26:58+00:00"
+  },
+  {
+    "id": "rec-4ade3297-9a5f-4235-93fd-40883d981dd5",
+    "record_type": "score:phase",
+    "subject": "blueprint-end-to-end",
+    "payload": {
+      "title": "Make deliver and close complete a phase",
+      "ordinal": 55,
+      "effort": "workflow-loop",
+      "milestone": "blueprint-workflow"
+    },
+    "body": "## Problem\n\n`deliver` and `close` cannot complete a normal phase.\n\n- `task land` needs acceptance records, which are retired, so a work item cannot close.\n- `land` needs a proof packet that no current skill tells the agent to write.\n- `close` refuses `.orchestra/artifacts/<phase>/` when the merge made it tracked.\n- `deliver` lacks the commands to record the review and to run a repair round.\n- `align` does not write the `## Landing` section that `deliver` requires.\n- Repair branches (`repair/...`) cannot commit declared protected paths.\n- A failed `land` writes a landing record that later commands cannot read.\n- Phase progress asks a blueprint phase for a spec.\n\nThe end-to-end test sets work items to done and writes the proof packet itself, so it does not show these faults.\n\n## Approach\n\nA work item closes on its `task-close` checks, without acceptance records. The reviewer judges the requirements at the phase head. `land` builds the proof packet from the check-runs and the review. Phase artifacts stay on `main`; `close` does not delete them (user decision).\n\nComplete the `deliver`, `align` and `close` instructions. Let repair branches use the blueprint's protected paths. Only the user edits `.claude/hooks/gate_file_guard.py`.\n\n`deliver` cannot build this phase. Build it by hand on branch `phase/blueprint-end-to-end`, with a blueprint that declares the protected paths.\n\n## Exit criteria\n\n- One test completes a phase from blueprint to `close` with only the commands that the skills give.\n- A work item closes in a normal phase with no acceptance record.\n- `land` opens a Ready pull request without a hand-written proof packet.\n- `close` succeeds after a merge that contains phase artifacts, and keeps them.\n- A repair branch can commit a declared protected path.\n- A failed `land` leaves a record that `close` and later commands read.\n- Phase progress for a blueprint phase asks for no retired record.\n\n## Landing\n\n- Repo: `/home/andrewyin/orchestra`\n- Worktree: `/home/andrewyin/orchestra/.worktrees/blueprint-end-to-end`\n- Branch: `phase/blueprint-end-to-end`\n- Base: `main`\n",
+    "lifecycle_state": "done",
+    "recorded_at": "2026-12-07T22:32:24+00:00"
+  },
+  {
+    "id": "rec-63b641ed-2b67-4175-bd3e-86625ae1d517",
+    "record_type": "score:phase",
+    "subject": "blueprint-and-retired-types",
+    "payload": {
+      "title": "Blueprint schema, retired_types support, and grounded brief assemblers",
+      "ordinal": 51,
+      "effort": "workflow-loop",
+      "milestone": "blueprint-workflow",
+      "weight": "light"
+    },
+    "body": "## Problem\n\nPlanning prose is currently split across five overlapping record types (`phase`, `specification`, `design`, `decision`, `work-item`) while dropping concrete visual prototypes, diagrams, repo touchpoints, and architecture ownership boundaries before subagents and the independent reviewer run.\n\n## Approach\n\nAdd schema-level `retired_types` support in `orchestra.canon` (blocking new writes when enabled while preserving historical validation). Introduce `score:blueprint` (Locked Contract hashed via `contract_sha256` with domain addenda for `ui`, `api-data`, `guard-security`, `refactor`, and per-requirement proof intent, plus Adaptable Implementation Plan with Mermaid diagram and Touchpoint & Guard Map) and `conductor:repair-pass`. Build the upgraded `orchestra brief`, `orchestra review-brief`, and `orchestra repair-brief` assemblers to inject verbatim `.orchestra/artifacts/<phase>/` files and auto-matched `composer:component` / `interface` / `architecture-decision` / `standing-constraint` context by `module_prefixes`. Keep existing workflow types unblocked during this PR so in-flight phases can finish landing.\n\n## Requirements\n\nR1: `orchestra.canon` supports `retired_types` in schema validation (rejects new creates/updates/supersedes/corrects/applies of retired types while allowing historical records in `canon validate`).\nR2: `score:blueprint` and `conductor:repair-pass` schemas validate and round-trip through `canon`.\nR3: `orchestra brief` assembles thin `score:work-item` slices with filtered Locked Contract, pinned `.orchestra/artifacts/<phase>/`, Implementation Plan (Touchpoint & Guard Map), and `module_prefixes`-matched architecture context.\nR4: `orchestra review-brief` passes only Locked Contract + pinned artifacts + standing constraints + architecture context + protected paths + `git diff` (excluding Implementation Plan and repair chatter).\nR5: `orchestra repair-brief` assembles lane-scoped failure clusters, Locked Contract, territory, pinned artifacts, architecture context, and prior repair-pass summaries.\n\n## Exit criteria\n\n- `orchestra.canon` supports `retired_types` in schema validation (rejects new creates/updates/supersedes of retired types while allowing historical records in `canon validate`).\n- `score:blueprint` and `conductor:repair-pass` schemas validate and round-trip through `canon`.\n- `orchestra brief` assembles thin `score:work-item` slices with filtered Locked Contract, pinned `.orchestra/artifacts/<phase>/`, Touchpoint & Guard Map, and prefix-matched architecture context.\n- `orchestra review-brief` passes only Locked Contract + pinned artifacts + standing constraints + `git diff` (excluding Implementation Plan and repair chatter).\n- `orchestra repair-brief` assembles lane-scoped failure clusters, Locked Contract, territory, and prior repair-pass summaries.\n\n## Protected paths\n\norchestra/conductor/briefs/command_writes.py\n",
+    "lifecycle_state": "done",
+    "recorded_at": "2026-12-05T10:12:39+00:00"
+  },
+  {
+    "id": "rec-87025da5-5b22-4763-927b-f1f6bb68d953",
+    "record_type": "score:phase",
+    "subject": "plan-step",
+    "payload": {
+      "title": "Plan step, blueprint template, and phase outcomes",
+      "ordinal": 57,
+      "effort": "workflow-loop",
+      "milestone": "blueprint-workflow"
+    },
+    "body": "## Problem\n\n`deliver` plans and builds in one run, so the user sees the plan only in the pull request. The blueprint needs only `## Contract` and `## Implementation Plan`. Proof intent and non-goals are not specified. The work-item template has no `depends_on` and no `## Approach`. No command checks a blueprint or its work items when they are written; `orchestra analyze` is gone. No step reads the milestone or what earlier phases learned, because `score:position` is retired and nothing replaced it. Nothing checks milestone Exit criteria.\n\n`blueprint-end-to-end` and `retire-old-workflow` are merged. `deliver` now builds in waves, records the review, repairs and lands, and one test walks a phase from blueprint to `close`. This phase extends that path and does not rebuild it.\n\n## Approach\n\nAdd an optional `plan` skill and brief section. It reads the milestone, the `## Outcome` of earlier phases in the milestone, architecture records, and the current code. It supersedes a stale phase outline first. It writes the blueprint and the initial work items, runs `orchestra blueprint check`, prints a review summary, and stops. In a Claude Code terminal session a skill named `plan` replaces the built-in `/plan` command.\n\nFix the blueprint template. `## Contract`: `### Requirements`, `### Proof intent`, `### Non-goals`. `## Implementation Plan`: `### Touchpoints`, `### Local decisions`, `### Risks and open questions`. `## Architecture Updates` stays a top-level section, because `close` reads it there.\n\nAdd `orchestra blueprint check --phase <slug>`. It checks the template, the payload, the contract hash, and the work items. Work items need `## Description`, `## Approach`, `requirements`, and `depends_on`; no `fix-*` or `verify-*` items. `read_blueprint` stays lenient for old blueprints.\n\n`deliver` uses the active blueprint when one exists, else compiles one, and runs the check before the first wave. Running `deliver` is the approval. Before land it supersedes the phase record with `## Outcome`: `### Landed`, `### Deviations`, `### Deferred`, `### Met exit criteria`.\n\n`orchestra close` refuses a phase that is not done and has no `## Outcome`. It lists the later phases in the milestone. When the last phase closes, it reports each milestone Exit criterion as met or unmet. A criterion is met when a phase Outcome in the milestone repeats it under `### Met exit criteria`. Unmet criteria do not block.\n\nViews, handoff, and the dashboard belong to `dashboard-blueprint-views`.\n\n## Exit criteria\n\n- The `plan` skill installs with passing brief, portability, and contract tests, and `align`, `deliver`, and `close` name it.\n- `orchestra blueprint check` passes a blueprint and work items that follow the template, and names each missing section or field.\n- `deliver` builds from an existing blueprint without writing a second one.\n- `close` refuses an open phase without `## Outcome`, and reports milestone Exit criteria when the last phase closes.\n- One test runs `plan` output through `deliver` and `close` with only skill-given commands.\n- Tests, type, lint, format, and import checks pass, and `canon validate` passes.\n\n## Landing\n\n- Repo: `/home/andrewyin/orchestra`\n- Worktree: `/home/andrewyin/orchestra/.worktrees/plan-step`\n- Branch: `phase/plan-step`\n- Base: `main`\n\n## Outcome\n\n### Landed\n\n- `orchestra blueprint check --phase <slug>`.\n- The `plan` skill, its brief section, and one blueprint template that `plan` and `deliver` share.\n- `deliver` builds from an active blueprint, runs the check, and writes `## Outcome` before land.\n- `orchestra close` refuses an open phase with no `## Outcome` and reports the milestone. The session-start sweep names unmet criteria.\n- One walk test from `plan` through `close`.\n\n### Deviations\n\n- `wave start` now reads pinned artifacts from each task worktree. Before, it read the primary checkout, so a phase with new pinned artifacts could not start a wave.\n- `deliver` passes `--cwd <phase-worktree>` to `review-brief` and `repair-brief`.\n- `blueprint check` reports missing sections and fields together. A malformed value fails alone, after those are fixed.\n- `land` ran with OpenCode off `PATH`, on the user's decision. `test_opencode_plugin` was skipped. It fails with the local OpenCode 2.4.5, also on `main`.\n\n### Deferred\n\n- Milestone Exit criteria in an indented list merge into one line. A prose paragraph beside a list is dropped.\n- Two passages of `skills/init/SKILL.md` name only `deliver` as the blueprint writer.\n- `orchestra brief <task>` still reads pinned artifacts from the primary checkout.\n- Phases that closed before this one have no `## Outcome`. The last phase of `blueprint-workflow` must list their criteria that hold.\n\n### Met exit criteria\n\n- `plan` writes a blueprint and work items that pass `orchestra blueprint check`, and stops for review.\n- Every phase that closes after `plan-step` lands has a `## Outcome`, and `close` reports the milestone Exit criteria.\n",
+    "lifecycle_state": "done",
+    "recorded_at": "2026-12-08T05:03:01+00:00"
+  },
+  {
+    "id": "rec-892f1cac-bb5a-489e-bf1b-c6d8ea2af8a4",
+    "record_type": "score:phase",
+    "subject": "blueprint-read-models",
+    "payload": {
+      "title": "Blueprint read models, PR state, Needs you, and handoff",
+      "ordinal": 58,
+      "effort": "workflow-loop",
+      "milestone": "blueprint-workflow"
+    },
+    "body": "## Problem\n\nNo dashboard code reads `score:blueprint`. Stages are still `spec`, `design`, and `tasks`. `requirement_status` takes status from retired acceptances, so each blueprint requirement reads as unverified. Needs you reads retired records and names removed skills. Its merge item needs a `done` phase, and `close` sets `done` only after the merge. `orchestra handoff` prints a frozen Position section and no milestones.\n\n## Approach\n\nAdd read models and API fields for blueprints, build waves, `conductor:repair-pass` rounds, checks and review at the phase head, milestones with Exit criteria, and phase Outcomes.\n\nStages are Plan, Build, Verify, Land, Merge, and Close.\n\nRequirement status comes from blueprint R ids, work items, and check-runs: not started, building, built, proven. Proven means that its work items are done and the phase checks and review pass at the phase head. After landing, use the landed head. Show no failed state per requirement, because no record carries it.\n\nPR state comes from `gh`. The dashboard server asks in the background, keeps the answer about 60 seconds, and refreshes it apart from the store token. When `gh` fails, show the state as unknown. A closed phase needs no query. `orchestra handoff` makes no network call.\n\nNeeds you holds only these items, each with a current skill name:\n\n- PR awaiting merge.\n- Merged PR awaiting `close`.\n- Draft PR blockers. The blocker list comes from checks and review at the head.\n- Open ideas to triage: open ideas with no derived area or no kind.\n- Blueprint ready for review: a blueprint exists and no work item has started.\n- Unmet milestone Exit criteria, for a finished milestone that has at least one phase Outcome. The item stays until the milestone is `done` or `withdrawn`.\n\nRemove Approve, Reject, Sign, Accept risk, and `POST /api/needs`. Keep the confirm modal, because idea promote and dismiss use it.\n\nIn `orchestra handoff`, remove Position and show milestones and recent phase Outcomes.\n\nKeep the current phase page working. `dashboard-blueprint-views` replaces it. Page reference: `docs/plans/dashboard-blueprint-views/prototype.html`.\n\n## Exit criteria\n\n- `orchestra.views` and the dashboard API expose blueprints, build waves, repair rounds, head checks, PR state, milestones, and phase Outcomes.\n- Requirement status for a blueprint phase reads no retired record type.\n- Needs you holds only the listed items and names only current skills.\n- The dashboard has no approve, reject, sign, or accept-risk action.\n- `orchestra handoff` shows milestones and phase Outcomes and no Position section.\n- A failed `gh` call does not fail a dashboard request.\n- Python, frontend unit, type, lint, HTTP fixture, and Playwright checks pass.\n\n## Landing\n\n- Repo: `/home/andrewyin/orchestra`\n- Worktree: `/home/andrewyin/orchestra/.worktrees/blueprint-read-models`\n- Branch: `phase/blueprint-read-models`\n- Base: `main`\n\n## Outcome\n\n### Landed\n\n- Phase stages are plan, build, verify, land, merge, and close.\n- Blueprint requirements report not started, building, built, or proven.\n- `GET /api/phase` returns the blueprint, waves, repair rounds, head checks, and Outcome. The snapshot returns milestones with Exit criteria and phase Outcomes.\n- The dashboard server reads PR state with `gh` in the background.\n- Needs you holds six item kinds. Approve, reject, sign, and accept-risk are gone.\n- `orchestra handoff` and the session hook drop Position and show open milestones.\n\n### Deviations\n\n- The head checks show runs at the literal phase head, not the gate's effective head. This keeps `gate.py` unchanged.\n- A branch name alone matches only an open PR.\n- Without a live PR state, a landed PR shows as \"Check PR\", or \"Close after PR\" when the phase reaches close. R6 named a fallback only for drafts.\n- PR review findings were fixed by direct commit, on the user's decision. The repair loop refused round 2 because the finding count grew from 2 to 4.\n- The handoff counts a milestone with all phases done as open only when a phase has an Outcome and a criterion is unmet.\n- Three unused write helpers in `tuner/evidence/evidence_facts.py` and the `merge-branch` landing facts are gone.\n- A malformed blueprint makes `GET /api/phase` return an error.\n- One session hook test for dropped groups now accepts either of two results.\n- `land` ran with OpenCode off `PATH`, on the user's decision. `test_opencode_plugin` was skipped. It fails with the local OpenCode 2.4.5, also on `main`.\n\n### Deferred\n\n- A closed recorded PR hides a newer open PR that someone opens by hand on the same branch.\n- A requirement line wrapped with no indent, or a bold label for two ids, loses text in the phase API.\n- The current phase page lists no requirements for a blueprint phase. Its count is correct. `dashboard-blueprint-views` replaces the page.\n- `phase_landing`, `landing_branch`, and `owning_task_id` have only test callers.\n- Two protected payload-read baselines can be lowered.\n- The PR loaders still default to no PR state. Making the argument required changes about 180 call sites.\n- Without a PR state, \"Close after PR\" follows the close stage, not a direct branch read. No test covers it through the CLI.\n\n### Met exit criteria\n\nnone\n",
+    "lifecycle_state": "done",
+    "recorded_at": "2026-12-08T18:00:10+00:00"
+  },
+  {
+    "id": "rec-8a104ea7-50d4-477b-adff-15ef61277f5c",
+    "record_type": "score:phase",
+    "subject": "retire-old-workflow",
+    "payload": {
+      "title": "Retire the old workflow leftovers",
+      "ordinal": 56,
+      "effort": "workflow-loop",
+      "milestone": "blueprint-workflow",
+      "depends_on": [
+        "blueprint-end-to-end"
+      ]
+    },
+    "body": "## Problem\n\nThe blueprint workflow replaced the eight old skills, but the old step briefs, commands and wording remain. They call removed commands and create retired record types. `orchestra task redispatch` counts records that nothing writes, so its retry limit does not apply to a task with a failing check. The brief check of `brief-facts-check` fails on this text.\n\nThe review of `blueprint-end-to-end` left two behaviors without a test. `orchestra levels tune` also rewrites an unchanged idea on every run, which makes one test fail when the clock moves one second.\n\n## Approach\n\nDelete the old step briefs, `orchestra workflow brief <phase> <step>`, `orchestra task redispatch`, `orchestra workflow preview|status|next` and `orchestra analyze` with its technique and entry points, with the code and tests that serve only them. `plan-step` adds `orchestra blueprint check` for the blueprint checks.\n\nKeep what has live users: `workflow brief --skill` and its sections, the reviewer prompt (source `agents/reviewer.prompt.md`), `signoff.py`, `ProjectContext`, `task_plan_error`, `build_reviewer_brief`, the brief command extractor that the skill walk tests use, and readers of historical records. Check each other deletion for users first.\n\nFix stale text in command messages, `AGENTS.md`, `README.md`, `ARCHITECTURE.md`, `DESIGN.md`, `CONCEPTS.md`, `docs/guides/failure-contracts.md`, the reviewer agents, the pre-commit hook and their tests.\n\nAdd the two missing tests. Make `levels tune` write only a changed idea.\n\nLeave `evals/` fixtures unchanged. Leave views, the handoff and the dashboard to `dashboard-blueprint-views`.\n\n`.claude/hooks/gate_file_guard.py` is not part of this phase, because the phase gate refuses that path. A separate pull request that the user commits changes its wording and makes it match protected paths inside worktrees.\n\n## Exit criteria\n\n- No shipped brief, skill, command message or current doc tells an agent to run a removed command or create a retired record type.\n- The old step briefs, `task redispatch`, `workflow preview|status|next` and `analyze` are gone, and no doc links to a deleted file.\n- Pre-commit and reviewer wording names the blueprint as the approval of protected paths.\n- A test covers the merge-evidence fallback after a failed land, and a test covers the \"not run\" lines of the proof packet.\n- A second `levels tune` run with the same evidence writes nothing.\n- Tests, type, lint, format and import checks pass, and `canon validate` passes.\n\n## Landing\n\n- Repo: `/home/andrewyin/orchestra`\n- Worktree: `/home/andrewyin/orchestra/.worktrees/retire-old-workflow`\n- Branch: `phase/retire-old-workflow`\n- Base: `main`\n",
+    "lifecycle_state": "done",
+    "recorded_at": "2026-12-08T02:35:25+00:00"
+  },
+  {
+    "id": "rec-cfaf4819-f610-492a-93b7-823a07b5e7a9",
+    "record_type": "score:phase",
+    "subject": "stabilize-loop-and-gate",
+    "payload": {
+      "title": "Parallel repair rounds, 4-check phase gate, Draft PR landing, and verification retirement",
+      "ordinal": 52,
+      "effort": "workflow-loop",
+      "milestone": "blueprint-workflow",
+      "weight": "full"
+    },
+    "body": "## Problem\n\nPost-execution repairs currently spawn one `fix-*` work-item, new acceptances, and cascading `verify-*-final/-ci/-review/-fixture` tasks per issue, while pre-guessed `score:acceptance` commands and mid-execution `continuity-question` gates create heavy churn and approval fatigue.\n\n## Approach\n\nImplement parallel repair-round clustering (grouping failures and blocking findings by file overlap into 1..N lanes, merging to phase HEAD, and recording one `conductor:repair-pass` per round) with a convergence circuit breaker (max 3 rounds, non-shrinking failure fingerprint set, or Contract contradiction). Shrink `orchestra gate` to four terms (initial `work-item`s done, `phase-verify` blocking checks pass at HEAD, independent reviewer PASS at HEAD, protected paths match Blueprint). Update `orchestra land` to publish Ready PRs when the gate holds and Draft PRs with blockers/Contract Deviations when the circuit breaker trips. Retire `orchestra check`, `orchestra close-batch`, `spec/design/plan-approve` triggers in `orchestra.toml`, and the unused architecture proposal/constraint-change/approval/reconciliation CLI and module paths.\n\n## Requirements\n\nR1: Parallel repair rounds cluster disjoint failures by file overlap into 1..N lanes, run parallel worktree lanes for multi-lane rounds, merge deterministically to phase HEAD, and record one `conductor:repair-pass` per round.\nR2: Convergence circuit breaker stops non-converging or Contract-contradicting repair loops (max 3 rounds, non-shrinking failure fingerprint set, or Contract contradiction).\nR3: `orchestra gate` enforces four simplified terms (initial `work-item`s done, `phase-verify` blocking checks pass at HEAD, independent reviewer PASS at HEAD, protected paths match Blueprint) without requiring `score:acceptance` or `verify-*` work-items.\nR4: `orchestra land` publishes a Ready PR when the gate holds and a Draft PR with blockers, options, Contract Deviations, and Stabilize Log when `--draft` / circuit breaker trips.\nR5: `orchestra check`, `orchestra close-batch`, `spec/design/plan-approve` triggers in `orchestra.toml`, and the 4-type architecture proposal/constraint-change/approval/reconciliation CLI and module paths are retired with CI parity green.\n\n## Exit criteria\n\n- Parallel repair rounds cluster disjoint failures into parallel worktree lanes, merge cleanly, and log a single `conductor:repair-pass`.\n- Convergence circuit breaker stops non-converging or Contract-contradicting loops and opens a Draft PR with blocker details and options.\n- `orchestra gate` enforces the four simplified terms without requiring `score:acceptance` or `verify-*` work-items.\n- `orchestra check`, `orchestra close-batch`, approve triggers, and the 4-type architecture proposal/approval/reconciliation ceremony are retired, with `orchestra.toml` updated and CI parity green.\n\n## Protected paths\n\norchestra.toml\norchestra/conductor/briefs/command_writes.py\ntests/guards/domain_except.toml\ntests/payload_read_baseline.json\n\n## Landing\n\n- Repo: `/home/andrewyin/orchestra`\n- Worktree: `/home/andrewyin/orchestra/.worktrees/stabilize-loop-and-gate`\n- Branch: `phase/stabilize-loop-and-gate`\n- Base: `main`\n",
+    "lifecycle_state": "done",
+    "recorded_at": "2026-12-06T00:10:49+00:00"
+  },
+  {
+    "id": "rec-ffacbb5f-f686-446d-a1a4-d8033264a43f",
+    "record_type": "score:phase",
+    "subject": "align-deliver-close-skills",
+    "payload": {
+      "title": "Align, deliver, and close skills",
+      "ordinal": 53,
+      "effort": "workflow-loop",
+      "milestone": "blueprint-workflow",
+      "weight": "light",
+      "oracle_policy": "none"
+    },
+    "body": "## Problem\n\nEight overlapping workflow skills (`engage`, `spec`, `design`, `tasks`, `execute`, `verify`, `land`, `run`) still enforce spec, design, and task gates, and the schema modules still accept new writes of the 23 types the blueprint workflow retired.\n\n## Approach\n\nShip `align`, `deliver`, and `close` as the only core workflow skills, with briefs under `orchestra/conductor/briefs/`. `align` grills against the current tree with domain probes (`ui`, `api-data`, `guard-security`, `refactor`), prototypes or diagrams, and a one-message readiness summary, then writes the milestone plus thin phase outlines. `deliver` compiles `score:blueprint` just in time against `main`, runs thin parallel `score:work-item` waves, verifies at HEAD, runs parallel `conductor:repair-pass` rounds, and opens a Ready or Draft pull request with no mid-execution stop. `close` marks a merged phase `done`, removes phase and lane worktrees, applies blueprint architecture updates, and deletes `.orchestra/artifacts/<phase>/` from the primary checkout without deleting `docs/`. The installer hard-removes the eight retired skills on native and skills-cli hosts. `retired_types` turns on in `score`, `composer`, `conductor`, and `tuner` while historical records stay valid. `orchestra declared-paths` treats an active blueprint's `protected_paths` as the current approval.\n\nSession shape: more than one sitting. Human stops: pull-request review. Collision notes: skills and installer payload share `skills/`; schema retirement lands after those skills stop instructing retired writes; `command_writes.py` and `gate_inputs.py` stay with the retirement task.\n\n## Requirements\n\nR1: Installed skills are `align`, `deliver`, `close`, `init`, `triage-ideas`, `analyze-sessions`, each with a passing brief, portability check, and schema-permitted invocations.\nR2: Install or upgrade removes `engage`, `spec`, `design`, `tasks`, `execute`, `verify`, `land`, `run` from native hosts plus skills-cli hosts.\nR3: Schema modules list the 23 retired types, `canon validate` passes on the historical store, a retired record still reads, and create or update of a retired type fails.\nR4: `orchestra close` applies blueprint architecture updates idempotently, deletes `.orchestra/artifacts/<phase>/` from the primary checkout, leaves `docs/` unchanged, and writes no `score:position`.\nR5: One end-to-end test covers blueprint compilation, one build wave, one parallel repair round, Ready landing, Draft landing, then close.\nR6: `orchestra declared-paths` reports approval `current` for an active blueprint's `protected_paths` when no design step-review exists.\n\n## Exit criteria\n\n- R1 holds via the skill brief, portability, and contract tests.\n- R2 holds via installer apply/verify tests on a native adapter and a skills-cli adapter.\n- R3 holds via `canon validate` on the historical store plus one fixture that reads a retired record and refuses create or update.\n- R4 holds via close tests for architecture updates, artifact deletion, `docs/` preservation, and the absence of `score:position` writes.\n- R5 holds via one integration test through the real `orchestra` commands.\n- R6 holds via `orchestra declared-paths --json` on a phase whose only path approval is the blueprint.\n\n## Protected paths\n\norchestra/conductor/briefs/command_writes.py\norchestra/conductor/phases/progress/gate_inputs.py\ntests/guards/domain_except.toml\ntests/payload_read_baseline.json\ntests/payload_readers.txt\ntests/foreign_payload_allowlist.txt\norchestra.toml\n\n## Proof\n\nkind: commands\n\nLook at the skill tests, the installer removal tests, `canon validate`, the retired-type fixture, the close tests, `orchestra declared-paths --json`, and the align-deliver-close integration test.\n\n## Landing\n\n- Repo: `/home/andrewyin/orchestra`\n- Worktree: `/home/andrewyin/orchestra/.worktrees/align-deliver-close-skills`\n- Branch: `phase/align-deliver-close-skills`\n- Base: `main`\n- Close actions: commit code on the phase branch, open a pull request, merge after CI and human approval, then commit store updates on the primary checkout.\n- Push is a human stop.\n",
+    "lifecycle_state": "done",
+    "recorded_at": "2026-12-07T00:28:53+00:00"
+  },
+  {
+    "id": "rec-c5ad1d8e-fc4b-4f37-96cc-af50c19b5251",
+    "record_type": "score:effort",
+    "subject": "workflow-loop",
+    "payload": {
+      "goal": "The se-workflow loop maps efforts to product areas, closes finished efforts, runs phases in parallel, and settles the approach with the user before planning",
+      "kind": "deliver",
+      "autonomy": "auto-plan"
+    },
+    "body": "",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-11-07T09:19:13+00:00"
+  },
+  {
+    "id": "rec-0ab18111-fd37-49ff-9ede-f40250cbb4ca",
+    "record_type": "composer:component",
+    "subject": "orchestra-cli",
+    "payload": {
+      "area": "workflow"
+    },
+    "body": "## Responsibility\n\nDispatches workflow commands and renders planning, progress, and evidence views.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:56+00:00"
+  },
+  {
+    "id": "rec-14225121-78ae-4681-8c8c-9f7a404e892e",
+    "record_type": "composer:component",
+    "subject": "dashboard",
+    "payload": {
+      "area": "dashboard"
+    },
+    "body": "## Responsibility\n\nServes the web dashboard and exposes project progress and records through the FastAPI backend.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:57+00:00"
+  },
+  {
+    "id": "rec-30439ef7-329d-43e5-8e92-5f39cdd0b313",
+    "record_type": "composer:component",
+    "subject": "session-hooks",
+    "payload": {
+      "area": "workflow"
+    },
+    "body": "## Responsibility\n\nProvides workflow handoff and current phase context to agent sessions.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:58+00:00"
+  },
+  {
+    "id": "rec-35a5a0f1-4fb7-42e9-b02c-325746edfb87",
+    "record_type": "composer:component",
+    "subject": "score",
+    "payload": {
+      "area": "workflow"
+    },
+    "body": "## Responsibility\n\nDefines and reads planning records, including phases, requirements, work items, and approvals.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:52+00:00"
+  },
+  {
+    "id": "rec-5f5dcb73-94c3-48a5-bcb4-6306da4f7b28",
+    "record_type": "composer:component",
+    "subject": "tuner",
+    "payload": {
+      "area": "evidence"
+    },
+    "body": "## Responsibility\n\nInterprets check results and evaluates claims against recorded evidence.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:54+00:00"
+  },
+  {
+    "id": "rec-922a3148-1a93-4ba9-83fb-24e589c2b9e8",
+    "record_type": "composer:component",
+    "subject": "composer",
+    "payload": {
+      "area": "engineering"
+    },
+    "body": "## Responsibility\n\nModels the product, its areas and ideas, and the architecture of the system.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:55+00:00"
+  },
+  {
+    "id": "rec-a3980aa4-2ff2-4d01-88b6-0f7484178c3d",
+    "record_type": "composer:component",
+    "subject": "canon",
+    "payload": {
+      "area": "store"
+    },
+    "body": "## Responsibility\n\nStores plan and evidence records and validates their schemas, references, and lifecycle transitions.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:51+00:00"
+  },
+  {
+    "id": "rec-fdb73f19-68c0-4e1d-b471-6d1bf66902b1",
+    "record_type": "composer:component",
+    "subject": "conductor",
+    "payload": {
+      "area": "workflow"
+    },
+    "body": "## Responsibility\n\nUses planning records, evidence, and Git state to decide the next workflow action and enforce landing gates.\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T08:53:53+00:00"
+  },
+  {
+    "id": "rec-739cea33-70de-4605-80ba-58b867aa7e07",
+    "record_type": "composer:interface",
+    "subject": "workflow-commands",
+    "payload": {
+      "connects": [
+        "orchestra-cli",
+        "conductor"
+      ]
+    },
+    "body": "## Provides\n\nFollow a workflow command from the Orchestra CLI to the workflow engine.\n\n1. **Dispatch the command.** The CLI registers commands and sends workflow arguments to Conductor.\n   `orchestra/cli.py` \u00b7 `orchestra/conductor/cli/workflow_commands.py`\n2. **Determine the next action.** The workflow combines the run's scope with each phase's current progress.\n   `orchestra/conductor/phases/workflow/workflow.py`\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T09:12:36+00:00"
+  },
+  {
+    "id": "rec-9b9c130b-5fc1-419e-80b5-bc2b7b6e9f2b",
+    "record_type": "composer:interface",
+    "subject": "record-store",
+    "payload": {
+      "connects": [
+        "canon",
+        "score",
+        "tuner",
+        "conductor"
+      ]
+    },
+    "body": "## Provides\n\nCanon exposes the shared store of planning and evidence records.\n\n1. **Resolve the project store.** A workspace opens the store selected by the repository binding.\n   `orchestra/canon/workspace.py`\n2. **Read and write records.** Callers use the Project API to retrieve records or make validated lifecycle changes.\n   `orchestra/canon/project.py`\n3. **Interpret typed records.** Score reads planning records, and Tuner reads verification evidence.\n   `orchestra/score/planning/phase.py` \u00b7 `orchestra/tuner/evidence/records.py`\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T09:12:33+00:00"
+  },
+  {
+    "id": "rec-a9362cd7-044c-46f7-b992-abe50b962007",
+    "record_type": "composer:interface",
+    "subject": "phase-progress",
+    "payload": {
+      "connects": [
+        "conductor",
+        "dashboard",
+        "session-hooks"
+      ]
+    },
+    "body": "## Provides\n\nFollow a phase from its planning records to the stage shown in the dashboard.\n\n1. **Collect phase facts.** `phase_facts()` reads reviews, task state, and the relevant Git refs.\n   `orchestra/conductor/phases/progress/phase_progress.py`\n2. **Determine the stage.** `assess()` turns those facts into a `PhaseProgress` with the current stage and its reason.\n   `orchestra/conductor/phases/progress/phase_progress.py`\n3. **Share the result.** The dashboard uses the shared snapshot, and session hooks use phase progress in the handoff.\n   `orchestra/views/read/stages.py` \u00b7 `orchestra/stage/hooks.py`\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T09:12:31+00:00"
+  },
+  {
+    "id": "rec-ce2558a5-e64c-4549-a70e-54a07b0347a3",
+    "record_type": "composer:interface",
+    "subject": "verify-a-change",
+    "payload": {
+      "connects": [
+        "score",
+        "conductor",
+        "tuner"
+      ]
+    },
+    "body": "## Provides\n\nFollow verification evidence from an acceptance criterion to the phase landing gate.\n\n1. **Read the acceptance criteria.** The planning records say which checks demonstrate that a requirement is met.\n   `orchestra/score/planning/acceptance.py`\n2. **Match evidence to the revision.** Conductor selects eligible check-runs for the acceptance and code revision under evaluation.\n   `orchestra/conductor/verification/evidence/head_evidence.py`\n3. **Evaluate the landing terms.** The phase gate checks requirement evidence and other conditions before landing.\n   `orchestra/conductor/landing/gate.py`\n",
+    "lifecycle_state": "active",
+    "recorded_at": "2026-12-03T09:12:39+00:00"
+  }
+]

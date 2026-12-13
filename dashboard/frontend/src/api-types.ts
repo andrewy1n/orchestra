@@ -699,6 +699,8 @@ export interface components {
         };
         /** NeedsYouItem */
         NeedsYouItem: {
+            /** Details */
+            details?: string[] | null;
             /** Effort */
             effort: string;
             /** Href */

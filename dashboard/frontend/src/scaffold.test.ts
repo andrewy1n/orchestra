@@ -146,13 +146,13 @@ describe("web-dashboard scaffold", () => {
 		}
 	}, 60_000);
 
-	it("R35: a fresh load of the page uses the light theme", async () => {
+	it("R35: a fresh load of the page uses the dark theme", async () => {
 		// A fresh load never consults the OS preference or saved state.
-		expect(DEFAULT_THEME).toBe("light");
+		expect(DEFAULT_THEME).toBe("dark");
 		expect(appSource).not.toMatch(/prefers-color-scheme/);
 		expect(appSource).not.toMatch(/localStorage|sessionStorage/);
 
-		// Even when the OS prefers dark, applying the default stays light.
+		// Even when the OS prefers light, applying the default stays dark.
 		vi.stubGlobal(
 			"matchMedia",
 			vi.fn().mockReturnValue({
@@ -167,19 +167,19 @@ describe("web-dashboard scaffold", () => {
 		applyTheme(DEFAULT_THEME);
 
 		const root = document.documentElement;
-		expect(root.classList.contains("dark")).toBe(false);
-		expect(root.dataset.theme).toBe("light");
-		expect(root.style.colorScheme).toBe("light");
+		expect(root.classList.contains("dark")).toBe(true);
+		expect(root.dataset.theme).toBe("dark");
+		expect(root.style.colorScheme).toBe("dark");
 
 		// The component renders the shell with the theme control.
 		expect(appSource).toContain('data-act="theme"');
 		await mountDashboard();
-		expect(document.documentElement.classList.contains("dark")).toBe(false);
-		expect(document.documentElement.dataset.theme).toBe("light");
+		expect(document.documentElement.classList.contains("dark")).toBe(true);
+		expect(document.documentElement.dataset.theme).toBe("dark");
 		expect(document.querySelector("[data-act='theme']")).toBeTruthy();
 	});
 
-	it("R36: a theme control switches the document between dark and light", async () => {
+	it("R36: a theme control switches the document between light and dark", async () => {
 		// The component wires its control to the theme module.
 		expect(appSource).toContain('data-act="theme"');
 		expect(appSource).toMatch(/toggle\(/);
@@ -188,20 +188,20 @@ describe("web-dashboard scaffold", () => {
 		const root = document.documentElement;
 		let theme: Theme = DEFAULT_THEME;
 		applyTheme(theme);
-		expect(root.classList.contains("dark")).toBe(false);
-
-		// Activating the control once goes dark, twice returns to light.
-		theme = toggle(theme);
-		applyTheme(theme);
 		expect(root.classList.contains("dark")).toBe(true);
-		expect(root.dataset.theme).toBe("dark");
-		expect(root.style.colorScheme).toBe("dark");
 
+		// Activating the control once goes light, twice returns to dark.
 		theme = toggle(theme);
 		applyTheme(theme);
 		expect(root.classList.contains("dark")).toBe(false);
 		expect(root.dataset.theme).toBe("light");
 		expect(root.style.colorScheme).toBe("light");
+
+		theme = toggle(theme);
+		applyTheme(theme);
+		expect(root.classList.contains("dark")).toBe(true);
+		expect(root.dataset.theme).toBe("dark");
+		expect(root.style.colorScheme).toBe("dark");
 
 		// When the Svelte plugin is available, click the real control too.
 		await mountDashboard();
@@ -209,16 +209,16 @@ describe("web-dashboard scaffold", () => {
 			document.querySelector<HTMLButtonElement>("[data-act='theme']");
 		expect(control, "the theme control must render").toBeTruthy();
 		expect(control?.getAttribute("role")).toBe("switch");
-		expect(document.documentElement.classList.contains("dark")).toBe(false);
-
-		control!.click();
-		flushSync();
 		expect(document.documentElement.classList.contains("dark")).toBe(true);
-		expect(document.documentElement.dataset.theme).toBe("dark");
 
 		control!.click();
 		flushSync();
 		expect(document.documentElement.classList.contains("dark")).toBe(false);
 		expect(document.documentElement.dataset.theme).toBe("light");
+
+		control!.click();
+		flushSync();
+		expect(document.documentElement.classList.contains("dark")).toBe(true);
+		expect(document.documentElement.dataset.theme).toBe("dark");
 	});
 });

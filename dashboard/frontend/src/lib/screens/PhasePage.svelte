@@ -2,6 +2,7 @@
   import { Badge } from "$lib/components/ui/badge/index.js";
   import { phase } from "$lib/state/phase.svelte";
   import { chipVariant } from "./chipVariant";
+  import LoadingSkeleton from "./LoadingSkeleton.svelte";
   import BuildTab from "./phase/BuildTab.svelte";
   import ContractTab from "./phase/ContractTab.svelte";
   import PhaseBlockers from "./phase/PhaseBlockers.svelte";
@@ -15,7 +16,7 @@
 
 <div class="phase-page flex min-w-0 flex-col gap-4" data-phase-page data-detail="phase">
   {#if phase.loading}
-    <p class="empty-note">Loading…</p>
+    <LoadingSkeleton screen="phase" />
   {:else if phase.error}
     <p class="error-note">{phase.error}</p>
   {:else if phase.payload && phase.chrome}

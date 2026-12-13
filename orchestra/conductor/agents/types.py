@@ -6,12 +6,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
 
-JobRole = Literal["build", "batch", "fix", "resolve", "repair", "review", "outcome"]
+JobRole = Literal["build", "batch", "fix", "resolve", "repair", "review", "outcome", "triage"]
 ToolMode = Literal["read-only", "edit"]
 Status = Literal["ok", "error", "timeout"]
 ErrorKind = Literal["none", "rate_limit", "auth", "crash", "output"]
 
-READ_ONLY_ROLES: tuple[JobRole, ...] = ("review", "outcome")
+READ_ONLY_ROLES: tuple[JobRole, ...] = ("review", "outcome", "triage")
 
 
 @dataclass(frozen=True)

@@ -67,16 +67,10 @@
     "progress": {
       "available": true,
       "blockers": {
-        "items": [
-          "1 task not done",
-          "1 requirement not proven"
-        ],
+        "items": [],
         "more": 0,
-        "shown": [
-          "1 task not done",
-          "1 requirement not proven"
-        ],
-        "text": "1 task not done; 1 requirement not proven"
+        "shown": [],
+        "text": "No blockers recorded"
       },
       "current": "plan",
       "pull_request": null,
@@ -115,7 +109,7 @@
       ],
       "tasks": {
         "done": 0,
-        "label": "0 of 1 done · wave 1",
+        "label": "0 of 1 done, wave 1",
         "remaining": 1,
         "running": 0,
         "total": 1,
