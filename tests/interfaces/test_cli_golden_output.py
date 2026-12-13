@@ -68,6 +68,25 @@ def test_orchestra_output_matches_golden(name: str) -> None:
     assert capture(orchestra_main, [str(a) for a in argv]) == entry
 
 
+def test_root_help_groups_recovery_commands_under_plumbing() -> None:
+    text = str(capture(orchestra_main, ["--help"])["stdout"])
+    before, marker, plumbing = text.partition("\nPlumbing:\n")
+    assert marker == "\nPlumbing:\n"
+    positions = [plumbing.index(f"    {name} ") for name in ("wave", "task land", "repair")]
+    assert positions == sorted(positions)
+    descriptions = before.split("positional arguments:\n", 1)[1]
+    assert "Start and end the waves of a phase" not in descriptions
+    assert "Commit a task worktree, record its evidence" not in descriptions
+    assert "Cluster failures into parallel repair lanes" not in descriptions
+    assert ",wave," in before
+    assert ",repair," in before
+    land = str(capture(orchestra_main, ["task", "land", "--help"])["stdout"])
+    assert "--evidence" in land
+    task = str(capture(orchestra_main, ["task", "--help"])["stdout"])
+    assert "resume" in task
+    assert "land" in task
+
+
 @pytest.mark.parametrize("name", _golden_params("canon"))
 def test_canon_output_matches_golden(name: str) -> None:
     entry = load_golden("canon")[name]
