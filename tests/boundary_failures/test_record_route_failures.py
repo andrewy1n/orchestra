@@ -15,6 +15,7 @@ from orchestra.canon.types import JsonObject, JsonValue, Record
 from tests.boundary_failures import test_record_id_failures as seeded
 from tests.boundary_failures import test_superseded_record_failures as replaced
 
+record_template = seeded.record_template
 project = seeded.project
 
 TEXT_FIELD_DAMAGE = [
