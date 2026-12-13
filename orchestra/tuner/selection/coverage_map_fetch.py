@@ -8,10 +8,8 @@ from tempfile import TemporaryDirectory
 
 from orchestra.tools import ToolError, ToolNotFoundError
 from orchestra.tools.github import GitHubGh
-from orchestra.tuner.selection.coverage_map import MAP_FILENAME, FullSuite, read_coverage_map
+from orchestra.tuner.selection.coverage_map import MAP_FILENAME, read_coverage_map
 
-WORKFLOW = "scheduled.yml"
-BRANCH = "main"
 ARTIFACT = "coverage-map"
 
 
@@ -36,18 +34,18 @@ def _download(client: GitHubGh, run: int, directory: Path) -> Path:
     return source
 
 
-def fetch_coverage_map(root: Path, store_dir: Path, *, gh: GitHubGh | None = None) -> Path:
-    """Download the newest map from the latest successful scheduled run and store it."""
+def fetch_coverage_map(
+    root: Path, store_dir: Path, *, workflow: str, branch: str, gh: GitHubGh | None = None
+) -> Path:
+    """Download the newest map from the latest successful run of ``workflow`` on ``branch``."""
     client = gh or GitHubGh(root)
     try:
-        run = client.latest_successful_run(WORKFLOW, BRANCH)
+        run = client.latest_successful_run(workflow, branch)
         if run is None:
-            raise CoverageMapFetchError("no-scheduled-run", f"{WORKFLOW} on {BRANCH}")
+            raise CoverageMapFetchError("no-scheduled-run", f"{workflow} on {branch}")
         with TemporaryDirectory() as temp:
             source = _download(client, run, Path(temp))
-            checked = read_coverage_map(source)
-            if isinstance(checked, FullSuite):
-                raise CoverageMapFetchError(checked.reason, checked.detail)
+            read_coverage_map(source)
             store_dir.mkdir(parents=True, exist_ok=True)
             destination = store_dir / MAP_FILENAME
             staged = store_dir / f".{MAP_FILENAME}.tmp"

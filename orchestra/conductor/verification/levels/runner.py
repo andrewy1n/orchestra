@@ -484,7 +484,9 @@ def run_trigger(
                 return execute()
             if FILES_PLACEHOLDER in check.command:
                 files = tuple(in_scope)
-        key = cache_key(root, check, revision or "HEAD", base=base)
+        if not revision:
+            return execute()
+        key = cache_key(root, check, revision, base=base)
         if key is None:
             return execute()
         scope = hashlib.sha256("\0".join(files).encode()).hexdigest() if files else key

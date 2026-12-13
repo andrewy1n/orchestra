@@ -126,4 +126,6 @@ def open_for_command(
 def data_dir(project: Project) -> Path:
     """Return the directory that holds the store's data files, such as `canon.db`."""
     backend = open_backend(project.store_path, read_only=True)
-    return backend.data_root if isinstance(backend, SqliteBackend) else project.store_path
+    if not isinstance(backend, SqliteBackend):
+        raise StoreError(f"the store at {project.store_path} has no data directory")
+    return backend.data_root

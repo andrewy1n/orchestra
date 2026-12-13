@@ -35,6 +35,10 @@ class CoverageMapBuildError(RuntimeError):
     pass
 
 
+class CoverageMapError(ValueError):
+    pass
+
+
 class _Python(CliTool):
     executable: ClassVar[str] = sys.executable
 
@@ -148,46 +152,40 @@ def _write_coverage_map(path: Path, coverage_map: CoverageMap) -> None:
         temporary_path.unlink(missing_ok=True)
 
 
-def _unreadable(path: Path, error: Exception) -> FullSuite:
-    if isinstance(error, FileNotFoundError):
-        return FullSuite("missing-map", str(path))
-    if isinstance(error, OSError):
-        return FullSuite("unreadable-map", str(error))
-    return FullSuite("malformed-map", str(path))
-
-
-def read_coverage_map(path: Path, *, expected_commit: str | None = None) -> CoverageMap | FullSuite:
+def read_coverage_map(path: Path, *, expected_commit: str | None = None) -> CoverageMap:
     """Read a map, optionally requiring the commit requested by the caller."""
+    if not path.is_file():
+        raise CoverageMapError(f"no coverage map at {path}; run `orchestra coverage-map fetch`")
     try:
         document: JsonValue = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError) as error:
-        return _unreadable(path, error)
+    except json.JSONDecodeError as error:
+        raise CoverageMapError(f"malformed coverage map {path}: {error}") from error
     if not isinstance(document, dict):
-        return FullSuite("malformed-map", "invalid map structure")
+        raise CoverageMapError(f"malformed coverage map {path}: invalid map structure")
     version = document.get("schema_version")
     if type(version) is not int or version != SCHEMA_VERSION:
-        return FullSuite("malformed-map", "invalid schema version")
+        raise CoverageMapError(f"malformed coverage map {path}: invalid schema version")
     commit = document.get("commit")
     if not isinstance(commit, str) or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit) is None:
-        return FullSuite("malformed-map", "invalid commit")
+        raise CoverageMapError(f"malformed coverage map {path}: invalid commit")
     raw_entries = document.get("entries")
     if not isinstance(raw_entries, dict) or not raw_entries:
-        return FullSuite("malformed-map", "missing or empty entries")
+        raise CoverageMapError(f"malformed coverage map {path}: missing or empty entries")
 
     entries: dict[str, tuple[str, ...]] = {}
     for source, tests in raw_entries.items():
         if not _repo_path(source):
-            return FullSuite("malformed-map", "invalid source path")
+            raise CoverageMapError(f"malformed coverage map {path}: invalid source path")
         if not isinstance(tests, list) or not tests:
-            return FullSuite("malformed-map", "invalid test list")
+            raise CoverageMapError(f"malformed coverage map {path}: invalid test list")
         test_paths: list[str] = []
         for test in tests:
             if not isinstance(test, str) or not _repo_path(test) or not test.endswith(".py"):
-                return FullSuite("malformed-map", "invalid test path")
+                raise CoverageMapError(f"malformed coverage map {path}: invalid test path")
             test_paths.append(test)
         entries[source] = tuple(sorted(set(test_paths)))
     if expected_commit is not None and commit != expected_commit:
-        return FullSuite("stale-map", commit)
+        raise CoverageMapError(f"stale coverage map {path}: built at {commit}")
     return CoverageMap(commit, entries)
 
 
@@ -196,14 +194,14 @@ def select_test_files(
 ) -> tuple[str, ...] | FullSuite:
     """Return the sorted union of tests or a reason to run the full suite."""
     coverage_map = read_coverage_map(map_path, expected_commit=expected_commit)
-    if isinstance(coverage_map, FullSuite):
-        return coverage_map
     tests: set[str] = set()
     for path in changed_paths:
         if path in _FULL_SUITE_PATHS or PurePosixPath(path).name == "conftest.py":
             return FullSuite("suite-wide-change", path)
         mapped = coverage_map.entries.get(path)
         if mapped is None:
-            return FullSuite("unmapped-path", path)
+            if path.endswith(".py"):
+                return FullSuite("unmapped-path", path)
+            continue
         tests.update(mapped)
     return tuple(sorted(tests))

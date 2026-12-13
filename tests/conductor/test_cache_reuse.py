@@ -117,6 +117,22 @@ def trigger(
     return outcome
 
 
+def test_a_run_without_a_revision_never_uses_the_cache(project: Project) -> None:
+    runner = Counter()
+    lookup = phase_cache_lookup(lambda: project.list("tuner:check-run"), "p1", "phase-verify")
+    for _ in range(2):
+        run_trigger(
+            project.project_root,
+            "phase-verify",
+            "",
+            runner=runner,
+            base="HEAD",
+            changed_paths=("src/a.py",),
+            cache_lookup=lookup,
+        )
+    assert runner.runs == 2
+
+
 def test_unchanged_tree_runs_once_for_two_calls(project: Project) -> None:
     runner = Counter()
     trigger(project, runner)

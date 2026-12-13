@@ -228,7 +228,9 @@ def _is_delta_review(work: Path, prior: Record, *, phase_head: str) -> bool:
         return False
     names = git.run("diff", "--name-only", "--no-renames", f"{reviewed}..{phase_head}")
     if names.returncode != 0:
-        return False
+        raise RuntimeError(
+            f"cannot read the repair diff {reviewed}..{phase_head}: {names.stderr.strip()}"
+        )
     changed = [line for line in names.stdout.splitlines() if line]
     return not repeat_review.needs_expansion(work, changed)
 

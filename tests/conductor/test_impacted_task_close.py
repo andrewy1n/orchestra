@@ -36,6 +36,16 @@ runner = ["python", "-m", "pytest", "{tests}", "--junitxml={report}"]
 _CONFIG = (
     _RUNNER
     + """
+[verify.test-impacted]
+base = "main"
+full_suite = ["test-all"]
+max_map_age_days = 14
+batches = [["tests"]]
+
+[checks.test-all]
+kind = "dynamic"
+command = "true"
+
 [checks.test-impacted]
 kind = "dynamic"
 disposition = "block"
@@ -231,7 +241,7 @@ def _write_map(tree: Path) -> None:
         json.dumps(
             {
                 "schema_version": 1,
-                "commit": "a" * 40,
+                "commit": _git(tree, "rev-parse", "main"),
                 "entries": {"app.py": ["tests/test_app.py"]},
             }
         ),

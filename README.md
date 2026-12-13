@@ -939,23 +939,30 @@ changed source file, plus each test file the task diff or the phase branch adds
 or changes. It also runs the guard tests named by `[verify.test-impacted].always`
 (`tests/guards/**` and `tests/test_*_guard.py`). Those tests read source as text,
 so coverage never records the link. The selected files run in one `pytest -n auto`
-call. The check runs all three test commands (`test-canon`, `test-tuner`, and
-`test-orchestra`) in any of these cases.
+call. A changed file that is not Python and has no map entry selects no tests. The
+check runs the commands of `full_suite` in either of these cases.
 
-- The map is missing, unreadable, or malformed.
-- A changed source or other non-test file has no map entry, including non-Python files.
+- A changed Python file has no map entry.
 - The diff changes `orchestra.toml`, `pyproject.toml`, `uv.lock`, or a `conftest.py`.
-- The local `main` ref needed to identify the phase's test changes is unavailable.
+
+The check fails, and names `orchestra coverage-map fetch`, when the map is missing,
+malformed, or older than `max_map_age_days`. The age is the age of the commit the map
+was built at. The check also fails when the `base` branch does not resolve locally.
+
+`[verify.test-impacted]` holds these required keys. None has a default.
+
+- `base`: the branch that the map is built on and that the phase branches from.
+- `full_suite`: the command checks that the fallback runs.
+- `max_map_age_days`: the oldest map the check accepts.
+- `batches`: the pytest argument lists that `coverage-map build` runs, one per test tree.
 
 `orchestra coverage-map build --out <path>` writes a file-level map. Each source file names
 the test files that execute it, and the map records the commit it was built at.
 The `scheduled` level runs that build, and the scheduled CI job uploads the map.
 `orchestra coverage-map fetch` uses `gh` to store the newest map from the latest
-successful `scheduled.yml` run on `main`, as `coverage-map.json` beside the canon
-store. Selection reads that file. Fetch refuses a malformed map and names
-`malformed-map`. A read that requires a commit names `stale-map` when the map
-was built at another commit. Selection still uses a readable map from an older
-commit, and a changed file with no entry runs the full suite.
+successful run of the `schedule` workflow in `[ci.workflows]`, on the `base` branch. It
+stores the map as `coverage-map.json` beside the canon store. Selection reads that file.
+Fetch refuses a malformed map.
 
 A check opts into the cache with `cache = true`. At `task-close` and
 `phase-verify`, an unchanged key skips the check. The recorded run is a pass

@@ -5,6 +5,14 @@ runner = ["uv", "run", "python", "-m", "pytest", "-p", "no:rerunfailures", "--co
 runner = ["uv", "run", "python", "-m", "pytest", "-p", "no:rerunfailures", "-p", "no:cacheprovider", "-o", "junit_family=xunit1", "{tests}", "--junitxml={report}"]
 
 [verify.test-impacted]
+base = "main"
+full_suite = ["test-canon", "test-tuner", "test-orchestra"]
+max_map_age_days = 14
+batches = [
+  ["--confcutdir=tests/canon", "tests/canon"],
+  ["--confcutdir=tests/tuner", "tests/tuner"],
+  ["tests", "--ignore=tests/canon", "--ignore=tests/tuner"],
+]
 always = ["tests/guards/**", "tests/test_*_guard.py"]
 
 [land]

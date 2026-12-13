@@ -128,7 +128,7 @@ def test_repeat_review_brief_keeps_phase_diff_for_an_expanded_review(
     assert "## Expanded review" in text
 
 
-def test_delta_review_is_false_when_git_diff_fails(
+def test_delta_review_fails_when_git_diff_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = tmp_path / "repo"
@@ -152,4 +152,5 @@ def test_delta_review_is_false_when_git_diff_fails(
         "revision": "1",
         "recorded_at": "t",
     }
-    assert _is_delta_review(root, prior, phase_head="HEAD") is False
+    with pytest.raises(RuntimeError, match="diff failed"):
+        _is_delta_review(root, prior, phase_head="HEAD")

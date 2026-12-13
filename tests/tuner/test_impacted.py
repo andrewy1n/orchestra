@@ -14,6 +14,7 @@ from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.tools import Git
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
+from orchestra.tuner.selection.coverage_map import CoverageMapError
 from orchestra.tuner.selection.impacted import PLUGIN_ID, ImpactedPlugin
 
 _CONFIG = """\
@@ -21,6 +22,10 @@ _CONFIG = """\
 runner = ["python", "-m", "pytest", "{tests}", "--junitxml={report}"]
 
 [verify.test-impacted]
+base = "main"
+full_suite = ["test-canon", "test-tuner", "test-orchestra"]
+max_map_age_days = 14
+batches = [["tests"]]
 always = ["tests/test_*_guard.py"]
 
 [checks.test-canon]
@@ -55,6 +60,7 @@ class Repo:
     config: ProjectConfig
     map_path: Path
     main: str
+    built_at: float
 
 
 def _git(root: Path, *args: str) -> str:
@@ -87,12 +93,13 @@ def _repo(tmp_path: Path) -> Repo:
     _write(root / "tests" / "test_phase.py", "def test_phase():\n    assert True\n")
     _git(root, "add", "tests/test_phase.py")
     _git(root, "commit", "-qm", "phase test")
+    built_at = float(_git(root, "show", "-s", "--format=%ct", main))
     map_path = tmp_path / "coverage-map.json"
     map_path.write_text(
         json.dumps(
             {
                 "schema_version": 1,
-                "commit": "a" * 40,
+                "commit": main,
                 "entries": {
                     "app.py": ["tests/test_app.py"],
                     "notes.md": ["tests/test_notes.py"],
@@ -101,7 +108,7 @@ def _repo(tmp_path: Path) -> Repo:
         ),
         encoding="utf-8",
     )
-    return Repo(root, load_project_config(root), map_path, main)
+    return Repo(root, load_project_config(root), map_path, main, built_at)
 
 
 def _commit(root: Path, branch: str, write: Callable[[Path], None]) -> str:
@@ -127,6 +134,7 @@ def _run(
     *,
     map_path: Path | None = None,
     code: int = 0,
+    age_days: float = 1,
 ) -> tuple[TechniqueResult, list[list[str]]]:
     calls: list[list[str]] = []
 
@@ -134,7 +142,11 @@ def _run(
         calls.append(list(argv))
         return code
 
-    plugin = ImpactedPlugin(run=fake, map_path=repo.map_path if map_path is None else map_path)
+    plugin = ImpactedPlugin(
+        run=fake,
+        map_path=repo.map_path if map_path is None else map_path,
+        clock=lambda: repo.built_at + age_days * 86400,
+    )
     result = plugin.run(
         repo.config,
         PluginContext(
@@ -218,14 +230,13 @@ def test_mapped_non_python_file_selects_its_tests(tmp_path: Path) -> None:
     ("path", "reason"),
     [
         ("unseen.py", "unmapped-path"),
-        ("README.md", "unmapped-path"),
         ("orchestra.toml", "suite-wide-change"),
         ("pyproject.toml", "suite-wide-change"),
         ("uv.lock", "suite-wide-change"),
         ("nested/conftest.py", "suite-wide-change"),
     ],
 )
-def test_unmapped_and_policy_changes_run_the_full_suite(
+def test_unmapped_python_and_policy_changes_run_the_full_suite(
     tmp_path: Path, path: str, reason: str
 ) -> None:
     repo = _repo(tmp_path)
@@ -241,26 +252,86 @@ def test_unmapped_and_policy_changes_run_the_full_suite(
     assert calls == _FULL_SUITE
 
 
-def test_missing_and_unreadable_map_run_the_full_suite(tmp_path: Path) -> None:
+@pytest.mark.parametrize("path", ["README.md", "AGENTS.md", "pkg/settings.toml", "web/app.svelte"])
+def test_unmapped_non_python_file_selects_no_extra_tests(tmp_path: Path, path: str) -> None:
+    repo = _repo(tmp_path)
+    branch = "change-" + path.replace("/", "-").replace(".", "-")
+    head = _commit(repo.root, branch, lambda root: _touch(root, path))
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    selected = ("tests/test_phase.py", "tests/test_store_guard.py")
+    assert result.output["mode"] == "selected"
+    assert result.output["files"] == list(selected)
+    assert _pytest_files(calls) == selected
+
+
+def test_missing_map_fails_and_names_fetch(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
-    missing = tmp_path / "missing.json"
-    unreadable = tmp_path / "not-a-file"
-    unreadable.mkdir()
 
-    missing_result, missing_calls = _run(repo, "phase/ph", head, map_path=missing)
-    unreadable_result, unreadable_calls = _run(repo, "phase/ph", head, map_path=unreadable)
+    with pytest.raises(CoverageMapError, match=r"orchestra coverage-map fetch"):
+        _run(repo, "phase/ph", head, map_path=tmp_path / "missing.json")
 
-    assert missing_result.output["reason"] == "missing-map"
-    assert missing_result.output["detail"] == str(missing)
-    assert missing_calls == _FULL_SUITE
-    assert unreadable_result.output["reason"] == "unreadable-map"
-    assert unreadable_calls == _FULL_SUITE
+
+def test_malformed_map_fails_and_names_the_file(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+    broken = tmp_path / "broken.json"
+    broken.write_text("{", encoding="utf-8")
+
+    with pytest.raises(CoverageMapError, match=r"broken\.json"):
+        _run(repo, "phase/ph", head, map_path=broken)
+
+
+def test_map_older_than_the_limit_fails_and_names_fetch(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+
+    with pytest.raises(CoverageMapError, match=r"15 days old.*coverage-map fetch"):
+        _run(repo, "phase/ph", head, age_days=15)
+
+
+def test_map_at_the_limit_is_accepted(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+
+    result, _ = _run(repo, "phase/ph", head, age_days=14)
+
+    assert result.output["mode"] == "selected"
+
+
+def test_unresolvable_base_fails(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+    config = replace(
+        repo.config,
+        verify_config={PLUGIN_ID: {**repo.config.verify_config[PLUGIN_ID], "base": "nowhere"}},
+    )
+
+    with pytest.raises(ValueError, match=r"nowhere"):
+        ImpactedPlugin(
+            run=lambda _root, _argv: 0,
+            map_path=repo.map_path,
+            clock=lambda: repo.built_at,
+        ).run(
+            config,
+            PluginContext(
+                root=repo.root,
+                stage="task",
+                revision=head,
+                kind="deliver",
+                domain="general",
+                base_revision="phase/ph",
+                phase_head=head,
+            ),
+        )
 
 
 def test_no_impacted_files_does_not_run_pytest(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
-    bare = replace(repo.config, verify_config={})
+    table = {**repo.config.verify_config[PLUGIN_ID], "always": []}
+    bare = replace(repo.config, verify_config={PLUGIN_ID: table})
 
     calls: list[list[str]] = []
 
@@ -268,7 +339,7 @@ def test_no_impacted_files_does_not_run_pytest(tmp_path: Path) -> None:
         calls.append(list(argv))
         return 0
 
-    result = ImpactedPlugin(run=fake, map_path=repo.map_path).run(
+    result = ImpactedPlugin(run=fake, map_path=repo.map_path, clock=lambda: repo.built_at).run(
         bare,
         PluginContext(
             root=repo.root,
@@ -284,6 +355,37 @@ def test_no_impacted_files_does_not_run_pytest(tmp_path: Path) -> None:
     assert result.verdict == "pass"
     assert result.output["files"] == []
     assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "message"),
+    [
+        ("base", "", r"\.base"),
+        ("full_suite", ["test-canon", "ghost"], r"ghost"),
+        ("full_suite", [], r"full_suite"),
+        ("max_map_age_days", 0, r"max_map_age_days"),
+        ("batches", [], r"batches"),
+    ],
+)
+def test_invalid_settings_are_rejected(
+    tmp_path: Path, key: str, value: object, message: str
+) -> None:
+    repo = _repo(tmp_path)
+    table = {**repo.config.verify_config[PLUGIN_ID], key: value}
+    broken = replace(repo.config, verify_config={PLUGIN_ID: table})
+
+    with pytest.raises(ValueError, match=message):
+        ImpactedPlugin().validate_config(broken)
+
+
+@pytest.mark.parametrize("key", ["base", "full_suite", "max_map_age_days", "batches"])
+def test_a_missing_setting_is_rejected_without_a_default(tmp_path: Path, key: str) -> None:
+    repo = _repo(tmp_path)
+    table = {k: v for k, v in repo.config.verify_config[PLUGIN_ID].items() if k != key}
+    broken = replace(repo.config, verify_config={PLUGIN_ID: table})
+
+    with pytest.raises(ValueError, match=rf"\.{key} is required"):
+        ImpactedPlugin().validate_config(broken)
 
 
 def test_always_must_be_a_list_of_globs(tmp_path: Path) -> None:

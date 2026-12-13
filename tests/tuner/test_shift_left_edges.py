@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 import orchestra.canon.workspace as workspace
+from orchestra.canon.errors import StoreError
 from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.canon.types import JsonValue, Record
 from orchestra.canon.workspace import data_dir
@@ -33,12 +34,12 @@ from orchestra.tuner.evidence.digests import reset_tool_versions
 from orchestra.tuner.meta.diff import ChangedFile, Hunk
 from orchestra.tuner.meta.sensitivity import SensitivityPlugin, _Session
 from orchestra.tuner.meta.worktree import Worker, WorkerPool, worker_pool
-from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
 from orchestra.tuner.selection import coverage_map as coverage_map_module
 from orchestra.tuner.selection.coverage_map import (
     CoverageMap,
     CoverageMapBuildError,
+    CoverageMapError,
     FullSuite,
     _coverage_entries,
     _relative_path,
@@ -52,14 +53,13 @@ from orchestra.tuner.selection.coverage_map_fetch import (
 )
 from orchestra.tuner.selection.impacted import (
     ImpactedPlugin,
-    _choose,
     _full_commands,
     _phase_changes,
     _with_auto,
-    always_patterns,
     choose_tests,
     run_argv,
 )
+from orchestra.tuner.selection.settings import always_patterns
 
 _COMMIT = "a" * 40
 
@@ -108,6 +108,12 @@ def _config(root: Path) -> ProjectConfig:
         """\
 [verify.unit]
 runner = ["python", "-m", "pytest", "{tests}", "--junitxml={report}"]
+
+[verify.test-impacted]
+base = "main"
+full_suite = ["test-canon", "test-tuner", "test-orchestra"]
+max_map_age_days = 14
+batches = [["tests"]]
 
 [checks.test-canon]
 kind = "dynamic"
@@ -289,9 +295,8 @@ def test_read_coverage_map_names_a_malformed_document(
 ) -> None:
     path = tmp_path / "coverage-map.json"
     _document(path, payload)
-    found = read_coverage_map(path)
-    assert isinstance(found, FullSuite)
-    assert found.detail == detail or detail in found.detail
+    with pytest.raises(CoverageMapError, match=detail):
+        read_coverage_map(path)
 
 
 def test_download_reraises_when_gh_is_missing(tmp_path: Path) -> None:
@@ -316,7 +321,11 @@ def test_download_rejects_an_artifact_without_the_map(tmp_path: Path) -> None:
 
     with pytest.raises(CoverageMapFetchError, match="has no"):
         fetch_coverage_map(
-            tmp_path, tmp_path / "store", gh=Empty(tmp_path, run=scripted(GitHubGh, {}))
+            tmp_path,
+            tmp_path / "store",
+            workflow="scheduled.yml",
+            branch="main",
+            gh=Empty(tmp_path, run=scripted(GitHubGh, {})),
         )
 
 
@@ -328,7 +337,11 @@ def test_fetch_wraps_a_gh_tool_error(tmp_path: Path) -> None:
 
     with pytest.raises(CoverageMapFetchError, match="gh-failed"):
         fetch_coverage_map(
-            tmp_path, tmp_path / "store", gh=Failed(tmp_path, run=scripted(GitHubGh, {}))
+            tmp_path,
+            tmp_path / "store",
+            workflow="scheduled.yml",
+            branch="main",
+            gh=Failed(tmp_path, run=scripted(GitHubGh, {})),
         )
 
 
@@ -341,7 +354,7 @@ def test_always_patterns_reject_a_non_string(tmp_path: Path) -> None:
         _config(tmp_path),
         verify_config={"test-impacted": {"always": [1]}},
     )
-    with pytest.raises(ValueError, match="glob"):
+    with pytest.raises(ValueError, match=r"\.always"):
         always_patterns(config)
 
 
@@ -368,7 +381,7 @@ def test_full_suite_check_without_a_command_is_rejected(tmp_path: Path) -> None:
     config = _config(tmp_path)
     checks = dict(config.checks)
     checks["test-canon"] = replace(checks["test-canon"], command=None)
-    with pytest.raises(ValueError, match="has no command"):
+    with pytest.raises(ValueError, match="not a command check"):
         _full_commands(replace(config, checks=checks))
 
 
@@ -383,6 +396,7 @@ def test_build_command_names_a_build_failure(
     def refuse(root: Path, out: Path, **_kwargs: object) -> None:
         raise ValueError("no map")
 
+    _config(tmp_path)
     monkeypatch.setattr(coverage_map_commands, "work_dir", lambda args: tmp_path)
     monkeypatch.setattr(coverage_map_commands, "build_coverage_map", refuse)
     with pytest.raises(CommandError, match="cannot build the coverage map: no map"):
@@ -433,21 +447,25 @@ def test_choose_tests_covers_suite_wide_skipped_and_phase_files() -> None:
     assert (
         choose_tests(coverage, (), (ChangedFile("src/a.py", "M"),), ("tests",), (), tracked) == ()
     )
+    docs = (*tracked, "README.md", "web/app.svelte")
+    assert (
+        choose_tests(
+            coverage,
+            (ChangedFile("README.md", "M"), ChangedFile("web/app.svelte", "M")),
+            (),
+            ("tests",),
+            (),
+            docs,
+        )
+        == ()
+    )
 
 
-def test_missing_main_selects_the_full_suite(tmp_path: Path) -> None:
+def test_missing_base_branch_fails(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     _git(root)
-    phase = _phase_changes(root, "phase")
-    assert isinstance(phase, FullSuite)
-    assert phase.reason == "missing-phase-base"
-    chosen = _choose(
-        PluginContext(root, "phase", "HEAD", "deliver", "general", base_revision="phase"),
-        root / "missing.json",
-        (),
-    )
-    assert isinstance(chosen, FullSuite)
-    assert chosen.reason == "missing-phase-base"
+    with pytest.raises(ValueError, match="does not resolve"):
+        _phase_changes(root, "phase", "main")
 
 
 def test_worker_pool_rejects_an_empty_pool_and_a_non_positive_count(tmp_path: Path) -> None:
@@ -514,7 +532,7 @@ def test_label_is_inconclusive_when_the_hunk_does_not_revert(tmp_path: Path) -> 
     assert result.label.reason == "hunk does not revert cleanly"
 
 
-def test_data_dir_uses_the_store_path_for_a_non_sqlite_backend(
+def test_data_dir_rejects_a_non_sqlite_backend(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
@@ -526,4 +544,5 @@ def test_data_dir_uses_the_store_path_for_a_non_sqlite_backend(
         data_root = tmp_path / "unused"
 
     monkeypatch.setattr(workspace, "open_backend", lambda *args, **kwargs: Other())
-    assert data_dir(project) == project.store_path
+    with pytest.raises(StoreError, match="no data directory"):
+        data_dir(project)

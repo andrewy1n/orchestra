@@ -7,13 +7,30 @@ import pytest
 
 from orchestra import cli
 from orchestra.tools import Git
-from orchestra.tuner.selection.coverage_map import MAP_FILENAME, read_coverage_map
+from orchestra.tuner.selection.coverage_map import MAP_FILENAME, CoverageMapError, read_coverage_map
 from orchestra.tuner.selection.coverage_map_fetch import (
     CoverageMapFetchError,
     fetch_coverage_map,
 )
 
 COMMIT = "a" * 40
+CONFIG = """\
+[verify.unit]
+runner = ["python", "-m", "pytest", "{tests}", "--junitxml={report}"]
+
+[verify.test-impacted]
+base = "main"
+full_suite = ["test-all"]
+max_map_age_days = 14
+batches = [
+  ["--confcutdir=tests/canon", "tests/canon"],
+  ["--confcutdir=tests/tuner", "tests/tuner"],
+  ["tests", "--ignore=tests/canon", "--ignore=tests/tuner"],
+]
+
+[ci.workflows]
+schedule = ".github/workflows/scheduled.yml"
+"""
 VALID_MAP = {
     "schema_version": 1,
     "commit": COMMIT,
@@ -62,11 +79,11 @@ def test_fetch_stores_the_map_from_the_latest_successful_run(
     monkeypatch.setenv("STUB_MAP", str(_artifact(tmp_path, VALID_MAP)))
     store = tmp_path / "store"
 
-    stored = fetch_coverage_map(tmp_path, store)
+    stored = fetch_coverage_map(tmp_path, store, workflow="scheduled.yml", branch="main")
 
     assert stored == store / MAP_FILENAME
     assert json.loads(stored.read_text(encoding="utf-8")) == VALID_MAP
-    assert read_coverage_map(stored) is not None
+    assert read_coverage_map(stored).commit == COMMIT
 
 
 def test_fetch_replaces_an_older_stored_map(
@@ -77,7 +94,7 @@ def test_fetch_replaces_an_older_stored_map(
     (store / MAP_FILENAME).write_text("old", encoding="utf-8")
     monkeypatch.setenv("STUB_MAP", str(_artifact(tmp_path, VALID_MAP)))
 
-    fetch_coverage_map(tmp_path, store)
+    fetch_coverage_map(tmp_path, store, workflow="scheduled.yml", branch="main")
 
     assert json.loads((store / MAP_FILENAME).read_text(encoding="utf-8")) == VALID_MAP
 
@@ -88,7 +105,7 @@ def test_fetch_names_missing_gh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("PATH", str(empty))
 
     with pytest.raises(CoverageMapFetchError) as raised:
-        fetch_coverage_map(tmp_path, tmp_path / "store")
+        fetch_coverage_map(tmp_path, tmp_path / "store", workflow="scheduled.yml", branch="main")
 
     assert raised.value.reason == "gh-missing"
 
@@ -99,7 +116,7 @@ def test_fetch_names_missing_scheduled_run(
     monkeypatch.setenv("STUB_RUNS", "[]")
 
     with pytest.raises(CoverageMapFetchError) as raised:
-        fetch_coverage_map(tmp_path, tmp_path / "store")
+        fetch_coverage_map(tmp_path, tmp_path / "store", workflow="scheduled.yml", branch="main")
 
     assert raised.value.reason == "no-scheduled-run"
 
@@ -108,7 +125,7 @@ def test_fetch_names_missing_artifact(tmp_path: Path, stub_gh: Path) -> None:
     store = tmp_path / "store"
 
     with pytest.raises(CoverageMapFetchError) as raised:
-        fetch_coverage_map(tmp_path, store)
+        fetch_coverage_map(tmp_path, store, workflow="scheduled.yml", branch="main")
 
     assert raised.value.reason == "missing-artifact"
     assert not (store / MAP_FILENAME).exists()
@@ -122,10 +139,9 @@ def test_fetch_names_malformed_artifact_and_keeps_stored_map(
     (store / MAP_FILENAME).write_text("kept", encoding="utf-8")
     monkeypatch.setenv("STUB_MAP", str(_artifact(tmp_path, {"schema_version": 1})))
 
-    with pytest.raises(CoverageMapFetchError) as raised:
-        fetch_coverage_map(tmp_path, store)
+    with pytest.raises(CoverageMapError, match="malformed coverage map"):
+        fetch_coverage_map(tmp_path, store, workflow="scheduled.yml", branch="main")
 
-    assert raised.value.reason == "malformed-map"
     assert (store / MAP_FILENAME).read_text(encoding="utf-8") == "kept"
 
 
@@ -135,6 +151,7 @@ def test_fetch_command_reports_the_named_reason(
     root = tmp_path / "project"
     root.mkdir()
     Git(root).text("init")
+    (root / "orchestra.toml").write_text(CONFIG, encoding="utf-8")
     config = root / ".canon" / "config.json"
     config.parent.mkdir()
     config.write_text(json.dumps({"format": "canon/1", "schemas": {}, "settings": {}}))
@@ -154,6 +171,7 @@ def test_fetch_command_reports_the_stored_path(
     root = tmp_path / "project"
     root.mkdir()
     Git(root).text("init")
+    (root / "orchestra.toml").write_text(CONFIG, encoding="utf-8")
     config = root / ".canon" / "config.json"
     config.parent.mkdir()
     config.write_text(json.dumps({"format": "canon/1", "schemas": {}, "settings": {}}))
@@ -164,7 +182,7 @@ def test_fetch_command_reports_the_stored_path(
     assert code == 0
     report = json.loads(capsys.readouterr().out)
     assert report["op"] == "coverage-map-fetch"
-    assert read_coverage_map(Path(report["path"])) is not None
+    assert read_coverage_map(Path(report["path"])).commit == COMMIT
 
 
 def test_build_command_writes_entries_for_each_test(
@@ -186,6 +204,7 @@ def test_build_command_writes_entries_for_each_test(
         "-m",
         "Fixture",
     )
+    (root / "orchestra.toml").write_text(CONFIG, encoding="utf-8")
     (root / "pytest.ini").touch()
     (root / "tests").mkdir()
     (root / "first.py").write_text("def first():\n    return 1\n", encoding="utf-8")
@@ -210,8 +229,7 @@ def test_build_command_writes_entries_for_each_test(
     code = cli.main(["coverage-map", "build", "--cwd", str(root), "--out", str(out)])
 
     assert code == 0
-    written = read_coverage_map(out)
-    assert not hasattr(written, "reason")
+    assert read_coverage_map(out).commit == git.head()
     assert json.loads(out.read_text(encoding="utf-8"))["entries"]["first.py"] == [
         "tests/test_first.py"
     ]

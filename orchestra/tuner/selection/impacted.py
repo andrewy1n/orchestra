@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path, PurePosixPath
 
@@ -20,13 +21,20 @@ from orchestra.tuner.plugins.technique import TechniqueResult
 from orchestra.tuner.selection.coverage_map import (
     MAP_FILENAME,
     CoverageMap,
+    CoverageMapError,
     FullSuite,
     read_coverage_map,
 )
+from orchestra.tuner.selection.settings import (
+    PLUGIN_ID,
+    always_patterns,
+    base_branch,
+    full_suite_checks,
+    max_map_age_days,
+    validate,
+)
 
-PLUGIN_ID = "test-impacted"
-PHASE_BASE = "main"
-FULL_SUITE_CHECKS = ("test-canon", "test-tuner", "test-orchestra")
+_SECONDS_PER_DAY = 86400
 _POLICY_PATHS = frozenset({"orchestra.toml", "pyproject.toml", "uv.lock"})
 
 Runner = Callable[[Path, Sequence[str]], int]
@@ -58,19 +66,6 @@ def coverage_map_path(root: Path) -> Path:
     return data_dir(project) / MAP_FILENAME
 
 
-def always_patterns(config: ProjectConfig) -> tuple[str, ...]:
-    """Return ``[verify.test-impacted].always``, or no patterns when the key is absent."""
-    raw = config.verify_config.get(PLUGIN_ID, {}).get("always", [])
-    if not isinstance(raw, list):
-        raise ValueError("[verify.test-impacted].always must be a list of glob strings")
-    patterns: list[str] = []
-    for item in raw:
-        if not isinstance(item, str) or not item:
-            raise ValueError("[verify.test-impacted].always must be a list of glob strings")
-        patterns.append(item)
-    return tuple(patterns)
-
-
 class ImpactedPlugin:
     plugin_id: str = PLUGIN_ID
 
@@ -79,18 +74,22 @@ class ImpactedPlugin:
         *,
         run: Runner | None = None,
         map_path: Path | None = None,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self._run = run
         self._map_path = map_path
+        self._clock = clock
 
     def validate_config(self, config: ProjectConfig) -> None:
-        always_patterns(config)
+        validate(config)
 
     def execution_definition(self, config: ProjectConfig) -> JsonObject:
         definition: JsonObject = {
             "runner_argv": _json_strings(_with_auto(config.runner)),
             "always": _json_strings(always_patterns(config)),
-            "full_suite": _json_strings(FULL_SUITE_CHECKS),
+            "base": base_branch(config),
+            "full_suite": _json_strings(full_suite_checks(config)),
+            "max_map_age_days": max_map_age_days(config),
         }
         return definition
 
@@ -114,15 +113,16 @@ class ImpactedPlugin:
 
     def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
         runner = self._run or run_argv
-        patterns = always_patterns(config)
-        chosen = _choose(context, self._map_path or coverage_map_path(context.root), patterns)
+        chosen = _choose(
+            config, context, self._map_path or coverage_map_path(context.root), self._clock()
+        )
         if isinstance(chosen, FullSuite):
             return _run_full(config, context, runner, chosen)
         return _run_selected(config, context, runner, chosen)
 
 
 def _choose(
-    context: PluginContext, map_path: Path, patterns: Sequence[str]
+    config: ProjectConfig, context: PluginContext, map_path: Path, now: float
 ) -> tuple[str, ...] | FullSuite:
     root = context.root
     phase_branch = context.base_revision
@@ -132,33 +132,45 @@ def _choose(
     forced = _suite_wide(task_changes, tracked)
     if forced is not None:
         return forced
-    phase_changes = _phase_changes(root, phase_branch)
-    if isinstance(phase_changes, FullSuite):
-        return phase_changes
+    base = base_branch(config)
+    coverage = read_coverage_map(map_path)
+    _require_fresh(root, map_path, coverage, max_map_age_days(config), now)
     return choose_tests(
-        read_coverage_map(map_path),
+        coverage,
         task_changes,
-        phase_changes,
+        _phase_changes(root, phase_branch, base),
         test_roots(root, head),
-        patterns,
+        always_patterns(config),
         tracked,
     )
 
 
-def _phase_changes(root: Path, phase_branch: str) -> tuple[ChangedFile, ...] | FullSuite:
-    """Test files the phase branch adds or changes since ``main``.
+def _require_fresh(
+    root: Path, map_path: Path, coverage: CoverageMap, max_days: int, now: float
+) -> None:
+    built = Git(root).text("show", "-s", "--format=%ct", coverage.commit).strip()
+    age_days = (now - int(built)) / _SECONDS_PER_DAY
+    if age_days > max_days:
+        raise CoverageMapError(
+            f"coverage map {map_path} is {age_days:.0f} days old (limit {max_days}); "
+            "run `orchestra coverage-map fetch`"
+        )
 
-    The coverage map is built on ``main``, so it cannot name those files.
+
+def _phase_changes(root: Path, phase_branch: str, base: str) -> tuple[ChangedFile, ...]:
+    """Test files the phase branch adds or changes since ``base``.
+
+    The coverage map is built on ``base``, so it cannot name those files.
     """
-    if phase_branch == PHASE_BASE:
+    if phase_branch == base:
         return ()
-    if Git(root).resolve(PHASE_BASE) is None:
-        return FullSuite("missing-phase-base", PHASE_BASE)
-    return changed_files(root, PHASE_BASE, phase_branch)
+    if Git(root).resolve(base) is None:
+        raise ValueError(f"[verify.test-impacted].base {base} does not resolve in {root}")
+    return changed_files(root, base, phase_branch)
 
 
 def choose_tests(
-    coverage: CoverageMap | FullSuite,
+    coverage: CoverageMap,
     task_changes: Sequence[ChangedFile],
     phase_changes: Sequence[ChangedFile],
     roots: Sequence[str],
@@ -166,8 +178,6 @@ def choose_tests(
     tracked: Sequence[str],
 ) -> tuple[str, ...] | FullSuite:
     """Return the sorted test files to run, or why the full suite must run."""
-    if isinstance(coverage, FullSuite):
-        return coverage
     forced = _suite_wide(task_changes, tracked)
     if forced is not None:
         return forced
@@ -181,7 +191,9 @@ def choose_tests(
             continue
         mapped = coverage.entries.get(change.path)
         if mapped is None:
-            return FullSuite("unmapped-path", change.path)
+            if change.path.endswith(".py"):
+                return FullSuite("unmapped-path", change.path)
+            continue
         selected.update(mapped)
     for change in phase_changes:
         if change.status != "D" and change.path in present and is_test_module(change.path, roots):
@@ -209,7 +221,7 @@ def _tracked(root: Path, revision: str) -> tuple[str, ...]:
 
 def _full_commands(config: ProjectConfig) -> tuple[str, ...]:
     commands: list[str] = []
-    for check_id in FULL_SUITE_CHECKS:
+    for check_id in full_suite_checks(config):
         check = config.checks.get(check_id)
         command = None if check is None else check.command
         if command is None:
