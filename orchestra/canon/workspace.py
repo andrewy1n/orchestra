@@ -79,6 +79,11 @@ class Workspace:
     def _pinned(cls, root: Path, access: Access) -> Workspace:
         try:
             pinned = bound_store_path(root, read_only=access is Access.READ)
+            if (
+                access is Access.READ
+                and not open_backend(pinned, read_only=True).has_record_collection()
+            ):
+                pinned = bound_store_path(root)
             open_backend(pinned, read_only=True)
         except UnmigratedStoreError:
             if access is not Access.WRITE:

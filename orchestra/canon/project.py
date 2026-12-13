@@ -431,10 +431,10 @@ def bound_store_path(directory: str | Path, *, read_only: bool = False) -> Path:
     A read-only resolution raises `StoreError` when the store has no ``record_refs``
     schema, instead of installing that schema.
     """
-    return _open_bound(_project_root(directory), read_only).store_path
+    return _open_bound(_project_root(directory), read_only, require_records=False).store_path
 
 
-def _open_bound(root: Path, read_only: bool) -> Project:
+def _open_bound(root: Path, read_only: bool, *, require_records: bool = True) -> Project:
     bound = _binding_file(root)
     if bound is not None:
         path, kind = bound
@@ -442,16 +442,16 @@ def _open_bound(root: Path, read_only: bool) -> Project:
         if kind == "global" and _has_config(metadata, read_only):
             config = open_backend(metadata, {}, read_only=read_only).load_config()
             if config.get("backend") == "sqlite":
-                return _open(root, metadata, Binding(kind, str(path)), read_only)
-        return _open(root, _place(root, kind), Binding(kind, str(path)), read_only)
+                return _open(root, metadata, Binding(kind, str(path)), read_only, require_records)
+        return _open(root, _place(root, kind), Binding(kind, str(path)), read_only, require_records)
 
     local = root / ".canon"
     if _has_config(local, read_only):
-        return _open(root, local, Binding("local", "default"), read_only)
+        return _open(root, local, Binding("local", "default"), read_only, require_records)
 
     home = _global_store(root)
     if _has_config(home, read_only):
-        return _open(root, home, Binding("global", "default"), read_only)
+        return _open(root, home, Binding("global", "default"), read_only, require_records)
 
     raise NoArtifactStoreError(
         f"No artifact store for {root}: neither {local} nor {home} has config.json"
@@ -519,10 +519,12 @@ def _read_binding(path: Path) -> Location:
     return "local" if value == "local" else "global"
 
 
-def _open(root: Path, store: Path, binding: Binding, read_only: bool) -> Project:
+def _open(
+    root: Path, store: Path, binding: Binding, read_only: bool, require_records: bool = True
+) -> Project:
     if not _has_config(store, read_only):
         raise StoreBindingError(f"Store selected by {binding.source} at {store} has no config.json")
-    if read_only:
+    if read_only and require_records:
         reader = open_backend(store, read_only=True)
         if not reader.has_record_collection():
             raise StoreNotInitializedError(
