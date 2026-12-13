@@ -72,6 +72,12 @@ def _wait_for_next_second() -> None:
 
 
 def _seed(root: Path) -> None:
+    (root / "orchestra.toml").write_text(
+        "[verify.unit]\n"
+        'runner = ["python3", "-m", "pytest", "-o", "junit_family=xunit1", '
+        '"{tests}", "--junitxml={report}"]\n',
+        encoding="utf-8",
+    )
     _create(root, "score:effort", "alpha", {"goal": "ship alpha", "kind": "deliver"})
     _create(
         root,
@@ -221,6 +227,12 @@ CASES: dict[str, tuple[str, Callable[[Seed], dict[str, str]]]] = {
     "journal-unknown-effort": ("/api/journal", lambda _l: {"effort": "no-such-effort"}),
     "error-backlog-unknown": ("/api/backlog", lambda _l: {"effort": "alpha", "id": "rec-missing"}),
     "error-phase-missing-param": ("/api/phase", lambda _l: {"effort": "alpha"}),
+    "deliver": ("/api/deliver", lambda _l: {"effort": "alpha", "phase": "p-one"}),
+    "deliver-transcript-invalid": (
+        "/api/deliver/transcript",
+        lambda _l: {"effort": "alpha", "phase": "p-one", "file": "../run.json"},
+    ),
+    "runners": ("/api/runners", lambda _l: {}),
 }
 
 

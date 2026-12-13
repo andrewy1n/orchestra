@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import threading
 from collections.abc import Callable, Generator
 from dataclasses import replace
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import TypeVar
 
 import orchestra.views.read.journal as journal
@@ -24,9 +26,29 @@ from dashboard.backend.phase import load_phase_detail
 from dashboard.backend.server import schemas
 from orchestra.canon.project import Project
 from orchestra.composer.architecture import Scope
+from orchestra.conductor.agents.telemetry import (
+    TelemetryError,
+    TelemetryInputError,
+    TranscriptNotFound,
+    phase_deliver_dir,
+)
+from orchestra.conductor.tasks.task_detail import EXECUTION_REPORT_TYPE
 from orchestra.conductor.verification.requirements import is_verified
+from orchestra.score.facts.detail_facts import PHASE_TYPE
+from orchestra.score.planning.phase import current_phase_model
+from orchestra.score.planning.work_item import WORK_ITEM_TYPE
+from orchestra.tools.errors import ToolError
+from orchestra.views.read.deliver import (
+    EventGroup,
+    RunnerPoolsView,
+    deliver_fingerprint,
+    phase_deliver_view,
+    read_deliver_transcript,
+    runner_pools,
+)
 from orchestra.views.read.phase import PhaseRow
 from orchestra.views.read.pull_requests import PullRequestListing, listing_version
+from orchestra.views.read.records import list_records, records_by_effort
 from orchestra.views.read.snapshot import (
     BacklogItem,
     EffortView,
@@ -53,9 +75,40 @@ def no_pull_requests() -> PullRequestListing:
     return ()
 
 
-def api_token(store_token: str, pull_requests: PullRequestListing) -> str:
-    version = listing_version(pull_requests)
-    return f"{store_token}.{version}" if version else store_token
+def api_token(store_token: str, pull_requests: PullRequestListing, deliver: str = "") -> str:
+    token = store_token
+    for part in (listing_version(pull_requests), deliver):
+        if part:
+            token = f"{token}.{part}"
+    return token
+
+
+def deliver_version(project_root: Path) -> str:
+    try:
+        fingerprint = deliver_fingerprint(project_root)
+    except ToolError as error:
+        if error.returncode != 128 or "not a git repository" not in error.stderr:
+            raise
+        return ""
+    lines = fingerprint.splitlines()
+    if all(line.endswith(":missing") for line in lines):
+        return ""
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:12]
+
+
+def event_group(group: EventGroup) -> schemas.EventGroup:
+    return schemas.EventGroup(
+        group=group.group,
+        step=group.step,
+        events=[schemas.DeliverEvent.model_validate(event) for event in group.events],
+        counts=[schemas.EventCount(kind=kind, count=count) for kind, count in group.counts],
+        cost_usd=group.cost_usd,
+        tokens_total=group.tokens_total,
+    )
+
+
+def runners_response(pools: RunnerPoolsView) -> schemas.RunnersResponse:
+    return schemas.RunnersResponse.model_validate(pools)
 
 
 def phase_summary(phase: PhaseRow) -> schemas.PhaseSummary:
@@ -131,6 +184,7 @@ class Cache:
         self.refs = ""
         self.generation = 0
         self.token = ""
+        self.deliver = ""
         self.snapshot: Snapshot | None = None
         self.work_snapshot: Snapshot | None = None
         self.details: dict[tuple[str, ...], CachedResponse] = {}
@@ -206,9 +260,11 @@ class Cache:
     def token_only(self) -> str:
         with self.lock:
             token = store.current_token(self.target)
-            if token != self.token:
+            deliver = deliver_version(self.target.project_root)
+            if token != self.token or deliver != self.deliver:
                 self._invalidate()
                 self.token = token
+                self.deliver = deliver
             return self.token
 
     def drop(self) -> None:
@@ -220,7 +276,7 @@ class Cache:
     def snapshot_payload(self) -> schemas.SnapshotResponse:
         snapshot = self.current()
         return schemas.SnapshotResponse(
-            token=api_token(snapshot.token, snapshot.pull_requests),
+            token=api_token(snapshot.token, snapshot.pull_requests, self.deliver),
             generated_at=snapshot.generated_at.isoformat(),
             store=str(self.target.store_path),
             efforts=[effort_summary(view) for view in snapshot.efforts],
@@ -262,7 +318,62 @@ class Reader:
 
     def token(self) -> schemas.TokenResponse:
         pull_requests = self.cache.sync_pull_requests()
-        return schemas.TokenResponse(token=api_token(self.cache.token_only(), pull_requests))
+        store_token = self.cache.token_only()
+        return schemas.TokenResponse(
+            token=api_token(store_token, pull_requests, self.cache.deliver)
+        )
+
+    def deliver(self, effort: str, phase: str) -> schemas.DeliverResponse:
+        with self.cache.request():
+            self._require_deliver_phase(effort, phase)
+            tasks = records_by_effort(list_records(self.read_target, WORK_ITEM_TYPE))
+            reports = list_records(self.read_target, EXECUTION_REPORT_TYPE)
+        try:
+            view = phase_deliver_view(
+                self.target.project_root, phase, tasks=tasks.get(effort, []), reports=reports
+            )
+        except TelemetryInputError as exc:
+            raise WriteError(str(exc), 400) from exc
+        except TelemetryError as exc:
+            raise WriteError(str(exc), 500) from exc
+        return schemas.DeliverResponse(
+            phase=view.phase,
+            run=None if view.run is None else schemas.RunState.model_validate(view.run),
+            event_groups=[event_group(group) for group in view.event_groups],
+            task_attempts=[schemas.TaskAttempt.model_validate(item) for item in view.task_attempts],
+            role_costs=[schemas.RoleCost.model_validate(item) for item in view.role_costs],
+            totals=schemas.DeliverTotals.model_validate(view.totals),
+            runners=runners_response(view.runners),
+        )
+
+    def deliver_transcript(self, effort: str, phase: str, file: str) -> schemas.TranscriptResponse:
+        with self.cache.request():
+            self._require_deliver_phase(effort, phase)
+        try:
+            tail = read_deliver_transcript(self.target.project_root, phase, file)
+        except TranscriptNotFound as exc:
+            raise WriteError(str(exc), 404) from exc
+        except TelemetryInputError as exc:
+            raise WriteError(str(exc), 400) from exc
+        except TelemetryError as exc:
+            raise WriteError(str(exc), 500) from exc
+        return schemas.TranscriptResponse.model_validate(tail)
+
+    def runners(self) -> schemas.RunnersResponse:
+        try:
+            return runners_response(runner_pools(self.target.project_root))
+        except TelemetryError as exc:
+            raise WriteError(str(exc), 500) from exc
+
+    def _require_deliver_phase(self, effort: str, phase: str) -> None:
+        try:
+            phase_deliver_dir(self.target.project_root, phase)
+        except TelemetryInputError as exc:
+            raise WriteError(str(exc), 400) from exc
+        self.cache.effort(effort)
+        phases = records_by_effort(list_records(self.read_target, PHASE_TYPE)).get(effort, [])
+        if current_phase_model(phase, phases) is None:
+            raise store.ModelError(f"phase {phase} not found in {effort}")
 
     def snapshot(self) -> schemas.SnapshotResponse:
         with self.cache.request():

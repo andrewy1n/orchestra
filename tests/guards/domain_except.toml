@@ -149,6 +149,20 @@ reason = "appends a scan finding for a product record the typed reader rejects"
 contract = "docs/guides/failure-contracts.md#Scan reports a rejected record as a finding"
 
 [[handler]]
+path = "orchestra/conductor/agents/telemetry.py"
+function = "_process_alive"
+catches = ["PermissionError"]
+index = 0
+reason = "reports the deliver driver as alive because the process exists but cannot be signaled"
+
+[[handler]]
+path = "orchestra/conductor/agents/telemetry.py"
+function = "_process_alive"
+catches = ["ProcessLookupError"]
+index = 0
+reason = "reports the deliver driver as stopped because the process no longer exists"
+
+[[handler]]
 path = "orchestra/conductor/briefs/producers.py"
 function = "_split"
 catches = ["ValueError"]

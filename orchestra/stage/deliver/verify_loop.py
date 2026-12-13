@@ -33,6 +33,7 @@ from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.context import JobFailed, Run, commit_tree, require
 from orchestra.stage.deliver.evidence import blocker_in
 from orchestra.stage.deliver.guard import raise_unsafe
+from orchestra.stage.deliver.progress import excerpt_text, json_object, json_strings
 from orchestra.tools.git import Git
 from orchestra.tuner.catalog.select import SelectedCheck, select_checks
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
@@ -171,8 +172,16 @@ def _blocked(run: Run, head: str) -> bool:
         )
     else:
         blocked = _run_levels(run, head)
-    run.progress.event(
-        f"{TRIGGER}: {'blocking checks failed' if blocked else 'no blocking failure'}"
+    summary = f"{TRIGGER}: {'blocking checks failed' if blocked else 'no blocking failure'}"
+    run.progress.event(summary)
+    run.progress.structured_event(
+        "VERIFY",
+        summary,
+        group=TRIGGER,
+        scope=run.phase,
+        issue="blocked" if blocked else None,
+        excerpt=excerpt_text(summary) if blocked else None,
+        fields=json_object(revision=head, blocked=blocked),
     )
     return blocked
 
@@ -236,10 +245,20 @@ def _review(run: Run, head: str, check_id: str, response: ResponseScope | None) 
         passed, text = outcome.passed, result.final_text
     else:
         passed, text = recorded.result == "pass", recorded.record.get("body") or ""
-    run.progress.event(f"review: {'PASS' if passed else 'NEEDS_WORK'}")
+    judged = "" if passed else _judgments(text)
+    summary = f"review: {'PASS' if passed else 'NEEDS_WORK'}"
+    run.progress.event(summary)
+    run.progress.structured_event(
+        "VERIFY",
+        summary,
+        group="review",
+        scope=run.phase,
+        issue=None if passed else "needs-work",
+        excerpt=excerpt_text(judged) if judged else None,
+        fields=json_object(revision=head, passed=passed),
+    )
     if passed:
         return True, ""
-    judged = _judgments(text)
     return False, f"the review needs a human decision: {judged}" if judged else ""
 
 
@@ -356,6 +375,7 @@ def _repair_lanes(run: Run, current: _Round) -> str | None:
 
 
 def _finish_round(run: Run, current: _Round) -> str | None:
+    run.progress.update_run(stage="repair")
     blocker = _repair_lanes(run, current)
     comment_round = all(
         name.startswith("finding:comment:")
@@ -391,7 +411,17 @@ def _finish_round(run: Run, current: _Round) -> str | None:
         summary=blocker or "",
     )
     (run.progress.directory / _REPAIR_STATE).unlink(missing_ok=True)
-    run.progress.event(f"repair round {current.number}: {ended.outcome}")
+    summary = f"repair round {current.number}: {ended.outcome}"
+    run.progress.event(summary)
+    run.progress.structured_event(
+        "REPAIR",
+        summary,
+        group=f"repair-{current.number}",
+        scope=run.phase,
+        issue=None if ended.outcome == "repaired" else ended.outcome,
+        excerpt=excerpt_text(blocker) if blocker else None,
+        fields=json_object(round=current.number, outcome=ended.outcome),
+    )
     if ended.conflict_lane:
         return f"repair round {current.number}: lane {ended.conflict_lane} did not merge"
     return blocker
@@ -429,7 +459,18 @@ def repair(
         ),
         encoding="utf-8",
     )
+    run.progress.update_run(stage="repair")
     run.progress.event(f"repair round {current.number}: {len(current.lanes)} lane(s)")
+    run.progress.structured_event(
+        "REPAIR",
+        f"repair round {current.number}: {len(current.lanes)} lane(s)",
+        group=f"repair-{current.number}",
+        scope=run.phase,
+        fields=json_object(
+            round=current.number,
+            lanes=json_strings(lane.name for lane in current.lanes),
+        ),
+    )
     return _finish_round(run, current)
 
 
@@ -450,13 +491,20 @@ def resume_repair(run: Run) -> str | None:
     return _finish_round(run, pending) if pending else None
 
 
+def _stop(run: Run, blocker: str) -> str:
+    run.progress.record_blocked("verify", run.phase, blocker)
+    return blocker
+
+
 def verify(run: Run, response: ResponseScope | None = None) -> str | None:
     """Return None when phase-verify and the review pass at HEAD, else the blocker."""
+    run.progress.update_run(stage="verify")
     if blocker := resume_repair(run):
-        return blocker
+        return _stop(run, blocker)
     if blocker := contradiction(run):
-        return blocker
+        return _stop(run, blocker)
     while True:
+        run.progress.update_run(stage="verify")
         head = Git(run.ready.place.worktree).head()
         if not _blocked(run, head):
             reviews = [item.check.id for item in _selected(run) if item.check.kind == "review"]
@@ -464,6 +512,6 @@ def verify(run: Run, response: ResponseScope | None = None) -> str | None:
             if all(passed for passed, _ in outcomes):
                 return None
             if judged := "; ".join(blocker for _, blocker in outcomes if blocker):
-                return judged
+                return _stop(run, judged)
         if blocker := repair(run, response):
-            return blocker
+            return _stop(run, blocker)

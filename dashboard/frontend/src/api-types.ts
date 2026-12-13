@@ -73,6 +73,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/deliver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Deliver */
+        get: operations["deliver_api_deliver_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deliver/transcript": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Deliver Transcript */
+        get: operations["deliver_transcript_api_deliver_transcript_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/hub": {
         parameters: {
             query?: never;
@@ -167,6 +201,23 @@ export interface paths {
         };
         /** Record */
         get: operations["record_api_record_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Runners */
+        get: operations["runners_api_runners_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -272,12 +323,30 @@ export interface components {
         AgentReport: {
             /** Body */
             body: string;
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Dropped */
+            dropped: string[];
             /** Id */
             id: string;
+            /** Job Duration S */
+            job_duration_s: number | null;
+            /** Model */
+            model: string;
+            /** Policy */
+            policy: string;
+            /** Pool */
+            pool: string[];
             /** Recorded At */
             recorded_at: string;
             /** Result */
             result: string;
+            /** Runner */
+            runner: string;
+            /** Tier Moves */
+            tier_moves: string[];
+            /** Tokens Total */
+            tokens_total: number | null;
             /** Verdict */
             verdict: string;
         };
@@ -505,6 +574,58 @@ export interface components {
             /** Subject */
             subject: string;
         };
+        /** DeliverEvent */
+        DeliverEvent: {
+            /** At */
+            at: string;
+            /** Excerpt */
+            excerpt: string | null;
+            /** Fields */
+            fields: {
+                [key: string]: unknown;
+            };
+            /** Group */
+            group: string;
+            /** Issue */
+            issue: string | null;
+            /** Kind */
+            kind: string;
+            /** Scope */
+            scope: string;
+            /** Stats */
+            stats: {
+                [key: string]: unknown;
+            };
+            /** Summary */
+            summary: string;
+        };
+        /** DeliverResponse */
+        DeliverResponse: {
+            /** Event Groups */
+            event_groups: components["schemas"]["EventGroup"][];
+            /** Phase */
+            phase: string;
+            /** Role Costs */
+            role_costs: components["schemas"]["RoleCost"][];
+            run: components["schemas"]["RunState"] | null;
+            runners: components["schemas"]["RunnersResponse"];
+            /** Task Attempts */
+            task_attempts: components["schemas"]["TaskAttempt"][];
+            totals: components["schemas"]["DeliverTotals"];
+        };
+        /** DeliverTotals */
+        DeliverTotals: {
+            /** Cost Usd */
+            cost_usd: number;
+            /** Elapsed S */
+            elapsed_s: number;
+            /** Tokens Total */
+            tokens_total: number;
+            /** Verify Rounds */
+            verify_rounds: number;
+            /** Wait S */
+            wait_s: number;
+        };
         /** EffortSummary */
         EffortSummary: {
             /** Area */
@@ -540,6 +661,28 @@ export interface components {
         ErrorBody: {
             /** Error */
             error: string;
+        };
+        /** EventCount */
+        EventCount: {
+            /** Count */
+            count: number;
+            /** Kind */
+            kind: string;
+        };
+        /** EventGroup */
+        EventGroup: {
+            /** Cost Usd */
+            cost_usd: number;
+            /** Counts */
+            counts: components["schemas"]["EventCount"][];
+            /** Events */
+            events: components["schemas"]["DeliverEvent"][];
+            /** Group */
+            group: string;
+            /** Step */
+            step: string;
+            /** Tokens Total */
+            tokens_total: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1029,6 +1172,80 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** RoleCost */
+        RoleCost: {
+            /** Cost Usd */
+            cost_usd: number;
+            /** Jobs */
+            jobs: number;
+            /** Role */
+            role: string;
+            /** Share */
+            share: number;
+            /** Tokens Total */
+            tokens_total: number;
+        };
+        /** RunFlags */
+        RunFlags: {
+            /** Exclude */
+            exclude: string[];
+            /** Prefer */
+            prefer: string[];
+            /** Runner */
+            runner: string | null;
+        };
+        /** RunState */
+        RunState: {
+            /** Blocker */
+            blocker: string | null;
+            flags: components["schemas"]["RunFlags"];
+            /** Phase */
+            phase: string;
+            /** Pid */
+            pid: number;
+            /** Stage */
+            stage: string;
+            /** Started At */
+            started_at: string;
+            /** Status */
+            status: string;
+            /** Updated At */
+            updated_at: string;
+            /** Waiting Reason */
+            waiting_reason: string | null;
+            /** Waiting Until */
+            waiting_until: string | null;
+        };
+        /** RunnerStatus */
+        RunnerStatus: {
+            /** Cooldown End */
+            cooldown_end: number | null;
+            /** Fault Streak */
+            fault_streak: number;
+            /** Name */
+            name: string;
+            /** Phase */
+            phase: string | null;
+            /** Quota Max */
+            quota_max: number | null;
+            /** Quota Reset */
+            quota_reset: number | null;
+            /** Quota Used */
+            quota_used: number;
+            /** Role */
+            role: string | null;
+            /** State */
+            state: string;
+            /** Task */
+            task: string | null;
+        };
+        /** RunnersResponse */
+        RunnersResponse: {
+            /** Runners */
+            runners: components["schemas"]["RunnerStatus"][];
+            /** Tiers */
+            tiers: components["schemas"]["TierPool"][];
+        };
         /** SnapshotResponse */
         SnapshotResponse: {
             /** Efforts */
@@ -1074,6 +1291,43 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** TaskAttempt */
+        TaskAttempt: {
+            /** At */
+            at: string | null;
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Dropped */
+            dropped: string[];
+            /** Duration S */
+            duration_s: number | null;
+            /** Error Kind */
+            error_kind: string;
+            /** Model */
+            model: string;
+            /** Policy */
+            policy: string;
+            /** Pool */
+            pool: string[];
+            /** Prompt File */
+            prompt_file: string | null;
+            /** Role */
+            role: string;
+            /** Runner */
+            runner: string;
+            /** Running */
+            running: boolean;
+            /** Status */
+            status: string;
+            /** Task */
+            task: string;
+            /** Tier Moves */
+            tier_moves: string[];
+            /** Tokens Total */
+            tokens_total: number | null;
+            /** Transcript File */
+            transcript_file: string | null;
+        };
         /** TaskDetail */
         TaskDetail: {
             /** Acceptances */
@@ -1086,10 +1340,14 @@ export interface components {
             blocks: components["schemas"]["LinkedTask"][];
             /** Body */
             body: string;
+            /** Cost Usd */
+            cost_usd: number | null;
             /** Decisions */
             decisions: string[];
             /** Depends On */
             depends_on: components["schemas"]["LinkedTask"][];
+            /** Dropped */
+            dropped: string[];
             /** Effort */
             effort: string;
             /** Estimate Minutes */
@@ -1098,12 +1356,26 @@ export interface components {
             executor: string;
             /** Id */
             id: string;
+            /** Job Duration S */
+            job_duration_s: number | null;
+            /** Model */
+            model: string;
+            /** Needs */
+            needs: string[];
             /** Phase */
             phase: string;
+            /** Policy */
+            policy: string;
+            /** Pool */
+            pool: string[];
+            /** Profile */
+            profile: string;
             /** Related */
             related: components["schemas"]["RelatedRecord"][];
             /** Requirements */
             requirements: string[];
+            /** Runner */
+            runner: string;
             /** Running Since */
             running_since: string | null;
             /** Size */
@@ -1112,10 +1384,16 @@ export interface components {
             status: string;
             /** Subject */
             subject: string;
+            /** Tier Moves */
+            tier_moves: string[];
             /** Timeline */
             timeline: components["schemas"]["TimelineEvent"][];
             /** Title */
             title: string;
+            /** Tokens Total */
+            tokens_total: number | null;
+            /** Touches */
+            touches: string[];
             /** Wave */
             wave: number | null;
             /** Write Root */
@@ -1146,20 +1424,40 @@ export interface components {
             assignee: string;
             /** Attempts */
             attempts: number;
+            /** Cost Usd */
+            cost_usd: number | null;
             /** Depends On */
             depends_on: string[];
+            /** Dropped */
+            dropped: string[];
             /** Estimate Minutes */
             estimate_minutes: number | null;
             /** Executor */
             executor: string;
             /** Id */
             id: string;
+            /** Job Duration S */
+            job_duration_s: number | null;
             /** Last Record At */
             last_record_at: string | null;
+            /** Model */
+            model: string;
+            /** Needs */
+            needs: string[];
             /** Phase */
             phase: string;
+            /** Policy */
+            policy: string;
+            /** Pool */
+            pool: string[];
+            /** Profile */
+            profile: string;
+            /** Requirements */
+            requirements: string[];
             /** Retry Budget */
             retry_budget: number;
+            /** Runner */
+            runner: string;
             /** Running Since */
             running_since: string | null;
             /** Size */
@@ -1168,14 +1466,29 @@ export interface components {
             status: string;
             /** Subject */
             subject: string;
+            /** Tier Moves */
+            tier_moves: string[];
             /** Title */
             title: string;
+            /** Tokens Total */
+            tokens_total: number | null;
+            /** Touches */
+            touches: string[];
             /** Waits On */
             waits_on: string[];
             /** Wave */
             wave: number | null;
             /** Write Root */
             write_root: string;
+        };
+        /** TierPool */
+        TierPool: {
+            /** Policy */
+            policy: string;
+            /** Runners */
+            runners: string[];
+            /** Tier */
+            tier: string;
         };
         /** TimelineEvent */
         TimelineEvent: {
@@ -1196,6 +1509,13 @@ export interface components {
         TokenResponse: {
             /** Token */
             token: string;
+        };
+        /** TranscriptResponse */
+        TranscriptResponse: {
+            /** Text */
+            text: string;
+            /** Truncated */
+            truncated: boolean;
         };
         /** ValidationError */
         ValidationError: {
@@ -1246,8 +1566,13 @@ export type BlueprintRequirement = components['schemas']['BlueprintRequirement']
 export type CheckRun = components['schemas']['CheckRun'];
 export type Criterion = components['schemas']['Criterion'];
 export type DecisionChoice = components['schemas']['DecisionChoice'];
+export type DeliverEvent = components['schemas']['DeliverEvent'];
+export type DeliverResponse = components['schemas']['DeliverResponse'];
+export type DeliverTotals = components['schemas']['DeliverTotals'];
 export type EffortSummary = components['schemas']['EffortSummary'];
 export type ErrorBody = components['schemas']['ErrorBody'];
+export type EventCount = components['schemas']['EventCount'];
+export type EventGroup = components['schemas']['EventGroup'];
 export type HttpValidationError = components['schemas']['HTTPValidationError'];
 export type HeadCheck = components['schemas']['HeadCheck'];
 export type HubItem = components['schemas']['HubItem'];
@@ -1283,15 +1608,23 @@ export type RepairProgress = components['schemas']['RepairProgress'];
 export type RepairRound = components['schemas']['RepairRound'];
 export type RequirementProgress = components['schemas']['RequirementProgress'];
 export type RequirementRow = components['schemas']['RequirementRow'];
+export type RoleCost = components['schemas']['RoleCost'];
+export type RunFlags = components['schemas']['RunFlags'];
+export type RunState = components['schemas']['RunState'];
+export type RunnerStatus = components['schemas']['RunnerStatus'];
+export type RunnersResponse = components['schemas']['RunnersResponse'];
 export type SnapshotResponse = components['schemas']['SnapshotResponse'];
 export type Stage = components['schemas']['Stage'];
 export type StoredRecord = components['schemas']['StoredRecord'];
+export type TaskAttempt = components['schemas']['TaskAttempt'];
 export type TaskDetail = components['schemas']['TaskDetail'];
 export type TaskProgress = components['schemas']['TaskProgress'];
 export type TaskResponse = components['schemas']['TaskResponse'];
 export type TaskRow = components['schemas']['TaskRow'];
+export type TierPool = components['schemas']['TierPool'];
 export type TimelineEvent = components['schemas']['TimelineEvent'];
 export type TokenResponse = components['schemas']['TokenResponse'];
+export type TranscriptResponse = components['schemas']['TranscriptResponse'];
 export type ValidationError = components['schemas']['ValidationError'];
 export type Wave = components['schemas']['Wave'];
 export type $defs = Record<string, never>;
@@ -1566,6 +1899,125 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    deliver_api_deliver_get: {
+        parameters: {
+            query: {
+                effort: string;
+                phase: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliverResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deliver_transcript_api_deliver_transcript_get: {
+        parameters: {
+            query: {
+                effort: string;
+                phase: string;
+                file: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscriptResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1882,6 +2334,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    runners_api_runners_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnersResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

@@ -6,6 +6,7 @@
       "assignee": "",
       "blocks": [],
       "body": "## Description\n\nplaceholder text for Description.\n",
+      "cost_usd": null,
       "decisions": [],
       "depends_on": [
         {
@@ -15,21 +16,32 @@
           "title": "title of task-ready"
         }
       ],
+      "dropped": [],
       "effort": "alpha",
       "estimate_minutes": null,
       "executor": "subagent",
       "id": "<score:work-item:task-next>",
+      "job_duration_s": null,
+      "model": "",
+      "needs": [],
       "phase": "p-work",
+      "policy": "",
+      "pool": [],
+      "profile": "",
       "related": [],
       "requirements": [
         "R2"
       ],
+      "runner": "",
       "running_since": null,
       "size": "",
       "status": "waiting",
       "subject": "task-next",
+      "tier_moves": [],
       "timeline": [],
       "title": "title of task-next",
+      "tokens_total": null,
+      "touches": [],
       "wave": 2,
       "write_root": ""
     }

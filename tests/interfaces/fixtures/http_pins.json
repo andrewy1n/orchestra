@@ -156,7 +156,20 @@
       "last_record_at": null,
       "attempts": 0,
       "retry_budget": 2,
-      "write_root": ""
+      "write_root": "",
+      "profile": "",
+      "needs": [],
+      "touches": [],
+      "requirements": ["R1"],
+      "runner": "",
+      "model": "",
+      "tokens_total": null,
+      "cost_usd": null,
+      "job_duration_s": null,
+      "pool": [],
+      "policy": "",
+      "dropped": [],
+      "tier_moves": []
      }
     ],
     "evidence": {
@@ -336,7 +349,20 @@
        "last_record_at": null,
        "attempts": 0,
        "retry_budget": 2,
-       "write_root": ""
+       "write_root": "",
+       "profile": "",
+       "needs": [],
+       "touches": [],
+       "requirements": ["R1"],
+       "runner": "",
+       "model": "",
+       "tokens_total": null,
+       "cost_usd": null,
+       "job_duration_s": null,
+       "pool": [],
+       "policy": "",
+       "dropped": [],
+       "tier_moves": []
       }
      ],
      "needs_you": [],
@@ -386,7 +412,19 @@
     "estimate_minutes": null,
     "executor": "subagent",
     "agent_work": [],
-    "write_root": ""
+    "write_root": "",
+    "profile": "",
+    "needs": [],
+    "touches": [],
+    "runner": "",
+    "model": "",
+    "tokens_total": null,
+    "cost_usd": null,
+    "job_duration_s": null,
+    "pool": [],
+    "policy": "",
+    "dropped": [],
+    "tier_moves": []
    }
   }
  },
@@ -394,6 +432,78 @@
   "status": 404,
   "body": {
    "error": "artifact not found"
+  }
+ },
+ "deliver": {
+  "status": 200,
+  "body": {
+   "phase": "p-one",
+   "run": null,
+   "event_groups": [],
+   "task_attempts": [],
+   "role_costs": [],
+   "totals": {
+    "cost_usd": 0.0,
+    "tokens_total": 0,
+    "verify_rounds": 0,
+    "elapsed_s": 0.0,
+    "wait_s": 0.0
+   },
+   "runners": {
+    "tiers": [
+     {
+      "tier": "default",
+      "policy": "preference",
+      "runners": ["claude-cli"]
+     }
+    ],
+    "runners": [
+     {
+      "name": "claude-cli",
+      "state": "idle",
+      "phase": null,
+      "role": null,
+      "task": null,
+      "fault_streak": 0,
+      "cooldown_end": null,
+      "quota_used": 0,
+      "quota_max": null,
+      "quota_reset": null
+     }
+    ]
+   }
+  }
+ },
+ "deliver-transcript-invalid": {
+  "status": 400,
+  "body": {
+   "error": "transcript '../run.json' is not a bare filename"
+  }
+ },
+ "runners": {
+  "status": 200,
+  "body": {
+   "tiers": [
+    {
+     "tier": "default",
+     "policy": "preference",
+     "runners": ["claude-cli"]
+    }
+   ],
+   "runners": [
+    {
+     "name": "claude-cli",
+     "state": "idle",
+     "phase": null,
+     "role": null,
+     "task": null,
+     "fault_streak": 0,
+     "cooldown_end": null,
+     "quota_used": 0,
+     "quota_max": null,
+     "quota_reset": null
+    }
+   ]
   }
  }
 }

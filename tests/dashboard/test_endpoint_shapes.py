@@ -551,6 +551,9 @@ CASES: dict[str, Callable[[dict], tuple[str, str, dict, dict | None]]] = {
     "task-dependent": _get("/api/task", id=_alpha("task_next")),
     "task-running": _get("/api/task", id=_alpha("task_running")),
     "task-minimal": _get("/api/task", id=_beta("task")),
+    "deliver-transcript-invalid": _get(
+        "/api/deliver/transcript", effort="alpha", phase="p-work", file="../run.json"
+    ),
     "journal-rich": _get("/api/journal", effort="alpha"),
     "journal-minimal": _get("/api/journal", effort="beta"),
     "record-finding": _get("/api/record", id=_id("tuner:finding", "human-finding")),
@@ -618,7 +621,8 @@ def test_every_route_is_covered(seeded):
         if route.path.startswith("/api/") and method in ("GET", "POST")
     }
     covered = {(build(seed)[0], build(seed)[1]) for build in CASES.values()}
-    assert routes <= covered
+    needs_project_config = {("GET", "/api/deliver"), ("GET", "/api/runners")}
+    assert routes <= covered | needs_project_config
 
 
 def _plain_create(

@@ -23,6 +23,7 @@ from deliver_support import EFFORT, PHASE, git, make_world
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonValue
 from orchestra.conductor.agents import AgentResult
+from orchestra.conductor.agents.telemetry import read_events
 from orchestra.conductor.landing import gate
 from orchestra.conductor.landing.repair_round import (
     RepairFailure,
@@ -254,10 +255,12 @@ def test_a_repair_job_that_hits_the_contract_records_a_contradiction(tmp_path: P
     runner = FakeRunner(
         _behaviour(broken=True, repair=lambda call: "BLOCKED lane-1: R1 forbids the fix")
     )
-    project, _, run = _built(tmp_path, runner)
+    project, repo, run = _built(tmp_path, runner)
 
     assert verify(run) == "repair lane-1: R1 forbids the fix"
 
+    blocked = [event for event in read_events(repo, PHASE) if event.kind == "BLOCKED"]
+    assert [event.excerpt for event in blocked] == ["repair lane-1: R1 forbids the fix"]
     (done,) = phase_repair_passes(project.records(), PHASE)
     assert done.outcome == "contract-contradiction"
 

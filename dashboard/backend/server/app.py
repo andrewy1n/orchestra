@@ -106,6 +106,20 @@ def create_app(
     def phase(effort: str = Query(...), phase: str = Query(...)) -> schemas.PhaseResponse:
         return reader.phase(effort, phase)
 
+    @app.get("/api/deliver", response_model=schemas.DeliverResponse, responses=ERRORS)
+    def deliver(effort: str = Query(...), phase: str = Query(...)) -> schemas.DeliverResponse:
+        return reader.deliver(effort, phase)
+
+    @app.get("/api/deliver/transcript", response_model=schemas.TranscriptResponse, responses=ERRORS)
+    def deliver_transcript(
+        effort: str = Query(...), phase: str = Query(...), file: str = Query(...)
+    ) -> schemas.TranscriptResponse:
+        return reader.deliver_transcript(effort, phase, file)
+
+    @app.get("/api/runners", response_model=schemas.RunnersResponse, responses=ERRORS)
+    def runners() -> schemas.RunnersResponse:
+        return reader.runners()
+
     @app.get("/api/task", response_model=schemas.TaskResponse, responses=ERRORS)
     def task(id: str = Query(...)) -> schemas.TaskResponse:
         return reader.task(id)
