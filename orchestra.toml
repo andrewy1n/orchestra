@@ -4,6 +4,18 @@ runner = ["uv", "run", "python", "-m", "pytest", "-p", "no:rerunfailures", "--co
 [verify.meta]
 runner = ["uv", "run", "python", "-m", "pytest", "-p", "no:rerunfailures", "-p", "no:cacheprovider", "-o", "junit_family=xunit1", "{tests}", "--junitxml={report}"]
 
+[verify.test-impacted]
+base = "main"
+full_suite = ["test-canon", "test-tuner", "test-orchestra"]
+source_roots = ["orchestra", "dashboard/backend", "tests"]
+max_map_age_days = 14
+batches = [
+  ["--confcutdir=tests/canon", "tests/canon"],
+  ["--confcutdir=tests/tuner", "tests/tuner"],
+  ["tests", "--ignore=tests/canon", "--ignore=tests/tuner"],
+]
+always = ["tests/guards/**", "tests/test_*_guard.py"]
+
 [land]
 adapter = "github-pr"
 merge = "human"
@@ -48,6 +60,9 @@ disposition = "block"
 command = "uvx ruff@0.13.1 check ."
 scope = ["**/*.py"]
 deterministic = true
+cache = true
+inputs = ["**/*.py", "**/*.pyi", "**/*.ipynb", "**/pyproject.toml", "**/ruff.toml", "**/.ruff.toml", "**/.gitignore", "**/.ignore"]
+tools = ["uv"]
 
 [checks.ruff-format]
 kind = "static"
@@ -57,6 +72,9 @@ disposition = "block"
 command = "uvx ruff@0.13.1 format --check ."
 scope = ["**/*.py"]
 deterministic = true
+cache = true
+inputs = ["**/*.py", "**/*.pyi", "**/*.ipynb", "**/pyproject.toml", "**/ruff.toml", "**/.ruff.toml", "**/.gitignore", "**/.ignore"]
+tools = ["uv"]
 
 [checks.types]
 kind = "static"
@@ -64,6 +82,9 @@ dimension = "architecture"
 fidelity = "static"
 disposition = "block"
 command = "uv run basedpyright"
+cache = true
+inputs = ["**/*.py", "**/*.pyi", "**/pyproject.toml", "**/pyrightconfig.json", "**/py.typed", "**/.gitignore", "**/.python-version"]
+tools = ["uv"]
 
 [checks.installer-agents]
 kind = "static"
@@ -135,12 +156,16 @@ kind = "dynamic"
 dimension = "regression"
 fidelity = "unit"
 command = "uv run pytest -q -p no:cacheprovider -n auto --confcutdir=tests/canon tests/canon"
+cache = true
+tools = ["uv", "git"]
 
 [checks.test-tuner]
 kind = "dynamic"
 dimension = "regression"
 fidelity = "unit"
 command = "uv run pytest -q -p no:cacheprovider -n auto --confcutdir=tests/tuner tests/tuner"
+cache = true
+tools = ["uv", "git"]
 
 [checks.test-orchestra]
 kind = "dynamic"
@@ -148,6 +173,23 @@ dimension = "regression"
 fidelity = "system"
 timeout = 3600
 command = "uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests --ignore=tests/canon --ignore=tests/tuner"
+cache = true
+tools = ["uv", "git", "node", "npm"]
+
+[checks.test-impacted]
+kind = "dynamic"
+dimension = "regression"
+fidelity = "system"
+disposition = "block"
+plugin = "test-impacted"
+
+[checks.coverage-map]
+kind = "dynamic"
+dimension = "regression"
+fidelity = "system"
+disposition = "block"
+timeout = 3600
+command = 'uv run orchestra coverage-map build --out "${RUNNER_TEMP:-.}/coverage-map.json"'
 
 [checks.frontend-install]
 kind = "static"
@@ -234,6 +276,9 @@ fidelity = "unit"
 disposition = "surface"
 plugin = "meta-diff-coverage"
 timeout = 900
+cache = true
+inputs = ["**"]
+tools = ["uv", "git"]
 
 [checks.meta-sensitivity]
 kind = "dynamic"
@@ -242,6 +287,9 @@ fidelity = "unit"
 disposition = "surface"
 plugin = "meta-sensitivity"
 timeout = 1800
+cache = true
+inputs = ["**"]
+tools = ["uv", "git"]
 
 [checks.review]
 kind = "review"
@@ -259,7 +307,15 @@ checks = ["ruff-check", "ruff-format"]
 [levels.task]
 trigger = "task-close"
 budget = 900
-checks = ["ruff-check", "ruff-format", "types"]
+checks = [
+  "ruff-check",
+  "ruff-format",
+  "types",
+  "test-impacted",
+  "meta-trust-surface",
+  "meta-test-churn",
+  "meta-diff-coverage",
+]
 
 [levels.phase]
 trigger = "phase-verify"
@@ -314,7 +370,7 @@ checks = ["test-canon", "test-tuner", "semgrep-scan"]
 trigger = "schedule"
 area = "engineering"
 budget = 3600
-checks = ["test-orchestra", "semgrep-assertion-baseline"]
+checks = ["test-orchestra", "semgrep-assertion-baseline", "coverage-map"]
 
 [ci]
 workflow = ".github/workflows/ci.yml"

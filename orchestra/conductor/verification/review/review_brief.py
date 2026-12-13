@@ -156,25 +156,38 @@ def _blueprint_review_brief(
         blocks.append(trust_surface.trust_surface_section(trust_hits))
     blocks.append(_plan_summary(project, work, records, phase, base=base, phase_head=phase_head))
     diff_label = reviewer.phase_diff_range(diff_base, phase_head)
-    phase_diff = reviewer.git_phase_diff(work, base=diff_base, phase_head=phase_head)
-    narrowed = ["A review passed at the start of this diff. Review the later changes.", ""]
-    blocks.append(
-        "\n".join(
-            [
-                "## Phase diff",
-                "",
-                *(narrowed if since else []),
-                f"`git diff {diff_label}`",
-                "",
-                "```diff",
-                phase_diff.rstrip() if phase_diff else "(empty)",
-                "```",
-            ]
+    prior = _prior_review(project, work, phase, since)
+    if since is None and prior is not None and _is_delta_review(work, prior, phase_head=phase_head):
+        blocks.append(
+            "\n".join(
+                [
+                    "## Full phase diff",
+                    "",
+                    "This is a repeat review. The brief omits the full phase diff and holds "
+                    "the repair diff. Read the full diff with "
+                    f"`git diff {diff_label}`.",
+                ]
+            )
         )
-    )
+    else:
+        phase_diff = reviewer.git_phase_diff(work, base=diff_base, phase_head=phase_head)
+        narrowed = ["A review passed at the start of this diff. Review the later changes.", ""]
+        blocks.append(
+            "\n".join(
+                [
+                    "## Phase diff",
+                    "",
+                    *(narrowed if since else []),
+                    f"`git diff {diff_label}`",
+                    "",
+                    "```diff",
+                    phase_diff.rstrip() if phase_diff else "(empty)",
+                    "```",
+                ]
+            )
+        )
     if requested:
         blocks.append(_requested_section(requested))
-    prior = _prior_review(project, work, phase, since)
     if prior is not None:
         blocks.append(_repeat_sections(work, prior, phase_head=phase_head).rstrip("\n"))
     return "\n\n".join(blocks) + "\n"
@@ -206,6 +219,20 @@ def _prior_review(project: Project, work: Path, phase: str, since: str | None) -
     if reviewed is None or reviewed == start or not git.is_ancestor(start, reviewed):
         return None
     return prior
+
+
+def _is_delta_review(work: Path, prior: Record, *, phase_head: str) -> bool:
+    reviewed = read_check_run(prior).revision
+    git = Git(work)
+    if not git.is_ancestor(reviewed, phase_head):
+        return False
+    names = git.run("diff", "--name-only", "--no-renames", f"{reviewed}..{phase_head}")
+    if names.returncode != 0:
+        raise RuntimeError(
+            f"cannot read the repair diff {reviewed}..{phase_head}: {names.stderr.strip()}"
+        )
+    changed = [line for line in names.stdout.splitlines() if line]
+    return not repeat_review.needs_expansion(work, changed)
 
 
 def _plan_summary(

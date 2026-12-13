@@ -236,4 +236,7 @@ def test_read_only_commands_without_a_case_are_the_statically_read_only_ones() -
         for leaf in leaves
         if list(case.argv[: len(leaf.split())]) == leaf.split()
     }
-    assert READ_ONLY - exercised == STATICALLY_READ_ONLY_WITHOUT_A_CASE
+    assert READ_ONLY - exercised == STATICALLY_READ_ONLY_WITHOUT_A_CASE | {
+        "coverage-map build",
+        "coverage-map fetch",
+    }

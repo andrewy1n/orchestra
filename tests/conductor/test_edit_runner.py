@@ -574,3 +574,20 @@ def test_output_tail_is_absent_from_the_json_of_a_run(repo: Path) -> None:
         "timed_out",
         "reason",
     }
+
+
+def test_outcome_json_includes_cache_fields_when_they_are_set() -> None:
+    outcome = CheckOutcome(
+        "slow",
+        "pass",
+        "block",
+        ("task",),
+        0,
+        1.0,
+        execution_digest="abc",
+        scope_digest="def",
+        reused_from="rec-1",
+    )
+    assert outcome_to_json(outcome)["execution_digest"] == "abc"
+    assert outcome_to_json(outcome)["scope_digest"] == "def"
+    assert outcome_to_json(outcome)["reused_from"] == "rec-1"

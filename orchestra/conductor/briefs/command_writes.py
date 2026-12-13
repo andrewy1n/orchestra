@@ -5,6 +5,8 @@ READ_ONLY: frozenset[str] = frozenset(
         "blueprint check",
         "blueprint-hash",
         "brief",
+        "coverage-map build",
+        "coverage-map fetch",
         "gate",
         "handoff",
         "hook-edit",

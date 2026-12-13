@@ -118,7 +118,16 @@ def _started_run(run: Run, head: str) -> str:
         if known and job.poll(tree, run_id).get("reason") != "crashed":
             return run_id
     kind, domain = phase_calibration(run.project.records(), run.phase)
-    run_id = job.start(tree, TRIGGER, head, run.ready.place.base, kind=kind, domain=domain)
+    run_id = job.start(
+        tree,
+        TRIGGER,
+        head,
+        run.ready.place.base,
+        run.project.project_root,
+        kind=kind,
+        domain=domain,
+        phase=run.phase,
+    )
     state_path.write_text(json.dumps({"run_id": run_id, "revision": head}), encoding="utf-8")
     return run_id
 

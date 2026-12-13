@@ -764,3 +764,10 @@ function = "_execute"
 catches = ["ToolTimeoutError"]
 index = 0
 reason = "kills the test process group and reports the run as timed out"
+
+[[handler]]
+path = "orchestra/tuner/evidence/digests.py"
+function = "tool_version"
+catches = ["ToolError"]
+index = 0
+reason = "returns no version when a tool cannot print one, so the cache gives no key and the check runs"

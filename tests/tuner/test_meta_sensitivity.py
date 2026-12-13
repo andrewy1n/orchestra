@@ -296,6 +296,7 @@ def test_default_caps_match_the_contract() -> None:
     assert definition["max_hunks"] == 15
     assert definition["max_mutants"] == 20
     assert definition["budget_seconds"] == 90.0
+    assert definition["workers"] == sensitivity.MAX_WORKERS
 
 
 def test_refactor_domain_skips_without_creating_a_worktree(tmp_path: Path) -> None:
@@ -434,10 +435,19 @@ def test_worktree_is_removed_when_the_runner_raises(
     )
     seen: list[Path] = []
 
-    def boom(tree: Path | str, test_file: str, runner: object, timeout: float | None) -> object:
-        del test_file, runner, timeout
+    def boom(
+        tree: Path | str,
+        test_file: str,
+        runner: object,
+        timeout: float | None = None,
+        *,
+        env: object = None,
+    ) -> object:
+        del test_file, runner, timeout, env
         seen.append(Path(tree))
         raise ToolError("runner exploded", ["pytest"], None, "")
+
+    assert "workers" in SensitivityPlugin().execution_definition(_config(RUNNER))
 
     monkeypatch.setattr(sensitivity, "run_file_cases", boom)
     with pytest.raises(ToolError, match="runner exploded"):
