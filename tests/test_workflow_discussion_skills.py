@@ -40,7 +40,7 @@ def test_plan_writes_the_plan_and_the_phase_outline_only() -> None:
     assert written == {"score:phase", "score:blueprint", "score:work-item"}
 
 
-def test_deliver_recovery_writes_only_the_phase_outcome() -> None:
+def test_deliver_does_not_tell_the_agent_to_write_the_store() -> None:
     text = _own("deliver") + section_text("deliver")
     written = {
         inv["type"]
@@ -48,7 +48,7 @@ def test_deliver_recovery_writes_only_the_phase_outcome() -> None:
         if inv["subcommand"] in {"create", "supersede", "update", "apply"}
     }
 
-    assert written == {"score:phase"}
+    assert written == set()
 
 
 def test_deliver_does_not_create_fix_or_verify_work_items() -> None:

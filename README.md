@@ -334,13 +334,14 @@ settings. Write `executor` only for an explicit `inline` or
 
 The phase body includes a `## Landing` section with branch
 `phase/<phase-slug>`, worktree
-`<repo>/.worktrees/<phase-slug>`, base `main`. When Landing is
-present and the phase gate holds, commit the phase branch from the
-phase worktree. Then run `orchestra land --phase <phase-slug>`. Land
+`<repo>/.worktrees/<phase-slug>`, base `main`. `deliver run` commits the
+phase branch from the phase worktree and runs
+`orchestra land --phase <phase-slug>` when the phase gate holds. Land
 runs `orchestra gate` first and runs the land adapter only when the
 gate holds. The Landing section names branch, worktree, base and repo
 only. `orchestra.toml` `[land]` configures the adapter and `[checks]` and
-`[levels]` configure the checks. Merge stays human. On a non-zero exit, stop and ask.
+`[levels]` configure the checks. Merge stays human. Report the result
+`deliver run` prints.
 Incidental work has no Landing section. A phase body that omits
 Landing is not ready for deliver.
 
