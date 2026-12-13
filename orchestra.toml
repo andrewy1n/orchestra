@@ -14,7 +14,7 @@ batches = [
   ["--confcutdir=tests/tuner", "tests/tuner"],
   ["tests", "--ignore=tests/canon", "--ignore=tests/tuner"],
 ]
-always = ["tests/guards/**", "tests/test_deliver_guard.py"]
+always = ["tests/guards/**", "tests/deliver/test_deliver_guard.py"]
 
 [land]
 adapter = "github-pr"
@@ -42,7 +42,7 @@ paths = [
   "tests/foreign_payload_allowlist.txt",
   "scripts/check_lint_config.py",
   "tests/guards/**",
-  "tests/test_deliver_guard.py",
+  "tests/deliver/test_deliver_guard.py",
   "tests/guard_scan.py",
   "tests/domain_except_support.py",
   "tests/payload_reads_support.py",
