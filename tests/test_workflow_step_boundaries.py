@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 from conftest import REPO_ROOT
-from helpers import section_text
-
-from orchestra.conductor.briefs.render import render_skill_brief
+from helpers import section_text, skill_text
 
 SKILLS = REPO_ROOT / "skills"
 _RETIRED = (
@@ -24,9 +22,9 @@ def _text(name: str) -> str:
     return (SKILLS / name / "SKILL.md").read_text()
 
 
-def test_deliver_runs_resumes_and_reports() -> None:
+def test_deliver_builds_verifies_repairs_and_lands() -> None:
     text = _text("deliver") + section_text("deliver")
-    rendered = render_skill_brief("deliver")
+    rendered = skill_text("deliver")
 
     for body in (text, rendered):
         assert "orchestra deliver run" in body

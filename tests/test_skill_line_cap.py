@@ -32,7 +32,7 @@ def test_r16_line_cap_flags_an_over_long_skill() -> None:
     assert not exceeds_cap("line\n" * 150)
 
 
-def test_r17_deliver_brief_points_at_deliver_run() -> None:
+def test_r17_deliver_calls_repair_and_land() -> None:
     text = section_text("deliver")
     assert "orchestra deliver run <phase-slug>" in text
     assert "first unfinished step" in text

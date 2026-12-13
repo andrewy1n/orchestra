@@ -40,7 +40,7 @@ def test_plan_writes_the_plan_and_the_phase_outline_only() -> None:
     assert written == {"score:phase", "score:blueprint", "score:work-item"}
 
 
-def test_deliver_does_not_tell_the_agent_to_write_the_store() -> None:
+def test_deliver_recovery_writes_only_the_phase_outcome() -> None:
     text = _own("deliver") + section_text("deliver")
     written = {
         inv["type"]

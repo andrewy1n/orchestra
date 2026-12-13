@@ -639,15 +639,23 @@ def section_forms(root: Path, text: str) -> list[str]:
     return section_exit_table_findings(seeded_section(root, text), root)
 
 
-def test_tree_briefs_have_no_exit_code_tables() -> None:
+def test_exit_action_is_given_for_every_declared_code_in_the_tree_briefs() -> None:
     assert section_exit_tables(SKILL_TABLE, SECTIONS_DIR) == []
     assert section_exit_action_findings(SKILL_TABLE, SECTIONS_DIR, EXIT_CODES) == []
+
+
+def test_exit_table_is_the_only_non_zero_exit_wording_in_the_tree_briefs() -> None:
+    assert section_exit_tables(SKILL_TABLE, SECTIONS_DIR) == []
     assert section_exit_table_findings(SKILL_TABLE, SECTIONS_DIR) == []
 
 
-def test_tree_skill_files_have_no_exit_code_tables() -> None:
+def test_exit_action_is_given_for_every_declared_code_in_the_tree_skill_files() -> None:
     assert skill_exit_tables(SKILLS_DIR) == []
     assert skill_exit_action_findings(SKILLS_DIR, EXIT_CODES) == []
+
+
+def test_exit_table_is_the_only_non_zero_exit_wording_in_the_tree_skill_files() -> None:
+    assert skill_exit_tables(SKILLS_DIR) == []
     assert skill_exit_table_findings(SKILLS_DIR) == []
 
 
