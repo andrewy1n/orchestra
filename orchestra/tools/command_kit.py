@@ -16,7 +16,7 @@ class SubparserGroup(Protocol):
 
 
 @dataclass(frozen=True)
-class _SelectedSubparsers:
+class _SelectedSubparsers(SubparserGroup):
     group: SubparserGroup
     selected: str | None
     names: set[str] = field(default_factory=set[str])

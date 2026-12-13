@@ -30,8 +30,9 @@ orchestra deliver poll <phase-slug> --wait 300
 ```
 
 Report the pull request URL and whether it is Ready or Draft. Include any
-blocker with a Draft pull request. If the worker reports an error, use its
-error and log to diagnose the failure before starting it again.
+blocker with a Draft pull request. If the worker reports `reason: crashed`,
+poll again with `--wait 300` to restart it. For other errors, use the error
+and worker log to diagnose the failure before starting it again.
 
 Use `orchestra deliver run <phase-slug>` to run the same workflow in the
 foreground. Starting either mode again continues from the first unfinished

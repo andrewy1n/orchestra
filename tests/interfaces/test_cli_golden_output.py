@@ -86,6 +86,17 @@ def test_root_help_groups_recovery_commands_under_plumbing() -> None:
     assert "resume" in task
     assert "land" in task
 
+    full_parser = root_cli.build_parser()
+    full = leaf_paths(full_parser)
+    for path in (("wave", "start"), ("task", "land"), ("repair", "start")):
+        selected = root_cli.build_parser(list(path))
+        assert selected.epilog == full_parser.epilog
+        mounted = leaf_paths(selected)
+        assert path in mounted
+        assert [leaf for leaf in mounted if len(leaf) > 1] == [
+            leaf for leaf in full if leaf[0] == path[0]
+        ]
+
 
 @pytest.mark.parametrize("name", _golden_params("canon"))
 def test_canon_output_matches_golden(name: str) -> None:
@@ -172,17 +183,10 @@ def test_orchestra_root_parser_has_no_options_besides_help() -> None:
     assert options == {"-h", "--help"}
 
 
-@pytest.mark.parametrize(
-    "path",
-    [("levels", "run"), ("wave", "start"), ("task", "land"), ("repair", "start")],
-)
-def test_orchestra_mounts_only_selected_command(path: tuple[str, str]) -> None:
-    mounted = leaf_paths(root_cli.build_parser(list(path)))
-    assert path in mounted
-    full = leaf_paths(root_cli.build_parser())
-    assert [leaf for leaf in mounted if len(leaf) > 1] == [
-        leaf for leaf in full if leaf[0] == path[0]
-    ]
+def test_orchestra_mounts_only_selected_command() -> None:
+    mounted = leaf_paths(root_cli.build_parser(["levels", "run"]))
+    assert ("levels", "run") in mounted
+    assert ("deliver", "run") not in mounted
 
 
 @pytest.mark.parametrize("argv", [[], ["--help"], ["-h"], ["no-such-command"]])

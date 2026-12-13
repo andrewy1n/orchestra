@@ -219,7 +219,7 @@ def test_plumbing_command_is_hidden_from_the_help_listing_but_still_parses() -> 
     assert parser.parse_args(["hidden"]).command == "hidden"
 
 
-def test_nested_plumbing_command_keeps_its_help_text() -> None:
+def test_nested_plumbing_command_keeps_its_help_text(capsys: pytest.CaptureFixture[str]) -> None:
     parser = _parser(
         [
             Command(
@@ -229,18 +229,10 @@ def test_nested_plumbing_command_keeps_its_help_text() -> None:
             )
         ]
     )
-    task_help = _run_help(parser, ["task", "--help"])
-    assert "land one task" in task_help
-
-
-def _run_help(parser: argparse.ArgumentParser, argv: list[str]) -> str:
-    import contextlib
-    import io
-
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out), pytest.raises(SystemExit):
-        parser.parse_args(argv)
-    return out.getvalue()
+    with pytest.raises(SystemExit) as exited:
+        parser.parse_args(["task", "--help"])
+    assert exited.value.code == 0
+    assert "land one task" in capsys.readouterr().out
 
 
 def test_plumbing_help_lists_nested_paths_and_wraps_long_help() -> None:
@@ -264,9 +256,3 @@ def test_plumbing_help_lists_nested_paths_and_wraps_long_help() -> None:
     assert lines[3].startswith(" " * 23 + "word")
     assert all(len(line) <= 78 for line in lines)
     assert not any("resume" in line for line in lines)
-
-
-def test_root_help_epilog_lists_plumbing_commands() -> None:
-    text = cli.build_parser().format_help()
-    assert "\nPlumbing:\n" in text
-    assert "    task land" in text

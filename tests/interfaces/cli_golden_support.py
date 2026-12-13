@@ -12,11 +12,7 @@ from pathlib import Path
 from orchestra import cli as orchestra_cli
 from orchestra.canon import cli as canon_cli
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-# Orchestra help goldens are expected output, not data the product loads. They live
-# outside `tests/` so editing one does not select the test-impacted full suite.
-_ORCHESTRA_GOLDEN_DIR = _REPO_ROOT / "fixtures" / "cli_golden"
-_CANON_GOLDEN_DIR = _REPO_ROOT / "tests" / "fixtures" / "cli_golden"
+GOLDEN_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "cli_golden"
 COLUMNS = "80"
 
 Entry = dict[str, object]
@@ -83,8 +79,7 @@ TARGETS: dict[str, tuple[Callable[[], argparse.ArgumentParser], Callable[[list[s
 
 
 def golden_path(target: str) -> Path:
-    directory = _ORCHESTRA_GOLDEN_DIR if target == "orchestra" else _CANON_GOLDEN_DIR
-    return directory / f"{target}.py{sys.version_info.major}{sys.version_info.minor}.json"
+    return GOLDEN_DIR / f"{target}.py{sys.version_info.major}{sys.version_info.minor}.json"
 
 
 def load_golden(target: str) -> dict[str, Entry]:
@@ -97,7 +92,6 @@ def generate(target: str) -> dict[str, Entry]:
 
 
 if __name__ == "__main__":
+    GOLDEN_DIR.mkdir(parents=True, exist_ok=True)
     for name in TARGETS:
-        path = golden_path(name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(generate(name), indent=1, sort_keys=True) + "\n")
+        golden_path(name).write_text(json.dumps(generate(name), indent=1, sort_keys=True) + "\n")

@@ -6,16 +6,6 @@ from conftest import REPO_ROOT
 from helpers import section_text, skill_text
 
 SKILLS = REPO_ROOT / "skills"
-_RETIRED = (
-    "Manual recovery",
-    "--evidence",
-    "evidence file",
-    "orchestra levels poll",
-    "orchestra levels collect",
-    "orchestra wave start",
-    "orchestra repair plan",
-    "| Exit code of `",
-)
 
 
 def _text(name: str) -> str:
@@ -26,13 +16,24 @@ def test_deliver_builds_verifies_repairs_and_lands() -> None:
     text = _text("deliver") + section_text("deliver")
     rendered = skill_text("deliver")
 
+    retired_steps = (
+        "Manual recovery",
+        "--evidence",
+        "evidence file",
+        "orchestra levels poll",
+        "orchestra levels collect",
+        "orchestra wave start",
+        "orchestra repair plan",
+        "| Exit code of `",
+    )
+
     for body in (text, rendered):
         assert "orchestra deliver run" in body
         assert "first unfinished step" in body
         assert "Ready" in body
         assert "Draft" in body
         assert "blocker" in body
-        for retired in _RETIRED:
+        for retired in retired_steps:
             assert retired not in body
 
     assert "score:blueprint" in text

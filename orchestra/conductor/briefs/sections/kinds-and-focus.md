@@ -28,11 +28,8 @@ Explicit overrides in one wave must agree.
 
 The phase body includes a `## Landing` section with branch
 `phase/{phase}`, worktree
-`<repo>/.worktrees/{phase}`, base `main`. `deliver run` commits the
-phase branch from the phase worktree and runs
-`orchestra land --phase {phase}` when the phase gate holds. Land
-runs `orchestra gate` first and runs the land adapter only when the
-gate holds. The Landing section names branch, worktree, base and repo
+`<repo>/.worktrees/{phase}`, base `main`. `deliver run` handles landing from the
+phase worktree. The Landing section names branch, worktree, base and repo
 only. `orchestra.toml` `[land]` configures the adapter and `[checks]` and
 `[levels]` configure the checks. Merge stays human. Report the result
 `deliver run` prints.

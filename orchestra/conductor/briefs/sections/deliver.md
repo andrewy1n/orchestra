@@ -1,6 +1,6 @@
 # Deliver
 
-`orchestra deliver run {phase}` builds a planned phase from the primary checkout. It runs the waves, `phase-verify`, the review and the repair rounds, writes the Outcome and lands a pull request. Agent jobs do the build, fix, resolve, repair, review and outcome work. The command is the only store writer. Running it approves the blueprint.
+`orchestra deliver run {phase}` builds a planned phase from the primary checkout. It runs the waves, `phase-verify`, the review and the repair rounds, writes the Outcome and lands a pull request. Agent jobs do the build, fix, resolve, repair, review and outcome work. The command is the only store writer. Running it approves the blueprint. Use `orchestra deliver start {phase}` and `orchestra deliver poll {phase}` for a detached run of the same workflow.
 
 It needs an active `score:blueprint`, at least one `score:work-item`, a passing `orchestra blueprint check` and a `## Landing` section. `plan` writes the blueprint and the work items. A refusal writes no store record. When the blueprint or a work item is missing, run `plan`. When `## Landing` is missing, use `align`.
 

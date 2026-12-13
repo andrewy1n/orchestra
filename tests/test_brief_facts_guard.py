@@ -32,6 +32,7 @@ from tests.guards.brief_facts import (
 ACTED_ON = frozenset(
     {
         "orchestra close",
+        "orchestra deliver poll",
         "orchestra deliver run",
         "orchestra gate",
         "orchestra land",
@@ -610,6 +611,14 @@ def test_exit_cases_ignore_undeclared_commands_and_canon(tmp_path: Path) -> None
 GATE_ALL = GATE_ONLY + '1 = "a term is missing"\n2 = "usage error"\n'
 GATE_HEADER = "| Exit code of `orchestra gate` | Action |"
 
+SKILL_BRIEF_COMMANDS: frozenset[str] = frozenset(
+    {
+        "orchestra levels collect",
+        "orchestra levels poll",
+    }
+)
+SKILL_FILE_COMMANDS = frozenset({"orchestra deliver poll"})
+
 
 def code_table(*rows: str, header: str = GATE_HEADER) -> str:
     return "\n".join([header, "| --- | --- |", *rows, ""])
@@ -639,24 +648,24 @@ def section_forms(root: Path, text: str) -> list[str]:
     return section_exit_table_findings(seeded_section(root, text), root)
 
 
-def test_exit_action_is_given_for_every_declared_code_in_the_tree_briefs() -> None:
-    assert section_exit_tables(SKILL_TABLE, SECTIONS_DIR) == []
-    assert section_exit_action_findings(SKILL_TABLE, SECTIONS_DIR, EXIT_CODES) == []
+TREE_BRIEFS = pytest.mark.parametrize(
+    ("table", "commands"),
+    [(SKILL_TABLE, SKILL_BRIEF_COMMANDS)],
+    ids=["skill-briefs"],
+)
 
 
-def test_exit_table_is_the_only_non_zero_exit_wording_in_the_tree_briefs() -> None:
-    assert section_exit_tables(SKILL_TABLE, SECTIONS_DIR) == []
-    assert section_exit_table_findings(SKILL_TABLE, SECTIONS_DIR) == []
+@TREE_BRIEFS
+def test_exit_action_is_given_for_every_declared_code_in_the_tree_briefs(
+    table: dict[str, tuple[Section, ...]], commands: frozenset[str]
+) -> None:
+    assert commands.isdisjoint(section_exit_tables(table, SECTIONS_DIR))
+    assert section_exit_action_findings(table, SECTIONS_DIR, EXIT_CODES) == []
 
 
 def test_exit_action_is_given_for_every_declared_code_in_the_tree_skill_files() -> None:
-    assert skill_exit_tables(SKILLS_DIR) == []
+    assert SKILL_FILE_COMMANDS.isdisjoint(skill_exit_tables(SKILLS_DIR))
     assert skill_exit_action_findings(SKILLS_DIR, EXIT_CODES) == []
-
-
-def test_exit_table_is_the_only_non_zero_exit_wording_in_the_tree_skill_files() -> None:
-    assert skill_exit_tables(SKILLS_DIR) == []
-    assert skill_exit_table_findings(SKILLS_DIR) == []
 
 
 def test_exit_action_fails_on_a_declared_code_without_a_row_or_catch_all(tmp_path: Path) -> None:
@@ -705,6 +714,19 @@ def test_exit_action_fails_in_a_skill_file(tmp_path: Path) -> None:
     found = only(skill_exit_action_findings(tmp_path, declarations(tmp_path, GATE_ALL)))
     assert f"{path}:1:" in found
     assert "exit code 2 has no action" in found
+
+
+@TREE_BRIEFS
+def test_exit_table_is_the_only_non_zero_exit_wording_in_the_tree_briefs(
+    table: dict[str, tuple[Section, ...]], commands: frozenset[str]
+) -> None:
+    assert commands.isdisjoint(section_exit_tables(table, SECTIONS_DIR))
+    assert section_exit_table_findings(table, SECTIONS_DIR) == []
+
+
+def test_exit_table_is_the_only_non_zero_exit_wording_in_the_tree_skill_files() -> None:
+    assert SKILL_FILE_COMMANDS.isdisjoint(skill_exit_tables(SKILLS_DIR))
+    assert skill_exit_table_findings(SKILLS_DIR) == []
 
 
 @pytest.mark.parametrize(

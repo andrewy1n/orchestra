@@ -19,11 +19,6 @@ from orchestra.views import status as views_status
 
 
 def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
-    conductor_commands = conductor_cli.commands(
-        level_extensions=stage_cli.level_commands(),
-        render_brief=views_cli.render_brief,
-        architecture_context=views_cli.architecture_context,
-    )
     parser = argparse.ArgumentParser(
         prog="orchestra",
         description=(
@@ -31,7 +26,6 @@ def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
             "and store access through the artifact library."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=command_kit.plumbing_help(conductor_commands),
     )
     sub: command_kit.SubparserGroup = parser.add_subparsers(dest="command", required=True)
     selection = None
@@ -45,6 +39,12 @@ def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
     command_kit.mount(sub, metrics_cli.commands())
     command_kit.mount(sub, tuner_cli.commands(stage_cli.verify_commands()))
     command_kit.mount(sub, sessions_cli.commands())
+    conductor_commands = conductor_cli.commands(
+        level_extensions=stage_cli.level_commands(),
+        render_brief=views_cli.render_brief,
+        architecture_context=views_cli.architecture_context,
+    )
+    parser.epilog = command_kit.plumbing_help(conductor_commands)
     command_kit.mount(sub, conductor_commands)
     command_kit.mount(sub, score_cli.commands())
     command_kit.mount(sub, canon_cli.commands(scan=scan, recover=recover))
