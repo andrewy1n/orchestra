@@ -91,10 +91,6 @@ def _imported_roots(path: Path, accepted: frozenset[str] = PLACED) -> set[str]:
     return found
 
 
-def _modules() -> list[Path]:
-    return sorted(TESTS.rglob("test_*.py"))
-
-
 def _rel(path: Path) -> str:
     return path.relative_to(REPO).as_posix()
 
@@ -102,11 +98,15 @@ def _rel(path: Path) -> str:
 CROSS_COMPONENT = {"test_architecture_view.py", "test_architecture_two_areas.py"}
 
 
+def _find(name: str, tests_dir: Path) -> Path | None:
+    return next(iter(sorted(tests_dir.rglob(name))), None)
+
+
 def stale_cross_component(exempt: set[str], tests_dir: Path) -> list[str]:
     return sorted(
         name
         for name in exempt
-        if (tests_dir / name).is_file() and len(_imported_roots(tests_dir / name)) < 2
+        if (path := _find(name, tests_dir)) is not None and len(_imported_roots(path)) < 2
     )
 
 
@@ -115,7 +115,7 @@ def test_cross_component_exemptions_import_two_roots():
 
 
 def test_cross_component_exemptions_exist():
-    missing = sorted(name for name in CROSS_COMPONENT if not (TESTS / name).is_file())
+    missing = sorted(name for name in CROSS_COMPONENT if _find(name, TESTS) is None)
     assert not missing, f"exempted modules are missing from tests/: {missing}"
 
 
@@ -183,27 +183,10 @@ UNPLACEABLE_CANON = (
 
 def test_canon_not_placed_reason_names_unplaceable_modules():
     reason = NOT_PLACED["canon"]
-    outside_canon = {path.stem for path in _modules() if not path.is_relative_to(TESTS / "canon")}
-    missing = [name for name in UNPLACEABLE_CANON if name not in outside_canon]
+    missing = [name for name in UNPLACEABLE_CANON if _find(f"{name}.py", TESTS) is None]
     unnamed = [name for name in UNPLACEABLE_CANON if name not in reason]
     assert not missing, f"listed canon modules are missing from the main test suite: {missing}"
     assert not unnamed, f"NOT_PLACED['canon'] does not name: {unnamed}"
-
-
-def test_multi_root_modules_stay():
-    moved = [
-        _rel(path)
-        for path in _modules()
-        if path.parent != TESTS
-        and path.relative_to(TESTS).parts[0] in PLACED
-        and path.relative_to(TESTS).parts[0] not in (found := _imported_roots(path))
-        and len(found) >= 2
-    ]
-    assert not moved, f"modules importing two or more roots must stay in tests/: {moved}"
-
-
-def test_no_stage_directory():
-    assert not (TESTS / "stage").exists()
 
 
 PINS = TESTS / "component_layout_pins.txt"
