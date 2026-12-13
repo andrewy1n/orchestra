@@ -17,9 +17,9 @@ def migrate_template_v1(project: Project) -> int:
     token = project.change_token()
     current = project.schemas().versions.get("score")
     target = discover(include_path_overrides=False).get("score")
-    if target is None or target.version != "2.11.0" or current not in ("2.10.0", "2.11.0"):
+    if target is None or target.version != "2.11.0" or current not in ("2.9.0", "2.10.0", "2.11.0"):
         raise StoreError(
-            "template cutover requires Score 2.10.0 or 2.11.0 and installed Score 2.11.0"
+            "template cutover requires Score 2.9.0, 2.10.0, or 2.11.0 and installed Score 2.11.0"
         )
     upgrade = (current, target) if current != target.version else None
     operations: list[JsonObject] = []

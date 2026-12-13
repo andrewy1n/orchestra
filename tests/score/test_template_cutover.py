@@ -13,13 +13,14 @@ from orchestra.score.planning.template_cutover import migrate_template_v1
 from orchestra.score.planning.templates import blueprint_scaffold
 
 
-def test_cutover_preserves_plans_and_history(tmp_path: Path) -> None:
+@pytest.mark.parametrize("version", ["2.9.0", "2.10.0"])
+def test_cutover_preserves_plans_and_history(tmp_path: Path, version: str) -> None:
     project = make_project(tmp_path / "repo")
     seed_effort(project)
     backend = open_backend(project.store_path)
     current = backend.read_snapshot("score")
     assert current is not None
-    use_legacy_planning_schema(project)
+    use_legacy_planning_schema(project, version)
 
     body = blueprint_scaffold()
     digest = "sha256:" + "a" * 64
@@ -38,10 +39,13 @@ def test_cutover_preserves_plans_and_history(tmp_path: Path) -> None:
     )
     active = project.supersede(first["id"], body=body.replace("<path>", "src/main.py"))["record"]
     seed_effort(project, effort="beta", phase="p2")
+    versioned_payload = {**first["payload"], "phase": "p2", "effort": "beta"}
+    if version == "2.10.0":
+        versioned_payload["template_version"] = 1
     versioned = project.create(
         record_type="score:blueprint",
         subject="p2",
-        payload={**first["payload"], "phase": "p2", "effort": "beta", "template_version": 1},
+        payload=versioned_payload,
         body=body,
     )
     history = project.get(first["id"])
@@ -75,10 +79,10 @@ def test_cutover_preserves_plans_and_history(tmp_path: Path) -> None:
                 },
             ],
             before,
-            schema_upgrade=("2.10.0", discover()["score"]),
+            schema_upgrade=(version, discover()["score"]),
         )
     assert project.change_token() == before
-    assert project.schemas().versions["score"] == "2.10.0"
+    assert project.schemas().versions["score"] == version
     assert project.validate() == []
 
     assert migrate_template_v1(project) == 6
@@ -103,7 +107,7 @@ def test_cutover_preserves_plans_and_history(tmp_path: Path) -> None:
     assert new_blueprint["payload"] == {**active["payload"], "template_version": 1}
     assert new_blueprint["relationships"] == {"supersedes": [active["id"]]}
     new_versioned = project.resolve("score:blueprint", "p2")
-    assert new_versioned["payload"] == versioned["payload"]
+    assert new_versioned["payload"] == {**versioned["payload"], "template_version": 1}
     assert new_versioned["relationships"] == {"supersedes": [versioned["id"]]}
     assert project.get(first["id"]) == history
     assert project.history(first["id"]) == first_chain

@@ -52,7 +52,7 @@ def make_project(root: Path) -> Project:
     return open_store(root, store=store)
 
 
-def use_legacy_planning_schema(project: Project) -> None:
+def use_legacy_planning_schema(project: Project, version: str = "2.9.0") -> None:
     backend = open_backend(project.store_path)
     schemas = project.schemas()
     legacy = schemas.modules["score"]
@@ -68,8 +68,11 @@ def use_legacy_planning_schema(project: Project) -> None:
     milestone["sections"] = ["Outcome", "Exit criteria"]
     del milestone["superseded_section_aliases"]
     del milestone["supersede_preserve_state"]
-    fields["template_version"] = {"type": "integer", "optional": True}
-    legacy["version"] = versions["score"] = "2.10.0"
+    if version == "2.9.0":
+        del fields["template_version"]
+    else:
+        fields["template_version"] = {"type": "integer", "optional": True}
+    legacy["version"] = versions["score"] = version
     backend.write_snapshot("score", json.dumps(legacy))
     backend.write_config(config)
 
