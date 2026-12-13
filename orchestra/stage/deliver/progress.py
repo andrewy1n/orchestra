@@ -1,24 +1,193 @@
-"""One line per event on the stream, and everything in the run log."""
+"""One line per event on the stream, and the run log beside it.
+
+`run.json`, `events.jsonl` and `jobs.jsonl` share the run directory. `run.log`
+and the stderr stream stay the human-readable record.
+"""
 
 from __future__ import annotations
 
-import json
+import os
 import threading
+from collections.abc import Iterable
+from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO
 
-from orchestra.canon.types import JsonObject
+from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.conductor.agents.telemetry import (
+    DeliverEvent,
+    EventKind,
+    JobEndEntry,
+    JobLogEntry,
+    JobStartEntry,
+    RunFlags,
+    RunState,
+    StoredRunStatus,
+    append_event,
+    append_job,
+    write_run_state,
+)
 
 LOG_NAME = "run.log"
-JOBS_NAME = "jobs.jsonl"
+_EXCERPT_LIMIT = 240
+_SUMMARY_LIMIT = 500
+
+
+def now_text() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def timestamp_from_unix(value: float) -> str:
+    return datetime.fromtimestamp(value, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def excerpt_text(text: str, limit: int = _EXCERPT_LIMIT) -> str | None:
+    compact = " ".join(text.split())
+    if not compact:
+        return None
+    if len(compact) <= limit:
+        return compact
+    return compact[:limit]
+
+
+def summary_text(text: str) -> str:
+    compact = " ".join(text.split())
+    if not compact:
+        return "blocked"
+    if len(compact) <= _SUMMARY_LIMIT:
+        return compact
+    return compact[:_SUMMARY_LIMIT]
+
+
+def json_strings(items: Iterable[str]) -> list[JsonValue]:
+    return [item for item in items]
+
+
+def json_object(**entries: JsonValue) -> JsonObject:
+    return dict(entries)
 
 
 class Progress:
-    def __init__(self, directory: Path, stream: TextIO) -> None:
+    def __init__(self, directory: Path, stream: TextIO, *, repo: Path, phase: str) -> None:
         directory.mkdir(parents=True, exist_ok=True)
         self.directory: Path = directory
+        self.repo: Path = repo
+        self.phase: str = phase
         self._stream: TextIO = stream
         self._lock: threading.Lock = threading.Lock()
+        self._state: RunState | None = None
+
+    def open_run(self, flags: RunFlags, *, stage: str = "start", pid: int | None = None) -> None:
+        now = now_text()
+        state = RunState(
+            pid=os.getpid() if pid is None else pid,
+            phase=self.phase,
+            status="running",
+            stage=stage,
+            started_at=now,
+            updated_at=now,
+            flags=flags,
+        )
+        with self._lock:
+            self._state = state
+            write_run_state(self.repo, state)
+
+    def update_run(
+        self,
+        *,
+        status: StoredRunStatus | None = None,
+        stage: str | None = None,
+        waiting_until: str | None = None,
+        waiting_reason: str | None = None,
+        blocker: str | None = None,
+        clear_waiting: bool = False,
+        clear_blocker: bool = False,
+    ) -> None:
+        with self._lock:
+            state = self._state
+            if state is None:
+                return
+            if clear_waiting:
+                next_until: str | None = None
+                next_reason: str | None = None
+            elif waiting_until is not None or waiting_reason is not None:
+                next_until = state.waiting_until if waiting_until is None else waiting_until
+                next_reason = state.waiting_reason if waiting_reason is None else waiting_reason
+            else:
+                next_until = state.waiting_until
+                next_reason = state.waiting_reason
+            if clear_blocker:
+                next_blocker = None
+            elif blocker is not None:
+                next_blocker = blocker
+            else:
+                next_blocker = state.blocker
+            updated = replace(
+                state,
+                status=state.status if status is None else status,
+                stage=state.stage if stage is None else stage,
+                updated_at=now_text(),
+                waiting_until=next_until,
+                waiting_reason=next_reason,
+                blocker=next_blocker,
+            )
+            self._state = updated
+            write_run_state(self.repo, updated)
+
+    def finish_run(self, status: StoredRunStatus, blocker: str | None = None) -> None:
+        self.update_run(
+            status=status,
+            blocker=blocker,
+            clear_waiting=True,
+            clear_blocker=blocker is None,
+        )
+
+    def structured_event(
+        self,
+        kind: EventKind,
+        summary: str,
+        *,
+        group: str,
+        scope: str,
+        issue: str | None = None,
+        stats: JsonObject | None = None,
+        fields: JsonObject | None = None,
+        excerpt: str | None = None,
+    ) -> None:
+        event = DeliverEvent(
+            at=now_text(),
+            group=group,
+            scope=scope,
+            kind=kind,
+            summary=summary,
+            issue=issue,
+            stats={} if stats is None else stats,
+            fields={} if fields is None else fields,
+            excerpt=excerpt,
+        )
+        with self._lock:
+            append_event(self.repo, self.phase, event)
+
+    def record_blocked(self, group: str, scope: str, text: str) -> None:
+        self.structured_event(
+            "BLOCKED",
+            summary_text(text),
+            group=group,
+            scope=scope,
+            issue="blocked",
+            excerpt=excerpt_text(text),
+        )
+
+    def job_start(self, entry: JobStartEntry) -> None:
+        self._append_job(entry)
+
+    def job_end(self, entry: JobEndEntry) -> None:
+        self._append_job(entry)
+
+    def _append_job(self, entry: JobLogEntry) -> None:
+        with self._lock:
+            append_job(self.repo, self.phase, entry)
 
     def _append(self, text: str) -> None:
         with (self.directory / LOG_NAME).open("a", encoding="utf-8") as log:
@@ -32,10 +201,6 @@ class Progress:
     def detail(self, title: str, text: str) -> None:
         with self._lock:
             self._append(f"--- {title}\n{text}")
-
-    def job(self, entry: JsonObject) -> None:
-        with self._lock, (self.directory / JOBS_NAME).open("a", encoding="utf-8") as jobs:
-            jobs.write(json.dumps(entry) + "\n")
 
     def file(self, name: str, text: str) -> Path:
         with self._lock:

@@ -15,6 +15,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.agents import AgentJob, AgentResult, ErrorKind, JobRole
 from orchestra.conductor.agents.ledger import Ledger, ledger_path
+from orchestra.conductor.agents.telemetry import RunFlags
 from orchestra.stage.deliver import preflight
 from orchestra.stage.deliver.context import Run
 from orchestra.stage.deliver.progress import Progress
@@ -151,6 +152,8 @@ def start_run(
     log = repo / ".git" / "orchestra" / "deliver" / PHASE
     clock = clock or FakeClock()
     ledger = Ledger(ledger_path(ready.place.repo), clock.time)
+    progress = Progress(log, stream or io.StringIO(), repo=ready.place.repo, phase=PHASE)
+    progress.open_run(RunFlags(prefer=flags.prefer, exclude=flags.exclude, runner=flags.runner))
     return Run(
         project,
         ready,
@@ -161,9 +164,10 @@ def start_run(
             clock.time,
             sleep=clock.sleep,
             flags=flags,
+            progress=progress,
         ),
         load_project_config(ready.place.worktree).deliver,
-        Progress(log, stream or io.StringIO()),
+        progress,
         render_brief,
         architecture_context,
     )

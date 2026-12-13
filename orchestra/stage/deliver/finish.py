@@ -131,6 +131,8 @@ def _commit_for_a_pull_request(run: Run) -> None:
 
 
 def finish(run: Run, workspace: Workspace, client_for: ClientFor, blocker: str | None) -> Delivered:
+    run.progress.update_run(stage="finish")
+    incoming = blocker
     if blocker:
         _commit_for_a_pull_request(run)
     _write_outcome(run, blocker or "")
@@ -146,6 +148,8 @@ def finish(run: Run, workspace: Workspace, client_for: ClientFor, blocker: str |
         if result.result in ("success", "pending", "skipped"):
             return Delivered(result.url, False)
         blocker = f"land checks failed: {_failed_checks(result)}"
+    if blocker and blocker != incoming:
+        run.progress.record_blocked("finish", run.phase, blocker)
     _commit_for_a_pull_request(run)
     result = _land(run, workspace, client_for, blocker)
     if result.result == "fail":
