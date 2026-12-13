@@ -54,10 +54,10 @@ class ReportFactsError(ValueError):
     """A report payload field is present and has the wrong type."""
 
 
-def _text(payload: JsonObject, key: str) -> str:
-    if key not in payload or payload[key] is None:
+def _text(fields: JsonObject, key: str) -> str:
+    if key not in fields or fields[key] is None:
         return ""
-    value = payload[key]
+    value = fields[key]
     if isinstance(value, str):
         return value
     raise ReportFactsError(f"{key} must be a string")
