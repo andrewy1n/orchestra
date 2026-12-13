@@ -110,6 +110,7 @@ def test_frontend_e2e_runs_after_build_in_phase_and_land() -> None:
         order = config.levels[name].checks
         assert order.index("frontend-install") < order.index("frontend-build")
         assert order.index("frontend-build") < order.index("frontend-e2e")
+        assert order.index("frontend-build") < order.index("test-packaging")
     check = config.checks["frontend-e2e"]
     assert check.command == "npm run e2e"
     assert check.cwd == "dashboard/frontend"

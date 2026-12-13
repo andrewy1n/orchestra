@@ -367,8 +367,25 @@ def test_mypy_gate_r12_no_job_runs_mypy():
             assert "mypy" not in line, f"{name}: {line}"
 
 
-def test_dashboard_job_builds_frontend_before_python_suite() -> None:
-    steps = job("test-dashboard").get("steps")
+def _frontend_command_jobs(command: str) -> set[str]:
+    return {
+        name
+        for name in jobs()
+        if any(
+            step.get("run") == command and step.get("working-directory") == WEB_DIR
+            for step in job(name).get("steps", [])
+        )
+    }
+
+
+def test_frontend_dist_is_built_only_in_jobs_that_require_it() -> None:
+    required = {"web", "wheel", "e2e", "test-packaging"}
+    assert _frontend_command_jobs("npm ci") == required
+    assert _frontend_command_jobs("npm run build") == required
+
+
+def test_packaging_job_builds_frontend_before_python_suite() -> None:
+    steps = job("test-packaging").get("steps")
     assert isinstance(steps, list)
     node_setup = next(
         (index for index, step in enumerate(steps) if step.get("uses") == "actions/setup-node@v5"),
@@ -404,6 +421,18 @@ def test_dashboard_job_builds_frontend_before_python_suite() -> None:
     assert frontend_build is not None
     assert python_tests is not None
     assert node_setup < frontend_install < frontend_build < python_tests
+
+
+def test_go_toolchain_is_installed_only_for_integration() -> None:
+    found = [
+        name
+        for name, spec in jobs().items()
+        if any(
+            str(step.get("uses", "")).startswith("actions/setup-go@")
+            for step in spec.get("steps", [])
+        )
+    ]
+    assert found == ["test-integration"]
 
 
 def test_blocking_jobs_do_not_continue_on_error():
