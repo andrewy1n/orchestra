@@ -19,6 +19,7 @@ from orchestra.conductor.landing.landing import (
     repair_branch,
     repair_worktree,
 )
+from orchestra.conductor.landing.repair_limits import DEFAULT_MAX_REPAIR_ROUNDS
 from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.conductor.verification.repair_pass import (
     REPAIR_OUTCOMES,
@@ -35,8 +36,6 @@ from orchestra.score.lookups import direct_corrected_ids
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
 from orchestra.tuner.evidence.record_facts import finding_facts
-
-DEFAULT_MAX_REPAIR_ROUNDS = 3
 
 FailureSource = Literal["check", "finding"]
 BreakerOutcome = Literal["continue", "stalled", "contract-contradiction"]

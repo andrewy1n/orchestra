@@ -6,21 +6,14 @@ import argparse
 import json
 from functools import partial
 from pathlib import Path
-from typing import TypeGuard
+from typing import TYPE_CHECKING, TypeGuard
 
-from orchestra.canon.errors import RecordShapeError, StoreError
-from orchestra.canon.project import StoreBindingError
-from orchestra.canon.types import JsonValue
-from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
-from orchestra.conductor.landing import gate
-from orchestra.conductor.verification.review.repair_brief import (
-    ArchitectureContext,
-    build_repair_brief,
-)
-from orchestra.conductor.verification.review.review_brief import build_review_brief
-from orchestra.score.planning.artifacts import ArtifactError
 from orchestra.tools.command_kit import Command, CommandError, emit_json
+
+if TYPE_CHECKING:
+    from orchestra.canon.types import JsonValue
+    from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
 
 _STORE_HELP = (
     "Store repo root (default: $ORCHESTRA_STORE, then resolve from --cwd). "
@@ -77,6 +70,11 @@ def _configure_gate(parser: argparse.ArgumentParser) -> None:
 
 
 def _gate(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.landing import gate
+
     head_worktree = work_dir(args).resolve() if args.cwd else None
     start = head_worktree or Path.cwd()
     project = open_project(args, start, Access.READ)
@@ -116,6 +114,11 @@ def _review_brief(
     args: argparse.Namespace,
     architecture_context: ArchitectureContext,
 ) -> int:
+    from orchestra.canon.errors import RecordShapeError, StoreError
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.verification.review.review_brief import build_review_brief
+    from orchestra.score.planning.artifacts import ArtifactError
+
     work = work_dir(args)
     project = open_project(args, work, Access.READ)
     try:
@@ -200,6 +203,12 @@ def _failure_inputs(failures_file: object) -> tuple[str | None, JsonValue | None
 
 
 def _repair_brief(args: argparse.Namespace, architecture_context: ArchitectureContext) -> int:
+    from orchestra.canon.errors import RecordShapeError, StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.verification.review.repair_brief import build_repair_brief
+    from orchestra.score.planning.artifacts import ArtifactError
+
     work = work_dir(args)
     project = open_project(args, work, Access.READ)
     failures_text, failures_data = _failure_inputs(args.failures_file)

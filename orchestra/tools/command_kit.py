@@ -4,14 +4,36 @@ import argparse
 import json
 import sys
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from orchestra.tools.errors import ToolError
 
 
 class SubparserGroup(Protocol):
-    def add_parser(self, name: str, *, help: str) -> argparse.ArgumentParser: ...
+    def add_parser(self, name: str, *, help: str) -> argparse.ArgumentParser | None: ...
+
+
+@dataclass(frozen=True)
+class _SelectedSubparsers:
+    group: SubparserGroup
+    selected: str | None
+    names: set[str] = field(default_factory=set[str])
+
+    def add_parser(self, name: str, *, help: str) -> argparse.ArgumentParser | None:
+        self.names.add(name)
+        parser = self.group.add_parser(name, help=help)
+        return parser if name == self.selected else None
+
+    @property
+    def selects_known_command(self) -> bool:
+        return self.selected in self.names
+
+
+def selected_subparsers(group: SubparserGroup, argv: Sequence[str]) -> _SelectedSubparsers:
+    # The root has no positional arguments before the verb and only has a help option.
+    selected = next((word for word in argv if word == "-" or not word.startswith("-")), None)
+    return _SelectedSubparsers(group, selected)
 
 
 @dataclass(frozen=True)
@@ -34,6 +56,8 @@ class CommandError(Exception):
 def mount(sub: SubparserGroup, commands: Sequence[Command], parents: tuple[str, ...] = ()) -> None:
     for command in commands:
         parser = sub.add_parser(command.name, help=command.help)
+        if parser is None:
+            continue
         if command.configure is not None:
             command.configure(parser)
         path = (*parents, command.name)

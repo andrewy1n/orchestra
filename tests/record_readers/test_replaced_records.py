@@ -29,8 +29,7 @@ from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.revision import with_revision
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.cli import main
-from orchestra.conductor.cli import close as close_cli
-from orchestra.conductor.landing import merge_evidence
+from orchestra.conductor.landing import github_pr, merge_evidence
 from orchestra.conductor.tasks import wave
 from orchestra.conductor.tasks.task_landing import land_and_close
 from orchestra.score.workflow.workflow_reviews import Step, step_input_fingerprint
@@ -530,7 +529,12 @@ def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, worlds: dict[str,
     for name in ("ORCHESTRA_STORE", "CANON_STORE"):
         monkeypatch.delenv(name, raising=False)
     head = worlds["running"].landed_head
-    monkeypatch.setattr(close_cli, "github_client", lambda repo: _MergedPullRequest(head))
+    github_client = github_pr.github_client
+
+    def client(root: Path, remote: str | None = None) -> object:
+        return _MergedPullRequest(head) if remote is None else github_client(root, remote)
+
+    monkeypatch.setattr(github_pr, "github_client", client)
     monkeypatch.setattr(merge_evidence, "collect_evidence", _no_remote_checks)
 
 

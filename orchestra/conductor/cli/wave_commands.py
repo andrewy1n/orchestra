@@ -5,20 +5,13 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
-from orchestra.canon.errors import RecordShapeError, StoreError
-from orchestra.canon.project import StoreBindingError
-from orchestra.canon.types import Record
-from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
-from orchestra.conductor.tasks import land_task, wave
-from orchestra.conductor.tasks.resume import task_resume
-from orchestra.conductor.tasks.task_landing import land_and_close
-from orchestra.conductor.verification.evidence.evidence import EVIDENCE_SCHEMA, EvidenceError
-from orchestra.score.planning.artifacts import ArtifactError
 from orchestra.tools.command_kit import Command, CommandError, emit_json, fail
-from orchestra.tools.git import Git
+
+if TYPE_CHECKING:
+    from orchestra.canon.types import Record
 
 
 class BriefRenderer(Protocol):
@@ -26,6 +19,13 @@ class BriefRenderer(Protocol):
 
 
 def _wave_start(args: argparse.Namespace, render_brief: BriefRenderer) -> int:
+    from orchestra.canon.errors import RecordShapeError, StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.tasks import wave
+    from orchestra.score.planning.artifacts import ArtifactError
+    from orchestra.tools.git import Git
+
     start = work_dir(args)
     project = open_project(args, start, Access.WRITE)
     try:
@@ -93,6 +93,12 @@ def _wave_start(args: argparse.Namespace, render_brief: BriefRenderer) -> int:
 
 
 def _wave_end(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.tasks import wave
+    from orchestra.tools.git import Git
+
     start = work_dir(args)
     project = open_project(args, start, Access.WRITE)
     try:
@@ -119,6 +125,12 @@ def _wave_end(args: argparse.Namespace) -> int:
 
 
 def _wave_resolve(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.tasks import wave
+    from orchestra.tools.git import Git
+
     start = work_dir(args)
     project = open_project(args, start, Access.WRITE)
     try:
@@ -143,6 +155,14 @@ def _wave_resolve(args: argparse.Namespace) -> int:
 
 
 def _task_land(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.tasks import land_task, wave
+    from orchestra.conductor.tasks.task_landing import land_and_close
+    from orchestra.conductor.verification.evidence.evidence import EVIDENCE_SCHEMA, EvidenceError
+    from orchestra.tools.git import Git
+
     if args.schema:
         emit_json(EVIDENCE_SCHEMA)
         return 0
@@ -188,6 +208,11 @@ def _task_land(args: argparse.Namespace) -> int:
 
 
 def _task_resume(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.tasks.resume import task_resume
+
     start = work_dir(args)
     project = open_project(args, start, Access.READ)
     try:

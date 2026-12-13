@@ -5,12 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from orchestra.canon.errors import StoreError
-from orchestra.canon.project import StoreBindingError
-from orchestra.canon.workspace import Access, resolve_for_command
 from orchestra.conductor.cli.options import store_path, work_dir
-from orchestra.conductor.landing import land
-from orchestra.conductor.landing.github_pr import GitHubPRError, github_client
 from orchestra.tools.command_kit import Command, CommandError, emit_json, fail
 
 GATE_FAILED_EXIT = 5
@@ -76,6 +71,12 @@ def _read_blocker_summary(args: argparse.Namespace) -> str:
 
 
 def _handle(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access, resolve_for_command
+    from orchestra.conductor.landing import land
+    from orchestra.conductor.landing.github_pr import GitHubPRError, github_client
+
     if not args.draft and (
         (isinstance(args.blocker_summary, str) and args.blocker_summary.strip())
         or (isinstance(args.blocker_file, str) and args.blocker_file)

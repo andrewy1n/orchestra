@@ -4,14 +4,7 @@ from __future__ import annotations
 
 import argparse
 
-from orchestra.canon.errors import RecordShapeError, StoreError
-from orchestra.canon.project import StoreBindingError
-from orchestra.canon.workspace import Access
 from orchestra.conductor.cli.options import open_project, work_dir
-from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
-from orchestra.conductor.phases.progress.close import CloseError
-from orchestra.score.lookups import current_phase
-from orchestra.score.planning.artifacts import ArtifactError
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 
 
@@ -35,6 +28,14 @@ def _configure_check(parser: argparse.ArgumentParser) -> None:
 
 
 def _check(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import RecordShapeError, StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
+    from orchestra.conductor.phases.progress.close import CloseError
+    from orchestra.score.lookups import current_phase
+    from orchestra.score.planning.artifacts import ArtifactError
+
     work = work_dir(args)
     project = open_project(args, work, Access.READ)
     try:
