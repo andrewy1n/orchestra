@@ -267,7 +267,7 @@ dimension = "meta"
 fidelity = "unit"
 disposition = "surface"
 plugin = "meta-base-replay"
-timeout = 900
+timeout = 1200
 
 [checks.meta-diff-coverage]
 kind = "dynamic"

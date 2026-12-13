@@ -7,6 +7,7 @@ import re
 from orchestra.canon.errors import StoreError
 from orchestra.canon.index import SUPERSEDED
 from orchestra.canon.modules import discover
+from orchestra.canon.payload_view import payload_field
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject
 
@@ -33,7 +34,7 @@ def migrate_template_v1(project: Project) -> int:
             "expected_revision": record["revision"],
         }
         if kind == "score:blueprint" and state == "active":
-            old_version = record["payload"].get("template_version")
+            old_version = payload_field(record, "template_version")
             if upgrade is None and type(old_version) is int and old_version == 1:
                 continue
             operation["payload"] = {"template_version": 1}

@@ -6,9 +6,12 @@ import pytest
 from canon_support import make_project, seed_effort, use_legacy_planning_schema
 
 from orchestra.canon.backend import open_backend
+from orchestra.canon.errors import StaleWriteError
+from orchestra.canon.metadata import MetadataFiles
 from orchestra.canon.modules import discover
-from orchestra.canon.types import Record
+from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
+from orchestra.cli import main
 from orchestra.score.planning.template_cutover import migrate_template_v1
 from orchestra.score.planning.templates import blueprint_scaffold
 
@@ -68,6 +71,8 @@ def test_cutover_preserves_plans_and_history(tmp_path: Path, version: str) -> No
     assert project.validate() == []
 
     before = project.change_token()
+    with pytest.raises(StaleWriteError, match="score schema changed since the snapshot"):
+        project.apply_at_snapshot([], before, schema_upgrade=("2.8.0", discover()["score"]))
     with pytest.raises(ValidationError, match="missing required section 'Goal'"):
         project.apply_at_snapshot(
             [
@@ -109,6 +114,8 @@ def test_cutover_preserves_plans_and_history(tmp_path: Path, version: str) -> No
     new_versioned = project.resolve("score:blueprint", "p2")
     assert new_versioned["payload"] == {**versioned["payload"], "template_version": 1}
     assert new_versioned["relationships"] == {"supersedes": [versioned["id"]]}
+    with pytest.raises(ValidationError, match="changes nothing"):
+        project.supersede(new_versioned["id"], expected_revision=new_versioned["revision"])
     assert project.get(first["id"]) == history
     assert project.history(first["id"]) == first_chain
     assert project.history(active["id"])[:-1] == active_chain
@@ -126,3 +133,52 @@ def test_cutover_preserves_plans_and_history(tmp_path: Path, version: str) -> No
     migrated = project.change_token()
     assert migrate_template_v1(project) == 0
     assert project.change_token() == migrated
+
+
+def test_cutover_restores_records_and_metadata_on_config_write_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = make_project(tmp_path / "repo")
+    seed_effort(project)
+    use_legacy_planning_schema(project)
+    milestone = project.create(
+        record_type="score:milestone",
+        subject="ship",
+        payload={"effort": "alpha", "ordinal": 1, "title": "Ship"},
+        body="## Outcome\n\nShip.\n\n## Exit criteria\n\nMeet it.\n",
+    )
+    before = project.change_token()
+    backend = open_backend(project.store_path)
+    old_config = backend.load_config()
+    old_snapshot = backend.read_snapshot("score")
+    write_config = MetadataFiles.write_config
+
+    def fail_new_config(metadata: MetadataFiles, config: JsonObject) -> None:
+        if config != old_config:
+            raise OSError("cannot write upgraded config")
+        write_config(metadata, config)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(MetadataFiles, "write_config", fail_new_config)
+        with pytest.raises(OSError, match="cannot write upgraded config"):
+            migrate_template_v1(project)
+
+    assert project.change_token() == before
+    assert project.resolve("score:milestone", "ship") == milestone
+    assert backend.read_snapshot("score") == old_snapshot
+    assert backend.load_config() == old_config
+    assert project.validate() == []
+    assert migrate_template_v1(project) == 1
+    assert project.validate() == []
+
+
+def test_cutover_command_refuses_unsupported_store_schema(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = make_project(tmp_path / "repo")
+    use_legacy_planning_schema(project, "2.8.0")
+    before = project.change_token()
+    root = str(project.project_root)
+    assert main(["plan", "migrate-template-v1", "--cwd", root, "--store", root]) == 2
+    assert "template cutover requires Score" in capsys.readouterr().err
+    assert project.change_token() == before

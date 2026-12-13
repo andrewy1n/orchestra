@@ -24,7 +24,8 @@ from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.runner import FileRun, run_file_cases
 from orchestra.tuner.plugins.technique import TechniqueResult, Verdict
 
-REPLAY_TIMEOUT_SECONDS = 120.0
+# Schema migrations replay dozens of test files; 120 seconds timed out.
+REPLAY_TIMEOUT_SECONDS = 840.0
 
 ASSERTION_FAILED = "assertion_failed_on_base"
 ERROR = "error_on_base"

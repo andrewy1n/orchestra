@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from orchestra.canon import record_payload
+from orchestra.canon.payload_view import payload_field
 from orchestra.canon.sections import body_sections, body_subsections
 from orchestra.canon.types import Record
 from orchestra.conductor.phases.progress.close import parse_architecture_updates
@@ -102,7 +102,7 @@ def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tup
     sections = body_sections(body)
     listed = body_subsections(sections.get("Contract", "")).get("Requirements", "")
     requirements = tuple(requirement for requirement, _ in contract_requirements(listed))
-    version = supported_template_version(record_payload(record).get("template_version"))
+    version = supported_template_version(payload_field(record, "template_version"))
     problems: list[str] = []
     if version is None:
         problems.append("blueprint: template_version is missing or unknown")

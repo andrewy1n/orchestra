@@ -13,14 +13,69 @@ from orchestra.canon import modules
 from orchestra.canon.backend import open_backend
 from orchestra.canon.modules import discover
 from orchestra.canon.project import open_store
-from orchestra.canon.schema import SchemaError
+from orchestra.canon.schema import SchemaError, type_defs, validate_module
 from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.canon.validation import section_errors
 
 
 def _object(value: JsonValue) -> JsonObject:
     if not isinstance(value, dict):
         raise AssertionError("schema value must be an object")
     return value
+
+
+@pytest.mark.parametrize(
+    ("property_name", "value"),
+    [
+        ("optional_when_superseded", "yes"),
+        ("superseded_section_aliases", {"Unknown": "Outcome"}),
+        ("supersede_preserve_state", "yes"),
+    ],
+)
+def test_invalid_history_options_are_rejected(property_name: str, value: JsonValue) -> None:
+    spec: JsonObject = {
+        "purpose": "Plan",
+        "lifecycle": "staged",
+        "fields": {},
+        "sections": ["Goal"],
+    }
+    if property_name == "optional_when_superseded":
+        spec["fields"] = {"version": {"type": "integer", property_name: value}}
+    else:
+        spec[property_name] = value
+    with pytest.raises(SchemaError, match=rf": (invalid )?{property_name}\b"):
+        validate_module({"namespace": "test", "version": "1.0.0", "types": {"plan": spec}})
+
+
+def test_type_defs_keep_superseded_history() -> None:
+    module = validate_module(
+        {
+            "namespace": "test",
+            "version": "1.0.0",
+            "types": {
+                "plan": {
+                    "purpose": "Plan",
+                    "lifecycle": "staged",
+                    "fields": {},
+                    "sections": ["Goal", "Notes"],
+                    "superseded_section_aliases": {"Goal": "Outcome"},
+                    "supersede_preserve_state": True,
+                }
+            },
+        }
+    )
+    plan = type_defs(module)["test:plan"]
+    assert plan.superseded_section_aliases == {"Goal": "Outcome"}
+    assert plan.supersede_preserve_state is True
+    errors = section_errors(
+        plan,
+        {
+            "id": "rec-plan",
+            "lifecycle_state": "superseded",
+            "body": "## Outcome\n\nDone.\n",
+        },
+    )
+    assert errors == ["rec-plan: missing required section 'Notes'"]
 
 
 def test_migration_validation_preserves_input_list() -> None:
@@ -37,8 +92,6 @@ def test_reference_targets_preserve_unvalidated_items() -> None:
 
 
 def test_unhashable_lifecycle_retains_type_error() -> None:
-    from orchestra.canon.schema import validate_module
-
     with pytest.raises(TypeError):
         validate_module(
             {

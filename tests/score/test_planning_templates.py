@@ -12,7 +12,8 @@ from conftest import REPO_ROOT
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections, body_subsections
 from orchestra.cli import main
-from orchestra.conductor.briefs.render import render_skill_brief
+from orchestra.conductor.briefs import render as skill_briefs
+from orchestra.conductor.briefs.render import Section, render_skill_brief
 from orchestra.conductor.phases.progress.blueprint_check import (
     BLUEPRINT_SECTIONS,
     _template_problems,
@@ -80,6 +81,30 @@ def test_version_1_checker_uses_the_blueprint_heading_tree() -> None:
 
 def test_blueprint_template_file_is_the_rendered_definition() -> None:
     assert TEMPLATE_FILE.read_text(encoding="utf-8") == blueprint_brief() + "\n"
+
+
+def test_skill_brief_generates_blueprint_with_custom_section_source(tmp_path: Path) -> None:
+    (tmp_path / "custom.md").write_text("Custom context.", encoding="utf-8")
+    (tmp_path / "blueprint-template.md").write_text("Stale blueprint.", encoding="utf-8")
+    sections = (Section("custom"), Section("blueprint-template"))
+    assert render_skill_brief("close", {"close": sections}, tmp_path) == (
+        f"Custom context.\n\n{blueprint_brief().strip()}"
+    )
+
+
+def test_blueprint_template_section_ignores_the_packaged_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Packaged:
+        def joinpath(self, _name: str) -> _Packaged:
+            return self
+
+        def read_text(self, *, encoding: str) -> str:
+            del encoding
+            return "stale packaged section"
+
+    monkeypatch.setattr(skill_briefs.resources, "files", lambda _package: _Packaged())
+    assert skill_briefs.read_section("blueprint-template") == blueprint_brief()
 
 
 def test_init_and_align_briefs_render_the_outline_and_artifact() -> None:
@@ -234,6 +259,41 @@ def test_scaffold_command_names_a_missing_phase(
 
     assert code == 2
     assert "no score:phase with subject 'missing'" in capsys.readouterr().err
+
+
+def test_scaffold_refuses_unsupported_active_version(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = make_project(tmp_path / "repo")
+    create(project, "score:effort", "ef", {"goal": "Ship", "kind": "deliver"})
+    create(
+        project,
+        "score:phase",
+        "ph",
+        {"title": "Phase", "ordinal": 1, "effort": "ef"},
+        _phase_body(None),
+    )
+    body = blueprint_scaffold()
+    project.create(
+        record_type="score:blueprint",
+        subject="ph",
+        payload={
+            "phase": "ph",
+            "effort": "ef",
+            "domain": "general",
+            "requirements": ["R1"],
+            "template_version": 999,
+            "contract_sha256": compute_contract_sha256(body_sections(body)["Contract"]),
+        },
+        body=body,
+    )
+    assert _run_scaffold(project, "ph") == 2
+    assert "active blueprint template_version is missing or unknown" in capsys.readouterr().err
+
+
+def test_scaffold_rejects_unknown_template_version() -> None:
+    with pytest.raises(ValueError, match="unknown template version 999"):
+        blueprint_scaffold(version=999)
 
 
 def test_first_plan_and_requested_full_replan_use_latest_template(

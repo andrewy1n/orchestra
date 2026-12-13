@@ -1041,3 +1041,9 @@ def test_phase_subject_on_check_run_does_not_satisfy_unrelated_checks_or_constra
     assert ids["check:ruff-check"].status == "passed"
     assert ids["check:unit"].status == "not-run"
     assert ids["inv:guard-check"].status == "not-run"
+
+
+def test_base_replay_budget_covers_a_schema_wide_diff() -> None:
+    from orchestra.tuner.meta.base_replay import REPLAY_TIMEOUT_SECONDS
+
+    assert REPLAY_TIMEOUT_SECONDS == 840.0

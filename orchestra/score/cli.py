@@ -113,7 +113,7 @@ def _configure_scaffold(parser: argparse.ArgumentParser) -> None:
 
 
 def _scaffold(args: argparse.Namespace) -> int:
-    from orchestra.canon import record_payload
+    from orchestra.canon.payload_view import payload_field
     from orchestra.canon.sections import body_section
     from orchestra.canon.workspace import Access, open_for_command
     from orchestra.score.lookups import current_phase
@@ -135,9 +135,7 @@ def _scaffold(args: argparse.Namespace) -> int:
     existing = current_blueprint_record(records, args.phase)
     version = latest_template_version()
     if existing is not None and not args.full_replan:
-        existing_version = supported_template_version(
-            record_payload(existing).get("template_version")
-        )
+        existing_version = supported_template_version(payload_field(existing, "template_version"))
         if existing_version is None:
             raise CommandError("active blueprint template_version is missing or unknown")
         version = existing_version
