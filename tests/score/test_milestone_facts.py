@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from orchestra.canon.errors import StoreError
 from orchestra.canon.types import JsonObject, Record
 from orchestra.score.planning.milestone import (
     MilestoneFacts,
@@ -67,9 +68,10 @@ def test_milestone_goal_prefers_the_settled_heading() -> None:
     assert milestone_goal(body) == "Carry the milestone purpose."
 
 
-def test_milestone_goal_reads_the_schema_heading_until_goal_is_stored() -> None:
+def test_milestone_goal_rejects_the_old_heading() -> None:
     body = "## Outcome\n\nShip the thing.\n\n## Exit criteria\n\n- Ships.\n"
-    assert milestone_goal(body) == "Ship the thing."
+    with pytest.raises(StoreError, match="missing required section ## Goal"):
+        milestone_goal(body)
 
 
 def test_phase_outcome_stays_the_delivery_result_when_goal_is_present() -> None:

@@ -6,11 +6,11 @@ import pytest
 from canon_support import make_project, seed_effort, use_legacy_planning_schema
 
 from orchestra.canon.backend import open_backend
-from orchestra.canon.errors import StaleWriteError
+from orchestra.canon.errors import StaleWriteError, StoreError
 from orchestra.canon.metadata import MetadataFiles
 from orchestra.canon.modules import discover
 from orchestra.canon.types import JsonObject, Record
-from orchestra.canon.validation import ValidationError
+from orchestra.canon.validation import TransitionError, ValidationError
 from orchestra.cli import main
 from orchestra.score.planning.template_cutover import migrate_template_v1
 from orchestra.score.planning.templates import blueprint_scaffold
@@ -182,3 +182,64 @@ def test_cutover_command_refuses_unsupported_store_schema(
     assert main(["plan", "migrate-template-v1", "--cwd", root, "--store", root]) == 2
     assert "template cutover requires Score" in capsys.readouterr().err
     assert project.change_token() == before
+
+
+@pytest.mark.parametrize("state", ["done", "withdrawn"])
+def test_milestone_supersede_obeys_lifecycle_outside_migration(tmp_path: Path, state: str) -> None:
+    project = make_project(tmp_path / "repo")
+    seed_effort(project)
+    milestone = project.create(
+        record_type="score:milestone",
+        subject="ship",
+        payload={"effort": "alpha", "ordinal": 1, "title": "Ship"},
+        body="## Goal\n\nShip.\n\n## Exit criteria\n\nMeet it.\n",
+    )
+    if state == "done":
+        milestone = project.update(milestone["id"], transition="in_progress")
+    milestone = project.update(milestone["id"], transition=state)
+    with pytest.raises(TransitionError, match="invalid transition"):
+        project.supersede(milestone["id"], payload={"title": "Updated"}, transition=state)
+    assert project.resolve("score:milestone", "ship") == milestone
+
+
+@pytest.mark.parametrize("extra_heading", ["Outcome", "Goal"])
+def test_cutover_rejects_ambiguous_milestone_body(tmp_path: Path, extra_heading: str) -> None:
+    project = make_project(tmp_path / "repo")
+    seed_effort(project)
+    use_legacy_planning_schema(project)
+    milestone = project.create(
+        record_type="score:milestone",
+        subject="ship",
+        payload={"effort": "alpha", "ordinal": 1, "title": "Ship"},
+        body=f"## Outcome\n\nShip.\n\n## {extra_heading}\n\nExtra.\n\n## Exit criteria\n\nMeet it.\n",
+    )
+    before = project.change_token()
+    with pytest.raises(StoreError, match=r"ship.*exactly one ## Outcome"):
+        migrate_template_v1(project)
+    assert project.change_token() == before
+    assert project.resolve("score:milestone", "ship") == milestone
+
+
+def test_cutover_works_after_updated_schema_files_have_been_checked_out(tmp_path: Path) -> None:
+    project = make_project(tmp_path / "repo")
+    seed_effort(project)
+    backend = open_backend(project.store_path)
+    current_snapshot = backend.read_snapshot("score")
+    current_config = backend.load_config()
+    assert current_snapshot is not None
+    use_legacy_planning_schema(project)
+    milestone = project.create(
+        record_type="score:milestone",
+        subject="ship",
+        payload={"effort": "alpha", "ordinal": 1, "title": "Ship"},
+        body="## Outcome\n\nShip.\n\n## Exit criteria\n\nMeet it.\n",
+    )
+    project.update(milestone["id"], transition="withdrawn")
+    backend.write_snapshot("score", current_snapshot)
+    backend.write_config(current_config)
+
+    assert migrate_template_v1(project) == 1
+    updated = project.resolve("score:milestone", "ship")
+    assert updated["lifecycle_state"] == "withdrawn"
+    assert updated.get("body", "").startswith("## Goal\n")
+    assert project.validate() == []

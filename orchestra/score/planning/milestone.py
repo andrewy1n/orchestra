@@ -18,7 +18,7 @@ from orchestra.score.lookups import (
 )
 from orchestra.score.planning.effort import record_effort
 from orchestra.score.planning.phase import Phase, phase_title, read_phase
-from orchestra.score.planning.templates import MILESTONE
+from orchestra.score.planning.templates import MILESTONE_GOAL
 
 _CLOSED_STATES = frozenset({"done", "withdrawn"})
 _LIST_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?(.*)$")
@@ -91,11 +91,10 @@ def _criteria(text: str) -> tuple[str, ...]:
 
 
 def milestone_goal(body: str) -> str:
-    """Read the Goal, including legacy revisions that called it Outcome."""
-    heading = next(item for item in MILESTONE.headings if item.name == "Goal")
-    settled = body_section(body, heading.name)
-    stored = body_section(body, "Outcome")
-    return settled or stored
+    goal = body_section(body, MILESTONE_GOAL)
+    if not goal:
+        raise StoreError(f"milestone is missing required section ## {MILESTONE_GOAL}")
+    return goal
 
 
 @dataclass(frozen=True)

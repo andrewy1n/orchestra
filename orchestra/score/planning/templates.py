@@ -5,6 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+MILESTONE_GOAL = "Goal"
+ARCHITECTURE_SECTION = "Architecture Updates"
+WORK_ITEM_APPROACH = "Approach"
+
 
 @dataclass(frozen=True)
 class Heading:
@@ -12,9 +16,6 @@ class Heading:
     children: tuple[Heading, ...] = ()
     placeholder: str = ""
     schema_required: bool = False
-
-    def enforced_name(self) -> str:
-        return self.name
 
 
 @dataclass(frozen=True)
@@ -25,7 +26,7 @@ class Template:
 MILESTONE = Template(
     (
         Heading(
-            "Goal",
+            MILESTONE_GOAL,
             placeholder="<what this milestone achieves>",
             schema_required=True,
         ),
@@ -90,7 +91,7 @@ BLUEPRINT = Template(
                 ),
             ),
         ),
-        Heading("Architecture Updates", placeholder="none"),
+        Heading(ARCHITECTURE_SECTION, placeholder="none"),
     )
 )
 
@@ -100,7 +101,7 @@ _BLUEPRINT_TEMPLATES = {1: BLUEPRINT}
 WORK_ITEM = Template(
     (
         Heading("Description", placeholder="<what to build>", schema_required=True),
-        Heading("Approach", placeholder="<how to build it>"),
+        Heading(WORK_ITEM_APPROACH, placeholder="<how to build it>"),
     )
 )
 
@@ -115,21 +116,19 @@ PHASE_ARTIFACT = Template(
 
 
 def schema_section_names(template: Template) -> tuple[str, ...]:
-    return tuple(
-        heading.enforced_name() for heading in template.headings if heading.schema_required
-    )
+    return tuple(heading.name for heading in template.headings if heading.schema_required)
 
 
 def parent_sections(template: Template) -> dict[str, tuple[str, ...]]:
     return {
-        heading.enforced_name(): tuple(child.enforced_name() for child in heading.children)
+        heading.name: tuple(child.name for child in heading.children)
         for heading in template.headings
         if heading.children
     }
 
 
 def childless_sections(template: Template) -> tuple[str, ...]:
-    return tuple(heading.enforced_name() for heading in template.headings if not heading.children)
+    return tuple(heading.name for heading in template.headings if not heading.children)
 
 
 def latest_template_version() -> int:
@@ -170,9 +169,7 @@ def milestone_brief() -> str:
 def phase_outline_brief() -> str:
     required = ", ".join(f"`## {name}`" for name in schema_section_names(PHASE_OUTLINE))
     optional = ", ".join(
-        f"`## {heading.enforced_name()}`"
-        for heading in PHASE_OUTLINE.headings
-        if not heading.schema_required
+        f"`## {heading.name}`" for heading in PHASE_OUTLINE.headings if not heading.schema_required
     )
     body = render_body(PHASE_OUTLINE).rstrip("\n")
     return (
@@ -241,7 +238,7 @@ def skill_template_appendix(skill: str) -> str:
 
 
 def _render_heading(heading: Heading, level: int, overrides: Mapping[str, str]) -> str:
-    title = heading.enforced_name()
+    title = heading.name
     body = overrides.get(title, heading.placeholder).strip()
     lines = [f"{'#' * level} {title}"]
     if body:

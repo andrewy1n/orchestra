@@ -19,12 +19,13 @@ from orchestra.conductor.phases.progress.blueprint_check import (
     _template_problems,
     blueprint_problems,
 )
-from orchestra.conductor.phases.progress.close import ARCHITECTURE_SECTION
 from orchestra.score.planning import templates
 from orchestra.score.planning.blueprint import compute_contract_sha256, contract_requirements
 from orchestra.score.planning.templates import (
+    ARCHITECTURE_SECTION,
     BLUEPRINT,
     MILESTONE,
+    MILESTONE_GOAL,
     PHASE_ARTIFACT,
     PHASE_OUTLINE,
     WORK_ITEM,
@@ -79,8 +80,9 @@ def test_version_1_checker_uses_the_blueprint_heading_tree() -> None:
     assert childless_sections(BLUEPRINT) == (ARCHITECTURE_SECTION,)
 
 
-def test_blueprint_template_file_is_the_rendered_definition() -> None:
-    assert TEMPLATE_FILE.read_text(encoding="utf-8") == blueprint_brief() + "\n"
+def test_blueprint_template_is_generated_without_a_packaged_duplicate() -> None:
+    assert not TEMPLATE_FILE.exists()
+    assert skill_briefs.read_section("blueprint-template") == blueprint_brief()
 
 
 def test_skill_brief_generates_blueprint_with_custom_section_source(tmp_path: Path) -> None:
@@ -110,15 +112,13 @@ def test_blueprint_template_section_ignores_the_packaged_file(
 def test_init_and_align_briefs_render_the_outline_and_artifact() -> None:
     init = render_skill_brief("init")
     align = render_skill_brief("align")
-    goal = next(heading for heading in MILESTONE.headings if heading.name == "Goal")
     for brief in (init, align):
-        assert f"## {goal.name}" in brief
-        assert f"## {goal.enforced_name()}" in brief
+        assert f"## {MILESTONE_GOAL}" in brief
         for heading in PHASE_OUTLINE.headings:
-            assert f"## {heading.enforced_name()}" in brief
+            assert f"## {heading.name}" in brief
     assert "Phase `## Outcome`" in init
     for heading in PHASE_ARTIFACT.headings:
-        assert f"## {heading.enforced_name()}" in align
+        assert f"## {heading.name}" in align
     assert "docs/plans/<milestone>/<phase-slug>.md" in align
 
 
@@ -126,9 +126,9 @@ def test_plan_brief_renders_the_blueprint_and_work_item_trees() -> None:
     brief = render_skill_brief("plan")
     for template in (BLUEPRINT, WORK_ITEM):
         for heading in template.headings:
-            assert f"## {heading.enforced_name()}" in brief
+            assert f"## {heading.name}" in brief
             for child in heading.children:
-                assert f"### {child.enforced_name()}" in brief
+                assert f"### {child.name}" in brief
     assert "template_version" in brief
     assert "orchestra plan scaffold" in brief
 

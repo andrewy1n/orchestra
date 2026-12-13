@@ -26,7 +26,6 @@ TYPE_KEYS = {
     "sections",
     "supersede_only",
     "superseded_section_aliases",
-    "supersede_preserve_state",
 }
 SCALARS = ("string", "integer", "number", "boolean")
 MIGRATION_KEYS = {"from", "to", "rename_type", "rename_field", "map_enum", "drop_field"}
@@ -47,7 +46,6 @@ class TypeDef:
     supersede_only: bool = False
     retired: bool = False
     superseded_section_aliases: dict[str, str] = dataclass_field(default_factory=dict)
-    supersede_preserve_state: bool = False
 
     @property
     def namespace(self) -> str:
@@ -278,13 +276,6 @@ def validate_module(data: JsonValue, source: str = "module") -> JsonObject:
             )
         ):
             raise SchemaError(f"{where}: invalid superseded_section_aliases")
-        if "supersede_preserve_state" in type_spec and (
-            lifecycle_name != "staged"
-            or not isinstance(type_spec["supersede_preserve_state"], bool)
-        ):
-            raise SchemaError(
-                f"{where}: supersede_preserve_state must be a boolean on staged types"
-            )
     _check_retired_types(module, types, source)
     check_migrations(module.get("migrations", []), f"{source}: migrations")
     return module
@@ -371,7 +362,6 @@ def type_defs(module: JsonObject) -> dict[str, TypeDef]:
                 for heading, alias in (get_object(spec, "superseded_section_aliases") or {}).items()
                 if isinstance(alias, str)
             },
-            supersede_preserve_state=spec.get("supersede_preserve_state") is True,
             sections=tuple(
                 section
                 for section in (get_list(spec, "sections") or ())

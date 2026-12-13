@@ -29,7 +29,6 @@ def _object(value: JsonValue) -> JsonObject:
     [
         ("optional_when_superseded", "yes"),
         ("superseded_section_aliases", {"Unknown": "Outcome"}),
-        ("supersede_preserve_state", "yes"),
     ],
 )
 def test_invalid_history_options_are_rejected(property_name: str, value: JsonValue) -> None:
@@ -59,14 +58,12 @@ def test_type_defs_keep_superseded_history() -> None:
                     "fields": {},
                     "sections": ["Goal", "Notes"],
                     "superseded_section_aliases": {"Goal": "Outcome"},
-                    "supersede_preserve_state": True,
                 }
             },
         }
     )
     plan = type_defs(module)["test:plan"]
     assert plan.superseded_section_aliases == {"Goal": "Outcome"}
-    assert plan.supersede_preserve_state is True
     errors = section_errors(
         plan,
         {

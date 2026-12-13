@@ -15,7 +15,6 @@ TYPE_KEYS = {
     "sections",
     "supersede_only",
     "superseded_section_aliases",
-    "supersede_preserve_state",
 }
 FIELD_KEYS = {
     "type",

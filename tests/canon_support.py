@@ -67,7 +67,6 @@ def use_legacy_planning_schema(project: Project, version: str = "2.9.0") -> None
     assert fields is not None
     milestone["sections"] = ["Outcome", "Exit criteria"]
     del milestone["superseded_section_aliases"]
-    del milestone["supersede_preserve_state"]
     if version == "2.9.0":
         del fields["template_version"]
     else:

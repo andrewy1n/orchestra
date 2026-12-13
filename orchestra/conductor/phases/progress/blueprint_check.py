@@ -15,7 +15,8 @@ from orchestra.score.planning.blueprint import (
     read_blueprint,
 )
 from orchestra.score.planning.templates import (
-    WORK_ITEM,
+    ARCHITECTURE_SECTION,
+    WORK_ITEM_APPROACH,
     blueprint_at,
     childless_sections,
     latest_template_version,
@@ -26,9 +27,6 @@ from orchestra.score.planning.work_item import read_work_item
 
 BLUEPRINT_SECTIONS: Mapping[str, tuple[str, ...]] = parent_sections(
     blueprint_at(latest_template_version())
-)
-_APPROACH = next(
-    heading.enforced_name() for heading in WORK_ITEM.headings if heading.name == "Approach"
 )
 _BANNED_PREFIXES = ("fix-", "verify-")
 
@@ -72,8 +70,8 @@ def _work_item_problems(
         name = f"work item {item.subject}"
         if item.subject.startswith(_BANNED_PREFIXES):
             problems.append(f"{name}: fix-* and verify-* work items are not allowed")
-        if not body_sections(record.get("body") or "").get(_APPROACH):
-            problems.append(f"{name}: missing section ## {_APPROACH}")
+        if not body_sections(record.get("body") or "").get(WORK_ITEM_APPROACH):
+            problems.append(f"{name}: missing section ## {WORK_ITEM_APPROACH}")
         if not item.requirements:
             problems.append(f"{name}: missing field requirements")
         if "depends_on" not in item.plan_fields():
@@ -113,8 +111,7 @@ def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tup
     problems.extend(_work_item_problems(records, phase, requirements))
     if version is None or problems:
         return tuple(problems)
-    for name in childless_sections(blueprint_at(version)):
-        parse_architecture_updates(sections.get(name, ""))
+    parse_architecture_updates(sections[ARCHITECTURE_SECTION])
     blueprint = read_blueprint(record)
     load_verified_blueprint_artifacts(root, blueprint)
     return tuple(

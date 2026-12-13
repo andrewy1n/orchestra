@@ -103,8 +103,7 @@
         "Goal",
         "Exit criteria"
       ],
-      "superseded_section_aliases": {"Goal": "Outcome"},
-      "supersede_preserve_state": true
+      "superseded_section_aliases": {"Goal": "Outcome"}
     },
     "phase": {
       "purpose": "The plan for one phase of the project: problem, approach, and exit criteria",

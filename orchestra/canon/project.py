@@ -748,11 +748,10 @@ def _supersede_record(
     type_def = schemas.types[old["record_type"]]
     reject_retired_type(type_def)
     reject_event_mutation(type_def)
-    if not (
-        type_def.supersede_preserve_state
-        and old["lifecycle_state"] == "withdrawn"
-        and op.get("transition") == "withdrawn"
-    ):
+    transition = op.get("transition")
+    upgrading = type_def.namespace == upgrading_namespace
+    preserving_state = upgrading and transition == old["lifecycle_state"]
+    if not (preserving_state and transition == "withdrawn"):
         check_transition(type_def, old["lifecycle_state"], SUPERSEDED)
     stamp = now()
     successor = base_record(
@@ -766,21 +765,16 @@ def _supersede_record(
         provenance=old.get("provenance"),
         recorded_at=stamp,
     )
-    transition = op.get("transition")
     if transition is not None:
         reject_supersede_via_update(type_def, transition)
-        if not (type_def.supersede_preserve_state and transition == old["lifecycle_state"]):
+        if not preserving_state:
             check_transition(type_def, successor["lifecycle_state"], transition)
         assert isinstance(transition, str)
         successor["lifecycle_state"] = transition
     unchanged_body = normalize_body(successor.get("body") or "") == normalize_body(
         old.get("body") or ""
     )
-    if (
-        type_def.namespace != upgrading_namespace
-        and successor["payload"] == (old.get("payload") or {})
-        and unchanged_body
-    ):
+    if not upgrading and successor["payload"] == (old.get("payload") or {}) and unchanged_body:
         raise ValidationError(
             f"supersede of {old['id']} ({old['subject']}) changes nothing; "
             "the payload and body equal the active revision"
