@@ -13,8 +13,7 @@ from canon_support import REPO, create, make_project
 from orchestra import cli
 from orchestra.canon.project import open_store
 from orchestra.canon.types import JsonValue, Record
-from orchestra.conductor.cli import wave_commands
-from orchestra.conductor.tasks import wave
+from orchestra.conductor.tasks import task_landing, wave
 from orchestra.conductor.tasks.close.task_close import Closure
 from orchestra.conductor.tasks.land_task import LandedTask
 from orchestra.conductor.tasks.task_landing import TaskLanding
@@ -279,7 +278,7 @@ def test_r13_handler_delegates_to_land_and_close_and_renders_its_result(
         calls.append((task, checkout, evidence_path))
         return landing
 
-    monkeypatch.setattr(wave_commands, "land_and_close", fake)
+    monkeypatch.setattr(task_landing, "land_and_close", fake)
     code = cli.main(["task", "land", "a", "--evidence", str(evidence), "--cwd", str(repo)])
     assert code == 0
     assert calls == [("a", repo, evidence)]

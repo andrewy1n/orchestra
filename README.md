@@ -928,6 +928,83 @@ command after building the dashboard frontend to reproduce that report.
 For a before-and-after comparison, use the same test selection, Python version,
 and worker count on the same machine.
 
+### Keeping local verification responsive
+
+[Levels](orchestra/conductor/verification/levels/budget.py) runs **one dynamic
+check at a time per host**, including the Python suites, frontend tests, wheel
+smoke test, base replay, diff coverage and sensitivity. Parallel deliveries
+can still build, run static checks and review. A dynamic check takes the slot
+after scope and reuse decisions and releases it after its last attempt.
+Edit hooks retain their own short deadlines.
+
+The CLI, detached workers and this repository's [direct pytest `-n auto`
+runs](tests/worker_budget.py) use the same OS lock on
+`/tmp/orchestra-verification-v1`, independent of checkout, home or scratch
+directory. The directory can persist. **Do not delete it** to clear a queue.
+The kernel releases the lock when the owner exits. Processes in separate
+mount namespaces need the same local directory mounted at
+`ORCHESTRA_VERIFICATION_LOCK_DIR` to coordinate. An inaccessible lock fails
+the check rather than running unbudgeted.
+
+Levels requests half the available CPUs (rounded down, minimum one) for
+automatic pytest workers. Set `PYTEST_XDIST_AUTO_NUM_WORKERS=4` to request
+fewer. Child test runners inherit admission instead of queuing behind
+themselves. The lock coordinates cooperating processes. Explicit worker
+counts and tools launched outside levels can still use more CPU and disk.
+
+While a detached worker waits, `orchestra levels poll --run-id <id>` reports
+`state: running` with `queued_check`. Use `orchestra levels cancel --run-id <id>`
+to cancel it. Waiting adds to elapsed delivery time. Check timeouts and
+level execution budgets exclude it. Results report `queue_s` separately from
+`duration_s` when a check waited.
+
+Pytest removes passing tests' temporary directories. On Linux, when an
+executable tmpfs has enough free space **and** the host has spare memory,
+use a private `TMPDIR` for disposable test data. Do not move the real Canon
+store there. Check free space first. A full tmpfs can fail tests or force
+swapping. Limit Git discovery inside the scratch directory so a test outside
+a repository doesn't get an extra mount-boundary error line.
+
+```bash
+(
+  scratch=$(mktemp -d /dev/shm/orchestra.XXXXXX) || exit 1
+  trap 'rm -rf -- "$scratch"' EXIT
+  export TMPDIR="$scratch" GIT_CEILING_DIRECTORIES="$scratch"
+  /usr/bin/time -f 'wall=%e user=%U sys=%S outputs=%O' \
+    uv run pytest -q -p no:cacheprovider \
+    tests/boundary_failures/test_record_route_failures.py -k every_route_names
+)
+```
+
+For a disk baseline, create the scratch directory with `mktemp -d` instead.
+Compare the median of at least three runs, checking test counts and results as well as wall time,
+CPU seconds (user + system) and filesystem output blocks. Compare idle runs
+separately from concurrent ones. Use `orchestra levels stats` for per-check
+history. Investigate regressions with `--durations=20` before raising limits.
+Use the in-process `cli` fixture for setup, `run_cli` for process-boundary
+tests, and independent copies of a seeded store for destructive cases.
+
+For a speedup target, divide the measured time by the target factor and
+compare that budget with the longest unavoidable wait **in each sequential
+group**. For example, [Canon](tests/canon/test_ops_per_task.py) sleeps 1.1 s
+to order records, [Tuner](tests/tuner/test_meta_base_replay.py) exercises a
+1 s timeout, and [Orchestra](tests/conductor/test_edit_runner.py) exhausts a
+3 s shared budget. With those waits and the existing serial check order,
+the three groups need at least 5.1 s even with unlimited workers.
+
+For example, on 2026-12-12 the median sum of the three passing suite
+durations was 302.39 s (20 recent phase heads). A 100× improvement would
+require 3.02 s. The same heads had a median of 640.47 s including the five
+meta-checks. A 6.40 s budget would leave only 1.30 s for everything beyond
+those waits. To recompute these local measurements, run
+`canon list --type tuner:check-run --where payload.trigger=phase-verify --full --format ndjson`.
+Group by phase and revision, keep heads with one timed record per automated
+check and three passing suites, and take the latest 20 by recording time.
+Changing the timing tests or the check schedule changes the bound. Keep
+real timeout coverage and measure meta-checks separately.
+
+### Verification checks
+
 The three Python test groups above are the `test-canon`, `test-tuner`, and
 `test-orchestra` checks in `[checks]` of the root `orchestra.toml`. The
 `phase` level binds them to the `phase-verify` trigger. At `task-close`, the

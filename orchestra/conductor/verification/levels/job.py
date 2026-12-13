@@ -119,7 +119,11 @@ def poll(root: Path, run_id: str) -> JsonObject:
     directory = run_dir(root, run_id)
     result = _read_result(directory)
     if result is None and _worker_alive(directory):
-        return {"run_id": run_id, "state": RUNNING}
+        state: JsonObject = {"run_id": run_id, "state": RUNNING}
+        ready = json.loads((directory / "ready.json").read_text(encoding="utf-8"))
+        if "queued_check" in ready:
+            state["queued_check"] = ready["queued_check"]
+        return state
     if result is None:
         result = _read_result(directory)
     if result is None:

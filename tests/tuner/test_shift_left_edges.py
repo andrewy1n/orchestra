@@ -399,7 +399,7 @@ def test_build_command_names_a_build_failure(
 
     _config(tmp_path)
     monkeypatch.setattr(coverage_map_commands, "work_dir", lambda args: tmp_path)
-    monkeypatch.setattr(coverage_map_commands, "build_coverage_map", refuse)
+    monkeypatch.setattr(coverage_map_module, "build_coverage_map", refuse)
     with pytest.raises(CommandError, match="cannot build the coverage map: no map"):
         coverage_map_commands._build(argparse.Namespace(out=str(tmp_path / "map.json")))
 

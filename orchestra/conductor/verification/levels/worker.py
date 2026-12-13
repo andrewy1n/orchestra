@@ -42,6 +42,8 @@ def outcome_to_json(outcome: CheckOutcome) -> JsonObject:
         value["new_findings"] = outcome.new_findings
         value["new_fingerprints"] = list(outcome.new_fingerprints)
         value["stale_baseline"] = list(outcome.stale_baseline)
+    if outcome.queue_s:
+        value["queue_s"] = outcome.queue_s
     if outcome.attempts is not None:
         value["attempts"] = outcome.attempts
         value["flaky"] = outcome.flaky
@@ -75,6 +77,12 @@ def _raise_cancelled(signum: int, frame: FrameType | None) -> None:
 
 
 def run(run_dir: Path, lifecycle_fd: int) -> int:
+    def queued(check: str | None) -> None:
+        state: JsonObject = {"worker_pid": os.getpid()}
+        if check is not None:
+            state["queued_check"] = check
+        write_json(run_dir / "ready.json", state)
+
     request = json.loads((run_dir / "request.json").read_text(encoding="utf-8"))
     outcomes: list[CheckOutcome] = []
     timings: list[LevelTiming] = []
@@ -82,7 +90,7 @@ def run(run_dir: Path, lifecycle_fd: int) -> int:
     started = time.monotonic()
     signal.signal(signal.SIGTERM, _raise_cancelled)
     try:
-        write_json(run_dir / "ready.json", {"worker_pid": os.getpid()})
+        queued(None)
         store = request.get("store")
         quarantined = read_quarantined(Path(request["root"]), Path(store) if store else None)
         phase = request.get("phase")
@@ -102,6 +110,7 @@ def run(run_dir: Path, lifecycle_fd: int) -> int:
             request["revision"],
             base=request["base"],
             on_outcome=outcomes.append,
+            on_queue=queued,
             quarantined=quarantined,
             kind=request["kind"],
             domain=request["domain"],

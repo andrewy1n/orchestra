@@ -53,6 +53,28 @@ def test_mount_calls_configure_to_add_arguments():
     assert parser.parse_args(["solo", "--n", "3"]).n == 3
 
 
+def test_selected_subparsers_configures_only_the_requested_command() -> None:
+    configured: list[str] = []
+
+    def configure_other(parser: argparse.ArgumentParser) -> None:
+        configured.append(parser.prog)
+
+    argv = ["solo", "--n", "3"]
+    parser = argparse.ArgumentParser(prog="orchestra")
+    group = command_kit.selected_subparsers(parser.add_subparsers(required=True), argv)
+    command_kit.mount(
+        group,
+        [
+            Command("other", "another command", configure=configure_other),
+            Command("solo", "selected command", configure=_add_n),
+        ],
+    )
+
+    assert parser.parse_args(argv).n == 3
+    assert "another command" in parser.format_help()
+    assert configured == []
+
+
 def test_mount_binds_passthrough_flag():
     parser = _parser([Command("verify", "x", handle=lambda a: 0, passthrough=True)])
     args = parser.parse_args(["verify"])
