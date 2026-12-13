@@ -185,13 +185,15 @@ def test_land_runs_with_a_passing_cache_entry(project: Project) -> None:
     trigger(project, runner)
     lookup = phase_cache_lookup(lambda: project.list("tuner:check-run"), "p1", "phase-verify")
 
-    (outcome,) = run_trigger(
-        root, "land", "HEAD", runner=runner, base=None, cache_lookup=lookup
-    ).outcomes
+    for base in (None, "HEAD"):
+        runs = runner.runs
+        (outcome,) = run_trigger(
+            root, "land", "HEAD", runner=runner, base=base, cache_lookup=lookup
+        ).outcomes
 
-    assert runner.runs == 2
-    assert outcome.status == "pass"
-    assert outcome.reused_from is None
+        assert runner.runs == runs + 1
+        assert outcome.status == "pass"
+        assert outcome.reused_from is None
 
 
 def test_detached_worker_reuses_and_collector_records_result(

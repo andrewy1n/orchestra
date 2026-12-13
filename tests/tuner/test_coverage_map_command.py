@@ -145,6 +145,28 @@ def test_fetch_command_reports_the_named_reason(
     assert "missing-artifact" in capsys.readouterr().err
 
 
+def test_fetch_command_reports_the_stored_path(
+    tmp_path: Path,
+    stub_gh: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    Git(root).text("init")
+    config = root / ".canon" / "config.json"
+    config.parent.mkdir()
+    config.write_text(json.dumps({"format": "canon/1", "schemas": {}, "settings": {}}))
+    monkeypatch.setenv("STUB_MAP", str(_artifact(tmp_path, VALID_MAP)))
+
+    code = cli.main(["coverage-map", "fetch", "--cwd", str(root), "--store", str(root / ".canon")])
+
+    assert code == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["op"] == "coverage-map-fetch"
+    assert read_coverage_map(Path(report["path"])) is not None
+
+
 def test_build_command_writes_entries_for_each_test(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

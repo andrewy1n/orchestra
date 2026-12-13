@@ -205,18 +205,6 @@ def test_cache_lookup_failure_is_a_reuse_error(tmp_path: Path) -> None:
         )
 
 
-def test_fetch_command_reports_the_stored_path(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    stored = tmp_path / "coverage-map.json"
-    monkeypatch.setattr(coverage_map_commands, "work_dir", lambda args: tmp_path)
-    monkeypatch.setattr(coverage_map_commands, "open_project", lambda args, root, access: object())
-    monkeypatch.setattr(coverage_map_commands, "data_dir", lambda project: tmp_path)
-    monkeypatch.setattr(coverage_map_commands, "fetch_coverage_map", lambda root, store: stored)
-    assert coverage_map_commands._fetch(argparse.Namespace()) == 0
-    assert "coverage-map-fetch" in capsys.readouterr().out
-
-
 def test_relative_path_outside_the_root_is_dropped(tmp_path: Path) -> None:
     assert _relative_path(tmp_path, "../outside") is None
 

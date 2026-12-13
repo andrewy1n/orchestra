@@ -298,3 +298,31 @@ def test_parallel_cases_overlap_while_one_worker_runs_them_in_order(
     assert len(owners) >= 2
     assert len({path for _, path, _, _ in serial}) == 1
     assert _worktree_count(root) == 1
+
+
+def test_selection_is_computed_once_per_path_and_selections_returns_a_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[str]] = []
+
+    def fake_select(
+        root: Path, changes: object, paths: list[str], *args: object, **kwargs: object
+    ) -> sensitivity.TargetSelection:
+        calls.append(paths)
+        return sensitivity.TargetSelection(files=(f"tests/test_{paths[0]}.py",), dropped=0)
+
+    monkeypatch.setattr(sensitivity, "select_test_targets", fake_select)
+    worker = sensitivity.Worker(tree=tmp_path, home=tmp_path)
+    session = sensitivity._Session(
+        WorkerPool((worker,)), tmp_path, [], ["tests"], RUNNER, 1.0, 100.0, lambda: 0.0
+    )
+
+    first = session.selection("a")
+    assert session.selection("a") is first
+    assert session.targets("b") == ("tests/test_b.py",)
+
+    assert calls == [["a"], ["b"]]
+    listed = session.selections()
+    assert set(listed) == {"a", "b"}
+    listed.clear()
+    assert set(session.selections()) == {"a", "b"}
