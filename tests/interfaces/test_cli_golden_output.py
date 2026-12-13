@@ -153,10 +153,17 @@ def test_orchestra_root_parser_has_no_options_besides_help() -> None:
     assert options == {"-h", "--help"}
 
 
-def test_orchestra_mounts_only_selected_command() -> None:
-    mounted = leaf_paths(root_cli.build_parser(["levels", "run"]))
-    assert ("levels", "run") in mounted
-    assert ("deliver", "run") not in mounted
+@pytest.mark.parametrize(
+    "path",
+    [("levels", "run"), ("wave", "start"), ("task", "land"), ("repair", "start")],
+)
+def test_orchestra_mounts_only_selected_command(path: tuple[str, str]) -> None:
+    mounted = leaf_paths(root_cli.build_parser(list(path)))
+    assert path in mounted
+    full = leaf_paths(root_cli.build_parser())
+    assert [leaf for leaf in mounted if len(leaf) > 1] == [
+        leaf for leaf in full if leaf[0] == path[0]
+    ]
 
 
 @pytest.mark.parametrize("argv", [[], ["--help"], ["-h"], ["no-such-command"]])

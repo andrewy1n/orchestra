@@ -10,21 +10,17 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol
 
 import pytest
 
 from interfaces.test_component_cli_layout import ROOT_CLI_SOURCE, root_composes_violations
 from orchestra.canon import cli as canon_cli
 from orchestra.tools import command_kit
+from orchestra.tools.command_kit import SubparserGroup
 from orchestra.views import cli as views_cli
 
 conductor_cli = importlib.import_module("orchestra.conductor.cli")
 stage_cli = importlib.import_module("orchestra.stage.cli")
-
-
-class SubparserGroup(Protocol):
-    def add_parser(self, name: str, *, help: str) -> argparse.ArgumentParser: ...
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

@@ -316,6 +316,7 @@ def commands(architecture_context: ArchitectureContext) -> list[Command]:
         Command(
             "repair",
             "Cluster failures into parallel repair lanes, check convergence, and record repair passes",
+            plumbing=True,
             children=(
                 Command(
                     "plan",

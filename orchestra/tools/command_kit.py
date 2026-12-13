@@ -5,13 +5,14 @@ import json
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from textwrap import fill
 from typing import Protocol
 
 from orchestra.tools.errors import ToolError
 
 
 class SubparserGroup(Protocol):
-    def add_parser(self, name: str, *, help: str) -> argparse.ArgumentParser | None: ...
+    def add_parser(self, name: str, *, help: str = ...) -> argparse.ArgumentParser | None: ...
 
 
 @dataclass(frozen=True)
@@ -20,9 +21,9 @@ class _SelectedSubparsers:
     selected: str | None
     names: set[str] = field(default_factory=set[str])
 
-    def add_parser(self, name: str, *, help: str) -> argparse.ArgumentParser | None:
+    def add_parser(self, name: str, **kwargs: str) -> argparse.ArgumentParser | None:
         self.names.add(name)
-        parser = self.group.add_parser(name, help=help)
+        parser = self.group.add_parser(name, **kwargs)
         return parser if name == self.selected else None
 
     @property
@@ -44,6 +45,7 @@ class Command:
     handle: Callable[[argparse.Namespace], int] | None = None
     passthrough: bool = False
     children: tuple[Command, ...] = ()
+    plumbing: bool = False
 
 
 class CommandError(Exception):
@@ -55,7 +57,10 @@ class CommandError(Exception):
 
 def mount(sub: SubparserGroup, commands: Sequence[Command], parents: tuple[str, ...] = ()) -> None:
     for command in commands:
-        parser = sub.add_parser(command.name, help=command.help)
+        if command.plumbing and not parents:
+            parser = sub.add_parser(command.name)
+        else:
+            parser = sub.add_parser(command.name, help=command.help)
         if parser is None:
             continue
         if command.configure is not None:
@@ -66,6 +71,28 @@ def mount(sub: SubparserGroup, commands: Sequence[Command], parents: tuple[str, 
         )
         if command.children:
             mount(parser.add_subparsers(required=True), command.children, path)
+
+
+def plumbing_help(commands: Sequence[Command]) -> str:
+    lines = ["Plumbing:"]
+
+    def add_entries(commands: Sequence[Command], parents: tuple[str, ...]) -> None:
+        for command in commands:
+            path = (*parents, command.name)
+            if command.plumbing:
+                lines.append(
+                    fill(
+                        command.help,
+                        width=78,
+                        initial_indent=f"    {' '.join(path):19}",
+                        subsequent_indent=" " * 23,
+                    )
+                )
+            else:
+                add_entries(command.children, path)
+
+    add_entries(commands, ())
+    return "\n".join(lines)
 
 
 def _prefix(args: argparse.Namespace) -> str:
