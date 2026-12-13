@@ -939,21 +939,27 @@ changed source file, plus each test file the task diff or the phase branch adds
 or changes. It also runs the guard tests named by `[verify.test-impacted].always`
 (`tests/guards/**` and `tests/test_*_guard.py`). Those tests read source as text,
 so coverage never records the link. The selected files run in one `pytest -n auto`
-call. A changed file that is not Python and has no map entry selects no tests. The
-check runs the commands of `full_suite` in either of these cases.
+call. The check runs the commands of `full_suite` in any of these cases.
 
 - A changed Python file has no map entry.
+- A changed file that is not Python has no map entry and sits inside a `source_roots`
+  directory. Code there loads schemas and templates at run time.
 - The diff changes `orchestra.toml`, `pyproject.toml`, `uv.lock`, or a `conftest.py`.
 
-The check fails, and names `orchestra coverage-map fetch`, when the map is missing,
-malformed, or older than `max_map_age_days`. The age is the age of the commit the map
-was built at. The check also fails when the `base` branch does not resolve locally.
+A changed file that is not Python, has no map entry, and sits outside `source_roots`
+selects no tests.
+
+The check fails, and names `orchestra coverage-map fetch`, when the map is missing or
+malformed, or when its commit is more than `max_map_age_days` behind the tip of `base`.
+A quiet `base` never ages the map. The check also fails when the `base` branch does not
+resolve locally, or when the map's commit is not in the clone.
 
 `[verify.test-impacted]` holds these required keys. None has a default.
 
 - `base`: the branch that the map is built on and that the phase branches from.
+- `source_roots`: the directories whose non-Python files the code loads at run time.
 - `full_suite`: the command checks that the fallback runs.
-- `max_map_age_days`: the oldest map the check accepts.
+- `max_map_age_days`: how far behind the tip of `base` the map's commit may be.
 - `batches`: the pytest argument lists that `coverage-map build` runs, one per test tree.
 
 `orchestra coverage-map build --out <path>` writes a file-level map. Each source file names

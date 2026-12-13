@@ -61,7 +61,7 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
   on the task diff. Do not add local edit or commit hooks, or a task-level red-first gate,
   to enforce them. See [Meta-verifiers](README.md#meta-verifiers).
 - Task close runs `test-impacted` using the coverage map. The check fails when the map is
-  missing or older than `max_map_age_days`. Run `orchestra coverage-map fetch` first.
+  missing or too far behind `base`. Run `orchestra coverage-map fetch` first.
   `phase-verify` uses the full test checks. The check cache applies at task close
   and `phase-verify`. `land` and CI run the full suite. See [Testing](README.md#testing).
 - After a repair, the reviewer brief keeps the locked contract and replaces `## Phase diff`

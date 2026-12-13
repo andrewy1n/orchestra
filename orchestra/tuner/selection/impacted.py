@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import os
 import tempfile
-import time
 from collections.abc import Callable, Sequence
 from pathlib import Path, PurePosixPath
 
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import Access, Workspace, data_dir
-from orchestra.tools import Git, run_subprocess
+from orchestra.tools import Git, ToolError, run_subprocess
 from orchestra.tuner.meta.diff import ChangedFile, changed_files
 from orchestra.tuner.meta.output import outcome
 from orchestra.tuner.meta.paths import matches_any
@@ -24,6 +23,7 @@ from orchestra.tuner.selection.coverage_map import (
     CoverageMapError,
     FullSuite,
     read_coverage_map,
+    unmapped_needs_full_suite,
 )
 from orchestra.tuner.selection.settings import (
     PLUGIN_ID,
@@ -31,6 +31,7 @@ from orchestra.tuner.selection.settings import (
     base_branch,
     full_suite_checks,
     max_map_age_days,
+    source_roots,
     validate,
 )
 
@@ -74,11 +75,9 @@ class ImpactedPlugin:
         *,
         run: Runner | None = None,
         map_path: Path | None = None,
-        clock: Callable[[], float] = time.time,
     ) -> None:
         self._run = run
         self._map_path = map_path
-        self._clock = clock
 
     def validate_config(self, config: ProjectConfig) -> None:
         validate(config)
@@ -89,6 +88,7 @@ class ImpactedPlugin:
             "always": _json_strings(always_patterns(config)),
             "base": base_branch(config),
             "full_suite": _json_strings(full_suite_checks(config)),
+            "source_roots": _json_strings(source_roots(config)),
             "max_map_age_days": max_map_age_days(config),
         }
         return definition
@@ -113,16 +113,14 @@ class ImpactedPlugin:
 
     def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
         runner = self._run or run_argv
-        chosen = _choose(
-            config, context, self._map_path or coverage_map_path(context.root), self._clock()
-        )
+        chosen = _choose(config, context, self._map_path or coverage_map_path(context.root))
         if isinstance(chosen, FullSuite):
             return _run_full(config, context, runner, chosen)
         return _run_selected(config, context, runner, chosen)
 
 
 def _choose(
-    config: ProjectConfig, context: PluginContext, map_path: Path, now: float
+    config: ProjectConfig, context: PluginContext, map_path: Path
 ) -> tuple[str, ...] | FullSuite:
     root = context.root
     phase_branch = context.base_revision
@@ -134,26 +132,37 @@ def _choose(
         return forced
     base = base_branch(config)
     coverage = read_coverage_map(map_path)
-    _require_fresh(root, map_path, coverage, max_map_age_days(config), now)
+    phase_changes = _phase_changes(root, phase_branch, base)
+    _require_fresh(root, map_path, coverage, base, max_map_age_days(config))
     return choose_tests(
         coverage,
         task_changes,
-        _phase_changes(root, phase_branch, base),
+        phase_changes,
         test_roots(root, head),
         always_patterns(config),
         tracked,
+        source_roots=source_roots(config),
     )
 
 
 def _require_fresh(
-    root: Path, map_path: Path, coverage: CoverageMap, max_days: int, now: float
+    root: Path, map_path: Path, coverage: CoverageMap, base: str, max_days: int
 ) -> None:
-    built = Git(root).text("show", "-s", "--format=%ct", coverage.commit).strip()
-    age_days = (now - int(built)) / _SECONDS_PER_DAY
-    if age_days > max_days:
+    """Fail when ``base`` has moved on more than ``max_days`` past the map's commit."""
+    git = Git(root)
+    try:
+        built = int(git.text("show", "-s", "--format=%ct", coverage.commit).strip())
+    except ToolError as error:
         raise CoverageMapError(
-            f"coverage map {map_path} is {age_days:.0f} days old (limit {max_days}); "
-            "run `orchestra coverage-map fetch`"
+            f"coverage map {map_path} was built at {coverage.commit}, which is not in this "
+            f"clone; fetch {base}"
+        ) from error
+    tip = int(git.text("show", "-s", "--format=%ct", base).strip())
+    behind_days = (tip - built) / _SECONDS_PER_DAY
+    if behind_days > max_days:
+        raise CoverageMapError(
+            f"coverage map {map_path} is {behind_days:.0f} days behind {base} "
+            f"(limit {max_days}); run `orchestra coverage-map fetch`"
         )
 
 
@@ -176,6 +185,8 @@ def choose_tests(
     roots: Sequence[str],
     patterns: Sequence[str],
     tracked: Sequence[str],
+    *,
+    source_roots: Sequence[str],
 ) -> tuple[str, ...] | FullSuite:
     """Return the sorted test files to run, or why the full suite must run."""
     forced = _suite_wide(task_changes, tracked)
@@ -191,7 +202,7 @@ def choose_tests(
             continue
         mapped = coverage.entries.get(change.path)
         if mapped is None:
-            if change.path.endswith(".py"):
+            if unmapped_needs_full_suite(change.path, source_roots):
                 return FullSuite("unmapped-path", change.path)
             continue
         selected.update(mapped)

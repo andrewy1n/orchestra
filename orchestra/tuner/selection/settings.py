@@ -48,6 +48,18 @@ def full_suite_checks(config: ProjectConfig) -> tuple[str, ...]:
     return names
 
 
+def source_roots(config: ProjectConfig) -> tuple[str, ...]:
+    """Return the directories whose files tests load at run time, such as package data."""
+    roots = _strings(_value(config, "source_roots"), "source_roots")
+    if not roots:
+        raise ValueError(f"{_TABLE}.source_roots must name at least one directory")
+    for root in roots:
+        path = PurePosixPath(root)
+        if path.is_absolute() or ".." in path.parts or path.as_posix() != root.rstrip("/"):
+            raise ValueError(f"{_TABLE}.source_roots must hold relative directories, got {root!r}")
+    return tuple(root.rstrip("/") for root in roots)
+
+
 def max_map_age_days(config: ProjectConfig) -> int:
     value = _value(config, "max_map_age_days")
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
@@ -75,5 +87,6 @@ def validate(config: ProjectConfig) -> None:
     always_patterns(config)
     base_branch(config)
     full_suite_checks(config)
+    source_roots(config)
     max_map_age_days(config)
     pytest_batches(config)

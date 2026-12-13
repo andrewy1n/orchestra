@@ -189,8 +189,23 @@ def read_coverage_map(path: Path, *, expected_commit: str | None = None) -> Cove
     return CoverageMap(commit, entries)
 
 
+def unmapped_needs_full_suite(path: str, source_roots: Sequence[str]) -> bool:
+    """Tell whether a changed file with no map entry can change what tests load.
+
+    A Python file always can. Another file can when it sits inside a source root, where the
+    code loads schemas and templates at run time.
+    """
+    if path.endswith(".py"):
+        return True
+    return any(PurePosixPath(path).is_relative_to(root) for root in source_roots)
+
+
 def select_test_files(
-    map_path: Path, changed_paths: Iterable[str], *, expected_commit: str | None = None
+    map_path: Path,
+    changed_paths: Iterable[str],
+    *,
+    source_roots: Sequence[str],
+    expected_commit: str | None = None,
 ) -> tuple[str, ...] | FullSuite:
     """Return the sorted union of tests or a reason to run the full suite."""
     coverage_map = read_coverage_map(map_path, expected_commit=expected_commit)
@@ -200,7 +215,7 @@ def select_test_files(
             return FullSuite("suite-wide-change", path)
         mapped = coverage_map.entries.get(path)
         if mapped is None:
-            if path.endswith(".py"):
+            if unmapped_needs_full_suite(path, source_roots):
                 return FullSuite("unmapped-path", path)
             continue
         tests.update(mapped)

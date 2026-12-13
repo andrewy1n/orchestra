@@ -50,18 +50,25 @@ def test_build_and_select(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     assert built.entries["first.py"] == ("test_first.py",)
     assert built.entries["shared.py"] == ("test_first.py", "test_second.py")
     assert read_coverage_map(destination) == built
-    assert select_test_files(destination, ["first.py", "shared.py"]) == (
+    assert select_test_files(destination, ["first.py", "shared.py"], source_roots=("pkg",)) == (
         "test_first.py",
         "test_second.py",
     )
     with pytest.raises(CoverageMapError, match="stale coverage map"):
         read_coverage_map(destination, expected_commit="0" * 40)
-    assert select_test_files(destination, ["first.py", "unseen.py"]) == FullSuite(
-        "unmapped-path", "unseen.py"
+    assert select_test_files(
+        destination, ["first.py", "unseen.py"], source_roots=("pkg",)
+    ) == FullSuite("unmapped-path", "unseen.py")
+    assert select_test_files(destination, ["first.py", "README.md"], source_roots=("pkg",)) == (
+        "test_first.py",
     )
-    assert select_test_files(destination, ["first.py", "README.md"]) == ("test_first.py",)
+    assert select_test_files(
+        destination, ["first.py", "pkg/schemas/a.json"], source_roots=("pkg",)
+    ) == FullSuite("unmapped-path", "pkg/schemas/a.json")
     for path in ("orchestra.toml", "pyproject.toml", "uv.lock", "nested/conftest.py"):
-        assert select_test_files(destination, [path]) == FullSuite("suite-wide-change", path)
+        assert select_test_files(destination, [path], source_roots=("pkg",)) == FullSuite(
+            "suite-wide-change", path
+        )
 
 
 @pytest.mark.parametrize(
@@ -78,9 +85,9 @@ def test_build_and_select(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
 def test_missing_and_malformed_map(tmp_path: Path, contents: str) -> None:
     path = tmp_path / "coverage-map.json"
     with pytest.raises(CoverageMapError, match="orchestra coverage-map fetch"):
-        select_test_files(path, ["source.py"])
+        select_test_files(path, ["source.py"], source_roots=("pkg",))
 
     path.write_text(contents, encoding="utf-8")
 
     with pytest.raises(CoverageMapError, match="malformed coverage map"):
-        select_test_files(path, ["source.py"])
+        select_test_files(path, ["source.py"], source_roots=("pkg",))

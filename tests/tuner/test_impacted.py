@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -23,6 +25,7 @@ runner = ["python", "-m", "pytest", "{tests}", "--junitxml={report}"]
 
 [verify.test-impacted]
 base = "main"
+source_roots = ["pkg"]
 full_suite = ["test-canon", "test-tuner", "test-orchestra"]
 max_map_age_days = 14
 batches = [["tests"]]
@@ -54,13 +57,21 @@ _MAPPED = (
 )
 
 
+_BUILT_AT = 1_577_836_800
+_DAY = 86400
+
+
+def _dated(epoch: int) -> dict[str, str]:
+    stamp = f"{epoch} +0000"
+    return {"GIT_COMMITTER_DATE": stamp, "GIT_AUTHOR_DATE": stamp}
+
+
 @dataclass(frozen=True)
 class Repo:
     root: Path
     config: ProjectConfig
     map_path: Path
     main: str
-    built_at: float
 
 
 def _git(root: Path, *args: str) -> str:
@@ -86,14 +97,14 @@ def _repo(tmp_path: Path) -> Repo:
     _write(root / "tests" / "test_notes.py", "def test_notes():\n    assert True\n")
     _write(root / "tests" / "test_store_guard.py", "def test_guard():\n    assert True\n")
     _git(root, "add", "-A")
-    _git(root, "commit", "-qm", "base")
+    with patch.dict(os.environ, _dated(_BUILT_AT)):
+        _git(root, "commit", "-qm", "base")
     main = _git(root, "rev-parse", "HEAD")
     _git(root, "branch", "phase/ph")
     _git(root, "switch", "-q", "phase/ph")
     _write(root / "tests" / "test_phase.py", "def test_phase():\n    assert True\n")
     _git(root, "add", "tests/test_phase.py")
     _git(root, "commit", "-qm", "phase test")
-    built_at = float(_git(root, "show", "-s", "--format=%ct", main))
     map_path = tmp_path / "coverage-map.json"
     map_path.write_text(
         json.dumps(
@@ -108,7 +119,7 @@ def _repo(tmp_path: Path) -> Repo:
         ),
         encoding="utf-8",
     )
-    return Repo(root, load_project_config(root), map_path, main, built_at)
+    return Repo(root, load_project_config(root), map_path, main)
 
 
 def _commit(root: Path, branch: str, write: Callable[[Path], None]) -> str:
@@ -134,7 +145,6 @@ def _run(
     *,
     map_path: Path | None = None,
     code: int = 0,
-    age_days: float = 1,
 ) -> tuple[TechniqueResult, list[list[str]]]:
     calls: list[list[str]] = []
 
@@ -142,11 +152,7 @@ def _run(
         calls.append(list(argv))
         return code
 
-    plugin = ImpactedPlugin(
-        run=fake,
-        map_path=repo.map_path if map_path is None else map_path,
-        clock=lambda: repo.built_at + age_days * 86400,
-    )
+    plugin = ImpactedPlugin(run=fake, map_path=repo.map_path if map_path is None else map_path)
     result = plugin.run(
         repo.config,
         PluginContext(
@@ -252,7 +258,7 @@ def test_unmapped_python_and_policy_changes_run_the_full_suite(
     assert calls == _FULL_SUITE
 
 
-@pytest.mark.parametrize("path", ["README.md", "AGENTS.md", "pkg/settings.toml", "web/app.svelte"])
+@pytest.mark.parametrize("path", ["README.md", "AGENTS.md", "conf/settings.toml", "web/app.svelte"])
 def test_unmapped_non_python_file_selects_no_extra_tests(tmp_path: Path, path: str) -> None:
     repo = _repo(tmp_path)
     branch = "change-" + path.replace("/", "-").replace(".", "-")
@@ -284,21 +290,72 @@ def test_malformed_map_fails_and_names_the_file(tmp_path: Path) -> None:
         _run(repo, "phase/ph", head, map_path=broken)
 
 
-def test_map_older_than_the_limit_fails_and_names_fetch(tmp_path: Path) -> None:
+def _advance_base(repo: Repo, days: int) -> None:
+    _git(repo.root, "checkout", "-q", "main")
+    _write(repo.root / "later.txt", "later\n")
+    _git(repo.root, "add", "later.txt")
+    with patch.dict(os.environ, _dated(_BUILT_AT + days * _DAY)):
+        _git(repo.root, "commit", "-qm", "later")
+    _git(repo.root, "checkout", "-q", "phase/ph")
+
+
+def test_map_far_behind_the_base_fails_and_names_fetch(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+    _advance_base(repo, 15)
 
-    with pytest.raises(CoverageMapError, match=r"15 days old.*coverage-map fetch"):
-        _run(repo, "phase/ph", head, age_days=15)
+    with pytest.raises(CoverageMapError, match=r"15 days behind main.*coverage-map fetch"):
+        _run(repo, "phase/ph", head)
 
 
-def test_map_at_the_limit_is_accepted(tmp_path: Path) -> None:
+def test_map_at_the_limit_behind_the_base_is_accepted(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+    _advance_base(repo, 14)
 
-    result, _ = _run(repo, "phase/ph", head, age_days=14)
+    result, _ = _run(repo, "phase/ph", head)
 
     assert result.output["mode"] == "selected"
+
+
+def test_a_quiet_base_does_not_age_the_map(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+
+    result, _ = _run(repo, "phase/ph", head)
+
+    assert result.output["mode"] == "selected"
+
+
+def test_a_map_commit_missing_from_the_clone_names_the_base(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+    foreign = tmp_path / "foreign.json"
+    foreign.write_text(
+        json.dumps({"schema_version": 1, "commit": "b" * 40, "entries": {"app.py": ["t.py"]}}),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(CoverageMapError, match=r"not in this clone; fetch main"):
+        _run(repo, "phase/ph", head, map_path=foreign)
+
+
+@pytest.mark.parametrize(
+    "path", ["pkg/schemas/thing.json", "pkg/conductor/briefs/sections/intro.md", "pkg/data.toml"]
+)
+def test_unmapped_data_file_inside_a_source_root_runs_the_full_suite(
+    tmp_path: Path, path: str
+) -> None:
+    repo = _repo(tmp_path)
+    branch = "change-" + path.replace("/", "-").replace(".", "-")
+    head = _commit(repo.root, branch, lambda root: _touch(root, path))
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    assert result.output["mode"] == "full"
+    assert result.output["reason"] == "unmapped-path"
+    assert result.output["detail"] == path
+    assert calls == _FULL_SUITE
 
 
 def test_unresolvable_base_fails(tmp_path: Path) -> None:
@@ -310,11 +367,7 @@ def test_unresolvable_base_fails(tmp_path: Path) -> None:
     )
 
     with pytest.raises(ValueError, match=r"nowhere"):
-        ImpactedPlugin(
-            run=lambda _root, _argv: 0,
-            map_path=repo.map_path,
-            clock=lambda: repo.built_at,
-        ).run(
+        ImpactedPlugin(run=lambda _root, _argv: 0, map_path=repo.map_path).run(
             config,
             PluginContext(
                 root=repo.root,
@@ -339,7 +392,7 @@ def test_no_impacted_files_does_not_run_pytest(tmp_path: Path) -> None:
         calls.append(list(argv))
         return 0
 
-    result = ImpactedPlugin(run=fake, map_path=repo.map_path, clock=lambda: repo.built_at).run(
+    result = ImpactedPlugin(run=fake, map_path=repo.map_path).run(
         bare,
         PluginContext(
             root=repo.root,
@@ -363,6 +416,9 @@ def test_no_impacted_files_does_not_run_pytest(tmp_path: Path) -> None:
         ("base", "", r"\.base"),
         ("full_suite", ["test-canon", "ghost"], r"ghost"),
         ("full_suite", [], r"full_suite"),
+        ("source_roots", [], r"source_roots"),
+        ("source_roots", ["/abs"], r"relative"),
+        ("source_roots", ["../up"], r"relative"),
         ("max_map_age_days", 0, r"max_map_age_days"),
         ("batches", [], r"batches"),
     ],
@@ -378,7 +434,9 @@ def test_invalid_settings_are_rejected(
         ImpactedPlugin().validate_config(broken)
 
 
-@pytest.mark.parametrize("key", ["base", "full_suite", "max_map_age_days", "batches"])
+@pytest.mark.parametrize(
+    "key", ["base", "full_suite", "source_roots", "max_map_age_days", "batches"]
+)
 def test_a_missing_setting_is_rejected_without_a_default(tmp_path: Path, key: str) -> None:
     repo = _repo(tmp_path)
     table = {k: v for k, v in repo.config.verify_config[PLUGIN_ID].items() if k != key}

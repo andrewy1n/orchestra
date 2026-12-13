@@ -20,6 +20,7 @@ runner = ["python", "-m", "pytest", "{tests}", "--junitxml={report}"]
 
 [verify.test-impacted]
 base = "main"
+source_roots = ["src"]
 full_suite = ["test-all"]
 max_map_age_days = 14
 batches = [

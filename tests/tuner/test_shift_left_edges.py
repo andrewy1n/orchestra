@@ -111,6 +111,7 @@ runner = ["python", "-m", "pytest", "{tests}", "--junitxml={report}"]
 
 [verify.test-impacted]
 base = "main"
+source_roots = ["src"]
 full_suite = ["test-canon", "test-tuner", "test-orchestra"]
 max_map_age_days = 14
 batches = [["tests"]]
@@ -430,6 +431,7 @@ def test_choose_tests_covers_suite_wide_skipped_and_phase_files() -> None:
         ("tests",),
         (),
         tracked,
+        source_roots=("src",),
     )
     assert isinstance(suite, FullSuite)
     assert suite.reason == "suite-wide-change"
@@ -441,11 +443,21 @@ def test_choose_tests_covers_suite_wide_skipped_and_phase_files() -> None:
             ("tests",),
             (),
             tracked,
+            source_roots=("src",),
         )
         == ()
     )
     assert (
-        choose_tests(coverage, (), (ChangedFile("src/a.py", "M"),), ("tests",), (), tracked) == ()
+        choose_tests(
+            coverage,
+            (),
+            (ChangedFile("src/a.py", "M"),),
+            ("tests",),
+            (),
+            tracked,
+            source_roots=("src",),
+        )
+        == ()
     )
     docs = (*tracked, "README.md", "web/app.svelte")
     assert (
@@ -456,9 +468,33 @@ def test_choose_tests_covers_suite_wide_skipped_and_phase_files() -> None:
             ("tests",),
             (),
             docs,
+            source_roots=("src",),
         )
         == ()
     )
+
+
+def test_choose_tests_runs_the_full_suite_for_unmapped_data_inside_a_source_root() -> None:
+    coverage = CoverageMap(_COMMIT, {"src/a.py": ("tests/test_a.py",)})
+    tracked = (
+        "src/a.py",
+        "src/schemas/thing.json",
+        "src/briefs/sections/intro.md",
+        "tests/test_a.py",
+    )
+    for path in ("src/schemas/thing.json", "src/briefs/sections/intro.md"):
+        found = choose_tests(
+            coverage,
+            (ChangedFile(path, "M"),),
+            (),
+            ("tests",),
+            (),
+            tracked,
+            source_roots=("src",),
+        )
+        assert isinstance(found, FullSuite)
+        assert found.reason == "unmapped-path"
+        assert found.detail == path
 
 
 def test_missing_base_branch_fails(tmp_path: Path) -> None:
