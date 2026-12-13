@@ -22,6 +22,7 @@ from orchestra.conductor.agents.telemetry import (
     jobs_path,
     phase_deliver_dir,
     read_deliver_transcript,
+    read_deliver_transcript_tail,
     read_events,
     read_jobs,
     read_run_state,
@@ -175,6 +176,24 @@ def test_a_dead_running_pid_is_reported_stopped_without_rewriting_the_file(tmp_p
     assert (
         json.loads(run_state_path(repo, PHASE).read_text(encoding="utf-8"))["status"] == "running"
     )
+
+
+def test_a_dead_waiting_pid_is_reported_stopped(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    write_run_state(repo, _state(pid=_dead_pid(), status="waiting", stage="route"))
+
+    assert read_run_state(repo, PHASE) == _state(pid=_dead_pid(), status="stopped", stage="route")
+
+
+def test_the_transcript_tail_reads_only_the_last_bytes(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    directory = phase_deliver_dir(repo, PHASE)
+    directory.mkdir(parents=True)
+    (directory / "a.transcript").write_text("0123456789", encoding="utf-8")
+
+    assert read_deliver_transcript_tail(repo, PHASE, "a.transcript", 4) == (b"6789", True)
+    assert read_deliver_transcript_tail(repo, PHASE, "a.transcript", 10) == (b"0123456789", False)
+    assert read_deliver_transcript_tail(repo, PHASE, "a.transcript", 0) == (b"", True)
 
 
 def test_a_dead_pid_does_not_change_a_finished_run(tmp_path: Path) -> None:

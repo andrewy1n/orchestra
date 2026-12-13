@@ -320,9 +320,12 @@ class Reader:
         with self.cache.request():
             tasks = records_by_effort(list_records(self.read_target, WORK_ITEM_TYPE))
             reports = list_records(self.read_target, EXECUTION_REPORT_TYPE)
-        view = phase_deliver_view(
-            self.target.project_root, phase, tasks=tasks.get(effort, []), reports=reports
-        )
+        try:
+            view = phase_deliver_view(
+                self.target.project_root, phase, tasks=tasks.get(effort, []), reports=reports
+            )
+        except TelemetryError as exc:
+            raise WriteError(str(exc), 400) from exc
         return schemas.DeliverResponse(
             phase=view.phase,
             run=None if view.run is None else schemas.RunState.model_validate(view.run),

@@ -258,7 +258,7 @@ def test_events_group_into_steps_with_counts_and_cost(tmp_path: Path) -> None:
         scope=PHASE,
         kind="WAIT",
         summary="quota",
-        stats={"seconds": 12},
+        stats={"wait_s": 12},
     )
     repair = DeliverEvent(
         at=UPDATED,

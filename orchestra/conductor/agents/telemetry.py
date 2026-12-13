@@ -148,7 +148,7 @@ def write_run_state(repo: Path, state: RunState) -> None:
 
 
 def read_run_state(repo: Path, phase: str) -> RunState | None:
-    """Return the run record. A `running` record whose pid is gone is `stopped`."""
+    """Return the run record. A `running` or `waiting` record whose pid is gone is `stopped`."""
     path = run_state_path(repo, phase)
     if not path.is_file():
         return None
@@ -158,7 +158,7 @@ def read_run_state(repo: Path, phase: str) -> RunState | None:
         raise TelemetryError(f"{path}: {exc}") from exc
     if state.phase != phase:
         raise TelemetryError(f"{path} records phase {state.phase!r}")
-    if state.status == "running" and not _process_alive(state.pid):
+    if state.status in ("running", "waiting") and not _process_alive(state.pid):
         return replace(state, status="stopped")
     return state
 
@@ -181,6 +181,22 @@ def read_jobs(repo: Path, phase: str) -> list[JobLogEntry]:
 
 def read_deliver_transcript(repo: Path, phase: str, name: str) -> str:
     """Read one bare `.transcript` or `.md` file inside the phase deliver directory."""
+    return _transcript_path(repo, phase, name).read_text(encoding="utf-8")
+
+
+def read_deliver_transcript_tail(
+    repo: Path, phase: str, name: str, max_bytes: int
+) -> tuple[bytes, bool]:
+    """Read at most the last `max_bytes` of one transcript. The flag is true when bytes were cut."""
+    path = _transcript_path(repo, phase, name)
+    with path.open("rb") as handle:
+        size = handle.seek(0, os.SEEK_END)
+        start = max(0, size - max_bytes)
+        handle.seek(start)
+        return handle.read(size - start), start > 0
+
+
+def _transcript_path(repo: Path, phase: str, name: str) -> Path:
     _check_transcript_name(name)
     directory = phase_deliver_dir(repo, phase)
     root = directory.resolve()
@@ -196,7 +212,7 @@ def read_deliver_transcript(repo: Path, phase: str, name: str) -> str:
         raise TelemetryError(f"transcript {name!r} resolves outside the phase deliver directory")
     if not resolved.is_file():
         raise TelemetryError(f"transcript {name!r} is not a file")
-    return resolved.read_text(encoding="utf-8")
+    return resolved
 
 
 def run_state_to_json(state: RunState) -> JsonObject:

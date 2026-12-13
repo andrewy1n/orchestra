@@ -100,6 +100,23 @@ def test_deliver_returns_the_run_events_and_attempts(project: Project, client: T
     assert body["runners"]["runners"][0]["state"] == "idle"
 
 
+def test_deliver_rejects_a_phase_that_is_not_one_directory(client: TestClient) -> None:
+    response = client.get("/api/deliver", params={"effort": EFFORT, "phase": ".."})
+
+    assert response.status_code == 400
+    assert "error" in response.json()
+
+
+def test_deliver_rejects_a_corrupt_event_log(project: Project, client: TestClient) -> None:
+    directory = phase_deliver_dir(_root(project), PHASE)
+    directory.mkdir(parents=True)
+    (directory / "events.jsonl").write_text("not json\n", encoding="utf-8")
+
+    response = client.get("/api/deliver", params=_query())
+
+    assert response.status_code == 400
+
+
 def test_deliver_without_logs_is_empty_not_an_error(client: TestClient) -> None:
     response = client.get("/api/deliver", params=_query())
 

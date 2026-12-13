@@ -19,6 +19,7 @@ from deliver_support import add_blueprint, add_item, git, make_world
 
 from orchestra.canon.project import Project
 from orchestra.conductor.agents import AgentResult
+from orchestra.conductor.agents.telemetry import read_events
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import JobFailed, commit_tree
 
@@ -208,6 +209,8 @@ def test_a_blocked_task_stays_blocked_until_a_newer_blueprint(tmp_path: Path) ->
 
     assert build(start_run(project, repo, second)) == "task a: R1 cannot hold"
     assert second.calls == []
+    blocked = [event for event in read_events(repo, "ph") if event.kind == "BLOCKED"]
+    assert [event.excerpt for event in blocked] == ["task a: R1 cannot hold"] * 2
 
     planned = project.resolve("score:blueprint", "ph")
     project.supersede(

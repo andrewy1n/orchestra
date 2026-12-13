@@ -31,12 +31,10 @@ from orchestra.conductor.agents.telemetry import (
     JobStartEntry,
     RunState,
     deliver_root,
+    read_deliver_transcript_tail,
     read_events,
     read_jobs,
     read_run_state,
-)
-from orchestra.conductor.agents.telemetry import (
-    read_deliver_transcript as read_transcript_file,
 )
 from orchestra.conductor.tasks.assignment import referenced_work_item
 from orchestra.conductor.tasks.task_detail import EXECUTION_REPORT_TYPE, report_facts
@@ -193,13 +191,10 @@ def read_deliver_transcript(
     """Return the tail of one bare `.transcript` or `.md` file inside the phase directory."""
     if type(max_bytes) is not int or max_bytes < 0:
         raise ValueError("max_bytes must be a non-negative integer")
-    text = read_transcript_file(repo, phase, filename)
-    raw = text.encode("utf-8")
-    if max_bytes == 0:
-        return TranscriptTail(text="", truncated=len(raw) > 0)
-    if len(raw) <= max_bytes:
-        return TranscriptTail(text=text, truncated=False)
-    return TranscriptTail(text=_utf8_tail(raw[-max_bytes:]), truncated=True)
+    raw, cut = read_deliver_transcript_tail(repo, phase, filename, max_bytes)
+    if not cut:
+        return TranscriptTail(text=raw.decode("utf-8"), truncated=False)
+    return TranscriptTail(text=_utf8_tail(raw), truncated=True)
 
 
 def deliver_fingerprint(repo: Path) -> str:
@@ -438,9 +433,7 @@ def _elapsed(run: RunState | None, attempts: Sequence[TaskAttempt]) -> float:
 
 
 def _wait_seconds(event: DeliverEvent) -> float:
-    if "seconds" in event.stats:
-        return _number(event.stats, "seconds")
-    return _number(event.stats, "duration_s")
+    return _number(event.stats, "wait_s")
 
 
 def _parse_time(value: str) -> datetime:
