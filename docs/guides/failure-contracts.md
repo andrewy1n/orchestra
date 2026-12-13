@@ -118,3 +118,8 @@ A blocking check in either state stops the transition. A crashed runner never co
 
 A detached worker that raises an error appends the error to `worker.log` and leaves the run reason as crashed.
 `orchestra levels collect` exits 2 and writes no check-runs for a crashed run, so the gate sees the checks as missing.
+
+## Deliver worker records a crashed run
+
+A detached deliver worker that raises an error writes the error to `worker.log` and records `reason = "crashed"` and `exit_code = 2` in `result.json`.
+`orchestra deliver poll` exits 2 and reports the error so a later `orchestra deliver start` can resume from the store and git.

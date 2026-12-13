@@ -3,6 +3,16 @@
 1 = "close refused and named the path or branch"
 2 = "usage, store or gh error"
 
+["orchestra deliver cancel"]
+0 = "the run stopped or had already finished"
+2 = "usage, git, or missing run error"
+
+["orchestra deliver poll"]
+0 = "a Ready pull request is open"
+1 = "a Draft pull request names the blocker"
+2 = "usage, git, crash, cancellation, or missing run error"
+3 = "the run is still running"
+
 ["orchestra deliver respond"]
 0 = "the pull request is Ready"
 1 = "the pull request is a Draft"
@@ -12,6 +22,10 @@
 0 = "a Ready pull request is open"
 1 = "a Draft pull request names the blocker"
 2 = "usage, store, config, job or git error, or the phase is not ready"
+
+["orchestra deliver start"]
+0 = "the detached deliver worker started"
+2 = "usage, store, config, active run, or git error, or the phase is not ready"
 
 ["orchestra gate"]
 0 = "the gate holds"

@@ -229,6 +229,28 @@ def _configure_deliver_run(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--runner", metavar="RUNNER", help="Run every job on this runner")
 
 
+def _configure_deliver_poll(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("phase", help="Phase slug")
+    parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
+    parser.add_argument(
+        "--run-id", default=None, help="Detached deliver run id (default: latest run)"
+    )
+    parser.add_argument(
+        "--wait",
+        type=float,
+        default=0.0,
+        help="Wait up to this many seconds for the run to finish (default: 0)",
+    )
+
+
+def _configure_deliver_cancel(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("phase", help="Phase slug")
+    parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
+    parser.add_argument(
+        "--run-id", default=None, help="Detached deliver run id (default: latest run)"
+    )
+
+
 def _configure_deliver_respond(parser: argparse.ArgumentParser) -> None:
     _configure_deliver_run(parser)
     parser.add_argument(
@@ -313,6 +335,82 @@ def _deliver_run(args: argparse.Namespace) -> int:
     return _deliver_command(args, respond=False)
 
 
+def _deliver_start(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access, resolve_for_command
+    from orchestra.score.planning.artifacts import ArtifactError
+    from orchestra.stage import deliver
+    from orchestra.stage.deliver.routing import RunnerFlags
+    from orchestra.tools.errors import ToolError
+    from orchestra.tools.git import Git
+
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    workspace = resolve_for_command(start, Access.WRITE)
+    try:
+        repo = Git(start).primary_checkout()
+        flags = RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner)
+        started = deliver.job.start(workspace, start, repo, args.phase, flags=flags)
+    except (
+        ArtifactError,
+        LookupError,
+        OSError,
+        RuntimeError,
+        StoreBindingError,
+        StoreError,
+        ToolError,
+        ValueError,
+    ) as exc:
+        raise CommandError(f"{args.phase}: {exc}") from exc
+    emit_json(
+        {
+            "ok": True,
+            "op": "deliver-start",
+            "phase": args.phase,
+            "run_id": started.run_id,
+            "pid": started.pid,
+            "log": str(started.log_path),
+            "worker_log": str(started.worker_log),
+        }
+    )
+    return 0
+
+
+def _deliver_poll(args: argparse.Namespace) -> int:
+    from orchestra.stage import deliver
+    from orchestra.tools.errors import ToolError
+    from orchestra.tools.git import Git
+
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    try:
+        repo = Git(start).primary_checkout()
+        state = deliver.job.poll(repo, args.phase, run_id=args.run_id, wait_s=args.wait)
+    except (LookupError, OSError, ToolError, ValueError) as exc:
+        raise CommandError(f"{args.phase}: {exc}") from exc
+    emit_json(state)
+    if state.get("state") == deliver.job.RUNNING:
+        return 3
+    exit_code = state.get("exit_code")
+    if not isinstance(exit_code, int):
+        raise CommandError(f"{args.phase}: the deliver run result has no integer exit_code")
+    return exit_code
+
+
+def _deliver_cancel(args: argparse.Namespace) -> int:
+    from orchestra.stage import deliver
+    from orchestra.tools.errors import ToolError
+    from orchestra.tools.git import Git
+
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    try:
+        repo = Git(start).primary_checkout()
+        state = deliver.job.cancel(repo, args.phase, run_id=args.run_id)
+    except (LookupError, OSError, RuntimeError, ToolError, ValueError) as exc:
+        raise CommandError(f"{args.phase}: {exc}") from exc
+    emit_json(state)
+    return 0
+
+
 def _deliver_respond(args: argparse.Namespace) -> int:
     return _deliver_command(args, respond=True)
 
@@ -350,6 +448,24 @@ def commands() -> list[Command]:
                     "Run the waves, checks, review and repairs, then open the pull request",
                     configure=_configure_deliver_run,
                     handle=_deliver_run,
+                ),
+                Command(
+                    "start",
+                    "Start a detached deliver worker for a planned phase",
+                    configure=_configure_deliver_run,
+                    handle=_deliver_start,
+                ),
+                Command(
+                    "poll",
+                    "Report whether a detached deliver run finished",
+                    configure=_configure_deliver_poll,
+                    handle=_deliver_poll,
+                ),
+                Command(
+                    "cancel",
+                    "Stop a detached deliver run",
+                    configure=_configure_deliver_cancel,
+                    handle=_deliver_cancel,
                 ),
                 Command(
                     "respond",

@@ -1638,6 +1638,42 @@ COMMAND_WRITES_SUCCESS = [
 
 FAKE_CLAUDE_BUILDS = fake_claude("(tree / 'BROKEN').write_text('x')")
 FAKE_CLAUDE_BLOCKS = fake_claude("reply = 'BLOCKED a: R1 cannot hold'")
+DELIVER_LATEST = (
+    ".git/orchestra/deliver/p1/latest.json",
+    json.dumps({"run_id": "finished"}),
+)
+DELIVER_READY_RESULT = (
+    ".git/orchestra/deliver/p1/runs/finished/result.json",
+    json.dumps(
+        {
+            "run_id": "finished",
+            "phase": "p1",
+            "reason": "completed",
+            "ok": True,
+            "exit_code": 0,
+            "result": "ready",
+            "url": "https://github.com/o/r/pull/7",
+            "blocker": "",
+            "duration_s": 0.1,
+        }
+    ),
+)
+DELIVER_DRAFT_RESULT = (
+    ".git/orchestra/deliver/p1/runs/finished/result.json",
+    json.dumps(
+        {
+            "run_id": "finished",
+            "phase": "p1",
+            "reason": "completed",
+            "ok": False,
+            "exit_code": 1,
+            "result": "draft",
+            "url": "https://github.com/o/r/pull/7",
+            "blocker": "task a blocked",
+            "duration_s": 0.1,
+        }
+    ),
+)
 
 DELIVER_RUN = [
     orchestra(
@@ -1674,6 +1710,102 @@ DELIVER_RUN = [
         err="no active score:blueprint",
     ),
     orchestra("deliver_run_no_store", "bare", 2, "deliver", "run", "p1", err=NO_STORE),
+    orchestra(
+        "deliver_start_ready",
+        "deliver",
+        0,
+        "deliver",
+        "start",
+        "ph",
+        files=(FAKE_CLAUDE_BUILDS, FAKE_GH_LAND),
+        env=FAKE_GH_ENV,
+        before=(("deliver", "run", "ph"),),
+        out=("ok", "op", "phase", "run_id", "pid", "log", "worker_log"),
+    ),
+    orchestra(
+        "deliver_start_without_blueprint",
+        "shared",
+        2,
+        "deliver",
+        "start",
+        "p1",
+        err="no active score:blueprint",
+    ),
+    orchestra("deliver_start_no_store", "bare", 2, "deliver", "start", "p1", err=NO_STORE),
+    orchestra(
+        "deliver_poll_ready",
+        "fresh",
+        0,
+        "deliver",
+        "poll",
+        "p1",
+        files=(DELIVER_LATEST, DELIVER_READY_RESULT),
+        out=(
+            "ok",
+            "op",
+            "phase",
+            "run_id",
+            "state",
+            "reason",
+            "exit_code",
+            "result",
+            "url",
+            "blocker",
+            "duration_s",
+            "recent_events",
+        ),
+    ),
+    orchestra(
+        "deliver_poll_draft",
+        "fresh",
+        1,
+        "deliver",
+        "poll",
+        "p1",
+        files=(DELIVER_LATEST, DELIVER_DRAFT_RESULT),
+        out=(
+            "ok",
+            "op",
+            "phase",
+            "run_id",
+            "state",
+            "reason",
+            "exit_code",
+            "result",
+            "url",
+            "blocker",
+            "duration_s",
+            "recent_events",
+        ),
+    ),
+    orchestra(
+        "deliver_poll_missing",
+        "fresh",
+        2,
+        "deliver",
+        "poll",
+        "p1",
+        err="no detached deliver run",
+    ),
+    orchestra(
+        "deliver_cancel_completed",
+        "fresh",
+        0,
+        "deliver",
+        "cancel",
+        "p1",
+        files=(DELIVER_LATEST, DELIVER_READY_RESULT),
+        out=("ok", "op", "phase", "run_id", "state"),
+    ),
+    orchestra(
+        "deliver_cancel_missing",
+        "fresh",
+        2,
+        "deliver",
+        "cancel",
+        "p1",
+        err="no detached deliver run",
+    ),
 ]
 
 GROUPS: dict[str, list[Case]] = {

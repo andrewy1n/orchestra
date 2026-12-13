@@ -105,6 +105,7 @@ def _plan(
                 *extra_artifacts,
             ],
             "protected_paths": [],
+            "template_version": 1,
             "contract_sha256": compute_contract_sha256(body_sections(CONTRACT)["Contract"]),
         },
         CONTRACT,

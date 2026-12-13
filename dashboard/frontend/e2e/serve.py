@@ -180,6 +180,7 @@ def seed(
             "requirements": ["R1", "R2"],
             "artifacts": [],
             "protected_paths": [],
+            "template_version": 1,
             "contract_sha256": compute_contract_sha256(body_sections(BLUEPRINT_BODY)["Contract"]),
         },
         body=BLUEPRINT_BODY,
@@ -381,7 +382,7 @@ def seed_blueprints(
         "score:milestone",
         BP_MILESTONE,
         {"title": "Blueprint views", "ordinal": 1, "effort": BP_EFFORT},
-        body="## Outcome\n\nShow every blueprint state.\n\n## Exit criteria\n\n"
+        body="## Goal\n\nShow every blueprint state.\n\n## Exit criteria\n\n"
         + "\n".join(f"- {text}" for text in EXIT_CRITERIA),
     )
 
@@ -414,6 +415,7 @@ def seed_blueprints(
                 "requirements": ["R1", "R2"],
                 "artifacts": artifacts,
                 "protected_paths": [],
+                "template_version": 1,
                 "contract_sha256": compute_contract_sha256(body_sections(body)["Contract"]),
             },
             body=body,

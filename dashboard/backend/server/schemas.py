@@ -93,7 +93,7 @@ class MilestoneRow(Model):
     done: int
     total: int
     id: str
-    outcome: str
+    goal: str
     exit_criteria: list[Criterion]
     phases: list[MilestonePhase]
 

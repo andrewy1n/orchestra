@@ -13,7 +13,7 @@ MILESTONE = "walk-milestone"
 PHASE = "walk-phase"
 MET = "The module returns one."
 UNMET = "The module is published."
-MILESTONE_BODY = f"## Outcome\n\nShip the module.\n\n## Exit criteria\n\n- {MET}\n- {UNMET}\n"
+MILESTONE_BODY = f"## Goal\n\nShip the module.\n\n## Exit criteria\n\n- {MET}\n- {UNMET}\n"
 PHASE_BODY = """## Problem
 
 The walk phase needs two modules.
@@ -156,7 +156,8 @@ def _plan(walk: Walk) -> None:
         "canon", "create", "--type", "score:blueprint", "--subject", PHASE,
         "--payload", json.dumps(
             {"phase": PHASE, "effort": EFFORT, "domain": "general", "requirements": ["R1", "R2"],
-             "protected_paths": [], "artifacts": [ARTIFACT], "contract_sha256": digest}
+             "protected_paths": [], "artifacts": [ARTIFACT], "template_version": 1,
+             "contract_sha256": digest}
         ),
         "--body-file", body,
     )  # fmt: skip
@@ -201,7 +202,13 @@ def _deliver(walk: Walk) -> None:
     claude.chmod(0o755)
     walk.world.step = "deliver"
     walk.command("git", "push", "-q", "origin", "main")
-    delivered = json.loads(walk.command("orchestra", "deliver", "run", PHASE))
+    walk.command("orchestra", "deliver", "start", PHASE)
+    while True:
+        polled = walk.world.run("orchestra", "deliver", "poll", PHASE, "--wait", "30")
+        if polled.returncode != 3:
+            break
+    assert polled.returncode == 0, polled.stderr
+    delivered = json.loads(polled.stdout)
     assert delivered["result"] == "ready"
 
 
@@ -225,6 +232,7 @@ def test_a_planned_phase_delivers_and_closes_with_skill_commands(
     assert closed["ready"] is True
     assert closed["milestone"] == {
         "subject": MILESTONE,
+        "goal": "Ship the module.",
         "later_phases": [],
         "exit_criteria": [
             {"criterion": MET, "met": True},

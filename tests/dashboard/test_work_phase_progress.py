@@ -186,7 +186,7 @@ def test_a_finished_effort_keeps_its_unmet_milestone_on_the_hub(store: Path) -> 
         record_type="score:milestone",
         subject="cutover",
         payload={"title": "Cutover", "ordinal": 1, "effort": "alpha"},
-        body="## Outcome\n\nCut over.\n\n## Exit criteria\n\n- It is fast.\n",
+        body="## Goal\n\nCut over.\n\n## Exit criteria\n\n- It is fast.\n",
     )
     phase = project.create(
         record_type="score:phase",

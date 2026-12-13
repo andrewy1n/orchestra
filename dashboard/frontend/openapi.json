@@ -1587,6 +1587,10 @@
             "title": "Exit Criteria",
             "type": "array"
           },
+          "goal": {
+            "title": "Goal",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -1594,10 +1598,6 @@
           "ordinal": {
             "title": "Ordinal",
             "type": "integer"
-          },
-          "outcome": {
-            "title": "Outcome",
-            "type": "string"
           },
           "phases": {
             "items": {
@@ -1631,7 +1631,7 @@
           "done",
           "total",
           "id",
-          "outcome",
+          "goal",
           "exit_criteria",
           "phases"
         ],

@@ -364,6 +364,14 @@ It refuses a phase with no active blueprint, no work item, a failing
 | 1 | A Draft pull request names the blocker |
 | 2 | Usage, store, config, job or git error, or the phase is not ready |
 
+For runs that outlive a shell or tool timeout, run the driver detached instead:
+
+- `orchestra deliver start <phase>` runs preflight, acquires the per-phase lock,
+  and starts a detached worker (`runs/<run-id>/worker.log`), returning at once.
+- `orchestra deliver poll <phase> [--wait <seconds>]` returns the run state
+  (exit `3` while running, `0` when Ready, `1` when Draft, `2` on error).
+- `orchestra deliver cancel <phase>` stops an active detached worker.
+
 A second run reads the store and git and continues from the first unfinished
 step. Progress goes to stderr and `run.log`. The same directory,
 `<git-common-dir>/orchestra/deliver/<phase>/`, also holds `run.json` (pid, stage,

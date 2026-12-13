@@ -83,6 +83,7 @@ def blueprint(store: Project, subject: str, body: str) -> Record:
         "effort": "effort",
         "domain": "general",
         "requirements": ["R1"],
+        "template_version": 1,
         "contract_sha256": "sha256:0",
     }
     return create(store, "score:blueprint", subject, payload, body)
@@ -124,7 +125,7 @@ def seeded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Seeded:
         "score:milestone",
         "milestone",
         {"title": "M", "ordinal": 1, "effort": "effort"},
-        "## Outcome\nShipped.\n## Exit criteria\nDone.\n",
+        "## Goal\nShipped.\n## Exit criteria\nDone.\n",
     )
     first = create(
         store, "score:phase", "target", phase_payload("Old"), outline("Superseded approach.")

@@ -28,6 +28,7 @@ from orchestra.conductor.agents.telemetry import (
     append_job,
     write_run_state,
 )
+from orchestra.tools.git import Git
 
 LOG_NAME = "run.log"
 _EXCERPT_LIMIT = 240
@@ -66,6 +67,18 @@ def json_strings(items: Iterable[str]) -> list[JsonValue]:
 
 def json_object(**entries: JsonValue) -> JsonObject:
     return dict(entries)
+
+
+def log_directory(repo: Path, phase: str) -> Path:
+    return Git(repo).common_dir() / "orchestra" / "deliver" / phase
+
+
+def recent_events(directory: Path, limit: int = 10) -> list[str]:
+    path = directory / LOG_NAME
+    if limit <= 0 or not path.is_file():
+        return []
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    return lines[-limit:]
 
 
 class Progress:

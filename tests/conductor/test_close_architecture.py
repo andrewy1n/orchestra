@@ -50,6 +50,7 @@ def _blueprint(project: Project, section: str | None) -> None:
             "effort": "alpha",
             "domain": "general",
             "requirements": ["R1"],
+            "template_version": 1,
             "contract_sha256": compute_contract_sha256(_CONTRACT),
         },
         body="\n\n".join(parts) + "\n",

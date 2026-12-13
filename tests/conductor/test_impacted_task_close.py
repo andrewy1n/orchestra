@@ -195,6 +195,7 @@ def _task(tmp_path: Path, config: str = _CONFIG) -> tuple[Project, Path, str]:
             "effort": EFFORT,
             "domain": "general",
             "requirements": ["R1"],
+            "template_version": 1,
             "contract_sha256": compute_contract_sha256(body_sections(body)["Contract"]),
         },
         body,
