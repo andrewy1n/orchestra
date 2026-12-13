@@ -128,7 +128,10 @@ def _started_run(run: Run, head: str) -> str:
         domain=domain,
         phase=run.phase,
     )
-    state_path.write_text(json.dumps({"run_id": run_id, "revision": head}), encoding="utf-8")
+    state_path.write_text(
+        json.dumps({"run_id": run_id, "revision": head, "worktree": str(tree)}),
+        encoding="utf-8",
+    )
     return run_id
 
 

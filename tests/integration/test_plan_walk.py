@@ -201,7 +201,13 @@ def _deliver(walk: Walk) -> None:
     claude.chmod(0o755)
     walk.world.step = "deliver"
     walk.command("git", "push", "-q", "origin", "main")
-    delivered = json.loads(walk.command("orchestra", "deliver", "run", PHASE))
+    walk.command("orchestra", "deliver", "start", PHASE)
+    while True:
+        polled = walk.world.run("orchestra", "deliver", "poll", PHASE, "--wait", "30")
+        if polled.returncode != 3:
+            break
+    assert polled.returncode == 0, polled.stderr
+    delivered = json.loads(polled.stdout)
     assert delivered["result"] == "ready"
 
 

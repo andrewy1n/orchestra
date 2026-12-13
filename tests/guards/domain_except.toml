@@ -771,3 +771,39 @@ function = "tool_version"
 catches = ["ToolError"]
 index = 0
 reason = "returns no version when a tool cannot print one, so the cache gives no key and the check runs"
+
+[[handler]]
+path = "orchestra/stage/deliver/job.py"
+function = "_lock_held"
+catches = ["BlockingIOError"]
+index = 0
+reason = "reports the lock as held because an active process owns the flock"
+
+[[handler]]
+path = "orchestra/stage/deliver/job.py"
+function = "cancel"
+catches = ["ProcessLookupError"]
+index = 0
+reason = "reports the run as completed because its worker process group no longer exists"
+
+[[handler]]
+path = "orchestra/stage/deliver/worker.py"
+function = "run"
+catches = ["OSError", "RuntimeError", "ValueError"]
+index = 0
+reason = "records a failed levels cancellation in result.json when the deliver run was cancelled"
+
+[[handler]]
+path = "orchestra/stage/deliver/worker.py"
+function = "run"
+catches = ["_Cancelled"]
+index = 0
+reason = "records the run reason as cancelled and releases the worker locks"
+
+[[handler]]
+path = "orchestra/stage/deliver/worker.py"
+function = "run"
+catches = ["Exception"]
+index = 0
+reason = "logs the error to worker.log and records the run as crashed in result.json"
+contract = "docs/guides/failure-contracts.md#Deliver worker records a crashed run"

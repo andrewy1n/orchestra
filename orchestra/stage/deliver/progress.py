@@ -8,9 +8,22 @@ from pathlib import Path
 from typing import TextIO
 
 from orchestra.canon.types import JsonObject
+from orchestra.tools.git import Git
 
 LOG_NAME = "run.log"
 JOBS_NAME = "jobs.jsonl"
+
+
+def log_directory(repo: Path, phase: str) -> Path:
+    return Git(repo).common_dir() / "orchestra" / "deliver" / phase
+
+
+def recent_events(directory: Path, limit: int = 10) -> list[str]:
+    path = directory / LOG_NAME
+    if limit <= 0 or not path.is_file():
+        return []
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    return lines[-limit:]
 
 
 class Progress:
