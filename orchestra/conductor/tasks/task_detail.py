@@ -31,6 +31,15 @@ class ReportFacts:
     result: str
     verdict: str
     revision: str
+    runner: str = ""
+    model: str = ""
+    tokens_total: int | None = None
+    cost_usd: float | None = None
+    job_duration_s: float | None = None
+    pool: tuple[str, ...] = ()
+    policy: str = ""
+    dropped: tuple[str, ...] = ()
+    tier_moves: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -50,12 +59,40 @@ def assignment_executor(record: Record) -> str:
     return _text(record_payload(record), "executor")
 
 
+def _int(fields: JsonObject, key: str) -> int | None:
+    value = fields.get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _number(fields: JsonObject, key: str) -> float | None:
+    value = fields.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _texts(fields: JsonObject, key: str) -> tuple[str, ...]:
+    value = fields.get(key)
+    if not isinstance(value, list):
+        return ()
+    return tuple(item for item in value if isinstance(item, str))
+
+
 def report_facts(record: Record) -> ReportFacts:
     payload = record_payload(record)
     return ReportFacts(
         result=_text(payload, "result"),
         verdict=_text(payload, "verdict"),
         revision=_text(payload, "revision"),
+        runner=_text(payload, "runner"),
+        model=_text(payload, "model"),
+        tokens_total=_int(payload, "tokens_total"),
+        cost_usd=_number(payload, "cost_usd"),
+        job_duration_s=_number(payload, "job_duration_s"),
+        pool=_texts(payload, "pool"),
+        policy=_text(payload, "policy"),
+        dropped=_texts(payload, "dropped"),
+        tier_moves=_texts(payload, "tier_moves"),
     )
 
 

@@ -10,6 +10,7 @@ from orchestra.canon.sections import body_sections
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import PROOF_PACKET, proof_packet
 from orchestra.conductor.tasks.assignment import ASSIGNMENT
+from orchestra.conductor.tasks.task_detail import EXECUTION_REPORT_TYPE
 from orchestra.conductor.workspace_types import (
     ASSESSMENT_TYPE,
     INTEGRATION_REPORT_TYPE,
@@ -206,6 +207,7 @@ def load_phase_detail(
         for t in task_rows(
             tasks,
             list_records(target, ASSIGNMENT),
+            reports=list_records(target, EXECUTION_REPORT_TYPE),
             phases=[record],
             settings=settings,
         )
