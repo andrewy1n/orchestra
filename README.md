@@ -915,8 +915,8 @@ uv run lint-imports --no-cache
 The contracts in `pyproject.toml` are the boundary. They keep dependencies
 pointing from the CLI and session hooks down through the read models to canon
 and tools. A failing contract exits non-zero.
-[tests/test_boundaries.py](tests/test_boundaries.py) runs the same command on
-this tree and on a planted upward import.
+[tests/guards/test_boundaries.py](tests/guards/test_boundaries.py) exercises the
+contracts with a planted upward import and a planted dashboard import.
 
 Run the full suite as three pytest processes:
 
@@ -1036,7 +1036,7 @@ task diff.
 `test-impacted` reads the coverage map and runs the test files that cover each
 changed source file, plus each test file the task diff or the phase branch adds
 or changes. It also runs the guard tests named by `[verify.test-impacted].always`
-(`tests/guards/**` and `tests/test_*_guard.py`). Those tests read source as text,
+(`tests/guards/**` and `tests/test_deliver_guard.py`). Those tests read source as text,
 so coverage never records the link. Selected files run in separate `pytest -n auto`
 calls, one per coverage-map batch `--confcutdir` and per `conftest.py` directory
 that would collide in one process. The check runs the commands of `full_suite`
@@ -1397,7 +1397,7 @@ fail the scan.
 
 The contract is:
 
-- Run external programs through `CliTool`. `tests/test_subprocess_rule.py`
+- Run external programs through `CliTool`. `tests/guards/test_subprocess_rule.py`
   enforces the import boundary and its existing execution-code exceptions.
   The process rule also checks direct `os` and `asyncio` execution calls
   outside `orchestra/tools/` in product code and scripts.
@@ -1422,7 +1422,7 @@ The contract is:
   false positive. The upstream, vendored, and parsed-rule checksums are recorded.
 - Treat operations as required unless their product contract permits failure.
   Report required failures and stop dependent actions. Use a substitute only
-  when the contract defines it. `tests/test_domain_except_guard.py` requires
+  when the contract defines it. `tests/guards/test_domain_except_guard.py` requires
   each domain handler that does not end in `raise` to have an entry in
   `tests/guards/domain_except.toml`. An entry that catches a store, record
   shape, or broad error names its heading in

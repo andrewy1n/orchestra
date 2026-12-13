@@ -21,7 +21,7 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
 ## Code
 
 - Call external programs through `CliTool` from `orchestra.tools`. See
-  [the subprocess allowlist](tests/test_subprocess_rule.py) for existing exceptions.
+  [the subprocess allowlist](tests/guards/test_subprocess_rule.py) for existing exceptions.
 - Comment only facts the code cannot show.
 - Annotate all new code, including Python function and method parameters and return values.
   Avoid explicit `Any` and `typing.cast`. Narrow values instead.

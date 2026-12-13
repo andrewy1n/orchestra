@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import argparse
 import os
-import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from orchestra.tools.git import Git
 from orchestra.tuner.meta.policy import (
     compare_sections,
     has_unruled_suppression,
@@ -19,8 +19,29 @@ from orchestra.tuner.meta.policy import (
 _SKIP_DIRS = {".git", ".pytest_cache", ".venv", "node_modules", ".worktrees"}
 
 
-def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], cwd=root, text=True, capture_output=True, check=False)
+def _comparison_base(root: Path) -> str:
+    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+        pr_base = os.environ.get("PR_BASE")
+        if not pr_base:
+            raise ValueError("Pull request base SHA is missing (PR_BASE).")
+        return pr_base
+
+    git = Git(root)
+    push_base = os.environ.get("PUSH_BASE")
+    if (
+        push_base
+        and git.attempt(
+            ("merge-base", "--is-ancestor", "--", f"{push_base}^{{commit}}", "HEAD"), None
+        ).returncode
+        == 0
+    ):
+        return push_base
+
+    result = git.attempt(("merge-base", "origin/main", "HEAD"), None)
+    if result.returncode != 0 or not result.stdout.strip():
+        detail = result.stderr.strip()
+        raise ValueError(f"Cannot find a merge base with origin/main. {detail}".rstrip())
+    return result.stdout.strip()
 
 
 def _files(root: Path) -> list[Path]:
@@ -47,7 +68,7 @@ def _check_override_configs(root: Path, paths: list[Path]) -> list[str]:
 
 
 def check(root: Path, base: str) -> list[str]:
-    base_result = _git(root, "show", f"{base}:pyproject.toml")
+    base_result = Git(root).attempt(("show", f"{base}:pyproject.toml"), None)
     if base_result.returncode != 0:
         return [f"cannot read pyproject.toml from {base}: {base_result.stderr.strip()}"]
     try:
@@ -80,10 +101,16 @@ def check(root: Path, base: str) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Reject weaker Python type and lint policy.")
-    parser.add_argument("--base", required=True)
+    parser.add_argument("--base")
     parser.add_argument("--root", type=Path, default=Path.cwd())
     args = parser.parse_args()
-    failures = check(args.root, args.base)
+    try:
+        base = args.base if args.base is not None else _comparison_base(args.root)
+    except ValueError as exc:
+        failures = [str(exc)]
+    else:
+        print(f"Comparing Python policy against {base}.")
+        failures = check(args.root, base)
     if failures:
         print("Python policy check failed:")
         for failure in failures:
