@@ -48,6 +48,7 @@ class Workspace:
     root: Path
     store: Path | None = None
     access: Access = Access.WRITE
+    pinned_without_records: bool = False
 
     @classmethod
     def resolve(
@@ -79,18 +80,13 @@ class Workspace:
     def _pinned(cls, root: Path, access: Access) -> Workspace:
         try:
             pinned = bound_store_path(root, read_only=access is Access.READ)
-            if (
-                access is Access.READ
-                and not open_backend(pinned, read_only=True).has_record_collection()
-            ):
-                pinned = bound_store_path(root)
             open_backend(pinned, read_only=True)
         except UnmigratedStoreError:
             if access is not Access.WRITE:
                 raise
             pinned = bound_store_path(root)
         except (NoArtifactStoreError, StoreNotInitializedError):
-            return cls(root=root, access=access)
+            return cls(root=root, access=access, pinned_without_records=True)
         except StoreBindingError as exc:
             raise StoreNotReady((root,), exc) from exc
         return cls(root=root, store=pinned, access=access)

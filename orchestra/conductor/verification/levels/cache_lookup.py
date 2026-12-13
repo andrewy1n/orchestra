@@ -29,8 +29,10 @@ def phase_cache_lookup(
 def store_cache_lookup(
     root: Path, store: Path | None, phase: str, trigger: str
 ) -> Callable[[str], Sequence[Record]]:
-    return phase_cache_lookup(
-        lambda: Workspace.resolve(root, store, Access.READ).open().list(CHECK_RUN_TYPE),
-        phase,
-        trigger,
-    )
+    def read() -> list[Record]:
+        workspace = Workspace.resolve(root, store, Access.READ)
+        if workspace.pinned_without_records:
+            return []
+        return workspace.open().list(CHECK_RUN_TYPE)
+
+    return phase_cache_lookup(read, phase, trigger)
