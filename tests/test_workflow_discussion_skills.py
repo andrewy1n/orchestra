@@ -48,7 +48,7 @@ def test_deliver_recovery_writes_only_the_phase_outcome() -> None:
         if inv["subcommand"] in {"create", "supersede", "update", "apply"}
     }
 
-    assert written == {"score:phase"}
+    assert written == set()
 
 
 def test_deliver_does_not_create_fix_or_verify_work_items() -> None:

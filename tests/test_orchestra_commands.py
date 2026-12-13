@@ -54,4 +54,5 @@ def test_skills_name_no_aff_commands_and_deliver_lands():
     violations = scan_skills(SKILLS)
     assert not violations, "\n".join(violations)
     assert "orchestra deliver run" in DELIVER.read_text()
-    assert "orchestra land --phase" in section_text("deliver")
+    assert "orchestra deliver run" in section_text("deliver")
+    assert "orchestra land --phase" not in section_text("deliver")

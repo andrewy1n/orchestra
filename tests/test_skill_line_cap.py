@@ -34,10 +34,20 @@ def test_r16_line_cap_flags_an_over_long_skill() -> None:
 
 def test_r17_deliver_calls_repair_and_land() -> None:
     text = section_text("deliver")
-    for verb in ("orchestra repair plan", "orchestra repair start", "orchestra repair end"):
-        assert verb in text
-    assert "orchestra land --phase <phase-slug> --cwd <phase-worktree>" in text
-    assert "orchestra land --phase <phase-slug> --draft --cwd <phase-worktree>" in text
-    assert "git branch task/" not in text and "git merge task/" not in text
-    assert text.count("git worktree add") == 1
-    assert "git worktree add -b phase/<phase-slug>" in text
+    assert "orchestra deliver run <phase-slug>" in text
+    assert "first unfinished step" in text
+    assert "Ready" in text
+    assert "Draft" in text
+    assert "blocker" in text
+    for retired in (
+        "orchestra repair plan",
+        "orchestra repair start",
+        "orchestra repair end",
+        "orchestra land --phase",
+        "git worktree add",
+        "git branch task/",
+        "git merge task/",
+        "| Exit code of `",
+        "--evidence",
+    ):
+        assert retired not in text
