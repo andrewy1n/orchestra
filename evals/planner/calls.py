@@ -12,6 +12,7 @@ from typing import Generic, Literal, TypedDict, TypeVar
 
 from evals.planner.cases import Case
 from evals.planner.fixture import call_fixture
+from orchestra.canon.errors import UnmigratedStoreError
 from orchestra.canon.sections import body_section, body_sections, body_subsections
 from orchestra.canon.workspace import Access, StoreNotReady, Workspace
 from orchestra.conductor.briefs.render import render_skill_brief
@@ -255,7 +256,7 @@ def _configured_live_store_paths(source_repo: Path) -> tuple[Path, ...]:
         paths.update((root, (root / ".canon").resolve()))
     try:
         project = Workspace.resolve(source_repo, access=Access.READ).open()
-    except StoreNotReady:
+    except (StoreNotReady, UnmigratedStoreError):
         pass
     else:
         paths.add(project.store_path.resolve())
