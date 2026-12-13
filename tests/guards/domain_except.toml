@@ -788,10 +788,10 @@ reason = "reports the run as completed because its worker process group no longe
 
 [[handler]]
 path = "orchestra/stage/deliver/worker.py"
-function = "_cancel_active_levels"
+function = "run"
 catches = ["OSError", "RuntimeError", "ValueError"]
 index = 0
-reason = "logs a warning when cancelling an active levels worker fails during deliver cancellation so result.json is still written"
+reason = "records a failed levels cancellation in result.json when the deliver run was cancelled"
 
 [[handler]]
 path = "orchestra/stage/deliver/worker.py"

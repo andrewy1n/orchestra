@@ -391,7 +391,9 @@ def _deliver_poll(args: argparse.Namespace) -> int:
     if state.get("state") == deliver.job.RUNNING:
         return 3
     exit_code = state.get("exit_code")
-    return exit_code if isinstance(exit_code, int) else 2
+    if not isinstance(exit_code, int):
+        raise CommandError(f"{args.phase}: the deliver run result has no integer exit_code")
+    return exit_code
 
 
 def _deliver_cancel(args: argparse.Namespace) -> int:

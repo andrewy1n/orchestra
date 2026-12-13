@@ -3,8 +3,11 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
+from typing import IO
 
 import pytest
 from deliver_run_support import PHASE_CHECKS, REVIEW_PASS
@@ -12,6 +15,8 @@ from deliver_support import PHASE, git, make_world
 
 from orchestra import cli
 from orchestra.stage import deliver
+from orchestra.stage.deliver import job
+from orchestra.tools import ProcessHandle
 
 _LAND_NONE = '\n[land]\nadapter = "none"\n'
 _HEADINGS = ("Landed", "Deviations", "Deferred", "Met exit criteria")
@@ -124,6 +129,9 @@ def test_active_worker_locks_phase_and_can_be_polled_cancelled_and_resumed(
     assert cli.main(["deliver", "run", PHASE]) == 2
     assert "already active" in capsys.readouterr().err
 
+    assert cli.main(["deliver", "respond", PHASE]) == 2
+    assert "already active" in capsys.readouterr().err
+
     assert cli.main(["deliver", "cancel", PHASE]) == 0
     cancelled = json.loads(capsys.readouterr().out)
     assert cancelled["op"] == "deliver-cancel"
@@ -145,6 +153,50 @@ def test_active_worker_locks_phase_and_can_be_polled_cancelled_and_resumed(
     assert cli.main(["deliver", "poll", PHASE, "--wait", "20"]) == 0
     resumed = json.loads(capsys.readouterr().out)
     assert resumed["result"] == "ready"
+
+
+class _SilentWorker:
+    def __init__(self, repo: Path) -> None:
+        _ = repo
+
+    def start_process(
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: Path | None = None,
+        stdout: int | IO[bytes] | None = None,
+        pass_fds: Sequence[int] = (),
+    ) -> ProcessHandle:
+        _ = argv
+        return ProcessHandle(
+            subprocess.Popen(
+                [sys.executable, "-c", "import time; time.sleep(30)"],
+                cwd=cwd,
+                stdin=subprocess.DEVNULL,
+                stdout=stdout,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+                pass_fds=tuple(pass_fds),
+            )
+        )
+
+
+def test_start_stops_a_worker_that_never_reports_ready_and_releases_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _world(tmp_path)
+    monkeypatch.chdir(repo)
+    monkeypatch.delenv("ORCHESTRA_JOB", raising=False)
+    monkeypatch.setattr(job, "CliTool", _SilentWorker)
+    monkeypatch.setattr(job, "READY_TIMEOUT_SECONDS", 0.2)
+
+    assert cli.main(["deliver", "start", PHASE]) == 2
+    assert "failed to start" in capsys.readouterr().err
+
+    lock = deliver.log_directory(repo, PHASE) / "driver.lock"
+    assert not job._lock_held(lock)
+    assert cli.main(["deliver", "poll", PHASE]) == 2
+    assert "no detached deliver run" in capsys.readouterr().err
 
 
 def test_poll_reports_crashed_when_lock_is_free_without_result(

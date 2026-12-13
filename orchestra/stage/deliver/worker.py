@@ -38,24 +38,18 @@ def _cancel_active_levels(repo: Path, phase: str) -> None:
     levels_state = log_directory(repo, phase) / "levels.json"
     if not levels_state.is_file():
         return
-    try:
-        parsed: JsonValue = json.loads(levels_state.read_text(encoding="utf-8"))
-        if not isinstance(parsed, dict):
-            return
-        levels_run_id = parsed.get("run_id")
-        worktree = parsed.get("worktree")
-        if (
-            not isinstance(levels_run_id, str)
-            or not levels_run_id
-            or not isinstance(worktree, str)
-            or not worktree
-        ):
-            return
-        target = Path(worktree)
-        if target.is_dir():
-            levels_job.cancel(target, levels_run_id)
-    except (OSError, RuntimeError, ValueError) as exc:
-        print(f"warning: cannot cancel levels run: {exc}", file=sys.stderr, flush=True)
+    parsed: JsonValue = json.loads(levels_state.read_text(encoding="utf-8"))
+    if not isinstance(parsed, dict):
+        raise ValueError(f"{levels_state} is not a JSON object")
+    levels_run_id = parsed.get("run_id")
+    worktree = parsed.get("worktree")
+    if not isinstance(levels_run_id, str) or not levels_run_id:
+        raise ValueError(f"{levels_state} names no run_id")
+    if not isinstance(worktree, str) or not worktree:
+        raise ValueError(f"{levels_state} names no worktree")
+    target = Path(worktree)
+    if target.is_dir():
+        levels_job.cancel(target, levels_run_id)
 
 
 def run(run_dir: Path, driver_fd: int, worker_fd: int) -> int:
@@ -117,7 +111,10 @@ def run(run_dir: Path, driver_fd: int, worker_fd: int) -> int:
     except _Cancelled:
         reason = "cancelled"
         error_message = f"{phase}: deliver run was cancelled"
-        _cancel_active_levels(repo, phase)
+        try:
+            _cancel_active_levels(repo, phase)
+        except (OSError, RuntimeError, ValueError) as error:
+            error_message = f"{error_message}; cannot cancel the levels run: {error}"
     except Exception as error:
         error_message = f"{phase}: {error}"
         print(f"{type(error).__name__}: {error}", file=sys.stderr, flush=True)
@@ -145,6 +142,11 @@ def run(run_dir: Path, driver_fd: int, worker_fd: int) -> int:
 
 def main() -> int:
     if len(sys.argv) != 4:
+        print(
+            "usage: python -m orchestra.stage.deliver.worker <run-dir> <driver-fd> <worker-fd>",
+            file=sys.stderr,
+            flush=True,
+        )
         return 2
     return run(Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]))
 

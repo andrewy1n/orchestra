@@ -157,22 +157,23 @@ def respond_to_reviews(
     only: Collection[int] = (),
     skip: Collection[int] = (),
 ) -> Delivered:
-    run = prepare_run(
-        workspace,
-        repo,
-        phase,
-        stream=stream,
-        render_brief=render_brief,
-        architecture_context=architecture_context,
-        adapter_for=adapter_for,
-        clock=clock,
-        sleep=sleep,
-        flags=flags,
-    )
-    try:
-        client = client_for(run.ready.place.worktree)
-        response = prepare_response(run, client, only=only, skip=skip)
-        return publish_response(run, workspace, client, response)
-    except Exception as error:
-        run.progress.detail("the response stopped", f"{type(error).__name__}: {error}")
-        raise
+    with job.driver_lock(repo, phase):
+        run = prepare_run(
+            workspace,
+            repo,
+            phase,
+            stream=stream,
+            render_brief=render_brief,
+            architecture_context=architecture_context,
+            adapter_for=adapter_for,
+            clock=clock,
+            sleep=sleep,
+            flags=flags,
+        )
+        try:
+            client = client_for(run.ready.place.worktree)
+            response = prepare_response(run, client, only=only, skip=skip)
+            return publish_response(run, workspace, client, response)
+        except Exception as error:
+            run.progress.detail("the response stopped", f"{type(error).__name__}: {error}")
+            raise

@@ -22,7 +22,7 @@ from orchestra.canon.workspace import Workspace
 from orchestra.stage.deliver import preflight
 from orchestra.stage.deliver.progress import LOG_NAME, log_directory, recent_events
 from orchestra.stage.deliver.routing import NO_FLAGS, RunnerFlags
-from orchestra.tools import CliTool
+from orchestra.tools import CliTool, ProcessHandle
 
 READY_TIMEOUT_SECONDS = 10.0
 RUNNING = "running"
@@ -83,6 +83,20 @@ def driver_lock(repo: Path, phase: str) -> Generator[None]:
         yield
     finally:
         os.close(descriptor)
+
+
+def _stop_worker(process: ProcessHandle, lock_path: Path) -> None:
+    """Stop a worker that never reported readiness and wait for its locks to release."""
+    process.terminate_group()
+    deadline = time.monotonic() + READY_TIMEOUT_SECONDS
+    while _lock_held(lock_path) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    if _lock_held(lock_path):
+        process.kill_group()
+        deadline = time.monotonic() + READY_TIMEOUT_SECONDS
+        while _lock_held(lock_path) and time.monotonic() < deadline:
+            time.sleep(0.02)
+    process.wait()
 
 
 def _lock_held(path: Path) -> bool:
@@ -183,11 +197,15 @@ def start(
     deadline = time.monotonic() + READY_TIMEOUT_SECONDS
     while not ready_path.is_file():
         if process.returncode is not None or time.monotonic() >= deadline:
-            raise RuntimeError(f"deliver worker failed to start; see {worker_log}")
+            _stop_worker(process, log_dir / _DRIVER_LOCK)
+            raise RuntimeError(f"deliver worker {run_id} failed to start; see {worker_log}")
         time.sleep(0.02)
-    ready_payload = _read_json_object(ready_path)
-    worker_pid = ready_payload.get("worker_pid") if ready_payload is not None else None
-    pid = worker_pid if isinstance(worker_pid, int) else process.pid
+    ready = _read_json_object(ready_path)
+    worker_pid = ready.get("worker_pid") if ready is not None else None
+    if not isinstance(worker_pid, int):
+        _stop_worker(process, log_dir / _DRIVER_LOCK)
+        raise RuntimeError(f"deliver worker {run_id} wrote no worker pid to {ready_path}")
+    pid = worker_pid
     write_json(log_dir / _LATEST_FILE, {"run_id": run_id})
     return StartedDeliver(
         run_id=run_id,
@@ -228,6 +246,9 @@ def _snapshot(log_dir: Path, run_dir: Path, phase: str, run_id: str) -> JsonObje
             "error": f"deliver worker exited without writing {run_dir / 'result.json'}",
             "recent_events": events,
         }
+    exit_code = result.get("exit_code")
+    if not isinstance(exit_code, int):
+        raise ValueError(f"deliver run {run_id!r} result has no integer exit_code")
     return {
         **result,
         "op": "deliver-poll",
