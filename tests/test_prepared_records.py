@@ -5,7 +5,12 @@ import pytest
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.verification.evidence.acceptance_amendment import COMMAND_AMENDMENT_KEY
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
-from orchestra.score.lookups import cached_object, prepare_records
+from orchestra.score.lookups import (
+    PreparedRecordsError,
+    cached_object,
+    prepare_records,
+    records_by_field,
+)
 
 
 def _bare(
@@ -67,3 +72,15 @@ def test_wrong_evidence_cache_type_raises() -> None:
         cached_object([check], "evidence-index", lambda: object())
         with pytest.raises(TypeError, match="evidence-index"):
             EvidenceIndex([check])
+
+
+@pytest.mark.parametrize("prepared", [False, True])
+def test_records_by_field_rejects_a_field_the_catalog_does_not_index(prepared: bool) -> None:
+    records = [_bare("a", "conductor:landing", "p", {"phase": "p", "result": "blocked"})]
+    assert [r["id"] for r in records_by_field(records, "conductor:landing", "phase", "p")] == ["a"]
+    with pytest.raises(PreparedRecordsError, match="result"):
+        if prepared:
+            with prepare_records(records):
+                records_by_field(records, "conductor:landing", "result", "blocked")
+        else:
+            records_by_field(records, "conductor:landing", "result", "blocked")

@@ -129,7 +129,7 @@ def load_catalog(target: Project, token: str) -> Catalog:
     """Read the store's catalog at this token.
 
     A change in the same store epoch reads only the records changed after the last counter.
-    A new epoch, or a record count that does not match, reloads every record. Derived values
+    A new epoch, or a counter ahead of the store, reloads every record. Derived values
     and indexes are rebuilt over the whole set.
 
     Raises ModelError on a failed read and RecordShapeError on a malformed record.

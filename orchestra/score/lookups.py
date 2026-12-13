@@ -30,6 +30,9 @@ def latest_record(records: Iterable[Record]) -> Record | None:
     return max(records, key=record_order, default=None)
 
 
+INDEXED_FIELDS = ("phase", "work_item", "assignment")
+
+
 class PreparedRecordsError(ValueError):
     """A prepared-record read was given a different record sequence."""
 
@@ -100,7 +103,7 @@ def build_prepared(records: Sequence[Record], typed: TypedRecords) -> PreparedRe
         by_type.setdefault(record_type, []).append(record)
         by_subject.setdefault((record_type, record["subject"]), []).append(record)
         for name, value in payload_items(record):
-            if name in ("phase", "work_item", "assignment") and isinstance(value, str):
+            if name in INDEXED_FIELDS and isinstance(value, str):
                 by_field.setdefault((record_type, name), {}).setdefault(value, []).append(record)
     return PreparedRecords(
         records,
@@ -205,6 +208,8 @@ def records_of_type(records: Sequence[Record], record_type: str) -> Sequence[Rec
 def records_by_field(
     records: Sequence[Record], record_type: str, field: str, value: str
 ) -> Sequence[Record]:
+    if field not in INDEXED_FIELDS:
+        raise PreparedRecordsError(f"records are not indexed by {field!r}")
     prepared = _prepared_for(records)
     if prepared is not None:
         return prepared.by_field.get((record_type, field), {}).get(value, ())

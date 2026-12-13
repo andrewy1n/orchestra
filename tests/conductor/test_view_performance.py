@@ -19,7 +19,7 @@ import pytest
 
 from orchestra.canon import cli as canon_cli
 from orchestra.canon.check_run import read_check_run
-from orchestra.canon.errors import RecordShapeError
+from orchestra.canon.errors import RecordShapeError, StoreError
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.query import REFERENCE_FIELDS, RecordQuery
 from orchestra.canon.types import JsonObject, JsonValue, Record
@@ -325,6 +325,46 @@ def test_status_matches_snapshot_counts(fixture: Fixture) -> None:
     assert status_count(project, now) == len(viewed.project_needs) + sum(
         len(view.needs_you) for view in viewed.efforts
     )
+
+
+def test_status_matches_snapshot_counts_when_a_landing_is_corrected(fixture: Fixture) -> None:
+    project = _project(fixture)
+    landing = project.create(
+        record_type="conductor:landing",
+        subject="benchmark-phase-000",
+        payload={
+            "phase": "benchmark-phase-000",
+            "effort": "benchmark-effort",
+            "number": 7,
+            "url": "https://example.invalid/pull/7",
+            "head_sha": "abc",
+            "result": "blocked",
+        },
+    )
+    project.correct(landing["id"], payload={"result": "success"})
+    now = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    viewed = snapshot.load_snapshot(project, now=now, strict_refs=True)
+    assert status_count(project, now) == len(viewed.project_needs) + sum(
+        len(view.needs_you) for view in viewed.efforts
+    )
+
+
+def test_a_correction_must_have_the_type_of_the_record_it_corrects(fixture: Fixture) -> None:
+    project = _project(fixture)
+    landing = project.create(
+        record_type="conductor:landing",
+        subject="benchmark-phase-000",
+        payload={
+            "phase": "benchmark-phase-000",
+            "effort": "benchmark-effort",
+            "number": 9,
+            "url": "https://example.invalid/pull/9",
+            "head_sha": "abc",
+            "result": "blocked",
+        },
+    )
+    with pytest.raises(StoreError, match=r"not 'score:phase'"):
+        project.correct(landing["id"], record_type="score:phase", payload={})
 
 
 def test_prepared_records_skip_only_the_identical_sequence(real_shape: Fixture) -> None:

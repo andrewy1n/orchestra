@@ -78,8 +78,9 @@ _REF_RULES = (
 def read_refs(root: Path, refs: Collection[str], *, strict: bool = False) -> dict[str, str | None]:
     """Object names for refs from one for-each-ref call; a missing ref maps to None.
 
-    A short ref resolves with the same precedence as rev-parse. When strict is false,
-    a git failure reads every ref as missing.
+    A short ref resolves with the same precedence as rev-parse. Only branch, tag and remote
+    refs resolve: HEAD and other pseudo-refs read as missing. When strict is false, a git
+    failure reads every ref as missing.
     """
     wanted = sorted(set(refs))
     if not wanted:
