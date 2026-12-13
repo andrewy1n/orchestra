@@ -39,3 +39,13 @@ def test_write_access_to_a_config_only_pinned_store_creates_the_database(
 
     workspace.open()
     assert (config_only / "canon.db").is_file()
+
+
+def test_a_pinned_path_with_no_store_fails_instead_of_reading_no_records(tmp_path: Path) -> None:
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    workspace = Workspace.resolve(empty, empty, Access.READ)
+
+    assert not workspace.pinned_without_records
+    with pytest.raises(StoreNotReady):
+        workspace.open()

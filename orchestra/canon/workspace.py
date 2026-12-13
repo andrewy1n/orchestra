@@ -85,8 +85,12 @@ class Workspace:
             if access is not Access.WRITE:
                 raise
             pinned = bound_store_path(root)
-        except (NoArtifactStoreError, StoreNotInitializedError):
-            return cls(root=root, access=access, pinned_without_records=True)
+        except (NoArtifactStoreError, StoreNotInitializedError) as exc:
+            return cls(
+                root=root,
+                access=access,
+                pinned_without_records=isinstance(exc, StoreNotInitializedError),
+            )
         except StoreBindingError as exc:
             raise StoreNotReady((root,), exc) from exc
         return cls(root=root, store=pinned, access=access)
