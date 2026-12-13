@@ -6,7 +6,10 @@ from pathlib import Path
 import pytest
 
 from installer import matrix
+<<<<<<< HEAD
 from orchestra.tools import Git
+=======
+>>>>>>> d3ff9e015 (feat(test-layout-and-catalog-split): reorganize-subsystem-tests)
 from scripts import wheel_smoke
 
 
@@ -41,6 +44,7 @@ def test_supplied_wheel_skips_build(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert wheel_smoke.main(["--wheel", str(wheel)]) == 0
     assert [command[:3] for command in commands[1:]] == [["uv", "pip", "install"]]
     assert commands[1][-1] == str(wheel)
+<<<<<<< HEAD
 
 
 def test_default_smoke_fails_when_checkout_changes(
@@ -64,3 +68,5 @@ def test_default_smoke_fails_when_checkout_changes(
     monkeypatch.setattr(wheel_smoke, "_smoke", smoke)
     assert wheel_smoke.main(["--dist", str(dist)]) == 1
     assert "wheel smoke changed the checkout status" in capsys.readouterr().err
+=======
+>>>>>>> d3ff9e015 (feat(test-layout-and-catalog-split): reorganize-subsystem-tests)
