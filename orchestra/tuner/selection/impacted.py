@@ -131,9 +131,10 @@ def _choose(
     if forced is not None:
         return forced
     base = base_branch(config)
+    base_tip = _resolve_base(root, base)
     coverage = read_coverage_map(map_path)
     phase_changes = _phase_changes(root, phase_branch, base)
-    _require_fresh(root, map_path, coverage, base, max_map_age_days(config))
+    _require_fresh(root, map_path, coverage, base, base_tip, max_map_age_days(config))
     return choose_tests(
         coverage,
         task_changes,
@@ -145,8 +146,15 @@ def _choose(
     )
 
 
+def _resolve_base(root: Path, base: str) -> str:
+    tip = Git(root).resolve(base)
+    if tip is None:
+        raise ValueError(f"[verify.test-impacted].base {base} does not resolve in {root}")
+    return tip
+
+
 def _require_fresh(
-    root: Path, map_path: Path, coverage: CoverageMap, base: str, max_days: int
+    root: Path, map_path: Path, coverage: CoverageMap, base: str, base_tip: str, max_days: int
 ) -> None:
     """Fail when ``base`` has moved on more than ``max_days`` past the map's commit."""
     git = Git(root)
@@ -157,7 +165,7 @@ def _require_fresh(
             f"coverage map {map_path} was built at {coverage.commit}, which is not in this "
             f"clone; fetch {base}"
         ) from error
-    tip = int(git.text("show", "-s", "--format=%ct", base).strip())
+    tip = int(git.text("show", "-s", "--format=%ct", base_tip).strip())
     behind_days = (tip - built) / _SECONDS_PER_DAY
     if behind_days > max_days:
         raise CoverageMapError(
@@ -173,8 +181,7 @@ def _phase_changes(root: Path, phase_branch: str, base: str) -> tuple[ChangedFil
     """
     if phase_branch == base:
         return ()
-    if Git(root).resolve(base) is None:
-        raise ValueError(f"[verify.test-impacted].base {base} does not resolve in {root}")
+    _resolve_base(root, base)
     return changed_files(root, base, phase_branch)
 
 

@@ -16,8 +16,9 @@ from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.tools import Git
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
-from orchestra.tuner.selection.coverage_map import CoverageMapError
+from orchestra.tuner.selection.coverage_map import CoverageMapError, unmapped_needs_full_suite
 from orchestra.tuner.selection.impacted import PLUGIN_ID, ImpactedPlugin
+from orchestra.tuner.selection.settings import source_roots
 
 _CONFIG = """\
 [verify.unit]
@@ -25,7 +26,7 @@ runner = ["python", "-m", "pytest", "{tests}", "--junitxml={report}"]
 
 [verify.test-impacted]
 base = "main"
-source_roots = ["pkg"]
+source_roots = ["pkg", "tests"]
 full_suite = ["test-canon", "test-tuner", "test-orchestra"]
 max_map_age_days = 14
 batches = [["tests"]]
@@ -341,7 +342,14 @@ def test_a_map_commit_missing_from_the_clone_names_the_base(tmp_path: Path) -> N
 
 
 @pytest.mark.parametrize(
-    "path", ["pkg/schemas/thing.json", "pkg/conductor/briefs/sections/intro.md", "pkg/data.toml"]
+    "path",
+    [
+        "pkg/schemas/thing.json",
+        "pkg/conductor/briefs/sections/intro.md",
+        "pkg/data.toml",
+        "tests/fixtures/gate_terms.json",
+        "tests/layout_pins.txt",
+    ],
 )
 def test_unmapped_data_file_inside_a_source_root_runs_the_full_suite(
     tmp_path: Path, path: str
@@ -452,3 +460,11 @@ def test_always_must_be_a_list_of_globs(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match=r"\[verify\.test-impacted\]\.always"):
         ImpactedPlugin().validate_config(broken)
+
+
+def test_the_repository_config_treats_test_fixtures_as_source() -> None:
+    config = load_project_config(Path(__file__).resolve().parents[2])
+    roots = source_roots(config)
+    for path in ("tests/fixtures/gate_terms_main.json", "tests/component_layout_pins.txt"):
+        assert unmapped_needs_full_suite(path, roots)
+    assert not unmapped_needs_full_suite("README.md", roots)

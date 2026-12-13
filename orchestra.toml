@@ -7,7 +7,7 @@ runner = ["uv", "run", "python", "-m", "pytest", "-p", "no:rerunfailures", "-p",
 [verify.test-impacted]
 base = "main"
 full_suite = ["test-canon", "test-tuner", "test-orchestra"]
-source_roots = ["orchestra", "dashboard/backend"]
+source_roots = ["orchestra", "dashboard/backend", "tests"]
 max_map_age_days = 14
 batches = [
   ["--confcutdir=tests/canon", "tests/canon"],

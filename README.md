@@ -957,7 +957,8 @@ resolve locally, or when the map's commit is not in the clone.
 `[verify.test-impacted]` holds these required keys. None has a default.
 
 - `base`: the branch that the map is built on and that the phase branches from.
-- `source_roots`: the directories whose non-Python files the code loads at run time.
+- `source_roots`: the directories whose non-Python files the code or the tests load at run
+  time, such as package data and test fixtures.
 - `full_suite`: the command checks that the fallback runs.
 - `max_map_age_days`: how far behind the tip of `base` the map's commit may be.
 - `batches`: the pytest argument lists that `coverage-map build` runs, one per test tree.
