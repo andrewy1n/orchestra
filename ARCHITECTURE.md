@@ -40,7 +40,7 @@ flowchart TD
 
 For example, a phase with a blueprint and no work-items stays at `tasks`. The phase
 model test shows how `assess()` picks the first open stage. [Phase assessment](orchestra/conductor/phases/progress/phase_progress.py) ·
-[Phase model test](tests/test_phase_progress_model.py)
+[Phase model test](tests/stage/test_phase_progress_model.py)
 
 ## Where to find the code
 

@@ -24,6 +24,10 @@ os.environ.pop("ORCHESTRA_JOB", None)
 
 TESTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TESTS_DIR.parent
+# Package-qualified collection keeps tests.packaging distinct from packaging.
+if __name__ == "tests.conftest":
+    sys.path.append(str(TESTS_DIR))
+    sys.modules.setdefault("conftest", sys.modules[__name__])
 
 CANON_CMD = [sys.executable, "-m", "orchestra.canon"]
 SCHEMA_FILES = (

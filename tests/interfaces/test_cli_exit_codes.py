@@ -13,15 +13,15 @@ from pathlib import Path
 import pytest
 from quarantine_support import temporary_key, trust
 
-from interfaces.interfaces_support import (
+from orchestra.canon.project import open_store
+from orchestra.conductor.verification.levels import quarantine
+from tests.interfaces.interfaces_support import (
     fake_claude,
     invoke,
     prove_requirement,
     seed_signed_bundle,
     seed_tune_runs,
 )
-from orchestra.canon.project import open_store
-from orchestra.conductor.verification.levels import quarantine
 
 NO_STORE = "No artifact store for"
 STORE_NOT_READY = "store_not_ready"

@@ -6,7 +6,10 @@ from pathlib import Path
 
 import pytest
 from canon_support import create
-from interfaces.interfaces_support import (
+
+from orchestra.canon.project import open_store
+from tests.integration.walk_support import ORCHESTRA_CMD
+from tests.interfaces.interfaces_support import (
     EFFORT,
     LAND_POLICY,
     PHASE,
@@ -14,9 +17,6 @@ from interfaces.interfaces_support import (
     TASK,
     build_world,
 )
-
-from orchestra.canon.project import open_store
-from tests.integration.walk_support import ORCHESTRA_CMD
 
 BRANCH = f"phase/{PHASE}"
 

@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from interfaces.test_cli_exit_codes import GROUPS, canon, orchestra
 
 from tests.guards.brief_facts import (
     EXIT_CODES,
@@ -28,6 +27,7 @@ from tests.guards.brief_facts import (
     visited_sections,
     visited_skills,
 )
+from tests.interfaces.test_cli_exit_codes import GROUPS, canon, orchestra
 
 ACTED_ON = frozenset(
     {

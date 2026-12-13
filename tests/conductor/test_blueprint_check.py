@@ -4,13 +4,13 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project, seed_effort
-from interfaces.interfaces_support import Result, invoke
 
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
 from orchestra.score.planning.blueprint import compute_contract_sha256
+from tests.interfaces.interfaces_support import Result, invoke
 
 EFFORT = "effort"
 PHASE = "phase"

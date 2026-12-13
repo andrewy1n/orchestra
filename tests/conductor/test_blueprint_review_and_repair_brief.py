@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project, seed_effort
-from interfaces.interfaces_support import Result, invoke
 
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, Record
@@ -22,6 +21,7 @@ from orchestra.conductor.verification.review.review_brief import (
 )
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.tools import Git
+from tests.interfaces.interfaces_support import Result, invoke
 
 PHASE = "stripe"
 EFFORT = "payments"

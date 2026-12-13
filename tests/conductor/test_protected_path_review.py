@@ -4,12 +4,12 @@ from pathlib import Path
 
 import pytest
 from canon_support import make_project, seed_effort
-from interfaces.interfaces_support import invoke
 
 from orchestra.canon.project import open_store
 from orchestra.canon.project_config import ProjectConfigError
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.tools import Git
+from tests.interfaces.interfaces_support import invoke
 
 SECTION = "## Trust-surface edits"
 POLICY = """\

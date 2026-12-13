@@ -12,7 +12,7 @@ EXEMPT_PREFIXES = (
     ".canon/",
     "docs/history/",
     "tests/guards/test_names.py",
-    "tests/test_orchestra_commands.py",
+    "tests/conductor/test_orchestra_commands.py",
 )
 OLD_NAMESPACES = {"score": "plan", "conductor": "run", "tuner": "aff"}
 MODULES = {

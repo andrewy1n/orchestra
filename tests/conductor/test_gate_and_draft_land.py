@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project, seed_effort
-from interfaces.interfaces_support import invoke
 
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
@@ -29,6 +28,7 @@ from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.score.planning.phase import read_phase
 from orchestra.tools.github import GitHubCheck
 from orchestra.tuner.catalog.select import FIRED_TRIGGERS, GATING_TRIGGERS
+from tests.interfaces.interfaces_support import invoke
 
 EFFORT = "alpha"
 PHASE = "p52-gate"

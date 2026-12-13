@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project
-from interfaces.interfaces_support import Result, invoke
 
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
@@ -16,6 +15,7 @@ from orchestra.conductor.phases.progress.phase_progress import (
     open_phase_progress,
 )
 from orchestra.score.planning.blueprint import compute_contract_sha256
+from tests.interfaces.interfaces_support import Result, invoke
 
 PHASE = "ph"
 EFFORT = "ef"

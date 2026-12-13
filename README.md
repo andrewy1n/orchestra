@@ -894,7 +894,7 @@ trust surface and edits to it are surfaced in Proof Packets and Reviewer briefs.
 Run affected tests in the task worktree. For changes to
 `orchestra/conductor/briefs/sections/` or the reviewer generator
 (`python -m installer.agents --write`), run the behavior's contract tests,
-`tests/test_skill_portability.py`, `tests/conductor/briefs`, and
+`tests/skills/test_skill_portability.py`, `tests/conductor/briefs`, and
 `tests/installer`. Run them before phase review.
 
 Run the pinned Ruff lint and formatting checks locally:
@@ -926,7 +926,7 @@ uv run pytest -q -n auto --confcutdir=tests/tuner tests/tuner
 uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests --ignore=tests/canon --ignore=tests/tuner
 ```
 
-[tests/test_profile_seeded_repos.py](tests/test_profile_seeded_repos.py) needs
+[tests/integration/test_profile_seeded_repos.py](tests/integration/test_profile_seeded_repos.py) needs
 `go`, `npm`, and `cargo` with `clippy` and `rustfmt` on `PATH`. It fails, and
 does not skip, without them.
 
@@ -1295,7 +1295,7 @@ refuses when the tree changed after that run. `.tuner/baselines/<check>.json` is
 
 Use temporary stores for tests. To exercise a Tuner technique against this
 checkout without recording evidence, point `CANON_STORE` at an empty temporary
-directory. [Skill contract tests](tests/test_skill_contract_consistency.py)
+directory. [Skill contract tests](tests/skills/test_skill_contract_consistency.py)
 check documented Canon invocations against the registered schema modules.
 
 ### Meta-verifiers

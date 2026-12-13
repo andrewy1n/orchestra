@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project, seed_effort
-from interfaces.interfaces_support import Result, invoke
 
 from orchestra.canon import field_values, fields, payload_view, record_payload
 from orchestra.canon.backend import open_backend
@@ -19,6 +18,7 @@ from orchestra.conductor.landing import repair_round
 from orchestra.conductor.verification.review import repair_brief
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.views import render
+from tests.interfaces.interfaces_support import Result, invoke
 
 WORK_ITEM = "score:work-item"
 ACCEPTANCE = "score:acceptance"

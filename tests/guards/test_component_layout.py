@@ -226,11 +226,11 @@ def _assert_stays(relpath: str) -> None:
 
 
 def test_cli_packaging_stays():
-    _assert_stays("tests/test_cli_packaging.py")
+    _assert_stays("tests/packaging/test_cli_packaging.py")
 
 
 def test_wheel_contents_stays():
-    _assert_stays("tests/test_wheel_contents.py")
+    _assert_stays("tests/packaging/test_wheel_contents.py")
 
 
 def test_canon_tests_stay():

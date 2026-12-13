@@ -55,7 +55,7 @@ display the result. A new rule about the current stage belongs in the assessment
 **Trade-off.** `PhaseFacts` grows when a decision needs a new observation. The
 explicit input lets a test describe the relevant condition in isolation. For
 example, the phase model tests can make a plan incomplete and assert the exact
-stage and reason without creating a store or worktree. [Phase model tests](tests/test_phase_progress_model.py)
+stage and reason without creating a store or worktree. [Phase model tests](tests/stage/test_phase_progress_model.py)
 
 ## Use objects for shared context and replaceable behavior
 

@@ -6,13 +6,13 @@ from pathlib import Path
 import pytest
 from canon_support import make_project, seed_effort
 
-from interfaces.interfaces_support import (
+from orchestra.canon.project import Project
+from tests.interfaces.interfaces_support import (
     build_blueprint_wave_world,
     build_deliver_world,
     build_landing_world,
     build_world,
 )
-from orchestra.canon.project import Project
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
