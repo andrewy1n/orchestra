@@ -25,7 +25,9 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 os.environ["CANON_SCHEMA_PATH"] = SCHEMA_PATH
 
+from orchestra.canon.backend import open_backend  # noqa: E402
 from orchestra.canon.project import Project, open_store  # noqa: E402
+from orchestra.canon.sync import init_store  # noqa: E402
 from orchestra.conductor.landing.packet_rules import PROOF_PACKET, PROOF_SECTIONS  # noqa: E402
 
 
@@ -43,24 +45,9 @@ def make_project(root: Path) -> Project:
         if configured.returncode:
             raise RuntimeError(configured.stdout + configured.stderr)
     write_project_config(root)
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "orchestra.canon",
-            "--root",
-            str(root),
-            "init",
-            "--schemas",
-            "score,conductor,tuner,composer",
-        ],
-        capture_output=True,
-        text=True,
-        cwd=REPO,
-    )
-    if result.returncode:
-        raise RuntimeError(result.stdout + result.stderr)
-    return open_store(root)
+    store = root / ".canon"
+    init_store(open_backend(store), ["score", "conductor", "tuner", "composer"])
+    return open_store(root, store=store)
 
 
 def write_project_config(root: Path) -> None:

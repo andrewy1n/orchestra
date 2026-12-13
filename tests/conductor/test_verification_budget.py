@@ -1,0 +1,205 @@
+from __future__ import annotations
+
+import os
+import shlex
+import sys
+import time
+from collections.abc import Callable
+from contextlib import ExitStack
+from pathlib import Path
+
+import pytest
+from test_levels_cli import BASE
+from test_plugin_checks import _install, _verdict
+
+from orchestra.canon.types import JsonObject
+from orchestra.conductor.verification.levels import budget, job, run_trigger
+from orchestra.conductor.verification.levels.runner import run_single
+from orchestra.tools import CliTool
+
+
+@pytest.fixture
+def pool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    directory = tmp_path / "host"
+    monkeypatch.setenv(budget.LOCK_DIR, str(directory))
+    monkeypatch.delenv(budget.OWNER, raising=False)
+    return directory
+
+
+def _catalog(root: Path, command: str, timeout: int = 10) -> None:
+    root.mkdir()
+    (root / "orchestra.toml").write_text(
+        BASE
+        + f"[checks.suite]\nkind = \"dynamic\"\ncommand = '{command}'\ntimeout = {timeout}\n"
+        + '[checks.lint]\nkind = "static"\ncommand = "touch lint"\n'
+        + '[levels.phase]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["suite"]\n',
+        encoding="utf-8",
+    )
+
+
+def _wait(root: Path, run: str, ready: Callable[[JsonObject], bool]) -> JsonObject:
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        state = job.poll(root, run)
+        if ready(state):
+            return state
+        assert state["state"] == job.RUNNING, state
+        time.sleep(0.02)
+    pytest.fail(f"timed out waiting for {run}: {job.poll(root, run)}")
+
+
+def _done(state: JsonObject) -> bool:
+    return state["state"] == job.DONE
+
+
+def _queued(state: JsonObject) -> bool:
+    return state.get("queued_check") == "suite"
+
+
+def test_two_deliveries_queue_before_timeout_and_leave_static_checks_free(
+    pool: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = pool.parent / "first", pool.parent / "second"
+    _catalog(first, "touch entered; while ! test -f release; do sleep 0.02; done")
+    _catalog(second, "touch entered", timeout=1)
+    owner = job.start(first, "phase-verify", "rev1", "main")
+    try:
+        _wait(first, owner, lambda state: (first / "entered").exists())
+        monkeypatch.setenv("HOME", str(second))
+        monkeypatch.setenv("TMPDIR", str(second))
+        contender = job.start(second, "phase-verify", "rev2", "main")
+        _wait(second, contender, _queued)
+        assert run_single(second, "lint").status == "pass"
+        assert (second / "lint").exists()
+        time.sleep(1.05)
+        assert _queued(job.poll(second, contender))
+        assert not (second / "entered").exists()
+    finally:
+        (first / "release").touch()
+    assert _wait(first, owner, _done)["reason"] == "completed"
+    finished = _wait(second, contender, _done)
+    results = finished["results"]
+    assert isinstance(results, list) and len(results) == 1
+    result = results[0]
+    assert isinstance(result, dict) and result["status"] == "pass"
+    assert isinstance(result["queue_s"], float) and result["queue_s"] >= 1
+    assert isinstance(result["duration_s"], float) and result["duration_s"] < 1
+    assert (second / "entered").exists()
+
+
+def test_cancel_while_queued_never_launches_the_command(pool: Path) -> None:
+    root = pool.parent / "repo"
+    _catalog(root, "touch entered")
+    with budget.verification_slot("busy"):
+        contender = job.start(root, "phase-verify", "rev", "main")
+        _wait(root, contender, _queued)
+        assert job.cancel(root, contender) == "requested"
+        assert _wait(root, contender, _done)["reason"] == "cancelled"
+    assert not (root / "entered").exists()
+    assert run_single(root, "suite").status == "pass"
+
+
+def test_unusable_budget_fails_closed_without_running_the_check(pool: Path) -> None:
+    root = pool.parent / "repo"
+    _catalog(root, "touch entered")
+    pool.touch()
+    run = run_trigger(root, "phase-verify", "rev", base="main")
+    assert run.blocked
+    assert "verification admission failed" in run.outcomes[0].reason
+    assert not (root / "entered").exists()
+
+
+def test_timeout_stops_shell_children_before_releasing_the_budget(pool: Path) -> None:
+    root = pool.parent / "repo"
+    _catalog(root, "touch started; (sleep 1.4; touch leaked) & wait", timeout=1)
+    assert run_single(root, "suite").status == "timeout"
+    assert (root / "started").exists()
+    time.sleep(0.6)
+    assert not (root / "leaked").exists()
+
+
+def test_plugin_and_command_share_a_slot_and_restore_the_environment(
+    pool: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = pool.parent / "repo"
+    _catalog(root, "true")
+    config = root / "orchestra.toml"
+    config.write_text(config.read_text().replace("command = 'true'", 'plugin = "stub"'))
+    seen = _install(monkeypatch, _verdict("pass"))
+    notifications: list[str | None] = []
+    previous = os.environ.get(budget.WORKERS)
+    with ExitStack() as owner:
+        owner.enter_context(budget.verification_slot("command"))
+
+        def notify(name: str | None) -> None:
+            notifications.append(name)
+            assert not seen
+            owner.close()
+
+        run = run_trigger(root, "phase-verify", "rev", base="main", on_queue=notify)
+    assert notifications == ["suite", None]
+    assert len(seen) == 1
+    assert run.outcomes[0].status == "pass"
+    assert os.environ.get(budget.WORKERS) == previous
+    assert budget.OWNER not in os.environ
+
+
+def _xdist_command() -> list[str]:
+    return [
+        sys.executable,
+        "-m",
+        "pytest",
+        "-p",
+        "tests.worker_budget",
+        "-n",
+        "auto",
+        "--basetemp=.scratch",
+    ]
+
+
+@pytest.mark.parametrize("workers", ["0", "1"])
+def test_direct_xdist_waits_for_a_delivery(
+    pool: Path, monkeypatch: pytest.MonkeyPatch, workers: str
+) -> None:
+    root = pool.parent / "direct"
+    root.mkdir()
+    monkeypatch.setenv(budget.WORKERS, workers)
+    (root / "test_child.py").write_text(
+        'from pathlib import Path\ndef test_child():\n    Path("entered").touch()\n'
+    )
+    log = root / "pytest.log"
+    with log.open("wb") as output, budget.verification_slot("delivery"):
+        process = CliTool(root).start_process(_xdist_command(), stdout=output)
+        deadline = time.monotonic() + 10
+        while "queued for host verification" not in log.read_text():
+            assert process.returncode is None and time.monotonic() < deadline, log.read_text()
+            time.sleep(0.02)
+        assert not (root / "entered").exists()
+    assert process.wait(timeout=10) == 0, log.read_text()
+    assert (root / "entered").exists()
+
+
+def test_nested_xdist_inherits_the_slot_instead_of_waiting_on_itself(
+    pool: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = pool.parent / "repo"
+    monkeypatch.setenv(budget.WORKERS, "1")
+    _catalog(root, shlex.join(_xdist_command()))
+    (root / "test_child.py").write_text(
+        'import os\ndef test_budget():\n    assert os.environ["PYTEST_XDIST_WORKER_COUNT"] == "1"\n'
+    )
+    outcome = run_single(root, "suite")
+    assert outcome.status == "pass", outcome.output_tail
+
+
+def test_worker_budget_respects_smaller_requests_and_does_not_leak(
+    pool: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = pool.parent / "repo"
+    _catalog(root, 'echo "$PYTEST_XDIST_AUTO_NUM_WORKERS" > workers')
+    for request in (1, 1000):
+        monkeypatch.setenv(budget.WORKERS, str(request))
+        assert run_single(root, "suite").status == "pass"
+        assert int((root / "workers").read_text()) == min(request, budget.worker_limit())
+        assert os.environ[budget.WORKERS] == str(request)
+        assert budget.OWNER not in os.environ
