@@ -15,7 +15,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.verification.evidence.revision import revision_matches
-from orchestra.score.lookups import corrected_ids, latest_record
+from orchestra.score.lookups import corrected_ids, latest_record, records_by_field
 from orchestra.score.planning.phase import (
     DEFAULT_LANDING_BASE,
     LandingSpec,
@@ -110,11 +110,7 @@ def read_proof_packet(record: Record) -> ProofPacket:
 
 
 def _landing_records(records: Sequence[Record], phase: str) -> list[Record]:
-    return [
-        record
-        for record in records
-        if record["record_type"] == LANDING and record_payload(record).get("phase") == phase
-    ]
+    return list(records_by_field(records, LANDING, "phase", phase))
 
 
 def latest_landing(records: Sequence[Record], phase: str) -> Landing | None:
@@ -331,9 +327,8 @@ def _latest_packet_record(
     return latest_record(
         [
             record
-            for record in records
-            if record["record_type"] == PROOF_PACKET
-            and _belongs(record, slug, effort, corrected)
+            for record in records_by_field(records, PROOF_PACKET, "phase", slug)
+            if _belongs(record, slug, effort, corrected)
             and (
                 head is None or revision_matches(str(record_payload(record).get("revision")), head)
             )

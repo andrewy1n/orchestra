@@ -53,7 +53,7 @@ reason = "returns the raw text when the value is not JSON"
 
 [[handler]]
 path = "orchestra/canon/sqlite_backend.py"
-function = "SqliteBackend._iter_rows"
+function = "SqliteBackend._select_rows"
 catches = ["StoreError", "ValueError"]
 index = 0
 reason = "collects the unreadable row message in the caller's error list and skips the row"
@@ -103,6 +103,20 @@ catches = ["StoreError", "ValueError"]
 index = 0
 reason = "appends an invalid history path error and continues with the next record"
 contract = "docs/guides/failure-contracts.md#Validation lists a malformed record"
+
+[[handler]]
+path = "orchestra/canon/workspace.py"
+function = "Workspace.resolve"
+catches = ["UnmigratedStoreError"]
+index = 0
+reason = "migrates the selected store when resolving a write workspace"
+
+[[handler]]
+path = "orchestra/canon/workspace.py"
+function = "Workspace._pinned"
+catches = ["UnmigratedStoreError"]
+index = 0
+reason = "allows opening the selected store for migration in a write workspace"
 
 [[handler]]
 path = "orchestra/canon/workspace.py"
@@ -673,6 +687,13 @@ index = 0
 reason = "records unavailable progress carrying the error text"
 
 [[handler]]
+path = "orchestra/views/read/landing.py"
+function = "read_refs"
+catches = ["ToolError"]
+index = 0
+reason = "reads every ref as missing unless the caller asks for strict reads"
+
+[[handler]]
 path = "orchestra/views/read/stages.py"
 function = "refs_fingerprint"
 catches = ["_READ_ERRORS"]
@@ -681,7 +702,7 @@ reason = "skips the phase when its refs cannot be read"
 
 [[handler]]
 path = "orchestra/views/read/store.py"
-function = "declared_record_types"
+function = "_read_declared_types"
 catches = ["OSError", "StoreError", "ValueError"]
 index = 0
 reason = "returns None so the list read proceeds and reports its own store error"

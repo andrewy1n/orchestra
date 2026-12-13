@@ -44,6 +44,7 @@ class _EvidenceParts:
     typed: dict[str, CheckRun]
     amended_commands: set[str]
     by_criterion: dict[str, list[tuple[int, Record]]]
+    reviews: dict[tuple[str, str], list[Record]]
 
 
 def _evidence_parts(records: Sequence[Record]) -> _EvidenceParts:
@@ -52,6 +53,7 @@ def _evidence_parts(records: Sequence[Record]) -> _EvidenceParts:
     typed: dict[str, CheckRun] = {}
     by_criterion: dict[str, list[tuple[int, Record]]] = {}
     amended: set[str] = set()
+    reviews: dict[tuple[str, str], list[Record]] = {}
     for record in records:
         if record["record_type"] == CHECK_RUN_TYPE:
             if record["id"] in corrected:
@@ -60,6 +62,9 @@ def _evidence_parts(records: Sequence[Record]) -> _EvidenceParts:
             position = len(check_runs)
             check_runs.append(record)
             by_criterion.setdefault(run.criterion_id, []).append((position, record))
+            if run.method == REVIEW_METHOD:
+                for name in {run.criterion_id, record["subject"]}:
+                    reviews.setdefault((run.effort, name), []).append(record)
             continue
         if record["record_type"] != "conductor:assignment-amendment":
             continue
@@ -68,7 +73,7 @@ def _evidence_parts(records: Sequence[Record]) -> _EvidenceParts:
             acceptance_id := provenance.get(COMMAND_AMENDMENT_KEY), str
         ):
             amended.add(acceptance_id)
-    return _EvidenceParts(check_runs, typed, amended, by_criterion)
+    return _EvidenceParts(check_runs, typed, amended, by_criterion, reviews)
 
 
 class EvidenceIndex:
@@ -87,6 +92,13 @@ class EvidenceIndex:
         self._amended_commands = shared.amended_commands
         self._by_criterion = shared.by_criterion
         self._typed = shared.typed
+        self._reviews = shared.reviews
+
+    def criterion_runs(self, criterion: str) -> list[Record]:
+        return [run for _, run in self._by_criterion.get(criterion, ())]
+
+    def review_runs(self, effort: str, subject: str) -> list[Record]:
+        return list(self._reviews.get((effort, subject), ()))
 
     def check_run(self, record: Record) -> CheckRun:
         typed = self._typed.get(record["id"])
@@ -207,7 +219,7 @@ def latest_criterion_run(
     for this one. New R-criterion check-runs must name a phase; write validation
     rejects an R-criterion write that omits it.
     """
-    owned = [run for run in index.check_runs if index.check_run(run).criterion_id == criterion]
+    owned = index.criterion_runs(criterion)
     matched: list[Record] = []
     for run in _at_head(index, owned, head):
         parsed = index.check_run(run)
@@ -217,7 +229,7 @@ def latest_criterion_run(
 
 
 def criterion_runner_at_head(index: EvidenceIndex, criterion: str, head: str | None) -> Answer:
-    owned = [run for run in index.check_runs if index.check_run(run).criterion_id == criterion]
+    owned = index.criterion_runs(criterion)
     runner_runs = [run for run in owned if index.check_run(run).runner == RUNNER]
     return _decide(index, latest(_at_head(index, runner_runs, head)), "runner check-run", head)
 
@@ -227,9 +239,8 @@ def versioned_criterion_runner_at_head(
 ) -> Answer:
     runs = [
         run
-        for run in index.check_runs
-        if index.check_run(run).criterion_id == criterion
-        and index.check_run(run).runner == RUNNER
+        for run in index.criterion_runs(criterion)
+        if index.check_run(run).runner == RUNNER
         and index.check_run(run).revision == head
         and isinstance(provenance := run.get("provenance"), dict)
         and provenance.get("acceptance_revision") == source_revision
@@ -238,14 +249,7 @@ def versioned_criterion_runner_at_head(
 
 
 def review_check_runs(index: EvidenceIndex, phase_slug: str, effort: str) -> list[Record]:
-    subject = phase_slug + REVIEW_SUBJECT_SUFFIX
-    return [
-        run
-        for run in index.check_runs
-        if index.check_run(run).method == REVIEW_METHOD
-        and index.check_run(run).effort == effort
-        and _names(index.check_run(run), subject)
-    ]
+    return index.review_runs(effort, phase_slug + REVIEW_SUBJECT_SUFFIX)
 
 
 def latest_review(index: EvidenceIndex, phase_slug: str, effort: str) -> Record | None:

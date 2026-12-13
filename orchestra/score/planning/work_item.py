@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from orchestra.canon import record_payload
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.fields import optional_text_list, required_text
+from orchestra.canon.typed_cache import cache_typed_record
 from orchestra.canon.types import JsonObject, JsonValue, Record
 
 WORK_ITEM_TYPE = "score:work-item"
@@ -56,6 +57,7 @@ class WorkItem:
         return {key: payload[key] for key in _PLAN_FIELDS if key in payload}
 
 
+@cache_typed_record(WorkItem)
 def read_work_item(record: Record) -> WorkItem:
     payload = record_payload(record)
     attempts = _optional_integer(record, payload, "attempts")

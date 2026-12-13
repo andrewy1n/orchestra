@@ -5,6 +5,10 @@ class StoreError(Exception):
     pass
 
 
+class UnmigratedStoreError(StoreError):
+    """A read-only open found a store that has not installed ``record_refs``."""
+
+
 class StaleWriteError(StoreError):
     pass
 

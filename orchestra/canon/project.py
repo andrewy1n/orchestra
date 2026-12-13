@@ -5,12 +5,19 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
 from orchestra.canon.backend import Backend, open_backend
-from orchestra.canon.derive import compute_derived, with_stored_id, with_write_order
+from orchestra.canon.derive import (
+    attach_derived_all,
+    compute_derived,
+    eligible_record_types,
+    stored_id,
+    with_stored_id,
+    with_write_order,
+)
 from orchestra.canon.errors import (
     ReadOnlyStoreError,
     StaleWriteError,
@@ -19,6 +26,7 @@ from orchestra.canon.errors import (
 )
 from orchestra.canon.index import SUPERSEDED, RecordIndex
 from orchestra.canon.job import refuse_job_write
+from orchestra.canon.query import RecordQuery
 from orchestra.canon.record import base_record, normalize_body, now
 from orchestra.canon.schema import SchemaError, SchemaSet, TypeDef
 from orchestra.canon.types import (
@@ -75,6 +83,13 @@ _CURRENT_REVISION = "@current"
 
 
 @dataclass(frozen=True)
+class RecordChanges:
+    token: str
+    records: list[Record]
+    deleted: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Project:
     """A project root and the single store opened for it."""
 
@@ -88,7 +103,7 @@ class Project:
         return self._backend().load_config()
 
     def change_token(self) -> str:
-        """Return an opaque token that changes when stored records change."""
+        """Return an opaque token that changes on every accepted write, import, and merge."""
         return self._backend().change_token()
 
     def probe_records(self) -> None:
@@ -123,6 +138,68 @@ class Project:
         return [
             with_stored_id(with_write_order(record, write_order), record_id)
             for record_id, record, write_order in store.iter_ordered_records()
+        ]
+
+    def select_records(self, query: RecordQuery) -> list[Record]:
+        """Return matching stored records with write order, in store order.
+
+        Use a counter from the current store epoch for changed_after. Records
+        present when tracking began are the counter-zero baseline; deleted
+        records have no stored row to return.
+        """
+        store, schemas = self._session()
+        return self._select_records(store, self._resolve_query(query, schemas))
+
+    def records_changed_since(self, token: str) -> RecordChanges | None:
+        """Return the records changed after `token`, read on one snapshot with the current token.
+
+        Return None when `token` is from another epoch or ahead of the store. The caller then
+        reloads every record.
+        """
+        if len(token) != 64 or any(char not in "0123456789abcdef" for char in token):
+            return None
+        epoch, counter = token[:32], int(token[32:], 16)
+        store, schemas = self._session()
+        with store.read_transaction():
+            current = store.change_token()
+            if current[:32] != epoch or int(current[32:], 16) < counter:
+                return None
+            changed = self._select_records(
+                store,
+                self._resolve_query(RecordQuery(changed_after=counter), schemas),
+            )
+            return RecordChanges(current, changed, store.deleted_since(counter))
+
+    def select_for_list(self, query: RecordQuery) -> list[Record]:
+        """Attach list output's derived values from the same snapshot as the selection."""
+        store, schemas = self._session()
+        query = self._resolve_query(query, schemas)
+        with store.read_transaction():
+            selected = self._select_records(store, query)
+            if not selected:
+                return selected
+            if query == RecordQuery():
+                return attach_derived_all(selected, compute_derived(selected, schemas))
+            # Dependencies resolve within a type. Inbound relationships can cross types.
+            eligible = eligible_record_types(schemas)
+            needed = tuple(sorted(eligible.intersection(r["record_type"] for r in selected)))
+            context = dict(store.derivation_records(needed))
+            context.update((stored_id(record), record) for record in selected)
+            return attach_derived_all(selected, compute_derived(list(context.values()), schemas))
+
+    @staticmethod
+    def _resolve_query(query: RecordQuery, schemas: SchemaSet) -> RecordQuery:
+        if query.record_types is None:
+            return query
+        return replace(
+            query, record_types=tuple(schemas.resolve_type(t) for t in query.record_types)
+        )
+
+    @staticmethod
+    def _select_records(store: Backend, query: RecordQuery) -> list[Record]:
+        return [
+            with_stored_id(with_write_order(record, write_order), record_id)
+            for record_id, record, write_order in store.select_records(query)
         ]
 
     def derived(self, records: list[Record] | None = None) -> dict[str, DerivedValues]:
@@ -348,9 +425,13 @@ def open_store(
     return _open_bound(root, read_only)
 
 
-def bound_store_path(directory: str | Path) -> Path:
-    """Return the store directory that the binding of `directory` names, ignoring CANON_STORE."""
-    return _open_bound(_project_root(directory), False).store_path
+def bound_store_path(directory: str | Path, *, read_only: bool = False) -> Path:
+    """Return the store directory that the binding of `directory` names, ignoring CANON_STORE.
+
+    A read-only resolution raises `StoreError` when the store has no ``record_refs``
+    schema, instead of installing that schema.
+    """
+    return _open_bound(_project_root(directory), read_only).store_path
 
 
 def _open_bound(root: Path, read_only: bool) -> Project:
@@ -447,8 +528,6 @@ def _open(root: Path, store: Path, binding: Binding, read_only: bool) -> Project
             raise StoreNotInitializedError(
                 f"Store at {store} has no database file, and a read-only open does not create one"
             )
-        with reader.read_transaction():
-            pass
     return Project(
         project_root=root, store_path=store.resolve(), binding=binding, read_only=read_only
     )

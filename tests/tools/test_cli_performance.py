@@ -87,7 +87,7 @@ def test_real_runner_ignores_parent_store_and_git_overrides(
     report = benchmark.read_report(output)
     rows = report["results"]
     assert isinstance(rows, list)
-    assert len(rows) == 11
+    assert len(rows) == 14
     for row in rows:
         assert isinstance(row, dict)
         assert row["status"] == "pass", row

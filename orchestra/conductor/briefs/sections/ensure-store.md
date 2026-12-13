@@ -28,6 +28,11 @@ Run `canon backup` to create a retained backup in the repository's
 `~/.canon/<repo-name>/backups/` directory before maintenance. SessionStart checks
 the newest backup and creates one when it is older than 24 hours.
 
+Copying a backup file over `canon.db` restores that file's change epoch and
+counter. A later write increments the counter only, so it can repeat a change
+token a reader has already seen for that epoch. `canon import` and `canon merge`
+write a new epoch. Copying a backup file back does not.
+
 ## Runtime commands
 
 These are named commands, not files inside a checkout:

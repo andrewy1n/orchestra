@@ -23,6 +23,7 @@ from orchestra.score.lookups import (
     latest_record,
     live_work_items,
     prepare_records,
+    records_by_id,
     records_of_type,
 )
 from orchestra.score.planning.acceptance import read_acceptance
@@ -30,7 +31,7 @@ from orchestra.score.planning.blueprint import current_blueprint_record
 from orchestra.score.planning.effort import record_effort
 from orchestra.score.planning.milestone import exit_criteria, milestone_facts, phase_outcome
 from orchestra.score.planning.phase import Phase, read_phase
-from orchestra.score.workflow.workflow_blockers import HumanGateKind, human_gates
+from orchestra.score.workflow.workflow_blockers import HumanGate, HumanGateKind, human_gates
 from orchestra.tools.hash_route import hash_route
 
 NeedKind = Literal[
@@ -311,10 +312,12 @@ class GateRow:
     text: str
 
 
-def gate_rows(records: list[Record], effort: str) -> list[GateRow]:
-    acceptances = {r["id"]: r for r in records if r["record_type"] == "score:acceptance"}
+def gate_rows(
+    records: list[Record], effort: str, *, gates: Sequence[HumanGate] | None = None
+) -> list[GateRow]:
+    by_id = records_by_id(records)
     rows: list[GateRow] = []
-    for gate in human_gates(records):
+    for gate in human_gates(records) if gates is None else gates:
         record = gate.record
         payload = record_payload(record)
         question = gate.kind in ("blocking-question", "open-question")
@@ -322,7 +325,9 @@ def gate_rows(records: list[Record], effort: str) -> list[GateRow]:
             continue
         if gate.kind == "unsigned-check":
             run = read_check_run(record)
-            acceptance = acceptances.get(run.criterion_id)
+            acceptance = by_id.get(run.criterion_id)
+            if acceptance is not None and acceptance["record_type"] != "score:acceptance":
+                acceptance = None
             subject = acceptance["subject"] if acceptance else record["subject"]
             criterion = (read_acceptance(acceptance).criteria or "") if acceptance else ""
             text = f"{criterion} {run.result}".strip()

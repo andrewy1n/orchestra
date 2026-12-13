@@ -68,20 +68,22 @@ def _handoff(args: argparse.Namespace) -> int:
     from orchestra.tools.errors import ToolError
     from orchestra.views import render as views
     from orchestra.views.read.landing import require_branch_read
-    from orchestra.views.read.store import ModelError
+    from orchestra.views.read.store import ModelError, change_token, load_catalog, pinned
 
     project = open_for_command(Path.cwd(), Access.READ)
     try:
-        records = views.load_records(project)
-        text = views.render_view(
-            views.VIEWS["handoff"],
-            records,
-            effort=args.effort,
-            statuses=views.effort_statuses(records),
-            progress=open_phase_progress(project, records, check_branch=require_branch_read),
-            root=project.project_root,
-            head_of=views.phase_head_of(records, project.project_root),
-        )
+        catalog = load_catalog(project, change_token(project))
+        with pinned(catalog):
+            records = catalog.records
+            text = views.render_view(
+                views.VIEWS["handoff"],
+                records,
+                effort=args.effort,
+                statuses=views.effort_statuses(records),
+                progress=open_phase_progress(project, records, check_branch=require_branch_read),
+                root=project.project_root,
+                head_of=views.phase_head_of(records, project.project_root),
+            )
     except (
         StoreError,
         views.ViewError,
@@ -122,7 +124,7 @@ def _view(args: argparse.Namespace) -> int:
     from orchestra.tools.errors import ToolError
     from orchestra.views import render as views
     from orchestra.views.read.landing import require_branch_read
-    from orchestra.views.read.store import ModelError
+    from orchestra.views.read.store import ModelError, change_token, load_catalog, pinned
     from orchestra.views.verification import (
         phase_verification_plan,
         render_verification_plan,
@@ -135,33 +137,35 @@ def _view(args: argparse.Namespace) -> int:
         raise CommandError("--json requires --phase with `view verification`", 2)
     project = open_for_command(Path.cwd(), Access.READ)
     try:
-        records = views.load_records(project)
-        if args.name == "verification" and args.phase is not None:
-            plan = phase_verification_plan(
-                records,
-                project.project_root,
-                args.phase,
-                store_root=project.project_root,
+        catalog = load_catalog(project, change_token(project))
+        with pinned(catalog):
+            records = catalog.records
+            if args.name == "verification" and args.phase is not None:
+                plan = phase_verification_plan(
+                    records,
+                    project.project_root,
+                    args.phase,
+                    store_root=project.project_root,
+                )
+                if args.json:
+                    print(json.dumps(verification_plan_payload(plan), indent=2))
+                else:
+                    print(render_verification_plan(plan))
+                return 0
+            if args.name == "architecture":
+                print(_architecture(args, project.project_root, records))
+                return 0
+            text = views.render_view(
+                views.VIEWS[args.name],
+                views.filter_ideas(records, args.kind, args.label),
+                effort=args.effort,
+                statuses=None,
+                progress=open_phase_progress(project, records, check_branch=require_branch_read),
+                root=project.project_root,
+                head_of=views.phase_head_of(records, project.project_root),
+                delivered=args.delivered,
+                dismissed=args.dismissed,
             )
-            if args.json:
-                print(json.dumps(verification_plan_payload(plan), indent=2))
-            else:
-                print(render_verification_plan(plan))
-            return 0
-        if args.name == "architecture":
-            print(_architecture(args, project.project_root, records))
-            return 0
-        text = views.render_view(
-            views.VIEWS[args.name],
-            views.filter_ideas(records, args.kind, args.label),
-            effort=args.effort,
-            statuses=None,
-            progress=open_phase_progress(project, records, check_branch=require_branch_read),
-            root=project.project_root,
-            head_of=views.phase_head_of(records, project.project_root),
-            delivered=args.delivered,
-            dismissed=args.dismissed,
-        )
     except (
         StoreError,
         views.ViewError,

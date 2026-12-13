@@ -431,10 +431,10 @@ def cmd_get(args: CanonArgs) -> int:
 
 
 def cmd_list(args: CanonArgs) -> int:
-    from orchestra.canon.derive import attach_derived_all, compute_derived
     from orchestra.canon.query import (
         QueryError,
         compile_grep,
+        list_query,
         order_by_path,
         order_by_recorded_at,
         parse_where,
@@ -443,20 +443,14 @@ def cmd_list(args: CanonArgs) -> int:
     )
 
     project = _command_project(args)
-    schemas = project.schemas()
-    resolved_type = schemas.resolve_type(args.type) if args.type else None
     try:
         where_filters = parse_where(args.where)
         grep = compile_grep(args.grep)
     except QueryError as exc:
         _emit_json({"error": "invalid_query", "message": str(exc)})
         return EXIT_ERROR
-    records = project.records()
-    records = attach_derived_all(records, compute_derived(records, schemas))
-    if resolved_type:
-        records = [record for record in records if record["record_type"] == resolved_type]
-    if args.state:
-        records = [record for record in records if record["lifecycle_state"] == args.state]
+    query, where_filters = list_query(args.type, args.state, where_filters)
+    records = project.select_for_list(query)
     matched = [
         record
         for record in records

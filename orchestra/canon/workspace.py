@@ -6,7 +6,7 @@ from enum import Enum
 from pathlib import Path
 
 from orchestra.canon.backend import open_backend
-from orchestra.canon.errors import StoreError, StoreNotInitializedError
+from orchestra.canon.errors import StoreError, StoreNotInitializedError, UnmigratedStoreError
 from orchestra.canon.project import (
     NoArtifactStoreError,
     Project,
@@ -48,6 +48,7 @@ class Workspace:
     root: Path
     store: Path | None = None
     access: Access = Access.WRITE
+    pinned_without_records: bool = False
 
     @classmethod
     def resolve(
@@ -64,6 +65,10 @@ class Workspace:
             searched.append(candidate)
             try:
                 found = open_store(candidate, read_only=True)
+            except UnmigratedStoreError:
+                if access is not Access.WRITE:
+                    raise
+                found = open_store(candidate, read_only=False)
             except (NoArtifactStoreError, StoreNotInitializedError):
                 continue
             except StoreBindingError as exc:
@@ -74,10 +79,18 @@ class Workspace:
     @classmethod
     def _pinned(cls, root: Path, access: Access) -> Workspace:
         try:
-            pinned = bound_store_path(root)
+            pinned = bound_store_path(root, read_only=access is Access.READ)
             open_backend(pinned, read_only=True)
-        except (NoArtifactStoreError, StoreNotInitializedError):
-            return cls(root=root, access=access)
+        except UnmigratedStoreError:
+            if access is not Access.WRITE:
+                raise
+            pinned = bound_store_path(root)
+        except (NoArtifactStoreError, StoreNotInitializedError) as exc:
+            return cls(
+                root=root,
+                access=access,
+                pinned_without_records=isinstance(exc, StoreNotInitializedError),
+            )
         except StoreBindingError as exc:
             raise StoreNotReady((root,), exc) from exc
         return cls(root=root, store=pinned, access=access)

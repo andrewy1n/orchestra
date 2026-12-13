@@ -118,7 +118,7 @@ def test_status_fails_when_git_cannot_read_main(
 ) -> None:
     _open_phase_without_landing(project)
     _unmerged_branch(project.project_root)
-    fail_git("rev-parse", MAIN_OPERANDS)
+    fail_git("for-each-ref", MAIN_OPERANDS)
 
     _assert_git_failure(_orchestra(project.project_root, *args))
 
@@ -129,7 +129,7 @@ def test_status_fails_when_git_cannot_read_an_open_phase_branch(
 ) -> None:
     _open_phase_without_landing(project)
     _unmerged_branch(project.project_root)
-    fail_git("rev-parse", BRANCH_OPERANDS)
+    fail_git("for-each-ref", BRANCH_OPERANDS)
 
     _assert_git_failure(_orchestra(project.project_root, *args))
 
@@ -140,7 +140,7 @@ def test_status_fails_when_git_cannot_verify_a_landing_branch(
 ) -> None:
     _done_phase_with_landing(project)
     _unmerged_branch(project.project_root)
-    fail_git("rev-parse", BRANCH_OPERANDS)
+    fail_git("for-each-ref", BRANCH_OPERANDS)
 
     _assert_git_failure(_orchestra(project.project_root, *args))
 

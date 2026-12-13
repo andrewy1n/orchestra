@@ -56,7 +56,7 @@ def _fetch(args: argparse.Namespace) -> int:
     root = work_dir(args).resolve()
     try:
         config = load_project_config(root)
-        store_dir = data_dir(open_project(args, root, Access.READ))
+        store_dir = data_dir(open_project(args, root, Access.WRITE))
         stored = fetch_coverage_map(
             root,
             store_dir,
