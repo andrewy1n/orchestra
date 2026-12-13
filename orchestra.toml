@@ -156,6 +156,13 @@ scope = [
   "**/ruff.toml", "**/.ruff.toml", "uv.lock",
 ]
 
+[checks.python-policy]
+kind = "static"
+dimension = "architecture"
+fidelity = "static"
+disposition = "block"
+command = "uv run python scripts/check_lint_config.py"
+
 [checks.import-boundaries]
 kind = "static"
 dimension = "architecture"
