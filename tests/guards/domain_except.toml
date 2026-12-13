@@ -750,10 +750,3 @@ function = "tool_version"
 catches = ["ToolError"]
 index = 0
 reason = "returns no version when a tool cannot print one, so the cache gives no key and the check runs"
-
-[[handler]]
-path = "orchestra/tuner/selection/coverage_map.py"
-function = "read_coverage_map"
-catches = ["OSError", "RecursionError", "ValueError"]
-index = 0
-reason = "returns a full-suite selection that names a missing, unreadable or malformed coverage map"
