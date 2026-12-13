@@ -32,6 +32,7 @@ from tests.guards.brief_facts import (
 ACTED_ON = frozenset(
     {
         "orchestra close",
+        "orchestra deliver poll",
         "orchestra deliver run",
         "orchestra gate",
         "orchestra land",
@@ -616,7 +617,7 @@ SKILL_BRIEF_COMMANDS: frozenset[str] = frozenset(
         "orchestra levels poll",
     }
 )
-SKILL_FILE_COMMANDS = frozenset({"orchestra deliver run"})
+SKILL_FILE_COMMANDS = frozenset({"orchestra deliver poll"})
 
 
 def code_table(*rows: str, header: str = GATE_HEADER) -> str:

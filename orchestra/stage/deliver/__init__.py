@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Collection
+from contextlib import nullcontext
 from pathlib import Path
 from typing import TextIO
 
@@ -17,11 +18,11 @@ from orchestra.conductor.landing.landing import latest_landing
 from orchestra.conductor.landing.review_comments import ReviewCommentClient
 from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
-from orchestra.stage.deliver import preflight
+from orchestra.stage.deliver import job, preflight
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import Run
 from orchestra.stage.deliver.finish import ClientFor, Delivered, finish
-from orchestra.stage.deliver.progress import Progress
+from orchestra.stage.deliver.progress import Progress, log_directory
 from orchestra.stage.deliver.respond import prepare_response, publish_response
 from orchestra.stage.deliver.routing import (
     NO_FLAGS,
@@ -34,9 +35,14 @@ from orchestra.stage.deliver.routing import (
 from orchestra.stage.deliver.verify_loop import verify
 from orchestra.tools.git import Git
 
-
-def log_directory(repo: Path, phase: str) -> Path:
-    return Git(repo).common_dir() / "orchestra" / "deliver" / phase
+__all__ = [
+    "Delivered",
+    "deliver",
+    "job",
+    "log_directory",
+    "prepare_run",
+    "respond_to_reviews",
+]
 
 
 def _landed(run: Run) -> Delivered | None:
@@ -100,6 +106,7 @@ def deliver(
     clock: Clock = time.time,
     sleep: Sleep = time.sleep,
     flags: RunnerFlags = NO_FLAGS,
+    acquire_lock: bool = True,
 ) -> Delivered:
     """Start at the first unfinished step that the store and git show."""
     run = prepare_run(
@@ -114,22 +121,24 @@ def deliver(
         sleep=sleep,
         flags=flags,
     )
-    try:
-        if done := _landed(run):
-            return done
-        phase_record = run.ready.phase.record
-        if phase_record["lifecycle_state"] == "planned":
-            run.project.update(
-                phase_record["id"],
-                record_type="score:phase",
-                transition="in_progress",
-                expected_revision=phase_record["revision"],
-            )
-        blocker = build(run) or verify(run)
-        return finish(run, workspace, client_for, blocker)
-    except Exception as error:
-        run.progress.detail("the run stopped", f"{type(error).__name__}: {error}")
-        raise
+    lock_ctx = job.driver_lock(run.ready.place.repo, run.phase) if acquire_lock else nullcontext()
+    with lock_ctx:
+        try:
+            if done := _landed(run):
+                return done
+            phase_record = run.ready.phase.record
+            if phase_record["lifecycle_state"] == "planned":
+                run.project.update(
+                    phase_record["id"],
+                    record_type="score:phase",
+                    transition="in_progress",
+                    expected_revision=phase_record["revision"],
+                )
+            blocker = build(run) or verify(run)
+            return finish(run, workspace, client_for, blocker)
+        except Exception as error:
+            run.progress.detail("the run stopped", f"{type(error).__name__}: {error}")
+            raise
 
 
 def respond_to_reviews(

@@ -64,6 +64,26 @@
   "stderr": "",
   "stdout": "usage: orchestra coverage-map fetch [-h] [--cwd CWD] [--store DIR]\n\noptions:\n  -h, --help   show this help message and exit\n  --cwd CWD    Project root (default: cwd)\n  --store DIR  Store repo root\n"
  },
+ "help deliver cancel": {
+  "argv": [
+   "deliver",
+   "cancel",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra deliver cancel [-h] [--cwd CWD] [--run-id RUN_ID] phase\n\npositional arguments:\n  phase            Phase slug\n\noptions:\n  -h, --help       show this help message and exit\n  --cwd CWD        Directory inside the repo (default: cwd)\n  --run-id RUN_ID  Detached deliver run id (default: latest run)\n"
+ },
+ "help deliver poll": {
+  "argv": [
+   "deliver",
+   "poll",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra deliver poll [-h] [--cwd CWD] [--run-id RUN_ID] [--wait WAIT]\n                              phase\n\npositional arguments:\n  phase            Phase slug\n\noptions:\n  -h, --help       show this help message and exit\n  --cwd CWD        Directory inside the repo (default: cwd)\n  --run-id RUN_ID  Detached deliver run id (default: latest run)\n  --wait WAIT      Wait up to this many seconds for the run to finish\n                   (default: 0)\n"
+ },
  "help deliver respond": {
   "argv": [
    "deliver",
@@ -83,6 +103,16 @@
   "exit_code": 0,
   "stderr": "",
   "stdout": "usage: orchestra deliver run [-h] [--cwd CWD] [--prefer RUNNER]\n                             [--exclude RUNNER] [--runner RUNNER]\n                             phase\n\npositional arguments:\n  phase             Phase slug with an active blueprint\n\noptions:\n  -h, --help        show this help message and exit\n  --cwd CWD         Directory inside the repo (default: cwd)\n  --prefer RUNNER   Pick this runner first when it can take the job; repeat\n                    for more\n  --exclude RUNNER  Never pick this runner; repeat for more\n  --runner RUNNER   Run every job on this runner\n"
+ },
+ "help deliver start": {
+  "argv": [
+   "deliver",
+   "start",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra deliver start [-h] [--cwd CWD] [--prefer RUNNER]\n                               [--exclude RUNNER] [--runner RUNNER]\n                               phase\n\npositional arguments:\n  phase             Phase slug with an active blueprint\n\noptions:\n  -h, --help        show this help message and exit\n  --cwd CWD         Directory inside the repo (default: cwd)\n  --prefer RUNNER   Pick this runner first when it can take the job; repeat\n                    for more\n  --exclude RUNNER  Never pick this runner; repeat for more\n  --runner RUNNER   Run every job on this runner\n"
  },
  "help effort autonomy": {
   "argv": [

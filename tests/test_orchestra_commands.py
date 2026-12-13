@@ -53,5 +53,6 @@ def test_fixture_old_aff_commands_fail_and_record_names_do_not():
 def test_skills_name_no_aff_commands_and_deliver_lands():
     violations = scan_skills(SKILLS)
     assert not violations, "\n".join(violations)
-    assert "orchestra deliver run" in DELIVER.read_text()
+    assert "orchestra deliver start" in DELIVER.read_text()
+    assert "orchestra deliver poll" in DELIVER.read_text()
     assert "orchestra land --phase" in section_text("deliver")
