@@ -248,7 +248,7 @@ def test_detached_worker_reuses_and_collector_records_result(
 
 def test_land_selects_the_full_test_suites() -> None:
     config = load_project_config(Path(__file__).resolve().parents[2])
-    suites = {"test-canon", "test-tuner", "test-orchestra"}
+    suites = {"test-canon", "test-tuner", "test-integration", "test-packaging"}
     assert config.levels["land"].trigger == "land"
     assert suites.issubset(config.levels["land"].checks)
     assert config.checks["test-canon"].inputs == (

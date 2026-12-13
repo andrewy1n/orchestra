@@ -6,7 +6,24 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 CI = WORKFLOWS / "ci.yml"
-TEST_JOBS = ("test-canon", "test-tuner", "test-orchestra")
+TEST_JOBS = (
+    "test-canon",
+    "test-tuner",
+    "test-guards",
+    "test-conductor",
+    "test-deliver",
+    "test-skills",
+    "test-stage-views",
+    "test-score",
+    "test-composer",
+    "test-dashboard",
+    "test-tools",
+    "test-installer",
+    "test-evals",
+    "test-contracts",
+    "test-integration",
+    "test-packaging",
+)
 SEMGREP = "uvx semgrep@1.186.0 scan --metrics=off --disable-version-check"
 SEMGREP_COMMANDS = [
     f"{SEMGREP} --strict --test --config .semgrep/blocking .semgrep/tests/blocking",
@@ -295,15 +312,15 @@ def test_r16_runs_tuner_tests():
     )
 
 
-def test_r17_runs_remaining_tests():
-    assert any(
-        "pytest" in line
-        and "-n auto" in line
-        and "--durations=0" in line.split()
-        and "--durations-min=1" in line.split()
-        and "tests --ignore=tests/canon --ignore=tests/tuner" in line
-        for line in run_lines("test-orchestra")
-    )
+def test_split_jobs_report_slow_tests() -> None:
+    for name in TEST_JOBS[2:]:
+        assert any(
+            "pytest" in line
+            and "-n auto" in line
+            and "--durations=0" in line.split()
+            and "--durations-min=1" in line.split()
+            for line in run_lines(name)
+        ), name
 
 
 def test_r20_test_jobs_do_not_need_each_other():
@@ -350,8 +367,8 @@ def test_mypy_gate_r12_no_job_runs_mypy():
             assert "mypy" not in line, f"{name}: {line}"
 
 
-def test_test_orchestra_builds_dashboard_before_python_suite():
-    steps = job("test-orchestra").get("steps")
+def test_dashboard_job_builds_frontend_before_python_suite() -> None:
+    steps = job("test-dashboard").get("steps")
     assert isinstance(steps, list)
     node_setup = next(
         (index for index, step in enumerate(steps) if step.get("uses") == "actions/setup-node@v5"),

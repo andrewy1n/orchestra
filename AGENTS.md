@@ -36,6 +36,9 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
 
 - Run affected tests with `uv run pytest <files>`. Add
   `--confcutdir=tests/canon` or `--confcutdir=tests/tuner` for those trees.
+- Put tests in their owning suite under `tests/`. Keep source-scanning guard tests
+  in `tests/guards/`. When adding a suite, register its check and coverage batch
+  in [orchestra.toml](orchestra.toml).
 - Before you close a task, run `uv run basedpyright`, Ruff check
   (`uvx ruff@0.13.1 check .`), and Ruff format check (`uvx ruff@0.13.1 format --check .`).
   Apply formatting with `uvx ruff@0.13.1 format .`.

@@ -2,8 +2,35 @@ from pathlib import Path
 
 from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.landing import ci_parity
+from orchestra.tuner.catalog.scope import paths_in_scope
+from orchestra.tuner.catalog.select import select_checks
 
 ROOT = Path(__file__).resolve().parents[2]
+SPLIT_SUITES = {
+    "test-guards": ("architecture", "static", ("guards",)),
+    "test-conductor": ("regression", "unit", ("conductor",)),
+    "test-deliver": ("regression", "unit", ("deliver",)),
+    "test-skills": ("regression", "unit", ("skills",)),
+    "test-stage-views": ("regression", "unit", ("stage",)),
+    "test-score": ("regression", "unit", ("score",)),
+    "test-composer": ("regression", "unit", ("composer",)),
+    "test-dashboard": ("regression", "unit", ("dashboard",)),
+    "test-tools": ("regression", "unit", ("tools",)),
+    "test-installer": ("regression", "unit", ("installer",)),
+    "test-evals": ("regression", "unit", ("evals",)),
+    "test-contracts": (
+        "boundary",
+        "boundary",
+        (
+            "interfaces",
+            "boundary_failures",
+            "record_readers",
+        ),
+    ),
+    "test-integration": ("integration", "system", ("integration",)),
+    "test-packaging": ("integration", "installed", ("packaging",)),
+}
+PYTHON_SUITES = {"test-canon", "test-tuner", *SPLIT_SUITES}
 
 
 def test_repo_has_no_separate_check_list_file() -> None:
@@ -23,25 +50,6 @@ def test_task_level_runs_lint_format_and_types_at_task_close() -> None:
         "meta-test-churn",
         "meta-diff-coverage",
     }
-    suites = {"test-canon", "test-tuner", "test-orchestra"}
-    assert suites <= set(config.levels["land"].checks)
-    assert config.checks["test-canon"].inputs == (
-        "orchestra/**",
-        "dashboard/backend/**",
-        "tests/**",
-        "pyproject.toml",
-        "uv.lock",
-        "orchestra.toml",
-    )
-    assert config.checks["test-tuner"].inputs == config.checks["test-canon"].inputs
-    assert config.checks["test-orchestra"].inputs == (
-        "orchestra/**",
-        "dashboard/**",
-        "tests/**",
-        "pyproject.toml",
-        "uv.lock",
-        "orchestra.toml",
-    )
 
 
 def test_phase_level_runs_unit_suites_and_review_at_phase_verify() -> None:
@@ -49,9 +57,12 @@ def test_phase_level_runs_unit_suites_and_review_at_phase_verify() -> None:
     level = config.levels["phase"]
     assert level.trigger == "phase-verify"
     assert set(level.checks) == {
-        "test-canon",
-        "test-tuner",
-        "test-orchestra",
+        *PYTHON_SUITES,
+        "frontend-install",
+        "frontend-build",
+        "frontend-e2e",
+        "python-policy",
+        "canon-validate",
         "meta-trust-surface",
         "meta-test-churn",
         "meta-base-replay",
@@ -67,9 +78,7 @@ def test_land_level_carries_every_former_land_check_and_ci_parity() -> None:
     config = load_project_config(ROOT)
     level = config.levels["land"]
     assert level.trigger == "land"
-    assert {"ci-parity", "types", "test-orchestra", "wheel-smoke", "semgrep-scan"} <= set(
-        level.checks
-    )
+    assert {"ci-parity", "types", "wheel-smoke", "semgrep-scan"} <= set(level.checks)
 
 
 def test_real_ci_workflow_agrees_with_the_catalog() -> None:
@@ -78,7 +87,11 @@ def test_real_ci_workflow_agrees_with_the_catalog() -> None:
 
 def test_scheduled_level_builds_the_coverage_map() -> None:
     config = load_project_config(ROOT)
-    assert "coverage-map" in config.levels["scheduled"].checks
+    assert set(config.levels["scheduled"].checks) == {
+        *SPLIT_SUITES,
+        "semgrep-assertion-baseline",
+        "coverage-map",
+    }
 
 
 def _land_order() -> list[str]:
@@ -91,9 +104,131 @@ def test_frontend_install_precedes_frontend_checks_in_the_land_level() -> None:
     assert order.index("frontend-install") == min(frontend)
 
 
-def test_test_orchestra_runs_after_frontend_build_in_the_land_level() -> None:
-    order = _land_order()
-    assert order.index("frontend-build") < order.index("test-orchestra")
+def test_frontend_e2e_runs_after_build_in_phase_and_land() -> None:
+    config = load_project_config(ROOT)
+    for name in ("phase", "land"):
+        order = config.levels[name].checks
+        assert order.index("frontend-install") < order.index("frontend-build")
+        assert order.index("frontend-build") < order.index("frontend-e2e")
+    check = config.checks["frontend-e2e"]
+    assert check.command == "npm run e2e"
+    assert check.cwd == "dashboard/frontend"
+    assert check.scope == ("dashboard/frontend/**", "dashboard/backend/**")
+
+
+def test_canon_validate_runs_only_at_phase_verify() -> None:
+    config = load_project_config(ROOT)
+    check = config.checks["canon-validate"]
+    assert check.command == "uv run canon validate"
+    assert check.scope == (".canon/**", "orchestra/canon/**", "orchestra/*/schemas/**")
+    assert [level.trigger for level in config.levels.values() if check.id in level.checks] == [
+        "phase-verify"
+    ]
+
+
+def test_python_policy_runs_at_phase_verify_and_land() -> None:
+    config = load_project_config(ROOT)
+    check = config.checks["python-policy"]
+    assert check.command == "uv run python scripts/check_lint_config.py"
+    assert check.id in config.levels["phase"].checks
+    assert check.id in config.levels["land"].checks
+
+
+def test_split_python_suites_cover_the_catalog_and_coverage_map() -> None:
+    config = load_project_config(ROOT)
+    assert "test-orchestra" not in config.checks
+    for name in ("phase", "land", "scheduled"):
+        assert SPLIT_SUITES.keys() <= set(config.levels[name].checks)
+    impacted = config.verify_config["test-impacted"]
+    assert isinstance(impacted, dict)
+    full_suite = impacted["full_suite"]
+    batches = impacted["batches"]
+    assert isinstance(full_suite, list)
+    assert set(full_suite) == PYTHON_SUITES
+    assert isinstance(batches, list)
+    assert impacted["always"] == ["tests/guards/**"]
+    assert sorted(
+        path
+        for batch in batches
+        if isinstance(batch, list)
+        for path in batch
+        if isinstance(path, str) and path.startswith("tests/")
+    ) == sorted(
+        str(path.relative_to(ROOT))
+        for path in {item.parent for item in (ROOT / "tests").glob("*/test_*.py")}
+    )
+    for id, (dimension, fidelity, dirs) in SPLIT_SUITES.items():
+        check = config.checks[id]
+        assert (check.dimension, check.fidelity) == (dimension, fidelity)
+        assert check.cache == (id != "test-integration")
+        assert {"uv", "git"} <= set(check.tools)
+        assert check.command is not None
+        assert check.command.split()[-len(dirs) :] == [f"tests/{directory}" for directory in dirs]
+        suite_paths = [f"tests/{directory}/test_new.py" for directory in dirs]
+        assert paths_in_scope(check.scope, suite_paths) == suite_paths
+
+
+def _scoped_checks(trigger: str, path: str) -> set[str]:
+    return {
+        selected.check.id
+        for selected in select_checks(load_project_config(ROOT), trigger)
+        if selected.check.scope and paths_in_scope(selected.check.scope, [path])
+    }
+
+
+def test_frontend_diff_selects_browser_and_dashboard_checks() -> None:
+    assert _scoped_checks("phase-verify", "dashboard/frontend/src/App.svelte") == {
+        "frontend-install",
+        "frontend-build",
+        "frontend-e2e",
+        "test-guards",
+        "test-dashboard",
+        "test-integration",
+        "test-packaging",
+    }
+
+
+def test_skills_and_docs_diffs_skip_unrelated_checks() -> None:
+    assert _scoped_checks("phase-verify", "skills/deliver/SKILL.md") == {
+        "test-guards",
+        "test-deliver",
+        "test-skills",
+        "test-installer",
+        "test-integration",
+        "test-packaging",
+    }
+    assert _scoped_checks("phase-verify", "DESIGN.md") == {"test-guards"}
+
+
+def test_live_repository_inputs_select_their_consuming_suites() -> None:
+    assert {"test-skills", "test-installer"} <= _scoped_checks("phase-verify", "README.md")
+    assert {"test-canon", "test-tuner"} <= _scoped_checks(
+        "phase-verify", ".github/workflows/ci.yml"
+    )
+    assert "test-canon" in _scoped_checks("phase-verify", "examples/third-party-plugins/README.md")
+
+
+def test_catalog_scopes_checks_that_only_run_at_land() -> None:
+    assert "frontend-lint" in _scoped_checks("land", "dashboard/frontend/biome.json")
+    assert "frontend-lint" not in _scoped_checks("land", "dashboard/backend/app.py")
+    assert "installer-agents" in _scoped_checks("land", "agents/reviewer.prompt.md")
+    assert "plugin-names" in _scoped_checks("land", ".cursor-plugin/plugin.json")
+    assert "canon-schema-snapshots" in _scoped_checks("land", "orchestra/score/schemas/work.json")
+    assert "wheel-smoke" in _scoped_checks("land", "hosts/claude/hooks/hooks.json")
+    assert "semgrep-test-assertions" in _scoped_checks("land", ".semgrep/tests/assertions/new.py")
+    assert "semgrep-test-blocking" not in _scoped_checks("land", ".semgrep/tests/assertions/new.py")
+
+
+def test_session_diff_selects_consumers_without_selecting_canon_validation() -> None:
+    selected = _scoped_checks("phase-verify", "orchestra/sessions/new.py")
+    assert {
+        "test-stage-views",
+        "test-skills",
+        "test-contracts",
+        "test-composer",
+        "test-integration",
+    } <= selected
+    assert not {"test-evals", "canon-validate", "frontend-e2e"} & selected
 
 
 def test_python_checks_run_through_uv() -> None:

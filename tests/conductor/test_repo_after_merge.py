@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SECRET = "TUNER_SIGNING_KEY"
 LEVELS = [
     ("post-merge", "post-merge", {"test-canon", "test-tuner", "semgrep-scan"}),
-    ("scheduled", "schedule", {"test-orchestra", "semgrep-assertion-baseline"}),
+    ("scheduled", "schedule", {"coverage-map", "semgrep-assertion-baseline"}),
 ]
 NAMES = [name for name, _, _ in LEVELS]
 PINNED = re.compile(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}")
@@ -107,13 +107,13 @@ def test_repo_binds_the_level_to_its_trigger_in_the_engineering_area(
     name: str, trigger: str, checks: set[str]
 ) -> None:
     levels = load_project_config(ROOT).levels
-    assert "coverage-map" in set(levels["scheduled"].checks)
-    if name == "scheduled":
-        checks = checks | {"coverage-map"}
     assert name in levels
     level = levels[name]
     assert (level.trigger, level.area) == (trigger, "engineering")
-    assert set(level.checks) == checks
+    if name == "scheduled":
+        assert checks <= set(level.checks)
+    else:
+        assert set(level.checks) == checks
 
 
 def test_ci_parity_covers_both_trigger_workflows() -> None:

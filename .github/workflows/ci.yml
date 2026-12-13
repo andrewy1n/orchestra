@@ -86,7 +86,187 @@ jobs:
       - run: uv sync --locked --group dev
       - run: uv run pytest -q -p no:cacheprovider -n auto --confcutdir=tests/tuner tests/tuner
 
-  test-orchestra:
+  test-guards:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.10"
+          enable-cache: true
+      - run: uv sync --locked --group dev
+      - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/guards
+
+  test-conductor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.10"
+          enable-cache: true
+      - run: uv sync --locked --group dev
+      - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/conductor
+
+  test-deliver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.10"
+          enable-cache: true
+      - run: uv sync --locked --group dev
+      - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/deliver
+
+  test-skills:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.10"
+          enable-cache: true
+      - run: uv sync --locked --group dev
+      - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/skills
+
+  test-stage-views:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.10"
+          enable-cache: true
+      - run: uv sync --locked --group dev
+      - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/stage
+
+  test-score:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.10"
+          enable-cache: true
+      - run: uv sync --locked --group dev
+      - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/score
+
+  test-composer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.10"
+          enable-cache: true
+      - run: uv sync --locked --group dev
+      - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/composer
+
+  test-dashboard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.10"
+          enable-cache: true
+      - run: uv sync --locked --group dev
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/frontend/package-lock.json
+      - run: npm ci
+        working-directory: dashboard/frontend
+      - run: npm run build
+        working-directory: dashboard/frontend
+      - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/dashboard
+
+  test-tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.10"
+          enable-cache: true
+      - run: uv sync --locked --group dev
+      - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/tools
+
+  test-installer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.10"
+          enable-cache: true
+      - run: uv sync --locked --group dev
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/installer
+
+  test-evals:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.10"
+          enable-cache: true
+      - run: uv sync --locked --group dev
+      - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/evals
+
+  test-contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.10"
+          enable-cache: true
+      - run: uv sync --locked --group dev
+      - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/interfaces tests/boundary_failures tests/record_readers
+
+  test-integration:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -107,11 +287,21 @@ jobs:
         with:
           go-version: "1.25"
           cache: false
-      - run: npm ci
-        working-directory: dashboard/frontend
-      - run: npm run build
-        working-directory: dashboard/frontend
-      - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests --ignore=tests/canon --ignore=tests/tuner
+      - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/integration
+
+  test-packaging:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.10"
+          enable-cache: true
+      - run: uv sync --locked --group dev
+      - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/packaging
 
   types:
     runs-on: ubuntu-24.04

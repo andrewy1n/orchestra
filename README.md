@@ -918,12 +918,26 @@ and tools. A failing contract exits non-zero.
 [tests/guards/test_boundaries.py](tests/guards/test_boundaries.py) exercises the
 contracts with a planted upward import and a planted dashboard import.
 
-Run the full suite as three pytest processes:
+Run the full Python suite with these pytest commands. Canon and Tuner have
+their own fixture boundaries.
 
 ```bash
 uv run pytest -q -n auto --confcutdir=tests/canon tests/canon
 uv run pytest -q -n auto --confcutdir=tests/tuner tests/tuner
-uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests --ignore=tests/canon --ignore=tests/tuner
+uv run pytest -q -n auto tests/guards
+uv run pytest -q -n auto tests/conductor
+uv run pytest -q -n auto tests/deliver
+uv run pytest -q -n auto tests/skills
+uv run pytest -q -n auto tests/stage
+uv run pytest -q -n auto tests/score
+uv run pytest -q -n auto tests/composer
+uv run pytest -q -n auto tests/dashboard
+uv run pytest -q -n auto tests/tools
+uv run pytest -q -n auto tests/installer
+uv run pytest -q -n auto tests/evals
+uv run pytest -q -n auto tests/interfaces tests/boundary_failures tests/record_readers
+uv run pytest -q -n auto tests/integration
+uv run pytest -q -n auto tests/packaging
 ```
 
 [tests/integration/test_profile_seeded_repos.py](tests/integration/test_profile_seeded_repos.py) needs
@@ -931,12 +945,11 @@ uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tes
 does not skip, without them.
 
 Run the full suite at phase end or when changing shared config, store code, or
-CLI entry points. Each tree has its own `conftest.py`. CI runs the three
-groups as parallel jobs on PRs, pushes to `main` and `phase/**`, and manually
-triggered runs. 
-The `test-orchestra` CI log reports total pytest time and lists test calls,
-fixture setups, and teardowns that take at least one second. Run the third
-command after building the dashboard frontend to reproduce that report.
+CLI entry points. Build the dashboard frontend before running the dashboard
+suite. CI runs the catalog's suites in parallel on PRs, pushes to `main` and
+`phase/**`, and manually triggered runs. The split suite logs report total
+pytest time and list test calls, fixture setups, and teardowns that take at
+least one second.
 
 For a before-and-after comparison, use the same test selection, Python version,
 and worker count on the same machine.
@@ -1011,13 +1024,13 @@ compare that budget with the longest unavoidable wait **in each sequential
 group**. For example, [Canon](tests/canon/test_ops_per_task.py) sleeps 1.1 s
 to order records, [Tuner](tests/tuner/test_meta_base_replay.py) exercises a
 1 s timeout, and [Orchestra](tests/conductor/test_edit_runner.py) exhausts a
-3 s shared budget. With those waits and the existing serial check order,
-the three groups need at least 5.1 s even with unlimited workers.
+3 s shared budget. Those waits need at least 5.1 s in serial check order,
+even with unlimited workers.
 
-For example, on 2026-12-12 the median sum of the three passing suite
-durations was 302.39 s (20 recent phase heads). A 100× improvement would
-require 3.02 s. The same heads had a median of 640.47 s including the five
-meta-checks. A 6.40 s budget would leave only 1.30 s for everything beyond
+On 2026-12-12, before the catalog split, the median sum of passing Python
+suite durations was 302.39 s (20 recent phase heads). A 100× improvement would
+require 3.02 s. Including the five meta-checks brought the median to 640.47 s.
+A 6.40 s budget would leave only 1.30 s for everything beyond
 those waits. To recompute these local measurements, run
 `canon list --type tuner:check-run --where payload.trigger=phase-verify --full --format ndjson`.
 Group by phase and revision, keep heads with one timed record per automated
@@ -1027,11 +1040,16 @@ real timeout coverage and measure meta-checks separately.
 
 ### Verification checks
 
-The three Python test groups above are the `test-canon`, `test-tuner`, and
-`test-orchestra` checks in `[checks]` of the root `orchestra.toml`. The
-`phase` level binds them to the `phase-verify` trigger. At `task-close`, the
-`task` level runs static checks, `test-impacted`, and meta-verifiers on the
-task diff.
+The [check catalog](orchestra.toml) has a Python check for each subsystem,
+with shared checks for architecture guards and interface contracts. The
+`phase` level uses each check's scope to select suites for the branch diff.
+Land and PR CI run the full set. The scheduled level runs the split suites
+and rebuilds the coverage map. At `task-close`, the `task` level runs static
+checks, `test-impacted`, and meta-verifiers on the task diff.
+
+The `frontend-e2e` check runs after the frontend build at phase verification
+and land. The `canon-validate` check runs at phase verification against the
+repository's bound store. CI runners lack that store.
 
 `test-impacted` reads the coverage map and runs the test files that cover each
 changed source file, plus each test file the task diff or the phase branch adds
@@ -1070,7 +1088,9 @@ resolve locally, or when the map's commit is not in the clone.
   does not force the full suite, and it runs the tests in its directory or batch.
 - `full_suite`: the command checks that the fallback runs.
 - `max_map_age_days`: how far behind the tip of `base` the map's commit may be.
-- `batches`: the pytest argument lists that `coverage-map build` runs, one per test tree.
+- `batches`: the pytest argument lists that `coverage-map build` runs, one per suite.
+
+The optional `always` list holds globs for test files that run on every impacted check.
 
 `orchestra coverage-map build --out <path>` writes a file-level map. Each source file names
 the test files that execute it, and the map records the commit it was built at.

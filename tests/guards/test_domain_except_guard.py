@@ -283,6 +283,6 @@ def test_guard_runs_in_the_ci_test_job() -> None:
     assert Path(__file__).parent == REPO_ROOT / "tests" / "guards"
     workflow = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     runs = re.findall(r"run: (uv run pytest .*)", workflow)
-    broad = [run for run in runs if re.search(r"\btests(\s|$)", run)]
-    assert len(broad) == 1
-    assert re.findall(r"--ignore=(\S+)", broad[0]) == ["tests/canon", "tests/tuner"]
+    guards = [run for run in runs if run.split()[-1] == "tests/guards"]
+    assert len(guards) == 1
+    assert "--ignore" not in guards[0]

@@ -189,9 +189,9 @@ def test_real_tree_passes_committed_baseline() -> None:
 def test_guard_runs_in_the_ci_test_job() -> None:
     assert Path(__file__).parent == REPO_ROOT / "tests" / "guards"
     runs = re.findall(r"run: (uv run pytest .*)", CI_WORKFLOW.read_text(encoding="utf-8"))
-    broad = [run for run in runs if re.search(r"\btests(\s|$)", run)]
-    assert len(broad) == 1
-    assert re.findall(r"--ignore=(\S+)", broad[0]) == ["tests/canon", "tests/tuner"]
+    guards = [run for run in runs if run.split()[-1] == "tests/guards"]
+    assert len(guards) == 1
+    assert "--ignore" not in guards[0]
 
 
 def test_guard_data_is_protected() -> None:

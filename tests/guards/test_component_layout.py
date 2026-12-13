@@ -240,6 +240,7 @@ def _normalize(command: str) -> str:
     command = command.strip()
     command = re.sub(r"^run:\s*", "", command)
     command = command.replace("-p no:cacheprovider", "")
+    command = command.replace("--durations=0 --durations-min=1", "")
     return " ".join(command.split())
 
 
@@ -249,7 +250,7 @@ def _pytest_commands(text: str) -> list[str]:
 
 def _readme_testing_commands() -> list[str]:
     text = (REPO / "README.md").read_text(encoding="utf-8")
-    block = text.split("Run the full suite as three pytest processes:", 1)[1]
+    block = text.split("Run the full Python suite with these pytest commands.", 1)[1]
     block = block.split("```", 2)[1]
     return _pytest_commands(block)
 
@@ -259,15 +260,7 @@ def test_ci_runs_readme_commands():
     ci_commands = [c.removeprefix("- ").strip() for c in _pytest_commands(ci)]
     ci_commands = [_normalize(c.removeprefix("run:").strip()) for c in ci_commands]
     readme = _readme_testing_commands()
-    assert len(readme) == 3
     assert ci_commands == readme
-    ignores = {
-        token
-        for command in ci_commands
-        for token in command.split()
-        if token.startswith("--ignore")
-    }
-    assert ignores == {"--ignore=tests/canon", "--ignore=tests/tuner"}
 
 
 def test_bypass_roots_missing_a_component_folder_on_disk_is_reported(tmp_path: Path):

@@ -365,5 +365,5 @@ def test_root_repo_orchestra_toml_loads_with_annotated_checks() -> None:
     assert config.checks["ruff-check"].dimension == "architecture"
     assert config.checks["semgrep-scan"].dimension == "invariant"
     assert config.checks["semgrep-test-assertions"].dimension == "meta"
-    assert config.checks["test-orchestra"].fidelity == "system"
+    assert config.checks["test-integration"].fidelity == "system"
     assert config.checks["review"].disposition == "block"
