@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import signal
 import threading
 import time
 from collections.abc import Callable, Collection, Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import FrameType
@@ -22,17 +23,18 @@ from orchestra.canon.project_config import (
     load_project_config,
 )
 from orchestra.canon.types import Record
+from orchestra.conductor.verification.levels import budget
 from orchestra.conductor.verification.levels.sarif_check import (
     SarifVerdict,
     discard_report,
     judge_sarif,
 )
 from orchestra.conductor.verification.phase_diff import Unavailable
-from orchestra.tools import Git, RunTimeout, run_subprocess
+from orchestra.tools import CliTool, Git, RunTimeout
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks
 from orchestra.tuner.catalog.scope import FILES_PLACEHOLDER
-from orchestra.tuner.evidence.digests import execution_digest, scope_digest
+from orchestra.tuner.evidence.digests import cache_key, execution_digest, scope_digest
 from orchestra.tuner.evidence.levels import TIMEOUT_EXIT_CODE
 from orchestra.tuner.evidence.reuse import find_reusable
 from orchestra.tuner.meta.output import dump_json
@@ -100,6 +102,7 @@ class CheckOutcome:
     stale_baseline: tuple[str, ...] = ()
     attempts: int | None = None
     flaky: bool = False
+    queue_s: float = 0.0
 
 
 class ReuseLookupError(RuntimeError):
@@ -140,16 +143,7 @@ class TriggerRun:
 
 
 def _shell(command: str, *, cwd: Path, env: Mapping[str, str], timeout: int) -> _Completed:
-    return run_subprocess(
-        ["sh", "-c", command],
-        cwd=cwd,
-        input=None,
-        timeout=timeout,
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
+    return CliTool(cwd, timeout=timeout, env=env).capture_group(["sh", "-c", command])
 
 
 @contextmanager
@@ -216,12 +210,31 @@ def run_check(
     revision: str = "",
     edited: str | None = None,
     plugins: PluginRun | None = None,
+    on_queue: budget.QueueCallback | None = None,
 ) -> CheckOutcome:
     check = selected.check
     exits: list[int] = []
     tails: list[str] = []
     verdicts: list[SarifVerdict] = []
     tried: list[int] = []
+    queue_s = 0.0
+
+    @contextmanager
+    def admission() -> Generator[None]:
+        nonlocal started, queue_s, env
+        if check.kind != "dynamic" or edited is not None:
+            yield
+            return
+        with budget.verification_slot(check.id, on_queue) as waited:
+            queue_s = waited
+            started += waited
+            settings = budget.child_environment(env)
+            if check.command is None:
+                with budget.exported(settings):
+                    yield
+            else:
+                env = {**env, **settings}
+                yield
 
     def outcome(
         status: str,
@@ -241,6 +254,7 @@ def run_check(
             levels=selected.levels,
             exit_code=exit_code,
             duration_s=time.monotonic() - started,
+            queue_s=queue_s,
             timed_out=timed_out,
             reason=verdict.reason if verdict else reason,
             execution_digest=digests[0] if digests else None,
@@ -262,7 +276,8 @@ def run_check(
         if check.plugin is None or plugins is None:
             return outcome(FAIL, None, started)
         try:
-            technique = _run_plugin(root, check, check.plugin, revision, plugins)
+            with admission():
+                technique = _run_plugin(root, check, check.plugin, revision, plugins)
         except _PluginTimeout:
             return outcome(
                 TIMEOUT,
@@ -328,24 +343,29 @@ def run_check(
         verdicts.append(verdict)
         return PASS if verdict.passed else FAIL, verdict.exit_code, ""
 
-    def judged() -> CheckOutcome:
+    def judged(lease: ExitStack) -> CheckOutcome:
         try:
+            if not tried:
+                lease.enter_context(admission())
+            tried.append(len(tried) + 1)
             status, exit_code, output = attempt()
         except RunTimeout:
             return outcome(TIMEOUT, TIMEOUT_EXIT_CODE, started, timed_out=True, digests=digests)
         except Exception as error:
             reason = f"sarif check failed: {type(error).__name__}: {error}" if check.sarif else ""
+            if not tried:
+                reason = f"verification admission failed: {error}"
             exit_code = exits[-1] if exits and check.sarif else None
             return outcome(FAIL, exit_code, started, reason=reason, digests=digests)
         return outcome(status, exit_code, started, digests=digests, output=output)
 
-    while True:
-        tried.append(len(tried) + 1)
-        exits.clear()
-        verdicts.clear()
-        result = judged()
-        if result.status == PASS or len(tried) > check.retries:
-            return result
+    with ExitStack() as lease:
+        while True:
+            exits.clear()
+            verdicts.clear()
+            result = judged(lease)
+            if not tried or result.status == PASS or len(tried) > check.retries:
+                return result
 
 
 def _find_reuse(
@@ -360,6 +380,24 @@ def _find_reuse(
         raise ReuseLookupError(f"reuse lookup failed for {check.id}: {error}") from error
     hit = find_reusable(read_check_runs(records), check, digests[0], digests[1], reuse.signers)
     return digests, None if hit is None else hit.id
+
+
+def _cache_hit(
+    lookup: Callable[[str], Sequence[Record]], check_id: str, key: str, scope: str
+) -> str | None:
+    try:
+        runs = read_check_runs(lookup(check_id))
+    except (StoreError, OSError, ValueError) as error:
+        raise ReuseLookupError(f"cache lookup failed for {check_id}: {error}") from error
+    for run in reversed(runs):
+        if (
+            run.result == "pass"
+            and run.flaky is not True
+            and run.execution_digest == key
+            and run.scope_digest == scope
+        ):
+            return run.id
+    return None
 
 
 def _collect(outcome: CheckOutcome, sink: Callable[[CheckOutcome], None] | None) -> CheckOutcome:
@@ -419,6 +457,7 @@ def run_trigger(
     changed_paths: Sequence[str] | None = None,
     base: str | None,
     on_outcome: Callable[[CheckOutcome], None] | None = None,
+    on_queue: budget.QueueCallback | None = None,
     reuse: Reuse | None = None,
     phase: str | None = None,
     records: Sequence[Record] | None = None,
@@ -427,6 +466,7 @@ def run_trigger(
     only_checks: Collection[str] | None = None,
     kind: str | None = None,
     domain: str | None = None,
+    cache_lookup: Callable[[str], Sequence[Record]] | None = None,
 ) -> TriggerRun:
     del phase, records
     config = load_project_config(root)
@@ -441,7 +481,60 @@ def run_trigger(
     invocation = PluginRun(config, kind=kind, domain=domain, base=base)
 
     def settle(selected: SelectedCheck) -> CheckOutcome:
-        return run_check(root, selected, env, run, source, reuse, revision, plugins=invocation)
+        check = selected.check
+        paths = source
+
+        def execute() -> CheckOutcome:
+            return run_check(
+                root,
+                selected,
+                env,
+                run,
+                paths,
+                reuse,
+                revision,
+                plugins=invocation,
+                on_queue=on_queue,
+            )
+
+        if cache_lookup is None or not (check.cache and trigger in BASE_DIFF_TRIGGERS):
+            return execute()
+        files: tuple[str, ...] = ()
+        if check.command is not None and check.scope and source is not None:
+            changed = source()
+
+            def scoped_paths() -> Sequence[str] | Unavailable:
+                return changed
+
+            paths = scoped_paths
+            if isinstance(changed, Unavailable):
+                return execute()
+            in_scope = paths_in_scope(check.scope, changed)
+            if not in_scope:
+                return execute()
+            if FILES_PLACEHOLDER in check.command:
+                files = tuple(in_scope)
+        if not revision:
+            return execute()
+        key = cache_key(root, check, revision, base=base)
+        if key is None:
+            return execute()
+        scope = hashlib.sha256("\0".join(files).encode()).hexdigest() if files else key
+        started = time.monotonic()
+        original = _cache_hit(cache_lookup, check.id, key, scope)
+        if original is not None:
+            return CheckOutcome(
+                check_id=check.id,
+                status=PASS,
+                gate=selected.gate,
+                levels=selected.levels,
+                exit_code=0,
+                duration_s=time.monotonic() - started,
+                execution_digest=key,
+                scope_digest=scope,
+                reused_from=original,
+            )
+        return replace(execute(), execution_digest=key, scope_digest=scope)
 
     selection = select_checks(config, trigger, quarantined)
     if only_checks is not None:

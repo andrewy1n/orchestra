@@ -6,7 +6,7 @@ from enum import Enum
 from pathlib import Path
 
 from orchestra.canon.backend import open_backend
-from orchestra.canon.errors import StoreError, StoreNotInitializedError
+from orchestra.canon.errors import StoreError, StoreNotInitializedError, UnmigratedStoreError
 from orchestra.canon.project import (
     NoArtifactStoreError,
     Project,
@@ -14,6 +14,7 @@ from orchestra.canon.project import (
     bound_store_path,
     open_store,
 )
+from orchestra.canon.sqlite_backend import SqliteBackend
 from orchestra.tools.command_kit import CommandError
 
 ORCHESTRA_STORE_ENV = "ORCHESTRA_STORE"
@@ -47,6 +48,7 @@ class Workspace:
     root: Path
     store: Path | None = None
     access: Access = Access.WRITE
+    pinned_without_records: bool = False
 
     @classmethod
     def resolve(
@@ -63,6 +65,10 @@ class Workspace:
             searched.append(candidate)
             try:
                 found = open_store(candidate, read_only=True)
+            except UnmigratedStoreError:
+                if access is not Access.WRITE:
+                    raise
+                found = open_store(candidate, read_only=False)
             except (NoArtifactStoreError, StoreNotInitializedError):
                 continue
             except StoreBindingError as exc:
@@ -73,10 +79,18 @@ class Workspace:
     @classmethod
     def _pinned(cls, root: Path, access: Access) -> Workspace:
         try:
-            pinned = bound_store_path(root)
+            pinned = bound_store_path(root, read_only=access is Access.READ)
             open_backend(pinned, read_only=True)
-        except (NoArtifactStoreError, StoreNotInitializedError):
-            return cls(root=root, access=access)
+        except UnmigratedStoreError:
+            if access is not Access.WRITE:
+                raise
+            pinned = bound_store_path(root)
+        except (NoArtifactStoreError, StoreNotInitializedError) as exc:
+            return cls(
+                root=root,
+                access=access,
+                pinned_without_records=isinstance(exc, StoreNotInitializedError),
+            )
         except StoreBindingError as exc:
             raise StoreNotReady((root,), exc) from exc
         return cls(root=root, store=pinned, access=access)
@@ -120,3 +134,11 @@ def open_for_command(
         raise CommandError(not_ready_message(error, start), refused_exit) from error
     except StoreError as error:
         raise CommandError(f"store error: {error}", refused_exit) from error
+
+
+def data_dir(project: Project) -> Path:
+    """Return the directory that holds the store's data files, such as `canon.db`."""
+    backend = open_backend(project.store_path, read_only=True)
+    if not isinstance(backend, SqliteBackend):
+        raise StoreError(f"the store at {project.store_path} has no data directory")
+    return backend.data_root

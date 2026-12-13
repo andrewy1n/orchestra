@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -25,7 +26,10 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 os.environ["CANON_SCHEMA_PATH"] = SCHEMA_PATH
 
+from orchestra.canon.backend import open_backend  # noqa: E402
 from orchestra.canon.project import Project, open_store  # noqa: E402
+from orchestra.canon.sync import init_store  # noqa: E402
+from orchestra.canon.types import get_object  # noqa: E402
 from orchestra.conductor.landing.packet_rules import PROOF_PACKET, PROOF_SECTIONS  # noqa: E402
 
 
@@ -43,24 +47,31 @@ def make_project(root: Path) -> Project:
         if configured.returncode:
             raise RuntimeError(configured.stdout + configured.stderr)
     write_project_config(root)
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "orchestra.canon",
-            "--root",
-            str(root),
-            "init",
-            "--schemas",
-            "score,conductor,tuner,composer",
-        ],
-        capture_output=True,
-        text=True,
-        cwd=REPO,
-    )
-    if result.returncode:
-        raise RuntimeError(result.stdout + result.stderr)
-    return open_store(root)
+    store = root / ".canon"
+    init_store(open_backend(store), ["score", "conductor", "tuner", "composer"])
+    return open_store(root, store=store)
+
+
+def use_legacy_planning_schema(project: Project) -> None:
+    backend = open_backend(project.store_path)
+    schemas = project.schemas()
+    legacy = schemas.modules["score"]
+    config = backend.load_config()
+    versions = get_object(config, "schemas")
+    types = get_object(legacy, "types")
+    assert versions is not None and types is not None
+    milestone = get_object(types, "milestone")
+    blueprint = get_object(types, "blueprint")
+    assert milestone is not None and blueprint is not None
+    fields = get_object(blueprint, "fields")
+    assert fields is not None
+    milestone["sections"] = ["Outcome", "Exit criteria"]
+    del milestone["superseded_section_aliases"]
+    del milestone["supersede_preserve_state"]
+    fields["template_version"] = {"type": "integer", "optional": True}
+    legacy["version"] = versions["score"] = "2.10.0"
+    backend.write_snapshot("score", json.dumps(legacy))
+    backend.write_config(config)
 
 
 def write_project_config(root: Path) -> None:

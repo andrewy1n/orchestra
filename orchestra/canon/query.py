@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable
+from dataclasses import dataclass
 from re import Pattern
 
 from orchestra.canon.types import JsonObject, JsonValue, Record
@@ -19,6 +20,40 @@ from orchestra.canon.types import JsonObject, JsonValue, Record
 WHERE_NAMESPACES = ("payload", "derived")
 WHERE_TOP_LEVEL = ("subject", "lifecycle_state")
 DEFAULT_EXCERPT_LIMIT = 160
+
+
+SCALAR_REFERENCE_FIELDS = ("effort", "milestone", "phase", "work_item", "assignment", "acceptance")
+REFERENCE_FIELDS = (*SCALAR_REFERENCE_FIELDS, "depends_on")
+WhereFilter = tuple[str, str, str, JsonValue]
+
+
+@dataclass(frozen=True)
+class RecordQuery:
+    """AND the supplied predicates. A depends_on reference matches an array entry."""
+
+    record_types: tuple[str, ...] | None = None
+    lifecycle_state: str | None = None
+    references: tuple[tuple[str, str], ...] = ()
+    references_subject: str | None = None
+    changed_after: int | None = None
+    payload_equalities: tuple[tuple[str, JsonValue], ...] = ()
+
+
+def list_query(
+    record_type: str | None, state: str | None, filters: list[WhereFilter]
+) -> tuple[RecordQuery, list[WhereFilter]]:
+    equalities: list[tuple[str, JsonValue]] = []
+    remaining: list[WhereFilter] = []
+    for namespace, field, op, value in filters:
+        if namespace == "payload" and field in REFERENCE_FIELDS and op == "eq":
+            equalities.append((field, value))
+        else:
+            remaining.append((namespace, field, op, value))
+    return RecordQuery(
+        record_types=(record_type,) if record_type else None,
+        lifecycle_state=state or None,
+        payload_equalities=tuple(equalities),
+    ), remaining
 
 
 class QueryError(Exception):
@@ -117,6 +152,11 @@ def _same(actual: object, expected: object) -> bool:
     if isinstance(actual, bool) != isinstance(expected, bool):
         return False
     return actual == expected
+
+
+def payload_value_matches(payload_json: str, field: str, expected_json: str) -> bool:
+    payload: JsonObject = json.loads(payload_json)
+    return _same(resolve_path(payload, field), json.loads(expected_json))
 
 
 def where_matches(record: Record, filters: list[tuple[str, str, str, JsonValue]]) -> bool:

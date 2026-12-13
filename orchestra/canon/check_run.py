@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from orchestra.canon import record_payload
@@ -14,6 +14,7 @@ from orchestra.canon.fields import (
     optional_text_list,
     required_text,
 )
+from orchestra.canon.typed_cache import cache_typed_record
 from orchestra.canon.types import JsonObject, JsonValue, Record
 
 CHECK_RUN_TYPE = "tuner:check-run"
@@ -106,9 +107,15 @@ def _optional_number(record: Record, payload: JsonObject, field: str) -> float |
 
 
 def read_check_run(record: Record, write_order: int | None = None) -> CheckRun:
+    run = _read_check_run(record)
+    if write_order is None or write_order == run.write_order:
+        return run
+    return replace(run, write_order=write_order)
+
+
+@cache_typed_record(CheckRun)
+def _read_check_run(record: Record) -> CheckRun:
     payload = record_payload(record)
-    if write_order is None:
-        write_order = record.get("derived", {}).get("write_order", 0)
     return CheckRun(
         id=record["id"],
         criterion_id=required_text(record, payload, "criterion_id"),
@@ -139,7 +146,7 @@ def read_check_run(record: Record, write_order: int | None = None) -> CheckRun:
         skip_reason=optional_blank_text(record, payload, "skip_reason"),
         flaky=optional_bool(record, payload, "flaky"),
         recorded_at=record["recorded_at"],
-        write_order=write_order,
+        write_order=record.get("derived", {}).get("write_order", 0),
         record=record,
     )
 

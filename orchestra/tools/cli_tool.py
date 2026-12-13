@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import signal
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, ClassVar, Literal, Protocol, TypeAlias, overload
@@ -46,6 +48,32 @@ class RunFn(Protocol):
     ) -> subprocess.CompletedProcess[bytes]: ...
 
 
+class ProcessLock:
+    """A process-scoped advisory lock on a stable directory inode."""
+
+    def __init__(self, descriptor: int) -> None:
+        self._descriptor = descriptor
+
+    @classmethod
+    @contextmanager
+    def open(cls, directory: Path) -> Generator[ProcessLock]:
+        directory.mkdir(exist_ok=True)
+        descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            yield cls(descriptor)
+        finally:
+            os.close(descriptor)
+
+    def acquire(self, *, blocking: bool = True) -> bool:
+        try:
+            fcntl.flock(self._descriptor, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+        except BlockingIOError:
+            if blocking:
+                raise
+            return False
+        return True
+
+
 class ProcessHandle:
     def __init__(self, process: subprocess.Popen[bytes]) -> None:
         self._process: subprocess.Popen[bytes] = process
@@ -53,6 +81,14 @@ class ProcessHandle:
     @property
     def pid(self) -> int:
         return self._process.pid
+
+    @staticmethod
+    def pid_exists(pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
 
     @property
     def returncode(self) -> int | None:
@@ -323,6 +359,26 @@ class CliTool:
             stderr = result.stderr.decode("utf-8", errors="replace")
             raise _exit_error(argv, result.returncode, stderr)
         return result
+
+    def capture_group(self, argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        """Capture a command, stopping its process group on timeout or cancellation."""
+        with subprocess.Popen(
+            list(argv),
+            cwd=self._cwd,
+            env=self._env,
+            start_new_session=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+        ) as process:
+            try:
+                stdout, stderr = process.communicate(timeout=self._timeout)
+            except BaseException:
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
+                raise
+            return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)
 
     def start_process(
         self,

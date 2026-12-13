@@ -5,11 +5,6 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from orchestra.canon.errors import StoreError
-from orchestra.canon.project import StoreBindingError
-from orchestra.canon.workspace import Access, open_for_command
-from orchestra.composer.idea import IdeaError, capture
-from orchestra.composer.placement import PlacementError, place
 from orchestra.tools.command_kit import Command, CommandError
 
 
@@ -44,6 +39,11 @@ def _configure_place(place_parser: argparse.ArgumentParser) -> None:
 
 
 def _idea(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.composer.idea import IdeaError, capture
+
     extra_body = None
     if args.body_file is not None:
         try:
@@ -71,6 +71,11 @@ def _idea(args: argparse.Namespace) -> int:
 
 
 def _place(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.composer.placement import PlacementError, place
+
     project = open_for_command(Path.cwd(), Access.WRITE)
     try:
         record = place(project, args.effort, args.area)

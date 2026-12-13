@@ -928,11 +928,142 @@ command after building the dashboard frontend to reproduce that report.
 For a before-and-after comparison, use the same test selection, Python version,
 and worker count on the same machine.
 
+### Keeping local verification responsive
+
+[Levels](orchestra/conductor/verification/levels/budget.py) runs **one dynamic
+check at a time per host**, including the Python suites, frontend tests, wheel
+smoke test, base replay, diff coverage and sensitivity. Parallel deliveries
+can still build, run static checks and review. A dynamic check takes the slot
+after scope and reuse decisions and releases it after its last attempt.
+Edit hooks retain their own short deadlines.
+
+The CLI, detached workers and this repository's [direct pytest `-n auto`
+runs](tests/worker_budget.py) use the same OS lock on
+`/tmp/orchestra-verification-v1`, independent of checkout, home or scratch
+directory. The directory can persist. **Do not delete it** to clear a queue.
+The kernel releases the lock when the owner exits. Processes in separate
+mount namespaces need the same local directory mounted at
+`ORCHESTRA_VERIFICATION_LOCK_DIR` to coordinate. An inaccessible lock fails
+the check rather than running unbudgeted.
+
+Levels requests half the available CPUs (rounded down, minimum one) for
+automatic pytest workers. Set `PYTEST_XDIST_AUTO_NUM_WORKERS=4` to request
+fewer. Child test runners inherit admission instead of queuing behind
+themselves. The lock coordinates cooperating processes. Explicit worker
+counts and tools launched outside levels can still use more CPU and disk.
+
+While a detached worker waits, `orchestra levels poll --run-id <id>` reports
+`state: running` with `queued_check`. Use `orchestra levels cancel --run-id <id>`
+to cancel it. Waiting adds to elapsed delivery time. Check timeouts and
+level execution budgets exclude it. Results report `queue_s` separately from
+`duration_s` when a check waited.
+
+Pytest removes passing tests' temporary directories. On Linux, when an
+executable tmpfs has enough free space **and** the host has spare memory,
+use a private `TMPDIR` for disposable test data. Do not move the real Canon
+store there. Check free space first. A full tmpfs can fail tests or force
+swapping. Limit Git discovery inside the scratch directory so a test outside
+a repository doesn't get an extra mount-boundary error line.
+
+```bash
+(
+  scratch=$(mktemp -d /dev/shm/orchestra.XXXXXX) || exit 1
+  trap 'rm -rf -- "$scratch"' EXIT
+  export TMPDIR="$scratch" GIT_CEILING_DIRECTORIES="$scratch"
+  /usr/bin/time -f 'wall=%e user=%U sys=%S outputs=%O' \
+    uv run pytest -q -p no:cacheprovider \
+    tests/boundary_failures/test_record_route_failures.py -k every_route_names
+)
+```
+
+For a disk baseline, create the scratch directory with `mktemp -d` instead.
+Compare the median of at least three runs, checking test counts and results as well as wall time,
+CPU seconds (user + system) and filesystem output blocks. Compare idle runs
+separately from concurrent ones. Use `orchestra levels stats` for per-check
+history. Investigate regressions with `--durations=20` before raising limits.
+Use the in-process `cli` fixture for setup, `run_cli` for process-boundary
+tests, and independent copies of a seeded store for destructive cases.
+
+For a speedup target, divide the measured time by the target factor and
+compare that budget with the longest unavoidable wait **in each sequential
+group**. For example, [Canon](tests/canon/test_ops_per_task.py) sleeps 1.1 s
+to order records, [Tuner](tests/tuner/test_meta_base_replay.py) exercises a
+1 s timeout, and [Orchestra](tests/conductor/test_edit_runner.py) exhausts a
+3 s shared budget. With those waits and the existing serial check order,
+the three groups need at least 5.1 s even with unlimited workers.
+
+For example, on 2026-12-12 the median sum of the three passing suite
+durations was 302.39 s (20 recent phase heads). A 100× improvement would
+require 3.02 s. The same heads had a median of 640.47 s including the five
+meta-checks. A 6.40 s budget would leave only 1.30 s for everything beyond
+those waits. To recompute these local measurements, run
+`canon list --type tuner:check-run --where payload.trigger=phase-verify --full --format ndjson`.
+Group by phase and revision, keep heads with one timed record per automated
+check and three passing suites, and take the latest 20 by recording time.
+Changing the timing tests or the check schedule changes the bound. Keep
+real timeout coverage and measure meta-checks separately.
+
+### Verification checks
+
 The three Python test groups above are the `test-canon`, `test-tuner`, and
 `test-orchestra` checks in `[checks]` of the root `orchestra.toml`. The
-`phase` level binds them to the `phase-verify` trigger. The `task` level
-binds only static checks to the `task-close` trigger, so a task close stays
-fast. When every work item is done, `deliver` runs the checks bound to
+`phase` level binds them to the `phase-verify` trigger. At `task-close`, the
+`task` level runs static checks, `test-impacted`, and meta-verifiers on the
+task diff.
+
+`test-impacted` reads the coverage map and runs the test files that cover each
+changed source file, plus each test file the task diff or the phase branch adds
+or changes. It also runs the guard tests named by `[verify.test-impacted].always`
+(`tests/guards/**` and `tests/test_*_guard.py`). Those tests read source as text,
+so coverage never records the link. The selected files run in one `pytest -n auto`
+call. The check runs the commands of `full_suite` in any of these cases.
+
+- A changed Python file has no map entry.
+- A changed file that is not Python has no map entry and sits inside a `source_roots`
+  directory. Code there loads schemas and templates at run time.
+- The diff changes `orchestra.toml`, `pyproject.toml`, `uv.lock`, or a `conftest.py`.
+
+A changed file that is not Python, has no map entry, and sits outside `source_roots`
+selects no tests.
+
+The check fails, and names `orchestra coverage-map fetch`, when the map is missing or
+malformed, or when its commit is more than `max_map_age_days` behind the tip of `base`.
+A quiet `base` never ages the map. The check also fails when the `base` branch does not
+resolve locally, or when the map's commit is not in the clone.
+
+`[verify.test-impacted]` holds these required keys. None has a default.
+
+- `base`: the branch that the map is built on and that the phase branches from.
+- `source_roots`: the directories whose non-Python files the code or the tests load at run
+  time, such as package data and test fixtures.
+- `full_suite`: the command checks that the fallback runs.
+- `max_map_age_days`: how far behind the tip of `base` the map's commit may be.
+- `batches`: the pytest argument lists that `coverage-map build` runs, one per test tree.
+
+`orchestra coverage-map build --out <path>` writes a file-level map. Each source file names
+the test files that execute it, and the map records the commit it was built at.
+The `scheduled` level runs that build, and the scheduled CI job uploads the map.
+`orchestra coverage-map fetch` uses `gh` to store the newest map from the latest
+successful run of the `schedule` workflow in `[ci.workflows]`, on the `base` branch. It
+stores the map as `coverage-map.json` beside the canon store. Selection reads that file.
+Fetch refuses a malformed map.
+
+A check opts into the cache with `cache = true`. At `task-close` and
+`phase-verify`, an unchanged key skips the check. The recorded run is a pass
+with `reused_from` set to that earlier run. The key is the check name, the
+check definition in `orchestra.toml` (command or plugin, cwd, timeout, scope,
+`inputs`, and `tools`), the Python version, the `--version` of each tool in
+`tools`, the blobs of `orchestra.toml`, `pyproject.toml`, and `uv.lock`, and a
+hash of the files matching `inputs`.
+With no `inputs`, that hash covers the whole tracked tree. A plugin check also
+includes the resolved base commit and the head tree. A changed definition,
+input, policy file, or tool version re-runs the check. A tool that fails to
+print a version makes the check run. The lookup uses a passing, non-flaky
+check-run of the same phase, check, and trigger. Test selection applies at task
+close. `phase-verify` keeps the three full test checks and can reuse their cached
+results. `land` and CI run the full suite.
+
+When every work item is done, `deliver` runs the checks bound to
 `phase-verify` — agents must not waive them; a human changes `[checks]` and
 `[levels]` in `orchestra.toml` instead.
 
@@ -948,6 +1079,9 @@ fast. When every work item is done, `deliver` runs the checks bound to
 | `sarif` | boolean | The command writes SARIF to `{sarif}`. The baseline decides the result |
 | `retries` | integer | Extra attempts for a check that is not deterministic. Default 0. A pass after a retry is recorded as flaky |
 | `ok_exit_codes` | integers | Exit codes of a `sarif` command that mean it ran. Required when `sarif` is true |
+| `cache` | boolean | Default false. At `task-close` and `phase-verify`, skip the check when its cache key is unchanged. Refused together with `sarif` |
+| `inputs` | globs | Files hashed into the cache key. Empty hashes the whole tracked tree |
+| `tools` | names | Executables whose `--version` joins the cache key, besides Python |
 
 `[levels.<name>]` fields: `trigger`, `budget` in seconds, `checks`, and an
 optional `gate` (default `block`). A `post-merge` or `schedule` level also
@@ -1134,7 +1268,9 @@ check documented Canon invocations against the registered schema modules.
 
 Five `tuner.verify` plugins check the checks. Each one reads only `base..head`, so it
 never reports debt that was already in the repo. The `phase` level in `orchestra.toml`
-binds them to `phase-verify`. They replace mandatory red-first TDD: a test run at
+binds all five to `phase-verify`. `meta-trust-surface`, `meta-test-churn`, and
+`meta-diff-coverage` also run on the task diff at task close. `meta-base-replay` and
+`meta-sensitivity` stay at `phase-verify`. They replace mandatory red-first TDD: a test run at
 `base` shows whether a new test could fail, and no hook or task gate enforces it.
 
 | Check | Question | Disposition |
@@ -1166,7 +1302,10 @@ the replay to the whole file, and so does a deletion outside a test function. A
 For `refactor`, `meta-base-replay` is inverted: characterization tests are
 expected to pass at `base`, and a failure there surfaces a possible behavior change.
 `meta-sensitivity` adds capped AST micro-mutation to hunk revert for `api-data` and
-`guard-security`.
+`guard-security`. It mutates changed lines only, and judges hunk and mutant cases on a
+pool of at most 4 workers. Each worker has its own detached worktree and temporary home.
+`[verify.meta-sensitivity] workers = 1` runs those cases one at a time. The caps stay
+15 hunks, 20 mutants, and a 90s mutation budget.
 
 HEAD and CI integrity needs no plugin. A `block` obligation counts only a
 check-run recorded at the exact `HEAD` of a clean tree. A pass on a stale SHA or a
@@ -1181,6 +1320,13 @@ with its own `conftest.py` in a separate process. The check-run body is JSON: `p
 `summary`, and the finding lists. The Proof Packet and the Reviewer brief show the
 `summary` and each non-empty list with its count, capped at 10 lines. The
 rest stays in the check-run body.
+
+After a failed review, the next brief keeps Locked Contract, Pinned Artifacts,
+Standing Constraints, Architecture Context, and the trust-surface section. It
+replaces `## Phase diff` with the repair diff (`## Repair diff`) and the earlier
+findings (`## Prior review`), and names `git diff <base>..<phase-head>` for the
+full phase range. A repair that touches a shared contract, a permission
+boundary, or integration behavior keeps the full phase diff in the brief as well.
 
 ### Regression tests
 

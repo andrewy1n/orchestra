@@ -470,7 +470,7 @@ def test_catalog_reuses_rows_until_token_changes(
     after = backend_store._catalog(target)
     assert next(row for row in after if row["id"] == item["id"])["lifecycle_state"] == "in_progress"
     assert next(row for row in before if row["id"] == item["id"])["lifecycle_state"] == "planned"
-    assert reads == [target, target]
+    assert reads == [target]
 
 
 def test_type_index_returns_the_rows_from_its_catalog_read(

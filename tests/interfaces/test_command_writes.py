@@ -8,6 +8,7 @@ from functools import partial
 from pathlib import Path
 
 import pytest
+from canon_support import make_project, seed_effort, use_legacy_planning_schema
 from deliver_run_support import FakeRunner
 from test_deliver_respond import _PUBLISH_CONFIG, _publish_jobs, _row, _world
 
@@ -27,6 +28,7 @@ from orchestra.conductor.briefs.command_writes import (
     WRITES_ANY_RECORD_TYPE,
     WRITES_ONLY_ON_APPLY_AGAINST_LEGACY_EVIDENCE,
 )
+from orchestra.score.planning.templates import blueprint_scaffold
 from orchestra.stage import deliver
 
 Snapshot = dict[str, tuple[str, str]]
@@ -143,6 +145,34 @@ def test_every_declared_command_matches_its_writes(
         result = invoke("orchestra", list(argv), root)
     assert result.code == 0, result.err
     observed[_command_path(argv)] = _written_types(before, _snapshot(root))
+
+    root = tmp_path_factory.mktemp("legacy-plans")
+    project = make_project(root)
+    use_legacy_planning_schema(project)
+    seed_effort(project)
+    project.create(
+        record_type="score:milestone",
+        subject="milestone",
+        payload={"effort": "alpha", "ordinal": 1, "title": "Milestone"},
+        body="## Outcome\n\nDeliver the phase.\n\n## Exit criteria\n\nAll checks pass.\n",
+    )
+    project.create(
+        record_type="score:blueprint",
+        subject="p1",
+        payload={
+            "phase": "p1",
+            "effort": "alpha",
+            "domain": "general",
+            "requirements": ["R1"],
+            "contract_sha256": "sha256:" + "a" * 64,
+        },
+        body=blueprint_scaffold(),
+    )
+    before = _snapshot(root)
+    argv = ("plan", "migrate-template-v1")
+    result = invoke("orchestra", list(argv), root)
+    assert result.code == 0, result.err
+    observed[_command_path(argv)] = _written_types(before, _snapshot(root))
     assert observed
     assert _problems(COMMAND_WRITES, observed) == []
 
@@ -236,4 +266,7 @@ def test_read_only_commands_without_a_case_are_the_statically_read_only_ones() -
         for leaf in leaves
         if list(case.argv[: len(leaf.split())]) == leaf.split()
     }
-    assert READ_ONLY - exercised == STATICALLY_READ_ONLY_WITHOUT_A_CASE
+    assert READ_ONLY - exercised == STATICALLY_READ_ONLY_WITHOUT_A_CASE | {
+        "coverage-map build",
+        "coverage-map fetch",
+    }

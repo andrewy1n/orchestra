@@ -1,0 +1,156 @@
+"""Repair-brief cases. The delta helper is absent on the base tree, so collection fails there."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from canon_support import create
+
+from orchestra.canon.project import Project, open_store
+from orchestra.canon.types import Record
+from orchestra.conductor.verification.review import review_brief as review_brief_module
+from orchestra.conductor.verification.review.review_brief import (
+    _is_delta_review,
+    build_review_brief,
+)
+from orchestra.tools import Git
+from orchestra.tools.git import GitResult
+from tests.conductor.test_blueprint_review_and_repair_brief import (
+    DIFF_LINE,
+    EFFORT,
+    PHASE,
+    PRIOR_FINDING,
+    _commit,
+    _write,
+)
+from tests.conductor.test_blueprint_review_and_repair_brief import (
+    blueprint_phase as _fixture,
+)
+
+assert callable(_is_delta_review)
+
+
+def _build_phase(tmp_path: Path) -> tuple[Path, str, str]:
+    build: Callable[[Path], tuple[Path, str, str]] = _fixture._get_wrapped_function()
+    return build(tmp_path)
+
+
+@pytest.fixture
+def blueprint_phase(tmp_path: Path) -> tuple[Path, str, str]:
+    return _build_phase(tmp_path)
+
+
+def _fail_review(project: Project, revision: str) -> None:
+    create(
+        project,
+        "tuner:check-run",
+        f"{PHASE}-review",
+        {
+            "criterion_id": f"{PHASE}-review",
+            "phase": PHASE,
+            "revision": revision,
+            "result": "fail",
+            "effort": EFFORT,
+            "method": "review",
+            "signed_by": "",
+            "evidence_kind": "review",
+        },
+        f"verdict: NEEDS_WORK\n\n{PRIOR_FINDING}\n",
+    )
+
+
+def _brief(project: Project, root: Path, base: str, head: str) -> str:
+    return build_review_brief(
+        project,
+        root,
+        base=base,
+        phase_head=head,
+        phase=PHASE,
+        architecture_context=lambda _records, _paths: ("", frozenset[str]()),
+    )
+
+
+def test_first_review_brief_holds_the_full_phase_diff(
+    blueprint_phase: tuple[Path, str, str],
+) -> None:
+    root, base, head = blueprint_phase
+    text = _brief(open_store(root), root, base, head)
+    assert DIFF_LINE in text.split("## Phase diff", 1)[1]
+    assert "## Repair diff" not in text
+
+
+def test_repeat_review_brief_omits_phase_diff_and_holds_repair_and_prior_review(
+    blueprint_phase: tuple[Path, str, str],
+) -> None:
+    root, base, head = blueprint_phase
+    project = open_store(root)
+    _fail_review(project, head)
+    _write(root, "payments/fix.py", "REPAIR-DIFF-SENTINEL = 1\n")
+    repaired = _commit(root, "payments/fix.py", message="Repair the gateway")
+    text = _brief(project, root, base, repaired)
+    assert "## Phase diff" not in text
+    assert DIFF_LINE not in text
+    assert "REPAIR-DIFF-SENTINEL" in text.split("## Repair diff", 1)[1]
+    assert PRIOR_FINDING in text.split("## Prior review", 1)[1]
+    assert f"git diff {base}..{repaired}" in text
+    assert "## Locked Contract" in text
+
+
+def test_repeat_review_brief_keeps_phase_diff_for_a_non_ancestor_revision(
+    blueprint_phase: tuple[Path, str, str],
+) -> None:
+    root, base, head = blueprint_phase
+    git = Git(root)
+    git.text("switch", "-c", "side", base)
+    _write(root, "side.txt", "side\n")
+    side = _commit(root, "side.txt", message="Side commit")
+    git.text("switch", "phase")
+    project = open_store(root)
+    _fail_review(project, side)
+    text = _brief(project, root, base, head)
+    assert DIFF_LINE in text.split("## Phase diff", 1)[1]
+    assert "## Repair diff" in text
+
+
+def test_repeat_review_brief_keeps_phase_diff_for_an_expanded_review(
+    blueprint_phase: tuple[Path, str, str],
+) -> None:
+    root, base, head = blueprint_phase
+    project = open_store(root)
+    _fail_review(project, head)
+    _write(root, "pkg/schemas/thing.json", "{}\n")
+    repaired = _commit(root, "pkg/schemas/thing.json", message="Change a schema")
+    text = _brief(project, root, base, repaired)
+    assert DIFF_LINE in text.split("## Phase diff", 1)[1]
+    assert "## Expanded review" in text
+
+
+def test_delta_review_fails_when_git_diff_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    git = Git(root)
+    git.text("init")
+    monkeypatch.setattr(Git, "is_ancestor", lambda self, older, newer: True)
+    monkeypatch.setattr(Git, "run", lambda self, *args, **kwargs: GitResult(1, "", "diff failed"))
+    monkeypatch.setattr(
+        review_brief_module,
+        "read_check_run",
+        lambda record: SimpleNamespace(revision="abc"),
+    )
+    prior: Record = {
+        "id": "rec",
+        "record_type": "tuner:check-run",
+        "subject": "ph",
+        "payload": {},
+        "lifecycle_state": "active",
+        "relationships": {},
+        "revision": "1",
+        "recorded_at": "t",
+    }
+    with pytest.raises(RuntimeError, match="diff failed"):
+        _is_delta_review(root, prior, phase_head="HEAD")

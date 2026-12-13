@@ -6,14 +6,7 @@ import argparse
 from dataclasses import asdict
 from pathlib import Path
 
-from orchestra.canon.errors import StoreError
-from orchestra.canon.project import StoreBindingError
-from orchestra.canon.workspace import Access, open_for_command
-from orchestra.metrics.compare import UnknownBoundaryError, compare_phases, render_text
-from orchestra.metrics.phases import build_phase_rows
-from orchestra.metrics.repairs import build_repair_rows
 from orchestra.tools.command_kit import Command, CommandError, emit_json
-from orchestra.tools.errors import ToolError
 
 
 def _configure_phases(phases: argparse.ArgumentParser) -> None:
@@ -38,11 +31,18 @@ def _cell(value: object) -> str:
 
 
 def _root(args: argparse.Namespace) -> Path:
+    from orchestra.canon.workspace import Access, open_for_command
+
     start = Path(args.directory) if args.directory else Path.cwd()
     return open_for_command(start, Access.READ).project_root
 
 
 def _repairs(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.metrics.repairs import build_repair_rows
+    from orchestra.tools.errors import ToolError
+
     root = _root(args)
     try:
         rows = build_repair_rows(root, since=args.since)
@@ -54,6 +54,10 @@ def _repairs(args: argparse.Namespace) -> int:
 
 
 def _compare(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.metrics.compare import UnknownBoundaryError, compare_phases, render_text
+
     root = _root(args)
     try:
         comparison = compare_phases(root, args.boundary)
@@ -67,6 +71,10 @@ def _compare(args: argparse.Namespace) -> int:
 
 
 def _phases(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.metrics.phases import build_phase_rows
+
     root = _root(args)
     try:
         rows = build_phase_rows(root, effort=args.effort)

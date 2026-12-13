@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import json
 import sqlite3
 import uuid
@@ -12,19 +11,22 @@ from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from orchestra.canon.backend import Backend
 from orchestra.canon.errors import (
     ReadOnlyStoreError,
     StaleWriteError,
     StoreError,
     StoreNotInitializedError,
+    UnmigratedStoreError,
 )
 from orchestra.canon.job import inside_job, refuse_job_write
 from orchestra.canon.metadata import MetadataFiles
 from orchestra.canon.oplog import fold
 from orchestra.canon.paths import validate_record_id, validate_record_type
+from orchestra.canon.query import SCALAR_REFERENCE_FIELDS, RecordQuery, payload_value_matches
 from orchestra.canon.record import prepare_record
 from orchestra.canon.revision import compute_revision, with_revision
-from orchestra.canon.types import JsonObject, Record, StoredOp
+from orchestra.canon.types import JsonObject, JsonValue, Record, StoredOp
 from orchestra.tools.git import Git
 
 
@@ -76,6 +78,118 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 INSERT OR IGNORE INTO meta VALUES ('format', 'canon-sqlite/1');
 """
 
+_REFS_GATE = "record_refs_schema"
+_REFS_VERSION = "3"
+_CHANGE_EPOCH = "change_epoch"
+_CHANGE_COUNTER = "change_counter"
+_UNMIGRATED_MESSAGE = "store is missing the record_refs schema; run `canon validate` to migrate it"
+_TOKEN_SQL = (
+    "SELECT "
+    "MAX(CASE WHEN key = 'change_epoch' THEN value END), "
+    "MAX(CASE WHEN key = 'change_counter' THEN value END) "
+    "FROM meta WHERE key IN ('change_epoch', 'change_counter')"
+)
+
+
+def _scalar_ref_insert(payload: str, record_id: str, field: str, source: str) -> str:
+    return (
+        "INSERT INTO record_refs(record_id, field, subject) "
+        f"SELECT {record_id}, '{field}', json_extract({payload}, '$.{field}') "
+        f"{source}"
+        f"WHERE json_type({payload}, '$.{field}') = 'text' "
+        f"AND json_extract({payload}, '$.{field}') != ''"
+    )
+
+
+def _depends_ref_insert(payload: str, record_id: str, source: str) -> str:
+    return (
+        "INSERT INTO record_refs(record_id, field, subject) "
+        f"SELECT DISTINCT {record_id}, 'depends_on', ref_entry.value "
+        f"{source}"
+        f"WHERE json_type({payload}, '$.depends_on') = 'array' "
+        "AND ref_entry.type = 'text' "
+        "AND ref_entry.value != ''"
+    )
+
+
+def _ref_inserts(payload: str, record_id: str, *, from_records: bool) -> list[str]:
+    if from_records:
+        scalar_source = "FROM records "
+        depends_source = f"FROM records JOIN json_each({payload}, '$.depends_on') AS ref_entry "
+    else:
+        scalar_source = ""
+        depends_source = f"FROM json_each({payload}, '$.depends_on') AS ref_entry "
+    statements = [
+        _scalar_ref_insert(payload, record_id, field, scalar_source)
+        for field in SCALAR_REFERENCE_FIELDS
+    ]
+    statements.append(_depends_ref_insert(payload, record_id, depends_source))
+    return statements
+
+
+def _counter_bump() -> str:
+    return (
+        "UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) "
+        f"WHERE key = '{_CHANGE_COUNTER}'"
+    )
+
+
+def _trigger_sql() -> tuple[str, str, str]:
+    inserts = ";\n".join(_ref_inserts("NEW.payload_json", "NEW.record_id", from_records=False))
+    bump = _counter_bump()
+    stamp = (
+        "INSERT INTO record_changes(record_id, counter) "
+        f"SELECT {{}}.record_id, CAST(value AS INTEGER) FROM meta WHERE key = '{_CHANGE_COUNTER}' "
+        "ON CONFLICT(record_id) DO UPDATE SET counter=excluded.counter"
+    )
+    new_stamp = stamp.format("NEW")
+    old_stamp = stamp.format("OLD")
+    insert_trigger = (
+        "CREATE TRIGGER records_refs_insert AFTER INSERT ON records\n"
+        "BEGIN\n"
+        "DELETE FROM record_refs WHERE record_id = NEW.record_id;\n"
+        f"{inserts};\n"
+        f"{bump};\n"
+        f"{new_stamp};\n"
+        "END"
+    )
+    update_trigger = (
+        "CREATE TRIGGER records_refs_update AFTER UPDATE ON records\n"
+        "BEGIN\n"
+        "DELETE FROM record_refs WHERE record_id IN (OLD.record_id, NEW.record_id);\n"
+        f"{inserts};\n"
+        f"{bump};\n"
+        f"{old_stamp};\n"
+        f"{new_stamp};\n"
+        "END"
+    )
+    delete_trigger = (
+        "CREATE TRIGGER records_refs_delete AFTER DELETE ON records\n"
+        "BEGIN\n"
+        "DELETE FROM record_refs WHERE record_id = OLD.record_id;\n"
+        f"{bump};\n"
+        f"{old_stamp};\n"
+        "END"
+    )
+    return insert_trigger, update_trigger, delete_trigger
+
+
+def _reference_rows(payload: JsonValue) -> set[tuple[str, str]]:
+    """Return ``(field, subject)`` pairs stored for one payload."""
+    if not isinstance(payload, dict):
+        return set()
+    rows: set[tuple[str, str]] = set()
+    for field in SCALAR_REFERENCE_FIELDS:
+        value = payload.get(field)
+        if isinstance(value, str) and value != "":
+            rows.add((field, value))
+    depends_on = payload.get("depends_on")
+    if isinstance(depends_on, list):
+        for entry in depends_on:
+            if isinstance(entry, str) and entry != "":
+                rows.add(("depends_on", entry))
+    return rows
+
 
 def _applied_at() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
@@ -84,6 +198,13 @@ def _applied_at() -> str:
 def _decode_op(text: str, seq: int) -> StoredOp:
     op: StoredOp = json.loads(text)
     return {**op, "seq": seq}
+
+
+def _checked_record(raw: str) -> Record:
+    record: Record = json.loads(raw)
+    if record.get("revision") != compute_revision(record):
+        raise StoreError(f"revision tamper detected for {record.get('id')}")
+    return record
 
 
 class SqliteBackend:
@@ -101,11 +222,15 @@ class SqliteBackend:
         self.db_path = data_root / "canon.db"
         self._metadata = MetadataFiles(config_root)
         self._active: sqlite3.Connection | None = None
+        self._refs_ready = False
         self._read_connection = ContextVar[sqlite3.Connection | None](
             "canon_sqlite_read_connection", default=None
         )
         if self._metadata.has_config() and not self._reads_only():
             self._initialize_database()
+        elif self._reads_only() and self.db_path.is_file():
+            connection = self._connect_read_only()
+            connection.close()
 
     def _reads_only(self) -> bool:
         return self.read_only or inside_job()
@@ -131,8 +256,87 @@ class SqliteBackend:
                 connection.execute("PRAGMA journal_mode=WAL")
                 connection.execute("PRAGMA synchronous=NORMAL")
                 connection.executescript(_SCHEMA)
+                self._migrate_record_refs(connection)
             finally:
                 connection.close()
+
+    def _migrate_record_refs(self, connection: sqlite3.Connection) -> None:
+        """Install the current reference and change-tracking schema.
+
+        The DDL, backfill, epoch, and counter commit in one transaction. A migration
+        starts a new epoch at counter zero so cached readers reload their baseline.
+        """
+        if connection.execute(
+            "SELECT 1 FROM meta WHERE key=? AND value=?", (_REFS_GATE, _REFS_VERSION)
+        ).fetchone():
+            return
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            if connection.execute(
+                "SELECT 1 FROM meta WHERE key=? AND value=?", (_REFS_GATE, _REFS_VERSION)
+            ).fetchone():
+                connection.commit()
+                return
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS record_refs ("
+                "record_id TEXT NOT NULL, field TEXT NOT NULL, subject TEXT NOT NULL, "
+                "PRIMARY KEY (record_id, field, subject))"
+            )
+            connection.execute("DELETE FROM record_refs")
+            for statement in _ref_inserts(
+                "records.payload_json", "records.record_id", from_records=True
+            ):
+                connection.execute(statement)
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS record_refs_field_subject "
+                "ON record_refs(field, subject)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS record_refs_record_id ON record_refs(record_id)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS record_refs_subject ON record_refs(subject)"
+            )
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS record_changes ("
+                "record_id TEXT PRIMARY KEY, counter INTEGER NOT NULL)"
+            )
+            connection.execute("DELETE FROM record_changes")
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS record_changes_counter ON record_changes(counter)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS records_relationship_sources ON records(record_id) "
+                "WHERE relationships_json != '{}'"
+            )
+            for name in (
+                "records_refs_insert",
+                "records_refs_update",
+                "records_refs_delete",
+            ):
+                connection.execute(f"DROP TRIGGER IF EXISTS {name}")
+            for statement in _trigger_sql():
+                connection.execute(statement)
+            epoch = uuid.uuid4().hex
+            connection.execute(
+                "INSERT INTO meta(key, value) VALUES (?, '0') "
+                "ON CONFLICT(key) DO UPDATE SET value='0'",
+                (_CHANGE_COUNTER,),
+            )
+            connection.execute(
+                "INSERT INTO meta(key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (_CHANGE_EPOCH, epoch),
+            )
+            connection.execute(
+                "INSERT INTO meta(key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (_REFS_GATE, _REFS_VERSION),
+            )
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
 
     def _connect_read_only(self) -> sqlite3.Connection:
         if not self.db_path.is_file():
@@ -148,6 +352,13 @@ class SqliteBackend:
                 connection.execute("PRAGMA busy_timeout=10000")
                 connection.execute("PRAGMA query_only=ON")
                 connection.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()
+                if not self._refs_ready:
+                    row = connection.execute(
+                        "SELECT 1 FROM meta WHERE key=? AND value=?", (_REFS_GATE, _REFS_VERSION)
+                    ).fetchone()
+                    if row is None:
+                        raise UnmigratedStoreError(_UNMIGRATED_MESSAGE)
+                    self._refs_ready = True
             except BaseException:
                 connection.close()
                 raise
@@ -400,24 +611,94 @@ class SqliteBackend:
             ).fetchone()
         return row[0] or 0
 
+    def deleted_since(self, counter: int) -> tuple[str, ...]:
+        with self._reader() as connection:
+            rows = connection.execute(
+                "SELECT changes.record_id FROM record_changes AS changes "
+                "LEFT JOIN records USING (record_id) "
+                "WHERE changes.counter > ? AND records.record_id IS NULL",
+                (counter,),
+            ).fetchall()
+        return tuple(str(row[0]) for row in rows)
+
     def _iter_rows(
         self, record_type: str | None, errors: list[str] | None
     ) -> Iterator[tuple[str, Record, int]]:
+        query = RecordQuery(record_types=(record_type,) if record_type is not None else None)
+        yield from self._select_rows(query, errors)
+
+    def select_records(self, query: RecordQuery) -> Iterator[tuple[str, Record, int]]:
+        yield from self._select_rows(query, None)
+
+    def derivation_records(self, eligible_types: tuple[str, ...]) -> Iterator[tuple[str, Record]]:
+        marks = ", ".join("?" for _ in eligible_types)
         with self._reader() as connection:
             rows = connection.execute(
-                "SELECT records.record_json, COALESCE(first_op.position, 0), records.record_id "
-                "FROM records "
-                "LEFT JOIN (SELECT record_id, MIN(rowid) AS position FROM ops GROUP BY record_id) "
-                "AS first_op ON first_op.record_id = records.record_id"
-                + (" WHERE records.record_type=?" if record_type is not None else "")
+                "SELECT record_id, record_json FROM records "
+                f"WHERE record_type IN ({marks}) "
+                "UNION ALL SELECT record_id, record_json FROM records "
+                f"WHERE relationships_json != '{{}}' AND record_type NOT IN ({marks})",
+                eligible_types + eligible_types,
+            ).fetchall()
+        for record_id, raw in rows:
+            try:
+                yield record_id, _checked_record(raw)
+            except ValueError as exc:
+                raise StoreError(str(exc)) from exc
+
+    def _select_rows(
+        self, query: RecordQuery, errors: list[str] | None
+    ) -> Iterator[tuple[str, Record, int]]:
+        predicates: list[str] = []
+        params: list[str | int] = []
+        if query.record_types is not None:
+            marks = ", ".join("?" for _ in query.record_types)
+            predicates.append(f"records.record_type IN ({marks})")
+            params.extend(query.record_types)
+        if query.lifecycle_state is not None:
+            predicates.append("records.lifecycle_state = ?")
+            params.append(query.lifecycle_state)
+        if query.changed_after is not None:
+            if not 0 <= query.changed_after <= 2**63 - 1:
+                raise ValueError("changed_after must be a SQLite counter value")
+            predicates.append(
+                "record_id IN (SELECT record_id FROM record_changes WHERE counter > ?)"
+            )
+            params.append(query.changed_after)
+        references = list(query.references)
+        payload_equalities: list[tuple[str, JsonValue]] = []
+        for field, value in query.payload_equalities:
+            if field in SCALAR_REFERENCE_FIELDS and isinstance(value, str) and value:
+                references.append((field, value))
+            else:
+                payload_equalities.append((field, value))
+        for field, subject in references:
+            predicates.append(
+                "record_id IN (SELECT record_id FROM record_refs WHERE field = ? AND subject = ?)"
+            )
+            params.extend((field, subject))
+        if query.references_subject is not None:
+            predicates.append("record_id IN (SELECT record_id FROM record_refs WHERE subject = ?)")
+            params.append(query.references_subject)
+        for field, value in payload_equalities:
+            predicates.append("payload_value_matches(records.payload_json, ?, ?)")
+            params.extend((field, json.dumps(value)))
+        with self._reader() as connection:
+            if payload_equalities:
+                connection.create_function(
+                    "payload_value_matches", 3, payload_value_matches, deterministic=True
+                )
+            rows = connection.execute(
+                "SELECT records.record_json, "
+                "COALESCE((SELECT MIN(rowid) FROM ops WHERE ops.record_id = records.record_id), 0), "
+                "records.record_id FROM records"
+                + (" WHERE " + " AND ".join(predicates) if predicates else "")
                 + " ORDER BY records.record_type, records.record_id",
-                (record_type,) if record_type is not None else (),
+                params,
             ).fetchall()
         for row in rows:
             try:
-                record = json.loads(row[0])
-                if record.get("revision") != compute_revision(record):
-                    raise StoreError(f"revision tamper detected for {record.get('id')}")
+                record = _checked_record(row[0])
             except (ValueError, StoreError) as exc:
                 if errors is None:
                     raise StoreError(str(exc)) from exc
@@ -573,6 +854,7 @@ class SqliteBackend:
                         errors.append(f"{row[0]}: materialized record differs from stored content")
                 except (ValueError, KeyError, TypeError) as exc:
                     errors.append(f"{row[0]}: malformed materialized record: {exc}")
+            self._append_record_ref_errors(connection, records, errors)
             for record_id, ops in self.iter_chains():
                 if fold(ops) != records.pop(record_id, None):
                     errors.append(f"{record_id}: materialized record differs from op fold")
@@ -606,14 +888,59 @@ class SqliteBackend:
             isinstance(other, SqliteBackend) and self.db_path.resolve() == other.db_path.resolve()
         )
 
+    def _append_record_ref_errors(
+        self,
+        connection: sqlite3.Connection,
+        records: dict[str, Record],
+        errors: list[str],
+    ) -> None:
+        stored: dict[str, set[tuple[str, str]]] = {}
+        for record_id, field, subject in connection.execute(
+            "SELECT record_id, field, subject FROM record_refs"
+        ):
+            stored.setdefault(record_id, set()).add((field, subject))
+        for record_id, record in records.items():
+            expected = _reference_rows(record.get("payload"))
+            actual = stored.pop(record_id, set())
+            if actual != expected:
+                missing = sorted(expected - actual)
+                extra = sorted(actual - expected)
+                errors.append(
+                    f"{record_id}: record_refs differ from payload "
+                    f"(missing {missing!r}, extra {extra!r})"
+                )
+        for record_id, actual in sorted(stored.items()):
+            errors.append(
+                f"{record_id}: record_refs differ from payload "
+                f"(missing {[]!r}, extra {sorted(actual)!r})"
+            )
+
     def change_token(self) -> str:
         with self._reader() as connection:
-            rows = connection.execute(
-                "SELECT record_id, revision FROM records ORDER BY record_id"
-            ).fetchall()
-        return hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+            row = connection.execute(_TOKEN_SQL).fetchone()
+        if row is None or row[0] is None or row[1] is None:
+            raise UnmigratedStoreError(_UNMIGRATED_MESSAGE)
+        # Keep the opaque token at the established 64 hexadecimal characters.
+        return f"{row[0]}{int(row[1]):032x}"
+
+    def rotate_change_epoch(self) -> None:
+        """Replace the change-token epoch. Import and merge call this once."""
+        with self.transaction(), self._reader() as connection:
+            updated = connection.execute(
+                "UPDATE meta SET value=? WHERE key=?",
+                (uuid.uuid4().hex, _CHANGE_EPOCH),
+            ).rowcount
+        if updated != 1:
+            raise UnmigratedStoreError(_UNMIGRATED_MESSAGE)
 
     def backup(self, keep: int = 14) -> str:
+        """Copy the database into the backups directory.
+
+        Copying a backup file over the live database restores that file's change
+        epoch and counter. A later write increments the counter only, so it can
+        repeat a change token already seen for that epoch. ``canon import`` and
+        ``canon merge`` write a new epoch; copying a backup file back does not.
+        """
         self._require_writable()
         if self._active is not None:
             raise StoreError("cannot back up during a write transaction")
@@ -649,3 +976,10 @@ class SqliteBackend:
             return True
         newest = max(path.stat().st_mtime for path in backups)
         return datetime.now(timezone.utc).timestamp() - newest > max_age.total_seconds()
+
+
+def rotate_store_epoch(backend: Backend) -> None:
+    """Write a new change-token epoch on a SQLite store."""
+    if not isinstance(backend, SqliteBackend):
+        raise StoreError("a change epoch requires a SQLite store")
+    backend.rotate_change_epoch()

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from orchestra.conductor.cli import (
     blueprint_commands,
     close,
+    coverage_map_commands,
     land,
     levels_commands,
     merge_evidence,
@@ -14,8 +17,10 @@ from orchestra.conductor.cli import (
     workflow_commands,
 )
 from orchestra.conductor.cli.wave_commands import BriefRenderer
-from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
 from orchestra.tools.command_kit import Command
+
+if TYPE_CHECKING:
+    from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
 
 __all__ = ["BriefRenderer", "commands"]
 
@@ -33,6 +38,7 @@ def commands(
         *land.commands(),
         *merge_evidence.commands(),
         *close.commands(),
+        *coverage_map_commands.commands(),
         *phase_commands.commands(architecture_context),
         *repair_commands.commands(architecture_context),
         *levels_commands.commands(level_extensions),

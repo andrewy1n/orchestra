@@ -182,6 +182,17 @@ class Git(CliTool):
             return None
         return result.stdout
 
+    def ref_names(self, *patterns: str) -> dict[str, str]:
+        args = ("for-each-ref", "--format=%(refname) %(objectname)", *patterns)
+        result = self.run(*args)
+        if result.returncode != 0:
+            raise self._failure(args, result)
+        names: dict[str, str] = {}
+        for line in result.stdout.splitlines():
+            name, _, object_name = line.rpartition(" ")
+            names[name] = object_name
+        return names
+
     def is_repository(self) -> bool:
         return self.run("rev-parse", "--git-dir").returncode == 0
 

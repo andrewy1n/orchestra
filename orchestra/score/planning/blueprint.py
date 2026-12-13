@@ -12,10 +12,9 @@ from orchestra.canon.fields import (
     record_required_text,
     record_required_text_list,
 )
-from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import Record
-from orchestra.score.lookups import latest_record
+from orchestra.score.lookups import latest_record, records_by_field
 from orchestra.score.planning.protected_paths import is_broad
 
 BLUEPRINT_TYPE = "score:blueprint"
@@ -140,10 +139,8 @@ def read_blueprint(record: Record) -> Blueprint:
 def current_blueprint_record(records: Sequence[Record], phase: str) -> Record | None:
     return latest_record(
         candidate
-        for candidate in records
-        if candidate["record_type"] == BLUEPRINT_TYPE
-        and candidate["lifecycle_state"] == "active"
-        and payload_field_equals(candidate, "phase", phase)
+        for candidate in records_by_field(records, BLUEPRINT_TYPE, "phase", phase)
+        if candidate["lifecycle_state"] == "active"
     )
 
 

@@ -118,7 +118,16 @@ def _started_run(run: Run, head: str) -> str:
         if known and job.poll(tree, run_id).get("reason") != "crashed":
             return run_id
     kind, domain = phase_calibration(run.project.records(), run.phase)
-    run_id = job.start(tree, TRIGGER, head, run.ready.place.base, kind=kind, domain=domain)
+    run_id = job.start(
+        tree,
+        TRIGGER,
+        head,
+        run.ready.place.base,
+        run.project.project_root,
+        kind=kind,
+        domain=domain,
+        phase=run.phase,
+    )
     state_path.write_text(json.dumps({"run_id": run_id, "revision": head}), encoding="utf-8")
     return run_id
 
@@ -128,7 +137,15 @@ def _run_levels(run: Run, head: str) -> bool:
     run_id = _started_run(run, head)
     run.progress.event(f"{TRIGGER}: running at {head[:12]}")
     state = job.poll(tree, run_id)
+    waiting: str | None = None
     while state["state"] == job.RUNNING:
+        queued = state.get("queued_check")
+        if isinstance(queued, str) and queued != waiting:
+            run.progress.event(f"{TRIGGER}: {queued} queued for host verification")
+            waiting = queued
+        elif queued is None and waiting is not None:
+            run.progress.event(f"{TRIGGER}: {waiting} left the verification queue")
+            waiting = None
         time.sleep(run.settings.poll_interval_s)
         state = job.poll(tree, run_id)
     (run.progress.directory / _LEVELS_STATE).unlink(missing_ok=True)

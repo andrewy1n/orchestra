@@ -60,7 +60,6 @@ LIST_FIELDS = frozenset({"failing_node_ids", "informed_by", "levels"})
 
 COMMANDS: tuple[tuple[str, ...], ...] = (
     ("handoff",),
-    ("status",),
     ("view", "status"),
     ("view", "verification"),
     ("gate", PHASE),
@@ -259,6 +258,16 @@ def test_wrong_type_fails_each_command_and_names_record_and_field(
 
     _assert_names_record(result, bad)
     _assert_names_field(result, "runner")
+
+
+def test_status_ignores_check_runs_outside_its_read_scope(store: Store) -> None:
+    before = _orchestra(store, "status")
+    assert before.returncode == 0, before.stderr
+
+    _with_wrong(store, "runner", 5)
+    after = _orchestra(store, "status")
+    assert after.returncode == 0, after.stderr
+    assert after.stdout == before.stdout
 
 
 @pytest.mark.parametrize(

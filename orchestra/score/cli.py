@@ -4,24 +4,12 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from orchestra.canon import record_payload
-from orchestra.canon.errors import StoreError
-from orchestra.canon.project import StoreBindingError
-from orchestra.canon.sections import body_section, body_sections
-from orchestra.canon.validation import ValidationError
-from orchestra.canon.workspace import Access, open_for_command
-from orchestra.score.lookups import current_phase
-from orchestra.score.planning import autonomy
-from orchestra.score.planning.artifacts import ArtifactError, compute_blueprint_contract_sha256
-from orchestra.score.planning.blueprint import current_blueprint_record
-from orchestra.score.planning.template_cutover import migrate_template_v1
-from orchestra.score.planning.templates import (
-    blueprint_scaffold,
-    latest_template_version,
-    supported_template_version,
-)
 from orchestra.tools.command_kit import Command, CommandError, emit_json
+
+if TYPE_CHECKING:
+    from orchestra.score.planning import autonomy
 
 
 def _configure_autonomy(set_autonomy: argparse.ArgumentParser) -> None:
@@ -62,6 +50,11 @@ def _print_migration(report: autonomy.MigrationReport, *, as_json: bool) -> None
 
 
 def _autonomy(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.score.planning import autonomy
+
     start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
     pinned = Path(args.store).expanduser() if args.store else None
     writes = not args.migrate or args.apply
@@ -95,6 +88,9 @@ def _configure_blueprint_hash(parser: argparse.ArgumentParser) -> None:
 
 
 def _blueprint_hash(args: argparse.Namespace) -> int:
+    from orchestra.canon.sections import body_sections
+    from orchestra.score.planning.artifacts import ArtifactError, compute_blueprint_contract_sha256
+
     root = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
     try:
         body = Path(args.body_file).expanduser().read_text(encoding="utf-8")
@@ -117,6 +113,17 @@ def _configure_scaffold(parser: argparse.ArgumentParser) -> None:
 
 
 def _scaffold(args: argparse.Namespace) -> int:
+    from orchestra.canon import record_payload
+    from orchestra.canon.sections import body_section
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.score.lookups import current_phase
+    from orchestra.score.planning.blueprint import current_blueprint_record
+    from orchestra.score.planning.templates import (
+        blueprint_scaffold,
+        latest_template_version,
+        supported_template_version,
+    )
+
     start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
     pinned = Path(args.store).expanduser() if args.store else None
     project = open_for_command(start, Access.READ, store=pinned)
@@ -144,6 +151,11 @@ def _configure_cutover(parser: argparse.ArgumentParser) -> None:
 
 
 def _cutover(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.validation import ValidationError
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.score.planning.template_cutover import migrate_template_v1
+
     start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
     pinned = Path(args.store).expanduser() if args.store else None
     project = open_for_command(start, Access.WRITE, store=pinned)

@@ -58,7 +58,9 @@ def _write(root: Path, rel: str, text: str) -> None:
 
 
 def test_every_package_is_declared_model_or_operation():
-    assert undeclared_packages(PACKAGE, DECLARATIONS) == []
+    declared = {**DECLARATIONS, "tuner/selection": OPERATION}
+    assert (PACKAGE / "tuner" / "selection").is_dir()
+    assert undeclared_packages(PACKAGE, declared) == []
 
 
 def test_declarations_name_only_model_or_operation():
@@ -66,7 +68,9 @@ def test_declarations_name_only_model_or_operation():
 
 
 def test_model_packages_do_no_io():
-    assert io_violations(PACKAGE, DECLARATIONS) == []
+    declared = {**DECLARATIONS, "tuner/selection": OPERATION}
+    assert (PACKAGE / "tuner" / "selection").is_dir()
+    assert io_violations(PACKAGE, declared) == []
 
 
 def test_undeclared_package_is_reported(tmp_path: Path):

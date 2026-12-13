@@ -657,8 +657,8 @@ def test_blueprint_repeat_review_appends_prior_findings(
     assert "## Affected callers" in brief
     repair_diff = brief.split("## Repair diff", 1)[1].split("## Affected callers", 1)[0]
     assert DIFF_LINE in repair_diff
-    phase_diff_at = brief.index("## Phase diff")
-    assert brief.index("## Prior review") > phase_diff_at
+    assert "## Phase diff" not in brief
+    assert f"git diff {base}..{head}" in brief.split("## Full phase diff", 1)[1]
     for sentinel in (
         IMPL_PLAN,
         "## Implementation Plan",

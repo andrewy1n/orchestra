@@ -9,6 +9,7 @@ from pathlib import Path
 from types import FrameType
 
 from orchestra.canon.types import JsonObject
+from orchestra.conductor.verification.levels.cache_lookup import store_cache_lookup
 from orchestra.conductor.verification.levels.quarantine import read_quarantined
 from orchestra.conductor.verification.levels.runner import (
     CheckOutcome,
@@ -32,10 +33,17 @@ def outcome_to_json(outcome: CheckOutcome) -> JsonObject:
         "timed_out": outcome.timed_out,
         "reason": outcome.reason,
     }
+    if outcome.execution_digest is not None:
+        value["execution_digest"] = outcome.execution_digest
+        value["scope_digest"] = outcome.scope_digest
+    if outcome.reused_from is not None:
+        value["reused_from"] = outcome.reused_from
     if outcome.new_findings is not None:
         value["new_findings"] = outcome.new_findings
         value["new_fingerprints"] = list(outcome.new_fingerprints)
         value["stale_baseline"] = list(outcome.stale_baseline)
+    if outcome.queue_s:
+        value["queue_s"] = outcome.queue_s
     if outcome.attempts is not None:
         value["attempts"] = outcome.attempts
         value["flaky"] = outcome.flaky
@@ -69,6 +77,12 @@ def _raise_cancelled(signum: int, frame: FrameType | None) -> None:
 
 
 def run(run_dir: Path, lifecycle_fd: int) -> int:
+    def queued(check: str | None) -> None:
+        state: JsonObject = {"worker_pid": os.getpid()}
+        if check is not None:
+            state["queued_check"] = check
+        write_json(run_dir / "ready.json", state)
+
     request = json.loads((run_dir / "request.json").read_text(encoding="utf-8"))
     outcomes: list[CheckOutcome] = []
     timings: list[LevelTiming] = []
@@ -76,18 +90,31 @@ def run(run_dir: Path, lifecycle_fd: int) -> int:
     started = time.monotonic()
     signal.signal(signal.SIGTERM, _raise_cancelled)
     try:
-        write_json(run_dir / "ready.json", {"worker_pid": os.getpid()})
+        queued(None)
         store = request.get("store")
         quarantined = read_quarantined(Path(request["root"]), Path(store) if store else None)
+        phase = request.get("phase")
+        lookup = (
+            store_cache_lookup(
+                Path(request["root"]),
+                Path(store) if store else None,
+                phase,
+                request["trigger"],
+            )
+            if isinstance(phase, str)
+            else None
+        )
         finished = run_trigger(
             Path(request["root"]),
             request["trigger"],
             request["revision"],
             base=request["base"],
             on_outcome=outcomes.append,
+            on_queue=queued,
             quarantined=quarantined,
             kind=request["kind"],
             domain=request["domain"],
+            cache_lookup=lookup,
         )
         timings = list(finished.levels)
         reason = "completed"

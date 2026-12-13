@@ -74,7 +74,6 @@ ABSENT: dict[str, object] = {
 
 READ_COMMANDS: tuple[tuple[str, ...], ...] = (
     ("handoff",),
-    ("status",),
     ("view", "status"),
     ("view", "plan"),
     ("view", "verification"),
@@ -103,7 +102,6 @@ ACTION_COMMANDS: tuple[tuple[str, ...], ...] = (
 COMMANDS = (*READ_COMMANDS, *ACTION_COMMANDS)
 ALREADY_NAME_A_MISSING_REQUIRED_FIELD = frozenset(
     {
-        ("status",),
         ("view", "status"),
         ("view", "plan"),
         ("view", "verification"),
@@ -311,6 +309,16 @@ def test_wrong_type_fails_each_command_and_names_record_and_names_field(
 
     _assert_names_record(result, bad)
     _assert_names_field(result, bad, "claim")
+
+
+def test_status_ignores_acceptances_outside_its_read_scope(store: Store) -> None:
+    before = _orchestra(store, "status")
+    assert before.returncode == 0, before.stderr
+
+    _with_wrong(store, "claim", 5)
+    after = _orchestra(store, "status")
+    assert after.returncode == 0, after.stderr
+    assert after.stdout == before.stdout
 
 
 @pytest.mark.parametrize("field", list(ABSENT))

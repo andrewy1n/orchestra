@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
-from canon_support import make_project, seed_effort
+from canon_support import make_project, seed_effort, use_legacy_planning_schema
 
 from orchestra.canon.backend import open_backend
 from orchestra.canon.modules import discover
-from orchestra.canon.types import Record, get_object
+from orchestra.canon.types import Record
 from orchestra.canon.validation import ValidationError
 from orchestra.score.planning.template_cutover import migrate_template_v1
 from orchestra.score.planning.templates import blueprint_scaffold
@@ -20,24 +19,7 @@ def test_cutover_preserves_plans_and_history(tmp_path: Path) -> None:
     backend = open_backend(project.store_path)
     current = backend.read_snapshot("score")
     assert current is not None
-    schemas = project.schemas()
-    legacy = schemas.modules["score"]
-    config = backend.load_config()
-    versions = get_object(config, "schemas")
-    types = get_object(legacy, "types")
-    assert versions is not None and types is not None
-    milestone = get_object(types, "milestone")
-    blueprint = get_object(types, "blueprint")
-    assert milestone is not None and blueprint is not None
-    fields = get_object(blueprint, "fields")
-    assert fields is not None
-    milestone["sections"] = ["Outcome", "Exit criteria"]
-    del milestone["superseded_section_aliases"]
-    del milestone["supersede_preserve_state"]
-    fields["template_version"] = {"type": "integer", "optional": True}
-    legacy["version"] = versions["score"] = "2.10.0"
-    backend.write_snapshot("score", json.dumps(legacy))
-    backend.write_config(config)
+    use_legacy_planning_schema(project)
 
     body = blueprint_scaffold()
     digest = "sha256:" + "a" * 64

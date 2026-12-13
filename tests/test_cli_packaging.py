@@ -17,42 +17,48 @@ from pathlib import Path
 
 import pytest
 
+from tests.packaging_support import copy_build_inputs
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-def _source_tree(prefix: Path) -> Path:
-    """Copy the build inputs out of the checkout so pip leaves no artifacts."""
-    source = Path(tempfile.mkdtemp(dir=prefix.parent, prefix="source-"))
-    for name in ("pyproject.toml", "README.md"):
-        shutil.copy2(REPO_ROOT / name, source / name)
+def test_build_copy_keeps_dashboard_bundle_without_dependencies(tmp_path: Path) -> None:
+    root = tmp_path / "checkout"
     for name in ("orchestra", "dashboard", "installer", "scripts"):
-        shutil.copytree(
-            REPO_ROOT / name,
-            source / name,
-            symlinks=True,
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-        )
-    return source
+        (root / name).mkdir(parents=True)
+    for name in ("pyproject.toml", "README.md"):
+        (root / name).touch()
+    frontend = Path("dashboard/frontend")
+    for name in ("dist", "node_modules"):
+        (root / frontend / name).mkdir(parents=True)
+        (root / frontend / name / "index.js").write_text(name)
+    destination = tmp_path / "source"
+    destination.mkdir()
+    copy_build_inputs(root, destination)
+    assert (destination / frontend / "dist/index.js").read_text() == "dist"
+    assert not (destination / frontend / "node_modules").exists()
 
 
 def install_cli(prefix: Path) -> Path:
     """Install this checkout into ``prefix`` and return the console script."""
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "--prefix",
-            str(prefix),
-            "--no-deps",
-            "--no-build-isolation",
-            "--no-warn-script-location",
-            str(_source_tree(prefix)),
-        ],
-        capture_output=True,
-        text=True,
-    )
+    with tempfile.TemporaryDirectory(dir=prefix.parent, prefix="source-") as source:
+        copy_build_inputs(REPO_ROOT, Path(source))
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "--prefix",
+                str(prefix),
+                "--no-deps",
+                "--no-build-isolation",
+                "--no-warn-script-location",
+                source,
+            ],
+            capture_output=True,
+            text=True,
+        )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     for candidate in (
         prefix / "bin" / "orchestra",

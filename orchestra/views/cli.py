@@ -4,39 +4,30 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from orchestra.canon.errors import RecordShapeError, StoreError
-from orchestra.canon.project_config import ProjectConfigError
-from orchestra.canon.types import Record
-from orchestra.canon.workspace import Access, open_for_command
-from orchestra.composer.architecture import SCOPE_KINDS, Scope
-from orchestra.conductor.phases.progress.phase_progress import (
-    PhaseProgressError,
-    open_phase_progress,
-)
-from orchestra.score.planning.artifacts import ArtifactError
 from orchestra.tools.command_kit import Command, CommandError
-from orchestra.tools.errors import ToolError
-from orchestra.tools.git import Git
-from orchestra.views import render as views
-from orchestra.views.architecture import (
-    architecture_view,
-    render_architecture,
-    render_architecture_context_with_constraints,
-)
-from orchestra.views.read.landing import require_branch_read
-from orchestra.views.read.store import ModelError
-from orchestra.views.render import render_brief
-from orchestra.views.verification import (
-    phase_verification_plan,
-    render_verification_plan,
-    verification_plan_payload,
-)
 
-architecture_context = render_architecture_context_with_constraints
+if TYPE_CHECKING:
+    from orchestra.canon.types import Record
 
 __all__ = ["architecture_context", "commands", "render_brief"]
+
+
+def render_brief(subject: str, records: list[Record], *, root: Path | None = None) -> str:
+    from orchestra.views.render import render_brief as render
+
+    return render(subject, records, root=root)
+
+
+def architecture_context(
+    records: Sequence[Record], paths: Sequence[str]
+) -> tuple[str, frozenset[str]]:
+    from orchestra.views.architecture import render_architecture_context_with_constraints
+
+    return render_architecture_context_with_constraints(records, paths)
 
 
 def _configure_handoff(handoff: argparse.ArgumentParser) -> None:
@@ -67,18 +58,32 @@ def _configure_brief(brief: argparse.ArgumentParser) -> None:
 
 
 def _handoff(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project_config import ProjectConfigError
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.conductor.phases.progress.phase_progress import (
+        PhaseProgressError,
+        open_phase_progress,
+    )
+    from orchestra.tools.errors import ToolError
+    from orchestra.views import render as views
+    from orchestra.views.read.landing import require_branch_read
+    from orchestra.views.read.store import ModelError, change_token, load_catalog, pinned
+
     project = open_for_command(Path.cwd(), Access.READ)
     try:
-        records = views.load_records(project)
-        text = views.render_view(
-            views.VIEWS["handoff"],
-            records,
-            effort=args.effort,
-            statuses=views.effort_statuses(records),
-            progress=open_phase_progress(project, records, check_branch=require_branch_read),
-            root=project.project_root,
-            head_of=views.phase_head_of(records, project.project_root),
-        )
+        catalog = load_catalog(project, change_token(project))
+        with pinned(catalog):
+            records = catalog.records
+            text = views.render_view(
+                views.VIEWS["handoff"],
+                records,
+                effort=args.effort,
+                statuses=views.effort_statuses(records),
+                progress=open_phase_progress(project, records, check_branch=require_branch_read),
+                root=project.project_root,
+                head_of=views.phase_head_of(records, project.project_root),
+            )
     except (
         StoreError,
         views.ViewError,
@@ -93,6 +98,10 @@ def _handoff(args: argparse.Namespace) -> int:
 
 
 def _architecture(args: argparse.Namespace, root: Path, records: list[Record]) -> str:
+    from orchestra.composer.architecture import SCOPE_KINDS, Scope
+    from orchestra.tools.git import Git
+    from orchestra.views.architecture import architecture_view, render_architecture
+
     given = [
         Scope(kind, name)
         for kind, name in zip(SCOPE_KINDS, (args.area, args.component, args.interface), strict=True)
@@ -105,39 +114,58 @@ def _architecture(args: argparse.Namespace, root: Path, records: list[Record]) -
 
 
 def _view(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project_config import ProjectConfigError
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.conductor.phases.progress.phase_progress import (
+        PhaseProgressError,
+        open_phase_progress,
+    )
+    from orchestra.tools.errors import ToolError
+    from orchestra.views import render as views
+    from orchestra.views.read.landing import require_branch_read
+    from orchestra.views.read.store import ModelError, change_token, load_catalog, pinned
+    from orchestra.views.verification import (
+        phase_verification_plan,
+        render_verification_plan,
+        verification_plan_payload,
+    )
+
     if args.name != "verification" and (args.phase is not None or args.json):
         raise CommandError("--phase and --json are only supported with `view verification`", 2)
     if args.name == "verification" and args.json and args.phase is None:
         raise CommandError("--json requires --phase with `view verification`", 2)
     project = open_for_command(Path.cwd(), Access.READ)
     try:
-        records = views.load_records(project)
-        if args.name == "verification" and args.phase is not None:
-            plan = phase_verification_plan(
-                records,
-                project.project_root,
-                args.phase,
-                store_root=project.project_root,
+        catalog = load_catalog(project, change_token(project))
+        with pinned(catalog):
+            records = catalog.records
+            if args.name == "verification" and args.phase is not None:
+                plan = phase_verification_plan(
+                    records,
+                    project.project_root,
+                    args.phase,
+                    store_root=project.project_root,
+                )
+                if args.json:
+                    print(json.dumps(verification_plan_payload(plan), indent=2))
+                else:
+                    print(render_verification_plan(plan))
+                return 0
+            if args.name == "architecture":
+                print(_architecture(args, project.project_root, records))
+                return 0
+            text = views.render_view(
+                views.VIEWS[args.name],
+                views.filter_ideas(records, args.kind, args.label),
+                effort=args.effort,
+                statuses=None,
+                progress=open_phase_progress(project, records, check_branch=require_branch_read),
+                root=project.project_root,
+                head_of=views.phase_head_of(records, project.project_root),
+                delivered=args.delivered,
+                dismissed=args.dismissed,
             )
-            if args.json:
-                print(json.dumps(verification_plan_payload(plan), indent=2))
-            else:
-                print(render_verification_plan(plan))
-            return 0
-        if args.name == "architecture":
-            print(_architecture(args, project.project_root, records))
-            return 0
-        text = views.render_view(
-            views.VIEWS[args.name],
-            views.filter_ideas(records, args.kind, args.label),
-            effort=args.effort,
-            statuses=None,
-            progress=open_phase_progress(project, records, check_branch=require_branch_read),
-            root=project.project_root,
-            head_of=views.phase_head_of(records, project.project_root),
-            delivered=args.delivered,
-            dismissed=args.dismissed,
-        )
     except (
         StoreError,
         views.ViewError,
@@ -152,6 +180,13 @@ def _view(args: argparse.Namespace) -> int:
 
 
 def _brief(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import RecordShapeError, StoreError
+    from orchestra.canon.project_config import ProjectConfigError
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.conductor.phases.progress.phase_progress import PhaseProgressError
+    from orchestra.score.planning.artifacts import ArtifactError
+    from orchestra.views import render as views
+
     project = open_for_command(Path.cwd(), Access.READ)
     try:
         text = render_brief(args.subject, views.load_records(project), root=project.project_root)

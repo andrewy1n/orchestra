@@ -4,7 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from orchestra.tuner.plugins.manifest import DEFAULT_RUNNER
+DEFAULT_RUNNER = (
+    "python3",
+    "-m",
+    "pytest",
+    "-o",
+    "junit_family=xunit1",
+    "{tests}",
+    "--junitxml={report}",
+)
 
 KINDS = ("unit", "integration", "interaction")
 DEFAULT_KIND = "unit"
