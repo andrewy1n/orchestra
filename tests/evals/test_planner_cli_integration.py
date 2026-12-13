@@ -226,6 +226,7 @@ def test_run_is_refused_on_low_agreement(
     ("path", "key"),
     [
         ("orchestra/conductor/briefs/sections/plan.md", "planner_prompt_commit"),
+        ("orchestra/score/planning/templates.py", "planner_prompt_commit"),
         ("evals/planner/calls.py", "planner_prompt_commit"),
         ("skills/plan/SKILL.md", "planner_prompt_commit"),
         ("evals/planner/judge.md", "judge_prompt_commit"),

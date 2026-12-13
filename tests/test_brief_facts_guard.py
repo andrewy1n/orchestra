@@ -847,10 +847,12 @@ def test_unrendered_brace_is_found_in_a_seeded_brief(tmp_path: Path) -> None:
 
 def test_visits_skill_briefs_read_every_section() -> None:
     expected = {
-        SECTIONS_DIR / f"{section.name}.md"
+        SECTIONS_DIR / section.source_path.name
         for sections in SKILL_TABLE.values()
         for section in sections
+        if section.source_path.suffix == ".md"
     }
+    expected.add(Path("orchestra/score/planning/templates.py"))
     assert visited_sections(SKILL_TABLE, SECTIONS_DIR) == expected
 
 

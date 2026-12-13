@@ -26,6 +26,7 @@ from orchestra.conductor.briefs.producers import (
 from orchestra.conductor.briefs.render import (
     SKILL_TABLE,
     Section,
+    read_section,
     render_skill_brief,
 )
 from tests.helpers import schema_defs
@@ -196,18 +197,31 @@ def _findings(path: Path, extraction: Extraction) -> list[str]:
     return [f"{path}:{line}: {message}" for line, message in sorted(found)]
 
 
+def _section_texts(
+    table: Mapping[str, tuple[Section, ...]], source: Path
+) -> Iterator[tuple[Path, str]]:
+    sections = {section.name: section for found in table.values() for section in found}
+    for name, section in sections.items():
+        origin = section.source_path
+        path = source / origin.name if origin.suffix == ".md" else origin
+        yield path, read_section(name, source)
+
+
 def _section_extractions(
     table: Mapping[str, tuple[Section, ...]], source: Path
 ) -> Iterator[tuple[Path, Extraction]]:
-    sections = {section.name: section for found in table.values() for section in found}
-    for name in sections:
-        path = source / f"{name}.md"
-        yield path, extract_commands(path.read_text(encoding="utf-8"), name)
+    for path, text in _section_texts(table, source):
+        yield path, extract_commands(text, path.stem)
+
+
+def _skill_texts(skills: Path) -> Iterator[tuple[Path, str]]:
+    for path in sorted(skills.rglob("SKILL.md")):
+        yield path, path.read_text(encoding="utf-8")
 
 
 def _skill_extractions(skills: Path) -> Iterator[tuple[Path, Extraction]]:
-    for path in sorted(skills.rglob("SKILL.md")):
-        yield path, extract_commands(path.read_text(encoding="utf-8"), path.parent.name)
+    for path, text in _skill_texts(skills):
+        yield path, extract_commands(text, path.parent.name)
 
 
 def section_command_findings(table: Mapping[str, tuple[Section, ...]], source: Path) -> list[str]:
@@ -687,23 +701,28 @@ def _action_errors(
 
 
 def _table_files(
-    paths: Iterable[Path],
+    sources: Iterable[tuple[Path, str]],
 ) -> Iterator[tuple[Path, list[str], tuple[_ExitTable, ...]]]:
     parser = build_orchestra_parser()
-    for path in paths:
-        lines = path.read_text(encoding="utf-8").splitlines()
+    for path, text in sources:
+        lines = text.splitlines()
         yield path, lines, tuple(_exit_tables(parser, lines))
 
 
-def _table_commands(paths: Iterable[Path]) -> list[str]:
+def _table_commands(sources: Iterable[tuple[Path, str]]) -> list[str]:
     return sorted(
-        {table.command for _, _, tables in _table_files(paths) for table in tables if table.command}
+        {
+            table.command
+            for _, _, tables in _table_files(sources)
+            for table in tables
+            if table.command
+        }
     )
 
 
-def _table_findings(paths: Iterable[Path]) -> list[str]:
+def _table_findings(sources: Iterable[tuple[Path, str]]) -> list[str]:
     findings: list[str] = []
-    for path, lines, tables in _table_files(paths):
+    for path, lines, tables in _table_files(sources):
         found = [*_wording_outside(lines, tables)]
         for table in tables:
             found.extend(_form_errors(table))
@@ -711,50 +730,42 @@ def _table_findings(paths: Iterable[Path]) -> list[str]:
     return findings
 
 
-def _action_findings(paths: Iterable[Path], declarations: Path) -> list[str]:
+def _action_findings(sources: Iterable[tuple[Path, str]], declarations: Path) -> list[str]:
     declared = declared_exit_codes(declarations)
     return [
         f"{path}:{line}: {message}"
-        for path, _, tables in _table_files(paths)
+        for path, _, tables in _table_files(sources)
         for table in tables
         for line, message in _action_errors(table, declared)
     ]
 
 
-def _section_paths(table: Mapping[str, tuple[Section, ...]], source: Path) -> Iterator[Path]:
-    return (path for path, _ in _section_extractions(table, source))
-
-
-def _skill_paths(skills: Path) -> Iterator[Path]:
-    return (path for path, _ in _skill_extractions(skills))
-
-
 def section_exit_tables(table: Mapping[str, tuple[Section, ...]], source: Path) -> list[str]:
-    return _table_commands(_section_paths(table, source))
+    return _table_commands(_section_texts(table, source))
 
 
 def skill_exit_tables(skills: Path) -> list[str]:
-    return _table_commands(_skill_paths(skills))
+    return _table_commands(_skill_texts(skills))
 
 
 def section_exit_table_findings(
     table: Mapping[str, tuple[Section, ...]], source: Path
 ) -> list[str]:
-    return _table_findings(_section_paths(table, source))
+    return _table_findings(_section_texts(table, source))
 
 
 def skill_exit_table_findings(skills: Path) -> list[str]:
-    return _table_findings(_skill_paths(skills))
+    return _table_findings(_skill_texts(skills))
 
 
 def section_exit_action_findings(
     table: Mapping[str, tuple[Section, ...]], source: Path, declarations: Path
 ) -> list[str]:
-    return _action_findings(_section_paths(table, source), declarations)
+    return _action_findings(_section_texts(table, source), declarations)
 
 
 def skill_exit_action_findings(skills: Path, declarations: Path) -> list[str]:
-    return _action_findings(_skill_paths(skills), declarations)
+    return _action_findings(_skill_texts(skills), declarations)
 
 
 def _case_runs(case: ExitCase) -> Iterator[tuple[tuple[str, ...], int]]:
@@ -786,11 +797,11 @@ def brace_findings(table: Mapping[str, tuple[Section, ...]], source: Path) -> li
 
 
 def visited_sections(table: Mapping[str, tuple[Section, ...]], source: Path) -> set[Path]:
-    return set(_section_paths(table, source))
+    return {path for path, _ in _section_texts(table, source)}
 
 
 def visited_skills(skills: Path) -> set[Path]:
-    return set(_skill_paths(skills))
+    return {path for path, _ in _skill_texts(skills)}
 
 
 def exit_case_findings(cases: Iterable[ExitCase], declarations: Path) -> list[str]:

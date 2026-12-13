@@ -7,10 +7,19 @@ from pathlib import Path
 
 from orchestra.score.planning.templates import blueprint_brief, skill_template_appendix
 
+_BLUEPRINT_TEMPLATE = "blueprint-template"
+BLUEPRINT_TEMPLATE_SOURCE = Path("orchestra/score/planning/templates.py")
+
 
 @dataclass(frozen=True)
 class Section:
     name: str
+
+    @property
+    def source_path(self) -> Path:
+        if self.name == _BLUEPRINT_TEMPLATE:
+            return BLUEPRINT_TEMPLATE_SOURCE
+        return Path("orchestra/conductor/briefs/sections") / f"{self.name}.md"
 
 
 SKILL_TABLE: Mapping[str, tuple[Section, ...]] = {
@@ -26,7 +35,7 @@ SKILL_TABLE: Mapping[str, tuple[Section, ...]] = {
         Section("ensure-store"),
         Section("kinds-and-focus"),
         Section("plan"),
-        Section("blueprint-template"),
+        Section(_BLUEPRINT_TEMPLATE),
     ),
     "deliver": (
         Section("ensure-store"),
@@ -42,15 +51,11 @@ SKILL_TABLE: Mapping[str, tuple[Section, ...]] = {
 }
 
 
-def _section_text(name: str, source: Path | None) -> str:
-    if source is None or name == "blueprint-template":
-        return read_section(name)
-    return (source / f"{name}.md").read_text(encoding="utf-8")
-
-
-def read_section(name: str) -> str:
-    if name == "blueprint-template":
+def read_section(name: str, source: Path | None = None) -> str:
+    if name == _BLUEPRINT_TEMPLATE:
         return blueprint_brief()
+    if source is not None:
+        return (source / f"{name}.md").read_text(encoding="utf-8")
     return (
         resources.files("orchestra.conductor.briefs")
         .joinpath("sections")
@@ -68,7 +73,7 @@ def render_skill_brief(
     sections = mapping.get(skill)
     if sections is None:
         raise ValueError(f"unknown skill {skill!r}; valid skills: {', '.join(mapping)}")
-    parts = [_section_text(section.name, source).strip() for section in sections]
+    parts = [read_section(section.name, source).strip() for section in sections]
     text = "\n\n".join(parts)
     appendix = skill_template_appendix(skill)
     if appendix:
