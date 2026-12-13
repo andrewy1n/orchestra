@@ -16,6 +16,7 @@ from orchestra.conductor.phases.progress.attention import gate_rows
 from orchestra.views.read.store import catalog_records
 from tests.boundary_failures import test_record_id_failures as seeded
 
+record_template = seeded.record_template
 project = seeded.project
 
 ENVELOPE_DAMAGE = [

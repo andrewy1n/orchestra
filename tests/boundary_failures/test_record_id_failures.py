@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -10,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from dashboard.backend.server.app import create_app
 from orchestra.canon.backend import open_backend
-from orchestra.canon.project import Project
+from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, JsonValue, Record
 
 SEEDS: dict[str, tuple[str, JsonObject]] = {
@@ -61,17 +62,23 @@ ROUTES = {
 }
 
 
-@pytest.fixture()
-def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("CANON_STORE", raising=False)
-    monkeypatch.delenv("ORCHESTRA_STORE", raising=False)
-    built = make_project(tmp_path / "repo")
+@pytest.fixture(scope="session")
+def record_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    root = tmp_path_factory.mktemp("record-template")
+    built = make_project(root)
     seed_effort(built)
     built.update(built.resolve("score:phase", "p1")["id"], transition="in_progress")
     for record_type, (subject, payload) in SEEDS.items():
         create(built, record_type, subject, payload)
-    return built
+    return root
+
+
+@pytest.fixture()
+def project(record_template: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("CANON_STORE", raising=False)
+    monkeypatch.delenv("ORCHESTRA_STORE", raising=False)
+    return open_store(shutil.copytree(record_template, tmp_path / "repo", symlinks=True))
 
 
 def _seeded(project: Project, record_type: str) -> Record:

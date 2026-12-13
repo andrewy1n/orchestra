@@ -1,11 +1,12 @@
 """Shared fixtures for the orchestra test suite.
 
-Stores are built and driven with the `canon` CLI as a subprocess against
-temporary git repositories.
+The cli fixture calls Canon's entry point in process against temporary git
+repositories. Use run_cli for tests that need a fresh process.
 """
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
@@ -13,6 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import pytest
@@ -42,6 +44,8 @@ def _configure_environment() -> None:
         sys.path.insert(0, str(REPO_ROOT))
     os.environ.setdefault("CANON_SCHEMA_PATH", os.pathsep.join(str(f) for f in SCHEMA_FILES))
     shim_dir = Path(tempfile.mkdtemp(prefix="canon-shim-"))
+    os.environ["ORCHESTRA_VERIFICATION_LOCK_DIR"] = str(shim_dir / "verification")
+    os.environ.pop("ORCHESTRA_VERIFICATION_OWNER", None)
     shim = shim_dir / "canon"
     shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" -m orchestra.canon "$@"\n')
     shim.chmod(shim.stat().st_mode | stat.S_IXUSR)
@@ -85,6 +89,21 @@ def run_cli(
         cmd.extend(["--root", str(root)])
     cmd.extend(args)
     return subprocess.run(cmd, capture_output=True, text=True, cwd=str(cwd or REPO_ROOT))
+
+
+def _fixture_cli(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    from orchestra.canon.cli import main
+
+    argv = ["--root", str(root), *args]
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        try:
+            code = main(argv)
+        except SystemExit as exc:
+            if not isinstance(exc.code, int):
+                raise
+            code = exc.code
+    return subprocess.CompletedProcess([*CANON_CMD, *argv], code, out.getvalue(), err.getvalue())
 
 
 def git(root: Path, *args: str) -> subprocess.CompletedProcess:
@@ -176,8 +195,8 @@ def stamped_store(store: Path, name: str, build):
 
         root = build_store()
 
-        def cli(*args):
-            return run_cli(*args, root=root)
+        def cli(*args: str) -> subprocess.CompletedProcess[str]:
+            return _fixture_cli(root, *args)
 
         _STAMPED[name] = (root, build(root, cli, h.schema_defs()))
     root, extra = _STAMPED[name]
@@ -205,7 +224,7 @@ def store(store_template):
 def cli(store):
     """Bound CLI runner for the `store` fixture's root."""
 
-    def _run(*args: str) -> subprocess.CompletedProcess:
-        return run_cli(*args, root=store)
+    def _run(*args: str) -> subprocess.CompletedProcess[str]:
+        return _fixture_cli(store, *args)
 
     return _run
