@@ -2,8 +2,16 @@ from __future__ import annotations
 
 import pytest
 
+from orchestra.canon.errors import StoreError
 from orchestra.canon.types import JsonObject, Record
-from orchestra.score.planning.milestone import MilestoneFacts, milestone_facts, milestone_state
+from orchestra.score.planning.milestone import (
+    MilestoneFacts,
+    PhaseOutcome,
+    milestone_facts,
+    milestone_goal,
+    milestone_state,
+    phase_outcome,
+)
 
 
 def _milestone(subject: str, payload: JsonObject) -> Record:
@@ -49,3 +57,32 @@ def test_milestone_facts_ordinal_defaults_to_zero(payload: JsonObject) -> None:
 )
 def test_milestone_state_follows_member_phase_states(states: list[str], expected: str) -> None:
     assert milestone_state(states) == expected
+
+
+def test_milestone_goal_prefers_the_settled_heading() -> None:
+    body = (
+        "## Goal\n\nCarry the milestone purpose.\n\n"
+        "## Outcome\n\nSchema still stores this heading.\n\n"
+        "## Exit criteria\n\n- Ships.\n"
+    )
+    assert milestone_goal(body) == "Carry the milestone purpose."
+
+
+def test_milestone_goal_rejects_the_old_heading() -> None:
+    body = "## Outcome\n\nShip the thing.\n\n## Exit criteria\n\n- Ships.\n"
+    with pytest.raises(StoreError, match="missing required section ## Goal"):
+        milestone_goal(body)
+
+
+def test_phase_outcome_stays_the_delivery_result_when_goal_is_present() -> None:
+    body = (
+        "## Goal\n\nCarry the milestone purpose.\n\n"
+        "## Outcome\n\n### Landed\n\n- work\n\n### Deviations\n\n- none\n\n"
+        "### Deferred\n\n- later\n\n### Met exit criteria\n\n- ships\n"
+    )
+    assert phase_outcome(body) == PhaseOutcome(
+        landed="- work",
+        deviations="- none",
+        deferred="- later",
+        met_exit_criteria="- ships",
+    )

@@ -1214,6 +1214,22 @@ a.idea-title:hover {
 	}
 }
 
+.milestone-goal {
+	padding: 8px 10px;
+	border-top: 1px solid var(--line);
+	font-size: var(--text-sm);
+}
+
+.milestone-goal-label {
+	margin: 0 0 4px;
+	font-weight: 600;
+}
+
+.milestone-goal .md {
+	color: var(--text-muted);
+	overflow-wrap: anywhere;
+}
+
 .exit-criteria {
 	padding: 8px 10px;
 	border-top: 1px solid var(--line);

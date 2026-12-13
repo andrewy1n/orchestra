@@ -92,6 +92,7 @@ def _approved_design(*pinned: Record) -> list[Record]:
             "domain": "api-data",
             "requirements": ["R1"],
             "standing_constraints": [c["id"] for c in pinned],
+            "template_version": 1,
             "contract_sha256": hashlib.sha256(contract.encode("utf-8")).hexdigest(),
         },
         "active",

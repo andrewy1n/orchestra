@@ -15,7 +15,7 @@ from evals.planner.fixture import call_fixture
 from orchestra.canon.errors import UnmigratedStoreError
 from orchestra.canon.sections import body_section, body_sections, body_subsections
 from orchestra.canon.workspace import Access, StoreNotReady, Workspace
-from orchestra.conductor.briefs.render import render_skill_brief
+from orchestra.conductor.briefs.render import BLUEPRINT_TEMPLATE_SOURCE, render_skill_brief
 from orchestra.score.planning.blueprint import requirement_entries
 from orchestra.tools import CliTool, JsonValue, RunFn, ToolError
 from orchestra.tools.cli_tool import Attempt
@@ -327,6 +327,10 @@ def planner_prompt(source_repo: Path, phase: str) -> str:
         raise ValueError("selected repository uses a different planner brief renderer")
     if Path(__file__).resolve().read_bytes() != selected_calls.read_bytes():
         raise ValueError("selected repository uses different planner prompt assembly")
+    template = renderer.parents[3] / BLUEPRINT_TEMPLATE_SOURCE
+    selected_template = source_repo / BLUEPRINT_TEMPLATE_SOURCE
+    if template.read_bytes() != selected_template.read_bytes():
+        raise ValueError("selected repository uses different planning templates")
     sections = source_repo / "orchestra" / "conductor" / "briefs" / "sections"
     return f"{render_skill_brief('plan', source=sections)}\n\nPhase: {phase}\n\n{PLANNER_OUTPUT}"
 

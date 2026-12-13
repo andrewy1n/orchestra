@@ -606,7 +606,7 @@ def test_session_start_names_unmet_milestone_criteria(tmp_path, monkeypatch):
         "score:milestone",
         "ship",
         {"title": "Ship", "ordinal": 1, "effort": "alpha"},
-        "## Outcome\n\no\n\n## Exit criteria\n\n- The thing ships.\n",
+        "## Goal\n\no\n\n## Exit criteria\n\n- The thing ships.\n",
     )
     phase = landed.project.resolve("score:phase", PHASE)
     landed.project.update(

@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 from orchestra.conductor.briefs import render
 
-SECTIONS = Path(render.__file__).parent / "sections"
 UNFILLED_PLACEHOLDERS = (
     "<current-phase-slug>",
     "<phase-slug>",
@@ -21,7 +18,7 @@ DANGLING_FILE_NAMES = (
 def test_no_unfilled_placeholders() -> None:
     for sections in render.SKILL_TABLE.values():
         for section in sections:
-            text = (SECTIONS / f"{section.name}.md").read_text(encoding="utf-8")
+            text = render.read_section(section.name)
             for placeholder in UNFILLED_PLACEHOLDERS:
                 assert placeholder not in text, f"{section.name}: {placeholder}"
 

@@ -8,7 +8,7 @@ from interfaces.interfaces_support import Result, invoke
 
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
-from orchestra.canon.types import JsonObject
+from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
 from orchestra.score.planning.blueprint import compute_contract_sha256
 
@@ -57,22 +57,24 @@ def project(tmp_path: Path) -> Project:
     return built
 
 
-def _blueprint(project: Project, body: str = BODY, digest: str | None = None) -> None:
+def _blueprint(
+    project: Project,
+    body: str = BODY,
+    digest: str | None = None,
+    version: int | None = 1,
+) -> None:
     contract = body_sections(body)["Contract"]
-    create(
-        project,
-        "score:blueprint",
-        PHASE,
-        {
-            "phase": PHASE,
-            "effort": EFFORT,
-            "domain": "general",
-            "requirements": ["R1", "R2"],
-            "protected_paths": [],
-            "contract_sha256": digest or compute_contract_sha256(contract),
-        },
-        body,
-    )
+    payload: JsonObject = {
+        "phase": PHASE,
+        "effort": EFFORT,
+        "domain": "general",
+        "requirements": ["R1", "R2"],
+        "protected_paths": [],
+        "contract_sha256": digest or compute_contract_sha256(contract),
+    }
+    if version is not None:
+        payload["template_version"] = version
+    create(project, "score:blueprint", PHASE, payload, body)
 
 
 def _item(
@@ -233,6 +235,24 @@ def test_an_unknown_and_an_uncarried_requirement_are_named(project: Project) -> 
     assert _problems(project) == (
         "work item build: unknown requirement R9",
         "work items: no work item carries R2",
+    )
+
+
+@pytest.mark.parametrize("version", [None, 9, "1", True, 1.0, []])
+def test_a_missing_or_unknown_template_version_is_refused(
+    project: Project, version: JsonValue
+) -> None:
+    _blueprint(project)
+    _item(project)
+    records = project.records()
+    blueprint = next(record for record in records if record["record_type"] == "score:blueprint")
+    if version is None:
+        del blueprint["payload"]["template_version"]
+    else:
+        blueprint["payload"]["template_version"] = version
+
+    assert blueprint_problems(records, PHASE, project.project_root) == (
+        "blueprint: template_version is missing or unknown",
     )
 
 

@@ -50,7 +50,7 @@ def _project(tmp_path: Path) -> Project:
     initialized = init_store(open_backend(store), ["score", "conductor"])
     pinned = initialized["schemas"]
     assert isinstance(pinned, dict)
-    assert pinned.get("score") == "2.9.0"
+    assert pinned.get("score") == "2.11.0"
     assert pinned.get("conductor") == "1.9.0"
     project = open_store(repo, store=store)
     assert project.store_path.resolve().is_relative_to(tmp_path.resolve())
@@ -111,6 +111,7 @@ def _blueprint_record(
         "effort": "workflow",
         "domain": domain,
         "requirements": ["R1"],
+        "template_version": 1,
         "contract_sha256": compute_contract_sha256(contract),
     }
     body = f"## Contract\n\n{contract}\n\n## Implementation Plan\n\n{plan}\n"
@@ -191,6 +192,7 @@ def test_blueprint_and_repair_pass_round_trip(tmp_path: Path) -> None:
         "artifacts": ["docs/contract.md"],
         "standing_constraints": [constraint_id],
         "protected_paths": ["orchestra/canon/"],
+        "template_version": 1,
         "contract_sha256": digest,
     }
     created = project.create(

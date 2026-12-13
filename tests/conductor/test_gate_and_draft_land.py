@@ -196,6 +196,7 @@ def _seed_blueprint_phase(
                 "artifacts": [],
                 "standing_constraints": [],
                 "protected_paths": protected_paths or [],
+                "template_version": 1,
                 "contract_sha256": compute_contract_sha256(contract),
             },
             f"## Contract\n\n{contract}\n## Implementation Plan\n\nImplement 4-term gate.\n",

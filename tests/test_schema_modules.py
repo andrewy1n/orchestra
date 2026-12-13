@@ -8,8 +8,25 @@ OWN = {"score", "conductor", "tuner"}
 NAMESPACES = {"score", "conductor", "tuner"}
 LIFECYCLES = {"current", "staged", "event", "question", "claim", "retirable"}
 MODULE_KEYS = {"namespace", "version", "types", "migrations", "enums", "retired_types"}
-TYPE_KEYS = {"purpose", "lifecycle", "fields", "sections", "supersede_only"}
-FIELD_KEYS = {"type", "enum", "enum_ref", "ref", "list", "pin", "optional", "retired_enum"}
+TYPE_KEYS = {
+    "purpose",
+    "lifecycle",
+    "fields",
+    "sections",
+    "supersede_only",
+    "superseded_section_aliases",
+}
+FIELD_KEYS = {
+    "type",
+    "enum",
+    "enum_ref",
+    "ref",
+    "list",
+    "pin",
+    "optional",
+    "optional_when_superseded",
+    "retired_enum",
+}
 SCALARS = {"string", "integer", "number", "boolean"}
 
 

@@ -43,9 +43,9 @@
                 "text": "placeholder text for Exit criteria."
               }
             ],
+            "goal": "placeholder text for Goal.",
             "id": "<score:milestone:m-first>",
             "ordinal": 1,
-            "outcome": "placeholder text for Outcome.",
             "phases": [
               {
                 "ordinal": 1,

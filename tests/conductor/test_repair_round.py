@@ -83,6 +83,7 @@ def _seed_phase_repo(tmp_path: Path) -> tuple[Project, Path, Path, str]:
             "artifacts": [],
             "standing_constraints": [],
             "protected_paths": [],
+            "template_version": 1,
             "contract_sha256": compute_contract_sha256(contract),
         },
         f"## Contract\n\n{contract}\n## Implementation Plan\n\nFix a and b.\n",

@@ -40,7 +40,7 @@ def test_phase_record_does_not_gain_size():
 def test_milestone_record_exists():
     milestone = _record("milestone")
     assert milestone["payload"] == ["title", "ordinal", "effort"]
-    assert milestone["required_sections"] == ["Outcome", "Exit criteria"]
+    assert milestone["required_sections"] == ["Goal", "Exit criteria"]
     assert "size" not in _fields(milestone)
 
 

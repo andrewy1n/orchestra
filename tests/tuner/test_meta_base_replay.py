@@ -249,7 +249,7 @@ def test_run_tests_timeout_marks_requested_ids_errored(tmp_path: Path) -> None:
 def test_execution_definition_lists_runner_and_timeout() -> None:
     assert BaseReplayPlugin().execution_definition(_config(RUNNER)) == {
         "runner_argv": RUNNER,
-        "timeout_seconds": 120.0,
+        "timeout_seconds": 840.0,
     }
 
 

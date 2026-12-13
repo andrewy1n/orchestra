@@ -90,6 +90,7 @@ def _blueprint(
             "domain": domain,
             "requirements": list(requirements),
             "standing_constraints": list(standing_constraints),
+            "template_version": 1,
             "contract_sha256": "sha256:0",
         },
         body=f"## Contract\n\n{contract}\n\n## Implementation Plan\n\n- Build it.\n",
@@ -737,6 +738,7 @@ def test_plan_and_standing_constraint_check_share_area_matched_pin_resolution(
             "domain": "general",
             "requirements": ["R1"],
             "standing_constraints": [],
+            "template_version": 1,
             "contract_sha256": compute_contract_sha256(contract),
         },
         body=f"## Contract\n\n{contract}\n## Implementation Plan\n\n- Build.\n",
@@ -844,6 +846,7 @@ def test_non_bulleted_landing_base_agrees_between_plan_and_standing_constraint_r
             "domain": "general",
             "requirements": ["R1"],
             "standing_constraints": [],
+            "template_version": 1,
             "contract_sha256": compute_contract_sha256(contract),
         },
         body=f"## Contract\n\n{contract}\n## Implementation Plan\n\n- Build.\n",
@@ -1038,3 +1041,9 @@ def test_phase_subject_on_check_run_does_not_satisfy_unrelated_checks_or_constra
     assert ids["check:ruff-check"].status == "passed"
     assert ids["check:unit"].status == "not-run"
     assert ids["inv:guard-check"].status == "not-run"
+
+
+def test_base_replay_budget_covers_a_schema_wide_diff() -> None:
+    from orchestra.tuner.meta.base_replay import REPLAY_TIMEOUT_SECONDS
+
+    assert REPLAY_TIMEOUT_SECONDS == 840.0

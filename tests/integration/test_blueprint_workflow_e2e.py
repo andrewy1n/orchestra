@@ -187,6 +187,7 @@ def _compile_blueprint(project: Project, phase: str) -> str:
             "domain": "general",
             "requirements": ["R1"],
             "protected_paths": [],
+            "template_version": 1,
             "contract_sha256": digest,
         },
         body,

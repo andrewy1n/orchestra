@@ -29,6 +29,7 @@ from orchestra.conductor.landing.landing import (
 from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.milestone import MilestoneReport, milestone_report
 from orchestra.score.planning.phase import Phase, current_phase_model
+from orchestra.score.planning.templates import ARCHITECTURE_SECTION
 from orchestra.tools import Git, ToolError
 
 
@@ -241,7 +242,6 @@ def _refusals(place: LandingPlace, phase: str, head_sha: str, cwd: Path | None) 
 
 
 _TRANSITIONS = {"planned": ("in_progress", "done"), "in_progress": ("done",)}
-ARCHITECTURE_SECTION = "Architecture Updates"
 _ARCHITECTURE_TYPES = frozenset(
     {
         "composer:component",

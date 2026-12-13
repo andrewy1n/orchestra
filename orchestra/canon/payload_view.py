@@ -13,5 +13,9 @@ def payload_list_contains(record: Record, field: str, expected: str) -> bool:
     return values is not None and expected in values
 
 
+def payload_field(record: Record, field: str) -> JsonValue | None:
+    return record_payload(record).get(field)
+
+
 def payload_items(record: Record) -> list[tuple[str, JsonValue]]:
     return list(record_payload(record).items())
