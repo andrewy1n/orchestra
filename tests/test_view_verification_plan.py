@@ -80,6 +80,7 @@ def _seed_phase_repo(tmp_path: Path) -> tuple[Path, str]:
             "effort": "core",
             "domain": "api-data",
             "requirements": ["R1"],
+            "template_version": 1,
             "contract_sha256": "sha256:0",
         },
         body=(

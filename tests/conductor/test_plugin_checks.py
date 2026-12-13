@@ -300,6 +300,7 @@ def _seed_phase(project: Project, *, kind: str, domain: str) -> None:
         "effort": "e1",
         "domain": domain,
         "requirements": ["R1"],
+        "template_version": 1,
         "contract_sha256": compute_contract_sha256(contract),
     }
     project.create(

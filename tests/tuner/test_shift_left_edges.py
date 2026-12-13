@@ -347,7 +347,12 @@ def test_fetch_wraps_a_gh_tool_error(tmp_path: Path) -> None:
 
 
 def test_run_argv_returns_the_child_exit_code(tmp_path: Path) -> None:
-    assert run_argv(tmp_path, ["python3", "-c", "import sys; raise SystemExit(3)"]) == 3
+    result = run_argv(
+        tmp_path,
+        ["python3", "-c", "import sys; print('boom'); raise SystemExit(3)"],
+    )
+    assert result.code == 3
+    assert "boom" in result.stdout
 
 
 def test_always_patterns_reject_a_non_string(tmp_path: Path) -> None:

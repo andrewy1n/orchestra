@@ -15,6 +15,7 @@ from typing import ClassVar
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools import CliTool, Git, RunFn, RunTimeout, run_subprocess
+from orchestra.tuner.meta.advisory import require_advisory
 from orchestra.tuner.meta.diff import ChangedFile, added_lines, changed_files
 from orchestra.tuner.meta.output import outcome, require_calibration
 from orchestra.tuner.meta.runner import conftest_groups, meta_runner, parse_source
@@ -145,6 +146,7 @@ class DiffCoveragePlugin:
 
     def validate_config(self, config: ProjectConfig) -> None:
         meta_runner(config)
+        require_advisory(config, PLUGIN_ID)
         value = config.verify_config.get(PLUGIN_ID, {}).get("coverage_json")
         if value is not None and not isinstance(value, str):
             raise ValueError(f"[verify.{PLUGIN_ID}].coverage_json must be a string path")

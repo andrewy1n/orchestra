@@ -85,6 +85,7 @@ def _world(root: Path, checks: str = CHECKS) -> Project:
             "domain": "general",
             "requirements": ["R1"],
             "protected_paths": [],
+            "template_version": 1,
             "contract_sha256": compute_contract_sha256(body_sections(body)["Contract"]),
         },
         body,

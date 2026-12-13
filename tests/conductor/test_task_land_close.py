@@ -226,6 +226,7 @@ def _scoped_task(tmp_path: Path) -> tuple[Project, Path, str]:
             "effort": EFFORT,
             "domain": "general",
             "requirements": ["R1"],
+            "template_version": 1,
             "contract_sha256": compute_contract_sha256(body_sections(bp_body)["Contract"]),
         },
         bp_body,

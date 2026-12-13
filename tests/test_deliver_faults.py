@@ -76,7 +76,9 @@ def _models(runner: FakeRunner) -> list[str | None]:
 
 def _jobs(repo: Path) -> list[JsonObject]:
     text = (repo / ".git" / "orchestra" / "deliver" / PHASE / "jobs.jsonl").read_text()
-    return [json.loads(line) for line in text.splitlines()]
+    return [
+        row for row in (json.loads(line) for line in text.splitlines()) if row.get("event") == "end"
+    ]
 
 
 def _moves(payload: JsonObject) -> list[str]:
@@ -356,7 +358,9 @@ def test_an_exception_from_the_driver_is_not_a_runner_fault(tmp_path: Path) -> N
         _job(start_run(project, repo, FakeRunner(interrupted)))
 
     lines = Ledger(ledger_path(repo)).lines()
-    assert not [line for line in lines if isinstance(line, JobEnd)]
+    ends = [line for line in lines if isinstance(line, JobEnd)]
+    assert len(ends) == 1
+    assert ends[0].error_kind == "none"
 
 
 def test_a_route_with_an_undefined_profile_names_the_task_and_the_profile(

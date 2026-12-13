@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeGuard
 
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 
@@ -229,6 +229,28 @@ def _configure_deliver_run(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--runner", metavar="RUNNER", help="Run every job on this runner")
 
 
+def _configure_deliver_poll(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("phase", help="Phase slug")
+    parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
+    parser.add_argument(
+        "--run-id", default=None, help="Detached deliver run id (default: latest run)"
+    )
+    parser.add_argument(
+        "--wait",
+        type=float,
+        default=0.0,
+        help="Wait up to this many seconds for the run to finish (default: 0)",
+    )
+
+
+def _configure_deliver_cancel(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("phase", help="Phase slug")
+    parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
+    parser.add_argument(
+        "--run-id", default=None, help="Detached deliver run id (default: latest run)"
+    )
+
+
 def _configure_deliver_respond(parser: argparse.ArgumentParser) -> None:
     _configure_deliver_run(parser)
     parser.add_argument(
@@ -313,6 +335,152 @@ def _deliver_run(args: argparse.Namespace) -> int:
     return _deliver_command(args, respond=False)
 
 
+def _deliver_start(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access, resolve_for_command
+    from orchestra.score.planning.artifacts import ArtifactError
+    from orchestra.stage import deliver
+    from orchestra.stage.deliver.routing import RunnerFlags
+    from orchestra.tools.errors import ToolError
+    from orchestra.tools.git import Git
+
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    workspace = resolve_for_command(start, Access.WRITE)
+    try:
+        repo = Git(start).primary_checkout()
+        flags = RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner)
+        started = deliver.job.start(workspace, start, repo, args.phase, flags=flags)
+    except (
+        ArtifactError,
+        LookupError,
+        OSError,
+        RuntimeError,
+        StoreBindingError,
+        StoreError,
+        ToolError,
+        ValueError,
+    ) as exc:
+        raise CommandError(f"{args.phase}: {exc}") from exc
+    emit_json(
+        {
+            "ok": True,
+            "op": "deliver-start",
+            "phase": args.phase,
+            "run_id": started.run_id,
+            "pid": started.pid,
+            "log": str(started.log_path),
+            "worker_log": str(started.worker_log),
+        }
+    )
+    return 0
+
+
+def _is_object_list(value: object) -> TypeGuard[list[object]]:
+    return isinstance(value, list)
+
+
+def _is_object_dict(value: object) -> TypeGuard[dict[object, object]]:
+    return isinstance(value, dict)
+
+
+def _string_list(value: object, field: str) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if not _is_object_list(value):
+        raise CommandError(f"crashed deliver request {field} must be a list of runner names")
+    names: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or not item:
+            raise CommandError(f"crashed deliver request {field} must be a list of runner names")
+        names.append(item)
+    return tuple(names)
+
+
+def _crashed_request(repo: Path, phase: str, state: Mapping[str, object]) -> dict[str, object]:
+    from orchestra.stage.deliver.job import log_directory
+
+    run_id = state.get("run_id")
+    if not isinstance(run_id, str) or not run_id:
+        raise CommandError(f"{phase}: the crashed deliver run has no run id")
+    path = log_directory(repo, phase) / "runs" / run_id / "request.json"
+    if not path.is_file():
+        raise CommandError(f"{phase}: crashed deliver run {run_id} has no request.json")
+    import json
+
+    try:
+        parsed: object = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise CommandError(
+            f"{phase}: crashed deliver run {run_id} has a malformed request.json"
+        ) from error
+    if not _is_object_dict(parsed):
+        raise CommandError(f"{phase}: crashed deliver run {run_id} request.json is not an object")
+    request: dict[str, object] = {}
+    for key, item in parsed.items():
+        if not isinstance(key, str):
+            raise CommandError(f"{phase}: crashed deliver run {run_id} request.json has a bad key")
+        request[key] = item
+    return request
+
+
+def _deliver_poll(args: argparse.Namespace) -> int:
+    from orchestra.stage import deliver
+    from orchestra.tools.errors import ToolError
+    from orchestra.tools.git import Git
+
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    try:
+        repo = Git(start).primary_checkout()
+        state = deliver.job.poll(repo, args.phase, run_id=args.run_id, wait_s=args.wait)
+        if args.wait > 0 and state.get("reason") == "crashed":
+            from orchestra.canon.workspace import Access, resolve_for_command
+            from orchestra.stage.deliver.routing import RunnerFlags
+
+            request = _crashed_request(repo, args.phase, state)
+            workspace = resolve_for_command(start, Access.WRITE)
+            runner_value = request.get("runner")
+            if runner_value is not None and not isinstance(runner_value, str):
+                raise CommandError(f"{args.phase}: crashed deliver request runner must be a string")
+            runner = runner_value if isinstance(runner_value, str) else None
+            started = deliver.job.start(
+                workspace,
+                start,
+                repo,
+                args.phase,
+                flags=RunnerFlags(
+                    _string_list(request.get("prefer"), "prefer"),
+                    _string_list(request.get("exclude"), "exclude"),
+                    runner,
+                ),
+            )
+            state = deliver.job.poll(repo, args.phase, run_id=started.run_id, wait_s=args.wait)
+    except (LookupError, OSError, RuntimeError, ToolError, ValueError) as exc:
+        raise CommandError(f"{args.phase}: {exc}") from exc
+    emit_json(state)
+    if state.get("state") == deliver.job.RUNNING:
+        return 3
+    exit_code = state.get("exit_code")
+    if not isinstance(exit_code, int):
+        raise CommandError(f"{args.phase}: the deliver run result has no integer exit_code")
+    return exit_code
+
+
+def _deliver_cancel(args: argparse.Namespace) -> int:
+    from orchestra.stage import deliver
+    from orchestra.tools.errors import ToolError
+    from orchestra.tools.git import Git
+
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    try:
+        repo = Git(start).primary_checkout()
+        state = deliver.job.cancel(repo, args.phase, run_id=args.run_id)
+    except (LookupError, OSError, RuntimeError, ToolError, ValueError) as exc:
+        raise CommandError(f"{args.phase}: {exc}") from exc
+    emit_json(state)
+    return 0
+
+
 def _deliver_respond(args: argparse.Namespace) -> int:
     return _deliver_command(args, respond=True)
 
@@ -350,6 +518,24 @@ def commands() -> list[Command]:
                     "Run the waves, checks, review and repairs, then open the pull request",
                     configure=_configure_deliver_run,
                     handle=_deliver_run,
+                ),
+                Command(
+                    "start",
+                    "Start a detached deliver worker for a planned phase",
+                    configure=_configure_deliver_run,
+                    handle=_deliver_start,
+                ),
+                Command(
+                    "poll",
+                    "Report whether a detached deliver run finished",
+                    configure=_configure_deliver_poll,
+                    handle=_deliver_poll,
+                ),
+                Command(
+                    "cancel",
+                    "Stop a detached deliver run",
+                    configure=_configure_deliver_cancel,
+                    handle=_deliver_cancel,
                 ),
                 Command(
                     "respond",

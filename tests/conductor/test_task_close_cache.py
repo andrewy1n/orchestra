@@ -71,6 +71,7 @@ def test_task_checks_record_flaky_passes_and_only_reuse_stable_passes(tmp_path: 
             "effort": EFFORT,
             "domain": "general",
             "requirements": ["R1"],
+            "template_version": 1,
             "contract_sha256": compute_contract_sha256(body_sections(blueprint)["Contract"]),
         },
         blueprint,

@@ -32,6 +32,9 @@ class JobStart:
     runner: str
     pool: tuple[str, ...]
     at: float
+    phase: str | None = None
+    role: str | None = None
+    task: str | None = None
 
 
 @dataclass(frozen=True)
@@ -54,18 +57,33 @@ class Ledger:
         self.path: Path = path
         self._clock: Clock = clock
 
-    def start(self, runner: str, pool: Sequence[str]) -> str:
-        """Return the job id that `end` takes."""
+    def start(
+        self,
+        runner: str,
+        pool: Sequence[str],
+        phase: str | None = None,
+        role: str | None = None,
+        task: str | None = None,
+    ) -> str:
+        """Return the job id that `end` takes.
+
+        `phase`, `role`, and `task` tag the line when set. Older readers ignore them.
+        """
         job = uuid.uuid4().hex
-        self._append(
-            {
-                "event": "start",
-                "job": job,
-                "runner": runner,
-                "pool": list(pool),
-                "at": self._clock(),
-            }
-        )
+        entry: JsonObject = {
+            "event": "start",
+            "job": job,
+            "runner": runner,
+            "pool": list(pool),
+            "at": self._clock(),
+        }
+        if phase is not None:
+            entry["phase"] = phase
+        if role is not None:
+            entry["role"] = role
+        if task is not None:
+            entry["task"] = task
+        self._append(entry)
         return job
 
     def end(self, job: str, runner: str, error_kind: ErrorKind) -> None:
@@ -102,10 +120,33 @@ class Ledger:
                 pool = entry.get("pool")
                 if event == "start" and is_array(pool):
                     names = tuple(name for name in pool if isinstance(name, str))
-                    if len(names) == len(pool):
-                        return JobStart(job, runner, names, float(at))
+                    if len(names) == len(pool) and _optional_texts(
+                        entry, ("phase", "role", "task")
+                    ):
+                        return JobStart(
+                            job,
+                            runner,
+                            names,
+                            float(at),
+                            _text_or_none(entry, "phase"),
+                            _text_or_none(entry, "role"),
+                            _text_or_none(entry, "task"),
+                        )
                 if event == "end":
                     for kind in _ERROR_KINDS:
                         if entry.get("error_kind") == kind:
                             return JobEnd(job, runner, kind, float(at))
         raise LedgerError(f"{self.path}:{number} is not a runner ledger line")
+
+
+def _optional_texts(entry: dict[str, object], keys: tuple[str, ...]) -> bool:
+    return all(_is_optional_text(entry.get(key)) for key in keys)
+
+
+def _is_optional_text(value: object) -> bool:
+    return value is None or isinstance(value, str)
+
+
+def _text_or_none(entry: dict[str, object], key: str) -> str | None:
+    value = entry.get(key)
+    return value if isinstance(value, str) else None

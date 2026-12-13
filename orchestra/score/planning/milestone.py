@@ -18,6 +18,7 @@ from orchestra.score.lookups import (
 )
 from orchestra.score.planning.effort import record_effort
 from orchestra.score.planning.phase import Phase, phase_title, read_phase
+from orchestra.score.planning.templates import MILESTONE_GOAL
 
 _CLOSED_STATES = frozenset({"done", "withdrawn"})
 _LIST_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?(.*)$")
@@ -62,6 +63,7 @@ class MilestoneReport:
     milestone: str
     later_phases: tuple[str, ...]
     exit_criteria: tuple[Criterion, ...]
+    goal: str
 
     @property
     def unmet(self) -> tuple[str, ...]:
@@ -86,6 +88,13 @@ def _criteria(text: str) -> tuple[str, ...]:
             block = [line]
             paragraphs.append(block)
     return tuple(" ".join(" ".join(parts).split()) for parts in items or paragraphs)
+
+
+def milestone_goal(body: str) -> str:
+    goal = body_section(body, MILESTONE_GOAL)
+    if not goal:
+        raise StoreError(f"milestone is missing required section ## {MILESTONE_GOAL}")
+    return goal
 
 
 @dataclass(frozen=True)
@@ -215,4 +224,9 @@ def milestone_report(records: Sequence[Record], closing: Phase) -> MilestoneRepo
             milestone.get("body") or "",
             (phase.body for phase in phases if phase.record["lifecycle_state"] != "withdrawn"),
         )
-    return MilestoneReport(closing.milestone, later, criteria)
+    return MilestoneReport(
+        closing.milestone,
+        later,
+        criteria,
+        milestone_goal(milestone.get("body") or ""),
+    )

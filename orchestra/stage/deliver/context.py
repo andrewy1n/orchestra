@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -11,13 +12,14 @@ from typing import Literal
 from orchestra.canon.derive import attach_derived_all
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import DeliverSettings
-from orchestra.canon.types import Record
+from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.agents import (
     READ_ONLY_ROLES,
     AgentJob,
     AgentResult,
     JobRole,
 )
+from orchestra.conductor.agents.telemetry import JobEndEntry, JobStartEntry
 from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.landing.work_commit import has_work, stage_work, staged_store_paths
 from orchestra.conductor.phases.progress.close import task_worktrees
@@ -36,7 +38,7 @@ from orchestra.stage.deliver.guard import (
 )
 from orchestra.stage.deliver.preflight import Ready
 from orchestra.stage.deliver.private_copies import Workplaces, bring_back, make_copy
-from orchestra.stage.deliver.progress import Progress
+from orchestra.stage.deliver.progress import Progress, excerpt_text, json_object, now_text
 from orchestra.stage.deliver.routing import (
     Claim,
     JobRoute,
@@ -198,7 +200,9 @@ class Run:
         failed: list[str] = []
         result: RoutedResult | None = None
         while True:
-            claim = self.router.claim(route, failed, self.progress.event)
+            claim = self.router.claim(
+                route, failed, self.progress.event, phase=self.phase, role=role, task=name
+            )
             if isinstance(claim, NoRunner):
                 if result is None:
                     raise claim
@@ -237,22 +241,25 @@ class Run:
         self, name: str, claim: Claim, job: AgentJob, roots: Sequence[Path]
     ) -> RoutedResult:
         before = [(root, snapshot(root)) for root in roots]
+        prompt_name, transcript_name = job.prompt_file.name, job.transcript_file.name
+        self._record_start(name, claim, job, prompt_name, transcript_name)
+        started = time.monotonic()
         try:
-            result = self.router.run(claim, job)
-            self.progress.job(
-                {
-                    "role": job.role,
-                    "name": name,
-                    "status": result.status,
-                    "error_kind": result.error_kind,
-                    "runner": result.runner,
-                    "model": result.model,
-                    "tokens_total": result.tokens_total,
-                    "cost_usd": result.cost_usd,
-                    "duration_s": result.duration_s,
-                    **result.pick.record(),
-                }
-            )
+            try:
+                result = self.router.run(claim, job)
+            except (Exception, KeyboardInterrupt) as error:
+                failed = RoutedResult(
+                    status="error",
+                    error_kind="none" if isinstance(error, KeyboardInterrupt) else "crash",
+                    final_text=f"{type(error).__name__}: {error}",
+                    runner=claim.pick.runner.name,
+                    model=claim.pick.runner.model,
+                    duration_s=time.monotonic() - started,
+                    pick=claim.pick,
+                )
+                self._record_end(name, claim, job, failed, prompt_name, transcript_name)
+                raise
+            self._record_end(name, claim, job, result, prompt_name, transcript_name)
         finally:
             changes = [change_since(root, start) for root, start in before]
             if broken := [
@@ -265,6 +272,108 @@ class Run:
                     f"{job.role} {name}: {rule} broke the safety rules {'; '.join(broken)}"
                 )
         return result
+
+    def _record_start(
+        self, name: str, claim: Claim, job: AgentJob, prompt_name: str, transcript_name: str
+    ) -> None:
+        runner = claim.pick.runner.name
+        self.progress.job_start(
+            JobStartEntry(
+                job_id=claim.ticket,
+                at=now_text(),
+                role=job.role,
+                name=name,
+                runner=runner,
+                model=claim.pick.runner.model,
+                prompt_file=prompt_name,
+                transcript_file=transcript_name,
+            )
+        )
+        fields = json_object(
+            point="start",
+            role=job.role,
+            runner=runner,
+            job_id=claim.ticket,
+            prompt_file=prompt_name,
+            transcript_file=transcript_name,
+        )
+        if claim.pick.runner.model is not None:
+            fields["model"] = claim.pick.runner.model
+        self.progress.structured_event(
+            "JOB",
+            f"{job.role} {name}: started on {runner}",
+            group=job.role,
+            scope=name,
+            fields=fields,
+        )
+
+    def _record_end(
+        self,
+        name: str,
+        claim: Claim,
+        job: AgentJob,
+        result: RoutedResult,
+        prompt_name: str,
+        transcript_name: str,
+    ) -> None:
+        self.progress.job_end(
+            JobEndEntry(
+                role=job.role,
+                name=name,
+                runner=result.runner,
+                status=result.status,
+                error_kind=result.error_kind,
+                duration_s=result.duration_s,
+                pool=result.pick.pool,
+                policy=result.pick.policy,
+                dropped=result.pick.dropped,
+                tier_moves=result.pick.tier_moves,
+                job_id=claim.ticket,
+                at=now_text(),
+                model=result.model,
+                prompt_file=prompt_name,
+                transcript_file=transcript_name,
+                tokens_total=result.tokens_total,
+                cost_usd=result.cost_usd,
+            )
+        )
+        stats: JsonObject = {}
+        if result.cost_usd is not None:
+            stats["cost_usd"] = result.cost_usd
+        if result.tokens_total is not None:
+            stats["tokens_total"] = result.tokens_total
+        self.progress.structured_event(
+            "JOB",
+            f"{job.role} {name}: {result.status} on {result.runner}",
+            group=job.role,
+            scope=name,
+            issue=None if result.status == "ok" else result.error_kind,
+            excerpt=None if result.status == "ok" else excerpt_text(result.final_text),
+            stats=json_object(**stats) if stats else None,
+            fields=json_object(
+                point="end",
+                role=job.role,
+                runner=result.runner,
+                status=result.status,
+                error_kind=result.error_kind,
+                job_id=claim.ticket,
+                prompt_file=prompt_name,
+                transcript_file=transcript_name,
+            ),
+        )
+
+        if result.error_kind != "none":
+            self.progress.structured_event(
+                "FAULT",
+                f"{job.role} {name}: runner {result.runner} fault {result.error_kind}",
+                group=job.role,
+                scope=name,
+                issue=result.error_kind,
+                excerpt=excerpt_text(result.final_text),
+                fields=json_object(
+                    runner=result.runner, error_kind=result.error_kind, role=job.role
+                ),
+            )
 
 
 def commit_tree(root: Path, message: str) -> str:

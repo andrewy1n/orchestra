@@ -36,6 +36,7 @@ class PluginContext:
     base_revision: str = "main"
     phase_head: str = "HEAD"
     reviewer_output: str | None = None
+    phase: str = ""
 
 
 @dataclass(frozen=True)

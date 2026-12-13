@@ -106,7 +106,35 @@ def select_runner(
     return Selection(settings.runners[picked], tuple(dropped))
 
 
-def _paused_until(settings: AgentSettings, runner: str, history: Sequence[LedgerLine]) -> float:
+def runner_paused_until(
+    settings: AgentSettings, runner: str, history: Sequence[LedgerLine]
+) -> float:
+    """Unix time through which `runner` stays paused, or 0 when it is not paused."""
+    return _paused_until(settings, runner, history)
+
+
+def runner_fault_streak(runner: str, history: Sequence[LedgerLine]) -> int:
+    """Pausing faults since the last healthy end. An output fault does not count or reset."""
+    return _fault_run(runner, history)[0]
+
+
+def runner_quota_until(
+    quota: Quota | None, runner: str, history: Sequence[LedgerLine], now: float
+) -> float:
+    """Unix time through which `runner` is over its rolling quota, or 0 when it has room."""
+    return _quota_until(quota, runner, history, now)
+
+
+def runner_quota_starts(
+    quota: Quota | None, runner: str, history: Sequence[LedgerLine], now: float
+) -> tuple[float, ...]:
+    """Start times inside the quota window, oldest first. Empty when the runner has no quota."""
+    if quota is None:
+        return ()
+    return tuple(_starts_since(history, runner, now - quota.window_s))
+
+
+def _fault_run(runner: str, history: Sequence[LedgerLine]) -> tuple[int, float]:
     faults = 0
     last_fault = 0.0
     for line in history:
@@ -117,6 +145,11 @@ def _paused_until(settings: AgentSettings, runner: str, history: Sequence[Ledger
         elif line.error_kind in _PAUSING_FAULTS:
             faults += 1
             last_fault = line.at
+    return faults, last_fault
+
+
+def _paused_until(settings: AgentSettings, runner: str, history: Sequence[LedgerLine]) -> float:
+    faults, last_fault = _fault_run(runner, history)
     return last_fault + settings.cooldown_s if faults >= settings.pause_after_faults else 0.0
 
 

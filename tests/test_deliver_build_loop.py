@@ -19,6 +19,7 @@ from deliver_support import add_blueprint, add_item, git, make_world
 
 from orchestra.canon.project import Project
 from orchestra.conductor.agents import AgentResult
+from orchestra.conductor.agents.telemetry import read_events
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import JobFailed, commit_tree
 
@@ -208,6 +209,8 @@ def test_a_blocked_task_stays_blocked_until_a_newer_blueprint(tmp_path: Path) ->
 
     assert build(start_run(project, repo, second)) == "task a: R1 cannot hold"
     assert second.calls == []
+    blocked = [event for event in read_events(repo, "ph") if event.kind == "BLOCKED"]
+    assert [event.excerpt for event in blocked] == ["task a: R1 cannot hold"] * 2
 
     planned = project.resolve("score:blueprint", "ph")
     project.supersede(
@@ -332,8 +335,27 @@ def test_jobs_jsonl_has_one_line_per_job_with_the_whole_usage(tmp_path: Path) ->
     assert build(run) is None
 
     text = (run.progress.directory / "jobs.jsonl").read_text()
-    batch, fix = [json.loads(line) for line in text.splitlines()]
-    assert batch == {
+    lines = [json.loads(line) for line in text.splitlines()]
+    assert [line["event"] for line in lines] == ["start", "end", "start", "end"]
+    batch, fix = [line for line in lines if line["event"] == "end"]
+    assert {
+        key: batch[key]
+        for key in (
+            "role",
+            "name",
+            "status",
+            "error_kind",
+            "runner",
+            "model",
+            "tokens_total",
+            "cost_usd",
+            "duration_s",
+            "pool",
+            "policy",
+            "dropped",
+            "tier_moves",
+        )
+    } == {
         "role": "batch",
         "name": "a+1",
         "status": "ok",
@@ -348,6 +370,12 @@ def test_jobs_jsonl_has_one_line_per_job_with_the_whole_usage(tmp_path: Path) ->
         "dropped": [],
         "tier_moves": [],
     }
+    assert lines[0]["job_id"] == batch["job_id"]
+    assert lines[0]["prompt_file"] == batch["prompt_file"]
+    assert "/" not in str(batch["prompt_file"]) and str(batch["prompt_file"]).endswith(".md")
+    assert "/" not in str(batch["transcript_file"]) and str(batch["transcript_file"]).endswith(
+        ".transcript"
+    )
     assert (fix["role"], fix["name"]) == ("fix", "a")
     attempts = sorted(
         (record["subject"], record["payload"]["attempt"])
@@ -363,8 +391,13 @@ def test_a_failed_job_still_gets_a_jobs_jsonl_line(tmp_path: Path) -> None:
     with pytest.raises(JobFailed):
         build(run)
 
-    entry = json.loads((run.progress.directory / "jobs.jsonl").read_text())
-    assert (entry["status"], entry["error_kind"]) == ("error", "rate_limit")
+    lines = [
+        json.loads(line)
+        for line in (run.progress.directory / "jobs.jsonl").read_text().splitlines()
+    ]
+    assert [line["event"] for line in lines] == ["start", "end"]
+    assert (lines[1]["status"], lines[1]["error_kind"]) == ("error", "rate_limit")
+    assert "/" not in str(lines[1]["transcript_file"])
 
 
 def test_a_merge_conflict_gets_a_resolve_job(tmp_path: Path) -> None:

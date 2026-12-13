@@ -110,6 +110,7 @@ def _milestone_json(report: MilestoneReport | None) -> JsonObject | None:
         return None
     return {
         "subject": report.milestone,
+        "goal": report.goal,
         "later_phases": list(report.later_phases),
         "exit_criteria": [
             {"criterion": item.text, "met": item.met} for item in report.exit_criteria

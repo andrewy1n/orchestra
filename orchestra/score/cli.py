@@ -1,4 +1,4 @@
-"""CLI wiring for `orchestra effort` and `orchestra blueprint-hash`."""
+"""CLI wiring for `orchestra effort`, `orchestra plan`, and `orchestra blueprint-hash`."""
 
 from __future__ import annotations
 
@@ -103,8 +103,88 @@ def _blueprint_hash(args: argparse.Namespace) -> int:
     return 0
 
 
+def _configure_scaffold(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("phase", help="Phase slug; its ## Requires is copied into Local decisions")
+    parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
+    parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
+    parser.add_argument(
+        "--full-replan", action="store_true", help="Use the latest supported blueprint version"
+    )
+
+
+def _scaffold(args: argparse.Namespace) -> int:
+    from orchestra.canon.payload_view import payload_field
+    from orchestra.canon.sections import body_section
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.score.lookups import current_phase
+    from orchestra.score.planning.blueprint import current_blueprint_record
+    from orchestra.score.planning.templates import (
+        blueprint_scaffold,
+        latest_template_version,
+        supported_template_version,
+    )
+
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    pinned = Path(args.store).expanduser() if args.store else None
+    project = open_for_command(start, Access.READ, store=pinned)
+    records = project.records()
+    record = current_phase(args.phase, records)
+    if record is None:
+        raise CommandError(f"no score:phase with subject {args.phase!r}")
+    requires = body_section(record.get("body") or "", "Requires")
+    existing = current_blueprint_record(records, args.phase)
+    version = latest_template_version()
+    if existing is not None and not args.full_replan:
+        existing_version = supported_template_version(payload_field(existing, "template_version"))
+        if existing_version is None:
+            raise CommandError("active blueprint template_version is missing or unknown")
+        version = existing_version
+    print(blueprint_scaffold(requires=requires, version=version), end="")
+    return 0
+
+
+def _configure_cutover(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
+    parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
+
+
+def _cutover(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.validation import ValidationError
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.score.planning.template_cutover import migrate_template_v1
+
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    pinned = Path(args.store).expanduser() if args.store else None
+    project = open_for_command(start, Access.WRITE, store=pinned)
+    try:
+        count = migrate_template_v1(project)
+    except (StoreError, ValidationError) as exc:
+        raise CommandError(str(exc)) from exc
+    print(f"superseded {count} planning records")
+    return 0
+
+
 def commands() -> list[Command]:
     return [
+        Command(
+            "plan",
+            "Planning templates",
+            children=(
+                Command(
+                    "scaffold",
+                    "Print the blueprint skeleton for a phase",
+                    configure=_configure_scaffold,
+                    handle=_scaffold,
+                ),
+                Command(
+                    "migrate-template-v1",
+                    "Install Score 2.11 and supersede legacy plans",
+                    configure=_configure_cutover,
+                    handle=_cutover,
+                ),
+            ),
+        ),
         Command(
             "blueprint-hash",
             "Print the contract_sha256 of a blueprint body",

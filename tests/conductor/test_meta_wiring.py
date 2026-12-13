@@ -34,9 +34,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 META_DISPOSITIONS = {
     "meta-trust-surface": "block",
     "meta-test-churn": "surface",
-    "meta-base-replay": "surface",
-    "meta-diff-coverage": "surface",
-    "meta-sensitivity": "surface",
+    "meta-base-replay": "advise",
+    "meta-diff-coverage": "advise",
+    "meta-sensitivity": "advise",
 }
 META_KINDS = {
     "meta-trust-surface": ("static", "static"),
@@ -131,28 +131,28 @@ def test_verification_plan_lists_every_meta_check_with_its_disposition_and_statu
     } == {
         "meta-trust-surface": ("block", "passed"),
         "meta-test-churn": ("surface", "failed"),
-        "meta-base-replay": ("surface", "not-run"),
-        "meta-diff-coverage": ("surface", "passed"),
-        "meta-sensitivity": ("surface", "not-run"),
+        "meta-base-replay": ("advise", "not-run"),
+        "meta-diff-coverage": ("advise", "passed"),
+        "meta-sensitivity": ("advise", "not-run"),
     }
     assert all(by_id[f"check:{check_id}"].dimension == "meta" for check_id in META_DISPOSITIONS)
 
 
-def test_a_failed_base_replay_escalates_to_block_on_a_repair_phase() -> None:
+def test_a_failed_base_replay_stays_advisory_on_a_repair_phase() -> None:
     plan = _plan(_repo_config(), [("meta-base-replay", "fail")], kind="repair")
 
     obligation = next(ob for ob in plan.obligations if ob.id == "check:meta-base-replay")
 
-    assert obligation.disposition == "block"
+    assert obligation.disposition == "advise"
     assert obligation.status == "failed"
 
 
-def test_a_failed_base_replay_stays_surfaced_on_a_deliver_phase() -> None:
+def test_a_failed_base_replay_stays_advisory_on_a_deliver_phase() -> None:
     plan = _plan(_repo_config(), [("meta-base-replay", "fail")], kind="deliver")
 
     obligation = next(ob for ob in plan.obligations if ob.id == "check:meta-base-replay")
 
-    assert obligation.disposition == "surface"
+    assert obligation.disposition == "advise"
 
 
 CHURN_BODY = json.dumps(
@@ -257,6 +257,84 @@ def test_proof_packet_keeps_the_gap_line_when_the_meta_check_body_is_not_json(
 
     assert "`check:meta-test-churn` failed" in surface
     assert "Traceback" not in surface
+
+
+ADVISORY_POLICY = (
+    POLICY
+    + """
+[checks.meta-base-replay]
+kind = "dynamic"
+dimension = "meta"
+fidelity = "unit"
+disposition = "advise"
+plugin = "meta-base-replay"
+
+[checks.meta-diff-coverage]
+kind = "dynamic"
+dimension = "meta"
+fidelity = "unit"
+disposition = "advise"
+plugin = "meta-diff-coverage"
+
+[levels.meta]
+trigger = "phase-verify"
+budget = 60
+checks = ["meta-base-replay", "meta-diff-coverage"]
+"""
+)
+REPLAY_BODY = json.dumps(
+    {
+        "plugin": "meta-base-replay",
+        "summary": "1 test(s) passed on base",
+        "passed_on_base": ["tests/test_a.py::test_one"],
+    }
+)
+
+
+def test_proof_packet_advisory_shows_a_failed_advisory_meta_check(tmp_path: Path) -> None:
+    project, _root, worktree, head = _seed_blueprint_phase(tmp_path, policy=ADVISORY_POLICY)
+    _meta_run(project, "meta-base-replay", head, "fail", REPLAY_BODY)
+
+    advisory = _render(project, worktree, head)["Advisory"]
+
+    assert "`check:meta-base-replay` failed" in advisory
+    assert "  1 test(s) passed on base" in advisory
+    assert "  passed_on_base (1):" in advisory
+    assert "  - tests/test_a.py::test_one" in advisory
+
+
+def test_proof_packet_keeps_each_advisory_detail_under_its_own_check(tmp_path: Path) -> None:
+    project, _root, worktree, head = _seed_blueprint_phase(tmp_path, policy=ADVISORY_POLICY)
+    _meta_run(project, "meta-base-replay", head, "fail", REPLAY_BODY)
+    _meta_run(
+        project,
+        "meta-diff-coverage",
+        head,
+        "fail",
+        json.dumps({"summary": "1 uncovered line", "uncovered": ["app.py:3"]}),
+    )
+
+    lines = _render(project, worktree, head)["Advisory"].splitlines()
+    replay = next(index for index, line in enumerate(lines) if "`check:meta-base-replay`" in line)
+    coverage = next(
+        index for index, line in enumerate(lines) if "`check:meta-diff-coverage`" in line
+    )
+
+    assert lines[replay + 1].startswith("  ")
+    assert "passed_on_base" in "\n".join(lines[replay + 1 : coverage])
+    assert "uncovered" not in "\n".join(lines[replay + 1 : coverage])
+    assert any("uncovered" in line for line in lines[coverage + 1 :])
+
+
+def test_reviewer_brief_signals_show_a_failed_advisory_meta_check(tmp_path: Path) -> None:
+    project, _root, worktree, head = _seed_blueprint_phase(tmp_path, policy=ADVISORY_POLICY)
+    _meta_run(project, "meta-base-replay", head, "fail", REPLAY_BODY)
+
+    signals = _brief(project, worktree).split("Audit closely:", 1)[1]
+
+    assert "- `check:meta-base-replay` failed" in signals
+    assert "  1 test(s) passed on base" in signals
+    assert "  - tests/test_a.py::test_one" in signals
 
 
 def test_reviewer_brief_signals_show_summary_counts_and_items_of_a_surfaced_meta_check(

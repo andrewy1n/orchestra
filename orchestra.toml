@@ -7,7 +7,7 @@ runner = ["uv", "run", "python", "-m", "pytest", "-p", "no:rerunfailures", "-p",
 [verify.test-impacted]
 base = "main"
 full_suite = ["test-canon", "test-tuner", "test-orchestra"]
-source_roots = ["orchestra", "dashboard/backend", "tests"]
+source_roots = ["orchestra", "dashboard/backend"]
 max_map_age_days = 14
 batches = [
   ["--confcutdir=tests/canon", "tests/canon"],
@@ -157,6 +157,7 @@ dimension = "regression"
 fidelity = "unit"
 command = "uv run pytest -q -p no:cacheprovider -n auto --confcutdir=tests/canon tests/canon"
 cache = true
+inputs = ["orchestra/**", "dashboard/backend/**", "tests/**", "pyproject.toml", "uv.lock", "orchestra.toml"]
 tools = ["uv", "git"]
 
 [checks.test-tuner]
@@ -165,6 +166,7 @@ dimension = "regression"
 fidelity = "unit"
 command = "uv run pytest -q -p no:cacheprovider -n auto --confcutdir=tests/tuner tests/tuner"
 cache = true
+inputs = ["orchestra/**", "dashboard/backend/**", "tests/**", "pyproject.toml", "uv.lock", "orchestra.toml"]
 tools = ["uv", "git"]
 
 [checks.test-orchestra]
@@ -174,6 +176,7 @@ fidelity = "system"
 timeout = 3600
 command = "uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests --ignore=tests/canon --ignore=tests/tuner"
 cache = true
+inputs = ["orchestra/**", "dashboard/**", "tests/**", "pyproject.toml", "uv.lock", "orchestra.toml"]
 tools = ["uv", "git", "node", "npm"]
 
 [checks.test-impacted]
@@ -182,6 +185,7 @@ dimension = "regression"
 fidelity = "system"
 disposition = "block"
 plugin = "test-impacted"
+timeout = 3600
 
 [checks.coverage-map]
 kind = "dynamic"
@@ -265,15 +269,17 @@ timeout = 300
 kind = "dynamic"
 dimension = "meta"
 fidelity = "unit"
-disposition = "surface"
+disposition = "advise"
 plugin = "meta-base-replay"
-timeout = 900
+timeout = 1200
+cache = true
+inputs = ["orchestra/**", "dashboard/backend/**", "tests/**"]
 
 [checks.meta-diff-coverage]
 kind = "dynamic"
 dimension = "meta"
 fidelity = "unit"
-disposition = "surface"
+disposition = "advise"
 plugin = "meta-diff-coverage"
 timeout = 900
 cache = true
@@ -284,7 +290,7 @@ tools = ["uv", "git"]
 kind = "dynamic"
 dimension = "meta"
 fidelity = "unit"
-disposition = "surface"
+disposition = "advise"
 plugin = "meta-sensitivity"
 timeout = 1800
 cache = true

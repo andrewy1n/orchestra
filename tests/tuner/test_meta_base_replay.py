@@ -249,7 +249,7 @@ def test_run_tests_timeout_marks_requested_ids_errored(tmp_path: Path) -> None:
 def test_execution_definition_lists_runner_and_timeout() -> None:
     assert BaseReplayPlugin().execution_definition(_config(RUNNER)) == {
         "runner_argv": RUNNER,
-        "timeout_seconds": 120.0,
+        "timeout_seconds": 840.0,
     }
 
 
@@ -287,6 +287,29 @@ def test_validate_config_rejects_an_invalid_meta_runner() -> None:
     config = _with_meta_runner(_config(RUNNER), ["pytest"])
     with pytest.raises(ValueError, match=r"verify\.meta"):
         BaseReplayPlugin().validate_config(config)
+
+
+def test_validate_config_requires_advisory_disposition() -> None:
+    from orchestra.canon.project_config import CheckSpec
+
+    config = replace(
+        _config(RUNNER),
+        checks={
+            "meta-base-replay": CheckSpec(
+                id="meta-base-replay",
+                kind="dynamic",
+                plugin="meta-base-replay",
+                disposition="surface",
+            )
+        },
+    )
+    with pytest.raises(ValueError, match="disposition"):
+        BaseReplayPlugin().validate_config(config)
+
+
+def test_validate_config_rejects_a_missing_advisory_check() -> None:
+    with pytest.raises(ValueError, match="no check"):
+        BaseReplayPlugin().validate_config(_config(RUNNER))
 
 
 OLD_FAILS_ON_BASE = "from app import add\n\n\ndef test_old():\n    assert add(1, 2) == 3\n"

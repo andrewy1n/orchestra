@@ -91,6 +91,9 @@ class TaskPlan:
     size: str
     estimate_minutes: int | None
     attempts: int
+    profile: str = ""
+    needs: tuple[str, ...] = ()
+    touches: tuple[str, ...] = ()
 
 
 def task_plan(record: Record) -> TaskPlan:
@@ -101,6 +104,9 @@ def task_plan(record: Record) -> TaskPlan:
         size=item.size or "",
         estimate_minutes=item.estimate_minutes,
         attempts=item.attempts,
+        profile=item.profile or "",
+        needs=item.needs,
+        touches=item.touches,
     )
 
 

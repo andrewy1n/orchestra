@@ -115,6 +115,7 @@ def world(tmp_path: Path) -> World:
             "effort": EFFORT,
             "domain": "api-data",
             "requirements": ["R1"],
+            "template_version": 1,
             "contract_sha256": compute_contract_sha256(CONTRACT),
         },
         f"## Contract\n\n{CONTRACT}\n\n## Implementation Plan\n\nAdd the guard.\n",
@@ -311,7 +312,14 @@ def test_repair_brief_output_for_valid_check_runs_is_unchanged(world: World) -> 
 
 
 def _failures(world: World) -> list[str]:
-    found = repair_round.collect_store_failures(world.project.records(), PHASE, head="rev-1")
+    from orchestra.canon.project_config import load_project_config
+
+    found = repair_round.collect_store_failures(
+        world.project.records(),
+        PHASE,
+        head="rev-1",
+        config=load_project_config(world.root),
+    )
     return [failure.fingerprint for failure in found]
 
 

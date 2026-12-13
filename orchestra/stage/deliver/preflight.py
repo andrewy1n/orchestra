@@ -26,8 +26,17 @@ from orchestra.score.planning.blueprint import (
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.planning.work_item import WorkItem, read_work_item
 from orchestra.stage.deliver.routing import NO_FLAGS, RunnerFlags, can_serve, task_route
+from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
 from orchestra.tools.sandbox import probe_sandbox
+from orchestra.tuner.selection.coverage_map import MAP_FILENAME, read_coverage_map
+from orchestra.tuner.selection.coverage_map_fetch import CoverageMapFetchError, fetch_coverage_map
+from orchestra.tuner.selection.settings import (
+    PLUGIN_ID,
+    base_branch,
+    max_map_age_days,
+    schedule_workflow,
+)
 
 
 class Refused(RuntimeError):
@@ -84,6 +93,36 @@ def _route_problem(agents: AgentSettings, item: WorkItem, flags: RunnerFlags) ->
     return f"task {item.subject}: no runner of its route meets {' and '.join(wanted)}"
 
 
+def _map_is_fresh(worktree: Path, commit: str, base: str, max_days: int) -> bool:
+    git = Git(worktree)
+    tip = git.resolve(base)
+    if tip is None:
+        return False
+    built = int(git.text("show", "-s", "--format=%ct", commit).strip())
+    tip_time = int(git.text("show", "-s", "--format=%ct", tip).strip())
+    return (tip_time - built) / 86400 <= max_days
+
+
+def _ensure_coverage_map(project: Project, worktree: Path) -> None:
+    """Fetch the coverage map when it is missing or stale. A failed fetch leaves task close to report it."""
+    from orchestra.canon.workspace import data_dir
+
+    config = load_project_config(worktree)
+    if config.ci.workflows.get("schedule") is None and PLUGIN_ID not in config.verify_config:
+        return
+    workflow = schedule_workflow(config)
+    base = base_branch(config)
+    path = data_dir(project) / MAP_FILENAME
+    if path.is_file():
+        coverage = read_coverage_map(path)
+        if _map_is_fresh(worktree, coverage.commit, base, max_map_age_days(config)):
+            return
+    try:
+        fetch_coverage_map(worktree, path.parent, workflow=workflow, branch=base)
+    except (CoverageMapFetchError, OSError, ToolError, ValueError):
+        return
+
+
 def prepare(project: Project, repo: Path, slug: str, flags: RunnerFlags = NO_FLAGS) -> Ready:
     if flags.runner is not None and (flags.prefer or flags.exclude):
         raise Refused("--runner cannot be used with --prefer or --exclude")
@@ -101,6 +140,7 @@ def prepare(project: Project, repo: Path, slug: str, flags: RunnerFlags = NO_FLA
         raise Refused(f"phase {slug!r} has no ## Landing section; run `align` to add it")
     _check_runner_names(place, flags)
     _prepare_worktree(place)
+    _ensure_coverage_map(project, place.worktree)
     try:
         problems = blueprint_problems(records, slug, place.worktree)
         blueprint = None if problems else current_blueprint(records, slug)

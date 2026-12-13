@@ -93,6 +93,7 @@ def add_blueprint(project: Project, body: str = BLUEPRINT_BODY) -> None:
             "effort": EFFORT,
             "domain": "general",
             "requirements": ["R1"],
+            "template_version": 1,
             "contract_sha256": compute_contract_sha256(body_sections(body)["Contract"]),
         },
         body,

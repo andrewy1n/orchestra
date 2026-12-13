@@ -26,7 +26,8 @@ from orchestra.canon.agent_config import RunnerSpec
 from orchestra.canon.project import Project
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents import READ_ONLY_ROLES, AgentJob, AgentResult, JobRole
-from orchestra.conductor.agents.ledger import Ledger, ledger_path
+from orchestra.conductor.agents.ledger import JobEnd, Ledger, ledger_path
+from orchestra.conductor.agents.telemetry import read_events
 from orchestra.stage.deliver import deliver, preflight
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.routing import NoRunner, Router, role_route
@@ -73,7 +74,9 @@ def _models(runner: FakeRunner) -> list[tuple[JobRole, str, str | None]]:
 
 def _jobs(repo: Path) -> list[dict[str, object]]:
     text = (repo / ".git" / "orchestra" / "deliver" / PHASE / "jobs.jsonl").read_text()
-    return [json.loads(line) for line in text.splitlines()]
+    return [
+        row for row in (json.loads(line) for line in text.splitlines()) if row.get("event") == "end"
+    ]
 
 
 def test_each_job_role_takes_its_route(tmp_path: Path) -> None:
@@ -194,7 +197,12 @@ def test_the_adapter_and_model_of_a_job_come_from_its_runner(tmp_path: Path) -> 
             return AgentResult("ok", "none", "done", self.spec.adapter, model=job.model)
 
     deliver_run = start_run(project, repo, FakeRunner())
-    router = Router(deliver_run.ready.agents, Ledger(ledger_path(repo)), Recording)
+    router = Router(
+        deliver_run.ready.agents,
+        Ledger(ledger_path(repo)),
+        Recording,
+        progress=deliver_run.progress,
+    )
 
     assert build(replace(deliver_run, router=router)) is None
 
@@ -286,3 +294,19 @@ def test_the_local_agents_of_the_primary_checkout_reach_the_run(tmp_path: Path) 
     (repo / "orchestra.local.toml").write_text('[agents.runners.light]\nmodel = "local"\n')
 
     assert preflight.prepare(project, repo, PHASE).agents.runners["light"].model == "local"
+
+
+def test_an_adapter_exception_counts_as_a_crash_fault(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": {"size": "S"}}, _agents())
+
+    def explode(call: Call) -> None:
+        raise RuntimeError("adapter failed")
+
+    with pytest.raises(RuntimeError, match="adapter failed"):
+        build(start_run(project, repo, FakeRunner(explode)))
+
+    ends = [line for line in Ledger(ledger_path(repo)).lines() if isinstance(line, JobEnd)]
+    assert ends and all(end.error_kind == "crash" for end in ends)
+    faults = [event for event in read_events(repo, PHASE) if event.kind == "FAULT"]
+    assert faults and all(event.issue == "crash" for event in faults)
+    assert all("RuntimeError" in (event.excerpt or "") for event in faults)

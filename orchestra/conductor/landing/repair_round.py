@@ -12,6 +12,11 @@ from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, read_check_run
 from orchestra.canon.field_values import field_value
 from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project import Project
+from orchestra.canon.project_config import (
+    ProjectConfig,
+    effective_disposition,
+    load_project_config,
+)
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.landing.landing import (
     LandingPlace,
@@ -225,7 +230,11 @@ def _failing_phase_check_run(record: Record, phase: str, head: str | None) -> Ch
 
 
 def collect_store_failures(
-    records: Sequence[Record], phase: str, *, head: str | None = None
+    records: Sequence[Record],
+    phase: str,
+    *,
+    head: str | None = None,
+    config: ProjectConfig,
 ) -> tuple[RepairFailure, ...]:
     """Collect open findings and failing check-runs for a phase (optionally scoped to HEAD)."""
     phase_model = current_phase_model(phase, records)
@@ -245,8 +254,20 @@ def collect_store_failures(
                 )
             )
         elif run := _failing_phase_check_run(record, phase, head):
+            if not _repairable_check(run, config):
+                continue
             collected.extend(_check_failures(run))
     return _dedupe_failures(collected)
+
+
+def _repairable_check(run: CheckRun, config: ProjectConfig) -> bool:
+    """Advisory checks report their failure and do not enter a repair round."""
+    if not run.check:
+        return True
+    check = config.checks.get(run.check)
+    if check is None:
+        raise ValueError(f"check-run names unknown check {run.check!r}")
+    return effective_disposition(check) != "advise"
 
 
 def _check_failures(run: CheckRun) -> list[RepairFailure]:
@@ -447,6 +468,7 @@ def plan_repair_round(
     max_rounds: int = DEFAULT_MAX_REPAIR_ROUNDS,
     contract_contradiction: bool = False,
     ignored_passes: int = 0,
+    config: ProjectConfig,
 ) -> RepairPlan:
     """Evaluate circuit breaker and cluster failures for the next repair round."""
     if current_phase_model(phase, records) is None:
@@ -455,7 +477,7 @@ def plan_repair_round(
     active_failures = (
         _dedupe_failures(failures)
         if failures is not None
-        else collect_store_failures(records, phase, head=head)
+        else collect_store_failures(records, phase, head=head, config=config)
     )
     fingerprints = tuple(item.fingerprint for item in active_failures)
     breaker = evaluate_circuit_breaker(
@@ -536,6 +558,7 @@ def start_repair_round(
         max_rounds=max_rounds,
         contract_contradiction=contract_contradiction,
         ignored_passes=ignored_passes,
+        config=load_project_config(worktree),
     )
     if plan.breaker.tripped or not plan.lanes:
         return RepairRoundStart(

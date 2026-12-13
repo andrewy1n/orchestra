@@ -58,7 +58,8 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
 - The meta-verifier checks (`meta-trust-surface`, `meta-test-churn`, `meta-base-replay`,
   `meta-diff-coverage`, `meta-sensitivity`) run at `phase-verify` on `base..head`.
   `meta-trust-surface`, `meta-test-churn`, and `meta-diff-coverage` also run at task close
-  on the task diff. Do not add local edit or commit hooks, or a task-level red-first gate,
+  on the task diff. `meta-base-replay`, `meta-diff-coverage`, and `meta-sensitivity`
+  are `advise`: they report and do not block or start a repair round. Do not add local edit or commit hooks, or a task-level red-first gate,
   to enforce them. See [Meta-verifiers](README.md#meta-verifiers).
 - Task close runs `test-impacted` using the coverage map. The check fails when the map is
   missing or too far behind `base`. Run `orchestra coverage-map fetch` first.

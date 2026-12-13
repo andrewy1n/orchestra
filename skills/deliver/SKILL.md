@@ -1,36 +1,51 @@
 ---
 name: deliver
 description: >-
-  Runs `orchestra deliver run` on one planned phase and reports the Ready or
-  Draft pull request. The command builds the waves, verifies, reviews, repairs
-  and lands with no mid-execution human approval. `plan` writes the blueprint
-  first.
+  Starts `orchestra deliver start` on one planned phase and polls
+  `orchestra deliver poll` until the Ready or Draft pull request is open. The
+  detached worker builds the waves, verifies, reviews, repairs and lands with no
+  mid-execution human approval. `plan` writes the blueprint first.
 ---
 
 # Deliver
 
-Build a planned phase with one command. Get the shared rules with
-`orchestra workflow brief --skill deliver`. If `orchestra` is not on
-PATH, stop and tell the user to install orchestra. Zero mid-execution human approvals.
-`align` settles the phase. `plan` writes its blueprint and work items. `close` runs after merge.
+Build a planned phase with a detached worker so long runs do not hit shell or
+tool timeouts. Get the shared rules with `orchestra workflow brief --skill deliver`.
+If `orchestra` is not on PATH, stop and tell the user to install orchestra. Zero
+mid-execution human approvals. `align` settles the phase. `plan` writes its
+blueprint and work items. `close` runs after merge.
 
 ## Steps
 
-1. Run the command from the primary checkout. A run can take hours, so run it in the background. Its progress lines go to stderr.
+1. Start the detached worker from the primary checkout. `deliver start` checks preflight and returns immediately; progress lines go to `<git-common-dir>/orchestra/deliver/<phase-slug>/run.log`.
 
 ```bash
-orchestra deliver run <phase-slug>
+orchestra deliver start <phase-slug>
 ```
 
-2. When it finishes, report the pull request URL and whether it is Ready or Draft. Report the blocker with a Draft pull request. When the output names an error, fix what it names, then run the command again.
+2. Poll until the run finishes. The detached worker keeps running between polls.
 
-A second run reads the store and git and continues from the first unfinished step. When the command refuses a phase with no blueprint or no work item, tell the user to run `plan`. When the phase body has no `## Landing` section, use `align`.
+```bash
+orchestra deliver poll <phase-slug> --wait 300
+```
+
+Report the pull request URL and whether it is Ready or Draft. Include any
+blocker with a Draft pull request. If the worker reports an error, use its
+error and log to diagnose the failure before starting it again.
+
+Use `orchestra deliver run <phase-slug>` to run the same workflow in the
+foreground. Starting either mode again continues from the first unfinished
+step. If the blueprint or work items are missing, use `plan`. If the phase
+has no `## Landing` section, use `align`.
+
+Use `orchestra deliver cancel <phase-slug>` if the user asks to stop a
+detached run.
 
 ## Do not
 
 - Ask for a human approval during execution
-- Build, verify or land by hand while `deliver run` works
-- Write the store while `deliver run` works
+- Build, verify or land by hand while `deliver start` works
+- Write the store while the detached worker runs
 - Write a second blueprint for the phase
 - Set a work item to `done` by hand
 - Merge the pull request

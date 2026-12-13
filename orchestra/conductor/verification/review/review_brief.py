@@ -278,7 +278,8 @@ def _plan_summary(
         for ob in plan.surfaced
         if ob.source != "trust-surface" and ob.status not in ("passed", "unbacked")
     ]
-    for ob in [*blocking_meta_gaps(plan), *surfaced]:
+    advisory = [ob for ob in plan.advisory if ob.status not in ("passed", "unbacked")]
+    for ob in [*blocking_meta_gaps(plan), *surfaced, *advisory]:
         signals.append(f"- `{ob.id}` {ob.status} — {ob.detail}")
         signals.extend(f"  {line}" for line in obligation_detail_lines(index, ob))
     if plan.trust_surface_hits:

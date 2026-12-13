@@ -47,7 +47,8 @@ canon create --type score:milestone \
   --body-file "<milestone-body.md>"
 ```
 
-   `<milestone-body.md>` has `## Outcome` and `## Exit criteria`.
+   `<milestone-body.md>` uses the milestone template in
+   `orchestra workflow brief --skill align`.
 
 ```bash
 canon create --type score:phase \
@@ -56,19 +57,11 @@ canon create --type score:phase \
   --body-file "<phase-body.md>"
 ```
 
-   Omit `milestone` when the phase is ungrouped. `<phase-body.md>` has
-   `## Problem`, `## Approach`, `## Exit criteria`, and `## Landing`. Keep
-   each section short. A later `plan` or
-   `deliver` run fills the blueprint.
-
-```markdown
-## Landing
-
-- Repo: `<repo>`
-- Worktree: `<repo>/.worktrees/<phase-slug>`
-- Branch: `phase/<phase-slug>`
-- Base: `main`
-```
+   Omit `milestone` when the phase is ungrouped. `<phase-body.md>` uses
+   the phase outline in `orchestra workflow brief --skill align`. Keep
+   each section short. A later `plan` or `deliver` run fills the blueprint.
+   The same brief shows the phase artifact headings for
+   `docs/plans/<milestone>/<phase-slug>.md` when the discussion is long.
 
 6. Hand the settled phase to `deliver`, or to `plan` when the user wants to
    read the plan first.

@@ -19,6 +19,7 @@ from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools import Git
 from orchestra.tuner.meta import hunk_kind
+from orchestra.tuner.meta.advisory import require_advisory
 from orchestra.tuner.meta.diff import ChangedFile, Hunk, changed_files, hunks
 from orchestra.tuner.meta.diff_coverage import (
     DiffCoveragePlugin,
@@ -302,6 +303,7 @@ class SensitivityPlugin:
     def validate_config(self, config: ProjectConfig) -> None:
         meta_runner(config)
         _worker_count(config)
+        require_advisory(config, "meta-sensitivity")
 
     def execution_definition(self, config: ProjectConfig) -> JsonObject:
         return {

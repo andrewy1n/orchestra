@@ -1,0 +1,6 @@
+{
+  "body": {
+    "error": "transcript '../run.json' is not a bare filename"
+  },
+  "status": 400
+}

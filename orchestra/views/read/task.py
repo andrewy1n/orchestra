@@ -27,6 +27,7 @@ from orchestra.conductor.tasks.task_detail import (
     ASSIGNMENT_AMENDMENT_TYPE,
     EXECUTION_REPORT_TYPE,
     RELATED_KINDS,
+    ReportFacts,
     assignment_executor,
     related_text,
     report_facts,
@@ -83,6 +84,19 @@ class TaskRow:
     attempts: int = 0
     retry_budget: int = DEFAULT_RETRY_MAX_REDISPATCHES
     write_root: str = ""
+    profile: str = ""
+    needs: tuple[str, ...] = ()
+    touches: tuple[str, ...] = ()
+    requirements: tuple[str, ...] = ()
+    runner: str = ""
+    model: str = ""
+    tokens_total: int | None = None
+    cost_usd: float | None = None
+    job_duration_s: float | None = None
+    pool: tuple[str, ...] = ()
+    policy: str = ""
+    dropped: tuple[str, ...] = ()
+    tier_moves: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -156,6 +170,15 @@ class AgentReport:
     result: str
     verdict: str
     body: str
+    runner: str = ""
+    model: str = ""
+    tokens_total: int | None = None
+    cost_usd: float | None = None
+    job_duration_s: float | None = None
+    pool: tuple[str, ...] = ()
+    policy: str = ""
+    dropped: tuple[str, ...] = ()
+    tier_moves: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -189,6 +212,18 @@ class TaskDetail:
     executor: str = "subagent"
     agent_work: tuple[AgentWork, ...] = ()
     write_root: str = ""
+    profile: str = ""
+    needs: tuple[str, ...] = ()
+    touches: tuple[str, ...] = ()
+    runner: str = ""
+    model: str = ""
+    tokens_total: int | None = None
+    cost_usd: float | None = None
+    job_duration_s: float | None = None
+    pool: tuple[str, ...] = ()
+    policy: str = ""
+    dropped: tuple[str, ...] = ()
+    tier_moves: tuple[str, ...] = ()
 
 
 def _without_section(body: str, heading: str) -> str:
@@ -301,6 +336,13 @@ def _last_record_at(
     return max(stamps, default=None)
 
 
+_NO_REPORT = ReportFacts(result="", verdict="", revision="")
+
+
+def _latest_report_facts(reports: list[Record]) -> ReportFacts:
+    return report_facts(max(reports, key=record_order)) if reports else _NO_REPORT
+
+
 def task_rows(
     records: list[Record],
     assignments: list[Record] | None = None,
@@ -325,7 +367,7 @@ def task_rows(
     else:
         assignment_index = _by_reference(assignments or [], referenced_work_item)
         amendment_index = _by_reference(amendments or [] if running else [], referenced_assignment)
-        report_index = _by_reference(reports or [] if running else [], referenced_work_item)
+        report_index = _by_reference(reports or [], referenced_work_item)
     if running and catalog is not None:
         effort = read_work_item(records[0]).effort
         check_index = catalog.prepared.checks_by_effort_prefix.get(effort, {})
@@ -361,6 +403,7 @@ def task_rows(
             if running_since is not None and owners is not None
             else None
         )
+        latest = _latest_report_facts(report_index.matching({record["id"], record["subject"]}))
         phase = plan.phase
         task_facts = executor_task(record)
         if status in ("running", "done") and assignee in ("inline", "subagent"):
@@ -393,6 +436,19 @@ def task_rows(
                 last_record_at=last_record_at,
                 attempts=plan.attempts,
                 retry_budget=budgets.get(phase, DEFAULT_RETRY_MAX_REDISPATCHES),
+                profile=plan.profile,
+                needs=plan.needs,
+                touches=plan.touches,
+                requirements=work_item_facts(record).requirements,
+                runner=latest.runner,
+                model=latest.model,
+                tokens_total=latest.tokens_total,
+                cost_usd=latest.cost_usd,
+                job_duration_s=latest.job_duration_s,
+                pool=latest.pool,
+                policy=latest.policy,
+                dropped=latest.dropped,
+                tier_moves=latest.tier_moves,
             )
         )
     rows.sort(
@@ -505,6 +561,15 @@ def _agent_work(
                 result=facts.result,
                 verdict=facts.verdict,
                 body=report_record.get("body") or "",
+                runner=facts.runner,
+                model=facts.model,
+                tokens_total=facts.tokens_total,
+                cost_usd=facts.cost_usd,
+                job_duration_s=facts.job_duration_s,
+                pool=facts.pool,
+                policy=facts.policy,
+                dropped=facts.dropped,
+                tier_moves=facts.tier_moves,
             )
         works.append(AgentWork(assignment, amend_rows, report))
     return tuple(works)
@@ -573,6 +638,7 @@ def load_task_detail(target: Project, work_item_id: str) -> TaskDetail:
     reports = [
         r for r in of_type.get(EXECUTION_REPORT_TYPE, []) if referenced_work_item(r) in names
     ]
+    latest_report = _latest_report_facts(reports)
     checks = of_type.get(CHECK_RUN_TYPE, [])
     latest = latest_checks(checks)
     acceptances = [
@@ -613,4 +679,16 @@ def load_task_detail(target: Project, work_item_id: str) -> TaskDetail:
         estimate_minutes=plan.estimate_minutes,
         executor=rows[work_item_id].executor,
         agent_work=_agent_work(assignments, amendments, reports),
+        profile=plan.profile,
+        needs=plan.needs,
+        touches=plan.touches,
+        runner=latest_report.runner,
+        model=latest_report.model,
+        tokens_total=latest_report.tokens_total,
+        cost_usd=latest_report.cost_usd,
+        job_duration_s=latest_report.job_duration_s,
+        pool=latest_report.pool,
+        policy=latest_report.policy,
+        dropped=latest_report.dropped,
+        tier_moves=latest_report.tier_moves,
     )

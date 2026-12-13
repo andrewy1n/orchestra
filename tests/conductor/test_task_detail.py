@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import pytest
+
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.tasks.task_detail import (
     RELATED_KINDS,
+    ReportFactsError,
     assignment_executor,
     related_text,
     report_facts,
@@ -47,7 +50,8 @@ def test_report_facts_read_result_verdict_and_revision() -> None:
         )
     )
     assert (facts.result, facts.verdict, facts.revision) == ("ok", "pass", "abc")
-    assert report_facts(_record("conductor:execution-report", {"verdict": 2})).verdict == ""
+    with pytest.raises(ReportFactsError, match="verdict must be a string"):
+        report_facts(_record("conductor:execution-report", {"verdict": 2}))
 
 
 def test_related_text_reads_the_field_each_type_exposes() -> None:

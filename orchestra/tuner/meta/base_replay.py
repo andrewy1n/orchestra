@@ -8,6 +8,7 @@ from pathlib import Path
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject
 from orchestra.tools import Git
+from orchestra.tuner.meta.advisory import require_advisory
 from orchestra.tuner.meta.changed_tests import (
     WHOLE_FILE,
     ChangedScope,
@@ -24,7 +25,8 @@ from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.runner import FileRun, run_file_cases
 from orchestra.tuner.plugins.technique import TechniqueResult, Verdict
 
-REPLAY_TIMEOUT_SECONDS = 120.0
+# Schema migrations replay dozens of test files; 120 seconds timed out.
+REPLAY_TIMEOUT_SECONDS = 840.0
 
 ASSERTION_FAILED = "assertion_failed_on_base"
 ERROR = "error_on_base"
@@ -46,6 +48,7 @@ class BaseReplayPlugin:
 
     def validate_config(self, config: ProjectConfig) -> None:
         meta_runner(config)
+        require_advisory(config, self.plugin_id)
 
     def execution_definition(self, config: ProjectConfig) -> JsonObject:
         return {"runner_argv": list(meta_runner(config)), "timeout_seconds": self._timeout}

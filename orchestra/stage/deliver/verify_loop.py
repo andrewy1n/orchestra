@@ -33,6 +33,7 @@ from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.context import JobFailed, Run, commit_tree, require
 from orchestra.stage.deliver.evidence import blocker_in
 from orchestra.stage.deliver.guard import raise_unsafe
+from orchestra.stage.deliver.progress import excerpt_text, json_object, json_strings
 from orchestra.tools.git import Git
 from orchestra.tuner.catalog.select import SelectedCheck, select_checks
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
@@ -108,11 +109,16 @@ def _runs_at(run: Run, revision: str) -> dict[str, CheckRun]:
     return {check_run.check_name: check_run for check_run in found}
 
 
-def _started_run(run: Run, head: str) -> str:
+def _started_run(run: Run, head: str, only_checks: Sequence[str] | None = None) -> str:
     tree = run.ready.place.worktree
     state_path = run.progress.directory / _LEVELS_STATE
     state = _read_state(state_path)
-    if state is not None and _state_text(state, "revision", state_path) == head:
+    wanted = None if only_checks is None else sorted(only_checks)
+    if (
+        state is not None
+        and _state_text(state, "revision", state_path) == head
+        and state.get("only_checks") == wanted
+    ):
         run_id = _state_text(state, "run_id", state_path)
         known = (tree / ".suite" / "levels" / run_id).is_dir()
         if known and job.poll(tree, run_id).get("reason") != "crashed":
@@ -127,14 +133,37 @@ def _started_run(run: Run, head: str) -> str:
         kind=kind,
         domain=domain,
         phase=run.phase,
+        only_checks=only_checks,
     )
-    state_path.write_text(json.dumps({"run_id": run_id, "revision": head}), encoding="utf-8")
+    state_path.write_text(
+        json.dumps(
+            {
+                "run_id": run_id,
+                "revision": head,
+                "worktree": str(tree),
+                "only_checks": wanted,
+            }
+        ),
+        encoding="utf-8",
+    )
     return run_id
 
 
-def _run_levels(run: Run, head: str) -> bool:
+def _blocking_checks(run: Run) -> tuple[SelectedCheck, ...]:
+    return tuple(
+        item for item in _selected(run) if item.check.kind != "review" and item.gate == "block"
+    )
+
+
+def _surface_checks(run: Run) -> tuple[SelectedCheck, ...]:
+    return tuple(
+        item for item in _selected(run) if item.check.kind != "review" and item.gate != "block"
+    )
+
+
+def _run_levels(run: Run, head: str, only_checks: Sequence[str] | None = None) -> bool:
     tree = run.ready.place.worktree
-    run_id = _started_run(run, head)
+    run_id = _started_run(run, head, only_checks)
     run.progress.event(f"{TRIGGER}: running at {head[:12]}")
     state = job.poll(tree, run_id)
     waiting: str | None = None
@@ -159,17 +188,27 @@ def _run_levels(run: Run, head: str) -> bool:
 
 def _blocked(run: Run, head: str) -> bool:
     """True when a blocking check failed at `head`; recorded results are not run again."""
-    checks = [item for item in _selected(run) if item.check.kind != "review"]
+    checks = _blocking_checks(run)
     recorded = _runs_at(run, head)
-    if all(item.check.id in recorded for item in checks):
-        blocked = any(
-            item.gate == "block" and recorded[item.check.id].result not in ("pass", "skip")
-            for item in checks
-        )
-    else:
-        blocked = _run_levels(run, head)
-    run.progress.event(
-        f"{TRIGGER}: {'blocking checks failed' if blocked else 'no blocking failure'}"
+    missing = [item.check.id for item in checks if item.check.id not in recorded]
+    recorded_fail = any(
+        recorded[item.check.id].result not in ("pass", "skip")
+        for item in checks
+        if item.check.id in recorded
+    )
+    blocked = recorded_fail
+    if missing:
+        blocked = _run_levels(run, head, missing) or recorded_fail
+    summary = f"{TRIGGER}: {'blocking checks failed' if blocked else 'no blocking failure'}"
+    run.progress.event(summary)
+    run.progress.structured_event(
+        "VERIFY",
+        summary,
+        group=TRIGGER,
+        scope=run.phase,
+        issue="blocked" if blocked else None,
+        excerpt=excerpt_text(summary) if blocked else None,
+        fields=json_object(revision=head, blocked=blocked),
     )
     return blocked
 
@@ -233,10 +272,20 @@ def _review(run: Run, head: str, check_id: str, response: ResponseScope | None) 
         passed, text = outcome.passed, result.final_text
     else:
         passed, text = recorded.result == "pass", recorded.record.get("body") or ""
-    run.progress.event(f"review: {'PASS' if passed else 'NEEDS_WORK'}")
+    judged = "" if passed else _judgments(text)
+    summary = f"review: {'PASS' if passed else 'NEEDS_WORK'}"
+    run.progress.event(summary)
+    run.progress.structured_event(
+        "VERIFY",
+        summary,
+        group="review",
+        scope=run.phase,
+        issue=None if passed else "needs-work",
+        excerpt=excerpt_text(judged) if judged else None,
+        fields=json_object(revision=head, passed=passed),
+    )
     if passed:
         return True, ""
-    judged = _judgments(text)
     return False, f"the review needs a human decision: {judged}" if judged else ""
 
 
@@ -353,6 +402,7 @@ def _repair_lanes(run: Run, current: _Round) -> str | None:
 
 
 def _finish_round(run: Run, current: _Round) -> str | None:
+    run.progress.update_run(stage="repair")
     blocker = _repair_lanes(run, current)
     comment_round = all(
         name.startswith("finding:comment:")
@@ -388,7 +438,17 @@ def _finish_round(run: Run, current: _Round) -> str | None:
         summary=blocker or "",
     )
     (run.progress.directory / _REPAIR_STATE).unlink(missing_ok=True)
-    run.progress.event(f"repair round {current.number}: {ended.outcome}")
+    summary = f"repair round {current.number}: {ended.outcome}"
+    run.progress.event(summary)
+    run.progress.structured_event(
+        "REPAIR",
+        summary,
+        group=f"repair-{current.number}",
+        scope=run.phase,
+        issue=None if ended.outcome == "repaired" else ended.outcome,
+        excerpt=excerpt_text(blocker) if blocker else None,
+        fields=json_object(round=current.number, outcome=ended.outcome),
+    )
     if ended.conflict_lane:
         return f"repair round {current.number}: lane {ended.conflict_lane} did not merge"
     return blocker
@@ -426,7 +486,18 @@ def repair(
         ),
         encoding="utf-8",
     )
+    run.progress.update_run(stage="repair")
     run.progress.event(f"repair round {current.number}: {len(current.lanes)} lane(s)")
+    run.progress.structured_event(
+        "REPAIR",
+        f"repair round {current.number}: {len(current.lanes)} lane(s)",
+        group=f"repair-{current.number}",
+        scope=run.phase,
+        fields=json_object(
+            round=current.number,
+            lanes=json_strings(lane.name for lane in current.lanes),
+        ),
+    )
     return _finish_round(run, current)
 
 
@@ -447,20 +518,36 @@ def resume_repair(run: Run) -> str | None:
     return _finish_round(run, pending) if pending else None
 
 
+def _stop(run: Run, blocker: str) -> str:
+    run.progress.record_blocked("verify", run.phase, blocker)
+    return blocker
+
+
+def _record_surface(run: Run, head: str) -> None:
+    """Run surface checks once at the passing head. Their failure does not block."""
+    recorded = _runs_at(run, head)
+    missing = [item.check.id for item in _surface_checks(run) if item.check.id not in recorded]
+    if missing:
+        _run_levels(run, head, missing)
+
+
 def verify(run: Run, response: ResponseScope | None = None) -> str | None:
     """Return None when phase-verify and the review pass at HEAD, else the blocker."""
+    run.progress.update_run(stage="verify")
     if blocker := resume_repair(run):
-        return blocker
+        return _stop(run, blocker)
     if blocker := contradiction(run):
-        return blocker
+        return _stop(run, blocker)
     while True:
+        run.progress.update_run(stage="verify")
         head = Git(run.ready.place.worktree).head()
         if not _blocked(run, head):
             reviews = [item.check.id for item in _selected(run) if item.check.kind == "review"]
             outcomes = [_review(run, head, check_id, response) for check_id in reviews]
             if all(passed for passed, _ in outcomes):
+                _record_surface(run, head)
                 return None
             if judged := "; ".join(blocker for _, blocker in outcomes if blocker):
-                return judged
+                return _stop(run, judged)
         if blocker := repair(run, response):
-            return blocker
+            return _stop(run, blocker)

@@ -17,6 +17,7 @@ from orchestra.conductor.verification.levels.records import RESULT_BY_STATUS, wr
 from orchestra.conductor.verification.levels.runner import (
     PASS,
     SKIP,
+    CheckOutcome,
     Unavailable,
     git_paths,
 )
@@ -75,6 +76,7 @@ def run_task_checks(
         quarantined=quarantined,
         kind=kind,
         domain=domain,
+        phase=phase,
         cache_lookup=phase_cache_lookup(lambda: project.list(CHECK_RUN_TYPE), phase, TASK_TRIGGER),
         only_checks={
             ob.verifiers[0]
@@ -105,11 +107,11 @@ def run_task_checks(
         )
 
     failed_checks = {
-        outcome.check_id: outcome.status
+        outcome.check_id: outcome
         for outcome in run.outcomes
         if outcome.gate == "block" and outcome.status not in (PASS, SKIP)
     }
-    reasons = [f"task check {check_id}: {status}" for check_id, status in failed_checks.items()]
+    reasons = [_check_refusal(outcome) for outcome in failed_checks.values()]
     reported = failed_checks.keys() | {o.check_id for o in run.outcomes if o.status == SKIP}
     for ob in plan(project.records()).blocking:
         if (
@@ -117,3 +119,10 @@ def run_task_checks(
         ) or (ob.source == "blueprint" and ob.status == "failed"):
             reasons.append(f"task obligation {ob.id}: {ob.status}")
     return tuple(reasons)
+
+
+def _check_refusal(outcome: CheckOutcome) -> str:
+    reason = f"task check {outcome.check_id}: {outcome.status}"
+    if outcome.reason:
+        return f"{reason}: {outcome.reason}"
+    return reason

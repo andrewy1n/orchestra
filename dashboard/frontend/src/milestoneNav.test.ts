@@ -492,4 +492,74 @@ describe("milestone-nav Phases block", () => {
 				?.textContent?.trim(),
 		).toBe("No Outcome. This phase closed before Outcomes existed.");
 	});
+
+	it("shows milestone Goal beside the phase Outcome", async () => {
+		expect(appSource).toMatch(/data-milestone-goal/);
+		expect(appSource).toMatch(/data-milestone-goal-label/);
+		const withGoal = effort({
+			...milestoneEffort,
+			effort: "dashboard",
+			milestones: [
+				milestone({
+					subject: "harden",
+					title: "Harden",
+					goal: "Carry the milestone purpose.",
+					phases: [
+						{
+							subject: "p-old",
+							title: "Old",
+							ordinal: 1,
+							state: "done",
+							outcome: null,
+						},
+						{
+							subject: "p-new",
+							title: "New",
+							ordinal: 2,
+							state: "done",
+							outcome: {
+								landed: "Phase landed separately.",
+								deviations: "",
+								deferred: "",
+								met_exit_criteria: "",
+							},
+						},
+					],
+				}),
+			],
+			phases: [
+				phase({
+					subject: "p-old",
+					ordinal: 1,
+					state: "done",
+					milestone: "harden",
+				}),
+				phase({
+					subject: "p-new",
+					ordinal: 2,
+					state: "done",
+					milestone: "harden",
+				}),
+			],
+		});
+		stubFetch(makeSnapshot([withGoal]));
+		await mountDashboard();
+		click('[data-milestone-toggle="harden"]');
+		const root = document.querySelector('[data-milestone="harden"]')!;
+		expect(
+			root.querySelector("[data-milestone-goal-label]")?.textContent?.trim(),
+		).toBe("Goal");
+		expect(root.querySelector("[data-milestone-goal]")?.textContent).toContain(
+			"Carry the milestone purpose.",
+		);
+		expect(
+			root.querySelector("[data-milestone-goal]")?.textContent,
+		).not.toContain("Phase landed separately.");
+		expect(
+			root.querySelector('[data-phase-landed="p-new"]')?.textContent,
+		).toContain("Phase landed separately.");
+		expect(
+			root.querySelector('[data-phase-no-outcome="p-old"]')?.textContent,
+		).toContain("No Outcome.");
+	});
 });

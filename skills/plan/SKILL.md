@@ -38,17 +38,23 @@ canon supersede --type score:phase --id <phase-id> \
   --expected-revision <revision> --body-file "<phase-body.md>"
 ```
 
-3. Write the blueprint body from the template in the brief. Pinned files go
-   under `.orchestra/artifacts/<phase-slug>/` in the phase worktree. Create
-   the worktree only for pinned files, and commit them there. Name each one
-   in the `artifacts` payload field and pass it with `--artifact`.
+3. Write the blueprint body with `orchestra plan scaffold <phase-slug>`.
+   For a first plan, use the latest supported integer `template_version`
+   listed in the blueprint template. For a narrow replan, keep the active
+   blueprint's version and change only the affected parts. When the user
+   asks for a full replan to move versions, pass `--full-replan` to scaffold
+   and set `template_version` to the latest supported version in the supersede.
+   The latest headings are in `orchestra workflow brief --skill plan`. Pinned
+   files go under `.orchestra/artifacts/<phase-slug>/` in the phase worktree.
+   Create the worktree only for pinned files, and commit them there. Name
+   each one in the `artifacts` payload field and pass it with `--artifact`.
 
 ```bash
 git worktree add -b phase/<phase-slug> .worktrees/<phase-slug> main
 orchestra blueprint-hash <blueprint-body.md> --cwd <phase-worktree>
 canon create --type score:blueprint \
   --subject "<phase-slug>" \
-  --payload '{"phase":"<phase-slug>","effort":"<effort-slug>","domain":"general","requirements":["R1"],"contract_sha256":"sha256:<hex>"}' \
+  --payload '{"phase":"<phase-slug>","effort":"<effort-slug>","domain":"general","requirements":["R1"],"template_version":1,"contract_sha256":"sha256:<hex>"}' \
   --body-file "<blueprint-body.md>"
 ```
 
@@ -63,19 +69,14 @@ canon supersede --type score:blueprint --id <blueprint-id> \
 ```
 
 4. Create the initial `score:work-item` records only. Order them with
-   `depends_on`.
+   `depends_on`. `<work-item-body.md>` uses the work-item headings in
+   `orchestra workflow brief --skill plan`.
 
 ```bash
 canon create --type score:work-item \
   --subject "<item-slug>" \
   --payload '{"title":"<title>","assignee":"agent","effort":"<effort-slug>","phase":"<phase-slug>","requirements":["R1"],"depends_on":[]}' \
-  --body "## Description
-
-<what to build>
-
-## Approach
-
-<how to build it>"
+  --body-file "<work-item-body.md>"
 ```
 
    To change a work item after review, update it.

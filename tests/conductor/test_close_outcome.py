@@ -10,12 +10,14 @@ from conductor_support import Landed, fake_gh_on_path, make_landed
 
 from orchestra.canon.project import Project
 from orchestra.cli import main
-from orchestra.score.planning.milestone import Criterion, MilestoneReport
+from orchestra.score.planning.milestone import Criterion, MilestoneReport, phase_outcome
 
 MILESTONE = "ship"
 SHIPS = "The thing ships."
+GOAL = "Carry the milestone purpose."
+STORED = "Schema still stores this heading."
 DOCUMENTED = "The thing is documented."
-MILESTONE_BODY = f"""## Outcome
+MILESTONE_BODY = f"""## Goal
 
 Ship the thing.
 
@@ -41,7 +43,7 @@ def _join_milestone(project: Project, met: str = "", criteria: str = "") -> None
         "score:milestone",
         MILESTONE,
         {"title": "Ship", "ordinal": 1, "effort": "alpha"},
-        f"## Outcome\n\no\n\n## Exit criteria\n\n{criteria}\n" if criteria else MILESTONE_BODY,
+        f"## Goal\n\no\n\n## Exit criteria\n\n{criteria}\n" if criteria else MILESTONE_BODY,
     )
     phase = project.resolve("score:phase", PHASE)
     project.update(
@@ -106,7 +108,7 @@ def test_close_lists_later_phases_and_holds_the_criteria(landed: Landed) -> None
 
     report = landed.close(landed.states()).milestone
 
-    assert report == MilestoneReport(MILESTONE, ("next",), ())
+    assert report == MilestoneReport(MILESTONE, ("next",), (), "Ship the thing.")
 
 
 def test_the_last_phase_reports_each_criterion(landed: Landed) -> None:
@@ -118,7 +120,7 @@ def test_the_last_phase_reports_each_criterion(landed: Landed) -> None:
 
     assert result.ready
     assert result.milestone == MilestoneReport(
-        MILESTONE, (), (Criterion(SHIPS, True), Criterion(DOCUMENTED, False))
+        MILESTONE, (), (Criterion(SHIPS, True), Criterion(DOCUMENTED, False)), "Ship the thing."
     )
 
 
@@ -153,6 +155,7 @@ def test_close_prints_the_milestone_report(
     assert code == 0
     assert json.loads(capsys.readouterr().out)["milestone"] == {
         "subject": MILESTONE,
+        "goal": "Ship the thing.",
         "later_phases": [],
         "exit_criteria": [
             {"criterion": SHIPS, "met": True},
@@ -177,6 +180,60 @@ def test_each_criterion_is_reported_in_any_list_shape(landed: Landed, criteria: 
 
     assert report is not None
     assert report.unmet == (SHIPS, DOCUMENTED)
+
+
+def _join_goal(project: Project) -> str:
+    create(
+        project,
+        "score:milestone",
+        MILESTONE,
+        {"title": "Ship", "ordinal": 1, "effort": "alpha"},
+        f"## Goal\n\n{GOAL}\n\n## Outcome\n\n{STORED}\n\n## Exit criteria\n\n- {SHIPS}\n",
+    )
+    phase = project.resolve("score:phase", PHASE)
+    updated = project.update(
+        phase["id"],
+        payload={"title": "Phase one", "ordinal": 2, "effort": "alpha", "milestone": MILESTONE},
+        body=_body(),
+    )
+    return updated.get("body") or ""
+
+
+def test_close_reports_milestone_goal_apart_from_phase_outcome(landed: Landed) -> None:
+    body = _join_goal(landed.project)
+    outcome = phase_outcome(body)
+
+    report = landed.close(landed.states()).milestone
+
+    assert outcome is not None
+    assert outcome.landed == "- work"
+    assert report is not None
+    assert report.goal == GOAL
+    assert report.goal != STORED
+
+
+def test_close_prints_milestone_goal(
+    landed: Landed, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _join_goal(landed.project)
+    fake_gh_on_path(landed.repo.parent / "bin", monkeypatch, landed, "MERGED")
+
+    code = main(
+        [
+            "close",
+            "--phase",
+            PHASE,
+            "--cwd",
+            str(landed.repo),
+            "--store",
+            str(landed.project.project_root),
+        ]
+    )
+
+    assert code == 0
+    milestone = json.loads(capsys.readouterr().out)["milestone"]
+    assert milestone["goal"] == GOAL
+    assert milestone["goal"] != STORED
 
 
 def test_a_withdrawn_phase_meets_no_criterion(landed: Landed) -> None:

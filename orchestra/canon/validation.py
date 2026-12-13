@@ -162,7 +162,10 @@ def payload_errors(
             )
     for field, form in type_def.fields.items():
         if field not in payload:
-            if not form.get("optional"):
+            legacy_optional = record.get("lifecycle_state") == SUPERSEDED and form.get(
+                "optional_when_superseded"
+            )
+            if not form.get("optional") and not legacy_optional:
                 errors.append(f"{label}: missing payload field {field!r}")
             continue
         value = payload[field]
@@ -193,6 +196,10 @@ def section_errors(type_def: TypeDef, record: Record | JsonObject) -> list[str]:
     sections = _body_sections(record.get("body") or "")  # pyright: ignore[reportArgumentType]  # Raw JSON envelopes are checked at ingress.
     for name in type_def.sections:
         content = sections.get(name)
+        if content is None and record.get("lifecycle_state") == SUPERSEDED:
+            alias = type_def.superseded_section_aliases.get(name)
+            if alias is not None:
+                content = sections.get(alias)
         if content is None:
             errors.append(f"{record['id']}: missing required section {name!r}")
         elif not content.strip():

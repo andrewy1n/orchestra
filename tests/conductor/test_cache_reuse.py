@@ -251,7 +251,23 @@ def test_land_selects_the_full_test_suites() -> None:
     suites = {"test-canon", "test-tuner", "test-orchestra"}
     assert config.levels["land"].trigger == "land"
     assert suites.issubset(config.levels["land"].checks)
-    assert all(not config.checks[name].inputs for name in suites)
+    assert config.checks["test-canon"].inputs == (
+        "orchestra/**",
+        "dashboard/backend/**",
+        "tests/**",
+        "pyproject.toml",
+        "uv.lock",
+        "orchestra.toml",
+    )
+    assert config.checks["test-tuner"].inputs == config.checks["test-canon"].inputs
+    assert config.checks["test-orchestra"].inputs == (
+        "orchestra/**",
+        "dashboard/**",
+        "tests/**",
+        "pyproject.toml",
+        "uv.lock",
+        "orchestra.toml",
+    )
 
 
 def test_scoped_cache_hit_requires_the_same_command_files(project: Project) -> None:

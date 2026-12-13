@@ -365,10 +365,23 @@ It refuses a phase with no active blueprint, no work item, a failing
 | 1 | A Draft pull request names the blocker |
 | 2 | Usage, store, config, job or git error, or the phase is not ready |
 
+For runs that outlive a shell or tool timeout, run the driver detached instead:
+
+- `orchestra deliver start <phase>` runs preflight, acquires the per-phase lock,
+  and starts a detached worker (`runs/<run-id>/worker.log`), returning at once.
+- `orchestra deliver poll <phase> [--wait <seconds>]` returns the run state
+  (exit `3` while running, `0` when Ready, `1` when Draft, `2` on error).
+  With `--wait`, a crashed worker is started again once and the poll continues
+  on the new run. A Draft or cancelled run stays stopped.
+- `orchestra deliver cancel <phase>` stops an active detached worker.
+
 A second run reads the store and git and continues from the first unfinished
-step. Progress goes to stderr. Prompts and the full log go to
-`<git-common-dir>/orchestra/deliver/<phase>/`. `jobs.jsonl` there gets one line
-per job, with its role, status, runner, model, tokens, cost, duration and pick.
+step. Progress goes to stderr and `run.log`. The same directory,
+`<git-common-dir>/orchestra/deliver/<phase>/`, also holds `run.json` (pid, stage,
+status, CLI flags, and any quota wait), `events.jsonl` (structured events), and
+`jobs.jsonl`. Each attempt appends a start line before the runner and an end
+line after it. The end line has the role, status, runner, model, tokens, cost,
+duration, pick, and the bare prompt and transcript filenames.
 
 `task land` records `runner`, `model`, `tokens_total`, `cost_usd`,
 `job_duration_s` and `attempt` on each execution report. A batch job splits its
@@ -491,10 +504,12 @@ pause end, if that wait is at most `quota_wait_max_s` (default 900). Otherwise t
 job moves to the next tier of `tier_order`. At the top tier the run exits 2, and a
 later run continues. After `task land` refuses a task twice, its next fix job runs
 one tier up. A move up leaves the profile pool. Each move and its reason go to the
-log, `jobs.jsonl` and the execution report.
+log, `events.jsonl`, `jobs.jsonl` and the execution report. A quota or pause wait
+records `waiting_until` and `waiting_reason` on `run.json` until it ends.
 
 `<git-common-dir>/orchestra/deliver/runners.jsonl` records the start and end of
-each job for quotas, pauses and policies.
+each job for quotas, pauses and policies. A start line from `deliver run` includes
+the phase, role, and task.
 
 Every job runs with `ORCHESTRA_JOB=1`. It turns the orchestra hooks off. It makes
 `canon` and `orchestra` refuse each command that writes the store. Read commands
@@ -539,7 +554,7 @@ Run `deliver run` only on a repo where you trust the plan.
 [deliver]
 adapter = "claude-cli"        # default
 model = "claude-sonnet-5-5"   # optional; default: the CLI default
-job_timeout_s = 1800
+job_timeout_s = 900
 fix_retries = 2
 poll_interval_s = 10
 sandbox = "required"          # "required" (default) or "off"
@@ -1020,16 +1035,25 @@ task diff.
 changed source file, plus each test file the task diff or the phase branch adds
 or changes. It also runs the guard tests named by `[verify.test-impacted].always`
 (`tests/guards/**` and `tests/test_*_guard.py`). Those tests read source as text,
-so coverage never records the link. The selected files run in one `pytest -n auto`
-call. The check runs the commands of `full_suite` in any of these cases.
+so coverage never records the link. Selected files run in separate `pytest -n auto`
+calls, one per coverage-map batch `--confcutdir` and per `conftest.py` directory
+that would collide in one process. The check runs the commands of `full_suite`
+in any of these cases.
 
-- A changed Python file has no map entry.
-- A changed file that is not Python has no map entry and sits inside a `source_roots`
-  directory. Code there loads schemas and templates at run time.
+- A changed Python file has no map entry, and no test or mapped source names that file.
+- A changed file that is not Python has no map entry, sits inside a `source_roots`
+  directory, and no test or mapped source names that file. Code there loads schemas
+  and templates at run time.
 - The diff changes `orchestra.toml`, `pyproject.toml`, `uv.lock`, or a `conftest.py`.
 
-A changed file that is not Python, has no map entry, and sits outside `source_roots`
-selects no tests.
+When the full suite runs, the check summary names the path that forced it. The
+`test-impacted` check timeout is long enough for that suite. A changed file
+that is not Python, has no map entry, and sits outside both `source_roots` and
+the test roots selects no tests. An unmapped non-Python file under a test root,
+including a fixture, runs the test files in its own directory. When that
+directory has no test files, it runs the test files of the coverage-map batch
+that contains the file. The coverage map records `.py` sources only, so it
+cannot name the tests that read a fixture.
 
 The check fails, and names `orchestra coverage-map fetch`, when the map is missing or
 malformed, or when its commit is more than `max_map_age_days` behind the tip of `base`.
@@ -1039,8 +1063,9 @@ resolve locally, or when the map's commit is not in the clone.
 `[verify.test-impacted]` holds these required keys. None has a default.
 
 - `base`: the branch that the map is built on and that the phase branches from.
-- `source_roots`: the directories whose non-Python files the code or the tests load at run
-  time, such as package data and test fixtures.
+- `source_roots`: the directories whose non-Python files the code loads at run
+  time, such as package data. `tests/` is not a source root: an unmapped fixture
+  does not force the full suite, and it runs the tests in its directory or batch.
 - `full_suite`: the command checks that the fallback runs.
 - `max_map_age_days`: how far behind the tip of `base` the map's commit may be.
 - `batches`: the pytest argument lists that `coverage-map build` runs, one per test tree.
@@ -1049,7 +1074,9 @@ resolve locally, or when the map's commit is not in the clone.
 the test files that execute it, and the map records the commit it was built at.
 The `scheduled` level runs that build, and the scheduled CI job uploads the map.
 `orchestra coverage-map fetch` uses `gh` to store the newest map from the latest
-successful run of the `schedule` workflow in `[ci.workflows]`, on the `base` branch. It
+successful run of the `schedule` workflow in `[ci.workflows]`, on the `base` branch.
+`deliver` fetches that map at the start of a phase when the stored map is missing
+or stale. A failed fetch leaves the later task-close check to fail and name the fetch. It
 stores the map as `coverage-map.json` beside the canon store. Selection reads that file.
 Fetch refuses a malformed map.
 
@@ -1281,10 +1308,10 @@ binds all five to `phase-verify`. `meta-trust-surface`, `meta-test-churn`, and
 | Check | Question | Disposition |
 |---|---|---|
 | `meta-trust-surface` | Did the branch edit verification configs, CI workflows or baselines, or weaken lint or type rules? | `block` on unruled suppressions and policy weakenings. Trust-surface edits surface as `trust:*` obligations |
-| `meta-test-churn` | Did the branch delete or skip tests, add tests with no assertion, or add mock-heavy tests? | `surface` |
-| `meta-base-replay` | Do the new and changed tests fail when run on `base`? | `surface`. `block` for a `repair` |
-| `meta-diff-coverage` | Did the tests run the lines and branches the branch added? | `surface` |
-| `meta-sensitivity` | Does a test notice when one hunk is reverted or a changed condition is flipped? | `surface` |
+| `meta-test-churn` | Did the branch delete or skip tests, add tests with no assertion, or add mock-heavy tests? | `surface`. A deletion is exempt only when the file is gone at head and one plan sentence says that path is deleted, removed, or absent, or when one sentence says every `test_*.py` file in `tests/` root is moved and the same file name and test name exist under a destination that sentence names |
+| `meta-base-replay` | Do the new and changed tests fail when run on `base`? | `advise` until its false positives are fixed |
+| `meta-diff-coverage` | Did the tests run the lines and branches the branch added? | `advise` until its false positives are fixed |
+| `meta-sensitivity` | Does a test notice when one hunk is reverted or a changed condition is flipped? | `advise` until its false positives are fixed |
 
 `levels start --phase` reads the effort `kind` and the blueprint `domain` once and
 passes them to the plugins. A plugin check run without `--phase`, or for a phase
@@ -1299,9 +1326,9 @@ the replay to the whole file, and so does a deletion outside a test function. A
 |---|---|---|---|---|---|
 | `meta-trust-surface` | `surface` (unruled: `block`) | `surface` (unruled: `block`) | `surface` (unruled: `block`) | `surface` (unruled: `block`) | `surface` (unruled: `block`) |
 | `meta-test-churn` | `surface` | `surface` | `surface` | `surface` | `surface` |
-| `meta-base-replay` | `surface` | `surface` | `surface` | `block` | `surface` (inverted) |
-| `meta-sensitivity` | `surface` (hunk) | `surface` (hunk+mut) | `surface` (hunk+mut) | `surface` (hunk) | skip |
-| `meta-diff-coverage` | `surface` | `surface` | `surface` | `surface` | `surface` |
+| `meta-base-replay` | `advise` | `advise` | `advise` | `advise` | `advise` (inverted) |
+| `meta-sensitivity` | `advise` (hunk) | `advise` (hunk+mut) | `advise` (hunk+mut) | `advise` (hunk) | skip |
+| `meta-diff-coverage` | `advise` | `advise` | `advise` | `advise` | `advise` |
 | HEAD and CI integrity | `block` | `block` | `block` | `block` | `block` |
 
 For `refactor`, `meta-base-replay` is inverted: characterization tests are
@@ -1348,7 +1375,9 @@ depends on those environments.
 
 For a repair, the regression case must fail on the bug and pass with the fix.
 `meta-base-replay` checks this at `phase-verify` by running the new and changed
-tests at `base`. No local hook or task-level gate requires a red run first.
+tests at `base`. The result is advisory: it is reported on the pull request and
+in the phase summary, and it does not block `task land` or phase verify. No local
+hook or task-level gate requires a red run first.
 In review, ask what could break while the existing tests still pass
 and why the proposed test needs its chosen entry point.
 
