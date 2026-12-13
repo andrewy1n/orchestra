@@ -8,6 +8,7 @@ from canon_support import create, make_project
 from fastapi.testclient import TestClient
 
 from dashboard.backend.server.app import create_app
+from dashboard.backend.server.service import deliver_version
 from orchestra.canon.project import Project
 from orchestra.conductor.agents.telemetry import (
     DeliverEvent,
@@ -221,3 +222,13 @@ def test_snapshot_token_matches_the_token_endpoint(project: Project, client: Tes
     token = client.get("/api/token").json()["token"]
 
     assert client.get("/api/snapshot").json()["token"] == token
+
+
+def test_deliver_version_is_empty_outside_a_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "plain"
+    root.mkdir()
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(root))
+
+    assert deliver_version(root) == ""

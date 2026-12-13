@@ -30,6 +30,7 @@ from orchestra.conductor.agents.telemetry import TelemetryError
 from orchestra.conductor.tasks.task_detail import EXECUTION_REPORT_TYPE
 from orchestra.conductor.verification.requirements import is_verified
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE
+from orchestra.tools.errors import ToolError
 from orchestra.views.read.deliver import (
     EventGroup,
     RunnerPoolsView,
@@ -76,7 +77,13 @@ def api_token(store_token: str, pull_requests: PullRequestListing, deliver: str 
 
 
 def deliver_version(project_root: Path) -> str:
-    lines = deliver_fingerprint(project_root).splitlines()
+    try:
+        fingerprint = deliver_fingerprint(project_root)
+    except ToolError as error:
+        if error.returncode != 128 or "not a git repository" not in error.stderr:
+            raise
+        return ""
+    lines = fingerprint.splitlines()
     if all(line.endswith(":missing") for line in lines):
         return ""
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:12]
