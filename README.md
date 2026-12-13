@@ -953,9 +953,13 @@ fewer. Child test runners inherit admission instead of queuing behind
 themselves. The lock coordinates cooperating processes. Explicit worker
 counts and tools launched outside levels can still use more CPU and disk.
 
-While a detached worker waits, `orchestra levels poll --run-id <id>` reports
-`state: running` with `queued_check`. Use `orchestra levels cancel --run-id <id>`
-to cancel it. Waiting adds to elapsed delivery time. Check timeouts and
+`orchestra deliver run` owns delivery verification. It starts each check
+level, waits for it, and collects the result. Do not start or collect levels
+by hand during a delivery. To inspect a detached check from another shell,
+run `orchestra levels poll --run-id <id>`. It reports `state: running` with
+`queued_check` while the check waits for the slot. Use
+`orchestra levels cancel --run-id <id>` to cancel it. Waiting adds to elapsed
+delivery time. Check timeouts and
 level execution budgets exclude it. Results report `queue_s` separately from
 `duration_s` when a check waited.
 

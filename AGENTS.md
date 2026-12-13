@@ -64,6 +64,10 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
   missing or too far behind `base`. Run `orchestra coverage-map fetch` first.
   `phase-verify` uses the full test checks. The check cache applies at task close
   and `phase-verify`. `land` and CI run the full suite. See [Testing](README.md#testing).
+- `orchestra deliver run` starts, waits for and collects the delivery checks. Do not run
+  them by hand during a delivery. `orchestra levels poll --run-id <id>` reports the status of
+  a detached check, including a queued one. `orchestra levels cancel --run-id <id>` cancels it.
+  See [Testing](README.md#testing).
 - After a repair, the reviewer brief keeps the locked contract and replaces `## Phase diff`
   with the repair diff and the earlier findings. Shared contract, permission boundary,
   or integration changes also include the full phase diff.
