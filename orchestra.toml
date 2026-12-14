@@ -214,7 +214,6 @@ scope = [
   "pyproject.toml", "uv.lock", "orchestra.toml",
 ]
 cache = true
-inputs = ["orchestra/**", "dashboard/backend/**", "tests/**", "pyproject.toml", "uv.lock", "orchestra.toml"]
 tools = ["uv", "git"]
 
 [checks.test-tuner]
@@ -228,7 +227,6 @@ scope = [
   "pytest.ini", "pyproject.toml", "uv.lock", "orchestra.toml",
 ]
 cache = true
-inputs = ["orchestra/**", "dashboard/backend/**", "tests/**", "pyproject.toml", "uv.lock", "orchestra.toml"]
 tools = ["uv", "git"]
 
 [checks.test-guards]
@@ -346,7 +344,6 @@ scope = [
   "tests/interfaces/interfaces_support.py", "pyproject.toml", "uv.lock", "orchestra.toml",
 ]
 cache = true
-inputs = ["orchestra/**", "dashboard/**", "tests/**", "pyproject.toml", "uv.lock", "orchestra.toml"]
 tools = ["uv", "git", "node", "npm"]
 
 [checks.test-tools]
