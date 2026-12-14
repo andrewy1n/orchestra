@@ -151,14 +151,10 @@ dimension = "architecture"
 fidelity = "static"
 disposition = "block"
 command = "uv run python scripts/check_lint_config.py"
-scope = ["**/*.py", "**/*.pyi", "**/pyproject.toml", "**/*pyright*", "**/ruff.toml", "**/.ruff.toml", "uv.lock"]
-
-[checks.python-policy]
-kind = "static"
-dimension = "architecture"
-fidelity = "static"
-disposition = "block"
-command = "uv run python scripts/check_lint_config.py"
+scope = [
+  "**/*.py", "**/*.pyi", "**/pyproject.toml", "**/*pyright*", ".basedpyright/baseline.json",
+  "**/ruff.toml", "**/.ruff.toml", "uv.lock",
+]
 
 [checks.import-boundaries]
 kind = "static"
@@ -259,7 +255,7 @@ timeout = 3600
 command = "uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/conductor"
 scope = [
   "tests/conductor/**", "orchestra/**", "dashboard/backend/**", ".github/workflows/**",
-  ".canon/**", ".tuner/**", "scripts/benchmark_cli.py", "tests/*.py", "tests/fixtures/**",
+  ".canon/**", ".tuner/**", "README.md", "scripts/benchmark_cli.py", "tests/*.py", "tests/fixtures/**",
   "pytest.ini", "tests/interfaces/interfaces_support.py",
   "tests/stage/test_workflow_phase_progress.py", "tests/score/test_analyze.py",
   "tests/canon/test_brief_quotes.py", "pyproject.toml", "uv.lock", "orchestra.toml",

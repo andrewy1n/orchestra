@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -9,12 +10,48 @@ from installer import matrix
 from orchestra.tools import Git
 from scripts import wheel_smoke
 
+ROOT = Path(__file__).resolve().parents[2]
+
 
 def test_missing_provider_matrix_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(matrix, "MATRIX_PATH", tmp_path / "providers.json")
 
     with pytest.raises(matrix.MatrixError, match="cannot read provider matrix"):
         matrix.load_matrix()
+
+
+def test_wheel_missing_providers_json_fails_smoke(tmp_path: Path) -> None:
+    built = _build_wheel(tmp_path / "built")
+    stripped = _strip_providers(built, tmp_path / "stripped.whl")
+
+    assert wheel_smoke.main(["--wheel", str(stripped)]) != 0
+
+
+def _build_wheel(destination: Path) -> Path:
+    destination.mkdir()
+    built = subprocess.run(
+        ["uv", "build", "--wheel", "--out-dir", str(destination)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert built.returncode == 0, (built.stderr or built.stdout).strip().splitlines()[-1]
+    wheels = sorted(destination.glob("*.whl"))
+    assert len(wheels) == 1, [path.name for path in wheels]
+    return wheels[0]
+
+
+def _strip_providers(wheel: Path, destination: Path) -> Path:
+    found = False
+    with zipfile.ZipFile(wheel) as source, zipfile.ZipFile(destination, "w") as output:
+        for info in source.infolist():
+            if info.filename.endswith("installer/providers.json"):
+                found = True
+                continue
+            output.writestr(info, source.read(info.filename))
+    assert found, "providers.json was not in the wheel"
+    return destination
 
 
 def test_supplied_wheel_skips_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
