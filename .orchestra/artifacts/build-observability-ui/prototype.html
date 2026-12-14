@@ -1,0 +1,982 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deliver Observability — Build Tab Prototype</title>
+<style>
+  :root {
+    --background: #f5f7fb;
+    --foreground: #152137;
+    --card: #ffffff;
+    --popover: #ffffff;
+    --secondary: #edf1f7;
+    --muted-foreground: #526079;
+    --border: #d8e0eb;
+    --primary: #264fad;
+    --primary-foreground: #ffffff;
+    --info: #2855ba;
+    --success: #176347;
+    --warning: #89500b;
+    --destructive: #a42d36;
+    --code-background: #edf1f7;
+    --font-sans: Inter, system-ui, -apple-system, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --background: #101520;
+      --foreground: #edf2fd;
+      --card: #181f2e;
+      --popover: #181f2e;
+      --secondary: #222c3e;
+      --muted-foreground: #aebad0;
+      --border: #303d53;
+      --primary: #a9bfff;
+      --primary-foreground: #141e36;
+      --info: #a8beff;
+      --success: #84d4af;
+      --warning: #ffd08b;
+      --destructive: #ffadb3;
+      --code-background: #141b2a;
+    }
+  }
+  :root[data-theme="dark"] {
+    --background: #101520;
+    --foreground: #edf2fd;
+    --card: #181f2e;
+    --popover: #181f2e;
+    --secondary: #222c3e;
+    --muted-foreground: #aebad0;
+    --border: #303d53;
+    --primary: #a9bfff;
+    --primary-foreground: #141e36;
+    --info: #a8beff;
+    --success: #84d4af;
+    --warning: #ffd08b;
+    --destructive: #ffadb3;
+    --code-background: #141b2a;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; background: var(--background); color: var(--foreground);
+    font-family: var(--font-sans); font-size: 12.5px; line-height: 1.45;
+  }
+  code, .mono { font-family: var(--font-mono); font-size: 11px; }
+  button { font: inherit; color: inherit; cursor: pointer; background: none; border: none; padding: 0; text-align: left; }
+  input, select {
+    font: inherit; color: var(--foreground); background: var(--card);
+    border: 1px solid var(--border); border-radius: 4px; padding: 4px 8px; font-size: 11.5px;
+  }
+  input:focus, select:focus { outline: 1px solid var(--primary); border-color: var(--primary); }
+
+  .root { max-width: 1120px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; position: relative; }
+
+  .controls {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 10px; border: 1px dashed var(--border); border-radius: 4px;
+    background: color-mix(in srgb, var(--secondary) 45%, transparent);
+  }
+  .ctrl-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ctrl-lbl { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted-foreground); }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; background: var(--card); }
+  .seg button { padding: 3px 9px; font-size: 11px; font-weight: 500; color: var(--muted-foreground); border-right: 1px solid var(--border); }
+  .seg button:last-child { border-right: 0; }
+  .seg button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); font-weight: 600; }
+
+  .page-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .page-head-left { display: flex; align-items: baseline; gap: 10px; }
+  .page-head h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
+  .muted { color: var(--muted-foreground); }
+
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); }
+  .tabs .tab { padding: 5px 10px; font-size: 12px; color: var(--muted-foreground); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500; }
+  .tabs .tab.active { color: var(--foreground); border-bottom-color: var(--primary); font-weight: 600; }
+
+  .surface { background: var(--card); border: 1px solid var(--border); border-radius: 5px; min-width: 0; }
+
+  .run-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 8px 12px; }
+  .run-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+  .sep-list { display: flex; align-items: center; flex-wrap: wrap; }
+  .sep-list > span { padding: 0 9px; border-left: 1px solid var(--border); font-size: 11px; color: var(--muted-foreground); }
+  .sep-list > span:first-child { padding-left: 0; border-left: 0; }
+  .run-metrics { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+  .metric { display: inline-flex; align-items: baseline; gap: 4px; font-size: 11.5px; }
+  .metric b { font-weight: 650; color: var(--foreground); }
+  .metric span { color: var(--muted-foreground); font-size: 10.5px; }
+
+  .st { font-family: var(--font-mono); font-size: 10px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; flex-shrink: 0; }
+  .st-ok { color: var(--success); }
+  .st-run { color: var(--info); }
+  .st-warn { color: var(--warning); }
+  .st-bad { color: var(--destructive); }
+  .st-dim { color: var(--muted-foreground); }
+
+  .tag {
+    display: inline-block; padding: 1px 5px; border-radius: 3px; border: 1px solid var(--border);
+    font-family: var(--font-mono); font-size: 10px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap;
+  }
+  .tag-ok { color: var(--success); border-color: color-mix(in srgb, var(--success) 38%, transparent); background: color-mix(in srgb, var(--success) 9%, transparent); }
+  .tag-run { color: var(--info); border-color: color-mix(in srgb, var(--info) 40%, transparent); background: color-mix(in srgb, var(--info) 9%, transparent); }
+  .tag-warn { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 40%, transparent); background: color-mix(in srgb, var(--warning) 9%, transparent); }
+  .tag-bad { color: var(--destructive); border-color: color-mix(in srgb, var(--destructive) 42%, transparent); background: color-mix(in srgb, var(--destructive) 9%, transparent); }
+  .tag-dim { color: var(--muted-foreground); background: var(--secondary); }
+
+  .workspace { position: relative; display: flex; flex-direction: column; gap: 10px; }
+  .graph-split { display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; }
+  .graph-split.drawer-open { grid-template-columns: minmax(0, 1fr) 320px; }
+  @media (max-width: 720px) { .graph-split.drawer-open { grid-template-columns: 1fr; } }
+
+  .graph-pane { padding: 12px 14px; min-width: 0; }
+  .pane-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .pane-title { font-size: 12px; font-weight: 650; }
+  .hint { font-size: 11px; color: var(--muted-foreground); }
+
+  .graph-scroll { overflow-x: auto; padding-bottom: 2px; }
+  .graph-stage { position: relative; min-width: 680px; }
+  .graph-edges { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 0; }
+  .graph-cols { display: grid; gap: 18px; position: relative; z-index: 1; }
+  .lane { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+  .lane-hdr {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
+    padding-bottom: 4px; border-bottom: 1px solid var(--border);
+    font-size: 10px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted-foreground);
+  }
+
+  .batch-frame {
+    border: 1px dashed var(--border); border-radius: 4px; padding: 5px;
+    background: color-mix(in srgb, var(--secondary) 45%, transparent);
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .batch-hdr {
+    display: flex; justify-content: space-between; align-items: center; padding: 0 2px;
+    font-family: var(--font-mono); font-size: 9.5px; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: 0.04em;
+  }
+
+  .node {
+    width: 100%; background: var(--popover);
+    border: 1px solid var(--border); border-left: 2.5px solid var(--border);
+    border-radius: 4px; padding: 7px 8px;
+    display: flex; flex-direction: column; gap: 3px;
+    transition: border-color 0.1s, background 0.1s;
+  }
+  .node:hover { border-color: color-mix(in srgb, var(--foreground) 35%, var(--border)); }
+  .node.selected { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 6%, var(--popover)); }
+  .node.s-done { border-left-color: var(--success); }
+  .node.s-running { border-left-color: var(--info); }
+  .node.s-fixing { border-left-color: var(--warning); }
+  .node.s-blocked, .node.s-failed { border-left-color: var(--destructive); }
+  .node.s-waiting { border-left-color: var(--border); opacity: 0.78; }
+
+  .node-r1 { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; }
+  .node-title { font-size: 11.5px; font-weight: 600; color: var(--foreground); line-height: 1.25; min-width: 0; overflow-wrap: anywhere; }
+  .node-pair {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
+    font-family: var(--font-mono); font-size: 10px; color: var(--muted-foreground); font-variant-numeric: tabular-nums;
+  }
+  .node-pair > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .node-pair > span:last-child { white-space: nowrap; flex-shrink: 0; }
+  .node-runner { color: var(--foreground); }
+  .node-exc { font-family: var(--font-mono); font-size: 10px; font-weight: 600; margin-top: 1px; }
+
+  .drawer {
+    border-left: 1px solid var(--border);
+    background: color-mix(in srgb, var(--secondary) 30%, var(--card));
+    padding: 12px 13px; display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  }
+  @media (max-width: 720px) { .drawer { border-left: 0; border-top: 1px solid var(--border); } }
+
+  .insp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .insp-title { font-size: 12.5px; font-weight: 650; line-height: 1.25; }
+  .insp-sub { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; }
+  .insp-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .btn-sm { padding: 2px 7px; font-size: 10.5px; font-weight: 500; border: 1px solid var(--border); border-radius: 3px; background: var(--card); color: var(--foreground); }
+  .btn-sm:hover { border-color: var(--primary); }
+
+  .subtabs { display: flex; gap: 12px; border-bottom: 1px solid var(--border); }
+  .subtabs button { padding: 4px 0; font-size: 11px; font-weight: 500; color: var(--muted-foreground); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .subtabs button[aria-selected="true"] { color: var(--foreground); border-bottom-color: var(--primary); font-weight: 600; }
+
+  .kv-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  .kv-table tr { border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+  .kv-table tr:last-child { border-bottom: 0; }
+  .kv-table th { text-align: left; font-weight: 500; color: var(--muted-foreground); padding: 4px 10px 4px 0; white-space: nowrap; width: 1%; vertical-align: top; }
+  .kv-table td { padding: 4px 0; color: var(--foreground); word-break: break-word; }
+
+  .att-list { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+  .att-item { padding: 6px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); display: flex; flex-direction: column; gap: 2px; font-size: 11px; }
+  .att-item:last-child { border-bottom: 0; }
+  .att-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-variant-numeric: tabular-nums; }
+  .att-who { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+  .att-nums { display: flex; gap: 8px; align-items: baseline; white-space: nowrap; }
+
+  .data-table { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .data-table th { text-align: left; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted-foreground); padding: 5px 8px; border-bottom: 1px solid var(--border); }
+  .data-table td { padding: 6px 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); vertical-align: top; }
+  .data-table tr:last-child td { border-bottom: 0; }
+
+  .bar-track { width: 64px; height: 4px; background: var(--secondary); display: inline-block; vertical-align: middle; }
+  .bar-fill { display: block; height: 100%; background: var(--primary); }
+  .bar-fill.warn { background: var(--warning); }
+  .bar-fill.bad { background: var(--destructive); }
+
+  .dock-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 0 12px; border-bottom: 1px solid var(--border); }
+  .dock-tabs { display: flex; gap: 16px; flex-wrap: wrap; }
+  .dock-tabs button { padding: 8px 0; font-size: 11.5px; font-weight: 500; color: var(--muted-foreground); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .dock-tabs button[aria-selected="true"] { color: var(--foreground); border-bottom-color: var(--primary); font-weight: 600; }
+  .dock-body { padding: 10px 12px; }
+
+  .activity-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; flex-wrap: wrap; }
+  .activity-search { flex: 1; min-width: 180px; }
+  .chk-lbl { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted-foreground); cursor: pointer; white-space: nowrap; user-select: none; }
+  .chk-lbl input { margin: 0; padding: 0; accent-color: var(--primary); }
+
+  .ev-group { border: 1px solid var(--border); border-radius: 4px; margin-bottom: 7px; overflow: hidden; }
+  .ev-group:last-child { margin-bottom: 0; }
+  .ev-group-hdr { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 9px; background: color-mix(in srgb, var(--secondary) 65%, transparent); font-size: 11.5px; font-weight: 600; }
+  .ev-group-hdr:hover { background: var(--secondary); }
+  .ev-group-stats { display: flex; align-items: center; gap: 12px; font-weight: 400; font-size: 11px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+
+  .ev-list { border-top: 1px solid var(--border); }
+  .ev-row-wrap { border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+  .ev-row-wrap:last-child { border-bottom: 0; }
+  .ev-row { width: 100%; display: grid; grid-template-columns: 14px 52px 96px 66px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 5px 9px; font-size: 11.5px; }
+  @media (max-width: 600px) {
+    .ev-row { grid-template-columns: 14px 50px 64px minmax(0, 1fr); }
+    .ev-scope, .ev-stat { display: none; }
+  }
+  .ev-row:hover { background: color-mix(in srgb, var(--secondary) 55%, transparent); }
+  .ev-row[aria-expanded="true"] { background: color-mix(in srgb, var(--secondary) 70%, transparent); }
+  .ev-stat { display: flex; gap: 10px; justify-content: flex-end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  .ev-detail { padding: 8px 12px 10px 30px; background: color-mix(in srgb, var(--secondary) 32%, var(--card)); border-top: 1px dashed var(--border); display: flex; flex-direction: column; gap: 6px; }
+  .code-block { margin: 0; padding: 7px 9px; background: var(--code-background); border: 1px solid var(--border); border-radius: 3px; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.5; white-space: pre-wrap; overflow-x: auto; max-height: 140px; overflow-y: auto; }
+
+  .modal-backdrop { position: fixed; inset: 0; z-index: 20; background: color-mix(in srgb, var(--background) 78%, transparent); backdrop-filter: blur(2px); display: flex; align-items: flex-start; justify-content: center; padding: 40px 16px 16px; }
+  .modal-dialog { width: 100%; max-width: 640px; background: var(--card); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 14px 36px rgba(0,0,0,0.28); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+</style>
+</head>
+<body>
+<div class="root" id="app"></div>
+<script>
+const SCENARIOS = {
+  wave2: {
+    label: "Wave 2 (active)",
+    runState: { token: "ACTIVE", cls: "tag-run", meta: ["PID 48219", "Wave 2 of 3", "--prefer codex-std"] },
+    metrics: [
+      { v: "14m 22s", k: "elapsed" },
+      { v: "$1.84", k: "cost" },
+      { v: "2.1M", k: "tokens" },
+      { v: "0", k: "verify rds" }
+    ],
+    defaultNode: "routing-policy",
+    columns: [
+      {
+        id: "w1", title: "Wave 1", sub: "2/2 done",
+        groups: [{ batch: null, nodes: [
+          { id: "ledger-io", title: "Shared runner ledger", status: "done", statusText: "DONE", tierTag: "S light", runner: "codex-mini", dur: "2m 08s", exc: null, size: "S", tier: "light", executor: "subagent", profile: "none", needs: "python", est: "10m", cost: "$0.14", tokens: "190k", reqs: "R1", touches: "orchestra/conductor/agents/ledger.py, tests/conductor/test_ledger.py", writeRoot: ".worktrees/phase-62/ledger-io", deps: [] },
+          { id: "config-schema", title: "Agent pool config schema", status: "done", statusText: "DONE", tierTag: "M standard", runner: "claude-sonnet", dur: "4m 31s", exc: null, size: "M", tier: "standard", executor: "subagent", profile: "none", needs: "python", est: "15m", cost: "$0.48", tokens: "520k", reqs: "R1, R2", touches: "orchestra/canon/agent_config.py", writeRoot: ".worktrees/phase-62/config-schema", deps: [] }
+        ]}]
+      },
+      {
+        id: "w2", title: "Wave 2", sub: "3 active",
+        groups: [
+          { batch: null, nodes: [
+            { id: "routing-policy", title: "Tier climb & pool selection", status: "fixing", statusText: "FIX 2/2", tierTag: "M heavy", runner: "claude-opus", dur: "6m 14s", exc: "Escalated standard → heavy (2 refusals)", size: "M", tier: "standard → heavy", executor: "subagent", profile: "careful", needs: "python", est: "20m", cost: "$0.89", tokens: "1.02M", reqs: "R2, R3", touches: "orchestra/stage/deliver/routing.py, orchestra/conductor/agents/selection.py", writeRoot: ".worktrees/phase-62/routing-policy", deps: ["ledger-io", "config-schema"] }
+          ]},
+          { batch: { label: "INLINE BATCH", runner: "codex-mini" }, nodes: [
+            { id: "cli-flags", title: "CLI --prefer/--exclude", status: "running", statusText: "RUN", tierTag: "S light", runner: "inline", dur: "1m 42s", exc: null, size: "S", tier: "light", executor: "inline", profile: "none", needs: "python", est: "10m", cost: "$0.11", tokens: "180k", reqs: "R4", touches: "orchestra/stage/cli.py", writeRoot: ".worktrees/phase-62", deps: ["ledger-io"] },
+            { id: "local-toml", title: "Local TOML override", status: "running", statusText: "RUN", tierTag: "S light", runner: "inline", dur: "1m 42s", exc: null, size: "S", tier: "light", executor: "inline", profile: "none", needs: "python", est: "10m", cost: "$0.11", tokens: "180k", reqs: "R2", touches: "orchestra/canon/project_config.py", writeRoot: ".worktrees/phase-62", deps: ["config-schema"] }
+          ]}
+        ]
+      },
+      {
+        id: "w3", title: "Wave 3", sub: "waiting",
+        groups: [{ batch: null, nodes: [
+          { id: "deliver-wire", title: "Wire router into build_loop", status: "waiting", statusText: "WAIT", tierTag: "L heavy", runner: "profile: careful", dur: "est 25m", exc: null, size: "L", tier: "heavy", executor: "subagent", profile: "careful", needs: "python", est: "25m", cost: "—", tokens: "—", reqs: "R3, R5", touches: "orchestra/stage/deliver/build_loop.py, orchestra/stage/deliver/context.py", writeRoot: ".worktrees/phase-62/deliver-wire", deps: ["routing-policy", "cli-flags", "local-toml"] }
+        ]}]
+      },
+      {
+        id: "stab", title: "Stabilize", sub: "pending",
+        groups: [{ batch: null, nodes: [
+          { id: "phase-verify", title: "phase-verify & review", status: "waiting", statusText: "WAIT", tierTag: "11 checks", runner: "heavy review", dur: "pending", exc: null, size: "11 checks", tier: "heavy review", executor: "levels", profile: "none", needs: "none", est: "—", cost: "—", tokens: "—", reqs: "All", touches: "—", writeRoot: ".worktrees/phase-62", deps: ["deliver-wire"] }
+        ]}]
+      }
+    ],
+    nodeExtras: {
+      "routing-policy": {
+        pick: { pool: "claude-opus, codex-high", policy: "preference", dropped: ["codex-std: failed (rate_limit on build)", "claude-sonnet: paused (3 faults, 11m remaining)"], move: "standard → heavy (task land refused routing-policy 2 times)" },
+        attempts: [
+          { role: "build", runner: "codex-std", st: "FAULT", cls: "st-bad", detail: "rate_limit, retried on claude-sonnet", dur: "18s", cost: "$0.02" },
+          { role: "build", runner: "claude-sonnet", st: "REFUSED", cls: "st-warn", detail: "test_quota_window failed (1)", dur: "3m 12s", cost: "$0.31" },
+          { role: "fix 1", runner: "claude-sonnet", st: "REFUSED", cls: "st-warn", detail: "basedpyright reportArgumentType", dur: "1m 50s", cost: "$0.28" },
+          { role: "fix 2", runner: "claude-opus", st: "RUNNING", cls: "st-run", detail: "Escalated to heavy, running pytest", dur: "54s…", cost: "$0.28…" }
+        ],
+        transcript: `[02:39:11] Refusal from task land (attempt 2/2, escalated to heavy):\n  orchestra/conductor/agents/selection.py:134 — reportArgumentType: Quota | None\n[02:39:24] Narrowing spec.quota before _quota_until() and adding 5h rolling window boundary test.\n[02:39:48] $ uv run pytest tests/conductor/test_runner_selection.py\n  14 passed in 1.12s\n[02:40:02] $ uv run basedpyright orchestra/conductor/agents/selection.py`
+      }
+    },
+    eventGroups: [
+      {
+        id: "g-w2", title: "Wave 2", stats: ["3 active", "1 fault", "2 refusals", "$1.11"], defaultOpen: true,
+        events: [
+          {
+            id: "e1", t: "02:39:08", scope: "routing-policy", kind: "ROUTING", kcls: "tag-warn", issue: true,
+            summary: "Escalated tier standard → heavy, assigned claude-opus", stats: ["fix 2/2"],
+            detail: {
+              kv: [
+                ["Tier move", "standard → heavy (task land refused routing-policy 2 times)"],
+                ["Pool", "[claude-opus, codex-high] (policy: preference)"],
+                ["Dropped", "codex-std (failed: rate_limit), claude-sonnet (paused: 11m left)"],
+                ["Assigned", "claude-opus (claude-opus-5-5), profile careful"]
+              ]
+            }
+          },
+          {
+            id: "e2", t: "02:39:07", scope: "routing-policy", kind: "REFUSED", kcls: "tag-warn", issue: true,
+            summary: "task land refused: basedpyright error in selection.py:134", stats: ["1m 50s", "$0.28"],
+            detail: {
+              kv: [
+                ["Check", "basedpyright (exit 1), attempt 2 of 3"],
+                ["Runner", "claude-sonnet in .worktrees/phase-62/routing-policy"],
+                ["Next step", "Scheduled fix 2/2 with refusal excerpt"]
+              ],
+              code: `orchestra/conductor/agents/selection.py:134:19 - error: Argument of type "Quota | None" cannot be assigned to parameter "quota" of type "Quota" (reportArgumentType)`
+            }
+          },
+          {
+            id: "e3", t: "02:38:20", scope: "cli-flags+1", kind: "JOB", kcls: "tag-run", issue: false,
+            summary: "Started inline batch (cli-flags, local-toml) on codex-mini", stats: ["1m 42s…"],
+            detail: {
+              kv: [
+                ["Tasks", "cli-flags (S), local-toml (S) on light / python"],
+                ["Runner", "codex-mini from [codex-mini, claude-haiku] (preference)"],
+                ["Artifacts", "0005-batch-cli-flags+1.md, transcript streaming"]
+              ]
+            }
+          },
+          {
+            id: "e4", t: "02:37:15", scope: "routing-policy", kind: "FAULT", kcls: "tag-bad", issue: true,
+            summary: "codex-std hit rate_limit (18s), retried job on claude-sonnet", stats: ["fault 1/3"],
+            detail: {
+              kv: [
+                ["Error kind", "rate_limit (runner fault, fix retry budget unchanged)"],
+                ["Fault streak", "codex-std at 1/3 before pause (cooldown 900s)"],
+                ["Failover", "Re-claimed standard pool -> claude-sonnet (least-used)"]
+              ],
+              code: `HTTP 429 Too Many Requests: rate limit exceeded for gpt-5.3-codex (retry-after: 42s)`
+            }
+          },
+          {
+            id: "e5", t: "02:36:54", scope: "wave-2", kind: "WAVE", kcls: "tag-dim", issue: false,
+            summary: "Started Wave 2 (1 subagent task, 1 inline batch of 2 tasks)", stats: ["3 tasks"],
+            detail: {
+              kv: [
+                ["Subagent", "routing-policy -> .worktrees/phase-62/routing-policy"],
+                ["Inline batch", "cli-flags, local-toml -> .worktrees/phase-62"]
+              ]
+            }
+          }
+        ]
+      },
+      {
+        id: "g-w1", title: "Wave 1", stats: ["2/2 merged", "4m 31s", "$0.62"], defaultOpen: false,
+        events: [
+          {
+            id: "e6", t: "02:36:49", scope: "wave-1", kind: "MERGE", kcls: "tag-ok", issue: false,
+            summary: "Merged ledger-io and config-schema into phase branch (0 conflicts)", stats: ["42f7dd3"],
+            detail: { kv: [["Branches", "task/phase-62/ledger-io, task/phase-62/config-schema"], ["Phase HEAD", "42f7dd3"]] }
+          },
+          {
+            id: "e7", t: "02:36:42", scope: "config-schema", kind: "JOB", kcls: "tag-ok", issue: false,
+            summary: "Landed config-schema on claude-sonnet (+2 files, checks passed)", stats: ["4m 31s", "$0.48"],
+            detail: { kv: [["Model", "claude-sonnet-5-5 (520k tokens)"], ["Changed", "orchestra/canon/agent_config.py, tests/canon/test_agent_config.py"]] }
+          },
+          {
+            id: "e8", t: "02:34:19", scope: "ledger-io", kind: "JOB", kcls: "tag-ok", issue: false,
+            summary: "Landed ledger-io on codex-mini (+2 files, checks passed)", stats: ["2m 08s", "$0.14"],
+            detail: { kv: [["Model", "codex-mini (190k tokens)"], ["Changed", "orchestra/conductor/agents/ledger.py, tests/conductor/test_ledger.py"]] }
+          }
+        ]
+      }
+    ],
+    runners: [
+      { tier: "light", name: "codex-mini", st: "BUSY", cls: "st-run", note: "batch: cli-flags+1", quota: "19 / 40", pct: 48, bar: "" },
+      { tier: "light", name: "claude-haiku", st: "IDLE", cls: "st-dim", note: "python, frontend", quota: "6 / 60", pct: 10, bar: "" },
+      { tier: "standard", name: "claude-sonnet", st: "PAUSED", cls: "st-bad", note: "3 faults, 11m cooldown left", quota: "22 / 40", pct: 55, bar: "bad" },
+      { tier: "standard", name: "codex-std", st: "IDLE", cls: "st-dim", note: "1 fault, python", quota: "31 / 40", pct: 78, bar: "warn" },
+      { tier: "heavy", name: "claude-opus", st: "BUSY", cls: "st-run", note: "fix: routing-policy", quota: "7 / 20", pct: 35, bar: "" },
+      { tier: "heavy", name: "codex-high", st: "IDLE", cls: "st-dim", note: "python", quota: "2 / 20", pct: 10, bar: "" }
+    ],
+    costs: [
+      { role: "build", jobs: 4, tokens: "1.39M", cost: "$1.25", pct: 68, bar: "" },
+      { role: "fix", jobs: 2, tokens: "0.71M", cost: "$0.59", pct: 32, bar: "warn" }
+    ]
+  },
+
+  verify: {
+    label: "Verify & Repair",
+    runState: { token: "REPAIR R1", cls: "tag-warn", meta: ["PID 48219", "2 parallel repair lanes", "Round 1 of 3"] },
+    metrics: [
+      { v: "31m 05s", k: "elapsed" },
+      { v: "$4.12", k: "cost" },
+      { v: "4.8M", k: "tokens" },
+      { v: "1", k: "verify rds" }
+    ],
+    defaultNode: "phase-verify",
+    columns: [
+      {
+        id: "waves", title: "Waves 1–3", sub: "6/6 merged",
+        groups: [{ batch: null, nodes: [
+          { id: "w-all", title: "Waves 1–3 (6 tasks)", status: "done", statusText: "MERGED", tierTag: "HEAD 7102b44", runner: "4 runners", dur: "18m 16s", exc: null, size: "6 tasks", tier: "mixed", executor: "waves", profile: "none", needs: "python", est: "80m", cost: "$2.76", tokens: "3.1M", reqs: "R1–R5", touches: "11 files", writeRoot: ".worktrees/phase-62", deps: [] }
+        ]}]
+      },
+      {
+        id: "ver", title: "Phase Verify #1", sub: "9/11 pass",
+        groups: [{ batch: null, nodes: [
+          { id: "phase-verify", title: "levels phase-verify", status: "failed", statusText: "1 FAIL", tierTag: "3 cached", runner: "worker #7a2c", dur: "6m 18s", exc: "Failed: test-orchestra", size: "11 checks", tier: "cached levels", executor: "worker", profile: "none", needs: "none", est: "—", cost: "$0.00", tokens: "—", reqs: "All", touches: "—", writeRoot: ".worktrees/phase-62", deps: ["w-all"] },
+          { id: "review-1", title: "Phase reviewer", status: "fixing", statusText: "NEEDS WORK", tierTag: "heavy", runner: "codex-high", dur: "2m 04s", exc: "1 blocking defect (R2)", size: "diff + brief", tier: "heavy", executor: "read-only", profile: "none", needs: "none", est: "—", cost: "$0.58", tokens: "620k", reqs: "R1–R5", touches: "—", writeRoot: ".worktrees/phase-62", deps: ["phase-verify"] }
+        ]}]
+      },
+      {
+        id: "rep", title: "Repair Round 1", sub: "2 lanes",
+        groups: [{ batch: { label: "PARALLEL LANES", runner: "base 7102b44" }, nodes: [
+          { id: "lane-tests", title: "lane: test-orchestra", status: "done", statusText: "COMMIT", tierTag: "standard", runner: "codex-std", dur: "2m 48s", exc: null, size: "repair", tier: "standard", executor: "subagent", profile: "none", needs: "python", est: "—", cost: "$0.34", tokens: "420k", reqs: "R3", touches: "tests/stage/test_deliver_routing.py", writeRoot: ".worktrees/repair-r1/tests", deps: ["phase-verify"] },
+          { id: "lane-r2", title: "lane: review finding R2", status: "running", statusText: "RUN", tierTag: "standard", runner: "claude-sonnet", dur: "1m 52s…", exc: null, size: "repair", tier: "standard", executor: "subagent", profile: "none", needs: "python", est: "—", cost: "$0.44…", tokens: "510k", reqs: "R2", touches: "orchestra/stage/deliver/routing.py", writeRoot: ".worktrees/repair-r1/routing", deps: ["review-1"] }
+        ]}]
+      },
+      {
+        id: "land", title: "Re-verify & PR", sub: "pending",
+        groups: [{ batch: null, nodes: [
+          { id: "reverify", title: "Re-verify, Outcome & PR", status: "waiting", statusText: "WAIT", tierTag: "delta review", runner: "cached levels", dur: "pending", exc: null, size: "delta", tier: "heavy", executor: "driver", profile: "none", needs: "none", est: "—", cost: "—", tokens: "—", reqs: "All", touches: "—", writeRoot: ".worktrees/phase-62", deps: ["lane-tests", "lane-r2"] }
+        ]}]
+      }
+    ],
+    nodeExtras: {
+      "phase-verify": {
+        pick: { pool: "levels worker #7a2c", policy: "input-hash cache", dropped: ["ruff-check, ruff-format, import-boundaries skipped (cache hit)"], move: null },
+        attempts: [
+          { role: "levels", runner: "worker #7a2c", st: "1 FAIL", cls: "st-bad", detail: "test-orchestra failed (1/418 tests)", dur: "6m 18s", cost: "$0.00" },
+          { role: "review", runner: "codex-high", st: "NEEDS_WORK", cls: "st-warn", detail: "1 blocking defect on R2, 0 judgment", dur: "2m 04s", cost: "$0.58" }
+        ],
+        transcript: `FAILED tests/stage/test_deliver_routing.py::test_quota_reset_wait\n  AssertionError: dropped list missing 'codex-std: quota' after tier climb\n\nCheck timings: ruff-check 0s (cached), basedpyright 19s, test-canon 38s, test-orchestra 4m12s (FAIL), meta-sensitivity 2m08s`
+      }
+    },
+    eventGroups: [
+      {
+        id: "g-r1", title: "Repair Round 1", stats: ["1/2 committed", "1 running", "$0.78"], defaultOpen: true,
+        events: [
+          {
+            id: "v1", t: "02:56:41", scope: "lane-tests", kind: "JOB", kcls: "tag-ok", issue: false,
+            summary: "Committed repair fix on codex-std (1 test updated)", stats: ["2m 48s", "$0.34"],
+            detail: { kv: [["Fingerprint", "check:test-orchestra:test_quota_reset_wait"], ["Files", "tests/stage/test_deliver_routing.py"]] }
+          },
+          {
+            id: "v2", t: "02:54:50", scope: "repair-r1", kind: "REPAIR", kcls: "tag-run", issue: false,
+            summary: "Started 2 parallel repair lanes from base 7102b44", stats: ["Round 1/3"],
+            detail: { kv: [["Lane 1", "lane-tests -> codex-std (check:test-orchestra)"], ["Lane 2", "lane-r2 -> claude-sonnet (finding:review-r2)"]] }
+          }
+        ]
+      },
+      {
+        id: "g-pv1", title: "Phase Verify #1 @ 7102b44", stats: ["1 failed", "NEEDS WORK", "3 cached"], defaultOpen: true,
+        events: [
+          {
+            id: "v3", t: "02:54:44", scope: "review", kind: "VERIFY", kcls: "tag-warn", issue: true,
+            summary: "codex-high returned NEEDS_WORK (1 blocking defect on R2)", stats: ["2m 04s", "$0.58"],
+            detail: {
+              kv: [["Verdict", "NEEDS_WORK (1 defect, 0 judgment, auto-repairable)"], ["Provider rule", "different_provider_from builder satisfied (codex vs claude)"]],
+              code: `[defect, blocking, R2] orchestra/stage/deliver/routing.py:188\nWhen quota_wait_max_s is exceeded, tier climb clears prior dropped reasons instead of appending them.`
+            }
+          },
+          {
+            id: "v4", t: "02:52:38", scope: "levels", kind: "VERIFY", kcls: "tag-bad", issue: true,
+            summary: "phase-verify finished: 9 pass, 1 fail (test-orchestra), 3 cached", stats: ["6m 18s"],
+            detail: {
+              kv: [["Cached (0s)", "ruff-check, ruff-format, import-boundaries"], ["Passed", "basedpyright (19s), test-canon (38s), test-tuner (24s), meta-sensitivity (2m08s)"], ["Failed", "test-orchestra (4m12s), 1 failure"]],
+              code: `FAILED tests/stage/test_deliver_routing.py::test_quota_reset_wait`
+            }
+          }
+        ]
+      },
+      {
+        id: "g-w13", title: "Waves 1–3", stats: ["6/6 merged", "18m 16s", "$2.76"], defaultOpen: false,
+        events: [
+          { id: "v5", t: "02:46:18", scope: "wave-3", kind: "MERGE", kcls: "tag-ok", issue: false, summary: "Merged deliver-wire into phase branch (HEAD 7102b44)", stats: ["6m 40s", "$1.03"], detail: { kv: [["Runner", "claude-opus (0 conflicts)"]] } }
+        ]
+      }
+    ],
+    runners: [
+      { tier: "light", name: "codex-mini", st: "IDLE", cls: "st-dim", note: "python", quota: "21 / 40", pct: 52, bar: "" },
+      { tier: "standard", name: "claude-sonnet", st: "BUSY", cls: "st-run", note: "repair: lane-r2", quota: "25 / 40", pct: 63, bar: "" },
+      { tier: "standard", name: "codex-std", st: "IDLE", cls: "st-dim", note: "finished lane-tests", quota: "33 / 40", pct: 83, bar: "warn" },
+      { tier: "heavy", name: "claude-opus", st: "IDLE", cls: "st-dim", note: "python, frontend", quota: "9 / 20", pct: 45, bar: "" },
+      { tier: "heavy", name: "codex-high", st: "IDLE", cls: "st-dim", note: "last: review (NEEDS_WORK)", quota: "4 / 20", pct: 20, bar: "" }
+    ],
+    costs: [
+      { role: "build", jobs: 6, tokens: "2.31M", cost: "$2.14", pct: 52, bar: "" },
+      { role: "fix", jobs: 2, tokens: "0.74M", cost: "$0.62", pct: 15, bar: "warn" },
+      { role: "review", jobs: 1, tokens: "0.62M", cost: "$0.58", pct: 14, bar: "" },
+      { role: "repair", jobs: 2, tokens: "1.13M", cost: "$0.78", pct: 19, bar: "bad" }
+    ]
+  }
+};
+
+const STATE = {
+  theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+  scenario: "wave2",
+  selectedNode: "routing-policy",
+  drawerOpen: false,
+  modalOpen: false,
+  inspTab: "routing",
+  dockTab: "activity",
+  search: "",
+  kindFilter: "ALL",
+  issuesOnly: false,
+  selectedTaskOnly: false,
+  openGroups: { "g-w2": true, "g-r1": true, "g-pv1": true },
+  openEvents: { "e1": true, "v3": true }
+};
+
+function findNode(sc, id) {
+  for (const col of sc.columns) {
+    for (const g of col.groups) {
+      for (const n of g.nodes) if (n.id === id) return n;
+    }
+  }
+  return sc.columns[0].groups[0].nodes[0];
+}
+
+function statusClass(st) {
+  return ({ done: "st-ok", running: "st-run", fixing: "st-warn", blocked: "st-bad", failed: "st-bad" })[st] || "st-dim";
+}
+
+function renderInspectorInner(sc, node, compact) {
+  const extra = (sc.nodeExtras && sc.nodeExtras[node.id]) || {
+    pick: { pool: node.runner === "—" ? "not routed yet" : node.runner, policy: "preference", dropped: [], move: null },
+    attempts: node.runner === "—" ? [] : [{ role: "build", runner: node.runner, st: node.statusText, cls: statusClass(node.status), detail: "Single attempt", dur: node.dur, cost: node.cost }],
+    transcript: node.runner === "—" ? "Waiting on upstream dependencies." : `[${node.statusText}] ${node.id} on ${node.runner} (${node.dur}, ${node.cost}).`
+  };
+
+  let body = "";
+  if (STATE.inspTab === "overview") {
+    body = `
+      <table class="kv-table">
+        <tr><th>Size</th><td class="mono">${node.size}</td></tr>
+        <tr><th>Tier</th><td class="mono">${node.tier}</td></tr>
+        <tr><th>Executor</th><td class="mono">${node.executor}</td></tr>
+        <tr><th>Profile</th><td class="mono">${node.profile}</td></tr>
+        <tr><th>Needs</th><td class="mono">${node.needs}</td></tr>
+        <tr><th>Runner</th><td class="mono">${node.runner}</td></tr>
+        <tr><th>Duration</th><td class="mono">${node.dur} (est ${node.est})</td></tr>
+        <tr><th>Usage</th><td class="mono">${node.tokens} tokens, ${node.cost}</td></tr>
+        <tr><th>Reqs</th><td class="mono">${node.reqs}</td></tr>
+        <tr><th>Touches</th><td class="mono">${node.touches}</td></tr>
+        <tr><th>Worktree</th><td class="mono">${node.writeRoot}</td></tr>
+      </table>`;
+  } else if (STATE.inspTab === "routing") {
+    const attemptsHtml = compact
+      ? `<div class="att-list">
+          ${extra.attempts.length ? extra.attempts.map(a => `
+            <div class="att-item">
+              <div class="att-top">
+                <div class="att-who mono"><b>${a.role}</b><span class="muted">${a.runner}</span></div>
+                <div class="att-nums mono"><span class="st ${a.cls}">${a.st}</span><span class="muted">${a.dur}</span><span class="muted">${a.cost}</span></div>
+              </div>
+              <div class="muted">${a.detail}</div>
+            </div>`).join("") : `<div class="att-item muted">No attempts yet.</div>`}
+        </div>`
+      : `<table class="data-table">
+          <thead><tr><th>Attempt</th><th>Runner</th><th>Result</th><th style="text-align:right">Duration</th><th style="text-align:right">Cost</th></tr></thead>
+          <tbody>
+            ${extra.attempts.length ? extra.attempts.map(a => `
+              <tr>
+                <td class="mono">${a.role}</td>
+                <td class="mono">${a.runner}</td>
+                <td><span class="st ${a.cls}">${a.st}</span> <span class="muted">${a.detail}</span></td>
+                <td class="mono muted" style="text-align:right;white-space:nowrap">${a.dur}</td>
+                <td class="mono muted" style="text-align:right;white-space:nowrap">${a.cost}</td>
+              </tr>`).join("") : `<tr><td colspan="5" class="muted">No attempts yet.</td></tr>`}
+          </tbody>
+        </table>`;
+    body = `
+      <table class="kv-table" style="margin-bottom:8px">
+        <tr><th>Pool</th><td class="mono">[${extra.pick.pool}]</td></tr>
+        <tr><th>Policy</th><td class="mono">${extra.pick.policy}</td></tr>
+        ${extra.pick.dropped.map(d => `<tr><th>Dropped</th><td class="mono">${d}</td></tr>`).join("")}
+        ${extra.pick.move ? `<tr><th>Tier move</th><td class="mono st-warn">${extra.pick.move}</td></tr>` : ""}
+      </table>
+      ${attemptsHtml}`;
+  } else {
+    body = `<pre class="code-block">${extra.transcript.replace(/&/g,"&amp;").replace(/</g,"&lt;")}</pre>`;
+  }
+
+  return `
+    <div class="insp-head">
+      <div style="min-width:0">
+        <div class="insp-title">${node.title}</div>
+        <div class="insp-sub">
+          <span class="mono muted">${node.id}</span>
+          <span class="st ${statusClass(node.status)}">${node.statusText}</span>
+        </div>
+      </div>
+      <div class="insp-actions">
+        ${compact ? `<button class="btn-sm" data-act="open-modal" title="Expand to wide view">Expand</button>` : ""}
+        <button class="btn-sm" data-act="${compact ? "close-drawer" : "close-modal"}">Close</button>
+      </div>
+    </div>
+    <div class="subtabs" role="tablist">
+      <button role="tab" aria-selected="${STATE.inspTab === "routing"}" data-it="routing">Routing & Attempts (${extra.attempts.length})</button>
+      <button role="tab" aria-selected="${STATE.inspTab === "overview"}" data-it="overview">Attributes</button>
+      <button role="tab" aria-selected="${STATE.inspTab === "transcript"}" data-it="transcript">Transcript</button>
+    </div>
+    <div>${body}</div>`;
+}
+
+function renderActivity(sc, selected) {
+  const q = STATE.search.trim().toLowerCase();
+  const matches = (e) => {
+    if (STATE.kindFilter !== "ALL" && e.kind !== STATE.kindFilter) return false;
+    if (STATE.issuesOnly && !e.issue) return false;
+    if (STATE.selectedTaskOnly && e.scope !== selected.id) return false;
+    if (q) {
+      const hay = `${e.scope} ${e.kind} ${e.summary} ${(e.detail.kv || []).map(x => x.join(" ")).join(" ")}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  };
+
+  return `
+    <div class="activity-toolbar">
+      <input class="activity-search" id="act-search" type="search" placeholder="Search events, tasks, runners..." value="${STATE.search.replace(/"/g, "&quot;")}" />
+      <select id="act-kind" aria-label="Event type">
+        <option value="ALL" ${STATE.kindFilter === "ALL" ? "selected" : ""}>All event types</option>
+        <option value="ROUTING" ${STATE.kindFilter === "ROUTING" ? "selected" : ""}>Routing</option>
+        <option value="FAULT" ${STATE.kindFilter === "FAULT" ? "selected" : ""}>Runner faults</option>
+        <option value="REFUSED" ${STATE.kindFilter === "REFUSED" ? "selected" : ""}>Land refusals</option>
+        <option value="JOB" ${STATE.kindFilter === "JOB" ? "selected" : ""}>Jobs</option>
+        <option value="VERIFY" ${STATE.kindFilter === "VERIFY" ? "selected" : ""}>Verify & review</option>
+        <option value="MERGE" ${STATE.kindFilter === "MERGE" ? "selected" : ""}>Merges</option>
+      </select>
+      <label class="chk-lbl">
+        <input type="checkbox" id="act-issues" ${STATE.issuesOnly ? "checked" : ""} />
+        Issues only
+      </label>
+      <label class="chk-lbl">
+        <input type="checkbox" id="act-task" ${STATE.selectedTaskOnly ? "checked" : ""} />
+        Selected node (<span class="mono">${selected.id}</span>)
+      </label>
+    </div>
+    ${sc.eventGroups.map(g => {
+      const open = STATE.openGroups[g.id] ?? g.defaultOpen;
+      const rows = g.events.filter(matches);
+      return `
+        <div class="ev-group">
+          <button class="ev-group-hdr" data-grp="${g.id}" aria-expanded="${open}">
+            <span>${open ? "▾" : "▸"} ${g.title}</span>
+            <span class="ev-group-stats mono">${g.stats.map(s => `<span>${s}</span>`).join("")}</span>
+          </button>
+          ${open ? `
+            <div class="ev-list">
+              ${rows.length ? rows.map(e => {
+                const eOpen = !!STATE.openEvents[e.id];
+                return `
+                  <div class="ev-row-wrap">
+                    <button class="ev-row" data-ev="${e.id}" aria-expanded="${eOpen}">
+                      <span class="muted">${eOpen ? "▾" : "▸"}</span>
+                      <span class="mono muted">${e.t}</span>
+                      <span class="mono ev-scope" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e.scope}</span>
+                      <span><span class="tag ${e.kcls}">${e.kind}</span></span>
+                      <span style="min-width:0">${e.summary}</span>
+                      <span class="mono muted ev-stat">${e.stats.map(s => `<span>${s}</span>`).join("")}</span>
+                    </button>
+                    ${eOpen ? `
+                      <div class="ev-detail">
+                        <table class="kv-table">
+                          ${e.detail.kv.map(([k, v]) => `<tr><th>${k}</th><td class="mono">${v}</td></tr>`).join("")}
+                        </table>
+                        ${e.detail.code ? `<pre class="code-block">${e.detail.code.replace(/&/g,"&amp;").replace(/</g,"&lt;")}</pre>` : ""}
+                      </div>` : ""}
+                  </div>`;
+              }).join("") : `<div style="padding:8px 10px" class="muted">No events match the current filter.</div>`}
+            </div>` : ""}
+        </div>`;
+    }).join("")}`;
+}
+
+function renderRunners(sc) {
+  return `
+    <table class="data-table">
+      <thead><tr><th>Tier</th><th>Runner</th><th>State</th><th>Assignment</th><th style="text-align:right">Quota (5h)</th></tr></thead>
+      <tbody>
+        ${sc.runners.map(r => `
+          <tr>
+            <td class="mono muted" style="text-transform:uppercase">${r.tier}</td>
+            <td class="mono" style="font-weight:600">${r.name}</td>
+            <td><span class="st ${r.cls}">${r.st}</span></td>
+            <td class="muted">${r.note}</td>
+            <td class="mono" style="text-align:right;white-space:nowrap">
+              <span class="muted" style="margin-right:8px">${r.quota}</span>
+              <span class="bar-track"><span class="bar-fill ${r.bar}" style="width:${r.pct}%"></span></span>
+            </td>
+          </tr>`).join("")}
+      </tbody>
+    </table>`;
+}
+
+function renderCost(sc) {
+  return `
+    <table class="data-table">
+      <thead><tr><th>Role</th><th>Jobs</th><th>Tokens</th><th>Cost</th><th style="text-align:right">Share</th></tr></thead>
+      <tbody>
+        ${sc.costs.map(c => `
+          <tr>
+            <td class="mono" style="font-weight:600">${c.role}</td>
+            <td class="mono">${c.jobs}</td>
+            <td class="mono">${c.tokens}</td>
+            <td class="mono">${c.cost}</td>
+            <td class="mono" style="text-align:right;white-space:nowrap">
+              <span class="muted" style="margin-right:8px">${c.pct}%</span>
+              <span class="bar-track"><span class="bar-fill ${c.bar}" style="width:${c.pct}%"></span></span>
+            </td>
+          </tr>`).join("")}
+      </tbody>
+    </table>`;
+}
+
+function render() {
+  document.documentElement.dataset.theme = STATE.theme;
+  const sc = SCENARIOS[STATE.scenario];
+  const selected = findNode(sc, STATE.selectedNode);
+  const app = document.getElementById("app");
+  const focusSearch = document.activeElement && document.activeElement.id === "act-search";
+  const caret = focusSearch ? document.activeElement.selectionStart : null;
+
+  app.innerHTML = `
+    <div class="controls">
+      <div class="ctrl-group">
+        <span class="ctrl-lbl">Scenario</span>
+        <div class="seg" role="group">
+          ${Object.entries(SCENARIOS).map(([k, v]) => `<button data-sc="${k}" aria-pressed="${STATE.scenario === k}">${v.label}</button>`).join("")}
+        </div>
+      </div>
+      <div class="ctrl-group">
+        <span class="ctrl-lbl">Drawer</span>
+        <div class="seg" role="group">
+          <button data-drawer="closed" aria-pressed="${!STATE.drawerOpen}">Closed</button>
+          <button data-drawer="open" aria-pressed="${STATE.drawerOpen}">Open</button>
+        </div>
+        <span class="ctrl-lbl">Theme</span>
+        <div class="seg" role="group">
+          <button data-theme="light" aria-pressed="${STATE.theme === "light"}">Light</button>
+          <button data-theme="dark" aria-pressed="${STATE.theme === "dark"}">Dark</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="page-head">
+      <div class="page-head-left">
+        <span class="mono muted">Phase 62</span>
+        <h1>Runner pools & routing</h1>
+      </div>
+      <span class="mono muted">workflow-loop / headless-deliver</span>
+    </div>
+
+    <div class="tabs">
+      <span class="tab">Contract</span>
+      <span class="tab">Plan</span>
+      <span class="tab active">Build</span>
+      <span class="tab">Proof</span>
+    </div>
+
+    <div class="workspace">
+      <div class="surface run-bar">
+        <div class="run-meta">
+          <span class="tag ${sc.runState.cls}">${sc.runState.token}</span>
+          <div class="sep-list mono">
+            ${sc.runState.meta.map(m => `<span>${m}</span>`).join("")}
+          </div>
+        </div>
+        <div class="run-metrics">
+          ${sc.metrics.map(m => `<span class="metric"><b class="mono">${m.v}</b><span>${m.k}</span></span>`).join("")}
+        </div>
+      </div>
+
+      <div class="surface graph-split ${STATE.drawerOpen ? "drawer-open" : ""}">
+        <div class="graph-pane">
+          <div class="pane-head">
+            <span class="pane-title">Execution Graph</span>
+            <span class="hint">Click any node to inspect</span>
+          </div>
+          <div class="graph-scroll">
+            <div class="graph-stage" id="graph-stage">
+              <svg class="graph-edges" id="graph-edges"></svg>
+              <div class="graph-cols" style="grid-template-columns:repeat(${sc.columns.length}, minmax(150px, 1fr))">
+                ${sc.columns.map(col => `
+                  <div class="lane">
+                    <div class="lane-hdr"><span>${col.title}</span><span>${col.sub}</span></div>
+                    ${col.groups.map(g => {
+                      const nodesHtml = g.nodes.map(n => `
+                        <button class="node s-${n.status} ${STATE.drawerOpen && n.id === selected.id ? "selected" : ""}" data-node="${n.id}">
+                          <div class="node-r1">
+                            <span class="node-title">${n.title}</span>
+                            <span class="st ${statusClass(n.status)}">${n.statusText}</span>
+                          </div>
+                          <div class="node-pair">
+                            <span class="node-runner">${n.runner}</span>
+                            <span>${n.dur}</span>
+                          </div>
+                          <div class="node-pair">
+                            <span>${n.tierTag}</span>
+                            <span>${n.cost !== "—" ? n.cost : ""}</span>
+                          </div>
+                          ${n.exc ? `<div class="node-exc ${n.status === "failed" || n.status === "blocked" ? "st-bad" : "st-warn"}">${n.exc}</div>` : ""}
+                        </button>`).join("");
+                      return g.batch
+                        ? `<div class="batch-frame"><div class="batch-hdr"><span>${g.batch.label}</span><span>${g.batch.runner}</span></div>${nodesHtml}</div>`
+                        : nodesHtml;
+                    }).join("")}
+                  </div>`).join("")}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        ${STATE.drawerOpen ? `
+          <aside class="drawer">
+            ${renderInspectorInner(sc, selected, true)}
+          </aside>` : ""}
+      </div>
+
+      <div class="surface">
+        <div class="dock-head">
+          <div class="dock-tabs" role="tablist">
+            <button role="tab" aria-selected="${STATE.dockTab === "activity"}" data-dock="activity">Activity</button>
+            <button role="tab" aria-selected="${STATE.dockTab === "runners"}" data-dock="runners">Runners (${sc.runners.length})</button>
+            <button role="tab" aria-selected="${STATE.dockTab === "cost"}" data-dock="cost">Cost Breakdown</button>
+          </div>
+          <span class="mono muted" style="font-size:10.5px">Live store + deliver logs</span>
+        </div>
+        <div class="dock-body">
+          ${STATE.dockTab === "activity" ? renderActivity(sc, selected)
+            : STATE.dockTab === "runners" ? renderRunners(sc)
+            : renderCost(sc)}
+        </div>
+      </div>
+
+      ${STATE.modalOpen ? `
+        <div class="modal-backdrop" data-act="backdrop">
+          <div class="modal-dialog" role="dialog" aria-label="Task inspector">
+            ${renderInspectorInner(sc, selected, false)}
+          </div>
+        </div>` : ""}
+    </div>
+  `;
+
+  app.querySelectorAll("[data-sc]").forEach(b => b.onclick = () => {
+    STATE.scenario = b.dataset.sc;
+    STATE.selectedNode = SCENARIOS[STATE.scenario].defaultNode;
+    STATE.selectedTaskOnly = false;
+    render();
+  });
+  app.querySelectorAll("[data-drawer]").forEach(b => b.onclick = () => { STATE.drawerOpen = b.dataset.drawer === "open"; render(); });
+  app.querySelectorAll("[data-theme]").forEach(b => b.onclick = () => { STATE.theme = b.dataset.theme; render(); });
+  app.querySelectorAll("[data-node]").forEach(b => b.onclick = () => { STATE.selectedNode = b.dataset.node; STATE.drawerOpen = true; render(); });
+  app.querySelectorAll("[data-it]").forEach(b => b.onclick = () => { STATE.inspTab = b.dataset.it; render(); });
+  app.querySelectorAll("[data-dock]").forEach(b => b.onclick = () => { STATE.dockTab = b.dataset.dock; render(); });
+  app.querySelectorAll("[data-grp]").forEach(b => b.onclick = () => {
+    const id = b.dataset.grp;
+    const g = sc.eventGroups.find(x => x.id === id);
+    const cur = STATE.openGroups[id] ?? g.defaultOpen;
+    STATE.openGroups[id] = !cur;
+    render();
+  });
+  app.querySelectorAll("[data-ev]").forEach(b => b.onclick = () => { STATE.openEvents[b.dataset.ev] = !STATE.openEvents[b.dataset.ev]; render(); });
+  app.querySelectorAll("[data-act]").forEach(b => b.onclick = (e) => {
+    const act = b.dataset.act;
+    if (act === "backdrop" && e.target !== b) return;
+    if (act === "close-drawer") STATE.drawerOpen = false;
+    if (act === "open-modal") STATE.modalOpen = true;
+    if (act === "close-modal" || act === "backdrop") STATE.modalOpen = false;
+    render();
+  });
+
+  const searchEl = document.getElementById("act-search");
+  if (searchEl) {
+    searchEl.oninput = (e) => { STATE.search = e.target.value; render(); };
+    if (focusSearch) {
+      searchEl.focus();
+      if (caret !== null) searchEl.setSelectionRange(caret, caret);
+    }
+  }
+  const kindEl = document.getElementById("act-kind");
+  if (kindEl) kindEl.onchange = (e) => { STATE.kindFilter = e.target.value; render(); };
+  const issuesEl = document.getElementById("act-issues");
+  if (issuesEl) issuesEl.onchange = (e) => { STATE.issuesOnly = e.target.checked; render(); };
+  const taskEl = document.getElementById("act-task");
+  if (taskEl) taskEl.onchange = (e) => { STATE.selectedTaskOnly = e.target.checked; render(); };
+
+  requestAnimationFrame(() => drawEdges(sc, STATE.drawerOpen ? selected.id : null));
+}
+
+function drawEdges(sc, selectedId) {
+  const stage = document.getElementById("graph-stage");
+  const svg = document.getElementById("graph-edges");
+  if (!stage || !svg) return;
+  const sRect = stage.getBoundingClientRect();
+  svg.setAttribute("width", String(stage.scrollWidth));
+  svg.setAttribute("height", String(stage.scrollHeight));
+
+  const rects = new Map();
+  stage.querySelectorAll("[data-node]").forEach(el => {
+    const r = el.getBoundingClientRect();
+    rects.set(el.dataset.node, {
+      left: r.left - sRect.left,
+      right: r.right - sRect.left,
+      midY: r.top - sRect.top + r.height / 2
+    });
+  });
+
+  const defs = `
+    <defs>
+      <marker id="a-dim" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="4.5" markerHeight="4.5" orient="auto">
+        <path d="M 0 1 L 7 4 L 0 7 z" fill="var(--muted-foreground)" fill-opacity="0.5" />
+      </marker>
+      <marker id="a-hi" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
+        <path d="M 0 1 L 7 4 L 0 7 z" fill="var(--primary)" />
+      </marker>
+    </defs>`;
+
+  const dim = [], hi = [];
+  for (const col of sc.columns) {
+    for (const g of col.groups) {
+      for (const n of g.nodes) {
+        const to = rects.get(n.id);
+        if (!to) continue;
+        for (const depId of (n.deps || [])) {
+          const from = rects.get(depId);
+          if (!from) continue;
+          const x1 = from.right, y1 = from.midY, x2 = to.left - 2, y2 = to.midY;
+          const dx = Math.max(12, (x2 - x1) * 0.5);
+          const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+          if (selectedId && (n.id === selectedId || depId === selectedId)) {
+            hi.push(`<path d="${d}" fill="none" stroke="var(--primary)" stroke-width="1.6" marker-end="url(#a-hi)" />`);
+          } else {
+            dim.push(`<path d="${d}" fill="none" stroke="var(--muted-foreground)" stroke-opacity="0.38" stroke-width="1.15" marker-end="url(#a-dim)" />`);
+          }
+        }
+      }
+    }
+  }
+  svg.innerHTML = defs + dim.join("") + hi.join("");
+}
+
+window.addEventListener("resize", () => {
+  const sc = SCENARIOS[STATE.scenario];
+  drawEdges(sc, STATE.drawerOpen ? STATE.selectedNode : null);
+});
+
+render();
+</script>
+</body>
+</html>
