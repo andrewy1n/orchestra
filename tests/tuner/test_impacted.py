@@ -504,27 +504,176 @@ def test_a_failing_full_suite_names_the_forcing_path(tmp_path: Path) -> None:
     assert "tests/test_app.py::test_app" in summary
 
 
-def test_unmapped_fixture_outside_source_roots_selects_no_extra_tests(tmp_path: Path) -> None:
-    repo = _repo(tmp_path)
+def _without_tests_as_source(repo: Repo) -> Repo:
     table = {**repo.config.verify_config[PLUGIN_ID], "source_roots": ["pkg"]}
-    updated = Repo(
+    return Repo(
         repo.root,
         replace(repo.config, verify_config={PLUGIN_ID: table}),
         repo.map_path,
         repo.main,
     )
+
+
+def test_unmapped_fixture_runs_the_tests_in_its_batch_tree(tmp_path: Path) -> None:
+    repo = _without_tests_as_source(_repo(tmp_path))
     head = _commit(
         repo.root,
         "change-fixture",
         lambda root: _touch(root, "tests/fixtures/gate_terms.json"),
     )
 
-    result, calls = _run(updated, "phase/ph", head)
+    result, calls = _run(repo, "phase/ph", head)
 
-    selected = ("tests/test_phase.py", "tests/test_store_guard.py")
+    selected = (
+        "tests/test_app.py",
+        "tests/test_notes.py",
+        "tests/test_phase.py",
+        "tests/test_store_guard.py",
+    )
     assert result.output["mode"] == "selected"
     assert result.output["files"] == list(selected)
     assert _pytest_files(calls) == selected
+
+
+def test_unmapped_fixture_runs_the_test_files_in_its_own_directory(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _git(repo.root, "checkout", "-q", "main")
+    _write(repo.root / "tests" / "fixtures" / "test_gate.py", "def test_gate():\n    assert True\n")
+    _git(repo.root, "add", "tests/fixtures/test_gate.py")
+    _git(repo.root, "commit", "-qm", "fixture test")
+    main = _git(repo.root, "rev-parse", "HEAD")
+    repo.map_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "commit": main,
+                "entries": {
+                    "app.py": ["tests/test_app.py"],
+                    "notes.md": ["tests/test_notes.py"],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    _git(repo.root, "checkout", "-q", "-B", "phase/ph", main)
+    _write(repo.root / "tests" / "test_phase.py", "def test_phase():\n    assert True\n")
+    _git(repo.root, "add", "tests/test_phase.py")
+    _git(repo.root, "commit", "-qm", "phase test")
+    repo = _without_tests_as_source(Repo(repo.root, repo.config, repo.map_path, main))
+    head = _commit(
+        repo.root,
+        "change-local-fixture",
+        lambda root: _touch(root, "tests/fixtures/gate_terms.json"),
+    )
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    selected = (
+        "tests/fixtures/test_gate.py",
+        "tests/test_phase.py",
+        "tests/test_store_guard.py",
+    )
+    assert result.output["mode"] == "selected"
+    assert result.output["files"] == list(selected)
+    assert _pytest_files(calls) == selected
+
+
+def _report_path(argv: Sequence[str]) -> Path:
+    for arg in argv:
+        if arg.startswith("--junitxml="):
+            return Path(arg.split("=", 1)[1])
+    raise AssertionError("runner did not pass a junit report")
+
+
+def test_a_junit_report_becomes_pytest_node_ids(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+
+    def fake(_root: Path, argv: Sequence[str]) -> RunResult:
+        _report_path(argv).write_text(
+            """\
+<testsuite>
+  <testcase classname="tests.test_app" name="test_app">
+    <failure message="assert False">failed</failure>
+  </testcase>
+  <testcase classname="tests.test_app.TestApp" name="test_method">
+    <error message="boom">error</error>
+  </testcase>
+</testsuite>
+""",
+            encoding="utf-8",
+        )
+        return RunResult(1, "1 failed\n", "")
+
+    result = ImpactedPlugin(run=fake, map_path=repo.map_path).run(
+        repo.config,
+        PluginContext(
+            root=repo.root,
+            stage="task",
+            revision=head,
+            kind="deliver",
+            domain="general",
+            base_revision="phase/ph",
+            phase_head=head,
+        ),
+    )
+
+    assert result.verdict == "fail"
+    assert result.output["failed_tests"] == [
+        "tests/test_app.py::test_app",
+        "tests/test_app.py::TestApp::test_method",
+    ]
+
+
+def test_a_malformed_junit_report_fails_loudly(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+
+    def fake(_root: Path, argv: Sequence[str]) -> RunResult:
+        _report_path(argv).write_text("<not-xml", encoding="utf-8")
+        return RunResult(1, "", "")
+
+    with pytest.raises(ValueError, match="not valid XML"):
+        ImpactedPlugin(run=fake, map_path=repo.map_path).run(
+            repo.config,
+            PluginContext(
+                root=repo.root,
+                stage="task",
+                revision=head,
+                kind="deliver",
+                domain="general",
+                base_revision="phase/ph",
+                phase_head=head,
+            ),
+        )
+
+
+def test_the_failure_summary_caps_the_failed_id_list(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+    failed = [f"tests/test_app.py::test_{index}" for index in range(12)]
+
+    def fake(_root: Path, argv: Sequence[str]) -> RunResult:
+        del argv
+        return RunResult(1, "\n".join(f"FAILED {item}" for item in failed), "")
+
+    result = ImpactedPlugin(run=fake, map_path=repo.map_path).run(
+        repo.config,
+        PluginContext(
+            root=repo.root,
+            stage="task",
+            revision=head,
+            kind="deliver",
+            domain="general",
+            base_revision="phase/ph",
+            phase_head=head,
+        ),
+    )
+
+    summary = str(result.output["summary"])
+    listed = summary.split("; ", 2)[1]
+    assert result.output["failed_tests"] == failed
+    assert listed == "failed: " + ", ".join(failed[:10]) + ", and 2 more"
 
 
 def test_selected_runs_split_by_batch_confcutdir_and_conftest_groups(tmp_path: Path) -> None:

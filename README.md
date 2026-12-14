@@ -1040,9 +1040,12 @@ in any of these cases.
 
 When the full suite runs, the check summary names the path that forced it. The
 `test-impacted` check timeout is long enough for that suite. A changed file
-that is not Python, has no map entry, and sits outside `source_roots` selects
-no tests. Fixture files under `tests/` are in that set unless the coverage map
-already names the tests that read them.
+that is not Python, has no map entry, and sits outside both `source_roots` and
+the test roots selects no tests. An unmapped non-Python file under a test root,
+including a fixture, runs the test files in its own directory. When that
+directory has no test files, it runs the test files of the coverage-map batch
+that contains the file. The coverage map records `.py` sources only, so it
+cannot name the tests that read a fixture.
 
 The check fails, and names `orchestra coverage-map fetch`, when the map is missing or
 malformed, or when its commit is more than `max_map_age_days` behind the tip of `base`.
@@ -1054,7 +1057,7 @@ resolve locally, or when the map's commit is not in the clone.
 - `base`: the branch that the map is built on and that the phase branches from.
 - `source_roots`: the directories whose non-Python files the code loads at run
   time, such as package data. `tests/` is not a source root: an unmapped fixture
-  does not force the full suite.
+  does not force the full suite, and it runs the tests in its directory or batch.
 - `full_suite`: the command checks that the fallback runs.
 - `max_map_age_days`: how far behind the tip of `base` the map's commit may be.
 - `batches`: the pytest argument lists that `coverage-map build` runs, one per test tree.

@@ -43,6 +43,7 @@ from orchestra.tuner.selection.settings import (
 _SECONDS_PER_DAY = 86400
 _POLICY_PATHS = frozenset({"orchestra.toml", "pyproject.toml", "uv.lock"})
 _TAIL_LINES = 40
+_SUMMARY_IDS = 10
 _FAILED_LINE = re.compile(r"^(?:FAILED|ERROR)\s+(\S+)", re.MULTILINE)
 
 Runner = Callable[[Path, Sequence[str]], "RunResult"]
@@ -161,6 +162,7 @@ def _choose(
         always_patterns(config),
         tracked,
         source_roots=source_roots(config),
+        batches=pytest_batches(config),
     )
 
 
@@ -212,6 +214,7 @@ def choose_tests(
     tracked: Sequence[str],
     *,
     source_roots: Sequence[str],
+    batches: Sequence[Sequence[str]] = (),
 ) -> tuple[str, ...] | FullSuite:
     """Return the sorted test files to run, or why the full suite must run."""
     forced = _suite_wide(task_changes, tracked)
@@ -220,15 +223,22 @@ def choose_tests(
     present = set(tracked)
     selected: set[str] = set()
     for change in task_changes:
-        if change.status == "D" or change.path not in present:
+        if change.path.endswith(".py") and (change.status == "D" or change.path not in present):
             continue
-        if is_test_module(change.path, roots):
+        if change.status != "D" and change.path not in present:
+            continue
+        if change.status != "D" and is_test_module(change.path, roots):
             selected.add(change.path)
             continue
-        mapped = coverage.entries.get(change.path)
+        mapped = coverage.entries.get(change.path) if change.status != "D" else None
         if mapped is None:
-            if unmapped_needs_full_suite(change.path, source_roots):
+            if change.status != "D" and unmapped_needs_full_suite(change.path, source_roots):
                 return FullSuite("unmapped-path", change.path)
+            nearby = _fixture_tests(change.path, roots, tracked, batches)
+            if nearby:
+                selected.update(nearby)
+            elif _under_test_root(change.path, roots) and not change.path.endswith(".py"):
+                return FullSuite("unmapped-fixture", change.path)
             continue
         selected.update(mapped)
     for change in phase_changes:
@@ -326,13 +336,13 @@ def _run_selected(
         try:
             argv = _with_confcutdir(base_runner, confcutdir)
             result = runner(context.root, _expand(argv, group, report))
-            junit_ids = _junit_failures(report_path) if result.code != 0 else ()
+            junit_ids = _junit_failures(report_path, group) if result.code != 0 else ()
         finally:
             report_path.unlink(missing_ok=True)
         ran_groups.append({"files": _json_strings(group), "exit_code": result.code})
         if result.code != 0:
             failed = result
-            failed_tests = junit_ids or _failed_ids(result.stdout, result.stderr)
+            failed_tests = _failed_ids(result.stdout, result.stderr) or junit_ids
             break
     payload["groups"] = ran_groups
     if failed is None:
@@ -428,7 +438,7 @@ def _with_confcutdir(runner: Sequence[str], confcutdir: str | None) -> list[str]
     return argv
 
 
-def _junit_failures(path: Path) -> tuple[str, ...]:
+def _junit_failures(path: Path, files: Sequence[str] = ()) -> tuple[str, ...]:
     if not path.is_file() or path.stat().st_size == 0:
         return ()
     try:
@@ -441,8 +451,22 @@ def _junit_failures(path: Path) -> tuple[str, ...]:
             continue
         classname = case.get("classname") or ""
         name = case.get("name") or ""
-        failed.append(f"{classname}::{name}" if classname else name)
+        failed.append(_node_id(classname, name, files))
     return tuple(failed)
+
+
+def _node_id(classname: str, name: str, files: Sequence[str]) -> str:
+    """Turn a JUnit classname into a pytest node id when the test file is known."""
+    modules = {path[:-3].replace("/", "."): path for path in files if path.endswith(".py")}
+    parts = classname.split(".") if classname else []
+    for end in range(len(parts), 0, -1):
+        path = modules.get(".".join(parts[:end]))
+        if path is None:
+            continue
+        return "::".join((path, *parts[end:], name))
+    if classname:
+        return f"{classname}::{name}" if name else classname
+    return name
 
 
 def _failed_ids(stdout: str, stderr: str) -> tuple[str, ...]:
@@ -460,10 +484,83 @@ def _output_tail(stdout: str, stderr: str) -> str:
 def _failure_summary(prefix: str, failed_tests: Sequence[str], output_tail: str) -> str:
     parts = [prefix]
     if failed_tests:
-        parts.append("failed: " + ", ".join(failed_tests))
+        shown = failed_tests[:_SUMMARY_IDS]
+        listed = ", ".join(shown)
+        hidden = len(failed_tests) - len(shown)
+        if hidden:
+            listed = f"{listed}, and {hidden} more"
+        parts.append("failed: " + listed)
     if output_tail:
         parts.append(output_tail)
     return "; ".join(parts)
+
+
+def _under_test_root(path: str, roots: Sequence[str]) -> bool:
+    pure = PurePosixPath(path)
+    return any(pure.is_relative_to(root) for root in roots)
+
+
+def _fixture_tests(
+    path: str,
+    roots: Sequence[str],
+    tracked: Sequence[str],
+    batches: Sequence[Sequence[str]],
+) -> tuple[str, ...]:
+    """Return tests that should run when an unmapped non-Python file under a test root changes."""
+    if path.endswith(".py") or not _under_test_root(path, roots):
+        return ()
+    directory = PurePosixPath(path).parent.as_posix()
+    local = tuple(
+        item
+        for item in tracked
+        if is_test_module(item, roots) and PurePosixPath(item).parent.as_posix() == directory
+    )
+    if local:
+        return local
+    scope = _batch_scope(path, batches)
+    if scope is None:
+        return tuple(
+            item
+            for item in tracked
+            if is_test_module(item, roots) and _under_test_root(item, roots)
+        )
+    target, ignores = scope
+    return tuple(
+        item
+        for item in tracked
+        if is_test_module(item, roots)
+        and (item == target or item.startswith(f"{target}/"))
+        and not any(item == ignore or item.startswith(f"{ignore}/") for ignore in ignores)
+    )
+
+
+def _batch_scope(path: str, batches: Sequence[Sequence[str]]) -> tuple[str, tuple[str, ...]] | None:
+    best: tuple[int, str, tuple[str, ...]] | None = None
+    for batch in batches:
+        targets: list[str] = []
+        ignores: list[str] = []
+        index = 0
+        while index < len(batch):
+            token = batch[index]
+            if token == "--ignore" and index + 1 < len(batch):
+                ignores.append(batch[index + 1].rstrip("/"))
+                index += 2
+                continue
+            if token.startswith("--ignore="):
+                ignores.append(token.split("=", 1)[1].rstrip("/"))
+            elif not token.startswith("-"):
+                targets.append(token.rstrip("/"))
+            index += 1
+        for target in targets:
+            if path != target and not path.startswith(f"{target}/"):
+                continue
+            if any(path == ignore or path.startswith(f"{ignore}/") for ignore in ignores):
+                continue
+            if best is None or len(target) > best[0]:
+                best = (len(target), target, tuple(ignores))
+    if best is None:
+        return None
+    return best[1], best[2]
 
 
 def _json_strings(items: Sequence[str]) -> list[JsonValue]:
