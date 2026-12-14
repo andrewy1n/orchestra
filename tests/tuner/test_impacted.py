@@ -275,6 +275,48 @@ def test_unmapped_non_python_file_selects_no_extra_tests(tmp_path: Path, path: s
     assert _pytest_files(calls) == selected
 
 
+def test_new_python_file_named_by_a_test_selects_that_test(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+
+    def write(root: Path) -> None:
+        _write(root / "pkg" / "telemetry.py", "VALUE = 1\n")
+        _write(
+            root / "tests" / "test_telemetry.py",
+            "from pkg.telemetry import VALUE\n\ndef test_value():\n    assert VALUE == 1\n",
+        )
+
+    head = _commit(repo.root, "add-telemetry", write)
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    files = result.output["files"]
+    assert result.output["mode"] == "selected"
+    assert isinstance(files, list)
+    assert "tests/test_telemetry.py" in files
+    assert calls != _FULL_SUITE
+
+
+def test_unmapped_data_named_by_a_test_selects_that_test(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+
+    def write(root: Path) -> None:
+        _write(root / "pkg" / "briefs" / "intro.md", "brief\n")
+        _write(
+            root / "tests" / "test_brief.py",
+            "def test_brief():\n    assert open('pkg/briefs/intro.md').read()\n",
+        )
+
+    head = _commit(repo.root, "add-brief", write)
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    files = result.output["files"]
+    assert result.output["mode"] == "selected"
+    assert isinstance(files, list)
+    assert "tests/test_brief.py" in files
+    assert calls != _FULL_SUITE
+
+
 def test_missing_map_fails_and_names_fetch(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))

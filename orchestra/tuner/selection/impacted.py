@@ -163,6 +163,8 @@ def _choose(
         tracked,
         source_roots=source_roots(config),
         batches=pytest_batches(config),
+        root=root,
+        head=head,
     )
 
 
@@ -215,6 +217,8 @@ def choose_tests(
     *,
     source_roots: Sequence[str],
     batches: Sequence[Sequence[str]] = (),
+    root: Path | None = None,
+    head: str = "",
 ) -> tuple[str, ...] | FullSuite:
     """Return the sorted test files to run, or why the full suite must run."""
     forced = _suite_wide(task_changes, tracked)
@@ -233,7 +237,11 @@ def choose_tests(
         mapped = coverage.entries.get(change.path) if change.status != "D" else None
         if mapped is None:
             if change.status != "D" and unmapped_needs_full_suite(change.path, source_roots):
-                return FullSuite("unmapped-path", change.path)
+                covering = _covering_tests(root, head, coverage, change.path, roots)
+                if not covering:
+                    return FullSuite("unmapped-path", change.path)
+                selected.update(covering)
+                continue
             nearby = _fixture_tests(change.path, roots, tracked, batches)
             if nearby:
                 selected.update(nearby)
@@ -248,6 +256,44 @@ def choose_tests(
         if matches_any(path, patterns) and is_test_module(path, roots):
             selected.add(path)
     return tuple(sorted(selected))
+
+
+def _covering_tests(
+    root: Path | None,
+    head: str,
+    coverage: CoverageMap,
+    path: str,
+    roots: Sequence[str],
+) -> tuple[str, ...]:
+    """Return tests that name ``path``, or tests that cover a mapped file that names it."""
+    if root is None or not head:
+        return ()
+    found: set[str] = set()
+    for reader in _readers(root, head, path):
+        if is_test_module(reader, roots):
+            found.add(reader)
+        else:
+            found.update(coverage.entries.get(reader, ()))
+    return tuple(sorted(found))
+
+
+def _readers(root: Path, head: str, path: str) -> tuple[str, ...]:
+    git = Git(root)
+    needles = [path]
+    if path.endswith(".py"):
+        needles.append(path[:-3].replace("/", "."))
+    found: set[str] = set()
+    for needle in needles:
+        try:
+            listed = git.text("grep", "-l", "-F", "--", needle, head)
+        except ToolError:
+            continue
+        prefix = f"{head}:"
+        for line in listed.splitlines():
+            name = line[len(prefix) :] if line.startswith(prefix) else line
+            if name and name != path:
+                found.add(name)
+    return tuple(sorted(found))
 
 
 def _suite_wide(changes: Sequence[ChangedFile], tracked: Sequence[str]) -> FullSuite | None:

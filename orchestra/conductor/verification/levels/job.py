@@ -7,6 +7,7 @@ import signal
 import sys
 import time
 import uuid
+from collections.abc import Collection
 from pathlib import Path
 
 from orchestra.canon.types import JsonObject, JsonValue
@@ -51,25 +52,31 @@ def start(
     kind: str | None = None,
     domain: str | None = None,
     phase: str | None = None,
+    only_checks: Collection[str] | None = None,
 ) -> str:
     run_id = uuid.uuid4().hex
     ignore_run_files(root)
     directory = _runs_dir(root) / run_id
     directory.mkdir(parents=True)
-    write_json(
-        directory / "request.json",
-        {
-            "run_id": run_id,
-            "root": str(root),
-            "trigger": trigger,
-            "revision": revision,
-            "base": base,
-            "store": str(store.resolve()) if store else None,
-            "kind": kind,
-            "domain": domain,
-            "phase": phase,
-        },
-    )
+    only: JsonValue = None
+    if only_checks is not None:
+        names: list[JsonValue] = []
+        for name in sorted(only_checks):
+            names.append(name)
+        only = names
+    request: JsonObject = {
+        "run_id": run_id,
+        "root": str(root),
+        "trigger": trigger,
+        "revision": revision,
+        "base": base,
+        "store": str(store.resolve()) if store else None,
+        "kind": kind,
+        "domain": domain,
+        "phase": phase,
+        "only_checks": only,
+    }
+    write_json(directory / "request.json", request)
     lock = os.open(directory / "worker.lock", os.O_CREAT | os.O_RDWR)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX)

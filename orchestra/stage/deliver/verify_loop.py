@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Literal, TypeGuard
 
 from orchestra.canon.check_run import CheckRun, read_check_runs
-from orchestra.canon.project_config import load_project_config
+from orchestra.canon.project_config import CheckSpec, load_project_config
 from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonValue
 from orchestra.conductor.landing.repair_round import (
@@ -25,6 +25,7 @@ from orchestra.conductor.verification.levels import job, quarantine
 from orchestra.conductor.verification.levels.calibration import phase_calibration
 from orchestra.conductor.verification.levels.collect import collect_run
 from orchestra.conductor.verification.levels.record_input import record_input_check
+from orchestra.conductor.verification.levels.records import write_check_run
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.conductor.verification.review.reviewer import parse_reviewer_output
@@ -36,6 +37,7 @@ from orchestra.stage.deliver.guard import raise_unsafe
 from orchestra.stage.deliver.progress import excerpt_text, json_object, json_strings
 from orchestra.tools.git import Git
 from orchestra.tuner.catalog.select import SelectedCheck, select_checks
+from orchestra.tuner.evidence.digests import cache_key
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
 
 TRIGGER = "phase-verify"
@@ -109,11 +111,16 @@ def _runs_at(run: Run, revision: str) -> dict[str, CheckRun]:
     return {check_run.check_name: check_run for check_run in found}
 
 
-def _started_run(run: Run, head: str) -> str:
+def _started_run(run: Run, head: str, only_checks: Sequence[str] | None = None) -> str:
     tree = run.ready.place.worktree
     state_path = run.progress.directory / _LEVELS_STATE
     state = _read_state(state_path)
-    if state is not None and _state_text(state, "revision", state_path) == head:
+    wanted = None if only_checks is None else sorted(only_checks)
+    if (
+        state is not None
+        and _state_text(state, "revision", state_path) == head
+        and state.get("only_checks") == wanted
+    ):
         run_id = _state_text(state, "run_id", state_path)
         known = (tree / ".suite" / "levels" / run_id).is_dir()
         if known and job.poll(tree, run_id).get("reason") != "crashed":
@@ -128,17 +135,91 @@ def _started_run(run: Run, head: str) -> str:
         kind=kind,
         domain=domain,
         phase=run.phase,
+        only_checks=only_checks,
     )
     state_path.write_text(
-        json.dumps({"run_id": run_id, "revision": head, "worktree": str(tree)}),
+        json.dumps(
+            {
+                "run_id": run_id,
+                "revision": head,
+                "worktree": str(tree),
+                "only_checks": wanted,
+            }
+        ),
         encoding="utf-8",
     )
     return run_id
 
 
-def _run_levels(run: Run, head: str) -> bool:
+def _blocking_checks(run: Run) -> tuple[SelectedCheck, ...]:
+    return tuple(
+        item for item in _selected(run) if item.check.kind != "review" and item.gate == "block"
+    )
+
+
+def _surface_checks(run: Run) -> tuple[SelectedCheck, ...]:
+    return tuple(
+        item for item in _selected(run) if item.check.kind != "review" and item.gate != "block"
+    )
+
+
+def _previous_verify_revision(run: Run, head: str) -> str | None:
+    git = Git(run.ready.place.worktree)
+    for check_run in reversed(read_check_runs(run.ordered_records())):
+        if check_run.phase != run.phase or check_run.trigger != TRIGGER:
+            continue
+        revision = git.resolve(check_run.revision)
+        if revision is None or revision == head or not git.is_ancestor(revision, head):
+            continue
+        return revision
+    return None
+
+
+def _reuse_unchanged(run: Run, head: str) -> None:
+    """Record a pass at `head` when a cached blocking check has the same cache key."""
+    previous = _previous_verify_revision(run, head)
+    if previous is None:
+        return
     tree = run.ready.place.worktree
-    run_id = _started_run(run, head)
+    base = run.ready.place.base
+    earlier = _runs_at(run, previous)
+    current = _runs_at(run, head)
+    for item in _blocking_checks(run):
+        if item.check.id in current or not item.check.cache:
+            continue
+        prior = earlier.get(item.check.id)
+        if prior is None or prior.result != "pass":
+            continue
+        before = cache_key(tree, item.check, previous, base=base)
+        after = cache_key(tree, item.check, head, base=base)
+        if before is None or before != after:
+            continue
+        _write_reused(run, item, head, prior, before)
+
+
+def _write_reused(run: Run, item: SelectedCheck, head: str, prior: CheckRun, digest: str) -> None:
+    check: CheckSpec = item.check
+    write_check_run(
+        run.project,
+        phase=run.phase,
+        effort=run.ready.phase.effort,
+        check=check,
+        trigger=TRIGGER,
+        levels=item.levels,
+        revision=head,
+        result="pass",
+        exit_code=0,
+        duration_s=0,
+        body=prior.record.get("body") or "",
+        execution_digest=digest,
+        scope_digest=digest,
+        reused_from=prior.id,
+    )
+
+
+def _run_levels(run: Run, head: str, only_checks: Sequence[str] | None = None) -> bool:
+    tree = run.ready.place.worktree
+    run_id = _started_run(run, head, only_checks)
     run.progress.event(f"{TRIGGER}: running at {head[:12]}")
     state = job.poll(tree, run_id)
     waiting: str | None = None
@@ -163,15 +244,14 @@ def _run_levels(run: Run, head: str) -> bool:
 
 def _blocked(run: Run, head: str) -> bool:
     """True when a blocking check failed at `head`; recorded results are not run again."""
-    checks = [item for item in _selected(run) if item.check.kind != "review"]
+    checks = _blocking_checks(run)
+    _reuse_unchanged(run, head)
     recorded = _runs_at(run, head)
-    if all(item.check.id in recorded for item in checks):
-        blocked = any(
-            item.gate == "block" and recorded[item.check.id].result not in ("pass", "skip")
-            for item in checks
-        )
+    missing = [item.check.id for item in checks if item.check.id not in recorded]
+    if not missing:
+        blocked = any(recorded[item.check.id].result not in ("pass", "skip") for item in checks)
     else:
-        blocked = _run_levels(run, head)
+        blocked = _run_levels(run, head, missing)
     summary = f"{TRIGGER}: {'blocking checks failed' if blocked else 'no blocking failure'}"
     run.progress.event(summary)
     run.progress.structured_event(
@@ -496,6 +576,14 @@ def _stop(run: Run, blocker: str) -> str:
     return blocker
 
 
+def _record_surface(run: Run, head: str) -> None:
+    """Run surface checks once at the passing head. Their failure does not block."""
+    recorded = _runs_at(run, head)
+    missing = [item.check.id for item in _surface_checks(run) if item.check.id not in recorded]
+    if missing:
+        _run_levels(run, head, missing)
+
+
 def verify(run: Run, response: ResponseScope | None = None) -> str | None:
     """Return None when phase-verify and the review pass at HEAD, else the blocker."""
     run.progress.update_run(stage="verify")
@@ -510,6 +598,7 @@ def verify(run: Run, response: ResponseScope | None = None) -> str | None:
             reviews = [item.check.id for item in _selected(run) if item.check.kind == "review"]
             outcomes = [_review(run, head, check_id, response) for check_id in reviews]
             if all(passed for passed, _ in outcomes):
+                _record_surface(run, head)
                 return None
             if judged := "; ".join(blocker for _, blocker in outcomes if blocker):
                 return _stop(run, judged)

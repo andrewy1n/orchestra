@@ -216,6 +216,32 @@ def test_poll_reports_crashed_when_lock_is_free_without_result(
     assert polled["ok"] is False
 
 
+def test_poll_with_wait_starts_a_crashed_run_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _world(tmp_path)
+    log_dir = deliver.log_directory(repo, PHASE)
+    run_dir = log_dir / "runs" / "dead-run"
+    run_dir.mkdir(parents=True)
+    (run_dir / "request.json").write_text(
+        json.dumps({"prefer": [], "exclude": [], "runner": None}),
+        encoding="utf-8",
+    )
+    (log_dir / "latest.json").write_text(json.dumps({"run_id": "dead-run"}), encoding="utf-8")
+    monkeypatch.chdir(repo)
+    started: list[str] = []
+
+    def fake_start(*_args: object, **_kwargs: object) -> object:
+        started.append("again")
+        raise RuntimeError("restart refused")
+
+    monkeypatch.setattr(job, "start", fake_start)
+
+    assert cli.main(["deliver", "poll", PHASE, "--wait", "1"]) == 2
+    assert started == ["again"]
+    assert "restart refused" in capsys.readouterr().err
+
+
 def test_start_refuses_bad_flags_and_job_env_without_side_effects(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

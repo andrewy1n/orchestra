@@ -7,6 +7,7 @@ import sys
 import time
 from pathlib import Path
 from types import FrameType
+from typing import TypeGuard
 
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.verification.levels.cache_lookup import store_cache_lookup
@@ -76,6 +77,23 @@ def _raise_cancelled(signum: int, frame: FrameType | None) -> None:
     raise _Cancelled
 
 
+def _is_object_list(value: object) -> TypeGuard[list[object]]:
+    return isinstance(value, list)
+
+
+def _only_checks(value: object) -> tuple[str, ...] | None:
+    if value is None:
+        return None
+    if not _is_object_list(value):
+        raise ValueError("only_checks must be a list of check names")
+    names: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or not item:
+            raise ValueError("only_checks must be a list of check names")
+        names.append(item)
+    return tuple(names)
+
+
 def run(run_dir: Path, lifecycle_fd: int) -> int:
     def queued(check: str | None) -> None:
         state: JsonObject = {"worker_pid": os.getpid()}
@@ -116,6 +134,7 @@ def run(run_dir: Path, lifecycle_fd: int) -> int:
             domain=request["domain"],
             phase=phase if isinstance(phase, str) else None,
             cache_lookup=lookup,
+            only_checks=_only_checks(request.get("only_checks")),
         )
         timings = list(finished.levels)
         reason = "completed"

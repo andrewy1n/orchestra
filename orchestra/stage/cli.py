@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeGuard
 
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 
@@ -376,6 +376,45 @@ def _deliver_start(args: argparse.Namespace) -> int:
     return 0
 
 
+def _is_object_list(value: object) -> TypeGuard[list[object]]:
+    return isinstance(value, list)
+
+
+def _is_object_dict(value: object) -> TypeGuard[dict[object, object]]:
+    return isinstance(value, dict)
+
+
+def _string_list(value: object) -> tuple[str, ...]:
+    if not _is_object_list(value):
+        return ()
+    names: list[str] = []
+    for item in value:
+        if isinstance(item, str):
+            names.append(item)
+    return tuple(names)
+
+
+def _crashed_request(repo: Path, phase: str, state: Mapping[str, object]) -> dict[str, object]:
+    from orchestra.stage.deliver.job import log_directory
+
+    run_id = state.get("run_id")
+    if not isinstance(run_id, str) or not run_id:
+        return {}
+    path = log_directory(repo, phase) / "runs" / run_id / "request.json"
+    if not path.is_file():
+        return {}
+    import json
+
+    parsed: object = json.loads(path.read_text(encoding="utf-8"))
+    if not _is_object_dict(parsed):
+        return {}
+    request: dict[str, object] = {}
+    for key, item in parsed.items():
+        if isinstance(key, str):
+            request[key] = item
+    return request
+
+
 def _deliver_poll(args: argparse.Namespace) -> int:
     from orchestra.stage import deliver
     from orchestra.tools.errors import ToolError
@@ -385,7 +424,27 @@ def _deliver_poll(args: argparse.Namespace) -> int:
     try:
         repo = Git(start).primary_checkout()
         state = deliver.job.poll(repo, args.phase, run_id=args.run_id, wait_s=args.wait)
-    except (LookupError, OSError, ToolError, ValueError) as exc:
+        if args.wait > 0 and state.get("reason") == "crashed":
+            from orchestra.canon.workspace import Access, resolve_for_command
+            from orchestra.stage.deliver.routing import RunnerFlags
+
+            request = _crashed_request(repo, args.phase, state)
+            workspace = resolve_for_command(start, Access.WRITE)
+            runner_value = request.get("runner")
+            runner = runner_value if isinstance(runner_value, str) else None
+            started = deliver.job.start(
+                workspace,
+                start,
+                repo,
+                args.phase,
+                flags=RunnerFlags(
+                    _string_list(request.get("prefer")),
+                    _string_list(request.get("exclude")),
+                    runner,
+                ),
+            )
+            state = deliver.job.poll(repo, args.phase, run_id=started.run_id, wait_s=args.wait)
+    except (LookupError, OSError, RuntimeError, ToolError, ValueError) as exc:
         raise CommandError(f"{args.phase}: {exc}") from exc
     emit_json(state)
     if state.get("state") == deliver.job.RUNNING:

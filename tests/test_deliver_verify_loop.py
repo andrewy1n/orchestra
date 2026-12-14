@@ -287,6 +287,43 @@ def test_a_recorded_contradiction_blocks_until_a_newer_blueprint(tmp_path: Path)
     assert verify(start_run(project, repo, runner)) is None
 
 
+def test_a_surface_failure_does_not_open_a_repair_round(tmp_path: Path) -> None:
+    config = """
+[deliver]
+poll_interval_s = 1
+
+[checks.clean]
+kind = "static"
+command = "test ! -e BROKEN"
+
+[checks.note]
+kind = "static"
+command = "test ! -e NOTE"
+disposition = "surface"
+
+[checks.review]
+kind = "review"
+plugin = "review"
+gate = "block"
+
+[levels.phase]
+trigger = "phase-verify"
+budget = 120
+checks = ["clean", "note", "review"]
+"""
+    runner = FakeRunner(_behaviour())
+    project, _, run = _built(tmp_path, runner, config=config)
+    (run.ready.place.worktree / "NOTE").write_text("note\n")
+    git(run.ready.place.worktree, "add", "NOTE")
+    git(run.ready.place.worktree, "commit", "-qm", "note")
+
+    assert verify(run) is None
+
+    assert "repair" not in runner.roles()
+    assert ("note", "fail") in _results(project)
+    assert phase_repair_passes(project.records(), PHASE) == []
+
+
 def test_a_second_verify_reuses_the_recorded_results(tmp_path: Path) -> None:
     project, repo, run = _built(tmp_path, FakeRunner(_behaviour()))
     assert verify(run) is None
