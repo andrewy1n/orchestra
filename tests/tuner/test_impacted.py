@@ -17,7 +17,7 @@ from orchestra.tools import Git
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
 from orchestra.tuner.selection.coverage_map import CoverageMapError, unmapped_needs_full_suite
-from orchestra.tuner.selection.impacted import PLUGIN_ID, ImpactedPlugin
+from orchestra.tuner.selection.impacted import PLUGIN_ID, ImpactedPlugin, RunResult
 from orchestra.tuner.selection.settings import source_roots
 
 _CONFIG = """\
@@ -149,9 +149,11 @@ def _run(
 ) -> tuple[TechniqueResult, list[list[str]]]:
     calls: list[list[str]] = []
 
-    def fake(_root: Path, argv: Sequence[str]) -> int:
+    def fake(_root: Path, argv: Sequence[str]) -> RunResult:
         calls.append(list(argv))
-        return code
+        if code == 0:
+            return RunResult(0)
+        return RunResult(code, f"FAILED tests/test_app.py::test_app\nexit {code}\n", "stderr tail")
 
     plugin = ImpactedPlugin(run=fake, map_path=repo.map_path if map_path is None else map_path)
     result = plugin.run(
@@ -375,7 +377,7 @@ def test_unresolvable_base_fails(tmp_path: Path) -> None:
     )
 
     with pytest.raises(ValueError, match=r"nowhere"):
-        ImpactedPlugin(run=lambda _root, _argv: 0, map_path=repo.map_path).run(
+        ImpactedPlugin(run=lambda _root, _argv: RunResult(0), map_path=repo.map_path).run(
             config,
             PluginContext(
                 root=repo.root,
@@ -396,9 +398,9 @@ def test_no_impacted_files_does_not_run_pytest(tmp_path: Path) -> None:
 
     calls: list[list[str]] = []
 
-    def fake(_root: Path, argv: Sequence[str]) -> int:
+    def fake(_root: Path, argv: Sequence[str]) -> RunResult:
         calls.append(list(argv))
-        return 0
+        return RunResult(0)
 
     result = ImpactedPlugin(run=fake, map_path=repo.map_path).run(
         bare,
@@ -462,9 +464,333 @@ def test_always_must_be_a_list_of_globs(tmp_path: Path) -> None:
         ImpactedPlugin().validate_config(broken)
 
 
-def test_the_repository_config_treats_test_fixtures_as_source() -> None:
+def test_the_repository_config_does_not_treat_test_fixtures_as_source() -> None:
     config = load_project_config(Path(__file__).resolve().parents[2])
     roots = source_roots(config)
     for path in ("tests/fixtures/gate_terms_main.json", "tests/component_layout_pins.txt"):
-        assert unmapped_needs_full_suite(path, roots)
+        assert not unmapped_needs_full_suite(path, roots)
+    assert unmapped_needs_full_suite("orchestra/data/schema.json", roots)
     assert not unmapped_needs_full_suite("README.md", roots)
+    assert config.checks["test-impacted"].timeout >= 3600
+
+
+def test_a_failing_selected_run_keeps_ids_and_output(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+
+    result, _ = _run(repo, "phase/ph", head, code=1)
+
+    assert result.verdict == "fail"
+    assert result.output["mode"] == "selected"
+    assert result.output["failed_tests"] == ["tests/test_app.py::test_app"]
+    assert "stderr tail" in str(result.output["output_tail"])
+    assert "selected: impacted tests exited 1" in str(result.output["summary"])
+    assert "tests/test_app.py::test_app" in str(result.output["summary"])
+
+
+def test_a_failing_full_suite_names_the_forcing_path(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-conftest", lambda root: _touch(root, "tests/conftest.py"))
+
+    result, calls = _run(repo, "phase/ph", head, code=1)
+
+    assert result.verdict == "fail"
+    assert result.output["mode"] == "full"
+    assert result.output["reason"] == "suite-wide-change"
+    assert result.output["detail"] == "tests/conftest.py"
+    assert calls == _FULL_SUITE
+    summary = str(result.output["summary"])
+    assert "full suite forced by suite-wide-change tests/conftest.py" in summary
+    assert "tests/test_app.py::test_app" in summary
+
+
+def _without_tests_as_source(repo: Repo) -> Repo:
+    table = {**repo.config.verify_config[PLUGIN_ID], "source_roots": ["pkg"]}
+    return Repo(
+        repo.root,
+        replace(repo.config, verify_config={PLUGIN_ID: table}),
+        repo.map_path,
+        repo.main,
+    )
+
+
+def test_unmapped_fixture_runs_the_tests_in_its_batch_tree(tmp_path: Path) -> None:
+    repo = _without_tests_as_source(_repo(tmp_path))
+    head = _commit(
+        repo.root,
+        "change-fixture",
+        lambda root: _touch(root, "tests/fixtures/gate_terms.json"),
+    )
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    selected = (
+        "tests/test_app.py",
+        "tests/test_notes.py",
+        "tests/test_phase.py",
+        "tests/test_store_guard.py",
+    )
+    assert result.output["mode"] == "selected"
+    assert result.output["files"] == list(selected)
+    assert _pytest_files(calls) == selected
+
+
+def test_unmapped_fixture_runs_the_test_files_in_its_own_directory(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _git(repo.root, "checkout", "-q", "main")
+    _write(repo.root / "tests" / "fixtures" / "test_gate.py", "def test_gate():\n    assert True\n")
+    _git(repo.root, "add", "tests/fixtures/test_gate.py")
+    _git(repo.root, "commit", "-qm", "fixture test")
+    main = _git(repo.root, "rev-parse", "HEAD")
+    repo.map_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "commit": main,
+                "entries": {
+                    "app.py": ["tests/test_app.py"],
+                    "notes.md": ["tests/test_notes.py"],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    _git(repo.root, "checkout", "-q", "-B", "phase/ph", main)
+    _write(repo.root / "tests" / "test_phase.py", "def test_phase():\n    assert True\n")
+    _git(repo.root, "add", "tests/test_phase.py")
+    _git(repo.root, "commit", "-qm", "phase test")
+    repo = _without_tests_as_source(Repo(repo.root, repo.config, repo.map_path, main))
+    head = _commit(
+        repo.root,
+        "change-local-fixture",
+        lambda root: _touch(root, "tests/fixtures/gate_terms.json"),
+    )
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    selected = (
+        "tests/fixtures/test_gate.py",
+        "tests/test_phase.py",
+        "tests/test_store_guard.py",
+    )
+    assert result.output["mode"] == "selected"
+    assert result.output["files"] == list(selected)
+    assert _pytest_files(calls) == selected
+
+
+def _report_path(argv: Sequence[str]) -> Path:
+    for arg in argv:
+        if arg.startswith("--junitxml="):
+            return Path(arg.split("=", 1)[1])
+    raise AssertionError("runner did not pass a junit report")
+
+
+def test_a_junit_report_becomes_pytest_node_ids(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+
+    def fake(_root: Path, argv: Sequence[str]) -> RunResult:
+        _report_path(argv).write_text(
+            """\
+<testsuite>
+  <testcase classname="tests.test_app" name="test_app">
+    <failure message="assert False">failed</failure>
+  </testcase>
+  <testcase classname="tests.test_app.TestApp" name="test_method">
+    <error message="boom">error</error>
+  </testcase>
+</testsuite>
+""",
+            encoding="utf-8",
+        )
+        return RunResult(1, "1 failed\n", "")
+
+    result = ImpactedPlugin(run=fake, map_path=repo.map_path).run(
+        repo.config,
+        PluginContext(
+            root=repo.root,
+            stage="task",
+            revision=head,
+            kind="deliver",
+            domain="general",
+            base_revision="phase/ph",
+            phase_head=head,
+        ),
+    )
+
+    assert result.verdict == "fail"
+    assert result.output["failed_tests"] == [
+        "tests/test_app.py::test_app",
+        "tests/test_app.py::TestApp::test_method",
+    ]
+
+
+def test_a_malformed_junit_report_fails_loudly(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+
+    def fake(_root: Path, argv: Sequence[str]) -> RunResult:
+        _report_path(argv).write_text("<not-xml", encoding="utf-8")
+        return RunResult(1, "", "")
+
+    with pytest.raises(ValueError, match="not valid XML"):
+        ImpactedPlugin(run=fake, map_path=repo.map_path).run(
+            repo.config,
+            PluginContext(
+                root=repo.root,
+                stage="task",
+                revision=head,
+                kind="deliver",
+                domain="general",
+                base_revision="phase/ph",
+                phase_head=head,
+            ),
+        )
+
+
+def test_the_failure_summary_caps_the_failed_id_list(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+    failed = [f"tests/test_app.py::test_{index}" for index in range(12)]
+
+    def fake(_root: Path, argv: Sequence[str]) -> RunResult:
+        del argv
+        return RunResult(1, "\n".join(f"FAILED {item}" for item in failed), "")
+
+    result = ImpactedPlugin(run=fake, map_path=repo.map_path).run(
+        repo.config,
+        PluginContext(
+            root=repo.root,
+            stage="task",
+            revision=head,
+            kind="deliver",
+            domain="general",
+            base_revision="phase/ph",
+            phase_head=head,
+        ),
+    )
+
+    summary = str(result.output["summary"])
+    listed = summary.split("; ", 2)[1]
+    assert result.output["failed_tests"] == failed
+    assert listed == "failed: " + ", ".join(failed[:10]) + ", and 2 more"
+
+
+def test_selected_runs_split_by_batch_confcutdir_and_conftest_groups(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    config_text = _CONFIG.replace(
+        'runner = ["python", "-m", "pytest", "{tests}", "--junitxml={report}"]',
+        'runner = ["python", "-m", "pytest", "--confcutdir=tests/canon", "{tests}", "--junitxml={report}"]\n\n'
+        "[verify.meta]\n"
+        'runner = ["python", "-m", "pytest", "-p", "no:cacheprovider", "{tests}", "--junitxml={report}"]',
+    ).replace(
+        'batches = [["tests"]]',
+        'batches = [\n  ["--confcutdir=tests/canon", "tests/canon"],\n  ["--confcutdir=tests/tuner", "tests/tuner"],\n  ["tests"],\n]',
+    )
+    _write(repo.root / "orchestra.toml", config_text)
+    _write(repo.root / "tests" / "__init__.py", "")
+    _write(repo.root / "tests" / "conftest.py", "ROOT = True\n")
+    _write(repo.root / "tests" / "canon" / "conftest.py", "CANON = True\n")
+    _write(repo.root / "tests" / "canon" / "test_canon_cfg.py", "def test_c():\n    assert True\n")
+    _write(repo.root / "tests" / "tuner" / "conftest.py", "TUNER = True\n")
+    _write(repo.root / "tests" / "tuner" / "test_tuner_cfg.py", "def test_t():\n    assert True\n")
+    _write(repo.root / "tests" / "interfaces" / "conftest.py", "IFACE = True\n")
+    _write(repo.root / "tests" / "interfaces" / "test_iface.py", "def test_i():\n    assert True\n")
+    _git(repo.root, "add", "-A")
+    _git(repo.root, "commit", "-qm", "multi-conftest setup")
+    base = _git(repo.root, "rev-parse", "HEAD")
+    _git(repo.root, "checkout", "-q", "-B", "task-multi", base)
+    _write(repo.root / "app.py", "x = 3\n")
+    _git(repo.root, "add", "-A")
+    _git(repo.root, "commit", "-qm", "change app")
+    head = _git(repo.root, "rev-parse", "HEAD")
+
+    multi_map = tmp_path / "multi-map.json"
+    multi_map.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "commit": repo.main,
+                "entries": {
+                    "app.py": [
+                        "tests/canon/test_canon_cfg.py",
+                        "tests/tuner/test_tuner_cfg.py",
+                        "tests/interfaces/test_iface.py",
+                        "tests/test_app.py",
+                    ],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    updated = Repo(repo.root, load_project_config(repo.root), multi_map, repo.main)
+
+    result, calls = _run(updated, base, head, map_path=multi_map)
+
+    assert result.verdict == "pass"
+    assert len(calls) == 4
+    by_files = {tuple(arg for arg in argv if arg.endswith(".py")): argv for argv in calls}
+    canon_argv = by_files[("tests/canon/test_canon_cfg.py",)]
+    assert "--confcutdir=tests/canon" in canon_argv
+    assert "-p" in canon_argv and "no:cacheprovider" in canon_argv
+    tuner_argv = by_files[("tests/tuner/test_tuner_cfg.py",)]
+    assert "--confcutdir=tests/tuner" in tuner_argv
+    iface_argv = by_files[("tests/interfaces/test_iface.py",)]
+    assert not any(arg.startswith("--confcutdir") for arg in iface_argv)
+    root_group = next(argv for files, argv in by_files.items() if "tests/test_app.py" in files)
+    assert not any(arg.startswith("--confcutdir") for arg in root_group)
+
+
+def test_selected_stops_on_first_failing_group(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    config_text = _CONFIG.replace(
+        'batches = [["tests"]]',
+        'batches = [\n  ["--confcutdir=tests/canon", "tests/canon"],\n  ["tests"],\n]',
+    )
+    _write(repo.root / "orchestra.toml", config_text)
+    _write(repo.root / "tests" / "canon" / "conftest.py", "")
+    _write(repo.root / "tests" / "canon" / "test_c.py", "def test_c():\n    assert True\n")
+    _git(repo.root, "add", "-A")
+    _git(repo.root, "commit", "-qm", "setup")
+    base = _git(repo.root, "rev-parse", "HEAD")
+    _git(repo.root, "checkout", "-q", "-B", "task-fail", base)
+    _write(repo.root / "app.py", "x = 4\n")
+    _git(repo.root, "add", "-A")
+    _git(repo.root, "commit", "-qm", "change")
+    head = _git(repo.root, "rev-parse", "HEAD")
+
+    fail_map = tmp_path / "fail-map.json"
+    fail_map.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "commit": repo.main,
+                "entries": {"app.py": ["tests/canon/test_c.py", "tests/test_app.py"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    updated = Repo(repo.root, load_project_config(repo.root), fail_map, repo.main)
+    calls: list[list[str]] = []
+
+    def fake(_root: Path, argv: Sequence[str]) -> RunResult:
+        calls.append(list(argv))
+        return RunResult(1, "FAILED tests/canon/test_c.py::test_c\n", "")
+
+    result = ImpactedPlugin(run=fake, map_path=fail_map).run(
+        updated.config,
+        PluginContext(
+            root=updated.root,
+            stage="task",
+            revision=head,
+            kind="deliver",
+            domain="general",
+            base_revision=base,
+            phase_head=head,
+        ),
+    )
+
+    assert result.verdict == "fail"
+    assert result.output["exit_code"] == 1
+    assert result.output["failed_tests"] == ["tests/canon/test_c.py::test_c"]
+    assert len(calls) == 1

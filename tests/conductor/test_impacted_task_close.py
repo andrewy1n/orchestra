@@ -20,6 +20,7 @@ from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.score.planning.work_item import read_work_item
 from orchestra.tuner.selection import impacted
 from orchestra.tuner.selection.coverage_map import MAP_FILENAME
+from orchestra.tuner.selection.impacted import RunResult
 
 PHASE = "ph"
 EFFORT = "ef"
@@ -75,9 +76,9 @@ def test_a_failing_selected_test_blocks_task_close(
     project, tree, revision = _task(tmp_path)
     calls: list[list[str]] = []
 
-    def fail(_root: Path, argv: Sequence[str]) -> int:
+    def fail(_root: Path, argv: Sequence[str]) -> RunResult:
         calls.append(list(argv))
-        return 1
+        return RunResult(1, "FAILED tests/test_app.py::test_app\nassert False\n", "")
 
     monkeypatch.setattr(impacted, "run_argv", fail)
 
@@ -91,7 +92,9 @@ def test_a_failing_selected_test_blocks_task_close(
         work_item=read_work_item(project.resolve("score:work-item", "a")),
     )
 
-    assert "task check test-impacted: fail" in reasons
+    assert any(reason.startswith("task check test-impacted: fail") for reason in reasons)
+    assert any("FAILED tests/test_app.py::test_app" in reason for reason in reasons)
+    assert any("selected: impacted tests exited 1" in reason for reason in reasons)
     assert calls and "tests/test_app.py" in calls[0]
     assert any(
         record["record_type"] == "tuner:check-run"
@@ -151,7 +154,9 @@ checks = ["meta-trust-surface", "meta-test-churn", "meta-diff-coverage"]
         work_item=read_work_item(project.resolve("score:work-item", "a")),
     )
 
-    assert reasons == ("task check meta-trust-surface: fail",)
+    assert len(reasons) == 1
+    assert reasons[0].startswith("task check meta-trust-surface: fail:")
+    assert "unruled suppression" in reasons[0]
     runs = [read_check_run(record) for record in project.list(CHECK_RUN_TYPE)]
     assert {run.check_name: run.result for run in runs} == {
         "meta-trust-surface": "fail",
