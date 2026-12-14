@@ -20,6 +20,7 @@ import re
 from collections.abc import Collection, Sequence
 from pathlib import Path, PurePosixPath
 
+from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.sections import body_sections
 from orchestra.canon.workspace import Access, Workspace
 from orchestra.tools import Git
@@ -43,7 +44,7 @@ def plan_text(root: Path, phase: str) -> str:
     matches = [
         record
         for record in project.list("score:blueprint")
-        if record["lifecycle_state"] == "active" and record["payload"].get("phase") == phase
+        if record["lifecycle_state"] == "active" and payload_field_equals(record, "phase", phase)
     ]
     if not matches:
         raise ValueError(f"meta-test-churn cannot read the plan for phase {phase!r}: no blueprint")
