@@ -1028,16 +1028,21 @@ task diff.
 changed source file, plus each test file the task diff or the phase branch adds
 or changes. It also runs the guard tests named by `[verify.test-impacted].always`
 (`tests/guards/**` and `tests/test_*_guard.py`). Those tests read source as text,
-so coverage never records the link. The selected files run in one `pytest -n auto`
-call. The check runs the commands of `full_suite` in any of these cases.
+so coverage never records the link. Selected files run in separate `pytest -n auto`
+calls, one per coverage-map batch `--confcutdir` and per `conftest.py` directory
+that would collide in one process. The check runs the commands of `full_suite`
+in any of these cases.
 
 - A changed Python file has no map entry.
 - A changed file that is not Python has no map entry and sits inside a `source_roots`
   directory. Code there loads schemas and templates at run time.
 - The diff changes `orchestra.toml`, `pyproject.toml`, `uv.lock`, or a `conftest.py`.
 
-A changed file that is not Python, has no map entry, and sits outside `source_roots`
-selects no tests.
+When the full suite runs, the check summary names the path that forced it. The
+`test-impacted` check timeout is long enough for that suite. A changed file
+that is not Python, has no map entry, and sits outside `source_roots` selects
+no tests. Fixture files under `tests/` are in that set unless the coverage map
+already names the tests that read them.
 
 The check fails, and names `orchestra coverage-map fetch`, when the map is missing or
 malformed, or when its commit is more than `max_map_age_days` behind the tip of `base`.
@@ -1047,8 +1052,9 @@ resolve locally, or when the map's commit is not in the clone.
 `[verify.test-impacted]` holds these required keys. None has a default.
 
 - `base`: the branch that the map is built on and that the phase branches from.
-- `source_roots`: the directories whose non-Python files the code or the tests load at run
-  time, such as package data and test fixtures.
+- `source_roots`: the directories whose non-Python files the code loads at run
+  time, such as package data. `tests/` is not a source root: an unmapped fixture
+  does not force the full suite.
 - `full_suite`: the command checks that the fallback runs.
 - `max_map_age_days`: how far behind the tip of `base` the map's commit may be.
 - `batches`: the pytest argument lists that `coverage-map build` runs, one per test tree.

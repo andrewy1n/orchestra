@@ -7,7 +7,7 @@ runner = ["uv", "run", "python", "-m", "pytest", "-p", "no:rerunfailures", "-p",
 [verify.test-impacted]
 base = "main"
 full_suite = ["test-canon", "test-tuner", "test-orchestra"]
-source_roots = ["orchestra", "dashboard/backend", "tests"]
+source_roots = ["orchestra", "dashboard/backend"]
 max_map_age_days = 14
 batches = [
   ["--confcutdir=tests/canon", "tests/canon"],
@@ -182,6 +182,7 @@ dimension = "regression"
 fidelity = "system"
 disposition = "block"
 plugin = "test-impacted"
+timeout = 3600
 
 [checks.coverage-map]
 kind = "dynamic"

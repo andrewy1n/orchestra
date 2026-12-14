@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import os
+import re
 import tempfile
+import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from orchestra.canon.project_config import ProjectConfig
@@ -14,6 +17,7 @@ from orchestra.tools import Git, ToolError, run_subprocess
 from orchestra.tuner.meta.diff import ChangedFile, changed_files
 from orchestra.tuner.meta.output import outcome
 from orchestra.tuner.meta.paths import matches_any
+from orchestra.tuner.meta.runner import conftest_groups, meta_runner
 from orchestra.tuner.meta.testroots import is_test_module, test_roots
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
@@ -31,18 +35,30 @@ from orchestra.tuner.selection.settings import (
     base_branch,
     full_suite_checks,
     max_map_age_days,
+    pytest_batches,
     source_roots,
     validate,
 )
 
 _SECONDS_PER_DAY = 86400
 _POLICY_PATHS = frozenset({"orchestra.toml", "pyproject.toml", "uv.lock"})
+_TAIL_LINES = 40
+_FAILED_LINE = re.compile(r"^(?:FAILED|ERROR)\s+(\S+)", re.MULTILINE)
 
-Runner = Callable[[Path, Sequence[str]], int]
+Runner = Callable[[Path, Sequence[str]], "RunResult"]
 
 
-def run_argv(root: Path, argv: Sequence[str]) -> int:
-    """Run one argv in ``root`` and return its exit code."""
+@dataclass(frozen=True)
+class RunResult:
+    """Exit code and captured streams from one impacted command."""
+
+    code: int
+    stdout: str = ""
+    stderr: str = ""
+
+
+def run_argv(root: Path, argv: Sequence[str]) -> RunResult:
+    """Run one argv in ``root`` and return the exit code plus captured output."""
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
     env.pop("PYTEST_ADDOPTS", None)
@@ -56,7 +72,7 @@ def run_argv(root: Path, argv: Sequence[str]) -> int:
         check=False,
         env=env,
     )
-    return result.returncode
+    return RunResult(result.returncode, result.stdout or "", result.stderr or "")
 
 
 def coverage_map_path(root: Path) -> Path:
@@ -81,15 +97,17 @@ class ImpactedPlugin:
 
     def validate_config(self, config: ProjectConfig) -> None:
         validate(config)
+        meta_runner(config)
 
     def execution_definition(self, config: ProjectConfig) -> JsonObject:
         definition: JsonObject = {
-            "runner_argv": _json_strings(_with_auto(config.runner)),
+            "runner_argv": _json_strings(_with_auto(meta_runner(config))),
             "always": _json_strings(always_patterns(config)),
             "base": base_branch(config),
             "full_suite": _json_strings(full_suite_checks(config)),
             "source_roots": _json_strings(source_roots(config)),
             "max_map_age_days": max_map_age_days(config),
+            "batches": [_json_strings(batch) for batch in pytest_batches(config)],
         }
         return definition
 
@@ -255,19 +273,28 @@ def _run_full(
     reason: FullSuite,
 ) -> TechniqueResult:
     commands = _full_commands(config)
-    codes = [runner(context.root, ["sh", "-c", command]) for command in commands]
-    failed = next((code for code in codes if code != 0), None)
-    summary = (
-        f"full suite command exited {failed}"
-        if failed is not None
-        else f"full suite ({reason.reason})"
-    )
+    results = [runner(context.root, ["sh", "-c", command]) for command in commands]
+    codes = [result.code for result in results]
+    failed = next((result for result in results if result.code != 0), None)
+    forced = f"full suite forced by {reason.reason} {reason.detail}"
+    failed_tests = () if failed is None else _failed_ids(failed.stdout, failed.stderr)
+    output_tail = "" if failed is None else _output_tail(failed.stdout, failed.stderr)
+    if failed is None:
+        summary = forced
+    else:
+        summary = _failure_summary(
+            f"{forced}; command exited {failed.code}",
+            failed_tests,
+            output_tail,
+        )
     payload: JsonObject = {
         "mode": "full",
         "reason": reason.reason,
         "detail": reason.detail,
         "commands": _json_strings(commands),
         "exit_codes": _json_ints(codes),
+        "failed_tests": _json_strings(failed_tests),
+        "output_tail": output_tail,
     }
     return outcome(
         "fail" if failed is not None else "pass",
@@ -287,17 +314,156 @@ def _run_selected(
     payload: JsonObject = {"mode": "selected", "files": _json_strings(files)}
     if not files:
         return outcome("pass", PLUGIN_ID, context, "no impacted tests", payload)
-    fd, report = tempfile.mkstemp(suffix=".xml")
-    os.close(fd)
-    try:
-        code = runner(context.root, _expand(_with_auto(config.runner), files, report))
-    finally:
-        Path(report).unlink(missing_ok=True)
-    payload["exit_code"] = code
-    summary = (
-        f"{len(files)} impacted test file(s)" if code == 0 else f"impacted tests exited {code}"
+    base_runner = _with_auto(meta_runner(config))
+    groups = _selected_groups(context.root, pytest_batches(config), files)
+    failed: RunResult | None = None
+    failed_tests: tuple[str, ...] = ()
+    ran_groups: list[JsonValue] = []
+    for confcutdir, group in groups:
+        fd, report = tempfile.mkstemp(suffix=".xml")
+        os.close(fd)
+        report_path = Path(report)
+        try:
+            argv = _with_confcutdir(base_runner, confcutdir)
+            result = runner(context.root, _expand(argv, group, report))
+            junit_ids = _junit_failures(report_path) if result.code != 0 else ()
+        finally:
+            report_path.unlink(missing_ok=True)
+        ran_groups.append({"files": _json_strings(group), "exit_code": result.code})
+        if result.code != 0:
+            failed = result
+            failed_tests = junit_ids or _failed_ids(result.stdout, result.stderr)
+            break
+    payload["groups"] = ran_groups
+    if failed is None:
+        payload["exit_code"] = 0
+        return outcome(
+            "pass",
+            PLUGIN_ID,
+            context,
+            f"selected: {len(files)} impacted test file(s)",
+            payload,
+        )
+    output_tail = _output_tail(failed.stdout, failed.stderr)
+    payload["exit_code"] = failed.code
+    payload["failed_tests"] = _json_strings(failed_tests)
+    payload["output_tail"] = output_tail
+    summary = _failure_summary(
+        f"selected: impacted tests exited {failed.code}",
+        failed_tests,
+        output_tail,
     )
-    return outcome("pass" if code == 0 else "fail", PLUGIN_ID, context, summary, payload)
+    return outcome("fail", PLUGIN_ID, context, summary, payload)
+
+
+def _batch_confcutdir_rules(
+    batches: Sequence[Sequence[str]],
+) -> tuple[tuple[str, str], ...]:
+    rules: list[tuple[str, str]] = []
+    for batch in batches:
+        confcutdir: str | None = None
+        targets: list[str] = []
+        index = 0
+        while index < len(batch):
+            token = batch[index]
+            if token.startswith("--confcutdir="):
+                confcutdir = token.split("=", 1)[1]
+            elif token == "--confcutdir" and index + 1 < len(batch):
+                confcutdir = batch[index + 1]
+                index += 1
+            elif not token.startswith("-"):
+                targets.append(token.rstrip("/"))
+            index += 1
+        if confcutdir:
+            for target in targets:
+                rules.append((target, confcutdir))
+    rules.sort(key=lambda item: len(item[0]), reverse=True)
+    return tuple(rules)
+
+
+def _confcutdir_for(path: str, rules: Sequence[tuple[str, str]]) -> str | None:
+    normalized = PurePosixPath(path).as_posix()
+    for prefix, confcutdir in rules:
+        if normalized == prefix or normalized.startswith(f"{prefix}/"):
+            return confcutdir
+    return None
+
+
+def _selected_groups(
+    root: Path,
+    batches: Sequence[Sequence[str]],
+    files: Sequence[str],
+) -> list[tuple[str | None, tuple[str, ...]]]:
+    rules = _batch_confcutdir_rules(batches)
+    by_cutdir: dict[str | None, list[str]] = {}
+    for target in files:
+        by_cutdir.setdefault(_confcutdir_for(target, rules), []).append(target)
+    groups: list[tuple[str | None, tuple[str, ...]]] = []
+    for cutdir in sorted(by_cutdir, key=lambda item: (item is not None, item or "")):
+        for group in conftest_groups(root, by_cutdir[cutdir]):
+            groups.append((cutdir, group))
+    return groups
+
+
+def _with_confcutdir(runner: Sequence[str], confcutdir: str | None) -> list[str]:
+    if confcutdir is None:
+        return list(runner)
+    argv: list[str] = []
+    index = 0
+    while index < len(runner):
+        token = runner[index]
+        if token.startswith("--confcutdir="):
+            index += 1
+            continue
+        if token == "--confcutdir":
+            index += 2
+            continue
+        argv.append(token)
+        index += 1
+    try:
+        insert_at = argv.index("{tests}")
+    except ValueError as error:
+        raise ValueError("runner must include {tests}") from error
+    argv.insert(insert_at, f"--confcutdir={confcutdir}")
+    return argv
+
+
+def _junit_failures(path: Path) -> tuple[str, ...]:
+    if not path.is_file() or path.stat().st_size == 0:
+        return ()
+    try:
+        document = ElementTree.parse(path)
+    except ElementTree.ParseError as error:
+        raise ValueError(f"pytest junit report {path} is not valid XML: {error}") from error
+    failed: list[str] = []
+    for case in document.getroot().iter("testcase"):
+        if case.find("failure") is None and case.find("error") is None:
+            continue
+        classname = case.get("classname") or ""
+        name = case.get("name") or ""
+        failed.append(f"{classname}::{name}" if classname else name)
+    return tuple(failed)
+
+
+def _failed_ids(stdout: str, stderr: str) -> tuple[str, ...]:
+    text = "\n".join(part for part in (stdout, stderr) if part)
+    return tuple(match.group(1) for match in _FAILED_LINE.finditer(text))
+
+
+def _output_tail(stdout: str, stderr: str) -> str:
+    lines = [
+        line.rstrip() for part in (stdout, stderr) for line in part.splitlines() if line.strip()
+    ]
+    return "\n".join(lines[-_TAIL_LINES:])
+
+
+def _failure_summary(prefix: str, failed_tests: Sequence[str], output_tail: str) -> str:
+    parts = [prefix]
+    if failed_tests:
+        parts.append("failed: " + ", ".join(failed_tests))
+    if output_tail:
+        parts.append(output_tail)
+    return "; ".join(parts)
 
 
 def _json_strings(items: Sequence[str]) -> list[JsonValue]:

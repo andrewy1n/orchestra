@@ -27,6 +27,16 @@ B = prompts.TaskPrompt("b", "# Brief: b\n\nBuild b.", Path("/w/b"))
             ("/w/a", "- types failed", "- ruff failed", "Build a."),
         ),
         (
+            prompts.fix_prompt(
+                A,
+                (
+                    "task check test-impacted: fail: selected: impacted tests exited 1; "
+                    "failed: tests/test_app.py::test_app",
+                ),
+            ),
+            ("failed: tests/test_app.py::test_app", "impacted tests exited 1"),
+        ),
+        (
             prompts.resolve_prompt(Path("/w/ph"), "b", ("x.py",), (A, B)),
             ("/w/ph", "`x.py`", "Build a.", "Build b.", "Do not run `git add`"),
         ),
