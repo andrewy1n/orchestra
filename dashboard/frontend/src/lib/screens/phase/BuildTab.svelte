@@ -7,14 +7,16 @@
   import { buildModel } from "./buildModel";
   import { inspectNode } from "./inspectorModel";
   import NodeInspector from "./NodeInspector.svelte";
+  import ObservabilityDock from "./ObservabilityDock.svelte";
 
   let { blueprint, tasks }: { blueprint: PhaseBlueprint; tasks: TaskRow[] } = $props();
 
   bindInspector();
 
   const model = $derived(buildModel(blueprint, tasks, build.data));
+  const nodes = $derived(model.lanes.flatMap((lane) => lane.nodes));
   const selected = $derived(
-    model.lanes.flatMap((lane) => lane.nodes).find((node) => node.id === inspector.selectedId),
+    nodes.find((node) => node.id === inspector.selectedId),
   );
 
   $effect(() => {
@@ -60,4 +62,5 @@
       {/if}
     </div>
   {/if}
+  <ObservabilityDock data={build.data} {nodes} {selected} />
 </div>
