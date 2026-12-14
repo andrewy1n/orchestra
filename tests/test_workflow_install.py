@@ -111,3 +111,22 @@ def test_current_routes_resolve_installed_skills(roots: tuple[Path, Path]) -> No
     assert "`align`" in deliver and "`close`" in deliver
     assert all("`plan`" in text for text in (align, deliver, close))
     assert "orchestra close --phase <phase-slug>" in close
+
+    guide = " ".join(deliver.split())
+    assert "orchestra deliver run" in guide
+    assert "first unfinished step" in guide
+    assert "Report the pull request URL" in guide
+    assert "Ready" in guide
+    assert "Draft" in guide
+    assert "blocker" in guide
+    for retired in (
+        "Manual recovery",
+        "--evidence",
+        "evidence file",
+        "orchestra levels poll",
+        "orchestra levels collect",
+        "orchestra wave start",
+        "orchestra repair plan",
+        "| Exit code of `",
+    ):
+        assert retired not in guide

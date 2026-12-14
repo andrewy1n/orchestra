@@ -3,43 +3,48 @@
 from __future__ import annotations
 
 from conftest import REPO_ROOT
-from helpers import section_text, skill_text
+from helpers import section_text
+
+from orchestra.conductor.briefs.render import render_skill_brief
 
 SKILLS = REPO_ROOT / "skills"
+
+_RETIRED_DELIVER_STEPS = (
+    "Manual recovery",
+    "--evidence",
+    "evidence file",
+    "orchestra levels poll",
+    "orchestra levels collect",
+    "orchestra wave start",
+    "orchestra repair plan",
+    "| Exit code of `",
+)
 
 
 def _text(name: str) -> str:
     return (SKILLS / name / "SKILL.md").read_text()
 
 
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
 def test_deliver_builds_verifies_repairs_and_lands() -> None:
-    text = _text("deliver") + section_text("deliver")
-    rendered = skill_text("deliver")
+    rendered = _flat(render_skill_brief("deliver"))
 
-    retired_steps = (
-        "Manual recovery",
-        "--evidence",
-        "evidence file",
-        "orchestra levels poll",
-        "orchestra levels collect",
-        "orchestra wave start",
-        "orchestra repair plan",
-        "| Exit code of `",
-    )
+    assert "orchestra deliver run" in rendered
+    assert "first unfinished step" in rendered
+    assert "Report the pull request URL" in rendered
+    assert "Ready" in rendered
+    assert "Draft" in rendered
+    assert "blocker" in rendered
+    for retired in _RETIRED_DELIVER_STEPS:
+        assert retired not in rendered
 
-    for body in (text, rendered):
-        assert "orchestra deliver run" in body
-        assert "first unfinished step" in body
-        assert "Ready" in body
-        assert "Draft" in body
-        assert "blocker" in body
-        for retired in retired_steps:
-            assert retired not in body
-
-    assert "score:blueprint" in text
-    assert "score:work-item" in text
-    assert "phase-verify" in text
-    assert "Zero mid-execution human approvals" in text
+    assert "score:blueprint" in rendered
+    assert "score:work-item" in rendered
+    assert "phase-verify" in rendered
+    assert "Zero mid-execution human approvals" in rendered
 
 
 def test_deliver_skips_fix_and_verify_work_items() -> None:
