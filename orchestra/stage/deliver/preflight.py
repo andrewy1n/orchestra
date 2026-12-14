@@ -29,9 +29,14 @@ from orchestra.stage.deliver.routing import NO_FLAGS, RunnerFlags, can_serve, ta
 from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
 from orchestra.tools.sandbox import probe_sandbox
-from orchestra.tuner.selection.coverage_map import MAP_FILENAME, CoverageMapError, read_coverage_map
+from orchestra.tuner.selection.coverage_map import MAP_FILENAME, read_coverage_map
 from orchestra.tuner.selection.coverage_map_fetch import CoverageMapFetchError, fetch_coverage_map
-from orchestra.tuner.selection.settings import base_branch, max_map_age_days, schedule_workflow
+from orchestra.tuner.selection.settings import (
+    PLUGIN_ID,
+    base_branch,
+    max_map_age_days,
+    schedule_workflow,
+)
 
 
 class Refused(RuntimeError):
@@ -93,11 +98,8 @@ def _map_is_fresh(worktree: Path, commit: str, base: str, max_days: int) -> bool
     tip = git.resolve(base)
     if tip is None:
         return False
-    try:
-        built = int(git.text("show", "-s", "--format=%ct", commit).strip())
-        tip_time = int(git.text("show", "-s", "--format=%ct", tip).strip())
-    except ToolError:
-        return False
+    built = int(git.text("show", "-s", "--format=%ct", commit).strip())
+    tip_time = int(git.text("show", "-s", "--format=%ct", tip).strip())
     return (tip_time - built) / 86400 <= max_days
 
 
@@ -106,20 +108,14 @@ def _ensure_coverage_map(project: Project, worktree: Path) -> None:
     from orchestra.canon.workspace import data_dir
 
     config = load_project_config(worktree)
-    try:
-        workflow = schedule_workflow(config)
-        base = base_branch(config)
-        path = data_dir(project) / MAP_FILENAME
-    except (CoverageMapError, ValueError):
+    if config.ci.workflows.get("schedule") is None and PLUGIN_ID not in config.verify_config:
         return
+    workflow = schedule_workflow(config)
+    base = base_branch(config)
+    path = data_dir(project) / MAP_FILENAME
     if path.is_file():
-        try:
-            coverage = read_coverage_map(path)
-        except CoverageMapError:
-            coverage = None
-        if coverage is not None and _map_is_fresh(
-            worktree, coverage.commit, base, max_map_age_days(config)
-        ):
+        coverage = read_coverage_map(path)
+        if _map_is_fresh(worktree, coverage.commit, base, max_map_age_days(config)):
             return
     try:
         fetch_coverage_map(worktree, path.parent, workflow=workflow, branch=base)

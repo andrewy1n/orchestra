@@ -284,10 +284,17 @@ def _readers(root: Path, head: str, path: str) -> tuple[str, ...]:
         needles.append(path[:-3].replace("/", "."))
     found: set[str] = set()
     for needle in needles:
-        try:
-            listed = git.text("grep", "-l", "-F", "--", needle, head)
-        except ToolError:
+        result = git.run("grep", "-l", "-F", "--", needle, head)
+        if result.returncode == 1:
             continue
+        if result.returncode != 0:
+            raise ToolError(
+                f"git grep failed with code {result.returncode}: {result.stderr.strip()}",
+                ["git", "grep", "-l", "-F", "--", needle, head],
+                result.returncode,
+                result.stderr,
+            )
+        listed = result.stdout.strip()
         prefix = f"{head}:"
         for line in listed.splitlines():
             name = line[len(prefix) :] if line.startswith(prefix) else line
