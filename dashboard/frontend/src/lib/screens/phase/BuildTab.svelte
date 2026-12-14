@@ -1,23 +1,41 @@
 <script lang="ts">
   import { build } from "$lib/state/build.svelte";
+  import { bindInspector, inspector } from "$lib/state/inspector.svelte";
   import type { PhaseBlueprint, TaskRow } from "../../../api-types";
   import TaskGraphBoard from "../../../TaskGraphBoard.svelte";
   import BuildStatusBar from "./BuildStatusBar.svelte";
   import { buildModel } from "./buildModel";
-  import { nodeTone } from "./buildStatus";
+  import { inspectNode } from "./inspectorModel";
+  import NodeInspector from "./NodeInspector.svelte";
 
   let { blueprint, tasks }: { blueprint: PhaseBlueprint; tasks: TaskRow[] } = $props();
 
-  let selectedId: string | null = $state(null);
+  bindInspector();
+
   const model = $derived(buildModel(blueprint, tasks, build.data));
-  const selected = $derived(model.lanes.flatMap((lane) => lane.nodes).find((node) => node.id === selectedId));
-  const facts = $derived([
-    { label: "Runner", value: selected?.details?.runner },
-    { label: "Duration", value: selected?.details?.duration },
-    { label: "Size / tier", value: selected?.details?.sizeTier },
-    { label: "Cost", value: selected?.details?.cost },
-    ...(selected?.details?.facts ?? []),
-  ].filter((fact) => fact.value));
+  const selected = $derived(
+    model.lanes.flatMap((lane) => lane.nodes).find((node) => node.id === inspector.selectedId),
+  );
+
+  $effect(() => {
+    inspector.view = selected ? inspectNode(selected) : null;
+  });
+
+  function close() {
+    const id = inspector.selectedId;
+    inspector.close();
+    queueMicrotask(() => {
+      for (const node of document.querySelectorAll<HTMLElement>("[data-graph-node]"))
+        if (node.dataset.graphNode === id) node.focus();
+    });
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (event.key === "Escape" && !inspector.expanded) {
+      event.stopPropagation();
+      close();
+    }
+  }
 </script>
 
 <div class="min-w-0" data-tab-build>
@@ -32,30 +50,12 @@
   {#if !model.show}
     <p class="m-0 text-sm text-muted-foreground" data-build-empty>No waves yet.</p>
   {:else}
-    <div class="build-graph-split" class:drawer-open={!!selected} data-build-graph-split>
-      <TaskGraphBoard graph={model} build selectedId={selected ? selected.id : null} onselect={(id) => selectedId = id} />
-      {#if selected}
-        <aside class="build-graph-drawer" aria-label="Node inspector" data-build-drawer>
-          <header>
-            <div class="min-w-0">
-              <h2>{selected.label}</h2>
-              <div class="build-node-meta">{selected.details?.subject}</div>
-              <span class="build-status-text" data-build-tone={nodeTone(selected.status)}>{selected.status.replaceAll("_", " ")}</span>
-            </div>
-            <button type="button" onclick={() => selectedId = null}>Close</button>
-          </header>
-          {#if selected.details?.deviation}
-            <p class="build-node-deviation">{selected.details.deviation}</p>
-          {/if}
-          {#if facts.length}
-            <dl>
-              {#each facts as fact (fact.label)}
-                <div><dt>{fact.label}</dt><dd>{fact.value}</dd></div>
-              {/each}
-            </dl>
-          {:else}
-            <p class="build-node-meta">No execution details recorded.</p>
-          {/if}
+    <div class="build-graph-split" class:drawer-open={inspector.open} data-build-graph-split>
+      <TaskGraphBoard graph={model} build selectedId={inspector.open ? inspector.selectedId : null} onselect={(id) => inspector.select(id)} />
+      {#if inspector.open}
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <aside class="build-graph-drawer" aria-label="Node inspector" data-build-drawer onkeydown={onKeydown}>
+          <NodeInspector placement="drawer" onclose={close} />
         </aside>
       {/if}
     </div>

@@ -2,6 +2,20 @@
  * Wave-lane dependency graph for phase Overview.
  */
 
+import type {
+	DeliverEvent,
+	HeadCheck,
+	TaskAttempt,
+	TaskRow,
+} from "./api-types";
+
+export interface NodeEvidence {
+	task?: TaskRow;
+	attempts: TaskAttempt[];
+	events: DeliverEvent[];
+	checks: HeadCheck[];
+}
+
 export interface GraphTask {
 	id: string;
 	subject?: string;
@@ -14,6 +28,7 @@ export interface GraphTask {
 }
 
 export interface GraphDetails {
+	evidence?: NodeEvidence;
 	subject?: string;
 	runner?: string;
 	duration?: string;

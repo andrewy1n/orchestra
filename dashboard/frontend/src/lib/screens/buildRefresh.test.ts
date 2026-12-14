@@ -195,7 +195,9 @@ describe("build refresh", () => {
 		token = "tok-2";
 		await tick();
 		expect(drawer()?.textContent).toContain("codex-std");
-		drawer()?.querySelector("button")?.click();
+		drawer()
+			?.querySelector<HTMLButtonElement>("[data-inspector-close]")
+			?.click();
 		await settle();
 		expect(drawer()).toBeNull();
 	});

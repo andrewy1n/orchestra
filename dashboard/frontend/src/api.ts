@@ -19,6 +19,15 @@ export function apiUrl(path: string): string {
 	return clean ? `${API_BASE}/${clean}` : API_BASE;
 }
 
+export class ApiError extends Error {
+	readonly status: number;
+
+	constructor(message: string, status: number) {
+		super(message);
+		this.status = status;
+	}
+}
+
 /** GET a JSON document from the API. */
 export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
 	const response = await fetch(apiUrl(path), {
@@ -26,7 +35,10 @@ export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
 		...init,
 	});
 	if (!response.ok) {
-		throw new Error(`GET ${apiUrl(path)} failed: ${response.status}`);
+		throw new ApiError(
+			`GET ${apiUrl(path)} failed: ${response.status}`,
+			response.status,
+		);
 	}
 	return (await response.json()) as T;
 }

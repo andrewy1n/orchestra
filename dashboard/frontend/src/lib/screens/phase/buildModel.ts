@@ -171,8 +171,22 @@ function enrichTaskLanes(
 					node.status = latest.role === "fix" ? "fixing" : "running";
 				else if (latest?.status === "blocked") node.status = "blocked";
 			}
+			const jobs = new Set(
+				related.flatMap((attempt) => (attempt.job_id ? [attempt.job_id] : [])),
+			);
 			node.details = {
 				...metadata(latest, events, task),
+				evidence: {
+					task,
+					attempts: related,
+					checks: [],
+					events: events.filter(
+						(event) =>
+							names.has(event.scope) ||
+							(typeof event.fields.job_id === "string" &&
+								jobs.has(event.fields.job_id)),
+					),
+				},
 				deviation: deviation(
 					node.status,
 					related,
@@ -276,6 +290,16 @@ function stabilizeLane(
 					label: name,
 					value: run.result,
 				})),
+				evidence: {
+					attempts: attempt ? [attempt] : [],
+					checks,
+					events: events.filter(
+						(item) =>
+							item.kind === "VERIFY" &&
+							item.group === role &&
+							item.scope === deliver?.phase,
+					),
+				},
 			},
 		);
 	}
@@ -352,6 +376,7 @@ function stabilizeLane(
 					outcome === "contract-contradiction"
 						? last?.excerpt || "Blocked"
 						: undefined,
+				evidence: { attempts: [], checks: [], events: roundEvents },
 				facts:
 					base || result
 						? [
@@ -375,6 +400,11 @@ function stabilizeLane(
 				status,
 				{
 					...metadata(attempt, events),
+					evidence: {
+						attempts: jobs,
+						checks: [],
+						events: events.filter((event) => event.scope === name),
+					},
 					deviation: deviation(
 						status,
 						jobs,
