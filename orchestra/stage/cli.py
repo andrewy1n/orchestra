@@ -384,13 +384,16 @@ def _is_object_dict(value: object) -> TypeGuard[dict[object, object]]:
     return isinstance(value, dict)
 
 
-def _string_list(value: object) -> tuple[str, ...]:
-    if not _is_object_list(value):
+def _string_list(value: object, field: str) -> tuple[str, ...]:
+    if value is None:
         return ()
+    if not _is_object_list(value):
+        raise CommandError(f"crashed deliver request {field} must be a list of runner names")
     names: list[str] = []
     for item in value:
-        if isinstance(item, str):
-            names.append(item)
+        if not isinstance(item, str) or not item:
+            raise CommandError(f"crashed deliver request {field} must be a list of runner names")
+        names.append(item)
     return tuple(names)
 
 
@@ -399,19 +402,25 @@ def _crashed_request(repo: Path, phase: str, state: Mapping[str, object]) -> dic
 
     run_id = state.get("run_id")
     if not isinstance(run_id, str) or not run_id:
-        return {}
+        raise CommandError(f"{phase}: the crashed deliver run has no run id")
     path = log_directory(repo, phase) / "runs" / run_id / "request.json"
     if not path.is_file():
-        return {}
+        raise CommandError(f"{phase}: crashed deliver run {run_id} has no request.json")
     import json
 
-    parsed: object = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        parsed: object = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise CommandError(
+            f"{phase}: crashed deliver run {run_id} has a malformed request.json"
+        ) from error
     if not _is_object_dict(parsed):
-        return {}
+        raise CommandError(f"{phase}: crashed deliver run {run_id} request.json is not an object")
     request: dict[str, object] = {}
     for key, item in parsed.items():
-        if isinstance(key, str):
-            request[key] = item
+        if not isinstance(key, str):
+            raise CommandError(f"{phase}: crashed deliver run {run_id} request.json has a bad key")
+        request[key] = item
     return request
 
 
@@ -431,6 +440,8 @@ def _deliver_poll(args: argparse.Namespace) -> int:
             request = _crashed_request(repo, args.phase, state)
             workspace = resolve_for_command(start, Access.WRITE)
             runner_value = request.get("runner")
+            if runner_value is not None and not isinstance(runner_value, str):
+                raise CommandError(f"{args.phase}: crashed deliver request runner must be a string")
             runner = runner_value if isinstance(runner_value, str) else None
             started = deliver.job.start(
                 workspace,
@@ -438,8 +449,8 @@ def _deliver_poll(args: argparse.Namespace) -> int:
                 repo,
                 args.phase,
                 flags=RunnerFlags(
-                    _string_list(request.get("prefer")),
-                    _string_list(request.get("exclude")),
+                    _string_list(request.get("prefer"), "prefer"),
+                    _string_list(request.get("exclude"), "exclude"),
                     runner,
                 ),
             )

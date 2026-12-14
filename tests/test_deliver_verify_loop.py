@@ -21,6 +21,7 @@ from deliver_run_support import (
 from deliver_support import EFFORT, PHASE, git, make_world
 
 from orchestra.canon.project import Project
+from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonValue
 from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.agents.telemetry import read_events
@@ -30,11 +31,14 @@ from orchestra.conductor.landing.repair_round import (
     end_repair_round,
     start_repair_round,
 )
+from orchestra.conductor.verification.levels.records import write_check_run
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
 from orchestra.stage.deliver import verify_loop
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import JobFailed, Run
-from orchestra.stage.deliver.verify_loop import ResponseScope, verify
+from orchestra.stage.deliver.verify_loop import ResponseScope, _blocked, verify
+from orchestra.tools.git import Git
+from orchestra.tuner.catalog.select import select_checks
 
 Repair = Callable[[Call], str | AgentResult | None]
 
@@ -322,6 +326,61 @@ checks = ["clean", "note", "review"]
     assert "repair" not in runner.roles()
     assert ("note", "fail") in _results(project)
     assert phase_repair_passes(project.records(), PHASE) == []
+
+
+def test_a_recorded_blocking_fail_blocks_when_another_check_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = """
+[deliver]
+poll_interval_s = 1
+
+[checks.clean]
+kind = "static"
+command = "test ! -e BROKEN"
+
+[checks.other]
+kind = "static"
+command = "test ! -e OTHER"
+
+[checks.review]
+kind = "review"
+plugin = "review"
+gate = "block"
+
+[levels.phase]
+trigger = "phase-verify"
+budget = 120
+checks = ["clean", "other", "review"]
+"""
+    runner = FakeRunner(_behaviour())
+    _, _, run = _built(tmp_path, runner, config=config)
+    head = Git(run.ready.place.worktree).head()
+    selected = {
+        item.check.id: item
+        for item in select_checks(load_project_config(run.ready.place.worktree), "phase-verify")
+    }
+    write_check_run(
+        run.project,
+        phase=PHASE,
+        effort=EFFORT,
+        check=selected["clean"].check,
+        trigger="phase-verify",
+        levels=selected["clean"].levels,
+        revision=head,
+        result="fail",
+        exit_code=1,
+    )
+    started: list[tuple[str, ...] | None] = []
+
+    def record_missing(_run: Run, _head: str, only_checks: tuple[str, ...] | None = None) -> bool:
+        started.append(None if only_checks is None else tuple(only_checks))
+        return False
+
+    monkeypatch.setattr(verify_loop, "_run_levels", record_missing)
+
+    assert _blocked(run, head) is True
+    assert started == [("other",)]
 
 
 def test_a_second_verify_reuses_the_recorded_results(tmp_path: Path) -> None:
