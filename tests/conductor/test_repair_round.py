@@ -975,6 +975,46 @@ def test_a_review_finding_keeps_its_fingerprint_when_its_wording_changes(tmp_pat
     assert again.fingerprint == first.fingerprint
 
 
+def test_an_advisory_check_failure_does_not_enter_repair(tmp_path: Path) -> None:
+    from orchestra.canon.project_config import load_project_config
+
+    project, root, _tree, head = _seed_phase_repo(tmp_path)
+    (root / "orchestra.toml").write_text(
+        (root / "orchestra.toml").read_text(encoding="utf-8")
+        + '\n[checks.meta-base-replay]\nkind = "dynamic"\n'
+        + 'plugin = "meta-base-replay"\ndisposition = "advise"\n'
+        + '\n[checks.types]\nkind = "static"\ncommand = "true"\ndisposition = "block"\n'
+        + '\n[checks.meta-test-churn]\nkind = "static"\n'
+        + 'plugin = "meta-test-churn"\ndisposition = "surface"\n',
+        encoding="utf-8",
+    )
+    for check in ("meta-base-replay", "types", "meta-test-churn"):
+        create(
+            project,
+            "tuner:check-run",
+            f"{PHASE}-{check}",
+            {
+                "phase": PHASE,
+                "criterion_id": f"{PHASE}-{check}",
+                "check": check,
+                "revision": head,
+                "result": "fail",
+                "effort": EFFORT,
+                "method": "check",
+                "signed_by": "",
+            },
+        )
+
+    failures = collect_store_failures(
+        project.records(), PHASE, head=head, config=load_project_config(root)
+    )
+
+    assert sorted(item.fingerprint for item in failures) == [
+        "check:meta-test-churn",
+        "check:types",
+    ]
+
+
 def test_a_failed_review_with_no_blocking_finding_is_one_failure(tmp_path: Path) -> None:
     project, _root, _tree, head = _seed_phase_repo(tmp_path)
     _record_review(project, head, "the reviewer said no")

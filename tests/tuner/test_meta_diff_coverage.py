@@ -307,7 +307,12 @@ def test_unreadable_supplied_coverage_json_raises(tmp_path: Path) -> None:
 def test_coverage_json_setting_must_be_a_path_string(tmp_path: Path) -> None:
     root = _make_repo(
         tmp_path,
-        _config_text(_pytest_runner(), "\n[verify.meta-diff-coverage]\ncoverage_json = 3\n"),
+        _config_text(
+            _pytest_runner(),
+            "\n[verify.meta-diff-coverage]\ncoverage_json = 3\n"
+            '\n[checks.meta-diff-coverage]\nkind = "dynamic"\n'
+            'plugin = "meta-diff-coverage"\ndisposition = "advise"\n',
+        ),
     )
     config: ProjectConfig = load_project_config(root)
     with pytest.raises(ValueError, match="coverage_json"):
@@ -449,8 +454,29 @@ def test_execution_definition_follows_the_meta_runner(tmp_path: Path) -> None:
 
 
 def test_validate_config_rejects_an_invalid_meta_runner(tmp_path: Path) -> None:
-    root = _make_repo(tmp_path, _config_text(_pytest_runner(), _meta_table(["pytest"])))
+    root = _make_repo(
+        tmp_path,
+        _config_text(
+            _pytest_runner(),
+            _meta_table(["pytest"])
+            + '\n[checks.meta-diff-coverage]\nkind = "dynamic"\n'
+            + 'plugin = "meta-diff-coverage"\ndisposition = "advise"\n',
+        ),
+    )
     with pytest.raises(ValueError, match=r"verify\.meta"):
+        DiffCoveragePlugin().validate_config(load_project_config(root))
+
+
+def test_validate_config_requires_advisory_disposition(tmp_path: Path) -> None:
+    root = _make_repo(
+        tmp_path,
+        _config_text(
+            _pytest_runner(),
+            '\n[checks.meta-diff-coverage]\nkind = "dynamic"\n'
+            'plugin = "meta-diff-coverage"\ndisposition = "block"\n',
+        ),
+    )
+    with pytest.raises(ValueError, match="disposition"):
         DiffCoveragePlugin().validate_config(load_project_config(root))
 
 

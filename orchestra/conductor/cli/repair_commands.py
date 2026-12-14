@@ -117,9 +117,17 @@ def _plan(args: argparse.Namespace) -> int:
     try:
         records = project.records()
         head: str | None = None
+        config = None
         if failures is None and Git(start).is_repository():
+            from orchestra.canon.project_config import load_project_config
+            from orchestra.conductor.landing.landing import phase_place
+            from orchestra.score.planning.phase import current_phase_model
+
             repo = Git(start).primary_checkout()
             head = phase_head_revision(records, repo, args.phase)
+            phase_model = current_phase_model(args.phase, records)
+            if phase_model is not None:
+                config = load_project_config(phase_place(phase_model, repo).worktree)
         plan = plan_repair_round(
             records,
             args.phase,
@@ -127,6 +135,7 @@ def _plan(args: argparse.Namespace) -> int:
             head=head,
             max_rounds=args.max_rounds,
             contract_contradiction=args.contract_contradiction,
+            config=config,
         )
     except (LookupError, OSError, RecordShapeError, RuntimeError, StoreError, ValueError) as exc:
         raise CommandError(f"{args.phase}: {exc}") from exc

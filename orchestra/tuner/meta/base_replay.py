@@ -8,6 +8,7 @@ from pathlib import Path
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject
 from orchestra.tools import Git
+from orchestra.tuner.meta.advisory import require_advisory
 from orchestra.tuner.meta.changed_tests import (
     WHOLE_FILE,
     ChangedScope,
@@ -47,6 +48,7 @@ class BaseReplayPlugin:
 
     def validate_config(self, config: ProjectConfig) -> None:
         meta_runner(config)
+        require_advisory(config, self.plugin_id)
 
     def execution_definition(self, config: ProjectConfig) -> JsonObject:
         return {"runner_argv": list(meta_runner(config)), "timeout_seconds": self._timeout}

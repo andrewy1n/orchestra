@@ -570,3 +570,21 @@ def test_validate_config_rejects_an_invalid_meta_runner() -> None:
     config = replace(_config(RUNNER), verify_config={"meta": {"runner": ["pytest"]}})
     with pytest.raises(ValueError, match=r"verify\.meta"):
         SensitivityPlugin().validate_config(config)
+
+
+def test_validate_config_requires_advisory_disposition() -> None:
+    from orchestra.canon.project_config import CheckSpec
+
+    config = replace(
+        _config(RUNNER),
+        checks={
+            "meta-sensitivity": CheckSpec(
+                id="meta-sensitivity",
+                kind="dynamic",
+                plugin="meta-sensitivity",
+                disposition="block",
+            )
+        },
+    )
+    with pytest.raises(ValueError, match="disposition"):
+        SensitivityPlugin().validate_config(config)

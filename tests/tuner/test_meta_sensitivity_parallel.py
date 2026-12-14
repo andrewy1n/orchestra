@@ -138,7 +138,20 @@ def test_workers_one_keeps_the_budget_limits() -> None:
 
 @pytest.mark.parametrize("workers", [0, 5, True, "4"])
 def test_workers_must_be_an_integer_from_one_to_four(workers: JsonValue) -> None:
-    config = replace(_config(RUNNER), verify_config={"meta-sensitivity": {"workers": workers}})
+    from orchestra.canon.project_config import CheckSpec
+
+    config = replace(
+        _config(RUNNER),
+        verify_config={"meta-sensitivity": {"workers": workers}},
+        checks={
+            "meta-sensitivity": CheckSpec(
+                id="meta-sensitivity",
+                kind="dynamic",
+                plugin="meta-sensitivity",
+                disposition="advise",
+            )
+        },
+    )
     plugin = SensitivityPlugin()
     with pytest.raises(ValueError, match=r"\[verify\.meta-sensitivity\]\.workers"):
         plugin.validate_config(config)

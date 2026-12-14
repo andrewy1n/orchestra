@@ -115,6 +115,7 @@ class PluginRun:
     kind: str | None = None
     domain: str | None = None
     base: str | None = None
+    phase: str = ""
 
 
 @dataclass(frozen=True)
@@ -170,6 +171,7 @@ def _plugin_context(root: Path, revision: str, invocation: PluginRun) -> PluginC
         revision=revision,
         kind=invocation.kind,
         domain=invocation.domain,
+        phase=invocation.phase,
     )
     if invocation.base:
         context = replace(context, base_revision=invocation.base)
@@ -468,7 +470,7 @@ def run_trigger(
     domain: str | None = None,
     cache_lookup: Callable[[str], Sequence[Record]] | None = None,
 ) -> TriggerRun:
-    del phase, records
+    del records
     config = load_project_config(root)
     if level is not None:
         config = replace(config, levels={level: config.levels[level]})
@@ -478,7 +480,7 @@ def run_trigger(
     run = runner if runner is not None else _shell
     source = _path_source(root, trigger, changed_paths, base)
 
-    invocation = PluginRun(config, kind=kind, domain=domain, base=base)
+    invocation = PluginRun(config, kind=kind, domain=domain, base=base, phase=phase or "")
 
     def settle(selected: SelectedCheck) -> CheckOutcome:
         check = selected.check

@@ -14,6 +14,12 @@ from orchestra.tools import Git
 from orchestra.tuner.authoring.lint import has_outcome_signal
 from orchestra.tuner.meta.diff import ChangedFile, changed_files, hunks
 from orchestra.tuner.meta.output import outcome, require_calibration
+from orchestra.tuner.meta.planned import (
+    head_test_names,
+    move_destinations,
+    plan_text,
+    required_deletions,
+)
 from orchestra.tuner.meta.runner import parse_source
 from orchestra.tuner.meta.testroots import is_test_path, test_roots
 from orchestra.tuner.plugins.api import PluginContext
@@ -22,6 +28,7 @@ from orchestra.tuner.plugins.technique import TechniqueResult
 PLUGIN_ID = "meta-test-churn"
 MOCK_THRESHOLD = 3
 PAYLOAD_KEYS = ("deleted_tests", "new_skips", "no_assert_tests", "mock_heavy_tests")
+_REQUIRED_KEY = "required_deletions"
 
 _FuncDef = ast.FunctionDef | ast.AsyncFunctionDef
 _TestDef = _FuncDef | ast.ClassDef
@@ -70,6 +77,9 @@ class ChurnAuditPlugin:
             if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
                 raise ValueError(f"meta-test-churn output {key} must be a list of strings")
             found = found or bool(items)
+        required = result.output.get(_REQUIRED_KEY, [])
+        if not isinstance(required, list) or not all(isinstance(item, str) for item in required):
+            raise ValueError("meta-test-churn output required_deletions must be a list of strings")
         if found != (result.verdict == "fail"):
             raise ValueError("meta-test-churn verdict does not match its findings")
 
@@ -103,6 +113,14 @@ def _audit(context: PluginContext) -> TechniqueResult:
         for name in view.base
         if (view.path, name) not in head_ids
     )
+    plan = plan_text(root, context.phase)
+    destinations = move_destinations(plan)
+    required = required_deletions(
+        deleted,
+        plan,
+        head_tests=head_test_names(root, head, destinations) if destinations else {},
+    )
+    deleted = [item for item in deleted if item not in set(required)]
     new_skips = _new_skips(context, views)
     no_assert: list[str] = []
     mock_heavy: list[str] = []
@@ -123,18 +141,27 @@ def _audit(context: PluginContext) -> TechniqueResult:
                     f"({', '.join(sorted(set(hits)))})"
                 )
     payload = _payload(deleted, new_skips, sorted(no_assert), sorted(mock_heavy))
+    payload[_REQUIRED_KEY] = [item for item in required]
     findings = sum(len(items) for items in (deleted, new_skips, no_assert, mock_heavy))
     if findings == 0:
-        return outcome("pass", PLUGIN_ID, context, "no test churn findings", payload)
+        summary = (
+            f"no test churn findings; {len(required)} required deletion(s) exempted"
+            if required
+            else "no test churn findings"
+        )
+        return outcome("pass", PLUGIN_ID, context, summary, payload)
     summary = (
         f"{len(deleted)} deleted, {len(new_skips)} new skips, "
         f"{len(no_assert)} without assertions, {len(mock_heavy)} mock-heavy"
     )
+    if required:
+        summary = f"{summary}; {len(required)} required deletion(s) exempted"
     return outcome("fail", PLUGIN_ID, context, summary, payload)
 
 
 def _skipped(context: PluginContext) -> TechniqueResult:
     payload = _payload([], [], [], [])
+    payload[_REQUIRED_KEY] = []
     payload["reason"] = "no test diff"
     return outcome("skip", PLUGIN_ID, context, "no test diff", payload)
 
@@ -157,14 +184,14 @@ def _view(git: Git, fork: str, head: str, item: ChangedFile) -> _FileView:
     return _FileView(
         path=item.path,
         status=item.status,
-        base=_collect(base_tree),
-        head=_collect(head_tree),
+        base=collect_tests(base_tree),
+        head=collect_tests(head_tree),
         head_tree=head_tree,
         head_source=head_source,
     )
 
 
-def _collect(tree: ast.Module | None) -> dict[str, _TestDef]:
+def collect_tests(tree: ast.Module | None) -> dict[str, _TestDef]:
     found: dict[str, _TestDef] = {}
     if tree is None:
         return found

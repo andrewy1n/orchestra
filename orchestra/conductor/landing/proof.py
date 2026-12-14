@@ -109,13 +109,22 @@ def _surface(
 
 
 def _advisory(
-    plan: VerificationPlan, findings: Sequence[ReviewerFinding], retried: Sequence[str]
+    plan: VerificationPlan,
+    findings: Sequence[ReviewerFinding],
+    retried: Sequence[str],
+    index: EvidenceIndex,
 ) -> str:
     lines = [
         f"- `{ob.id}` {ob.status}" + (f" — {ob.detail}" if ob.detail else "")
         for ob in plan.advisory
         if ob.status != "passed" or ob.detail
     ]
+    detail_lines: list[str] = []
+    for ob in plan.advisory:
+        if ob.status in ("passed", "unbacked"):
+            continue
+        detail_lines.extend(f"  {line}" for line in obligation_detail_lines(index, ob))
+    lines.extend(detail_lines)
     lines.extend(retried)
     lines.extend(
         f"- Reviewer {finding['severity']}: {_note(finding)}"
@@ -171,7 +180,7 @@ def render_proof_body(
             notices.append(unreadable)
         verified = _verified(plan, missing, review_checks)
         surface = _surface(plan, findings, notices, index)
-        advisory = _advisory(plan, findings, _retried(index, plan))
+        advisory = _advisory(plan, findings, _retried(index, plan), index)
     reviewed = (
         ""
         if head.startswith(evidence)
