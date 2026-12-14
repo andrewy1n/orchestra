@@ -1132,6 +1132,10 @@ export interface components {
         RepairRound: {
             /** Base Revision */
             base_revision: string;
+            /** Duration S */
+            duration_s: number | null;
+            /** Lanes */
+            lanes: string[];
             /** Outcome */
             outcome: string;
             /** Result Revision */

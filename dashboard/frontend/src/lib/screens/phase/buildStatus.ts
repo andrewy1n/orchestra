@@ -41,6 +41,25 @@ function tone(status: string): StatusTone {
 	return "dim";
 }
 
+export function nodeTone(status: string): StatusTone {
+	if (["running", "in_progress"].includes(status)) return "run";
+	if (["done", "repaired", "pass"].includes(status)) return "ok";
+	if (
+		[
+			"failed",
+			"blocked",
+			"stalled",
+			"contract-contradiction",
+			"interrupted",
+			"error",
+		].includes(status)
+	)
+		return "bad";
+	if (["partial", "fixing", "needs-work", "insufficient"].includes(status))
+		return "warn";
+	return "dim";
+}
+
 export function buildStatus(
 	data: DeliverResponse,
 	elapsedExtraS: number,

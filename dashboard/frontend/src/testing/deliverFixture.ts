@@ -33,3 +33,30 @@ export function deliver(
 		},
 	} as DeliverResponse;
 }
+
+export function taskAttempt(
+	overrides: Partial<DeliverResponse["task_attempts"][number]>,
+): DeliverResponse["task_attempts"][number] {
+	return {
+		at: "2026-01-01T00:00:00Z",
+		cost_usd: null,
+		dropped: [],
+		duration_s: null,
+		error_kind: "none",
+		job_id: null,
+		members: [],
+		model: "",
+		policy: "",
+		pool: [],
+		prompt_file: null,
+		role: "build",
+		runner: "",
+		running: false,
+		status: "ok",
+		task: "",
+		tier_moves: [],
+		tokens_total: null,
+		transcript_file: null,
+		...overrides,
+	};
+}

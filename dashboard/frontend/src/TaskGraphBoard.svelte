@@ -10,6 +10,8 @@
   import "@xyflow/svelte/dist/style.css";
   import TaskFlowNode from "./TaskFlowNode.svelte";
   import {
+    BUILD_COLUMN_W,
+    BUILD_NODE_W,
     graphHeight,
     NODE_H,
     NODE_W,
@@ -43,10 +45,14 @@
   let {
     graph,
     onselect,
+    build = false,
+    selectedId = null,
     colorMode = "light",
   }: {
     graph: WaveGraph;
     onselect: (id: string) => void;
+    build?: boolean;
+    selectedId?: string | null;
     colorMode?: "light" | "dark" | "system";
   } = $props();
 
@@ -65,14 +71,14 @@
   });
 
   const nodeTypes: NodeTypes = { task: TaskFlowNode };
-  const model = $derived(toFlow(graph));
+  const model = $derived(toFlow(graph, build));
 
   let boardEl: HTMLDivElement | undefined = $state();
   let boardWidth = $state(0);
 
   $effect(() => {
     const el = boardEl;
-    if (!el || typeof ResizeObserver !== "function") return;
+    if (!el || build) return;
     const observer = new ResizeObserver(() => {
       boardWidth = el.clientWidth;
     });
@@ -81,9 +87,13 @@
     return () => observer.disconnect();
   });
 
-  const stacked = $derived(boardWidth > 0 && boardWidth < 520);
+  const stacked = $derived(!build && boardWidth > 0 && boardWidth < 520);
   const nodeW = $derived(
-    stacked ? Math.min(NODE_W, Math.max(160, boardWidth - 32)) : NODE_W,
+    build
+      ? BUILD_NODE_W
+      : stacked
+        ? Math.min(NODE_W, Math.max(160, boardWidth - 32))
+        : NODE_W,
   );
   const placed = $derived.by(() => {
     if (!stacked) return model.nodes;
@@ -97,6 +107,8 @@
           status: node.status,
           signal: node.signal,
           position: { x: 8, y },
+          height: NODE_H,
+          details: undefined,
         });
         y += NODE_H + 16;
       }
@@ -104,6 +116,7 @@
     return rows;
   });
   const flowHeight = $derived.by(() => {
+    if (build) return model.height;
     if (!stacked) return graphHeight(widestWave(graph));
     const last = placed[placed.length - 1];
     return last ? last.position.y + NODE_H + 16 : 120;
@@ -117,7 +130,7 @@
 
   $effect(() => {
     const el = boardEl;
-    if (!el) return;
+    if (!el || build) return;
     const down = (event: PointerEvent) => {
       pointerOrigin = { x: event.clientX, y: event.clientY };
     };
@@ -151,32 +164,49 @@
         label: node.label,
         status: node.status,
         signal: node.signal,
+        details: node.details,
+        inspected: selectedId === node.id,
+        activate: build ? onselect : undefined,
       },
       width,
-      height: NODE_H,
+      height: node.height ?? NODE_H,
       initialWidth: width,
-      initialHeight: NODE_H,
+      initialHeight: node.height ?? NODE_H,
+      focusable: !build,
       draggable: false,
       connectable: false,
       selectable: true,
     }));
-    edges = model.edges.map((edge) => ({
-      id: edge.id,
-      source: edge.source,
-      target: edge.target,
-      sourceHandle: stacked ? "down" : edge.sourceHandle,
-      targetHandle: stacked ? "up" : edge.targetHandle,
-      type: "smoothstep",
-      markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18 },
-      class: edge.kind === "flow" ? "task-edge-flow" : "task-edge",
-    }));
+    edges = model.edges.map((edge) => {
+      const accent = edge.source === selectedId || edge.target === selectedId;
+      const color = accent ? "var(--build-info)" : "var(--build-edge)";
+      return {
+        id: edge.id,
+        source: edge.source,
+        target: edge.target,
+        sourceHandle: stacked ? "down" : edge.sourceHandle,
+        targetHandle: stacked ? "up" : edge.targetHandle,
+        type: "smoothstep",
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          width: build ? 14 : 18,
+          height: build ? 14 : 18,
+          color: build ? color : undefined,
+        },
+        style: build ? `stroke: ${color}; stroke-width: ${accent ? 1.6 : 1.15}` : undefined,
+        zIndex: accent ? 1 : 0,
+        class: edge.kind === "flow" ? "task-edge-flow" : "task-edge",
+      };
+    });
   });
 </script>
 
-<div class="task-graph" data-task-graph>
+<div class="task-graph" class:build-graph={build} data-task-graph>
   <div class="task-graph-head">
-    <span class="section-title">Workflow</span>
-    {#if legend.length}
+    <span class="section-title">{build ? "Execution Graph" : "Workflow"}</span>
+    {#if build}
+      <span class="build-graph-hint">Select a node to inspect</span>
+    {:else if legend.length}
       <div class="task-graph-legend">
         {#each legend as item (item.signal)}
           <span class="legend-item signal-{item.signal}">{item.label}</span>
@@ -184,44 +214,64 @@
       </div>
     {/if}
   </div>
-  <div class="task-graph-board" bind:this={boardEl}>
-    <div class="task-graph-lanes is-fitted">
-      {#each graph.lanes as lane (lane.wave)}
-        <span data-graph-lane={lane.wave}>wave {lane.wave}</span>
-      {/each}
-    </div>
-    {#key stacked}
-      <SvelteFlow
-        bind:nodes
-        bind:edges
-        {nodeTypes}
-        class="task-graph-flow"
-        height={flowHeight}
-        fitView={true}
-        {fitViewOptions}
-        minZoom={0.2}
-        maxZoom={2}
-        colorMode={colorMode}
-        nodesDraggable={false}
-        nodesConnectable={false}
-        elementsSelectable={false}
-        panOnDrag={true}
-        zoomOnScroll={false}
-        zoomOnPinch={true}
-        zoomOnDoubleClick={false}
-        preventScrolling={false}
-        deleteKey={null}
-        defaultMarkerColor={null}
-        proOptions={{ hideAttribution: true }}
-        onnodeclick={onNodeClick}
-      >
-        <Controls
-          showLock={false}
+  <div class="task-graph-board" bind:this={boardEl} data-build-graph-scroll={build ? "" : undefined}>
+    <div class="task-graph-stage" style:width={build ? `${model.width}px` : undefined}>
+      {#if build}
+        {#each model.decorations as decoration (decoration.id)}
+          <div
+            class="build-graph-decoration"
+            data-kind={decoration.kind}
+            data-wave={decoration.kind === "heading" && decoration.id !== "stabilize" ? decoration.label : undefined}
+            data-build-frame={decoration.kind !== "heading" ? decoration.id : undefined}
+            style:left={`${decoration.x}px`}
+            style:top={`${decoration.y}px`}
+            style:width={`${BUILD_COLUMN_W}px`}
+            style:height={`${decoration.height}px`}
+          >{decoration.label}</div>
+        {/each}
+      {:else}
+        <div class="task-graph-lanes is-fitted">
+          {#each graph.lanes as lane (lane.wave)}
+            <span data-graph-lane={lane.wave}>wave {lane.wave}</span>
+          {/each}
+        </div>
+      {/if}
+      {#key stacked}
+        <SvelteFlow
+          bind:nodes
+          bind:edges
+          {nodeTypes}
+          class="task-graph-flow"
+          height={flowHeight}
+          fitView={!build}
           {fitViewOptions}
-          position="bottom-right"
-          aria-label="Workflow view"
-        />
-      </SvelteFlow>
-    {/key}
+          minZoom={0.2}
+          maxZoom={2}
+          colorMode={colorMode}
+          nodesDraggable={false}
+          nodesConnectable={false}
+          elementsSelectable={false}
+          panOnDrag={!build}
+          zoomOnScroll={false}
+          zoomOnPinch={!build}
+          zoomOnDoubleClick={false}
+          preventScrolling={false}
+          deleteKey={null}
+          defaultMarkerColor={null}
+          proOptions={{ hideAttribution: true }}
+          onnodeclick={build ? undefined : onNodeClick}
+          disableKeyboardA11y={build}
+        >
+          {#if !build}
+            <Controls
+              showLock={false}
+              {fitViewOptions}
+              position="bottom-right"
+              aria-label="Workflow view"
+            />
+          {/if}
+        </SvelteFlow>
+      {/key}
+    </div>
   </div>
 </div>

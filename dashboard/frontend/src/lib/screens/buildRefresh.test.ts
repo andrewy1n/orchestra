@@ -2,15 +2,21 @@
 
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DeliverResponse, PhaseResponse } from "../../api-types";
+import type { DeliverResponse, PhaseResponse, TaskRow } from "../../api-types";
 import { deliver } from "../../testing/deliverFixture";
-import { blueprint, phaseResponse, stagesAt } from "../../testing/phaseFixture";
+import {
+	blueprint,
+	phaseResponse,
+	stagesAt,
+	taskRow,
+} from "../../testing/phaseFixture";
 import type { Snapshot } from "../../types";
 
 let mounted: ReturnType<typeof mount> | undefined;
 let token = "tok-1";
 let deliverBody: DeliverResponse | Error = deliver({});
 let deliverDelay = 0;
+let tasks: TaskRow[] = [];
 
 const snapshot = (): Snapshot =>
 	({
@@ -58,7 +64,7 @@ function json(body: unknown): Response {
 
 const phaseBody = (): PhaseResponse =>
 	phaseResponse(
-		{ blueprint: blueprint() },
+		{ blueprint: blueprint(), tasks },
 		{ current: "build", stages: stagesAt("build") },
 	);
 
@@ -120,6 +126,7 @@ beforeEach(() => {
 	token = "tok-1";
 	deliverBody = deliver({});
 	deliverDelay = 0;
+	tasks = [];
 	vi.useFakeTimers();
 	globalThis.ResizeObserver ??= class {
 		observe() {}
@@ -145,6 +152,54 @@ afterEach(() => {
 });
 
 describe("build refresh", () => {
+	it.each([0, 1, 2, 4])(
+		"R2 renders the Build route with %s tasks",
+		async (size) => {
+			tasks = Array.from({ length: size }, (_, i) =>
+				taskRow(`node-${i}`, { wave: i + 1 }),
+			);
+			await start(BUILD);
+			expect(document.querySelectorAll("main [data-work-card]")).toHaveLength(
+				size,
+			);
+			expect(!!document.querySelector("main [data-build-empty]")).toBe(
+				size === 0,
+			);
+			expect(!!document.querySelector("main .svelte-flow")).toBe(size > 0);
+		},
+	);
+
+	it("R2 activates a node and retains selection on a same-phase refresh", async () => {
+		tasks = [taskRow("a", { runner: "codex-mini", status: "done" })];
+		await start(BUILD);
+		const node = document.querySelector<HTMLButtonElement>(
+			'[data-work-card="a"]',
+		);
+		node?.click();
+		await settle();
+		const drawer = () => document.querySelector("[data-build-drawer]");
+		expect(drawer()?.textContent).toContain("codex-mini");
+		expect(node?.getAttribute("aria-pressed")).toBe("true");
+		expect(
+			document.querySelector("main [data-tab-build]")?.textContent,
+		).not.toContain("·");
+		expect(
+			document.querySelector("main [data-tab-build] .graph-signal"),
+		).toBeNull();
+		expect(
+			document
+				.querySelector("main [data-build-graph-scroll] .task-graph-stage")
+				?.getAttribute("style"),
+		).toContain("width:");
+		tasks = [taskRow("a", { runner: "codex-std", status: "done" })];
+		token = "tok-2";
+		await tick();
+		expect(drawer()?.textContent).toContain("codex-std");
+		drawer()?.querySelector("button")?.click();
+		await settle();
+		expect(drawer()).toBeNull();
+	});
+
 	it("R1 shows run status and totals from the deliver response", async () => {
 		await start(BUILD);
 		expect(bar()?.getAttribute("data-run-state")).toBe("running");

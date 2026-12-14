@@ -1,22 +1,26 @@
 <script lang="ts">
   import { build } from "$lib/state/build.svelte";
   import type { PhaseBlueprint, TaskRow } from "../../../api-types";
+  import TaskGraphBoard from "../../../TaskGraphBoard.svelte";
   import BuildStatusBar from "./BuildStatusBar.svelte";
-  import { buildModel, type CardTone } from "./buildModel";
+  import { buildModel } from "./buildModel";
+  import { nodeTone } from "./buildStatus";
 
   let { blueprint, tasks }: { blueprint: PhaseBlueprint; tasks: TaskRow[] } = $props();
 
-  const model = $derived(buildModel(blueprint, tasks));
-  const borders: Record<CardTone, string> = {
-    done: "border-l-[var(--done)]",
-    running: "border-l-[var(--running)]",
-    waiting: "border-l-[var(--line)]",
-    failed: "border-l-[var(--fail)]",
-  };
+  let selectedId: string | null = $state(null);
+  const model = $derived(buildModel(blueprint, tasks, build.data));
+  const selected = $derived(model.lanes.flatMap((lane) => lane.nodes).find((node) => node.id === selectedId));
+  const facts = $derived([
+    { label: "Runner", value: selected?.details?.runner },
+    { label: "Duration", value: selected?.details?.duration },
+    { label: "Size / tier", value: selected?.details?.sizeTier },
+    { label: "Cost", value: selected?.details?.cost },
+    ...(selected?.details?.facts ?? []),
+  ].filter((fact) => fact.value));
 </script>
 
 <div class="min-w-0" data-tab-build>
-  <h2 class="mb-2 text-sm font-semibold">Build and stabilize</h2>
   {#if build.data}
     <BuildStatusBar data={build.data} receivedAt={build.receivedAt} />
   {:else if build.loading}
@@ -25,32 +29,35 @@
   {#if build.error}
     <p class="error-note mb-2" data-build-error>{build.error}</p>
   {/if}
-  {#if model.waves.length === 0 && model.repairs.length === 0}
+  {#if !model.show}
     <p class="m-0 text-sm text-muted-foreground" data-build-empty>No waves yet.</p>
   {:else}
-    <div class="flex gap-2.5 overflow-x-auto pb-1" data-build-columns>
-      {#each model.waves as wave (wave.label)}
-        <div class="flex min-w-[180px] flex-1 flex-col gap-1.5" data-wave={wave.label}>
-          <b class="text-xs uppercase tracking-wider text-muted-foreground">{wave.label}</b>
-          {#each wave.cards as card (card.subject)}
-            <div class="rounded-md border border-l-4 px-2 py-1.5 text-sm {borders[card.tone]}" data-work-card={card.subject} data-tone={card.tone}>
-              {card.title}
-              <small class="block text-xs text-muted-foreground">{card.statusLabel}, {card.subject}</small>
+    <div class="build-graph-split" class:drawer-open={!!selected} data-build-graph-split>
+      <TaskGraphBoard graph={model} build selectedId={selected ? selected.id : null} onselect={(id) => selectedId = id} />
+      {#if selected}
+        <aside class="build-graph-drawer" aria-label="Node inspector" data-build-drawer>
+          <header>
+            <div class="min-w-0">
+              <h2>{selected.label}</h2>
+              <div class="build-node-meta">{selected.details?.subject}</div>
+              <span class="build-status-text" data-build-tone={nodeTone(selected.status)}>{selected.status.replaceAll("_", " ")}</span>
             </div>
-          {/each}
-        </div>
-      {/each}
-      {#each model.repairs as repair (repair.label)}
-        <div class="flex min-w-[180px] flex-1 flex-col gap-1.5" data-repair={repair.label}>
-          <b class="text-xs uppercase tracking-wider text-muted-foreground">{repair.label}</b>
-          <div class="rounded-md border border-l-4 px-2 py-1.5 text-sm {borders[repair.tone]}">
-            {repair.outcome}
-            {#if repair.revisions}
-              <small class="block text-xs text-muted-foreground">{repair.revisions}</small>
-            {/if}
-          </div>
-        </div>
-      {/each}
+            <button type="button" onclick={() => selectedId = null}>Close</button>
+          </header>
+          {#if selected.details?.deviation}
+            <p class="build-node-deviation">{selected.details.deviation}</p>
+          {/if}
+          {#if facts.length}
+            <dl>
+              {#each facts as fact (fact.label)}
+                <div><dt>{fact.label}</dt><dd>{fact.value}</dd></div>
+              {/each}
+            </dl>
+          {:else}
+            <p class="build-node-meta">No execution details recorded.</p>
+          {/if}
+        </aside>
+      {/if}
     </div>
   {/if}
 </div>

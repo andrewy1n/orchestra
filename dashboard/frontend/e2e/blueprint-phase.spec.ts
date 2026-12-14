@@ -198,22 +198,44 @@ test("@r2 the Plan tab shows the Implementation Plan", async ({
 	await expect(plan).toContainText("seeds the store");
 });
 
-test("@r2 the Build tab shows waves, work items, and a repair round", async ({
+test("@r2 the Build graph scrolls within the page with the inspector open", async ({
 	page,
 	request,
 }) => {
+	await page.setViewportSize({ width: 390, height: 900 });
 	await openPhase(page, request, "bp-build");
 	const build = page.locator("[data-tab-build]");
 	await expect(build.locator("[data-wave]")).toHaveCount(2);
-	const wave1 = build.locator('[data-wave="Wave 1"] [data-work-card]');
-	await expect(wave1).toHaveAttribute("data-work-card", "bp-build-1");
-	await expect(wave1).toHaveAttribute("data-tone", "done");
-	const wave2 = build.locator('[data-wave="Wave 2"] [data-work-card]');
-	await expect(wave2).toHaveAttribute("data-work-card", "bp-build-2");
-	await expect(wave2).toHaveAttribute("data-tone", "running");
-	const repair = build.locator('[data-repair="Repair 1"]');
-	await expect(repair).toContainText("repaired");
-	await expect(repair).toContainText("→");
+	await expect(build.locator(".svelte-flow")).toBeVisible();
+	const first = build.locator('[data-work-card="bp-build-1"]');
+	const second = build.locator('[data-work-card="bp-build-2"]');
+	await expect(first).toHaveAttribute("data-build-tone", "ok");
+	await expect(second).toHaveAttribute("data-build-tone", "run");
+	await expect(build.getByText("Stabilize", { exact: true })).toBeAttached();
+	await expect(
+		build.getByText("Repair round 1", { exact: true }),
+	).toBeAttached();
+	await first.focus();
+	await page.keyboard.press("Enter");
+	const drawer = build.getByRole("complementary", { name: "Node inspector" });
+	await expect(drawer).toContainText("bp-build-1");
+	await expect(first).toHaveAttribute("aria-pressed", "true");
+	await expect(build.locator(".graph-signal")).toHaveCount(0);
+	await expect(build).not.toContainText("·");
+	const scroll = build.locator("[data-build-graph-scroll]");
+	expect(await scroll.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
+		true,
+	);
+	await scroll.evaluate((el) => {
+		el.scrollLeft = el.scrollWidth;
+	});
+	expect(await scroll.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+		390,
+	);
+	await build.getByRole("button", { name: "Round outcome" }).click();
+	await expect(drawer).toContainText("repaired");
+	await expect(drawer).toContainText("→");
 });
 
 test("@r2 the Proof tab shows the checks at the head revision", async ({

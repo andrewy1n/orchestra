@@ -2565,6 +2565,24 @@
             "title": "Base Revision",
             "type": "string"
           },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "lanes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lanes",
+            "type": "array"
+          },
           "outcome": {
             "title": "Outcome",
             "type": "string"
@@ -2582,7 +2600,9 @@
           "round",
           "outcome",
           "base_revision",
-          "result_revision"
+          "result_revision",
+          "lanes",
+          "duration_s"
         ],
         "title": "RepairRound",
         "type": "object"

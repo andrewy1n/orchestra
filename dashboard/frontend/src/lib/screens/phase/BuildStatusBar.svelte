@@ -18,10 +18,10 @@
 
   const status = $derived(buildStatus(data, Math.max(0, (now - receivedAt) / 1000)));
   const tones: Record<StatusTone, string> = {
-    run: "text-[var(--running)]",
-    warn: "text-[var(--warn,#89500b)]",
-    bad: "text-[var(--fail)]",
-    ok: "text-[var(--done)]",
+    run: "text-[var(--build-info)]",
+    warn: "text-[var(--build-warning)]",
+    bad: "text-[var(--build-failure)]",
+    ok: "text-[var(--build-success)]",
     dim: "text-muted-foreground",
   };
 </script>
@@ -33,7 +33,11 @@
 >
   <div class="flex min-w-0 flex-wrap items-center gap-2.5">
     <b class="font-mono uppercase tracking-wider {tones[status.tone]}" data-run-state-label>{status.state}</b>
-    <span class="font-mono text-muted-foreground" data-run-meta>{status.meta.join(" · ")}</span>
+    <span class="build-run-meta font-mono text-muted-foreground" data-run-meta>
+      {#each status.meta as value}
+        <span>{value}</span>
+      {/each}
+    </span>
     {#each status.notes as note (note)}
       <span class="font-mono {tones[status.tone]}" data-run-note>{note}</span>
     {/each}

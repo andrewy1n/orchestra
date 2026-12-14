@@ -549,6 +549,8 @@ class RepairRound(Model):
     outcome: str
     base_revision: str
     result_revision: str
+    lanes: list[str]
+    duration_s: float | None
 
 
 class HeadCheck(Model):
