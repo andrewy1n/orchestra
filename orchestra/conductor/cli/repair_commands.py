@@ -117,17 +117,22 @@ def _plan(args: argparse.Namespace) -> int:
     try:
         records = project.records()
         head: str | None = None
-        config = None
-        if failures is None and Git(start).is_repository():
-            from orchestra.canon.project_config import load_project_config
-            from orchestra.conductor.landing.landing import phase_place
-            from orchestra.score.planning.phase import current_phase_model
+        from orchestra.canon.project_config import load_project_config
+        from orchestra.conductor.landing.landing import phase_place
+        from orchestra.score.planning.phase import current_phase_model
 
-            repo = Git(start).primary_checkout()
+        if not Git(start).is_repository():
+            raise ValueError("repair plan needs the phase worktree config")
+        repo = Git(start).primary_checkout()
+        phase_model = current_phase_model(args.phase, records)
+        if phase_model is None:
+            raise LookupError(f"phase {args.phase!r} not found")
+        worktree = phase_place(phase_model, repo).worktree
+        if failures is None:
             head = phase_head_revision(records, repo, args.phase)
-            phase_model = current_phase_model(args.phase, records)
-            if phase_model is not None:
-                config = load_project_config(phase_place(phase_model, repo).worktree)
+            config = load_project_config(worktree)
+        else:
+            config = load_project_config(worktree if worktree.is_dir() else repo)
         plan = plan_repair_round(
             records,
             args.phase,

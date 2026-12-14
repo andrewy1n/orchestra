@@ -269,10 +269,17 @@ fidelity = "unit"
 disposition = "advise"
 plugin = "meta-base-replay"
 
+[checks.meta-diff-coverage]
+kind = "dynamic"
+dimension = "meta"
+fidelity = "unit"
+disposition = "advise"
+plugin = "meta-diff-coverage"
+
 [levels.meta]
 trigger = "phase-verify"
 budget = 60
-checks = ["meta-base-replay"]
+checks = ["meta-base-replay", "meta-diff-coverage"]
 """
 )
 REPLAY_BODY = json.dumps(
@@ -294,6 +301,29 @@ def test_proof_packet_advisory_shows_a_failed_advisory_meta_check(tmp_path: Path
     assert "  1 test(s) passed on base" in advisory
     assert "  passed_on_base (1):" in advisory
     assert "  - tests/test_a.py::test_one" in advisory
+
+
+def test_proof_packet_keeps_each_advisory_detail_under_its_own_check(tmp_path: Path) -> None:
+    project, _root, worktree, head = _seed_blueprint_phase(tmp_path, policy=ADVISORY_POLICY)
+    _meta_run(project, "meta-base-replay", head, "fail", REPLAY_BODY)
+    _meta_run(
+        project,
+        "meta-diff-coverage",
+        head,
+        "fail",
+        json.dumps({"summary": "1 uncovered line", "uncovered": ["app.py:3"]}),
+    )
+
+    lines = _render(project, worktree, head)["Advisory"].splitlines()
+    replay = next(index for index, line in enumerate(lines) if "`check:meta-base-replay`" in line)
+    coverage = next(
+        index for index, line in enumerate(lines) if "`check:meta-diff-coverage`" in line
+    )
+
+    assert lines[replay + 1].startswith("  ")
+    assert "passed_on_base" in "\n".join(lines[replay + 1 : coverage])
+    assert "uncovered" not in "\n".join(lines[replay + 1 : coverage])
+    assert any("uncovered" in line for line in lines[coverage + 1 :])
 
 
 def test_reviewer_brief_signals_show_a_failed_advisory_meta_check(tmp_path: Path) -> None:

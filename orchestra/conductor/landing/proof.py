@@ -114,17 +114,13 @@ def _advisory(
     retried: Sequence[str],
     index: EvidenceIndex,
 ) -> str:
-    lines = [
-        f"- `{ob.id}` {ob.status}" + (f" — {ob.detail}" if ob.detail else "")
-        for ob in plan.advisory
-        if ob.status != "passed" or ob.detail
-    ]
-    detail_lines: list[str] = []
+    lines: list[str] = []
     for ob in plan.advisory:
-        if ob.status in ("passed", "unbacked"):
+        if ob.status == "passed" and not ob.detail:
             continue
-        detail_lines.extend(f"  {line}" for line in obligation_detail_lines(index, ob))
-    lines.extend(detail_lines)
+        lines.append(f"- `{ob.id}` {ob.status}" + (f" — {ob.detail}" if ob.detail else ""))
+        if ob.status not in ("passed", "unbacked"):
+            lines.extend(f"  {line}" for line in obligation_detail_lines(index, ob))
     lines.extend(retried)
     lines.extend(
         f"- Reviewer {finding['severity']}: {_note(finding)}"

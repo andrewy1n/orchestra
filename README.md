@@ -1289,7 +1289,7 @@ binds all five to `phase-verify`. `meta-trust-surface`, `meta-test-churn`, and
 | Check | Question | Disposition |
 |---|---|---|
 | `meta-trust-surface` | Did the branch edit verification configs, CI workflows or baselines, or weaken lint or type rules? | `block` on unruled suppressions and policy weakenings. Trust-surface edits surface as `trust:*` obligations |
-| `meta-test-churn` | Did the branch delete or skip tests, add tests with no assertion, or add mock-heavy tests? | `surface`. A deletion the active blueprint Contract or Implementation Plan requires is not a finding |
+| `meta-test-churn` | Did the branch delete or skip tests, add tests with no assertion, or add mock-heavy tests? | `surface`. A deletion is exempt only when the file is gone at head and one plan sentence says that path is deleted, removed, or absent, or when one sentence says every `test_*.py` file in `tests/` root is moved and the same file name and test name exist under a destination that sentence names |
 | `meta-base-replay` | Do the new and changed tests fail when run on `base`? | `advise` until its false positives are fixed |
 | `meta-diff-coverage` | Did the tests run the lines and branches the branch added? | `advise` until its false positives are fixed |
 | `meta-sensitivity` | Does a test notice when one hunk is reverted or a changed condition is flipped? | `advise` until its false positives are fixed |

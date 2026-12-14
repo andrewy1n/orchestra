@@ -234,7 +234,7 @@ def collect_store_failures(
     phase: str,
     *,
     head: str | None = None,
-    config: ProjectConfig | None = None,
+    config: ProjectConfig,
 ) -> tuple[RepairFailure, ...]:
     """Collect open findings and failing check-runs for a phase (optionally scoped to HEAD)."""
     phase_model = current_phase_model(phase, records)
@@ -254,7 +254,7 @@ def collect_store_failures(
                 )
             )
         elif run := _failing_phase_check_run(record, phase, head):
-            if config is not None and not _repairable_check(run, config):
+            if not _repairable_check(run, config):
                 continue
             collected.extend(_check_failures(run))
     return _dedupe_failures(collected)
@@ -262,9 +262,11 @@ def collect_store_failures(
 
 def _repairable_check(run: CheckRun, config: ProjectConfig) -> bool:
     """Advisory checks report their failure and do not enter a repair round."""
-    check = config.checks.get(run.check_name)
-    if check is None:
+    if not run.check:
         return True
+    check = config.checks.get(run.check)
+    if check is None:
+        raise ValueError(f"check-run names unknown check {run.check!r}")
     return effective_disposition(check) != "advise"
 
 
@@ -466,7 +468,7 @@ def plan_repair_round(
     max_rounds: int = DEFAULT_MAX_REPAIR_ROUNDS,
     contract_contradiction: bool = False,
     ignored_passes: int = 0,
-    config: ProjectConfig | None = None,
+    config: ProjectConfig,
 ) -> RepairPlan:
     """Evaluate circuit breaker and cluster failures for the next repair round."""
     if current_phase_model(phase, records) is None:

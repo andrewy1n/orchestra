@@ -21,6 +21,7 @@ from orchestra.tuner.meta.planned import (
     required_deletions,
 )
 from orchestra.tuner.meta.runner import parse_source
+from orchestra.tuner.meta.testdefs import FuncDef, TestDef, collect_tests
 from orchestra.tuner.meta.testroots import is_test_path, test_roots
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
@@ -30,8 +31,6 @@ MOCK_THRESHOLD = 3
 PAYLOAD_KEYS = ("deleted_tests", "new_skips", "no_assert_tests", "mock_heavy_tests")
 _REQUIRED_KEY = "required_deletions"
 
-_FuncDef = ast.FunctionDef | ast.AsyncFunctionDef
-_TestDef = _FuncDef | ast.ClassDef
 _SKIP_MARKERS = frozenset(
     {
         "pytest.skip",
@@ -88,8 +87,8 @@ class ChurnAuditPlugin:
 class _FileView:
     path: str
     status: str
-    base: dict[str, _TestDef]
-    head: dict[str, _TestDef]
+    base: dict[str, TestDef]
+    head: dict[str, TestDef]
     head_tree: ast.Module | None
     head_source: str
 
@@ -118,6 +117,7 @@ def _audit(context: PluginContext) -> TechniqueResult:
     required = required_deletions(
         deleted,
         plan,
+        deleted_files={view.path for view in views if view.status == "D"},
         head_tests=head_test_names(root, head, destinations) if destinations else {},
     )
     deleted = [item for item in deleted if item not in set(required)]
@@ -189,24 +189,6 @@ def _view(git: Git, fork: str, head: str, item: ChangedFile) -> _FileView:
         head_tree=head_tree,
         head_source=head_source,
     )
-
-
-def collect_tests(tree: ast.Module | None) -> dict[str, _TestDef]:
-    found: dict[str, _TestDef] = {}
-    if tree is None:
-        return found
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            if node.name.startswith("test_"):
-                found[node.name] = node
-        elif isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
-            found[node.name] = node
-            for item in node.body:
-                if isinstance(
-                    item, ast.FunctionDef | ast.AsyncFunctionDef
-                ) and item.name.startswith("test_"):
-                    found[f"{node.name}::{item.name}"] = item
-    return found
 
 
 def _new_skips(context: PluginContext, views: list[_FileView]) -> list[str]:
@@ -297,9 +279,7 @@ def _imports(tree: ast.Module) -> dict[str, str]:
     return names
 
 
-def _patched_modules(
-    node: _FuncDef, imports: dict[str, str], modules: tuple[str, ...]
-) -> list[str]:
+def _patched_modules(node: FuncDef, imports: dict[str, str], modules: tuple[str, ...]) -> list[str]:
     hits: list[str] = []
     for child in ast.walk(node):
         if not isinstance(child, ast.Call):
