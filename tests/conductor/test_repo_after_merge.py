@@ -210,10 +210,24 @@ def test_scheduled_job_uploads_the_coverage_map() -> None:
     assert options.get("if-no-files-found") == "error"
 
 
-def test_scheduled_builds_the_frontend_before_the_level_run() -> None:
+def test_scheduled_prepares_the_split_suites_before_the_level_run() -> None:
     before = _steps("scheduled")[: _level_step("scheduled")]
-    built = [_run(s) for s in before if s.get("working-directory") == "dashboard/frontend"]
-    assert built == ["npm ci", "npm run build"]
+    node = [
+        i
+        for i, step in enumerate(before)
+        if str(step.get("uses")).startswith("actions/setup-node@")
+    ]
+    frontend = [
+        (i, _run(step))
+        for i, step in enumerate(before)
+        if step.get("working-directory") == "dashboard/frontend"
+    ]
+    assert len(node) == 1
+    assert [command for _, command in frontend] == ["npm ci", "npm run build"]
+    assert node[0] < frontend[0][0]
+    go = [step for step in before if str(step.get("uses")).startswith("actions/setup-go@")]
+    assert len(go) == 1
+    assert _mapping(go[0].get("with")).get("go-version") == "1.25"
 
 
 @pytest.mark.parametrize("name", NAMES)

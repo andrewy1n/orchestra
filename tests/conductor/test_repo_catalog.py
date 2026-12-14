@@ -78,7 +78,9 @@ def test_land_level_carries_every_former_land_check_and_ci_parity() -> None:
     config = load_project_config(ROOT)
     level = config.levels["land"]
     assert level.trigger == "land"
-    assert {"ci-parity", "types", "wheel-smoke", "semgrep-scan"} <= set(level.checks)
+    assert {*PYTHON_SUITES, "ci-parity", "types", "wheel-smoke", "semgrep-scan"} <= set(
+        level.checks
+    )
 
 
 def test_real_ci_workflow_agrees_with_the_catalog() -> None:
@@ -199,6 +201,17 @@ def test_skills_and_docs_diffs_skip_unrelated_checks() -> None:
         "test-packaging",
     }
     assert _scoped_checks("phase-verify", "DESIGN.md") == {"test-guards"}
+
+
+def test_installer_package_diff_selects_its_consumers() -> None:
+    assert _scoped_checks("phase-verify", "installer/agents.py") == {
+        "python-policy",
+        "test-guards",
+        "test-stage-views",
+        "test-installer",
+        "test-integration",
+        "test-packaging",
+    }
 
 
 def test_live_repository_inputs_select_their_consuming_suites() -> None:
