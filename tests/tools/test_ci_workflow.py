@@ -376,48 +376,6 @@ def _frontend_command_jobs(command: str) -> set[str]:
             for step in job(name).get("steps", [])
         )
     }
-<<<<<<< HEAD
-=======
-
-
-def test_frontend_dist_is_built_only_in_jobs_that_require_it() -> None:
-    required = {"web", "wheel", "e2e", "test-packaging"}
-    assert _frontend_command_jobs("npm ci") == required
-    assert _frontend_command_jobs("npm run build") == required
-
-
-def test_packaging_job_builds_frontend_before_python_suite() -> None:
-    steps = job("test-packaging").get("steps")
-    assert isinstance(steps, list)
-    node_setup = next(
-        (index for index, step in enumerate(steps) if step.get("uses") == "actions/setup-node@v5"),
-        None,
-    )
-    frontend_install = next(
-        (
-            index
-            for index, step in enumerate(steps)
-            if step.get("run") == "npm ci" and step.get("working-directory") == WEB_DIR
-        ),
-        None,
-    )
-    frontend_build = next(
-        (
-            index
-            for index, step in enumerate(steps)
-            if step.get("run") == "npm run build" and step.get("working-directory") == WEB_DIR
-        ),
-        None,
-    )
-    python_tests = next(
-        (
-            index
-            for index, step in enumerate(steps)
-            if str(step.get("run", "")).startswith("uv run pytest")
-        ),
-        None,
-    )
->>>>>>> a52670047 (feat(test-layout-and-catalog-split): sync-ci-workflows-and-catalog-tests)
 
 
 def test_frontend_dist_is_built_only_in_jobs_that_require_it() -> None:
