@@ -248,6 +248,8 @@ def choose_tests(
             elif _under_test_root(change.path, roots) and not change.path.endswith(".py"):
                 return FullSuite("unmapped-fixture", change.path)
             continue
+        if not present.issuperset(mapped):
+            return FullSuite("retired-test-path", change.path)
         selected.update(mapped)
     for change in phase_changes:
         if change.status != "D" and change.path in present and is_test_module(change.path, roots):

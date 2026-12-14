@@ -58,7 +58,19 @@ def test_phase_level_runs_unit_suites_and_review_at_phase_verify() -> None:
     assert level.trigger == "phase-verify"
     assert set(level.checks) == {
         *PYTHON_SUITES,
+        "installer-agents",
+        "plugin-names",
+        "canon-schema-snapshots",
+        "import-boundaries",
+        "semgrep-test-blocking",
+        "semgrep-test-secrets",
+        "semgrep-test-assertions",
         "frontend-install",
+        "frontend-lint",
+        "frontend-check",
+        "frontend-test",
+        "frontend-install-chromium",
+        "wheel-smoke",
         "frontend-build",
         "frontend-e2e",
         "python-policy",
@@ -112,7 +124,12 @@ def test_frontend_e2e_runs_after_build_in_phase_and_land() -> None:
         order = config.levels[name].checks
         assert order.index("frontend-install") < order.index("frontend-build")
         assert order.index("frontend-build") < order.index("frontend-e2e")
-        assert order.index("frontend-build") < order.index("test-packaging")
+        assert order.index("frontend-install") < order.index("frontend-install-chromium")
+        assert order.index("frontend-install-chromium") < order.index("frontend-e2e")
+        assert order.index("frontend-build") < order.index("wheel-smoke")
+    for prerequisite in ("frontend-install", "frontend-build"):
+        assert config.checks[prerequisite].scope == config.checks["wheel-smoke"].scope
+    assert config.checks["frontend-install-chromium"].scope == config.checks["frontend-e2e"].scope
     check = config.checks["frontend-e2e"]
     assert check.command == "npm run e2e"
     assert check.cwd == "dashboard/frontend"
@@ -184,6 +201,11 @@ def test_frontend_diff_selects_browser_and_dashboard_checks() -> None:
         "frontend-install",
         "frontend-build",
         "frontend-e2e",
+        "frontend-lint",
+        "frontend-check",
+        "frontend-test",
+        "frontend-install-chromium",
+        "wheel-smoke",
         "test-guards",
         "test-dashboard",
         "test-integration",
@@ -195,6 +217,9 @@ def test_skills_and_docs_diffs_skip_unrelated_checks() -> None:
     assert _scoped_checks("phase-verify", "skills/deliver/SKILL.md") == {
         "test-guards",
         "test-deliver",
+        "frontend-install",
+        "frontend-build",
+        "wheel-smoke",
         "test-skills",
         "test-installer",
         "test-integration",
@@ -206,6 +231,11 @@ def test_skills_and_docs_diffs_skip_unrelated_checks() -> None:
 def test_installer_package_diff_selects_its_consumers() -> None:
     assert _scoped_checks("phase-verify", "installer/agents.py") == {
         "python-policy",
+        "import-boundaries",
+        "installer-agents",
+        "frontend-install",
+        "frontend-build",
+        "wheel-smoke",
         "test-guards",
         "test-stage-views",
         "test-installer",
@@ -220,17 +250,28 @@ def test_live_repository_inputs_select_their_consuming_suites() -> None:
         "phase-verify", ".github/workflows/ci.yml"
     )
     assert "test-canon" in _scoped_checks("phase-verify", "examples/third-party-plugins/README.md")
+    for path in ("docs/plugins.md", "examples/third-party-plugins/pyproject.toml"):
+        assert "test-installer" in _scoped_checks("phase-verify", path)
+    assert "test-stage-views" in _scoped_checks(
+        "phase-verify", "skills/analyze-sessions/targets.md"
+    )
 
 
-def test_catalog_scopes_checks_that_only_run_at_land() -> None:
-    assert "frontend-lint" in _scoped_checks("land", "dashboard/frontend/biome.json")
-    assert "frontend-lint" not in _scoped_checks("land", "dashboard/backend/app.py")
-    assert "installer-agents" in _scoped_checks("land", "agents/reviewer.prompt.md")
-    assert "plugin-names" in _scoped_checks("land", ".cursor-plugin/plugin.json")
-    assert "canon-schema-snapshots" in _scoped_checks("land", "orchestra/score/schemas/work.json")
-    assert "wheel-smoke" in _scoped_checks("land", "hosts/claude/hooks/hooks.json")
-    assert "semgrep-test-assertions" in _scoped_checks("land", ".semgrep/tests/assertions/new.py")
-    assert "semgrep-test-blocking" not in _scoped_checks("land", ".semgrep/tests/assertions/new.py")
+def test_catalog_scopes_checks_at_phase_verify() -> None:
+    assert "frontend-lint" in _scoped_checks("phase-verify", "dashboard/frontend/biome.json")
+    assert "frontend-lint" not in _scoped_checks("phase-verify", "dashboard/backend/app.py")
+    assert "installer-agents" in _scoped_checks("phase-verify", "agents/reviewer.prompt.md")
+    assert "plugin-names" in _scoped_checks("phase-verify", ".cursor-plugin/plugin.json")
+    assert "canon-schema-snapshots" in _scoped_checks(
+        "phase-verify", "orchestra/score/schemas/work.json"
+    )
+    assert "wheel-smoke" in _scoped_checks("phase-verify", "hosts/claude/hooks/hooks.json")
+    assert "semgrep-test-assertions" in _scoped_checks(
+        "phase-verify", ".semgrep/tests/assertions/new.py"
+    )
+    assert "semgrep-test-blocking" not in _scoped_checks(
+        "phase-verify", ".semgrep/tests/assertions/new.py"
+    )
 
 
 def test_session_diff_selects_consumers_without_selecting_canon_validation() -> None:

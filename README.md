@@ -1047,20 +1047,22 @@ Land and PR CI run the full set. The scheduled level runs the split suites
 and rebuilds the coverage map. At `task-close`, the `task` level runs static
 checks, `test-impacted`, and meta-verifiers on the task diff.
 
-The `frontend-e2e` check runs after the frontend build at phase verification
-and land. The `canon-validate` check runs at phase verification against the
-repository's bound store. CI runners lack that store.
+The `frontend-e2e` check runs after the frontend build and Playwright Chromium
+installation at phase verification and land. The `canon-validate` check runs at
+phase verification against the repository's bound store. CI runners lack that
+store.
 
 `test-impacted` reads the coverage map and runs the test files that cover each
 changed source file, plus each test file the task diff or the phase branch adds
 or changes. It also runs the guard tests named by `[verify.test-impacted].always`
-(`tests/guards/**` and `tests/test_deliver_guard.py`). Those tests read source as text,
+(`tests/guards/**` and `tests/deliver/test_deliver_guard.py`). Those tests read source as text,
 so coverage never records the link. Selected files run in separate `pytest -n auto`
 calls, one per coverage-map batch `--confcutdir` and per `conftest.py` directory
 that would collide in one process. The check runs the commands of `full_suite`
 in any of these cases.
 
 - A changed Python file has no map entry, and no test or mapped source names that file.
+- A map entry for a changed file names a test path absent at the tested revision.
 - A changed file that is not Python has no map entry, sits inside a `source_roots`
   directory, and no test or mapped source names that file. Code there loads schemas
   and templates at run time.
@@ -1490,8 +1492,9 @@ scan does not prove that the program is secure.
 ### Wheel check
 
 Run `npm ci && npm run build` in `dashboard/frontend`, then run
-`python3 scripts/wheel_smoke.py` to build the wheel and smoke-test the
+`uv run python scripts/wheel_smoke.py` to build the wheel and smoke-test the
 install. The script copies `dashboard/frontend/dist` into the wheel and
 checks that the installed server answers `GET /` with the built
-`index.html`. Pass `--dist PATH` to use another build directory. The
+`index.html`. The default smoke run also checks that the checkout's Git status
+stays the same. Pass `--dist PATH` to use another build directory. The
 `wheel` job builds the frontend, then runs the same command.

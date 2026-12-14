@@ -298,7 +298,7 @@ fidelity = "unit"
 timeout = 3600
 command = "uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/stage"
 scope = [
-  "tests/stage/**", "orchestra/**", "dashboard/backend/**", "installer/**", "bin/**", ".canon/**",
+  "tests/stage/**", "skills/analyze-sessions/targets.md", "orchestra/**", "dashboard/backend/**", "installer/**", "bin/**", ".canon/**",
   ".tuner/**", "tests/interfaces/**", "tests/*.py", "tests/fixtures/**", "pytest.ini",
   "pyproject.toml", "uv.lock", "orchestra.toml",
 ]
@@ -370,7 +370,8 @@ timeout = 3600
 command = "uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/installer"
 scope = [
   "tests/installer/**", "installer/**", "orchestra/**", "agents/**", "skills/**", "hosts/**",
-  "install.sh", "bin/**", "README.md", ".claude-plugin/**", ".cursor-plugin/**", "tests/*.py",
+  "install.sh", "bin/**", "README.md", "docs/plugins.md",
+  "examples/third-party-plugins/pyproject.toml", ".claude-plugin/**", ".cursor-plugin/**", "tests/*.py",
   "tests/fixtures/**", "pytest.ini", "pyproject.toml", "uv.lock", "orchestra.toml",
 ]
 cache = true
@@ -462,7 +463,10 @@ fidelity = "static"
 disposition = "block"
 cwd = "dashboard/frontend"
 command = "npm ci"
-scope = ["dashboard/frontend/**", "dashboard/backend/**"]
+scope = [
+  "orchestra/**", "installer/**", "dashboard/**", "scripts/**", "bin/**",
+  "skills/**", "agents/**", "hosts/**", "pyproject.toml", "uv.lock", "README.md",
+]
 
 [checks.frontend-lint]
 kind = "static"
@@ -498,6 +502,18 @@ fidelity = "installed"
 disposition = "block"
 cwd = "dashboard/frontend"
 command = "npm run build"
+scope = [
+  "orchestra/**", "installer/**", "dashboard/**", "scripts/**", "bin/**",
+  "skills/**", "agents/**", "hosts/**", "pyproject.toml", "uv.lock", "README.md",
+]
+
+[checks.frontend-install-chromium]
+kind = "static"
+dimension = "integration"
+fidelity = "static"
+disposition = "block"
+cwd = "dashboard/frontend"
+command = "npx playwright install --with-deps chromium"
 scope = ["dashboard/frontend/**", "dashboard/backend/**"]
 
 [checks.frontend-e2e]
@@ -613,10 +629,21 @@ checks = [
 trigger = "phase-verify"
 budget = 7200
 checks = [
+  "installer-agents",
+  "plugin-names",
+  "canon-schema-snapshots",
+  "import-boundaries",
+  "semgrep-test-blocking",
+  "semgrep-test-secrets",
+  "semgrep-test-assertions",
   "test-canon",
   "test-tuner",
   "frontend-install",
+  "frontend-lint",
+  "frontend-check",
+  "frontend-test",
   "frontend-build",
+  "frontend-install-chromium",
   "frontend-e2e",
   "python-policy",
   "canon-validate",
@@ -636,6 +663,7 @@ checks = [
   "test-packaging",
   "meta-trust-surface",
   "meta-test-churn",
+  "wheel-smoke",
   "meta-base-replay",
   "meta-diff-coverage",
   "meta-sensitivity",
@@ -665,6 +693,7 @@ checks = [
   "frontend-check",
   "frontend-test",
   "frontend-build",
+  "frontend-install-chromium",
   "frontend-e2e",
   "test-guards",
   "test-conductor",
@@ -744,7 +773,3 @@ umask 077
 printf '%s\n' "$TUNER_SIGNING_KEY" > "$RUNNER_TEMP/tuner-signing-key"
 '''
 reason = "writes the signing key from the repository secret for a level run"
-
-[[ci.only]]
-run = "npx playwright install --with-deps chromium"
-reason = "installs the browser for the end-to-end job"

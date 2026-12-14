@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from installer import matrix
+from orchestra.tools import Git
 from scripts import wheel_smoke
 
 
@@ -40,3 +41,26 @@ def test_supplied_wheel_skips_build(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert wheel_smoke.main(["--wheel", str(wheel)]) == 0
     assert [command[:3] for command in commands[1:]] == [["uv", "pip", "install"]]
     assert commands[1][-1] == str(wheel)
+
+
+def test_default_smoke_fails_when_checkout_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    Git(checkout).text("init")
+    tracked = checkout / "tracked"
+    tracked.write_text("original", encoding="utf-8")
+    Git(checkout).text("add", "tracked")
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").touch()
+    monkeypatch.setattr(wheel_smoke, "ROOT", checkout)
+
+    def smoke(supplied_wheel: Path | None, dist: Path, base: dict[str, str]) -> int:
+        tracked.write_text("changed", encoding="utf-8")
+        return 0
+
+    monkeypatch.setattr(wheel_smoke, "_smoke", smoke)
+    assert wheel_smoke.main(["--dist", str(dist)]) == 1
+    assert "wheel smoke changed the checkout status" in capsys.readouterr().err
