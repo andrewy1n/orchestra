@@ -114,6 +114,7 @@ def run(run_dir: Path, lifecycle_fd: int) -> int:
             quarantined=quarantined,
             kind=request["kind"],
             domain=request["domain"],
+            phase=phase if isinstance(phase, str) else None,
             cache_lookup=lookup,
         )
         timings = list(finished.levels)

@@ -76,6 +76,7 @@ def run_task_checks(
         quarantined=quarantined,
         kind=kind,
         domain=domain,
+        phase=phase,
         cache_lookup=phase_cache_lookup(lambda: project.list(CHECK_RUN_TYPE), phase, TASK_TRIGGER),
         only_checks={
             ob.verifiers[0]

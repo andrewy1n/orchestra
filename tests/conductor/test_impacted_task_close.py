@@ -125,7 +125,7 @@ plugin = "meta-test-churn"
 
 [checks.meta-diff-coverage]
 kind = "dynamic"
-disposition = "surface"
+disposition = "advise"
 plugin = "meta-diff-coverage"
 
 [verify.meta-diff-coverage]

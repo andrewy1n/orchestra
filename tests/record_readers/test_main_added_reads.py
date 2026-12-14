@@ -312,7 +312,14 @@ def test_repair_brief_output_for_valid_check_runs_is_unchanged(world: World) -> 
 
 
 def _failures(world: World) -> list[str]:
-    found = repair_round.collect_store_failures(world.project.records(), PHASE, head="rev-1")
+    from orchestra.canon.project_config import load_project_config
+
+    found = repair_round.collect_store_failures(
+        world.project.records(),
+        PHASE,
+        head="rev-1",
+        config=load_project_config(world.root),
+    )
     return [failure.fingerprint for failure in found]
 
 

@@ -12,6 +12,7 @@ from canon_support import create, make_project, seed_effort
 from interfaces.interfaces_support import invoke
 
 from orchestra.canon.project import Project
+from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.landing.repair_round import (
     PreservedLane,
@@ -88,6 +89,16 @@ def _seed_phase_repo(tmp_path: Path) -> tuple[Project, Path, Path, str]:
         },
         f"## Contract\n\n{contract}\n## Implementation Plan\n\nFix a and b.\n",
     )
+    (root / "orchestra.toml").write_text(
+        (root / "orchestra.toml").read_text(encoding="utf-8")
+        + '\n[checks.tests]\nkind = "dynamic"\ncommand = "true"\ndisposition = "block"\n'
+        + '\n[checks.review]\nkind = "review"\nplugin = "review"\ndisposition = "block"\n'
+        + '\n[checks.stale-on-main]\nkind = "dynamic"\ncommand = "true"\ndisposition = "block"\n'
+        + '\n[checks.live-on-phase]\nkind = "dynamic"\ncommand = "true"\ndisposition = "block"\n',
+        encoding="utf-8",
+    )
+    _git(root, "add", "orchestra.toml")
+    _git(root, "commit", "-qm", "checks")
     _git(root, "branch", f"phase/{PHASE}", "main")
     (root / ".worktrees").mkdir(exist_ok=True)
     _git(root, "worktree", "add", "-q", str(worktree), f"phase/{PHASE}")
@@ -854,7 +865,7 @@ def test_missing_phase_worktree_is_not_the_primary_checkout(tmp_path: Path) -> N
 def test_collect_store_failures_ignores_phase_prefix_and_includes_effort_findings(
     tmp_path: Path,
 ) -> None:
-    project, _root, _tree, head = _seed_phase_repo(tmp_path)
+    project, root, _tree, head = _seed_phase_repo(tmp_path)
     create(
         project,
         "score:phase",
@@ -898,13 +909,14 @@ def test_collect_store_failures_ignores_phase_prefix_and_includes_effort_finding
         create(project, "tuner:finding", subject, payload)
 
     check_run("stabilize-loop-and-gate-tests", "tests")
-    collided = collect_store_failures(project.records(), "stabilize", head=head)
+    config = load_project_config(root)
+    collided = collect_store_failures(project.records(), "stabilize", head=head, config=config)
     assert [item.fingerprint for item in collided if item.source == "check"] == []
 
     check_run("stabilize-tests", "tests")
     finding("effort-scoped", None)
     finding("other-phase", "stabilize-loop-and-gate")
-    collected = collect_store_failures(project.records(), "stabilize", head=head)
+    collected = collect_store_failures(project.records(), "stabilize", head=head, config=config)
     checks = [item.fingerprint for item in collected if item.source == "check"]
     findings = [item.fingerprint for item in collected if item.source == "finding"]
     assert checks == ["check:tests"]
@@ -946,7 +958,7 @@ def _review(*findings: str) -> str:
 
 
 def test_each_blocking_review_finding_is_its_own_failure(tmp_path: Path) -> None:
-    project, _root, _tree, head = _seed_phase_repo(tmp_path)
+    project, root, _tree, head = _seed_phase_repo(tmp_path)
     _record_review(
         project,
         head,
@@ -957,7 +969,9 @@ def test_each_blocking_review_finding_is_its_own_failure(tmp_path: Path) -> None
         ),
     )
 
-    failures = collect_store_failures(project.records(), PHASE, head=head)
+    failures = collect_store_failures(
+        project.records(), PHASE, head=head, config=load_project_config(root)
+    )
 
     assert sorted(item.summary for item in failures) == ["a: a is silent", "b: b is silent"]
     assert len({item.fingerprint for item in failures}) == 2
@@ -967,18 +981,61 @@ def test_each_blocking_review_finding_is_its_own_failure(tmp_path: Path) -> None
 def test_a_review_finding_keeps_its_fingerprint_when_its_wording_changes(tmp_path: Path) -> None:
     project, _root, _tree, head = _seed_phase_repo(tmp_path)
     _record_review(project, head, _review(_finding("a", "R1", "a is silent")))
-    (first,) = collect_store_failures(project.records(), PHASE, head=head)
+    config = load_project_config(_root)
+    (first,) = collect_store_failures(project.records(), PHASE, head=head, config=config)
     _record_review(project, "c" * 40, _review(_finding("a", "R1", "a still says nothing")))
 
-    (again,) = collect_store_failures(project.records(), PHASE, head="c" * 40)
+    (again,) = collect_store_failures(project.records(), PHASE, head="c" * 40, config=config)
 
     assert again.fingerprint == first.fingerprint
+
+
+def test_an_advisory_check_failure_does_not_enter_repair(tmp_path: Path) -> None:
+    from orchestra.canon.project_config import load_project_config
+
+    project, root, _tree, head = _seed_phase_repo(tmp_path)
+    (root / "orchestra.toml").write_text(
+        (root / "orchestra.toml").read_text(encoding="utf-8")
+        + '\n[checks.meta-base-replay]\nkind = "dynamic"\n'
+        + 'plugin = "meta-base-replay"\ndisposition = "advise"\n'
+        + '\n[checks.types]\nkind = "static"\ncommand = "true"\ndisposition = "block"\n'
+        + '\n[checks.meta-test-churn]\nkind = "static"\n'
+        + 'plugin = "meta-test-churn"\ndisposition = "surface"\n',
+        encoding="utf-8",
+    )
+    for check in ("meta-base-replay", "types", "meta-test-churn"):
+        create(
+            project,
+            "tuner:check-run",
+            f"{PHASE}-{check}",
+            {
+                "phase": PHASE,
+                "criterion_id": f"{PHASE}-{check}",
+                "check": check,
+                "revision": head,
+                "result": "fail",
+                "effort": EFFORT,
+                "method": "check",
+                "signed_by": "",
+            },
+        )
+
+    failures = collect_store_failures(
+        project.records(), PHASE, head=head, config=load_project_config(root)
+    )
+
+    assert sorted(item.fingerprint for item in failures) == [
+        "check:meta-test-churn",
+        "check:types",
+    ]
 
 
 def test_a_failed_review_with_no_blocking_finding_is_one_failure(tmp_path: Path) -> None:
     project, _root, _tree, head = _seed_phase_repo(tmp_path)
     _record_review(project, head, "the reviewer said no")
 
-    (failure,) = collect_store_failures(project.records(), PHASE, head=head)
+    (failure,) = collect_store_failures(
+        project.records(), PHASE, head=head, config=load_project_config(_root)
+    )
 
     assert failure.fingerprint == "check:review"

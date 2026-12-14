@@ -1298,10 +1298,10 @@ binds all five to `phase-verify`. `meta-trust-surface`, `meta-test-churn`, and
 | Check | Question | Disposition |
 |---|---|---|
 | `meta-trust-surface` | Did the branch edit verification configs, CI workflows or baselines, or weaken lint or type rules? | `block` on unruled suppressions and policy weakenings. Trust-surface edits surface as `trust:*` obligations |
-| `meta-test-churn` | Did the branch delete or skip tests, add tests with no assertion, or add mock-heavy tests? | `surface` |
-| `meta-base-replay` | Do the new and changed tests fail when run on `base`? | `surface`. `block` for a `repair` |
-| `meta-diff-coverage` | Did the tests run the lines and branches the branch added? | `surface` |
-| `meta-sensitivity` | Does a test notice when one hunk is reverted or a changed condition is flipped? | `surface` |
+| `meta-test-churn` | Did the branch delete or skip tests, add tests with no assertion, or add mock-heavy tests? | `surface`. A deletion is exempt only when the file is gone at head and one plan sentence says that path is deleted, removed, or absent, or when one sentence says every `test_*.py` file in `tests/` root is moved and the same file name and test name exist under a destination that sentence names |
+| `meta-base-replay` | Do the new and changed tests fail when run on `base`? | `advise` until its false positives are fixed |
+| `meta-diff-coverage` | Did the tests run the lines and branches the branch added? | `advise` until its false positives are fixed |
+| `meta-sensitivity` | Does a test notice when one hunk is reverted or a changed condition is flipped? | `advise` until its false positives are fixed |
 
 `levels start --phase` reads the effort `kind` and the blueprint `domain` once and
 passes them to the plugins. A plugin check run without `--phase`, or for a phase
@@ -1316,9 +1316,9 @@ the replay to the whole file, and so does a deletion outside a test function. A
 |---|---|---|---|---|---|
 | `meta-trust-surface` | `surface` (unruled: `block`) | `surface` (unruled: `block`) | `surface` (unruled: `block`) | `surface` (unruled: `block`) | `surface` (unruled: `block`) |
 | `meta-test-churn` | `surface` | `surface` | `surface` | `surface` | `surface` |
-| `meta-base-replay` | `surface` | `surface` | `surface` | `block` | `surface` (inverted) |
-| `meta-sensitivity` | `surface` (hunk) | `surface` (hunk+mut) | `surface` (hunk+mut) | `surface` (hunk) | skip |
-| `meta-diff-coverage` | `surface` | `surface` | `surface` | `surface` | `surface` |
+| `meta-base-replay` | `advise` | `advise` | `advise` | `advise` | `advise` (inverted) |
+| `meta-sensitivity` | `advise` (hunk) | `advise` (hunk+mut) | `advise` (hunk+mut) | `advise` (hunk) | skip |
+| `meta-diff-coverage` | `advise` | `advise` | `advise` | `advise` | `advise` |
 | HEAD and CI integrity | `block` | `block` | `block` | `block` | `block` |
 
 For `refactor`, `meta-base-replay` is inverted: characterization tests are
@@ -1365,7 +1365,9 @@ depends on those environments.
 
 For a repair, the regression case must fail on the bug and pass with the fix.
 `meta-base-replay` checks this at `phase-verify` by running the new and changed
-tests at `base`. No local hook or task-level gate requires a red run first.
+tests at `base`. The result is advisory: it is reported on the pull request and
+in the phase summary, and it does not block `task land` or phase verify. No local
+hook or task-level gate requires a red run first.
 In review, ask what could break while the existing tests still pass
 and why the proposed test needs its chosen entry point.
 

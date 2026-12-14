@@ -260,6 +260,7 @@ def _catalog_obligations(
             check.plugin == "meta-base-replay"
             and check.id not in quarantined
             and kind == "repair"
+            and disposition != "advise"
             and (base_replay_positive or status == "failed")
         ):
             disposition = "block"

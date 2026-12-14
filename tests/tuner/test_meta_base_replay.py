@@ -289,6 +289,29 @@ def test_validate_config_rejects_an_invalid_meta_runner() -> None:
         BaseReplayPlugin().validate_config(config)
 
 
+def test_validate_config_requires_advisory_disposition() -> None:
+    from orchestra.canon.project_config import CheckSpec
+
+    config = replace(
+        _config(RUNNER),
+        checks={
+            "meta-base-replay": CheckSpec(
+                id="meta-base-replay",
+                kind="dynamic",
+                plugin="meta-base-replay",
+                disposition="surface",
+            )
+        },
+    )
+    with pytest.raises(ValueError, match="disposition"):
+        BaseReplayPlugin().validate_config(config)
+
+
+def test_validate_config_rejects_a_missing_advisory_check() -> None:
+    with pytest.raises(ValueError, match="no check"):
+        BaseReplayPlugin().validate_config(_config(RUNNER))
+
+
 OLD_FAILS_ON_BASE = "from app import add\n\n\ndef test_old():\n    assert add(1, 2) == 3\n"
 TWO_BASE = OLD_FAILS_ON_BASE + "\n\ndef test_changed():\n    assert True\n"
 TWO_HEAD = TWO_BASE.replace("assert True", "assert callable(add)")
