@@ -288,12 +288,7 @@ def _readers(root: Path, head: str, path: str) -> tuple[str, ...]:
         if result.returncode == 1:
             continue
         if result.returncode != 0:
-            raise ToolError(
-                f"git grep failed with code {result.returncode}: {result.stderr.strip()}",
-                ["git", "grep", "-l", "-F", "--", needle, head],
-                result.returncode,
-                result.stderr,
-            )
+            git.text("grep", "-l", "-F", "--", needle, head)
         listed = result.stdout.strip()
         prefix = f"{head}:"
         for line in listed.splitlines():
