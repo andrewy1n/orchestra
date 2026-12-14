@@ -279,6 +279,7 @@ def commands(render_brief: BriefRenderer) -> list[Command]:
         Command(
             "wave",
             "Start and end the waves of a phase",
+            plumbing=True,
             children=(
                 Command(
                     "start",
@@ -314,6 +315,7 @@ def commands(render_brief: BriefRenderer) -> list[Command]:
                 Command(
                     "land",
                     "Commit a task worktree, record its evidence, run its checks, close it",
+                    plumbing=True,
                     configure=_configure_task_land,
                     handle=_task_land,
                 ),

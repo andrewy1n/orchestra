@@ -334,13 +334,11 @@ settings. Write `executor` only for an explicit `inline` or
 
 The phase body includes a `## Landing` section with branch
 `phase/<phase-slug>`, worktree
-`<repo>/.worktrees/<phase-slug>`, base `main`. When Landing is
-present and the phase gate holds, commit the phase branch from the
-phase worktree. Then run `orchestra land --phase <phase-slug>`. Land
-runs `orchestra gate` first and runs the land adapter only when the
-gate holds. The Landing section names branch, worktree, base and repo
+`<repo>/.worktrees/<phase-slug>`, base `main`. `deliver run` handles landing from the
+phase worktree. The Landing section names branch, worktree, base and repo
 only. `orchestra.toml` `[land]` configures the adapter and `[checks]` and
-`[levels]` configure the checks. Merge stays human. On a non-zero exit, stop and ask.
+`[levels]` configure the checks. Merge stays human. Report the result
+`deliver run` prints.
 Incidental work has no Landing section. A phase body that omits
 Landing is not ready for deliver.
 
@@ -967,10 +965,19 @@ fewer. Child test runners inherit admission instead of queuing behind
 themselves. The lock coordinates cooperating processes. Explicit worker
 counts and tools launched outside levels can still use more CPU and disk.
 
-While a detached worker waits, `orchestra levels poll --run-id <id>` reports
-`state: running` with `queued_check`. Use `orchestra levels cancel --run-id <id>`
-to cancel it. Waiting adds to elapsed delivery time. Check timeouts and
-level execution budgets exclude it. Results report `queue_s` separately from
+`orchestra deliver run` owns delivery verification. It starts each check
+level, waits for it, and collects the result. Do not start or collect levels
+by hand during a delivery. While detached phase verification is running,
+open `<git-common-dir>/orchestra/deliver/<phase-slug>/levels.json`. Get
+`<git-common-dir>` with `git rev-parse --path-format=absolute --git-common-dir`.
+Use the file's `run_id` and `worktree` values for `<run-id>` and
+`<phase-worktree>`. The driver removes the file when the run finishes.
+
+Run `orchestra levels poll --run-id <run-id> --cwd <phase-worktree>` to inspect
+the run. It reports `state: running` with `queued_check` while the check waits
+for the slot. Use `orchestra levels cancel --run-id <run-id> --cwd <phase-worktree>`
+to cancel it. Waiting adds to elapsed delivery time. Check timeouts and level
+execution budgets exclude it. Results report `queue_s` separately from
 `duration_s` when a check waited.
 
 Pytest removes passing tests' temporary directories. On Linux, when an

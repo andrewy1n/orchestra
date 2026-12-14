@@ -68,6 +68,36 @@ def test_orchestra_output_matches_golden(name: str) -> None:
     assert capture(orchestra_main, [str(a) for a in argv]) == entry
 
 
+def test_root_help_groups_recovery_commands_under_plumbing() -> None:
+    text = str(capture(orchestra_main, ["--help"])["stdout"])
+    before, marker, plumbing = text.partition("\nPlumbing:\n")
+    assert marker == "\nPlumbing:\n"
+    positions = [plumbing.index(f"    {name} ") for name in ("wave", "task land", "repair")]
+    assert positions == sorted(positions)
+    descriptions = before.split("positional arguments:\n", 1)[1]
+    assert "Start and end the waves of a phase" not in descriptions
+    assert "Commit a task worktree, record its evidence" not in descriptions
+    assert "Cluster failures into parallel repair lanes" not in descriptions
+    assert ",wave," in before
+    assert ",repair," in before
+    land = str(capture(orchestra_main, ["task", "land", "--help"])["stdout"])
+    assert "--evidence" in land
+    task = str(capture(orchestra_main, ["task", "--help"])["stdout"])
+    assert "resume" in task
+    assert "land" in task
+
+    full_parser = root_cli.build_parser()
+    full = leaf_paths(full_parser)
+    for path in (("wave", "start"), ("task", "land"), ("repair", "start")):
+        selected = root_cli.build_parser(list(path))
+        assert selected.epilog == full_parser.epilog
+        mounted = leaf_paths(selected)
+        assert path in mounted
+        assert [leaf for leaf in mounted if len(leaf) > 1] == [
+            leaf for leaf in full if leaf[0] == path[0]
+        ]
+
+
 @pytest.mark.parametrize("name", _golden_params("canon"))
 def test_canon_output_matches_golden(name: str) -> None:
     entry = load_golden("canon")[name]

@@ -659,12 +659,12 @@ TREE_BRIEFS = pytest.mark.parametrize(
 def test_exit_action_is_given_for_every_declared_code_in_the_tree_briefs(
     table: dict[str, tuple[Section, ...]], commands: frozenset[str]
 ) -> None:
-    assert sorted(commands - set(section_exit_tables(table, SECTIONS_DIR))) == []
+    assert commands.isdisjoint(section_exit_tables(table, SECTIONS_DIR))
     assert section_exit_action_findings(table, SECTIONS_DIR, EXIT_CODES) == []
 
 
 def test_exit_action_is_given_for_every_declared_code_in_the_tree_skill_files() -> None:
-    assert sorted(SKILL_FILE_COMMANDS - set(skill_exit_tables(SKILLS_DIR))) == []
+    assert SKILL_FILE_COMMANDS.isdisjoint(skill_exit_tables(SKILLS_DIR))
     assert skill_exit_action_findings(SKILLS_DIR, EXIT_CODES) == []
 
 
@@ -720,12 +720,12 @@ def test_exit_action_fails_in_a_skill_file(tmp_path: Path) -> None:
 def test_exit_table_is_the_only_non_zero_exit_wording_in_the_tree_briefs(
     table: dict[str, tuple[Section, ...]], commands: frozenset[str]
 ) -> None:
-    assert sorted(commands - set(section_exit_tables(table, SECTIONS_DIR))) == []
+    assert commands.isdisjoint(section_exit_tables(table, SECTIONS_DIR))
     assert section_exit_table_findings(table, SECTIONS_DIR) == []
 
 
 def test_exit_table_is_the_only_non_zero_exit_wording_in_the_tree_skill_files() -> None:
-    assert sorted(SKILL_FILE_COMMANDS - set(skill_exit_tables(SKILLS_DIR))) == []
+    assert SKILL_FILE_COMMANDS.isdisjoint(skill_exit_tables(SKILLS_DIR))
     assert skill_exit_table_findings(SKILLS_DIR) == []
 
 

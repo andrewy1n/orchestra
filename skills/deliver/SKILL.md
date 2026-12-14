@@ -23,26 +23,24 @@ blueprint and work items. `close` runs after merge.
 orchestra deliver start <phase-slug>
 ```
 
-2. Poll until the run finishes. Use `--wait 300` so each poll stays well under command timeouts while the detached worker keeps running across polls.
+2. Poll until the run finishes. The detached worker keeps running between polls.
 
 ```bash
 orchestra deliver poll <phase-slug> --wait 300
 ```
 
-| Exit code of `orchestra deliver poll` | Action |
-| --- | --- |
-| 0 | Report the Ready pull request. |
-| 1 | Report the Draft pull request and its blocker. |
-| 3 | Poll again with `orchestra deliver poll <phase-slug> --wait 300`. |
-| other | If `reason` is `crashed`, poll again with `--wait 300`. That poll starts the worker again. Otherwise report the error from `error` or `worker_log`. Fix what it names, then run `orchestra deliver start <phase-slug>` again. |
+Report the pull request URL and whether it is Ready or Draft. Include any
+blocker with a Draft pull request. If the worker reports `reason: crashed`,
+poll again with `--wait 300` to restart it. For other errors, use the error
+and worker log to diagnose the failure before starting it again.
 
-A second `deliver start` continues from the first unfinished step. When the
-command refuses a phase with no blueprint or no work item, tell the user to run
-`plan`. When the phase body has no `## Landing` section, use `align`.
+Use `orchestra deliver run <phase-slug>` to run the same workflow in the
+foreground. Starting either mode again continues from the first unfinished
+step. If the blueprint or work items are missing, use `plan`. If the phase
+has no `## Landing` section, use `align`.
 
-Use `orchestra deliver cancel <phase-slug>` if the user asks to stop an active
-run. Use the manual recovery steps in the brief only when the driver cannot
-continue and the user asks for them.
+Use `orchestra deliver cancel <phase-slug>` if the user asks to stop a
+detached run.
 
 ## Do not
 

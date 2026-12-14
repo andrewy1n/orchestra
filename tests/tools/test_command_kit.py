@@ -204,3 +204,55 @@ def test_open_for_command_raises_command_error_with_refused_exit_4(tmp_path, mon
         open_for_command(tmp_path, Access.READ, store=tmp_path / "missing", refused_exit=4)
     assert exc.value.exit_code == 4
     assert "store_not_ready:" in exc.value.message
+
+
+def test_plumbing_command_is_hidden_from_the_help_listing_but_still_parses() -> None:
+    parser = _parser(
+        [
+            Command("pub", "public verb", handle=lambda args: 0),
+            Command("hidden", "plumbing verb", plumbing=True, handle=lambda args: 0),
+        ]
+    )
+    listing = parser.format_help().split("positional arguments:", 1)[1]
+    assert "public verb" in listing
+    assert "plumbing verb" not in listing
+    assert parser.parse_args(["hidden"]).command == "hidden"
+
+
+def test_nested_plumbing_command_keeps_its_help_text(capsys: pytest.CaptureFixture[str]) -> None:
+    parser = _parser(
+        [
+            Command(
+                "task",
+                "task verbs",
+                children=(Command("land", "land one task", plumbing=True, handle=lambda a: 0),),
+            )
+        ]
+    )
+    with pytest.raises(SystemExit) as exited:
+        parser.parse_args(["task", "--help"])
+    assert exited.value.code == 0
+    assert "land one task" in capsys.readouterr().out
+
+
+def test_plumbing_help_lists_nested_paths_and_wraps_long_help() -> None:
+    text = command_kit.plumbing_help(
+        [
+            Command("wave", "wave verbs", plumbing=True),
+            Command(
+                "task",
+                "task verbs",
+                children=(
+                    Command("resume", "resume", handle=lambda a: 0),
+                    Command("land", "word " * 30, plumbing=True, handle=lambda a: 0),
+                ),
+            ),
+        ]
+    )
+    lines = text.splitlines()
+    assert lines[0] == "Plumbing:"
+    assert lines[1] == f"    {'wave':19}wave verbs"
+    assert lines[2].startswith(f"    {'task land':19}word")
+    assert lines[3].startswith(" " * 23 + "word")
+    assert all(len(line) <= 78 for line in lines)
+    assert not any("resume" in line for line in lines)

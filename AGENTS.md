@@ -11,7 +11,7 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
 
 - Write records through `canon`. Only the parent process writes the store: your
   session, or `orchestra deliver run`. Subagents and agent jobs return evidence
-  and do not call `canon`.
+  in their response text and do not call `canon`.
 - Run `canon validate` before finishing and before pushing. Fix every error.
 - Worktrees share `~/.canon/<repo-name>/canon.db`. Run `canon` from any worktree.
   Never commit database changes. Commit relevant changes to versioned metadata
@@ -65,6 +65,13 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
   missing or too far behind `base`. Run `orchestra coverage-map fetch` first.
   `phase-verify` uses the full test checks. The check cache applies at task close
   and `phase-verify`. `land` and CI run the full suite. See [Testing](README.md#testing).
+- `orchestra deliver run` starts, waits for and collects the delivery checks. Do not run
+  them by hand during a delivery. During phase verification, read `run_id` and `worktree` from
+  `<git-common-dir>/orchestra/deliver/<phase-slug>/levels.json` for `<run-id>` and
+  `<phase-worktree>`. Inspect the detached run with
+  `orchestra levels poll --run-id <run-id> --cwd <phase-worktree>` and cancel it with
+  `orchestra levels cancel --run-id <run-id> --cwd <phase-worktree>`.
+  See [Testing](README.md#testing).
 - After a repair, the reviewer brief keeps the locked contract and replaces `## Phase diff`
   with the repair diff and the earlier findings. Shared contract, permission boundary,
   or integration changes also include the full phase diff.

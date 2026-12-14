@@ -18,9 +18,10 @@ def _flat(path: Path) -> str:
 def test_deliver_lands_after_review() -> None:
     flat = " ".join(section_text("deliver").split())
 
-    assert "independent reviewer" in flat
-    assert "orchestra land --phase <phase-slug>" in flat
-    assert flat.index("independent reviewer") < flat.index("orchestra land --phase <phase-slug>")
+    assert "the review" in flat
+    assert "lands a pull request" in flat
+    assert flat.index("the review") < flat.index("lands a pull request")
+    assert "orchestra land --phase" not in flat
 
 
 def test_close_runs_after_merge_from_the_primary_checkout() -> None:
