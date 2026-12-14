@@ -166,7 +166,7 @@ def test_split_python_suites_cover_the_catalog_and_coverage_map() -> None:
     assert isinstance(full_suite, list)
     assert set(full_suite) == PYTHON_SUITES
     assert isinstance(batches, list)
-    assert impacted["always"] == ["tests/guards/**"]
+    assert impacted["always"] == ["tests/guards/**", "tests/deliver/test_deliver_guard.py"]
     assert sorted(
         path
         for batch in batches
