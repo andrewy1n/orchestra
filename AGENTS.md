@@ -66,8 +66,11 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
   `phase-verify` uses the full test checks. The check cache applies at task close
   and `phase-verify`. `land` and CI run the full suite. See [Testing](README.md#testing).
 - `orchestra deliver run` starts, waits for and collects the delivery checks. Do not run
-  them by hand during a delivery. `orchestra levels poll --run-id <id>` reports the status of
-  a detached check, including a queued one. `orchestra levels cancel --run-id <id>` cancels it.
+  them by hand during a delivery. During phase verification, read `run_id` and `worktree` from
+  `<git-common-dir>/orchestra/deliver/<phase-slug>/levels.json` for `<run-id>` and
+  `<phase-worktree>`. Inspect the detached run with
+  `orchestra levels poll --run-id <run-id> --cwd <phase-worktree>` and cancel it with
+  `orchestra levels cancel --run-id <run-id> --cwd <phase-worktree>`.
   See [Testing](README.md#testing).
 - After a repair, the reviewer brief keeps the locked contract and replaces `## Phase diff`
   with the repair diff and the earlier findings. Shared contract, permission boundary,

@@ -967,12 +967,17 @@ counts and tools launched outside levels can still use more CPU and disk.
 
 `orchestra deliver run` owns delivery verification. It starts each check
 level, waits for it, and collects the result. Do not start or collect levels
-by hand during a delivery. To inspect a detached check from another shell,
-run `orchestra levels poll --run-id <id>`. It reports `state: running` with
-`queued_check` while the check waits for the slot. Use
-`orchestra levels cancel --run-id <id>` to cancel it. Waiting adds to elapsed
-delivery time. Check timeouts and
-level execution budgets exclude it. Results report `queue_s` separately from
+by hand during a delivery. While detached phase verification is running,
+open `<git-common-dir>/orchestra/deliver/<phase-slug>/levels.json`. Get
+`<git-common-dir>` with `git rev-parse --path-format=absolute --git-common-dir`.
+Use the file's `run_id` and `worktree` values for `<run-id>` and
+`<phase-worktree>`. The driver removes the file when the run finishes.
+
+Run `orchestra levels poll --run-id <run-id> --cwd <phase-worktree>` to inspect
+the run. It reports `state: running` with `queued_check` while the check waits
+for the slot. Use `orchestra levels cancel --run-id <run-id> --cwd <phase-worktree>`
+to cancel it. Waiting adds to elapsed delivery time. Check timeouts and level
+execution budgets exclude it. Results report `queue_s` separately from
 `duration_s` when a check waited.
 
 Pytest removes passing tests' temporary directories. On Linux, when an
