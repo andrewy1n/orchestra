@@ -787,6 +787,13 @@ index = 0
 reason = "returns no version when a tool cannot print one, so the cache gives no key and the check runs"
 
 [[handler]]
+path = "orchestra/stage/deliver/preflight.py"
+function = "_ensure_coverage_map"
+catches = ["CoverageMapFetchError", "OSError", "ToolError", "ValueError"]
+index = 0
+reason = "leaves the later task-close check to fail and name the fetch"
+
+[[handler]]
 path = "orchestra/stage/deliver/job.py"
 function = "_lock_held"
 catches = ["BlockingIOError"]

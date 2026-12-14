@@ -34,7 +34,7 @@ orchestra deliver poll <phase-slug> --wait 300
 | 0 | Report the Ready pull request. |
 | 1 | Report the Draft pull request and its blocker. |
 | 3 | Poll again with `orchestra deliver poll <phase-slug> --wait 300`. |
-| other | Report the error from `error` or `worker_log`. Fix what it names, then run `orchestra deliver start <phase-slug>` again. |
+| other | If `reason` is `crashed`, poll again with `--wait 300`. That poll starts the worker again. Otherwise report the error from `error` or `worker_log`. Fix what it names, then run `orchestra deliver start <phase-slug>` again. |
 
 A second `deliver start` continues from the first unfinished step. When the
 command refuses a phase with no blueprint or no work item, tell the user to run

@@ -25,7 +25,23 @@ def test_task_level_runs_lint_format_and_types_at_task_close() -> None:
     }
     suites = {"test-canon", "test-tuner", "test-orchestra"}
     assert suites <= set(config.levels["land"].checks)
-    assert all(not config.checks[check].inputs for check in suites)
+    assert config.checks["test-canon"].inputs == (
+        "orchestra/**",
+        "dashboard/backend/**",
+        "tests/**",
+        "pyproject.toml",
+        "uv.lock",
+        "orchestra.toml",
+    )
+    assert config.checks["test-tuner"].inputs == config.checks["test-canon"].inputs
+    assert config.checks["test-orchestra"].inputs == (
+        "orchestra/**",
+        "dashboard/**",
+        "tests/**",
+        "pyproject.toml",
+        "uv.lock",
+        "orchestra.toml",
+    )
 
 
 def test_phase_level_runs_unit_suites_and_review_at_phase_verify() -> None:

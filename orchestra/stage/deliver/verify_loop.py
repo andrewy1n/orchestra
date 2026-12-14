@@ -109,11 +109,16 @@ def _runs_at(run: Run, revision: str) -> dict[str, CheckRun]:
     return {check_run.check_name: check_run for check_run in found}
 
 
-def _started_run(run: Run, head: str) -> str:
+def _started_run(run: Run, head: str, only_checks: Sequence[str] | None = None) -> str:
     tree = run.ready.place.worktree
     state_path = run.progress.directory / _LEVELS_STATE
     state = _read_state(state_path)
-    if state is not None and _state_text(state, "revision", state_path) == head:
+    wanted = None if only_checks is None else sorted(only_checks)
+    if (
+        state is not None
+        and _state_text(state, "revision", state_path) == head
+        and state.get("only_checks") == wanted
+    ):
         run_id = _state_text(state, "run_id", state_path)
         known = (tree / ".suite" / "levels" / run_id).is_dir()
         if known and job.poll(tree, run_id).get("reason") != "crashed":
@@ -128,17 +133,37 @@ def _started_run(run: Run, head: str) -> str:
         kind=kind,
         domain=domain,
         phase=run.phase,
+        only_checks=only_checks,
     )
     state_path.write_text(
-        json.dumps({"run_id": run_id, "revision": head, "worktree": str(tree)}),
+        json.dumps(
+            {
+                "run_id": run_id,
+                "revision": head,
+                "worktree": str(tree),
+                "only_checks": wanted,
+            }
+        ),
         encoding="utf-8",
     )
     return run_id
 
 
-def _run_levels(run: Run, head: str) -> bool:
+def _blocking_checks(run: Run) -> tuple[SelectedCheck, ...]:
+    return tuple(
+        item for item in _selected(run) if item.check.kind != "review" and item.gate == "block"
+    )
+
+
+def _surface_checks(run: Run) -> tuple[SelectedCheck, ...]:
+    return tuple(
+        item for item in _selected(run) if item.check.kind != "review" and item.gate != "block"
+    )
+
+
+def _run_levels(run: Run, head: str, only_checks: Sequence[str] | None = None) -> bool:
     tree = run.ready.place.worktree
-    run_id = _started_run(run, head)
+    run_id = _started_run(run, head, only_checks)
     run.progress.event(f"{TRIGGER}: running at {head[:12]}")
     state = job.poll(tree, run_id)
     waiting: str | None = None
@@ -163,15 +188,17 @@ def _run_levels(run: Run, head: str) -> bool:
 
 def _blocked(run: Run, head: str) -> bool:
     """True when a blocking check failed at `head`; recorded results are not run again."""
-    checks = [item for item in _selected(run) if item.check.kind != "review"]
+    checks = _blocking_checks(run)
     recorded = _runs_at(run, head)
-    if all(item.check.id in recorded for item in checks):
-        blocked = any(
-            item.gate == "block" and recorded[item.check.id].result not in ("pass", "skip")
-            for item in checks
-        )
-    else:
-        blocked = _run_levels(run, head)
+    missing = [item.check.id for item in checks if item.check.id not in recorded]
+    recorded_fail = any(
+        recorded[item.check.id].result not in ("pass", "skip")
+        for item in checks
+        if item.check.id in recorded
+    )
+    blocked = recorded_fail
+    if missing:
+        blocked = _run_levels(run, head, missing) or recorded_fail
     summary = f"{TRIGGER}: {'blocking checks failed' if blocked else 'no blocking failure'}"
     run.progress.event(summary)
     run.progress.structured_event(
@@ -496,6 +523,14 @@ def _stop(run: Run, blocker: str) -> str:
     return blocker
 
 
+def _record_surface(run: Run, head: str) -> None:
+    """Run surface checks once at the passing head. Their failure does not block."""
+    recorded = _runs_at(run, head)
+    missing = [item.check.id for item in _surface_checks(run) if item.check.id not in recorded]
+    if missing:
+        _run_levels(run, head, missing)
+
+
 def verify(run: Run, response: ResponseScope | None = None) -> str | None:
     """Return None when phase-verify and the review pass at HEAD, else the blocker."""
     run.progress.update_run(stage="verify")
@@ -510,6 +545,7 @@ def verify(run: Run, response: ResponseScope | None = None) -> str | None:
             reviews = [item.check.id for item in _selected(run) if item.check.kind == "review"]
             outcomes = [_review(run, head, check_id, response) for check_id in reviews]
             if all(passed for passed, _ in outcomes):
+                _record_surface(run, head)
                 return None
             if judged := "; ".join(blocker for _, blocker in outcomes if blocker):
                 return _stop(run, judged)

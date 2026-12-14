@@ -370,6 +370,8 @@ For runs that outlive a shell or tool timeout, run the driver detached instead:
   and starts a detached worker (`runs/<run-id>/worker.log`), returning at once.
 - `orchestra deliver poll <phase> [--wait <seconds>]` returns the run state
   (exit `3` while running, `0` when Ready, `1` when Draft, `2` on error).
+  With `--wait`, a crashed worker is started again once and the poll continues
+  on the new run. A Draft or cancelled run stays stopped.
 - `orchestra deliver cancel <phase>` stops an active detached worker.
 
 A second run reads the store and git and continues from the first unfinished
@@ -551,7 +553,7 @@ Run `deliver run` only on a repo where you trust the plan.
 [deliver]
 adapter = "claude-cli"        # default
 model = "claude-sonnet-5-5"   # optional; default: the CLI default
-job_timeout_s = 1800
+job_timeout_s = 900
 fix_retries = 2
 poll_interval_s = 10
 sandbox = "required"          # "required" (default) or "off"
@@ -1033,9 +1035,10 @@ calls, one per coverage-map batch `--confcutdir` and per `conftest.py` directory
 that would collide in one process. The check runs the commands of `full_suite`
 in any of these cases.
 
-- A changed Python file has no map entry.
-- A changed file that is not Python has no map entry and sits inside a `source_roots`
-  directory. Code there loads schemas and templates at run time.
+- A changed Python file has no map entry, and no test or mapped source names that file.
+- A changed file that is not Python has no map entry, sits inside a `source_roots`
+  directory, and no test or mapped source names that file. Code there loads schemas
+  and templates at run time.
 - The diff changes `orchestra.toml`, `pyproject.toml`, `uv.lock`, or a `conftest.py`.
 
 When the full suite runs, the check summary names the path that forced it. The
@@ -1066,7 +1069,9 @@ resolve locally, or when the map's commit is not in the clone.
 the test files that execute it, and the map records the commit it was built at.
 The `scheduled` level runs that build, and the scheduled CI job uploads the map.
 `orchestra coverage-map fetch` uses `gh` to store the newest map from the latest
-successful run of the `schedule` workflow in `[ci.workflows]`, on the `base` branch. It
+successful run of the `schedule` workflow in `[ci.workflows]`, on the `base` branch.
+`deliver` fetches that map at the start of a phase when the stored map is missing
+or stale. A failed fetch leaves the later task-close check to fail and name the fetch. It
 stores the map as `coverage-map.json` beside the canon store. Selection reads that file.
 Fetch refuses a malformed map.
 

@@ -15,7 +15,7 @@ def _load(tmp_path: Path, section: str) -> DeliverSettings:
 
 
 def test_a_config_without_a_deliver_section_uses_the_defaults(tmp_path: Path) -> None:
-    assert _load(tmp_path, "") == DeliverSettings("claude-cli", None, 1800, 2, 10, "required", ())
+    assert _load(tmp_path, "") == DeliverSettings("claude-cli", None, 900, 2, 10, "required", ())
 
 
 def test_the_deliver_section_sets_each_value(tmp_path: Path) -> None:
