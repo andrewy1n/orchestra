@@ -3,6 +3,7 @@
 import { type Component, flushSync, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PhaseResponse } from "./api-types";
+import { deliver } from "./testing/deliverFixture";
 import pins from "./testing/fixtures/http_pins.json";
 import { mountApp } from "./testing/mountApp";
 import { blueprint, phaseResponse, pullRequest } from "./testing/phaseFixture";
@@ -15,6 +16,8 @@ function respond(url: URL, phase: PhaseResponse): unknown {
 			return RECORDED.token?.body;
 		case "/api/snapshot":
 			return RECORDED.snapshot?.body;
+		case "/api/deliver":
+			return deliver({});
 		case "/api/phase":
 			return phase;
 		default:

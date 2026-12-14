@@ -11,6 +11,8 @@ export interface TokenPoller {
 export interface TokenPollerOptions {
 	fetchSnapshot?: boolean;
 	onToken?: (token: string) => void;
+	/** Called after every successful token read, changed or not. */
+	onTick?: () => void;
 	/** Called whenever a fresh snapshot is loaded. */
 	onSnapshot: (snapshot: Snapshot) => void;
 	/** Called when a poll or load fails. */
@@ -52,6 +54,7 @@ export function startTokenPoller(options: TokenPollerOptions): TokenPoller {
 		try {
 			const data = await getToken();
 			if (stopped) return;
+			options.onTick?.();
 			if (data.token !== state.token) {
 				if (fetchSnapshot) {
 					await loadSnapshot();

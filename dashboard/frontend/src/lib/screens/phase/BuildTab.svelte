@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { build } from "$lib/state/build.svelte";
   import type { PhaseBlueprint, TaskRow } from "../../../api-types";
+  import BuildStatusBar from "./BuildStatusBar.svelte";
   import { buildModel, type CardTone } from "./buildModel";
 
   let { blueprint, tasks }: { blueprint: PhaseBlueprint; tasks: TaskRow[] } = $props();
@@ -15,6 +17,14 @@
 
 <div class="min-w-0" data-tab-build>
   <h2 class="mb-2 text-sm font-semibold">Build and stabilize</h2>
+  {#if build.data}
+    <BuildStatusBar data={build.data} receivedAt={build.receivedAt} />
+  {:else if build.loading}
+    <p class="m-0 mb-2 text-xs text-muted-foreground" data-build-status-loading>Loading run status…</p>
+  {/if}
+  {#if build.error}
+    <p class="error-note mb-2" data-build-error>{build.error}</p>
+  {/if}
   {#if model.waves.length === 0 && model.repairs.length === 0}
     <p class="m-0 text-sm text-muted-foreground" data-build-empty>No waves yet.</p>
   {:else}
