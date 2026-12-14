@@ -99,6 +99,7 @@ class JobStartEntry:
     model: str | None = None
     prompt_file: str | None = None
     transcript_file: str | None = None
+    members: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -121,6 +122,7 @@ class JobEndEntry:
     transcript_file: str | None = None
     tokens_total: int | None = None
     cost_usd: float | None = None
+    members: tuple[str, ...] = ()
 
 
 JobLogEntry = JobStartEntry | JobEndEntry
@@ -310,6 +312,7 @@ def job_to_json(entry: JobLogEntry) -> JsonObject:
         _put(body, "model", entry.model)
         _put(body, "prompt_file", entry.prompt_file)
         _put(body, "transcript_file", entry.transcript_file)
+        _put_members(body, entry.members)
         return body
     body = {
         "event": entry.event,
@@ -331,6 +334,7 @@ def job_to_json(entry: JobLogEntry) -> JsonObject:
     _put(body, "transcript_file", entry.transcript_file)
     _put(body, "tokens_total", entry.tokens_total)
     _put(body, "cost_usd", entry.cost_usd)
+    _put_members(body, entry.members)
     return body
 
 
@@ -354,6 +358,7 @@ def _parse_job_start(entry: JsonObject) -> JobStartEntry:
         model=_optional_text(entry, "model"),
         prompt_file=_optional_text(entry, "prompt_file"),
         transcript_file=_optional_text(entry, "transcript_file"),
+        members=_optional_strings(entry, "members"),
     )
 
 
@@ -376,6 +381,7 @@ def _parse_job_end(entry: JsonObject) -> JobEndEntry:
         transcript_file=_optional_text(entry, "transcript_file"),
         tokens_total=_optional_int(entry, "tokens_total"),
         cost_usd=_optional_number(entry, "cost_usd"),
+        members=_optional_strings(entry, "members"),
     )
 
 
@@ -404,6 +410,17 @@ def _required_strings(entry: JsonObject, key: str) -> tuple[str, ...]:
     if key not in entry:
         raise TelemetryError(f"{key} is required")
     return _string_tuple(entry[key], key)
+
+
+def _optional_strings(entry: JsonObject, key: str) -> tuple[str, ...]:
+    if key not in entry or entry[key] is None:
+        return ()
+    return _string_tuple(entry[key], key)
+
+
+def _put_members(entry: JsonObject, members: tuple[str, ...]) -> None:
+    if members:
+        entry["members"] = _json_strings(members)
 
 
 def _string_tuple(value: JsonValue, label: str) -> tuple[str, ...]:

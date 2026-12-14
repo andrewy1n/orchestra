@@ -1303,6 +1303,10 @@ export interface components {
             duration_s: number | null;
             /** Error Kind */
             error_kind: string;
+            /** Job Id */
+            job_id: string | null;
+            /** Members */
+            members: string[];
             /** Model */
             model: string;
             /** Policy */

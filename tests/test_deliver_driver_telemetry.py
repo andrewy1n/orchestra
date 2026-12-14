@@ -477,3 +477,28 @@ def test_update_run_before_open_is_rejected(tmp_path: Path) -> None:
     progress = Progress(tmp_path / "logs", io.StringIO(), repo=tmp_path, phase=PHASE)
     with pytest.raises(TelemetryError, match="run is not open"):
         progress.update_run(stage="build")
+
+
+def test_a_shared_batch_logs_its_members_and_counts_cost_once(tmp_path: Path) -> None:
+    project, repo = build_world(tmp_path, {"a": "inline", "b": "inline"})
+    live: list[tuple[str, ...]] = []
+
+    def behave(call: Call) -> None:
+        view = phase_deliver_view(repo, PHASE, tasks=project.records())
+        live.extend(a.members for a in view.task_attempts if a.running)
+        write_tasks(call)
+
+    assert build(start_run(project, repo, FakeRunner(behave))) is None
+
+    assert live == [("a", "b")]
+    records = project.records()
+    view = phase_deliver_view(repo, PHASE, tasks=records, reports=records)
+    (attempt,) = view.task_attempts
+    assert attempt.role == "batch"
+    assert attempt.members == ("a", "b")
+    assert attempt.job_id is not None
+    assert view.totals.tokens_total == attempt.tokens_total
+    assert view.totals.cost_usd == (attempt.cost_usd or 0.0)
+    assert sum(cost.jobs for cost in view.role_costs) == 1
+    started = [event for event in read_events(repo, PHASE) if event.fields.get("point") == "start"]
+    assert [event.fields.get("members") for event in started] == [["a", "b"]]

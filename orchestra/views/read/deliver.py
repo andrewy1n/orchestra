@@ -79,6 +79,8 @@ class TaskAttempt:
     prompt_file: str | None
     transcript_file: str | None
     running: bool
+    job_id: str | None = None
+    members: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -301,6 +303,8 @@ def _open_attempt(start: JobStartEntry, live: bool) -> TaskAttempt:
         prompt_file=start.prompt_file,
         transcript_file=start.transcript_file,
         running=live,
+        job_id=start.job_id,
+        members=start.members,
     )
 
 
@@ -323,6 +327,8 @@ def _closed_attempt(start: JobStartEntry | None, end: JobEndEntry) -> TaskAttemp
         prompt_file=end.prompt_file or (None if start is None else start.prompt_file),
         transcript_file=end.transcript_file or (None if start is None else start.transcript_file),
         running=False,
+        job_id=end.job_id,
+        members=end.members or (() if start is None else start.members),
     )
 
 
@@ -342,6 +348,12 @@ def _phase_items(tasks: Sequence[Record], phase: str) -> list[WorkItem]:
 
 def _covered_names(attempts: Sequence[TaskAttempt], items: Sequence[WorkItem]) -> set[str]:
     names = {attempt.task for attempt in attempts}
+    for attempt in attempts:
+        names.update(attempt.members)
+        if attempt.role == "batch" and not attempt.members:
+            first, plus, count = attempt.task.rpartition("+")
+            if plus and count.isdigit():
+                names.add(first)
     covered = set(names)
     for item in items:
         if item.subject in names or item.id in names:

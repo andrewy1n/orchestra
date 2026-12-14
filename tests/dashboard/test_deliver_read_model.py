@@ -416,6 +416,7 @@ def test_job_costs_sum_by_role_and_keep_routing_on_each_attempt(tmp_path: Path) 
             dropped=("opus: quota",),
             tier_moves=("light -> heavy: quota",),
             prompt_file="0001-build.md",
+            job_id="job-1",
             transcript_file="0001-build.transcript",
             running=False,
         ),
@@ -435,6 +436,7 @@ def test_job_costs_sum_by_role_and_keep_routing_on_each_attempt(tmp_path: Path) 
             dropped=(),
             tier_moves=(),
             prompt_file=None,
+            job_id="job-review",
             transcript_file=None,
             running=False,
         ),
@@ -454,6 +456,7 @@ def test_job_costs_sum_by_role_and_keep_routing_on_each_attempt(tmp_path: Path) 
             dropped=(),
             tier_moves=(),
             prompt_file="0002-build.md",
+            job_id="job-2",
             transcript_file="0002-build.transcript",
             running=False,
         ),
@@ -582,6 +585,61 @@ def test_a_job_log_keeps_its_cost_and_a_report_fills_a_task_with_no_job(tmp_path
     assert view.task_attempts[2].runner == "claude"
     assert view.totals.cost_usd == 6.0
     assert view.totals.tokens_total == 40
+
+
+def _batch_end(name: str, members: tuple[str, ...]) -> JobEndEntry:
+    return JobEndEntry(
+        role="batch",
+        name=name,
+        runner="haiku",
+        status="ok",
+        error_kind="none",
+        duration_s=4.0,
+        pool=("haiku",),
+        policy="preference",
+        dropped=(),
+        tier_moves=(),
+        tokens_total=30,
+        cost_usd=3.0,
+        job_id="job-batch",
+        at=UPDATED,
+        members=members,
+    )
+
+
+def test_a_batch_with_members_covers_each_member_report_and_keeps_canon_only_work(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(tmp_path)
+    append_job(repo, PHASE, _batch_end("alpha+1", ("alpha", "beta")))
+    tasks = (_task("alpha"), _task("beta"), _task("gamma"))
+    reports = (
+        _report("alpha", cost=1.0, tokens=10, recorded_at="2026-12-13T08:01:00Z"),
+        _report("beta", cost=1.0, tokens=10, recorded_at="2026-12-13T08:02:00Z"),
+        _report("gamma", cost=2.0, tokens=20, recorded_at="2026-12-13T08:03:00Z"),
+    )
+
+    view = phase_deliver_view(repo, PHASE, tasks=tasks, reports=reports)
+
+    assert [attempt.task for attempt in view.task_attempts] == ["alpha+1", "gamma"]
+    assert view.task_attempts[0].members == ("alpha", "beta")
+    assert view.totals.cost_usd == 5.0
+    assert view.totals.tokens_total == 50
+
+
+def test_a_legacy_batch_log_covers_only_the_first_task_it_names(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    append_job(repo, PHASE, _batch_end("alpha+1", ()))
+    tasks = (_task("alpha"), _task("beta"))
+    reports = (
+        _report("alpha", cost=1.0, tokens=10, recorded_at="2026-12-13T08:01:00Z"),
+        _report("beta", cost=1.0, tokens=10, recorded_at="2026-12-13T08:02:00Z"),
+    )
+
+    view = phase_deliver_view(repo, PHASE, tasks=tasks, reports=reports)
+
+    assert [attempt.task for attempt in view.task_attempts] == ["alpha+1", "beta"]
+    assert view.task_attempts[0].members == ()
 
 
 def test_runner_pools_report_pause_quota_and_the_open_assignment(tmp_path: Path) -> None:

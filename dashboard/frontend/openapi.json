@@ -3108,6 +3108,24 @@
             "title": "Error Kind",
             "type": "string"
           },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "members": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Members",
+            "type": "array"
+          },
           "model": {
             "title": "Model",
             "type": "string"
@@ -3201,7 +3219,9 @@
           "tier_moves",
           "prompt_file",
           "transcript_file",
-          "running"
+          "running",
+          "job_id",
+          "members"
         ],
         "title": "TaskAttempt",
         "type": "object"

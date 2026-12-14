@@ -713,6 +713,8 @@ class TaskAttempt(Model):
     prompt_file: str | None
     transcript_file: str | None
     running: bool
+    job_id: str | None
+    members: list[str]
 
 
 class RoleCost(Model):

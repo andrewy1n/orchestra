@@ -61,6 +61,7 @@ def _batch_job(
             first.write_root,
             [task.write_root for task in rest],
             route=route,
+            members=[task.task for task in tasks],
         )
         if result.status == "ok" and has_unnamed_blocker(result.final_text):
             raise JobFailed(f"batch job {name} gave a BLOCKED line that names no task")
