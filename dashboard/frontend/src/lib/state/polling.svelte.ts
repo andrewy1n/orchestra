@@ -18,6 +18,7 @@ class Polling {
 	snapshot = $state<Snapshot | null>(null);
 	token = $state("");
 	generation = $state(0);
+	ticks = $state(0);
 	loading = $state(true);
 	error = $state("");
 	pollError = $state("");
@@ -66,6 +67,7 @@ class Polling {
 		this.snapshot = null;
 		this.token = "";
 		this.generation = 0;
+		this.ticks = 0;
 		this.loading = true;
 		this.error = "";
 		this.pollError = "";
@@ -110,6 +112,9 @@ class Polling {
 		const poller = startTokenPoller({
 			fetchSnapshot,
 			onToken: this.applyToken,
+			onTick: () => {
+				this.ticks += 1;
+			},
 			onSnapshot: this.applySnapshot,
 			onError: (message) => {
 				if (this.loading) {

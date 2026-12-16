@@ -2,6 +2,20 @@
  * Wave-lane dependency graph for phase Overview.
  */
 
+import type {
+	DeliverEvent,
+	HeadCheck,
+	TaskAttempt,
+	TaskRow,
+} from "./api-types";
+
+export interface NodeEvidence {
+	task?: TaskRow;
+	attempts: TaskAttempt[];
+	events: DeliverEvent[];
+	checks: HeadCheck[];
+}
+
 export interface GraphTask {
 	id: string;
 	subject?: string;
@@ -13,6 +27,17 @@ export interface GraphTask {
 	waits_on?: string[] | null;
 }
 
+export interface GraphDetails {
+	evidence?: NodeEvidence;
+	subject?: string;
+	runner?: string;
+	duration?: string;
+	sizeTier?: string;
+	cost?: string;
+	deviation?: string;
+	facts?: { label: string; value: string }[];
+}
+
 export interface GraphNode {
 	id: string;
 	label: string;
@@ -22,6 +47,8 @@ export interface GraphNode {
 	wave: string;
 	lane: number;
 	index: number;
+	details?: GraphDetails;
+	frame?: { id: string; label: string; kind: "batch" | "repair" };
 }
 
 export interface GraphEdge {
@@ -32,7 +59,7 @@ export interface GraphEdge {
 }
 
 export interface WaveGraph {
-	lanes: { wave: string; nodes: GraphNode[] }[];
+	lanes: { wave: string; nodes: GraphNode[]; heading?: string }[];
 	edges: GraphEdge[];
 	/** False when the graph should not render (≤2 tasks). */
 	show: boolean;
@@ -68,7 +95,7 @@ function collectDependsIds(
 ): string[] {
 	const ids = new Set<string>();
 	for (const dep of task.depends_on ?? []) {
-		if (dep) ids.add(dep);
+		if (dep) ids.add(bySubject.get(dep) ?? dep);
 	}
 	for (const subject of task.waits_on ?? []) {
 		const id = bySubject.get(subject);
@@ -80,10 +107,14 @@ function collectDependsIds(
 /**
  * Build columns by wave (left → right) and edges from depends_on / waits_on.
  * If no dependency edges exist, infer flow edges between adjacent waves so the
- * graph still reads as a workflow. Returns `show: false` when tasks.length <= 2.
+ * graph still reads as a workflow. Build uses explicit dependencies and displays
+ * every nonempty graph.
  */
-export function buildWaveGraph(tasks: GraphTask[]): WaveGraph {
-	if (tasks.length <= 2) {
+export function buildWaveGraph(
+	tasks: GraphTask[],
+	explicitOnly = false,
+): WaveGraph {
+	if (!tasks.length || (!explicitOnly && tasks.length <= 2)) {
 		return { lanes: [], edges: [], show: false };
 	}
 
@@ -137,7 +168,7 @@ export function buildWaveGraph(tasks: GraphTask[]): WaveGraph {
 	}
 
 	// No recorded deps → still show workflow flow across adjacent waves.
-	if (edges.length === 0 && lanes.length >= 2) {
+	if (!explicitOnly && edges.length === 0 && lanes.length >= 2) {
 		for (let i = 0; i < lanes.length - 1; i++) {
 			const left = lanes[i]!;
 			const right = lanes[i + 1]!;
@@ -158,6 +189,8 @@ export interface FlowNodeModel {
 	status: string;
 	signal: string;
 	position: { x: number; y: number };
+	details?: GraphDetails;
+	height?: number;
 }
 
 export interface FlowEdgeModel {
@@ -170,12 +203,30 @@ export interface FlowEdgeModel {
 	kind: GraphEdge["kind"];
 }
 
+interface FlowDecoration {
+	id: string;
+	label: string;
+	kind: "heading" | "batch" | "repair";
+	x: number;
+	y: number;
+	height: number;
+}
+
+export const BUILD_NODE_W = 244;
+const FRAME_INSET = 6;
+export const BUILD_COLUMN_W = BUILD_NODE_W + 2 * FRAME_INSET;
+const BUILD_COLUMN_GAP = 42;
+
 /** Place tasks in wave columns. Svelte Flow draws the edges and arrowheads. */
-export function toFlow(graph: WaveGraph): {
+export function toFlow(
+	graph: WaveGraph,
+	build = false,
+): {
 	nodes: FlowNodeModel[];
 	edges: FlowEdgeModel[];
 	width: number;
 	height: number;
+	decorations: FlowDecoration[];
 } {
 	const byId = new Map<string, GraphNode>();
 	for (const lane of graph.lanes) {
@@ -186,19 +237,50 @@ export function toFlow(graph: WaveGraph): {
 		const to = byId.get(edge.to);
 		return !!from && !!to && Math.abs(from.lane - to.lane) > 1;
 	});
-	const top = skip ? 64 : 8;
+	const top = build ? (skip ? 84 : 35) : skip ? 64 : 8;
 	let bottom = top + NODE_H;
 	const nodes: FlowNodeModel[] = [];
-	for (const lane of graph.lanes) {
+	const decorations: FlowDecoration[] = [];
+	for (const [laneIndex, lane] of graph.lanes.entries()) {
+		const x = laneIndex * (BUILD_COLUMN_W + BUILD_COLUMN_GAP) + 2;
+		let nextY = top;
+		let frame: FlowDecoration | undefined;
+		if (build) {
+			decorations.push({
+				id: lane.wave,
+				label: lane.heading ?? lane.wave,
+				kind: "heading",
+				x,
+				y: 4,
+				height: 23,
+			});
+		}
 		for (const node of lane.nodes) {
-			const y = top + node.index * (NODE_H + ROW_GAP);
-			bottom = Math.max(bottom, y + NODE_H);
+			if (build && node.frame?.id !== frame?.id) {
+				if (frame) nextY += FRAME_INSET;
+				frame = undefined;
+				if (node.frame) {
+					frame = { ...node.frame, x, y: nextY, height: 0 };
+					decorations.push(frame);
+					nextY += 24;
+				}
+			}
+			const y = build ? nextY : top + node.index * (NODE_H + ROW_GAP);
+			const height = build ? (node.details?.deviation ? 102 : 84) : NODE_H;
+			if (frame) frame.height = y + height + FRAME_INSET - frame.y;
+			nextY = y + height + 7;
+			bottom = Math.max(bottom, y + height + (build ? FRAME_INSET : 0));
 			nodes.push({
 				id: node.id,
 				label: node.label,
 				status: node.status,
 				signal: node.signal,
-				position: { x: node.lane * (NODE_W + COL_GAP), y },
+				position: {
+					x: build ? x + FRAME_INSET : node.lane * (NODE_W + COL_GAP),
+					y,
+				},
+				details: node.details,
+				height,
 			});
 		}
 	}
@@ -221,8 +303,11 @@ export function toFlow(graph: WaveGraph): {
 	return {
 		nodes,
 		edges,
-		width: laneCount * NODE_W + Math.max(0, laneCount - 1) * COL_GAP + 24,
+		width: build
+			? laneCount * BUILD_COLUMN_W + (laneCount - 1) * BUILD_COLUMN_GAP + 4
+			: laneCount * NODE_W + Math.max(0, laneCount - 1) * COL_GAP + 24,
 		height: bottom + 20,
+		decorations,
 	};
 }
 

@@ -94,6 +94,16 @@ class PhaseState {
 		this.loading = false;
 	}
 
+	async refresh(signal: AbortSignal): Promise<void> {
+		const page = this.page;
+		const path = this.apiPath;
+		if (!page || !path) return;
+		const data = await getJson<PhaseResponse>(path, { signal });
+		if (!data?.detail) throw new Error(`GET ${path} returned no phase detail`);
+		validatePayload(data, page);
+		if (!signal.aborted && this.apiPath === path) this.payload = data;
+	}
+
 	selectPhaseTab(tab: PhaseTab) {
 		if (!this.page) return;
 		openHash(phaseHref(this.page.effort, this.page.phase, tab));

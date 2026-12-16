@@ -16,6 +16,7 @@
   import TopBar from "$lib/screens/TopBar.svelte";
   import { railItems, routePhase } from "$lib/state/areas";
   import { areas, bindAreas } from "$lib/state/areas.svelte";
+  import { bindBuild } from "$lib/state/build.svelte";
   import { bindHub } from "$lib/state/hub.svelte";
   import { bindIdeas } from "$lib/state/ideas.svelte";
   import { bindJournal } from "$lib/state/journal.svelte";
@@ -41,6 +42,7 @@
   bindIdeas();
   bindOverlay();
   bindPhase();
+  bindBuild();
 
   const effort = $derived(polling.effort);
   const target = $derived(overlay.target);

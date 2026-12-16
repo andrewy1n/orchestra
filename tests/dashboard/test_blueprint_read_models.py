@@ -275,7 +275,23 @@ def test_phase_api_returns_the_blueprint_of_a_phase_with_two_waves_and_a_repair_
     old = _head(project)
     _check(project, "tests", old, "fail")
     head = _commit(project, "fix.txt")
-    _repair(project, 1, "repaired", old, head)
+    create(
+        project,
+        "conductor:repair-pass",
+        f"{PHASE}-r1",
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "round": 1,
+            "base_revision": old,
+            "result_revision": head,
+            "lanes": ["core", "checks"],
+            "duration_s": 12.5,
+            "failure_fingerprints": ["f"],
+            "outcome": "repaired",
+        },
+        "## Summary\n\nFixed.\n",
+    )
     _check(project, "tests", head, "fail")
     tests = _check(project, "tests", head)
     review = _check(project, "review", head, "fail")
@@ -308,7 +324,14 @@ def test_phase_api_returns_the_blueprint_of_a_phase_with_two_waves_and_a_repair_
         {"wave": 2, "work_items": ["b"]},
     ]
     assert [row.model_dump() for row in blueprint.repair_rounds] == [
-        {"round": 1, "outcome": "repaired", "base_revision": old, "result_revision": head}
+        {
+            "round": 1,
+            "outcome": "repaired",
+            "base_revision": old,
+            "result_revision": head,
+            "lanes": ["core", "checks"],
+            "duration_s": 12.5,
+        }
     ]
     assert blueprint.checks_revision == head
     assert _results(blueprint) == {"review": (review, "fail"), "tests": (tests, "pass")}

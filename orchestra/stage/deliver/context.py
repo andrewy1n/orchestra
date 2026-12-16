@@ -38,7 +38,13 @@ from orchestra.stage.deliver.guard import (
 )
 from orchestra.stage.deliver.preflight import Ready
 from orchestra.stage.deliver.private_copies import Workplaces, bring_back, make_copy
-from orchestra.stage.deliver.progress import Progress, excerpt_text, json_object, now_text
+from orchestra.stage.deliver.progress import (
+    Progress,
+    excerpt_text,
+    json_object,
+    json_strings,
+    now_text,
+)
 from orchestra.stage.deliver.routing import (
     Claim,
     JobRoute,
@@ -175,8 +181,11 @@ class Run:
         extra_dirs: Sequence[Path] = (),
         *,
         route: JobRoute,
+        members: Sequence[str] = (),
     ) -> RoutedResult:
         """Run a job, again on another runner after each runner fault."""
+        if role == "batch" and not members:
+            raise ValueError("a batch job needs members")
         prompt_file = self.progress.file(f"{role}-{name}.md", prompt)
         self.progress.event(f"{role} {name}: job started")
         read_only = role in READ_ONLY_ROLES
@@ -201,7 +210,13 @@ class Run:
         result: RoutedResult | None = None
         while True:
             claim = self.router.claim(
-                route, failed, self.progress.event, phase=self.phase, role=role, task=name
+                route,
+                failed,
+                self.progress.event,
+                phase=self.phase,
+                role=role,
+                task=name,
+                members=members,
             )
             if isinstance(claim, NoRunner):
                 if result is None:
@@ -214,7 +229,7 @@ class Run:
             if failed:
                 transcript = prompt_file.with_suffix(f".{len(failed) + 1}.transcript")
                 job = replace(job, transcript_file=transcript)
-            result = self._attempt(name, claim, job, roots)
+            result = self._attempt(name, claim, job, roots, tuple(members))
             if result.error_kind == "none":
                 break
             self._check_before_retry()
@@ -238,11 +253,16 @@ class Run:
         return result
 
     def _attempt(
-        self, name: str, claim: Claim, job: AgentJob, roots: Sequence[Path]
+        self,
+        name: str,
+        claim: Claim,
+        job: AgentJob,
+        roots: Sequence[Path],
+        members: tuple[str, ...],
     ) -> RoutedResult:
         before = [(root, snapshot(root)) for root in roots]
         prompt_name, transcript_name = job.prompt_file.name, job.transcript_file.name
-        self._record_start(name, claim, job, prompt_name, transcript_name)
+        self._record_start(name, claim, job, prompt_name, transcript_name, members)
         started = time.monotonic()
         try:
             try:
@@ -257,9 +277,9 @@ class Run:
                     duration_s=time.monotonic() - started,
                     pick=claim.pick,
                 )
-                self._record_end(name, claim, job, failed, prompt_name, transcript_name)
+                self._record_end(name, claim, job, failed, prompt_name, transcript_name, members)
                 raise
-            self._record_end(name, claim, job, result, prompt_name, transcript_name)
+            self._record_end(name, claim, job, result, prompt_name, transcript_name, members)
         finally:
             changes = [change_since(root, start) for root, start in before]
             if broken := [
@@ -274,7 +294,13 @@ class Run:
         return result
 
     def _record_start(
-        self, name: str, claim: Claim, job: AgentJob, prompt_name: str, transcript_name: str
+        self,
+        name: str,
+        claim: Claim,
+        job: AgentJob,
+        prompt_name: str,
+        transcript_name: str,
+        members: tuple[str, ...],
     ) -> None:
         runner = claim.pick.runner.name
         self.progress.job_start(
@@ -287,6 +313,7 @@ class Run:
                 model=claim.pick.runner.model,
                 prompt_file=prompt_name,
                 transcript_file=transcript_name,
+                members=members,
             )
         )
         fields = json_object(
@@ -299,6 +326,8 @@ class Run:
         )
         if claim.pick.runner.model is not None:
             fields["model"] = claim.pick.runner.model
+        if members:
+            fields["members"] = json_strings(members)
         self.progress.structured_event(
             "JOB",
             f"{job.role} {name}: started on {runner}",
@@ -315,6 +344,7 @@ class Run:
         result: RoutedResult,
         prompt_name: str,
         transcript_name: str,
+        members: tuple[str, ...],
     ) -> None:
         self.progress.job_end(
             JobEndEntry(
@@ -335,8 +365,21 @@ class Run:
                 transcript_file=transcript_name,
                 tokens_total=result.tokens_total,
                 cost_usd=result.cost_usd,
+                members=members,
             )
         )
+        end_fields = json_object(
+            point="end",
+            role=job.role,
+            runner=result.runner,
+            status=result.status,
+            error_kind=result.error_kind,
+            job_id=claim.ticket,
+            prompt_file=prompt_name,
+            transcript_file=transcript_name,
+        )
+        if members:
+            end_fields["members"] = json_strings(members)
         stats: JsonObject = {}
         if result.cost_usd is not None:
             stats["cost_usd"] = result.cost_usd
@@ -350,19 +393,18 @@ class Run:
             issue=None if result.status == "ok" else result.error_kind,
             excerpt=None if result.status == "ok" else excerpt_text(result.final_text),
             stats=json_object(**stats) if stats else None,
-            fields=json_object(
-                point="end",
-                role=job.role,
-                runner=result.runner,
-                status=result.status,
-                error_kind=result.error_kind,
-                job_id=claim.ticket,
-                prompt_file=prompt_name,
-                transcript_file=transcript_name,
-            ),
+            fields=end_fields,
         )
 
         if result.error_kind != "none":
+            fault_fields = json_object(
+                runner=result.runner,
+                error_kind=result.error_kind,
+                role=job.role,
+                job_id=claim.ticket,
+            )
+            if members:
+                fault_fields["members"] = json_strings(members)
             self.progress.structured_event(
                 "FAULT",
                 f"{job.role} {name}: runner {result.runner} fault {result.error_kind}",
@@ -370,9 +412,7 @@ class Run:
                 scope=name,
                 issue=result.error_kind,
                 excerpt=excerpt_text(result.final_text),
-                fields=json_object(
-                    runner=result.runner, error_kind=result.error_kind, role=job.role
-                ),
+                fields=fault_fields,
             )
 
 

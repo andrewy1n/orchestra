@@ -549,6 +549,8 @@ class RepairRound(Model):
     outcome: str
     base_revision: str
     result_revision: str
+    lanes: list[str]
+    duration_s: float | None
 
 
 class HeadCheck(Model):
@@ -713,6 +715,8 @@ class TaskAttempt(Model):
     prompt_file: str | None
     transcript_file: str | None
     running: bool
+    job_id: str | None
+    members: list[str]
 
 
 class RoleCost(Model):

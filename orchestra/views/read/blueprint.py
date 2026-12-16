@@ -49,6 +49,8 @@ class RepairRound:
     outcome: str
     base_revision: str
     result_revision: str
+    lanes: tuple[str, ...]
+    duration_s: float | None
 
 
 @dataclass(frozen=True)
@@ -141,7 +143,14 @@ def phase_blueprint(
         artifacts=blueprint.artifacts,
         waves=_waves(tasks),
         repair_rounds=tuple(
-            RepairRound(repair.round, repair.outcome, repair.base_revision, repair.result_revision)
+            RepairRound(
+                repair.round,
+                repair.outcome,
+                repair.base_revision,
+                repair.result_revision,
+                repair.lanes,
+                repair.duration_s,
+            )
             for repair in phase_repair_passes(records, phase.subject)
         ),
         checks_revision=revision,

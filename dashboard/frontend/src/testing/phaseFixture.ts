@@ -4,6 +4,7 @@ import type {
 	PhaseResponse,
 	Progress,
 	PullRequest,
+	TaskRow,
 } from "../api-types";
 
 export const STAGE_IDS = [
@@ -116,5 +117,44 @@ export function phaseResponse(
 	return {
 		detail: phaseDetail(detail),
 		progress: progressOverrides === null ? null : progress(progressOverrides),
+	};
+}
+
+export function taskRow(
+	subject: string,
+	overrides: Partial<TaskRow> = {},
+): TaskRow {
+	return {
+		assignee: "",
+		attempts: 0,
+		cost_usd: null,
+		depends_on: [],
+		dropped: [],
+		estimate_minutes: null,
+		executor: "",
+		id: `task-${subject}`,
+		job_duration_s: null,
+		last_record_at: null,
+		model: "",
+		needs: [],
+		phase: "phase-overview",
+		policy: "",
+		pool: [],
+		profile: "",
+		requirements: [],
+		retry_budget: 2,
+		runner: "",
+		running_since: null,
+		size: "",
+		status: "waiting",
+		subject,
+		tier_moves: [],
+		title: subject,
+		tokens_total: null,
+		touches: [],
+		waits_on: [],
+		wave: 1,
+		write_root: "",
+		...overrides,
 	};
 }
