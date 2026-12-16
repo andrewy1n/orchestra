@@ -247,7 +247,6 @@ function stabilizeLane(
 				event.group === role &&
 				event.scope === deliver?.phase &&
 				(!blueprint.checks_revision ||
-					typeof event.fields.revision !== "string" ||
 					event.fields.revision === blueprint.checks_revision),
 		);
 		const attempt =
@@ -371,9 +370,7 @@ function stabilizeLane(
 					? `${lanes.size} ${lanes.size === 1 ? "lane" : "lanes"}`
 					: undefined,
 				deviation:
-					last?.excerpt ||
-					outcome === "stalled" ||
-					outcome === "contract-contradiction"
+					outcome === "stalled" || outcome === "contract-contradiction"
 						? last?.excerpt || "Blocked"
 						: undefined,
 				evidence: { attempts: [], checks: [], events: roundEvents },

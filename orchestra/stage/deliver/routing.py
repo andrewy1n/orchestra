@@ -185,6 +185,8 @@ class Router:
         members: Collection[str] = (),
     ) -> Claim | NoRunner:
         """Wait or move up tiers until a runner that has not failed the job is free."""
+        if role == "batch" and not members:
+            raise ValueError("a batch job needs members")
         dropped: dict[str, None] = {}
         moves = list(job.moves)
         left: tuple[str, str] | None = None

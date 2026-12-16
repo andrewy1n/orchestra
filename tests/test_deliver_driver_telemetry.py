@@ -579,3 +579,13 @@ def test_a_batch_fault_records_the_job_and_its_members(tmp_path: Path) -> None:
     assert fault.fields["job_id"] == ends[0].job_id
     assert ends[0].members == ("a", "b")
     assert ends[1].members == ("a", "b")
+
+
+def test_a_batch_claim_without_members_is_refused(tmp_path: Path) -> None:
+    project, repo = fault_world(tmp_path, _agents(("one",)))
+    run = start_run(project, repo, FakeRunner(), clock=FakeClock())
+
+    with pytest.raises(ValueError, match="needs members"):
+        run.router.claim(
+            JobRoute("light"), (), run.progress.event, phase=PHASE, role="batch", task="a+1"
+        )

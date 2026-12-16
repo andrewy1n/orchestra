@@ -184,6 +184,8 @@ class Run:
         members: Sequence[str] = (),
     ) -> RoutedResult:
         """Run a job, again on another runner after each runner fault."""
+        if role == "batch" and not members:
+            raise ValueError("a batch job needs members")
         prompt_file = self.progress.file(f"{role}-{name}.md", prompt)
         self.progress.event(f"{role} {name}: job started")
         read_only = role in READ_ONLY_ROLES

@@ -47,7 +47,10 @@ export function bindBuild() {
 		lastTick = polling.ticks;
 		lastGeneration = polling.generation;
 		build.loading = build.data === null;
-		const query = path.replace(/^phase\?/, "");
+		if (!path.startsWith("phase?")) {
+			throw new Error(`Unexpected phase API path: ${path}`);
+		}
+		const query = path.slice("phase?".length);
 		let pending = 2;
 		let deliverOk = false;
 		let phaseDone = false;

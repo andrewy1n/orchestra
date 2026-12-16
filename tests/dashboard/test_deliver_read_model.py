@@ -419,6 +419,7 @@ def test_job_costs_sum_by_role_and_keep_routing_on_each_attempt(tmp_path: Path) 
             job_id="job-1",
             transcript_file="0001-build.transcript",
             running=False,
+            members=(),
         ),
         TaskAttempt(
             task="alpha",
@@ -439,6 +440,7 @@ def test_job_costs_sum_by_role_and_keep_routing_on_each_attempt(tmp_path: Path) 
             job_id="job-review",
             transcript_file=None,
             running=False,
+            members=(),
         ),
         TaskAttempt(
             task="gamma",
@@ -459,6 +461,7 @@ def test_job_costs_sum_by_role_and_keep_routing_on_each_attempt(tmp_path: Path) 
             job_id="job-2",
             transcript_file="0002-build.transcript",
             running=False,
+            members=(),
         ),
     )
     assert view.role_costs == (
@@ -509,6 +512,8 @@ def test_a_phase_with_no_deliver_logs_uses_canon_execution_reports(tmp_path: Pat
             prompt_file=None,
             transcript_file=None,
             running=False,
+            job_id=None,
+            members=(),
         ),
     )
     assert view.role_costs == (
@@ -627,7 +632,7 @@ def test_a_batch_with_members_covers_each_member_report_and_keeps_canon_only_wor
     assert view.totals.tokens_total == 50
 
 
-def test_a_legacy_batch_log_covers_only_the_first_task_it_names(tmp_path: Path) -> None:
+def test_a_batch_log_without_members_leaves_every_report_visible(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     append_job(
         repo,
@@ -658,44 +663,7 @@ def test_a_legacy_batch_log_covers_only_the_first_task_it_names(tmp_path: Path) 
 
     view = phase_deliver_view(repo, PHASE, tasks=tasks, reports=reports)
 
-    assert [attempt.task for attempt in view.task_attempts] == ["alpha+1", "beta"]
-    assert view.task_attempts[0].members == ()
-
-
-def test_a_batch_name_without_a_counted_suffix_leaves_other_reports_visible(
-    tmp_path: Path,
-) -> None:
-    repo = _repo(tmp_path)
-    append_job(
-        repo,
-        PHASE,
-        JobEndEntry(
-            role="batch",
-            name="alpha+beta",
-            runner="haiku",
-            status="ok",
-            error_kind="none",
-            duration_s=4.0,
-            pool=("haiku",),
-            policy="preference",
-            dropped=(),
-            tier_moves=(),
-            tokens_total=30,
-            cost_usd=3.0,
-            job_id="job-batch",
-            at=UPDATED,
-            members=(),
-        ),
-    )
-    tasks = (_task("alpha"), _task("beta"))
-    reports = (
-        _report("alpha", cost=1.0, tokens=10, recorded_at="2026-12-13T08:01:00Z"),
-        _report("beta", cost=1.0, tokens=10, recorded_at="2026-12-13T08:02:00Z"),
-    )
-
-    view = phase_deliver_view(repo, PHASE, tasks=tasks, reports=reports)
-
-    assert [attempt.task for attempt in view.task_attempts] == ["alpha+beta", "alpha", "beta"]
+    assert [attempt.task for attempt in view.task_attempts] == ["alpha+1", "alpha", "beta"]
     assert view.task_attempts[0].members == ()
 
 
