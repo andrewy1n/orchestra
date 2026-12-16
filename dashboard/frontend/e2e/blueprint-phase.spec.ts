@@ -20,6 +20,54 @@ const isTopmost = (target: import("@playwright/test").Locator) =>
 		return !!hit && (hit === node || node.contains(hit));
 	});
 
+async function expectHeaderPinned(
+	page: import("@playwright/test").Page,
+	drawer: import("@playwright/test").Locator,
+) {
+	const size = page.viewportSize();
+	if (size) await page.setViewportSize({ width: size.width, height: 560 });
+	const fill = await drawer.evaluate((node) => ({
+		content: (node.querySelector(".node-inspector") as HTMLElement)
+			.scrollHeight,
+		drawer: node.clientHeight,
+	}));
+	expect(fill.content).toBeGreaterThanOrEqual(fill.drawer);
+	await page.locator("main").evaluate((main) => {
+		const split = main.querySelector("[data-build-graph-split]") as HTMLElement;
+		const scroller =
+			main.scrollHeight > main.clientHeight
+				? main
+				: (document.scrollingElement as HTMLElement);
+		const top = Math.max(main.getBoundingClientRect().top, 0);
+		scroller.scrollTop += split.getBoundingClientRect().top - top + 120;
+	});
+	const panel = drawer.locator(".build-graph-drawer-panel");
+	await panel.evaluate((node) => {
+		node.scrollTop = node.scrollHeight;
+	});
+	expect(
+		await drawer.evaluate(
+			(node) =>
+				node.getBoundingClientRect().top <
+				Math.max(
+					(
+						document.querySelector("main") as HTMLElement
+					).getBoundingClientRect().top,
+					0,
+				),
+		),
+	).toBe(true);
+	expect(await isTopmost(drawer.locator("h2"))).toBe(true);
+	expect(await isTopmost(drawer.getByRole("button", { name: "Close" }))).toBe(
+		true,
+	);
+	await page.locator("main").evaluate((main) => {
+		main.scrollTop = 0;
+		(document.scrollingElement as HTMLElement).scrollTop = 0;
+	});
+	if (size) await page.setViewportSize(size);
+}
+
 test("@r1 a building phase shows the stepper, Next line, and no pull request", async ({
 	page,
 	request,
@@ -250,6 +298,9 @@ test("@r2 the Build canvas stays a fixed height and Stabilize opens the inspecto
 	await page.locator("main").evaluate((main) => {
 		main.scrollTop = 0;
 	});
+	await drawer.locator("[data-inspector-tab=attributes]").click();
+	await expectHeaderPinned(page, drawer);
+	await drawer.locator("[data-inspector-tab=routing]").click();
 	await expect(build.locator(".graph-signal")).toHaveCount(0);
 	await expect(build).not.toContainText("·");
 	await expect(
@@ -332,6 +383,7 @@ test("@r2 the Build canvas stays a fixed height and Stabilize opens the inspecto
 	await expect(drawer.locator('[data-history="After round 2"]')).toContainText(
 		"pass",
 	);
+	await expectHeaderPinned(page, drawer);
 	await expectNoHorizontalScroll(page);
 
 	await page.setViewportSize({ width: 390, height: 900 });
@@ -364,6 +416,8 @@ test("@r2 the Build canvas stays a fixed height and Stabilize opens the inspecto
 	await first.focus();
 	await page.keyboard.press("Enter");
 	await expect(drawer).toContainText("bp-build-1");
+	await drawer.locator("[data-inspector-tab=attributes]").click();
+	await expectHeaderPinned(page, drawer);
 	await expectNoHorizontalScroll(page);
 });
 

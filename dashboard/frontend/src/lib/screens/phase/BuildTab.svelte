@@ -28,6 +28,32 @@
   );
 
   let view: "waves" | "stabilize" = $state("waves");
+  let drawer: HTMLElement | null = $state(null);
+  let visibleHeight: number | null = $state(null);
+
+  $effect(() => {
+    const aside = drawer;
+    const main = document.getElementById("main-content");
+    if (!aside || !main) return;
+    const measure = () => {
+      const box = aside.getBoundingClientRect();
+      const view = main.getBoundingClientRect();
+      const top = Math.max(box.top, view.top, 0);
+      const bottom = Math.min(box.bottom, view.bottom, window.innerHeight);
+      visibleHeight = box.height ? Math.max(0, Math.min(box.height, bottom - top)) : null;
+    };
+    measure();
+    document.addEventListener("scroll", measure, { capture: true, passive: true });
+    window.addEventListener("resize", measure);
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    observer?.observe(main);
+    observer?.observe(aside);
+    return () => {
+      document.removeEventListener("scroll", measure, { capture: true });
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+    };
+  });
 
   $effect(() => {
     inspector.phaseName;
@@ -104,8 +130,8 @@
       {/if}
       {#if inspector.open}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <aside class="build-graph-drawer" aria-label="Node inspector" data-build-drawer onkeydown={onKeydown}>
-          <div class="build-graph-drawer-panel">
+        <aside class="build-graph-drawer" aria-label="Node inspector" data-build-drawer onkeydown={onKeydown} bind:this={drawer}>
+          <div class="build-graph-drawer-panel" style:max-height={visibleHeight === null ? null : `${visibleHeight}px`}>
             <NodeInspector placement="drawer" onclose={close} />
           </div>
         </aside>
