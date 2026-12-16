@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { build } from "$lib/state/build.svelte";
   import { bindInspector, inspector } from "$lib/state/inspector.svelte";
   import type { PhaseBlueprint, TaskRow } from "../../../api-types";
@@ -8,20 +9,47 @@
   import { inspectNode } from "./inspectorModel";
   import NodeInspector from "./NodeInspector.svelte";
   import ObservabilityDock from "./ObservabilityDock.svelte";
+  import StabilizeView from "./StabilizeView.svelte";
+  import { buildStabilize, STABILIZE_ID } from "./stabilizeModel";
 
   let { blueprint, tasks }: { blueprint: PhaseBlueprint; tasks: TaskRow[] } = $props();
 
   bindInspector();
 
   const model = $derived(buildModel(blueprint, tasks, build.data));
+  const stabilize = $derived(buildStabilize(blueprint, build.data));
   const nodes = $derived(model.lanes.flatMap((lane) => lane.nodes));
   const selected = $derived(
     nodes.find((node) => node.id === inspector.selectedId),
   );
+  const inspected = $derived(
+    selected ??
+      (inspector.selectedId ? stabilize.nodes.get(inspector.selectedId) : undefined),
+  );
+
+  let view: "waves" | "stabilize" = $state("waves");
 
   $effect(() => {
-    inspector.view = selected ? inspectNode(selected) : null;
+    inspector.phaseName;
+    untrack(() => {
+      view = "waves";
+    });
   });
+
+  $effect(() => {
+    inspector.view = inspected ? inspectNode(inspected) : null;
+  });
+
+  function show(next: "waves" | "stabilize") {
+    if (next === view) return;
+    inspector.close();
+    view = next;
+  }
+
+  function activate(id: string) {
+    if (id === STABILIZE_ID) show("stabilize");
+    else inspector.select(id);
+  }
 
   function close() {
     const id = inspector.selectedId;
@@ -52,8 +80,16 @@
   {#if !model.show}
     <p class="m-0 text-sm text-muted-foreground" data-build-empty>No waves yet.</p>
   {:else}
+    <fieldset class="build-view-control" aria-label="Build view">
+      <button type="button" aria-pressed={view === "waves"} data-build-view="waves" onclick={() => show("waves")}>Waves</button>
+      <button type="button" aria-pressed={view === "stabilize"} data-build-view="stabilize" onclick={() => show("stabilize")}>Stabilize<span class="build-view-count" data-stabilize-count>{stabilize.rounds.length}</span></button>
+    </fieldset>
     <div class="build-graph-split" data-build-graph-split>
-      <TaskGraphBoard graph={model} build selectedId={inspector.open ? inspector.selectedId : null} onselect={(id) => inspector.select(id)} />
+      {#if view === "waves"}
+        <TaskGraphBoard graph={model} build selectedId={inspector.open ? inspector.selectedId : null} onselect={activate} />
+      {:else}
+        <div class="p-3.5"><StabilizeView model={stabilize} onselect={(id) => inspector.select(id)} /></div>
+      {/if}
       {#if inspector.open}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <aside class="build-graph-drawer" aria-label="Node inspector" data-build-drawer onkeydown={onKeydown}>

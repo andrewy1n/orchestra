@@ -51,7 +51,26 @@
     style="left: 72%;"
     aria-hidden="true"
   />
-  {#if data.details}
+  {#if data.details?.marks}
+    <span class="bn-top">
+      <span class="bn-status">{data.details.headline}</span>
+      <span class="bn-open">Open</span>
+    </span>
+    <span class="bn-title">{data.label}</span>
+    <span class="bn-marks" data-stabilize-marks>
+      {#each data.details.marks as mark (mark.round)}
+        <span
+          class="bn-mark"
+          data-build-tone={nodeTone(mark.outcome)}
+          title="Round {mark.round}: {sentenceCase(mark.outcome)}"
+        >{mark.round}</span>
+      {/each}
+    </span>
+    <span class="bn-meta">
+      {#if data.details.failing}<span>{data.details.failing}</span>{/if}
+      {#if data.details.cost}<span>{data.details.cost}</span>{/if}
+    </span>
+  {:else if data.details}
     {@const warning = warningLabel(data.details.deviation)}
     {@const model = formatModelName(data.details.runner)}
     <span class="bn-top">

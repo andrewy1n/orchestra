@@ -211,10 +211,10 @@ test("@r2 the Build graph scrolls within the page with the inspector open", asyn
 	const second = build.locator('[data-work-card="bp-build-2"]');
 	await expect(first).toHaveAttribute("data-build-tone", "ok");
 	await expect(second).toHaveAttribute("data-build-tone", "run");
-	await expect(build.getByText("Stabilize", { exact: true })).toBeAttached();
-	await expect(
-		build.getByText("Repair round 1", { exact: true }),
-	).toBeAttached();
+	await expect(build.locator("[data-graph-node=stabilize]")).toBeAttached();
+	await expect(build.getByText("Repair round 1", { exact: true })).toHaveCount(
+		0,
+	);
 	await first.focus();
 	await page.keyboard.press("Enter");
 	const drawer = build.getByRole("complementary", { name: "Node inspector" });
@@ -230,10 +230,18 @@ test("@r2 the Build graph scrolls within the page with the inspector open", asyn
 			() => document.documentElement.scrollWidth <= window.innerWidth,
 		),
 	).toBe(true);
-	await build.getByRole("button", { name: "Round outcome" }).click();
-	await expect(drawer).toContainText("repaired");
-	await drawer.getByRole("tab", { name: "Attributes" }).click();
-	await expect(drawer).toContainText("→");
+	await build.locator("[data-graph-node=stabilize]").click();
+	const view = build.locator("[data-stabilize-view]");
+	await expect(view).toBeVisible();
+	await expect(view.locator("[data-round-detail]")).toContainText("Round 1");
+	await expect(view.locator("[data-round-outcome-text]")).toHaveText(
+		"Repaired",
+	);
+	await expect(view.locator("[data-fact=revision]")).toContainText("→");
+	await expect(view.locator(".stabilize-view")).toHaveAttribute(
+		"data-layout",
+		"stacked",
+	);
 });
 
 test("@r2 the Proof tab shows the checks at the head revision", async ({

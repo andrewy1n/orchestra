@@ -3,6 +3,7 @@ import type { DeliverEvent, DeliverResponse } from "../../../api-types";
 import { toFlow } from "../../../taskGraph";
 import { deliver, taskAttempt } from "../../../testing/deliverFixture";
 import { blueprint, taskRow } from "../../../testing/phaseFixture";
+import { headCheck, repairRound } from "../../../testing/stabilizeFixture";
 import { buildModel } from "./buildModel";
 
 function snapshot(
@@ -66,7 +67,6 @@ describe("Build graph model", () => {
 			"Wave 1",
 			"Wave 2",
 			"Wave 3",
-			"Stabilize",
 		]);
 		expect(toFlow(model, true).edges).toEqual([
 			expect.objectContaining({
@@ -75,6 +75,7 @@ describe("Build graph model", () => {
 				sourceHandle: "skip-out",
 				targetHandle: "skip-in",
 			}),
+			expect.objectContaining({ source: "task-c", target: "stabilize" }),
 		]);
 	});
 
@@ -170,139 +171,87 @@ describe("Build graph model", () => {
 		).toHaveLength(2);
 	});
 
-	it("uses recorded verification and review verdicts and joins repair attempts to their round and lane", () => {
+	it.each([0, 1, 4])(
+		"has no stabilize lane or repair frames and one summary node for %s rounds",
+		(count) => {
+			const rounds = Array.from({ length: count }, (_, i) =>
+				repairRound(i + 1, {
+					outcome: i + 1 === count ? "partial" : "regressed",
+					before: [headCheck("tests", "fail"), headCheck("lint", "pass")],
+					after: [headCheck("tests", "fail"), headCheck("lint", "pass")],
+				}),
+			);
+			const model = buildModel(
+				blueprint({
+					repair_rounds: rounds,
+					checks: [headCheck("tests", "fail"), headCheck("lint", "pass")],
+				}),
+				[taskRow("a", { wave: 1 }), taskRow("b", { wave: 2 })],
+			);
+			expect(model.lanes.map((lane) => lane.wave)).toEqual(["1", "2"]);
+			const nodes = model.lanes.flatMap((lane) => lane.nodes);
+			expect(nodes.some((node) => node.frame?.kind === "repair")).toBe(false);
+			expect(nodes.some((node) => node.id.startsWith("stabilize"))).toBe(false);
+			expect(model.summary).toMatchObject({
+				id: "stabilize",
+				details: {
+					marks: rounds.map((round) => ({
+						round: round.round,
+						outcome: round.outcome,
+					})),
+					failing: "1 check failing",
+					headline: count ? `Round ${count} partial` : "No repair rounds",
+				},
+			});
+			const flow = toFlow(model, true);
+			expect(flow.nodes.filter((node) => node.id === "stabilize")).toHaveLength(
+				1,
+			);
+			expect(flow.edges.map((edge) => edge.id)).toContain("task-b->stabilize");
+			expect(flow.decorations.map((item) => item.kind)).not.toContain("repair");
+		},
+	);
+
+	it("sums repair cost on the summary node and marks a running round", () => {
 		const model = buildModel(
 			blueprint({
 				repair_rounds: [
-					{
-						round: 1,
+					repairRound(1, {
 						outcome: "repaired",
-						base_revision: "42f7dd3aaaaaaa",
-						result_revision: "7102b44bbbbbbb",
-						lanes: ["tests", "routing"],
-						duration_s: 75,
-						before: [],
-						after: [],
-					},
+						result_revision: "bbbbbbbb",
+						before: [headCheck("tests", "fail")],
+						after: [headCheck("tests", "pass")],
+					}),
 				],
 			}),
 			[taskRow("a")],
-			snapshot(
-				[
-					taskAttempt({
-						role: "repair",
-						task: "r1-routing",
-						runner: "runner-a",
-					}),
-					taskAttempt({
-						role: "repair",
-						task: "r2-routing",
-						runner: "runner-b",
-						running: true,
-					}),
-					taskAttempt({
-						role: "review",
-						task: "phase-overview",
-						runner: "reviewer",
-						cost_usd: 0.5,
-					}),
-				],
-				[
-					{ kind: "VERIFY", group: "phase-verify", fields: { blocked: false } },
-					{
-						kind: "VERIFY",
-						group: "review",
-						fields: { passed: false },
-						issue: "needs-work",
-					},
-					{
-						kind: "REPAIR",
-						group: "repair-2",
-						fields: { round: 2, lanes: ["routing", "types"] },
-					},
-				],
-			),
-		);
-		const nodes = model.lanes.at(-1)?.nodes ?? [];
-		expect(nodes.map((node) => node.id)).toEqual([
-			"stabilize:phase-verify",
-			"stabilize:review",
-			"stabilize:repair:1",
-			"stabilize:repair:1:tests",
-			"stabilize:repair:1:routing",
-			"stabilize:repair:2",
-			"stabilize:repair:2:routing",
-			"stabilize:repair:2:types",
-		]);
-		expect(nodes[0]?.status).toBe("done");
-		expect(nodes[1]).toMatchObject({
-			status: "failed",
-			details: { runner: "reviewer", cost: "$0.50" },
-		});
-		expect(nodes[1]?.details?.deviation).toBeUndefined();
-		expect(nodes[2]).toMatchObject({
-			status: "repaired",
-			details: {
-				duration: "1m 15s",
-				facts: [{ label: "Revision", value: "42f7dd3 → 7102b44" }],
+			{
+				...snapshot(
+					[
+						taskAttempt({ role: "repair", task: "r1-tests", cost_usd: 0.5 }),
+						taskAttempt({
+							role: "repair",
+							task: "r2-tests",
+							cost_usd: 0.25,
+							running: true,
+						}),
+					],
+					[{ kind: "REPAIR", fields: { round: 2 }, scope: "phase-overview" }],
+				),
+				run: deliver({ stage: "repair" }).run,
 			},
-		});
-		expect(nodes[4]).toMatchObject({
-			status: "done",
-			details: { runner: "runner-a" },
-			frame: { id: "stabilize:repair:1" },
-		});
-		expect(nodes[6]).toMatchObject({
+		);
+		expect(model.summary).toMatchObject({
 			status: "running",
-			details: { runner: "runner-b" },
-			frame: { id: "stabilize:repair:2" },
+			details: {
+				headline: "Round 2 running",
+				cost: "$0.75",
+				marks: [
+					{ round: 1, outcome: "repaired" },
+					{ round: 2, outcome: "running" },
+				],
+			},
 		});
-	});
-
-	it("shows check evidence at the current head without a job or transcript", () => {
-		const revision = "current";
-		const check = {
-			id: "check",
-			evidence_kind: "",
-			revision,
-			signed_by: "",
-			recorded_at: "",
-		};
-		const graph = buildModel(
-			blueprint({
-				checks_revision: revision,
-				checks: [
-					{ name: "tests", run: { ...check, method: "check", result: "pass" } },
-					{
-						name: "review",
-						run: { ...check, method: "review", result: "fail" },
-					},
-				],
-			}),
-			[taskRow("a")],
-			snapshot(
-				[],
-				[
-					{
-						kind: "VERIFY",
-						group: "phase-verify",
-						fields: { revision: "old", blocked: true },
-						issue: "blocked",
-					},
-				],
-			),
-		);
-		expect(graph.lanes.at(-1)?.nodes).toMatchObject([
-			{
-				status: "done",
-				details: { facts: [{ label: "tests", value: "pass" }] },
-			},
-			{
-				status: "failed",
-				details: { facts: [{ label: "review", value: "fail" }] },
-			},
-		]);
-		expect(graph.lanes.at(-1)?.nodes[1]?.details?.deviation).toBeUndefined();
 	});
 
 	it("adds deviations only for retries, escalations and blockers", () => {

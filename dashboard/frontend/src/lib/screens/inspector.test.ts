@@ -256,20 +256,26 @@ describe("node inspector", () => {
 		expect(q("[data-inspector-unavailable]")).toBeNull();
 	});
 
-	it("R3 shows verification evidence for a stabilize node without a transcript", async () => {
+	it("R3 opens the Stabilize view from the summary node and the view control", async () => {
 		tasks = [
 			taskRow("a", { wave: 1 }),
 			taskRow("b", { wave: 2 }),
 			taskRow("c", { wave: 2 }),
 		];
 		await start(BUILD);
-		q('[data-graph-node="stabilize:phase-verify"]')?.click();
+		expect(q("[data-stabilize-view]")).toBeNull();
+		q('[data-graph-node="stabilize"]')?.click();
 		await settle();
-		expect(drawer()?.textContent).toContain("Phase verification");
-		await openTab("transcript");
-		expect(q("[data-inspector-unavailable]")?.textContent).toContain(
-			"No agent",
-		);
+		expect(q("[data-stabilize-view]")).not.toBeNull();
+		expect(
+			q('[data-build-view="stabilize"]')?.getAttribute("aria-pressed"),
+		).toBe("true");
+		q('[data-build-view="waves"]')?.click();
+		await settle();
+		expect(q("[data-stabilize-view]")).toBeNull();
+		q('[data-build-view="stabilize"]')?.click();
+		await settle();
+		expect(q("[data-stabilize-view]")).not.toBeNull();
 		expect(transcriptCalls()).toHaveLength(0);
 	});
 
