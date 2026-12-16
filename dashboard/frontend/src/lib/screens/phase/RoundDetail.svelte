@@ -59,6 +59,9 @@
   </div>
   <h3 class="mb-2 mt-0 text-xs font-semibold text-muted-foreground">Lanes</h3>
   {#if round.lanes.length}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable table must be keyboard reachable -->
+    <section class="stabilize-lanes-scroll" aria-label="Lanes" tabindex="0" data-round-lanes-scroll>
     <table class="stabilize-lanes" data-round-lanes>
       <thead>
         <tr><th>Lane</th><th>Model</th><th>Status</th><th class="num">Duration</th><th class="num">Cost</th></tr>
@@ -77,6 +80,7 @@
         {/each}
       </tbody>
     </table>
+    </section>
   {:else}
     <p class="build-node-meta m-0">No lanes recorded for this round.</p>
   {/if}

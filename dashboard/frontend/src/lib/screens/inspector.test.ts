@@ -202,6 +202,19 @@ describe("node inspector", () => {
 		expect(transcriptCalls()).toHaveLength(0);
 	});
 
+	it("R6 shows the task inspector header with its title and Close on the Waves canvas", async () => {
+		runningFixture();
+		await start(BUILD);
+		await pick("a");
+		const header = q(
+			"[data-build-drawer] .build-graph-drawer-panel > .node-inspector > header",
+		);
+		expect(header?.querySelector("h2")?.textContent).toBe("a");
+		expect(
+			[...(header?.querySelectorAll("button") ?? [])].map((b) => b.textContent),
+		).toEqual(["Expand", "Close"]);
+	});
+
 	it("R3 shows runner pick, dropped candidates, tier moves, and attempts", async () => {
 		tasks = [
 			taskRow("a", { wave: 1 }),

@@ -254,9 +254,15 @@
 	gap: 6px;
 }
 
+.stabilize-lanes-scroll {
+	max-width: 100%;
+	overflow-x: auto;
+}
+
 .stabilize-lanes {
 	width: 100%;
 	border-collapse: collapse;
+	white-space: nowrap;
 }
 
 .stabilize-lanes th,

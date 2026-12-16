@@ -105,7 +105,9 @@
       {#if inspector.open}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <aside class="build-graph-drawer" aria-label="Node inspector" data-build-drawer onkeydown={onKeydown}>
-          <NodeInspector placement="drawer" onclose={close} />
+          <div class="build-graph-drawer-panel">
+            <NodeInspector placement="drawer" onclose={close} />
+          </div>
         </aside>
       {/if}
     </div>

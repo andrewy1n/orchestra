@@ -10,6 +10,16 @@ import {
 const selectedTab = (page: import("@playwright/test").Page) =>
 	page.locator('[data-phase-tab][aria-selected="true"]');
 
+const isTopmost = (target: import("@playwright/test").Locator) =>
+	target.evaluate((node) => {
+		const box = node.getBoundingClientRect();
+		const hit = document.elementFromPoint(
+			box.left + box.width / 2,
+			box.top + box.height / 2,
+		);
+		return !!hit && (hit === node || node.contains(hit));
+	});
+
 test("@r1 a building phase shows the stepper, Next line, and no pull request", async ({
 	page,
 	request,
@@ -227,6 +237,19 @@ test("@r2 the Build canvas stays a fixed height and Stabilize opens the inspecto
 	const drawer = build.getByRole("complementary", { name: "Node inspector" });
 	await expect(drawer).toContainText("bp-build-1");
 	await expect(first).toHaveAttribute("aria-pressed", "true");
+	const title = drawer.locator("h2");
+	const closeButton = drawer.getByRole("button", { name: "Close" });
+	await expect(title).toHaveText("Work bp-build-1");
+	expect(await isTopmost(title)).toBe(true);
+	expect(await isTopmost(closeButton)).toBe(true);
+	await page.locator("main").evaluate((main) => {
+		main.scrollTop = main.scrollHeight;
+	});
+	expect(await isTopmost(title)).toBe(true);
+	expect(await isTopmost(closeButton)).toBe(true);
+	await page.locator("main").evaluate((main) => {
+		main.scrollTop = 0;
+	});
 	await expect(build.locator(".graph-signal")).toHaveCount(0);
 	await expect(build).not.toContainText("·");
 	await expect(
@@ -317,6 +340,23 @@ test("@r2 the Build canvas stays a fixed height and Stabilize opens the inspecto
 		"stacked",
 	);
 	await expectNoHorizontalScroll(page);
+	await drawer.getByRole("button", { name: "Close" }).click();
+	const lanes = view.locator("[data-round-lanes-scroll]");
+	await lanes.scrollIntoViewIfNeeded();
+	await lanes.evaluate((node) => {
+		node.scrollLeft = node.scrollWidth;
+	});
+	const costHeader = lanes.locator("th", { hasText: "Cost" });
+	const reach = await lanes.evaluate((node) => {
+		const cost = [...node.querySelectorAll("th")].at(-1) as HTMLElement;
+		return {
+			panel: node.getBoundingClientRect().right,
+			cost: cost.getBoundingClientRect().right,
+		};
+	});
+	expect(reach.cost).toBeLessThanOrEqual(reach.panel + 0.5);
+	await expect(costHeader).toHaveText("Cost");
+	expect(await isTopmost(costHeader)).toBe(true);
 	await build.locator('[data-build-view="waves"]').click();
 	await expect(summary).toBeVisible();
 	const narrow = await canvasHeight();
