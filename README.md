@@ -937,7 +937,7 @@ uv run pytest -q -n auto tests/installer
 uv run pytest -q -n auto tests/evals
 uv run pytest -q -n auto tests/interfaces tests/boundary_failures tests/record_readers
 uv run pytest -q -n auto tests/integration
-uv run pytest -q -n auto tests/packaging
+test -f dashboard/frontend/dist/index.html || (npm --prefix dashboard/frontend ci && npm --prefix dashboard/frontend run build) && uv run pytest -q -n auto tests/packaging
 ```
 
 [tests/integration/test_profile_seeded_repos.py](tests/integration/test_profile_seeded_repos.py) needs
