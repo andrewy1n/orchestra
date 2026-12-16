@@ -94,12 +94,6 @@ function stubFetch(
 				});
 			}
 
-			if (url.includes("/api/token")) {
-				return new Response(JSON.stringify({ token: snap.token }), {
-					status: 200,
-					headers: { "content-type": "application/json" },
-				});
-			}
 			if (url.includes("/api/journal")) {
 				return new Response(JSON.stringify({ open: [], rest: [] }), {
 					status: 200,

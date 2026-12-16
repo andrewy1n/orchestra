@@ -3,12 +3,15 @@ import json
 from pathlib import Path
 
 import pytest
+from canon_support import create
 
 from orchestra import cli
+from orchestra.canon.backend import open_backend
 from orchestra.canon.project import Project
+from orchestra.canon.types import Record
 
 REFERENCE_ERROR = "invalid reference: ghost-effort"
-NEW_ERROR = "invalid reference: another-ghost"
+NEW_ERROR = "missing payload field 'title'"
 FORMATS = ("--claude", "--cursor")
 
 
@@ -43,3 +46,10 @@ def run_hook(
 
 def set_store_errors(monkeypatch: pytest.MonkeyPatch, errors: list[str]) -> None:
     monkeypatch.setattr(Project, "validate", lambda _project: list(errors))
+
+
+def invalid_area(repo: Project) -> Record:
+    area = create(repo, "composer:area", "invalid", {"title": "Valid"})
+    return open_backend(repo.store_path).write_record(
+        {**area, "payload": {}}, expected_revision=area["revision"]
+    )

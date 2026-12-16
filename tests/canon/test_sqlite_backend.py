@@ -175,6 +175,7 @@ def test_validate_reports_materialized_record_that_disagrees_with_operations(
     record = sqlite_project.create(
         record_type="alpha:task", subject="task", payload={"title": "Original"}
     )
+    token = sqlite_project.change_token()
     changed = with_revision({**record, "payload": {"title": "Untracked update"}})
     with closing(sqlite3.connect(sqlite_project.store_path / "canon.db")) as connection, connection:
         connection.execute(
@@ -190,6 +191,31 @@ def test_validate_reports_materialized_record_that_disagrees_with_operations(
     assert sqlite_project.validate() == [
         f"{record['id']}: materialized record differs from op fold"
     ]
+    delta = sqlite_project.validate_incremental(token)
+    assert delta is not None
+    assert delta.errors[record["id"]] == sqlite_project.validate()
+
+
+def test_incremental_validation_checks_revision_and_refs_for_a_changed_row(
+    sqlite_project: Project,
+) -> None:
+    record = sqlite_project.create(
+        record_type="alpha:task", subject="task", payload={"title": "Original"}
+    )
+    token = sqlite_project.change_token()
+    changed = {**record, "payload": {"effort": "missing"}}
+    with closing(sqlite3.connect(sqlite_project.store_path / "canon.db")) as connection, connection:
+        connection.execute(
+            "UPDATE records SET record_json=? WHERE record_id=?",
+            (json.dumps(changed), record["id"]),
+        )
+
+    delta = sqlite_project.validate_incremental(token)
+    assert delta is not None
+    errors = delta.errors[record["id"]]
+    assert any("revision tamper detected" in error for error in errors)
+    assert any("record_refs differ from payload" in error for error in errors)
+    assert set(errors) == set(sqlite_project.validate())
 
 
 def test_read_transaction_rejects_writes_on_the_same_backend(sqlite_project: Project) -> None:

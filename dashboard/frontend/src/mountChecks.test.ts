@@ -19,8 +19,6 @@ const IDEA_ID = "<composer:idea:park-me>";
 function recordedFor(url: URL): Recorded | undefined {
 	const q = url.searchParams;
 	switch (url.pathname) {
-		case "/api/token":
-			return RECORDED.token;
 		case "/api/snapshot":
 			return RECORDED.snapshot;
 		case "/api/areas":

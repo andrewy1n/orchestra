@@ -93,25 +93,24 @@ test("R18 empty Needs you and Backlog panels are omitted instead of cluttering t
 	await expect(page.locator("[data-side-backlog]")).toHaveCount(0);
 });
 
-test("R19 the footer is absent while polling succeeds", async ({ page }) => {
+test("R19 the footer is absent while the event stream is healthy", async ({
+	page,
+}) => {
 	await page.goto(EFFORT_URL);
 	await expect(page.locator("main")).toBeVisible();
 	await expect(page.locator("footer")).toHaveCount(0);
 });
 
-test("R20 the footer shows a red dot beside the error text when polling fails", async ({
+test("R20 the footer shows a red dot beside the error text when the event stream fails", async ({
 	page,
 }) => {
+	await page.route("**/api/events", async (route) => {
+		await page.locator("[data-effort-title]").waitFor();
+		await route.abort();
+	});
 	await page.goto(EFFORT_URL);
-	await expect(page.locator("main")).toBeVisible();
-	await page.route("**/api/token", (route) =>
-		route.fulfill({ json: { token: "changed-token" } }),
-	);
-	await page.route("**/api/snapshot", (route) =>
-		route.fulfill({ status: 500, body: "boom" }),
-	);
 	const footer = page.locator("footer");
-	await expect(footer).toContainText("failed: 500", { timeout: 10_000 });
+	await expect(footer).toContainText("GET /api/events failed");
 	await expect(footer).not.toContainText("Live");
 	const dot = footer.locator("[data-status-dot]");
 	await expect(dot).toBeVisible();

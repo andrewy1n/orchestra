@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from collections.abc import Iterable
@@ -24,6 +25,7 @@ from orchestra.canon.errors import (
     StoreError,
     StoreNotInitializedError,
 )
+from orchestra.canon.incremental import ValidationChanges, validate_affected
 from orchestra.canon.index import SUPERSEDED, RecordIndex
 from orchestra.canon.job import refuse_job_write
 from orchestra.canon.modules import InstalledModule
@@ -42,10 +44,12 @@ from orchestra.canon.types import (
 )
 from orchestra.canon.validation import (
     ValidationError,
+    ValidationErrors,
     check_transition,
     reject_event_mutation,
     reject_retired_type,
     reject_supersede_via_update,
+    supports_incremental_rules,
     validate_phase_effort,
     validate_record,
     validate_store,
@@ -158,13 +162,13 @@ class Project:
         Return None when `token` is from another epoch or ahead of the store. The caller then
         reloads every record.
         """
-        if len(token) != 64 or any(char not in "0123456789abcdef" for char in token):
+        if not _valid_token(token):
             return None
-        epoch, counter = token[:32], int(token[32:], 16)
         store, schemas = self._session()
         with store.read_transaction():
             current = store.change_token()
-            if current[:32] != epoch or int(current[32:], 16) < counter:
+            counter = _baseline_counter(token, current)
+            if counter is None:
                 return None
             changed = self._select_records(
                 store,
@@ -258,6 +262,63 @@ class Project:
         """Return every validation error in the store."""
         store, schemas = self._session()
         return validate_store(schemas, backend=store)
+
+    def validation_snapshot(self) -> ValidationChanges:
+        """Read the change token and all validation errors in the same transaction."""
+        store = self._backend()
+        with store.read_transaction():
+            token = store.change_token()
+            config = store.load_config()
+            schemas = SchemaSet.load(store, config)
+            history = store.history_mark()
+            errors: ValidationErrors = {}
+            validate_store(schemas, backend=store, by_owner=errors)
+            return ValidationChanges(
+                token,
+                {owner: bucket for owner, bucket in errors.items() if bucket},
+                _schema_fingerprint(store, config),
+                history,
+            )
+
+    def validate_incremental(
+        self, token: str | None, schemas: str | None = None, history: int = 0
+    ) -> ValidationChanges | None:
+        """Recompute errors on one snapshot, or return None for an unusable baseline.
+
+        The change token does not cover schema syncs. When `schemas` is given, the
+        baseline is unusable unless it equals the current schema fingerprint.
+
+        Each returned key replaces the previous errors for that owner. Empty lists
+        clear errors, including for deleted rows and vanished (type, subject) groups.
+
+        Audit-history writes do not move the change token. `history` is the mark that
+        `ValidationChanges.history` returned for the baseline. The default rechecks every
+        record whose history changed in this epoch.
+        """
+        if token is None:
+            return None
+        store = self._backend()
+        with store.read_transaction():
+            current = store.change_token()
+            counter = _baseline_counter(token, current)
+            if counter is None:
+                return None
+            config = store.load_config()
+            fingerprint = _schema_fingerprint(store, config)
+            if schemas is not None and schemas != fingerprint:
+                return None
+            current_history = store.history_mark()
+            if token == current and history == current_history:
+                return ValidationChanges(current, {}, fingerprint, current_history)
+            if not supports_incremental_rules():
+                return None
+            schema_set = SchemaSet.load(store, config)
+            return ValidationChanges(
+                current,
+                validate_affected(store, schema_set, counter, history),
+                fingerprint,
+                current_history,
+            )
 
     def create(
         self,
@@ -440,6 +501,25 @@ class Project:
         store = self._backend()
         config = store.load_config()
         return store, SchemaSet.load(store, config)
+
+
+def _valid_token(token: str) -> bool:
+    return len(token) == 64 and all(char in "0123456789abcdef" for char in token)
+
+
+def _schema_fingerprint(store: Backend, config: JsonObject) -> str:
+    declared = config.get("schemas")
+    digest = hashlib.sha256(json.dumps(declared, sort_keys=True).encode())
+    if isinstance(declared, dict):
+        for namespace in sorted(declared):
+            digest.update(json.dumps([namespace, store.read_snapshot(namespace)]).encode())
+    return digest.hexdigest()
+
+
+def _baseline_counter(token: str, current: str) -> int | None:
+    if _valid_token(token) and token[:32] == current[:32] and token <= current:
+        return int(token[32:], 16)
+    return None
 
 
 def open_store(

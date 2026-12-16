@@ -9,14 +9,29 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple, Protocol
 
 from orchestra.canon.backend import Backend, open_backend
 from orchestra.canon.errors import StoreError
-from orchestra.canon.extensions import list_plugins, resolve_plugin
-from orchestra.canon.field_values import field_value
+from orchestra.canon.extensions import scope_registrations
 from orchestra.canon.index import SUPERSEDED, RecordIndex
+from orchestra.canon.query import RecordQuery
+from orchestra.canon.revision import memoize_stored_revisions
 from orchestra.canon.schema import SchemaSet, TypeDef, ref_targets
 from orchestra.canon.types import JsonObject, JsonValue, Record, get_list
+
+SubjectKey = tuple[str, str]
+ErrorOwner = str | SubjectKey | None
+ValidationErrors = dict[ErrorOwner, list[str]]
+
+_ORCHESTRA_DISTRIBUTION = "orchestra"
+
+
+class ValidationIndex(Protocol):
+    def get_record(self, record_id: str) -> Record | None: ...
+    def subject_exists(self, record_type: str, subject: str) -> bool: ...
+    def resolve_subject(self, record_type: str, subject: str) -> Record | None: ...
+    def referrers(self, record_type: str, field: str, value: str) -> list[Record]: ...
 
 
 class ValidationError(Exception):
@@ -76,11 +91,13 @@ def _describe(form: JsonObject, enum_values: JsonValue = None) -> str:
     return f"list of {_describe(form['list'])}"  # pyright: ignore[reportArgumentType]  # Schema forms are validated before value checks.
 
 
-def _ref_errors(schemas: SchemaSet, index: RecordIndex, form: JsonObject, value: str) -> str | None:
+def _ref_errors(
+    schemas: SchemaSet, index: ValidationIndex, form: JsonObject, value: str
+) -> str | None:
     targets = ref_targets(form)
     installed = [t for t in targets if t in schemas.types]
     if form.get("pin"):
-        found = index.by_id.get(value)
+        found = index.get_record(value)
         if found is not None and found.get("record_type") in installed:
             return None
         what = f"no {' or '.join(targets)} record with id {value!r}"
@@ -96,7 +113,7 @@ def _ref_errors(schemas: SchemaSet, index: RecordIndex, form: JsonObject, value:
 
 def value_errors(
     schemas: SchemaSet,
-    index: RecordIndex | None,
+    index: ValidationIndex | None,
     form: JsonObject,
     value: JsonValue,
     path: str,
@@ -144,7 +161,7 @@ def value_errors(
 
 def payload_errors(
     schemas: SchemaSet,
-    index: RecordIndex | None,
+    index: ValidationIndex | None,
     type_def: TypeDef,
     record: Record | JsonObject,
     *,
@@ -208,7 +225,7 @@ def section_errors(type_def: TypeDef, record: Record | JsonObject) -> list[str]:
 
 
 def relationship_errors(
-    type_def: TypeDef, index: RecordIndex | None, record: Record | JsonObject
+    type_def: TypeDef, index: ValidationIndex | None, record: Record | JsonObject
 ) -> list[str]:
     label = record["id"]
     relationships = record.get("relationships")
@@ -227,25 +244,84 @@ def relationship_errors(
             errors.append(f"{label}: relationship {rel_type} must be a list of record ids")
             continue
         for target in targets:
-            if index is not None and target not in index.by_id:
+            if isinstance(target, str) and index is not None and index.get_record(target) is None:
                 errors.append(f"{label}: unknown relationship target {target!r}")
     return errors
 
 
 SubjectResolver = Callable[[str, str], Record | None]
+RuleReferrers = Callable[[str, str, str], list[Record]]
+
+
+class _RulePlugin(NamedTuple):
+    plugin_id: str
+    plugin: object
+    copy_inputs: bool
+    positional_count: int
+    accepts_for_write: bool
+    signature_error: BaseException | None
+
+
+def _prepare_rule(plugin_id: str, plugin: object, distribution: str) -> _RulePlugin:
+    copy_inputs = distribution != _ORCHESTRA_DISTRIBUTION
+    if not callable(plugin):
+        return _RulePlugin(plugin_id, plugin, copy_inputs, 0, False, None)
+    try:
+        parameters = inspect.signature(plugin).parameters
+    except Exception as exc:
+        return _RulePlugin(plugin_id, plugin, copy_inputs, 0, False, exc)
+    positional_count = sum(
+        param.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+        for param in parameters.values()
+    )
+    return _RulePlugin(
+        plugin_id, plugin, copy_inputs, positional_count, "for_write" in parameters, None
+    )
 
 
 @lru_cache(maxsize=1)
-def _rule_plugins() -> tuple[tuple[str, object], ...]:
-    loaded: list[tuple[str, object]] = []
-    for descriptor in list_plugins("canon.rules"):
-        registration = resolve_plugin("canon.rules", descriptor.plugin_id)
-        loaded.append((descriptor.plugin_id, registration.load()))
+def _rule_plugins() -> tuple[_RulePlugin, ...]:
+    loaded: list[_RulePlugin] = []
+    for registration in scope_registrations("canon.rules"):
+        descriptor = registration.descriptor
+        loaded.append(
+            _prepare_rule(descriptor.plugin_id, registration.load(), descriptor.distribution)
+        )
     return tuple(loaded)
 
 
+def supports_incremental_rules() -> bool:
+    try:
+        return all(not rule.copy_inputs for rule in _rule_plugins())
+    except Exception:
+        # A plugin load failure produces a record-local error in rule_errors.
+        return False
+
+
+def _rule_resolvers(
+    index: ValidationIndex | None, *, copy_inputs: bool
+) -> tuple[SubjectResolver, RuleReferrers]:
+    def resolve_subject(record_type: str, subject: str) -> Record | None:
+        if index is None:
+            return None
+        found = index.resolve_subject(record_type, subject)
+        if found is None or not copy_inputs:
+            return found
+        return copy.deepcopy(found)
+
+    def referrers(record_type: str, field: str, value: str) -> list[Record]:
+        if index is None:
+            return []
+        found = index.referrers(record_type, field, value)
+        if not copy_inputs:
+            return found
+        return [copy.deepcopy(item) for item in found]
+
+    return resolve_subject, referrers
+
+
 def rule_errors(
-    record: Record | JsonObject, index: RecordIndex | None, *, for_write: bool = False
+    record: Record | JsonObject, index: ValidationIndex | None, *, for_write: bool = False
 ) -> list[str]:
     label = record.get("id", "<record>")
     try:
@@ -253,39 +329,34 @@ def rule_errors(
     except Exception as exc:
         return [f"{label}: rule plugins failed to load: {exc}"]
 
-    def resolve_subject(record_type: str, subject: str) -> Record | None:
-        if index is None:
-            return None
-        found = index.resolve_subject(record_type, subject)
-        return copy.deepcopy(found) if found is not None else None
+    resolvers: dict[bool, tuple[SubjectResolver, RuleReferrers]] = {}
 
-    def referrers(record_type: str, field: str, value: str) -> list[Record]:
-        if index is None:
-            return []
-        return [
-            copy.deepcopy(found)
-            for found in index.of_type(record_type)
-            if found.get("lifecycle_state") != SUPERSEDED
-            and found["id"] not in index.corrected
-            and field_value(found, field) == value
-        ]
+    def bound(copy_inputs: bool) -> tuple[SubjectResolver, RuleReferrers]:
+        pair = resolvers.get(copy_inputs)
+        if pair is None:
+            pair = _rule_resolvers(index, copy_inputs=copy_inputs)
+            resolvers[copy_inputs] = pair
+        return pair
 
     errors: list[str] = []
-    for plugin_id, plugin in plugins:
+    for prepared in plugins:
+        plugin = prepared.plugin
         if not callable(plugin):
-            errors.append(f"{label}: rule plugin {plugin_id!r} is not callable")
+            errors.append(f"{label}: rule plugin {prepared.plugin_id!r} is not callable")
             continue
         try:
-            params = inspect.signature(plugin).parameters
-            positional = [
-                param
-                for param in params.values()
-                if param.kind
-                in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
-            ]
-            args = (resolve_subject, referrers) if len(positional) >= 3 else (resolve_subject,)
-            kwargs: dict[str, bool] = {"for_write": for_write} if "for_write" in params else {}
-            result = plugin(copy.deepcopy(record), *args, **kwargs)
+            if prepared.signature_error is not None:
+                raise prepared.signature_error
+            resolve_subject, referrers = bound(prepared.copy_inputs)
+            args = (
+                (resolve_subject, referrers)
+                if prepared.positional_count >= 3
+                else (resolve_subject,)
+            )
+            kwargs: dict[str, bool] = {"for_write": for_write} if prepared.accepts_for_write else {}
+            result = plugin(
+                copy.deepcopy(record) if prepared.copy_inputs else record, *args, **kwargs
+            )
             messages: list[str] = []
             if isinstance(result, (list, tuple)):
                 messages = [m for m in result if isinstance(m, str)]  # pyright: ignore[reportUnknownVariableType]  # plugin results are untyped until narrowed
@@ -293,14 +364,16 @@ def rule_errors(
                 raise TypeError("a rule must return a sequence of error strings")
             errors.extend(f"{label}: {message}" for message in messages)
         except Exception as exc:
-            errors.append(f"{label}: rule plugin {plugin_id!r} raised {type(exc).__name__}: {exc}")
+            errors.append(
+                f"{label}: rule plugin {prepared.plugin_id!r} raised {type(exc).__name__}: {exc}"
+            )
     return errors
 
 
 def record_errors(
     schemas: SchemaSet,
     record: Record | JsonObject,
-    index: RecordIndex | None,
+    index: ValidationIndex | None,
     *,
     allow_retired: bool,
     for_write: bool = False,
@@ -331,14 +404,14 @@ def record_errors(
 
 
 def validate_record(
-    schemas: SchemaSet, record: Record | JsonObject, index: RecordIndex | None = None
+    schemas: SchemaSet, record: Record | JsonObject, index: ValidationIndex | None = None
 ) -> None:
     errors = record_errors(schemas, record, index, allow_retired=False, for_write=True)
     if errors:
         raise ValidationError("; ".join(errors))
 
 
-def validate_phase_effort(record: Record, schemas: SchemaSet, index: RecordIndex) -> None:
+def validate_phase_effort(record: Record, schemas: SchemaSet, index: ValidationIndex) -> None:
     type_def = schemas.types[record["record_type"]]
     phase_form = type_def.fields.get("phase")
     effort_form = type_def.fields.get("effort")
@@ -383,54 +456,78 @@ def _body_sections(body: str) -> dict[str, str]:
     return {name: "\n".join(lines) for name, lines in sections.items()}
 
 
+def supersede_edge_error(record: Record, target_id: JsonValue, target: Record | None) -> str | None:
+    if target is None:
+        return f"{record['id']}: relationship target {target_id} missing"
+    if target["record_type"] != record["record_type"]:
+        return f"{record['id']}: supersedes target {target_id} has different type"
+    if target["lifecycle_state"] != SUPERSEDED:
+        return f"{record['id']}: supersedes target {target_id} not superseded"
+    if target["subject"] != record["subject"]:
+        return f"{record['id']}: supersedes successor breaks subject continuity with {target_id}"
+    return None
+
+
+def correct_edge_error(record: Record, target_id: JsonValue, target: Record | None) -> str | None:
+    if target is None:
+        return f"{record['id']}: corrects target {target_id} missing"
+    if target["record_type"] != record["record_type"]:
+        return f"{record['id']}: corrects target {target_id} has different type"
+    return None
+
+
+def supersede_count_error(record: Record, count: int) -> str | None:
+    if record.get("lifecycle_state") == SUPERSEDED and count != 1:
+        return (
+            f"{record['id']}: superseded record requires exactly one same-type successor, "
+            f"found {count}"
+        )
+    return None
+
+
+def correct_count_error(target_id: str, count: int) -> str | None:
+    if count > 1:
+        return f"{target_id}: occurrence requires exactly one correcting successor, found {count}"
+    return None
+
+
 def _supersede_errors(
-    records: list[Record], schemas: SchemaSet, index: RecordIndex, errors: list[str]
+    records: list[Record], index: ValidationIndex, bucket: Callable[[str], list[str]]
 ) -> None:
-    successors: dict[str, list[Record]] = {}
+    counts: dict[str, int] = {}
     for record in records:
         for target_id in (record.get("relationships") or {}).get("supersedes") or []:
-            successors.setdefault(target_id, []).append(record)
-            target = index.by_id.get(target_id)
-            if target is None:
-                errors.append(f"{record['id']}: relationship target {target_id} missing")
-            elif target["record_type"] != record["record_type"]:
-                errors.append(f"{record['id']}: supersedes target {target_id} has different type")
-            elif target["lifecycle_state"] != SUPERSEDED:
-                errors.append(f"{record['id']}: supersedes target {target_id} not superseded")
-            elif target["subject"] != record["subject"]:
-                errors.append(
-                    f"{record['id']}: supersedes successor breaks subject continuity with {target_id}"
-                )
+            counts[target_id] = counts.get(target_id, 0) + 1
+            error = supersede_edge_error(record, target_id, index.get_record(target_id))
+            if error:
+                bucket(record["id"]).append(error)
     for record in records:
-        if record.get("lifecycle_state") != SUPERSEDED:
-            continue
-        found = successors.get(record["id"], [])
-        if len(found) != 1:
-            errors.append(
-                f"{record['id']}: superseded record requires exactly one same-type successor, "
-                f"found {len(found)}"
-            )
+        error = supersede_count_error(record, counts.get(record["id"], 0))
+        if error:
+            bucket(record["id"]).append(error)
 
 
-def _correct_errors(records: list[Record], index: RecordIndex, errors: list[str]) -> None:
-    correctors: dict[str, list[str]] = {}
+def _correct_errors(
+    records: list[Record], index: ValidationIndex, bucket: Callable[[str], list[str]]
+) -> None:
+    counts: dict[str, int] = {}
     for record in records:
         for target_id in (record.get("relationships") or {}).get("corrects") or []:
-            target = index.by_id.get(target_id)
-            if target is None:
-                errors.append(f"{record['id']}: corrects target {target_id} missing")
-                continue
-            if target["record_type"] != record["record_type"]:
-                errors.append(f"{record['id']}: corrects target {target_id} has different type")
-            correctors.setdefault(target_id, []).append(record["id"])
-    for target_id, ids in correctors.items():
-        if len(ids) != 1:
-            errors.append(
-                f"{target_id}: occurrence requires exactly one correcting successor, found {len(ids)}"
-            )
+            target = index.get_record(target_id)
+            error = correct_edge_error(record, target_id, target)
+            if error:
+                bucket(record["id"]).append(error)
+            if target is not None:
+                counts[target_id] = counts.get(target_id, 0) + 1
+    for target_id, count in counts.items():
+        error = correct_count_error(target_id, count)
+        if error:
+            bucket(target_id).append(error)
 
 
-def _current_errors(records: list[Record], schemas: SchemaSet, errors: list[str]) -> None:
+def current_errors(
+    records: list[Record], schemas: SchemaSet, bucket: Callable[[SubjectKey], list[str]]
+) -> None:
     active: dict[tuple[str, str], list[str]] = {}
     for record in records:
         type_def = schemas.types.get(record.get("record_type", ""))
@@ -441,7 +538,7 @@ def _current_errors(records: list[Record], schemas: SchemaSet, errors: list[str]
         active.setdefault((record["record_type"], record["subject"]), []).append(record["id"])
     for (record_type, subject), ids in active.items():
         if len(ids) > 1:
-            errors.append(
+            bucket((record_type, subject)).append(
                 f"multiple active {record_type} for subject={subject!r}: {', '.join(ids)}"
             )
 
@@ -469,25 +566,77 @@ def validate_store(
     store_root: Path | None = None,
     immutability: bool = True,
     backend: Backend | None = None,
+    by_owner: ValidationErrors | None = None,
+) -> list[str]:
+    """Validate a store, collecting errors in order or in the supplied owner buckets."""
+    with memoize_stored_revisions():
+        return _validate_store(
+            schemas,
+            records,
+            store_root=store_root,
+            immutability=immutability,
+            backend=backend,
+            by_owner=by_owner,
+        )
+
+
+def _validate_store(
+    schemas: SchemaSet,
+    records: list[Record] | None = None,
+    *,
+    store_root: Path | None = None,
+    immutability: bool = True,
+    backend: Backend | None = None,
+    by_owner: ValidationErrors | None = None,
 ) -> list[str]:
     errors: list[str] = []
     if backend is None and store_root is not None:
         backend = open_backend(store_root)
     if backend is not None and records is not None:
         raise ValueError("records cannot be supplied when validating a live store")
+
+    def bucket(owner: ErrorOwner) -> list[str]:
+        return errors if by_owner is None else by_owner.setdefault(owner, [])
+
+    owners: dict[str, str] = {}
     with backend.read_transaction() if backend is not None else nullcontext():
         if records is None and backend is not None:
-            records = list(backend.iter_records(errors=errors))
+            if by_owner is None:
+                records = list(backend.iter_records(errors=errors))
+            else:
+                faults: dict[str, list[str]] = {}
+                records = []
+                for owner, record, _ in backend.select_records(RecordQuery(), errors=faults):
+                    records.append(record)
+                    if "id" in record:
+                        owners[record["id"]] = owner
+                by_owner.update(faults)
+
+        def record_bucket(record_id: str) -> list[str]:
+            return bucket(owners.get(record_id, record_id))
+
         records = records or []
         index = RecordIndex(records)
         for record in records:
-            errors.extend(record_errors(schemas, record, index, allow_retired=True))
-        _current_errors(records, schemas, errors)
-        _supersede_errors(records, schemas, index, errors)
-        _correct_errors(records, index, errors)
+            messages = record_errors(schemas, record, index, allow_retired=True)
+            if messages:
+                record_bucket(record.get("id", "<record>")).extend(messages)
+        current_errors(records, schemas, bucket)
+        _supersede_errors(records, index, record_bucket)
+        _correct_errors(records, index, record_bucket)
         if backend is not None:
-            backend.check_integrity(errors, immutability=immutability)
-            validate_append_only_history(backend, records, schemas, errors)
+            if by_owner is None:
+                backend.check_integrity(errors, immutability=immutability)
+                validate_append_only_history(backend, records, schemas, errors)
+            else:
+                backend.check_integrity(
+                    bucket(None), immutability=immutability, record_bucket=bucket
+                )
+                for record in records:
+                    messages: list[str] = []
+                    validate_append_only_history(backend, [record], schemas, messages)
+                    if messages:
+                        record_bucket(record["id"]).extend(messages)
     return errors
 
 

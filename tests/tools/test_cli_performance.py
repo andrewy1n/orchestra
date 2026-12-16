@@ -234,6 +234,30 @@ def test_fixture_git_repository_is_local(tmp_path: Path) -> None:
     assert Git(fixture.root).root() == fixture.root
 
 
+def test_exit_cases_use_a_private_snapshot(tmp_path: Path) -> None:
+    fixture = benchmark.build_fixture(tmp_path / "source", 20)
+    database = fixture.root / ".canon" / "canon.db"
+    before = open_store(fixture.root, read_only=True).change_token()
+    output = tmp_path / "exit.json"
+
+    assert benchmark.run_benchmarks([], 1, 15, [], output, snapshot=database) == 0
+
+    rows = benchmark.read_report(output)["results"]
+    assert isinstance(rows, list)
+    assert [row.get("case") for row in rows if isinstance(row, dict)] == [
+        "full-validate",
+        "hook-stop",
+        "event-latency",
+    ]
+    for row in rows:
+        assert isinstance(row, dict)
+        assert row["records"] == 20
+        assert row["status"] == "pass"
+        assert isinstance(row["median_seconds"], float)
+        assert row["median_seconds"] > 0
+    assert open_store(fixture.root, read_only=True).change_token() == before
+
+
 def test_timeout_writes_failure_report(tmp_path: Path) -> None:
     output = tmp_path / "timeout.json"
     assert benchmark.run_benchmarks([20], 3, 0.000001, ["orchestra-help"], output) == 1

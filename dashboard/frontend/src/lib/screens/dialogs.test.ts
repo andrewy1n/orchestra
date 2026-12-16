@@ -86,7 +86,6 @@ function stubFetch() {
 			if ((init?.method || "GET").toUpperCase() === "POST") {
 				return json({ ok: true });
 			}
-			if (url.includes("/api/token")) return json({ token: snapshot.token });
 			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			if (url.includes("/api/backlog?")) return json(backlogPayload);
 			return json(snapshot);

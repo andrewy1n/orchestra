@@ -2,7 +2,7 @@
 /**
  * Main-pane acceptance cases for the web dashboard UI.
  *
- * R5: poll /api/token; refetch /api/snapshot only when the token changes.
+ * R4: refetch /api/snapshot when an events token changes.
  * R6: effort rail shows name, kind, and needs-you count.
  * R7: finished effort with no Needs you is hidden until asked.
  * R8: main pane shows the selected effort's goal.
@@ -10,18 +10,16 @@
  * R32: finished effort with Needs you stays on the rail.
  * R33: selecting all phases shows every task in the effort.
  *
- * Cases exercise the pure modules the App mounts (`poll`, `efforts`) and
- * the App source wiring. When the Svelte plugin is loaded they also mount.
+ * Cases exercise the effort helpers, App source wiring, and mounted dashboard.
  */
 
 import { type Component, flushSync, type mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appSource } from "./appSource";
 import { resolvedPhase, scopedTasks, visibleEfforts } from "./efforts";
-import { startTokenPoller } from "./poll";
+import { FakeEventSource } from "./testing/fakeEventSource";
 import { mountApp } from "./testing/mountApp";
 import type { DeepPartial, EffortView, Snapshot } from "./types";
-import { TOKEN_POLL_MS } from "./types";
 
 let mounted: ReturnType<typeof mount> | undefined;
 
@@ -70,52 +68,48 @@ async function mountDashboard(): Promise<void> {
 }
 
 describe("web-dashboard main", () => {
-	it("R5: The page requests /api/token on an interval and requests /api/snapshot again only when the token value changes.", async () => {
-		expect(TOKEN_POLL_MS).toBe(2000);
-		expect(appSource).toMatch(/startTokenPoller/);
-
-		let token = "tok-1";
+	it("R4: The page refetches /api/snapshot when an events token changes and sends no /api/token request.", async () => {
 		let snap = makeSnapshot(
 			[effort({ effort: "alpha", goal: "Ship alpha" })],
 			"tok-1",
 		);
-		let snapshotCalls = 0;
-		let tokenCalls = 0;
-		const seen: string[] = [];
+		const fetcher = vi.fn(async (_input: RequestInfo | URL) =>
+			Response.json(snap),
+		);
+		vi.stubGlobal("fetch", fetcher);
+		const snapshotCalls = () =>
+			fetcher.mock.calls.filter(([input]) => String(input) === "/api/snapshot")
+				.length;
 
-		const poller = startTokenPoller({
-			intervalMs: TOKEN_POLL_MS,
-			getToken: async () => {
-				tokenCalls += 1;
-				return { token };
-			},
-			getSnapshot: async () => {
-				snapshotCalls += 1;
-				return snap;
-			},
-			onSnapshot: (data) => {
-				seen.push(data.token);
-			},
-		});
+		window.location.hash = "#/effort/alpha";
+		await mountDashboard();
+		expect(FakeEventSource.instances.map((source) => source.url)).toEqual([
+			"/api/events",
+		]);
+		expect(snapshotCalls()).toBe(1);
 
+		FakeEventSource.emit("tok-1");
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(snapshotCalls()).toBe(1);
+
+		snap = makeSnapshot(
+			[effort({ effort: "alpha", goal: "Updated alpha goal" })],
+			"tok-2",
+		);
+		FakeEventSource.emit("tok-2");
 		await vi.advanceTimersByTimeAsync(0);
-		expect(snapshotCalls).toBe(1);
-		expect(seen).toEqual(["tok-1"]);
+		expect(snapshotCalls()).toBe(2);
+		expect(document.querySelector("[data-goal]")?.textContent).toBe(
+			"Updated alpha goal",
+		);
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(snapshotCalls()).toBe(2);
+		expect(fetcher.mock.calls.map(([input]) => String(input))).not.toContain(
+			"/api/token",
+		);
 
-		await vi.advanceTimersByTimeAsync(TOKEN_POLL_MS);
-		expect(tokenCalls).toBeGreaterThanOrEqual(1);
-		expect(snapshotCalls).toBe(1);
-
-		await vi.advanceTimersByTimeAsync(TOKEN_POLL_MS);
-		expect(snapshotCalls).toBe(1);
-
-		token = "tok-2";
-		snap = { ...snap, token: "tok-2" };
-		await vi.advanceTimersByTimeAsync(TOKEN_POLL_MS);
-		expect(snapshotCalls).toBe(2);
-		expect(seen).toEqual(["tok-1", "tok-2"]);
-
-		poller.stop();
+		resetDocument();
+		expect(FakeEventSource.instances[0]?.closed).toBe(true);
 	});
 
 	it("R6: The effort rail shows each effort's name, kind, and needs-you count.", async () => {
@@ -147,14 +141,7 @@ describe("web-dashboard main", () => {
 		// When the Svelte plugin is present, assert the rail markup too.
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async (input: RequestInfo | URL) => {
-				const url = String(input);
-				if (url.includes("/api/token")) {
-					return new Response(JSON.stringify({ token: "tok-1" }), {
-						status: 200,
-						headers: { "content-type": "application/json" },
-					});
-				}
+			vi.fn(async () => {
 				return new Response(JSON.stringify(makeSnapshot(views)), {
 					status: 200,
 					headers: { "content-type": "application/json" },
@@ -209,14 +196,7 @@ describe("web-dashboard main", () => {
 
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async (input: RequestInfo | URL) => {
-				const url = String(input);
-				if (url.includes("/api/token")) {
-					return new Response(JSON.stringify({ token: "tok-1" }), {
-						status: 200,
-						headers: { "content-type": "application/json" },
-					});
-				}
+			vi.fn(async () => {
 				return new Response(JSON.stringify(makeSnapshot([alpha, beta])), {
 					status: 200,
 					headers: { "content-type": "application/json" },

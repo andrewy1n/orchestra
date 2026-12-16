@@ -67,7 +67,6 @@ async function mountApp(body: ProductResponse, productStatus = 200) {
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
-			if (url.includes("/api/token")) return json({ token: "tok-1" });
 			if (url.includes("/api/product")) {
 				return productStatus === 200
 					? json(body)

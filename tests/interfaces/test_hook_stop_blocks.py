@@ -2,12 +2,14 @@ from pathlib import Path
 
 import pytest
 
+from orchestra.canon.backend import open_backend
 from orchestra.canon.project import Project
 from tests.interfaces.hook_support import (
     FORMATS,
     NEW_ERROR,
     REFERENCE_ERROR,
     hook_input,
+    invalid_area,
     run_hook,
     set_store_errors,
 )
@@ -52,7 +54,7 @@ def test_hook_stop_without_baseline_blocks_on_any_error(
 def test_hook_stop_allows_errors_present_at_session_start(
     fmt: str, repo: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    set_store_errors(monkeypatch, [REFERENCE_ERROR])
+    invalid_area(repo)
     stdin = hook_input(fmt, repo.project_root)
     run_hook(monkeypatch, capsys, "hook-start", fmt, stdin)
 
@@ -66,16 +68,19 @@ def test_hook_stop_blocks_on_error_added_since_session_start(
     fmt: str, repo: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     stdin = hook_input(fmt, repo.project_root)
-    set_store_errors(monkeypatch, [REFERENCE_ERROR])
+    area = invalid_area(repo)
+    earlier = f"{area['id']}: {NEW_ERROR}"
     run_hook(monkeypatch, capsys, "hook-start", fmt, stdin)
-    set_store_errors(monkeypatch, [REFERENCE_ERROR, NEW_ERROR])
+    open_backend(repo.store_path).write_record(
+        {**area, "payload": {"unexpected": "value"}}, expected_revision=area["revision"]
+    )
 
     code, out = run_hook(monkeypatch, capsys, "hook-stop", fmt, stdin)
 
     assert code == 0
     message = block_message(fmt, out)
-    assert NEW_ERROR in message
-    assert REFERENCE_ERROR not in message
+    assert "unexpected" in message
+    assert earlier not in message
     assert "1 error(s) already present when this session started are not shown." in message
 
 
@@ -85,7 +90,7 @@ def test_hook_stop_blocks_on_new_error_after_clean_start(
 ) -> None:
     stdin = hook_input(fmt, repo.project_root)
     run_hook(monkeypatch, capsys, "hook-start", fmt, stdin)
-    set_store_errors(monkeypatch, [NEW_ERROR])
+    invalid_area(repo)
 
     _, out = run_hook(monkeypatch, capsys, "hook-stop", fmt, stdin)
 

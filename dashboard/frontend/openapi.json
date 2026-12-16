@@ -4502,6 +4502,24 @@
         "summary": "Deliver Transcript"
       }
     },
+    "/api/events": {
+      "get": {
+        "operationId": "events_api_events_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Events"
+      }
+    },
     "/api/hub": {
       "get": {
         "operationId": "hub_api_hub_get",

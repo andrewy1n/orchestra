@@ -26,7 +26,9 @@ def _plugin(entry_name: str, entry_value: str) -> SimpleNamespace:
     return SimpleNamespace(
         name="demo",
         value="demo:Plugin",
-        dist=SimpleNamespace(metadata={"Name": "demo-dist"}, version="1.0.0", entry_points=entries),
+        dist=SimpleNamespace(
+            read_text=lambda _name: "Name: demo-dist\nVersion: 1.0.0\n", entry_points=entries
+        ),
         load=lambda: "loaded",
     )
 

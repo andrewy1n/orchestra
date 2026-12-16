@@ -338,6 +338,16 @@ def test_the_outcome_keeps_only_its_own_section() -> None:
     assert outcome_section(f"{OUTCOME}\n## Notes\n\nmore\n") == OUTCOME
 
 
+def test_an_outcome_heading_glued_to_the_reply_text_is_found() -> None:
+    assert outcome_section(f"I checked the diff.{OUTCOME}") == OUTCOME
+
+
+def test_an_empty_met_exit_criteria_section_says_none() -> None:
+    reply = OUTCOME.removesuffix("- none\n")
+
+    assert outcome_section(reply) == reply + "none\n"
+
+
 def test_an_outcome_without_its_subsections_is_a_failed_job() -> None:
     with pytest.raises(JobFailed, match="Deviations, Deferred, Met exit criteria"):
         outcome_section("## Outcome\n\n### Landed\n\n- a\n")

@@ -6,16 +6,8 @@ import argparse
 import sys
 
 from orchestra.canon import cli as canon_cli
-from orchestra.composer import cli as composer_cli
-from orchestra.conductor import cli as conductor_cli
-from orchestra.metrics import cli as metrics_cli
-from orchestra.score import cli as score_cli
-from orchestra.sessions import cli as sessions_cli
 from orchestra.stage import cli as stage_cli
 from orchestra.tools import command_kit
-from orchestra.tuner import cli as tuner_cli
-from orchestra.views import cli as views_cli
-from orchestra.views import status as views_status
 
 
 def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
@@ -32,6 +24,15 @@ def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
     if argv is not None:
         selection = command_kit.selected_subparsers(sub, argv)
         sub = selection
+    from orchestra.composer import cli as composer_cli
+    from orchestra.conductor import cli as conductor_cli
+    from orchestra.metrics import cli as metrics_cli
+    from orchestra.score import cli as score_cli
+    from orchestra.sessions import cli as sessions_cli
+    from orchestra.tuner import cli as tuner_cli
+    from orchestra.views import cli as views_cli
+    from orchestra.views import status as views_status
+
     scan, recover = stage_cli.store_operations()
     command_kit.mount(sub, views_cli.commands())
     command_kit.mount(sub, stage_cli.commands())
@@ -56,6 +57,9 @@ def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    served = stage_cli.serve_hook_stop(argv)
+    if served is not None:
+        return served
     parser = build_parser(argv)
     args, extra = parser.parse_known_args(argv)
     if extra and not getattr(args, "passthrough", False):

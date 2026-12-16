@@ -131,8 +131,26 @@ def _hook(name: str, args: argparse.Namespace) -> int:
     return hooks.run(name, hooks.CLAUDE if args.claude else hooks.CURSOR)
 
 
+def serve_hook_stop(argv: Sequence[str]) -> int | None:
+    """Answer a plain `hook-stop` call from the resident server, before the parser loads."""
+    if list(argv[:1]) != ["hook-stop"]:
+        return None
+    from orchestra.stage import hook_client
+
+    return hook_client.run(list(argv))
+
+
 def _hook_start(args: argparse.Namespace) -> int:
-    return _hook("hook-start", args)
+    code = _hook("hook-start", args)
+    from orchestra.canon.job import inside_job
+    from orchestra.stage import hook_client
+
+    if hook_client.enabled() and not inside_job():
+        try:
+            hook_client.ensure_server()
+        except hook_client.HookServerError as error:
+            print(f"hook-start: stop hooks will report this: {error}", file=sys.stderr)
+    return code
 
 
 def _hook_stop(args: argparse.Namespace) -> int:

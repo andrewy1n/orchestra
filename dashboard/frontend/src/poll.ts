@@ -1,44 +1,55 @@
 import { getJson } from "./api";
 import type { Snapshot } from "./types";
-import { TOKEN_POLL_MS } from "./types";
 
-export interface TokenPoller {
+export const EVENTS_URL = "/api/events";
+export const RETRY_MS = 2000;
+export const TICK_MS = 2000;
+
+export interface EventSourceLike {
+	onmessage: ((event: { data: string }) => void) | null;
+	onerror: (() => void) | null;
+	close: () => void;
+}
+
+export interface TokenStream {
 	token: string;
-	/** Stop the interval. */
+	/** Close the event stream. */
 	stop: () => void;
 }
 
-export interface TokenPollerOptions {
+export interface TokenStreamOptions {
 	fetchSnapshot?: boolean;
 	onToken?: (token: string) => void;
-	/** Called after every successful token read, changed or not. */
+	/** Called every TICK_MS while the stream is open. It makes no network request. */
 	onTick?: () => void;
 	/** Called whenever a fresh snapshot is loaded. */
 	onSnapshot: (snapshot: Snapshot) => void;
-	/** Called when a poll or load fails. */
+	/** Called when the stream or a snapshot load fails. */
 	onError?: (message: string) => void;
-	/** Interval in ms (defaults to TOKEN_POLL_MS). */
-	intervalMs?: number;
-	/** Injected fetch helpers for tests. */
-	getToken?: () => Promise<{ token: string }>;
+	/** Injected helpers for tests. */
+	openEvents?: (url: string) => EventSourceLike;
 	getSnapshot?: () => Promise<Snapshot>;
 }
 
-export function startTokenPoller(options: TokenPollerOptions): TokenPoller {
-	const intervalMs = options.intervalMs ?? TOKEN_POLL_MS;
+function messageOf(err: unknown): string {
+	return err instanceof Error ? err.message : String(err);
+}
+
+export function startTokenStream(options: TokenStreamOptions): TokenStream {
 	const fetchSnapshot = options.fetchSnapshot ?? true;
 	const controller = new AbortController();
-	const getToken =
-		options.getToken ??
-		(() => getJson<{ token: string }>("token", { signal: controller.signal }));
+	const openEvents =
+		options.openEvents ??
+		((url: string) => new EventSource(url) as EventSourceLike);
 	const getSnapshot =
 		options.getSnapshot ??
 		(() => getJson<Snapshot>("snapshot", { signal: controller.signal }));
 
-	const state: TokenPoller = { token: "", stop: () => {} };
-	let timer: ReturnType<typeof setInterval> | undefined;
+	const state: TokenStream = { token: "", stop: () => {} };
 	let stopped = false;
-	let polling = false;
+	let loading = false;
+	let wanted = "";
+	let retry: ReturnType<typeof setTimeout> | undefined;
 
 	async function loadSnapshot(): Promise<void> {
 		const snapshot = await getSnapshot();
@@ -48,48 +59,75 @@ export function startTokenPoller(options: TokenPollerOptions): TokenPoller {
 		options.onSnapshot(snapshot);
 	}
 
-	async function poll(): Promise<void> {
-		if (stopped || polling) return;
-		polling = true;
+	async function refresh(): Promise<void> {
+		if (loading) return;
+		loading = true;
+		let failed: string | undefined;
 		try {
-			const data = await getToken();
-			if (stopped) return;
-			options.onTick?.();
-			if (data.token !== state.token) {
+			while (!stopped && wanted !== state.token) {
+				const seen = wanted;
+				failed = seen;
 				if (fetchSnapshot) {
 					await loadSnapshot();
+					failed = undefined;
+					if (wanted === seen) break;
 				} else {
-					state.token = data.token;
-					options.onToken?.(data.token);
+					state.token = seen;
+					options.onToken?.(seen);
+					failed = undefined;
 				}
 			}
 		} catch (err) {
-			if (!stopped)
-				options.onError?.(err instanceof Error ? err.message : String(err));
+			if (!stopped) options.onError?.(messageOf(err));
 		} finally {
-			polling = false;
+			loading = false;
+		}
+		if (stopped || failed === undefined) return;
+		if (wanted !== failed) {
+			void refresh();
+		} else {
+			clearTimeout(retry);
+			retry = setTimeout(() => void refresh(), RETRY_MS);
 		}
 	}
 
-	void (async () => {
-		try {
-			if (fetchSnapshot) await loadSnapshot();
-			else await poll();
-		} catch (err) {
-			if (!stopped)
-				options.onError?.(err instanceof Error ? err.message : String(err));
+	const events = openEvents(EVENTS_URL);
+	events.onmessage = (event) => {
+		if (stopped) return;
+		wanted = event.data;
+		if (!loading && wanted === state.token) {
+			options.onToken?.(wanted);
+			return;
 		}
-		if (!stopped) {
-			timer = setInterval(() => {
-				void poll();
-			}, intervalMs);
-		}
-	})();
+		void refresh();
+	};
+	if (fetchSnapshot) {
+		loading = true;
+		loadSnapshot()
+			.catch((err) => {
+				if (!stopped) options.onError?.(messageOf(err));
+			})
+			.finally(() => {
+				loading = false;
+				if (!stopped && wanted && wanted !== state.token) void refresh();
+			});
+	}
+	events.onerror = () => {
+		if (!stopped) options.onError?.(`GET ${EVENTS_URL} failed`);
+	};
+
+	const ticker = options.onTick
+		? setInterval(() => {
+				if (!stopped) options.onTick?.();
+			}, TICK_MS)
+		: undefined;
 
 	state.stop = () => {
 		stopped = true;
+		clearTimeout(retry);
+		if (ticker !== undefined) clearInterval(ticker);
 		controller.abort();
-		if (timer !== undefined) clearInterval(timer);
+		events.close();
 	};
 
 	return state;

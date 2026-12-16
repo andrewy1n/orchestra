@@ -77,12 +77,6 @@ function stubFetch(
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
-			if (url.includes("/api/token")) {
-				return new Response(JSON.stringify({ token: snap.token }), {
-					status: 200,
-					headers: { "content-type": "application/json" },
-				});
-			}
 			if (url.includes("/api/journal")) {
 				const match = /[?&]effort=([^&]+)/.exec(url);
 				const name = match ? decodeURIComponent(match[1]!) : "";
@@ -372,12 +366,6 @@ describe("side-rail-journal-screen", () => {
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) => {
 				const url = String(input);
-				if (url.includes("/api/token")) {
-					return new Response(JSON.stringify({ token: "tok-1" }), {
-						status: 200,
-						headers: { "content-type": "application/json" },
-					});
-				}
 				if (url.includes("/api/journal")) {
 					return new Response(JSON.stringify(sampleJournal), {
 						status: 200,

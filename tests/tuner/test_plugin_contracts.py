@@ -112,8 +112,7 @@ def test_selected_third_party_technique_uses_the_shared_result(
         name="external",
         value="external_plugin:Technique",
         dist=SimpleNamespace(
-            metadata={"Name": "external-plugin"},
-            version="2.0",
+            read_text=lambda _name: "Name: external-plugin\nVersion: 2.0\n",
             entry_points=(
                 SimpleNamespace(name="v2", value="module:obj", group=extensions.PLUGIN_API_GROUP),
                 SimpleNamespace(
@@ -177,8 +176,7 @@ def test_selected_stage_only_technique_cannot_replay(
         name="stage-only",
         value="stage_only:Technique",
         dist=SimpleNamespace(
-            metadata={"Name": "stage-only-plugin"},
-            version="1",
+            read_text=lambda _name: "Name: stage-only-plugin\nVersion: 1\n",
             entry_points=(
                 SimpleNamespace(name="v2", value="module:obj", group=extensions.PLUGIN_API_GROUP),
                 SimpleNamespace(

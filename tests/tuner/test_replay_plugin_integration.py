@@ -145,8 +145,8 @@ def _register_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
                 name=plugin_id,
                 value=f"{plugin_id}:Plugin",
                 dist=SimpleNamespace(
-                    metadata={"Name": plugin_id},
-                    version="1.0",
+                    read_text=lambda _name,
+                    plugin_id=plugin_id: f"Name: {plugin_id}\nVersion: 1.0\n",
                     entry_points=metadata_entries,
                 ),
                 load=lambda factory=factory: factory,

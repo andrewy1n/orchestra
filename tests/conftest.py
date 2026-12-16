@@ -21,6 +21,7 @@ import pytest
 
 os.environ.setdefault("TEXTUAL_ANIMATIONS", "none")
 os.environ.pop("ORCHESTRA_JOB", None)
+os.environ["ORCHESTRA_HOOK_SERVER"] = "off"
 
 TESTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TESTS_DIR.parent

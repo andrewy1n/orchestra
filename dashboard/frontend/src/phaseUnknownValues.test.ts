@@ -12,8 +12,6 @@ const RECORDED: Record<string, { status: number; body: unknown }> = pins;
 
 function respond(url: URL, phase: PhaseResponse): unknown {
 	switch (url.pathname) {
-		case "/api/token":
-			return RECORDED.token?.body;
 		case "/api/snapshot":
 			return RECORDED.snapshot?.body;
 		case "/api/deliver":

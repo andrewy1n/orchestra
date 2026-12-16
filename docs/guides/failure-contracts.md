@@ -37,7 +37,8 @@ The scan continues with the next record.
 
 ## Rule plugin failure is a validation error
 
-The rule-plugin loader reports a plugin that fails to load, or that raises while it runs, as a validation error line.
+The rule-plugin loader reports a plugin that fails to load, whose signature cannot be read, or that raises while it runs, as a validation error line.
+A signature that cannot be read is that plugin's error, and the other rules still run.
 `canon validate` prints that line and exits with a failure.
 The line names the plugin id and the exception.
 
@@ -123,3 +124,8 @@ A detached worker that raises an error appends the error to `worker.log` and lea
 
 A detached deliver worker that raises an error writes the error to `worker.log` and records `reason = "crashed"` and `exit_code = 2` in `result.json`.
 `orchestra deliver poll` exits 2 and reports the error. With `--wait`, poll starts the worker again once and continues on the new run. Without `--wait`, a later `orchestra deliver start` resumes from the store and git.
+
+## Hook server returns a failed stop as a reply
+
+An error that `hook-stop` raises inside the resident hook server goes into the reply: the server prints the traceback to the reply's `stderr` and sets `exit` to 1.
+The client prints that `stderr` and exits with that code. A client that cannot reach or start the server blocks the stop and names the cause. It never runs the hook in process.

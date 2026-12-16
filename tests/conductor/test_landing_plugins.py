@@ -42,8 +42,7 @@ def test_selected_third_party_landing_adapter_runs_without_core_allowlist(
         name="external-land",
         value="external_land:Adapter",
         dist=SimpleNamespace(
-            metadata={"Name": "external-land"},
-            version="1.0",
+            read_text=lambda _name: "Name: external-land\nVersion: 1.0\n",
             entry_points=(
                 SimpleNamespace(name="v2", value="module:obj", group=extensions.PLUGIN_API_GROUP),
                 SimpleNamespace(
