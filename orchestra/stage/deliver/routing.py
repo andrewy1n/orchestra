@@ -182,6 +182,7 @@ class Router:
         phase: str,
         role: str,
         task: str,
+        members: Collection[str] = (),
     ) -> Claim | NoRunner:
         """Wait or move up tiers until a runner that has not failed the job is free."""
         dropped: dict[str, None] = {}
@@ -211,7 +212,7 @@ class Router:
                 if wait > self.settings.quota_wait_max_s:
                     break
                 report(f"no runner is left in tier {tier}; waiting {wait:.0f}s")
-                self._note_wait(role, task, tier, wait, selection.returns_at)
+                self._note_wait(role, task, tier, wait, selection.returns_at, members)
             left = tier, self._why_left(selection)
         self._note_unrouted(
             role,
@@ -219,6 +220,7 @@ class Router:
             left[0] if left is not None else job.tier,
             tuple(dropped),
             tuple(moves),
+            members,
         )
         return NoRunner(f"no runner can take the job; dropped {', '.join(dropped)}")
 
@@ -251,7 +253,15 @@ class Router:
         tier: str,
         dropped: tuple[str, ...],
         moves: tuple[str, ...],
+        members: Collection[str],
     ) -> None:
+        fields = json_object(
+            tier=tier,
+            dropped=json_strings(dropped),
+            tier_moves=json_strings(moves),
+        )
+        if members:
+            fields["members"] = json_strings(members)
         self._progress.structured_event(
             "ROUTING",
             f"no runner can take the job; dropped {', '.join(dropped)}",
@@ -259,16 +269,23 @@ class Router:
             scope=task,
             issue="no-runner",
             excerpt=excerpt_text(", ".join(dropped)),
-            fields=json_object(
-                tier=tier,
-                dropped=json_strings(dropped),
-                tier_moves=json_strings(moves),
-            ),
+            fields=fields,
         )
 
-    def _note_wait(self, role: str, task: str, tier: str, wait: float, returns_at: float) -> None:
+    def _note_wait(
+        self,
+        role: str,
+        task: str,
+        tier: str,
+        wait: float,
+        returns_at: float,
+        members: Collection[str],
+    ) -> None:
         until = timestamp_from_unix(returns_at)
         wait_id = object()
+        fields = json_object(tier=tier, wait_s=wait, waiting_until=until)
+        if members:
+            fields["members"] = json_strings(members)
         try:
             with self._lock:
                 self._quota_waits[wait_id] = returns_at
@@ -280,7 +297,7 @@ class Router:
                 scope=task,
                 issue="quota",
                 stats=json_object(wait_s=wait),
-                fields=json_object(tier=tier, wait_s=wait, waiting_until=until),
+                fields=fields,
             )
             self._sleep(wait)
         finally:

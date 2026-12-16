@@ -113,7 +113,10 @@
       data-detail="node-inspector"
       aria-labelledby="dialog-title"
       aria-describedby={undefined}
-      onOpenAutoFocus={(event) => event.preventDefault()}
+      onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        document.getElementById(`dialog-tab-${inspector.tab}`)?.focus();
+      }}
       onCloseAutoFocus={(event) => event.preventDefault()}
     >
       <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3">

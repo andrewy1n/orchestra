@@ -83,7 +83,11 @@
               <li>
                 <div>{event.summary}</div>
                 {#if wide && event.detail.length}
-                  <div class="build-node-meta">{event.detail.join(" · ")}</div>
+                  <div class="build-node-meta flex flex-col gap-0.5">
+                    {#each event.detail as item (item)}
+                      <span>{item}</span>
+                    {/each}
+                  </div>
                 {/if}
               </li>
             {/each}
@@ -99,7 +103,10 @@
                 </div>
                 <div class="build-node-pair build-node-meta">
                   <span>{attempt.detail}</span>
-                  <span>{attempt.duration} · {attempt.cost}</span>
+                  <span class="inline-flex gap-2">
+                    <span>{attempt.duration}</span>
+                    <span>{attempt.cost}</span>
+                  </span>
                 </div>
               </li>
             {/each}

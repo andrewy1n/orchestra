@@ -518,6 +518,7 @@ describe("node inspector", () => {
 		expand?.click();
 		await settle();
 		expect(dialog()).not.toBeNull();
+		expect(document.activeElement?.id).toBe("dialog-tab-routing");
 		expect(dialog()?.textContent).toContain("codex-std");
 		await openTab("transcript", "dialog");
 		expect(

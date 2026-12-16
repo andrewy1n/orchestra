@@ -129,10 +129,10 @@
               {#each pool.runners as name (name)}
                 {@const runner = runners.get(name)}
                 <tr>
-                  <td>{pool.tier} <span class="text-muted-foreground">· {pool.policy}</span></td>
+                  <td><span>{pool.tier}</span> <span class="text-muted-foreground">{pool.policy}</span></td>
                   <th scope="row">{name}</th>
                   <td class="capitalize" data-build-tone={runner?.state === "busy" ? "run" : runner?.state === "paused" ? "warn" : "dim"}>{runner?.state ?? "—"}</td>
-                  <td>{[runner?.role, runner?.task, runner?.phase].filter(Boolean).join(" · ") || "—"}</td>
+                  <td>{[runner?.role, runner?.task, runner?.phase].filter(Boolean).join(", ") || "—"}</td>
                   <td>{date(runner?.cooldown_end)}</td>
                   <td>{runner?.quota_max == null ? "—" : `${runner.quota_used} / ${runner.quota_max}`}</td>
                   <td>{date(runner?.quota_reset)}</td>

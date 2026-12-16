@@ -209,8 +209,7 @@ def _repair(project: Project, number: int, outcome: str, base: str, result: str)
             "round": number,
             "base_revision": base,
             "result_revision": result,
-            "lanes": ["core", "checks"],
-            "duration_s": 12.5,
+            "lanes": ["core"],
             "failure_fingerprints": ["f"],
             "outcome": outcome,
         },
@@ -276,7 +275,23 @@ def test_phase_api_returns_the_blueprint_of_a_phase_with_two_waves_and_a_repair_
     old = _head(project)
     _check(project, "tests", old, "fail")
     head = _commit(project, "fix.txt")
-    _repair(project, 1, "repaired", old, head)
+    create(
+        project,
+        "conductor:repair-pass",
+        f"{PHASE}-r1",
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "round": 1,
+            "base_revision": old,
+            "result_revision": head,
+            "lanes": ["core", "checks"],
+            "duration_s": 12.5,
+            "failure_fingerprints": ["f"],
+            "outcome": "repaired",
+        },
+        "## Summary\n\nFixed.\n",
+    )
     _check(project, "tests", head, "fail")
     tests = _check(project, "tests", head)
     review = _check(project, "review", head, "fail")

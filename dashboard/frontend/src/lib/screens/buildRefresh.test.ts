@@ -16,6 +16,7 @@ let mounted: ReturnType<typeof mount> | undefined;
 let token = "tok-1";
 let deliverBody: DeliverResponse | Error = deliver({});
 let deliverDelay = 0;
+let phaseDelay = 0;
 let tasks: TaskRow[] = [];
 
 const snapshot = (): Snapshot =>
@@ -85,7 +86,10 @@ async function start(hash: string) {
 		if (url.includes("/api/token")) return json({ token });
 		if (url.includes("/api/areas")) return json([]);
 		if (url.includes("/api/journal")) return json({ open: [], rest: [] });
-		if (url.includes("/api/phase")) return json(phaseBody());
+		if (url.includes("/api/phase")) {
+			if (phaseDelay) await new Promise((r) => setTimeout(r, phaseDelay));
+			return json(phaseBody());
+		}
 		if (url.includes("/api/deliver")) {
 			if (deliverDelay) await new Promise((r) => setTimeout(r, deliverDelay));
 			if (deliverBody instanceof Error)
@@ -126,6 +130,7 @@ beforeEach(() => {
 	token = "tok-1";
 	deliverBody = deliver({});
 	deliverDelay = 0;
+	phaseDelay = 0;
 	tasks = [];
 	vi.useFakeTimers();
 	globalThis.ResizeObserver ??= class {
@@ -283,6 +288,55 @@ describe("build refresh", () => {
 		await tick();
 		await tick();
 		expect(count("/api/deliver")).toBe(after);
+	});
+
+	it("R1 publishes a live refresh that outlasts the revalidation interval", async () => {
+		await start(BUILD);
+		const before = count("/api/deliver");
+		deliverBody = deliver(
+			{ status: "waiting", waiting_reason: "quota" },
+			{ cost_usd: 3 },
+		);
+		deliverDelay = 7000;
+		await tick();
+		await tick();
+		await tick();
+		expect(count("/api/deliver")).toBe(before + 1);
+		expect(bar()?.getAttribute("data-run-state")).toBe("running");
+		await vi.advanceTimersByTimeAsync(7000);
+		flushSync();
+		expect(count("/api/deliver")).toBe(before + 1);
+		expect(bar()?.getAttribute("data-run-state")).toBe("waiting");
+		expect(metric("cost")).toBe("$3.00");
+	});
+
+	it("R1 publishes deliver telemetry while the phase read is still in flight", async () => {
+		await start(BUILD);
+		deliverBody = deliver({ status: "stopped" }, { cost_usd: 4 });
+		phaseDelay = 7000;
+		await tick();
+		await tick();
+		await tick();
+		await vi.advanceTimersByTimeAsync(0);
+		flushSync();
+		expect(bar()?.getAttribute("data-run-state")).toBe("stopped");
+		expect(metric("cost")).toBe("$4.00");
+		await vi.advanceTimersByTimeAsync(7000);
+		flushSync();
+		expect(bar()?.getAttribute("data-run-state")).toBe("stopped");
+	});
+
+	it("R1 retries a failed first read while the token stays unchanged", async () => {
+		deliverBody = new Error("boom");
+		await start(BUILD);
+		expect(document.querySelector("main [data-build-error]")).not.toBeNull();
+		expect(bar()).toBeNull();
+		const failed = count("/api/deliver");
+		deliverBody = deliver({});
+		await tick();
+		expect(count("/api/deliver")).toBe(failed + 1);
+		expect(bar()?.getAttribute("data-run-state")).toBe("running");
+		expect(document.querySelector("main [data-build-error]")).toBeNull();
 	});
 
 	it("R1 drops a slow response after navigating to another phase", async () => {

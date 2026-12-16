@@ -222,6 +222,88 @@ describe("Build observability dock", () => {
 		expect(button("Batch fault").getAttribute("aria-expanded")).toBe("true");
 	});
 
+	it("keeps a pre-claim batch wait on its members and in their wave", () => {
+		const data = deliver({ stage: "build" });
+		data.task_attempts.push(
+			taskAttempt({
+				task: "alpha+1",
+				members: ["old"],
+				role: "batch",
+				job_id: "earlier",
+			}),
+			taskAttempt({
+				task: "alpha+1",
+				members: ["beta"],
+				role: "batch",
+				job_id: "later",
+			}),
+		);
+		addEvents(data, [
+			{
+				group: "wave-1",
+				kind: "WAVE",
+				summary: "Started first wave",
+				fields: { tasks: ["old"] },
+			},
+			{
+				group: "wave-2",
+				kind: "WAVE",
+				summary: "Started second wave",
+				fields: { tasks: ["alpha", "beta"] },
+			},
+			{
+				group: "batch",
+				kind: "WAIT",
+				summary: "Waiting before a claim",
+				scope: "alpha+1",
+				issue: "quota",
+				fields: { members: ["alpha"] },
+			},
+			{
+				group: "batch",
+				kind: "ROUTING",
+				summary: "No runner for the next batch",
+				scope: "alpha+1",
+				issue: "no-runner",
+				fields: { members: ["beta"] },
+			},
+			{
+				group: "batch",
+				kind: "FAULT",
+				summary: "Later batch fault",
+				scope: "alpha+1",
+				issue: "rate_limit",
+				fields: { job_id: "later", members: ["beta"], runner: "codex" },
+			},
+		]);
+		mounted = setup(data, alpha);
+		expect(button("Wave 2").parentElement?.textContent).toContain(
+			"Waiting before a claim",
+		);
+		expect(button("Wave 2").parentElement?.textContent).toContain(
+			"No runner for the next batch",
+		);
+		expect(button("Wave 1").parentElement?.textContent).not.toContain(
+			"Waiting before a claim",
+		);
+		const [issue, selected] = document.querySelectorAll<HTMLInputElement>(
+			'input[type="checkbox"]',
+		);
+		issue.click();
+		selected.click();
+		flushSync();
+		expect(document.body.textContent).toContain("Waiting before a claim");
+		expect(document.body.textContent).not.toContain("Later batch fault");
+		expect(document.body.textContent).not.toContain(
+			"No runner for the next batch",
+		);
+		mounted.$set({ selected: beta });
+		flushSync();
+		expect(document.body.textContent).toContain("Later batch fault");
+		expect(document.body.textContent).toContain("No runner for the next batch");
+		expect(document.body.textContent).not.toContain("Waiting before a claim");
+	});
+
 	it("combines filters for the selected batch member and scopes the selected repair lane", () => {
 		mounted = setup(liveData(), beta);
 		const [issue, selected] = document.querySelectorAll<HTMLInputElement>(
@@ -331,16 +413,16 @@ describe("Build observability dock", () => {
 			)
 			.map(cells);
 		expect(rows[0]).toEqual([
-			"light · least-used",
+			"light least-used",
 			"codex",
 			"busy",
-			`batch · alpha+1 · ${data.phase}`,
+			`batch, alpha+1, ${data.phase}`,
 			"—",
 			"2 / 8",
 			"—",
 		]);
 		expect(rows[1]).toEqual([
-			"light · least-used",
+			"light least-used",
 			"haiku",
 			"paused",
 			"—",

@@ -78,6 +78,35 @@ describe("Build graph model", () => {
 		]);
 	});
 
+	it("keeps recorded task duration and cost when the latest attempt omits them", () => {
+		const model = buildModel(
+			blueprint(),
+			[
+				taskRow("a", {
+					status: "done",
+					runner: "recorded",
+					job_duration_s: 19,
+					cost_usd: 1.25,
+					estimate_minutes: 40,
+				}),
+			],
+			snapshot([
+				taskAttempt({
+					role: "build",
+					task: "a",
+					runner: "mini",
+					duration_s: null,
+					cost_usd: null,
+				}),
+			]),
+		);
+		expect(model.lanes[0]?.nodes[0]?.details).toMatchObject({
+			runner: "mini",
+			duration: "19s",
+			cost: "$1.25",
+		});
+	});
+
 	it("frames each recorded batch by job identity and leaves ambiguous historical membership alone", () => {
 		const tasks = ["a", "b", "c", "d", "e"].map((name) =>
 			taskRow(name, {

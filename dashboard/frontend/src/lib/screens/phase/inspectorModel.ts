@@ -66,7 +66,7 @@ function attemptRow(attempt: TaskAttempt, index: number): AttemptRow {
 			: attempt.error_kind && attempt.error_kind !== "none"
 				? attempt.error_kind
 				: attempt.status,
-		detail: [attempt.model, attempt.policy].filter(Boolean).join(" · "),
+		detail: [attempt.model, attempt.policy].filter(Boolean).join(", "),
 		duration:
 			attempt.duration_s != null
 				? formatDuration(attempt.duration_s)

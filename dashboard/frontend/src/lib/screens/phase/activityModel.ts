@@ -74,12 +74,19 @@ export function activityGroups(
 			typeof fields.job_id === "string"
 				? attempts.get(fields.job_id)
 				: undefined;
+		const listed = strings(fields.members);
+		const linked = attempt ? [...attempt.members] : [];
+		const explicit = listed.length > 0 ? listed : linked;
+		const inherited =
+			explicit.length > 0 || attempt
+				? []
+				: event.group === "batch"
+					? (batches.get(event.scope) ?? [])
+					: [];
 		const names = new Set([
 			event.scope,
-			...strings(fields.members),
-			...(attempt?.members ??
-				(event.group === "batch" ? batches.get(event.scope) : undefined) ??
-				[]),
+			...explicit,
+			...inherited,
 			...strings(fields.merged),
 		]);
 		const waveKeys = new Set(

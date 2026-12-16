@@ -587,31 +587,31 @@ def test_a_job_log_keeps_its_cost_and_a_report_fills_a_task_with_no_job(tmp_path
     assert view.totals.tokens_total == 40
 
 
-def _batch_end(name: str, members: tuple[str, ...]) -> JobEndEntry:
-    return JobEndEntry(
-        role="batch",
-        name=name,
-        runner="haiku",
-        status="ok",
-        error_kind="none",
-        duration_s=4.0,
-        pool=("haiku",),
-        policy="preference",
-        dropped=(),
-        tier_moves=(),
-        tokens_total=30,
-        cost_usd=3.0,
-        job_id="job-batch",
-        at=UPDATED,
-        members=members,
-    )
-
-
 def test_a_batch_with_members_covers_each_member_report_and_keeps_canon_only_work(
     tmp_path: Path,
 ) -> None:
     repo = _repo(tmp_path)
-    append_job(repo, PHASE, _batch_end("alpha+1", ("alpha", "beta")))
+    append_job(
+        repo,
+        PHASE,
+        JobEndEntry(
+            role="batch",
+            name="alpha+1",
+            runner="haiku",
+            status="ok",
+            error_kind="none",
+            duration_s=4.0,
+            pool=("haiku",),
+            policy="preference",
+            dropped=(),
+            tier_moves=(),
+            tokens_total=30,
+            cost_usd=3.0,
+            job_id="job-batch",
+            at=UPDATED,
+            members=("alpha", "beta"),
+        ),
+    )
     tasks = (_task("alpha"), _task("beta"), _task("gamma"))
     reports = (
         _report("alpha", cost=1.0, tokens=10, recorded_at="2026-12-13T08:01:00Z"),
@@ -629,7 +629,27 @@ def test_a_batch_with_members_covers_each_member_report_and_keeps_canon_only_wor
 
 def test_a_legacy_batch_log_covers_only_the_first_task_it_names(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
-    append_job(repo, PHASE, _batch_end("alpha+1", ()))
+    append_job(
+        repo,
+        PHASE,
+        JobEndEntry(
+            role="batch",
+            name="alpha+1",
+            runner="haiku",
+            status="ok",
+            error_kind="none",
+            duration_s=4.0,
+            pool=("haiku",),
+            policy="preference",
+            dropped=(),
+            tier_moves=(),
+            tokens_total=30,
+            cost_usd=3.0,
+            job_id="job-batch",
+            at=UPDATED,
+            members=(),
+        ),
+    )
     tasks = (_task("alpha"), _task("beta"))
     reports = (
         _report("alpha", cost=1.0, tokens=10, recorded_at="2026-12-13T08:01:00Z"),
@@ -639,6 +659,43 @@ def test_a_legacy_batch_log_covers_only_the_first_task_it_names(tmp_path: Path) 
     view = phase_deliver_view(repo, PHASE, tasks=tasks, reports=reports)
 
     assert [attempt.task for attempt in view.task_attempts] == ["alpha+1", "beta"]
+    assert view.task_attempts[0].members == ()
+
+
+def test_a_batch_name_without_a_counted_suffix_leaves_other_reports_visible(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(tmp_path)
+    append_job(
+        repo,
+        PHASE,
+        JobEndEntry(
+            role="batch",
+            name="alpha+beta",
+            runner="haiku",
+            status="ok",
+            error_kind="none",
+            duration_s=4.0,
+            pool=("haiku",),
+            policy="preference",
+            dropped=(),
+            tier_moves=(),
+            tokens_total=30,
+            cost_usd=3.0,
+            job_id="job-batch",
+            at=UPDATED,
+            members=(),
+        ),
+    )
+    tasks = (_task("alpha"), _task("beta"))
+    reports = (
+        _report("alpha", cost=1.0, tokens=10, recorded_at="2026-12-13T08:01:00Z"),
+        _report("beta", cost=1.0, tokens=10, recorded_at="2026-12-13T08:02:00Z"),
+    )
+
+    view = phase_deliver_view(repo, PHASE, tasks=tasks, reports=reports)
+
+    assert [attempt.task for attempt in view.task_attempts] == ["alpha+beta", "alpha", "beta"]
     assert view.task_attempts[0].members == ()
 
 

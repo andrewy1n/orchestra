@@ -58,8 +58,8 @@ function metadata(
 			)
 		: undefined;
 	const tier = route?.fields.tier;
-	const duration = attempt ? attempt.duration_s : task?.job_duration_s;
-	const cost = attempt ? attempt.cost_usd : task?.cost_usd;
+	const duration = attempt?.duration_s ?? task?.job_duration_s;
+	const cost = attempt?.cost_usd ?? task?.cost_usd;
 	return {
 		subject: task?.subject,
 		runner: attempt?.runner || task?.runner,

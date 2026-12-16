@@ -208,7 +208,13 @@ class Run:
         result: RoutedResult | None = None
         while True:
             claim = self.router.claim(
-                route, failed, self.progress.event, phase=self.phase, role=role, task=name
+                route,
+                failed,
+                self.progress.event,
+                phase=self.phase,
+                role=role,
+                task=name,
+                members=members,
             )
             if isinstance(claim, NoRunner):
                 if result is None:
@@ -389,6 +395,14 @@ class Run:
         )
 
         if result.error_kind != "none":
+            fault_fields = json_object(
+                runner=result.runner,
+                error_kind=result.error_kind,
+                role=job.role,
+                job_id=claim.ticket,
+            )
+            if members:
+                fault_fields["members"] = json_strings(members)
             self.progress.structured_event(
                 "FAULT",
                 f"{job.role} {name}: runner {result.runner} fault {result.error_kind}",
@@ -396,9 +410,7 @@ class Run:
                 scope=name,
                 issue=result.error_kind,
                 excerpt=excerpt_text(result.final_text),
-                fields=json_object(
-                    runner=result.runner, error_kind=result.error_kind, role=job.role
-                ),
+                fields=fault_fields,
             )
 
 

@@ -46,7 +46,7 @@ from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import JobFailed
 from orchestra.stage.deliver.guard import UnsafeJob
 from orchestra.stage.deliver.progress import Progress
-from orchestra.stage.deliver.routing import NO_FLAGS, Claim, NoRunner, RunnerFlags
+from orchestra.stage.deliver.routing import NO_FLAGS, Claim, JobRoute, NoRunner, RunnerFlags
 from orchestra.stage.deliver.verify_loop import verify
 from orchestra.views.cli import architecture_context, render_brief
 from orchestra.views.read.deliver import phase_deliver_view
@@ -504,3 +504,78 @@ def test_a_shared_batch_logs_its_members_and_counts_cost_once(tmp_path: Path) ->
     assert [event.fields.get("point") for event in job_events] == ["start", "end"]
     assert [event.fields.get("members") for event in job_events] == [["a", "b"], ["a", "b"]]
     assert all(event.fields.get("job_id") == attempt.job_id for event in job_events)
+
+
+def test_a_batch_wait_and_denial_name_members_before_a_runner_is_claimed(tmp_path: Path) -> None:
+    config = _agents(("one",), settings="quota_wait_max_s = 100\ncooldown_s = 100\n")
+    project, repo = fault_world(tmp_path, config)
+    clock = FakeClock()
+    _pause(repo, clock, "one")
+    run = start_run(project, repo, FakeRunner(), clock=clock)
+
+    claim = run.router.claim(
+        JobRoute("light"),
+        (),
+        run.progress.event,
+        phase=PHASE,
+        role="batch",
+        task="a+1",
+        members=("a", "b"),
+    )
+
+    assert isinstance(claim, Claim)
+    waits = [event for event in read_events(repo, PHASE) if event.kind == "WAIT"]
+    assert len(waits) == 1
+    assert waits[0].scope == "a+1"
+    assert waits[0].fields["members"] == ["a", "b"]
+    assert "job_id" not in waits[0].fields
+
+    denied_project, denied_repo = fault_world(
+        tmp_path / "denied", _agents(settings="quota_wait_max_s = 0\n")
+    )
+    denied_clock = FakeClock()
+    _pause(denied_repo, denied_clock, "one", "two", "three")
+    denied = start_run(denied_project, denied_repo, FakeRunner(), clock=denied_clock)
+    refused = denied.router.claim(
+        JobRoute("light"),
+        (),
+        denied.progress.event,
+        phase=PHASE,
+        role="batch",
+        task="c+1",
+        members=("c", "d"),
+    )
+    assert isinstance(refused, NoRunner)
+
+    denied_routes = [
+        event
+        for event in read_events(denied_repo, PHASE)
+        if event.kind == "ROUTING" and event.issue == "no-runner"
+    ]
+    assert len(denied_routes) == 1
+    assert denied_routes[0].scope == "c+1"
+    assert denied_routes[0].fields["members"] == ["c", "d"]
+    assert "job_id" not in denied_routes[0].fields
+
+
+def test_a_batch_fault_records_the_job_and_its_members(tmp_path: Path) -> None:
+    project, repo = fault_world(tmp_path, _agents())
+    run = start_run(project, repo, _faulty("crash", "one"))
+
+    result = run.job(
+        "batch",
+        "a+1",
+        "prompt",
+        run.ready.place.worktree,
+        route=JobRoute("light"),
+        members=("a", "b"),
+    )
+
+    assert result.error_kind == "none"
+    faults = [event for event in read_events(repo, PHASE) if event.kind == "FAULT"]
+    (fault,) = faults
+    assert fault.fields["members"] == ["a", "b"]
+    ends = [job for job in read_jobs(repo, PHASE) if isinstance(job, JobEndEntry)]
+    assert fault.fields["job_id"] == ends[0].job_id
+    assert ends[0].members == ("a", "b")
+    assert ends[1].members == ("a", "b")
