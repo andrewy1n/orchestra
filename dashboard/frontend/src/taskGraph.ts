@@ -212,7 +212,8 @@ interface FlowDecoration {
 	height: number;
 }
 
-export const BUILD_NODE_W = 244;
+export const BUILD_NODE_W = 250;
+export const BUILD_NODE_H = 104;
 const FRAME_INSET = 6;
 export const BUILD_COLUMN_W = BUILD_NODE_W + 2 * FRAME_INSET;
 const BUILD_COLUMN_GAP = 42;
@@ -238,7 +239,7 @@ export function toFlow(
 		return !!from && !!to && Math.abs(from.lane - to.lane) > 1;
 	});
 	const top = build ? (skip ? 84 : 35) : skip ? 64 : 8;
-	let bottom = top + NODE_H;
+	let bottom = top + (build ? BUILD_NODE_H : NODE_H);
 	const nodes: FlowNodeModel[] = [];
 	const decorations: FlowDecoration[] = [];
 	for (const [laneIndex, lane] of graph.lanes.entries()) {
@@ -266,7 +267,7 @@ export function toFlow(
 				}
 			}
 			const y = build ? nextY : top + node.index * (NODE_H + ROW_GAP);
-			const height = build ? (node.details?.deviation ? 102 : 84) : NODE_H;
+			const height = build ? BUILD_NODE_H : NODE_H;
 			if (frame) frame.height = y + height + FRAME_INSET - frame.y;
 			nextY = y + height + 7;
 			bottom = Math.max(bottom, y + height + (build ? FRAME_INSET : 0));

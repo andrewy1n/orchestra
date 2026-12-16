@@ -222,17 +222,14 @@ test("@r2 the Build graph scrolls within the page with the inspector open", asyn
 	await expect(first).toHaveAttribute("aria-pressed", "true");
 	await expect(build.locator(".graph-signal")).toHaveCount(0);
 	await expect(build).not.toContainText("·");
-	const scroll = build.locator("[data-build-graph-scroll]");
-	expect(await scroll.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
-		true,
-	);
-	await scroll.evaluate((el) => {
-		el.scrollLeft = el.scrollWidth;
-	});
-	expect(await scroll.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
-	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
-		390,
-	);
+	await expect(
+		build.locator("[data-build-canvas] .svelte-flow__controls"),
+	).toBeVisible();
+	expect(
+		await page.evaluate(
+			() => document.documentElement.scrollWidth <= window.innerWidth,
+		),
+	).toBe(true);
 	await build.getByRole("button", { name: "Round outcome" }).click();
 	await expect(drawer).toContainText("repaired");
 	await drawer.getByRole("tab", { name: "Attributes" }).click();

@@ -52,7 +52,7 @@
   {#if !model.show}
     <p class="m-0 text-sm text-muted-foreground" data-build-empty>No waves yet.</p>
   {:else}
-    <div class="build-graph-split" class:drawer-open={inspector.open} data-build-graph-split>
+    <div class="build-graph-split" data-build-graph-split>
       <TaskGraphBoard graph={model} build selectedId={inspector.open ? inspector.selectedId : null} onselect={(id) => inspector.select(id)} />
       {#if inspector.open}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->

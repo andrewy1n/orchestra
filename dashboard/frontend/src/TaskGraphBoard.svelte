@@ -8,6 +8,7 @@
     SvelteFlow,
   } from "@xyflow/svelte";
   import "@xyflow/svelte/dist/style.css";
+  import BuildDecorationNode from "./BuildDecorationNode.svelte";
   import TaskFlowNode from "./TaskFlowNode.svelte";
   import {
     BUILD_COLUMN_W,
@@ -70,7 +71,7 @@
     return items.filter((item) => present.has(item.signal));
   });
 
-  const nodeTypes: NodeTypes = { task: TaskFlowNode };
+  const nodeTypes: NodeTypes = { task: TaskFlowNode, decoration: BuildDecorationNode };
   const model = $derived(toFlow(graph, build));
 
   let boardEl: HTMLDivElement | undefined = $state();
@@ -127,6 +128,33 @@
   let pointerOrigin: { x: number; y: number } | null = null;
 
   const fitViewOptions = { padding: 0.12, minZoom: 0.2, maxZoom: 1 };
+  const decorationNodes = $derived<Node[]>(
+    build
+      ? model.decorations.map((decoration) => ({
+          id: `decoration:${decoration.id}`,
+          type: "decoration",
+          position: { x: decoration.x, y: decoration.y },
+          data: {
+            label: decoration.label,
+            kind: decoration.kind,
+            wave:
+              decoration.kind === "heading" && decoration.id !== "stabilize"
+                ? decoration.label
+                : undefined,
+            frame: decoration.kind !== "heading" ? decoration.id : undefined,
+          },
+          width: BUILD_COLUMN_W,
+          height: decoration.height,
+          initialWidth: BUILD_COLUMN_W,
+          initialHeight: decoration.height,
+          zIndex: -1,
+          focusable: false,
+          selectable: false,
+          draggable: false,
+          connectable: false,
+        }))
+      : [],
+  );
 
   $effect(() => {
     const el = boardEl;
@@ -156,7 +184,7 @@
   $effect(() => {
     const source = placed;
     const width = nodeW;
-    nodes = source.map((node) => ({
+    const taskNodes = source.map((node) => ({
       id: node.id,
       type: "task",
       position: node.position,
@@ -177,6 +205,7 @@
       connectable: false,
       selectable: true,
     }));
+    nodes = [...decorationNodes, ...taskNodes];
     edges = model.edges.map((edge) => {
       const accent = edge.source === selectedId || edge.target === selectedId;
       const color = accent ? "var(--build-info)" : "var(--build-edge)";
@@ -205,7 +234,7 @@
   <div class="task-graph-head">
     <span class="section-title">{build ? "Execution Graph" : "Workflow"}</span>
     {#if build}
-      <span class="build-graph-hint">Select a node to inspect</span>
+      <span class="build-graph-hint">Drag to pan, scroll to zoom, select a node to inspect</span>
     {:else if legend.length}
       <div class="task-graph-legend">
         {#each legend as item (item.signal)}
@@ -214,22 +243,9 @@
       </div>
     {/if}
   </div>
-  <div class="task-graph-board" bind:this={boardEl} data-build-graph-scroll={build ? "" : undefined}>
-    <div class="task-graph-stage" style:width={build ? `${model.width}px` : undefined}>
-      {#if build}
-        {#each model.decorations as decoration (decoration.id)}
-          <div
-            class="build-graph-decoration"
-            data-kind={decoration.kind}
-            data-wave={decoration.kind === "heading" && decoration.id !== "stabilize" ? decoration.label : undefined}
-            data-build-frame={decoration.kind !== "heading" ? decoration.id : undefined}
-            style:left={`${decoration.x}px`}
-            style:top={`${decoration.y}px`}
-            style:width={`${BUILD_COLUMN_W}px`}
-            style:height={`${decoration.height}px`}
-          >{decoration.label}</div>
-        {/each}
-      {:else}
+  <div class="task-graph-board" bind:this={boardEl} data-build-canvas={build ? "" : undefined}>
+    <div class="task-graph-stage">
+      {#if !build}
         <div class="task-graph-lanes is-fitted">
           {#each graph.lanes as lane (lane.wave)}
             <span data-graph-lane={lane.wave}>wave {lane.wave}</span>
@@ -242,8 +258,8 @@
           bind:edges
           {nodeTypes}
           class="task-graph-flow"
-          height={flowHeight}
-          fitView={!build}
+          height={build ? undefined : flowHeight}
+          fitView
           {fitViewOptions}
           minZoom={0.2}
           maxZoom={2}
@@ -251,25 +267,23 @@
           nodesDraggable={false}
           nodesConnectable={false}
           elementsSelectable={false}
-          panOnDrag={!build}
-          zoomOnScroll={false}
-          zoomOnPinch={!build}
+          panOnDrag
+          zoomOnScroll={build}
+          zoomOnPinch
           zoomOnDoubleClick={false}
-          preventScrolling={false}
+          preventScrolling={build}
           deleteKey={null}
           defaultMarkerColor={null}
           proOptions={{ hideAttribution: true }}
           onnodeclick={build ? undefined : onNodeClick}
           disableKeyboardA11y={build}
         >
-          {#if !build}
-            <Controls
-              showLock={false}
-              {fitViewOptions}
-              position="bottom-right"
-              aria-label="Workflow view"
-            />
-          {/if}
+          <Controls
+            showLock={false}
+            {fitViewOptions}
+            position="bottom-right"
+            aria-label={build ? "Graph view" : "Workflow view"}
+          />
         </SvelteFlow>
       {/key}
     </div>

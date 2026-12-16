@@ -1,6 +1,11 @@
 <script lang="ts">
   import { Handle, type NodeProps, Position } from "@xyflow/svelte";
   import { nodeTone } from "./lib/screens/phase/buildStatus";
+  import {
+    formatModelName,
+    sentenceCase,
+    warningLabel,
+  } from "./lib/screens/phase/nodeLabels";
   import type { GraphDetails } from "./taskGraph";
 
   type TaskNode = NodeProps & {
@@ -47,23 +52,21 @@
     aria-hidden="true"
   />
   {#if data.details}
-    <span class="build-node-pair">
-      <span class="build-node-title" title={data.label}>{data.label}</span>
-      <span class="build-status-text" title={data.status}>{data.status.replaceAll("_", " ")}</span>
+    {@const warning = warningLabel(data.details.deviation)}
+    {@const model = formatModelName(data.details.runner)}
+    <span class="bn-top">
+      <span class="bn-status">{sentenceCase(data.status)}</span>
+      {#if warning}
+        <span class="bn-warning" title={data.details.deviation}>{warning}</span>
+      {/if}
     </span>
-    {#if data.details.runner || data.details.duration}
-      <span class="build-node-pair build-node-meta">
-        <span title={data.details.runner}>{data.details.runner}</span><span>{data.details.duration}</span>
-      </span>
-    {/if}
-    {#if data.details.sizeTier || data.details.cost}
-      <span class="build-node-pair build-node-meta">
-        <span>{data.details.sizeTier}</span><span>{data.details.cost}</span>
-      </span>
-    {/if}
-    {#if data.details.deviation}
-      <span class="build-node-deviation" title={data.details.deviation}>{data.details.deviation}</span>
-    {/if}
+    <span class="bn-title" title={data.details.deviation ? `${data.label}: ${data.details.deviation}` : data.label}>{data.label}</span>
+    <span class="bn-meta" title={data.details.runner}>
+      {#if model}<span class="bn-model">{model}</span>{/if}
+      {#if data.details.sizeTier}<span>{data.details.sizeTier}</span>{/if}
+      {#if data.details.duration}<span>{data.details.duration}</span>{/if}
+      {#if data.details.cost}<span>{data.details.cost}</span>{/if}
+    </span>
   {:else}
     <span class="graph-signal" aria-hidden="true"></span>
     <span class="graph-node-body">
