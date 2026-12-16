@@ -247,6 +247,7 @@ def test_exit_cases_use_a_private_snapshot(tmp_path: Path) -> None:
     assert [row.get("case") for row in rows if isinstance(row, dict)] == [
         "full-validate",
         "hook-stop",
+        "hook-stop-cold",
         "event-latency",
     ]
     for row in rows:
