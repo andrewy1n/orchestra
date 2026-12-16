@@ -12,9 +12,12 @@ from fastapi.testclient import TestClient
 from dashboard.backend.server import schemas
 from dashboard.backend.server.app import create_app
 from orchestra.canon.project import Project
+from orchestra.canon.project_config import CheckSpec, load_project_config
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject
+from orchestra.conductor.verification.levels.records import write_check_run
 from orchestra.score.planning.blueprint import compute_contract_sha256
+from orchestra.tuner.evidence.levels import CheckResult
 
 EFFORT = "alpha"
 PHASE = "p1"
@@ -174,6 +177,28 @@ def _commit(project: Project, path: str) -> str:
     return _head(project)
 
 
+def _recorded_check(
+    project: Project,
+    check_id: str,
+    revision: str,
+    result: CheckResult = "pass",
+    trigger: str = "phase-verify",
+) -> str:
+    spec = load_project_config(project.project_root).checks.get(check_id)
+    if spec is None:
+        spec = CheckSpec(id=check_id, kind="dynamic", command="true")
+    return write_check_run(
+        project,
+        phase=PHASE,
+        effort=EFFORT,
+        check=spec,
+        trigger=trigger,
+        levels=("phase",),
+        revision=revision,
+        result=result,
+    )["id"]
+
+
 def _check(
     project: Project, check: str, revision: str, result: str = "pass", trigger: str = "phase-verify"
 ) -> str:
@@ -264,6 +289,10 @@ def _results(blueprint: schemas.PhaseBlueprint) -> dict[str, tuple[str, str]]:
     return {check.name: (check.run.id, check.run.result) for check in blueprint.checks}
 
 
+def _named(checks: list[schemas.HeadCheck]) -> list[tuple[str, str, str]]:
+    return [(check.name, check.run.id, check.run.result) for check in checks]
+
+
 def test_phase_api_returns_the_blueprint_of_a_phase_with_two_waves_and_a_repair_round(
     project: Project,
 ) -> None:
@@ -273,7 +302,7 @@ def test_phase_api_returns_the_blueprint_of_a_phase_with_two_waves_and_a_repair_
     _item(project, "b", "R2", depends_on=("a",), states=("in_progress",))
     _item(project, "dropped", "R2", states=("withdrawn",))
     old = _head(project)
-    _check(project, "tests", old, "fail")
+    old_tests = _check(project, "tests", old, "fail")
     head = _commit(project, "fix.txt")
     create(
         project,
@@ -295,7 +324,7 @@ def test_phase_api_returns_the_blueprint_of_a_phase_with_two_waves_and_a_repair_
     _check(project, "tests", head, "fail")
     tests = _check(project, "tests", head)
     review = _check(project, "review", head, "fail")
-    _check(project, "lint", old)
+    lint = _check(project, "lint", old)
     _check(project, "tests", head, "fail", trigger="task-close")
 
     blueprint = _blueprint_of(project)
@@ -323,19 +352,60 @@ def test_phase_api_returns_the_blueprint_of_a_phase_with_two_waves_and_a_repair_
         {"wave": 1, "work_items": ["a"]},
         {"wave": 2, "work_items": ["b"]},
     ]
-    assert [row.model_dump() for row in blueprint.repair_rounds] == [
-        {
-            "round": 1,
-            "outcome": "repaired",
-            "base_revision": old,
-            "result_revision": head,
-            "lanes": ["core", "checks"],
-            "duration_s": 12.5,
-        }
-    ]
+    [repair] = blueprint.repair_rounds
+    assert repair.model_dump(exclude={"before", "after"}) == {
+        "round": 1,
+        "outcome": "repaired",
+        "base_revision": old,
+        "result_revision": head,
+        "lanes": ["core", "checks"],
+        "duration_s": 12.5,
+    }
+    assert _named(repair.before) == [("lint", lint, "pass"), ("tests", old_tests, "fail")]
+    assert _named(repair.after) == [("review", review, "fail"), ("tests", tests, "pass")]
     assert blueprint.checks_revision == head
     assert _results(blueprint) == {"review": (review, "fail"), "tests": (tests, "pass")}
     assert blueprint.outcome is None
+
+
+def test_each_repair_round_reports_phase_checks_at_its_base_and_result_revisions(
+    project: Project,
+) -> None:
+    _phase(project)
+    _blueprint(project)
+    base = _head(project)
+    tests_base = _recorded_check(project, "tests", base, "fail")
+    review_base = _recorded_check(project, "review", base)
+    middle = _commit(project, "middle.txt")
+    _recorded_check(project, "tests", middle, "fail")
+    tests_middle = _recorded_check(project, "tests", middle)
+    review_middle = _recorded_check(project, "review", middle, "fail")
+    _recorded_check(project, "tests", middle, "fail", "task-close")
+    later = _commit(project, "later.txt")
+    lint_later = _recorded_check(project, "lint", later, "fail")
+    tests_later = _recorded_check(project, "tests", later)
+    _recorded_check(project, "tests", "deadbeefdeadbeef", "fail")
+    _recorded_check(project, "tests", "", "fail")
+    _repair(project, 1, "partial", base, middle)
+    _repair(project, 2, "stalled", later, "")
+
+    first, second = _blueprint_of(project).repair_rounds
+
+    assert (first.round, first.base_revision, first.result_revision) == (1, base, middle)
+    assert _named(first.before) == [
+        ("review", review_base, "pass"),
+        ("tests", tests_base, "fail"),
+    ]
+    assert _named(first.after) == [
+        ("review", review_middle, "fail"),
+        ("tests", tests_middle, "pass"),
+    ]
+    assert (second.round, second.base_revision, second.result_revision) == (2, later, "")
+    assert _named(second.before) == [
+        ("lint", lint_later, "fail"),
+        ("tests", tests_later, "pass"),
+    ]
+    assert second.after == []
 
 
 def test_repair_rounds_are_returned_in_round_order(project: Project) -> None:

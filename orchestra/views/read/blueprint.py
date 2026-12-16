@@ -44,6 +44,12 @@ class Wave:
 
 
 @dataclass(frozen=True)
+class HeadCheck:
+    name: str
+    run: CheckRun
+
+
+@dataclass(frozen=True)
 class RepairRound:
     round: int
     outcome: str
@@ -51,12 +57,8 @@ class RepairRound:
     result_revision: str
     lanes: tuple[str, ...]
     duration_s: float | None
-
-
-@dataclass(frozen=True)
-class HeadCheck:
-    name: str
-    run: CheckRun
+    before: tuple[HeadCheck, ...]
+    after: tuple[HeadCheck, ...]
 
 
 @dataclass(frozen=True)
@@ -101,6 +103,13 @@ def _checks_revision(project: Project, records: Sequence[Record], phase: Phase) 
     if not place.repo.is_dir():
         return None
     return Git(place.repo).resolve(f"refs/heads/{place.branch}")
+
+
+def _checks_at(index: EvidenceIndex, phase: Phase, revision: str) -> tuple[HeadCheck, ...]:
+    return tuple(
+        HeadCheck(name, check_from(run))
+        for name, run in phase_checks_at_head(index, phase.subject, phase.effort, revision).items()
+    )
 
 
 def phase_blueprint(
@@ -150,17 +159,14 @@ def phase_blueprint(
                 repair.result_revision,
                 repair.lanes,
                 repair.duration_s,
+                _checks_at(index, phase, repair.base_revision),
+                ()
+                if not repair.result_revision
+                else _checks_at(index, phase, repair.result_revision),
             )
             for repair in phase_repair_passes(records, phase.subject)
         ),
         checks_revision=revision,
-        checks=()
-        if revision is None
-        else tuple(
-            HeadCheck(name, check_from(run))
-            for name, run in phase_checks_at_head(
-                index, phase.subject, phase.effort, revision
-            ).items()
-        ),
+        checks=() if revision is None else _checks_at(index, phase, revision),
         outcome=phase_outcome(phase.body),
     )

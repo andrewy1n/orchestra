@@ -2561,9 +2561,23 @@
       },
       "RepairRound": {
         "properties": {
+          "after": {
+            "items": {
+              "$ref": "#/components/schemas/HeadCheck"
+            },
+            "title": "After",
+            "type": "array"
+          },
           "base_revision": {
             "title": "Base Revision",
             "type": "string"
+          },
+          "before": {
+            "items": {
+              "$ref": "#/components/schemas/HeadCheck"
+            },
+            "title": "Before",
+            "type": "array"
           },
           "duration_s": {
             "anyOf": [
@@ -2602,7 +2616,9 @@
           "base_revision",
           "result_revision",
           "lanes",
-          "duration_s"
+          "duration_s",
+          "before",
+          "after"
         ],
         "title": "RepairRound",
         "type": "object"
