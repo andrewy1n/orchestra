@@ -857,7 +857,7 @@ path = "orchestra/stage/hook_client.py"
 function = "exchange"
 catches = ["ConnectionRefusedError"]
 index = 0
-reason = "removes the stale socket file and returns None; the caller starts a server"
+reason = "returns None because the listener is absent or still starting; the caller starts a server, which replaces a stale socket file under a lock"
 
 [[handler]]
 path = "orchestra/stage/hook_server.py"

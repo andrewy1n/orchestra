@@ -38,10 +38,8 @@ def state_dir() -> Path:
     return Path(directory) if directory else Path(tempfile.gettempdir()) / "orchestra-baselines"
 
 
-def code_fingerprint() -> str:
-    """Name the code and interpreter that a server runs, so a code change starts a new server."""
-    newest = 0
-    count = 0
+def _source_files() -> list[str]:
+    found: list[str] = []
     stack = [str(_PACKAGE_ROOT)]
     while stack:
         with os.scandir(stack.pop()) as entries:
@@ -50,10 +48,20 @@ def code_fingerprint() -> str:
                     if entry.name != "__pycache__":
                         stack.append(entry.path)
                 elif entry.name.endswith(".py"):
-                    newest = max(newest, entry.stat().st_mtime_ns)
-                    count += 1
-    parts = (sys.version, sys.executable, str(_PACKAGE_ROOT), str(newest), str(count))
-    return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
+                    found.append(entry.path)
+    return sorted(found)
+
+
+def code_fingerprint() -> str:
+    """Hash the package sources and the interpreter, so any code change starts a new server."""
+    digest = hashlib.sha256()
+    digest.update(f"{sys.version}\0{sys.executable}\0{_PACKAGE_ROOT}\0".encode())
+    for path in _source_files():
+        digest.update(os.fsencode(os.path.relpath(path, _PACKAGE_ROOT)))
+        digest.update(b"\0")
+        with open(path, "rb") as stream:
+            digest.update(stream.read())
+    return digest.hexdigest()[:16]
 
 
 def socket_path() -> Path:
@@ -80,7 +88,6 @@ def exchange(path: Path, payload: dict[str, object], timeout: float) -> dict[str
         except FileNotFoundError:
             return None
         except ConnectionRefusedError:
-            path.unlink(missing_ok=True)
             return None
         connection.sendall(json.dumps(payload).encode() + b"\n")
         connection.shutdown(socket.SHUT_WR)
@@ -148,13 +155,18 @@ def _blocked(flag: str, message: str) -> str:
 def run(argv: list[str]) -> int | None:
     """Answer `hook-stop` from the resident server.
 
-    Return None when `argv` is not a plain `hook-stop --claude|--cursor` call or when the
-    operator set ORCHESTRA_HOOK_SERVER=off. A server that cannot answer blocks the stop with
-    the reason. The call never falls back to a slow in-process run.
+    `hook-stop --claude` and `hook-stop --cursor` are the host calls. A bare `hook-stop` means
+    `--cursor`, as it does for the argument parser. Return None when the operator set
+    ORCHESTRA_HOOK_SERVER=off, or when `argv` has any other shape. The caller then hands that
+    shape to the argument parser, which rejects it with a usage error and runs no hook. A server
+    that cannot answer blocks the stop with the reason. The call never falls back to a slow
+    in-process run.
     """
-    if len(argv) != 2 or argv[0] != "hook-stop" or argv[1] not in _HOOK_FLAGS or not enabled():
+    if not enabled() or argv[:1] != ["hook-stop"] or len(argv) > 2:
         return None
-    flag = argv[1]
+    flag = _HOOK_FLAGS.get(argv[1]) if len(argv) == 2 else "--cursor"
+    if flag is None:
+        return None
     text = sys.stdin.read()
     payload: dict[str, object] = {
         "op": "run",

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import importlib
 import io
 import json
 import os
 import socket
 import sys
+import threading
 import time
 import traceback
 from collections.abc import Generator
@@ -35,8 +37,14 @@ def _read_request(connection: socket.socket) -> dict[str, object]:
     return {str(key): value for key, value in request.items()}  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]  # JSON object keys are strings
 
 
+_ONE_REQUEST = threading.Lock()
+
+
 @contextlib.contextmanager
 def _client_process(env: dict[str, str], cwd: str) -> Generator[None]:
+    """Run as the client process. The swap is process-wide, so one request may hold it at a time."""
+    if not _ONE_REQUEST.acquire(blocking=False):
+        raise RuntimeError("the hook server runs one request at a time")
     saved_env = dict(os.environ)
     saved_cwd = os.getcwd()
     try:
@@ -48,6 +56,7 @@ def _client_process(env: dict[str, str], cwd: str) -> Generator[None]:
         os.environ.clear()
         os.environ.update(saved_env)
         os.chdir(saved_cwd)
+        _ONE_REQUEST.release()
 
 
 def _string_map(value: object) -> dict[str, str]:
@@ -119,22 +128,28 @@ def _handle(connection: socket.socket) -> bool:
 
 
 def _bind(path: Path) -> socket.socket:
+    """Take over `path`. A lock makes the live-server check and the bind one step, so a server
+    that has bound but not yet listened is never mistaken for a stale socket."""
     hook_client.private_directory(path.parent)
-    if hook_client.exchange(path, {"op": "ping"}, 5.0) is not None:
-        raise SystemExit(0)
-    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        listener.bind(str(path))
-        path.chmod(0o600)
-        listener.listen(8)
-    except OSError:
-        listener.close()
-        raise
-    return listener
+    with path.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if hook_client.exchange(path, {"op": "ping"}, 5.0) is not None:
+            raise SystemExit(0)
+        path.unlink(missing_ok=True)
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            listener.bind(str(path))
+            path.chmod(0o600)
+            listener.listen(8)
+        except OSError:
+            listener.close()
+            raise
+        return listener
 
 
 def serve(path: Path, idle_seconds: float = hook_client.IDLE_SECONDS) -> int:
     listener = _bind(path)
+    own = path.stat().st_ino
     from orchestra.canon.validation import supports_incremental_rules
 
     _hooks()
@@ -156,7 +171,10 @@ def serve(path: Path, idle_seconds: float = hook_client.IDLE_SECONDS) -> int:
             last = time.monotonic()
     finally:
         listener.close()
-        path.unlink(missing_ok=True)
+        with path.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if path.exists() and path.stat().st_ino == own:
+                path.unlink()
 
 
 def main(argv: list[str]) -> int:

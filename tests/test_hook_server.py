@@ -103,7 +103,6 @@ def test_the_off_switch_and_other_argument_shapes_skip_the_server(
     monkeypatch.setenv(hook_client.SERVER_ENV, "off")
     assert hook_client.run(["hook-stop", "--claude"]) is None
     monkeypatch.setenv(hook_client.SERVER_ENV, "on")
-    assert hook_client.run(["hook-stop"]) is None
     assert hook_client.run(["hook-stop", "--opencode"]) is None
     assert hook_client.run(["hook-stop", "--claude", "--extra"]) is None
     assert hook_client.run(["hook-start", "--claude"]) is None
@@ -152,3 +151,112 @@ def test_a_request_runs_with_the_client_environment_and_leaves_the_server_unchan
     assert seen == {"marker": "from-client", "cwd": str(repo.project_root.resolve())}
     assert dict(os.environ) == environment_before
     assert Path.cwd() == directory_before
+
+
+def test_a_refused_connection_leaves_the_socket_file_in_place(tmp_path: Path) -> None:
+    import socket
+
+    path = tmp_path / "a.sock"
+    bound = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    bound.bind(str(path))
+
+    assert hook_client.exchange(path, {"op": "ping"}, 1.0) is None
+    assert path.exists()
+    bound.close()
+
+
+def test_a_second_server_for_the_same_socket_exits_and_leaves_the_first_running(
+    repo: Project, server_on: None
+) -> None:
+    path = hook_client.ensure_server()
+    follower = subprocess.run(
+        [sys.executable, "-m", "orchestra.stage.hook_server", str(path)],
+        env=dict(os.environ),
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert follower.returncode == 0
+    assert hook_client.exchange(path, {"op": "ping"}, 5.0) == {"ok": True}
+
+
+def test_a_stale_socket_file_is_replaced_by_the_next_server(repo: Project, server_on: None) -> None:
+    import socket
+
+    path = hook_client.socket_path()
+    hook_client.private_directory(path.parent)
+    stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    stale.bind(str(path))
+    stale.close()
+    assert path.exists()
+
+    assert hook_client.ensure_server() == path
+    assert hook_client.exchange(path, {"op": "ping"}, 5.0) == {"ok": True}
+
+
+def test_the_fingerprint_follows_file_content_even_when_size_and_mtime_stay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    package = tmp_path / "orchestra"
+    package.mkdir()
+    module = package / "a.py"
+    module.write_text("x = 1\n")
+    stamp = module.stat().st_mtime_ns
+    monkeypatch.setattr(hook_client, "_PACKAGE_ROOT", package)
+    before = hook_client.code_fingerprint()
+    module.write_text("x = 2\n")
+    os.utime(module, ns=(stamp, stamp))
+
+    assert hook_client.code_fingerprint() != before
+
+
+def test_one_request_at_a_time_is_enforced(repo: Project) -> None:
+    directory = str(repo.project_root)
+    with (
+        hook_server._client_process({}, directory),
+        pytest.raises(RuntimeError, match="one request at a time"),
+        hook_server._client_process({}, directory),
+    ):
+        pass
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [["hook-stop", "--opencode"], ["hook-stop", "--claude", "--extra"]],
+)
+def test_an_unexpected_shape_reaches_the_parser_and_runs_no_hook(
+    argv: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from orchestra import cli
+
+    monkeypatch.setenv(hook_client.SERVER_ENV, "on")
+
+    def unexpected(*_args: object) -> int:
+        pytest.fail("the hook ran")
+
+    monkeypatch.setattr(hooks, "run", unexpected)
+    monkeypatch.setattr(hook_client, "ensure_server", lambda: pytest.fail("a server started"))
+
+    with pytest.raises(SystemExit) as stop:
+        cli.main(argv)
+
+    assert stop.value.code == 2
+
+
+def test_a_bare_hook_stop_is_answered_by_the_server_as_cursor(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(hook_client.SERVER_ENV, "on")
+    sent: list[dict[str, object]] = []
+
+    def answer(_path: Path, payload: dict[str, object], _timeout: float) -> dict[str, object]:
+        sent.append(payload)
+        return {"stdout": "{}\n", "stderr": "", "exit": 0}
+
+    monkeypatch.setattr(hook_client, "exchange", answer)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("{}"))
+
+    assert hook_client.run(["hook-stop"]) == 0
+    assert sent[0]["flag"] == "--cursor"
+    assert capsys.readouterr().out == "{}\n"

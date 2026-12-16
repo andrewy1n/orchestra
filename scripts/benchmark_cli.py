@@ -386,15 +386,17 @@ class Case:
 
 
 HOOK_UNPINNED = ("CANON_STORE", "ORCHESTRA_STORE")
+HOOK_CHECKS = ("hook", "hook-cold")
 
 EXIT_CASES = (
-    Case("full-validate", ("scripts.benchmark_cli", "_full_validate"), "validate", 12.0),
+    Case("full-validate", ("scripts.benchmark_cli", "_full_validate"), "validate", 8.0),
     Case(
         "hook-stop",
         ("orchestra.cli", "hook-stop", "--claude"),
         "hook",
         0.1,
     ),
+    Case("hook-stop-cold", ("orchestra.cli", "hook-stop", "--claude"), "hook-cold"),
     Case("event-latency", ("scripts.benchmark_cli", "_event_latency"), "event"),
 )
 
@@ -413,6 +415,7 @@ def copy_fixture(root: Path, snapshot: Path) -> Fixture:
     ):
         source.backup(copy)
         count = int(copy.execute("SELECT count(*) FROM records").fetchone()[0])
+    open_backend(metadata)
     digest = hashlib.sha256()
     with database.open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
@@ -452,7 +455,7 @@ def cases(fixture: Fixture) -> list[Case]:
 
 
 def validate_output(case: Case, stdout: str, fixture: Fixture) -> str | None:
-    if case.check == "hook":
+    if case.check in HOOK_CHECKS:
         return None if stdout.strip() == "{}" else "hook did not return an empty decision"
     if case.check == "event":
         try:
@@ -579,10 +582,17 @@ def measure(case: Case, fixture: Fixture, repeat: int, timeout: float) -> JsonOb
     env = command_environment(fixture)
     argv = case.argv if case.argv[0] == "-c" else ("-m", *case.argv)
     hook_input = ""
-    if case.check == "hook":
+    if case.check in HOOK_CHECKS:
         hook_input = json.dumps({"cwd": str(fixture.root), "session_id": "benchmark"})
+        cold = case.check == "hook-cold"
         setup = execute(
-            (sys.executable, "-m", "scripts.benchmark_cli", "_prepare_hook"),
+            (
+                sys.executable,
+                "-m",
+                "scripts.benchmark_cli",
+                "_prepare_hook",
+                *(("--no-server",) if cold else ()),
+            ),
             fixture.root,
             env,
             timeout,
@@ -594,7 +604,7 @@ def measure(case: Case, fixture: Fixture, repeat: int, timeout: float) -> JsonOb
     try:
         return _sample(case, fixture, repeat, timeout, env, argv, hook_input)
     finally:
-        if case.check == "hook":
+        if case.check in HOOK_CHECKS:
             execute(
                 (sys.executable, "-m", "scripts.benchmark_cli", "_stop_hook_server"),
                 fixture.root,
@@ -616,6 +626,13 @@ def _sample(
     durations: list[float] = []
     error: str | None = None
     for _ in range(repeat):
+        if case.check == "hook-cold":
+            execute(
+                (sys.executable, "-m", "scripts.benchmark_cli", "_stop_hook_server"),
+                fixture.root,
+                env,
+                timeout,
+            )
         try:
             sample = execute(
                 (sys.executable, *argv),
@@ -832,7 +849,7 @@ def _full_validate() -> int:
     return 0
 
 
-def _prepare_hook() -> int:
+def _prepare_hook(*, server: bool) -> int:
     from orchestra.canon.project import open_store
     from orchestra.stage.hooks import _save_baseline, baseline_path, read_hook_input
 
@@ -845,9 +862,10 @@ def _prepare_hook() -> int:
     if path is None or not path.is_file():
         raise ValueError("hook did not save its baseline")
     _write_benchmark_record()
-    from orchestra.stage import hook_client
+    if server:
+        from orchestra.stage import hook_client
 
-    hook_client.ensure_server()
+        hook_client.ensure_server()
     return 0
 
 
@@ -959,7 +977,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     comparison.add_argument("before", type=Path)
     comparison.add_argument("after", type=Path)
     sub.add_parser("_snapshot")
-    sub.add_parser("_prepare_hook")
+    prepare = sub.add_parser("_prepare_hook")
+    prepare.add_argument("--no-server", action="store_true")
     sub.add_parser("_stop_hook_server")
     sub.add_parser("_full_validate")
     sub.add_parser("_event_latency")
@@ -971,7 +990,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "_snapshot":
             return _snapshot()
         if args.command == "_prepare_hook":
-            return _prepare_hook()
+            return _prepare_hook(server=not args.no_server)
         if args.command == "_stop_hook_server":
             return _stop_hook_server()
         if args.command == "_full_validate":
