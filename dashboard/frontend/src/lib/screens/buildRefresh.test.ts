@@ -4,6 +4,7 @@ import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliverResponse, PhaseResponse, TaskRow } from "../../api-types";
 import { deliver } from "../../testing/deliverFixture";
+import { FakeEventSource } from "../../testing/fakeEventSource";
 import {
 	blueprint,
 	phaseResponse,
@@ -198,6 +199,7 @@ describe("build refresh", () => {
 		).toContain("width:");
 		tasks = [taskRow("a", { runner: "codex-std", status: "done" })];
 		token = "tok-2";
+		FakeEventSource.emit("tok-2");
 		await tick();
 		expect(drawer()?.textContent).toContain("codex-std");
 		drawer()
@@ -233,6 +235,7 @@ describe("build refresh", () => {
 			{ cost_usd: 2.5 },
 		);
 		token = "tok-2";
+		FakeEventSource.emit("tok-2");
 		deliverDelay = 500;
 		await vi.advanceTimersByTimeAsync(2000);
 		flushSync();
@@ -263,6 +266,7 @@ describe("build refresh", () => {
 		await start(BUILD);
 		deliverBody = new Error("boom");
 		token = "tok-2";
+		FakeEventSource.emit("tok-2");
 		await tick();
 		expect(document.querySelector("main [data-build-error]")).not.toBeNull();
 		expect(bar()).not.toBeNull();
@@ -285,6 +289,7 @@ describe("build refresh", () => {
 		await visit("#/phase/dashboard/phase-overview/tab/plan");
 		const after = count("/api/deliver");
 		token = "tok-9";
+		FakeEventSource.emit("tok-9");
 		await tick();
 		await tick();
 		expect(count("/api/deliver")).toBe(after);

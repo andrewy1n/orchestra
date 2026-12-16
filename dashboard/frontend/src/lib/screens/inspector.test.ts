@@ -9,6 +9,7 @@ import type {
 	TranscriptResponse,
 } from "../../api-types";
 import { deliver, taskAttempt } from "../../testing/deliverFixture";
+import { FakeEventSource } from "../../testing/fakeEventSource";
 import {
 	blueprint,
 	phaseResponse,
@@ -414,6 +415,7 @@ describe("node inspector", () => {
 		};
 		transcript = () => ok("final tail");
 		token = "tok-2";
+		FakeEventSource.emit("tok-2");
 		await advance(2000);
 		await settle();
 		expect(q(".node-inspector-transcript")?.textContent).toBe("final tail");
@@ -433,6 +435,7 @@ describe("node inspector", () => {
 			task_attempts: deliverBody.task_attempts,
 		};
 		token = "tok-2";
+		FakeEventSource.emit("tok-2");
 		await advance(2000);
 		await settle();
 		const before = transcriptCalls().length;
