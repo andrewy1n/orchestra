@@ -948,12 +948,7 @@ class SqliteBackend:
             raise StoreError("backup retention must be at least 1")
         directory = self.data_root / "backups"
         directory.mkdir(parents=True, exist_ok=True)
-        destination = directory / (
-            datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
-            + "-"
-            + uuid.uuid4().hex
-            + ".db"
-        )
+        destination = _claim_backup_path(directory)
         try:
             with (
                 self._reader() as source,
@@ -963,8 +958,7 @@ class SqliteBackend:
         except (sqlite3.Error, OSError, StoreError) as exc:
             destination.unlink(missing_ok=True)
             raise StoreError(f"SQLite backup failed: {exc}") from exc
-        for expired in sorted(directory.glob("*.db"), reverse=True)[keep:]:
-            expired.unlink(missing_ok=True)
+        _prune_backups(directory, keep)
         return str(destination)
 
     def backup_due(self, max_age: timedelta) -> bool:
@@ -976,6 +970,40 @@ class SqliteBackend:
             return True
         newest = max(path.stat().st_mtime for path in backups)
         return datetime.now(timezone.utc).timestamp() - newest > max_age.total_seconds()
+
+
+def _backup_sequence(path: Path) -> int:
+    head, separator, _rest = path.name.partition("-")
+    if separator == "-" and len(head) == 8 and head.isdigit():
+        return int(head)
+    return 0
+
+
+def _backup_rank(path: Path) -> tuple[int, str]:
+    # Timestamp-only names predate the sequence prefix and sort as older than any sequenced copy.
+    return (_backup_sequence(path), path.name)
+
+
+def _claim_backup_path(directory: Path) -> Path:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+    token = uuid.uuid4().hex
+    while True:
+        sequence = 1 + max(
+            (_backup_sequence(path) for path in directory.glob("*.db")),
+            default=0,
+        )
+        candidate = directory / f"{sequence:08d}-{stamp}-{token}.db"
+        try:
+            candidate.touch(exist_ok=False)
+        except FileExistsError:
+            continue
+        return candidate
+
+
+def _prune_backups(directory: Path, keep: int) -> None:
+    ranked = sorted(directory.glob("*.db"), key=_backup_rank, reverse=True)
+    for expired in ranked[keep:]:
+        expired.unlink(missing_ok=True)
 
 
 def rotate_store_epoch(backend: Backend) -> None:
