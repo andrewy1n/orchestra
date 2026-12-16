@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from interfaces.interfaces_support import invoke
 from orchestra.tuner import cli as tuner_cli
+from tests.interfaces.interfaces_support import invoke
 
 BIND = ("bind", "--observation", "o", "--claim", "X", "--base", "a", "--head", "b")
 

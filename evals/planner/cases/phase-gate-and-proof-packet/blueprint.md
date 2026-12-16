@@ -11,7 +11,7 @@
 
 - R1: `tests/conductor/test_task_close_decision.py` and `tests/conductor/test_task_land_close.py` verify fast `scope="task"` obligation checking and TDD close without red-before-green ceremony while preserving manifest and frozen-oracle enforcement.
 - R2: `tests/conductor/test_gate.py` verifies `work-items-done`, `VerificationPlan.blocking` obligations at `HEAD`, standing constraint blocking, `surface`/`advise` non-blocking behavior, and open human findings.
-- R3: `tests/test_proof_packet_contract.py`, `tests/conductor/test_gate_and_draft_land.py`, and `canon validate` verify `Summary / Verified (Block) / Surface (Human Eyes) / Advisory / Diff` rendering, silence-on-green behavior, and historical store compatibility.
+- R3: `tests/conductor/test_proof_packet_contract.py`, `tests/conductor/test_gate_and_draft_land.py`, and `canon validate` verify `Summary / Verified (Block) / Surface (Human Eyes) / Advisory / Diff` rendering, silence-on-green behavior, and historical store compatibility.
 - R4: `tests/conductor/test_blueprint_review_and_repair_brief.py`, `tests/conductor/test_protected_path_review.py`, and `tests/installer/test_agent_generation.py` verify `## Verification Plan Summary` in reviewer briefs, exclusion of builder self-reports, and regenerated reviewer prompt sync.
 
 ### Non-goals
@@ -24,7 +24,7 @@
 
 - `orchestra/conductor/tasks/task_checks.py`, `orchestra/conductor/tasks/close/task_close.py`, `tests/conductor/test_task_close_decision.py`, `tests/conductor/test_task_land_close.py`
 - `orchestra/conductor/landing/gate.py`, `tests/conductor/test_gate.py`
-- `orchestra/conductor/landing/proof.py`, `orchestra/conductor/schemas/conductor.json`, `tests/test_proof_packet_contract.py`, `tests/conductor/test_gate_and_draft_land.py`
+- `orchestra/conductor/landing/proof.py`, `orchestra/conductor/schemas/conductor.json`, `tests/conductor/test_proof_packet_contract.py`, `tests/conductor/test_gate_and_draft_land.py`
 - `orchestra/conductor/verification/review/review_brief.py`, `agents/reviewer.prompt.md`, `agents/reviewer.md`, `orchestra/conductor/briefs/sections/reviewer-prompt.md`, `tests/conductor/test_blueprint_review_and_repair_brief.py`, `tests/conductor/test_protected_path_review.py`
 
 ### Local decisions

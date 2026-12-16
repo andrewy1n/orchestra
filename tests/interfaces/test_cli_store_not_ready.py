@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 import orchestra.cli as root_cli
-from interfaces.interfaces_support import invoke
-from interfaces.test_cli_no_store import (
+from tests.interfaces.interfaces_support import invoke
+from tests.interfaces.test_cli_no_store import (
     CONDUCTOR_LAND_CLOSE,
     CONDUCTOR_SUITE_GATE,
     CONDUCTOR_WAVE_TASK,

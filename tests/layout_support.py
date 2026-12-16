@@ -34,7 +34,7 @@ def layout_problems(component: str, packages: dict[str, list[str]]) -> list[str]
 
 EXTRA_SCAN_DIRS = ("tests", "docs")
 SCAN_DIRS = (*DEFAULT_ROOTS, *EXTRA_SCAN_DIRS)
-GUARD_TEST = "tests/test_layout_guards.py"
+GUARD_TEST = "tests/guards/test_layout_guards.py"
 
 
 def moved_old_paths(maps: dict[str, list[dict[str, list[str]]]]) -> dict[str, list[str]]:

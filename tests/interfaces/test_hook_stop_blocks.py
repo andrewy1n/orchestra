@@ -2,7 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from interfaces.hook_support import (
+from orchestra.canon.project import Project
+from tests.interfaces.hook_support import (
     FORMATS,
     NEW_ERROR,
     REFERENCE_ERROR,
@@ -10,7 +11,6 @@ from interfaces.hook_support import (
     run_hook,
     set_store_errors,
 )
-from orchestra.canon.project import Project
 
 
 def block_message(fmt: str, out: dict[str, object] | None) -> str:

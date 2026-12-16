@@ -15,8 +15,8 @@ from fastapi.testclient import TestClient
 from helpers import generic_body, schema_defs
 
 from dashboard.backend.server.app import create_app
-from interfaces.interfaces_support import build_store, run_cli
 from orchestra.canon.project import open_store
+from tests.interfaces.interfaces_support import build_store, run_cli
 
 RECORD_ID = re.compile(r"rec-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 REVISION = re.compile(r"sha256:[0-9a-f]{64}")

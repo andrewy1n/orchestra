@@ -161,14 +161,6 @@ def test_r3_dist_is_gitignored_and_untracked():
     assert tracked.stdout.strip() == ""
 
 
-def test_r4_installed_wheel_serves_the_index_at_root(tmp_path):
-    dist = _fake_dist(tmp_path / "dist")
-    result = _smoke("--dist", str(dist))
-    output = result.stdout + result.stderr
-    assert result.returncode == 0, output
-    assert "GET /: pass" in result.stdout.splitlines(), output
-
-
 def test_r4_missing_dist_fails_and_names_the_build_command(tmp_path):
     empty = tmp_path / "empty-dist"
     empty.mkdir()

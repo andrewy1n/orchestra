@@ -31,6 +31,11 @@ and `merge-evidence` accepts CI only for the PR head SHA.
 
 ## Check the checks at phase-verify, not with hooks
 
+The [check catalog](orchestra.toml) scopes each Python suite to its tests and
+the code it exercises. Phase verification selects suites using the branch
+diff. The [architecture guards](tests/guards/) also run at task close because
+their source scans do not appear in the coverage map.
+
 Five meta-verifier plugins inspect the checks and tests of `base..head` at
 `phase-verify`: trust-surface edits (`meta-trust-surface`), test churn (`meta-test-churn`), replay at
 `base` (`meta-base-replay`), diff coverage (`meta-diff-coverage`) and sensitivity
@@ -55,7 +60,7 @@ display the result. A new rule about the current stage belongs in the assessment
 **Trade-off.** `PhaseFacts` grows when a decision needs a new observation. The
 explicit input lets a test describe the relevant condition in isolation. For
 example, the phase model tests can make a plan incomplete and assert the exact
-stage and reason without creating a store or worktree. [Phase model tests](tests/test_phase_progress_model.py)
+stage and reason without creating a store or worktree. [Phase model tests](tests/stage/test_phase_progress_model.py)
 
 ## Use objects for shared context and replaceable behavior
 

@@ -14,8 +14,9 @@ from pathlib import Path
 import pytest
 from canon_support import create, make_project, seed_effort
 
-from interfaces.interfaces_support import invoke
-from interfaces.test_cli_exit_codes import (
+from orchestra.canon.project import open_store
+from tests.interfaces.interfaces_support import invoke
+from tests.interfaces.test_cli_exit_codes import (
     GROUPS,
     OBSERVATION,
     Case,
@@ -24,7 +25,6 @@ from interfaces.test_cli_exit_codes import (
     orchestra,
     prepare,
 )
-from orchestra.canon.project import open_store
 
 Setup = Callable[[Path], None]
 

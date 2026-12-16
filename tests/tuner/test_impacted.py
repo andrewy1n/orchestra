@@ -198,6 +198,22 @@ def test_mapped_source_selects_covering_tests_phase_tests_and_always_globs(
     assert calls[0][:5] == ["python", "-m", "pytest", "-n", "auto"]
 
 
+def test_retired_coverage_target_runs_full_suite(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _git(repo.root, "mv", "tests/test_app.py", "tests/test_relocated_app.py")
+    _git(repo.root, "commit", "-qm", "relocate test")
+    _git(repo.root, "switch", "-qc", "relocated-phase")
+    _git(repo.root, "branch", "-f", "phase/ph", "HEAD")
+    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    assert result.verdict == "pass"
+    assert result.output["mode"] == "full"
+    assert result.output["reason"] == "retired-test-path"
+    assert calls == _FULL_SUITE
+
+
 def test_changed_test_file_always_runs(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     head = _commit(

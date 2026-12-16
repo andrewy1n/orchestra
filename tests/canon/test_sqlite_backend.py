@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -226,3 +227,33 @@ def test_backup_custom_retention(sqlite_project: Project) -> None:
         backup = Path(backend.backup(keep=2))
         assert backup.is_file()
     assert len(list((sqlite_project.store_path / "backups").glob("*.db"))) == 2
+
+
+def test_backup_keeps_later_copies_when_the_clock_does_not_advance(
+    sqlite_project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frozen = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    class FrozenClock:
+        @staticmethod
+        def now(_tz: object = None) -> datetime:
+            return frozen
+
+    monkeypatch.setattr("orchestra.canon.sqlite_backend.datetime", FrozenClock)
+    backend = open_backend(sqlite_project.store_path)
+    for index in range(4):
+        sqlite_project.create(
+            record_type="alpha:task",
+            subject=f"backup-task-{index}",
+            payload={"title": f"Task {index}"},
+        )
+        backend.backup(keep=2)
+    backups = list((sqlite_project.store_path / "backups").glob("*.db"))
+    assert len(backups) == 2
+    counts: list[int] = []
+    for path in backups:
+        with sqlite3.connect(path) as connection:
+            row = connection.execute("SELECT count(*) FROM records").fetchone()
+            assert row is not None
+            counts.append(int(row[0]))
+    assert sorted(counts) == [3, 4]

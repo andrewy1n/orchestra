@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from conftest import git
 
-from integration.test_gate_repairs_e2e import EFFORT, PHASE, World, _seed_phase
+from tests.integration.test_gate_repairs_e2e import EFFORT, PHASE, World, _seed_phase
 
 
 @pytest.fixture

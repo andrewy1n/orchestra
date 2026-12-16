@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 from deliver_support import PHASE, make_world
 
-from interfaces.interfaces_support import ENTRY_POINTS
 from orchestra import cli
 from orchestra.stage import deliver
+from tests.interfaces.interfaces_support import ENTRY_POINTS
 
 ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "": (),

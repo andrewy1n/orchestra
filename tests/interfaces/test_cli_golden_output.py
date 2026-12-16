@@ -8,7 +8,9 @@ import sys
 
 import pytest
 
-from interfaces.cli_golden_support import (
+from orchestra import cli as root_cli
+from orchestra.canon import cli as canon_cli
+from tests.interfaces.cli_golden_support import (
     TARGETS,
     canon_main,
     capture,
@@ -18,8 +20,6 @@ from interfaces.cli_golden_support import (
     load_golden,
     orchestra_main,
 )
-from orchestra import cli as root_cli
-from orchestra.canon import cli as canon_cli
 
 COMPONENT_CLI = re.compile(
     r"^orchestra\.(?:[a-z_]+\.cli(?:\.[a-z_]+)?|cli|views\.status|tools\.command_kit)$"

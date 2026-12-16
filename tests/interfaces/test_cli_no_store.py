@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from interfaces.interfaces_support import invoke
+from tests.interfaces.interfaces_support import invoke
 
 NO_STORE = "No artifact store for"
 REFUSAL_CODE = 2

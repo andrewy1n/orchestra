@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project, seed_effort
-from interfaces.interfaces_support import invoke
 
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
@@ -30,6 +29,7 @@ from orchestra.conductor.landing.repair_round import (
 from orchestra.conductor.phases.progress import close
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
 from orchestra.score.planning.blueprint import compute_contract_sha256
+from tests.interfaces.interfaces_support import invoke
 
 EFFORT = "alpha"
 PHASE = "p52-repair"

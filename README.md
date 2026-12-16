@@ -894,7 +894,7 @@ trust surface and edits to it are surfaced in Proof Packets and Reviewer briefs.
 Run affected tests in the task worktree. For changes to
 `orchestra/conductor/briefs/sections/` or the reviewer generator
 (`python -m installer.agents --write`), run the behavior's contract tests,
-`tests/test_skill_portability.py`, `tests/conductor/briefs`, and
+`tests/skills/test_skill_portability.py`, `tests/conductor/briefs`, and
 `tests/installer`. Run them before phase review.
 
 Run the pinned Ruff lint and formatting checks locally:
@@ -915,28 +915,43 @@ uv run lint-imports --no-cache
 The contracts in `pyproject.toml` are the boundary. They keep dependencies
 pointing from the CLI and session hooks down through the read models to canon
 and tools. A failing contract exits non-zero.
-[tests/test_boundaries.py](tests/test_boundaries.py) runs the same command on
-this tree and on a planted upward import.
+[tests/guards/test_boundaries.py](tests/guards/test_boundaries.py) exercises the
+contracts with a planted upward import and a planted dashboard import.
 
-Run the full suite as three pytest processes:
+Run the full Python suite with these pytest commands. Canon and Tuner have
+their own fixture boundaries.
 
 ```bash
 uv run pytest -q -n auto --confcutdir=tests/canon tests/canon
 uv run pytest -q -n auto --confcutdir=tests/tuner tests/tuner
-uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests --ignore=tests/canon --ignore=tests/tuner
+uv run pytest -q -n auto tests/guards
+uv run pytest -q -n auto tests/conductor
+uv run pytest -q -n auto tests/deliver
+uv run pytest -q -n auto tests/skills
+uv run pytest -q -n auto tests/stage
+uv run pytest -q -n auto tests/score
+uv run pytest -q -n auto tests/composer
+uv run pytest -q -n auto tests/dashboard
+uv run pytest -q -n auto tests/tools
+uv run pytest -q -n auto tests/installer
+uv run pytest -q -n auto tests/evals
+uv run pytest -q -n auto tests/interfaces tests/boundary_failures tests/record_readers
+uv run pytest -q -n auto tests/integration
+uv run pytest -q -n auto tests/packaging
 ```
 
-[tests/test_profile_seeded_repos.py](tests/test_profile_seeded_repos.py) needs
+[tests/integration/test_profile_seeded_repos.py](tests/integration/test_profile_seeded_repos.py) needs
 `go`, `npm`, and `cargo` with `clippy` and `rustfmt` on `PATH`. It fails, and
 does not skip, without them.
 
 Run the full suite at phase end or when changing shared config, store code, or
-CLI entry points. Each tree has its own `conftest.py`. CI runs the three
-groups as parallel jobs on PRs, pushes to `main` and `phase/**`, and manually
-triggered runs. 
-The `test-orchestra` CI log reports total pytest time and lists test calls,
-fixture setups, and teardowns that take at least one second. Run the third
-command after building the dashboard frontend to reproduce that report.
+CLI entry points. Build the dashboard frontend before running the dashboard
+suite and the packaging suite. The packaging suite fails when
+`dashboard/frontend/dist/index.html` is missing and names `npm run build` in
+`dashboard/frontend`. CI runs the catalog's suites in parallel on PRs, pushes to `main` and
+`phase/**`, and manually triggered runs. The split suite logs report total
+pytest time and list test calls, fixture setups, and teardowns that take at
+least one second.
 
 For a before-and-after comparison, use the same test selection, Python version,
 and worker count on the same machine.
@@ -1011,13 +1026,13 @@ compare that budget with the longest unavoidable wait **in each sequential
 group**. For example, [Canon](tests/canon/test_ops_per_task.py) sleeps 1.1 s
 to order records, [Tuner](tests/tuner/test_meta_base_replay.py) exercises a
 1 s timeout, and [Orchestra](tests/conductor/test_edit_runner.py) exhausts a
-3 s shared budget. With those waits and the existing serial check order,
-the three groups need at least 5.1 s even with unlimited workers.
+3 s shared budget. Those waits need at least 5.1 s in serial check order,
+even with unlimited workers.
 
-For example, on 2026-12-12 the median sum of the three passing suite
-durations was 302.39 s (20 recent phase heads). A 100× improvement would
-require 3.02 s. The same heads had a median of 640.47 s including the five
-meta-checks. A 6.40 s budget would leave only 1.30 s for everything beyond
+On 2026-12-12, before the catalog split, the median sum of passing Python
+suite durations was 302.39 s (20 recent phase heads). A 100× improvement would
+require 3.02 s. Including the five meta-checks brought the median to 640.47 s.
+A 6.40 s budget would leave only 1.30 s for everything beyond
 those waits. To recompute these local measurements, run
 `canon list --type tuner:check-run --where payload.trigger=phase-verify --full --format ndjson`.
 Group by phase and revision, keep heads with one timed record per automated
@@ -1027,22 +1042,29 @@ real timeout coverage and measure meta-checks separately.
 
 ### Verification checks
 
-The three Python test groups above are the `test-canon`, `test-tuner`, and
-`test-orchestra` checks in `[checks]` of the root `orchestra.toml`. The
-`phase` level binds them to the `phase-verify` trigger. At `task-close`, the
-`task` level runs static checks, `test-impacted`, and meta-verifiers on the
-task diff.
+The [check catalog](orchestra.toml) has a Python check for each subsystem,
+with shared checks for architecture guards and interface contracts. The
+`phase` level uses each check's scope to select suites for the branch diff.
+Land and PR CI run the full set. The scheduled level runs the split suites
+and rebuilds the coverage map. At `task-close`, the `task` level runs static
+checks, `test-impacted`, and meta-verifiers on the task diff.
+
+The `frontend-e2e` check runs after the frontend build and Playwright Chromium
+installation at phase verification and land. The `canon-validate` check runs at
+phase verification against the repository's bound store. CI runners lack that
+store.
 
 `test-impacted` reads the coverage map and runs the test files that cover each
 changed source file, plus each test file the task diff or the phase branch adds
 or changes. It also runs the guard tests named by `[verify.test-impacted].always`
-(`tests/guards/**` and `tests/test_*_guard.py`). Those tests read source as text,
+(`tests/guards/**` and `tests/deliver/test_deliver_guard.py`). Those tests read source as text,
 so coverage never records the link. Selected files run in separate `pytest -n auto`
 calls, one per coverage-map batch `--confcutdir` and per `conftest.py` directory
 that would collide in one process. The check runs the commands of `full_suite`
 in any of these cases.
 
 - A changed Python file has no map entry, and no test or mapped source names that file.
+- A map entry for a changed file names a test path absent at the tested revision.
 - A changed file that is not Python has no map entry, sits inside a `source_roots`
   directory, and no test or mapped source names that file. Code there loads schemas
   and templates at run time.
@@ -1070,7 +1092,9 @@ resolve locally, or when the map's commit is not in the clone.
   does not force the full suite, and it runs the tests in its directory or batch.
 - `full_suite`: the command checks that the fallback runs.
 - `max_map_age_days`: how far behind the tip of `base` the map's commit may be.
-- `batches`: the pytest argument lists that `coverage-map build` runs, one per test tree.
+- `batches`: the pytest argument lists that `coverage-map build` runs, one per suite.
+
+The optional `always` list holds globs for test files that run on every impacted check.
 
 `orchestra coverage-map build --out <path>` writes a file-level map. Each source file names
 the test files that execute it, and the map records the commit it was built at.
@@ -1295,7 +1319,7 @@ refuses when the tree changed after that run. `.tuner/baselines/<check>.json` is
 
 Use temporary stores for tests. To exercise a Tuner technique against this
 checkout without recording evidence, point `CANON_STORE` at an empty temporary
-directory. [Skill contract tests](tests/test_skill_contract_consistency.py)
+directory. [Skill contract tests](tests/skills/test_skill_contract_consistency.py)
 check documented Canon invocations against the registered schema modules.
 
 ### Meta-verifiers
@@ -1397,7 +1421,7 @@ fail the scan.
 
 The contract is:
 
-- Run external programs through `CliTool`. `tests/test_subprocess_rule.py`
+- Run external programs through `CliTool`. `tests/guards/test_subprocess_rule.py`
   enforces the import boundary and its existing execution-code exceptions.
   The process rule also checks direct `os` and `asyncio` execution calls
   outside `orchestra/tools/` in product code and scripts.
@@ -1422,7 +1446,7 @@ The contract is:
   false positive. The upstream, vendored, and parsed-rule checksums are recorded.
 - Treat operations as required unless their product contract permits failure.
   Report required failures and stop dependent actions. Use a substitute only
-  when the contract defines it. `tests/test_domain_except_guard.py` requires
+  when the contract defines it. `tests/guards/test_domain_except_guard.py` requires
   each domain handler that does not end in `raise` to have an entry in
   `tests/guards/domain_except.toml`. An entry that catches a store, record
   shape, or broad error names its heading in
@@ -1470,8 +1494,9 @@ scan does not prove that the program is secure.
 ### Wheel check
 
 Run `npm ci && npm run build` in `dashboard/frontend`, then run
-`python3 scripts/wheel_smoke.py` to build the wheel and smoke-test the
+`uv run python scripts/wheel_smoke.py` to build the wheel and smoke-test the
 install. The script copies `dashboard/frontend/dist` into the wheel and
 checks that the installed server answers `GET /` with the built
-`index.html`. Pass `--dist PATH` to use another build directory. The
+`index.html`. The default smoke run also checks that the checkout's Git status
+stays the same. Pass `--dist PATH` to use another build directory. The
 `wheel` job builds the frontend, then runs the same command.

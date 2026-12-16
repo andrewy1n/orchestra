@@ -6,9 +6,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from test_cli_packaging import cli_env, install_cli
+from tests.packaging.test_cli_packaging import cli_env, install_cli
 
 
 def test_gate_help_through_installed_entry_point(tmp_path):

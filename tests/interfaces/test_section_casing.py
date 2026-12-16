@@ -12,9 +12,9 @@ from fastapi.testclient import TestClient
 from helpers import generic_body, schema_defs
 
 from dashboard.backend.server.app import create_app
-from interfaces.interfaces_support import build_store, run_cli
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.sections import body_section, body_section_ci
+from tests.interfaces.interfaces_support import build_store, run_cli
 
 PHASE_BODY = (
     "## Problem\n\nP\n\n## Approach\n\nA\n\n## Exit criteria\n\nE\n\n"

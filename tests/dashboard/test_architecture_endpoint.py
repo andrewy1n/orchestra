@@ -11,7 +11,8 @@ pytest.importorskip("fastapi")
 from canon_support import make_project
 from conftest import REPO_ROOT
 from fastapi.testclient import TestClient
-from interfaces.interfaces_support import invoke
+
+from tests.interfaces.interfaces_support import invoke
 
 sys.path.insert(0, str(REPO_ROOT))
 from dashboard.backend.architecture import load_architecture

@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project, seed_effort
-from interfaces.interfaces_support import Result, invoke
 
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
@@ -24,6 +23,7 @@ from orchestra.score.planning.blueprint import (
 )
 from orchestra.tools.github import GitHubGh
 from orchestra.tools.testing import ScriptedRun, scripted
+from tests.interfaces.interfaces_support import Result, invoke
 
 EFFORT = "p53"
 READY = "p53-ready"

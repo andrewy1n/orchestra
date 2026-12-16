@@ -15,6 +15,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from orchestra.tools import Git
+
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DIST = ROOT / "dashboard" / "frontend" / "dist"
 _READY_TIMEOUT = 60.0
@@ -66,9 +68,23 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
     base = _base_env()
+    if args.wheel is not None:
+        return _smoke(args.wheel, args.dist, base)
+    git = Git(ROOT, env=base)
+    before = git.status_porcelain()
+    result = _smoke(None, args.dist, base)
+    if git.status_porcelain() != before:
+        sys.stderr.write("wheel smoke changed the checkout status\n")
+        return 1
+    return result
+
+
+def _smoke(supplied_wheel: Path | None, dist: Path, base: dict[str, str]) -> int:
     with tempfile.TemporaryDirectory(prefix="wheel-smoke-") as tmp_name:
         tmp = Path(tmp_name)
-        wheel = _build_wheel(tmp / "source", base, args.dist) if args.wheel is None else args.wheel
+        wheel = (
+            _build_wheel(tmp / "source", base, dist) if supplied_wheel is None else supplied_wheel
+        )
         venv = tmp / "venv"
         created = _run(["uv", "venv", str(venv)], cwd=tmp, env=base)
         if created.returncode != 0:
