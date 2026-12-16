@@ -128,6 +128,46 @@ class JobEndEntry:
 JobLogEntry = JobStartEntry | JobEndEntry
 
 
+@dataclass(frozen=True, kw_only=True)
+class LegacyJobEntry:
+    """One finished job from a log written before start and end lines.
+
+    `pool`, `policy`, `dropped` and `tier_moves` are None in the oldest variant.
+    """
+
+    role: str
+    name: str
+    runner: str
+    status: Status
+    error_kind: ErrorKind
+    duration_s: float
+    model: str | None
+    tokens_total: int | None
+    cost_usd: float | None
+    pool: tuple[str, ...] | None
+    policy: Policy | None
+    dropped: tuple[str, ...] | None
+    tier_moves: tuple[str, ...] | None
+
+
+JobRecord = JobLogEntry | LegacyJobEntry
+
+_LEGACY_BASE_KEYS = frozenset(
+    {
+        "role",
+        "name",
+        "status",
+        "error_kind",
+        "runner",
+        "model",
+        "tokens_total",
+        "cost_usd",
+        "duration_s",
+    }
+)
+_LEGACY_ROUTED_KEYS = frozenset({"pool", "policy", "dropped", "tier_moves"})
+
+
 def deliver_root(repo: Path) -> Path:
     return Git(repo).common_dir() / "orchestra" / "deliver"
 
@@ -185,7 +225,7 @@ def append_job(repo: Path, phase: str, entry: JobLogEntry) -> None:
     _append_jsonl(jobs_path(repo, phase), job_to_json(entry))
 
 
-def read_jobs(repo: Path, phase: str) -> list[JobLogEntry]:
+def read_jobs(repo: Path, phase: str) -> list[JobRecord]:
     return _read_jsonl(jobs_path(repo, phase), parse_job)
 
 
@@ -338,14 +378,40 @@ def job_to_json(entry: JobLogEntry) -> JsonObject:
     return body
 
 
-def parse_job(entry: JsonObject) -> JobLogEntry:
+def parse_job(entry: JsonObject) -> JobRecord:
     """Parse one jobs.jsonl object."""
+    if "event" not in entry:
+        return _parse_legacy_job(entry)
     event = _required_text(entry, "event")
     if event == "start":
         return _parse_job_start(entry)
     if event == "end":
         return _parse_job_end(entry)
     raise TelemetryError("event must be start or end")
+
+
+def _parse_legacy_job(entry: JsonObject) -> LegacyJobEntry:
+    keys = frozenset(entry)
+    if keys != _LEGACY_BASE_KEYS and keys != _LEGACY_BASE_KEYS | _LEGACY_ROUTED_KEYS:
+        raise TelemetryError(
+            f"event is required; keys {sorted(keys)} match no legacy job summary either"
+        )
+    routed = "pool" in entry
+    return LegacyJobEntry(
+        role=_required_text(entry, "role"),
+        name=_required_text(entry, "name"),
+        runner=_required_text(entry, "runner"),
+        status=_job_status(entry.get("status")),
+        error_kind=_error_kind(entry.get("error_kind")),
+        duration_s=_required_number(entry, "duration_s"),
+        model=_optional_text(entry, "model"),
+        tokens_total=_optional_int(entry, "tokens_total"),
+        cost_usd=_optional_number(entry, "cost_usd"),
+        pool=_required_strings(entry, "pool") if routed else None,
+        policy=_policy(entry.get("policy")) if routed else None,
+        dropped=_required_strings(entry, "dropped") if routed else None,
+        tier_moves=_required_strings(entry, "tier_moves") if routed else None,
+    )
 
 
 def _parse_job_start(entry: JsonObject) -> JobStartEntry:

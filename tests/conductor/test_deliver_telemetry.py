@@ -11,6 +11,7 @@ from orchestra.conductor.agents.telemetry import (
     DeliverEvent,
     JobEndEntry,
     JobStartEntry,
+    LegacyJobEntry,
     RunFlags,
     RunState,
     RunStatus,
@@ -308,54 +309,112 @@ def test_job_start_and_end_round_trip(tmp_path: Path) -> None:
     assert read_jobs(repo, PHASE) == [started, ended]
 
 
-def test_a_jobs_line_without_event_is_rejected(tmp_path: Path) -> None:
-    repo = _repo(tmp_path)
+ROUTED_SUMMARY = {
+    "role": "build",
+    "name": "ihp-events-endpoint",
+    "status": "ok",
+    "error_kind": "none",
+    "runner": "sol",
+    "model": "gpt-6.2-sol",
+    "tokens_total": 1651265,
+    "cost_usd": None,
+    "duration_s": 403.8593715570023,
+    "pool": ["sol", "grok", "sonnet"],
+    "policy": "round-robin",
+    "dropped": [],
+    "tier_moves": [],
+}
+UNROUTED_SUMMARY = {
+    "role": "build",
+    "name": "runner-pool-config",
+    "status": "ok",
+    "error_kind": "none",
+    "runner": "claude-cli",
+    "model": None,
+    "tokens_total": 790373,
+    "cost_usd": 0.6908768,
+    "duration_s": 341.03241916303523,
+}
+
+
+def _write_jobs(repo: Path, *lines: dict[str, object]) -> None:
     path = jobs_path(repo, PHASE)
     path.parent.mkdir(parents=True)
-    path.write_text(
-        "\n".join(
-            [
-                json.dumps(
-                    {
-                        "role": "batch",
-                        "name": "a+1",
-                        "status": "ok",
-                        "error_kind": "none",
-                        "runner": "claude-cli",
-                        "model": "m1",
-                        "tokens_total": 11,
-                        "cost_usd": 0.5,
-                        "duration_s": 8,
-                        "pool": ["claude-cli"],
-                        "policy": "preference",
-                        "dropped": [],
-                        "tier_moves": [],
-                    }
-                ),
-                json.dumps(
-                    {
-                        "role": "fix",
-                        "name": "a",
-                        "status": "error",
-                        "error_kind": "rate_limit",
-                        "runner": "claude-cli",
-                        "model": None,
-                        "tokens_total": None,
-                        "cost_usd": None,
-                        "duration_s": 1,
-                        "pool": ["claude-cli"],
-                        "policy": "least-used",
-                        "dropped": ["claude-cli: failed"],
-                        "tier_moves": ["light -> heavy: quota"],
-                    }
-                ),
-            ]
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
 
-    with pytest.raises(TelemetryError, match="event is required"):
+
+def test_a_legacy_job_summary_with_routing_is_parsed_strictly(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _write_jobs(repo, ROUTED_SUMMARY)
+
+    assert read_jobs(repo, PHASE) == [
+        LegacyJobEntry(
+            role="build",
+            name="ihp-events-endpoint",
+            runner="sol",
+            status="ok",
+            error_kind="none",
+            duration_s=403.8593715570023,
+            model="gpt-6.2-sol",
+            tokens_total=1651265,
+            cost_usd=None,
+            pool=("sol", "grok", "sonnet"),
+            policy="round-robin",
+            dropped=(),
+            tier_moves=(),
+        )
+    ]
+
+
+def test_the_oldest_legacy_job_summary_leaves_routing_absent(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _write_jobs(repo, UNROUTED_SUMMARY)
+
+    (entry,) = read_jobs(repo, PHASE)
+
+    assert isinstance(entry, LegacyJobEntry)
+    assert (entry.pool, entry.policy, entry.dropped, entry.tier_moves) == (None,) * 4
+    assert entry.cost_usd == 0.6908768
+
+
+def test_a_log_can_mix_legacy_summaries_with_start_and_end_lines(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _write_jobs(repo, ROUTED_SUMMARY, UNROUTED_SUMMARY)
+    started = JobStartEntry(
+        job_id="j1", at="2026-12-13T08:00:00Z", role="build", name="a", runner="r"
+    )
+    append_job(repo, PHASE, started)
+
+    rows = read_jobs(repo, PHASE)
+
+    assert [type(row) for row in rows] == [LegacyJobEntry, LegacyJobEntry, JobStartEntry]
+    assert rows[2] == started
+
+
+def test_a_jobs_line_matching_no_known_shape_is_rejected_with_its_location(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(tmp_path)
+    _write_jobs(repo, ROUTED_SUMMARY, {**ROUTED_SUMMARY, "surprise": 1})
+
+    with pytest.raises(TelemetryError, match=r"jobs\.jsonl:2: event is required; keys .*surprise"):
+        read_jobs(repo, PHASE)
+
+
+def test_a_legacy_summary_with_a_bad_value_is_rejected(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _write_jobs(repo, {**ROUTED_SUMMARY, "duration_s": "slow"})
+
+    with pytest.raises(TelemetryError, match=r"jobs\.jsonl:1: duration_s must be a number"):
+        read_jobs(repo, PHASE)
+
+
+def test_a_legacy_summary_missing_a_key_is_rejected(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    line = {key: value for key, value in ROUTED_SUMMARY.items() if key != "tier_moves"}
+    _write_jobs(repo, line)
+
+    with pytest.raises(TelemetryError, match=r"jobs\.jsonl:1: event is required"):
         read_jobs(repo, PHASE)
 
 
