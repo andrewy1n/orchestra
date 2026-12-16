@@ -250,6 +250,9 @@ def test_live_repository_inputs_select_their_consuming_suites() -> None:
         "phase-verify", "README.md"
     )
     assert "python-policy" in _scoped_checks("phase-verify", ".basedpyright/baseline.json")
+    assert "python-policy" in _scoped_checks(
+        "phase-verify", "orchestra/conductor/.basedpyright/baseline.json"
+    )
     assert {"test-canon", "test-tuner"} <= _scoped_checks(
         "phase-verify", ".github/workflows/ci.yml"
     )

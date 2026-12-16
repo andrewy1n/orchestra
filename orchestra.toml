@@ -152,7 +152,7 @@ fidelity = "static"
 disposition = "block"
 command = "uv run python scripts/check_lint_config.py"
 scope = [
-  "**/*.py", "**/*.pyi", "**/pyproject.toml", "**/*pyright*", ".basedpyright/baseline.json",
+  "**/*.py", "**/*.pyi", "**/pyproject.toml", "**/*pyright*", "**/.basedpyright/baseline.json",
   "**/ruff.toml", "**/.ruff.toml", "uv.lock",
 ]
 

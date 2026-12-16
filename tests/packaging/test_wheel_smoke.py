@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import zipfile
 from pathlib import Path
@@ -20,11 +21,37 @@ def test_missing_provider_matrix_fails(tmp_path: Path, monkeypatch: pytest.Monke
         matrix.load_matrix()
 
 
-def test_wheel_missing_providers_json_fails_smoke(tmp_path: Path) -> None:
+def test_wheel_missing_providers_json_fails_smoke(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     built = _build_wheel(tmp_path / "built")
     stripped = _strip_providers(built, tmp_path / "stripped.whl")
 
+    assert wheel_smoke.main(["--wheel", str(built)]) == 0
+    capsys.readouterr()
     assert wheel_smoke.main(["--wheel", str(stripped)]) != 0
+    captured = capsys.readouterr()
+    output = f"{captured.out}\n{captured.err}"
+    assert "cannot read provider matrix" in output
+    assert "providers.json" in output
+
+
+def test_base_env_removes_checkout_from_pythonpath(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    monkeypatch.setenv(
+        "PYTHONPATH",
+        os.pathsep.join((str(ROOT), str(ROOT / "orchestra"), str(outside))),
+    )
+
+    env = wheel_smoke._base_env()
+    kept = [Path(entry).resolve() for entry in env["PYTHONPATH"].split(os.pathsep) if entry]
+
+    assert ROOT.resolve() not in kept
+    assert (ROOT / "orchestra").resolve() not in kept
+    assert outside.resolve() in kept
 
 
 def _build_wheel(destination: Path) -> Path:
