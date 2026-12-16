@@ -544,6 +544,11 @@ class Wave(Model):
     work_items: list[str]
 
 
+class HeadCheck(Model):
+    name: str
+    run: CheckRun
+
+
 class RepairRound(Model):
     round: int
     outcome: str
@@ -551,11 +556,8 @@ class RepairRound(Model):
     result_revision: str
     lanes: list[str]
     duration_s: float | None
-
-
-class HeadCheck(Model):
-    name: str
-    run: CheckRun
+    before: list[HeadCheck]
+    after: list[HeadCheck]
 
 
 class PhaseBlueprint(Model):

@@ -1147,8 +1147,12 @@ export interface components {
         };
         /** RepairRound */
         RepairRound: {
+            /** After */
+            after: components["schemas"]["HeadCheck"][];
             /** Base Revision */
             base_revision: string;
+            /** Before */
+            before: components["schemas"]["HeadCheck"][];
             /** Duration S */
             duration_s: number | null;
             /** Lanes */

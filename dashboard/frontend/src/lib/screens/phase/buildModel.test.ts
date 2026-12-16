@@ -181,6 +181,8 @@ describe("Build graph model", () => {
 						result_revision: "7102b44bbbbbbb",
 						lanes: ["tests", "routing"],
 						duration_s: 75,
+						before: [],
+						after: [],
 					},
 				],
 			}),
