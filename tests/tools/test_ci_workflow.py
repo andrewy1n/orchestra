@@ -415,7 +415,8 @@ def test_packaging_job_builds_frontend_before_python_suite() -> None:
         (
             index
             for index, step in enumerate(steps)
-            if str(step.get("run", "")).startswith("uv run pytest")
+            if "uv run pytest" in str(step.get("run", ""))
+            and "tests/packaging" in str(step.get("run", ""))
         ),
         None,
     )

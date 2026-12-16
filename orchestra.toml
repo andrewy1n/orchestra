@@ -306,7 +306,7 @@ fidelity = "unit"
 timeout = 3600
 command = "uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/stage"
 scope = [
-  "tests/stage/**", "skills/analyze-sessions/targets.md", "orchestra/**", "dashboard/backend/**", "installer/**", "bin/**", ".canon/**",
+  "tests/stage/**", "skills/analyze-sessions/targets.md", "hosts/cursor/hooks.json", "orchestra/**", "dashboard/backend/**", "installer/**", "bin/**", ".canon/**",
   ".tuner/**", "tests/interfaces/**", "tests/*.py", "tests/fixtures/**", "pytest.ini",
   "pyproject.toml", "uv.lock", "orchestra.toml",
 ]
@@ -437,7 +437,7 @@ kind = "dynamic"
 dimension = "integration"
 fidelity = "installed"
 timeout = 3600
-command = "uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/packaging"
+command = "test -f dashboard/frontend/dist/index.html || (npm --prefix dashboard/frontend ci && npm --prefix dashboard/frontend run build) && uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/packaging"
 scope = [
   "tests/packaging/**", "orchestra/**", "dashboard/**", "installer/**", "scripts/**", "bin/**",
   "install.sh", "agents/**", "skills/**", "hosts/**", ".canon/**", ".claude-plugin/**",
@@ -445,7 +445,7 @@ scope = [
   "uv.lock", "orchestra.toml",
 ]
 cache = true
-tools = ["uv", "git"]
+tools = ["uv", "git", "node", "npm"]
 
 [checks.test-impacted]
 kind = "dynamic"
@@ -473,6 +473,7 @@ command = "npm ci"
 scope = [
   "orchestra/**", "installer/**", "dashboard/**", "scripts/**", "bin/**",
   "skills/**", "agents/**", "hosts/**", "pyproject.toml", "uv.lock", "README.md",
+  "tests/packaging/**",
 ]
 
 [checks.frontend-lint]
@@ -512,6 +513,7 @@ command = "npm run build"
 scope = [
   "orchestra/**", "installer/**", "dashboard/**", "scripts/**", "bin/**",
   "skills/**", "agents/**", "hosts/**", "pyproject.toml", "uv.lock", "README.md",
+  "tests/packaging/**",
 ]
 
 [checks.frontend-install-chromium]

@@ -188,6 +188,29 @@ def test_land_runs_full_scoped_check_without_in_scope_change(tmp_path: Path) -> 
     assert recorder.commands[0].startswith("lint")
 
 
+def test_phase_verify_runs_when_the_diff_only_deletes_a_scoped_file(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-b", "main")
+    _git(tmp_path, "config", "user.email", "t@example.com")
+    _git(tmp_path, "config", "user.name", "t")
+    plugin = tmp_path / ".cursor-plugin"
+    plugin.mkdir()
+    (plugin / "marketplace.json").write_text("{}\n", encoding="utf-8")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-m", "seed")
+    _git(tmp_path, "checkout", "-b", "feature")
+    _git(tmp_path, "rm", ".cursor-plugin/marketplace.json")
+    _git(tmp_path, "commit", "-m", "delete")
+    _write(
+        tmp_path,
+        _scoped("plugin-names", "check-plugin", [".cursor-plugin/**"])
+        + _levels("phase-verify", ["plugin-names"]),
+    )
+    recorder = _Recorder()
+    run = run_trigger(tmp_path, "phase-verify", "rev1", runner=recorder, base="main")
+    assert _outcome(run, "plugin-names").status == "pass"
+    assert recorder.commands == ["check-plugin"]
+
+
 def test_land_runs_full_ignores_passed_changed_paths(tmp_path: Path) -> None:
     _write(tmp_path, _scoped("web", "make web", ["web/**"]) + _levels("land", ["web"]))
     recorder = _Recorder()

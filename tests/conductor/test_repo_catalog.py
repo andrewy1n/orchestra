@@ -129,7 +129,10 @@ def test_frontend_e2e_runs_after_build_in_phase_and_land() -> None:
         assert order.index("frontend-install-chromium") < order.index("frontend-e2e")
         assert order.index("frontend-build") < order.index("wheel-smoke")
     for prerequisite in ("frontend-install", "frontend-build"):
-        assert config.checks[prerequisite].scope == config.checks["wheel-smoke"].scope
+        assert config.checks[prerequisite].scope == (
+            *config.checks["wheel-smoke"].scope,
+            "tests/packaging/**",
+        )
     assert config.checks["frontend-install-chromium"].scope == config.checks["frontend-e2e"].scope
     check = config.checks["frontend-e2e"]
     assert check.command == "npm run e2e"
@@ -273,12 +276,27 @@ def test_catalog_scopes_checks_at_phase_verify() -> None:
         "phase-verify", "orchestra/score/schemas/work.json"
     )
     assert "wheel-smoke" in _scoped_checks("phase-verify", "hosts/claude/hooks/hooks.json")
+    assert "test-stage-views" in _scoped_checks("phase-verify", "hosts/cursor/hooks.json")
     assert "semgrep-test-assertions" in _scoped_checks(
         "phase-verify", ".semgrep/tests/assertions/new.py"
     )
     assert "semgrep-test-blocking" not in _scoped_checks(
         "phase-verify", ".semgrep/tests/assertions/new.py"
     )
+
+
+def test_packaging_suite_keeps_its_frontend_bundle() -> None:
+    config = load_project_config(ROOT)
+    command = config.checks["test-packaging"].command
+    assert command is not None
+    assert command.startswith(
+        "test -f dashboard/frontend/dist/index.html || "
+        "(npm --prefix dashboard/frontend ci && npm --prefix dashboard/frontend run build) && "
+    )
+    assert {"node", "npm"} <= set(config.checks["test-packaging"].tools)
+    selected = _scoped_checks("phase-verify", "tests/packaging/test_wheel_smoke.py")
+    assert {"frontend-install", "frontend-build", "test-packaging"} <= selected
+    assert "frontend-lint" not in selected
 
 
 def test_session_diff_selects_consumers_without_selecting_canon_validation() -> None:

@@ -409,7 +409,7 @@ def _collect(outcome: CheckOutcome, sink: Callable[[CheckOutcome], None] | None)
 
 
 def git_paths(root: Path, *args: str) -> tuple[str, ...] | Unavailable:
-    result = Git(root).run("diff", "--name-only", "--diff-filter=d", "--no-renames", "-z", *args)
+    result = Git(root).run("diff", "--name-only", "--no-renames", "-z", *args)
     if result.returncode != 0:
         return Unavailable(
             f"git diff failed with code {result.returncode}: {result.stderr.strip()}"

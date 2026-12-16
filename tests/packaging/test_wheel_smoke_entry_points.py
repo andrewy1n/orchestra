@@ -54,3 +54,36 @@ def test_smoke_checks_entry_points_and_storeless_hooks(
     assert len(loaders) == 1
     for group in _ENTRY_POINT_GROUPS:
         assert repr(group) in loaders[0]
+
+
+def test_smoke_initializes_and_validates_the_same_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    python = tmp_path / "venv" / "bin" / "python"
+    invocations: list[tuple[list[str], Path]] = []
+
+    def run(
+        command: list[str], *, cwd: Path, env: dict[str, str], stdin: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        invocations.append((command, cwd))
+        return subprocess.CompletedProcess(command, 0, stdout="claude")
+
+    monkeypatch.setattr(wheel_smoke, "_run", run)
+    monkeypatch.setattr(wheel_smoke, "_root_check", lambda *args: True)
+
+    assert wheel_smoke._checks(tmp_path, python.parent.parent, python, {}) == 0
+    canon = str(python.with_name("canon"))
+    repo = tmp_path / "repo"
+    init = [
+        index
+        for index, (command, cwd) in enumerate(invocations)
+        if command[:2] == [canon, "init"] and cwd == repo and "score,conductor,tuner" in command
+    ]
+    validate = [
+        index
+        for index, (command, cwd) in enumerate(invocations)
+        if command[:2] == [canon, "validate"] and cwd == repo
+    ]
+    assert len(init) == 1
+    assert len(validate) == 1
+    assert init[0] < validate[0]
