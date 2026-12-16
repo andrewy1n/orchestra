@@ -986,18 +986,13 @@ def _backup_rank(path: Path) -> tuple[int, str]:
 
 def _claim_backup_path(directory: Path) -> Path:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
-    token = uuid.uuid4().hex
-    while True:
-        sequence = 1 + max(
-            (_backup_sequence(path) for path in directory.glob("*.db")),
-            default=0,
-        )
-        candidate = directory / f"{sequence:08d}-{stamp}-{token}.db"
-        try:
-            candidate.touch(exist_ok=False)
-        except FileExistsError:
-            continue
-        return candidate
+    sequence = 1 + max(
+        (_backup_sequence(path) for path in directory.glob("*.db")),
+        default=0,
+    )
+    candidate = directory / f"{sequence:08d}-{stamp}-{uuid.uuid4().hex}.db"
+    candidate.touch(exist_ok=False)
+    return candidate
 
 
 def _prune_backups(directory: Path, keep: int) -> None:
