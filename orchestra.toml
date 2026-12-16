@@ -517,7 +517,7 @@ dimension = "integration"
 fidelity = "static"
 disposition = "block"
 cwd = "dashboard/frontend"
-command = "npx playwright install --with-deps chromium"
+command = "npx playwright install chromium"
 scope = ["dashboard/frontend/**", "dashboard/backend/**"]
 
 [checks.frontend-e2e]
@@ -766,6 +766,10 @@ reason = "installs frontend dependencies for the scheduled test run"
 [[ci.only]]
 run = "npm run build"
 reason = "builds the frontend the scheduled test run needs"
+
+[[ci.only]]
+run = "npx playwright install-deps chromium"
+reason = "installs the Chromium system packages, which need sudo"
 
 [[ci.only]]
 run = '''
