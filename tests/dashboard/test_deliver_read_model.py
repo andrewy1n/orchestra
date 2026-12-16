@@ -21,6 +21,7 @@ from orchestra.conductor.agents.telemetry import (
     TelemetryError,
     append_event,
     append_job,
+    jobs_path,
     phase_deliver_dir,
     run_state_path,
     write_run_state,
@@ -665,6 +666,55 @@ def test_a_batch_log_without_members_leaves_every_report_visible(tmp_path: Path)
 
     assert [attempt.task for attempt in view.task_attempts] == ["alpha+1", "alpha", "beta"]
     assert view.task_attempts[0].members == ()
+
+
+def test_legacy_job_summaries_become_finished_attempts_with_no_job_id_or_time(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(tmp_path)
+    path = jobs_path(repo, PHASE)
+    path.parent.mkdir(parents=True)
+    legacy = {
+        "role": "build",
+        "name": "alpha",
+        "status": "ok",
+        "error_kind": "none",
+        "runner": "claude-cli",
+        "model": None,
+        "tokens_total": 790373,
+        "cost_usd": 0.69,
+        "duration_s": 341.0,
+    }
+    path.write_text(json.dumps(legacy) + "\n", encoding="utf-8")
+
+    view = phase_deliver_view(repo, PHASE, tasks=(_task("alpha"),))
+
+    assert view.task_attempts == (
+        TaskAttempt(
+            task="alpha",
+            role="build",
+            runner="claude-cli",
+            status="ok",
+            error_kind="none",
+            at=None,
+            duration_s=341.0,
+            tokens_total=790373,
+            cost_usd=0.69,
+            model="",
+            pool=(),
+            policy="",
+            dropped=(),
+            tier_moves=(),
+            prompt_file=None,
+            transcript_file=None,
+            running=False,
+            job_id=None,
+            members=(),
+        ),
+    )
+    assert view.role_costs == (
+        RoleCost(role="build", jobs=1, tokens_total=790373, cost_usd=0.69, share=1.0),
+    )
 
 
 def test_runner_pools_report_pause_quota_and_the_open_assignment(tmp_path: Path) -> None:

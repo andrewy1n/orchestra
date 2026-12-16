@@ -27,8 +27,9 @@ from orchestra.conductor.agents.selection import (
 from orchestra.conductor.agents.telemetry import (
     DeliverEvent,
     JobEndEntry,
-    JobLogEntry,
+    JobRecord,
     JobStartEntry,
+    LegacyJobEntry,
     RunState,
     TelemetryError,
     deliver_root,
@@ -229,7 +230,7 @@ def deliver_fingerprint(repo: Path) -> str:
 
 def _attempts(
     phase: str,
-    jobs: Sequence[JobLogEntry],
+    jobs: Sequence[JobRecord],
     tasks: Sequence[Record],
     reports: Sequence[Record],
     run: RunState | None,
@@ -272,7 +273,7 @@ def _attempts(
     return attempts
 
 
-def _job_attempts(entries: Sequence[JobLogEntry], live: bool) -> list[TaskAttempt]:
+def _job_attempts(entries: Sequence[JobRecord], live: bool) -> list[TaskAttempt]:
     starts = {entry.job_id: entry for entry in entries if isinstance(entry, JobStartEntry)}
     ended = {entry.job_id for entry in entries if isinstance(entry, JobEndEntry)}
     attempts: list[TaskAttempt] = []
@@ -281,9 +282,36 @@ def _job_attempts(entries: Sequence[JobLogEntry], live: bool) -> list[TaskAttemp
             if entry.job_id not in ended:
                 attempts.append(_open_attempt(entry, live))
             continue
+        if isinstance(entry, LegacyJobEntry):
+            attempts.append(_legacy_attempt(entry))
+            continue
         start = starts.get(entry.job_id)
         attempts.append(_closed_attempt(start, entry))
     return attempts
+
+
+def _legacy_attempt(entry: LegacyJobEntry) -> TaskAttempt:
+    return TaskAttempt(
+        task=entry.name,
+        role=entry.role,
+        runner=entry.runner,
+        status=entry.status,
+        error_kind=entry.error_kind,
+        at=None,
+        duration_s=entry.duration_s,
+        tokens_total=entry.tokens_total,
+        cost_usd=entry.cost_usd,
+        model=entry.model or "",
+        pool=entry.pool or (),
+        policy=entry.policy or "",
+        dropped=entry.dropped or (),
+        tier_moves=entry.tier_moves or (),
+        prompt_file=None,
+        transcript_file=None,
+        running=False,
+        job_id=None,
+        members=(),
+    )
 
 
 def _open_attempt(start: JobStartEntry, live: bool) -> TaskAttempt:
