@@ -1,6 +1,10 @@
 /// <reference lib="dom" />
 import { expect, type Page, test } from "@playwright/test";
 
+test.afterEach(async ({ page }) => {
+	await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 const EFFORT_URL = "/#/effort/e2e-alpha";
 
 type SnapshotBody = {

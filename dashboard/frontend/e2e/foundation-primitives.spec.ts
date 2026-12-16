@@ -1,6 +1,10 @@
 /// <reference lib="dom" />
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
+test.afterEach(async ({ page }) => {
+	await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 const PHASE_URL = "/#/phase/e2e-alpha/e2e-phase";
 
 test("R1 a shadcn tab trigger renders at a font size of 14px", async ({

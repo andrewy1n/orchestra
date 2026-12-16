@@ -1,6 +1,10 @@
 /// <reference lib="dom" />
 import { expect, type Page, test } from "@playwright/test";
 
+test.afterEach(async ({ page }) => {
+	await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 const HOME = "/#/";
 const AREA = "/#/area/e2e-area";
 const EFFORT = "/#/effort/e2e-alpha";
