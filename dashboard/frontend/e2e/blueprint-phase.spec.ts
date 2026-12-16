@@ -235,6 +235,7 @@ test("@r2 the Build graph scrolls within the page with the inspector open", asyn
 	);
 	await build.getByRole("button", { name: "Round outcome" }).click();
 	await expect(drawer).toContainText("repaired");
+	await drawer.getByRole("tab", { name: "Attributes" }).click();
 	await expect(drawer).toContainText("→");
 });
 
