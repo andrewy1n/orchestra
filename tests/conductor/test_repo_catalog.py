@@ -129,10 +129,9 @@ def test_frontend_e2e_runs_after_build_in_phase_and_land() -> None:
         assert order.index("frontend-install-chromium") < order.index("frontend-e2e")
         assert order.index("frontend-build") < order.index("wheel-smoke")
     for prerequisite in ("frontend-install", "frontend-build"):
-        assert config.checks[prerequisite].scope == (
-            *config.checks["wheel-smoke"].scope,
-            "tests/packaging/**",
-        )
+        assert set(config.checks["wheel-smoke"].scope) <= set(config.checks[prerequisite].scope)
+        assert set(config.checks["test-packaging"].scope) <= set(config.checks[prerequisite].scope)
+    assert config.checks["frontend-install"].scope == config.checks["frontend-build"].scope
     assert config.checks["frontend-install-chromium"].scope == config.checks["frontend-e2e"].scope
     check = config.checks["frontend-e2e"]
     assert check.command == "npm run e2e"
@@ -295,6 +294,15 @@ def test_packaging_suite_runs_pytest_without_building_the_frontend() -> None:
     selected = _scoped_checks("phase-verify", "tests/packaging/test_wheel_smoke.py")
     assert {"frontend-install", "frontend-build", "test-packaging"} <= selected
     assert "frontend-lint" not in selected
+
+
+def test_frontend_build_covers_every_packaging_scope_path() -> None:
+    config = load_project_config(ROOT)
+    assert set(config.checks["test-packaging"].scope) <= set(config.checks["frontend-build"].scope)
+    assert config.checks["frontend-install"].scope == config.checks["frontend-build"].scope
+    for path in ("orchestra.toml", ".canon/x", "pytest.ini", "install.sh"):
+        selected = _scoped_checks("phase-verify", path)
+        assert {"frontend-install", "frontend-build", "test-packaging"} <= selected
 
 
 def test_session_diff_selects_consumers_without_selecting_canon_validation() -> None:

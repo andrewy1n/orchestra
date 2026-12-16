@@ -464,9 +464,10 @@ disposition = "block"
 cwd = "dashboard/frontend"
 command = "npm ci"
 scope = [
-  "orchestra/**", "installer/**", "dashboard/**", "scripts/**", "bin/**",
-  "skills/**", "agents/**", "hosts/**", "pyproject.toml", "uv.lock", "README.md",
-  "tests/packaging/**",
+  "tests/packaging/**", "orchestra/**", "dashboard/**", "installer/**", "scripts/**", "bin/**",
+  "install.sh", "agents/**", "skills/**", "hosts/**", ".canon/**", ".claude-plugin/**",
+  ".cursor-plugin/**", "README.md", "tests/*.py", "tests/fixtures/**", "pytest.ini", "pyproject.toml",
+  "uv.lock", "orchestra.toml",
 ]
 
 [checks.frontend-lint]
@@ -504,9 +505,10 @@ disposition = "block"
 cwd = "dashboard/frontend"
 command = "npm run build"
 scope = [
-  "orchestra/**", "installer/**", "dashboard/**", "scripts/**", "bin/**",
-  "skills/**", "agents/**", "hosts/**", "pyproject.toml", "uv.lock", "README.md",
-  "tests/packaging/**",
+  "tests/packaging/**", "orchestra/**", "dashboard/**", "installer/**", "scripts/**", "bin/**",
+  "install.sh", "agents/**", "skills/**", "hosts/**", ".canon/**", ".claude-plugin/**",
+  ".cursor-plugin/**", "README.md", "tests/*.py", "tests/fixtures/**", "pytest.ini", "pyproject.toml",
+  "uv.lock", "orchestra.toml",
 ]
 
 [checks.frontend-install-chromium]
