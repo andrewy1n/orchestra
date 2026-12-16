@@ -1,6 +1,10 @@
 import type { HeadCheck, RepairRound } from "../api-types";
 
-export function headCheck(name: string, result: string): HeadCheck {
+export function headCheck(
+	name: string,
+	result: string,
+	run: Partial<HeadCheck["run"]> = {},
+): HeadCheck {
 	return {
 		name,
 		run: {
@@ -11,6 +15,7 @@ export function headCheck(name: string, result: string): HeadCheck {
 			result,
 			revision: "",
 			signed_by: "",
+			...run,
 		},
 	};
 }

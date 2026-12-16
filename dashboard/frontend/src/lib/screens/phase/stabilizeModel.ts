@@ -14,6 +14,19 @@ import { formatModelName } from "./nodeLabels";
 export const STABILIZE_ID = "stabilize";
 export const NOT_RECORDED = "Not recorded";
 
+const REVISION_PREFIX = 7;
+
+export const CHECK_ID_PREFIX = "stabilize:check:";
+export const LANE_ID_PREFIX = "stabilize:lane:";
+
+export function checkId(round: number, name: string): string {
+	return `${CHECK_ID_PREFIX}${round}:${name}`;
+}
+
+export function laneId(round: number, name: string): string {
+	return `${LANE_ID_PREFIX}${round}:${name}`;
+}
+
 export type CellState =
 	| "failing"
 	| "fixed"
@@ -93,6 +106,45 @@ export interface StabilizeModel {
 
 function resultOf(checks: HeadCheck[], name: string): string | undefined {
 	return checks.find((check) => check.name === name)?.run.result;
+}
+
+function recorded(value: string | undefined): string {
+	return value ? value : NOT_RECORDED;
+}
+
+function sameRevision(left: string, right: string): boolean {
+	if (!left || !right) return false;
+	if (left === right) return true;
+	const [shorter, longer] =
+		left.length <= right.length ? [left, right] : [right, left];
+	return shorter.length >= REVISION_PREFIX && longer.startsWith(shorter);
+}
+
+function verifyExcerpt(events: DeliverEvent[], revision: string): string {
+	return (
+		lastEvent(
+			events,
+			(event) =>
+				event.kind === "VERIFY" &&
+				Boolean(event.excerpt) &&
+				typeof event.fields.revision === "string" &&
+				sameRevision(event.fields.revision, revision),
+		)?.excerpt ?? ""
+	);
+}
+
+function checkHistory(
+	name: string,
+	sourced: RoundSource[],
+): { label: string; value: string }[] {
+	const before = sourced.find((source) => source.round === 1)?.before ?? [];
+	return [
+		{ label: "Before round 1", value: recorded(resultOf(before, name)) },
+		...sourced.map((source) => ({
+			label: `After round ${source.round}`,
+			value: recorded(resultOf(source.after, name)),
+		})),
+	];
 }
 
 export function cellState(
@@ -268,16 +320,23 @@ export function buildStabilize(
 			const jobs = laneJobs.filter((attempt) => attempt.task === scope);
 			const attempt = newest(jobs);
 			const status = !attempt && !pending ? "recorded" : attemptStatus(attempt);
-			const id = `stabilize:lane:${number}:${lane}`;
+			const id = laneId(number, lane);
 			const cost = sumCost(jobs);
 			const duration = attempt?.duration_s;
+			const durationText =
+				duration != null
+					? formatDuration(duration)
+					: attempt?.running
+						? "running"
+						: NOT_RECORDED;
+			const costText = money(cost);
 			nodes.set(
 				id,
 				stabilizeNode(id, lane, status, {
 					subject: `Repair lane in round ${number}`,
 					runner: attempt?.runner,
-					duration: duration != null ? formatDuration(duration) : undefined,
-					cost: cost != null ? money(cost) : undefined,
+					duration: durationText,
+					cost: costText,
 					evidence: {
 						attempts: jobs,
 						checks: [],
@@ -292,35 +351,29 @@ export function buildStabilize(
 					formatModelName(attempt?.model || attempt?.runner || "") ||
 					NOT_RECORDED,
 				status,
-				duration:
-					duration != null
-						? formatDuration(duration)
-						: attempt?.running
-							? "running"
-							: NOT_RECORDED,
-				cost: money(cost),
+				duration: durationText,
+				cost: costText,
 			});
 		}
 		for (const name of names) {
 			const state = map.get(name) ?? "unrecorded";
-			const after = pending ? "Verifying" : resultOf(source.after, name);
-			const id = `stabilize:check:${number}:${name}`;
+			const run = source.after.find((check) => check.name === name)?.run;
+			const id = checkId(number, name);
 			nodes.set(
 				id,
 				stabilizeNode(id, name, CELL_LABEL[state].toLowerCase(), {
 					subject: `Check in round ${number}`,
 					facts: [
+						{ label: "Check", value: name },
 						{ label: "Round", value: String(number) },
 						{ label: "State", value: CELL_LABEL[state] },
-						{
-							label: `Before (${shortRevision(source.base) || "?"})`,
-							value: resultOf(source.before, name) ?? NOT_RECORDED,
-						},
-						{
-							label: `After (${shortRevision(source.result) || "?"})`,
-							value: after ?? NOT_RECORDED,
-						},
+						{ label: "Result", value: recorded(run?.result) },
+						{ label: "Method", value: recorded(run?.method) },
+						{ label: "Revision", value: recorded(run?.revision) },
+						{ label: "Recorded time", value: recorded(run?.recorded_at) },
 					],
+					excerpt: verifyExcerpt(events, run?.revision || source.result),
+					history: checkHistory(name, sourced),
 					evidence: { attempts: [], checks: [], events: [] },
 				}),
 			);

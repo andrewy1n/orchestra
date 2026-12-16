@@ -4,6 +4,7 @@ import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
 	DeliverResponse,
+	PhaseBlueprint,
 	PhaseResponse,
 	TaskRow,
 	TranscriptResponse,
@@ -16,11 +17,13 @@ import {
 	stagesAt,
 	taskRow,
 } from "../../testing/phaseFixture";
+import { headCheck, repairRound } from "../../testing/stabilizeFixture";
 import type { Snapshot } from "../../types";
 
 let mounted: ReturnType<typeof mount> | undefined;
 let token = "tok-1";
 let deliverBody: DeliverResponse = deliver({});
+let phaseBlueprint: PhaseBlueprint = blueprint();
 let tasks: TaskRow[] = [];
 let calls: string[] = [];
 let transcript: (file: string) => Promise<Response> | Response;
@@ -66,7 +69,7 @@ const ok = (text: string, truncated = false): Response =>
 
 const phaseBody = (): PhaseResponse =>
 	phaseResponse(
-		{ blueprint: blueprint(), tasks },
+		{ blueprint: phaseBlueprint, tasks },
 		{ current: "build", stages: stagesAt("build") },
 	);
 
@@ -157,6 +160,7 @@ beforeEach(() => {
 	window.location.hash = "";
 	token = "tok-1";
 	deliverBody = deliver({});
+	phaseBlueprint = blueprint();
 	tasks = [];
 	transcript = () => ok("line one\nline two");
 	vi.useFakeTimers();
@@ -554,5 +558,219 @@ describe("node inspector", () => {
 		await settle();
 		await advance(0);
 		expect(dialog()).toBeNull();
+	});
+
+	it("R6 opens a matrix cell and shows its fields, history, and verify excerpt", async () => {
+		const revision = "abc1234def5678";
+		const excerpt = "FAIL tests <b>expected 3</b>";
+		tasks = [
+			taskRow("a", { wave: 1 }),
+			taskRow("b", { wave: 2 }),
+			taskRow("c", { wave: 2 }),
+		];
+		phaseBlueprint = blueprint({
+			repair_rounds: [
+				repairRound(1, {
+					result_revision: revision,
+					before: [headCheck("tests", "fail")],
+					after: [
+						headCheck("tests", "fail", {
+							method: "pytest",
+							revision,
+							recorded_at: "2026-01-02T03:04:05Z",
+						}),
+					],
+				}),
+				repairRound(2, { before: [], after: [] }),
+			],
+		});
+		deliverBody = {
+			...deliver({}),
+			event_groups: [
+				{
+					group: "phase-verify",
+					step: "verify",
+					counts: [],
+					cost_usd: 0,
+					tokens_total: 0,
+					events: [
+						{
+							at: "2026-01-02T03:04:05Z",
+							excerpt,
+							fields: { revision: revision.slice(0, 7) },
+							group: "phase-verify",
+							issue: "blocked",
+							kind: "VERIFY",
+							scope: "phase-overview",
+							stats: {},
+							summary: "blocking checks failed",
+						},
+					],
+				},
+			],
+		};
+		await start(BUILD);
+		q('[data-graph-node="stabilize"]')?.click();
+		await settle();
+		const cell = () => q('[data-cell="1:tests"]');
+		cell()?.focus();
+		cell()?.click();
+		await settle();
+		expect(q("[data-inspector-kind]")?.dataset.inspectorKind).toBe("check");
+		expect(q("[data-build-drawer] [role=tab]")).toBeNull();
+		expect(q('[data-inspector-field="Check"]')?.textContent).toContain("tests");
+		expect(q('[data-inspector-field="Round"]')?.textContent).toContain("1");
+		expect(q('[data-inspector-field="State"]')?.textContent).toContain(
+			"Failing",
+		);
+		expect(q('[data-inspector-field="Result"]')?.textContent).toContain("fail");
+		expect(q('[data-inspector-field="Method"]')?.textContent).toContain(
+			"pytest",
+		);
+		expect(q('[data-inspector-field="Revision"]')?.textContent).toContain(
+			revision,
+		);
+		expect(q('[data-inspector-field="Recorded time"]')?.textContent).toContain(
+			"2026-01-02T03:04:05Z",
+		);
+		expect(q("[data-inspector-excerpt]")?.textContent).toBe(excerpt);
+		expect(q("[data-inspector-excerpt] b")).toBeNull();
+		expect(
+			[...document.querySelectorAll("[data-history]")].map((item) =>
+				item.textContent?.replace(/\s+/g, " ").trim(),
+			),
+		).toEqual([
+			"Before round 1 fail",
+			"After round 1 fail",
+			"After round 2 Not recorded",
+		]);
+		expect(transcriptCalls()).toHaveLength(0);
+		const expand = q("[data-inspector-expand]");
+		expand?.focus();
+		expand?.click();
+		await settle();
+		expect(dialog()?.textContent).toContain(excerpt);
+		q('[data-detail="node-inspector"] [data-inspector-close]')?.click();
+		await settle();
+		await advance(0);
+		expect(dialog()).toBeNull();
+		expect(document.activeElement).toBe(expand);
+		q("[data-build-drawer]")?.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+		);
+		await settle();
+		expect(drawer()).toBeNull();
+		expect(document.activeElement).toBe(cell());
+
+		q('[data-cell="2:tests"]')?.click();
+		await settle();
+		for (const label of ["Result", "Method", "Revision", "Recorded time"]) {
+			expect(q(`[data-inspector-field="${label}"]`)?.textContent).toContain(
+				"Not recorded",
+			);
+		}
+		expect(q("[data-inspector-excerpt]")).toBeNull();
+		expect(q('[data-inspector-field="State"]')?.textContent).toContain(
+			"Not recorded",
+		);
+
+		q('[data-build-view="waves"]')?.click();
+		await settle();
+		await pick("a");
+		expect(
+			[...document.querySelectorAll("[data-build-drawer] [role=tab]")].map(
+				(tab) => tab.textContent?.replace(/\s*\(\d+\)/, ""),
+			),
+		).toEqual(["Routing & Attempts", "Attributes", "Transcript"]);
+	});
+
+	it("R6 opens a repair lane and shows its attempts, transcript, expand, and focus return", async () => {
+		tasks = [
+			taskRow("a", { wave: 1 }),
+			taskRow("b", { wave: 2 }),
+			taskRow("c", { wave: 2 }),
+		];
+		phaseBlueprint = blueprint({
+			repair_rounds: [
+				repairRound(1, {
+					lanes: ["tests"],
+					before: [headCheck("tests", "fail")],
+					after: [headCheck("tests", "pass")],
+				}),
+			],
+		});
+		deliverBody = {
+			...deliver({}),
+			task_attempts: [
+				taskAttempt({
+					role: "repair",
+					task: "r1-tests",
+					runner: "codex-std",
+					model: "claude-haiku-5-5",
+					status: "failed",
+					duration_s: 20,
+					cost_usd: 0.2,
+				}),
+				taskAttempt({
+					role: "repair",
+					task: "r1-tests",
+					runner: "claude-sonnet-5-5",
+					model: "claude-sonnet-5-5",
+					status: "ok",
+					at: "2026-01-01T00:05:00Z",
+					duration_s: 90,
+					cost_usd: 0.3,
+					transcript_file: "lane.transcript",
+				}),
+			],
+		};
+		transcript = () => ok("lane tail <b>x</b>");
+		await start(BUILD);
+		q('[data-graph-node="stabilize"]')?.click();
+		await settle();
+		const lane = () => q('[data-inspector-target="stabilize:lane:1:tests"]');
+		lane()?.focus();
+		lane()?.click();
+		await settle();
+		expect(q("[data-inspector-kind]")?.dataset.inspectorKind).toBe("lane");
+		expect(q("[data-build-drawer] [role=tab]")).toBeNull();
+		expect(q('[data-inspector-field="Model"]')?.textContent).toContain(
+			"Sonnet 5.5",
+		);
+		expect(q('[data-inspector-field="Status"]')?.textContent).toContain("Done");
+		expect(q('[data-inspector-field="Duration"]')?.textContent).toContain(
+			"1m 30s",
+		);
+		expect(q('[data-inspector-field="Cost"]')?.textContent).toContain("$0.50");
+		expect(q("[data-inspector-attempts]")?.textContent).toContain("codex-std");
+		expect(q("[data-inspector-attempts]")?.textContent).toContain("Haiku 5.5");
+		expect(
+			document.querySelectorAll("[data-inspector-attempts] li"),
+		).toHaveLength(2);
+		expect(transcriptCalls()).toHaveLength(1);
+		expect(transcriptCalls()[0]).toContain("file=lane.transcript");
+		expect(q(".node-inspector-transcript")?.textContent).toBe(
+			"lane tail <b>x</b>",
+		);
+		expect(q(".node-inspector-transcript b")).toBeNull();
+		const expand = q("[data-inspector-expand]");
+		expand?.focus();
+		expand?.click();
+		await settle();
+		expect(
+			q('[data-detail="node-inspector"] .node-inspector-transcript')
+				?.textContent,
+		).toBe("lane tail <b>x</b>");
+		q('[data-detail="node-inspector"] [data-inspector-close]')?.click();
+		await settle();
+		await advance(0);
+		expect(dialog()).toBeNull();
+		expect(document.activeElement).toBe(expand);
+		q("[data-build-drawer]")?.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+		);
+		await settle();
+		expect(drawer()).toBeNull();
+		expect(document.activeElement).toBe(lane());
 	});
 });

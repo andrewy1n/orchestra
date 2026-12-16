@@ -53,10 +53,22 @@
 
   function close() {
     const id = inspector.selectedId;
+    const opener = inspector.opener;
     inspector.close();
     queueMicrotask(() => {
-      for (const node of document.querySelectorAll<HTMLElement>("[data-graph-node]"))
-        if (node.dataset.graphNode === id) node.focus();
+      if (opener?.isConnected) {
+        opener.focus();
+        return;
+      }
+      if (!id) return;
+      for (const node of document.querySelectorAll<HTMLElement>(
+        "[data-inspector-target], [data-graph-node]",
+      )) {
+        if (node.dataset.inspectorTarget === id || node.dataset.graphNode === id) {
+          node.focus();
+          return;
+        }
+      }
     });
   }
 

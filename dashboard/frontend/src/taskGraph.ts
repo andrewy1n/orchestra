@@ -41,6 +41,8 @@ export interface GraphDetails {
 	cost?: string;
 	deviation?: string;
 	facts?: { label: string; value: string }[];
+	excerpt?: string;
+	history?: { label: string; value: string }[];
 	/** Present on the Stabilize summary node, including an empty list. */
 	marks?: RoundMark[];
 	headline?: string;

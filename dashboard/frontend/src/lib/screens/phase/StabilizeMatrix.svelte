@@ -1,6 +1,11 @@
 <script lang="ts">
   import { nodeTone } from "./buildStatus";
-  import { CELL_LABEL, type CellState, type StabilizeModel } from "./stabilizeModel";
+  import {
+    CELL_LABEL,
+    type CellState,
+    checkId,
+    type StabilizeModel,
+  } from "./stabilizeModel";
 
   let {
     model,
@@ -50,6 +55,7 @@
                 class="stabilize-cell"
                 data-state={cell.state}
                 data-cell={`${cell.round}:${row.check}`}
+                data-inspector-target={checkId(cell.round, row.check)}
                 aria-label="{row.check}, round {cell.round}: {CELL_LABEL[cell.state]}"
                 title="{row.check}, round {cell.round}: {CELL_LABEL[cell.state]}"
                 onclick={() => oncheck(cell.round, row.check)}

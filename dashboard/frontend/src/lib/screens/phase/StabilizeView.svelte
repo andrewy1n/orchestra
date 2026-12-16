@@ -1,7 +1,7 @@
 <script lang="ts">
   import RoundDetail from "./RoundDetail.svelte";
   import StabilizeMatrix from "./StabilizeMatrix.svelte";
-  import { isStacked, type StabilizeModel } from "./stabilizeModel";
+  import { checkId, isStacked, type StabilizeModel } from "./stabilizeModel";
 
   let {
     model,
@@ -55,11 +55,11 @@
         {model}
         selected={current.round}
         onround={(round) => (picked = round)}
-        oncheck={(round, check) => onselect(`stabilize:check:${round}:${check}`)}
+        oncheck={(round, check) => onselect(checkId(round, check))}
       />
       <RoundDetail
         round={current}
-        oncheck={(round, check) => onselect(`stabilize:check:${round}:${check}`)}
+        oncheck={(round, check) => onselect(checkId(round, check))}
         onlane={onselect}
       />
     </div>

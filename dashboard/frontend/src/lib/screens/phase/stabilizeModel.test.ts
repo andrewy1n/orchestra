@@ -179,8 +179,82 @@ describe("stabilize model", () => {
 		expect(
 			model.nodes.get("stabilize:check:1:lint")?.details?.facts,
 		).toContainEqual({
-			label: "After (result1)",
+			label: "Result",
 			value: "fail",
+		});
+	});
+
+	it("records check fields, history, and a verify excerpt on each cell", () => {
+		const revision = "abc1234def5678";
+		const model = buildStabilize(
+			blueprint({
+				repair_rounds: [
+					repairRound(1, {
+						result_revision: revision,
+						before: [fail("tests")],
+						after: [
+							headCheck("tests", "fail", {
+								method: "pytest",
+								revision,
+								recorded_at: "2026-01-02T03:04:05Z",
+							}),
+						],
+					}),
+					repairRound(2, { before: [], after: [] }),
+				],
+			}),
+			{
+				...deliver(null),
+				event_groups: [
+					{
+						group: "phase-verify",
+						step: "verify",
+						counts: [],
+						cost_usd: 0,
+						tokens_total: 0,
+						events: [
+							{
+								at: "2026-01-02T03:04:05Z",
+								excerpt: "FAIL tests expected 3",
+								fields: { revision: revision.slice(0, 7) },
+								group: "phase-verify",
+								issue: "blocked",
+								kind: "VERIFY",
+								scope: "phase-overview",
+								stats: {},
+								summary: "blocking checks failed",
+							},
+						],
+					},
+				],
+			},
+		);
+		expect(model.nodes.get("stabilize:check:1:tests")?.details).toMatchObject({
+			facts: [
+				{ label: "Check", value: "tests" },
+				{ label: "Round", value: "1" },
+				{ label: "State", value: "Failing" },
+				{ label: "Result", value: "fail" },
+				{ label: "Method", value: "pytest" },
+				{ label: "Revision", value: revision },
+				{ label: "Recorded time", value: "2026-01-02T03:04:05Z" },
+			],
+			excerpt: "FAIL tests expected 3",
+			history: [
+				{ label: "Before round 1", value: "fail" },
+				{ label: "After round 1", value: "fail" },
+				{ label: "After round 2", value: NOT_RECORDED },
+			],
+		});
+		expect(model.nodes.get("stabilize:check:2:tests")?.details).toMatchObject({
+			excerpt: "",
+			facts: expect.arrayContaining([
+				{ label: "State", value: NOT_RECORDED },
+				{ label: "Result", value: NOT_RECORDED },
+				{ label: "Method", value: NOT_RECORDED },
+				{ label: "Revision", value: NOT_RECORDED },
+				{ label: "Recorded time", value: NOT_RECORDED },
+			]),
 		});
 	});
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { nodeTone } from "./buildStatus";
   import { sentenceCase } from "./nodeLabels";
-  import { NOT_RECORDED, type RoundView } from "./stabilizeModel";
+  import { checkId, NOT_RECORDED, type RoundView } from "./stabilizeModel";
 
   let {
     round,
@@ -49,6 +49,7 @@
               type="button"
               class="stabilize-chip"
               data-state={group.state}
+              data-inspector-target={checkId(round.round, check)}
               onclick={() => oncheck(round.round, check)}
             >{check}</button>
           {/each}
@@ -66,7 +67,7 @@
         {#each round.lanes as lane (lane.id)}
           <tr class="stabilize-lane-row" data-lane={lane.id}>
             <td>
-              <button type="button" class="border-0 bg-transparent p-0 font-semibold text-inherit" onclick={() => onlane(lane.id)}>{lane.name}</button>
+              <button type="button" class="border-0 bg-transparent p-0 font-semibold text-inherit" data-inspector-target={lane.id} onclick={() => onlane(lane.id)}>{lane.name}</button>
             </td>
             <td>{lane.model}</td>
             <td><span class="build-status-text" data-build-tone={nodeTone(lane.status)}>{sentenceCase(lane.status)}</span></td>
