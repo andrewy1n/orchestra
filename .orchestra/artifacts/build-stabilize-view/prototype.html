@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build Stabilize Prototype</title>
+<!-- PROTOTYPE, throwaway. Three Stabilize variants (?variant=A|B|C), a pan/zoom wave graph, and current vs proposed node styles. Fake data. -->
+<style>
+:root{
+  --bg:#f4f4f5;--fg:#191a1e;--card:#fdfdfe;--line:#dcdde1;--muted:#555760;--soft:#e9e9ec;--hover:#f0f0f3;
+  --info:#2855ba;--ok:#176347;--warn:#89500b;--bad:#a42d36;--edge:#b9bbc3;
+  --info-bg:#e8eefb;--ok-bg:#e4f2ec;--warn-bg:#f8eedd;--bad-bg:#f8e5e7;
+  --sans:"Inter Variable",Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:ui-monospace,"JetBrains Mono",SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#151619;--fg:#edeef0;--card:#1c1e22;--line:#32343b;--muted:#b1b3ba;--soft:#282a30;--hover:#24262b;
+  --info:#a8beff;--ok:#7fd3a8;--warn:#f0bb6b;--bad:#ff9aa2;--edge:#4a4d56;
+  --info-bg:#1f2a44;--ok-bg:#16302a;--warn-bg:#3a2c15;--bad-bg:#3d1e22;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.4 var(--sans);font-feature-settings:"tnum"}
+button{font:inherit;color:inherit}
+.page{padding:16px 20px 90px;max-width:1600px;margin:0 auto}
+.phasehead{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin-bottom:10px}
+.phasehead h1{font-size:17px;margin:0;font-weight:650}
+.statusbar{display:flex;gap:18px;flex-wrap:wrap;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);margin-bottom:12px;font-size:12px;color:var(--muted)}
+.statusbar b{color:var(--fg);font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:2px;gap:2px}
+.seg button{border:0;background:none;padding:5px 12px;border-radius:5px;cursor:pointer;color:var(--muted);font-weight:550}
+.seg button[aria-pressed=true]{background:var(--soft);color:var(--fg)}
+.toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.toolbar .right{display:flex;gap:10px;align-items:center;color:var(--muted);font-size:12px}
+.panel{border:1px solid var(--line);border-radius:8px;background:var(--card);position:relative;overflow:hidden}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:1px 8px 1px 7px;border-radius:999px;font-size:12px;font-weight:550;white-space:nowrap;background:var(--soft);color:var(--muted)}
+.t-ok{color:var(--ok);background:var(--ok-bg)}.t-run{color:var(--info);background:var(--info-bg)}
+.t-warn{color:var(--warn);background:var(--warn-bg)}.t-bad{color:var(--bad);background:var(--bad-bg)}
+.t-dim{color:var(--muted);background:var(--soft)}
+.muted{color:var(--muted)}.num{font-variant-numeric:tabular-nums}.mono{font-family:var(--mono);font-size:12px}
+h3{font-size:12px;font-weight:650;margin:0 0 8px;color:var(--muted);letter-spacing:.02em}
+
+/* canvas */
+.canvas{height:620px;cursor:grab;touch-action:none;background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:18px 18px}
+.canvas.dragging{cursor:grabbing}
+.world{position:absolute;left:0;top:0;transform-origin:0 0}
+.world svg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.colhead{position:absolute;font-size:12px;font-weight:650;color:var(--muted);border-bottom:1px solid var(--line);padding-bottom:4px}
+.zoombar{position:absolute;right:10px;bottom:10px;display:flex;gap:4px;z-index:3}
+.zoombar button{width:30px;height:30px;border:1px solid var(--line);background:var(--card);border-radius:6px;cursor:pointer}
+.zoombar button.wide{width:auto;padding:0 10px;font-size:12px}
+.hint{position:absolute;left:12px;bottom:12px;font-size:11px;color:var(--muted);z-index:3}
+
+/* proposed node */
+.node{position:absolute;width:250px;height:104px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:9px 11px;cursor:pointer;text-align:left;display:grid;grid-template-rows:auto 1fr auto;gap:4px;box-shadow:0 1px 2px rgb(0 0 0/.04)}
+.node:hover{border-color:var(--info)}
+.node.sel{border-color:var(--info);box-shadow:0 0 0 2px var(--info-bg)}
+.node .top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.node .title{font-size:13px;font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.node .meta{display:flex;gap:14px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.node .meta .model{color:var(--fg);font-weight:500}
+.node .flag{font-size:12px;font-weight:500;color:var(--warn)}
+.st{font-size:12px;font-weight:600}.c-ok{color:var(--ok)}.c-run{color:var(--info)}.c-warn{color:var(--warn)}.c-bad{color:var(--bad)}.c-dim{color:var(--muted)}
+.node.summary{height:auto;min-height:92px;border-style:dashed}
+.dots{display:flex;gap:3px;flex-wrap:wrap}
+.dot{width:14px;height:14px;border-radius:3px;font-size:9px;display:grid;place-items:center;font-weight:700;color:#fff}
+
+/* current node (replica) */
+.node.old{display:flex;flex-direction:column;gap:3px;padding:7px 8px;border-radius:4px;border-inline-start:3px solid var(--status,var(--line));box-shadow:none;height:84px}
+.node.old .pair{display:flex;justify-content:space-between;align-items:baseline;gap:7px}
+.node.old .otitle{font-size:12px;font-weight:600;line-height:1.25;flex:1 0 62%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.node.old .ostatus{font-family:var(--mono);font-size:12px;text-transform:uppercase;letter-spacing:.04em;font-weight:650;color:var(--status);max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.node.old .ometa{font-family:var(--mono);font-size:12px;color:var(--muted);display:flex;justify-content:space-between;gap:7px;white-space:nowrap;overflow:hidden}
+.node.old .odev{font-family:var(--mono);font-size:12px;color:var(--warn)}
+
+/* drawer */
+.drawer{position:absolute;top:0;right:0;bottom:0;width:min(380px,92%);background:var(--card);border-left:1px solid var(--line);box-shadow:-8px 0 24px rgb(0 0 0/.08);transform:translateX(105%);transition:transform .18s ease;z-index:5;display:flex;flex-direction:column}
+.drawer.open{transform:none}
+.drawer header{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px}
+.drawer header h2{font-size:14px;margin:0 0 4px}
+.drawer .body{padding:12px 14px;overflow:auto;flex:1}
+.drawer .x{border:1px solid var(--line);background:var(--card);border-radius:5px;cursor:pointer;height:26px;padding:0 8px}
+dl.kv{display:grid;grid-template-columns:110px 1fr;gap:5px 10px;margin:0 0 14px}
+dl.kv dt{color:var(--muted)}dl.kv dd{margin:0}
+pre.tx{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;font:11.5px/1.45 var(--mono);white-space:pre-wrap;max-height:260px;overflow:auto;margin:0}
+.list{list-style:none;margin:0 0 14px;padding:0;border:1px solid var(--line);border-radius:6px}
+.list li{padding:6px 9px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;align-items:center}
+.list li:first-child{border-top:0}
+
+/* stabilize */
+.box{padding:14px 16px}
+h3{font-size:12px;font-weight:600;margin:0 0 8px;color:var(--muted)}
+.count{display:inline-block;min-width:18px;padding:0 5px;margin-left:4px;border-radius:9px;background:var(--soft);font-size:11px;color:var(--muted)}
+.badge{display:inline-block;padding:1px 7px;border-radius:4px;font-size:12px;font-weight:600;white-space:nowrap}
+.split{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:12px;align-items:start}
+@media (max-width:900px){.split{grid-template-columns:minmax(0,1fr)}}
+.rt{border-collapse:separate;border-spacing:0;font-size:12px}
+.rt th,.rt td{padding:2px}
+.rt tbody th{font-weight:500;text-align:left;white-space:nowrap;padding-right:14px}
+.rt thead th.cap{text-align:left;color:var(--muted);font-weight:500;font-size:11.5px;vertical-align:bottom;padding-bottom:6px}
+.rhd{border:0;background:none;width:100%;padding:4px 0 6px;font-weight:600;font-size:12px;color:var(--muted);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px}
+.colsel .rhd{color:var(--fg)}
+.ob{display:block;width:16px;height:3px;border-radius:2px;background:currentColor}
+.ob.t-ok{background:var(--ok)}.ob.t-warn{background:var(--warn)}.ob.t-bad{background:var(--bad)}.ob.t-run{background:var(--info)}
+.rt .colsel{background:var(--info-bg)}
+.rt td.colsel .s-ok{background:color-mix(in srgb,var(--info) 22%,var(--soft))}
+.rt thead .colsel{border-radius:6px 6px 0 0}
+.rt tbody tr:last-child .colsel{border-radius:0 0 6px 6px}
+.cell2{display:block;width:30px;height:22px;border:0;border-radius:4px;cursor:pointer;padding:0}
+.cell2:hover{outline:2px solid var(--info);outline-offset:1px}
+.s-ok{background:var(--soft)}
+.s-failing{background:var(--bad)}
+.s-fixed{background:var(--ok)}
+.s-broke{background:var(--warn)}
+.s-repairing{background:repeating-linear-gradient(45deg,var(--info),var(--info) 3px,var(--info-bg) 3px,var(--info-bg) 6px)}
+.chk.s-failing,.chk.s-fixed,.chk.s-broke{color:var(--card)}
+.chk.s-repairing{color:var(--info);background:var(--info-bg)}
+.legend{display:flex;gap:16px;font-size:11.5px;color:var(--muted);margin-top:12px;flex-wrap:wrap}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-3px;margin-right:6px;opacity:1}
+.detail .dhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.dtitle{display:flex;gap:10px;align-items:center}.dtitle b{font-size:15px}
+dl.facts{display:flex;flex-wrap:wrap;gap:10px 32px;margin:0 0 16px}dl.facts dd{white-space:nowrap}
+dl.facts dt{font-size:11.5px;color:var(--muted)}dl.facts dd{margin:2px 0 0;font-weight:550}
+.warnnote{color:var(--warn);margin:0 0 12px}
+.groups{display:flex;flex-direction:column;gap:12px;margin-bottom:16px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chk{border:0;border-radius:4px;padding:3px 8px;font-size:12px;cursor:pointer;font-weight:500}
+.chk em{font-style:normal;font-weight:650;margin-right:6px}
+.chk.s-ok{display:none}
+table.lanes{width:100%;border-collapse:collapse;font-size:12px}
+table.lanes th,table.lanes td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
+table.lanes th{color:var(--muted);font-weight:550}
+table.lanes .r,.rrow .r{text-align:right}
+table.lanes tbody tr{cursor:pointer}
+table.lanes tbody tr:hover{background:var(--hover)}
+.rrow{display:grid;grid-template-columns:90px 110px 80px minmax(0,1fr) 60px 60px;gap:14px;align-items:center;padding:10px 16px;border-top:1px solid var(--line);cursor:pointer}
+.rrow:first-child{border-top:0}
+.rrow:hover,.rrow.open{background:var(--hover)}
+.rrow.hdr{cursor:default;color:var(--muted);font-size:11.5px;background:none}
+.rexp{border-top:1px solid var(--line);padding:0 0 4px}
+@media (max-width:800px){.rrow{grid-template-columns:80px 1fr 60px}.rrow>:nth-child(3),.rrow>:nth-child(4),.rrow>:nth-child(5){display:none}}
+
+/* switcher */
+.switcher[hidden]{display:none}
+.switcher{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;background:#111;color:#fff;border-radius:999px;padding:5px;box-shadow:0 6px 24px rgb(0 0 0/.3);z-index:20;font-size:12.5px}
+.switcher button{background:#2a2a2a;border:0;color:#fff;width:30px;height:30px;border-radius:50%;cursor:pointer}
+.switcher span{padding:0 12px;white-space:nowrap}
+.note{font-size:12px;color:var(--muted);margin:0 0 10px;max-width:900px}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="phasehead"><h1>build-stabilize-view</h1><span class="muted">dashboard</span><span class="muted mono">phase/build-stabilize-view</span></div>
+  <div class="statusbar">
+    <span>Stage <b>repair</b></span><span>Round <b>7</b> running</span><span>Elapsed <b class="num">1h 42m</b></span><span>Cost <b class="num">$18.40</b></span><span>Runners busy <b>2 / 5</b></span><span>Updated <b>4s ago</b></span>
+  </div>
+  <div class="toolbar">
+    <div class="seg" role="group" aria-label="Build view">
+      <button id="tab-waves" aria-pressed="true">Waves</button>
+      <button id="tab-stab" aria-pressed="false">Stabilize <span class="count">7</span></button>
+    </div>
+    <div class="right" id="nodeStyleCtl">
+      Node style
+      <div class="seg" role="group"><button data-style="new" aria-pressed="true">Proposed</button><button data-style="old" aria-pressed="false">Current</button></div>
+    </div>
+  </div>
+  <div id="view"></div>
+</div>
+<div class="switcher" id="switcher" hidden>
+  <button id="prev" aria-label="Previous variant">‹</button><span id="vlabel"></span><button id="next" aria-label="Next variant">›</button>
+</div>
+
+<script>
+const MODELS={sonnet:"Sonnet 5.5",haiku:"Haiku 5.5",sol:"GPT-6.2 Sol",grok:"Grok 4.7 High",auto:"Cursor Auto"};
+const MODEL_IDS={sonnet:"claude-sonnet-5-5",haiku:"claude-haiku-5-5",sol:"gpt-6.2-sol",grok:"grok-4.7-high",auto:"auto"};
+const TONE={done:"ok",passed:"ok",fixed:"ok",running:"run",fixing:"run",waiting:"dim",ready:"dim",failed:"bad",blocked:"bad",regressed:"bad",partial:"warn",stalled:"warn",retried:"warn"};
+const tone=s=>TONE[s]||"dim";
+const cap=s=>s[0].toUpperCase()+s.slice(1);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+const waves=[
+ {name:"Wave 1",tasks:[
+  {id:"t1",title:"Add stabilize round read model to deliver API",status:"done",runner:"sol",size:"M",dur:"6m 10s",cost:0.62},
+  {id:"t2",title:"Regenerate OpenAPI types",status:"done",runner:"haiku",size:"XS",dur:"48s",cost:0.03}]},
+ {name:"Wave 2",tasks:[
+  {id:"t3",title:"Pan and zoom canvas for the wave graph",status:"done",runner:"sonnet",size:"M",dur:"9m 02s",cost:0.88,flag:"Retried"},
+  {id:"t4",title:"Node inspector sections per node kind",status:"done",runner:"grok",size:"S",dur:"4m 31s",cost:0.41},
+  {id:"t5",title:"Check × round matrix model",status:"done",runner:"sol",size:"S",dur:"3m 55s",cost:0.37}]},
+ {name:"Wave 3",tasks:[
+  {id:"t6",title:"Stabilize view with round strip and detail",status:"done",runner:"sonnet",size:"L",dur:"14m 20s",cost:1.92,flag:"Tier move light → heavy"},
+  {id:"t7",title:"E2E specs for Build tab navigation",status:"done",runner:"grok",size:"S",dur:"5m 12s",cost:0.44}]},
+];
+const edges=[["t1","t3"],["t1","t4"],["t2","t4"],["t1","t5"],["t3","t6"],["t5","t6"],["t4","t7"]];
+
+const checks=["test-dashboard","test-canon","typecheck","lint","meta-diff-coverage","meta-test-churn","meta-trust-surface","meta-base-replay","phase review"];
+// verify[r] = failing checks after round r (r=0 is the first phase verification); null = not run yet
+const verify=[
+ ["test-dashboard","typecheck","meta-diff-coverage","phase review"],
+ ["test-dashboard","meta-diff-coverage"],
+ ["test-dashboard","test-canon"],
+ ["test-dashboard"],
+ ["test-dashboard"],
+ ["meta-test-churn"],
+ ["phase review"],
+ null];
+const rounds=[
+ {n:1,outcome:"partial",dur:"11m",cost:2.10,base:"a41c09e",result:"7be2210",lanes:[
+  {lane:"dashboard-tests",runner:"sonnet",status:"done",dur:"8m 40s",cost:0.94,target:["test-dashboard"]},
+  {lane:"types",runner:"haiku",status:"done",dur:"1m 20s",cost:0.08,target:["typecheck"]},
+  {lane:"coverage",runner:"sol",status:"done",dur:"6m 02s",cost:0.61,target:["meta-diff-coverage"]},
+  {lane:"review-notes",runner:"grok",status:"done",dur:"4m 10s",cost:0.47,target:["phase review"]}]},
+ {n:2,outcome:"regressed",dur:"9m",cost:1.55,base:"7be2210",result:"c0d913a",lanes:[
+  {lane:"dashboard-tests",runner:"sonnet",status:"done",dur:"7m 30s",cost:0.81,target:["test-dashboard"]},
+  {lane:"coverage",runner:"sol",status:"done",dur:"5m 11s",cost:0.52,target:["meta-diff-coverage"]}]},
+ {n:3,outcome:"partial",dur:"8m",cost:1.30,base:"c0d913a",result:"19fe7a4",lanes:[
+  {lane:"dashboard-tests",runner:"sonnet",status:"done",dur:"6m 58s",cost:0.77,target:["test-dashboard"]},
+  {lane:"canon-regression",runner:"sol",status:"done",dur:"3m 40s",cost:0.38,target:["test-canon"]}]},
+ {n:4,outcome:"stalled",dur:"7m",cost:0.92,base:"19fe7a4",result:"19fe7a4",note:"No diff: lane reported the failure as a flaky timing test.",lanes:[
+  {lane:"dashboard-tests",runner:"grok",status:"failed",dur:"7m 02s",cost:0.92,target:["test-dashboard"]}]},
+ {n:5,outcome:"partial",dur:"12m",cost:1.88,base:"19fe7a4",result:"5d2e8b1",lanes:[
+  {lane:"dashboard-tests",runner:"sonnet",status:"done",dur:"11m 15s",cost:1.88,target:["test-dashboard"],heavy:true}]},
+ {n:6,outcome:"partial",dur:"5m",cost:0.60,base:"5d2e8b1",result:"e8812ac",lanes:[
+  {lane:"test-churn",runner:"sol",status:"done",dur:"4m 50s",cost:0.60,target:["meta-test-churn"]}]},
+ {n:7,outcome:"running",dur:"3m",cost:0.31,base:"e8812ac",result:null,lanes:[
+  {lane:"review-notes",runner:"sonnet",status:"running",dur:"3m 05s",cost:0.31,target:["phase review"]}]},
+];
+const failMsg={
+ "test-dashboard":"FAIL src/lib/screens/phase/buildModel.test.ts > stabilize lane > keeps repair frames grouped\n  expected 3 frames, received 2",
+ "typecheck":"src/lib/screens/phase/StabilizeView.svelte:41:7 Type 'string | undefined' is not assignable to type 'string'.",
+ "meta-diff-coverage":"Uncovered changed lines: stabilizeModel.ts 88-104, 131",
+ "phase review":"NEEDS_WORK: round strip ignores contract-contradiction outcome; inspector still task-shaped for verify nodes.",
+ "test-canon":"FAIL tests/canon/test_repair_rounds.py::test_round_revision_roundtrip  KeyError: 'result_revision'",
+ "meta-test-churn":"Deleted assertion in buildModel.test.ts without a planned test deletion.",
+};
+const transcript=(l)=>`$ orchestra repair lane ${l.lane}\n> Reading failing evidence: ${l.target.join(", ")}\n> Reproducing locally… ${l.target[0]} fails at HEAD\n> Edit src/lib/screens/phase/stabilizeModel.ts (+14 -3)\n> Re-run ${l.target[0]} … ${l.status==="failed"?"still failing (timing)":l.status==="running"?"running":"pass"}\n${l.status==="running"?"▍":"> Lane complete."}`;
+
+// ---------- state ----------
+const params=new URLSearchParams(location.search);
+const VARIANTS=[["A","Matrix with round detail"]];
+let state={tab:params.get("tab")==="stab"?"stab":"waves",variant:params.get("variant")||"A",nodeStyle:"new",selNode:null,selRound:4,openRound:4};
+if(!VARIANTS.some(v=>v[0]===state.variant))state.variant="A";
+function setURL(){const p=new URLSearchParams();p.set("variant",state.variant);if(state.tab==="stab")p.set("tab","stab");history.replaceState(null,"","?"+p)}
+
+const view=document.getElementById("view");
+
+// ---------- nodes ----------
+function nodeHTML(t,x,y){
+ const sel=state.selNode===t.id?" sel":"";
+ if(state.nodeStyle==="old"){
+  const c={ok:"var(--ok)",run:"var(--info)",warn:"var(--warn)",bad:"var(--bad)",dim:"var(--line)"}[tone(t.status)];
+  return `<button class="node old${sel}" data-node="${t.id}" style="left:${x}px;top:${y}px;--status:${c};height:${t.flag?102:84}px">
+   <span class="pair"><span class="otitle">${esc(t.title)}</span><span class="ostatus">${t.status}</span></span>
+   <span class="ometa"><span>${MODEL_IDS[t.runner]}</span><span>${t.dur}</span></span>
+   <span class="ometa"><span>${t.size} ${t.size==="L"?"heavy":"light"}</span><span>$${t.cost.toFixed(2)}</span></span>
+   ${t.flag?`<span class="odev">${esc(t.flag)}</span>`:""}</button>`;
+ }
+ return `<button class="node${sel}" data-node="${t.id}" style="left:${x}px;top:${y}px" title="${esc(t.title)}">
+  <span class="top"><span class="st c-${tone(t.status)}">${cap(t.status)}</span>${t.flag?`<span class="flag" title="${esc(t.flag)}">${t.flag.startsWith("Tier")?"Tier up":"Retried"}</span>`:""}</span>
+  <span class="title">${esc(t.title)}</span>
+  <span class="meta" title="runner ${t.runner}, ${MODEL_IDS[t.runner]}"><span class="model">${MODELS[t.runner]}</span><span>${t.size}</span><span>${t.dur}</span><span>$${t.cost.toFixed(2)}</span></span>
+ </button>`;
+}
+function roundColor(r){const o=rounds[r-1].outcome;return {ok:"var(--ok)",run:"var(--info)",warn:"var(--warn)",bad:"var(--bad)",dim:"var(--muted)"}[tone(o)]}
+
+// ---------- waves canvas ----------
+let cam={x:20,y:20,k:1};
+function renderWaves(){
+ const COLW=250,GAP=90,ROWH=118,TOP=36;
+ const pos={};let html="";
+ waves.forEach((w,i)=>{
+  const x=i*(COLW+GAP);
+  html+=`<div class="colhead" style="left:${x}px;top:0;width:${COLW}px">${w.name}</div>`;
+  w.tasks.forEach((t,j)=>{const y=TOP+j*ROWH;pos[t.id]={x,y};html+=nodeHTML(t,x,y)});
+ });
+ const sx=waves.length*(COLW+GAP);
+ html+=`<div class="colhead" style="left:${sx}px;top:0;width:${COLW}px">Stabilize</div>`;
+ html+=`<button class="node summary${state.selNode==="stab"?" sel":""}" data-node="stab" style="left:${sx}px;top:${TOP}px">
+  <span class="top"><span class="st c-run">Round 7 running</span><span class="muted" style="font-size:12px">Open</span></span>
+  <span class="title">Repair loop</span>
+  <span class="dots">${rounds.map(r=>`<span class="dot" title="Round ${r.n}: ${r.outcome}" style="background:${roundColor(r.n)}">${r.n}</span>`).join("")}</span>
+  <span class="meta"><span>1 check failing</span><span>$8.66</span></span></button>`;
+ pos.stab={x:sx,y:TOP};
+ let svg="";
+ const allEdges=[...edges,["t6","stab"],["t7","stab"]];
+ for(const [a,b] of allEdges){
+  const A=pos[a],B=pos[b];const x1=A.x+250,y1=A.y+52,x2=B.x,y2=B.y+52,mx=(x1+x2)/2;
+  svg+=`<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2-6},${y2}" fill="none" stroke="var(--edge)" stroke-width="1.4" marker-end="url(#ah)"/>`;
+ }
+ view.innerHTML=`<div class="panel canvas" id="canvas">
+  <div class="world" id="world"><svg width="1" height="1"><defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--edge)"/></marker></defs>${svg}</svg>${html}</div>
+  <div class="hint">Drag to pan, scroll to zoom</div>
+  <div class="zoombar"><button id="zo" aria-label="Zoom out">−</button><button id="zi" aria-label="Zoom in">+</button><button class="wide" id="zf">Fit</button></div>
+  ${drawerHTML()}</div>`;
+ const canvas=document.getElementById("canvas"),world=document.getElementById("world");
+ const worldW=sx+250,worldH=TOP+3*ROWH;
+ const apply=()=>world.style.transform=`translate(${cam.x}px,${cam.y}px) scale(${cam.k})`;
+ const fit=()=>{const r=canvas.getBoundingClientRect();const k=Math.min(1.15,(r.width-60)/worldW,(r.height-60)/worldH);cam={k,x:(r.width-worldW*k)/2,y:Math.max(24,(r.height-worldH*k)/2)};apply()};
+ if(!renderWaves.fitted){fit();renderWaves.fitted=true}else apply();
+ const zoom=(f,cx,cy)=>{const r=canvas.getBoundingClientRect();cx??=r.width/2;cy??=r.height/2;const k=Math.max(.3,Math.min(2.2,cam.k*f));cam.x=cx-(cx-cam.x)*k/cam.k;cam.y=cy-(cy-cam.y)*k/cam.k;cam.k=k;apply()};
+ document.getElementById("zi").onclick=()=>zoom(1.2);document.getElementById("zo").onclick=()=>zoom(1/1.2);document.getElementById("zf").onclick=fit;
+ canvas.addEventListener("wheel",e=>{if(e.target.closest(".drawer"))return;e.preventDefault();const r=canvas.getBoundingClientRect();if(e.ctrlKey||e.metaKey||Math.abs(e.deltaY)>Math.abs(e.deltaX)&&!e.shiftKey)zoom(Math.exp(-e.deltaY*0.0015),e.clientX-r.left,e.clientY-r.top);else{cam.x-=e.deltaX;apply()}},{passive:false});
+ let drag=null;
+ canvas.addEventListener("pointerdown",e=>{if(e.target.closest("button,.drawer"))return;drag={x:e.clientX,y:e.clientY,cx:cam.x,cy:cam.y};canvas.classList.add("dragging");canvas.setPointerCapture(e.pointerId)});
+ canvas.addEventListener("pointermove",e=>{if(!drag)return;cam.x=drag.cx+e.clientX-drag.x;cam.y=drag.cy+e.clientY-drag.y;apply()});
+ canvas.addEventListener("pointerup",()=>{drag=null;canvas.classList.remove("dragging")});
+ canvas.querySelectorAll("[data-node]").forEach(b=>b.onclick=()=>{
+  if(b.dataset.node==="stab"){state.tab="stab";render();return}
+  state.selNode=b.dataset.node;render()});
+ bindDrawer();
+}
+
+// ---------- drawer ----------
+function drawerContent(){
+ const id=state.selNode;if(!id)return null;
+ if(id.startsWith("lane:")){
+  const [,r,lane]=id.split(":");const R=rounds[r-1];const l=R.lanes.find(x=>x.lane===lane);
+  return {title:lane,sub:`Repair lane in round ${r}`,status:l.status,body:`
+   <dl class="kv"><dt>Runner</dt><dd>${MODELS[l.runner]} <span class="muted">(${l.runner})</span></dd><dt>Targets</dt><dd>${l.target.join(", ")}</dd><dt>Duration</dt><dd>${l.dur}</dd><dt>Cost</dt><dd>$${l.cost.toFixed(2)}</dd><dt>Revision</dt><dd class="mono">${R.base} → ${R.result??"…"}</dd></dl>
+   <h3>Failure it was given</h3><pre class="tx" style="margin-bottom:14px">${esc(l.target.map(c=>failMsg[c]||c+" failed").join("\n\n"))}</pre>
+   <h3>Transcript</h3><pre class="tx">${esc(transcript(l))}</pre>`};
+ }
+ if(id.startsWith("check:")){
+  const [,r,c]=id.split(":");const failing=verify[r-1].includes(c)||(verify[r]&&verify[r].includes(c));
+  return {title:c,status:failing?"failed":"passed",body:`
+   <dl class="kv"><dt>Round</dt><dd>${r}</dd><dt>In this round</dt><dd>${checkState(+r,c)==="ok"?"Passing":cap(checkState(+r,c))}</dd><dt>Kind</dt><dd>${c==="phase review"?"Agent review":c.startsWith("meta")?"Meta-verifier":"Check suite"}</dd></dl>
+   ${failing?`<h3>Output</h3><pre class="tx">${esc(failMsg[c]||"failed")}</pre>`:`<p class="muted">Passed at this revision.</p>`}
+   <h3 style="margin-top:14px">History</h3><ul class="list">${verify.map((v,i)=>v?`<li><span>${i==0?"Phase verification":"After round "+i}</span><span class="st c-${v.includes(c)?"bad":"ok"}">${v.includes(c)?"Failing":"Passing"}</span></li>`:"").join("")}</ul>`};
+ }
+ const t=waves.flatMap(w=>w.tasks).find(t=>t.id===id);if(!t)return null;
+ return {title:t.title,status:t.status,body:`
+  <dl class="kv"><dt>Runner</dt><dd>${MODELS[t.runner]} <span class="muted">(${t.runner})</span></dd><dt>Size</dt><dd>${t.size}</dd><dt>Duration</dt><dd>${t.dur}</dd><dt>Cost</dt><dd>$${t.cost.toFixed(2)}</dd>${t.flag?`<dt>Deviation</dt><dd style="color:var(--warn)">${t.flag}</dd>`:""}</dl>
+  <h3>Attempts</h3><ul class="list"><li><span>${MODELS[t.runner]}</span><span class="st c-ok">Done</span></li>${t.flag?`<li><span>${MODELS.grok}</span><span class="st c-bad">Failed</span></li>`:""}</ul>
+  <h3>Events</h3><ul class="list"><li><span class="muted">ROUTING</span><span>picked ${t.runner} from pool</span></li><li><span class="muted">CHECK</span><span>task-close checks pass</span></li></ul>`};
+}
+function drawerHTML(){const d=drawerContent();return `<aside class="drawer${d?" open":""}" aria-label="Inspector">${d?`<header><div><h2>${esc(d.title)}</h2>${d.sub?`<div class="muted" style="margin-bottom:4px">${d.sub}</div>`:""}<span class="st c-${tone(d.status)}">${cap(d.status)}</span></div><button class="x" id="dclose">Close</button></header><div class="body">${d.body}</div>`:""}</aside>`}
+function bindDrawer(){const b=document.getElementById("dclose");if(b)b.onclick=()=>{state.selNode=null;render()}}
+
+// ---------- stabilize ----------
+const STATE_TEXT={fixed:"Fixed",failing:"Failing",broke:"Broke",repairing:"Repairing",ok:""};
+function checkState(n,c){
+ const before=verify[n-1].includes(c),after=verify[n];
+ if(!after)return before?"repairing":"ok";
+ const now=after.includes(c);
+ return before?(now?"failing":"fixed"):(now?"broke":"ok");
+}
+function failCount(n){return verify[n]?verify[n].length:null}
+function intro(){
+ return `<p class="note">Phase verification found <b>${verify[0].length} failing checks</b>. Each round sends repair lanes at the failures left by the verification before it, then verifies again.</p>`;
+}
+function stateCell(n,c,showText){
+ const st=checkState(n,c);
+ return `<button class="cell2 s-${st}" data-check="${n}:${c}" title="${c}, round ${n}: ${st==="ok"?"passing":st}">${showText?STATE_TEXT[st]:""}</button>`;
+}
+function legend(){return `<div class="legend"><span><i class="s-failing"></i>Failing</span><span><i class="s-fixed"></i>Fixed</span><span><i class="s-broke"></i>Broke</span><span><i class="s-repairing"></i>Repairing</span><span><i class="s-ok"></i>Passing</span></div>`}
+
+function columnsView(){
+ const sel=state.selRound;
+ const col=n=>sel===n?' class="colsel"':"";
+ const head=rounds.map(R=>`<th${col(R.n)}><button class="rhd" data-round="${R.n}" title="Round ${R.n}: ${R.outcome}">${R.n}<i class="ob t-${tone(R.outcome)}"></i></button></th>`).join("");
+ const body=checks.map(c=>`<tr><th>${c}</th>${rounds.map(R=>`<td${col(R.n)}>${stateCell(R.n,c,false)}</td>`).join("")}</tr>`).join("");
+ return `${intro()}<div class="split"><div class="panel box mx"><table class="rt"><thead><tr><th class="cap">Round</th>${head}</tr></thead><tbody>${body}</tbody></table>${legend()}</div>${roundDetail(sel)}</div>`;
+}
+
+function rowsView(){
+ let h=`<div class="rrow hdr"><span>Round</span><span>Outcome</span><span>Failing</span><span>Checks in this round</span><span class="r">Time</span><span class="r">Cost</span></div>`;
+ for(const R of rounds){
+  const open=state.openRound===R.n;
+  const touched=checks.filter(c=>checkState(R.n,c)!=="ok");
+  h+=`<div class="rrow${open?" open":""}" data-open="${R.n}"><b>Round ${R.n}</b><span><span class="badge t-${tone(R.outcome)}">${cap(R.outcome)}</span></span><span class="num">${failCount(R.n-1)} <span class="muted">to</span> ${failCount(R.n)??"…"}</span><span class="chips">${touched.map(c=>`<button class="chk s-${checkState(R.n,c)}" data-check="${R.n}:${c}"><em>${STATE_TEXT[checkState(R.n,c)]}</em>${c}</button>`).join("")}</span><span class="r num muted">${R.dur}</span><span class="r num muted">$${R.cost.toFixed(2)}</span></div>`;
+  if(open)h+=`<div class="rexp">${roundDetail(R.n,true)}</div>`;
+ }
+ return `${intro()}<div class="panel">${h}</div>`;
+}
+
+function roundDetail(n,bare){
+ const R=rounds[n-1];
+ const st=c=>checkState(n,c);
+ const group=(k,label)=>{const arr=checks.filter(c=>st(c)===k);return arr.length?`<div><h3>${label}</h3><div class="chips">${arr.map(c=>`<button class="chk s-${k}" data-check="${n}:${c}">${c}</button>`).join("")}</div></div>`:""};
+ const groups=group("fixed","Fixed")+group("failing","Still failing")+group("broke","Broke")+group("repairing","Being repaired");
+ return `<div class="${bare?"":"panel "}box detail">
+  <div class="dhead"><div class="dtitle"><b>Round ${n}</b><span class="badge t-${tone(R.outcome)}">${cap(R.outcome)}</span></div></div>
+  <dl class="facts">
+   <div><dt>Started with</dt><dd>${failCount(n-1)} failing</dd></div>
+   <div><dt>Ended with</dt><dd>${failCount(n)==null?"Verifying":failCount(n)+" failing"}</dd></div>
+   <div><dt>Time</dt><dd>${R.dur}</dd></div>
+   <div><dt>Cost</dt><dd>$${R.cost.toFixed(2)}</dd></div>
+   <div><dt>Revision</dt><dd class="mono">${R.base} → ${R.result??"pending"}</dd></div>
+  </dl>
+  ${R.note?`<p class="warnnote">${esc(R.note)}</p>`:""}
+  <div class="groups">${groups}</div>
+  <h3>Lanes</h3><table class="lanes"><thead><tr><th>Lane</th><th>Model</th><th>Status</th><th class="r">Time</th><th class="r">Cost</th></tr></thead><tbody>
+  ${R.lanes.map(l=>`<tr data-lane="${n}:${l.lane}"><td><b>${l.lane}</b></td><td>${MODELS[l.runner]}</td><td><span class="st c-${tone(l.status)}">${cap(l.status)}</span></td><td class="r num">${l.dur}</td><td class="r num">$${l.cost.toFixed(2)}</td></tr>`).join("")}
+  </tbody></table></div>`;
+}
+
+// ---------- stabilize host ----------
+function renderStab(){
+ const body={A:columnsView,B:rowsView}[state.variant]();
+ view.innerHTML=`<div style="position:relative">${body}${drawerHTML()}</div>`;
+ const drawer=view.querySelector(".drawer");drawer.style.position="fixed";
+ view.querySelectorAll("[data-round]").forEach(b=>b.onclick=e=>{e.stopPropagation();state.selRound=+b.dataset.round;render()});
+ view.querySelectorAll("[data-check]").forEach(b=>b.onclick=e=>{e.stopPropagation();state.selNode="check:"+b.dataset.check;render()});
+ view.querySelectorAll("[data-lane]").forEach(b=>b.onclick=e=>{e.stopPropagation();state.selNode="lane:"+b.dataset.lane;render()});
+ view.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>{const n=+b.dataset.open;state.openRound=state.openRound===n?null:n;render()});
+ bindDrawer();
+}
+
+// ---------- shell ----------
+function render(){
+ document.getElementById("tab-waves").setAttribute("aria-pressed",state.tab==="waves");
+ document.getElementById("tab-stab").setAttribute("aria-pressed",state.tab==="stab");
+ document.getElementById("nodeStyleCtl").style.visibility=state.tab==="waves"?"visible":"hidden";
+ document.querySelectorAll("[data-style]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.style===state.nodeStyle));
+ const sw=document.getElementById("switcher");sw.hidden=true;
+ const v=VARIANTS.find(v=>v[0]===state.variant);document.getElementById("vlabel").textContent=`${v[0]}: ${v[1]}`;
+ setURL();
+ state.tab==="waves"?renderWaves():renderStab();
+}
+document.getElementById("tab-waves").onclick=()=>{state.tab="waves";state.selNode=null;render()};
+document.getElementById("tab-stab").onclick=()=>{state.tab="stab";state.selNode=null;render()};
+document.querySelectorAll("[data-style]").forEach(b=>b.onclick=()=>{state.nodeStyle=b.dataset.style;render()});
+const cycle=d=>{const i=VARIANTS.findIndex(v=>v[0]===state.variant);state.variant=VARIANTS[(i+d+VARIANTS.length)%VARIANTS.length][0];state.selNode=null;render()};
+document.getElementById("prev").onclick=()=>cycle(-1);document.getElementById("next").onclick=()=>cycle(1);
+addEventListener("keydown",e=>{if(e.target.closest("input,textarea,[contenteditable]"))return;if(e.key==="Escape"&&state.selNode){state.selNode=null;render();return}if(state.tab!=="stab")return;if(e.key==="ArrowLeft")cycle(-1);if(e.key==="ArrowRight")cycle(1)});
+addEventListener("resize",()=>{if(state.tab==="waves"){renderWaves.fitted=false;render()}});
+render();
+</script>
+</body>
+</html>

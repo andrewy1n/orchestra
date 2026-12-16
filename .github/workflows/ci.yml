@@ -380,7 +380,9 @@ jobs:
         working-directory: dashboard/frontend
       - run: npm run build
         working-directory: dashboard/frontend
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install-deps chromium
+        working-directory: dashboard/frontend
+      - run: npx playwright install chromium
         working-directory: dashboard/frontend
       - id: e2e
         run: npm run e2e

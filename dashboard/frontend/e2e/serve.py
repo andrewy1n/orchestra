@@ -508,11 +508,20 @@ def seed_blueprints(
 
     phase(BP_BUILD, "Building blueprint phase", 4, sections, "in_progress")
     blueprint(BP_BUILD, ["design/page.html", "design/flow.mmd"])
-    build_head = worktree(BP_BUILD, {"design/flow.mmd": "flowchart LR\n  idea --> page\n"})
+    round_one = worktree(BP_BUILD, {"design/flow.mmd": "flowchart LR\n  idea --> page\n"})
+    build_tree = store_root / ".worktrees" / BP_BUILD
+    write_worktree_files(build_tree, {"design/round-two.txt": "second repair result\n"})
+    git(build_tree, "add", "-f", "design/round-two.txt")
+    git(build_tree, "commit", "-qm", "second repair result")
+    round_two = git(build_tree, "rev-parse", "HEAD")
     work_item(f"{BP_BUILD}-1", BP_BUILD, "R1", "in_progress", "done")
     work_item(f"{BP_BUILD}-2", BP_BUILD, "R2", "in_progress", depends_on=(f"{BP_BUILD}-1",))
-    check_run(BP_BUILD, "tests", build_head, "pass")
-    check_run(BP_BUILD, "review", build_head, "fail")
+    check_run(BP_BUILD, "tests", main_head, "fail")
+    check_run(BP_BUILD, "review", main_head, "pass")
+    check_run(BP_BUILD, "tests", round_one, "fail")
+    check_run(BP_BUILD, "review", round_one, "pass")
+    check_run(BP_BUILD, "tests", round_two, "pass")
+    check_run(BP_BUILD, "review", round_two, "fail")
     create(
         "conductor:repair-pass",
         f"{BP_BUILD}-r1",
@@ -521,12 +530,29 @@ def seed_blueprints(
             "effort": BP_EFFORT,
             "round": 1,
             "base_revision": main_head,
-            "result_revision": build_head,
+            "result_revision": round_one,
             "lanes": ["core"],
+            "duration_s": 90,
             "failure_fingerprints": ["f"],
-            "outcome": "repaired",
+            "outcome": "partial",
         },
-        body="## Summary\n\nFixed.\n",
+        body="## Summary\n\nStill failing.\n",
+    )
+    create(
+        "conductor:repair-pass",
+        f"{BP_BUILD}-r2",
+        {
+            "phase": BP_BUILD,
+            "effort": BP_EFFORT,
+            "round": 2,
+            "base_revision": round_one,
+            "result_revision": round_two,
+            "lanes": ["review"],
+            "duration_s": 40,
+            "failure_fingerprints": ["g"],
+            "outcome": "stalled",
+        },
+        body="## Summary\n\nNo diff.\n",
     )
 
     phase(

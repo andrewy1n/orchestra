@@ -1,7 +1,6 @@
 import type {
 	DeliverEvent,
 	DeliverResponse,
-	HeadCheck,
 	PhaseBlueprint,
 	TaskAttempt,
 	TaskRow,
@@ -12,38 +11,13 @@ import {
 	type GraphNode,
 	type WaveGraph,
 } from "../../../taskGraph";
-import { formatDuration, isLive } from "./buildStatus";
+import { formatDuration } from "./buildStatus";
+import { lastEvent, newest } from "./deliverEvidence";
+import { buildStabilize, summaryNode } from "./stabilizeModel";
+
+export { shortRevision } from "./stabilizeModel";
 
 export const UNSCHEDULED = "Unscheduled";
-
-export function shortRevision(revision: string): string {
-	return revision.slice(0, 7);
-}
-
-function newest(attempts: TaskAttempt[]): TaskAttempt | undefined {
-	return attempts.reduce<TaskAttempt | undefined>(
-		(latest, attempt) =>
-			!latest || (attempt.at ?? "") >= (latest.at ?? "") ? attempt : latest,
-		undefined,
-	);
-}
-
-function strings(value: unknown): string[] {
-	return Array.isArray(value)
-		? value.filter((item): item is string => typeof item === "string")
-		: [];
-}
-
-function lastEvent(
-	events: DeliverEvent[],
-	predicate: (event: DeliverEvent) => boolean,
-): DeliverEvent | undefined {
-	return events.reduce<DeliverEvent | undefined>(
-		(latest, event) =>
-			predicate(event) && (!latest || event.at >= latest.at) ? event : latest,
-		undefined,
-	);
-}
 
 function metadata(
 	attempt: TaskAttempt | undefined,
@@ -106,34 +80,6 @@ function deviation(
 		})
 	)
 		return "Retried";
-}
-
-function attemptStatus(attempt: TaskAttempt | undefined): string {
-	if (!attempt) return "waiting";
-	if (attempt.running) return "running";
-	return attempt.status === "ok" ? "done" : attempt.status;
-}
-
-function verificationStatus(
-	role: "phase-verify" | "review",
-	checks: HeadCheck[],
-	event: DeliverEvent | undefined,
-	attempt: TaskAttempt | undefined,
-	active: boolean,
-): string {
-	if (attempt?.running || active) return "running";
-	if (checks.some(({ run }) => run.result === "blocked")) return "blocked";
-	const passed = event?.fields.passed;
-	const blocked = event?.fields.blocked;
-	if (role === "phase-verify" && blocked === true) return "blocked";
-	if (checks.some(({ run }) => run.result === "fail")) return "failed";
-	if (checks.some(({ run }) => run.result === "insufficient"))
-		return "insufficient";
-	if (checks.length || (role === "phase-verify" && blocked === false))
-		return "done";
-	if (role === "review" && typeof passed === "boolean")
-		return passed ? "done" : "failed";
-	return attempt?.status === "ok" ? "waiting" : attemptStatus(attempt);
 }
 
 function enrichTaskLanes(
@@ -206,215 +152,6 @@ function enrichTaskLanes(
 	}
 }
 
-function stabilizeLane(
-	laneIndex: number,
-	blueprint: PhaseBlueprint,
-	deliver: DeliverResponse | null,
-	attempts: TaskAttempt[],
-	events: DeliverEvent[],
-): WaveGraph["lanes"][number] {
-	const nodes: GraphNode[] = [];
-	const wave = "stabilize";
-	function step(
-		id: string,
-		label: string,
-		status: string,
-		details: GraphDetails,
-		frame?: GraphNode["frame"],
-	): void {
-		nodes.push({
-			id,
-			label,
-			status,
-			signal: status,
-			details,
-			frame,
-			wave,
-			lane: laneIndex,
-			index: nodes.length,
-		});
-	}
-
-	const verifying = isLive(deliver) && deliver?.run?.stage === "verify";
-	for (const role of ["phase-verify", "review"] as const) {
-		const checks = blueprint.checks.filter(
-			({ run }) => (run.method === "review") === (role === "review"),
-		);
-		const event = lastEvent(
-			events,
-			(event) =>
-				event.kind === "VERIFY" &&
-				event.group === role &&
-				event.scope === deliver?.phase &&
-				(!blueprint.checks_revision ||
-					event.fields.revision === blueprint.checks_revision),
-		);
-		const attempt =
-			role === "review"
-				? newest(
-						attempts.filter(
-							(attempt) =>
-								attempt.role === "review" && attempt.task === deliver?.phase,
-						),
-					)
-				: undefined;
-		const activeVerify =
-			role === "phase-verify" &&
-			verifying &&
-			!attempts.some(
-				(attempt) => attempt.role === "review" && attempt.running,
-			) &&
-			(!event || event.at < (deliver?.run?.updated_at ?? ""));
-		const status = verificationStatus(
-			role,
-			checks,
-			event,
-			attempt,
-			activeVerify,
-		);
-		step(
-			`stabilize:${role}`,
-			role === "review" ? "Phase review" : "Phase verification",
-			status,
-			{
-				...metadata(attempt, events),
-				sizeTier: checks.length
-					? `${checks.length} ${checks.length === 1 ? "check" : "checks"}`
-					: undefined,
-				deviation:
-					status === "blocked"
-						? event?.summary || "Blocked"
-						: deviation(status, attempt ? [attempt] : [], []),
-				facts: checks.map(({ name, run }) => ({
-					label: name,
-					value: run.result,
-				})),
-				evidence: {
-					attempts: attempt ? [attempt] : [],
-					checks,
-					events: events.filter(
-						(item) =>
-							item.kind === "VERIFY" &&
-							item.group === role &&
-							item.scope === deliver?.phase,
-					),
-				},
-			},
-		);
-	}
-
-	const rounds = new Map(
-		blueprint.repair_rounds.map((round) => [round.round, round]),
-	);
-	const numbers = new Set(rounds.keys());
-	for (const event of events) {
-		if (
-			event.kind === "REPAIR" &&
-			typeof event.fields.round === "number" &&
-			event.scope === deliver?.phase
-		)
-			numbers.add(event.fields.round);
-	}
-	for (const attempt of attempts) {
-		const round =
-			attempt.role === "repair" && /^r(\d+)-.+$/.exec(attempt.task)?.[1];
-		if (round) numbers.add(Number(round));
-	}
-	for (const number of [...numbers].sort((a, b) => a - b)) {
-		const round = rounds.get(number);
-		const roundEvents = events.filter(
-			(event) =>
-				event.kind === "REPAIR" &&
-				event.fields.round === number &&
-				event.scope === deliver?.phase,
-		);
-		const last = lastEvent(
-			roundEvents,
-			(event) => typeof event.fields.outcome === "string",
-		);
-		const outcome =
-			round?.outcome ??
-			(typeof last?.fields.outcome === "string"
-				? last.fields.outcome
-				: undefined);
-		const frame = {
-			id: `stabilize:repair:${number}`,
-			label: `Repair round ${number}`,
-			kind: "repair",
-		} as const;
-		const prefix = `r${number}-`;
-		const laneJobs = attempts.filter(
-			(attempt) => attempt.role === "repair" && attempt.task.startsWith(prefix),
-		);
-		const lanes = new Set([
-			...(round?.lanes ?? []),
-			...roundEvents.flatMap((event) => strings(event.fields.lanes)),
-			...laneJobs.map((attempt) => attempt.task.slice(prefix.length)),
-		]);
-		const active =
-			isLive(deliver) &&
-			deliver?.run?.stage === "repair" &&
-			number === Math.max(...numbers);
-		const base = round?.base_revision;
-		const result = round?.result_revision;
-		step(
-			frame.id,
-			"Round outcome",
-			outcome ?? (active ? "running" : "waiting"),
-			{
-				duration:
-					round?.duration_s != null
-						? formatDuration(round.duration_s)
-						: undefined,
-				sizeTier: lanes.size
-					? `${lanes.size} ${lanes.size === 1 ? "lane" : "lanes"}`
-					: undefined,
-				deviation:
-					outcome === "stalled" || outcome === "contract-contradiction"
-						? last?.excerpt || "Blocked"
-						: undefined,
-				evidence: { attempts: [], checks: [], events: roundEvents },
-				facts:
-					base || result
-						? [
-								{
-									label: "Revision",
-									value: `${shortRevision(base ?? "") || "?"} → ${shortRevision(result ?? "") || "?"}`,
-								},
-							]
-						: [],
-			},
-			frame,
-		);
-		for (const lane of lanes) {
-			const name = `r${number}-${lane}`;
-			const jobs = laneJobs.filter((attempt) => attempt.task === name);
-			const attempt = newest(jobs);
-			const status = !attempt && outcome ? "recorded" : attemptStatus(attempt);
-			step(
-				`${frame.id}:${lane}`,
-				lane,
-				status,
-				{
-					...metadata(attempt, events),
-					evidence: {
-						attempts: jobs,
-						checks: [],
-						events: events.filter((event) => event.scope === name),
-					},
-					deviation: deviation(
-						status,
-						jobs,
-						events.filter((event) => event.scope === name),
-					),
-				},
-				frame,
-			);
-		}
-	}
-	return { wave, heading: "Stabilize", nodes };
-}
-
 export function buildModel(
 	blueprint: PhaseBlueprint,
 	tasks: TaskRow[],
@@ -437,8 +174,10 @@ export function buildModel(
 	const attempts = deliver?.task_attempts ?? [];
 	const events = deliver?.event_groups.flatMap((group) => group.events) ?? [];
 	enrichTaskLanes(graph, tasks, attempts, events);
-	graph.lanes.push(
-		stabilizeLane(graph.lanes.length, blueprint, deliver, attempts, events),
-	);
+	const summary = summaryNode(buildStabilize(blueprint, deliver));
+	summary.lane = graph.lanes.length;
+	graph.summary = summary;
+	for (const node of graph.lanes.at(-1)?.nodes ?? [])
+		graph.edges.push({ from: node.id, to: summary.id, kind: "flow" });
 	return graph;
 }

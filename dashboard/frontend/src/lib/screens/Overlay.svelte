@@ -115,7 +115,10 @@
       aria-describedby={undefined}
       onOpenAutoFocus={(event) => {
         event.preventDefault();
-        document.getElementById(`dialog-tab-${inspector.tab}`)?.focus();
+        (
+          document.getElementById(`dialog-tab-${inspector.tab}`) ??
+          document.getElementById("dialog-title")
+        )?.focus();
       }}
       onCloseAutoFocus={(event) => event.preventDefault()}
     >

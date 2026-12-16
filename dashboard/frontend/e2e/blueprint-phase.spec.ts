@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+	expectNoHorizontalScroll,
 	openPhase,
 	openTab,
 	type Theme,
@@ -8,6 +9,64 @@ import {
 
 const selectedTab = (page: import("@playwright/test").Page) =>
 	page.locator('[data-phase-tab][aria-selected="true"]');
+
+const isTopmost = (target: import("@playwright/test").Locator) =>
+	target.evaluate((node) => {
+		const box = node.getBoundingClientRect();
+		const hit = document.elementFromPoint(
+			box.left + box.width / 2,
+			box.top + box.height / 2,
+		);
+		return !!hit && (hit === node || node.contains(hit));
+	});
+
+async function expectHeaderPinned(
+	page: import("@playwright/test").Page,
+	drawer: import("@playwright/test").Locator,
+) {
+	const size = page.viewportSize();
+	if (size) await page.setViewportSize({ width: size.width, height: 560 });
+	const fill = await drawer.evaluate((node) => ({
+		content: (node.querySelector(".node-inspector") as HTMLElement)
+			.scrollHeight,
+		drawer: node.clientHeight,
+	}));
+	expect(fill.content).toBeGreaterThanOrEqual(fill.drawer);
+	await page.locator("main").evaluate((main) => {
+		const split = main.querySelector("[data-build-graph-split]") as HTMLElement;
+		const scroller =
+			main.scrollHeight > main.clientHeight
+				? main
+				: (document.scrollingElement as HTMLElement);
+		const top = Math.max(main.getBoundingClientRect().top, 0);
+		scroller.scrollTop += split.getBoundingClientRect().top - top + 120;
+	});
+	const panel = drawer.locator(".build-graph-drawer-panel");
+	await panel.evaluate((node) => {
+		node.scrollTop = node.scrollHeight;
+	});
+	expect(
+		await drawer.evaluate(
+			(node) =>
+				node.getBoundingClientRect().top <
+				Math.max(
+					(
+						document.querySelector("main") as HTMLElement
+					).getBoundingClientRect().top,
+					0,
+				),
+		),
+	).toBe(true);
+	expect(await isTopmost(drawer.locator("h2"))).toBe(true);
+	expect(await isTopmost(drawer.getByRole("button", { name: "Close" }))).toBe(
+		true,
+	);
+	await page.locator("main").evaluate((main) => {
+		main.scrollTop = 0;
+		(document.scrollingElement as HTMLElement).scrollTop = 0;
+	});
+	if (size) await page.setViewportSize(size);
+}
 
 test("@r1 a building phase shows the stepper, Next line, and no pull request", async ({
 	page,
@@ -198,11 +257,11 @@ test("@r2 the Plan tab shows the Implementation Plan", async ({
 	await expect(plan).toContainText("seeds the store");
 });
 
-test("@r2 the Build graph scrolls within the page with the inspector open", async ({
+test("@r2 the Build canvas stays a fixed height and Stabilize opens the inspector", async ({
 	page,
 	request,
 }) => {
-	await page.setViewportSize({ width: 390, height: 900 });
+	await page.setViewportSize({ width: 1280, height: 900 });
 	await openPhase(page, request, "bp-build");
 	const build = page.locator("[data-tab-build]");
 	await expect(build.locator("[data-wave]")).toHaveCount(2);
@@ -211,32 +270,155 @@ test("@r2 the Build graph scrolls within the page with the inspector open", asyn
 	const second = build.locator('[data-work-card="bp-build-2"]');
 	await expect(first).toHaveAttribute("data-build-tone", "ok");
 	await expect(second).toHaveAttribute("data-build-tone", "run");
-	await expect(build.getByText("Stabilize", { exact: true })).toBeAttached();
-	await expect(
-		build.getByText("Repair round 1", { exact: true }),
-	).toBeAttached();
+	const summary = build.locator("[data-graph-node=stabilize]");
+	await expect(summary).toBeVisible();
+	const stage = build.locator("[data-build-canvas] .task-graph-stage");
+	const canvasHeight = () =>
+		stage.evaluate((node) => {
+			const viewport = Math.min(720, Math.max(360, window.innerHeight * 0.7));
+			return { height: node.getBoundingClientRect().height, viewport };
+		});
+	const fitted = await canvasHeight();
+	expect(Math.abs(fitted.height - fitted.viewport)).toBeLessThan(1);
 	await first.focus();
 	await page.keyboard.press("Enter");
 	const drawer = build.getByRole("complementary", { name: "Node inspector" });
 	await expect(drawer).toContainText("bp-build-1");
 	await expect(first).toHaveAttribute("aria-pressed", "true");
+	const title = drawer.locator("h2");
+	const closeButton = drawer.getByRole("button", { name: "Close" });
+	await expect(title).toHaveText("Work bp-build-1");
+	expect(await isTopmost(title)).toBe(true);
+	expect(await isTopmost(closeButton)).toBe(true);
+	await page.locator("main").evaluate((main) => {
+		main.scrollTop = main.scrollHeight;
+	});
+	expect(await isTopmost(title)).toBe(true);
+	expect(await isTopmost(closeButton)).toBe(true);
+	await page.locator("main").evaluate((main) => {
+		main.scrollTop = 0;
+	});
+	await drawer.locator("[data-inspector-tab=attributes]").click();
+	await expectHeaderPinned(page, drawer);
+	await drawer.locator("[data-inspector-tab=routing]").click();
 	await expect(build.locator(".graph-signal")).toHaveCount(0);
 	await expect(build).not.toContainText("·");
-	const scroll = build.locator("[data-build-graph-scroll]");
-	expect(await scroll.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
-		true,
+	await expect(
+		build.locator("[data-build-canvas] .svelte-flow__controls"),
+	).toBeVisible();
+	const covered = await canvasHeight();
+	expect(Math.abs(covered.height - fitted.height)).toBeLessThan(1);
+	await expectNoHorizontalScroll(page);
+	await drawer.getByRole("button", { name: "Close" }).click();
+	await expect(drawer).toHaveCount(0);
+
+	await summary.click();
+	const view = build.locator("[data-stabilize-view]");
+	await expect(view).toBeVisible();
+	await expect(build.locator('[data-build-view="stabilize"]')).toHaveAttribute(
+		"aria-pressed",
+		"true",
 	);
-	await scroll.evaluate((el) => {
-		el.scrollLeft = el.scrollWidth;
+	await expect(view.locator("[data-round-detail]")).toHaveAttribute(
+		"data-round-detail",
+		"2",
+	);
+	await expect(view.locator("[data-round-outcome-text]")).toHaveText("Stalled");
+	await expect(view.locator('[data-fact="duration"]')).toHaveText("40s");
+	await expect(view.locator(".stabilize-view")).toHaveAttribute(
+		"data-layout",
+		"split",
+	);
+	await expectNoHorizontalScroll(page);
+
+	await view.locator('[data-round-column="1"] button').click();
+	await expect(view.locator("[data-round-detail]")).toHaveAttribute(
+		"data-round-detail",
+		"1",
+	);
+	await expect(view.locator("[data-round-outcome-text]")).toHaveText("Partial");
+	await expect(view.locator('[data-fact="duration"]')).toHaveText("1m 30s");
+	await expect(view.locator('[data-round-column="1"] button')).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+
+	await view.locator('[data-inspector-target="stabilize:lane:1:core"]').click();
+	await expect(build.locator("[data-inspector-kind]")).toHaveAttribute(
+		"data-inspector-kind",
+		"lane",
+	);
+	await expect(drawer.locator("h2")).toHaveText("core");
+	await expect(drawer.locator('[data-inspector-field="Model"]')).toContainText(
+		"Not recorded",
+	);
+	await expect(drawer.locator('[data-inspector-field="Status"]')).toContainText(
+		"Recorded",
+	);
+	await drawer.getByRole("button", { name: "Close" }).click();
+
+	await view.locator('[data-cell="1:tests"]').click();
+	await expect(build.locator("[data-inspector-kind]")).toHaveAttribute(
+		"data-inspector-kind",
+		"check",
+	);
+	await expect(drawer.locator('[data-inspector-field="Check"]')).toContainText(
+		"tests",
+	);
+	await expect(drawer.locator('[data-inspector-field="Round"]')).toContainText(
+		"1",
+	);
+	await expect(drawer.locator('[data-inspector-field="State"]')).toContainText(
+		"Failing",
+	);
+	await expect(drawer.locator('[data-inspector-field="Result"]')).toContainText(
+		"fail",
+	);
+	await expect(drawer.locator('[data-history="Before round 1"]')).toContainText(
+		"fail",
+	);
+	await expect(drawer.locator('[data-history="After round 1"]')).toContainText(
+		"fail",
+	);
+	await expect(drawer.locator('[data-history="After round 2"]')).toContainText(
+		"pass",
+	);
+	await expectHeaderPinned(page, drawer);
+	await expectNoHorizontalScroll(page);
+
+	await page.setViewportSize({ width: 390, height: 900 });
+	await expect(view.locator(".stabilize-view")).toHaveAttribute(
+		"data-layout",
+		"stacked",
+	);
+	await expectNoHorizontalScroll(page);
+	await drawer.getByRole("button", { name: "Close" }).click();
+	const lanes = view.locator("[data-round-lanes-scroll]");
+	await lanes.scrollIntoViewIfNeeded();
+	await lanes.evaluate((node) => {
+		node.scrollLeft = node.scrollWidth;
 	});
-	expect(await scroll.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
-	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
-		390,
-	);
-	await build.getByRole("button", { name: "Round outcome" }).click();
-	await expect(drawer).toContainText("repaired");
-	await drawer.getByRole("tab", { name: "Attributes" }).click();
-	await expect(drawer).toContainText("→");
+	const costHeader = lanes.locator("th", { hasText: "Cost" });
+	const reach = await lanes.evaluate((node) => {
+		const cost = [...node.querySelectorAll("th")].at(-1) as HTMLElement;
+		return {
+			panel: node.getBoundingClientRect().right,
+			cost: cost.getBoundingClientRect().right,
+		};
+	});
+	expect(reach.cost).toBeLessThanOrEqual(reach.panel + 0.5);
+	await expect(costHeader).toHaveText("Cost");
+	expect(await isTopmost(costHeader)).toBe(true);
+	await build.locator('[data-build-view="waves"]').click();
+	await expect(summary).toBeVisible();
+	const narrow = await canvasHeight();
+	expect(Math.abs(narrow.height - narrow.viewport)).toBeLessThan(1);
+	await first.focus();
+	await page.keyboard.press("Enter");
+	await expect(drawer).toContainText("bp-build-1");
+	await drawer.locator("[data-inspector-tab=attributes]").click();
+	await expectHeaderPinned(page, drawer);
+	await expectNoHorizontalScroll(page);
 });
 
 test("@r2 the Proof tab shows the checks at the head revision", async ({

@@ -27,6 +27,11 @@ export interface GraphTask {
 	waits_on?: string[] | null;
 }
 
+export interface RoundMark {
+	round: number;
+	outcome: string;
+}
+
 export interface GraphDetails {
 	evidence?: NodeEvidence;
 	subject?: string;
@@ -36,6 +41,12 @@ export interface GraphDetails {
 	cost?: string;
 	deviation?: string;
 	facts?: { label: string; value: string }[];
+	excerpt?: string;
+	history?: { label: string; value: string }[];
+	/** Present on the Stabilize summary node, including an empty list. */
+	marks?: RoundMark[];
+	headline?: string;
+	failing?: string;
 }
 
 export interface GraphNode {
@@ -63,6 +74,8 @@ export interface WaveGraph {
 	edges: GraphEdge[];
 	/** False when the graph should not render (≤2 tasks). */
 	show: boolean;
+	/** One node after the last wave. Not a lane. */
+	summary?: GraphNode;
 }
 
 export const NODE_W = 232;
@@ -212,10 +225,16 @@ interface FlowDecoration {
 	height: number;
 }
 
-export const BUILD_NODE_W = 244;
+export const BUILD_NODE_W = 250;
+export const BUILD_NODE_H = 104;
 const FRAME_INSET = 6;
 export const BUILD_COLUMN_W = BUILD_NODE_W + 2 * FRAME_INSET;
 const BUILD_COLUMN_GAP = 42;
+
+function summaryHeight(marks: number): number {
+	const rows = Math.max(1, Math.ceil(marks / 12));
+	return Math.max(BUILD_NODE_H, 70 + rows * 18);
+}
 
 /** Place tasks in wave columns. Svelte Flow draws the edges and arrowheads. */
 export function toFlow(
@@ -232,13 +251,14 @@ export function toFlow(
 	for (const lane of graph.lanes) {
 		for (const node of lane.nodes) byId.set(node.id, node);
 	}
+	if (graph.summary) byId.set(graph.summary.id, graph.summary);
 	const skip = graph.edges.some((edge) => {
 		const from = byId.get(edge.from);
 		const to = byId.get(edge.to);
 		return !!from && !!to && Math.abs(from.lane - to.lane) > 1;
 	});
 	const top = build ? (skip ? 84 : 35) : skip ? 64 : 8;
-	let bottom = top + NODE_H;
+	let bottom = top + (build ? BUILD_NODE_H : NODE_H);
 	const nodes: FlowNodeModel[] = [];
 	const decorations: FlowDecoration[] = [];
 	for (const [laneIndex, lane] of graph.lanes.entries()) {
@@ -266,7 +286,7 @@ export function toFlow(
 				}
 			}
 			const y = build ? nextY : top + node.index * (NODE_H + ROW_GAP);
-			const height = build ? (node.details?.deviation ? 102 : 84) : NODE_H;
+			const height = build ? BUILD_NODE_H : NODE_H;
 			if (frame) frame.height = y + height + FRAME_INSET - frame.y;
 			nextY = y + height + 7;
 			bottom = Math.max(bottom, y + height + (build ? FRAME_INSET : 0));
@@ -284,6 +304,32 @@ export function toFlow(
 			});
 		}
 	}
+	let columns = graph.lanes.length;
+	if (build && graph.summary) {
+		const x = columns * (BUILD_COLUMN_W + BUILD_COLUMN_GAP) + 2;
+		const marks = graph.summary.details?.marks?.length ?? 0;
+		const height = summaryHeight(marks);
+		const y = top;
+		bottom = Math.max(bottom, y + height + FRAME_INSET);
+		decorations.push({
+			id: graph.summary.id,
+			label: graph.summary.label,
+			kind: "heading",
+			x,
+			y: 4,
+			height: 23,
+		});
+		nodes.push({
+			id: graph.summary.id,
+			label: graph.summary.label,
+			status: graph.summary.status,
+			signal: graph.summary.signal,
+			position: { x: x + FRAME_INSET, y },
+			details: graph.summary.details,
+			height,
+		});
+		columns += 1;
+	}
 	const edges: FlowEdgeModel[] = [];
 	for (const edge of graph.edges) {
 		const from = byId.get(edge.from);
@@ -299,7 +345,7 @@ export function toFlow(
 			kind: edge.kind,
 		});
 	}
-	const laneCount = Math.max(graph.lanes.length, 1);
+	const laneCount = Math.max(columns, 1);
 	return {
 		nodes,
 		edges,

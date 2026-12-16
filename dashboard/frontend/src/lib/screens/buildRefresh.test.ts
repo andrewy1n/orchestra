@@ -192,11 +192,10 @@ describe("build refresh", () => {
 		expect(
 			document.querySelector("main [data-tab-build] .graph-signal"),
 		).toBeNull();
-		expect(
-			document
-				.querySelector("main [data-build-graph-scroll] .task-graph-stage")
-				?.getAttribute("style"),
-		).toContain("width:");
+		const stage = document.querySelector(
+			"main [data-build-canvas] .task-graph-stage",
+		);
+		expect(stage?.getAttribute("style")).toBeNull();
 		tasks = [taskRow("a", { runner: "codex-std", status: "done" })];
 		token = "tok-2";
 		FakeEventSource.emit("tok-2");
@@ -207,6 +206,74 @@ describe("build refresh", () => {
 			?.click();
 		await settle();
 		expect(drawer()).toBeNull();
+	});
+
+	it("R1 renders a pan and zoom canvas with controls whose size ignores task count", async () => {
+		tasks = [taskRow("a", { wave: 1 })];
+		await start(BUILD);
+		const small = document.querySelector<HTMLElement>("main .task-graph-flow");
+		expect(small?.querySelector(".svelte-flow__pane.draggable")).not.toBeNull();
+		expect(
+			document.querySelectorAll("main .svelte-flow__controls button").length,
+		).toBeGreaterThanOrEqual(3);
+		const smallStyle = small?.getAttribute("style") ?? "";
+		unmount(mounted as ReturnType<typeof mount>);
+		mounted = undefined;
+		document.body.innerHTML = "";
+		tasks = Array.from({ length: 14 }, (_, i) =>
+			taskRow(`node-${i}`, { wave: (i % 3) + 1 }),
+		);
+		await start(BUILD);
+		const large = document.querySelector<HTMLElement>("main .task-graph-flow");
+		expect(large?.getAttribute("style") ?? "").toBe(smallStyle);
+		expect(large?.style.height).toBe("");
+	});
+
+	it("R1 opens the inspector over the canvas without a second column", async () => {
+		tasks = [taskRow("a", { runner: "codex-mini", status: "done" })];
+		await start(BUILD);
+		document.querySelector<HTMLButtonElement>('[data-work-card="a"]')?.click();
+		await settle();
+		const split = document.querySelector("[data-build-graph-split]");
+		expect(split?.classList.contains("drawer-open")).toBe(false);
+		expect(
+			split
+				?.querySelector("[data-build-canvas]")
+				?.contains(split.querySelector("[data-build-drawer]")),
+		).toBe(false);
+		expect(
+			document.querySelector<HTMLButtonElement>('[data-work-card="a"]')
+				?.tabIndex,
+		).not.toBe(-1);
+	});
+
+	it("R2 shows status, title, then model, size, duration and cost without separators", async () => {
+		tasks = [
+			taskRow("a", {
+				title:
+					"A very long task title that needs to wrap over two lines of text",
+				runner: "claude-sonnet-5-5",
+				status: "done",
+				size: "M",
+				cost_usd: 0.88,
+				job_duration_s: 542,
+			}),
+		];
+		await start(BUILD);
+		const node = document.querySelector<HTMLElement>('[data-work-card="a"]');
+		const rows = Array.from(node?.children ?? [])
+			.filter((el) => el.tagName === "SPAN")
+			.map((el) => el.className);
+		expect(rows).toEqual(["bn-top", "bn-title", "bn-meta"]);
+		expect(node?.querySelector(".bn-status")?.textContent).toBe("Done");
+		const meta = Array.from(
+			node?.querySelectorAll(".bn-meta > span") ?? [],
+		).map((el) => el.textContent);
+		expect(meta[0]).toBe("Sonnet 5.5");
+		expect(meta).toContain("$0.88");
+		const build = document.querySelector("main [data-tab-build]");
+		expect(build?.textContent).not.toMatch(/[·•●]/);
+		expect(build?.querySelector(".graph-signal")).toBeNull();
 	});
 
 	it("R1 shows run status and totals from the deliver response", async () => {

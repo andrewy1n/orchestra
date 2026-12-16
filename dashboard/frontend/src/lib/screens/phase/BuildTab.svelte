@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { build } from "$lib/state/build.svelte";
   import { bindInspector, inspector } from "$lib/state/inspector.svelte";
   import type { PhaseBlueprint, TaskRow } from "../../../api-types";
@@ -8,27 +9,92 @@
   import { inspectNode } from "./inspectorModel";
   import NodeInspector from "./NodeInspector.svelte";
   import ObservabilityDock from "./ObservabilityDock.svelte";
+  import StabilizeView from "./StabilizeView.svelte";
+  import { buildStabilize, STABILIZE_ID } from "./stabilizeModel";
 
   let { blueprint, tasks }: { blueprint: PhaseBlueprint; tasks: TaskRow[] } = $props();
 
   bindInspector();
 
   const model = $derived(buildModel(blueprint, tasks, build.data));
+  const stabilize = $derived(buildStabilize(blueprint, build.data));
   const nodes = $derived(model.lanes.flatMap((lane) => lane.nodes));
   const selected = $derived(
     nodes.find((node) => node.id === inspector.selectedId),
   );
+  const inspected = $derived(
+    selected ??
+      (inspector.selectedId ? stabilize.nodes.get(inspector.selectedId) : undefined),
+  );
+
+  let view: "waves" | "stabilize" = $state("waves");
+  let drawer: HTMLElement | null = $state(null);
+  let visibleHeight: number | null = $state(null);
 
   $effect(() => {
-    inspector.view = selected ? inspectNode(selected) : null;
+    const aside = drawer;
+    const main = document.getElementById("main-content");
+    if (!aside || !main) return;
+    const measure = () => {
+      const box = aside.getBoundingClientRect();
+      const view = main.getBoundingClientRect();
+      const top = Math.max(box.top, view.top, 0);
+      const bottom = Math.min(box.bottom, view.bottom, window.innerHeight);
+      visibleHeight = box.height ? Math.max(0, Math.min(box.height, bottom - top)) : null;
+    };
+    measure();
+    document.addEventListener("scroll", measure, { capture: true, passive: true });
+    window.addEventListener("resize", measure);
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    observer?.observe(main);
+    observer?.observe(aside);
+    return () => {
+      document.removeEventListener("scroll", measure, { capture: true });
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+    };
   });
+
+  $effect(() => {
+    inspector.phaseName;
+    untrack(() => {
+      view = "waves";
+    });
+  });
+
+  $effect(() => {
+    inspector.view = inspected ? inspectNode(inspected) : null;
+  });
+
+  function show(next: "waves" | "stabilize") {
+    if (next === view) return;
+    inspector.close();
+    view = next;
+  }
+
+  function activate(id: string) {
+    if (id === STABILIZE_ID) show("stabilize");
+    else inspector.select(id);
+  }
 
   function close() {
     const id = inspector.selectedId;
+    const opener = inspector.opener;
     inspector.close();
     queueMicrotask(() => {
-      for (const node of document.querySelectorAll<HTMLElement>("[data-graph-node]"))
-        if (node.dataset.graphNode === id) node.focus();
+      if (opener?.isConnected) {
+        opener.focus();
+        return;
+      }
+      if (!id) return;
+      for (const node of document.querySelectorAll<HTMLElement>(
+        "[data-inspector-target], [data-graph-node]",
+      )) {
+        if (node.dataset.inspectorTarget === id || node.dataset.graphNode === id) {
+          node.focus();
+          return;
+        }
+      }
     });
   }
 
@@ -52,12 +118,22 @@
   {#if !model.show}
     <p class="m-0 text-sm text-muted-foreground" data-build-empty>No waves yet.</p>
   {:else}
-    <div class="build-graph-split" class:drawer-open={inspector.open} data-build-graph-split>
-      <TaskGraphBoard graph={model} build selectedId={inspector.open ? inspector.selectedId : null} onselect={(id) => inspector.select(id)} />
+    <fieldset class="build-view-control" aria-label="Build view">
+      <button type="button" aria-pressed={view === "waves"} data-build-view="waves" onclick={() => show("waves")}>Waves</button>
+      <button type="button" aria-pressed={view === "stabilize"} data-build-view="stabilize" onclick={() => show("stabilize")}>Stabilize<span class="build-view-count" data-stabilize-count>{stabilize.rounds.length}</span></button>
+    </fieldset>
+    <div class="build-graph-split" data-build-graph-split>
+      {#if view === "waves"}
+        <TaskGraphBoard graph={model} build selectedId={inspector.open ? inspector.selectedId : null} onselect={activate} />
+      {:else}
+        <div class="p-3.5"><StabilizeView model={stabilize} onselect={(id) => inspector.select(id)} /></div>
+      {/if}
       {#if inspector.open}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <aside class="build-graph-drawer" aria-label="Node inspector" data-build-drawer onkeydown={onKeydown}>
-          <NodeInspector placement="drawer" onclose={close} />
+        <aside class="build-graph-drawer" aria-label="Node inspector" data-build-drawer onkeydown={onKeydown} bind:this={drawer}>
+          <div class="build-graph-drawer-panel" style:max-height={visibleHeight === null ? null : `${visibleHeight}px`}>
+            <NodeInspector placement="drawer" onclose={close} />
+          </div>
         </aside>
       {/if}
     </div>

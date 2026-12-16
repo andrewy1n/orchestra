@@ -158,3 +158,17 @@ describe("buildWaveGraph", () => {
 		expect(buildWaveGraph([]).show).toBe(false);
 	});
 });
+
+describe("build node height", () => {
+	it("R2 gives every build node one height with or without a deviation", () => {
+		const graph = buildWaveGraph([
+			{ id: "a", subject: "a", status: "done", wave: 1, depends_on: [] },
+			{ id: "b", subject: "b", status: "done", wave: 1, depends_on: [] },
+			{ id: "c", subject: "c", status: "done", wave: 2, depends_on: ["a"] },
+		]);
+		const [first] = graph.lanes[0]?.nodes ?? [];
+		if (first) first.details = { deviation: "Retried" };
+		const heights = toFlow(graph, true).nodes.map((node) => node.height);
+		expect(new Set(heights).size).toBe(1);
+	});
+});

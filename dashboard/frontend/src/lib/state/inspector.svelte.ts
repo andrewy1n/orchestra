@@ -29,6 +29,7 @@ class InspectorState {
 	tab: InspectorTab = $state("routing");
 	expanded = $state(false);
 	returnFocus: HTMLElement | null = null;
+	opener: HTMLElement | null = null;
 
 	transcriptStatus: TranscriptStatus = $state("idle");
 	transcriptText = $state("");
@@ -36,15 +37,31 @@ class InspectorState {
 	transcriptError = $state("");
 
 	open = $derived(this.selectedId !== null && this.view !== null);
-	transcriptFile = $derived(this.view?.transcript.file ?? null);
+	transcriptFile = $derived(
+		this.view && this.view.kind !== "check" ? this.view.transcript.file : null,
+	);
 	transcriptRunning = $derived(
-		!!this.view?.transcript.running && isLive(build.data),
+		!!this.view &&
+			this.view.kind !== "check" &&
+			this.view.transcript.running &&
+			isLive(build.data),
 	);
 	effort = $derived(phase.page?.effort ?? "");
 	phaseName = $derived(phase.page?.phase ?? "");
-	transcriptVisible = $derived(this.open && this.tab === "transcript");
+	transcriptVisible = $derived(
+		this.open &&
+			!!this.view &&
+			(this.view.kind === "lane" ||
+				(this.view.kind === "task" && this.tab === "transcript")),
+	);
 
 	select(id: string) {
+		const active = document.activeElement;
+		this.opener =
+			active instanceof HTMLElement &&
+			(active.dataset.inspectorTarget === id || active.dataset.graphNode === id)
+				? active
+				: null;
 		this.selectedId = id;
 	}
 
@@ -52,6 +69,7 @@ class InspectorState {
 		this.expanded = false;
 		this.selectedId = null;
 		this.view = null;
+		this.opener = null;
 	}
 
 	expand() {

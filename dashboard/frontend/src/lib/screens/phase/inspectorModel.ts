@@ -1,6 +1,8 @@
 import type { DeliverEvent, TaskAttempt } from "../../../api-types";
 import type { GraphNode } from "../../../taskGraph";
 import { formatDuration, formatTokens } from "./buildStatus";
+import { formatModelName, sentenceCase } from "./nodeLabels";
+import { CHECK_ID_PREFIX, LANE_ID_PREFIX } from "./stabilizeModel";
 
 export const NOT_RECORDED = "Not recorded";
 
@@ -33,11 +35,15 @@ export interface TranscriptSource {
 	reason: string;
 }
 
-export interface InspectorView {
+interface InspectorBase {
 	id: string;
 	title: string;
 	subject: string;
 	status: string;
+}
+
+export interface TaskInspector extends InspectorBase {
+	kind: "task";
 	deviation?: string;
 	pick: Fact[];
 	dropped: string[];
@@ -48,6 +54,23 @@ export interface InspectorView {
 	unavailable: string[];
 	transcript: TranscriptSource;
 }
+
+export interface CheckInspector extends InspectorBase {
+	kind: "check";
+	fields: Fact[];
+	excerpt: string;
+	history: Fact[];
+}
+
+export interface LaneInspector extends InspectorBase {
+	kind: "lane";
+	fields: Fact[];
+	attempts: AttemptRow[];
+	unavailable: string[];
+	transcript: TranscriptSource;
+}
+
+export type InspectorView = TaskInspector | CheckInspector | LaneInspector;
 
 function text(value: unknown): string {
 	if (value === null || value === undefined || value === "") return "";
@@ -126,7 +149,56 @@ function transcriptSource(
 	};
 }
 
+function inspectCheck(node: GraphNode): CheckInspector {
+	const details = node.details;
+	return {
+		kind: "check",
+		id: node.id,
+		title: node.label,
+		subject: details?.subject ?? node.id,
+		status: node.status,
+		fields: details?.facts ?? [],
+		excerpt: details?.excerpt ?? "",
+		history: details?.history ?? [],
+	};
+}
+
+function inspectLane(node: GraphNode): LaneInspector {
+	const details = node.details;
+	const ordered = sortAttempts(details?.evidence?.attempts ?? []);
+	const latest = ordered.at(-1);
+	const model =
+		formatModelName(latest?.model || latest?.runner || "") || NOT_RECORDED;
+	return {
+		kind: "lane",
+		id: node.id,
+		title: node.label,
+		subject: details?.subject ?? node.id,
+		status: node.status,
+		fields: [
+			{ label: "Model", value: model },
+			{ label: "Status", value: sentenceCase(node.status) || NOT_RECORDED },
+			{ label: "Duration", value: details?.duration || NOT_RECORDED },
+			{ label: "Cost", value: details?.cost || NOT_RECORDED },
+		],
+		attempts: ordered.map((attempt, index) => ({
+			...attemptRow(attempt, index),
+			detail: [formatModelName(attempt.model), attempt.policy]
+				.filter(Boolean)
+				.join(", "),
+		})),
+		unavailable: ordered.length ? [] : ["No attempts recorded for this lane."],
+		transcript: transcriptSource(ordered, false),
+	};
+}
+
 export function inspectNode(node: GraphNode): InspectorView {
+	if (node.id.startsWith(CHECK_ID_PREFIX)) return inspectCheck(node);
+	if (node.id.startsWith(LANE_ID_PREFIX)) return inspectLane(node);
+	return inspectTask(node);
+}
+
+function inspectTask(node: GraphNode): TaskInspector {
 	const details = node.details;
 	const evidence = details?.evidence;
 	const task = evidence?.task;
@@ -206,6 +278,7 @@ export function inspectNode(node: GraphNode): InspectorView {
 	}
 
 	return {
+		kind: "task",
 		id: node.id,
 		title: node.label,
 		subject: details?.subject ?? node.id,
