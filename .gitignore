@@ -5,6 +5,9 @@ __pycache__/
 # setuptools writes this when `uv sync` installs the project as editable.
 *.egg-info/
 
+# setuptools `uv build` output.
+build/
+
 # Operational store state, never record data.
 .write.lock
 /.canon/log/
