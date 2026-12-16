@@ -28,8 +28,7 @@ def test_plugins_list_reports_scopes_without_loading_plugins(
             name=name,
             value=target,
             dist=SimpleNamespace(
-                metadata={"Name": distribution},
-                version="1.0",
+                read_text=lambda _name: f"Name: {distribution}\nVersion: 1.0\n",
                 entry_points=metadata_entries,
             ),
             load=lambda: loaded.append(name),

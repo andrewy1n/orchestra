@@ -25,5 +25,5 @@ def test_the_assertion_baseline_is_a_sarif_check() -> None:
 def test_the_committed_baseline_holds_distinct_findings() -> None:
     stored = json.loads((ROOT / ".tuner" / "baselines" / f"{CHECK}.json").read_text())
     assert stored["check"] == CHECK
-    assert len(stored["fingerprints"]) == 11
+    assert len(stored["fingerprints"]) == 13
     assert all(entry["path"].startswith("tests/") for entry in stored["fingerprints"].values())

@@ -22,6 +22,7 @@ ClientFor = Callable[[Path], GitHubClient]
 
 _SUBSECTIONS = ("Landed", "Deviations", "Deferred", "Met exit criteria")
 _MARKER_START = "<!-- orchestra:outcome "
+_GLUED_HEADING = re.compile(r"(?<=[^\n#])(## Outcome[ \t]*)$", re.MULTILINE)
 _OUTCOME_BLOCK = re.compile(r"^## Outcome[ \t]*$.*?(?=^## |\Z)", re.MULTILINE | re.DOTALL)
 
 
@@ -54,10 +55,14 @@ def _exit_criteria(run: Run, phase: Phase) -> str:
 
 def outcome_section(text: str) -> str:
     """The `## Outcome` of a job reply, without anything around it."""
-    section = body_section(text, "Outcome").removesuffix("```").rstrip()
-    missing = [name for name in _SUBSECTIONS if name not in body_subsections(section)]
+    section = body_section(_GLUED_HEADING.sub(r"\n\n\1", text), "Outcome")
+    section = section.removesuffix("```").rstrip()
+    found = body_subsections(section)
+    missing = [name for name in _SUBSECTIONS if name not in found]
     if missing:
         raise JobFailed(f"the outcome job left out: {', '.join(missing)}")
+    if not found["Met exit criteria"]:
+        section = f"{section}\n\nnone"
     return f"## Outcome\n\n{section}\n"
 
 

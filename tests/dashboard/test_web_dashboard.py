@@ -203,7 +203,8 @@ def test_r4_token(store, cli, defs):
     with _running(store) as (client, served):
         assert Path(served.store_path).resolve() == Path(target.store_path).resolve()
         payload = _get_json(client, "/api/token")
-        assert payload["token"] == snapshot_mod.change_token(target)
+        assert payload["token"].startswith(snapshot_mod.change_token(target) + ".")
+        assert payload["token"] == _get_json(client, "/api/snapshot")["token"]
 
 
 def test_r28_backlog_dismiss(store, cli, defs, monkeypatch):

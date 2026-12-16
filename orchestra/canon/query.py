@@ -37,6 +37,10 @@ class RecordQuery:
     references_subject: str | None = None
     changed_after: int | None = None
     payload_equalities: tuple[tuple[str, JsonValue], ...] = ()
+    record_ids: tuple[str, ...] | None = None
+    subject: str | None = None
+    payload_reference: tuple[str, tuple[str, ...], int] | None = None
+    relationship_targets: tuple[str, ...] | None = None
 
 
 def list_query(

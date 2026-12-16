@@ -30,7 +30,8 @@ def _plugin(api_version: str) -> SimpleNamespace:
         name="demo",
         value="demo:Plugin",
         dist=SimpleNamespace(
-            metadata={"Name": "demo-dist"}, version="1.0.0", entry_points=metadata_entries
+            read_text=lambda _name: "Name: demo-dist\nVersion: 1.0.0\n",
+            entry_points=metadata_entries,
         ),
         load=lambda: "loaded",
     )

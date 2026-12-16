@@ -39,16 +39,19 @@ def _imports_subprocess(path: Path) -> bool:
 
 def subprocess_importers(repo_root: Path) -> frozenset[str]:
     found: set[str] = set()
-    for name in SCAN_DIRS:
-        for path in sorted((repo_root / name).rglob("*.py")):
-            rel = path.relative_to(repo_root)
-            posix = rel.as_posix()
-            if any(part in EXCLUDED_PARTS for part in rel.parts):
-                continue
-            if posix.startswith(EXCLUDED_PREFIXES):
-                continue
-            if _imports_subprocess(path):
-                found.add(posix)
+    paths = [
+        *sorted(repo_root.glob("*.py")),
+        *(path for name in SCAN_DIRS for path in sorted((repo_root / name).rglob("*.py"))),
+    ]
+    for path in paths:
+        rel = path.relative_to(repo_root)
+        posix = rel.as_posix()
+        if any(part in EXCLUDED_PARTS for part in rel.parts):
+            continue
+        if posix.startswith(EXCLUDED_PREFIXES):
+            continue
+        if _imports_subprocess(path):
+            found.add(posix)
     return frozenset(found)
 
 
@@ -103,6 +106,11 @@ def test_tools_tests_and_node_modules_are_not_scanned(tmp_path: Path) -> None:
     _write(tmp_path, "dashboard/node_modules/pkg/x.py", "import subprocess\n")
     _write(tmp_path, "tests/test_x.py", "import subprocess\n")
     assert subprocess_importers(tmp_path) == frozenset()
+
+
+def test_root_level_scripts_are_scanned(tmp_path: Path) -> None:
+    _write(tmp_path, ".profile_import.py", "import subprocess\n")
+    assert subprocess_importers(tmp_path) == frozenset({".profile_import.py"})
 
 
 def test_syntax_error_surfaces(tmp_path: Path) -> None:

@@ -22,7 +22,7 @@ RECORD_ID = re.compile(r"rec-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 REVISION = re.compile(r"sha256:[0-9a-f]{64}")
 TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?")
 ELAPSED = re.compile(r"\d+ (?:day|hour|minute|second)s? ago")
-CHANGE_TOKEN = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
+CHANGE_TOKEN = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?(?:\.[0-9a-f]{64})?(?:\.[0-9a-f]{16})?$")
 
 PHASE_BODY = (
     "## Problem\n\nShip the route.\n\n## Approach\n\nKeep the body.\n\n"
@@ -275,7 +275,10 @@ def test_every_get_route_has_a_case(served: tuple[TestClient, Seed, Path]) -> No
         and route.path.startswith("/api/")
         and "GET" in (route.methods or set())
     }
-    assert routes <= {path for path, _params in CASES.values()}
+    covered = {path for path, _params in CASES.values()}
+    # The bounded stream in tests/dashboard/test_events_endpoint.py exercises this route.
+    covered.add("/api/events")
+    assert routes <= covered
 
 
 def _transition(root: Path, record_type: str, subject: str, state: str) -> None:

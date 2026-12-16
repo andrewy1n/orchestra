@@ -124,7 +124,6 @@ async function mountApp(hash: string) {
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
-			if (url.includes("/api/token")) return json({ token: snapshot.token });
 			if (url.includes("/api/areas")) return json(areas);
 			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			if (url.includes("/api/phase")) {

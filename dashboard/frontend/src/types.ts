@@ -8,9 +8,6 @@ export type EffortView = EffortSummary;
 export type PhaseRow = PhaseSummary;
 export type Snapshot = SnapshotResponse;
 
-/** Poll interval for `GET /api/token` (~2s per design). */
-export const TOKEN_POLL_MS = 2000;
-
 export type DeepPartial<T> = T extends readonly (infer U)[]
 	? DeepPartial<U>[]
 	: T extends object

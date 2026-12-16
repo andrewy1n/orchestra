@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from orchestra.canon.field_values import field_value
 from orchestra.canon.types import Record
 
 SUPERSEDED = "superseded"
@@ -37,15 +38,30 @@ class RecordIndex:
         """
         # Hashable malformed subjects miss; unhashable ones retain the lookup TypeError.
         candidates = self.by_subject.get((record_type, subject)) or []  # pyright: ignore[reportArgumentType]
-        if not candidates:
-            return None
-        live = [
-            r
-            for r in candidates
-            if r.get("lifecycle_state") != SUPERSEDED and r["id"] not in self.corrected
+        return resolve_candidates(candidates, self.corrected)
+
+    def get_record(self, record_id: str) -> Record | None:
+        return self.by_id.get(record_id)
+
+    def referrers(self, record_type: str, field: str, value: str) -> list[Record]:
+        return [
+            item
+            for item in self.of_type(record_type)
+            if item.get("lifecycle_state") != SUPERSEDED
+            and item["id"] not in self.corrected
+            and field_value(item, field) == value
         ]
-        pool = live or candidates
-        return max(pool, key=lambda r: (r.get("recorded_at") or "", r["id"]))
 
     def of_type(self, record_type: str) -> list[Record]:
         return list(self.by_type.get(record_type, []))
+
+
+def resolve_candidates(candidates: list[Record], corrected: set[str]) -> Record | None:
+    live = [
+        record
+        for record in candidates
+        if record.get("lifecycle_state") != SUPERSEDED and record["id"] not in corrected
+    ]
+    return max(
+        live or candidates, key=lambda r: (r.get("recorded_at") or "", r["id"]), default=None
+    )

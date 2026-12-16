@@ -5,7 +5,7 @@ import {
 	groupPhasesByMilestone,
 	initialExpandedMilestones,
 } from "../../milestones";
-import { startTokenPoller } from "../../poll";
+import { startTokenStream } from "../../poll";
 import { effortName } from "../../router";
 import { openBacklog } from "../../side";
 import type { EffortView, Snapshot } from "../../types";
@@ -109,7 +109,7 @@ class Polling {
 	start(fetchSnapshot = true): () => void {
 		this.loading = fetchSnapshot && this.snapshot === null;
 		this.error = "";
-		const poller = startTokenPoller({
+		const stream = startTokenStream({
 			fetchSnapshot,
 			onToken: this.applyToken,
 			onTick: () => {
@@ -125,7 +125,7 @@ class Polling {
 				}
 			},
 		});
-		return () => poller.stop();
+		return () => stream.stop();
 	}
 }
 

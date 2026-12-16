@@ -35,7 +35,7 @@ RECORD_ID = re.compile(r"rec-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 ELAPSED = re.compile(r"\d+ (?:day|hour|minute)s? ago")
 REVISION = re.compile(r"sha256:[0-9a-f]{64}")
 TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?")
-CHANGE_TOKEN = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
+CHANGE_TOKEN = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?(?:\.[0-9a-f]{64})?(?:\.[0-9a-f]{16})?$")
 LISTED_TYPES = (
     "score:effort",
     "score:position",
@@ -622,6 +622,7 @@ def test_every_route_is_covered(seeded):
     }
     covered = {(build(seed)[0], build(seed)[1]) for build in CASES.values()}
     needs_project_config = {("GET", "/api/deliver"), ("GET", "/api/runners")}
+    covered.add(("GET", "/api/events"))
     assert routes <= covered | needs_project_config
 
 

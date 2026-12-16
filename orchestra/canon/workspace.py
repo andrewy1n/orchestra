@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
@@ -49,6 +49,7 @@ class Workspace:
     store: Path | None = None
     access: Access = Access.WRITE
     pinned_without_records: bool = False
+    opened: Project | None = field(default=None, compare=False, repr=False)
 
     @classmethod
     def resolve(
@@ -73,7 +74,8 @@ class Workspace:
                 continue
             except StoreBindingError as exc:
                 raise StoreNotReady(tuple(searched), exc) from exc
-            return cls(root=found.project_root, access=access)
+            reusable = found if access is Access.READ and found.read_only else None
+            return cls(root=found.project_root, access=access, opened=reusable)
         raise StoreNotReady(tuple(searched))
 
     @classmethod
@@ -96,6 +98,8 @@ class Workspace:
         return cls(root=root, store=pinned, access=access)
 
     def open(self) -> Project:
+        if self.opened is not None:
+            return self.opened
         try:
             return open_store(self.root, store=self.store, read_only=self.access is Access.READ)
         except StoreBindingError as exc:

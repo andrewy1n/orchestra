@@ -6,15 +6,19 @@ import json
 import math
 import os
 import platform
+import shutil
+import sqlite3
 import statistics
 import sys
 import tempfile
+import threading
 from collections.abc import Callable, Sequence
-from contextlib import suppress
+from contextlib import closing, suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
+from uuid import uuid4
 
 from orchestra.canon.backend import open_backend
 from orchestra.canon.config import new_config
@@ -367,6 +371,7 @@ def command_environment(fixture: Fixture) -> dict[str, str]:
             "CANON_STORE": str(fixture.root / ".canon"),
             "ORCHESTRA_STORE": str(fixture.root / ".canon"),
             "CANON_READONLY": "1",
+            "ORCHESTRA_BASELINE_DIR": str(fixture.root / "baselines"),
         }
     )
     return env
@@ -377,6 +382,45 @@ class Case:
     name: str
     argv: tuple[str, ...]
     check: str
+    ceiling_seconds: float | None = None
+
+
+HOOK_UNPINNED = ("CANON_STORE", "ORCHESTRA_STORE")
+HOOK_CHECKS = ("hook", "hook-cold")
+
+EXIT_CASES = (
+    Case("full-validate", ("scripts.benchmark_cli", "_full_validate"), "validate", 8.0),
+    Case(
+        "hook-stop",
+        ("orchestra.cli", "hook-stop", "--claude"),
+        "hook",
+        0.1,
+    ),
+    Case("hook-stop-cold", ("orchestra.cli", "hook-stop", "--claude"), "hook-cold"),
+    Case("event-latency", ("scripts.benchmark_cli", "_event_latency"), "event"),
+)
+
+
+def copy_fixture(root: Path, snapshot: Path) -> Fixture:
+    Git(root, env=clean_environment()).text("init", "-q")
+    metadata = root / ".canon"
+    metadata.mkdir()
+    shutil.copyfile(ROOT / ".canon/config.json", metadata / "config.json")
+    shutil.copytree(ROOT / ".canon/schemas", metadata / "schemas")
+    shutil.copyfile(ROOT / "orchestra.toml", root / "orchestra.toml")
+    database = metadata / "canon.db"
+    with (
+        closing(sqlite3.connect(f"{snapshot.resolve().as_uri()}?mode=ro", uri=True)) as source,
+        closing(sqlite3.connect(database)) as copy,
+    ):
+        source.backup(copy)
+        count = int(copy.execute("SELECT count(*) FROM records").fetchone()[0])
+    open_backend(metadata)
+    digest = hashlib.sha256()
+    with database.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return Fixture(root, count, "", "", digest.hexdigest())
 
 
 def cases(fixture: Fixture) -> list[Case]:
@@ -411,6 +455,14 @@ def cases(fixture: Fixture) -> list[Case]:
 
 
 def validate_output(case: Case, stdout: str, fixture: Fixture) -> str | None:
+    if case.check in HOOK_CHECKS:
+        return None if stdout.strip() == "{}" else "hook did not return an empty decision"
+    if case.check == "event":
+        try:
+            seconds = float(stdout)
+        except ValueError:
+            return "event latency is missing"
+        return None if math.isfinite(seconds) and seconds > 0 else "invalid event latency"
     if case.check == "summary":
         return (
             None
@@ -479,25 +531,38 @@ def stop_group(process: ProcessHandle) -> None:
     process.wait(timeout=5)
 
 
-def execute(argv: Sequence[str], cwd: Path, env: dict[str, str], timeout: float) -> JsonObject:
+def execute(
+    argv: Sequence[str], cwd: Path, env: dict[str, str], timeout: float, *, input_text: str = ""
+) -> JsonObject:
     runner = CliTool(cwd)
-    start = perf_counter()
-    with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
-        process = runner.start_process(argv, env=env, stdout=stdout, stderr=stderr)
-        timed_out = False
-        try:
-            code = process.wait(timeout=timeout)
-        except ToolError:
-            timed_out = True
+    with (
+        tempfile.TemporaryFile() as stdin,
+        tempfile.TemporaryFile() as stdout,
+        tempfile.TemporaryFile() as stderr,
+    ):
+        stdin.write(input_text.encode())
+        stdin.seek(0)
+        start = perf_counter()
+        process = runner.start_process(argv, env=env, stdin=stdin, stdout=stdout, stderr=stderr)
+        expired = threading.Event()
+
+        def expire() -> None:
+            expired.set()
             stop_group(process)
-            code = process.returncode
+
+        timer = threading.Timer(timeout, expire)
+        timer.start()
+        try:
+            code = process.wait()
+            elapsed = perf_counter() - start
         except BaseException:
+            timer.cancel()
             stop_group(process)
             raise
-        else:
-            if process.group_exists:
-                stop_group(process)
-        elapsed = perf_counter() - start
+        timer.cancel()
+        timed_out = expired.is_set()
+        if not timed_out and process.group_exists:
+            stop_group(process)
         stdout.seek(0)
         stderr.seek(0)
         out = stdout.read()
@@ -514,16 +579,67 @@ def execute(argv: Sequence[str], cwd: Path, env: dict[str, str], timeout: float)
 
 
 def measure(case: Case, fixture: Fixture, repeat: int, timeout: float) -> JsonObject:
+    env = command_environment(fixture)
+    argv = case.argv if case.argv[0] == "-c" else ("-m", *case.argv)
+    hook_input = ""
+    if case.check in HOOK_CHECKS:
+        hook_input = json.dumps({"cwd": str(fixture.root), "session_id": "benchmark"})
+        cold = case.check == "hook-cold"
+        setup = execute(
+            (
+                sys.executable,
+                "-m",
+                "scripts.benchmark_cli",
+                "_prepare_hook",
+                *(("--no-server",) if cold else ()),
+            ),
+            fixture.root,
+            env,
+            timeout,
+            input_text=hook_input,
+        )
+        if setup["exit_code"] != 0 or setup["stderr"]:
+            raise ValueError(f"hook baseline setup failed: {setup['stderr']}")
+        env = {key: value for key, value in env.items() if key not in HOOK_UNPINNED}
+    try:
+        return _sample(case, fixture, repeat, timeout, env, argv, hook_input)
+    finally:
+        if case.check in HOOK_CHECKS:
+            execute(
+                (sys.executable, "-m", "scripts.benchmark_cli", "_stop_hook_server"),
+                fixture.root,
+                env,
+                timeout,
+            )
+
+
+def _sample(
+    case: Case,
+    fixture: Fixture,
+    repeat: int,
+    timeout: float,
+    env: dict[str, str],
+    argv: tuple[str, ...],
+    hook_input: str,
+) -> JsonObject:
     samples: list[JsonValue] = []
     durations: list[float] = []
     error: str | None = None
     for _ in range(repeat):
+        if case.check == "hook-cold":
+            execute(
+                (sys.executable, "-m", "scripts.benchmark_cli", "_stop_hook_server"),
+                fixture.root,
+                env,
+                timeout,
+            )
         try:
             sample = execute(
-                (sys.executable, "-m", *case.argv),
+                (sys.executable, *argv),
                 fixture.root,
-                command_environment(fixture),
+                env,
                 timeout,
+                input_text=hook_input,
             )
         except ToolError as exc:
             error = str(exc)
@@ -535,6 +651,9 @@ def measure(case: Case, fixture: Fixture, repeat: int, timeout: float) -> JsonOb
             error = f"exit code {sample.get('exit_code')}"
         else:
             error = validate_output(case, stdout, fixture)
+        if case.check == "event" and error is None:
+            sample["process_seconds"] = sample["seconds"]
+            sample["seconds"] = float(stdout)
         if error:
             sample["error"] = error
             sample["stdout_excerpt"] = stdout[-2000:]
@@ -548,7 +667,7 @@ def measure(case: Case, fixture: Fixture, repeat: int, timeout: float) -> JsonOb
             break
     return {
         "case": case.name,
-        "argv": ["python", "-m", *case.argv],
+        "argv": ["python", *argv],
         "records": fixture.records,
         "fixture": fixture.fingerprint,
         "status": "fail" if error else "pass",
@@ -557,6 +676,20 @@ def measure(case: Case, fixture: Fixture, repeat: int, timeout: float) -> JsonOb
         "median_seconds": statistics.median(durations) if durations else None,
         "min_seconds": min(durations) if durations else None,
         "max_seconds": max(durations) if durations else None,
+        **(
+            {
+                "ceiling_seconds": case.ceiling_seconds,
+                "target_status": (
+                    "unmeasured"
+                    if error or not durations
+                    else "pass"
+                    if max(durations) <= case.ceiling_seconds
+                    else "fail"
+                ),
+            }
+            if case.ceiling_seconds is not None
+            else {}
+        ),
     }
 
 
@@ -568,6 +701,7 @@ def run_benchmarks(
     output: Path,
     *,
     real_shape: bool = False,
+    snapshot: Path | None = None,
 ) -> int:
     if repeat < 1 or not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("repeat and timeout must be positive")
@@ -592,15 +726,18 @@ def run_benchmarks(
         "results": results,
     }
     output = output.resolve()
+    if snapshot is not None and output == snapshot.resolve():
+        raise ValueError("report output must differ from the input snapshot")
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="orchestra-cli-benchmark-") as directory:
-        fixtures = (
-            (build_fixture(Path(directory) / "real-shape", real_shape=True),)
-            if real_shape
-            else (build_fixture(Path(directory) / f"store-{size}", size) for size in sizes)
-        )
+        if snapshot is not None:
+            fixtures = (copy_fixture(Path(directory), snapshot),)
+        elif real_shape:
+            fixtures = (build_fixture(Path(directory) / "real-shape", real_shape=True),)
+        else:
+            fixtures = (build_fixture(Path(directory) / f"store-{size}", size) for size in sizes)
         for fixture in fixtures:
-            available = cases(fixture)
+            available = EXIT_CASES if snapshot is not None else cases(fixture)
             unknown = set(selected) - {case.name for case in available}
             if unknown:
                 raise ValueError(f"unknown cases: {', '.join(sorted(unknown))}")
@@ -616,6 +753,13 @@ def run_benchmarks(
                     if isinstance(median, (int, float))
                     else str(result.get("error"))
                 )
+                if case.ceiling_seconds is not None:
+                    maximum = result.get("max_seconds")
+                    if isinstance(maximum, (int, float)):
+                        timing += (
+                            f" (max {maximum:.3f}s, target ≤ {case.ceiling_seconds:g}s"
+                            f" {result['target_status']})"
+                        )
                 print(
                     f"{fixture.records:6d}  {case.name:22s} {result['status']}: {timing}",
                     flush=True,
@@ -688,6 +832,127 @@ def _snapshot() -> int:
     return 0
 
 
+def _full_validate() -> int:
+    from orchestra.canon.workspace import Access, open_for_command
+
+    project = open_for_command(Path.cwd(), Access.READ)
+    errors = project.validate()
+    print(
+        json.dumps(
+            {
+                "status": "invalid" if errors else "valid",
+                "errors": errors,
+                "records": None if errors else len(project.records()),
+            }
+        )
+    )
+    return 0
+
+
+def _prepare_hook(*, server: bool) -> int:
+    from orchestra.canon.project import open_store
+    from orchestra.stage.hooks import _save_baseline, baseline_path, read_hook_input
+
+    root = Path.cwd()
+    open_store(root, store=root / ".canon")
+    project = open_store(root, read_only=True)
+    data = read_hook_input(sys.stdin)
+    _save_baseline(project, root, data)
+    path = baseline_path(root, data)
+    if path is None or not path.is_file():
+        raise ValueError("hook did not save its baseline")
+    _write_benchmark_record()
+    if server:
+        from orchestra.stage import hook_client
+
+        hook_client.ensure_server()
+    return 0
+
+
+def _stop_hook_server() -> int:
+    from orchestra.stage import hook_client
+
+    hook_client.shutdown_server()
+    return 0
+
+
+def _write_benchmark_record() -> tuple[float, str]:
+    from orchestra.canon.project import open_store
+
+    root = Path.cwd()
+    store = root / ".canon"
+    if (
+        os.environ.get("CANON_STORE") != str(store)
+        or not (store / "canon.db").is_file()
+        or any(
+            (store / name).exists() for name in ("store-binding.json", "store-binding.local.json")
+        )
+    ):
+        raise ValueError("event writes require the benchmark's local store clone")
+    writer = open_store(root, store=store)
+    writer.create(
+        record_type="score:effort",
+        subject=f"benchmark-{uuid4().hex}",
+        payload={"goal": "Measure event delivery", "kind": "deliver"},
+    )
+    committed = perf_counter()
+    return committed, writer.change_token()
+
+
+def _event_latency() -> int:
+    from asyncio import run, to_thread
+
+    from starlette.types import Message, Scope
+
+    from dashboard.backend.server.app import create_app
+    from orchestra.canon.project import open_store
+
+    async def measure_event() -> float:
+        target = open_store(Path.cwd(), read_only=True)
+        app = create_app(target)
+        initial = target.change_token()
+        scope: Scope = {
+            "type": "http",
+            "asgi": {"spec_version": "2.4"},
+            "method": "GET",
+            "path": "/api/events",
+            "headers": [],
+            "query_string": b"",
+        }
+        commit: tuple[float, str] | None = None
+        elapsed: float | None = None
+
+        async def receive() -> Message:
+            return {"type": "http.disconnect" if elapsed is not None else "http.request"}
+
+        async def send(message: Message) -> None:
+            nonlocal commit, elapsed
+            received = perf_counter()
+            if message["type"] == "http.response.start" and message["status"] != 200:
+                raise ValueError(f"events endpoint returned HTTP {message['status']}")
+            if message["type"] != "http.response.body" or not message.get("body"):
+                return
+            body: bytes = message["body"]
+            event = body.decode()
+            expected = initial if commit is None else commit[1]
+            if not event.startswith((f"data: {expected}.", f"data: {expected}\n\n")):
+                raise ValueError(f"unexpected event: {event!r}")
+            if commit is None:
+                commit = await to_thread(_write_benchmark_record)
+            elif elapsed is None:
+                elapsed = received - commit[0]
+            else:
+                raise ValueError("events endpoint sent another update after disconnect")
+
+        await app(scope, receive, send)
+        if elapsed is None:
+            raise ValueError("events endpoint ended before delivering the update")
+        return elapsed
+
+    print(run(measure_event()))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Measure CLI processes against fixed temporary stores."
@@ -700,13 +965,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     shape.add_argument(
         "--real-shape", action="store_true", help="Use the fixed fixture of about 34,000 records"
     )
+    shape.add_argument(
+        "--snapshot", type=Path, help="Run exit cases on a private clone of a SQLite snapshot"
+    )
     run.add_argument("--repeat", type=int, default=3)
-    run.add_argument("--timeout", type=float, help="Seconds per sample (10 scaled, 300 real-shape)")
+    run.add_argument(
+        "--timeout", type=float, help="Seconds per sample (10 scaled, 300 real-shape or snapshot)"
+    )
     run.add_argument("--cases", nargs="+", default=[])
     comparison = sub.add_parser("compare")
     comparison.add_argument("before", type=Path)
     comparison.add_argument("after", type=Path)
     sub.add_parser("_snapshot")
+    prepare = sub.add_parser("_prepare_hook")
+    prepare.add_argument("--no-server", action="store_true")
+    sub.add_parser("_stop_hook_server")
+    sub.add_parser("_full_validate")
+    sub.add_parser("_event_latency")
     args = parser.parse_args(argv)
     try:
         if args.command == "compare":
@@ -714,15 +989,26 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.command == "_snapshot":
             return _snapshot()
+        if args.command == "_prepare_hook":
+            return _prepare_hook(server=not args.no_server)
+        if args.command == "_stop_hook_server":
+            return _stop_hook_server()
+        if args.command == "_full_validate":
+            return _full_validate()
+        if args.command == "_event_latency":
+            return _event_latency()
         if len(set(args.sizes)) != len(args.sizes) or any(size < 20 for size in args.sizes):
             raise ValueError("sizes must be unique integers of at least 20")
         return run_benchmarks(
             args.sizes,
             args.repeat,
-            args.timeout if args.timeout is not None else (300 if args.real_shape else 10),
+            args.timeout
+            if args.timeout is not None
+            else (300 if args.real_shape or args.snapshot else 10),
             args.cases,
             args.output,
             real_shape=args.real_shape,
+            snapshot=args.snapshot,
         )
     except (OSError, ToolError, ValueError) as exc:
         print(f"benchmark: {exc}", file=sys.stderr)

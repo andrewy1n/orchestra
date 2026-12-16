@@ -1,6 +1,10 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { SnapshotResponse } from "../src/api-types.js";
 
+test.afterEach(async ({ page }) => {
+	await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("@r6 uses the dashboard surface and accent tokens in both appearances", async ({
 	page,
 }) => {

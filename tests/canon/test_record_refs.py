@@ -78,10 +78,13 @@ def _connect(project: Project) -> sqlite3.Connection:
 def stored_refs(project: Project, record_id: str | None = None) -> set[tuple[str, str]]:
     with _connect(project) as connection:
         if record_id is None:
-            rows = connection.execute("SELECT field, subject FROM record_refs")
+            rows = connection.execute(
+                "SELECT field, subject FROM record_refs WHERE field != 'relationships'"
+            )
         else:
             rows = connection.execute(
-                "SELECT field, subject FROM record_refs WHERE record_id=?",
+                "SELECT field, subject FROM record_refs WHERE record_id=? "
+                "AND field != 'relationships'",
                 (record_id,),
             )
         return {(str(field), str(subject)) for field, subject in rows}
@@ -89,7 +92,9 @@ def stored_refs(project: Project, record_id: str | None = None) -> set[tuple[str
 
 def stored_triples(project: Project) -> set[tuple[str, str, str]]:
     with _connect(project) as connection:
-        rows = connection.execute("SELECT record_id, field, subject FROM record_refs")
+        rows = connection.execute(
+            "SELECT record_id, field, subject FROM record_refs WHERE field != 'relationships'"
+        )
         return {(str(record_id), str(field), str(subject)) for record_id, field, subject in rows}
 
 
@@ -569,3 +574,53 @@ def test_reference_migration_rolls_back_on_invalid_payload_json(refs_project: Pr
             connection.execute("SELECT name FROM sqlite_master WHERE name='record_refs'").fetchone()
             is None
         )
+
+
+def test_every_schema_reference_field_is_in_the_record_refs_index() -> None:
+    from orchestra.canon.incremental import _references
+    from orchestra.canon.schema import SchemaSet, load_module
+    from orchestra.canon.sqlite_backend import INDEXED_REFERENCE_FIELDS
+
+    root = Path(__file__).resolve().parents[2] / ".canon" / "schemas"
+    schemas = SchemaSet({path.stem: load_module(path) for path in sorted(root.glob("*.json"))})
+    fields = {ref.field for refs in _references(schemas).values() for ref in refs}
+
+    assert fields <= INDEXED_REFERENCE_FIELDS
+
+
+def relationship_rows(project: Project, record_id: str) -> set[str]:
+    with _connect(project) as connection:
+        rows = connection.execute(
+            "SELECT subject FROM record_refs WHERE record_id=? AND field='relationships'",
+            (record_id,),
+        )
+        return {str(subject) for (subject,) in rows}
+
+
+def test_relationship_targets_are_indexed_and_queried_without_a_scan(
+    refs_project: Project,
+) -> None:
+    base = refs_project.create(record_type="refs:item", subject="base", payload={"title": "a"})
+    superseded = refs_project.supersede(base["id"], payload={"title": "b"})
+    successor = superseded["record"]["id"]
+
+    assert relationship_rows(refs_project, successor) == {base["id"]}
+    found = refs_project.select_records(RecordQuery(relationship_targets=(base["id"],)))
+    assert [record["id"] for record in found] == [successor]
+    assert refs_project.select_records(RecordQuery(relationship_targets=("rec-missing",))) == []
+
+
+def test_raw_relationship_writes_keep_relationship_rows(refs_project: Project) -> None:
+    base = refs_project.create(record_type="refs:item", subject="base", payload={"title": "a"})
+    with _connect(refs_project) as connection:
+        connection.execute("BEGIN")
+        connection.execute(
+            "UPDATE records SET relationships_json=? WHERE record_id=?",
+            (
+                json.dumps({"supersedes": ["rec-a", "rec-b"], "extra": {"x": ["rec-c", ""]}}),
+                base["id"],
+            ),
+        )
+        connection.commit()
+
+    assert relationship_rows(refs_project, base["id"]) == {"rec-a", "rec-b", "rec-c"}

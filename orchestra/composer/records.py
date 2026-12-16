@@ -8,7 +8,6 @@ from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.field_values import field_value
 from orchestra.canon.fields import optional_blank_text, optional_text_list, required_text
 from orchestra.canon.types import JsonObject, Record
-from orchestra.score.lookups import latest_record
 
 IDEA = "composer:idea"
 AREA = "composer:area"
@@ -250,6 +249,8 @@ def _live(records: Sequence[Record], record_type: str) -> list[Record]:
 
 
 def current_area(records: Sequence[Record], subject: str) -> Area | None:
+    from orchestra.score.lookups import latest_record
+
     record = latest_record(r for r in _live(records, AREA) if r["subject"] == subject)
     return read_area(record) if record is not None else None
 
@@ -279,6 +280,8 @@ def current_placements(records: Sequence[Record]) -> dict[str, str]:
     by_effort: dict[str, list[Record]] = {}
     for record in _live(records, PLACEMENT):
         by_effort.setdefault(record["subject"], []).append(record)
+    from orchestra.score.lookups import latest_record
+
     placements: dict[str, str] = {}
     for efforts in by_effort.values():
         latest = latest_record(efforts)

@@ -115,7 +115,6 @@ describe("CommandPalette", () => {
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) => {
 				const url = String(input);
-				if (url.includes("/api/token")) return json({ token: "tok-1" });
 				if (url.includes("/api/hub")) return json(hub);
 				if (url.includes("/api/areas")) return json(areas);
 				if (url.includes("/api/ideas")) return json(ideas);
@@ -162,7 +161,6 @@ describe("CommandPalette", () => {
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) => {
 				const url = String(input);
-				if (url.includes("/api/token")) return json({ token: "tok-1" });
 				if (url.includes("/api/areas")) return json(areas);
 				if (url.includes("/api/ideas")) return json(ideas);
 				return json(snapshot);
@@ -203,7 +201,6 @@ describe("CommandPalette", () => {
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) => {
 				const url = String(input);
-				if (url.includes("/api/token")) return json({ token: "tok-1" });
 				if (url.includes("/api/areas")) return json(areas);
 				if (url.includes("/api/ideas")) return json(ideas);
 				return json(snapshot);
@@ -252,7 +249,6 @@ describe("CommandPalette", () => {
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) => {
 				const url = String(input);
-				if (url.includes("/api/token")) return json({ token: "tok-1" });
 				if (url.includes("/api/hub")) return json(hub);
 				if (url.includes("/api/areas")) return json([]);
 				if (url.includes("/api/ideas")) {
@@ -291,7 +287,6 @@ describe("CommandPalette", () => {
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) => {
 				const url = String(input);
-				if (url.includes("/api/token")) return json({ token: "tok-1" });
 				if (url.includes("/api/hub")) return json(hub);
 				if (url.includes("/api/areas")) return json(areas);
 				if (url.includes("/api/ideas")) {

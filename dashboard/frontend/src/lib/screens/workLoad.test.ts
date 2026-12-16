@@ -3,7 +3,8 @@
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AreasResponse, HubResponse } from "../../api-types";
-import { type Snapshot, TOKEN_POLL_MS } from "../../types";
+import { FakeEventSource } from "../../testing/fakeEventSource";
+import type { Snapshot } from "../../types";
 
 let mounted: ReturnType<typeof mount> | undefined;
 
@@ -166,12 +167,10 @@ function requests(fetcher: ReturnType<typeof vi.fn>): string[] {
 
 function stubRequests(
 	snapshotResponse: () => Promise<Response> = async () => json(snapshot),
-	tokenResponse: () => Promise<Response> = async () => json({ token: "tok-1" }),
 ): ReturnType<typeof vi.fn> {
 	const fetcher = vi.fn(async (input: RequestInfo | URL) => {
 		const url = String(input);
 		if (url === "/api/snapshot") return snapshotResponse();
-		if (url === "/api/token") return tokenResponse();
 		if (url === "/api/hub") return json(work());
 		if (url === "/api/areas") return json(areas);
 		if (url.startsWith("/api/phase?")) {
@@ -215,19 +214,17 @@ afterEach(() => {
 
 describe("Work data loading", () => {
 	it("R7 refreshes Work when the first token arrives after a store change", async () => {
-		const pending = deferred<Response>();
 		let title = "Review caps";
 		const fetcher = vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
 			if (url === "/api/hub") return json(work(title));
-			if (url === "/api/token") return pending.promise;
 			throw new Error(`Unexpected request: ${url}`);
 		});
 		vi.stubGlobal("fetch", fetcher);
 		await mountWork();
 		expect(document.querySelector("[data-hub]")?.textContent).toContain(title);
 		title = "Check the new work";
-		pending.resolve(json({ token: "tok-2" }));
+		FakeEventSource.emit("tok-2");
 		await settle();
 		expect(document.querySelector("[data-hub]")?.textContent).toContain(title);
 		expect(requests(fetcher)).not.toContain("/api/snapshot");
@@ -235,10 +232,7 @@ describe("Work data loading", () => {
 
 	it("R7 starts Work without requesting or awaiting the full snapshot", async () => {
 		const pending = deferred<Response>();
-		const fetcher = stubRequests(
-			() => pending.promise,
-			() => pending.promise,
-		);
+		const fetcher = stubRequests(() => pending.promise);
 		await mountWork();
 		expect(requests(fetcher)).toContain("/api/hub");
 		expect(document.querySelector("[data-hub]")?.textContent).toContain(
@@ -252,50 +246,52 @@ describe("Work data loading", () => {
 	});
 
 	it("R7 refreshes Work when the store token changes without loading a snapshot", async () => {
-		let token = "tok-1";
 		let title = "Review caps";
 		const fetcher = vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
 			if (url === "/api/hub") return json(work(title));
-			if (url === "/api/token") return json({ token });
 			if (url === "/api/areas") return json([]);
-			return json({ ...snapshot, token });
+			return json(snapshot);
 		});
 		vi.stubGlobal("fetch", fetcher);
 		await mountWork();
-		token = "tok-2";
+		FakeEventSource.emit("tok-1");
 		title = "Check the new work";
-		await vi.advanceTimersByTimeAsync(TOKEN_POLL_MS);
+		FakeEventSource.emit("tok-2");
 		await settle();
 		expect(document.querySelector("[data-hub]")?.textContent).toContain(title);
 		expect(requests(fetcher)).not.toContain("/api/snapshot");
 	});
 
-	it("R7 does not accumulate token requests while a poll is pending", async () => {
-		const pending = deferred<Response>();
-		let tokenRequests = 0;
-		const fetcher = stubRequests(undefined, async () => {
-			tokenRequests += 1;
-			return tokenRequests === 1 ? json({ token: "tok-1" }) : pending.promise;
-		});
+	it("R7 sends no token request on a timer", async () => {
+		const fetcher = stubRequests();
 		await mountWork();
-		await vi.advanceTimersByTimeAsync(TOKEN_POLL_MS * 5);
+		await vi.advanceTimersByTimeAsync(60_000);
 		await settle();
-		expect(tokenRequests).toBe(2);
-		expect(requests(fetcher)).not.toContain("/api/snapshot");
+		expect(requests(fetcher)).not.toContain("/api/token");
+		expect(FakeEventSource.instances.map((source) => source.url)).toEqual([
+			"/api/events",
+		]);
 	});
 
-	it("R7 keeps Work visible when token polling fails", async () => {
-		stubRequests(undefined, async () => json({}, 503));
+	it("R7 keeps Work visible through a stream failure and reconnect", async () => {
+		const fetcher = stubRequests();
 		await mountWork();
-		await vi.advanceTimersByTimeAsync(TOKEN_POLL_MS);
+		FakeEventSource.emit("tok-1");
+		await settle();
+		const requestsBeforeFailure = requests(fetcher);
+		FakeEventSource.fail();
 		await settle();
 		expect(document.querySelector("[data-hub]")?.textContent).toContain(
 			"Review caps",
 		);
 		expect(document.querySelector("[data-status-text]")?.textContent).toContain(
-			"GET /api/token failed: 503",
+			"GET /api/events failed",
 		);
+		FakeEventSource.emit("tok-1");
+		await settle();
+		expect(document.querySelector("[data-status-text]")).toBeNull();
+		expect(requests(fetcher)).toEqual(requestsBeforeFailure);
 	});
 
 	it("R7 cancels a destination snapshot load after returning to Work", async () => {
@@ -394,7 +390,6 @@ describe("Work data loading", () => {
 		const fetcher = stubRequests(() => pending.promise);
 		fetcher.mockImplementation(async (input: RequestInfo | URL) => {
 			if (String(input) === "/api/hub") return json({}, 503);
-			if (String(input) === "/api/token") return json({ token: "tok-1" });
 			return pending.promise;
 		});
 		await mountWork();

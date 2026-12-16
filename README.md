@@ -180,7 +180,14 @@ is where Claude reads project and user hooks. Cursor writes
 `~/.config/opencode/plugins/plugin.js` with `--global`). The OpenCode plugin
 runs only the edit hook, so OpenCode sessions get no start or stop hook.
 `orchestra hook-start` injects the handoff, and `orchestra hook-stop`
-validates the store and blocks only on new errors. After a file edit,
+validates the store and blocks only on new errors. `hook-start` also starts a
+resident server that keeps the validation modules imported. `hook-stop` sends
+its input to that server, which takes about 0.06 s instead of about 0.1 s for a fresh
+process. The server runs per user, per code version, and per baseline directory,
+and it exits after an hour without a stop hook. If the server cannot start or
+answer, the stop hook blocks and says why. It never falls back to a slow
+in-process run. Set `ORCHESTRA_HOOK_SERVER=off` to run `hook-stop` in the
+hook process. After a file edit,
 `orchestra hook-edit` runs the edit checks and returns failures to the agent.
 It never blocks the edit. Claude and OpenCode stop waiting for it after 120
 seconds, so keep edit level budgets below that. A host payload that omits
@@ -1454,7 +1461,10 @@ The contract is:
 
 Session baseline files are optional. If a baseline write fails, the hook
 reports the failure on stderr and continues with the handoff. Without a
-baseline, the session-end hook checks all store errors. Evidence observation
+baseline, the session-end hook checks all store errors. Session start saves the
+store change token and current errors, refreshing a per-store validation snapshot
+when available. Session end validates records affected since that token and falls
+back to full validation when the token is unusable. Evidence observation
 writes through `maybe_record_*` are also optional: failures are reported on
 stderr and never change the verification verdict. Strict observation writes
 and binding reads raise on invalid stores. With no configured store,

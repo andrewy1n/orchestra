@@ -1,8 +1,10 @@
 import io
 import json
+import os
 import re
+import sqlite3
 from pathlib import Path
-from typing import TypeGuard
+from typing import Literal, TypeGuard
 
 import pytest
 from canon_support import create, make_project, seed_effort
@@ -10,10 +12,17 @@ from conductor_support import CLOSE_PHASE as PHASE
 from conductor_support import fake_gh_on_path, make_landed
 
 from orchestra import cli
-from orchestra.canon.project import Project
+from orchestra.canon import sqlite_backend
+from orchestra.canon.backend import open_backend
+from orchestra.canon.project import Project, open_store
+from orchestra.canon.record import base_record
+from orchestra.canon.revision import with_revision
+from orchestra.canon.transfer import export_ops, import_ops
+from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
 from orchestra.stage import hooks
 from orchestra.views import render as views
+from scripts.benchmark_cli import build_fixture
 
 
 @pytest.fixture(autouse=True)
@@ -158,7 +167,14 @@ def test_baseline_write_failure_reports_warning_and_preserves_full_stop_check(
     blocked = tmp_path / "baseline-file"
     blocked.write_text("not a directory")
     monkeypatch.setenv("ORCHESTRA_BASELINE_DIR", str(blocked))
-    corrupt_reference(repo, monkeypatch)
+    calls = 0
+
+    def validate(_project: Project) -> list[str]:
+        nonlocal calls
+        calls += 1
+        return ["invalid reference: ghost-effort"]
+
+    monkeypatch.setattr(Project, "validate", validate)
     stdin = claude_input(repo)
 
     start = hooks.cmd_start(hooks.CLAUDE, stdin)
@@ -168,17 +184,142 @@ def test_baseline_write_failure_reports_warning_and_preserves_full_stop_check(
 
     stop = hooks.cmd_stop(hooks.CLAUDE, stdin)
 
+    assert calls == 1
     assert _output(stop)["decision"] == "block"
     assert "ghost-effort" in _output(stop)["reason"]
 
 
-def test_hook_stop_allows_errors_already_present_at_session_start(repo, monkeypatch, capsys):
-    corrupt_reference(repo, monkeypatch)
+def test_hook_stop_allows_errors_already_present_at_session_start(
+    repo: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = open_backend(repo.store_path)
+    area = create(repo, "composer:area", "invalid", {"title": "Invalid"})
+    store.write_record({**area, "payload": {}}, expected_revision=area["revision"])
     stdin = claude_input(repo)
-    run_hook(monkeypatch, capsys, "hook-start", "--claude", stdin=stdin)
-    code, out = run_hook(monkeypatch, capsys, "hook-stop", "--claude", stdin=stdin)
-    out = _output(out)
-    assert (code, out) == (0, {})
+    assert hooks.cmd_start(hooks.CLAUDE, stdin) is not None
+    assert repo.validate()
+    monkeypatch.setattr(Project, "validate", _unexpected_full_validation)
+    assert hooks.cmd_stop(hooks.CLAUDE, stdin) == {}
+
+
+def _unexpected_full_validation(_project: Project) -> list[str]:
+    pytest.fail("unexpected full validation")
+
+
+@pytest.mark.parametrize("baseline_kind", ["missing", "old", "no-token", "ahead"])
+def test_hook_stop_uses_full_validation_when_baseline_token_is_unusable(
+    repo: Project, monkeypatch: pytest.MonkeyPatch, baseline_kind: str
+) -> None:
+    stdin = claude_input(repo)
+    path = hooks.baseline_path(repo.project_root, stdin)
+    assert path is not None
+    path.parent.mkdir()
+    token = repo.change_token()
+    if baseline_kind == "old":
+        path.write_text(json.dumps(["old error"]))
+    elif baseline_kind == "no-token":
+        path.write_text(json.dumps({"errors": ["old error"]}))
+    elif baseline_kind == "ahead":
+        token = token[:32] + f"{int(token[32:], 16) + 1:032x}"
+        path.write_text(json.dumps({"token": token, "errors": ["old error"]}))
+    calls = 0
+
+    def validate(_project: Project) -> list[str]:
+        nonlocal calls
+        calls += 1
+        return ["old error", "new error"]
+
+    monkeypatch.setattr(Project, "validate", validate)
+    stop = hooks.cmd_stop(hooks.CLAUDE, stdin)
+    assert calls == 1
+    assert stop is not None and stop["decision"] == "block"
+    reason = stop["reason"]
+    assert isinstance(reason, str) and "new error" in reason
+    assert ("old error" in reason) == (baseline_kind == "missing")
+
+
+def test_hook_stop_runs_full_validation_after_import(
+    repo: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = make_project(tmp_path / "import-target")
+    stdin = claude_input(target)
+    assert hooks.cmd_start(hooks.CLAUDE, stdin) is not None
+    token = target.change_token()
+    assert hooks._load_baseline(target.project_root, stdin) == (token, set())
+
+    source_store = open_backend(repo.store_path)
+    area = create(repo, "composer:area", "imported", {"title": "Imported"})
+    source_store.write_record({**area, "payload": {}}, expected_revision=area["revision"])
+    stream = io.StringIO()
+    assert export_ops(source_store, stream) > 0
+    stream.seek(0)
+    assert import_ops(open_backend(target.store_path), stream) > 0
+    assert target.change_token()[:32] != token[:32]
+    validate = Project.validate
+    calls = 0
+
+    def counted_validate(project: Project) -> list[str]:
+        nonlocal calls
+        calls += 1
+        return validate(project)
+
+    monkeypatch.setattr(Project, "validate", counted_validate)
+    stop = hooks.cmd_stop(hooks.CLAUDE, stdin)
+    assert calls == 1
+    assert stop is not None and stop["decision"] == "block"
+    assert f"{area['id']}: missing payload field 'title'" in str(stop["reason"])
+
+    second = claude_input(target, session_id="s2")
+    assert hooks.cmd_start(hooks.CLAUDE, second) is not None
+    assert hooks._load_baseline(target.project_root, second) == (
+        target.change_token(),
+        set(validate(target)),
+    )
+    assert hooks.cmd_stop(hooks.CLAUDE, second) == {}
+    assert calls == 1
+
+
+def test_snapshot_write_failure_preserves_session_baseline(
+    repo: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_json = hooks._write_json
+
+    def write_baseline_only(path: Path, value: JsonObject) -> None:
+        if path.name.startswith("validation-"):
+            raise OSError("snapshot write failed")
+        write_json(path, value)
+
+    monkeypatch.setattr(hooks, "_write_json", write_baseline_only)
+    stdin = claude_input(repo)
+    assert hooks.cmd_start(hooks.CLAUDE, stdin) is not None
+    assert "Validation snapshot unavailable: snapshot write failed" in capsys.readouterr().err
+    assert hooks._load_baseline(repo.project_root, stdin) == (repo.change_token(), set())
+
+    monkeypatch.setattr(Project, "validate", _unexpected_full_validation)
+    assert hooks.cmd_stop(hooks.CLAUDE, stdin) == {}
+
+
+def test_hook_start_refreshes_snapshot_and_drops_resolved_errors(
+    repo: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = open_backend(repo.store_path)
+    area = create(repo, "composer:area", "changed", {"title": "Changed"})
+    invalid = store.write_record({**area, "payload": {}}, expected_revision=area["revision"])
+    expected = f"{area['id']}: missing payload field 'title'"
+    first = claude_input(repo)
+    assert hooks.cmd_start(hooks.CLAUDE, first) is not None
+    assert hooks._load_baseline(repo.project_root, first) == (repo.change_token(), {expected})
+    store.write_record(area, expected_revision=invalid["revision"])
+
+    def unexpected_snapshot(_project: Project) -> None:
+        pytest.fail("unexpected full validation snapshot")
+
+    monkeypatch.setattr(Project, "validation_snapshot", unexpected_snapshot)
+    monkeypatch.setattr(Project, "validate", _unexpected_full_validation)
+    second = claude_input(repo, session_id="s2")
+    assert hooks.cmd_start(hooks.CLAUDE, second) is not None
+    assert hooks._load_baseline(repo.project_root, second) == (repo.change_token(), set())
+    assert hooks.cmd_stop(hooks.CLAUDE, second) == {}
 
 
 def test_hook_stop_blocks_only_on_errors_new_since_session_start(repo, monkeypatch, capsys):
@@ -187,7 +328,7 @@ def test_hook_stop_blocks_only_on_errors_new_since_session_start(repo, monkeypat
     monkeypatch.setattr(
         hooks,
         "_load_baseline",
-        lambda _root, _data: {"invalid reference: ghost-effort"},
+        lambda _root, _data: (None, {"invalid reference: ghost-effort"}),
     )
     errors[:] = ["invalid reference: ghost-effort", "invalid reference: another-ghost"]
     _, out = run_hook(monkeypatch, capsys, "hook-stop", "--claude", stdin=stdin)
@@ -196,6 +337,351 @@ def test_hook_stop_blocks_only_on_errors_new_since_session_start(repo, monkeypat
     assert "another-ghost" in out["reason"]
     assert "ghost-effort" not in out["reason"]
     assert "already present when this session started" in out["reason"]
+
+
+@pytest.mark.parametrize("entry_point", ["project", "hook"])
+def test_incremental_matches_full_validation_after_store_mutations(
+    repo: Project, entry_point: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = open_backend(repo.store_path)
+    phase = repo.resolve("score:phase", "p1")
+    first = create(repo, "composer:area", "first", {"title": "First"})
+    replacement = create(repo, "composer:area", "replacement", {"title": "Replacement"})
+    retired = create(
+        repo,
+        "composer:area",
+        "retired",
+        {"title": "Retired", "status": "retired", "replaced_by": "replacement"},
+    )
+    placement = create(repo, "composer:placement", "alpha", {"area": "replacement"})
+    malformed = create(repo, "composer:area", "malformed", {"title": "Malformed"})
+    idea = create(
+        repo, "composer:idea", "idea", {"status": "open", "kind": "deliver", "area": "first"}
+    )
+    prior = create(repo, "composer:area", "prior", {"title": "Prior"})
+    store.write_record(
+        {**prior, "lifecycle_state": "superseded"}, expected_revision=prior["revision"]
+    )
+    successor = store.create_record(
+        {**prior, "id": store.new_id(), "relationships": {"supersedes": [prior["id"]]}}
+    )
+    effort = repo.resolve("score:effort", "alpha")
+    store.write_record({**phase, "body": ""}, expected_revision=phase["revision"])
+    review_payload: JsonObject = {
+        "effort": "alpha",
+        "phase": "p1",
+        "step": "spec",
+        "reviewed_artifact": phase["id"],
+        "reviewed_revision": phase["revision"],
+        "input_fingerprint": "fingerprint",
+        "authority": "explicit-delegation",
+        "basis": "Operator review",
+    }
+    review = store.create_record(
+        base_record(
+            repo.schemas().types["score:step-review"],
+            subject="review",
+            payload=review_payload,
+            record_id=store.new_id(),
+        )
+    )
+    store.archive_history(review)
+    dependent_review = store.create_record(
+        {
+            **review,
+            "id": store.new_id(),
+            "subject": "dependent",
+            "payload": {**review_payload, "source_reviews": [review["id"]]},
+        }
+    )
+    store.archive_history(dependent_review)
+
+    baseline = set(repo.validate())
+    snapshot = repo.validation_snapshot()
+    assert {error for bucket in snapshot.errors.values() for error in bucket} == baseline
+    assert any("missing required section" in error for error in baseline)
+    stdin = claude_input(repo)
+    token = repo.change_token()
+    if entry_point == "hook":
+        hooks.cmd_start(hooks.CLAUDE, stdin)
+
+    store.write_record(
+        {
+            **idea,
+            "payload": {"status": "open", "labels": ["flake", "unknown-label"], "area": "ghost"},
+        },
+        expected_revision=idea["revision"],
+    )
+    store.write_record(
+        {**malformed, "payload": ["invalid"]},  # pyright: ignore[reportArgumentType]  # Exercise a malformed stored payload.
+        expected_revision=malformed["revision"],
+    )
+    store.write_record(
+        {
+            **replacement,
+            "payload": {"title": "Replacement", "status": "retired", "replaced_by": "first"},
+            "relationships": {"supersedes": [first["id"]]},
+        },
+        expected_revision=replacement["revision"],
+    )
+    store.delete_record(effort["record_type"], effort["id"])
+    store.delete_record(successor["record_type"], successor["id"])
+    store.delete_record(review["record_type"], review["id"])
+    event = store.create_record(
+        {
+            **review,
+            "id": store.new_id(),
+            "relationships": {"corrects": [review["id"]]},
+        }
+    )
+    for _ in range(2):
+        correcting = store.create_record(
+            {
+                **dependent_review,
+                "id": store.new_id(),
+                "relationships": {"corrects": [dependent_review["id"]]},
+            }
+        )
+        store.archive_history(correcting)
+    orphan = with_revision({**prior, "id": store.new_id(), "subject": "orphan"})
+    store.import_record(orphan)
+    duplicate = store.create_record({**first, "id": store.new_id()})
+    store.write_record(
+        {**first, "lifecycle_state": "superseded"}, expected_revision=first["revision"]
+    )
+    store.create_record(
+        {**duplicate, "id": store.new_id(), "relationships": {"supersedes": [first["id"]]}}
+    )
+
+    full_delta = set(repo.validate()) - baseline
+    for owner, message in (
+        (malformed, "payload must be an object"),
+        (idea, "an open idea needs a kind"),
+        (idea, "got 'unknown-label'"),
+        (idea, "no composer:area record with subject 'ghost'"),
+        (phase, "no score:effort record with subject 'alpha'"),
+        (retired, "replaced_by names area replacement, which is retired"),
+        (placement, "area replacement is retired; use first"),
+        (replacement, "area replacement is still used by composer:placement alpha"),
+        (first, "requires exactly one same-type successor, found 2"),
+        (replacement, "breaks subject continuity"),
+        (prior, "requires exactly one same-type successor, found 0"),
+        (dependent_review, f"no score:step-review record with id {review['id']!r}"),
+        (event, "event record missing create audit snapshot"),
+        (event, f"corrects target {review['id']} missing"),
+        (dependent_review, "requires exactly one correcting successor, found 2"),
+        (orphan, "materialized record has no op chain"),
+    ):
+        assert any(error.startswith(owner["id"]) and message in error for error in full_delta)
+    assert any(error.startswith("multiple active composer:area") for error in full_delta)
+
+    if entry_point == "project":
+        grouped = repo.validation_snapshot().errors
+        assert {error for bucket in grouped.values() for error in bucket} == set(repo.validate())
+        assert grouped[("composer:area", "first")]
+        incremental = repo.validate_incremental(token)
+        assert incremental is not None
+        assert incremental.token == repo.change_token()
+        assert {
+            error for bucket in incremental.errors.values() for error in bucket
+        } - baseline == full_delta
+        refreshed = {**snapshot.errors, **incremental.errors}
+        assert {owner: set(bucket) for owner, bucket in refreshed.items() if bucket} == {
+            owner: set(bucket) for owner, bucket in grouped.items()
+        }
+        assert incremental.errors[review["id"]] == []
+        assert incremental.errors[("composer:area", "first")]
+        assert any(
+            "requires exactly one correcting successor" in error
+            for error in incremental.errors[dependent_review["id"]]
+        )
+        return
+
+    monkeypatch.setattr(Project, "validate", _unexpected_full_validation)
+    result = hooks.cmd_stop(hooks.CLAUDE, stdin)
+    assert result is not None and result["decision"] == "block"
+    reason = result["reason"]
+    assert isinstance(reason, str)
+    heading, reported, *_ = reason.split("\n\n")
+    assert heading == "Session-end store check failed:"
+    assert set(reported.splitlines()) == full_delta
+
+
+def test_project_incremental_clears_errors_on_an_old_referent(repo: Project) -> None:
+    store = open_backend(repo.store_path)
+    replacement = create(repo, "composer:area", "replacement", {"title": "Replacement"})
+    area = create(repo, "composer:area", "old", {"title": "Old"})
+    placement = create(repo, "composer:placement", "alpha", {"area": "old"})
+    store.write_record(
+        {**area, "payload": {"title": "Old", "status": "retired", "replaced_by": "replacement"}},
+        expected_revision=area["revision"],
+    )
+    token = repo.change_token()
+    assert any(f"{area['id']}: area old is still used" in error for error in repo.validate())
+    store.write_record(
+        {**placement, "payload": {"area": replacement["subject"]}},
+        expected_revision=placement["revision"],
+    )
+
+    delta = repo.validate_incremental(token)
+    assert delta is not None
+    assert delta.errors[area["id"]] == []
+    assert delta.errors[placement["id"]] == []
+
+
+def test_project_incremental_reports_a_non_string_relationship_target(repo: Project) -> None:
+    store = open_backend(repo.store_path)
+    area = create(repo, "composer:area", "first", {"title": "First"})
+    other = create(repo, "composer:area", "other", {"title": "Other"})
+    baseline = set(repo.validate())
+    token = repo.change_token()
+    store.write_record(
+        {**other, "relationships": {"supersedes": [area["id"], 7]}},  # pyright: ignore[reportArgumentType]  # Exercise a malformed stored relationship.
+        expected_revision=other["revision"],
+    )
+
+    delta = repo.validate_incremental(token)
+
+    assert delta is not None
+    reported = {error for bucket in delta.errors.values() for error in bucket}
+    assert reported - baseline == set(repo.validate()) - baseline
+
+
+def test_project_incremental_reports_an_unarchived_audit_snapshot(repo: Project) -> None:
+    store = open_backend(repo.store_path)
+    phase = repo.resolve("score:phase", "p1")
+    review = store.create_record(
+        base_record(
+            repo.schemas().types["score:step-review"],
+            subject="review",
+            payload={
+                "effort": "alpha",
+                "phase": "p1",
+                "step": "spec",
+                "reviewed_artifact": phase["id"],
+                "reviewed_revision": phase["revision"],
+                "input_fingerprint": "fingerprint",
+                "authority": "explicit-delegation",
+                "basis": "Operator review",
+            },
+            record_id=store.new_id(),
+        )
+    )
+    store.archive_history(review)
+    baseline = set(repo.validate())
+    token = repo.change_token()
+    store.delete_history_snapshot(review["record_type"], review["id"], review["revision"])
+    assert repo.change_token() == token
+    store.write_record({**review, "body": "touched"}, expected_revision=review["revision"])
+
+    assert repo.change_token() != token
+    delta = repo.validate_incremental(token)
+
+    assert delta is not None
+    reported = {error for bucket in delta.errors.values() for error in bucket}
+    assert reported - baseline == set(repo.validate()) - baseline
+    assert any("missing create audit snapshot" in error for error in reported)
+
+
+def test_project_incremental_clears_retired_area_use_after_deleting_referrer(
+    repo: Project,
+) -> None:
+    store = open_backend(repo.store_path)
+    create(repo, "composer:area", "replacement", {"title": "Replacement"})
+    area = store.create_record(
+        base_record(
+            repo.schemas().types["composer:area"],
+            subject="",
+            payload={"title": "Area", "status": "retired", "replaced_by": "replacement"},
+            record_id=store.new_id(),
+        )
+    )
+    placement = store.create_record(
+        base_record(
+            repo.schemas().types["composer:placement"],
+            subject="alpha",
+            payload={"area": ""},
+            record_id=store.new_id(),
+        )
+    )
+    snapshot = repo.validation_snapshot()
+    assert any("is still used" in error for error in snapshot.errors[area["id"]])
+
+    store.delete_record(placement["record_type"], placement["id"])
+
+    delta = repo.validate_incremental(snapshot.token)
+    assert delta is not None
+    refreshed = {**snapshot.errors, **delta.errors}
+    assert {owner: errors for owner, errors in refreshed.items() if errors} == (
+        repo.validation_snapshot().errors
+    )
+
+
+def test_project_incremental_rejects_unusable_tokens(repo: Project) -> None:
+    token = repo.change_token()
+    ahead = token[:32] + f"{int(token[32:], 16) + 1:032x}"
+    foreign = f"{int(token[:32], 16) ^ 1:032x}" + token[32:]
+    for unusable in (None, "", "z" * 64, ahead, foreign):
+        assert repo.validate_incremental(unusable) is None
+    history = open_backend(repo.store_path).history_mark()
+    delta = repo.validate_incremental(token, None, history)
+    assert delta is not None
+    assert delta.token == token and delta.errors == {}
+
+
+@pytest.mark.parametrize("entry_point", ["project", "hook"])
+def test_hook_stop_real_shape_read_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry_point: str
+) -> None:
+    real_shape = os.environ.get("ORCHESTRA_BENCHMARK_HOOK_STOP") == "1"
+    fixture = build_fixture(tmp_path / "benchmark", real_shape=real_shape)
+    assert fixture.records > 64
+    project = open_store(fixture.root)
+    area = create(project, "composer:area", "benchmark-area", {"title": "Benchmark"})
+    stdin = claude_input(project)
+    token = project.change_token()
+    history = open_backend(project.store_path).history_mark()
+    if entry_point == "hook":
+        hooks._save_baseline(project, fixture.root, stdin)
+        baseline_path = hooks.baseline_path(fixture.root, stdin)
+        assert baseline_path is not None and baseline_path.is_file()
+    open_backend(project.store_path).write_record(
+        {**area, "payload": {}}, expected_revision=area["revision"]
+    )
+
+    statements: list[str] = []
+    visits = 0
+    connect = sqlite3.connect
+    checked_record = sqlite_backend._checked_record
+
+    def traced_connect(
+        database: str | Path,
+        *,
+        uri: bool = False,
+        timeout: float = 5,
+        isolation_level: Literal["DEFERRED", "IMMEDIATE", "EXCLUSIVE"] | None = "DEFERRED",
+    ) -> sqlite3.Connection:
+        connection = connect(database, uri=uri, timeout=timeout, isolation_level=isolation_level)
+        connection.set_trace_callback(statements.append)
+        return connection
+
+    def counted_record(raw: str) -> Record:
+        nonlocal visits
+        visits += 1
+        return checked_record(raw)
+
+    monkeypatch.setattr(sqlite3, "connect", traced_connect)
+    monkeypatch.setattr(sqlite_backend, "_checked_record", counted_record)
+
+    expected = f"{area['id']}: missing payload field 'title'"
+    if entry_point == "project":
+        delta = project.validate_incremental(token, None, history)
+        assert delta is not None and expected in delta.errors[area["id"]]
+    else:
+        result = hooks.cmd_stop(hooks.CLAUDE, stdin)
+        assert result is not None and result["decision"] == "block"
+        assert expected in str(result["reason"])
+    assert visits <= 64 and len(statements) <= 64, (visits, len(statements))
 
 
 def test_hook_stop_ignores_stop_hook_active_loop(repo, monkeypatch, capsys):
@@ -660,3 +1146,83 @@ def test_session_start_keeps_the_worktree_it_runs_in(tmp_path, monkeypatch):
     assert landed.phase_tree.is_dir()
     assert "Closed phase" not in context
     assert "current directory" in context
+
+
+def _delta(repo: Project, baseline: set[str]) -> set[str]:
+    return set(repo.validate()) - baseline
+
+
+def test_hook_stop_reports_an_audit_snapshot_with_no_live_record(
+    repo: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = open_backend(repo.store_path)
+    area = create(repo, "composer:area", "kept", {"title": "Kept"})
+    stdin = claude_input(repo)
+    hooks.cmd_start(hooks.CLAUDE, stdin)
+    baseline = set(repo.validate())
+    token = repo.change_token()
+
+    store.archive_history(with_revision({**area, "id": store.new_id(), "subject": "gone"}))
+
+    assert repo.change_token() == token
+    expected = _delta(repo, baseline)
+    assert any("history snapshot has no live record" in error for error in expected)
+    monkeypatch.setattr(Project, "validate", _unexpected_full_validation)
+    result = hooks.cmd_stop(hooks.CLAUDE, stdin)
+    assert result is not None and result["decision"] == "block"
+    reason = result["reason"]
+    assert isinstance(reason, str)
+    assert set(reason.split("\n\n")[1].splitlines()) == expected
+
+
+def test_hook_stop_runs_a_full_validation_for_a_baseline_without_a_history_mark(
+    repo: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stdin = claude_input(repo)
+    hooks.cmd_start(hooks.CLAUDE, stdin)
+    path = hooks.baseline_path(repo.project_root, stdin)
+    assert path is not None
+    saved = json.loads(path.read_text())
+    del saved["history"]
+    path.write_text(json.dumps(saved))
+    ran: list[bool] = []
+    monkeypatch.setattr(Project, "validate", lambda _project: ran.append(True) or [])
+
+    assert hooks.cmd_stop(hooks.CLAUDE, stdin) == {}
+    assert ran == [True]
+
+
+def test_incremental_validation_reads_a_blob_record_like_full_validation(repo: Project) -> None:
+    area = create(repo, "composer:area", "blobbed", {"title": "Blobbed"})
+    baseline = set(repo.validate())
+    token = repo.change_token()
+    with sqlite3.connect(repo.store_path / "canon.db") as connection:
+        connection.execute(
+            "UPDATE records SET record_json = CAST(record_json AS BLOB) WHERE record_id = ?",
+            (area["id"],),
+        )
+
+    delta = repo.validate_incremental(token)
+
+    assert delta is not None
+    reported = {error for bucket in delta.errors.values() for error in bucket}
+    assert reported - baseline == _delta(repo, baseline)
+
+
+def test_hook_stop_runs_a_full_validation_after_a_schema_sync(
+    repo: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stdin = claude_input(repo)
+    hooks.cmd_start(hooks.CLAUDE, stdin)
+    backend = open_backend(repo.store_path)
+    schemas = repo.config()["schemas"]
+    assert isinstance(schemas, dict)
+    namespace = next(iter(schemas))
+    text = backend.read_snapshot(namespace)
+    assert text is not None
+    backend.write_snapshot(namespace, text + "\n")
+    ran: list[bool] = []
+    monkeypatch.setattr(Project, "validate", lambda _project: ran.append(True) or [])
+
+    assert hooks.cmd_stop(hooks.CLAUDE, stdin) == {}
+    assert ran == [True]

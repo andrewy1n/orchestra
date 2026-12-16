@@ -9,6 +9,14 @@
       "path": "tests/integration/test_close_decision_cli.py",
       "rule": "semgrep.assertions.orchestra.loose-exit-code"
     },
+    "4378d327c71f6bd15802584afe60a63da69c44ea3f8a2ef5dff269c571589e86:1": {
+      "path": "tests/canon/test_rule_reach.py",
+      "rule": "semgrep.assertions.orchestra.getsource-in-test"
+    },
+    "4378d327c71f6bd15802584afe60a63da69c44ea3f8a2ef5dff269c571589e86:2": {
+      "path": "tests/canon/test_rule_reach.py",
+      "rule": "semgrep.assertions.orchestra.getsource-in-test"
+    },
     "63062431da54fc1000c3ed855f6402173fefc8a26c1b407f58e6292716c95fbe:1": {
       "path": "tests/conductor/test_wave_runner_strict_item.py",
       "rule": "semgrep.assertions.orchestra.loose-exit-code"

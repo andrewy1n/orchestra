@@ -381,7 +381,7 @@ def test_prepared_records_skip_only_the_identical_sequence(real_shape: Fixture) 
 
 
 def test_select_records_matches_real_shape_python_filters(
-    real_shape: Fixture, monkeypatch: pytest.MonkeyPatch
+    real_shape: Fixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = _project(real_shape, read_only=True)
     records = project.records()
@@ -421,10 +421,16 @@ def test_select_records_matches_real_shape_python_filters(
         RecordQuery(references_subject=subject),
         [r for r in records if any(r["payload"].get(f) == subject for f in REFERENCE_FIELDS)],
     )
-    counter = int(project.change_token()[32:], 16) - 10
+    copied = tmp_path / "store"
+    shutil.copytree(real_shape.root, copied)
+    project = open_store(copied, store=copied / ".canon")
+    counter = int(project.change_token()[32:], 16)
+    body = project.get(real_shape.record_id).get("body")
+    assert body is not None
+    project.update(real_shape.record_id, body=f"{body}\n\nUpdated after the baseline.")
     check(
         RecordQuery(changed_after=counter),
-        [r for r in records if r.get("derived", {}).get("write_order", 0) > counter],
+        [r for r in project.records() if r["id"] == real_shape.record_id],
     )
 
 

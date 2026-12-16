@@ -60,17 +60,29 @@ def list_plugins(scope: PluginScope | None = None) -> tuple[PluginDescriptor, ..
     return tuple(registration.descriptor for registration in registrations)
 
 
+def _require_supported(registration: PluginRegistration) -> PluginRegistration:
+    descriptor = registration.descriptor
+    if descriptor.api_version != PLUGIN_API_VERSION:
+        raise PluginCatalogError(
+            f"plugin {descriptor.plugin_id!r} uses unsupported API version "
+            f"{descriptor.api_version!r}; supported version is {PLUGIN_API_VERSION!r}"
+        )
+    return registration
+
+
+def scope_registrations(scope: PluginScope) -> tuple[PluginRegistration, ...]:
+    """Return every registration of the scope from one entry-point scan."""
+    registrations = _registrations(scope)
+    _reject_duplicates(registrations)
+    return tuple(_require_supported(registration) for registration in registrations)
+
+
 def resolve_plugin(scope: PluginScope, plugin_id: str, *, key: str = "") -> PluginRegistration:
     registrations = _registrations(scope)
     _reject_duplicates(registrations)
     for registration in registrations:
         if registration.descriptor.plugin_id == plugin_id:
-            if registration.descriptor.api_version != PLUGIN_API_VERSION:
-                raise PluginCatalogError(
-                    f"plugin {plugin_id!r} uses unsupported API version "
-                    f"{registration.descriptor.api_version!r}; supported version is {PLUGIN_API_VERSION!r}"
-                )
-            return registration
+            return _require_supported(registration)
     raise PluginCatalogError(_under(key, f"unknown {scope} plugin: {plugin_id}"))
 
 
@@ -100,21 +112,28 @@ def _registrations(scope: PluginScope) -> tuple[PluginRegistration, ...]:
     group = PLUGIN_GROUPS[scope]
     entries = metadata.entry_points(group=group)
     registrations: list[PluginRegistration] = []
+    identities: dict[int, tuple[str | None, str, tuple[metadata.EntryPoint, ...]]] = {}
     for entry in entries:
         distribution = entry.dist
         if distribution is None:
             raise PluginCatalogError(f"plugin entry point {entry.name!r} has no distribution")
-        try:
-            name: str | None = distribution.metadata["Name"]
-        except KeyError:
-            name = None
-        version = distribution.version
+        if id(distribution) not in identities:
+            try:
+                dist_name, dist_version = _identity(distribution)
+            except KeyError:
+                dist_name, dist_version = None, ""
+            identities[id(distribution)] = (
+                dist_name,
+                dist_version,
+                tuple(distribution.entry_points),
+            )
+        name, version, declared = identities[id(distribution)]
         if not name or not version:
             raise PluginCatalogError(
                 f"plugin entry point {entry.name!r} has no distribution identity"
             )
-        api_version = _distribution_plugin_value(distribution, PLUGIN_API_GROUP, "version")
-        config_shape_raw = _distribution_plugin_value(distribution, PLUGIN_CONFIG_GROUP, entry.name)
+        api_version = _distribution_plugin_value(declared, PLUGIN_API_GROUP, "version")
+        config_shape_raw = _distribution_plugin_value(declared, PLUGIN_CONFIG_GROUP, entry.name)
         if api_version is None:
             raise PluginCatalogError(
                 f"distribution {name!r} must declare a {PLUGIN_API_GROUP} entry named v{PLUGIN_API_VERSION}"
@@ -148,15 +167,34 @@ def _config_shape(raw: str, plugin_id: str) -> Mapping[str, object]:
     return shape
 
 
+def _identity(distribution: metadata.Distribution) -> tuple[str | None, str]:
+    """Read Name and Version from the metadata headers, parsing the full message only if absent.
+
+    Raises KeyError when the parsed message has no Name header.
+    """
+    text = distribution.read_text("METADATA") or distribution.read_text("PKG-INFO")
+    if text is None:
+        package = distribution.metadata
+        return package["Name"], package["Version"] or ""
+    found: dict[str, str] = {}
+    for line in text.splitlines():
+        if not line.strip():
+            break
+        key, _, value = line.partition(":")
+        if key in ("Name", "Version") and key not in found:
+            found[key] = value.strip()
+    return found.get("Name") or None, found.get("Version", "")
+
+
 def _distribution_plugin_value(
-    distribution: metadata.Distribution,
+    declared: tuple[metadata.EntryPoint, ...],
     group: str,
     name: str,
 ) -> str | None:
     if group == PLUGIN_API_GROUP:
         values = tuple(
             entry.name.removeprefix("v")
-            for entry in distribution.entry_points
+            for entry in declared
             if entry.group == group and entry.name.startswith("v") and entry.name[1:].isdigit()
         )
     elif group == PLUGIN_CONFIG_GROUP:
@@ -164,7 +202,7 @@ def _distribution_plugin_value(
             _decode_config_shape(entry.name.removeprefix(f"{name}__"))
             if entry.name.startswith(f"{name}__")
             else entry.value
-            for entry in distribution.entry_points
+            for entry in declared
             if entry.group == group and (entry.name.startswith(f"{name}__") or entry.name == name)
         )
     else:

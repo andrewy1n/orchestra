@@ -151,7 +151,7 @@ def test_a_new_epoch_reloads_the_full_catalog(project: Project, reads: Reads) ->
 
     assert reads.full_reads == 1
     assert reads.selected_rows == 0
-    assert refreshed["token"] == project.change_token()
+    assert refreshed["token"].partition(".")[0] == project.change_token()
     assert refreshed == _cold_snapshot(project)
 
 

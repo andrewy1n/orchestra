@@ -8,10 +8,9 @@ from orchestra.canon.project import Project
 from orchestra.stage import hooks
 from tests.interfaces.hook_support import (
     FORMATS,
-    REFERENCE_ERROR,
     hook_input,
+    invalid_area,
     run_hook,
-    set_store_errors,
 )
 
 
@@ -51,7 +50,7 @@ def test_hook_start_with_store_errors_still_injects_handoff(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    set_store_errors(monkeypatch, [REFERENCE_ERROR])
+    invalid_area(repo)
 
     code, out = run_hook(monkeypatch, capsys, "hook-start", fmt, hook_input(fmt, repo.project_root))
 

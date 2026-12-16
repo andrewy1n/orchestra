@@ -4,11 +4,13 @@ Serves the Vite production build from ``dashboard/frontend/dist`` at ``/``
 when it exists.
 """
 
-from collections.abc import Callable
+from asyncio import sleep, to_thread
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
+from time import monotonic
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import TypeAdapter
 
@@ -62,6 +64,34 @@ def create_app(
     @app.get("/api/token", response_model=schemas.TokenResponse, responses=ERRORS)
     def token() -> schemas.TokenResponse:
         return reader.token()
+
+    @app.get(
+        "/api/events",
+        response_class=StreamingResponse,
+        responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
+    )
+    async def events(request: Request) -> StreamingResponse:
+        async def stream() -> AsyncIterator[str]:
+            previous: str | None = None
+            refresh_at = 0.0
+            while not await request.is_disconnected():
+                now = monotonic()
+                refresh = now >= refresh_at
+                if refresh:
+                    refresh_at = now + 2.0
+                current = await to_thread(reader.cache.watch_token, refresh)
+                if await request.is_disconnected():
+                    return
+                if current != previous:
+                    previous = current
+                    yield f"data: {current}\n\n"
+                await sleep(0.2)
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @app.get("/api/snapshot", response_model=schemas.SnapshotResponse, responses=ERRORS)
     def snapshot() -> schemas.SnapshotResponse:
