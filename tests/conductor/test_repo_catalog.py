@@ -285,13 +285,11 @@ def test_catalog_scopes_checks_at_phase_verify() -> None:
     )
 
 
-def test_packaging_suite_keeps_its_frontend_bundle() -> None:
+def test_packaging_suite_runs_pytest_without_building_the_frontend() -> None:
     config = load_project_config(ROOT)
     command = config.checks["test-packaging"].command
-    assert command is not None
-    assert command.startswith(
-        "test -f dashboard/frontend/dist/index.html || "
-        "(npm --prefix dashboard/frontend ci && npm --prefix dashboard/frontend run build) && "
+    assert command == (
+        "uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/packaging"
     )
     assert {"node", "npm"} <= set(config.checks["test-packaging"].tools)
     selected = _scoped_checks("phase-verify", "tests/packaging/test_wheel_smoke.py")

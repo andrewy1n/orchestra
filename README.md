@@ -937,7 +937,7 @@ uv run pytest -q -n auto tests/installer
 uv run pytest -q -n auto tests/evals
 uv run pytest -q -n auto tests/interfaces tests/boundary_failures tests/record_readers
 uv run pytest -q -n auto tests/integration
-test -f dashboard/frontend/dist/index.html || (npm --prefix dashboard/frontend ci && npm --prefix dashboard/frontend run build) && uv run pytest -q -n auto tests/packaging
+uv run pytest -q -n auto tests/packaging
 ```
 
 [tests/integration/test_profile_seeded_repos.py](tests/integration/test_profile_seeded_repos.py) needs
@@ -946,7 +946,9 @@ does not skip, without them.
 
 Run the full suite at phase end or when changing shared config, store code, or
 CLI entry points. Build the dashboard frontend before running the dashboard
-suite. CI runs the catalog's suites in parallel on PRs, pushes to `main` and
+suite and the packaging suite. The packaging suite fails when
+`dashboard/frontend/dist/index.html` is missing and names `npm run build` in
+`dashboard/frontend`. CI runs the catalog's suites in parallel on PRs, pushes to `main` and
 `phase/**`, and manually triggered runs. The split suite logs report total
 pytest time and list test calls, fixture setups, and teardowns that take at
 least one second.

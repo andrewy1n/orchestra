@@ -430,7 +430,7 @@ kind = "dynamic"
 dimension = "integration"
 fidelity = "installed"
 timeout = 3600
-command = "test -f dashboard/frontend/dist/index.html || (npm --prefix dashboard/frontend ci && npm --prefix dashboard/frontend run build) && uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/packaging"
+command = "uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/packaging"
 scope = [
   "tests/packaging/**", "orchestra/**", "dashboard/**", "installer/**", "scripts/**", "bin/**",
   "install.sh", "agents/**", "skills/**", "hosts/**", ".canon/**", ".claude-plugin/**",

@@ -14,6 +14,11 @@ from scripts import wheel_smoke
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def test_packaging_fails_when_the_frontend_bundle_is_missing() -> None:
+    index = ROOT / "dashboard" / "frontend" / "dist" / "index.html"
+    assert index.is_file(), f"{index} is missing; run `npm run build` in dashboard/frontend first"
+
+
 def test_missing_provider_matrix_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(matrix, "MATRIX_PATH", tmp_path / "providers.json")
 

@@ -306,7 +306,7 @@ jobs:
         working-directory: dashboard/frontend
       - run: npm run build
         working-directory: dashboard/frontend
-      - run: test -f dashboard/frontend/dist/index.html || (npm --prefix dashboard/frontend ci && npm --prefix dashboard/frontend run build) && uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/packaging
+      - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/packaging
 
   types:
     runs-on: ubuntu-24.04
