@@ -6,11 +6,11 @@ import ast
 from collections.abc import Iterator, Sequence
 from pathlib import Path, PurePosixPath
 
-from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_runs
+from orchestra.canon.check_run import CHECK_RUN_TYPE
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
-from orchestra.score.lookups import record_order
+from orchestra.conductor.verification.evidence.head_evidence import latest, phase_review_runs
 
 LANDING_PREFIX = "orchestra/conductor/landing/"
 PRODUCT_ROOT = "orchestra"
@@ -18,17 +18,11 @@ SKIPPED_DIRS = frozenset({".git", ".worktrees", ".venv", "venv", "node_modules",
 
 
 def prior_failed_review(project: Project, phase: str) -> Record | None:
-    criterion = f"{phase}-review"
     try:
-        runs = read_check_runs(project.list(CHECK_RUN_TYPE), subject=criterion)
+        runs = phase_review_runs(project.list(CHECK_RUN_TYPE), phase)
     except RecordShapeError as error:
         raise RuntimeError(f"malformed review check-run {error.record_id}: {error}") from error
-    failed = [
-        run.record
-        for run in runs
-        if run.criterion_id == criterion and run.result == "fail" and run.revision
-    ]
-    return max(failed, key=record_order) if failed else None
+    return latest([run.record for run in runs if run.result == "fail" and run.revision])
 
 
 def _module_names(path: str) -> list[str]:
