@@ -29,7 +29,7 @@ from orchestra.conductor.landing.review_comments import (
     select_comments,
 )
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
-from orchestra.score.lookups import direct_corrected_ids
+from orchestra.score.lookups import corrected_ids
 from orchestra.stage.deliver import triage, verify_loop
 from orchestra.stage.deliver.context import JobFailed, Run
 from orchestra.stage.deliver.finish import Delivered, finish
@@ -66,7 +66,7 @@ class RepairedResponse:
 
 def comment_findings(run: Run) -> tuple[Finding, ...]:
     records = run.project.records()
-    corrected = direct_corrected_ids(records)
+    corrected = corrected_ids(records, snapshot=False)
     return tuple(
         finding
         for record in records

@@ -32,7 +32,7 @@ from orchestra.conductor.verification.standing_constraints import (
     pinned_constraints,
     touched_surfaces,
 )
-from orchestra.score.lookups import direct_corrected_ids
+from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.blueprint import Blueprint
 from orchestra.score.planning.phase import Phase
 from orchestra.score.planning.standing_constraint import read_standing_constraint
@@ -132,7 +132,7 @@ def _selected_disposition(
 
 
 def _open_phase_finding_ids(records: Sequence[Record], phase: Phase) -> tuple[str, ...]:
-    corrected = direct_corrected_ids(records)
+    corrected = corrected_ids(records, snapshot=False)
     ids: list[str] = []
     for record in records:
         if record["id"] in corrected or not is_open_finding(record):

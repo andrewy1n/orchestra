@@ -19,7 +19,7 @@ from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.score.lookups import (
     cached_object,
     check_run_criteria,
-    direct_corrected_ids,
+    corrected_ids,
     record_order,
     same_prepared_source,
 )
@@ -62,7 +62,7 @@ def phase_review_runs(records: Sequence[Record], phase_slug: str) -> list[CheckR
 
 
 def _evidence_parts(records: Sequence[Record]) -> _EvidenceParts:
-    corrected = direct_corrected_ids(records)
+    corrected = corrected_ids(records, snapshot=False)
     check_runs: list[Record] = []
     typed: dict[str, CheckRun] = {}
     by_criterion: dict[str, list[tuple[int, Record]]] = {}

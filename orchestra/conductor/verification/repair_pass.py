@@ -15,7 +15,7 @@ from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.repair_outcomes import REPAIR_OUTCOMES as REPAIR_OUTCOMES
-from orchestra.score.lookups import direct_corrected_ids
+from orchestra.score.lookups import corrected_ids
 
 REPAIR_PASS_TYPE = "conductor:repair-pass"
 
@@ -84,7 +84,7 @@ def _repair_order(repair: RepairPass) -> tuple[int, str]:
 
 
 def phase_repair_passes(records: Sequence[Record], phase: str) -> list[RepairPass]:
-    corrected = direct_corrected_ids(records)
+    corrected = corrected_ids(records, snapshot=False)
     passes = [
         read_repair_pass(record)
         for record in records

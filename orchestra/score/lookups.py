@@ -473,11 +473,6 @@ def acceptances_of(
     return owned
 
 
-def direct_corrected_ids(records: Iterable[Record]) -> set[str]:
-    """Corrected ids named or marked by ``records``, ignoring a prepared cache."""
-    return _corrected_ids(records)
-
-
 def _corrected_ids(records: Iterable[Record]) -> set[str]:
     corrected: set[str] = set()
     for record in records:
@@ -487,7 +482,15 @@ def _corrected_ids(records: Iterable[Record]) -> set[str]:
     return corrected
 
 
-def corrected_ids(records: Iterable[Record]) -> set[str]:
+def corrected_ids(records: Iterable[Record], *, snapshot: bool = True) -> set[str]:
+    """Return the ids that a correction names or that carry ``derived.corrected``.
+
+    Pass ``snapshot=True`` only when ``records`` is the exact sequence that the active prepared
+    snapshot was built from. The read then reuses the snapshot. Pass ``snapshot=False`` for any
+    other records, such as a fresh read or a subset. The read then scans ``records`` only.
+    """
+    if not snapshot:
+        return _corrected_ids(records)
     if _active() is None and _catalog.get() is None:
         return _corrected_ids(records)
     if not isinstance(records, Sequence):

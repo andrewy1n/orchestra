@@ -9,7 +9,7 @@ from orchestra.canon.types import Record
 from orchestra.conductor.tasks import land_task, wave
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
-from orchestra.score.lookups import record_order
+from orchestra.score.lookups import corrected_ids, record_order
 from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.work_item import read_work_item
 from orchestra.tools import Git, ToolError
@@ -24,11 +24,7 @@ class VerificationRun:
 
 def _manual_check(project: Project, acceptance: Record, revision: str) -> CheckRun | None:
     records = project.records()
-    corrected = {
-        record_id
-        for record_id, values in project.derived(records).items()
-        if values.get("corrected")
-    }
+    corrected = corrected_ids(records, snapshot=False)
     matches = [
         run
         for run in read_check_runs(records)
