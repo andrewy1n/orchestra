@@ -7,7 +7,6 @@ REPO = Path(__file__).resolve().parents[2]
 ROOTS = ("orchestra", "dashboard")
 CORRECTED_OWNER = Path("orchestra/score/lookups.py")
 GENERIC_LAYER = Path("orchestra/canon")
-DISPLAY_PROJECTION = Path("orchestra/views/render.py")
 RELATIONSHIP_FLAGS = ("corrects", "corrected")
 SHIMS = {"latest_landing_record", "proof_packet_record", "phase_place_of_record"}
 
@@ -50,7 +49,7 @@ def violations(root: Path) -> list[str]:
         for node in ast.walk(tree):
             lineno = getattr(node, "lineno", 0)
             found.extend(f"{relative}:{lineno}: {name}" for name in _shim_names(node))
-            exempt = relative in (CORRECTED_OWNER, DISPLAY_PROJECTION) or generic
+            exempt = relative == CORRECTED_OWNER or generic
             if not exempt and _reads_corrects(node):
                 found.append(f"{relative}:{lineno}: corrects")
     return found
