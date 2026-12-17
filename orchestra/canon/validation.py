@@ -136,7 +136,11 @@ def value_errors(
     elif "ref" in form:
         if isinstance(value, str):
             if value == "":
-                return [] if optional else [f"{path}: required reference is empty"]
+                return (
+                    []
+                    if optional or form.get("allow_empty")
+                    else [f"{path}: required reference is empty"]
+                )
             if index is None:
                 return [f"{path}: reference validation requires an index"]
             problem = _ref_errors(schemas, index, form, value)

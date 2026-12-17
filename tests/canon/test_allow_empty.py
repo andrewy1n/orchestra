@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+import copy
+
+import pytest
+from conftest import ALPHA, make_task
+
+from orchestra.canon.project import open_store
+from orchestra.canon.schema import SchemaError, validate_module
+from orchestra.canon.validation import ValidationError
+
+
+@pytest.fixture
+def allow_empty_project(cli, site, repo):
+    module = copy.deepcopy(ALPHA)
+    module["types"]["log"]["fields"]["task"] = {"ref": "alpha:task", "allow_empty": True}
+    site.publish(module)
+    cli.ok("init", "--schemas", "alpha,beta")
+    return open_store(repo)
+
+
+def _log(project, task):
+    payload = {"message": "m"} if task is None else {"task": task, "message": "m"}
+    return project.create(record_type="alpha:log", subject="l", payload=payload)
+
+
+def test_allow_empty_ref_refuses_a_missing_key(allow_empty_project):
+    with pytest.raises(ValidationError, match="missing payload field 'task'"):
+        _log(allow_empty_project, None)
+
+
+def test_allow_empty_ref_accepts_an_empty_string(allow_empty_project):
+    assert _log(allow_empty_project, "")["payload"]["task"] == ""
+
+
+def test_allow_empty_ref_refuses_an_unknown_subject(allow_empty_project):
+    with pytest.raises(ValidationError, match="no alpha:task record with subject 'ghost'"):
+        _log(allow_empty_project, "ghost")
+
+
+def test_allow_empty_ref_accepts_a_known_subject(allow_empty_project):
+    make_task(allow_empty_project, "t")
+    assert _log(allow_empty_project, "t")["payload"]["task"] == "t"
+
+
+def _module(field):
+    return {
+        "namespace": "test",
+        "version": "1.0.0",
+        "types": {
+            "plan": {
+                "purpose": "Plan",
+                "lifecycle": "staged",
+                "fields": {"target": field},
+            }
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("field", "message"),
+    [
+        ({"ref": "test:plan", "allow_empty": True, "optional": True}, "cannot be combined"),
+        ({"ref": "test:plan", "allow_empty": True, "optional": False}, "cannot be combined"),
+        ({"type": "string", "allow_empty": True}, "unknown keys"),
+        ({"enum": ["a"], "allow_empty": True}, "unknown keys"),
+        ({"list": {"ref": "test:plan", "allow_empty": True}}, "unknown keys"),
+        ({"ref": "test:plan", "allow_empty": "yes"}, "must be a boolean"),
+    ],
+)
+def test_parser_refuses_misplaced_allow_empty(field, message):
+    with pytest.raises(SchemaError, match=message):
+        validate_module(_module(field))
+
+
+def test_parser_accepts_a_required_allow_empty_ref():
+    validate_module(_module({"ref": "test:plan", "allow_empty": True}))
+
+
+def test_sync_refuses_changed_text_with_the_same_version(cli, site):
+    cli.ok("init", "--schemas", "alpha")
+    changed = copy.deepcopy(ALPHA)
+    changed["types"]["task"]["fields"]["estimate"] = {"type": "integer", "optional": True}
+    site.publish(changed)
+    result = cli("schemas", "sync")
+    assert result.code == 4
+    assert "alpha" in result.json["message"]
+    assert "bump" in result.json["message"]
+
+
+def test_sync_accepts_changed_text_with_a_bumped_version(cli, site):
+    cli.ok("init", "--schemas", "alpha")
+    changed = copy.deepcopy(ALPHA)
+    changed["version"] = "0.1.1"
+    changed["types"]["task"]["fields"]["estimate"] = {"type": "integer", "optional": True}
+    site.publish(changed)
+    assert cli.ok("schemas", "sync")["schemas"]["alpha"]["action"] == "updated"
