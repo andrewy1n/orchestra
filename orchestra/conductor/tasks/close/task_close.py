@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, TypedDict, TypeGuard
+from typing import TYPE_CHECKING, TypedDict
 
 from orchestra.canon.check_run import CheckRun, read_check_run, read_check_runs
 from orchestra.canon.errors import StoreError
@@ -434,125 +434,6 @@ def criterion_problem(criteria: Sequence[CriterionRequest], acceptance_ids: Sequ
     return ""
 
 
-def _tuner_not_importable(claim_id: str) -> CloseRefused:
-    return CloseRefused(
-        f"tuner is not importable; cannot run verdict or recheck for claim {claim_id!r}"
-    )
-
-
-def _claim_ids_at_revision(cwd: Path, revision: str, claim_id: str) -> set[str]:
-    try:
-        from orchestra.tuner.plugins.manifest import (
-            ManifestError,
-            ManifestMissing,
-            ManifestUnreadable,
-            load_manifest,
-        )
-    except ImportError as exc:
-        raise _tuner_not_importable(claim_id) from exc
-
-    try:
-        manifest = load_manifest(cwd, revision)
-    except ManifestError as exc:
-        message = str(exc)
-        if isinstance(exc, ManifestMissing):
-            raise CloseRefused("claim manifest is missing") from exc
-        if isinstance(exc, ManifestUnreadable):
-            raise CloseRefused(f"claim manifest is unreadable or invalid: {message}") from exc
-        raise CloseRefused(f"claim manifest is invalid: {message}") from exc
-    ids = [claim.id.strip() for claim in manifest.claims]
-    if not all(ids) or len(set(ids)) != len(ids):
-        raise CloseRefused("claim manifest is invalid: claim ids must be non-empty and unique")
-    return set(ids)
-
-
-def _run_tuner_claim_gate(claim_id: str, *, cwd: Path, revision: str) -> None:
-    """Refuse unless tuner verdict and recheck both pass for the claim.
-
-    Imports stay inside this function so ``orchestra --help`` does not import
-    tuner. A missing import raises an error that names tuner.
-    """
-    try:
-        from orchestra.tuner.evidence.binding import recheck
-        from orchestra.tuner.evidence.verdict import run_verdict
-    except ImportError as exc:
-        raise _tuner_not_importable(claim_id) from exc
-    failed: list[str] = []
-    details: list[str] = []
-    try:
-        verdict = run_verdict(cwd, revision, None, [claim_id])
-    except Exception as exc:
-        failed.append("verdict")
-        details.append(f"verdict: {exc}")
-    else:
-        if not _is_pass_result(verdict):
-            failed.append("verdict")
-    try:
-        outcome = recheck(cwd, claim_id)
-    except Exception as exc:
-        failed.append("recheck")
-        details.append(f"recheck: {exc}")
-    else:
-        if not _is_pass_result(outcome):
-            failed.append("recheck")
-    if failed:
-        clocks = " and ".join(failed)
-        suffix = f" ({'; '.join(details)})" if details else ""
-        raise CloseRefused(
-            f"tuner {clocks} refused for claim {claim_id!r} at revision {revision!r}{suffix}"
-        )
-
-
-def _is_pass_result(value: object) -> bool:
-    return _is_object(value) and value.get("result") == "pass"
-
-
-def _is_object(value: object) -> TypeGuard[dict[str, object]]:
-    return isinstance(value, dict)
-
-
-def _enforce_claim_gates(
-    criteria: list[CriterionRequest],
-    *,
-    green_by_criterion: dict[JsonValue, CheckRun],
-    cwd: Path,
-    acceptances: Mapping[str, Acceptance],
-) -> None:
-    """Manifest-backed acceptances need tuner verdict and recheck on done.
-
-    The claim id comes only from the acceptance payload field ``claim``.
-    An acceptance that cannot be loaded refuses, and so does a claim id
-    that the manifest does not list. An empty claim is not gated.
-    """
-    claim_ids_by_revision: dict[str, set[str]] = {}
-    for entry in criteria:
-        criterion_id = entry.get("criterion_id")
-        acceptance = acceptances[entry["criterion_id"]]
-        claim_id = (acceptance.claim or "").strip()
-        if not claim_id:
-            continue
-        revision: object = None
-        green = green_by_criterion.get(criterion_id)
-        if green is not None:
-            revision = green.revision
-        if not revision:
-            revision = entry.get("revision")
-        if not revision:
-            raise CloseRefused(
-                f"criterion {criterion_id!r}: claim {claim_id!r} requires "
-                "a close revision for tuner verdict"
-            )
-        revision = str(revision)
-        if revision not in claim_ids_by_revision:
-            claim_ids_by_revision[revision] = _claim_ids_at_revision(cwd, revision, claim_id)
-        if claim_id not in claim_ids_by_revision[revision]:
-            raise CloseRefused(
-                f"criterion {criterion_id!r}: claim {claim_id!r} is not "
-                "listed in .tuner/manifest.json"
-            )
-        _run_tuner_claim_gate(claim_id, cwd=cwd, revision=revision)
-
-
 def _enforce_oracle_gates(
     entry: CriterionRequest,
     *,
@@ -698,12 +579,6 @@ def _enforce_close_gates(
         green_by_criterion[entry.get("criterion_id")] = _resolve_green_check_run(
             entry, project=project
         )
-    _enforce_claim_gates(
-        list(criteria),
-        green_by_criterion=green_by_criterion,
-        cwd=cwd,
-        acceptances=acceptances,
-    )
 
     for entry in criteria:
         if not _entry_passed(entry) or entry.get("method") not in RUNNER_METHODS:

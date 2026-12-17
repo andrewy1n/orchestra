@@ -30,7 +30,6 @@ class Acceptance:
     oracle_policy: Literal["none", "frozen"] | None
     test_ids: tuple[str, ...] | None
     oracle_hashes: tuple[str, ...] | None
-    claim: str | None
     verify_command: str
     criteria: str | None
     record: Record
@@ -100,7 +99,6 @@ def read_acceptance(record: Record) -> Acceptance:
         oracle_policy=_oracle_policy(record, payload),
         test_ids=_present_list(record, payload, "test_ids"),
         oracle_hashes=_present_list(record, payload, "oracle_hashes"),
-        claim=optional_blank_text(record, payload, "claim"),
         verify_command=verify_command,
         criteria=optional_blank_text(record, payload, "criterion"),
         record=record,

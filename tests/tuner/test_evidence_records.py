@@ -196,7 +196,6 @@ def test_r14_check_run_reads_required_fields_and_write_order_without_optional_fi
         runner=None,
         diff_sha256=None,
         failing_node_ids=(),
-        signed_note=None,
         informed_by=(),
         trigger=None,
         levels=(),

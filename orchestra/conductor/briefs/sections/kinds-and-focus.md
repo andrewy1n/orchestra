@@ -140,7 +140,7 @@ canon correct --type tuner:check-run --id <check-run-id> \
 Findings advertise a supersedes relationship but have no superseded
 lifecycle state, so clear with `update`. Use the signer name that the
 user gives. Ask for it if you do not know it. To keep the user's reason,
-add `resolution_note` to a finding or `signed_note` to a check-run.
+add `resolution_note` to a finding.
 
 ## Writing rules
 

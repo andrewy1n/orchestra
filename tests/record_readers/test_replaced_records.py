@@ -143,7 +143,7 @@ WRONG: dict[str, tuple[tuple[str, JsonValue], ...]] = {
         ("requirements", ["R1", 5]),
     ),
     ACCEPTANCE: (
-        *_each(5, "effort method verify_command phase requirement oracle_policy claim criterion"),
+        *_each(5, "effort method verify_command phase requirement oracle_policy criterion"),
         *_each("a", "requirements test_ids oracle_hashes"),
         *_each("maybe", "method oracle_policy"),
         ("effort", ["ef"]),
@@ -153,7 +153,7 @@ WRONG: dict[str, tuple[tuple[str, JsonValue], ...]] = {
     ),
     CHECK_RUN: (
         *_each(5, "criterion_id revision result effort method signed_by requirement"),
-        *_each(5, "evidence_kind output_sha256 runner diff_sha256 signed_note trigger check"),
+        *_each(5, "evidence_kind output_sha256 runner diff_sha256 trigger check"),
         *_each(5, "execution_digest scope_digest signature reused_from skip_reason"),
         *_each("a", "exit_code duration_s failing_node_ids informed_by levels timed_out"),
         *_each("maybe", "result method"),

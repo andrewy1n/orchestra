@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import TypedDict
 
-from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, read_check_runs
+from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_runs
 from orchestra.canon.index import RecordIndex
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
@@ -17,16 +16,10 @@ from orchestra.score.lookups import (
     readable_acceptances,
     record_order,
 )
-from orchestra.score.planning.acceptance import Acceptance, read_acceptance
+from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.oracle_policy import parse_freeze
 from orchestra.score.planning.work_item import read_work_item
-from orchestra.tuner.authoring.oracle_red import is_assertion_level_red
-from orchestra.tuner.plugins.manifest import (
-    ManifestError,
-    hash_oracle_files,
-    load_manifest,
-    resolve_commit,
-)
+from orchestra.tuner.plugins.manifest import ManifestError, resolve_commit
 
 
 class RecoveryReport(TypedDict):
@@ -42,53 +35,6 @@ def _valid_freeze(payload: JsonObject) -> bool:
     except ValueError:
         return False
     return True
-
-
-def _original_freeze(cwd: Path, acceptance: Acceptance, runs: list[CheckRun]) -> JsonObject | None:
-    claim_id = acceptance.claim
-    if not claim_id:
-        return None
-    reds = [r for r in runs if r.criterion_id == acceptance.id and r.result == "fail"]
-    if len(reds) != 1:
-        return None
-    red = reds[0]
-    revision = red.revision
-    if (
-        not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision)
-        or red.recorded_at < acceptance.record["recorded_at"]
-        or red.runner != RUNNER
-        or red.method != "tdd"
-        or red.effort != acceptance.effort
-        or red.diff_sha256
-        or acceptance.id not in red.informed_by
-        or not is_assertion_level_red(red.record)
-    ):
-        return None
-    try:
-        claims = [claim for claim in load_manifest(cwd, revision).claims if claim.id == claim_id]
-        if len(claims) != 1:
-            return None
-        claim = claims[0]
-        nodes = red.failing_node_ids
-        if not nodes or any(node not in claim.tests for node in nodes):
-            return None
-        frozen: JsonObject = {
-            "test_ids": [*claim.tests],
-            "oracle_hashes": [
-                f"{path}:{digest}" for path, digest in sorted(claim.oracle_hashes.items())
-            ],
-        }
-        if (
-            not _valid_freeze(frozen)
-            or hash_oracle_files(cwd, revision, list(claim.oracle_hashes)) != claim.oracle_hashes
-        ):
-            return None
-    except (ManifestError, FileNotFoundError):
-        return None
-    stored = acceptance.oracle_fields()
-    if any(stored.get(field) and stored[field] != value for field, value in frozen.items()):
-        return None
-    return frozen
 
 
 def _phase_of(records: list[Record], slug: object) -> Record | None:
@@ -137,15 +83,7 @@ def recover_evidence(project: Project, *, apply: bool = False) -> RecoveryReport
         if owner is not None and owner["lifecycle_state"] in ("done", "withdrawn"):
             report["historical"].append(acc["id"])
             continue
-        freeze = (
-            _original_freeze(project.project_root, acceptance, runs)
-            if owner is not None and phase
-            else None
-        )
-        if freeze is None:
-            report["fresh_proof_required"].append(acc["id"])
-            continue
-        report["historical"].append(acc["id"])
+        report["fresh_proof_required"].append(acc["id"])
     for run in sorted(runs, key=lambda run: record_order(run.record)):
         subject = run.record["subject"]
         if not subject.endswith("-tier2"):

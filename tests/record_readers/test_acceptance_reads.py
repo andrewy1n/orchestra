@@ -41,7 +41,6 @@ REQUIRED_WRONG: tuple[tuple[str, JsonValue], ...] = (
 OPTIONAL_WRONG: tuple[tuple[str, JsonValue], ...] = (
     ("phase", 5),
     ("criterion", 5),
-    ("claim", 5),
     ("requirement", 5),
     ("requirements", "R1"),
     ("requirements", ["R1", 5]),
@@ -54,7 +53,6 @@ OPTIONAL_WRONG: tuple[tuple[str, JsonValue], ...] = (
 PRESENT: dict[str, tuple[JsonValue, str, object]] = {
     "phase": (PHASE, "phase", PHASE),
     "criterion": ("It works.", "criteria", "It works."),
-    "claim": ("claim-x", "claim", "claim-x"),
     "requirement": ("R2", "requirement", "R2"),
     "requirements": (["R1"], "requirements", ("R1",)),
     "test_ids": ([FROZEN_NODE], "test_ids", (FROZEN_NODE,)),
@@ -64,7 +62,6 @@ PRESENT: dict[str, tuple[JsonValue, str, object]] = {
 ABSENT: dict[str, object] = {
     "phase": None,
     "criterion": None,
-    "claim": None,
     "requirement": None,
     "requirements": ("R2",),
     "test_ids": None,
@@ -303,19 +300,19 @@ def test_wrong_type_fails_each_command_and_names_record_and_names_field(
     store: Store, command: tuple[str, ...]
 ) -> None:
     _arrange(store, command)
-    bad = _with_wrong(store, "claim", 5)
+    bad = _with_wrong(store, "criterion", 5)
 
     result = _command(store, command, bad)
 
     _assert_names_record(result, bad)
-    _assert_names_field(result, bad, "claim")
+    _assert_names_field(result, bad, "criterion")
 
 
 def test_status_ignores_acceptances_outside_its_read_scope(store: Store) -> None:
     before = _orchestra(store, "status")
     assert before.returncode == 0, before.stderr
 
-    _with_wrong(store, "claim", 5)
+    _with_wrong(store, "criterion", 5)
     after = _orchestra(store, "status")
     assert after.returncode == 0, after.stderr
     assert after.stdout == before.stdout
@@ -367,17 +364,17 @@ def test_wrong_type_is_left_out_when_retired_and_names_record_when_live(
 ) -> None:
     old = _retired_copy(store, state)
     expected = {command: _orchestra(store, *command).returncode for command in READ_COMMANDS}
-    _store_unvalidated(store, old["id"], {**_valid(), "claim": 5})
+    _store_unvalidated(store, old["id"], {**_valid(), "criterion": 5})
 
     for command, returncode in expected.items():
         result = _orchestra(store, *command)
         assert result.returncode == returncode, f"{command}: {_output(result)}"
         assert old["id"] not in result.stderr, result.stderr
 
-    bad = _with_wrong(store, "claim", 5)
+    bad = _with_wrong(store, "criterion", 5)
     result = _orchestra(store, "handoff")
     _assert_names_record(result, bad)
-    _assert_names_field(result, bad, "claim")
+    _assert_names_field(result, bad, "criterion")
 
 
 def _assert_public_repair_is_refused(
@@ -421,6 +418,8 @@ def test_missing_field_repair_by_canon_update_is_refused(store: Store) -> None:
 
 
 def test_wrong_type_repair_by_canon_supersede_is_refused(store: Store) -> None:
-    payload: JsonObject = {**_valid(), "claim": 5}
+    payload: JsonObject = {**_valid(), "criterion": 5}
 
-    _assert_public_repair_is_refused(store, "claim", payload, "supersede", {"claim": "claim-x"})
+    _assert_public_repair_is_refused(
+        store, "criterion", payload, "supersede", {"criterion": "It works."}
+    )
