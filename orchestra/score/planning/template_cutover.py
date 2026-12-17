@@ -28,7 +28,7 @@ def migrate_template_v1(project: Project) -> int:
         raise StoreError(
             "template cutover requires Score 2.9.0, 2.10.0, 2.11.0, or 2.12.0 and installed Score 2.12.0"
         )
-    needs_schema = current != target.version
+    needs_template_cutover = current in ("2.9.0", "2.10.0")
     operations: list[JsonObject] = []
     for record in project.records():
         kind = record["record_type"]
@@ -41,14 +41,14 @@ def migrate_template_v1(project: Project) -> int:
         }
         if kind == "score:blueprint" and state == "active":
             old_version = payload_field(record, "template_version")
-            if not needs_schema and type(old_version) is int and old_version == 1:
+            if not needs_template_cutover and type(old_version) is int and old_version == 1:
                 continue
             operation["payload"] = {"template_version": 1}
         elif kind == "score:milestone" and state != SUPERSEDED:
             body = record.get("body") or ""
             updated, outcomes = _OUTCOME.subn(rf"##\1{MILESTONE_GOAL}", body)
             goals = len(_GOAL.findall(body))
-            if not needs_schema and goals == 1 and outcomes == 0:
+            if not needs_template_cutover and goals == 1 and outcomes == 0:
                 continue
             if goals or outcomes != 1:
                 raise StoreError(
@@ -61,6 +61,6 @@ def migrate_template_v1(project: Project) -> int:
             continue
         operations.append(operation)
     # The checked-in schema can reach the worktree before the live records are migrated.
-    upgrade = (current, target) if operations or needs_schema else None
+    upgrade = (current, target) if operations or needs_template_cutover else None
     project.apply_at_snapshot(operations, token, validate=True, schema_upgrade=upgrade)
     return len(operations)

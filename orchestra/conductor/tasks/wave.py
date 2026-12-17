@@ -415,16 +415,6 @@ class WaveEnd:
         return 1 if self.conflict else 0
 
 
-def _requirement_names(item: Record) -> list[str] | None:
-    values = record_payload(item).get("requirements")
-    if not isinstance(values, list) or not values:
-        return None
-    names = [value for value in values if isinstance(value, str)]
-    if len(names) != len(values):
-        return None
-    return names
-
-
 def _checks_hold(records: list[Record], phase: str, task: str, tip: str) -> bool:
     if current_blueprint(records, phase) is not None:
         return _report_revision(records, task) == tip
@@ -438,8 +428,8 @@ def _checks_hold(records: list[Record], phase: str, task: str, tip: str) -> bool
     )
     if item is None:
         return False
-    names = _requirement_names(item)
-    if names is None:
+    names = read_work_item(item).requirements
+    if not names:
         return False
     verified = verified_requirements(requirement_status(records, phase, head=tip))
     return all(name in verified for name in names)

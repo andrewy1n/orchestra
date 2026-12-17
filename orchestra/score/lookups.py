@@ -59,7 +59,7 @@ class PreparedRecords:
     )
     lists: dict[str, list[Record]] = field(default_factory=dict[str, list[Record]])
     work_items: dict[str | None, list[Record]] | None = None
-    acceptances: dict[str, list[Acceptance]] | None = None
+    acceptances: dict[str | None, list[Acceptance]] | None = None
     objects: dict[str, object] = field(default_factory=dict[str, object])
     lock: RLock = field(default_factory=RLock)
 
@@ -444,14 +444,14 @@ def active_acceptances(records: Iterable[Record]) -> list[Acceptance]:
     ]
 
 
-def _acceptances_by_phase(records: Sequence[Record]) -> dict[str, list[Acceptance]]:
-    grouped: dict[str, list[Acceptance]] = {}
+def _acceptances_by_phase(records: Sequence[Record]) -> dict[str | None, list[Acceptance]]:
+    grouped: dict[str | None, list[Acceptance]] = {}
     for acceptance in active_acceptances(records_of_type(records, ACCEPTANCE_TYPE)):
-        grouped.setdefault(acceptance.phase or "", []).append(acceptance)
+        grouped.setdefault(acceptance.phase, []).append(acceptance)
     return grouped
 
 
-def live_acceptances(slug: str, records: Sequence[Record]) -> list[Acceptance]:
+def live_acceptances(slug: str | None, records: Sequence[Record]) -> list[Acceptance]:
     prepared = _prepared_for(records)
     if prepared is None:
         return _acceptances_by_phase(records).get(slug, [])
