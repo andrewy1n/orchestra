@@ -170,6 +170,21 @@ def test_prior_failed_review_is_none_when_reviews_pass(repo: Path) -> None:
     assert repeat_review.prior_failed_review(project, PHASE) is None  # pyright: ignore[reportArgumentType]
 
 
+@pytest.mark.parametrize(
+    ("subject", "criterion"),
+    [(f"{PHASE}-review", "other-review"), ("other-review", f"{PHASE}-review")],
+)
+def test_prior_failed_review_matches_either_review_name(subject: str, criterion: str) -> None:
+    failed = review_run("abc123", criterion=criterion)
+    failed["subject"] = subject
+    project = project_with(failed)
+    found = repeat_review.prior_failed_review(
+        project,  # pyright: ignore[reportArgumentType]  # FakeProject implements the list method used here.
+        PHASE,
+    )
+    assert found == failed
+
+
 def test_affected_callers_lists_importers_of_changed_module(repo: Path) -> None:
     callers = repeat_review.affected_callers(repo, ["lib/shared.py"])
     assert sorted(callers) == ["app/main.py", "app/other.py", "cli/run.py"]
