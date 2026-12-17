@@ -7,7 +7,7 @@ from typing import TypeAlias
 
 from orchestra.canon.index import RecordIndex
 from orchestra.canon.types import JsonValue, Record
-from orchestra.score.facts.work_item_facts import written_executor_task
+from orchestra.score.facts.work_item_facts import executor_task
 from orchestra.score.lookups import (
     current_phase,
     dependencies,
@@ -187,7 +187,7 @@ def analyze_phase(records: Sequence[RecordData], phase: str) -> Report:
         if type(wave) is int:
             items_by_wave.setdefault(wave, []).append(item)
     for wave_items in items_by_wave.values():
-        tasks = [written_executor_task(item) for item in wave_items]
+        tasks = [executor_task(item) for item in wave_items]
         try:
             wave_executor(tasks)
             prediction = wave_executor(

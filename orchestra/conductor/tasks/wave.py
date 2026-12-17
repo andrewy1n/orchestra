@@ -30,7 +30,7 @@ from orchestra.conductor.tasks.task_checks import run_task_checks
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, acceptance_latest
 from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
-from orchestra.score.facts.work_item_facts import written_executor_task
+from orchestra.score.facts.work_item_facts import executor_task
 from orchestra.score.lookups import (
     acceptances_of,
     closing_work_item,
@@ -299,7 +299,7 @@ def select_wave(
 def check_executors(
     items: list[Record], settings: ExecutorSettings = DEFAULT_EXECUTOR_SETTINGS
 ) -> str:
-    tasks = [written_executor_task(item) for item in items]
+    tasks = [executor_task(item) for item in items]
     try:
         return wave_executor(
             tasks,

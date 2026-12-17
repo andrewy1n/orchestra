@@ -34,7 +34,7 @@ class WorkItem:
     """An absent or blank executor leaves the choice to the wave policy.
 
     Absent requirements link no requirements. An absent size marks a legacy
-    unsized item dispatched as LEGACY_DISPATCH_SIZE. An absent estimate is unknown.
+    unsized item dispatched as LEGACY_DISPATCH_SIZE; a blank size is refused. An absent estimate is unknown.
     """
 
     id: str
@@ -51,7 +51,7 @@ class WorkItem:
     decisions: tuple[str, ...]
     source_reviews: tuple[str, ...]
     depends_on: tuple[str, ...]
-    size: str | None
+    size: TaskSize | None
     estimate_minutes: int | None
     profile: str | None
     needs: tuple[str, ...]
@@ -67,10 +67,7 @@ class WorkItem:
         return {key: payload[key] for key in _PLAN_FIELDS if key in payload}
 
     def dispatch_size(self) -> TaskSize:
-        size = dispatch_size(self.size)
-        if size is None:
-            raise RecordShapeError(self.id, "size", "must be XS, S, M, L or XL")
-        return size
+        return LEGACY_DISPATCH_SIZE if self.size is None else self.size
 
 
 def dispatch_size(value: str | None) -> TaskSize | None:
@@ -101,7 +98,7 @@ def read_work_item(record: Record) -> WorkItem:
         decisions=optional_text_list(record, payload, "decisions"),
         source_reviews=optional_text_list(record, payload, "source_reviews"),
         depends_on=optional_text_list(record, payload, "depends_on"),
-        size=_optional_string(record, payload, "size"),
+        size=_read_size(record, payload),
         estimate_minutes=_optional_integer(record, payload, "estimate_minutes"),
         profile=_optional_string(record, payload, "profile"),
         needs=optional_text_list(record, payload, "needs"),
@@ -141,6 +138,16 @@ def readable_work_items(records: Iterable[Record]) -> list[Record]:
 
 def _optional_string(record: Record, payload: JsonObject, field: str) -> str | None:
     return required_text(record, payload, field) if field in payload else None
+
+
+def _read_size(record: Record, payload: JsonObject) -> TaskSize | None:
+    value = _optional_string(record, payload, "size")
+    if value is None:
+        return None
+    size = dispatch_size(value)
+    if size is None:
+        raise RecordShapeError(record["id"], "size", "must be XS, S, M, L or XL")
+    return size
 
 
 def _read_executor(record: Record, payload: JsonObject) -> Executor | None:

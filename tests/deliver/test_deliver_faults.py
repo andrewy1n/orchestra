@@ -19,7 +19,6 @@ from deliver_support import BLUEPRINT_BODY, PHASE, add_blueprint, add_item, git,
 
 from orchestra import cli
 from orchestra.canon.agent_config import load_agent_settings
-from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.agents import AgentResult, ErrorKind
@@ -386,16 +385,6 @@ def test_an_unsized_work_item_routes_to_the_medium_tier(tmp_path: Path) -> None:
 
     assert item.size is None
     assert task_route(settings, item).tier == "heavy"
-
-
-def test_a_blank_size_is_refused_instead_of_routed_as_medium(tmp_path: Path) -> None:
-    project, repo = _world(tmp_path, _agents())
-    (record,) = project.list("score:work-item")
-    item = replace(read_work_item(record), size="")
-    settings = load_agent_settings(repo, repo)
-
-    with pytest.raises(RecordShapeError, match="size"):
-        task_route(settings, item)
 
 
 def test_a_later_run_moves_up_without_fix_retries(tmp_path: Path) -> None:

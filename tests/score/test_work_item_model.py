@@ -103,6 +103,18 @@ def test_read_work_item_reads_empty_requirements_and_present_size_and_estimate()
     assert item.estimate_minutes == 0
 
 
+@pytest.mark.parametrize("size", ["", "XXL"])
+def test_read_work_item_refuses_a_size_that_is_not_a_size(size: str) -> None:
+    with pytest.raises(RecordShapeError) as raised:
+        read_work_item(_record("bad-size", payload=_valid(size=size)))
+
+    assert (raised.value.record_id, raised.value.field) == ("bad-size", "size")
+
+
+def test_an_absent_size_dispatches_at_the_legacy_size() -> None:
+    assert read_work_item(_record("unsized")).dispatch_size() == "M"
+
+
 def test_r14_read_work_item_rejects_an_absent_phase() -> None:
     payload = _valid()
     del payload["phase"]

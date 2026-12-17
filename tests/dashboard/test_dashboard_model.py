@@ -1734,7 +1734,7 @@ def _estimate_record(subject: str, **payload: JsonValue) -> Record:
 
 def test_estimate_view_row_fields(store, cli, defs):
     sized = _estimate_record("sized", size="L", estimate_minutes=25, executor="inline")
-    zero = _estimate_record("zero", size="", estimate_minutes=0, executor="")
+    zero = _estimate_record("zero", estimate_minutes=0, executor="")
     blank = _estimate_record("blank")
     for record, wave in ((zero, 2), (blank, 3)):
         derived = record.get("derived")
