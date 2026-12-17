@@ -31,7 +31,7 @@ def test_incidental_work_item_may_have_empty_phase(tmp_path: Path) -> None:
     assert errors == []
 
 
-def test_incidental_land_runs_the_matching_acceptance_check(tmp_path: Path) -> None:
+def test_incidental_land_refuses_the_matching_acceptance_without_running_it(tmp_path: Path) -> None:
     project = make_project(tmp_path)
     seed_effort(project)
     (tmp_path / "base.txt").write_text("base\n")
@@ -72,8 +72,9 @@ def test_incidental_land_runs_the_matching_acceptance_check(tmp_path: Path) -> N
     landing = land_and_close(project, tmp_path, "incidental-one", evidence)
 
     assert landing.landed.phase is None
-    assert [check.acceptance_id for check in landing.landed.checks] == [acceptance["id"]]
-    assert all("no acceptance check ran" not in reason for reason in landing.closure.reasons)
+    assert [
+        (check.acceptance_id, check.exit_code, check.message) for check in landing.landed.checks
+    ] == [(acceptance["id"], 4, "Acceptance has no phase.")]
 
 
 def test_incidental_acceptance_cannot_be_created(tmp_path: Path) -> None:

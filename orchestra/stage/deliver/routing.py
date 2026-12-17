@@ -14,7 +14,7 @@ from orchestra.canon.types import JsonObject
 from orchestra.conductor.agents import AgentAdapter, AgentJob, AgentResult, load_adapter
 from orchestra.conductor.agents.ledger import Clock, Ledger
 from orchestra.conductor.agents.selection import Route, Selection, route_for, select_runner
-from orchestra.score.planning.work_item import LEGACY_DISPATCH_SIZE, WorkItem
+from orchestra.score.planning.work_item import WorkItem
 from orchestra.stage.deliver.progress import (
     Progress,
     excerpt_text,
@@ -95,7 +95,7 @@ def configured_adapter(runner: RunnerSpec) -> AgentAdapter:
 def task_route(settings: AgentSettings, item: WorkItem) -> JobRoute:
     if item.profile is not None and item.profile not in settings.profiles:
         raise NoRunner(f"task {item.subject} names an undefined profile: {item.profile}")
-    tier = settings.sizes[item.size or LEGACY_DISPATCH_SIZE]
+    tier = settings.sizes[item.dispatch_size()]
     return JobRoute(tier, item.profile, frozenset(item.needs))
 
 

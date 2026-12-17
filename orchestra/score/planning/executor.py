@@ -4,16 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
 
 from orchestra.canon.project_config import (
     DEFAULT_LONE_TASK_INLINE_MINUTES,
     DEFAULT_SMALL_WAVE_BUDGET_MINUTES,
 )
 from orchestra.score.planning.plan_shape import SIZE_BANDS
-from orchestra.score.planning.work_item import LEGACY_DISPATCH_SIZE, Executor
+from orchestra.score.planning.work_item import Executor, TaskSize, dispatch_size
 
-TaskSize = Literal["XS", "S", "M", "L", "XL"]
 _SMALL_SIZES = ("XS", "S")
 
 
@@ -98,10 +96,9 @@ def _single_task_prediction(task: ExecutorTask, lone_task_inline_minutes: int) -
 
 
 def _size(value: str | None) -> TaskSize:
-    if value is None:
-        return LEGACY_DISPATCH_SIZE
-    if value == "XS" or value == "S" or value == "M" or value == "L" or value == "XL":
-        return value
+    size = dispatch_size(value)
+    if size is not None:
+        return size
     raise ExecutorWaveError(f"unknown task size: {value}")
 
 

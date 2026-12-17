@@ -54,6 +54,11 @@ def test_missing_size_reads_the_owner_constant_and_is_medium() -> None:
     assert _size(None) == LEGACY_DISPATCH_SIZE == "M"
 
 
+def test_a_blank_size_is_refused_by_the_wave_policy() -> None:
+    with pytest.raises(ExecutorWaveError, match="unknown task size"):
+        wave_executor([ExecutorTask("blank", size=""), ExecutorTask("m", size="M")])
+
+
 def test_r7_missing_estimate_uses_size_band_upper_bound() -> None:
     tasks = [ExecutorTask("s", size="S"), ExecutorTask("xs", size="XS", estimate_minutes=0)]
 

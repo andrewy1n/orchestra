@@ -13,6 +13,7 @@ from orchestra.canon.types import JsonObject, JsonValue, Record
 WORK_ITEM_TYPE = "score:work-item"
 LEGACY_DISPATCH_SIZE: Literal["M"] = "M"
 Executor = Literal["inline", "subagent"]
+TaskSize = Literal["XS", "S", "M", "L", "XL"]
 
 _PLAN_FIELDS = (
     "title",
@@ -64,6 +65,21 @@ class WorkItem:
         """The stored task-plan fields; an absent field stays absent so fingerprints hold."""
         payload = record_payload(self.record)
         return {key: payload[key] for key in _PLAN_FIELDS if key in payload}
+
+    def dispatch_size(self) -> TaskSize:
+        size = dispatch_size(self.size)
+        if size is None:
+            raise RecordShapeError(self.id, "size", "must be XS, S, M, L or XL")
+        return size
+
+
+def dispatch_size(value: str | None) -> TaskSize | None:
+    """The size a task dispatches at, or None when the stored value is not a size."""
+    if value is None:
+        return LEGACY_DISPATCH_SIZE
+    if value == "XS" or value == "S" or value == "M" or value == "L" or value == "XL":
+        return value
+    return None
 
 
 @cache_typed_record(WorkItem)
