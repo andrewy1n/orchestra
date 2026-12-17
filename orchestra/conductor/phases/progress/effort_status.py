@@ -5,9 +5,9 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from orchestra.canon import record_payload
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES, OPEN_STAGED_STATES
 from orchestra.canon.types import Record
 from orchestra.score.lookups import (
-    LIVE_WORK_ITEM_STATES,
     current_phases,
     live_work_items,
     prepare_records,
@@ -19,8 +19,6 @@ from orchestra.score.planning.work_item import WORK_ITEM_TYPE, read_work_item
 EffortStatus = Literal["closed", "finished", "dormant", "live"]
 
 DORMANT_AFTER = timedelta(days=7)
-_LIVE_PHASE_STATES = ("planned", "in_progress", "done")
-_ACTIVE_PHASE_STATES = ("planned", "in_progress")
 
 
 def _text(record: Record, key: str) -> str | None:
@@ -61,7 +59,7 @@ def _blocked_efforts(records: Sequence[Record]) -> set[str]:
 def _items_by_effort(records: Sequence[Record]) -> dict[str, list[Record]]:
     grouped: dict[str, list[Record]] = {}
     for record in records_of_type(records, WORK_ITEM_TYPE):
-        if record["lifecycle_state"] in LIVE_WORK_ITEM_STATES:
+        if record["lifecycle_state"] in LIVE_STAGED_STATES:
             grouped.setdefault(read_work_item(record).effort, []).append(record)
     return grouped
 
@@ -71,7 +69,7 @@ def _all_done(
 ) -> bool:
     states: dict[str, str] = {}
     for slug, phase in phases.items():
-        if _text(phase, "effort") != effort or phase["lifecycle_state"] not in _LIVE_PHASE_STATES:
+        if _text(phase, "effort") != effort or phase["lifecycle_state"] not in LIVE_STAGED_STATES:
             continue
         states[phase["id"]] = phase["lifecycle_state"]
         for item in live_work_items(slug, records):
@@ -92,7 +90,7 @@ def _effort_statuses(records: Sequence[Record], now: datetime) -> dict[str, Effo
     active = {
         name
         for phase in phases.values()
-        if phase["lifecycle_state"] in _ACTIVE_PHASE_STATES
+        if phase["lifecycle_state"] in OPEN_STAGED_STATES
         and (name := _text(phase, "effort")) is not None
     }
     blocked = _blocked_efforts(records)

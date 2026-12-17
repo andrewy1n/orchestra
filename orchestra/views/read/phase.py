@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from orchestra.canon.check_run import read_check_runs
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES, is_inactive
 from orchestra.canon.project_config import DEFAULT_EXECUTOR_SETTINGS, ExecutorSettings
 from orchestra.canon.sections import body_section_ci
 from orchestra.canon.types import JsonObject, Record
@@ -31,7 +32,7 @@ from orchestra.score.facts.work_item_facts import (
     record_scope,
     tasks_by_requirement,
 )
-from orchestra.score.lookups import LIVE_WORK_ITEM_STATES, WorkItemOwners, current_phases
+from orchestra.score.lookups import WorkItemOwners, current_phases
 from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.milestone import (
     Criterion,
@@ -53,11 +54,9 @@ from orchestra.score.planning.scope import (
     spec_requirements,
     spec_weight,
 )
-from orchestra.views.read.records import INACTIVE_STATES, live_records, newest_record, recorded_at
+from orchestra.views.read.records import live_records, newest_record, recorded_at
 from orchestra.views.read.suite_label import suite_labels
 from orchestra.views.read.task import CheckRun, check_from, task_rows
-
-LIVE_PHASE_STATES = ("planned", "in_progress", "done")
 
 
 @dataclass(frozen=True)
@@ -204,12 +203,12 @@ def phase_rows(
     signoff = SignoffIndex(signoff_owners or tasks, acceptances or [], checks or [])
     by_phase: dict[str | None, list[Record]] = {}
     for task in tasks:
-        if task["lifecycle_state"] in LIVE_WORK_ITEM_STATES:
+        if task["lifecycle_state"] in LIVE_STAGED_STATES:
             by_phase.setdefault(record_scope(task).phase, []).append(task)
     rows: list[PhaseRow] = []
     for phase in current_phase_models(records):
         record = phase.record
-        if record["lifecycle_state"] not in LIVE_PHASE_STATES:
+        if record["lifecycle_state"] not in LIVE_STAGED_STATES:
             continue
         members = by_phase.get(phase.subject, [])
         awaiting = signoff.awaiting(record["lifecycle_state"], members)
@@ -255,7 +254,7 @@ def milestone_rows(records: list[Record], phases: list[PhaseRow]) -> list[Milest
             by_slug.setdefault(phase.milestone, []).append(phase)
     rows: list[MilestoneRow] = []
     for record in records:
-        if record["lifecycle_state"] not in LIVE_PHASE_STATES:
+        if record["lifecycle_state"] not in LIVE_STAGED_STATES:
             continue
         facts = milestone_facts(record)
         members = by_slug.get(facts.subject, [])
@@ -427,8 +426,7 @@ def phase_evidence(
     live_acceptances = [
         record
         for record in acceptances
-        if record.get("lifecycle_state") not in INACTIVE_STATES
-        and record_scope(record).phase == phase
+        if not is_inactive(record.get("lifecycle_state")) and record_scope(record).phase == phase
     ]
     acceptance_ids = {record["id"] for record in live_acceptances}
     requirements_by_acceptance = {
@@ -440,7 +438,7 @@ def phase_evidence(
     checks_by_requirement: dict[str, list[Record]] = {}
     for facts in read_check_runs(checks):
         record = facts.record
-        if record.get("lifecycle_state") in INACTIVE_STATES:
+        if is_inactive(record.get("lifecycle_state")):
             continue
         if facts.criterion_id not in acceptance_ids:
             continue

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.workflow.signoff import awaiting_signoff
 
@@ -118,14 +120,15 @@ def test_phase_does_not_await_signoff_without_open_tasks() -> None:
     assert not awaiting_signoff("in_progress", tasks, tasks, acceptances, [_run(acceptances[0])])
 
 
-def test_signoff_ignores_done_tasks_and_inactive_acceptances() -> None:
+@pytest.mark.parametrize("state", ["superseded", "retired"])
+def test_signoff_ignores_done_tasks_and_inactive_acceptances(state: str) -> None:
     open_task = _task("a")
     done_task = _task("b", state="done")
     tasks = [open_task, done_task]
     live = _acceptance("a-acc")
-    retired = _acceptance("a-old", state="superseded")
+    inactive = _acceptance("a-old", state=state)
     checks = [_run(live)]
-    assert awaiting_signoff("in_progress", tasks, tasks, [live, retired], checks)
+    assert awaiting_signoff("in_progress", tasks, tasks, [live, inactive], checks)
 
 
 def test_signoff_uses_the_latest_active_run_per_acceptance() -> None:

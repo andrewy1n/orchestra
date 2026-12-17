@@ -11,6 +11,7 @@ from pathlib import Path
 from orchestra.canon.check_run import read_check_run, readable_records
 from orchestra.canon.field_values import field_value, integer_field, named_fields
 from orchestra.canon.fields import with_fields
+from orchestra.canon.lifecycle import OPEN_STAGED_STATES
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
     DEFAULT_EXECUTOR_SETTINGS,
@@ -260,13 +261,13 @@ PLAN = View(
             "phase",
             PHASE_TYPE,
             ("title", "ordinal", "effort"),
-            _state("planned", "in_progress"),
+            _state(*OPEN_STAGED_STATES),
         ),
         Role(
             "work",
             WORK_ITEM_TYPE,
             _WORK_FIELDS,
-            _state("planned", "in_progress"),
+            _state(*OPEN_STAGED_STATES),
         ),
         ACCEPTANCE,
     ),
@@ -984,7 +985,7 @@ def _phase_section_lines(
 
 
 BRIEF_ROLES = (
-    Role("work", WORK_ITEM_TYPE, _WORK_FIELDS, _state("planned", "in_progress")),
+    Role("work", WORK_ITEM_TYPE, _WORK_FIELDS, _state(*OPEN_STAGED_STATES)),
     ACCEPTANCE,
     FINDING_OPEN,
     Role(

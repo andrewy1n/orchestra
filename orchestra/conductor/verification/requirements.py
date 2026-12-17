@@ -6,6 +6,7 @@ from typing import Literal
 
 from orchestra.canon import record_payload
 from orchestra.canon.errors import RecordShapeError
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence.head_evidence import (
     EvidenceIndex,
@@ -14,7 +15,6 @@ from orchestra.conductor.verification.evidence.head_evidence import (
 )
 from orchestra.score.facts.work_item_facts import record_phase
 from orchestra.score.lookups import (
-    LIVE_WORK_ITEM_STATES,
     active_acceptances,
     current_phases,
     latest_record,
@@ -66,7 +66,7 @@ def _phase_work_items(records: list[Record], phase: str) -> list[Record]:
         record
         for record in records
         if record["record_type"] == _WORK_ITEM
-        and record["lifecycle_state"] in LIVE_WORK_ITEM_STATES
+        and record["lifecycle_state"] in LIVE_STAGED_STATES
         and read_work_item(record).phase == phase
     ]
 

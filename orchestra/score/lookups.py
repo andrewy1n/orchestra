@@ -9,13 +9,12 @@ from threading import RLock
 from orchestra.canon import record_payload
 from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_run
 from orchestra.canon.errors import RecordShapeError
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES
 from orchestra.canon.payload_view import payload_field_equals, payload_items
 from orchestra.canon.typed_cache import TypedRecords, use_typed_records
 from orchestra.canon.types import Record
 from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, Acceptance, read_acceptance
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE, WorkItem, read_work_item
-
-LIVE_WORK_ITEM_STATES = ("planned", "in_progress", "done")
 
 
 def record_order(record: Record) -> tuple[str, int, str]:
@@ -318,7 +317,7 @@ def current_phases(records: Sequence[Record]) -> dict[str, Record]:
 def _work_items_by_phase(records: Sequence[Record]) -> dict[str | None, list[Record]]:
     grouped: dict[str | None, list[Record]] = {}
     for record in records_of_type(records, WORK_ITEM_TYPE):
-        if record["lifecycle_state"] in LIVE_WORK_ITEM_STATES:
+        if record["lifecycle_state"] in LIVE_STAGED_STATES:
             grouped.setdefault(read_work_item(record).phase, []).append(record)
     return grouped
 
@@ -389,7 +388,7 @@ class WorkItemOwners:
         self.positions: dict[str, int] = {}
         for position, item in enumerate(items):
             self.positions.setdefault(item["id"], position)
-            if item["lifecycle_state"] in LIVE_WORK_ITEM_STATES:
+            if item["lifecycle_state"] in LIVE_STAGED_STATES:
                 key = (read_work_item(item).phase, item["subject"])
                 self.live.setdefault(key, (position, item))
 

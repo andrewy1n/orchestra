@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Literal
 
 from orchestra.canon.check_run import read_check_run
+from orchestra.canon.lifecycle import OPEN_STAGED_STATES
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import Landing, latest_pull_request
@@ -51,7 +52,6 @@ NEEDS_ORDER: tuple[NeedKind, ...] = (
     "ideas-to-triage",
     "milestone-unmet",
 )
-_OPEN_PHASE_STATES = ("planned", "in_progress")
 _CLOSED_MILESTONE_STATES = ("done", "withdrawn")
 
 
@@ -249,7 +249,7 @@ def needs_you_items(
             (
                 read_phase(record)
                 for record in phases.values()
-                if record["lifecycle_state"] in _OPEN_PHASE_STATES
+                if record["lifecycle_state"] in OPEN_STAGED_STATES
                 and record_effort(record) == effort
             ),
             key=lambda phase: (phase.ordinal, phase.subject),

@@ -9,7 +9,6 @@ from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.score.lookups import (
-    LIVE_WORK_ITEM_STATES,
     PreparedRecordsError,
     acceptances_of,
     closing_work_item,
@@ -183,10 +182,6 @@ def test_r4_unknown_slug_has_no_current_phase(project: Project) -> None:
 
     assert current_phase("missing", _read(project, "score:phase")) is None
     assert current_phase("feature", []) is None
-
-
-def test_r5_live_states_are_planned_in_progress_done() -> None:
-    assert set(LIVE_WORK_ITEM_STATES) == {"planned", "in_progress", "done"}
 
 
 def test_r6_live_items_filter_by_state_and_phase(project: Project) -> None:

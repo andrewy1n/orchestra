@@ -6,13 +6,13 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 
 import orchestra.views.read.store as store
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.project import Project
 from orchestra.canon.types import DerivedValues, Record
 from orchestra.score.lookups import latest_record
 from orchestra.score.planning.effort import record_effort
 
 CHECK_RESULT = {"pass": "passed", "fail": "failed"}
-INACTIVE_STATES = ("superseded", "retracted")
 
 
 def list_records(
@@ -38,7 +38,7 @@ def recorded_at(record: Record) -> datetime:
 
 
 def live_records(records: list[Record]) -> list[Record]:
-    return [record for record in records if record.get("lifecycle_state") not in INACTIVE_STATES]
+    return [record for record in records if not is_inactive(record.get("lifecycle_state"))]
 
 
 def newest_record(records: list[Record]) -> Record | None:

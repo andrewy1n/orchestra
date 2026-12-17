@@ -42,7 +42,7 @@ def test_records_for_phase_accepts_a_record_without_effort() -> None:
     assert [r["subject"] for r in records_for_phase(records, "p", "e")] == ["a", "b"]
 
 
-@pytest.mark.parametrize("state", ["superseded", "retracted"])
+@pytest.mark.parametrize("state", ["superseded", "retracted", "withdrawn"])
 def test_records_for_phase_drops_inactive_records(state: str) -> None:
     records = [_record("a", {"phase": "p"}, state), _record("b", {"phase": "p"}, "done")]
     assert [r["subject"] for r in records_for_phase(records, "p", "e")] == ["b"]

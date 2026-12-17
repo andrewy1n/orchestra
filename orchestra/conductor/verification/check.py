@@ -12,6 +12,7 @@ from pathlib import Path
 
 from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.errors import StoreError
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.validation import ValidationError
@@ -166,7 +167,7 @@ def _find_identical_check_run(
     matches = [
         run
         for run in read_check_runs(records)
-        if run.record["lifecycle_state"] not in ("superseded", "retracted")
+        if not is_inactive(run.record["lifecycle_state"])
         and run.id not in corrected
         and run.criterion_id == acceptance["id"]
         and run.revision == revision
