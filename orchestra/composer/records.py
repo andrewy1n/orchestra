@@ -7,6 +7,7 @@ from orchestra.canon import record_payload
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.field_values import field_value
 from orchestra.canon.fields import optional_blank_text, optional_text_list, required_text
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.types import JsonObject, Record
 
 IDEA = "composer:idea"
@@ -21,7 +22,6 @@ ARCHITECTURE_DECISION = "composer:architecture-decision"
 
 _ITEM_STATUSES = ("current", "planned")
 _DECISION_STATUSES = ("accepted", "proposed")
-_DEAD_STATES = ("superseded", "retracted")
 
 
 @dataclass(frozen=True)
@@ -244,7 +244,7 @@ def _live(records: Sequence[Record], record_type: str) -> list[Record]:
     return [
         record
         for record in records
-        if record["record_type"] == record_type and record["lifecycle_state"] not in _DEAD_STATES
+        if record["record_type"] == record_type and not is_inactive(record["lifecycle_state"])
     ]
 
 
@@ -293,7 +293,7 @@ def current_placements(records: Sequence[Record]) -> dict[str, str]:
 
 def _ideas_with_status(records: Sequence[Record], status: str) -> list[Idea]:
     ideas = (
-        read_idea(record) for record in records if record.get("lifecycle_state") not in _DEAD_STATES
+        read_idea(record) for record in records if not is_inactive(record.get("lifecycle_state"))
     )
     return [idea for idea in ideas if idea.status == status]
 
@@ -344,7 +344,7 @@ def scan_composer_records(records: Sequence[Record]) -> list[ComposerScanFinding
     findings: list[ComposerScanFinding] = []
     for record in records:
         reader = readers.get(record["record_type"])
-        if reader is None or record["lifecycle_state"] in _DEAD_STATES:
+        if reader is None or is_inactive(record["lifecycle_state"]):
             continue
         try:
             reader(record)

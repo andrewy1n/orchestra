@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from dashboard.backend.progress import Progress, build_progress
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES, is_inactive
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import Record
@@ -38,14 +39,12 @@ from orchestra.score.planning.scope import records_for_phase
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
 from orchestra.views.read.blueprint import PhaseBlueprint, phase_blueprint
 from orchestra.views.read.phase import (
-    LIVE_PHASE_STATES,
     PhaseEvidence,
     phase_evidence,
     phase_rows,
 )
 from orchestra.views.read.pull_requests import PullRequestListing
 from orchestra.views.read.records import (
-    INACTIVE_STATES,
     list_records,
     newest_record,
     records_by_effort,
@@ -159,13 +158,12 @@ def load_phase_detail(
     decisions = [
         RelatedRecord("decision", r["id"], r["subject"], decision_facts(r).choice)
         for r in decision_records
-        if decision_facts(r).phase == phase_subject and r["lifecycle_state"] not in INACTIVE_STATES
+        if decision_facts(r).phase == phase_subject and not is_inactive(r["lifecycle_state"])
     ]
     constraints = [
         RelatedRecord("constraint", r["id"], r["subject"], constraint_facts(r).statement)
         for r in by_effort(CONSTRAINT_TYPE).get(effort, [])
-        if constraint_facts(r).applies_to == phase_subject
-        and r["lifecycle_state"] not in INACTIVE_STATES
+        if constraint_facts(r).applies_to == phase_subject and not is_inactive(r["lifecycle_state"])
     ]
     milestone_slug = phase.milestone or ""
     milestone_title = ""
@@ -174,7 +172,7 @@ def load_phase_detail(
             (
                 r
                 for r in by_effort(MILESTONE_TYPE).get(effort, [])
-                if r["subject"] == milestone_slug and r["lifecycle_state"] in LIVE_PHASE_STATES
+                if r["subject"] == milestone_slug and r["lifecycle_state"] in LIVE_STAGED_STATES
             ),
             None,
         )

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import TypeAlias
 
 from orchestra.canon.index import RecordIndex
+from orchestra.canon.lifecycle import OPEN_STAGED_STATES
 from orchestra.canon.types import JsonValue, Record
 from orchestra.score.facts.work_item_facts import written_executor_task
 from orchestra.score.lookups import (
@@ -284,7 +285,7 @@ def _touch_findings(records: Sequence[RecordData], phase: str) -> list[Finding]:
             record
             for record in records
             if record.get("record_type") == WORK_ITEM_TYPE
-            and record.get("lifecycle_state") in ("planned", "in_progress")
+            and record.get("lifecycle_state") in OPEN_STAGED_STATES
             and read_work_item(record).phase == phase
         ),
         key=lambda record: (record["subject"], record["id"]),

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Literal
 
 from orchestra.canon.errors import RecordShapeError
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
@@ -34,7 +35,6 @@ from orchestra.conductor.verification.requirements import (
     requirement_status,
 )
 from orchestra.score.lookups import (
-    LIVE_WORK_ITEM_STATES,
     closing_work_item,
     current_phase,
     current_phases,
@@ -189,7 +189,7 @@ def phase_counts(records: Sequence[Record], phase: str) -> PhaseCounts:
 
 
 def count_phase_items(items: Sequence[Record]) -> PhaseCounts:
-    counts = {state: 0 for state in LIVE_WORK_ITEM_STATES}
+    counts = {state: 0 for state in LIVE_STAGED_STATES}
     for item in items:
         counts[item["lifecycle_state"]] += 1
     return PhaseCounts(

@@ -4,7 +4,13 @@ import pytest
 from conftest import make_task
 
 from orchestra.canon.errors import StoreError
-from orchestra.canon.lifecycle import LIFECYCLES, terminal_success_state
+from orchestra.canon.lifecycle import (
+    LIFECYCLES,
+    LIVE_STAGED_STATES,
+    OPEN_STAGED_STATES,
+    is_inactive,
+    terminal_success_state,
+)
 from orchestra.canon.validation import ValidationError
 
 PATHS = {
@@ -49,6 +55,33 @@ INITIAL = {
     "question": "open",
     "claim": "asserted",
 }
+
+
+@pytest.mark.parametrize(
+    ("name", "inactive"),
+    [
+        ("current", {"superseded"}),
+        ("retirable", {"retired", "superseded"}),
+        ("staged", {"withdrawn", "superseded"}),
+        ("event", set()),
+        ("question", set()),
+        ("claim", {"retracted"}),
+    ],
+)
+def test_inactive_states_by_lifecycle(name: str, inactive: set[str]) -> None:
+    assert {state for state in LIFECYCLES[name].states if is_inactive(state)} == inactive
+
+
+def test_missing_state_is_not_inactive() -> None:
+    assert not is_inactive(None)
+
+
+def test_staged_liveness() -> None:
+    assert OPEN_STAGED_STATES == ("planned", "in_progress")
+    assert LIVE_STAGED_STATES == ("planned", "in_progress", "done")
+    assert set(LIVE_STAGED_STATES) == {
+        state for state in LIFECYCLES["staged"].states if not is_inactive(state)
+    }
 
 
 def test_lifecycle_tables_match_the_spec():

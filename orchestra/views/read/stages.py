@@ -7,6 +7,7 @@ from pathlib import Path
 
 import orchestra.views.read.store as store
 from orchestra.canon.errors import StoreError
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import landing_place, phase_place
@@ -32,7 +33,6 @@ from orchestra.views.read.pull_requests import (
     phase_pull_request,
 )
 
-_OPEN_STATES = ("planned", "in_progress")
 _cache_lock = threading.Lock()
 _cache: dict[str, tuple[str, dict[str, PhaseProgress]]] = {}
 _READ_ERRORS = (StoreError, ToolError, OSError, ValueError)
@@ -74,7 +74,7 @@ def assess_phases(
     found: dict[str, PhaseProgress] = {}
     with prepare_records(records):
         for subject, record in current_phases(records).items():
-            if record["lifecycle_state"] in (*_OPEN_STATES, "done"):
+            if record["lifecycle_state"] in LIVE_STAGED_STATES:
                 pull_request = None
                 try:
                     pull_request = phase_pull_request(
@@ -95,7 +95,7 @@ def refs_fingerprint(
 ) -> str:
     refs: set[tuple[Path, str]] = set()
     for record in current_phases(records).values():
-        if record["lifecycle_state"] not in (*_OPEN_STATES, "done"):
+        if record["lifecycle_state"] not in LIVE_STAGED_STATES:
             continue
         try:
             phase = read_phase(record)

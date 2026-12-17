@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from orchestra.canon.derive import attach_derived_all, compute_derived
+from orchestra.canon.lifecycle import OPEN_STAGED_STATES
 from orchestra.canon.project import Project
 from orchestra.canon.query import RecordQuery
 from orchestra.canon.types import Record
@@ -38,7 +39,6 @@ from orchestra.views.read.shape import check_record_shapes
 from orchestra.views.read.stages import refs_fingerprint
 from orchestra.views.read.task import task_rows
 
-_OPEN_PHASE_STATES = ("planned", "in_progress")
 _CORE_TYPES = (EFFORT, PHASE_TYPE, WORK_ITEM_TYPE, MILESTONE_TYPE)
 _PROJECT_NEED_TYPES = (IDEA, PLACEMENT)
 
@@ -83,7 +83,7 @@ def _scoped_records(project: Project) -> list[Record]:
     extras: list[Record] = []
     for phase in current_phases(core).values():
         state = phase["lifecycle_state"]
-        if state not in _OPEN_PHASE_STATES:
+        if state not in OPEN_STAGED_STATES:
             continue
         subject = phase["subject"]
         if not subject:

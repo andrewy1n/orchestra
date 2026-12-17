@@ -4,10 +4,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from orchestra.canon import record_payload
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.types import JsonObject, Record
 from orchestra.score.lookups import record_order
 
-_INACTIVE = ("superseded", "retracted")
 _UPSTREAM_NEXT = frozenset({"specify", "design", "plan"})
 
 
@@ -41,7 +41,7 @@ def assessment_facts(record: Record) -> AssessmentFacts:
 def latest_assessments(records: Sequence[Record], phase: str) -> dict[str, Record]:
     latest: dict[str, Record] = {}
     for record in sorted(records, key=record_order):
-        if record["lifecycle_state"] in _INACTIVE:
+        if is_inactive(record["lifecycle_state"]):
             continue
         facts = assessment_facts(record)
         if facts.phase == phase:

@@ -7,6 +7,7 @@ from itertools import islice
 
 from orchestra.canon import record_payload
 from orchestra.canon.errors import StoreError
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES, OPEN_STAGED_STATES
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.sections import body_section, body_subsections
 from orchestra.canon.types import Record
@@ -20,7 +21,6 @@ from orchestra.score.planning.effort import record_effort
 from orchestra.score.planning.phase import Phase, phase_title, read_phase
 from orchestra.score.planning.templates import MILESTONE_GOAL
 
-_CLOSED_STATES = frozenset({"done", "withdrawn"})
 _LIST_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?(.*)$")
 
 
@@ -148,7 +148,7 @@ def open_milestones(records: Sequence[Record], effort: str) -> tuple[OpenMilesto
         milestone = current_version("score:milestone", subject, records)
         if (
             milestone is None
-            or milestone["lifecycle_state"] in _CLOSED_STATES
+            or milestone["lifecycle_state"] not in OPEN_STAGED_STATES
             or record_effort(milestone) != effort
         ):
             continue
@@ -156,7 +156,7 @@ def open_milestones(records: Sequence[Record], effort: str) -> tuple[OpenMilesto
             record
             for record in phases
             if payload_field_equals(record, "milestone", subject)
-            and record["lifecycle_state"] != "withdrawn"
+            and record["lifecycle_state"] in LIVE_STAGED_STATES
         ]
         done = sum(record["lifecycle_state"] == "done" for record in members)
         if members and done == len(members):
@@ -213,7 +213,7 @@ def milestone_report(records: Sequence[Record], closing: Phase) -> MilestoneRepo
             phase
             for phase in phases
             if phase.subject != closing.subject
-            and phase.record["lifecycle_state"] not in _CLOSED_STATES
+            and phase.record["lifecycle_state"] in OPEN_STAGED_STATES
         ),
         key=lambda phase: (phase.ordinal, phase.subject),
     )
@@ -222,7 +222,11 @@ def milestone_report(records: Sequence[Record], closing: Phase) -> MilestoneRepo
     if not open_phases:
         criteria = exit_criteria(
             milestone.get("body") or "",
-            (phase.body for phase in phases if phase.record["lifecycle_state"] != "withdrawn"),
+            (
+                phase.body
+                for phase in phases
+                if phase.record["lifecycle_state"] in LIVE_STAGED_STATES
+            ),
         )
     return MilestoneReport(
         closing.milestone,

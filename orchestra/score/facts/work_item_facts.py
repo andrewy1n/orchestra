@@ -5,8 +5,9 @@ from dataclasses import dataclass, replace
 
 from orchestra.canon import record_payload
 from orchestra.canon.check_run import CHECK_RUN_TYPE, check_run_effort
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES
 from orchestra.canon.types import JsonValue, Record, get_string
-from orchestra.score.lookups import LIVE_WORK_ITEM_STATES, owning_work_item
+from orchestra.score.lookups import owning_work_item
 from orchestra.score.planning.acceptance import (
     ACCEPTANCE_TYPE,
     acceptance_phase,
@@ -135,6 +136,6 @@ def tasks_by_requirement(tasks: Sequence[Record], phase: str) -> dict[str, list[
 
 
 def owning_task_id(subject: str, tasks: Sequence[Record]) -> str:
-    live = [task for task in tasks if task["lifecycle_state"] in LIVE_WORK_ITEM_STATES]
+    live = [task for task in tasks if task["lifecycle_state"] in LIVE_STAGED_STATES]
     owner = owning_work_item(subject, live)
     return owner["id"] if owner else ""
