@@ -85,11 +85,15 @@ def _effort(project: Project, effort: str) -> Effort:
     return found
 
 
+def effective_autonomy(effort: Effort) -> Autonomy:
+    return effort.autonomy or "gated"
+
+
 def set_autonomy(project: Project, effort: str, level: str) -> Record:
     if level not in LEVELS:
         raise AutonomyError(f"autonomy must be one of {', '.join(LEVELS)}")
     goal = _effort(project, effort)
-    if (goal.autonomy or "gated") == level:
+    if effective_autonomy(goal) == level:
         return goal.record
     return project.supersede(goal.id, record_type="score:effort", payload={"autonomy": level})[
         "record"
@@ -142,7 +146,7 @@ def strongest(mappings: list[Mapping]) -> dict[str, str]:
 def apply_migration(project: Project, mappings: list[Mapping]) -> dict[str, str]:
     levels = strongest(mappings)
     for effort, level in levels.items():
-        current = _effort(project, effort).autonomy or "gated"
+        current = effective_autonomy(_effort(project, effort))
         if LEVELS.index(level) > LEVELS.index(current):
             set_autonomy(project, effort, level)
     return levels
@@ -160,9 +164,3 @@ def migrate(project: Project, *, apply: bool) -> MigrationReport:
     mappings, notes = plan_migration(project)
     levels = apply_migration(project, mappings) if apply else {}
     return MigrationReport(mappings, notes, apply, levels)
-
-
-def effort_autonomy(records: list[Record], effort: str) -> Autonomy:
-    current = current_effort(records, effort)
-    level = current.autonomy if current is not None else None
-    return level or "gated"
