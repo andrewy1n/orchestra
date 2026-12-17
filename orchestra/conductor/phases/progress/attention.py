@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Literal
 
 from orchestra.canon.check_run import read_check_run
-from orchestra.canon.lifecycle import OPEN_STAGED_STATES
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES, OPEN_STAGED_STATES
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import Landing, latest_pull_request
@@ -52,7 +52,6 @@ NEEDS_ORDER: tuple[NeedKind, ...] = (
     "ideas-to-triage",
     "milestone-unmet",
 )
-_CLOSED_MILESTONE_STATES = ("done", "withdrawn")
 
 
 @dataclass(frozen=True)
@@ -200,13 +199,13 @@ def _milestone_item(
     records: Sequence[Record], effort: str, subject: str, phases: Mapping[str, Record]
 ) -> NeedsYouItem | None:
     milestone = current_version(MILESTONE_TYPE, subject, records)
-    if milestone is None or milestone["lifecycle_state"] in _CLOSED_MILESTONE_STATES:
+    if milestone is None or milestone["lifecycle_state"] not in OPEN_STAGED_STATES:
         return None
     members = [
         record
         for record in phases.values()
         if payload_field_equals(record, "milestone", subject)
-        and record["lifecycle_state"] != "withdrawn"
+        and record["lifecycle_state"] in LIVE_STAGED_STATES
     ]
     bodies = [record.get("body") or "" for record in members]
     if any(record["lifecycle_state"] != "done" for record in members) or not any(
