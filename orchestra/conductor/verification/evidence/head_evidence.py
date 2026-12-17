@@ -12,9 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from heapq import merge
 
-from orchestra.canon import record_payload
-from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, read_check_run
-from orchestra.canon.errors import RecordShapeError
+from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, read_check_run, read_check_runs
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence.acceptance_amendment import COMMAND_AMENDMENT_KEY
 from orchestra.conductor.verification.evidence.revision import revision_matches
@@ -49,11 +47,8 @@ class _EvidenceParts:
     reviews: dict[tuple[str, str], list[Record]]
 
 
-def _run_names(record: Record, criterion_id: object) -> set[str]:
-    names = {record["subject"]}
-    if isinstance(criterion_id, str):
-        names.add(criterion_id)
-    return names
+def _run_names(record: Record, criterion_id: str) -> set[str]:
+    return {record["subject"], criterion_id}
 
 
 def _review_names(run: CheckRun) -> set[str]:
@@ -61,28 +56,9 @@ def _review_names(run: CheckRun) -> set[str]:
 
 
 def phase_review_runs(records: Sequence[Record], phase_slug: str) -> list[CheckRun]:
-    """Read phase reviews across efforts without parsing unrelated check-runs."""
+    """Read a phase's review runs across all efforts."""
     subject = phase_slug + REVIEW_SUBJECT_SUFFIX
-    stored = [record for record in records if record["record_type"] == CHECK_RUN_TYPE]
-    corrected = {
-        target
-        for record in stored
-        for target in (record.get("relationships") or {}).get("corrects") or []
-    }
-    runs: list[CheckRun] = []
-    for record in stored:
-        criterion_id = record_payload(record).get("criterion_id")
-        if subject not in _run_names(record, criterion_id):
-            continue
-        try:
-            run = read_check_run(record)
-        except RecordShapeError:
-            if record["id"] not in corrected:
-                raise
-            continue
-        if subject in _review_names(run):
-            runs.append(run)
-    return runs
+    return [run for run in read_check_runs(records) if subject in _review_names(run)]
 
 
 def _evidence_parts(records: Sequence[Record]) -> _EvidenceParts:

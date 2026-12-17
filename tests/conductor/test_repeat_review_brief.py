@@ -6,6 +6,7 @@ import pytest
 from conftest import git, make_git_repo
 
 from orchestra.canon.types import JsonObject, Record
+from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.conductor.verification.review import repeat_review
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 
@@ -183,6 +184,8 @@ def test_prior_failed_review_matches_either_review_name(subject: str, criterion:
         PHASE,
     )
     assert found == failed
+    index = head_evidence.EvidenceIndex([failed])
+    assert head_evidence.review_check_runs(index, PHASE, "e") == [failed]
 
 
 def test_affected_callers_lists_importers_of_changed_module(repo: Path) -> None:
@@ -381,10 +384,14 @@ def test_prior_failed_review_raises_on_a_malformed_review_check_run() -> None:
         repeat_review.prior_failed_review(project, PHASE)  # pyright: ignore[reportArgumentType]
 
 
-def test_prior_failed_review_ignores_a_malformed_check_run_of_another_subject() -> None:
+def test_prior_failed_review_raises_on_a_malformed_check_run_of_another_subject() -> None:
     other = record("tuner:check-run", "other-task", {"phase": "p", "result": "fail"}, "broken")
     project = FakeProject({"tuner:check-run": [other]})
-    assert repeat_review.prior_failed_review(project, PHASE) is None  # pyright: ignore[reportArgumentType]
+    with pytest.raises(RuntimeError, match="malformed"):
+        repeat_review.prior_failed_review(
+            project,  # pyright: ignore[reportArgumentType]  # FakeProject implements the list method used here.
+            PHASE,
+        )
 
 
 def test_unscanned_files_lists_python_files_that_cannot_be_parsed_or_read(repo: Path) -> None:
