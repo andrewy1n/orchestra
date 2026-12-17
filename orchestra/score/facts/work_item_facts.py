@@ -87,7 +87,7 @@ def written_executor_task(record: Record) -> ExecutorTask:
 @dataclass(frozen=True)
 class TaskPlan:
     title: str
-    phase: str
+    phase: str | None
     size: str
     estimate_minutes: int | None
     attempts: int
@@ -100,7 +100,7 @@ def task_plan(record: Record) -> TaskPlan:
     item = read_work_item(record)
     return TaskPlan(
         title=item.title,
-        phase=item.phase or "",
+        phase=item.phase,
         size=item.size or "",
         estimate_minutes=item.estimate_minutes,
         attempts=item.attempts,

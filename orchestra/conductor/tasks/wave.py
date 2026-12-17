@@ -125,7 +125,7 @@ def _phase(records: list[Record], phase: str) -> Phase:
     return read_phase(phase_record(records, phase))
 
 
-def phase_items(records: list[Record], phase: str) -> list[Record]:
+def phase_items(records: list[Record], phase: str | None) -> list[Record]:
     return live_work_items(phase, records)
 
 
@@ -136,8 +136,8 @@ def _work_item(records: list[Record], phase: str, task: str) -> WorkItem:
     return read_work_item(found)
 
 
-def closing_task(records: list[Record], phase: str) -> Record | None:
-    if current_blueprint(records, phase) is not None:
+def closing_task(records: list[Record], phase: str | None) -> Record | None:
+    if phase is not None and current_blueprint(records, phase) is not None:
         return None
     closing = closing_work_item(phase, records)
     if closing is not None:
@@ -152,7 +152,7 @@ def phase_branch(project: Project, phase: str) -> str:
     return phase_place(_phase(project.records(), phase), project.project_root).branch
 
 
-def is_closing_task(records: list[Record], phase: str, item: Record) -> bool:
+def is_closing_task(records: list[Record], phase: str | None, item: Record) -> bool:
     closing = closing_task(records, phase)
     return closing is not None and closing["id"] == item["id"]
 
@@ -435,7 +435,7 @@ def _checks_hold(records: list[Record], phase: str, task: str, tip: str) -> bool
     return all(name in verified for name in names)
 
 
-def task_acceptances(records: list[Record], task: str, phase: str) -> list[Record]:
+def task_acceptances(records: list[Record], task: str, phase: str | None) -> list[Record]:
     item = next((i for i in live_work_items(phase, records) if i["subject"] == task), None)
     if item is None:
         return []

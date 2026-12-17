@@ -755,7 +755,8 @@ def close(
             reasons.append(f"{check.subject}: {check.message or 'check failed'}")
             failed = True
 
-    blueprint = current_blueprint(project.records(), landed.phase)
+    phase = landed.phase
+    blueprint = current_blueprint(project.records(), phase) if phase is not None else None
     required = item.requirements
     if blueprint is None:
         if not landed.checks and not required:
@@ -766,13 +767,13 @@ def close(
             if unverified:
                 reasons.append(f"requirements not verified: {', '.join(unverified)}")
                 failed = True
-    elif not failed and not pending:
+    elif phase is not None and not failed and not pending:
         broken = run_task_checks(
             project,
             tree,
-            phase=landed.phase,
+            phase=phase,
             effort=blueprint.effort,
-            base=wave.phase_branch(project, landed.phase),
+            base=wave.phase_branch(project, phase),
             revision=landed.revision,
             work_item=item,
         )

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from orchestra.canon.types import JsonObject, Record
-from orchestra.score.facts.work_item_facts import tasks_by_requirement
+from orchestra.score.facts.work_item_facts import task_plan, tasks_by_requirement
 from orchestra.score.lookups import live_work_items
 from orchestra.score.planning.scope import (
     design_decisions,
@@ -11,6 +11,7 @@ from orchestra.score.planning.scope import (
     spec_requirements,
     spec_weight,
 )
+from orchestra.views.read.task import task_rows
 
 
 def _record(subject: str, payload: JsonObject, state: str = "active", n: int = 0) -> Record:
@@ -78,6 +79,33 @@ def test_design_decisions_lists_decision_subjects(
     payload: JsonObject, expected: tuple[str, ...]
 ) -> None:
     assert design_decisions(_record("d", payload)) == expected
+
+
+def test_task_plan_keeps_no_phase_as_none() -> None:
+    assert task_plan(_record("bare", {})).phase is None
+    assert task_plan(_record("named", {"phase": "p"})).phase == "p"
+
+
+def _planned(subject: str, phase: str) -> Record:
+    record = _record(
+        subject,
+        {"phase": phase, "size": "S", "estimate_minutes": 8},
+        "planned",
+    )
+    record["derived"] = {"wave": 1, "ready": True}
+    return record
+
+
+def test_no_phase_wave_groups_under_the_owner_none() -> None:
+    bare = _planned("bare", "")
+    sibling = _planned("sibling", "")
+    named = _planned("named", "p")
+
+    assert task_plan(bare).phase is None
+    rows = {row.subject: row for row in task_rows([bare, sibling, named])}
+    assert rows["bare"].executor == "subagent"
+    assert rows["sibling"].executor == "subagent"
+    assert rows["named"].executor == "inline"
 
 
 def test_tasks_by_requirement_groups_phase_tasks_once_per_requirement() -> None:

@@ -342,7 +342,7 @@ def dependencies(item: Record) -> list[str]:
     return [entry for entry in value if isinstance(entry, str)]
 
 
-def closing_work_items(slug: str, records: Sequence[Record]) -> list[Record]:
+def closing_work_items(slug: str | None, records: Sequence[Record]) -> list[Record]:
     items = live_work_items(slug, records)
     if len(items) < 2:
         return []
@@ -355,7 +355,7 @@ def closing_work_items(slug: str, records: Sequence[Record]) -> list[Record]:
     return closing
 
 
-def closing_work_item(slug: str, records: Sequence[Record]) -> Record | None:
+def closing_work_item(slug: str | None, records: Sequence[Record]) -> Record | None:
     return latest_record(closing_work_items(slug, records))
 
 
@@ -461,7 +461,7 @@ def live_acceptances(slug: str | None, records: Sequence[Record]) -> list[Accept
 
 
 def acceptances_of(
-    slug: str,
+    slug: str | None,
     item: Record,
     work_items: Sequence[Record],
     acceptances: Sequence[Record],
