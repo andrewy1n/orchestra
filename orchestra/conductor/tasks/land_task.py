@@ -59,8 +59,6 @@ def in_progress_item(project: Project, task: str) -> WorkItem:
     item = current_work_item(task, records)
     if item is None or item.lifecycle_state != "in_progress":
         raise LandError(f"no in_progress work-item {task!r}")
-    if item.phase is None:
-        raise LandError(f"task {task!r} has no phase")
     if item.phase:
         try:
             blockers = phase_blockers(records, item.phase)

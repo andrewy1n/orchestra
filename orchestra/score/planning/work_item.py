@@ -68,7 +68,7 @@ def read_work_item(record: Record) -> WorkItem:
         title=required_text(record, payload, "title"),
         assignee=required_text(record, payload, "assignee"),
         effort=required_text(record, payload, "effort"),
-        phase=_optional_string(record, payload, "phase"),
+        phase=work_item_phase(record),
         kind=_optional_string(record, payload, "kind"),
         executor=_optional_string(record, payload, "executor"),
         requirements=optional_text_list(record, payload, "requirements"),
@@ -92,11 +92,11 @@ def work_item_phase(record: Mapping[str, JsonValue] | Record) -> str | None:
     """The phase alone, for a caller that may hold a work-item without its required fields."""
     payload = record.get("payload")
     if not isinstance(payload, dict) or "phase" not in payload:
-        return None
+        raise RecordShapeError(str(record.get("id")), "phase", "is required")
     value = payload["phase"]
     if not isinstance(value, str):
         raise RecordShapeError(str(record.get("id")), "phase", "must be a string")
-    return value
+    return value or None
 
 
 def readable_work_items(records: Iterable[Record]) -> list[Record]:

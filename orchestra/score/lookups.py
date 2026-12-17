@@ -324,12 +324,13 @@ def _work_items_by_phase(records: Sequence[Record]) -> dict[str | None, list[Rec
 
 
 def live_work_items(slug: str | None, records: Sequence[Record]) -> list[Record]:
+    phase = slug or None
     prepared = _prepared_for(records)
     if prepared is None:
-        return _work_items_by_phase(records).get(slug, [])
+        return _work_items_by_phase(records).get(phase, [])
     if prepared.work_items is None:
         prepared.work_items = _work_items_by_phase(records)
-    return list(prepared.work_items.get(slug, ()))
+    return list(prepared.work_items.get(phase, ()))
 
 
 def dependencies(item: Record) -> list[str]:

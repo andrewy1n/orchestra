@@ -4,6 +4,7 @@ import pytest
 
 from orchestra.canon.types import JsonObject, Record
 from orchestra.score.facts.work_item_facts import tasks_by_requirement
+from orchestra.score.lookups import live_work_items
 from orchestra.score.planning.scope import (
     design_decisions,
     records_for_phase,
@@ -17,7 +18,7 @@ def _record(subject: str, payload: JsonObject, state: str = "active", n: int = 0
         "id": f"<{subject}>",
         "record_type": "score:work-item",
         "subject": subject,
-        "payload": {"title": subject, "assignee": "", "effort": "e", **payload},
+        "payload": {"title": subject, "assignee": "", "effort": "e", "phase": "", **payload},
         "lifecycle_state": state,
         "relationships": {},
         "revision": f"r{n}",
@@ -32,6 +33,14 @@ def test_records_for_phase_keeps_matching_phase_and_effort() -> None:
         _record("c", {"phase": "q", "effort": "e"}),
     ]
     assert [r["subject"] for r in records_for_phase(records, "p", "e")] == ["a"]
+
+
+@pytest.mark.parametrize("phase", ["", None])
+def test_live_work_items_finds_incidental_work(phase: str | None) -> None:
+    incidental = _record("incidental", {}, "planned")
+    planned = _record("planned", {"phase": "p"}, "planned")
+
+    assert live_work_items(phase, [incidental, planned]) == [incidental]
 
 
 def test_records_for_phase_accepts_a_record_without_effort() -> None:

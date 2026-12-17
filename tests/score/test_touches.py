@@ -22,7 +22,13 @@ def project(store_template: Path, tmp_path: Path) -> Project:
 
 
 def _item(touches: JsonValue) -> Record:
-    payload: JsonObject = {"title": "t", "assignee": "", "effort": "e", "touches": touches}
+    payload: JsonObject = {
+        "title": "t",
+        "assignee": "",
+        "effort": "e",
+        "phase": "",
+        "touches": touches,
+    }
     return {
         "id": "work-item",
         "record_type": "score:work-item",

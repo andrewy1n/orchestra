@@ -166,7 +166,12 @@ def _scenario(
     git.run("init", "-q")
     red_sha = _commit(git, root, ORACLE_REL, ORACLE_V1, "red")
     green_sha = _commit(git, root, ORACLE_REL, green_content, "green")
-    payload: JsonObject = {"method": method, "effort": EFFORT, "verify_command": "true"}
+    payload: JsonObject = {
+        "method": method,
+        "effort": EFFORT,
+        "verify_command": "true",
+        "phase": "",
+    }
     if frozen:
         payload["test_ids"] = [NODE]
         payload["oracle_hashes"] = [f"{ORACLE_REL}:{_sha(ORACLE_V1)}"]
@@ -807,7 +812,7 @@ def test_r9_refuses_done_with_unmet_criterion_and_no_finding(tmp_path: Path) -> 
         s.project,
         "score:acceptance",
         "second",
-        {"method": "manual", "effort": EFFORT, "verify_command": "true"},
+        {"method": "manual", "effort": EFFORT, "verify_command": "true", "phase": ""},
     )
 
     reason = _reason(_decide(s, ids=[s.aid, unmet["id"]]))
@@ -834,7 +839,7 @@ def test_r9_passes_unmet_criterion_with_a_finding(tmp_path: Path) -> None:
         s.project,
         "score:acceptance",
         "second",
-        {"method": "manual", "effort": EFFORT, "verify_command": "true"},
+        {"method": "manual", "effort": EFFORT, "verify_command": "true", "phase": ""},
     )
 
     _approved(_decide(s, ids=[s.aid, unmet["id"]], has_finding=True))
@@ -858,7 +863,7 @@ def test_r10_approves_a_manual_criterion(tmp_path: Path) -> None:
         s.project,
         "score:acceptance",
         "manual",
-        {"method": "manual", "effort": EFFORT, "verify_command": "true"},
+        {"method": "manual", "effort": EFFORT, "verify_command": "true", "phase": ""},
     )
     entry = _typed(
         {

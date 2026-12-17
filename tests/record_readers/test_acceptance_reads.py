@@ -12,10 +12,11 @@ from canon_support import create, make_project, seed_effort
 from record_readers.plant import plant, succeed
 
 from orchestra.canon.backend import open_backend
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.revision import with_revision
 from orchestra.canon.types import JsonObject, JsonValue, Record
-from orchestra.score.planning.acceptance import read_acceptance
+from orchestra.score.planning.acceptance import acceptance_phase, read_acceptance
 
 ACCEPTANCE = "score:acceptance"
 WORK_ITEM = "score:work-item"
@@ -32,14 +33,14 @@ FROZEN_PATH = "tests/test_x.py"
 FROZEN_NODE = f"{FROZEN_PATH}::test_x"
 FROZEN_HASH = f"{FROZEN_PATH}:sha256:{'0' * 64}"
 
-REQUIRED: tuple[str, ...] = ("method", "effort", "verify_command")
+REQUIRED: tuple[str, ...] = ("method", "effort", "verify_command", "phase")
 REQUIRED_WRONG: tuple[tuple[str, JsonValue], ...] = (
     ("method", "review"),
     ("effort", 5),
     ("verify_command", ["true"]),
+    ("phase", 5),
 )
 OPTIONAL_WRONG: tuple[tuple[str, JsonValue], ...] = (
-    ("phase", 5),
     ("criterion", 5),
     ("requirement", 5),
     ("requirements", "R1"),
@@ -60,7 +61,6 @@ PRESENT: dict[str, tuple[JsonValue, str, object]] = {
     "oracle_policy": ("frozen", "oracle_policy", "frozen"),
 }
 ABSENT: dict[str, object] = {
-    "phase": None,
     "criterion": None,
     "requirement": None,
     "requirements": ("R2",),
@@ -423,3 +423,23 @@ def test_wrong_type_repair_by_canon_supersede_is_refused(store: Store) -> None:
     _assert_public_repair_is_refused(
         store, "criterion", payload, "supersede", {"criterion": "It works."}
     )
+
+
+@pytest.mark.parametrize("phase_payload", [{}, {"phase": 5}])
+def test_phase_owner_rejects_invalid_values(store: Store, phase_payload: JsonObject) -> None:
+    record = Record(**store.acceptance)
+    record["payload"] = {**_required(), **phase_payload}
+
+    with pytest.raises(RecordShapeError, match="phase"):
+        read_acceptance(record)
+    with pytest.raises(RecordShapeError, match="phase"):
+        acceptance_phase(record)
+
+
+@pytest.mark.parametrize(("phase", "expected"), [("", None), (PHASE, PHASE)])
+def test_phase_owner_reads_valid_values(store: Store, phase: str, expected: str | None) -> None:
+    record = Record(**store.acceptance)
+    record["payload"] = {**_required(), "phase": phase}
+
+    assert read_acceptance(record).phase == expected
+    assert acceptance_phase(record) == expected

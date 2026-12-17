@@ -69,7 +69,7 @@ def acceptance_phase(record: Mapping[str, JsonValue] | Record) -> str | None:
     """The phase alone, for a caller that may hold an acceptance without its required fields."""
     payload = record.get("payload")
     if not isinstance(payload, dict) or "phase" not in payload:
-        return None
+        raise RecordShapeError(str(record.get("id")), "phase", "is required")
     value = payload["phase"]
     if not isinstance(value, str):
         raise RecordShapeError(str(record.get("id")), "phase", "must be a string")
@@ -89,7 +89,7 @@ def read_acceptance(record: Record) -> Acceptance:
     return Acceptance(
         id=record["id"],
         subject=record["subject"],
-        phase=optional_blank_text(record, payload, "phase"),
+        phase=acceptance_phase(record),
         effort=effort,
         requirement=single,
         requirements=requirements,

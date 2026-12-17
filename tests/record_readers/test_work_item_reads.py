@@ -12,10 +12,11 @@ from canon_support import create, make_project, seed_effort
 from record_readers.plant import plant
 
 from orchestra.canon.backend import open_backend
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.revision import with_revision
 from orchestra.canon.types import JsonObject, JsonValue, Record
-from orchestra.score.planning.work_item import read_work_item
+from orchestra.score.planning.work_item import read_work_item, work_item_phase
 
 WORK_ITEM = "score:work-item"
 EFFORT = "alpha"
@@ -33,9 +34,9 @@ REQUIRED_WRONG: tuple[tuple[str, JsonValue], ...] = (
     ("title", 5),
     ("assignee", 5),
     ("effort", 5),
+    ("phase", 5),
 )
 OPTIONAL_WRONG: tuple[tuple[str, JsonValue], ...] = (
-    ("phase", 5),
     ("kind", 5),
     ("executor", 5),
     ("requirements", "R1"),
@@ -73,7 +74,6 @@ PRESENT: dict[str, tuple[JsonValue, object]] = {
     "dispatch_started_at": ("2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00"),
 }
 ABSENT: dict[str, object] = {
-    "phase": None,
     "kind": None,
     "executor": None,
     "requirements": (),
@@ -354,3 +354,23 @@ def test_wrong_type_repair_by_canon_supersede_names_field_then_restores_commands
     payload: JsonObject = {**_valid(), "title": 5}
 
     _assert_repair_restores_commands(store, "title", payload, "supersede", {"title": "Task"})
+
+
+@pytest.mark.parametrize("phase_payload", [{}, {"phase": 5}])
+def test_phase_owner_rejects_invalid_values(store: Store, phase_payload: JsonObject) -> None:
+    record = Record(**store.task)
+    record["payload"] = {**_required(), **phase_payload}
+
+    with pytest.raises(RecordShapeError, match="phase"):
+        read_work_item(record)
+    with pytest.raises(RecordShapeError, match="phase"):
+        work_item_phase(record)
+
+
+@pytest.mark.parametrize(("phase", "expected"), [("", None), (PHASE, PHASE)])
+def test_phase_owner_reads_valid_values(store: Store, phase: str, expected: str | None) -> None:
+    record = Record(**store.task)
+    record["payload"] = {**_required(), "phase": phase}
+
+    assert read_work_item(record).phase == expected
+    assert work_item_phase(record) == expected

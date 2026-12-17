@@ -76,7 +76,7 @@ def recover_evidence(project: Project, *, apply: bool = False) -> RecoveryReport
                 t
                 for t in tasks
                 if t["lifecycle_state"] != "superseded"
-                and (read_work_item(t).effort, read_work_item(t).phase or None)
+                and (read_work_item(t).effort, read_work_item(t).phase)
                 == (acceptance.effort, acceptance.phase)
             ],
         )

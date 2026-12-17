@@ -121,7 +121,7 @@ def _phaseless_item(age_days: float, state: str, subject: str = "w2", effort: st
     return _record(
         "score:work-item",
         subject,
-        {"title": "w", "assignee": "", "effort": effort},
+        {"title": "w", "assignee": "", "effort": effort, "phase": ""},
         age_days,
         state,
     )

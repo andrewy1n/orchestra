@@ -84,17 +84,18 @@ def test_r14_read_work_item_reads_absent_write_root_and_requirements_as_empty() 
     assert item.requirements == ()
 
 
-def test_r14_read_work_item_reads_an_absent_phase_as_none() -> None:
+def test_r14_read_work_item_rejects_an_absent_phase() -> None:
     payload = _valid()
     del payload["phase"]
 
-    assert read_work_item(_record("wi-1", payload=payload)).phase is None
+    with pytest.raises(RecordShapeError, match="phase"):
+        read_work_item(_record("wi-1", payload=payload))
 
 
-def test_r14_read_work_item_accepts_an_empty_phase() -> None:
+def test_r14_read_work_item_reads_an_empty_phase_as_none() -> None:
     item = read_work_item(_record("wi-1", payload=_valid(phase="")))
 
-    assert item.phase == ""
+    assert item.phase is None
 
 
 @pytest.mark.parametrize(
@@ -123,7 +124,7 @@ def test_r14_read_work_item_raises_naming_the_record_and_field(
     assert field in str(raised.value)
 
 
-@pytest.mark.parametrize("field", ["title", "assignee", "effort"])
+@pytest.mark.parametrize("field", ["title", "assignee", "effort", "phase"])
 def test_r14_read_work_item_raises_for_a_missing_required_field(field: str) -> None:
     payload = _valid()
     del payload[field]
