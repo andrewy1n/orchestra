@@ -6,6 +6,7 @@ import pytest
 from canon_support import create, make_project
 
 from orchestra.canon.project import Project
+from orchestra.canon.types import Record
 from orchestra.conductor.tasks import land_task, verification_run
 from orchestra.conductor.tasks.close import task_close
 from orchestra.conductor.verification.check import DEFAULT_TIMEOUT_S, CheckOutcome
@@ -175,6 +176,49 @@ def test_r7_signed_manual_acceptance_uses_existing_human_evidence(tmp_path: Path
 
     assert closure.state == "in_progress"
     assert closure.reasons == ("no active acceptance checks",)
+
+
+def test_whitespace_signed_by_manual_check_counts_as_unsigned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, landed = _world(tmp_path)
+    acceptance: Record = {
+        "id": "<score:acceptance:verify-manual>",
+        "record_type": "score:acceptance",
+        "subject": "verify-manual",
+        "payload": {
+            "phase": "ph",
+            "effort": "ef",
+            "requirement": "R1",
+            "method": "manual",
+            "criterion": "Looks right",
+            "verify_command": "true",
+        },
+        "lifecycle_state": "active",
+        "relationships": {},
+        "revision": "r1",
+        "recorded_at": "2026-11-01T00:00:00Z",
+    }
+    monkeypatch.setattr(land_task, "acceptances_for", lambda *_args: [acceptance])
+    create(
+        project,
+        "tuner:check-run",
+        "verify-manual",
+        {
+            "phase": "ph",
+            "effort": "ef",
+            "criterion_id": acceptance["id"],
+            "result": "pass",
+            "method": "manual",
+            "signed_by": "  ",
+            "revision": landed.revision,
+        },
+    )
+
+    run = verification_run.run_closing_checks(project, landed)
+
+    assert [check.exit_code for check in run.checks] == [3]
+    assert run.checks[0].check_run_id == ""
 
 
 def test_r7_mixed_manual_and_command_checks_run_without_signing_manual(

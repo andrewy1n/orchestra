@@ -12,6 +12,7 @@ from orchestra.conductor.verification.requirements import requirement_status, ve
 from orchestra.score.lookups import record_order
 from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.work_item import read_work_item
+from orchestra.score.workflow.workflow_blockers import is_signed
 from orchestra.tools import Git, ToolError
 
 
@@ -71,7 +72,7 @@ def run_closing_checks(project: Project, landed: land_task.LandedTask) -> Verifi
     for acceptance in acceptances:
         if read_acceptance(acceptance).method == "manual":
             manual = _manual_check(project, acceptance, landed.revision)
-            signed = manual is not None and bool(manual.signed_by)
+            signed = manual is not None and is_signed(manual)
             checks.append(
                 land_task.CheckResult(
                     acceptance_id=acceptance["id"],

@@ -12,6 +12,7 @@ from orchestra.score.lookups import (
     work_item_owners,
 )
 from orchestra.score.planning.effort import record_effort
+from orchestra.score.workflow.workflow_blockers import is_signed
 
 
 def _belongs(record: Record, task: Record, owners: WorkItemOwners) -> bool:
@@ -44,7 +45,7 @@ def _task_awaits(
     runs = [latest.get(record["id"]) for record in mine]
     if not mine or any(run is None or run.result != "pass" for run in runs):
         return False
-    return any(run is not None and run.method == "manual" and not run.signed_by for run in runs)
+    return any(run is not None and run.method == "manual" and not is_signed(run) for run in runs)
 
 
 class SignoffIndex:

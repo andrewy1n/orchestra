@@ -76,6 +76,13 @@ def test_phase_awaits_signoff_when_every_open_task_has_an_unsigned_manual_pass()
     assert awaiting_signoff("in_progress", tasks, tasks, acceptances, checks)
 
 
+def test_whitespace_signed_by_counts_as_unsigned_for_signoff() -> None:
+    tasks = [_task("a")]
+    acceptances = [_acceptance("a-acc")]
+    checks = [_run(acceptances[0], signed_by="  ")]
+    assert awaiting_signoff("in_progress", tasks, tasks, acceptances, checks)
+
+
 def test_phase_does_not_await_signoff_when_one_open_task_lacks_a_passing_run() -> None:
     tasks = [_task("a"), _task("b")]
     acceptances = [_acceptance("a-acc"), _acceptance("b-acc")]

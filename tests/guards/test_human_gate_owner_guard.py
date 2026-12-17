@@ -11,14 +11,6 @@ ROOTS = ("orchestra", "dashboard/backend", "scripts")
 NEEDS = "needs"
 SIGNED_BY = "signed_by"
 NEEDS_VALUES = {"human", "none"}
-EXEMPT: dict[Path, str] = {
-    Path(
-        "orchestra/conductor/tasks/verification_run.py"
-    ): "decides signed evidence for closing verification",
-    Path(
-        "orchestra/conductor/phases/workflow/signoff.py"
-    ): "derives the card stage; stage derivation stays separate",
-}
 
 
 def _names(node: ast.AST, key: str) -> bool:
@@ -63,7 +55,7 @@ def violations(root: Path) -> list[str]:
     for base in ROOTS:
         for path in sorted((root / base).rglob("*.py")):
             relative = path.relative_to(root)
-            if relative == OWNER or relative in EXEMPT:
+            if relative == OWNER:
                 continue
             tree = ast.parse(path.read_text(encoding="utf-8"))
             lines: set[int] = set()

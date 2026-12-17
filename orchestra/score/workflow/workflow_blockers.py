@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from orchestra.canon.check_run import read_check_run, read_check_runs
+from orchestra.canon.check_run import CheckRun, read_check_run, read_check_runs
 from orchestra.canon.types import Record
 from orchestra.score.lookups import (
     cached_records,
@@ -104,8 +104,9 @@ def _uncorrected_manual_checks(records: Sequence[Record]) -> list[Record]:
     return cached_records(records, "manual-checks", build)
 
 
-def is_signed(run: Record) -> bool:
-    return bool(read_check_run(run).signed_by.strip())
+def is_signed(run: Record | CheckRun) -> bool:
+    typed = run if isinstance(run, CheckRun) else read_check_run(run)
+    return bool(typed.signed_by.strip())
 
 
 def _latest_among(acceptance: Record, runs: list[Record]) -> Record | None:
