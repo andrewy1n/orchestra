@@ -157,7 +157,12 @@ def _blueprint_review_brief(
     blocks.append(_plan_summary(project, work, records, phase, base=base, phase_head=phase_head))
     diff_label = reviewer.phase_diff_range(diff_base, phase_head)
     prior = _prior_review(project, work, phase, since)
-    if since is None and prior is not None and _is_delta_review(work, prior, phase_head=phase_head):
+    if (
+        since is None
+        and not requested
+        and prior is not None
+        and _is_delta_review(work, prior, phase_head=phase_head)
+    ):
         blocks.append(
             "\n".join(
                 [
