@@ -78,6 +78,7 @@ def test_unknown_and_ambiguous_types(ready, site):
     from conftest import BETA
 
     other = copy.deepcopy(BETA)
+    other["version"] = "0.1.1"
     other["types"]["task"] = {"purpose": "p", "lifecycle": "event", "fields": {}}
     site.publish(other)
     ready.ok("schemas", "sync")
