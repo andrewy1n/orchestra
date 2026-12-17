@@ -61,6 +61,7 @@ def _module(field):
     ("field", "message"),
     [
         ({"ref": "test:plan", "allow_empty": True, "optional": True}, "cannot be combined"),
+        ({"ref": "test:plan", "allow_empty": True, "optional": False}, "cannot be combined"),
         ({"type": "string", "allow_empty": True}, "unknown keys"),
         ({"enum": ["a"], "allow_empty": True}, "unknown keys"),
         ({"list": {"ref": "test:plan", "allow_empty": True}}, "unknown keys"),
