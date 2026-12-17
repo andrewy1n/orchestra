@@ -11,8 +11,8 @@ from orchestra.canon.project_config import (
     DEFAULT_SMALL_WAVE_BUDGET_MINUTES,
 )
 from orchestra.score.planning.plan_shape import SIZE_BANDS
+from orchestra.score.planning.work_item import LEGACY_DISPATCH_SIZE, Executor
 
-Executor = Literal["inline", "subagent"]
 TaskSize = Literal["XS", "S", "M", "L", "XL"]
 _SMALL_SIZES = ("XS", "S")
 
@@ -26,7 +26,7 @@ class ExecutorTask:
     subject: str
     size: str | None = None
     estimate_minutes: int | None = None
-    executor: str | None = None
+    executor: Executor | None = None
     assignee: str | None = None
 
 
@@ -88,13 +88,7 @@ def _fixed_executor(task: ExecutorTask) -> Executor | None:
         return "inline"
     if task.assignee == "subagent":
         return "subagent"
-    if task.executor and task.executor not in ("inline", "subagent"):
-        raise ExecutorWaveError(f"unknown executor on: {task.subject}")
-    if task.executor == "inline":
-        return "inline"
-    if task.executor == "subagent":
-        return "subagent"
-    return None
+    return task.executor
 
 
 def _single_task_prediction(task: ExecutorTask, lone_task_inline_minutes: int) -> Executor:
@@ -105,7 +99,7 @@ def _single_task_prediction(task: ExecutorTask, lone_task_inline_minutes: int) -
 
 def _size(value: str | None) -> TaskSize:
     if value is None:
-        return "M"
+        return LEGACY_DISPATCH_SIZE
     if value == "XS" or value == "S" or value == "M" or value == "L" or value == "XL":
         return value
     raise ExecutorWaveError(f"unknown task size: {value}")

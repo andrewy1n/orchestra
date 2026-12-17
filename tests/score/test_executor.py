@@ -94,11 +94,6 @@ def test_r11_conflicting_executor_overrides_name_tasks() -> None:
         wave_executor(tasks)
 
 
-def test_unknown_written_executor_is_rejected() -> None:
-    with pytest.raises(ExecutorWaveError, match="unknown executor on: task"):
-        wave_executor([ExecutorTask("task", size="XS", executor="worker")])
-
-
 def test_r13_redispatch_keeps_first_executor_after_wave_changes() -> None:
     dispatched = ExecutorTask("first", size="XS", assignee="subagent")
     new_small_task = ExecutorTask("second", size="XS", estimate_minutes=1)

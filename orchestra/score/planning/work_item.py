@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from typing import Literal
 
 from orchestra.canon import record_payload
 from orchestra.canon.errors import RecordShapeError
@@ -10,6 +11,8 @@ from orchestra.canon.typed_cache import cache_typed_record
 from orchestra.canon.types import JsonObject, JsonValue, Record
 
 WORK_ITEM_TYPE = "score:work-item"
+LEGACY_DISPATCH_SIZE: Literal["M"] = "M"
+Executor = Literal["inline", "subagent"]
 
 _PLAN_FIELDS = (
     "title",
@@ -27,6 +30,12 @@ _PLAN_FIELDS = (
 
 @dataclass(frozen=True)
 class WorkItem:
+    """An absent or blank executor leaves the choice to the wave policy.
+
+    Absent requirements link no requirements. An absent size marks a legacy
+    unsized item dispatched as LEGACY_DISPATCH_SIZE. An absent estimate is unknown.
+    """
+
     id: str
     subject: str
     lifecycle_state: str
@@ -35,7 +44,7 @@ class WorkItem:
     effort: str
     phase: str | None
     kind: str | None
-    executor: str | None
+    executor: Executor | None
     requirements: tuple[str, ...]
     touches: tuple[str, ...]
     decisions: tuple[str, ...]
@@ -70,7 +79,7 @@ def read_work_item(record: Record) -> WorkItem:
         effort=required_text(record, payload, "effort"),
         phase=work_item_phase(record),
         kind=_optional_string(record, payload, "kind"),
-        executor=_optional_string(record, payload, "executor"),
+        executor=_read_executor(record, payload),
         requirements=optional_text_list(record, payload, "requirements"),
         touches=optional_text_list(record, payload, "touches"),
         decisions=optional_text_list(record, payload, "decisions"),
@@ -116,6 +125,15 @@ def readable_work_items(records: Iterable[Record]) -> list[Record]:
 
 def _optional_string(record: Record, payload: JsonObject, field: str) -> str | None:
     return required_text(record, payload, field) if field in payload else None
+
+
+def _read_executor(record: Record, payload: JsonObject) -> Executor | None:
+    value = _optional_string(record, payload, "executor")
+    if value is None or value == "":
+        return None
+    if value == "inline" or value == "subagent":
+        return value
+    raise RecordShapeError(record["id"], "executor", "must be inline or subagent")
 
 
 def _optional_integer(record: Record, payload: JsonObject, field: str) -> int | None:

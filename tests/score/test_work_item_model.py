@@ -84,6 +84,25 @@ def test_r14_read_work_item_reads_absent_write_root_and_requirements_as_empty() 
     assert item.requirements == ()
 
 
+@pytest.mark.parametrize(
+    ("executor", "expected"), [("", None), ("inline", "inline"), ("subagent", "subagent")]
+)
+def test_read_work_item_reads_legacy_executor(executor: str, expected: str | None) -> None:
+    item = read_work_item(_record("wi-1", payload=_valid(executor=executor)))
+
+    assert item.executor == expected
+
+
+def test_read_work_item_reads_empty_requirements_and_present_size_and_estimate() -> None:
+    item = read_work_item(
+        _record("wi-1", payload=_valid(requirements=[], size="S", estimate_minutes=0))
+    )
+
+    assert item.requirements == ()
+    assert item.size == "S"
+    assert item.estimate_minutes == 0
+
+
 def test_r14_read_work_item_rejects_an_absent_phase() -> None:
     payload = _valid()
     del payload["phase"]
@@ -107,6 +126,8 @@ def test_r14_read_work_item_reads_an_empty_phase_as_none() -> None:
         ("phase", 3),
         ("effort", None),
         ("effort", ["x"]),
+        ("executor", "worker"),
+        ("executor", None),
         ("write_root", ["x"]),
         ("requirements", "R1"),
         ("requirements", ["R1", 2, None]),
