@@ -113,6 +113,10 @@ def check_form(form: JsonValue, where: str, *, top: bool, enums: Collection[str]
             raise SchemaError(f"{where}: allow_empty must be a boolean")
         if "optional" in form_object:
             raise SchemaError(f"{where}: allow_empty cannot be combined with optional")
+        if "optional_when_superseded" in form_object:
+            raise SchemaError(
+                f"{where}: allow_empty cannot be combined with optional_when_superseded"
+            )
     if "pin" in form_object and not isinstance(form_object["pin"], bool):
         raise SchemaError(f"{where}: pin must be a boolean")
     value = form_object[kind]

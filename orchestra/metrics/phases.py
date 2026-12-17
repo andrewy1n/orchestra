@@ -81,7 +81,9 @@ def _acceptance_ids_by_phase(records: list[Record]) -> dict[str, set[str]]:
     grouped: dict[str, set[str]] = {}
     for record in records:
         if record["record_type"] == ACCEPTANCE_TYPE:
-            grouped.setdefault(read_acceptance(record).phase or "", set()).add(record["id"])
+            phase = read_acceptance(record).phase
+            if phase is not None:
+                grouped.setdefault(phase, set()).add(record["id"])
     return grouped
 
 

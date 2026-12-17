@@ -6,9 +6,11 @@ from orchestra.score.planning.executor import (
     SIZE_BANDS,
     ExecutorTask,
     ExecutorWaveError,
+    _size,
     task_executor,
     wave_executor,
 )
+from orchestra.score.planning.work_item import LEGACY_DISPATCH_SIZE
 
 
 @pytest.mark.parametrize("size", ["XS", "S", "M", None])
@@ -46,6 +48,10 @@ def test_r5_wave_above_budget_or_with_large_task_uses_subagents() -> None:
 
 def test_r6_missing_size_counts_as_medium() -> None:
     assert wave_executor([ExecutorTask("small", size="XS"), ExecutorTask("unknown")]) == "subagent"
+
+
+def test_missing_size_reads_the_owner_constant_and_is_medium() -> None:
+    assert _size(None) == LEGACY_DISPATCH_SIZE == "M"
 
 
 def test_r7_missing_estimate_uses_size_band_upper_bound() -> None:
