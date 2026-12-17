@@ -33,6 +33,7 @@ from orchestra.score.planning.milestone import exit_criteria, milestone_facts, p
 from orchestra.score.planning.phase import Phase, read_phase
 from orchestra.score.workflow.workflow_blockers import HumanGate, HumanGateKind, human_gates
 from orchestra.tools.hash_route import hash_route
+from orchestra.tuner.evidence.record_facts import finding_facts
 
 NeedKind = Literal[
     "pr-awaiting-merge",
@@ -332,7 +333,7 @@ def gate_rows(
             criterion = (read_acceptance(acceptance).criteria or "") if acceptance else ""
             text = f"{criterion} {run.result}".strip()
         elif gate.kind == "needs-human":
-            subject, text = record["subject"], payload.get("claim", "")
+            subject, text = record["subject"], finding_facts(record).claim
         else:
             subject, text = record["subject"], payload.get("scope", "")
         rows.append(GateRow(gate.kind, record["id"], subject, text))
