@@ -241,6 +241,21 @@ def test_a_single_word_backticked_command_is_a_proof() -> None:
     assert contract_rule_problems(_body(proof=proof), FACTS) == []
 
 
+@pytest.mark.parametrize(
+    "command",
+    ["`uv run pytest 'tests/score`", "`uv run pytest tests/score\\`"],
+)
+def test_an_unparsable_command_span_is_not_a_proof(command: str) -> None:
+    proof = (
+        f"- R1: tests.\n  - Post: {command} passes.\n"
+        "  - On-violation: `tests/score/test_old.py` fails."
+    )
+
+    assert contract_rule_problems(_body(proof=proof), FACTS) == [
+        "blueprint: R1 Proof intent Post: names no test file under tests/ and no backticked command"
+    ]
+
+
 def test_a_marker_in_the_entry_summary_is_not_a_nested_line() -> None:
     requirement = "- **R1:** - Pre: none\n  - Post: It returns 1.\n  - On-violation: It raises."
 
