@@ -110,5 +110,7 @@ def run_closing_checks(project: Project, landed: land_task.LandedTask) -> Verifi
                 frozenset(),
                 "source HEAD or working tree state changed during closing verification",
             )
+    if landed.phase is None:
+        return VerificationRun(tuple(checks), frozenset())
     statuses = requirement_status(project.records(), landed.phase, head=landed.revision)
     return VerificationRun(tuple(checks), verified_requirements(statuses))

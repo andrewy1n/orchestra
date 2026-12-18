@@ -1,6 +1,6 @@
 {
   "namespace": "conductor",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "retired_types": [
     "assessment",
     "assignment",
@@ -255,7 +255,8 @@
             "environment",
             "unknown"
           ],
-          "optional": true
+          "optional": true,
+          "allow_empty": true
         },
         "next": {
           "enum": [

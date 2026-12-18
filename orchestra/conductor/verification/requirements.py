@@ -117,10 +117,10 @@ class RequirementIndex:
             record_type = record["record_type"]
             if record_type not in (_SPECIFICATION, _WORK_ITEM, _ASSESSMENT):
                 continue
-            phase = record_phase(record) or None
-            if record_type != _ASSESSMENT and phase is not None:
+            phase = record_phase(record)
+            if record_type != _ASSESSMENT and phase:
                 self.sources.setdefault(phase, []).append(record)
-            if record["lifecycle_state"] != "active" or phase is None:
+            if record["lifecycle_state"] != "active" or not phase:
                 continue
             if record_type == _ASSESSMENT:
                 requirement = _text(record, "requirement")

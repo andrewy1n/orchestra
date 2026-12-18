@@ -360,12 +360,14 @@ def _advance_base(repo: Repo, days: int) -> None:
     _git(repo.root, "checkout", "-q", "phase/ph")
 
 
-def test_map_far_behind_the_base_fails_and_names_fetch(tmp_path: Path) -> None:
+def test_map_far_behind_the_base_fails_and_names_fetch_and_build(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
     _advance_base(repo, 15)
 
-    with pytest.raises(CoverageMapError, match=r"15 days behind main.*coverage-map fetch"):
+    with pytest.raises(
+        CoverageMapError, match=r"15 days behind main.*coverage-map fetch.*coverage-map build --out"
+    ):
         _run(repo, "phase/ph", head)
 
 

@@ -18,10 +18,12 @@ from deliver_run_support import (
 from deliver_support import BLUEPRINT_BODY, PHASE, add_blueprint, add_item, git, make_world
 
 from orchestra import cli
+from orchestra.canon.agent_config import load_agent_settings
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.agents import AgentResult, ErrorKind
 from orchestra.conductor.agents.ledger import JobEnd, Ledger, ledger_path
+from orchestra.score.planning.work_item import read_work_item
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import JobFailed, Run
 from orchestra.stage.deliver.guard import UnsafeJob
@@ -372,6 +374,17 @@ def test_a_route_with_an_undefined_profile_names_the_task_and_the_profile(
 
     with pytest.raises(NoRunner, match="task a names an undefined profile: gone"):
         task_route(run.router.settings, replace(item, profile="gone"))
+
+
+def test_an_unsized_work_item_routes_to_the_medium_tier(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, _agents())
+    (record,) = project.list("score:work-item")
+    item = read_work_item(record)
+    settings = load_agent_settings(repo, repo)
+    settings = replace(settings, sizes={**dict.fromkeys(settings.sizes, "light"), "M": "heavy"})
+
+    assert item.size is None
+    assert task_route(settings, item).tier == "heavy"
 
 
 def test_a_later_run_moves_up_without_fix_retries(tmp_path: Path) -> None:

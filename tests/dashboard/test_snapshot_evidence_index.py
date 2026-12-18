@@ -168,3 +168,79 @@ def test_evidence_breaks_equal_timestamp_checks_by_write_order(
     snapshot = load_snapshot(project)
     row = next(p for e in snapshot.efforts for p in e.phases if p.subject == "finished")
     assert row.evidence == evidence
+
+
+def _envelope(record_type: str, record_id: str, subject: str, payload: JsonObject) -> Record:
+    return {
+        "id": record_id,
+        "record_type": record_type,
+        "subject": subject,
+        "payload": payload,
+        "lifecycle_state": "active",
+        "relationships": {},
+        "revision": "r",
+        "recorded_at": "2026-11-01T00:00:00Z",
+    }
+
+
+def test_evidence_index_keeps_no_phase_under_none() -> None:
+    bare = _envelope(
+        "score:acceptance",
+        "acc-bare",
+        "bare",
+        {"method": "check", "phase": "", "effort": "e", "verify_command": "true"},
+    )
+    named = _envelope(
+        "score:acceptance",
+        "acc-named",
+        "named",
+        {"method": "check", "phase": "p", "effort": "e", "verify_command": "true"},
+    )
+    bare_check = _envelope(
+        "tuner:check-run",
+        "run-bare",
+        "bare-check",
+        {
+            "criterion_id": bare["id"],
+            "revision": "abc",
+            "result": "pass",
+            "effort": "e",
+            "method": "check",
+            "signed_by": "",
+        },
+    )
+    named_check = _envelope(
+        "tuner:check-run",
+        "run-named",
+        "named-check",
+        {
+            "criterion_id": named["id"],
+            "revision": "abc",
+            "result": "pass",
+            "effort": "e",
+            "method": "check",
+            "signed_by": "",
+        },
+    )
+    other = _envelope(
+        "tuner:check-run",
+        "run-other",
+        "other-check",
+        {
+            "criterion_id": "missing",
+            "revision": "abc",
+            "result": "pass",
+            "effort": "e",
+            "method": "check",
+            "signed_by": "",
+        },
+    )
+    by_phase, checks = snapshot_phase.evidence_records_by_phase(
+        [bare, named], [bare_check, named_check, other]
+    )
+
+    assert [record["id"] for record in by_phase[None]] == ["acc-bare"]
+    assert [record["id"] for record in checks[None]] == ["run-bare"]
+    assert "" not in by_phase
+    assert [record["id"] for record in by_phase["p"]] == ["acc-named"]
+    assert [record["id"] for record in checks["p"]] == ["run-named"]

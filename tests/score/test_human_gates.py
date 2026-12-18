@@ -137,7 +137,12 @@ def _acceptance(_project: Project, subject: str = "accept-one") -> Record:
         "id": _held_id("acceptance"),
         "record_type": "score:acceptance",
         "subject": subject,
-        "payload": {"method": "manual", "effort": EFFORT, "verify_command": "true"},
+        "payload": {
+            "method": "manual",
+            "effort": EFFORT,
+            "phase": "",
+            "verify_command": "true",
+        },
         "lifecycle_state": "active",
         "relationships": {},
         "revision": "held",

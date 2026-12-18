@@ -15,6 +15,7 @@ from orchestra.score.lookups import (
     closing_work_items,
     current_phase,
     dependencies,
+    live_acceptances,
     live_work_items,
     prepare_records,
     records_of_type,
@@ -104,6 +105,24 @@ def _acceptance(
 
 def _read(project: Project, record_type: str) -> list[Record]:
     return project.list(record_type=record_type)
+
+
+def test_acceptances_of_no_phase_matches_under_none(project: Project) -> None:
+    item = _item(project, "bare", phase="")
+    acceptance = _acceptance(project, "bare", phase="")
+
+    assert acceptances_of(None, item, [item], [acceptance]) == [acceptance]
+    assert acceptances_of("", item, [item], [acceptance]) == []
+
+
+def test_live_acceptances_preserves_no_phase(project: Project) -> None:
+    unassigned = _acceptance(project, "unassigned", phase="")
+    assigned = _acceptance(project, "assigned")
+    records = [unassigned, assigned]
+
+    assert [acceptance.record for acceptance in live_acceptances(None, records)] == [unassigned]
+    assert live_acceptances("", records) == []
+    assert [acceptance.record for acceptance in live_acceptances("feature", records)] == [assigned]
 
 
 def _with_payload(record: Record, key: str, value: JsonValue) -> Record:

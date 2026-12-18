@@ -34,7 +34,7 @@ def _record(
 
 
 def _work_item(**payload: JsonValue) -> JsonObject:
-    return {"title": "s", "assignee": "", **payload}
+    return {"title": "s", "assignee": "", "phase": "", **payload}
 
 
 def test_effort_of_effort_record_is_its_subject() -> None:

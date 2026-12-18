@@ -41,7 +41,6 @@ class CheckRun:
     runner: str | None
     diff_sha256: str | None
     failing_node_ids: tuple[str, ...]
-    signed_note: str | None
     informed_by: tuple[str, ...]
     trigger: str | None
     levels: tuple[str, ...]
@@ -133,7 +132,6 @@ def _read_check_run(record: Record) -> CheckRun:
         runner=optional_blank_text(record, payload, "runner"),
         diff_sha256=optional_blank_text(record, payload, "diff_sha256"),
         failing_node_ids=optional_text_list(record, payload, "failing_node_ids"),
-        signed_note=optional_blank_text(record, payload, "signed_note"),
         informed_by=optional_text_list(record, payload, "informed_by"),
         trigger=optional_blank_text(record, payload, "trigger"),
         levels=optional_text_list(record, payload, "levels"),

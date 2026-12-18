@@ -379,7 +379,7 @@ def task_rows(
         phase["subject"]: retry_max_redispatches(phase.get("body") or "")
         for phase in (phases or [])
     }
-    wave_members: dict[tuple[str, int | None], list[Record]] = {}
+    wave_members: dict[tuple[str | None, int | None], list[Record]] = {}
     for item in records:
         if item.get("lifecycle_state") == "planned":
             wave = derived_values(item).get("wave")
@@ -410,12 +410,13 @@ def task_rows(
             task_facts = replace(task_facts, assignee=assignee)
         wave = derived_values(record).get("wave")
         wave_task_records = wave_members.get((phase, wave), []) if type(wave) is int else []
+        shown_phase = "" if phase is None else phase
         rows.append(
             TaskRow(
                 id=record["id"],
                 subject=record["subject"],
                 title=plan.title,
-                phase=phase,
+                phase=shown_phase,
                 assignee=assignee,
                 write_root=write_root,
                 wave=derived_values(record).get("wave"),
@@ -435,7 +436,7 @@ def task_rows(
                 ),
                 last_record_at=last_record_at,
                 attempts=plan.attempts,
-                retry_budget=budgets.get(phase, DEFAULT_RETRY_MAX_REDISPATCHES),
+                retry_budget=budgets.get(shown_phase, DEFAULT_RETRY_MAX_REDISPATCHES),
                 profile=plan.profile,
                 needs=plan.needs,
                 touches=plan.touches,

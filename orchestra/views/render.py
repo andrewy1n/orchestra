@@ -1069,7 +1069,11 @@ def _orientation(work_item: Record, records: list[Record]) -> str:
         if sections.get(name):
             lines += [f"### Work item {name}", "", sections[name], ""]
     phase = facts.scope.phase
-    spec_lines = {rid: f"{rid}: {text}" for rid, text in phase_requirements(records, phase or "")}
+    spec_lines = (
+        {rid: f"{rid}: {text}" for rid, text in phase_requirements(records, phase)}
+        if phase is not None
+        else {}
+    )
     description_lines = requirement_lines(sections.get("Description", ""))
     requirements = [
         spec_lines.get(rid) or description_lines.get(rid) or rid for rid in facts.requirements

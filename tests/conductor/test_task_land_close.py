@@ -107,8 +107,10 @@ def _evidence(tmp_path: Path) -> Path:
 
 def _land(project: Project, repo: Path, tmp_path: Path) -> task_close.Closure:
     landed = land_task.land(project, repo, "a", _evidence(tmp_path))
+    phase = landed.phase
+    assert phase is not None
     verified = verified_requirements(
-        requirement_status(project.records(), landed.phase, head=landed.revision)
+        requirement_status(project.records(), phase, head=landed.revision)
     )
     return task_close.close(project, landed, verified)
 

@@ -20,7 +20,7 @@ def _record(
     corrects: str | None = None,
 ) -> Record:
     if record_type == "score:work-item":
-        payload = {"title": subject, "assignee": "", "effort": "e", **payload}
+        payload = {"title": subject, "assignee": "", "effort": "e", "phase": "", **payload}
     n = next(_CLOCK)
     return {
         "id": f"<{record_type}:{subject}-{n}>",

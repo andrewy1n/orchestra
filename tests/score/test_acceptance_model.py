@@ -14,6 +14,7 @@ from orchestra.score.planning.requirements import (
 ACCEPTANCE: JsonObject = {
     "effort": "ef",
     "method": "tdd",
+    "phase": "",
     "verify_command": "pytest -q",
 }
 BODY = "## Problem\nP.\n\n## Requirements\n\nR1: first\nR2: second\n\n## Approach\nA.\n"
@@ -46,7 +47,7 @@ def _assert_names(caught: pytest.ExceptionInfo[RecordShapeError], field: str) ->
     assert "rec-1" in str(caught.value) and field in str(caught.value)
 
 
-@pytest.mark.parametrize("field", ["effort", "method", "verify_command"])
+@pytest.mark.parametrize("field", ["effort", "method", "phase", "verify_command"])
 def test_r13_acceptance_malformed_by_missing_required_field_names_record_and_field(
     field: str,
 ) -> None:
@@ -118,7 +119,6 @@ def test_r14_acceptance_reads_optional_fields_as_absent() -> None:
         oracle_policy=None,
         test_ids=None,
         oracle_hashes=None,
-        claim=None,
         verify_command="pytest -q",
         criteria=None,
         record=record,
@@ -157,7 +157,6 @@ def test_r14_acceptance_reads_present_optional_fields() -> None:
         oracle_policy="frozen",
         test_ids=None,
         oracle_hashes=None,
-        claim=None,
         verify_command="pytest -q",
         criteria="it works",
         record=record,

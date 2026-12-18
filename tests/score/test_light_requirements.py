@@ -66,7 +66,12 @@ def test_light_phase_requirements_source_ignores_a_specification() -> None:
 
 
 def _acceptance(subject: str, links: JsonObject) -> Record:
-    required: JsonObject = {"effort": "e", "method": "check", "verify_command": "true"}
+    required: JsonObject = {
+        "effort": "e",
+        "method": "check",
+        "phase": "",
+        "verify_command": "true",
+    }
     return _record("score:acceptance", subject, {**required, **links})
 
 

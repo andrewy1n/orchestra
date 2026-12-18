@@ -102,7 +102,7 @@ def test_review_brief_smoke(tmp_path, monkeypatch, capsys):
             "record_type": "score:work-item",
             "subject": "tabs",
             "lifecycle_state": "planned",
-            "payload": {"title": "Implement tabs", "assignee": "", "effort": "e"},
+            "payload": {"title": "Implement tabs", "assignee": "", "effort": "e", "phase": ""},
             "title": "Implement tabs",
             "body": "Implement the status tabs.",
         },
@@ -111,7 +111,7 @@ def test_review_brief_smoke(tmp_path, monkeypatch, capsys):
             "record_type": "score:acceptance",
             "subject": "tabs",
             "lifecycle_state": "active",
-            "payload": {"method": "check", "effort": "e", "verify_command": "true"},
+            "payload": {"method": "check", "effort": "e", "verify_command": "true", "phase": ""},
             "criterion": "Tabs render both filters.",
         },
         {

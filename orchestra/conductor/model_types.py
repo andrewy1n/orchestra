@@ -74,7 +74,6 @@ class PlanningPayload(TypedDict, total=False):
     scope: str
     severity: str
     signed_by: str
-    signed_note: str
     size: str
     source: str
     state: str

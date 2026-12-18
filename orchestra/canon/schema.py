@@ -95,6 +95,8 @@ def check_form(form: JsonValue, where: str, *, top: bool, enums: Collection[str]
         allowed.update(("optional", "optional_when_superseded"))
     if kind == "ref":
         allowed.add("pin")
+    if top and kind in ("ref", "enum", "enum_ref"):
+        allowed.add("allow_empty")
     if kind == "enum" and top:
         allowed.add("retired_enum")
     unknown = sorted(set(form_object) - allowed)
@@ -106,6 +108,15 @@ def check_form(form: JsonValue, where: str, *, top: bool, enums: Collection[str]
         form_object["optional_when_superseded"], bool
     ):
         raise SchemaError(f"{where}: optional_when_superseded must be a boolean")
+    if "allow_empty" in form_object:
+        if not isinstance(form_object["allow_empty"], bool):
+            raise SchemaError(f"{where}: allow_empty must be a boolean")
+        if kind == "ref" and "optional" in form_object:
+            raise SchemaError(f"{where}: allow_empty cannot be combined with optional")
+        if kind == "ref" and "optional_when_superseded" in form_object:
+            raise SchemaError(
+                f"{where}: allow_empty cannot be combined with optional_when_superseded"
+            )
     if "pin" in form_object and not isinstance(form_object["pin"], bool):
         raise SchemaError(f"{where}: pin must be a boolean")
     value = form_object[kind]

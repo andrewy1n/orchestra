@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from record_readers.plant import plant
+
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, Record
 
@@ -129,14 +131,23 @@ def test_completed_history_remains_byte_identical(store: Path) -> None:
     assert project.records() == before
 
 
-def test_original_freeze_uses_committed_evidence_on_reopened_work(store: Path) -> None:
-    project, task = _seed(store)
-    project.update(task["id"], transition="in_progress")
-    project.update(task["id"], transition="done")
-    project.supersede(task["id"], payload={"title": "Repair again"})
-    report = _run(store, apply=True)
+def test_tdd_acceptance_without_a_valid_freeze_requires_fresh_proof(store: Path) -> None:
+    project, _task = _seed(store)
+    acceptance = plant(
+        project,
+        "score:acceptance",
+        "repair",
+        {
+            "method": "tdd",
+            "effort": "quality",
+            "phase": "gates",
+            "verify_command": "pytest -q",
+        },
+    )
+    report = _run(store, expected=1)
+    assert report["fresh_proof_required"] == [acceptance["id"]]
+    assert report["historical"] == []
     assert report["recoverable"] == []
-    assert project.list("score:acceptance") == []
 
 
 def test_fresh_proof_required_without_attributable_red(store: Path) -> None:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from orchestra.canon import record_payload
 from orchestra.canon.check_run import CHECK_RUN_TYPE, check_run_effort
@@ -69,12 +69,6 @@ def work_item_facts(record: Record) -> WorkItemFacts:
 
 
 def executor_task(record: Record) -> ExecutorTask:
-    task = written_executor_task(record)
-    return replace(task, size=task.size or None)
-
-
-def written_executor_task(record: Record) -> ExecutorTask:
-    """The dispatch view, which keeps a blank size so the wave policy rejects it."""
     item = read_work_item(record)
     return ExecutorTask(
         subject=item.subject,
@@ -88,7 +82,7 @@ def written_executor_task(record: Record) -> ExecutorTask:
 @dataclass(frozen=True)
 class TaskPlan:
     title: str
-    phase: str
+    phase: str | None
     size: str
     estimate_minutes: int | None
     attempts: int
@@ -101,7 +95,7 @@ def task_plan(record: Record) -> TaskPlan:
     item = read_work_item(record)
     return TaskPlan(
         title=item.title,
-        phase=item.phase or "",
+        phase=item.phase,
         size=item.size or "",
         estimate_minutes=item.estimate_minutes,
         attempts=item.attempts,
