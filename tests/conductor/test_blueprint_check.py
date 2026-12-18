@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
 import pytest
-from canon_support import PROJECT_CONFIG, create, make_project, seed_effort
+from canon_support import PROJECT_CONFIG, create, make_project
 
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
@@ -54,7 +55,16 @@ ITEM_BODY = "## Description\n\nBuild it.\n\n## Approach\n\nWrite it.\n"
 @pytest.fixture
 def project(tmp_path: Path) -> Project:
     built = make_project(tmp_path / "repo")
-    seed_effort(built, EFFORT, PHASE)
+    create(built, "score:effort", EFFORT, {"goal": "Build the module", "kind": "deliver"})
+    create(
+        built,
+        "score:phase",
+        PHASE,
+        {"title": "Phase one", "ordinal": 1, "effort": EFFORT, "weight": "light"},
+        "## Problem\n\nMissing module.\n\n## Approach\n\nAdd it.\n\n"
+        "## Exit criteria\n\nThe module passes its tests.\n\n"
+        "## Requirements\n\nR1: The module returns one.\n",
+    )
     return built
 
 
@@ -87,6 +97,7 @@ def _item(
     requirements: tuple[str, ...] = ("R1", "R2"),
     touches: tuple[str, ...] = ("module.py",),
     depends_on: tuple[str, ...] = (),
+    size: str | None = None,
 ) -> None:
     payload: JsonObject = {
         "title": "Build",
@@ -97,6 +108,8 @@ def _item(
         "touches": list(touches),
         "depends_on": list(depends_on),
     }
+    if size is not None:
+        payload["size"] = size
     if drop is not None:
         del payload[drop]
     create(project, "score:work-item", subject, payload, body)
@@ -106,9 +119,11 @@ def _problems(project: Project) -> tuple[str, ...]:
     return blueprint_problems(project.records(), PHASE, project.project_root)
 
 
-def _check(project: Project) -> Result:
+def _check(project: Project, *options: str) -> Result:
     root = project.project_root
-    return invoke("orchestra", ["blueprint", "check", "--phase", PHASE, "--store", str(root)], root)
+    return invoke(
+        "orchestra", ["blueprint", "check", "--phase", PHASE, "--store", str(root), *options], root
+    )
 
 
 def test_a_plan_that_follows_the_template_has_no_problem(project: Project) -> None:
@@ -359,16 +374,65 @@ def test_a_stale_contract_hash_is_named(project: Project) -> None:
     assert "contract_sha256 mismatch" in refused.err
 
 
-def test_the_command_passes_a_plan_and_writes_no_record(project: Project) -> None:
-    _blueprint(project)
-    _item(project)
-    before = [record["revision"] for record in project.records()]
+def test_the_command_passes_a_plan_and_writes_no_record(repo: Project) -> None:
+    _blueprint(repo)
+    _item(repo)
+    before = [record["revision"] for record in repo.records()]
 
-    passed = _check(project)
+    passed = _check(repo)
 
     assert passed.code == 0, passed.err
     assert passed.out == "phase: blueprint check passes\n"
-    assert [record["revision"] for record in project.records()] == before
+    assert [record["revision"] for record in repo.records()] == before
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_the_command_reports_non_blocking_notices(repo: Project, version: int) -> None:
+    root = repo.project_root
+    config_path = root / "orchestra.toml"
+    config = config_path.read_text(encoding="utf-8")
+    config_path.write_text(
+        config + '[verification.trust_surface]\npaths = ["mod*.py"]\n', encoding="utf-8"
+    )
+    _git(root, "add", "orchestra.toml")
+    _git(root, "commit", "-qm", "Configure trust surface")
+    _git(root, "update-ref", "refs/heads/main", "HEAD")
+    config_path.write_text(config, encoding="utf-8")
+    body = BODY.replace("- module.py", "- `module.py` (edit)") if version == 1 else V2_BODY
+    requirements = ("R1", "R2") if version == 1 else ("R1",)
+    _blueprint(repo, body, version=version, requirements=requirements)
+    _item(repo, requirements=requirements, size="XL")
+
+    notices = [
+        "trust-surface touchpoint: module.py",
+        "task-split-candidate: build: size XL; split the task",
+    ]
+    passed = _check(repo)
+    assert passed.code == 0, passed.err
+    assert passed.out.splitlines() == [
+        "phase: blueprint check passes",
+        *(f"phase: notice: {notice}" for notice in notices),
+    ]
+
+    passed_json = _check(repo, "--json")
+    assert passed_json.code == 0, passed_json.err
+    assert json.loads(passed_json.out) == {
+        "phase": PHASE,
+        "ok": True,
+        "problems": [],
+        "notices": notices,
+    }
+
+
+def test_the_command_names_an_unreadable_trust_surface(repo: Project) -> None:
+    _blueprint(repo)
+    _item(repo)
+    _git(repo.project_root, "update-ref", "-d", "refs/heads/main")
+
+    refused = _check(repo)
+
+    assert refused.code == 1
+    assert "cannot read trust surface at base 'main': cannot resolve commit main" in refused.err
 
 
 def test_a_phase_without_work_items_is_named(project: Project) -> None:
