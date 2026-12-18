@@ -192,7 +192,9 @@ def _require_fresh(
     if behind_days > max_days:
         raise CoverageMapError(
             f"coverage map {map_path} is {behind_days:.0f} days behind {base} "
-            f"(limit {max_days}); run `orchestra coverage-map fetch`"
+            f"(limit {max_days}); run `orchestra coverage-map fetch`. If the map stays old, "
+            f"the scheduled workflow is failing: fix it, or run "
+            f"`orchestra coverage-map build --out {map_path}`"
         )
 
 

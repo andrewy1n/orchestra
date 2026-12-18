@@ -91,3 +91,41 @@ def test_missing_and_malformed_map(tmp_path: Path, contents: str) -> None:
 
     with pytest.raises(CoverageMapError, match="malformed coverage map"):
         select_test_files(path, ["source.py"], source_roots=("pkg",))
+
+
+def test_build_survives_a_test_that_replaces_sqlite3_connect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    git = Git(root)
+    git.text("init")
+    git.text(
+        "-c",
+        "user.name=Coverage Test",
+        "-c",
+        "user.email=coverage@example.test",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "Fixture",
+    )
+    (root / "pytest.ini").touch()
+    (root / "store.py").write_text("def store():\n    return 1\n", encoding="utf-8")
+    (root / "test_store.py").write_text(
+        "import sqlite3\nfrom store import store\n\n"
+        "def test_store():\n"
+        "    real = sqlite3.connect\n"
+        "    def narrow(database, *, timeout=5.0):\n"
+        "        return real(database, timeout=timeout)\n"
+        "    sqlite3.connect = narrow\n"
+        "    assert store() == 1\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PYTEST_XDIST_AUTO_NUM_WORKERS", "1")
+
+    built = build_coverage_map(root, tmp_path / "coverage-map.json")
+
+    assert built.entries["store.py"] == ("test_store.py",)

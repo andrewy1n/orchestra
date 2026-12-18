@@ -25,7 +25,7 @@ full_suite = [
   "test-packaging",
 ]
 source_roots = ["orchestra", "dashboard/backend"]
-max_map_age_days = 14
+max_map_age_days = 2
 batches = [
   ["--confcutdir=tests/canon", "tests/canon"],
   ["--confcutdir=tests/tuner", "tests/tuner"],
