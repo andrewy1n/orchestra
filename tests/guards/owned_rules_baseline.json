@@ -27,9 +27,6 @@
     ]
   },
   "liveness": {
-    "dashboard/backend/progress.py": [
-      "members = [t for t in tasks if t.phase == phase.subject and t.status != \"withdrawn\"]"
-    ],
     "evals/seeded_defects/scaffold_cmd.py": [
       "DEAD_STATES = frozenset({\"superseded\", \"withdrawn\"})"
     ],
@@ -38,7 +35,6 @@
     ],
     "orchestra/composer/idea_rules.py": [
       "if status != \"retired\":",
-      "if record.get(\"lifecycle_state\") == \"superseded\":",
       "if reason in (\"duplicate\", \"superseded\") and not _filled(replaced_by):",
       "if _filled(replaced_by) and reason not in (\"duplicate\", \"superseded\"):"
     ],
@@ -48,40 +44,11 @@
     "orchestra/conductor/landing/external_comments.py": [
       "if finding.record[\"lifecycle_state\"] == \"retracted\":"
     ],
-    "orchestra/conductor/tasks/resume/task_resume.py": [
-      "if record[\"subject\"] == task and record[\"lifecycle_state\"] != \"superseded\"",
-      "if record[\"record_type\"] == \"score:work-item\" and record[\"lifecycle_state\"] != \"superseded\""
-    ],
-    "orchestra/conductor/verification/evidence_recovery.py": [
-      "phase and phase[\"lifecycle_state\"] in (\"done\", \"withdrawn\", \"superseded\")",
-      "if t[\"lifecycle_state\"] != \"superseded\"",
-      "if owner is not None and owner[\"lifecycle_state\"] in (\"done\", \"withdrawn\"):",
-      "phase and phase[\"lifecycle_state\"] in (\"done\", \"withdrawn\", \"superseded\")"
-    ],
-    "orchestra/score/facts/work_item_facts.py": [
-      "if task[\"lifecycle_state\"] == \"superseded\":"
-    ],
-    "orchestra/score/lookups.py": [
-      "if record[\"lifecycle_state\"] == \"superseded\" or record[\"id\"] in corrected:",
-      "if record[\"lifecycle_state\"] != \"superseded\" and record[\"id\"] not in corrected:"
-    ],
-    "orchestra/score/planning/work_item.py": [
-      "if record[\"lifecycle_state\"] != \"superseded\":"
-    ],
-    "orchestra/score/workflow/workflow_reviews.py": [
-      "if record[\"lifecycle_state\"] == \"superseded\":"
-    ],
     "orchestra/stage/deliver/respond.py": [
       "if state in (\"refuted\", \"retracted\"):"
     ],
     "orchestra/tuner/evidence/binding.py": [
       "_INACTIVE = frozenset({\"retired\", \"superseded\", \"inactive\", \"unbound\", \"withdrawn\"})"
-    ],
-    "orchestra/views/read/blueprint.py": [
-      "if task.status != \"withdrawn\":"
-    ],
-    "orchestra/views/read/deliver.py": [
-      "if record[\"record_type\"] != WORK_ITEM_TYPE or record[\"lifecycle_state\"] == \"superseded\":"
     ]
   },
   "review-runs": {
@@ -218,11 +185,6 @@
       "if item[\"lifecycle_state\"] == \"planned\"",
       "and all(item[\"lifecycle_state\"] == \"done\" for item in items if item[\"id\"] != closer[\"id\"])",
       "if item[\"lifecycle_state\"] != \"done\":"
-    ],
-    "orchestra/conductor/verification/evidence_recovery.py": [
-      "phase and phase[\"lifecycle_state\"] in (\"done\", \"withdrawn\", \"superseded\")",
-      "if owner is not None and owner[\"lifecycle_state\"] in (\"done\", \"withdrawn\"):",
-      "phase and phase[\"lifecycle_state\"] in (\"done\", \"withdrawn\", \"superseded\")"
     ],
     "orchestra/metrics/phases.py": [
       "and p.record[\"lifecycle_state\"] == \"done\""

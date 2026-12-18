@@ -112,6 +112,7 @@ def _review_runs(tree: ast.Module) -> Iterator[int]:
         if (
             (isinstance(node, ast.Name) and node.id in {"REVIEW_SUBJECT_SUFFIX", "REVIEW_METHOD"})
             or (isinstance(node, ast.Compare) and "review" in _compared_words(node))
+            or (isinstance(node, ast.Constant) and node.value == "-review")
             or (
                 isinstance(node, ast.JoinedStr)
                 and any(
@@ -203,10 +204,18 @@ def load_rules(path: Path) -> list[Rule]:
     return rules
 
 
+def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    keys = [key for key, _ in pairs]
+    duplicates = sorted({key for key in keys if keys.count(key) > 1})
+    if duplicates:
+        raise ValueError(f"duplicate keys {duplicates}")
+    return dict(pairs)
+
+
 def load_baseline(path: Path) -> dict[str, dict[str, list[str]]]:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
         raise RuleFileError(f"{path.name}: cannot load baseline: {error}") from error
     if not isinstance(data, dict):
         raise RuleFileError(f"{path.name}: baseline must be an object of rules")
@@ -397,6 +406,25 @@ def test_replaced_baselined_site_fails(tmp_path: Path) -> None:
     assert problems[0].startswith("orchestra/seeded.py:2: signed:")
     assert problems[1].startswith("baseline entry signed:")
     assert len(problems) == 2
+
+
+def test_concatenated_review_subject_fails(tmp_path: Path) -> None:
+    table, base = _setup(tmp_path, "def f(phase):\n    return phase + '-review'\n")
+    assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:2: review-runs:")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"signed": {"orchestra/seeded.py": ["stale"]}, "signed": {}}',
+        '{"signed": {"orchestra/seeded.py": ["stale"], "orchestra/seeded.py": ["x"]}}',
+    ],
+)
+def test_duplicate_baseline_key_fails(tmp_path: Path, text: str) -> None:
+    table, base = _setup(tmp_path, "x = 1\n", text)
+    problems = check(tmp_path, table, base)
+    assert len(problems) == 1
+    assert "duplicate keys" in problems[0]
 
 
 def test_generic_layer_is_not_scanned_for_corrected_records(tmp_path: Path) -> None:

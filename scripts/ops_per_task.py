@@ -18,6 +18,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.canon.workspace import StoreNotReady, Workspace
 from orchestra.conductor.tasks.wave import closing_task
+from orchestra.conductor.verification.evidence.head_evidence import phase_review_runs
 from orchestra.metrics.ops import belongs_to, count_operations, tasks_of
 from orchestra.score.lookups import current_phase, live_acceptances
 from orchestra.tools import Git
@@ -80,7 +81,7 @@ def loop_problems(project: Project, phase: str, revision: str) -> list[str]:
             run.result == "fail" and run.id != latest.id for run in own
         ):
             problems.append(f"tdd acceptance {acceptance.subject} has no red check-run")
-    reviews = [run for run in runs if run.record["subject"] == phase + "-review"]
+    reviews = phase_review_runs(records, phase)
     review = max(reviews, key=lambda run: run.recorded_at, default=None)
     if review is None or review.result != "pass":
         problems.append("the phase has no passing review check-run")

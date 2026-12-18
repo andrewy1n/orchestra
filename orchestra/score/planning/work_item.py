@@ -7,6 +7,7 @@ from typing import Literal
 from orchestra.canon import record_payload
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.fields import optional_text_list, required_text
+from orchestra.canon.lifecycle import is_superseded
 from orchestra.canon.typed_cache import cache_typed_record
 from orchestra.canon.types import JsonObject, JsonValue, Record
 
@@ -129,7 +130,7 @@ def readable_work_items(records: Iterable[Record]) -> list[Record]:
             try:
                 read_work_item(record)
             except RecordShapeError:
-                if record["lifecycle_state"] != "superseded":
+                if not is_superseded(record["lifecycle_state"]):
                     raise
                 continue
         kept.append(record)

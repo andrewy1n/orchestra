@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.conductor.phases.progress.attention import NeedsYouItem
 from orchestra.conductor.phases.progress.phase_progress import (
     PhasePullRequest,
@@ -85,7 +86,7 @@ def build_progress(
     tasks: Sequence[TaskRow],
     needs: Sequence[NeedsYouItem],
 ) -> Progress:
-    members = [t for t in tasks if t.phase == phase.subject and t.status != "withdrawn"]
+    members = [t for t in tasks if t.phase == phase.subject and not is_inactive(t.status)]
     running = sum(1 for t in members if t.status == "running")
     unfinished_waves = [t.wave for t in members if t.status not in _FINISHED and t.wave is not None]
     wave = min(unfinished_waves) if unfinished_waves else None

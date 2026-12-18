@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.canon import record_payload
+from orchestra.canon.lifecycle import is_superseded
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import LandingPlaceError, phase_place
@@ -42,7 +43,7 @@ def _work_item(project: Project, task: str) -> Record:
     items = [
         record
         for record in project.list("score:work-item")
-        if record["subject"] == task and record["lifecycle_state"] != "superseded"
+        if record["subject"] == task and not is_superseded(record["lifecycle_state"])
     ]
     if not items:
         raise ResumeError(f"work-item {task!r} not found")
@@ -63,7 +64,8 @@ def _pending(project: Project, task: str, head: str) -> tuple[str, ...]:
     items = [
         record
         for record in records
-        if record["record_type"] == "score:work-item" and record["lifecycle_state"] != "superseded"
+        if record["record_type"] == "score:work-item"
+        and not is_superseded(record["lifecycle_state"])
     ]
     return tuple(
         acceptance.id

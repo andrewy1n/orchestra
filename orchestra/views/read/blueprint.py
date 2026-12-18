@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from textwrap import dedent
 
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_subsections
 from orchestra.canon.types import Record
@@ -87,7 +88,7 @@ def _diagrams(contract: str) -> tuple[str, ...]:
 def _waves(tasks: Sequence[TaskRow]) -> tuple[Wave, ...]:
     grouped: dict[int | None, list[str]] = {}
     for task in tasks:
-        if task.status != "withdrawn":
+        if not is_inactive(task.status):
             grouped.setdefault(task.wave, []).append(task.subject)
     order = sorted(grouped, key=lambda wave: (wave is None, wave or 0))
     return tuple(Wave(wave, tuple(sorted(grouped[wave]))) for wave in order)

@@ -188,6 +188,22 @@ def test_prior_failed_review_matches_either_review_name(subject: str, criterion:
     assert head_evidence.review_check_runs(index, PHASE, "e") == [failed]
 
 
+def test_prior_failed_review_skips_a_corrected_failure_named_by_criterion_only() -> None:
+    failed = review_run("abc123")
+    failed["subject"] = "other-review"
+    correction = review_run("abc123", result="pass")
+    correction["id"] = "rec-correction"
+    correction["relationships"] = {"corrects": [failed["id"]]}
+    project = project_with(failed, correction)
+    found = repeat_review.prior_failed_review(
+        project,  # pyright: ignore[reportArgumentType]  # FakeProject implements the list method used here.
+        PHASE,
+    )
+    assert found is None
+    index = head_evidence.EvidenceIndex([failed, correction])
+    assert head_evidence.review_check_runs(index, PHASE, "e") == [correction]
+
+
 def test_affected_callers_lists_importers_of_changed_module(repo: Path) -> None:
     callers = repeat_review.affected_callers(repo, ["lib/shared.py"])
     assert sorted(callers) == ["app/main.py", "app/other.py", "cli/run.py"]

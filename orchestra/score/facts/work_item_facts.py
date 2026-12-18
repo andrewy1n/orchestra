@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from orchestra.canon import record_payload
 from orchestra.canon.check_run import CHECK_RUN_TYPE, check_run_effort
-from orchestra.canon.lifecycle import LIVE_STAGED_STATES
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES, is_superseded
 from orchestra.canon.types import JsonValue, Record, get_string
 from orchestra.score.lookups import owning_work_item
 from orchestra.score.planning.acceptance import (
@@ -119,7 +119,7 @@ def decision_choice(record: Record) -> JsonValue | None:
 def tasks_by_requirement(tasks: Sequence[Record], phase: str) -> dict[str, list[Record]]:
     grouped: dict[str, list[Record]] = {}
     for task in tasks:
-        if task["lifecycle_state"] == "superseded":
+        if is_superseded(task["lifecycle_state"]):
             continue
         facts = work_item_facts(task)
         if facts.scope.phase != phase:

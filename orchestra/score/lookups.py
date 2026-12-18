@@ -297,7 +297,7 @@ def _phases_from(records: Sequence[Record], corrected: set[str]) -> dict[str, Re
             continue
         subject = record["subject"]
         order.setdefault(subject, None)
-        if record["lifecycle_state"] == "superseded" or record["id"] in corrected:
+        if is_superseded(record["lifecycle_state"]) or record["id"] in corrected:
             continue
         current = best.get(subject)
         if current is None or (record.get("recorded_at") or "", record["id"]) > (
@@ -425,7 +425,7 @@ def _readable_acceptances(records: Iterable[Record]) -> Iterator[tuple[Record, A
         try:
             acceptance = read_acceptance(record)
         except RecordShapeError:
-            if record["lifecycle_state"] != "superseded" and record["id"] not in corrected:
+            if not is_superseded(record["lifecycle_state"]) and record["id"] not in corrected:
                 raise
             continue
         yield record, acceptance

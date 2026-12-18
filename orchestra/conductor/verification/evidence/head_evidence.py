@@ -58,7 +58,12 @@ def _review_names(run: CheckRun) -> set[str]:
 def phase_review_runs(records: Sequence[Record], phase_slug: str) -> list[CheckRun]:
     """Read a phase's review runs across all efforts."""
     subject = phase_slug + REVIEW_SUBJECT_SUFFIX
-    return [run for run in read_check_runs(records, name=subject) if run.method == REVIEW_METHOD]
+    corrected = corrected_ids(records, snapshot=False)
+    return [
+        run
+        for run in read_check_runs(records, name=subject)
+        if run.method == REVIEW_METHOD and run.id not in corrected
+    ]
 
 
 def _evidence_parts(records: Sequence[Record]) -> _EvidenceParts:

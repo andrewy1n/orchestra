@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from orchestra.canon.lifecycle import is_superseded
 from orchestra.canon.payload_view import payload_field_equals, payload_list_contains
 from orchestra.canon.types import JsonValue, Record
 from orchestra.score.lookups import (
@@ -212,7 +213,7 @@ def _light_step_fingerprint(step: Step, artifact: Record) -> str:
 def _task_plan_fingerprint(phase: str, records: Sequence[Record]) -> str:
     work_items: list[dict[str, JsonValue]] = []
     for record in records_of_type(records, "score:work-item"):
-        if record["lifecycle_state"] == "superseded":
+        if is_superseded(record["lifecycle_state"]):
             continue
         task = read_work_item(record)
         if task.phase != phase:
