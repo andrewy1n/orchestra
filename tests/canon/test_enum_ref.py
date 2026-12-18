@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from orchestra.canon.schema import SchemaSet, load_module
@@ -40,3 +41,23 @@ def test_effort_and_work_item_reject_unknown_kind() -> None:
 def test_missing_kind_passes() -> None:
     assert not _kind_errors("score:effort", {"goal": "g"})
     assert not _kind_errors("score:work-item", {"title": "t"})
+
+
+def test_blank_kind_is_refused_without_allow_empty() -> None:
+    assert _kind_errors("score:effort", {"goal": "g", "kind": ""})
+    assert _kind_errors("score:work-item", {"title": "t", "kind": ""})
+
+
+def test_blank_kind_passes_with_allow_empty() -> None:
+    module = json.loads(SCORE_JSON.read_text())
+    module["types"]["work-item"]["fields"]["kind"] = {
+        "enum_ref": "kind",
+        "optional": True,
+        "allow_empty": True,
+    }
+    schemas = SchemaSet({"score": module})
+    record: JsonObject = {"id": "<r>", "payload": {"title": "t", "kind": ""}}
+    errors = payload_errors(
+        schemas, None, schemas.get("score:work-item"), record, allow_retired=False
+    )
+    assert not [error for error in errors if "'kind'" in error]
