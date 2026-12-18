@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
+from itertools import combinations
 
 from orchestra.canon.sections import body_sections, body_subsections
+from orchestra.canon.types import Record
 from orchestra.score.planning.blueprint import requirement_entries
+from orchestra.score.planning.touches import TouchPattern, overlap, validate_touches
+from orchestra.score.planning.work_item import WorkItem, read_work_item
 
 CONTRACT_LINES = ("Pre", "Post", "On-violation")
 
@@ -58,8 +64,10 @@ class RepoFacts:
     batch_directories: tuple[str, ...]
 
 
-def contract_rule_problems(body: str, facts: RepoFacts | None) -> list[str]:
-    """Problems for a blueprint body at version 2. Without `facts`, test files are not looked up."""
+def contract_rule_problems(
+    body: str, facts: RepoFacts | None, work_items: Sequence[Record] = ()
+) -> list[str]:
+    """Problems for a blueprint body at version 2. Without `facts`, no path is looked up."""
     sections = body_sections(body)
     contract = sections.get("Contract", "")
     parts = body_subsections(contract)
@@ -73,6 +81,9 @@ def contract_rule_problems(body: str, facts: RepoFacts | None) -> list[str]:
             facts,
         )
     )
+    problems.extend(_touchpoint_problems(plan.get("Touchpoints", ""), facts))
+    problems.extend(_dependents_problems(plan.get("Dependents", ""), facts))
+    problems.extend(_touches_problems(work_items))
     problems.extend(_language_problems(contract))
     problems.extend(_open_question_problems(plan.get("Open questions", "")))
     return problems
@@ -183,3 +194,158 @@ def _open_question_problems(text: str) -> list[str]:
         return []
     first = next(line.strip() for line in text.splitlines() if line.strip())
     return [f'blueprint: ### Open questions must be none; first open line: "{first}"']
+
+
+_TOUCHPOINT_LINE = re.compile(r"^[-*][ \t]+(edit|new)[ \t]+`([^`\n]+)`[ \t]*$")
+_BULLET = re.compile(r"^[-*][ \t]+")
+
+
+def _shape_problem(path: str) -> str | None:
+    segments = path.rstrip("/").split("/")
+    if path.startswith("/") or any(segment in {"", ".", ".."} for segment in segments):
+        return "path must be repository-relative with no empty, '.' or '..' segment"
+    if path.endswith("/") and len(segments) < 2:
+        return "a directory path needs at least two segments"
+    return None
+
+
+def _parent(path: str) -> str:
+    parent, _, _ = path.rstrip("/").rpartition("/")
+    return f"{parent}/" if parent else ""
+
+
+def _exists(path: str, facts: RepoFacts) -> bool:
+    return path in facts.files or path in facts.directories
+
+
+def _in_batch(path: str, facts: RepoFacts) -> bool:
+    return any(path.startswith(f"{batch.rstrip('/')}/") for batch in facts.batch_directories)
+
+
+def _touchpoint_problems(touchpoints: str, facts: RepoFacts | None) -> list[str]:
+    parsed: list[tuple[str, str, str]] = []
+    problems: list[str] = []
+    for raw in touchpoints.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        found = _TOUCHPOINT_LINE.match(line)
+        if found is None:
+            problems.append(
+                f'blueprint: touchpoint "{line}" must be edit or new, then one backticked path'
+            )
+            continue
+        kind, path = found.group(1), found.group(2).strip()
+        shape = _shape_problem(path)
+        if shape is not None:
+            problems.append(f'blueprint: touchpoint "{line}": {shape}')
+            continue
+        parsed.append((line, kind, path))
+    if facts is None:
+        return problems
+    new_directories = tuple(
+        path for _, kind, path in parsed if kind == "new" and path.endswith("/")
+    )
+    for line, kind, path in parsed:
+        if kind == "edit":
+            if not _exists(path, facts):
+                problems.append(
+                    f'blueprint: touchpoint "{line}": edit path is not at merge base '
+                    f"{facts.merge_base[:12]}; use new"
+                )
+            continue
+        if _exists(path, facts) or (not path.endswith("/") and f"{path}/" in facts.directories):
+            problems.append(
+                f'blueprint: touchpoint "{line}": new path already exists at merge base '
+                f"{facts.merge_base[:12]}; use edit"
+            )
+            continue
+        parent = _parent(path)
+        if parent and parent not in facts.directories and not path.startswith(new_directories):
+            problems.append(
+                f'blueprint: touchpoint "{line}": parent {parent} is not at merge base '
+                "and is not a new directory touchpoint"
+            )
+            continue
+        name = path.rsplit("/", 1)[-1]
+        if (
+            not path.endswith("/")
+            and path.startswith("tests/")
+            and fnmatchcase(name, "test_*.py")
+            and not _in_batch(path, facts)
+        ):
+            problems.append(
+                f'blueprint: touchpoint "{line}": new test file is under no directory that '
+                "[verify.test-impacted].batches names"
+            )
+    return problems
+
+
+def _dependents_problems(text: str, facts: RepoFacts | None) -> list[str]:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines or (len(lines) == 1 and _is_none(_BULLET.sub("", lines[0]))):
+        return []
+    paths: list[str] = []
+    for line in lines:
+        spans = [span.strip() for span in _BACKTICKED.findall(line)]
+        if not spans:
+            return [
+                "blueprint: ### Dependents must be none or a list of backticked paths; "
+                f'first bad line: "{line}"'
+            ]
+        paths.extend(spans)
+    if facts is None:
+        return []
+    return [
+        f"blueprint: ### Dependents path {path} is not at merge base {facts.merge_base[:12]}"
+        for path in dict.fromkeys(paths)
+        if not _exists(path, facts)
+    ]
+
+
+def _touches_problems(work_items: Sequence[Record]) -> list[str]:
+    items = sorted((read_work_item(record) for record in work_items), key=lambda i: i.subject)
+    problems: list[str] = []
+    patterns: dict[str, tuple[TouchPattern, ...]] = {}
+    for item in items:
+        if not item.touches:
+            problems.append(f"work item {item.subject}: touches is empty")
+        validation = validate_touches(item.record)
+        problems.extend(
+            f"work item {issue.task}: invalid touches {issue.declaration!r}: {issue.message}"
+            for issue in validation.issues
+        )
+        patterns[item.id] = validation.patterns
+    by_name = {name: item for item in items for name in (item.subject, item.id)}
+    ordered = {item.id: _ancestors(item.id, by_name) for item in items}
+    for left, right in combinations(items, 2):
+        if right.id in ordered[left.id] or left.id in ordered[right.id]:
+            continue
+        witness = next(
+            (
+                found
+                for first in patterns[left.id]
+                for second in patterns[right.id]
+                if (found := overlap(first, second)) is not None
+            ),
+            None,
+        )
+        if witness is not None:
+            problems.append(
+                f"work items {left.subject} and {right.subject}: touches overlap at "
+                f"{witness!r} with no depends_on path between them"
+            )
+    return problems
+
+
+def _ancestors(start: str, by_name: dict[str, WorkItem]) -> set[str]:
+    by_id = {item.id: item for item in by_name.values()}
+    seen: set[str] = set()
+    pending = [start]
+    while pending:
+        for name in by_id[pending.pop()].depends_on:
+            target = by_name.get(name)
+            if target is not None and target.id not in seen:
+                seen.add(target.id)
+                pending.append(target.id)
+    return seen

@@ -220,7 +220,8 @@ def test_version_2_scaffold_has_the_template_shape_and_only_content_problems(
 
     problems = blueprint_problems(project.records(), "ph", project.project_root)
     assert _template_problems(body, 2) == []
-    assert [problem for problem in problems if "Proof intent" not in problem] == [
+    content = ("Proof intent", "touchpoint", "### Dependents", "touches")
+    assert [problem for problem in problems if not any(word in problem for word in content)] == [
         problem for problem in problems if problem.startswith("blueprint: cannot read repository")
     ]
 

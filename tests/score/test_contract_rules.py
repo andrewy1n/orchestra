@@ -11,7 +11,7 @@ from orchestra.score.planning.contract_rules import (
 FACTS = RepoFacts(
     base="main",
     merge_base="a" * 40,
-    files=frozenset({"tests/score/test_old.py"}),
+    files=frozenset({"tests/score/test_old.py", "a.py"}),
     directories=frozenset({"tests/", "tests/score/"}),
     batch_directories=("tests/score",),
 )
