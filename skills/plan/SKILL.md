@@ -47,6 +47,9 @@ canon supersede --type score:phase --id <phase-id> \
    Follow the generated blueprint template in `orchestra workflow brief --skill plan`.
    Version 2 uses nested contract and proof lines, `edit` and `new` touchpoints,
    `### Dependents` for paths and guards to preserve, and `none` under `### Open questions`.
+   Each proof names a test file under `tests/` (optionally with `::node`) or a
+   backticked command. The `On-violation` proof is optional when the requirement
+   says `On-violation: none`.
    Pinned files go under `.orchestra/artifacts/<phase-slug>/` in the phase worktree.
    Create the worktree only for pinned files, and commit them there. Name
    each one in the `artifacts` payload field and pass it with `--artifact`.

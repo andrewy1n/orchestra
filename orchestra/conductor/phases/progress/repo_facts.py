@@ -16,10 +16,121 @@ from orchestra.tuner.selection.settings import pytest_batches
 
 DEFAULT_BASE = "main"
 
+# Pytest and the bundled test plugins accept these values as separate arguments.
+_BATCH_VALUE_OPTIONS = frozenset(
+    [
+        "-c",
+        "-k",
+        "-m",
+        "-n",
+        "-o",
+        "-p",
+        "-r",
+        "-W",
+        "--override-ini",
+        "--config-file",
+        "--numprocesses",
+        "--rootdir",
+        "--confcutdir",
+        "--basetemp",
+        "--ignore",
+        "--ignore-glob",
+        "--deselect",
+        "--maxfail",
+        "--pdbcls",
+        "--capture",
+        "--cache-show",
+        "--lfnf",
+        "--last-failed-no-failures",
+        "--durations",
+        "--durations-min",
+        "--verbosity",
+        "--report-chars",
+        "--tb",
+        "--show-capture",
+        "--color",
+        "--code-highlight",
+        "--pastebin",
+        "--junitxml",
+        "--junit-xml",
+        "--junitprefix",
+        "--junit-prefix",
+        "--pythonwarnings",
+        "--max-warnings",
+        "--import-mode",
+        "--doctest-report",
+        "--doctest-glob",
+        "--debug",
+        "--assert",
+        "--log-level",
+        "--log-format",
+        "--log-date-format",
+        "--log-cli-level",
+        "--log-cli-format",
+        "--log-cli-date-format",
+        "--log-file",
+        "--log-file-mode",
+        "--log-file-level",
+        "--log-file-format",
+        "--log-file-date-format",
+        "--log-auto-indent",
+        "--log-disable",
+        "--cov",
+        "--cov-report",
+        "--cov-config",
+        "--cov-fail-under",
+        "--cov-precision",
+        "--cov-context",
+        "--maxprocesses",
+        "--max-worker-restart",
+        "--dist",
+        "--tx",
+        "--px",
+        "--rsyncdir",
+        "--rsyncignore",
+        "--testrunuid",
+        "--maxschedchunk",
+        "--anyio-mode",
+        "--force-reruns",
+        "--only-rerun",
+        "--reruns",
+        "--reruns-delay",
+        "--reruns-delay-backoff-factor",
+        "--rerun-except",
+        "--rerun-exclude-path",
+        "--reruns-mode",
+        "--max-suite-reruns",
+    ]
+)
+
+
+def _takes_batch_value(arg: str) -> bool:
+    if arg.startswith("--"):
+        return arg in _BATCH_VALUE_OPTIONS
+    # In a short option group, the first option that takes a value consumes the tail.
+    for index, option in enumerate(arg[1:], start=1):
+        if f"-{option}" in _BATCH_VALUE_OPTIONS:
+            return index == len(arg) - 1
+    return False
+
 
 def _batch_directories(root: Path) -> tuple[str, ...]:
     batches = pytest_batches(load_project_config(root))
-    return tuple(arg for batch in batches for arg in batch if not arg.startswith("-"))
+    targets: list[str] = []
+    for batch in batches:
+        args = iter(batch)
+        takes_value = False
+        for arg in args:
+            if arg == "--":
+                targets.extend(args)
+                break
+            if arg.startswith("-") and arg != "-":
+                takes_value = _takes_batch_value(arg)
+            elif takes_value:
+                takes_value = False
+            else:
+                targets.append(arg)
+    return tuple(targets)
 
 
 def _tree_paths(listing: str) -> tuple[frozenset[str], frozenset[str]]:
