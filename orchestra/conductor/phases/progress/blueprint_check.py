@@ -95,9 +95,10 @@ def _work_item_problems(
 
 def _version_2_problems(records: Sequence[Record], phase: str, root: Path, body: str) -> list[str]:
     facts = build_repo_facts(records, phase, root)
+    items = live_work_items(phase, records)
     if isinstance(facts, str):
-        return [facts, *contract_rule_problems(body, None)]
-    return contract_rule_problems(body, facts)
+        return [facts, *contract_rule_problems(body, None, items)]
+    return contract_rule_problems(body, facts, items)
 
 
 def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tuple[str, ...]:
