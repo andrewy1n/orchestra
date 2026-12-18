@@ -332,6 +332,8 @@ def _run(args: argparse.Namespace) -> int:
                 )
     for outcome in finished.outcomes:
         _warn_stale(outcome, warnings)
+        if outcome.status not in (PASS, SKIP) and outcome.output_tail:
+            print(f"{outcome.check_id}: {outcome.status}\n{outcome.output_tail}", file=sys.stderr)
     awaiting = any(o.status == AWAITING_INPUT for o in finished.outcomes)
     failed = finished.blocked or (args.level is not None and awaiting)
     named = {} if args.level is None else {"level": args.level}

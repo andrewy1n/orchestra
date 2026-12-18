@@ -220,6 +220,15 @@ def test_run_executes_trigger_inline(tmp_path: Path, capsys) -> None:
     assert code == 1
 
 
+def test_run_prints_the_output_of_a_failed_check(tmp_path: Path, capsys) -> None:
+    _write_config(tmp_path, {"ok": "echo quiet", "bad": "echo why-it-failed; exit 3"})
+    code, _doc, err = _run_phase_verify(tmp_path, capsys)
+    assert code == 1
+    assert "bad: fail" in err
+    assert "why-it-failed" in err
+    assert "quiet" not in err
+
+
 def _run_phase_verify(root: Path, capsys) -> tuple[int, dict, str]:
     return _run(
         [

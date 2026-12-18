@@ -111,6 +111,8 @@ def build_coverage_map(
                     "--rootdir=.",
                     "-n",
                     "auto",
+                    "-p",
+                    "orchestra.tuner.selection.coverage_sqlite",
                     "--cov=.",
                     "--cov-context=test",
                     "--cov-report=",
