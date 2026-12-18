@@ -21,6 +21,7 @@ from orchestra.canon.project_config import (
     load_project_config,
     load_project_config_at_revision,
 )
+from orchestra.tools.git import Git, GitResult
 
 
 def _config_text(
@@ -150,6 +151,23 @@ def test_runner_argv_is_loaded_from_requested_commit(tmp_path: Path) -> None:
         "{tests}",
         "--junitxml={report}",
     )
+
+
+def test_an_undecodable_git_read_raises_project_config_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    _init_repo(root)
+    (root / "orchestra.toml").write_text(_config_text(), encoding="utf-8")
+    commit = _commit(root, "config")
+
+    def undecodable(self: Git, *args: str, input: str | None = None) -> GitResult:
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+    monkeypatch.setattr(Git, "run", undecodable)
+
+    with pytest.raises(ProjectConfigError, match="cannot decode"):
+        load_project_config_at_revision(root, commit)
 
 
 def test_lone_task_inline_minutes_defaults_to_constant(tmp_path: Path) -> None:

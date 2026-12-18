@@ -527,7 +527,12 @@ def test_edit_file_edit_directory_and_new_file_under_existing_directory_pass(rep
 
 
 def test_a_new_directory_parents_a_new_file(repo: Project) -> None:
-    _v2(repo, _touchpoints("- new `pkg/sub/`", "- new `pkg/sub/mod.py`"))
+    _v2(
+        repo,
+        _touchpoints(
+            "- new `tests/pkg/`", "- new `tests/pkg/sub/`", "- new `tests/pkg/sub/mod.py`"
+        ),
+    )
 
     assert _problems(repo) == ()
 

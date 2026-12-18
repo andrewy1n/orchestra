@@ -51,7 +51,7 @@ _NONE = "none"
 _MARKER = re.compile(r"^[-*][ \t]+(Pre|Post|On-violation):[ \t]*(.*)$")
 _CODE_SPAN = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
 _BACKTICKED = re.compile(r"`([^`\n]+)`")
-_TEST_FILE = re.compile(r"(?<![\w/.-])(tests/[\w./-]+?\.py)(?:::[\w:\[\].-]+)?")
+_TEST_FILE = re.compile(r"(?<![\w/.-])(tests/[\w./-]+?\.py)(?:::[\w:\[\].-]+)?(?![\w/-]|\.\w)")
 _NEW_TOUCHPOINT = re.compile(r"^[ \t]*[-*][ \t]+new[ \t]+`([^`\n]+)`", re.MULTILINE)
 
 
@@ -92,7 +92,7 @@ def contract_rule_problems(
 def _lines(entry: str) -> dict[str, str]:
     found: dict[str, str] = {}
     current: str | None = None
-    for line in entry.splitlines():
+    for line in entry.splitlines()[1:]:
         marker = _MARKER.match(line)
         if marker is not None:
             name: str = marker.group(1)
@@ -137,7 +137,10 @@ def _test_files(text: str) -> list[str]:
 
 
 def _has_command(text: str) -> bool:
-    return any(" " in span.strip() for span in _BACKTICKED.findall(text))
+    return any(
+        span.strip() and (" " in span.strip() or not span.strip().startswith("tests/"))
+        for span in _BACKTICKED.findall(text)
+    )
 
 
 def _proof_problems(
@@ -254,14 +257,18 @@ def _touchpoint_problems(touchpoints: str, facts: RepoFacts | None) -> list[str]
                     f"{facts.merge_base[:12]}; use new"
                 )
             continue
-        if _exists(path, facts) or (not path.endswith("/") and f"{path}/" in facts.directories):
+        if (
+            _exists(path, facts)
+            or (not path.endswith("/") and f"{path}/" in facts.directories)
+            or (path.endswith("/") and path.rstrip("/") in facts.files)
+        ):
             problems.append(
                 f'blueprint: touchpoint "{line}": new path already exists at merge base '
                 f"{facts.merge_base[:12]}; use edit"
             )
             continue
         parent = _parent(path)
-        if parent and parent not in facts.directories and not path.startswith(new_directories):
+        if parent and parent not in facts.directories and parent not in new_directories:
             problems.append(
                 f'blueprint: touchpoint "{line}": parent {parent} is not at merge base '
                 "and is not a new directory touchpoint"
@@ -288,7 +295,8 @@ def _dependents_problems(text: str, facts: RepoFacts | None) -> list[str]:
     paths: list[str] = []
     for line in lines:
         spans = [span.strip() for span in _BACKTICKED.findall(line)]
-        if not spans:
+        prose = _BACKTICKED.sub("", _BULLET.sub("", line)).strip(" \t,;")
+        if not spans or prose:
             return [
                 "blueprint: ### Dependents must be none or a list of backticked paths; "
                 f'first bad line: "{line}"'
