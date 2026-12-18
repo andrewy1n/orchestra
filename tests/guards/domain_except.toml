@@ -871,3 +871,11 @@ function = "run"
 catches = ["HookServerError"]
 index = 0
 reason = "blocks the stop with the cause when the server cannot be reached or started; it never runs the hook in process"
+
+[[handler]]
+path = "orchestra/conductor/phases/progress/repo_facts.py"
+function = "build_repo_facts"
+catches = ["ToolError", "ValueError"]
+index = 0
+reason = "returns one blueprint problem that names the base ref and the error, so preflight refuses the phase with the cause"
+contract = "docs/guides/failure-contracts.md#Blueprint check reports a failed repository read as a problem"
