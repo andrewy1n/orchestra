@@ -66,7 +66,6 @@ def _module(field: Mapping[str, object]) -> dict:
         ({"ref": "test:plan", "allow_empty": True, "optional": True}, "cannot be combined"),
         ({"ref": "test:plan", "allow_empty": True, "optional": False}, "cannot be combined"),
         ({"type": "string", "allow_empty": True}, "unknown keys"),
-        ({"enum": ["a"], "allow_empty": True}, "unknown keys"),
         ({"list": {"ref": "test:plan", "allow_empty": True}}, "unknown keys"),
         (
             {"ref": "test:plan", "allow_empty": True, "optional_when_superseded": True},
@@ -82,6 +81,38 @@ def test_parser_refuses_misplaced_allow_empty(field: dict, message: str) -> None
 
 def test_parser_accepts_a_required_allow_empty_ref() -> None:
     validate_module(_module({"ref": "test:plan", "allow_empty": True}))
+
+
+def test_parser_accepts_an_optional_allow_empty_enum() -> None:
+    validate_module(_module({"enum": ["a"], "optional": True, "allow_empty": True}))
+
+
+@pytest.fixture
+def blank_owner_project(cli: Cli, site: Site, repo: Path) -> Project:
+    module = copy.deepcopy(ALPHA)
+    module["types"]["task"]["fields"]["owner"] = {
+        "enum": ["ann", "bob"],
+        "optional": True,
+        "allow_empty": True,
+    }
+    site.publish(module)
+    cli.ok("init", "--schemas", "alpha,beta")
+    return open_store(repo)
+
+
+def _task_with_owner(project: Project, owner: str) -> Record:
+    return project.create(
+        record_type="alpha:task", subject="t", payload={"title": "t", "owner": owner}
+    )
+
+
+def test_optional_enum_refuses_a_blank_without_allow_empty(project: Project) -> None:
+    with pytest.raises(ValidationError, match="'owner'"):
+        _task_with_owner(project, "")
+
+
+def test_optional_enum_accepts_a_blank_with_allow_empty(blank_owner_project: Project) -> None:
+    assert _task_with_owner(blank_owner_project, "")["payload"]["owner"] == ""
 
 
 def test_sync_refuses_changed_text_with_the_same_version(cli: Cli, site: Site) -> None:

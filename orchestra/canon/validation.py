@@ -124,14 +124,17 @@ def value_errors(
     enum_values = _enum_values(schemas, namespace, form["enum_ref"]) if "enum_ref" in form else None
     if "enum_ref" in form:
         if isinstance(enum_values, list) and (
-            isinstance(value, str) and (value in enum_values or (value == "" and optional))
+            isinstance(value, str)
+            and (value in enum_values or (value == "" and bool(form.get("allow_empty"))))
         ):
             return []
     elif "type" in form:
         if _scalar_ok(form["type"], value):
             return []
     elif "enum" in form:
-        if isinstance(value, str) and (value in form["enum"] or (value == "" and optional)):  # pyright: ignore[reportOperatorIssue]  # Schema forms are validated before value checks.
+        if isinstance(value, str) and (
+            value in form["enum"] or (value == "" and bool(form.get("allow_empty")))  # pyright: ignore[reportOperatorIssue]  # Schema forms are validated before value checks.
+        ):
             return []
     elif "ref" in form:
         if isinstance(value, str):

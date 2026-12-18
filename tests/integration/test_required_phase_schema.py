@@ -71,6 +71,8 @@ def test_create_checks_phase_and_removed_fields(
         for subject, phase in (("incidental", ""), ("planned", "p1")):
             code, output = create(subject, {**payload, "phase": phase})
             assert code == 0, output
+        code, output = create("blank-size", {**payload, "phase": "p1", "size": ""})
+        assert code != 0 and "'size'" in output, output
 
     if removed_field is not None:
         code, output = create("valid", payload)
