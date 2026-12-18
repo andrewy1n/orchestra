@@ -26,6 +26,7 @@ from orchestra.conductor.verification.standing_constraints import (
     pinned_constraints,
     resolve_phase_changed_paths,
 )
+from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.acceptance import Acceptance, read_acceptance
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.standing_constraint import read_standing_constraint
@@ -159,11 +160,7 @@ def _find_identical_check_run(
     result: str,
 ) -> Record | None:
     records = project.records()
-    corrected = {
-        record_id
-        for record_id, values in project.derived(records).items()
-        if values.get("corrected")
-    }
+    corrected = corrected_ids(records, snapshot=False)
     matches = [
         run
         for run in read_check_runs(records)

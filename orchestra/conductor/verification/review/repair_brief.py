@@ -12,7 +12,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonValue, Record
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
-from orchestra.score.lookups import current_phase, direct_corrected_ids, latest_record
+from orchestra.score.lookups import corrected_ids, current_phase, latest_record
 from orchestra.score.planning.artifacts import (
     load_verified_blueprint_artifacts,
     render_pinned_artifacts,
@@ -162,7 +162,7 @@ def _format_failure_value(value: JsonValue, indent: int = 0) -> str:
 
 
 def _store_failures(records: Sequence[Record], phase: str) -> str:
-    corrected = direct_corrected_ids(records)
+    corrected = corrected_ids(records, snapshot=False)
     blocks = [
         _finding_block(record)
         for record in records

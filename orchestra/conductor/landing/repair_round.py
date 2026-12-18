@@ -37,7 +37,7 @@ from orchestra.conductor.verification.review.repair_brief import (
     build_repair_brief,
 )
 from orchestra.conductor.verification.review.reviewer import parse_reviewer_output
-from orchestra.score.lookups import direct_corrected_ids
+from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
 from orchestra.tuner.evidence.record_facts import finding_facts
@@ -239,7 +239,7 @@ def collect_store_failures(
     """Collect open findings and failing check-runs for a phase (optionally scoped to HEAD)."""
     phase_model = current_phase_model(phase, records)
     effort = phase_model.effort if phase_model is not None else ""
-    corrected = direct_corrected_ids(records)
+    corrected = corrected_ids(records, snapshot=False)
     collected: list[RepairFailure] = []
     for record in records:
         if record["id"] in corrected:

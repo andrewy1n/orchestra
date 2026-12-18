@@ -73,6 +73,7 @@ from orchestra.score.facts.work_item_facts import (
 )
 from orchestra.score.facts.workspace_facts import DESIGN_TYPE, POSITION_TYPE
 from orchestra.score.lookups import (
+    corrected_ids,
     current_phases,
     live_work_items,
     prepare_records,
@@ -408,6 +409,10 @@ def _empty(value: JsonValue) -> bool:
 
 
 def _derived_value(record: Record, name: str) -> JsonValue:
+    if name == "corrected":
+        if record["id"] in corrected_ids((record,), snapshot=False):
+            return True
+        return None
     derived = record.get("derived")
     if derived is None:
         return None
@@ -424,9 +429,6 @@ def _derived_value(record: Record, name: str) -> JsonValue:
         for subject, ids in referenced_by.items():
             references[subject] = list(ids)
         values["referenced_by"] = references
-    corrected = derived.get("corrected")
-    if corrected is not None:
-        values["corrected"] = corrected
     return values.get(name)
 
 

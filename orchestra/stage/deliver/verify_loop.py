@@ -28,7 +28,7 @@ from orchestra.conductor.verification.levels.record_input import record_input_ch
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.conductor.verification.review.reviewer import parse_reviewer_output
-from orchestra.score.lookups import direct_corrected_ids
+from orchestra.score.lookups import corrected_ids
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.context import JobFailed, Run, commit_tree, require
 from orchestra.stage.deliver.evidence import blocker_in
@@ -97,7 +97,7 @@ def _selected(run: Run) -> tuple[SelectedCheck, ...]:
 def _runs_at(run: Run, revision: str) -> dict[str, CheckRun]:
     """The latest phase-verify run of each check at a revision."""
     records = run.ordered_records()
-    corrected = direct_corrected_ids(records)
+    corrected = corrected_ids(records, snapshot=False)
     found = [
         check_run
         for check_run in read_check_runs(records)
@@ -223,7 +223,7 @@ def _judgments(text: str) -> str:
 
 def _passed_revision(run: Run, head: str, check_id: str) -> str | None:
     records = run.ordered_records()
-    corrected = direct_corrected_ids(records)
+    corrected = corrected_ids(records, snapshot=False)
     git = Git(run.ready.place.worktree)
     for check_run in reversed(read_check_runs(records)):
         if (
