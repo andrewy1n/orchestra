@@ -12,6 +12,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.verification.check import RUNNER
 from orchestra.score.lookups import (
+    corrected_ids,
     current_phase,
     owning_work_item,
     readable_acceptances,
@@ -58,9 +59,8 @@ def recover_evidence(project: Project, *, apply: bool = False) -> RecoveryReport
     }
     ops: list[JsonObject] = []
     tasks = index.of_type("score:work-item")
-    runs = [
-        r for r in read_check_runs(index.of_type(CHECK_RUN_TYPE)) if r.id not in index.corrected
-    ]
+    corrected = corrected_ids(records, snapshot=False)
+    runs = [r for r in read_check_runs(index.of_type(CHECK_RUN_TYPE)) if r.id not in corrected]
     for acc in readable_acceptances(index.of_type("score:acceptance")):
         acceptance = read_acceptance(acc)
         if (

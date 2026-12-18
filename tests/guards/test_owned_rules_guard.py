@@ -140,17 +140,7 @@ def _is_text(node: ast.AST, text: str) -> bool:
 
 def _autonomy_default(tree: ast.Module) -> Iterator[int]:
     for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.BoolOp)
-            and isinstance(node.op, ast.Or)
-            and any(_is_text(value, "gated") for value in node.values)
-        ) or (
-            isinstance(node, ast.Call)
-            and _call_name(node) == "get"
-            and len(node.args) == 2
-            and _is_text(node.args[0], "autonomy")
-            and _is_text(node.args[1], "gated")
-        ):
+        if isinstance(node, ast.Constant) and node.value == "gated":
             yield node.lineno
 
 
@@ -425,6 +415,18 @@ def test_duplicate_baseline_key_fails(tmp_path: Path, text: str) -> None:
     problems = check(tmp_path, table, base)
     assert len(problems) == 1
     assert "duplicate keys" in problems[0]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(effort):\n    return 'gated' if effort.autonomy is None else effort.autonomy\n",
+        "def f(payload):\n    return payload.get('autonomy', 'gated')\n",
+    ],
+)
+def test_other_autonomy_default_forms_fail(tmp_path: Path, source: str) -> None:
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:2: autonomy-default:")
 
 
 def test_generic_layer_is_not_scanned_for_corrected_records(tmp_path: Path) -> None:

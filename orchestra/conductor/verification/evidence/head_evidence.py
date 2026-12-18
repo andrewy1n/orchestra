@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from heapq import merge
 
-from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, read_check_run, read_check_runs
+from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, check_run_names, read_check_run
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence.acceptance_amendment import COMMAND_AMENDMENT_KEY
 from orchestra.conductor.verification.evidence.revision import revision_matches
@@ -56,14 +56,20 @@ def _review_names(run: CheckRun) -> set[str]:
 
 
 def phase_review_runs(records: Sequence[Record], phase_slug: str) -> list[CheckRun]:
-    """Read a phase's review runs across all efforts."""
+    """Read a phase's review runs across all efforts.
+
+    Raise RecordShapeError for a malformed check-run that names the review.
+    """
     subject = phase_slug + REVIEW_SUBJECT_SUFFIX
     corrected = corrected_ids(records, snapshot=False)
-    return [
-        run
-        for run in read_check_runs(records, name=subject)
-        if run.method == REVIEW_METHOD and run.id not in corrected
-    ]
+    named = (
+        read_check_run(record)
+        for record in records
+        if record["record_type"] == CHECK_RUN_TYPE
+        and record["id"] not in corrected
+        and subject in check_run_names(record)
+    )
+    return [run for run in named if run.method == REVIEW_METHOD]
 
 
 def _evidence_parts(records: Sequence[Record]) -> _EvidenceParts:

@@ -11,7 +11,7 @@ from conductor_support import FakeStates, progress_of
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonValue, Record
-from orchestra.conductor.landing import gate
+from orchestra.conductor.landing import gate, merge_evidence
 from orchestra.conductor.landing.landing import LandingPlace, LandingPlaceError, phase_place
 from orchestra.conductor.phases.progress import close
 from orchestra.conductor.tasks import wave
@@ -153,7 +153,7 @@ def test_r10_close_names_the_landing_record_and_field_when_head_sha_is_not_a_str
     tmp_path: Path,
 ) -> None:
     project = make_project(tmp_path)
-    _phase(project, PLAIN_BODY)
+    _phase(project, PLAIN_BODY + "\n## Landing\n")
     landing = _landing(project)
     _store_without_validation(project, landing, "head_sha", 123)
 
@@ -204,3 +204,18 @@ def test_r10_gate_names_the_phase_record_and_field_when_effort_is_not_a_string(
 
     with pytest.raises(RecordShapeError, match=rf"{phase['id']}.*effort"):
         gate.gate_terms(project, PHASE)
+
+
+def test_close_raises_for_a_landless_phase_while_its_pull_request_is_open(tmp_path: Path) -> None:
+    project = make_project(tmp_path)
+    _phase(project, PLAIN_BODY)
+    _landing(project)
+    with pytest.raises(LandingPlaceError, match=PHASE):
+        close.close_phase(project, project.project_root, PHASE, FakeStates("OPEN", HEAD))
+
+
+def test_merge_evidence_raises_for_a_landless_phase_with_no_pull_request(tmp_path: Path) -> None:
+    project = make_project(tmp_path)
+    _phase(project, PLAIN_BODY)
+    with pytest.raises(LandingPlaceError, match=PHASE):
+        merge_evidence.refresh_recommendation(project, PHASE)

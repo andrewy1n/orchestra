@@ -1,8 +1,11 @@
 {
+  "autonomy-default": {
+    "orchestra/score/planning/effort.py": [
+      "autonomy: Literal[\"gated\", \"auto-plan\", \"auto-phases\"] | None",
+      "and autonomy != \"gated\""
+    ]
+  },
   "corrected-records": {
-    "orchestra/conductor/verification/evidence_recovery.py": [
-      "r for r in read_check_runs(index.of_type(CHECK_RUN_TYPE)) if r.id not in index.corrected"
-    ],
     "orchestra/views/read/status_scope.py": [
       "corrected = set(checked.corrected)",
       "corrected.update(extra_checked.corrected)",

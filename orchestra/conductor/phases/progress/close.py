@@ -104,14 +104,14 @@ def close_phase(
         landing = latest_pull_request(records, phase)
     if landing is None:
         raise CloseError(f"no landing record for phase {phase!r}; run orchestra land first")
+    current = _current_phase(project, phase)
+    place = phase_place(current, repo)
     number = landing.number
     url = landing.url
     state, head_sha = states.pull_request_state(number)
     if state != "MERGED":
         message = f"pull request {number} is {state}; close waits for the merge"
         return CloseResult(phase, number, url, state, head_sha, False, (), message)
-    current = _current_phase(project, phase)
-    place = phase_place(current, repo)
     refusals = (*_outcome_refusals(current), *_refusals(place, phase, head_sha, cwd))
     if refusals:
         message = f"pull request {number} is MERGED; close refused"

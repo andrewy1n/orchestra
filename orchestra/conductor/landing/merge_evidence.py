@@ -156,13 +156,13 @@ def refresh_recommendation(project: Project, phase_slug: str) -> JsonObject:
     phase = current_phase_model(phase_slug, records)
     if phase is None:
         raise EvidenceError(f"unknown phase {phase_slug!r}")
+    work = phase_place(phase, project.project_root).worktree
     landing = latest_landing(records, phase_slug)
     if landing is not None and not landing.number:
         landing = latest_pull_request(records, phase_slug)
     if landing is None or not landing.url:
         raise EvidenceError(f"no pull request recorded for {phase_slug!r}")
 
-    work = phase_place(phase, project.project_root).worktree
     if not work.is_dir():
         raise EvidenceError(f"phase worktree {work} is missing")
     config = load_project_config(work)
