@@ -143,12 +143,35 @@ def _test_files(text: str) -> list[str]:
     return list(dict.fromkeys(files))
 
 
+def _posix_split_ok(code: str) -> bool:
+    quote: str | None = None
+    escaped = False
+    for char in code:
+        if escaped:
+            escaped = False
+            continue
+        if quote == "'":
+            if char == "'":
+                quote = None
+            continue
+        if char == "\\":
+            escaped = True
+            continue
+        if quote == '"':
+            if char == '"':
+                quote = None
+            continue
+        if char in {"'", '"'}:
+            quote = char
+    return quote is None and not escaped
+
+
 def _has_command(text: str) -> bool:
     for span in _CODE_SPAN.finditer(text):
-        try:
-            words = shlex.split(span["code"])
-        except ValueError:
+        code = span["code"]
+        if not _posix_split_ok(code):
             continue
+        words = shlex.split(code)
         if words and (
             _COMMAND_NAME.fullmatch(words[0])
             or (words[0].startswith(("./", "../", "/")) and not words[0].endswith("/"))
