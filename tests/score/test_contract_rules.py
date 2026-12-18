@@ -192,3 +192,57 @@ def test_open_questions_quote_the_first_open_line() -> None:
     assert contract_rule_problems(_body(questions=questions), FACTS) == [
         'blueprint: ### Open questions must be none; first open line: "- Which store?"'
     ]
+
+
+def test_a_longer_filename_does_not_match_a_test_file_prefix() -> None:
+    proof = (
+        "- R1: tests.\n"
+        "  - Post: `tests/score/test_old.py.bak` passes.\n"
+        "  - On-violation: `tests/score/test_old.py` fails."
+    )
+
+    assert contract_rule_problems(_body(proof=proof), FACTS) == [
+        "blueprint: R1 Proof intent Post: names no test file under tests/ and no backticked command"
+    ]
+
+
+def test_a_single_word_backticked_command_is_a_proof() -> None:
+    proof = "- R1: tests.\n  - Post: `pytest` passes.\n  - On-violation: `pytest` fails."
+
+    assert contract_rule_problems(_body(proof=proof), FACTS) == []
+
+
+def test_a_marker_in_the_entry_summary_is_not_a_nested_line() -> None:
+    requirement = "- **R1:** - Pre: none\n  - Post: It returns 1.\n  - On-violation: It raises."
+
+    assert contract_rule_problems(_body(requirement=requirement), FACTS) == [
+        "blueprint: R1 is missing the Pre: line"
+    ]
+
+
+def test_a_new_directory_needs_its_own_parent() -> None:
+    [problem] = contract_rule_problems(_body(touchpoints="- new `pkg/sub/`"), FACTS)
+
+    assert "parent pkg/ is not at merge base" in problem
+
+
+def test_a_new_file_needs_its_immediate_parent_declared() -> None:
+    touchpoints = "- new `tests/fresh/`\n- new `tests/fresh/deeper/mod.py`"
+
+    problems = contract_rule_problems(_body(touchpoints=touchpoints), FACTS)
+
+    assert any("parent tests/fresh/deeper/ is not at merge base" in p for p in problems)
+
+
+def test_a_new_directory_at_an_existing_file_is_refused() -> None:
+    [problem] = contract_rule_problems(_body(touchpoints="- new `tests/score/test_old.py/`"), FACTS)
+
+    assert "new path already exists" in problem
+
+
+def test_prose_around_a_backticked_path_is_not_a_dependents_list() -> None:
+    body = _body().replace(
+        "### Open questions", "### Dependents\n\nKeep `a.py` passing\n\n### Open questions"
+    )
+
+    assert any("### Dependents must be none" in p for p in contract_rule_problems(body, FACTS))

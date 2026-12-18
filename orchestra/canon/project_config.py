@@ -267,6 +267,8 @@ def load_project_config_at_revision(root: Path | str, revision: str) -> ProjectC
         raise ProjectConfigError("git executable not found while loading project config") from exc
     except ToolError as exc:
         raise ProjectConfigError(exc.stderr.strip() or str(exc)) from exc
+    except UnicodeDecodeError as exc:
+        raise ProjectConfigError(f"cannot decode {CONFIG_PATH} at {revision}: {exc}") from exc
     return _parse_project_config(config_result.stdout, source=f"{CONFIG_PATH} at {commit}")
 
 
