@@ -24,7 +24,9 @@ def _phase(project: Project, slug: str, ordinal: int, **extra: object) -> None:
         "score:phase",
         slug,
         {"title": slug, "ordinal": ordinal, "effort": EFFORT, **extra},
+        "## Problem\n\nText.\n\n## Approach\n\nText.\n\n## Exit criteria\n\nText.\n\n## Landing\n",
     )
+    Git(project.project_root).create_branch(f"phase/{slug}", "HEAD")
 
 
 def _finding(project: Project, subject: str, *, phase: str | None = None) -> None:

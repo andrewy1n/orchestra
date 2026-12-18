@@ -10,7 +10,7 @@ from textwrap import dedent
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_subsections
 from orchestra.canon.types import Record
-from orchestra.conductor.landing.landing import landed_head, phase_place
+from orchestra.conductor.landing.landing import LandingPlaceError, landed_head, phase_place
 from orchestra.conductor.phases.progress.phase_progress import PhaseProgress
 from orchestra.conductor.verification.evidence.head_evidence import (
     EvidenceIndex,
@@ -97,7 +97,10 @@ def _checks_revision(project: Project, records: Sequence[Record], phase: Phase) 
     """The head that the checks are read at, or None when it is unknown."""
     if phase.record["lifecycle_state"] == "done":
         return landed_head(records, phase.subject)
-    place = phase_place(phase, project.project_root)
+    try:
+        place = phase_place(phase, project.project_root)
+    except LandingPlaceError:
+        return None
     if place.worktree.is_dir():
         return Git(place.worktree).resolve("HEAD")
     if not place.repo.is_dir():

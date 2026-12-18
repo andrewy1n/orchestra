@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project, seed_effort
+from conftest import git
 
 from orchestra.canon import field_values, fields, payload_view, record_payload
 from orchestra.canon.backend import open_backend
@@ -98,7 +99,13 @@ def world(tmp_path: Path) -> World:
     project = make_project(tmp_path / "repo")
     seed_effort(project, EFFORT, PHASE)
     phase = project.list("score:phase")[0]
-    project.update(phase["id"], record_type="score:phase", transition="in_progress")
+    project.update(
+        phase["id"],
+        record_type="score:phase",
+        transition="in_progress",
+        body=f"{phase.get('body') or ''}\n\n## Landing\n",
+    )
+    git(project.project_root, "branch", f"phase/{PHASE}")
     create(
         project,
         "composer:component",

@@ -37,7 +37,7 @@ from orchestra.composer.records import (
     is_retired_area,
     read_idea,
 )
-from orchestra.conductor.landing.landing import PROOF_PACKET, phase_place
+from orchestra.conductor.landing.landing import PROOF_PACKET, LandingPlaceError, phase_place
 from orchestra.conductor.phases.progress.attention import (
     NeedsYouItem,
     gate_rows,
@@ -541,7 +541,10 @@ def phase_head_of(records: list[Record], root: Path) -> HeadOf:
         model = current_phase_model(phase, records)
         if model is None:
             return None
-        place = phase_place(model, root)
+        try:
+            place = phase_place(model, root)
+        except LandingPlaceError:
+            return None
         return Git(place.repo).resolve(place.branch)
 
     return head_of

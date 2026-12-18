@@ -10,7 +10,7 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.lifecycle import LIVE_STAGED_STATES
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
-from orchestra.conductor.landing.landing import landing_place, phase_place
+from orchestra.conductor.landing.landing import LandingPlaceError, phase_place
 from orchestra.conductor.phases.progress.phase_progress import (
     STAGES,
     PhaseProgress,
@@ -55,13 +55,16 @@ def _assessed(
     if done:
         progress = finished_progress()
     else:
-        facts = phase_facts(
-            target,
-            records,
-            phase,
-            pull_request=pull_request.state if pull_request else None,
-        )
-        progress = with_gate_missing(target, records, facts, assess(facts))
+        try:
+            facts = phase_facts(
+                target,
+                records,
+                phase,
+                pull_request=pull_request.state if pull_request else None,
+            )
+            progress = with_gate_missing(target, records, facts, assess(facts))
+        except LandingPlaceError as exc:
+            progress = unavailable_progress(str(exc))
     requirements = blueprint_phase_requirements(target, records, phase)
     return replace(progress, requirements=tuple(requirements.values()))
 
@@ -99,14 +102,10 @@ def refs_fingerprint(
             continue
         try:
             phase = read_phase(record)
-            place = (
-                landing_place(phase, target.project_root)
-                if record["lifecycle_state"] == "done"
-                else phase_place(phase, target.project_root)
-            )
-        except _READ_ERRORS:
+            place = phase_place(phase, target.project_root)
+        except LandingPlaceError:
             continue
-        if place is None:
+        except _READ_ERRORS:
             continue
         refs.add((place.repo, f"refs/heads/{place.branch}"))
         refs.add((place.repo, place.base))

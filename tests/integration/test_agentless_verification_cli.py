@@ -245,15 +245,15 @@ def test_r3_closing_task_waits_for_dependency_integration(tmp_path: Path) -> Non
     assert world.state("verify-runner") == "planned"
 
 
-def test_closing_task_without_landing_uses_agent_path(tmp_path: Path) -> None:
+def test_closing_task_without_landing_is_refused(tmp_path: Path) -> None:
     world = World(tmp_path, landing=False)
 
     result, output = world.start()
 
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert output.get("execution_mode") == "agent"
-    assert output.get("tasks")
-    assert world.state("verify-runner") == "in_progress"
+    assert result.returncode != 0
+    assert f"phase {PHASE!r} has no ## Landing section" in result.stderr
+    assert not output
+    assert world.state("verify-runner") == "planned"
 
 
 def test_closing_manual_acceptance_waits_for_human(world: World) -> None:

@@ -12,7 +12,7 @@ from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonValue, Record
 from orchestra.conductor.landing import gate
-from orchestra.conductor.landing.landing import LandingPlace, phase_place
+from orchestra.conductor.landing.landing import LandingPlace, LandingPlaceError, phase_place
 from orchestra.conductor.phases.progress import close
 from orchestra.conductor.tasks import wave
 from orchestra.score.planning.phase import Phase
@@ -124,12 +124,12 @@ def test_r3_gate_close_and_wave_resolve_the_landing_place_of_the_same_phase(
         assert [(phase.id, place) for phase, place in calls] == [(current, expected)], name
 
 
-def test_r4_gate_close_and_wave_resolve_the_default_layout_without_a_landing_section(
+def test_gate_close_and_wave_resolve_the_default_layout_with_an_empty_landing_section(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = make_project(tmp_path / "store")
     root = project.project_root
-    _phase(project, PLAIN_BODY)
+    _phase(project, PLAIN_BODY + "\n## Landing\n")
     expected = LandingPlace(
         repo=root, worktree=root / ".worktrees" / PHASE, branch=f"phase/{PHASE}", base="main"
     )
@@ -138,6 +138,15 @@ def test_r4_gate_close_and_wave_resolve_the_default_layout_without_a_landing_sec
 
     for name, (calls, current) in resolved.items():
         assert [(phase.id, place) for phase, place in calls] == [(current, expected)], name
+
+
+@pytest.mark.parametrize("caller", tuple(CALLERS))
+def test_gate_close_and_wave_require_a_landing_section(tmp_path: Path, caller: str) -> None:
+    project = make_project(tmp_path)
+    _phase(project, PLAIN_BODY)
+
+    with pytest.raises(LandingPlaceError, match="phase 'ph' has no ## Landing section"):
+        CALLERS[caller][1](project)
 
 
 def test_r10_close_names_the_landing_record_and_field_when_head_sha_is_not_a_string(

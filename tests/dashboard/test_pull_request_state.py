@@ -154,6 +154,8 @@ def project(tmp_path: Path) -> Project:
     git(root, "add", "orchestra.toml")
     git(root, "commit", "-qm", "base")
     seed_effort(project, EFFORT)
+    [record] = [row for row in project.list("score:phase") if row["subject"] == PHASE]
+    project.update(record["id"], body=f"{record.get('body') or ''}\n## Landing\n")
     return project
 
 
@@ -226,6 +228,27 @@ def test_each_pull_request_state_reaches_the_snapshot_the_hub_and_the_phase(
     for progress in (dashboard.hub(), dashboard.phase()):
         assert progress.pull_request == summary
         assert progress.current == stage
+
+
+def test_a_phase_body_without_a_landing_section_shows_no_pull_request(project: Project) -> None:
+    _phase(project, "bare", BODY)
+    dashboard = Dashboard(project, FakeGh(_row(3, branch="phase/bare"), _row(9)))
+
+    dashboard.refresh()
+
+    assert dashboard.pull_request("bare") is None
+
+
+def test_a_phase_body_without_a_landing_section_reports_its_recorded_pull_request_unknown(
+    project: Project,
+) -> None:
+    _phase(project, "bare", BODY)
+    _landing(project, 7, "bare")
+    dashboard = Dashboard(project, FakeGh(_row(7, branch="phase/bare")))
+
+    dashboard.refresh()
+
+    assert dashboard.pull_request("bare") == (7, f"{URL}7", "unknown")
 
 
 def test_a_phase_without_a_landing_matches_its_branch_and_prefers_the_open_pull_request(

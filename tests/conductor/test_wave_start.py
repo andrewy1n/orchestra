@@ -10,6 +10,7 @@ import pytest
 from canon_support import REPO, create, make_project
 
 from orchestra.canon.project import Project
+from orchestra.conductor.landing.landing import LandingPlaceError
 from orchestra.conductor.tasks import wave
 
 PHASE = "ph"
@@ -148,11 +149,14 @@ def test_r05_moves_each_task_to_in_progress_with_assignee_and_write_root(tmp_pat
     assert payload["write_root"] == str(repo / ".worktrees" / "ph--a")
 
 
-def test_r05_without_landing_the_write_root_is_the_checkout(tmp_path: Path) -> None:
+def test_r05_wave_start_requires_a_landing_section(tmp_path: Path) -> None:
     project, repo = _repo(tmp_path, landing=False)
     _item(project, "a")
-    started = wave.start(project, repo, PHASE)
-    assert started.tasks[0].write_root == str(repo)
+
+    with pytest.raises(LandingPlaceError, match="phase 'ph' has no ## Landing section"):
+        wave.start(project, repo, PHASE)
+
+    assert project.resolve("score:work-item", "a")["lifecycle_state"] == "planned"
     assert not (repo / ".worktrees" / "ph--a").exists()
 
 

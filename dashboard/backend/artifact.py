@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from orchestra.canon.project import Project
-from orchestra.conductor.landing.landing import phase_place
+from orchestra.conductor.landing.landing import LandingPlaceError, phase_place
 from orchestra.score.facts.detail_facts import PHASE_TYPE
 from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.phase import current_phase_model
@@ -100,7 +100,10 @@ def load_artifact(
     )
     if phase is None:
         raise ArtifactNotFound()
-    place = phase_place(phase, target.project_root)
+    try:
+        place = phase_place(phase, target.project_root)
+    except LandingPlaceError as error:
+        raise ArtifactNotFound() from error
     try:
         relative = relative_path(raw_path)
         merged = phase_pull_request(records, phase.record, target.project_root, pull_requests)

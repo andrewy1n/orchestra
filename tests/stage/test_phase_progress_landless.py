@@ -20,6 +20,7 @@ from orchestra.conductor.phases.progress.phase_progress import (
 )
 from orchestra.score.planning.phase import current_phase_model, read_phase
 from orchestra.tools import Unmerged
+from orchestra.views.read.stages import assess_phases
 from tests.stage.test_workflow_phase_progress import BODY, EFFORT, _phase, _project, _work_item
 
 READY = Readiness(True)
@@ -115,8 +116,9 @@ def test_phase_facts_carry_whether_the_body_has_a_landing_section(
     assert facts.has_landing is has_landing
 
 
-def test_workflow_treats_the_land_step_of_a_landless_phase_as_complete(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("verification_available", [True, False])
+def test_views_assess_a_landless_phase_after_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verification_available: bool
 ) -> None:
     project = _project(tmp_path)
     _phase(project, "p1", 1)
@@ -150,8 +152,13 @@ def test_workflow_treats_the_land_step_of_a_landless_phase_as_complete(
             "phase": "p1",
         },
     )
-    monkeypatch.setattr(
-        phase_progress, "verify_facts", lambda *_args, **_kwargs: VerifyFacts(True, (), True)
-    )
-
-    assert progress_of(project, "p1").current == "close"
+    if verification_available:
+        monkeypatch.setattr(
+            phase_progress, "verify_facts", lambda *_args, **_kwargs: VerifyFacts(True, (), True)
+        )
+        assert progress_of(project, "p1").current == "close"
+    else:
+        progress = assess_phases(project, project.records())["p1"]
+        assert progress.current is None
+        assert progress.reason == "phase 'p1' has no ## Landing section"
+        assert all(stage.status == "unknown" for stage in progress.stages)

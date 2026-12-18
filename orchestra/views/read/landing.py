@@ -6,7 +6,8 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 
-from orchestra.conductor.landing.landing import place_of_body
+from orchestra.conductor.landing.landing import LandingPlace, LandingPlaceError, phase_place
+from orchestra.score.planning.phase import Phase
 from orchestra.tools.errors import ToolError
 from orchestra.tools.git import (
     BranchState,
@@ -49,9 +50,16 @@ class Landing:
         return self.state.reason if isinstance(self.state, ReadFailed) else None
 
 
-def landing_branch(body: str, subject: str, root: Path) -> str | None:
+def _place(phase: Phase, root: Path) -> LandingPlace | None:
+    try:
+        return phase_place(phase, root)
+    except LandingPlaceError:
+        return None
+
+
+def landing_branch(phase: Phase, root: Path) -> str | None:
     """Branch name from a phase body Landing section, or None when absent."""
-    place = place_of_body(subject, body, root)
+    place = _place(phase, root)
     return None if place is None else place.branch
 
 
@@ -105,8 +113,8 @@ def _outside_repository(error: ToolError) -> bool:
     return error.returncode == 128 and "not a git repository" in error.stderr
 
 
-def phase_landing(root: Path, body: str, subject: str) -> Landing | None:
-    place = place_of_body(subject, body, root)
+def phase_landing(root: Path, phase: Phase) -> Landing | None:
+    place = _place(phase, root)
     if place is None:
         return None
     return Landing(

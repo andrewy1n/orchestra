@@ -159,7 +159,8 @@ def project(tmp_path: Path) -> Project:
     project = make_project(tmp_path / "repo")
     git(project.project_root, "commit", "--allow-empty", "-qm", "base")
     seed_effort(project, "alpha")
-    create(project, "score:phase", "p2", {"title": "Two", "ordinal": 2, "effort": "alpha"})
+    second = create(project, "score:phase", "p2", {"title": "Two", "ordinal": 2, "effort": "alpha"})
+    project.update(second["id"], body=f"{second.get('body') or ''}\n\n## Landing\n")
     return project
 
 

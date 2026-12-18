@@ -39,6 +39,8 @@ checks = ["review"]
 def project(tmp_path: Path) -> Project:
     project = make_project(tmp_path / "repo")
     seed_effort(project)
+    phase = project.resolve("score:phase", "p1")
+    project.update(phase["id"], body=f"{phase.get('body') or ''}\n\n## Landing\n")
     root = project.project_root
     config = root / "orchestra.toml"
     with config.open("a", encoding="utf-8") as file:

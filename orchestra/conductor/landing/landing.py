@@ -257,21 +257,20 @@ def _place(slug: str, spec: LandingSpec, store: Path) -> LandingPlace:
     )
 
 
+class LandingPlaceError(ValueError):
+    """The phase body has no ## Landing section."""
+
+    def __init__(self, phase: str) -> None:
+        super().__init__(f"phase {phase!r} has no ## Landing section")
+        self.phase = phase
+
+
 def phase_place(phase: Phase, store: Path) -> LandingPlace:
-    """Return where a phase lands; a body with no Landing section gives the default layout."""
-    return _place(phase.subject, parse_landing(phase.body), store)
-
-
-def place_of_body(slug: str, body: str, store: Path) -> LandingPlace | None:
-    spec = parse_landing(body)
+    """Return where a phase lands. Raises LandingPlaceError when the body has no Landing section."""
+    spec = parse_landing(phase.body)
     if not spec.present:
-        return None
-    return _place(slug, spec, store)
-
-
-def landing_place(phase: Phase, store: Path) -> LandingPlace | None:
-    """Return where a phase lands, or None when its body has no Landing section."""
-    return place_of_body(phase.subject, phase.body, store)
+        raise LandingPlaceError(phase.subject)
+    return _place(phase.subject, spec, store)
 
 
 def task_worktree(place: LandingPlace, phase: str, task: str) -> Path:

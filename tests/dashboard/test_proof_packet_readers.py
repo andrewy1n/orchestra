@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project, seed_effort
+from conductor_support import phase_model
 from conftest import REPO_ROOT, git, make_git_repo
 
 from orchestra.canon.project import Project
@@ -143,7 +144,7 @@ def _branch_repo() -> Path:
 def test_r19_dashboard_reads_a_branch_line_without_backticks() -> None:
     root = _branch_repo()
 
-    state = phase_landing(root, "## Landing\n\n- Branch: feat/x\n", PHASE)
+    state = phase_landing(root, phase_model(PHASE, "## Landing\n\n- Branch: feat/x\n"))
 
     assert state is not None
     assert state.branch == "feat/x"
@@ -154,7 +155,7 @@ def test_r19_dashboard_reads_a_branch_line_without_backticks() -> None:
 def test_r19_dashboard_branch_is_the_phase_branch_when_the_section_names_none() -> None:
     root = _branch_repo()
 
-    state = phase_landing(root, "## Landing\n", PHASE)
+    state = phase_landing(root, phase_model(PHASE, "## Landing\n"))
 
     assert state is not None
     assert state.branch == f"phase/{PHASE}"
@@ -162,10 +163,12 @@ def test_r19_dashboard_branch_is_the_phase_branch_when_the_section_names_none() 
 
 
 def test_r19_dashboard_has_no_branch_without_a_landing_section() -> None:
-    assert phase_landing(_branch_repo(), "## Problem\n\nx\n", PHASE) is None
-    assert landing_branch("## Problem\n\nx\n", PHASE, ROOT) is None
+    assert phase_landing(_branch_repo(), phase_model(PHASE, "## Problem\n\nx\n")) is None
+    assert landing_branch(phase_model(PHASE, "## Problem\n\nx\n"), ROOT) is None
 
 
 def test_r19_gate_refs_use_the_landing_place_branch() -> None:
-    assert landing_branch("## Landing\n\n* Branch: `feat/y`\n", PHASE, ROOT) == "feat/y"
-    assert landing_branch("## Landing\n", PHASE, ROOT) == f"phase/{PHASE}"
+    assert (
+        landing_branch(phase_model(PHASE, "## Landing\n\n* Branch: `feat/y`\n"), ROOT) == "feat/y"
+    )
+    assert landing_branch(phase_model(PHASE, "## Landing\n"), ROOT) == f"phase/{PHASE}"
