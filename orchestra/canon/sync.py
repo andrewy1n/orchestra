@@ -91,6 +91,13 @@ def _sync_locked(store: Backend, installed: dict[str, InstalledModule]) -> JsonO
                     f"{namespace}: installed version {module.version} is older than "
                     f"the snapshot {snapshot_version}"
                 )
+            if text != module.text and not (
+                version_tuple(module.version) > version_tuple(snapshot_version)
+            ):
+                raise SchemaError(
+                    f"{namespace}: module text differs from the snapshot but version "
+                    f"{module.version} is not greater than {snapshot_version}; bump the version"
+                )
             if major(module.version) > major(snapshot_version):
                 steps = migration_path(
                     module.module, major(snapshot_version), major(module.version)

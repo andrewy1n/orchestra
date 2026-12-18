@@ -280,22 +280,6 @@ reason = "returns unavailable progress carrying the error text"
 
 [[handler]]
 path = "orchestra/conductor/tasks/close/task_close.py"
-function = "_run_tuner_claim_gate"
-catches = ["Exception"]
-index = 0
-reason = "records the verdict clock as failed with the error text; the gate then refuses the close"
-contract = "docs/guides/failure-contracts.md#Task close refuses on a failed tuner claim gate"
-
-[[handler]]
-path = "orchestra/conductor/tasks/close/task_close.py"
-function = "_run_tuner_claim_gate"
-catches = ["Exception"]
-index = 1
-reason = "records the recheck clock as failed with the error text; the gate then refuses the close"
-contract = "docs/guides/failure-contracts.md#Task close refuses on a failed tuner claim gate"
-
-[[handler]]
-path = "orchestra/conductor/tasks/close/task_close.py"
 function = "_decide_landed"
 catches = ["CloseRefused"]
 index = 0
@@ -410,13 +394,6 @@ function = "_valid_freeze"
 catches = ["ValueError"]
 index = 0
 reason = "returns False so the freeze counts as not valid"
-
-[[handler]]
-path = "orchestra/conductor/verification/evidence_recovery.py"
-function = "_original_freeze"
-catches = ["FileNotFoundError", "ManifestError"]
-index = 0
-reason = "returns None so no original freeze is reported"
 
 [[handler]]
 path = "orchestra/conductor/verification/evidence_recovery.py"

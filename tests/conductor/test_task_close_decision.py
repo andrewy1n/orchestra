@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,12 +21,10 @@ from orchestra.conductor.tasks.close.task_close import (
 )
 from orchestra.conductor.tasks.land_task import CheckResult, LandedTask
 from orchestra.tools import Git
-from orchestra.tuner.plugins.manifest import DEFAULT_RUNNER
 
 EFFORT = "ef"
 PHASE = "ph"
 _HELD: dict[int, list[Record]] = {}
-CLAIM = "claim-widget"
 ORACLE_REL = "tests/test_probe.py"
 NODE = f"{ORACLE_REL}::test_probe"
 ORACLE_V1 = b"def test_probe():\n    assert 1 == 2\n"
@@ -169,7 +166,12 @@ def _scenario(
     git.run("init", "-q")
     red_sha = _commit(git, root, ORACLE_REL, ORACLE_V1, "red")
     green_sha = _commit(git, root, ORACLE_REL, green_content, "green")
-    payload: JsonObject = {"method": method, "effort": EFFORT, "verify_command": "true"}
+    payload: JsonObject = {
+        "method": method,
+        "effort": EFFORT,
+        "verify_command": "true",
+        "phase": "",
+    }
     if frozen:
         payload["test_ids"] = [NODE]
         payload["oracle_hashes"] = [f"{ORACLE_REL}:{_sha(ORACLE_V1)}"]
@@ -257,31 +259,6 @@ def _approved(decision: CloseDecision) -> None:
 
 def _head_revision(s: Scenario, relpath: str, content: bytes, message: str) -> str:
     return _commit(s.git, s.root, relpath, content, message)
-
-
-_CONFIG_TOML = f"[verify.unit]\nrunner = {json.dumps(DEFAULT_RUNNER)}\n"
-
-
-def _commit_manifest_text(s: Scenario, text: str) -> None:
-    _commit(s.git, s.root, "orchestra.toml", _CONFIG_TOML.encode(), "config")
-    sha = _commit(s.git, s.root, ".tuner/manifest.json", text.encode(), "manifest")
-    s.green = _check_run(s.project, s.aid, s.method, {"revision": sha})
-    s.green_sha = sha
-
-
-def _claim(claim_id: str) -> JsonObject:
-    return {"id": claim_id, "text": "t", "tests": [NODE], "oracle_hashes": {}}
-
-
-def _write_manifest(s: Scenario, claims: object) -> None:
-    _commit_manifest_text(s, json.dumps({"claims": claims}))
-
-
-def _tuner_outcomes(monkeypatch: pytest.MonkeyPatch, verdict: str, recheck: str) -> None:
-    monkeypatch.setattr(
-        "orchestra.tuner.evidence.verdict.run_verdict", lambda *_a: {"result": verdict}
-    )
-    monkeypatch.setattr("orchestra.tuner.evidence.binding.recheck", lambda *_a: {"result": recheck})
 
 
 def _check_scenario(
@@ -829,125 +806,13 @@ def _amend(s: Scenario, status: str, new_hashes: list[str]) -> Record:
     return _remember(s.project, "tuner:oracle-amendment", "criterion", payload)
 
 
-def _claim_scenario(tmp_path: Path) -> Scenario:
-    s = _check_scenario(tmp_path, acceptance={"claim": CLAIM})
-    _write_manifest(s, [_claim(CLAIM)])
-    return s
-
-
-def test_r8_refuses_claim_whose_verdict_does_not_pass(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    s = _claim_scenario(tmp_path)
-    _tuner_outcomes(monkeypatch, "fail", "pass")
-
-    reason = _reason(_decide(s))
-
-    assert reason == f"tuner verdict refused for claim {CLAIM!r} at revision {s.green_sha!r}"
-
-
-def test_r8_refuses_claim_whose_recheck_does_not_pass(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    s = _claim_scenario(tmp_path)
-    _tuner_outcomes(monkeypatch, "pass", "fail")
-
-    reason = _reason(_decide(s))
-
-    assert reason == f"tuner recheck refused for claim {CLAIM!r} at revision {s.green_sha!r}"
-
-
-def test_r8_refuses_claim_when_the_tuner_library_is_not_importable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    s = _claim_scenario(tmp_path)
-    monkeypatch.setitem(sys.modules, "orchestra.tuner.evidence.verdict", None)
-
-    reason = _reason(_decide(s))
-
-    assert reason == (f"tuner is not importable; cannot run verdict or recheck for claim {CLAIM!r}")
-
-
-def test_r8_refuses_claim_missing_from_the_manifest(tmp_path: Path) -> None:
-    s = _claim_scenario(tmp_path)
-    _write_manifest(s, [_claim("claim-other")])
-
-    reason = _reason(_decide(s))
-
-    assert reason == (f"criterion {s.aid!r}: claim {CLAIM!r} is not listed in .tuner/manifest.json")
-
-
-def test_r8_refuses_claim_when_the_manifest_is_missing(tmp_path: Path) -> None:
-    s = _check_scenario(tmp_path, acceptance={"claim": CLAIM})
-
-    assert _reason(_decide(s)) == "claim manifest is missing"
-
-
-def test_r8_refuses_claim_when_the_manifest_is_unreadable(tmp_path: Path) -> None:
-    s = _check_scenario(tmp_path, acceptance={"claim": CLAIM})
-    _commit_manifest_text(s, "{")
-
-    assert _reason(_decide(s)).startswith("claim manifest is unreadable or invalid: ")
-
-
-@pytest.mark.parametrize(
-    ("claims", "expected"),
-    [
-        ("nope", "claim manifest is invalid: manifest claims must be a list"),
-        (["nope"], "claim manifest is invalid: claims[0] is not an object"),
-        (
-            [{**_claim(CLAIM), "id": 3}],
-            "claim manifest is invalid: claims[0].id must be a non-empty string",
-        ),
-        (
-            [_claim(" ")],
-            "claim manifest is invalid: claim ids must be non-empty and unique",
-        ),
-        (
-            [_claim(CLAIM), _claim(CLAIM)],
-            "claim manifest is invalid: claim ids must be non-empty and unique",
-        ),
-    ],
-    ids=["not-list", "not-object", "id-not-string", "id-blank", "id-duplicate"],
-)
-def test_r8_refuses_claim_when_the_manifest_is_invalid(
-    tmp_path: Path, claims: object, expected: str
-) -> None:
-    s = _check_scenario(tmp_path, acceptance={"claim": CLAIM})
-    _write_manifest(s, claims)
-
-    assert _reason(_decide(s)) == expected
-
-
-def test_r8_refuses_claim_when_no_close_revision_exists(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    s = _check_scenario(tmp_path, acceptance={"claim": CLAIM}, green={"revision": ""})
-    _tuner_outcomes(monkeypatch, "pass", "pass")
-
-    reason = _reason(_decide(s, _entry(s, revision=None)))
-
-    assert reason == (
-        f"criterion {s.aid!r}: claim {CLAIM!r} requires a close revision for tuner verdict"
-    )
-
-
-def test_r8_passes_claim_whose_verdict_and_recheck_pass(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    s = _claim_scenario(tmp_path)
-    _tuner_outcomes(monkeypatch, "pass", "pass")
-
-    _approved(_decide(s))
-
-
 def test_r9_refuses_done_with_unmet_criterion_and_no_finding(tmp_path: Path) -> None:
     s = _check_scenario(tmp_path)
     unmet = _remember(
         s.project,
         "score:acceptance",
         "second",
-        {"method": "manual", "effort": EFFORT, "verify_command": "true"},
+        {"method": "manual", "effort": EFFORT, "verify_command": "true", "phase": ""},
     )
 
     reason = _reason(_decide(s, ids=[s.aid, unmet["id"]]))
@@ -974,7 +839,7 @@ def test_r9_passes_unmet_criterion_with_a_finding(tmp_path: Path) -> None:
         s.project,
         "score:acceptance",
         "second",
-        {"method": "manual", "effort": EFFORT, "verify_command": "true"},
+        {"method": "manual", "effort": EFFORT, "verify_command": "true", "phase": ""},
     )
 
     _approved(_decide(s, ids=[s.aid, unmet["id"]], has_finding=True))
@@ -998,7 +863,7 @@ def test_r10_approves_a_manual_criterion(tmp_path: Path) -> None:
         s.project,
         "score:acceptance",
         "manual",
-        {"method": "manual", "effort": EFFORT, "verify_command": "true"},
+        {"method": "manual", "effort": EFFORT, "verify_command": "true", "phase": ""},
     )
     entry = _typed(
         {
@@ -1143,17 +1008,6 @@ def test_pr_review_oracle_amendments_read_subject_from_the_given_record(
     listed = task_close._oracle_amendments(s.project, unsaved)
 
     assert [record["id"] for record in listed] == [amendment["id"]]
-
-
-def test_pr_review_missing_manifest_is_refused_with_missing_text(tmp_path: Path) -> None:
-    s = _claim_scenario(tmp_path)
-    _commit(s.git, s.root, "orchestra.toml", _CONFIG_TOML.encode(), "config")
-    s.git.run("rm", "-q", ".tuner/manifest.json")
-    removed = _commit(s.git, s.root, "other.txt", b"x", "drop manifest")
-    s.green = _check_run(s.project, s.aid, s.method, {"revision": removed})
-    s.green_sha = removed
-
-    assert _reason(_decide(s)) == "claim manifest is missing"
 
 
 def test_pr_review_manifest_exceptions_subclass_manifest_error() -> None:

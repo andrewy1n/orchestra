@@ -50,9 +50,31 @@ def _empty_repo(root: Path) -> None:
     _git(root, "init", "-q")
 
 
+def _older_version(version: str) -> str:
+    major, minor, patch = (int(part) for part in version.split("."))
+    if patch:
+        return f"{major}.{minor}.{patch - 1}"
+    if minor:
+        return f"{major}.{minor - 1}.0"
+    return f"{major - 1}.0.0"
+
+
 def _stale_snapshot(root: Path) -> None:
     snapshot = root / ".canon" / "schemas" / "score.json"
-    snapshot.write_text(snapshot.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    text = snapshot.read_text(encoding="utf-8")
+    document = json.loads(text)
+    if not isinstance(document, dict):
+        raise AssertionError(document)
+    version = document.get("version")
+    if not isinstance(version, str):
+        raise AssertionError(version)
+    needle = f'"version": "{version}"'
+    if needle not in text:
+        raise AssertionError(needle)
+    snapshot.write_text(
+        text.replace(needle, f'"version": "{_older_version(version)}"', 1),
+        encoding="utf-8",
+    )
 
 
 def _without_composer(root: Path) -> None:

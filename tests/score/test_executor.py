@@ -6,9 +6,11 @@ from orchestra.score.planning.executor import (
     SIZE_BANDS,
     ExecutorTask,
     ExecutorWaveError,
+    _size,
     task_executor,
     wave_executor,
 )
+from orchestra.score.planning.work_item import LEGACY_DISPATCH_SIZE
 
 
 @pytest.mark.parametrize("size", ["XS", "S", "M", None])
@@ -46,6 +48,15 @@ def test_r5_wave_above_budget_or_with_large_task_uses_subagents() -> None:
 
 def test_r6_missing_size_counts_as_medium() -> None:
     assert wave_executor([ExecutorTask("small", size="XS"), ExecutorTask("unknown")]) == "subagent"
+
+
+def test_missing_size_reads_the_owner_constant_and_is_medium() -> None:
+    assert _size(None) == LEGACY_DISPATCH_SIZE == "M"
+
+
+def test_a_blank_size_is_refused_by_the_wave_policy() -> None:
+    with pytest.raises(ExecutorWaveError, match="unknown task size"):
+        wave_executor([ExecutorTask("blank", size=""), ExecutorTask("m", size="M")])
 
 
 def test_r7_missing_estimate_uses_size_band_upper_bound() -> None:
@@ -92,11 +103,6 @@ def test_r11_conflicting_executor_overrides_name_tasks() -> None:
 
     with pytest.raises(ExecutorWaveError, match=r"inline-task=inline.*subagent-task=subagent"):
         wave_executor(tasks)
-
-
-def test_unknown_written_executor_is_rejected() -> None:
-    with pytest.raises(ExecutorWaveError, match="unknown executor on: task"):
-        wave_executor([ExecutorTask("task", size="XS", executor="worker")])
 
 
 def test_r13_redispatch_keeps_first_executor_after_wave_changes() -> None:

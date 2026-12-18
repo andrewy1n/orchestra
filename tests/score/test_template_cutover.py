@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,7 @@ from orchestra.canon.backend import open_backend
 from orchestra.canon.errors import StaleWriteError, StoreError
 from orchestra.canon.metadata import MetadataFiles
 from orchestra.canon.modules import discover
-from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.types import JsonObject, Record, get_object
 from orchestra.canon.validation import TransitionError, ValidationError
 from orchestra.cli import main
 from orchestra.score.planning.template_cutover import migrate_template_v1
@@ -170,6 +171,48 @@ def test_cutover_restores_records_and_metadata_on_config_write_failure(
     assert project.validate() == []
     assert migrate_template_v1(project) == 1
     assert project.validate() == []
+
+
+def test_cutover_leaves_converted_score_2_11_store_unchanged(tmp_path: Path) -> None:
+    project = make_project(tmp_path / "repo")
+    seed_effort(project)
+    backend = open_backend(project.store_path)
+    schema = project.schemas().modules["score"]
+    config = backend.load_config()
+    versions = get_object(config, "schemas")
+    assert versions is not None
+    schema["version"] = versions["score"] = "2.11.0"
+    snapshot = json.dumps(schema)
+    backend.write_snapshot("score", snapshot)
+    backend.write_config(config)
+    project.create(
+        record_type="score:milestone",
+        subject="ship",
+        payload={"effort": "alpha", "ordinal": 1, "title": "Ship"},
+        body="## Goal\n\nShip.\n\n## Exit criteria\n\nMeet it.\n",
+    )
+    project.create(
+        record_type="score:blueprint",
+        subject="p1",
+        payload={
+            "phase": "p1",
+            "effort": "alpha",
+            "domain": "general",
+            "requirements": ["R1"],
+            "contract_sha256": "sha256:" + "a" * 64,
+            "artifacts": ["docs/plan.md"],
+            "template_version": 1,
+        },
+        body=blueprint_scaffold(),
+    )
+    records = project.records()
+    token = project.change_token()
+
+    assert migrate_template_v1(project) == 0
+    assert project.records() == records
+    assert project.change_token() == token
+    assert backend.read_snapshot("score") == snapshot
+    assert backend.load_config() == config
 
 
 def test_cutover_command_refuses_unsupported_store_schema(

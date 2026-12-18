@@ -44,7 +44,7 @@ class CheckResult:
 @dataclass(frozen=True)
 class LandedTask:
     task: str
-    phase: str
+    phase: str | None
     commit: str
     revision: str
     report_id: str
@@ -59,8 +59,6 @@ def in_progress_item(project: Project, task: str) -> WorkItem:
     item = current_work_item(task, records)
     if item is None or item.lifecycle_state != "in_progress":
         raise LandError(f"no in_progress work-item {task!r}")
-    if item.phase is None:
-        raise LandError(f"task {task!r} has no phase")
     if item.phase:
         try:
             blockers = phase_blockers(records, item.phase)
@@ -87,7 +85,7 @@ def _verify_evidence_revision(tree: Path, claimed: object) -> None:
         )
 
 
-def _commit(tree: Path, phase: str, task: str) -> str:
+def _commit(tree: Path, phase: str | None, task: str) -> str:
     git = Git(tree)
     if staged := staged_store_paths(git):
         raise LandError(
@@ -97,13 +95,14 @@ def _commit(tree: Path, phase: str, task: str) -> str:
         return ""
     if refusal := stage_work(git):
         raise LandError(refusal)
-    committed = git.run("commit", "-q", "-m", f"feat({phase}): {task}")
+    message_phase = "" if phase is None else phase
+    committed = git.run("commit", "-q", "-m", f"feat({message_phase}): {task}")
     if committed.returncode != 0:
         raise LandError(f"commit failed: {committed.stderr.strip() or committed.stdout.strip()}")
     return Git(tree).head()
 
 
-def acceptances_for(project: Project, task: str, phase: str) -> list[Record]:
+def acceptances_for(project: Project, task: str, phase: str | None) -> list[Record]:
     return task_acceptances(project.records(), task, phase)
 
 
@@ -114,7 +113,7 @@ def land(project: Project, repo: Path, task: str, evidence_path: Path) -> Landed
     if evidence["subject"] != task:
         raise LandError(f"evidence subject {evidence['subject']!r} is not {task!r}")
     item = in_progress_item(project, task)
-    phase = item.phase or ""
+    phase = item.phase
     try:
         cost_fields = landing_cost_fields(
             item.record,

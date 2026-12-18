@@ -23,8 +23,6 @@ from orchestra.stage.deliver.progress import (
     timestamp_from_unix,
 )
 
-DEFAULT_SIZE = "M"
-
 AdapterFor = Callable[[RunnerSpec], AgentAdapter]
 Sleep = Callable[[float], None]
 Report = Callable[[str], None]
@@ -97,7 +95,7 @@ def configured_adapter(runner: RunnerSpec) -> AgentAdapter:
 def task_route(settings: AgentSettings, item: WorkItem) -> JobRoute:
     if item.profile is not None and item.profile not in settings.profiles:
         raise NoRunner(f"task {item.subject} names an undefined profile: {item.profile}")
-    tier = settings.sizes[item.size or DEFAULT_SIZE]
+    tier = settings.sizes[item.dispatch_size()]
     return JobRoute(tier, item.profile, frozenset(item.needs))
 
 

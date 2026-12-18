@@ -30,7 +30,6 @@ class Acceptance:
     oracle_policy: Literal["none", "frozen"] | None
     test_ids: tuple[str, ...] | None
     oracle_hashes: tuple[str, ...] | None
-    claim: str | None
     verify_command: str
     criteria: str | None
     record: Record
@@ -70,7 +69,7 @@ def acceptance_phase(record: Mapping[str, JsonValue] | Record) -> str | None:
     """The phase alone, for a caller that may hold an acceptance without its required fields."""
     payload = record.get("payload")
     if not isinstance(payload, dict) or "phase" not in payload:
-        return None
+        raise RecordShapeError(str(record.get("id")), "phase", "is required")
     value = payload["phase"]
     if not isinstance(value, str):
         raise RecordShapeError(str(record.get("id")), "phase", "must be a string")
@@ -90,7 +89,7 @@ def read_acceptance(record: Record) -> Acceptance:
     return Acceptance(
         id=record["id"],
         subject=record["subject"],
-        phase=optional_blank_text(record, payload, "phase"),
+        phase=acceptance_phase(record),
         effort=effort,
         requirement=single,
         requirements=requirements,
@@ -100,7 +99,6 @@ def read_acceptance(record: Record) -> Acceptance:
         oracle_policy=_oracle_policy(record, payload),
         test_ids=_present_list(record, payload, "test_ids"),
         oracle_hashes=_present_list(record, payload, "oracle_hashes"),
-        claim=optional_blank_text(record, payload, "claim"),
         verify_command=verify_command,
         criteria=optional_blank_text(record, payload, "criterion"),
         record=record,

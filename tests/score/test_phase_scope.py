@@ -3,13 +3,15 @@ from __future__ import annotations
 import pytest
 
 from orchestra.canon.types import JsonObject, Record
-from orchestra.score.facts.work_item_facts import tasks_by_requirement
+from orchestra.score.facts.work_item_facts import task_plan, tasks_by_requirement
+from orchestra.score.lookups import live_work_items
 from orchestra.score.planning.scope import (
     design_decisions,
     records_for_phase,
     spec_requirements,
     spec_weight,
 )
+from orchestra.views.read.task import task_rows
 
 
 def _record(subject: str, payload: JsonObject, state: str = "active", n: int = 0) -> Record:
@@ -17,11 +19,11 @@ def _record(subject: str, payload: JsonObject, state: str = "active", n: int = 0
         "id": f"<{subject}>",
         "record_type": "score:work-item",
         "subject": subject,
-        "payload": {"title": subject, "assignee": "", "effort": "e", **payload},
+        "payload": {"title": subject, "assignee": "", "effort": "e", "phase": "", **payload},
         "lifecycle_state": state,
         "relationships": {},
         "revision": f"r{n}",
-        "recorded_at": f"2026-11-01T00:00:{n:02d}Z",
+        "recorded_at": f"2026-11-01T00:00:{n:02d}+00:00",
     }
 
 
@@ -32,6 +34,14 @@ def test_records_for_phase_keeps_matching_phase_and_effort() -> None:
         _record("c", {"phase": "q", "effort": "e"}),
     ]
     assert [r["subject"] for r in records_for_phase(records, "p", "e")] == ["a"]
+
+
+@pytest.mark.parametrize("phase", ["", None])
+def test_live_work_items_finds_incidental_work(phase: str | None) -> None:
+    incidental = _record("incidental", {}, "planned")
+    planned = _record("planned", {"phase": "p"}, "planned")
+
+    assert live_work_items(phase, [incidental, planned]) == [incidental]
 
 
 def test_records_for_phase_accepts_a_record_without_effort() -> None:
@@ -69,6 +79,33 @@ def test_design_decisions_lists_decision_subjects(
     payload: JsonObject, expected: tuple[str, ...]
 ) -> None:
     assert design_decisions(_record("d", payload)) == expected
+
+
+def test_task_plan_keeps_no_phase_as_none() -> None:
+    assert task_plan(_record("bare", {})).phase is None
+    assert task_plan(_record("named", {"phase": "p"})).phase == "p"
+
+
+def _planned(subject: str, phase: str) -> Record:
+    record = _record(
+        subject,
+        {"phase": phase, "size": "S", "estimate_minutes": 8},
+        "planned",
+    )
+    record["derived"] = {"wave": 1, "ready": True}
+    return record
+
+
+def test_no_phase_wave_groups_under_the_owner_none() -> None:
+    bare = _planned("bare", "")
+    sibling = _planned("sibling", "")
+    named = _planned("named", "p")
+
+    assert task_plan(bare).phase is None
+    rows = {row.subject: row for row in task_rows([bare, sibling, named])}
+    assert rows["bare"].executor == "subagent"
+    assert rows["sibling"].executor == "subagent"
+    assert rows["named"].executor == "inline"
 
 
 def test_tasks_by_requirement_groups_phase_tasks_once_per_requirement() -> None:

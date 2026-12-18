@@ -19,6 +19,11 @@ class TaskLanding:
 
 def land_and_close(project: Project, repo: Path, task: str, evidence_path: Path) -> TaskLanding:
     landed = land_task.land(project, repo, task, evidence_path)
-    statuses = requirement_status(project.records(), landed.phase, head=landed.revision)
+    phase = landed.phase
+    statuses = (
+        requirement_status(project.records(), phase, head=landed.revision)
+        if phase is not None
+        else {}
+    )
     closure = task_close.close(project, landed, verified_requirements(statuses))
     return TaskLanding(landed, closure)

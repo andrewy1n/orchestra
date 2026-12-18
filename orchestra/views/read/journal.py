@@ -76,7 +76,7 @@ def _phase_for_task(subject: str, tasks: list[Record]) -> tuple[str | None, str]
     task = owning_work_item(subject, live)
     if task is None:
         return None, ""
-    return record_scope(task).phase or None, task["id"]
+    return record_scope(task).phase, task["id"]
 
 
 def _plan_review_slug(scope: str) -> str | None:
@@ -161,7 +161,7 @@ def _assignment_task(
     if task is None:
         phase, task_id = _phase_for_task(assignment["subject"], list(tasks_by_subject.values()))
         return phase, task_id, assignment["subject"]
-    return record_scope(task).phase or None, task["id"], task["subject"]
+    return record_scope(task).phase, task["id"], task["subject"]
 
 
 def load_journal(target: Project, effort: str) -> list[JournalItem]:

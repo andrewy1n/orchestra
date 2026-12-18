@@ -84,17 +84,57 @@ def test_r14_read_work_item_reads_absent_write_root_and_requirements_as_empty() 
     assert item.requirements == ()
 
 
-def test_r14_read_work_item_reads_an_absent_phase_as_none() -> None:
+@pytest.mark.parametrize("executor", ["inline", "subagent"])
+def test_read_work_item_reads_a_written_executor(executor: str) -> None:
+    assert read_work_item(_record("wi-1", payload=_valid(executor=executor))).executor == executor
+
+
+def test_read_work_item_reads_an_absent_executor_as_no_override() -> None:
+    assert read_work_item(_record("wi-1")).executor is None
+
+
+@pytest.mark.parametrize("executor", ["", "parallel"])
+def test_read_work_item_refuses_an_executor_that_is_not_one(executor: str) -> None:
+    with pytest.raises(RecordShapeError) as raised:
+        read_work_item(_record("wi-1", payload=_valid(executor=executor)))
+
+    assert (raised.value.record_id, raised.value.field) == ("wi-1", "executor")
+
+
+def test_read_work_item_reads_empty_requirements_and_present_size_and_estimate() -> None:
+    item = read_work_item(
+        _record("wi-1", payload=_valid(requirements=[], size="S", estimate_minutes=0))
+    )
+
+    assert item.requirements == ()
+    assert item.size == "S"
+    assert item.estimate_minutes == 0
+
+
+@pytest.mark.parametrize("size", ["", "XXL"])
+def test_read_work_item_refuses_a_size_that_is_not_a_size(size: str) -> None:
+    with pytest.raises(RecordShapeError) as raised:
+        read_work_item(_record("bad-size", payload=_valid(size=size)))
+
+    assert (raised.value.record_id, raised.value.field) == ("bad-size", "size")
+
+
+def test_an_absent_size_dispatches_at_the_legacy_size() -> None:
+    assert read_work_item(_record("unsized")).dispatch_size() == "M"
+
+
+def test_r14_read_work_item_rejects_an_absent_phase() -> None:
     payload = _valid()
     del payload["phase"]
 
-    assert read_work_item(_record("wi-1", payload=payload)).phase is None
+    with pytest.raises(RecordShapeError, match="phase"):
+        read_work_item(_record("wi-1", payload=payload))
 
 
-def test_r14_read_work_item_accepts_an_empty_phase() -> None:
+def test_r14_read_work_item_reads_an_empty_phase_as_none() -> None:
     item = read_work_item(_record("wi-1", payload=_valid(phase="")))
 
-    assert item.phase == ""
+    assert item.phase is None
 
 
 @pytest.mark.parametrize(
@@ -106,6 +146,8 @@ def test_r14_read_work_item_accepts_an_empty_phase() -> None:
         ("phase", 3),
         ("effort", None),
         ("effort", ["x"]),
+        ("executor", "worker"),
+        ("executor", None),
         ("write_root", ["x"]),
         ("requirements", "R1"),
         ("requirements", ["R1", 2, None]),
@@ -123,7 +165,7 @@ def test_r14_read_work_item_raises_naming_the_record_and_field(
     assert field in str(raised.value)
 
 
-@pytest.mark.parametrize("field", ["title", "assignee", "effort"])
+@pytest.mark.parametrize("field", ["title", "assignee", "effort", "phase"])
 def test_r14_read_work_item_raises_for_a_missing_required_field(field: str) -> None:
     payload = _valid()
     del payload[field]

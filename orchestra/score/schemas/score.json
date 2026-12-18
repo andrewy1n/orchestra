@@ -1,6 +1,6 @@
 {
   "namespace": "score",
-  "version": "2.11.0",
+  "version": "2.12.0",
   "retired_types": [
     "acceptance",
     "constraint",
@@ -152,7 +152,7 @@
         },
         "phase": {
           "ref": "score:phase",
-          "optional": true
+          "allow_empty": true
         },
         "kind": {
           "enum_ref": "kind",
@@ -258,17 +258,13 @@
         },
         "phase": {
           "ref": "score:phase",
-          "optional": true
+          "allow_empty": true
         },
         "effort": {
           "ref": "score:effort"
         },
         "verify_command": {
           "type": "string"
-        },
-        "claim": {
-          "type": "string",
-          "optional": true
         },
         "requirement": {
           "type": "string",

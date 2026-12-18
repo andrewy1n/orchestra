@@ -59,7 +59,7 @@ class PreparedRecords:
     )
     lists: dict[str, list[Record]] = field(default_factory=dict[str, list[Record]])
     work_items: dict[str | None, list[Record]] | None = None
-    acceptances: dict[str, list[Acceptance]] | None = None
+    acceptances: dict[str | None, list[Acceptance]] | None = None
     objects: dict[str, object] = field(default_factory=dict[str, object])
     lock: RLock = field(default_factory=RLock)
 
@@ -324,12 +324,13 @@ def _work_items_by_phase(records: Sequence[Record]) -> dict[str | None, list[Rec
 
 
 def live_work_items(slug: str | None, records: Sequence[Record]) -> list[Record]:
+    phase = slug or None
     prepared = _prepared_for(records)
     if prepared is None:
-        return _work_items_by_phase(records).get(slug, [])
+        return _work_items_by_phase(records).get(phase, [])
     if prepared.work_items is None:
         prepared.work_items = _work_items_by_phase(records)
-    return list(prepared.work_items.get(slug, ()))
+    return list(prepared.work_items.get(phase, ()))
 
 
 def dependencies(item: Record) -> list[str]:
@@ -341,7 +342,7 @@ def dependencies(item: Record) -> list[str]:
     return [entry for entry in value if isinstance(entry, str)]
 
 
-def closing_work_items(slug: str, records: Sequence[Record]) -> list[Record]:
+def closing_work_items(slug: str | None, records: Sequence[Record]) -> list[Record]:
     items = live_work_items(slug, records)
     if len(items) < 2:
         return []
@@ -354,7 +355,7 @@ def closing_work_items(slug: str, records: Sequence[Record]) -> list[Record]:
     return closing
 
 
-def closing_work_item(slug: str, records: Sequence[Record]) -> Record | None:
+def closing_work_item(slug: str | None, records: Sequence[Record]) -> Record | None:
     return latest_record(closing_work_items(slug, records))
 
 
@@ -443,14 +444,14 @@ def active_acceptances(records: Iterable[Record]) -> list[Acceptance]:
     ]
 
 
-def _acceptances_by_phase(records: Sequence[Record]) -> dict[str, list[Acceptance]]:
-    grouped: dict[str, list[Acceptance]] = {}
+def _acceptances_by_phase(records: Sequence[Record]) -> dict[str | None, list[Acceptance]]:
+    grouped: dict[str | None, list[Acceptance]] = {}
     for acceptance in active_acceptances(records_of_type(records, ACCEPTANCE_TYPE)):
-        grouped.setdefault(acceptance.phase or "", []).append(acceptance)
+        grouped.setdefault(acceptance.phase, []).append(acceptance)
     return grouped
 
 
-def live_acceptances(slug: str, records: Sequence[Record]) -> list[Acceptance]:
+def live_acceptances(slug: str | None, records: Sequence[Record]) -> list[Acceptance]:
     prepared = _prepared_for(records)
     if prepared is None:
         return _acceptances_by_phase(records).get(slug, [])
@@ -460,7 +461,7 @@ def live_acceptances(slug: str, records: Sequence[Record]) -> list[Acceptance]:
 
 
 def acceptances_of(
-    slug: str,
+    slug: str | None,
     item: Record,
     work_items: Sequence[Record],
     acceptances: Sequence[Record],

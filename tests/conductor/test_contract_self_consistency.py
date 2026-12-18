@@ -110,7 +110,6 @@ def test_reference_to_a_real_record_is_accepted(cli, record_id, field):
 
 _APPROVAL_OPTIONAL_NOTES = (
     ("score:continuity-question", "answer"),
-    ("tuner:check-run", "signed_note"),
     ("tuner:finding", "resolution_note"),
 )
 _WRITABLE_NOTES = [

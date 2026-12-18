@@ -74,12 +74,6 @@ The review brief reads each review record type.
 When a read fails, it collects the record type and the store message.
 It then raises one error that names every unreadable type.
 
-## Task close refuses on a failed tuner claim gate
-
-Task close runs the tuner verdict and recheck for a claim.
-A verdict or recheck that raises counts as a failed clock and adds its message to the details.
-Task close then refuses with a message that names the failed clocks.
-
 ## Optional observation recording reports to stderr
 
 Recording an observation is optional.

@@ -24,6 +24,7 @@ FIELD_KEYS = {
     "list",
     "pin",
     "optional",
+    "allow_empty",
     "optional_when_superseded",
     "retired_enum",
 }

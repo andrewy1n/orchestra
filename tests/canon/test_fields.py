@@ -54,8 +54,9 @@ def test_enum_accepts_listed_values_only(project):
         config(project, mode="medium")
 
 
-def test_empty_enum_needs_the_field_to_be_optional(project):
-    assert config(project, mode="")["payload"]["mode"] == ""
+def test_empty_enum_needs_allow_empty_even_when_optional(project):
+    with pytest.raises(ValidationError, match="'mode'"):
+        config(project, mode="")
     with pytest.raises(ValidationError, match="one of"):
         project.create(
             record_type="beta:review",

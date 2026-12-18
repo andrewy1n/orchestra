@@ -30,7 +30,7 @@ from orchestra.conductor.tasks.task_checks import run_task_checks
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, acceptance_latest
 from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
-from orchestra.score.facts.work_item_facts import written_executor_task
+from orchestra.score.facts.work_item_facts import executor_task
 from orchestra.score.lookups import (
     acceptances_of,
     closing_work_item,
@@ -125,7 +125,7 @@ def _phase(records: list[Record], phase: str) -> Phase:
     return read_phase(phase_record(records, phase))
 
 
-def phase_items(records: list[Record], phase: str) -> list[Record]:
+def phase_items(records: list[Record], phase: str | None) -> list[Record]:
     return live_work_items(phase, records)
 
 
@@ -136,8 +136,8 @@ def _work_item(records: list[Record], phase: str, task: str) -> WorkItem:
     return read_work_item(found)
 
 
-def closing_task(records: list[Record], phase: str) -> Record | None:
-    if current_blueprint(records, phase) is not None:
+def closing_task(records: list[Record], phase: str | None) -> Record | None:
+    if phase is not None and current_blueprint(records, phase) is not None:
         return None
     closing = closing_work_item(phase, records)
     if closing is not None:
@@ -152,7 +152,7 @@ def phase_branch(project: Project, phase: str) -> str:
     return phase_place(_phase(project.records(), phase), project.project_root).branch
 
 
-def is_closing_task(records: list[Record], phase: str, item: Record) -> bool:
+def is_closing_task(records: list[Record], phase: str | None, item: Record) -> bool:
     closing = closing_task(records, phase)
     return closing is not None and closing["id"] == item["id"]
 
@@ -299,7 +299,7 @@ def select_wave(
 def check_executors(
     items: list[Record], settings: ExecutorSettings = DEFAULT_EXECUTOR_SETTINGS
 ) -> str:
-    tasks = [written_executor_task(item) for item in items]
+    tasks = [executor_task(item) for item in items]
     try:
         return wave_executor(
             tasks,
@@ -415,16 +415,6 @@ class WaveEnd:
         return 1 if self.conflict else 0
 
 
-def _requirement_names(item: Record) -> list[str] | None:
-    values = record_payload(item).get("requirements")
-    if not isinstance(values, list) or not values:
-        return None
-    names = [value for value in values if isinstance(value, str)]
-    if len(names) != len(values):
-        return None
-    return names
-
-
 def _checks_hold(records: list[Record], phase: str, task: str, tip: str) -> bool:
     if current_blueprint(records, phase) is not None:
         return _report_revision(records, task) == tip
@@ -438,14 +428,14 @@ def _checks_hold(records: list[Record], phase: str, task: str, tip: str) -> bool
     )
     if item is None:
         return False
-    names = _requirement_names(item)
-    if names is None:
+    names = read_work_item(item).requirements
+    if not names:
         return False
     verified = verified_requirements(requirement_status(records, phase, head=tip))
     return all(name in verified for name in names)
 
 
-def task_acceptances(records: list[Record], task: str, phase: str) -> list[Record]:
+def task_acceptances(records: list[Record], task: str, phase: str | None) -> list[Record]:
     item = next((i for i in live_work_items(phase, records) if i["subject"] == task), None)
     if item is None:
         return []

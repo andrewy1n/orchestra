@@ -159,18 +159,19 @@ def _choices(subjects: list[str], decisions: list[Record]) -> tuple[DecisionChoi
 
 def evidence_records_by_phase(
     acceptances: list[Record], checks: list[Record]
-) -> tuple[dict[str, list[Record]], dict[str, list[Record]]]:
-    by_phase: dict[str, list[Record]] = {}
-    acceptance_phases: dict[str, str] = {}
+) -> tuple[dict[str | None, list[Record]], dict[str | None, list[Record]]]:
+    by_phase: dict[str | None, list[Record]] = {}
+    acceptance_phases: dict[str, str | None] = {}
     for record in acceptances:
-        phase = record_scope(record).phase or ""
+        phase = record_scope(record).phase
         by_phase.setdefault(phase, []).append(record)
         acceptance_phases[record["id"]] = phase
-    phase_checks: dict[str, list[Record]] = {}
+    phase_checks: dict[str | None, list[Record]] = {}
     for run in read_check_runs(checks):
-        phase = acceptance_phases.get(run.criterion_id)
-        if phase is not None:
-            phase_checks.setdefault(phase, []).append(run.record)
+        if run.criterion_id not in acceptance_phases:
+            continue
+        phase = acceptance_phases[run.criterion_id]
+        phase_checks.setdefault(phase, []).append(run.record)
     return by_phase, phase_checks
 
 
