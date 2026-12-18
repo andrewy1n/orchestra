@@ -155,7 +155,9 @@ def test_plan_brief_renders_the_blueprint_and_work_item_trees() -> None:
     assert "orchestra plan scaffold" in brief
 
 
-def test_version_2_scaffold_passes_blueprint_check(tmp_path: Path) -> None:
+def test_version_2_scaffold_has_the_template_shape_and_only_content_problems(
+    tmp_path: Path,
+) -> None:
     requires = "The earlier phase shipped the store."
     body = blueprint_scaffold(requires=requires)
     assert "template_version" not in body
@@ -216,7 +218,11 @@ def test_version_2_scaffold_passes_blueprint_check(tmp_path: Path) -> None:
         "## Description\n\nBuild it.\n\n## Approach\n\nWrite it.\n",
     )
 
-    assert blueprint_problems(project.records(), "ph", project.project_root) == ()
+    problems = blueprint_problems(project.records(), "ph", project.project_root)
+    assert _template_problems(body, 2) == []
+    assert [problem for problem in problems if "Proof intent" not in problem] == [
+        problem for problem in problems if problem.startswith("blueprint: cannot read repository")
+    ]
 
 
 def _run_scaffold(project: Project, phase: str) -> int:

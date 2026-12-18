@@ -1,16 +1,16 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
-from canon_support import create, make_project, seed_effort
+from canon_support import PROJECT_CONFIG, create, make_project, seed_effort
 
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
 from orchestra.score.planning.blueprint import compute_contract_sha256
-from orchestra.score.planning.templates import blueprint_scaffold
 from tests.interfaces.interfaces_support import Result, invoke
 
 EFFORT = "effort"
@@ -124,14 +124,163 @@ def test_frozen_runner_pools_version_1_body_passes(project: Project) -> None:
     assert _problems(project) == ()
 
 
-def test_version_2_blueprint_without_dependents_names_the_heading(project: Project) -> None:
-    body = blueprint_scaffold(version=2).replace("### Dependents\n", "")
+V2_BODY = """## Contract
+
+### Requirements
+
+- **R1:** The module returns one.
+  - Pre: none
+  - Post: The module returns 1.
+  - On-violation: The module raises.
+
+### Proof intent
+
+- R1: tests.
+  - Post: `tests/old/test_module.py` passes.
+  - On-violation: `tests/new/test_module.py` checks the raise.
+
+### Non-goals
+
+- none
+
+## Implementation Plan
+
+### Touchpoints
+
+- edit `module.py`
+- new `tests/new/test_module.py`
+
+### Dependents
+
+- none
+
+### Local decisions
+
+- none
+
+### Risks
+
+- none
+
+### Open questions
+
+none
+
+## Architecture Updates
+
+none
+"""
+
+
+def _git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def repo(project: Project) -> Project:
+    root = project.project_root
+    (root / "orchestra.toml").write_text(
+        PROJECT_CONFIG + '[verify.test-impacted]\nbatches = [["tests/old"]]\n', encoding="utf-8"
+    )
+    (root / "tests" / "old").mkdir(parents=True)
+    (root / "tests" / "old" / "test_module.py").write_text("", encoding="utf-8")
+    _git(root, "add", "orchestra.toml", "tests")
+    _git(root, "commit", "-qm", "Add tests")
+    _git(root, "update-ref", "refs/heads/main", "HEAD")
+    return project
+
+
+def _v2(project: Project, body: str = V2_BODY) -> None:
     _blueprint(project, body, version=2, requirements=("R1",))
     _item(project, requirements=("R1",))
 
-    assert _problems(project) == (
+
+def test_a_version_2_blueprint_with_all_lines_and_proofs_passes(repo: Project) -> None:
+    _v2(repo)
+
+    assert _problems(repo) == ()
+
+
+def test_version_2_blueprint_without_dependents_names_the_heading(repo: Project) -> None:
+    _v2(repo, V2_BODY.replace("### Dependents\n\n- none\n\n", ""))
+
+    assert _problems(repo) == (
         "blueprint: missing section ### Dependents under ## Implementation Plan",
     )
+
+
+def test_a_missing_on_violation_line_is_named(repo: Project) -> None:
+    _v2(repo, V2_BODY.replace("  - On-violation: The module raises.\n", ""))
+
+    assert _problems(repo) == ("blueprint: R1 is missing the On-violation: line",)
+
+
+def test_post_none_is_named(repo: Project) -> None:
+    _v2(repo, V2_BODY.replace("Post: The module returns 1.", "Post: none"))
+
+    assert _problems(repo) == ("blueprint: R1 has Post: none; state a postcondition",)
+
+
+def test_a_missing_on_violation_proof_is_named(repo: Project) -> None:
+    line = "  - On-violation: `tests/new/test_module.py` checks the raise.\n"
+    _v2(repo, V2_BODY.replace(line, ""))
+
+    assert _problems(repo) == ("blueprint: R1 Proof intent is missing the On-violation: proof",)
+
+
+def test_a_proof_that_names_an_absent_test_file_is_named(repo: Project) -> None:
+    _v2(repo, V2_BODY.replace("tests/old/test_module.py", "tests/old/test_gone.py"))
+
+    [problem] = _problems(repo)
+    assert problem.startswith("blueprint: R1 Proof intent Post: test file tests/old/test_gone.py ")
+
+
+def test_a_proof_that_names_a_command_passes(repo: Project) -> None:
+    _v2(repo, V2_BODY.replace("`tests/old/test_module.py` passes", "`uv run pytest tests/old`"))
+
+    assert _problems(repo) == ()
+
+
+def test_a_test_file_only_in_the_working_tree_is_absent_at_the_merge_base(repo: Project) -> None:
+    (repo.project_root / "tests" / "old" / "test_local.py").write_text("", encoding="utf-8")
+    _v2(repo, V2_BODY.replace("tests/old/test_module.py", "tests/old/test_local.py"))
+
+    [problem] = _problems(repo)
+    assert "tests/old/test_local.py" in problem
+
+
+def test_a_listed_word_in_the_contract_gets_its_bad_and_good_pair(repo: Project) -> None:
+    _v2(repo, V2_BODY.replace("The module raises.", "The module should raise."))
+
+    assert _problems(repo) == (
+        'blueprint: ## Contract uses "should". Bad: "The parser should reject bad input." '
+        'Good: "The parser rejects bad input."',
+    )
+
+
+def test_an_open_question_is_named_with_its_first_line(repo: Project) -> None:
+    _v2(repo, V2_BODY.replace("### Open questions\n\nnone", "### Open questions\n\n- Which base?"))
+
+    assert _problems(repo) == (
+        'blueprint: ### Open questions must be none; first open line: "- Which base?"',
+    )
+
+
+def test_a_git_read_failure_is_one_problem_that_names_the_base(repo: Project) -> None:
+    _git(repo.project_root, "update-ref", "-d", "refs/heads/main")
+    _v2(repo)
+
+    [problem] = _problems(repo)
+    assert problem.startswith("blueprint: cannot read repository facts at base 'main': ")
+
+
+def test_a_config_read_failure_is_one_problem_that_names_the_base(repo: Project) -> None:
+    (repo.project_root / "orchestra.toml").write_text(PROJECT_CONFIG, encoding="utf-8")
+    _v2(repo)
+
+    [problem] = _problems(repo)
+    assert problem.startswith("blueprint: cannot read repository facts at base 'main': ")
+    assert "batches" in problem
 
 
 def test_a_phase_without_a_blueprint_is_named(project: Project) -> None:

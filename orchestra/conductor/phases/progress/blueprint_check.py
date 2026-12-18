@@ -7,6 +7,7 @@ from orchestra.canon.payload_view import payload_field
 from orchestra.canon.sections import body_sections, body_subsections
 from orchestra.canon.types import Record
 from orchestra.conductor.phases.progress.close import parse_architecture_updates
+from orchestra.conductor.phases.progress.repo_facts import build_repo_facts
 from orchestra.score.lookups import live_work_items
 from orchestra.score.planning.artifacts import load_verified_blueprint_artifacts
 from orchestra.score.planning.blueprint import (
@@ -14,6 +15,7 @@ from orchestra.score.planning.blueprint import (
     current_blueprint_record,
     read_blueprint,
 )
+from orchestra.score.planning.contract_rules import contract_rule_problems
 from orchestra.score.planning.templates import (
     ARCHITECTURE_SECTION,
     WORK_ITEM_APPROACH,
@@ -91,8 +93,11 @@ def _work_item_problems(
     return problems
 
 
-def _version_2_problems() -> tuple[str, ...]:
-    return ()
+def _version_2_problems(records: Sequence[Record], phase: str, root: Path, body: str) -> list[str]:
+    facts = build_repo_facts(records, phase, root)
+    if isinstance(facts, str):
+        return [facts, *contract_rule_problems(body, None)]
+    return contract_rule_problems(body, facts)
 
 
 def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tuple[str, ...]:
@@ -111,7 +116,7 @@ def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tup
     else:
         problems.extend(_template_problems(body, version))
         if version >= 2:
-            problems.extend(_version_2_problems())
+            problems.extend(_version_2_problems(records, phase, root, body))
     if listed and not requirements:
         problems.append("blueprint: ### Requirements defines no requirement")
     problems.extend(_work_item_problems(records, phase, requirements))
