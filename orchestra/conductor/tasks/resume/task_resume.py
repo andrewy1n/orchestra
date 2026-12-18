@@ -7,7 +7,7 @@ from pathlib import Path
 from orchestra.canon import record_payload
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
-from orchestra.conductor.landing.landing import phase_place
+from orchestra.conductor.landing.landing import LandingPlaceError, phase_place
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.score.lookups import active_acceptances, owning_work_item, record_order
 from orchestra.score.planning.phase import current_phase_model
@@ -117,6 +117,8 @@ def resume(project: Project, task: str, *, list_processes: ProcessLister = holde
         head = git.head()
         base = phase_place(phase, git.primary_checkout()).branch
         ahead = int(git.text("rev-list", "--count", f"{base}..HEAD"))
+    except LandingPlaceError:
+        raise
     except (ToolError, ValueError) as error:
         raise ResumeError(f"cannot read the worktree {worktree}: {error}") from error
     pending = _pending(project, task, head)

@@ -13,6 +13,7 @@ from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.gate import format_missing, gate_terms_for, missing_terms
 from orchestra.conductor.landing.landing import (
+    LandingPlaceError,
     LandingProofError,
     LandingProofState,
     has_published_landing,
@@ -486,7 +487,10 @@ def blueprint_phase_requirements(
     def proof_holds() -> bool:
         if phase.record["lifecycle_state"] == "done":
             return has_published_landing(records, phase.subject)
-        return not _gate_missing(project, records, phase, git)
+        try:
+            return not _gate_missing(project, records, phase, git)
+        except LandingPlaceError:
+            return False
 
     return blueprint_requirement_status(records, phase.subject, proof_holds=proof_holds)
 
@@ -642,6 +646,8 @@ def _progress_of(
         if facts.branch is not None:
             check_branch(facts.branch)
         return with_gate_missing(project, records, facts, assess(facts), git=git)
+    except LandingPlaceError as exc:
+        return unavailable_progress(str(exc))
     except _UNAVAILABLE as exc:
         return unavailable_progress(f"unavailable: {exc}")
 

@@ -137,6 +137,11 @@ def _finish_phase(project: Project) -> None:
     project.update(phase["id"], transition="done")
 
 
+def _add_landing_section(project: Project) -> None:
+    phase = project.resolve("score:phase", PHASE)
+    project.update(phase["id"], body=f"{phase.get('body') or ''}\n\n## Landing\n")
+
+
 def _statuses(project: Project) -> dict[str, str]:
     return {name: row.status for name, row in _requirements(project).items()}
 
@@ -171,6 +176,7 @@ def test_a_started_requirement_with_unfinished_work_is_building(
 
 
 def test_an_open_phase_with_a_missing_gate_term_reports_built(project: Project) -> None:
+    _add_landing_section(project)
     _item(project, "a", "R1", "done")
     _item(project, "b", "R2", "done")
 
@@ -178,6 +184,7 @@ def test_an_open_phase_with_a_missing_gate_term_reports_built(project: Project) 
 
 
 def test_an_unfinished_work_item_keeps_a_finished_requirement_unproven(project: Project) -> None:
+    _add_landing_section(project)
     _item(project, "a", "R1", "done")
     _item(project, "b", "R2")
     _pass_gate(project)
@@ -186,6 +193,7 @@ def test_an_unfinished_work_item_keeps_a_finished_requirement_unproven(project: 
 
 
 def test_an_open_phase_with_every_gate_term_reports_proven(project: Project) -> None:
+    _add_landing_section(project)
     _item(project, "a", "R1", "done")
     _item(project, "b", "R2", "done")
     _pass_gate(project)
@@ -194,12 +202,20 @@ def test_an_open_phase_with_every_gate_term_reports_proven(project: Project) -> 
 
 
 def test_a_commit_after_review_drops_proven_back_to_built(project: Project) -> None:
+    _add_landing_section(project)
     _item(project, "a", "R1", "done")
     _pass_gate(project)
     worktree = project.project_root / ".worktrees" / PHASE
     (worktree / "late.txt").write_text("late\n", encoding="utf-8")
     git(worktree, "add", "late.txt")
     git(worktree, "commit", "-qm", "late")
+
+    assert _statuses(project) == {"R1": "built", "R2": "not-started"}
+
+
+def test_an_open_phase_without_a_landing_section_reports_built(project: Project) -> None:
+    _item(project, "a", "R1", "done")
+    _pass_gate(project)
 
     assert _statuses(project) == {"R1": "built", "R2": "not-started"}
 

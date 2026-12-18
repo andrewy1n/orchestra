@@ -19,7 +19,6 @@ from orchestra.canon.project_config import (
 from orchestra.canon.types import DerivedValues, JsonObject, Record
 from orchestra.conductor.landing.landing import (
     LandingPlace,
-    parse_landing,
     phase_place,
     task_branch,
     task_worktree,
@@ -108,10 +107,6 @@ def _git_text(cwd: Path, *args: str) -> str:
 
 def _branch_exists(repo: Path, branch: str) -> bool:
     return Git(repo).resolve(f"refs/heads/{branch}") is not None
-
-
-def has_landing(phase: Phase) -> bool:
-    return parse_landing(phase.body).present
 
 
 def phase_record(records: list[Record], phase: str) -> Record:
@@ -343,7 +338,7 @@ def _prepare(place: LandingPlace, phase: str, item: Record, closing: bool) -> tu
     return tree, branch
 
 
-def start(project: Project, repo: Path, phase: str, workdir: Path | None = None) -> WaveStart:
+def start(project: Project, repo: Path, phase: str) -> WaveStart:
     refuse_job_write(project.store_path)
     records = project.records()
     try:
@@ -355,14 +350,13 @@ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None)
         raise WaveError(f"phase {phase!r} is blocked by human decision: {names}")
     derived = project.derived(records)
     phase_rec = _phase(records, phase)
-    landing = has_landing(phase_rec)
     place = phase_place(phase_rec, repo)
     items = phase_items(records, phase)
     blocked = blocked_tasks(items, blockers)
     verifies = current_blueprint(records, phase) is None
-    if landing and verifies and len(closing_work_items(phase, records)) > 1:
+    if verifies and len(closing_work_items(phase, records)) > 1:
         raise WaveError("phase has more than one closing task")
-    closer = closing_task(records, phase) if landing else None
+    closer = closing_task(records, phase)
     if (
         closer is not None
         and not blocked
@@ -374,15 +368,12 @@ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None)
     executor = check_executors(chosen, _executor_settings(project))
     prepared: list[tuple[Record, str, str]] = []
     for item in chosen:
-        if landing:
-            try:
-                tree, branch = _prepare(place, phase, item, is_closing_task(records, phase, item))
-            except WaveError as exc:
-                started_names = ", ".join(i["subject"] for i, _, _ in prepared) or "none"
-                raise WaveError(f"{exc}; prepared before the conflict: {started_names}") from exc
-            prepared.append((item, str(tree), branch))
-        else:
-            prepared.append((item, str(workdir or repo), ""))
+        try:
+            tree, branch = _prepare(place, phase, item, is_closing_task(records, phase, item))
+        except WaveError as exc:
+            started_names = ", ".join(i["subject"] for i, _, _ in prepared) or "none"
+            raise WaveError(f"{exc}; prepared before the conflict: {started_names}") from exc
+        prepared.append((item, str(tree), branch))
     started: list[StartedTask] = []
     updates: list[tuple[Record, JsonObject]] = []
     for item, write_root, branch in prepared:

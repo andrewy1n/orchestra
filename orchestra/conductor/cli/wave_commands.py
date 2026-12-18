@@ -30,7 +30,7 @@ def _wave_start(args: argparse.Namespace, render_brief: BriefRenderer) -> int:
     project = open_project(args, start, Access.WRITE)
     try:
         repo = Git(start).primary_checkout()
-        result = wave.start(project, repo, args.phase, Git(start).root())
+        result = wave.start(project, repo, args.phase)
         records = project.records()
         briefs = {
             t.task: render_brief(t.task, records, root=Path(t.write_root)) for t in result.tasks
@@ -96,6 +96,7 @@ def _wave_end(args: argparse.Namespace) -> int:
     from orchestra.canon.errors import StoreError
     from orchestra.canon.project import StoreBindingError
     from orchestra.canon.workspace import Access
+    from orchestra.conductor.landing.landing import LandingPlaceError
     from orchestra.conductor.tasks import wave
     from orchestra.tools.git import Git
 
@@ -103,7 +104,14 @@ def _wave_end(args: argparse.Namespace) -> int:
     project = open_project(args, start, Access.WRITE)
     try:
         result = wave.end(project, Git(start).primary_checkout(), args.phase)
-    except (wave.WaveError, OSError, RuntimeError, StoreBindingError, StoreError) as exc:
+    except (
+        wave.WaveError,
+        LandingPlaceError,
+        OSError,
+        RuntimeError,
+        StoreBindingError,
+        StoreError,
+    ) as exc:
         raise CommandError(f"{args.phase}: {exc}") from exc
     if args.json:
         emit_json(
@@ -128,6 +136,7 @@ def _wave_resolve(args: argparse.Namespace) -> int:
     from orchestra.canon.errors import StoreError
     from orchestra.canon.project import StoreBindingError
     from orchestra.canon.workspace import Access
+    from orchestra.conductor.landing.landing import LandingPlaceError
     from orchestra.conductor.tasks import wave
     from orchestra.tools.git import Git
 
@@ -135,7 +144,14 @@ def _wave_resolve(args: argparse.Namespace) -> int:
     project = open_project(args, start, Access.WRITE)
     try:
         result = wave.resolve(project, Git(start).primary_checkout(), args.phase, args.task)
-    except (wave.WaveError, OSError, RuntimeError, StoreBindingError, StoreError) as exc:
+    except (
+        wave.WaveError,
+        LandingPlaceError,
+        OSError,
+        RuntimeError,
+        StoreBindingError,
+        StoreError,
+    ) as exc:
         raise CommandError(f"{args.phase}: {exc}") from exc
     if args.json:
         emit_json(
@@ -211,6 +227,7 @@ def _task_resume(args: argparse.Namespace) -> int:
     from orchestra.canon.errors import StoreError
     from orchestra.canon.project import StoreBindingError
     from orchestra.canon.workspace import Access
+    from orchestra.conductor.landing.landing import LandingPlaceError
     from orchestra.conductor.tasks.resume import task_resume
 
     start = work_dir(args)
@@ -219,6 +236,7 @@ def _task_resume(args: argparse.Namespace) -> int:
         report = task_resume.resume(project, args.task)
     except (
         task_resume.ResumeError,
+        LandingPlaceError,
         OSError,
         RuntimeError,
         StoreBindingError,

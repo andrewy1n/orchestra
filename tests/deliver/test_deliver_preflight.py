@@ -63,7 +63,7 @@ def test_an_unknown_phase_is_refused(tmp_path: Path) -> None:
 def test_a_phase_without_a_landing_section_is_refused(tmp_path: Path) -> None:
     project, repo = make_world(tmp_path, landing=False)
 
-    assert "## Landing" in _refusal(project, repo)
+    assert _refusal(project, repo) == "phase 'ph' has no ## Landing section; run `align` to add it"
 
 
 def test_a_ready_phase_gets_a_new_worktree_on_its_branch(tmp_path: Path) -> None:

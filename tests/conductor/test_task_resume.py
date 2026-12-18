@@ -13,7 +13,10 @@ from orchestra.conductor.tasks.resume.task_resume import ResumeError, resume
 PHASE = "resume-phase"
 EFFORT = "resume-effort"
 TASK = "task"
-BODY = "## Problem\n\nProblem.\n\n## Approach\n\nApproach.\n\n## Exit criteria\n\nCriteria."
+BODY = (
+    "## Problem\n\nProblem.\n\n## Approach\n\nApproach.\n\n## Exit criteria\n\nCriteria."
+    "\n\n## Landing\n"
+)
 
 
 def _git(root: Path, *args: str) -> str:

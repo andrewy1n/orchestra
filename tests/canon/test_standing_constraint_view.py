@@ -259,7 +259,7 @@ def test_phase_head_is_the_phase_branch_tip_not_the_checkout_head(tmp_path: Path
         PHASE,
         {"title": PHASE, "ordinal": 1, "effort": "e"},
         "active",
-        "## Problem\nx\n",
+        "## Problem\nx\n\n## Landing\n",
     )
 
     head_of = phase_head_of([phase], tmp_path)
@@ -273,6 +273,27 @@ def test_phase_head_is_none_before_the_phase_branch_exists(tmp_path: Path) -> No
     (tmp_path / "a.txt").write_text("a")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-m", "base")
+    phase = _record(
+        "score:phase",
+        PHASE,
+        {"title": PHASE, "ordinal": 1, "effort": "e"},
+        "active",
+        "## Problem\nx\n\n## Landing\n",
+    )
+
+    assert phase_head_of([phase], tmp_path)(PHASE) is None
+
+
+def test_phase_head_is_none_when_the_body_has_no_landing_section(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-b", "main")
+    (tmp_path / "a.txt").write_text("a")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "base")
+    _git(tmp_path, "checkout", "-b", f"phase/{PHASE}")
+    (tmp_path / "b.txt").write_text("b")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "phase work")
+    _git(tmp_path, "checkout", "main")
     phase = _record(
         "score:phase",
         PHASE,

@@ -123,7 +123,11 @@ def _spec_body(requirements: list[str]) -> str:
 
 
 def _phase(
-    project: Project, phase: str, ordinal: int, requirements: list[str], body: str = PHASE_BODY
+    project: Project,
+    phase: str,
+    ordinal: int,
+    requirements: list[str],
+    body: str = PHASE_BODY + "\n## Landing\n",
 ) -> None:
     lines = "\n".join(f"{requirement}: Behavior {requirement}." for requirement in requirements)
     phased = body if "## Requirements" in body else f"## Requirements\n\n{lines}\n\n{body}"

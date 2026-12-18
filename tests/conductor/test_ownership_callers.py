@@ -43,7 +43,13 @@ def test_r14_acceptance_belongs_to_longest_subject_in_wave_end_and_task_land(
 def test_r15_gate_requires_every_work_item_done(tmp_path: Path) -> None:
     project = make_project(tmp_path)
     create(project, "score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
-    create(project, "score:phase", PHASE, {"title": "Ph", "ordinal": 1, "effort": EFFORT})
+    create(
+        project,
+        "score:phase",
+        PHASE,
+        {"title": "Ph", "ordinal": 1, "effort": EFFORT},
+        "## Problem\n\nText.\n\n## Approach\n\nText.\n\n## Exit criteria\n\nText.\n\n## Landing\n",
+    )
     first = _item(project, "first")
     second = _item(project, "second", ["first"])
     project.update(second["id"], record_type="score:work-item", transition="in_progress")

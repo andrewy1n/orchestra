@@ -81,13 +81,15 @@ def _open_phase_without_landing(project: Project) -> None:
     project.update(_phase_id(project), transition="in_progress")
 
 
-def _done_phase_with_landing(project: Project) -> None:
+def _open_phase_with_landing(project: Project) -> None:
     sections = project.schemas().types["score:phase"].sections
     body = "\n\n".join(f"## {name}\n\nText." for name in sections)
-    opened = project.update(
-        _phase_id(project), transition="in_progress", body=f"{body}\n\n{LANDING}"
-    )
-    project.update(opened["id"], transition="done")
+    project.update(_phase_id(project), transition="in_progress", body=f"{body}\n\n{LANDING}")
+
+
+def _done_phase_with_landing(project: Project) -> None:
+    _open_phase_with_landing(project)
+    project.update(_phase_id(project), transition="done")
 
 
 def _unmerged_branch(root: Path) -> None:
@@ -116,7 +118,7 @@ def _assert_git_failure(result: subprocess.CompletedProcess[str]) -> None:
 def test_status_fails_when_git_cannot_read_main(
     project: Project, fail_git: Inject, args: tuple[str, ...]
 ) -> None:
-    _open_phase_without_landing(project)
+    _open_phase_with_landing(project)
     _unmerged_branch(project.project_root)
     fail_git("for-each-ref", MAIN_OPERANDS)
 
@@ -127,11 +129,24 @@ def test_status_fails_when_git_cannot_read_main(
 def test_status_fails_when_git_cannot_read_an_open_phase_branch(
     project: Project, fail_git: Inject, args: tuple[str, ...]
 ) -> None:
-    _open_phase_without_landing(project)
+    _open_phase_with_landing(project)
     _unmerged_branch(project.project_root)
     fail_git("for-each-ref", BRANCH_OPERANDS)
 
     _assert_git_failure(_orchestra(project.project_root, *args))
+
+
+@pytest.mark.parametrize("args", STATUS_COMMANDS)
+def test_status_skips_implicit_refs_when_a_phase_has_no_landing_section(
+    project: Project, fail_git: Inject, args: tuple[str, ...]
+) -> None:
+    _open_phase_without_landing(project)
+    _unmerged_branch(project.project_root)
+    fail_git("for-each-ref", MAIN_OPERANDS + BRANCH_OPERANDS)
+
+    result = _orchestra(project.project_root, *args)
+
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("args", STATUS_COMMANDS)
@@ -149,7 +164,7 @@ def test_status_fails_when_git_cannot_verify_a_landing_branch(
 @pytest.mark.parametrize(
     "arrange",
     [
-        pytest.param(_open_phase_without_landing, id="open-phase"),
+        pytest.param(_open_phase_with_landing, id="open-phase"),
         pytest.param(_done_phase_with_landing, id="done-phase"),
     ],
 )
@@ -180,7 +195,7 @@ def test_status_succeeds_when_main_is_missing_and_a_landing_branch_exists(
 def test_status_succeeds_when_main_and_the_phase_branch_are_missing(
     project: Project, args: tuple[str, ...]
 ) -> None:
-    _open_phase_without_landing(project)
+    _open_phase_with_landing(project)
     _git(project.project_root, "branch", "-M", "trunk")
 
     result = _orchestra(project.project_root, *args)

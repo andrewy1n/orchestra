@@ -143,6 +143,8 @@ def test_merge_evidence_names_a_malformed_evidence_key(
 ) -> None:
     project = make_project(tmp_path / "repo")
     seed_effort(project)
+    phase = project.resolve("score:phase", "p1")
+    project.update(phase["id"], body=f"{phase.get('body') or ''}\n\n## Landing\n")
     root = project.project_root
     with (root / "orchestra.toml").open("a", encoding="utf-8") as config:
         config.write("\n" + policy)

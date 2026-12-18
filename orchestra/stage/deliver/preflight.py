@@ -13,7 +13,7 @@ from orchestra.canon.agent_config import (
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
-from orchestra.conductor.landing.landing import LandingPlace, landing_place
+from orchestra.conductor.landing.landing import LandingPlace, LandingPlaceError, phase_place
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
 from orchestra.conductor.phases.progress.close import CloseError
 from orchestra.score.lookups import live_work_items
@@ -135,9 +135,10 @@ def prepare(project: Project, repo: Path, slug: str, flags: RunnerFlags = NO_FLA
     items = live_work_items(slug, records)
     if not items:
         raise Refused(f"phase {slug!r} has no work items; run `plan {slug}` first")
-    place = landing_place(phase, repo)
-    if place is None:
-        raise Refused(f"phase {slug!r} has no ## Landing section; run `align` to add it")
+    try:
+        place = phase_place(phase, repo)
+    except LandingPlaceError as error:
+        raise Refused(f"{error}; run `align` to add it") from error
     _check_runner_names(place, flags)
     _prepare_worktree(place)
     _ensure_coverage_map(project, place.worktree)

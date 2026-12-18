@@ -140,7 +140,13 @@ def store(tmp_path: Path) -> Store:
     _git(project.project_root, "commit", "-qm", "base", "--allow-empty")
     seed_effort(project, EFFORT, PHASE)
     phase = project.list("score:phase")[0]
-    project.update(phase["id"], record_type="score:phase", transition="in_progress")
+    project.update(
+        phase["id"],
+        record_type="score:phase",
+        transition="in_progress",
+        body=f"{phase.get('body') or ''}\n\n## Landing\n",
+    )
+    _git(project.project_root, "branch", f"phase/{PHASE}")
     done = create(project, "score:phase", "p0", {"title": "Done", "ordinal": 0, "effort": EFFORT})
     project.update(done["id"], record_type="score:phase", transition="in_progress")
     project.update(done["id"], record_type="score:phase", transition="done")

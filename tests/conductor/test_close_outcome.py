@@ -49,7 +49,7 @@ def _join_milestone(project: Project, met: str = "", criteria: str = "") -> None
     project.update(
         phase["id"],
         payload={"title": "Phase one", "ordinal": 2, "effort": "alpha", "milestone": MILESTONE},
-        body=_body(met),
+        body=_body(met) + "\n## Landing\n",
     )
 
 
@@ -194,7 +194,7 @@ def _join_goal(project: Project) -> str:
     updated = project.update(
         phase["id"],
         payload={"title": "Phase one", "ordinal": 2, "effort": "alpha", "milestone": MILESTONE},
-        body=_body(),
+        body=_body() + "\n## Landing\n",
     )
     return updated.get("body") or ""
 

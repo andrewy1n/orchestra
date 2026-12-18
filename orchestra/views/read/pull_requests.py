@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from orchestra.canon.types import Record
-from orchestra.conductor.landing.landing import latest_pull_request, phase_place
+from orchestra.conductor.landing.landing import LandingPlaceError, latest_pull_request, phase_place
 from orchestra.conductor.phases.progress.phase_progress import PhasePullRequest, PullRequestState
 from orchestra.score.planning.phase import read_phase
 from orchestra.tools import Git
@@ -68,7 +68,10 @@ def phase_pull_request(
     landing = latest_pull_request(records, record["subject"])
     if record["lifecycle_state"] == "done":
         return PhasePullRequest(landing.number, landing.url, "merged") if landing else None
-    place = phase_place(read_phase(record), root)
+    try:
+        place = phase_place(read_phase(record), root)
+    except LandingPlaceError:
+        return PhasePullRequest(landing.number, landing.url, "unknown") if landing else None
     listed = pull_requests if _same_repository(place.repo, root) else ()
     found = next(
         (item for item in listed if landing is not None and item.number == landing.number), None
