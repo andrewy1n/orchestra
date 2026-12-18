@@ -10,6 +10,7 @@ from canon_support import REPO, create, make_project
 
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.conductor.briefs.render import render_skill_brief
 from orchestra.score.planning.artifacts import ArtifactError, compute_blueprint_contract_sha256
 from orchestra.score.planning.blueprint import (
     BLUEPRINT_TYPE,
@@ -283,6 +284,21 @@ def _write_artifact(root: Path) -> None:
     path = root / ARTIFACT
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(TOKEN_CSS, encoding="utf-8")
+
+
+def test_plan_brief_explains_version_2_rules_and_skill_uses_version_2() -> None:
+    brief = render_skill_brief("plan")
+    assert "nest `Pre`, `Post` and `On-violation` under each requirement ID" in brief
+    assert "nest `Post` and `On-violation` proof lines under the matching ID" in brief
+    assert "use `edit` for an existing path and `new` for a new path" in brief
+    assert "`### Dependents`, name the paths and guards" in brief
+    assert "put `none` in `### Open questions`" in brief
+    assert "paths it will change in `touches`" in brief
+    assert "When two items have overlapping paths, order them with `depends_on`" in brief
+
+    skill = (REPO / "skills/plan/SKILL.md").read_text(encoding="utf-8")
+    assert '"template_version":2,' in skill
+    assert '"touches":["<repo-relative-path>"]' in skill
 
 
 def test_blueprint_brief_grounds_scope_contract_plan_architecture_and_checklist(
