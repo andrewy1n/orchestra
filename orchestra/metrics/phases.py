@@ -10,6 +10,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.canon.workspace import Access, Workspace
 from orchestra.conductor.landing.landing import LANDING, PROOF_PACKET, latest_landing, proof_packet
+from orchestra.conductor.verification.evidence.head_evidence import phase_review_runs
 from orchestra.metrics.instants import parse_instant
 from orchestra.metrics.ops import belongs_to, count_operations, tasks_of
 from orchestra.score.facts.work_item_facts import record_phase
@@ -116,7 +117,10 @@ def _row(
     else:
         elapsed = (parse_instant(landing_time) - parse_instant(min(specs))).total_seconds()
     checks = [run for run in read_check_runs(records) if run.id in members]
-    review_rounds = sum(1 for run in checks if run.method == "review")
+    review_rounds = len(
+        {run.id for run in checks if run.method == "review"}
+        | {run.id for run in phase_review_runs(records, phase)}
+    )
     failed_check_runs = sum(1 for run in checks if run.result == "fail")
     human_decisions = _human_decisions(records, phase)
     repairs_by_cause = dict(

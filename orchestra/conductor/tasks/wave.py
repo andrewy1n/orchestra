@@ -341,6 +341,8 @@ def _prepare(place: LandingPlace, phase: str, item: Record, closing: bool) -> tu
 def start(project: Project, repo: Path, phase: str) -> WaveStart:
     refuse_job_write(project.store_path)
     records = project.records()
+    phase_rec = _phase(records, phase)
+    place = phase_place(phase_rec, repo)
     try:
         blockers = phase_blockers(records, phase)
     except WorkflowBlockerError as exc:
@@ -349,8 +351,6 @@ def start(project: Project, repo: Path, phase: str) -> WaveStart:
         names = ", ".join(blocker.record["subject"] for blocker in broad)
         raise WaveError(f"phase {phase!r} is blocked by human decision: {names}")
     derived = project.derived(records)
-    phase_rec = _phase(records, phase)
-    place = phase_place(phase_rec, repo)
     items = phase_items(records, phase)
     blocked = blocked_tasks(items, blockers)
     verifies = current_blueprint(records, phase) is None

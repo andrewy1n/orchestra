@@ -42,7 +42,10 @@ class Site:
     text: str
 
 
-GENERIC_LAYER: dict[str, str] = {"corrected-records": "orchestra/canon/"}
+GENERIC_LAYER: dict[str, str] = {
+    "corrected-records": "orchestra/canon/",
+    "liveness": "orchestra/canon/",
+}
 
 
 def _direct_texts(node: ast.AST) -> set[str]:
@@ -86,8 +89,10 @@ def _liveness(tree: ast.Module) -> Iterator[int]:
     for node in ast.walk(tree):
         if (
             (isinstance(node, ast.Compare) and _compared_words(node) & INACTIVE_STATES)
-            or (isinstance(node, COLLECTIONS) and len(_direct_texts(node) & INACTIVE_STATES) >= 2)
+            or (isinstance(node, COLLECTIONS) and _direct_texts(node) & INACTIVE_STATES)
             or (isinstance(node, ast.MatchValue) and _direct_texts(node.value) & INACTIVE_STATES)
+            or (isinstance(node, ast.Name) and node.id == "SUPERSEDED")
+            or (isinstance(node, ast.alias) and node.name == "SUPERSEDED")
         ):
             yield node.lineno
 
@@ -97,7 +102,9 @@ def _staged_states(tree: ast.Module) -> Iterator[int]:
         if isinstance(node, ast.Compare):
             if _compared_words(node) & STAGED_STATES and _mentions_field(node, LIFECYCLE_FIELD):
                 yield node.lineno
-        elif isinstance(node, COLLECTIONS) and len(_direct_texts(node) & STAGED_STATES) >= 2:
+        elif (isinstance(node, COLLECTIONS) and len(_direct_texts(node) & STAGED_STATES) >= 2) or (
+            isinstance(node, ast.MatchValue) and _direct_texts(node.value) & STAGED_STATES
+        ):
             yield node.lineno
 
 
@@ -412,6 +419,30 @@ def test_match_case_on_an_inactive_state_fails(tmp_path: Path) -> None:
     assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:3: liveness:")
 
 
+@pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        ("INACTIVE = frozenset({'withdrawn'})\n\n\ndef f(r):\n    return r in INACTIVE\n", 1),
+        ("from orchestra.canon.index import SUPERSEDED\n", 1),
+    ],
+)
+def test_other_liveness_forms_fail(tmp_path: Path, source: str, line: int) -> None:
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base)[0].startswith(f"orchestra/seeded.py:{line}: liveness:")
+
+
+def test_match_case_on_a_staged_state_fails(tmp_path: Path) -> None:
+    source = (
+        "def f(record):\n"
+        "    match record['lifecycle_state']:\n"
+        "        case 'planned' | 'in_progress':\n"
+        "            return True\n"
+        "    return False\n"
+    )
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:3: staged-states:")
+
+
 def test_raw_corrects_relationship_read_fails(tmp_path: Path) -> None:
     source = "def f(record):\n    return record['relationships'].get('corrects', [])\n"
     table, base = _setup(tmp_path, source)
@@ -449,11 +480,12 @@ def test_other_autonomy_default_forms_fail(tmp_path: Path, source: str) -> None:
     assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:2: autonomy-default:")
 
 
-def test_generic_layer_is_not_scanned_for_corrected_records(tmp_path: Path) -> None:
+@pytest.mark.parametrize("rule", ["corrected-records", "liveness"])
+def test_generic_layer_is_not_scanned(tmp_path: Path, rule: str) -> None:
     table, base = _setup(tmp_path, "x = 1\n")
     path = tmp_path / "orchestra" / "canon" / "index.py"
     path.parent.mkdir(parents=True)
-    path.write_text(SEEDS["corrected-records"], encoding="utf-8")
+    path.write_text(SEEDS[rule], encoding="utf-8")
     assert check(tmp_path, table, base) == []
 
 

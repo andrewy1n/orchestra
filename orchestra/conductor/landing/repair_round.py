@@ -25,6 +25,7 @@ from orchestra.conductor.landing.landing import (
     repair_worktree,
 )
 from orchestra.conductor.landing.repair_limits import DEFAULT_MAX_REPAIR_ROUNDS
+from orchestra.conductor.verification.evidence.head_evidence import phase_review_runs
 from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.conductor.verification.repair_pass import (
     REPAIR_OUTCOMES,
@@ -213,9 +214,19 @@ def _open_phase_finding(record: Record, phase: str, effort: str) -> bool:
     )
 
 
-def _failing_phase_check_run(record: Record, phase: str, head: str | None) -> CheckRun | None:
+def _failing_phase_check_run(
+    record: Record, phase: str, head: str | None, reviews: Mapping[str, CheckRun]
+) -> CheckRun | None:
     if record["record_type"] != CHECK_RUN_TYPE:
         return None
+    review = reviews.get(record["id"])
+    if review is not None:
+        failing = review.result == "fail"
+        return (
+            review
+            if failing and (head is None or revision_matches(review.revision, head))
+            else None
+        )
     subject = record["subject"]
     if subject != phase and not subject.startswith((f"{phase}:", f"{phase}-")):
         return None
@@ -240,6 +251,7 @@ def collect_store_failures(
     phase_model = current_phase_model(phase, records)
     effort = phase_model.effort if phase_model is not None else ""
     corrected = corrected_ids(records, snapshot=False)
+    reviews = {run.id: run for run in phase_review_runs(records, phase)}
     collected: list[RepairFailure] = []
     for record in records:
         if record["id"] in corrected:
@@ -253,7 +265,7 @@ def collect_store_failures(
                     summary=facts.claim or record["subject"],
                 )
             )
-        elif run := _failing_phase_check_run(record, phase, head):
+        elif run := _failing_phase_check_run(record, phase, head, reviews):
             if not _repairable_check(run, config):
                 continue
             collected.extend(_check_failures(run))

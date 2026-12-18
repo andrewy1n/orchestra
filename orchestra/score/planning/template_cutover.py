@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from orchestra.canon.errors import StoreError
-from orchestra.canon.index import SUPERSEDED
+from orchestra.canon.lifecycle import is_superseded
 from orchestra.canon.modules import discover
 from orchestra.canon.payload_view import payload_field
 from orchestra.canon.project import Project
@@ -44,7 +44,7 @@ def migrate_template_v1(project: Project) -> int:
             if not needs_template_cutover and type(old_version) is int and old_version == 1:
                 continue
             operation["payload"] = {"template_version": 1}
-        elif kind == "score:milestone" and state != SUPERSEDED:
+        elif kind == "score:milestone" and not is_superseded(state):
             body = record.get("body") or ""
             updated, outcomes = _OUTCOME.subn(rf"##\1{MILESTONE_GOAL}", body)
             goals = len(_GOAL.findall(body))

@@ -17,7 +17,6 @@ from orchestra.views.read.task import TaskRow, run_fact_int
 
 BLOCKER_LIMIT = 2
 DEFAULT_FIX_TASK_LIMIT = 3
-_FINISHED = ("done", "withdrawn")
 
 
 @dataclass(frozen=True)
@@ -88,7 +87,11 @@ def build_progress(
 ) -> Progress:
     members = [t for t in tasks if t.phase == phase.subject and not is_inactive(t.status)]
     running = sum(1 for t in members if t.status == "running")
-    unfinished_waves = [t.wave for t in members if t.status not in _FINISHED and t.wave is not None]
+    unfinished_waves = [
+        t.wave
+        for t in members
+        if t.status != "done" and not is_inactive(t.status) and t.wave is not None
+    ]
     wave = min(unfinished_waves) if unfinished_waves else None
     if phase.total == 0:
         label = "no tasks yet"

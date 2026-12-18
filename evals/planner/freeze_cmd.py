@@ -12,7 +12,8 @@ from typing import TypeAlias
 
 from orchestra.canon.backend import Backend, open_backend
 from orchestra.canon.errors import StoreError
-from orchestra.canon.index import SUPERSEDED, RecordIndex
+from orchestra.canon.index import RecordIndex
+from orchestra.canon.lifecycle import is_superseded
 from orchestra.canon.project import StoreBindingError, open_store
 from orchestra.canon.types import JsonObject, Record
 from orchestra.score.planning.standing_constraint import is_current_constraint
@@ -173,7 +174,7 @@ def _active_at(
                 and _instant(record["recorded_at"]) <= plan_instant
             ):
                 revision = record
-        if revision is not None and revision["lifecycle_state"] != SUPERSEDED:
+        if revision is not None and not is_superseded(revision["lifecycle_state"]):
             active.append(revision)
     return active
 
