@@ -4,11 +4,15 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from orchestra.canon.payload_view import payload_field
+from orchestra.canon.project_config import ProjectConfigError
 from orchestra.canon.sections import body_sections, body_subsections
 from orchestra.canon.types import Record
 from orchestra.conductor.phases.progress.close import parse_architecture_updates
 from orchestra.conductor.phases.progress.repo_facts import build_repo_facts
+from orchestra.conductor.verification.path_match import is_protected
+from orchestra.conductor.verification.review.trust_surface import trust_surface_patterns
 from orchestra.score.lookups import live_work_items
+from orchestra.score.planning.analyze import analyze_phase
 from orchestra.score.planning.artifacts import load_verified_blueprint_artifacts
 from orchestra.score.planning.blueprint import (
     contract_requirements,
@@ -16,6 +20,7 @@ from orchestra.score.planning.blueprint import (
     read_blueprint,
 )
 from orchestra.score.planning.contract_rules import contract_rule_problems
+from orchestra.score.planning.phase import current_phase_model, landing_base_ref
 from orchestra.score.planning.templates import (
     ARCHITECTURE_SECTION,
     WORK_ITEM_APPROACH,
@@ -131,3 +136,36 @@ def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tup
         for requirement in blueprint.requirements
         if requirement not in requirements
     )
+
+
+def blueprint_notices(records: Sequence[Record], phase: str, root: Path) -> tuple[str, ...]:
+    """Report planned trust-surface edits and analysis warnings for blueprint check."""
+    base = landing_base_ref(current_phase_model(phase, records))
+    try:
+        patterns = list(trust_surface_patterns(root, base))
+    except (OSError, ProjectConfigError) as exc:
+        raise ProjectConfigError(f"cannot read trust surface at base {base!r}: {exc}") from exc
+
+    notices: list[str] = []
+    record = current_blueprint_record(records, phase)
+    if record is not None:
+        plan = body_sections(record.get("body") or "").get("Implementation Plan", "")
+        for raw in body_subsections(plan).get("Touchpoints", "").splitlines():
+            parts = raw.split(maxsplit=1)
+            if len(parts) != 2 or parts[0] not in ("-", "*"):
+                continue
+            path = parts[1]
+            declaration = path.split(maxsplit=1)
+            if len(declaration) == 2 and declaration[0] in ("edit", "new"):
+                path = declaration[1]
+            if path.startswith("`"):
+                quoted, closing, _ = path[1:].partition("`")
+                path = quoted.strip() if closing else ""
+            if path and is_protected(path, patterns):
+                notices.append(f"trust-surface touchpoint: {path}")
+    notices.extend(
+        f"{finding.code}: {finding.subject}: {finding.message}"
+        for finding in analyze_phase(records, phase).findings
+        if finding.severity == "warning"
+    )
+    return tuple(notices)
