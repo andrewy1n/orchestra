@@ -12,6 +12,7 @@ from canon_support import create, make_project, seed_effort
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.project_config import is_string_mapping, load_toml
 from orchestra.canon.types import JsonObject, Record
+from orchestra.conductor.verification.review import repair_brief
 from orchestra.conductor.verification.review.repair_brief import (
     build_repair_brief,
     read_pinned_constraints,
@@ -882,3 +883,37 @@ def test_repair_brief_dedupes_pinned_constraints_by_record_id(
     assert "**adapter-boundary** (area: payments)" in kept
     assert STANDING_RULE in kept
     assert STANDING_BASIS in kept
+
+
+def _failed_review(record_id: str, subject: str, criterion: str, revision: str) -> Record:
+    return {
+        "id": record_id,
+        "record_type": "tuner:check-run",
+        "subject": subject,
+        "payload": {
+            "phase": "ph",
+            "criterion_id": criterion,
+            "revision": revision,
+            "result": "fail",
+            "method": "review",
+            "effort": "e",
+            "signed_by": "",
+        },
+        "body": "",
+        "lifecycle_state": "recorded",
+        "relationships": {},
+        "revision": "sha256:0",
+        "recorded_at": "2026-11-07T00:00:00+00:00",
+    }
+
+
+def test_store_failures_list_each_failed_review_the_owner_selects() -> None:
+    records = [
+        _failed_review("rec-a", "ph-review", "ph-review", "rev-subject"),
+        _failed_review("rec-b", "other-review", "ph-review", "rev-criterion"),
+        _failed_review("rec-c", "ph:ad-hoc", "other-review", "rev-unnamed"),
+    ]
+    section = repair_brief._store_failures(records, "ph")
+    assert "rev-subject" in section
+    assert "rev-criterion" in section
+    assert "rev-unnamed" not in section

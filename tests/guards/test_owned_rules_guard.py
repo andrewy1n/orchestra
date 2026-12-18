@@ -241,10 +241,32 @@ def table_problems(rules: list[Rule]) -> list[str]:
     return problems
 
 
+class _Unalias(ast.NodeTransformer):
+    def __init__(self, names: dict[str, str]) -> None:
+        self.names = names
+
+    def visit_Name(self, node: ast.Name) -> ast.Name:
+        original = self.names.get(node.id)
+        return node if original is None else ast.copy_location(ast.Name(original, node.ctx), node)
+
+
+def unalias(tree: ast.Module) -> ast.Module:
+    """Replace each name bound by `from x import name as alias` with the imported name."""
+    names = {
+        alias.asname: alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+        if alias.asname
+    }
+    return _Unalias(names).visit(tree) if names else tree
+
+
 def find_sites(root: Path, rules: list[Rule]) -> dict[str, list[Site]]:
     owners = {rule.name: rule.owner for rule in rules}
     sites: dict[str, list[Site]] = {rule.name: [] for rule in rules}
-    for relative, tree in scan_python(root, DEFAULT_ROOTS):
+    for relative, parsed in scan_python(root, DEFAULT_ROOTS):
+        tree = unalias(parsed)
         path = relative.as_posix()
         source = (root / relative).read_text(encoding="utf-8").splitlines()
         for name, owner in owners.items():
@@ -462,6 +484,15 @@ def test_raw_corrects_relationship_read_fails(tmp_path: Path) -> None:
 def test_qualified_or_aliased_review_constant_fails(tmp_path: Path, source: str) -> None:
     table, base = _setup(tmp_path, source)
     assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:2: review-runs:")
+
+
+def test_aliased_import_is_resolved_before_detection(tmp_path: Path) -> None:
+    source = (
+        "from orchestra.score.planning.phase import parse_landing as parse\n\n\n"
+        "def f(body):\n    return parse(body)\n"
+    )
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:5: landing-place:")
 
 
 def test_concatenated_review_subject_fails(tmp_path: Path) -> None:

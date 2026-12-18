@@ -11,6 +11,10 @@ from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonValue, Record
+from orchestra.conductor.verification.evidence.head_evidence import (
+    is_review_run,
+    phase_review_runs,
+)
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
 from orchestra.score.lookups import corrected_ids, current_phase, latest_record
 from orchestra.score.planning.artifacts import (
@@ -163,6 +167,7 @@ def _format_failure_value(value: JsonValue, indent: int = 0) -> str:
 
 def _store_failures(records: Sequence[Record], phase: str) -> str:
     corrected = corrected_ids(records, snapshot=False)
+    reviews = {run.id for run in phase_review_runs(records, phase) if run.result == "fail"}
     blocks = [
         _finding_block(record)
         for record in records
@@ -171,7 +176,7 @@ def _store_failures(records: Sequence[Record], phase: str) -> str:
     blocks.extend(
         _check_run_block(record)
         for record in records
-        if record["id"] not in corrected and _failing_phase_check_run(record, phase)
+        if record["id"] not in corrected and _failing_phase_check_run(record, phase, reviews)
     )
     if not blocks:
         return "_None recorded._"
@@ -186,13 +191,16 @@ def _open_phase_finding(record: Record, phase: str) -> bool:
     )
 
 
-def _failing_phase_check_run(record: Record, phase: str) -> bool:
+def _failing_phase_check_run(record: Record, phase: str, reviews: set[str]) -> bool:
     if record["record_type"] != CHECK_RUN_TYPE:
         return False
+    if record["id"] in reviews:
+        return True
     subject = record["subject"]
     if subject != phase and not subject.startswith(f"{phase}:"):
         return False
-    return read_check_run(record).result == "fail"
+    run = read_check_run(record)
+    return not is_review_run(run) and run.result == "fail"
 
 
 def _finding_block(record: Record) -> str:
