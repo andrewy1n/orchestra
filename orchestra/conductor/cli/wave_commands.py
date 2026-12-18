@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from orchestra.conductor.cli.options import open_project, work_dir
-from orchestra.conductor.landing.landing import LandingPlaceError
 from orchestra.tools.command_kit import Command, CommandError, emit_json, fail
 
 if TYPE_CHECKING:
@@ -97,6 +96,7 @@ def _wave_end(args: argparse.Namespace) -> int:
     from orchestra.canon.errors import StoreError
     from orchestra.canon.project import StoreBindingError
     from orchestra.canon.workspace import Access
+    from orchestra.conductor.landing.landing import LandingPlaceError
     from orchestra.conductor.tasks import wave
     from orchestra.tools.git import Git
 
@@ -136,6 +136,7 @@ def _wave_resolve(args: argparse.Namespace) -> int:
     from orchestra.canon.errors import StoreError
     from orchestra.canon.project import StoreBindingError
     from orchestra.canon.workspace import Access
+    from orchestra.conductor.landing.landing import LandingPlaceError
     from orchestra.conductor.tasks import wave
     from orchestra.tools.git import Git
 
@@ -226,6 +227,7 @@ def _task_resume(args: argparse.Namespace) -> int:
     from orchestra.canon.errors import StoreError
     from orchestra.canon.project import StoreBindingError
     from orchestra.canon.workspace import Access
+    from orchestra.conductor.landing.landing import LandingPlaceError
     from orchestra.conductor.tasks.resume import task_resume
 
     start = work_dir(args)
