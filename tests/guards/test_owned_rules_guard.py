@@ -89,9 +89,7 @@ def _call_name(node: ast.Call) -> str:
 def _liveness(tree: ast.Module) -> Iterator[int]:
     for node in ast.walk(tree):
         if (
-            (isinstance(node, ast.Compare) and _compared_words(node) & INACTIVE_STATES)
-            or (isinstance(node, COLLECTIONS) and _direct_texts(node) & INACTIVE_STATES)
-            or (isinstance(node, ast.MatchValue) and _direct_texts(node.value) & INACTIVE_STATES)
+            (isinstance(node, ast.Constant) and node.value in INACTIVE_STATES)
             or (isinstance(node, ast.Name) and node.id == "SUPERSEDED")
             or (isinstance(node, ast.alias) and node.name == "SUPERSEDED")
         ):
@@ -430,6 +428,12 @@ def test_replaced_baselined_site_fails(tmp_path: Path) -> None:
     assert problems[0].startswith("orchestra/seeded.py:2: signed:")
     assert problems[1].startswith("baseline entry signed:")
     assert len(problems) == 2
+
+
+def test_inactive_state_as_a_dict_key_fails(tmp_path: Path) -> None:
+    source = "def f(r):\n    return r['lifecycle_state'] in {'withdrawn': True}\n"
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:2: liveness:")
 
 
 def test_match_case_on_an_inactive_state_fails(tmp_path: Path) -> None:
