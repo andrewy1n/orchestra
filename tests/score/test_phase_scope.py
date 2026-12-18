@@ -23,7 +23,7 @@ def _record(subject: str, payload: JsonObject, state: str = "active", n: int = 0
         "lifecycle_state": state,
         "relationships": {},
         "revision": f"r{n}",
-        "recorded_at": f"2026-11-01T00:00:{n:02d}Z",
+        "recorded_at": f"2026-11-01T00:00:{n:02d}+00:00",
     }
 
 
