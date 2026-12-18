@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-import tomllib
 
+from orchestra.canon.project_config import is_string_mapping, load_toml
 from tests.guard_scan import DEFAULT_ROOTS, scan_python
 
 HERE = Path(__file__).resolve().parent
@@ -179,9 +179,11 @@ DETECTORS: dict[str, Detector] = {
 
 def load_rules(path: Path) -> list[Rule]:
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        data = load_toml(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as error:
         raise RuleFileError(f"{path.name}: cannot load rule table: {error}") from error
+    if not is_string_mapping(data):
+        raise RuleFileError(f"{path.name}: rule table is not a table")
     entries = data.get("rule")
     if not isinstance(entries, list) or not entries:
         raise RuleFileError(f"{path.name}: no [[rule]] entries")
