@@ -285,6 +285,21 @@ def test_an_open_question_is_named_with_its_first_line(repo: Project) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("heading", "content", "problem"),
+    [
+        ("Open questions", "none", 'must be none; first open line: ""'),
+        ("Dependents", "- none", "must be none or a list of backticked paths"),
+    ],
+)
+def test_an_empty_v2_section_gets_its_content_problem(
+    repo: Project, heading: str, content: str, problem: str
+) -> None:
+    _v2(repo, V2_BODY.replace(f"### {heading}\n\n{content}", f"### {heading}"))
+
+    assert _problems(repo) == (f"blueprint: ### {heading} {problem}",)
+
+
 def test_a_git_read_failure_is_one_problem_that_names_the_base(repo: Project) -> None:
     _git(repo.project_root, "update-ref", "-d", "refs/heads/main")
     _v2(repo)
@@ -580,6 +595,24 @@ def test_a_new_test_file_outside_every_registered_batch_is_named(repo: Project) 
     _git(repo.project_root, "commit", "-qm", "Add dir")
     _git(repo.project_root, "update-ref", "refs/heads/main", "HEAD")
     _v2(repo, V2_BODY.replace("tests/old/test_new.py", "tests/other/test_x.py"))
+
+    [problem] = _problems(repo)
+    assert (
+        "new test file is under no directory that [verify.test-impacted].batches names" in problem
+    )
+
+
+@pytest.mark.parametrize("option", ["--rootdir", "-qk"])
+def test_a_batch_option_value_does_not_register_a_collection_directory(
+    repo: Project, option: str
+) -> None:
+    config = repo.project_root / "orchestra.toml"
+    batches = [[option, "tests/old", "tests/old/test_module.py"]]
+    config.write_text(
+        PROJECT_CONFIG + f"[verify.test-impacted]\nbatches = {json.dumps(batches)}\n",
+        encoding="utf-8",
+    )
+    _v2(repo)
 
     [problem] = _problems(repo)
     assert (

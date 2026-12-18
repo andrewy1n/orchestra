@@ -114,8 +114,9 @@ BLUEPRINT_V2 = Template(
                     "Proof intent",
                     placeholder=(
                         "- R1: <proof summary>\n"
-                        "  - Post: <test or observation that proves the postcondition>\n"
-                        "  - On-violation: <test or observation that proves the failure behavior>"
+                        "  - Post: <file under tests/ (optional ::node) or backticked command>\n"
+                        "  - On-violation: <file under tests/ (optional ::node) or backticked command"
+                        " if failure behavior applies>"
                     ),
                 ),
                 Heading("Non-goals", placeholder="- <what the phase does not do>"),
@@ -252,8 +253,9 @@ def blueprint_brief() -> str:
         "For version 2, nest `Pre`, `Post` and `On-violation` under each "
         "requirement ID in `### Requirements`. Use `none` for a precondition or failure "
         "behavior that does not apply. In `### Proof intent`, nest `Post` and "
-        "`On-violation` proof lines under the matching ID and name the test or observation "
-        "that proves each behavior.\n\n"
+        "`On-violation` proof lines under the matching ID. Each proof names a test file "
+        "under `tests/` (optionally with `::node`) or a backticked command. The "
+        "`On-violation` proof is optional when the requirement says `On-violation: none`.\n\n"
         "In `### Touchpoints`, use `edit` for an existing path and `new` for a new path. "
         "Put each repo-relative path in backticks. In `### Dependents`, name the paths and "
         "guards the phase must keep working, or write `none`. Resolve all open questions "

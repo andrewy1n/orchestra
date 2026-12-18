@@ -51,7 +51,8 @@ def _template_problems(body: str, version: int) -> list[str]:
         problems.extend(
             f"blueprint: missing section ### {part} under ## {name}"
             for part in parts
-            if not found.get(part)
+            if part not in found
+            or (not found[part] and (version == 1 or part not in {"Dependents", "Open questions"}))
         )
         problems.extend(
             f"blueprint: ### {bare} must be a ## section, not part of ## {name}"

@@ -168,12 +168,41 @@ def test_each_listed_word_gets_a_problem_with_its_bad_and_good_pair(word: str) -
 
 def test_listed_words_inside_code_spans_pass() -> None:
     requirement = (
-        "- **R1:** Returns `should` and `as needed`.\n"
+        "- **R1:** Returns `should` and ``literal ` as needed``.\n"
         "  - Pre: none\n  - Post: Returns `etc`.\n  - On-violation: none"
     )
     proof = "- R1: tests.\n  - Post: `tests/score/test_old.py` passes."
 
     assert contract_rule_problems(_body(requirement, proof), FACTS) == []
+
+
+def test_slashes_separate_controlled_words() -> None:
+    body = _body().replace("It returns 1.", "It returns should/appropriate.")
+
+    assert [problem.split('"')[1] for problem in contract_rule_problems(body, FACTS)] == [
+        "should",
+        "appropriate",
+    ]
+
+
+@pytest.mark.parametrize("reference", ["`README.md`", "`docs/Proof notes.md`"])
+def test_a_document_reference_is_not_a_command(reference: str) -> None:
+    body = _body().replace("`uv run pytest tests/score`", reference)
+
+    assert contract_rule_problems(body, FACTS) == [
+        "blueprint: R1 Proof intent On-violation: names no test file "
+        "under tests/ and no backticked command"
+    ]
+
+
+def test_a_supplied_optional_proof_checks_a_test_path_with_spaces() -> None:
+    body = _body().replace("On-violation: It raises.", "On-violation: none")
+    body = body.replace("`uv run pytest tests/score`", "`tests/score/test missing.py::test_case`")
+
+    assert contract_rule_problems(body, FACTS) == [
+        "blueprint: R1 Proof intent On-violation: test file tests/score/test missing.py "
+        f"is not at merge base {'a' * 12} and is not a new touchpoint"
+    ]
 
 
 def test_a_listed_word_inside_another_word_passes() -> None:

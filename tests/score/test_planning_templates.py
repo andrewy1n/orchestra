@@ -153,6 +153,7 @@ def test_plan_brief_renders_the_blueprint_and_work_item_trees() -> None:
     assert "`template_version` to the latest supported version (2)" in brief
     assert f"```markdown\n{blueprint_scaffold()}```" in brief
     assert "orchestra plan scaffold" in brief
+    assert "under `tests/` (optionally with `::node`) or a backticked command" in brief
 
 
 def test_version_2_scaffold_has_the_template_shape_and_only_content_problems(
@@ -174,6 +175,7 @@ def test_version_2_scaffold_has_the_template_shape_and_only_content_problems(
         "  - Post",
         "  - On-violation",
     ]
+    assert proof.count("file under tests/ (optional ::node) or backticked command") == 2
     plan = body_subsections(sections["Implementation Plan"])
     assert plan["Touchpoints"].splitlines() == ["- edit `<existing path>`", "- new `<new path>`"]
     assert plan["Open questions"] == "none"

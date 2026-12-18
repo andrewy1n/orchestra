@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 from collections.abc import Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
@@ -49,9 +50,11 @@ CONTROLLED_LANGUAGE: dict[str, tuple[str, str]] = {
 
 _NONE = "none"
 _MARKER = re.compile(r"^[-*][ \t]+(Pre|Post|On-violation):[ \t]*(.*)$")
-_CODE_SPAN = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
+_CODE_SPAN = re.compile(r"(?<!`)(?P<ticks>`+)(?!`)(?P<code>.*?)(?<!`)(?P=ticks)(?!`)", re.DOTALL)
 _BACKTICKED = re.compile(r"`([^`\n]+)`")
 _TEST_FILE = re.compile(r"(?<![\w/.-])(tests/[\w./-]+?\.py)(?:::[\w:\[\].-]+)?(?![\w/-]|\.\w)")
+_QUOTED_TEST_FILE = re.compile(r"(tests/[^:`\n]+\.py)(?:::.+)?")
+_COMMAND_NAME = re.compile(r"[a-zA-Z0-9_][\w+-]*")
 _NEW_TOUCHPOINT = re.compile(r"^[ \t]*[-*][ \t]+new[ \t]+`([^`\n]+)`", re.MULTILINE)
 
 
@@ -82,10 +85,12 @@ def contract_rule_problems(
         )
     )
     problems.extend(_touchpoint_problems(plan.get("Touchpoints", ""), facts))
-    problems.extend(_dependents_problems(plan.get("Dependents", ""), facts))
+    if "Dependents" in plan:
+        problems.extend(_dependents_problems(plan["Dependents"], facts))
     problems.extend(_touches_problems(work_items))
     problems.extend(_language_problems(contract))
-    problems.extend(_open_question_problems(plan.get("Open questions", "")))
+    if "Open questions" in plan:
+        problems.extend(_open_question_problems(plan["Open questions"]))
     return problems
 
 
@@ -130,17 +135,26 @@ def _new_touchpoints(touchpoints: str) -> tuple[frozenset[str], tuple[str, ...]]
 
 
 def _test_files(text: str) -> list[str]:
-    outside = _BACKTICKED.sub(
-        lambda found: found.group(0) if " " not in found.group(1).strip() else " ", text
-    )
-    return list(dict.fromkeys(_TEST_FILE.findall(outside)))
+    files = _TEST_FILE.findall(_CODE_SPAN.sub(" ", text))
+    for span in _CODE_SPAN.finditer(text):
+        found = _QUOTED_TEST_FILE.fullmatch(span["code"].strip())
+        if found is not None and _shape_problem(found[1]) is None:
+            files.append(found[1])
+    return list(dict.fromkeys(files))
 
 
 def _has_command(text: str) -> bool:
-    return any(
-        span.strip() and (" " in span.strip() or not span.strip().startswith("tests/"))
-        for span in _BACKTICKED.findall(text)
-    )
+    for span in _CODE_SPAN.finditer(text):
+        try:
+            words = shlex.split(span["code"])
+        except ValueError:
+            continue
+        if words and (
+            _COMMAND_NAME.fullmatch(words[0])
+            or (words[0].startswith(("./", "../", "/")) and not words[0].endswith("/"))
+        ):
+            return True
+    return False
 
 
 def _proof_problems(
@@ -154,8 +168,9 @@ def _proof_problems(
         if not all(stated.get(name) for name in CONTRACT_LINES) or _is_none(stated["Post"]):
             continue
         proof = _lines(proofs.get(requirement, ""))
-        needed = ["Post"] if _is_none(stated["On-violation"]) else ["Post", "On-violation"]
-        for name in needed:
+        for name in ("Post", "On-violation"):
+            if name == "On-violation" and name not in proof and _is_none(stated[name]):
+                continue
             text = proof.get(name, "")
             if not text:
                 problems.append(
@@ -187,15 +202,15 @@ def _language_problems(contract: str) -> list[str]:
     text = _CODE_SPAN.sub(" ", contract)
     problems: list[str] = []
     for word, (bad, good) in CONTROLLED_LANGUAGE.items():
-        if re.search(rf"(?<![\w/]){re.escape(word)}(?![\w/])", text, re.IGNORECASE):
+        if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.IGNORECASE):
             problems.append(f'blueprint: ## Contract uses "{word}". Bad: "{bad}" Good: "{good}"')
     return problems
 
 
 def _open_question_problems(text: str) -> list[str]:
-    if not text or text == _NONE:
+    if text == _NONE:
         return []
-    first = next(line.strip() for line in text.splitlines() if line.strip())
+    first = next((line.strip() for line in text.splitlines() if line.strip()), "")
     return [f'blueprint: ### Open questions must be none; first open line: "{first}"']
 
 
@@ -290,8 +305,10 @@ def _touchpoint_problems(touchpoints: str, facts: RepoFacts | None) -> list[str]
 
 def _dependents_problems(text: str, facts: RepoFacts | None) -> list[str]:
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    if not lines or (len(lines) == 1 and _is_none(_BULLET.sub("", lines[0]))):
+    if len(lines) == 1 and _is_none(_BULLET.sub("", lines[0])):
         return []
+    if not lines:
+        return ["blueprint: ### Dependents must be none or a list of backticked paths"]
     paths: list[str] = []
     for line in lines:
         spans = [span.strip() for span in _BACKTICKED.findall(line)]
