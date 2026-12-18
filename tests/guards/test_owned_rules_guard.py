@@ -21,6 +21,7 @@ INACTIVE_STATES = frozenset({"superseded", "withdrawn", "retired", "retracted"})
 STAGED_STATES = frozenset({"planned", "in_progress", "done"})
 LIFECYCLE_FIELD = "lifecycle_state"
 COLLECTIONS = (ast.Tuple, ast.List, ast.Set)
+REVIEW_CONSTANTS = frozenset({"REVIEW_SUBJECT_SUFFIX", "REVIEW_METHOD"})
 Detector = Callable[[ast.Module], Iterator[int]]
 
 
@@ -119,7 +120,9 @@ def _signed(tree: ast.Module) -> Iterator[int]:
 def _review_runs(tree: ast.Module) -> Iterator[int]:
     for node in ast.walk(tree):
         if (
-            (isinstance(node, ast.Name) and node.id in {"REVIEW_SUBJECT_SUFFIX", "REVIEW_METHOD"})
+            (isinstance(node, ast.Name) and node.id in REVIEW_CONSTANTS)
+            or (isinstance(node, ast.Attribute) and node.attr in REVIEW_CONSTANTS)
+            or (isinstance(node, ast.alias) and node.name in REVIEW_CONSTANTS)
             or (isinstance(node, ast.Compare) and "review" in _compared_words(node))
             or (isinstance(node, ast.Constant) and node.value == "-review")
             or (
@@ -447,6 +450,18 @@ def test_raw_corrects_relationship_read_fails(tmp_path: Path) -> None:
     source = "def f(record):\n    return record['relationships'].get('corrects', [])\n"
     table, base = _setup(tmp_path, source)
     assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:2: corrected-records:")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(run):\n    return run.method == head_evidence.REVIEW_METHOD\n",
+        "x = 1\nfrom orchestra.x import REVIEW_METHOD as METHOD\n",
+    ],
+)
+def test_qualified_or_aliased_review_constant_fails(tmp_path: Path, source: str) -> None:
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:2: review-runs:")
 
 
 def test_concatenated_review_subject_fails(tmp_path: Path) -> None:

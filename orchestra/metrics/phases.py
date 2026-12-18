@@ -117,10 +117,7 @@ def _row(
     else:
         elapsed = (parse_instant(landing_time) - parse_instant(min(specs))).total_seconds()
     checks = [run for run in read_check_runs(records) if run.id in members]
-    review_rounds = len(
-        {run.id for run in checks if run.method == "review"}
-        | {run.id for run in phase_review_runs(records, phase)}
-    )
+    review_rounds = len(phase_review_runs(records, phase))
     failed_check_runs = sum(1 for run in checks if run.result == "fail")
     human_decisions = _human_decisions(records, phase)
     repairs_by_cause = dict(

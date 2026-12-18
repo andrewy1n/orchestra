@@ -34,9 +34,6 @@
       "DISMISS_REASONS = (\"duplicate\", \"done-elsewhere\", \"obsolete\", \"wont-do\", \"superseded\")",
       "REPLACEMENT_REASONS = (\"duplicate\", \"superseded\")"
     ],
-    "evals/seeded_defects/scaffold_cmd.py": [
-      "DEAD_STATES = frozenset({\"superseded\", \"withdrawn\"})"
-    ],
     "orchestra/composer/idea_rules.py": [
       "if status != \"retired\":",
       "if reason in (\"duplicate\", \"superseded\") and not _filled(replaced_by):",
@@ -91,9 +88,6 @@
     ],
     "orchestra/conductor/verification/review/review_brief.py": [
       "or (ob.source == \"catalog\" and config.checks[ob.verifiers[0]].kind != \"review\")"
-    ],
-    "orchestra/metrics/phases.py": [
-      "{run.id for run in checks if run.method == \"review\"}"
     ],
     "orchestra/stage/deliver/respond.py": [
       "if kind in (\"conversation\", \"review\"):",

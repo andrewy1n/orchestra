@@ -55,6 +55,10 @@ def _review_names(run: CheckRun) -> set[str]:
     return _run_names(run.record, run.criterion_id) if run.method == REVIEW_METHOD else set()
 
 
+def is_review_run(run: CheckRun) -> bool:
+    return run.method == REVIEW_METHOD
+
+
 def phase_review_runs(records: Sequence[Record], phase_slug: str) -> list[CheckRun]:
     """Read a phase's review runs across all efforts.
 

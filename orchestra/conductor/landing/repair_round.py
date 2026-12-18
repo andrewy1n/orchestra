@@ -25,7 +25,10 @@ from orchestra.conductor.landing.landing import (
     repair_worktree,
 )
 from orchestra.conductor.landing.repair_limits import DEFAULT_MAX_REPAIR_ROUNDS
-from orchestra.conductor.verification.evidence.head_evidence import phase_review_runs
+from orchestra.conductor.verification.evidence.head_evidence import (
+    is_review_run,
+    phase_review_runs,
+)
 from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.conductor.verification.repair_pass import (
     REPAIR_OUTCOMES,
@@ -231,7 +234,7 @@ def _failing_phase_check_run(
     if subject != phase and not subject.startswith((f"{phase}:", f"{phase}-")):
         return None
     run = read_check_run(record)
-    if run.result != "fail":
+    if is_review_run(run) or run.result != "fail":
         return None
     if head is not None and not revision_matches(run.revision, head):
         return None
