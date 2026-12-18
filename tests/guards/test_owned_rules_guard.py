@@ -1,0 +1,414 @@
+from __future__ import annotations
+
+import ast
+import json
+from collections import Counter
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+import tomllib
+
+from tests.guard_scan import DEFAULT_ROOTS, scan_python
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+TABLE = HERE / "owned_rules.toml"
+BASELINE = HERE / "owned_rules_baseline.json"
+
+INACTIVE_STATES = frozenset({"superseded", "withdrawn", "retired", "retracted"})
+STAGED_STATES = frozenset({"planned", "in_progress", "done"})
+LIFECYCLE_FIELD = "lifecycle_state"
+COLLECTIONS = (ast.Tuple, ast.List, ast.Set)
+Site = tuple[Path, int]
+Detector = Callable[[ast.Module], Iterator[int]]
+
+
+class RuleFileError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Rule:
+    name: str
+    owner: str
+    description: str
+
+
+def _direct_texts(node: ast.AST) -> set[str]:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return {node.value}
+    if isinstance(node, COLLECTIONS):
+        return {
+            element.value
+            for element in node.elts
+            if isinstance(element, ast.Constant) and isinstance(element.value, str)
+        }
+    return set()
+
+
+def _compared_words(node: ast.AST) -> set[str]:
+    if not isinstance(node, ast.Compare):
+        return set()
+    found: set[str] = set()
+    for operand in (node.left, *node.comparators):
+        found |= _direct_texts(operand)
+    return found
+
+
+def _mentions_field(node: ast.AST, field: str) -> bool:
+    return any(
+        (isinstance(child, ast.Constant) and child.value == field)
+        or (isinstance(child, ast.Attribute) and child.attr == field)
+        for child in ast.walk(node)
+    )
+
+
+def _call_name(node: ast.Call) -> str:
+    if isinstance(node.func, ast.Name):
+        return node.func.id
+    if isinstance(node.func, ast.Attribute):
+        return node.func.attr
+    return ""
+
+
+def _liveness(tree: ast.Module) -> Iterator[int]:
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Compare) and _compared_words(node) & INACTIVE_STATES) or (
+            isinstance(node, COLLECTIONS) and len(_direct_texts(node) & INACTIVE_STATES) >= 2
+        ):
+            yield node.lineno
+
+
+def _staged_states(tree: ast.Module) -> Iterator[int]:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Compare):
+            if _compared_words(node) & STAGED_STATES and _mentions_field(node, LIFECYCLE_FIELD):
+                yield node.lineno
+        elif isinstance(node, COLLECTIONS) and len(_direct_texts(node) & STAGED_STATES) >= 2:
+            yield node.lineno
+
+
+def _signed(tree: ast.Module) -> Iterator[int]:
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Attribute) and node.attr == "signed_by") or (
+            isinstance(node, ast.Constant) and node.value == "signed_by"
+        ):
+            yield node.lineno
+
+
+def _review_runs(tree: ast.Module) -> Iterator[int]:
+    for node in ast.walk(tree):
+        if (
+            (isinstance(node, ast.Name) and node.id in {"REVIEW_SUBJECT_SUFFIX", "REVIEW_METHOD"})
+            or (isinstance(node, ast.Compare) and "review" in _compared_words(node))
+            or (
+                isinstance(node, ast.JoinedStr)
+                and any(
+                    isinstance(part, ast.Constant)
+                    and isinstance(part.value, str)
+                    and part.value.endswith("-review")
+                    for part in node.values
+                )
+            )
+        ):
+            yield node.lineno
+
+
+def _landing_place(tree: ast.Module) -> Iterator[int]:
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call) and _call_name(node) in {"parse_landing", "LandingPlace"}
+        ) or (isinstance(node, ast.Name) and node.id == "DEFAULT_LANDING_BASE"):
+            yield node.lineno
+
+
+def _is_text(node: ast.AST, text: str) -> bool:
+    return isinstance(node, ast.Constant) and node.value == text
+
+
+def _autonomy_default(tree: ast.Module) -> Iterator[int]:
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.BoolOp)
+            and isinstance(node.op, ast.Or)
+            and any(_is_text(value, "gated") for value in node.values)
+        ) or (
+            isinstance(node, ast.Call)
+            and _call_name(node) == "get"
+            and len(node.args) == 2
+            and _is_text(node.args[0], "autonomy")
+            and _is_text(node.args[1], "gated")
+        ):
+            yield node.lineno
+
+
+def _corrected_records(tree: ast.Module) -> Iterator[int]:
+    words = {"corrects", "corrected"}
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Constant) and node.value in words) or (
+            isinstance(node, ast.Attribute) and node.attr in words
+        ):
+            yield node.lineno
+
+
+DETECTORS: dict[str, Detector] = {
+    "liveness": _liveness,
+    "staged-states": _staged_states,
+    "signed": _signed,
+    "review-runs": _review_runs,
+    "landing-place": _landing_place,
+    "autonomy-default": _autonomy_default,
+    "corrected-records": _corrected_records,
+}
+
+
+def load_rules(path: Path) -> list[Rule]:
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise RuleFileError(f"{path.name}: cannot load rule table: {error}") from error
+    entries = data.get("rule")
+    if not isinstance(entries, list) or not entries:
+        raise RuleFileError(f"{path.name}: no [[rule]] entries")
+    rules: list[Rule] = []
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            raise RuleFileError(f"{path.name}: rule {index} is not a table")
+        fields: dict[str, str] = {}
+        for key in ("name", "owner", "description"):
+            value = entry.get(key)
+            if not isinstance(value, str) or not value.strip() or "\n" in value.strip():
+                raise RuleFileError(f"{path.name}: rule {index} needs a one-line {key}")
+            fields[key] = value.strip()
+        rules.append(Rule(**fields))
+    duplicates = sorted(
+        name for name, count in Counter(rule.name for rule in rules).items() if count > 1
+    )
+    if duplicates:
+        raise RuleFileError(f"{path.name}: duplicate rules {duplicates}")
+    return rules
+
+
+def load_baseline(path: Path) -> dict[str, dict[str, int]]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise RuleFileError(f"{path.name}: cannot load baseline: {error}") from error
+    if not isinstance(data, dict):
+        raise RuleFileError(f"{path.name}: baseline must be an object of rules")
+    for rule, files in data.items():
+        if not isinstance(files, dict):
+            raise RuleFileError(f"{path.name}: rule {rule!r} must map paths to counts")
+        for file, count in files.items():
+            if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+                raise RuleFileError(f"{path.name}: {rule}: {file} needs a positive count")
+    return data
+
+
+def table_problems(rules: list[Rule]) -> list[str]:
+    names = {rule.name for rule in rules}
+    problems = [f"rule {name} has no detector" for name in sorted(names - DETECTORS.keys())]
+    problems += [f"detector {name} has no table row" for name in sorted(DETECTORS.keys() - names)]
+    return problems
+
+
+def find_sites(root: Path, rules: list[Rule]) -> dict[str, list[Site]]:
+    owners = {rule.name: Path(rule.owner) for rule in rules}
+    sites: dict[str, list[Site]] = {rule.name: [] for rule in rules}
+    for relative, tree in scan_python(root, DEFAULT_ROOTS):
+        for name, owner in owners.items():
+            if relative != owner:
+                sites[name].extend((relative, line) for line in sorted(set(DETECTORS[name](tree))))
+    return sites
+
+
+def check(root: Path, table: Path, baseline: Path) -> list[str]:
+    try:
+        rules = load_rules(table)
+        allowed = load_baseline(baseline)
+    except RuleFileError as error:
+        return [str(error)]
+    problems = table_problems(rules)
+    if problems:
+        return problems
+    sites = find_sites(root, rules)
+    problems = [
+        f"baseline names unknown rule {name}" for name in sorted(set(allowed) - sites.keys())
+    ]
+    for rule in rules:
+        per_file: dict[str, list[int]] = {}
+        for path, line in sites[rule.name]:
+            per_file.setdefault(path.as_posix(), []).append(line)
+        budget = allowed.get(rule.name, {})
+        for file, lines in per_file.items():
+            extra = len(lines) - budget.get(file, 0)
+            if extra > 0:
+                problems += [
+                    f"{file}:{line}: {rule.name}: {rule.description} (owner: {rule.owner})"
+                    for line in lines[-extra:]
+                ]
+        for file, count in budget.items():
+            found = len(per_file.get(file, []))
+            if found < count:
+                problems.append(
+                    f"baseline entry {rule.name}: {file} allows {count} but {found} remain"
+                )
+    return problems
+
+
+def _tree(root: Path, source: str) -> None:
+    for folder in DEFAULT_ROOTS:
+        (root / folder).mkdir(parents=True, exist_ok=True)
+    (root / "orchestra" / "seeded.py").write_text(source, encoding="utf-8")
+
+
+def _setup(tmp_path: Path, source: str, baseline: str = "{}") -> tuple[Path, Path]:
+    _tree(tmp_path, source)
+    table = tmp_path / "owned_rules.toml"
+    table.write_text(TABLE.read_text(encoding="utf-8"), encoding="utf-8")
+    base = tmp_path / "owned_rules_baseline.json"
+    base.write_text(baseline, encoding="utf-8")
+    return table, base
+
+
+SEEDS: dict[str, str] = {
+    "liveness": "def f(r):\n    return r['lifecycle_state'] not in ('superseded', 'retracted')\n",
+    "staged-states": "def f(r):\n    return r['lifecycle_state'] in ('planned', 'in_progress')\n",
+    "signed": "def f(run):\n    return bool(run.signed_by)\n",
+    "review-runs": "def f(phase):\n    return f'{phase}-review'\n",
+    "landing-place": "def f(body):\n    return parse_landing(body)\n",
+    "autonomy-default": "def f(effort):\n    return effort.autonomy or 'gated'\n",
+    "corrected-records": "def f(record):\n    return record['derived'].get('corrected')\n",
+}
+
+
+def test_owned_rules_pass_on_tree() -> None:
+    assert check(REPO, TABLE, BASELINE) == []
+
+
+def test_every_table_rule_has_a_seed() -> None:
+    assert sorted(SEEDS) == sorted(rule.name for rule in load_rules(TABLE))
+
+
+def test_table_rules_name_existing_owners() -> None:
+    assert [rule.owner for rule in load_rules(TABLE) if not (REPO / rule.owner).is_file()] == []
+
+
+@pytest.mark.parametrize("rule", sorted(SEEDS))
+def test_seeded_copy_fails_and_names_the_line(tmp_path: Path, rule: str) -> None:
+    table, base = _setup(tmp_path, SEEDS[rule])
+    problems = check(tmp_path, table, base)
+    assert any(p.startswith("orchestra/seeded.py:2: " + rule + ":") for p in problems), problems
+
+
+@pytest.mark.parametrize("rule", sorted(SEEDS))
+def test_baselined_seed_passes(tmp_path: Path, rule: str) -> None:
+    table, base = _setup(tmp_path, SEEDS[rule])
+    sites = find_sites(tmp_path, load_rules(table))[rule]
+    baseline = json.dumps({rule: {"orchestra/seeded.py": len(sites)}})
+    base.write_text(baseline, encoding="utf-8")
+    assert check(tmp_path, table, base) == []
+
+
+@pytest.mark.parametrize("rule", sorted(SEEDS))
+def test_owner_module_is_not_scanned(tmp_path: Path, rule: str) -> None:
+    table, base = _setup(tmp_path, "")
+    owner = next(r.owner for r in load_rules(table) if r.name == rule)
+    path = tmp_path / owner
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(SEEDS[rule], encoding="utf-8")
+    assert check(tmp_path, table, base) == []
+
+
+def test_baseline_entry_without_site_fails(tmp_path: Path) -> None:
+    table, base = _setup(tmp_path, "x = 1\n", '{"signed": {"orchestra/seeded.py": 1}}')
+    problems = check(tmp_path, table, base)
+    assert problems == ["baseline entry signed: orchestra/seeded.py allows 1 but 0 remain"]
+
+
+def test_baseline_count_above_sites_fails(tmp_path: Path) -> None:
+    table, base = _setup(tmp_path, SEEDS["signed"], '{"signed": {"orchestra/seeded.py": 2}}')
+    assert len(check(tmp_path, table, base)) == 1
+
+
+def test_baseline_unknown_rule_fails(tmp_path: Path) -> None:
+    table, base = _setup(tmp_path, "x = 1\n", '{"nope": {"orchestra/seeded.py": 1}}')
+    assert check(tmp_path, table, base) == ["baseline names unknown rule nope"]
+
+
+def test_new_site_beside_baselined_site_fails(tmp_path: Path) -> None:
+    source = SEEDS["signed"] + "\n\n" + SEEDS["signed"].replace("def f", "def g")
+    table, base = _setup(tmp_path, source, '{"signed": {"orchestra/seeded.py": 1}}')
+    problems = check(tmp_path, table, base)
+    assert len(problems) == 1
+    assert problems[0].startswith("orchestra/seeded.py:6: signed:")
+
+
+def test_missing_table_fails(tmp_path: Path) -> None:
+    table, base = _setup(tmp_path, "x = 1\n")
+    table.unlink()
+    assert any("cannot load rule table" in p for p in check(tmp_path, table, base))
+
+
+def test_missing_baseline_fails(tmp_path: Path) -> None:
+    table, base = _setup(tmp_path, "x = 1\n")
+    base.unlink()
+    assert any("cannot load baseline" in p for p in check(tmp_path, table, base))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "not toml [",
+        "x = 1\n",
+        '[[rule]]\nname = "signed"\nowner = "a.py"\n',
+        '[[rule]]\nname = "signed"\nowner = "a.py"\ndescription = ""\n',
+        '[[rule]]\nname = "signed"\nowner = 3\ndescription = "d"\n',
+    ],
+)
+def test_malformed_table_fails(tmp_path: Path, text: str) -> None:
+    table, base = _setup(tmp_path, "x = 1\n")
+    table.write_text(text, encoding="utf-8")
+    problems = check(tmp_path, table, base)
+    assert len(problems) == 1
+    assert problems[0].startswith("owned_rules.toml:")
+
+
+def test_duplicate_table_rule_fails(tmp_path: Path) -> None:
+    table, base = _setup(tmp_path, "x = 1\n")
+    row = '[[rule]]\nname = "signed"\nowner = "a.py"\ndescription = "d"\n'
+    table.write_text(row + row, encoding="utf-8")
+    assert "duplicate rules" in check(tmp_path, table, base)[0]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["[1]", "{", '{"signed": 1}', '{"signed": {"a.py": 0}}', '{"signed": {"a.py": "1"}}'],
+)
+def test_malformed_baseline_fails(tmp_path: Path, text: str) -> None:
+    table, base = _setup(tmp_path, "x = 1\n", text)
+    problems = check(tmp_path, table, base)
+    assert len(problems) == 1
+    assert problems[0].startswith("owned_rules_baseline.json:")
+
+
+def test_table_row_without_detector_fails(tmp_path: Path) -> None:
+    table, base = _setup(tmp_path, "x = 1\n")
+    extra = '\n[[rule]]\nname = "extra"\nowner = "a.py"\ndescription = "d"\n'
+    table.write_text(table.read_text(encoding="utf-8") + extra, encoding="utf-8")
+    assert check(tmp_path, table, base) == ["rule extra has no detector"]
+
+
+def test_detector_without_table_row_fails(tmp_path: Path) -> None:
+    table, base = _setup(tmp_path, "x = 1\n")
+    kept = [r for r in load_rules(table) if r.name != "signed"]
+    table.write_text(
+        "".join(
+            f'[[rule]]\nname = "{r.name}"\nowner = "{r.owner}"\ndescription = "{r.description}"\n\n'
+            for r in kept
+        ),
+        encoding="utf-8",
+    )
+    assert check(tmp_path, table, base) == ["detector signed has no table row"]
