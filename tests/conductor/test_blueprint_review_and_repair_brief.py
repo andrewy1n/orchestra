@@ -10,6 +10,7 @@ import pytest
 from canon_support import create, make_project, seed_effort
 
 from orchestra.canon.project import Project, open_store
+from orchestra.canon.project_config import is_string_mapping, load_toml
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.verification.review.repair_brief import (
     build_repair_brief,
@@ -674,11 +675,13 @@ def test_blueprint_repeat_review_appends_prior_findings(
 @pytest.mark.parametrize(
     ("configured", "table", "error"),
     [
-        (
+        pytest.param(
             True,
-            '[[rule]]\nname = "first"\nowner = "first.py"\ndescription = "Use the first owner."\n'
-            '[[rule]]\nname = "second"\nowner = "second.py"\ndescription = "Use the second owner."\n',
+            (Path(__file__).resolve().parents[1] / "guards" / "owned_rules.toml").read_text(
+                encoding="utf-8"
+            ),
             None,
+            id="real-rule-table",
         ),
         (True, None, "cannot load owned rules"),
         (True, "[[rule]\n", "cannot load owned rules"),
@@ -721,10 +724,16 @@ def test_blueprint_review_reads_owned_rules_from_the_phase_worktree(
         assert "## Owned rules" not in brief
         return
     section = brief.split("## Owned rules\n\n", 1)[1].split("\n\n## ", 1)[0]
-    assert section.splitlines() == [
-        "- `first` (`first.py`) — Use the first owner.",
-        "- `second` (`second.py`) — Use the second owner.",
-    ]
+    assert table is not None
+    data = load_toml(table)
+    assert is_string_mapping(data)
+    rules = data["rule"]
+    assert isinstance(rules, list)
+    expected: list[str] = []
+    for rule in rules:
+        assert is_string_mapping(rule)
+        expected.append(f"- `{rule['name']}` (`{rule['owner']}`) — {rule['description']}")
+    assert section.splitlines() == expected
 
 
 def test_requested_comments_reach_a_blueprint_review(
