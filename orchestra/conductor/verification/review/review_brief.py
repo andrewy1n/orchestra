@@ -42,7 +42,8 @@ from orchestra.tools import Git
 
 _BLUEPRINT_NOTE = (
     "Inputs are limited to the Locked Contract, pinned artifacts, standing constraints, "
-    "architecture boundaries, the phase diff, and prior reviewer findings on repeat reviews. "
+    "architecture boundaries, owned rules, the phase diff, and prior reviewer findings on repeat "
+    "reviews. "
     "Implementation Plan, execution reports, check-runs, assessments, and repair passes are excluded."
     " The Verification Plan Summary states only which obligations are proved or need an audit."
 )
