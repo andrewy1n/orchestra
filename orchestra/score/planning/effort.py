@@ -8,6 +8,7 @@ from orchestra.canon import record_payload
 from orchestra.canon.check_run import CHECK_RUN_TYPE, check_run_effort
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.fields import optional_text, required_text
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.types import Record
 from orchestra.score.lookups import latest_record
 from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, read_acceptance
@@ -76,7 +77,7 @@ def _live_efforts(records: Sequence[Record]) -> list[Record]:
     return [
         record
         for record in records
-        if record["record_type"] == EFFORT and record["lifecycle_state"] != "superseded"
+        if record["record_type"] == EFFORT and not is_inactive(record["lifecycle_state"])
     ]
 
 

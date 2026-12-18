@@ -13,6 +13,10 @@ def is_inactive(state: object) -> bool:
     return state in _INACTIVE_STATES
 
 
+def is_superseded(state: object) -> bool:
+    return state == "superseded"
+
+
 @dataclass(frozen=True)
 class Lifecycle:
     name: str

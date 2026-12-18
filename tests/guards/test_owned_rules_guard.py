@@ -21,7 +21,6 @@ INACTIVE_STATES = frozenset({"superseded", "withdrawn", "retired", "retracted"})
 STAGED_STATES = frozenset({"planned", "in_progress", "done"})
 LIFECYCLE_FIELD = "lifecycle_state"
 COLLECTIONS = (ast.Tuple, ast.List, ast.Set)
-Site = tuple[Path, int]
 Detector = Callable[[ast.Module], Iterator[int]]
 
 
@@ -34,6 +33,16 @@ class Rule:
     name: str
     owner: str
     description: str
+
+
+@dataclass(frozen=True)
+class Site:
+    path: str
+    line: int
+    text: str
+
+
+GENERIC_LAYER: dict[str, str] = {"corrected-records": "orchestra/canon/"}
 
 
 def _direct_texts(node: ast.AST) -> set[str]:
@@ -146,9 +155,12 @@ def _autonomy_default(tree: ast.Module) -> Iterator[int]:
 
 def _corrected_records(tree: ast.Module) -> Iterator[int]:
     words = {"corrects", "corrected"}
+    readers = {"corrected_targets"}
     for node in ast.walk(tree):
-        if (isinstance(node, ast.Constant) and node.value in words) or (
-            isinstance(node, ast.Attribute) and node.attr in words
+        if (
+            (isinstance(node, ast.Constant) and node.value in words)
+            or (isinstance(node, ast.Attribute) and node.attr in words | readers)
+            or (isinstance(node, ast.Name) and node.id in readers)
         ):
             yield node.lineno
 
@@ -191,7 +203,7 @@ def load_rules(path: Path) -> list[Rule]:
     return rules
 
 
-def load_baseline(path: Path) -> dict[str, dict[str, int]]:
+def load_baseline(path: Path) -> dict[str, dict[str, list[str]]]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -200,10 +212,14 @@ def load_baseline(path: Path) -> dict[str, dict[str, int]]:
         raise RuleFileError(f"{path.name}: baseline must be an object of rules")
     for rule, files in data.items():
         if not isinstance(files, dict):
-            raise RuleFileError(f"{path.name}: rule {rule!r} must map paths to counts")
-        for file, count in files.items():
-            if not isinstance(count, int) or isinstance(count, bool) or count < 1:
-                raise RuleFileError(f"{path.name}: {rule}: {file} needs a positive count")
+            raise RuleFileError(f"{path.name}: rule {rule!r} must map paths to site lines")
+        for file, lines in files.items():
+            if (
+                not isinstance(lines, list)
+                or not lines
+                or not all(isinstance(line, str) and line.strip() for line in lines)
+            ):
+                raise RuleFileError(f"{path.name}: {rule}: {file} needs a list of site lines")
     return data
 
 
@@ -215,12 +231,18 @@ def table_problems(rules: list[Rule]) -> list[str]:
 
 
 def find_sites(root: Path, rules: list[Rule]) -> dict[str, list[Site]]:
-    owners = {rule.name: Path(rule.owner) for rule in rules}
+    owners = {rule.name: rule.owner for rule in rules}
     sites: dict[str, list[Site]] = {rule.name: [] for rule in rules}
     for relative, tree in scan_python(root, DEFAULT_ROOTS):
+        path = relative.as_posix()
+        source = (root / relative).read_text(encoding="utf-8").splitlines()
         for name, owner in owners.items():
-            if relative != owner:
-                sites[name].extend((relative, line) for line in sorted(set(DETECTORS[name](tree))))
+            if path == owner or path.startswith(GENERIC_LAYER.get(name, "\0")):
+                continue
+            sites[name].extend(
+                Site(path, line, source[line - 1].strip())
+                for line in sorted(set(DETECTORS[name](tree)))
+            )
     return sites
 
 
@@ -238,24 +260,30 @@ def check(root: Path, table: Path, baseline: Path) -> list[str]:
         f"baseline names unknown rule {name}" for name in sorted(set(allowed) - sites.keys())
     ]
     for rule in rules:
-        per_file: dict[str, list[int]] = {}
-        for path, line in sites[rule.name]:
-            per_file.setdefault(path.as_posix(), []).append(line)
-        budget = allowed.get(rule.name, {})
-        for file, lines in per_file.items():
-            extra = len(lines) - budget.get(file, 0)
-            if extra > 0:
-                problems += [
-                    f"{file}:{line}: {rule.name}: {rule.description} (owner: {rule.owner})"
-                    for line in lines[-extra:]
-                ]
-        for file, count in budget.items():
-            found = len(per_file.get(file, []))
-            if found < count:
+        remaining = Counter(
+            (file, line) for file, lines in allowed.get(rule.name, {}).items() for line in lines
+        )
+        for site in sites[rule.name]:
+            if remaining[(site.path, site.text)] > 0:
+                remaining[(site.path, site.text)] -= 1
+            else:
                 problems.append(
-                    f"baseline entry {rule.name}: {file} allows {count} but {found} remain"
+                    f"{site.path}:{site.line}: {rule.name}: {rule.description} (owner: {rule.owner})"
                 )
+        problems += [
+            f"baseline entry {rule.name}: {file}: {line!r} matches no site"
+            for (file, line), count in sorted(remaining.items())
+            for _ in range(count)
+        ]
     return problems
+
+
+def baseline_of(sites: dict[str, list[Site]]) -> dict[str, dict[str, list[str]]]:
+    baseline: dict[str, dict[str, list[str]]] = {}
+    for name, found in sorted(sites.items()):
+        for site in found:
+            baseline.setdefault(name, {}).setdefault(site.path, []).append(site.text)
+    return baseline
 
 
 def _tree(root: Path, source: str) -> None:
@@ -306,9 +334,8 @@ def test_seeded_copy_fails_and_names_the_line(tmp_path: Path, rule: str) -> None
 @pytest.mark.parametrize("rule", sorted(SEEDS))
 def test_baselined_seed_passes(tmp_path: Path, rule: str) -> None:
     table, base = _setup(tmp_path, SEEDS[rule])
-    sites = find_sites(tmp_path, load_rules(table))[rule]
-    baseline = json.dumps({rule: {"orchestra/seeded.py": len(sites)}})
-    base.write_text(baseline, encoding="utf-8")
+    sites = find_sites(tmp_path, load_rules(table))
+    base.write_text(json.dumps(baseline_of({rule: sites[rule]})), encoding="utf-8")
     assert check(tmp_path, table, base) == []
 
 
@@ -322,28 +349,68 @@ def test_owner_module_is_not_scanned(tmp_path: Path, rule: str) -> None:
     assert check(tmp_path, table, base) == []
 
 
+SIGNED_LINE = "return bool(run.signed_by)"
+
+
+def _signed_baseline(*lines: str) -> str:
+    return json.dumps({"signed": {"orchestra/seeded.py": list(lines)}})
+
+
 def test_baseline_entry_without_site_fails(tmp_path: Path) -> None:
-    table, base = _setup(tmp_path, "x = 1\n", '{"signed": {"orchestra/seeded.py": 1}}')
+    table, base = _setup(tmp_path, "x = 1\n", _signed_baseline(SIGNED_LINE))
     problems = check(tmp_path, table, base)
-    assert problems == ["baseline entry signed: orchestra/seeded.py allows 1 but 0 remain"]
+    assert problems == [
+        f"baseline entry signed: orchestra/seeded.py: {SIGNED_LINE!r} matches no site"
+    ]
 
 
-def test_baseline_count_above_sites_fails(tmp_path: Path) -> None:
-    table, base = _setup(tmp_path, SEEDS["signed"], '{"signed": {"orchestra/seeded.py": 2}}')
+def test_baseline_entry_listed_twice_for_one_site_fails(tmp_path: Path) -> None:
+    table, base = _setup(tmp_path, SEEDS["signed"], _signed_baseline(SIGNED_LINE, SIGNED_LINE))
     assert len(check(tmp_path, table, base)) == 1
 
 
 def test_baseline_unknown_rule_fails(tmp_path: Path) -> None:
-    table, base = _setup(tmp_path, "x = 1\n", '{"nope": {"orchestra/seeded.py": 1}}')
+    table, base = _setup(tmp_path, "x = 1\n", '{"nope": {"orchestra/seeded.py": ["x"]}}')
     assert check(tmp_path, table, base) == ["baseline names unknown rule nope"]
 
 
 def test_new_site_beside_baselined_site_fails(tmp_path: Path) -> None:
-    source = SEEDS["signed"] + "\n\n" + SEEDS["signed"].replace("def f", "def g")
-    table, base = _setup(tmp_path, source, '{"signed": {"orchestra/seeded.py": 1}}')
+    source = SEEDS["signed"] + "\n\n" + "def g(run):\n    return run.signed_by != ''\n"
+    table, base = _setup(tmp_path, source, _signed_baseline(SIGNED_LINE))
     problems = check(tmp_path, table, base)
     assert len(problems) == 1
     assert problems[0].startswith("orchestra/seeded.py:6: signed:")
+
+
+def test_new_site_above_baselined_site_names_the_new_line(tmp_path: Path) -> None:
+    source = "def g(run):\n    return run.signed_by != ''\n\n\n" + SEEDS["signed"]
+    table, base = _setup(tmp_path, source, _signed_baseline(SIGNED_LINE))
+    problems = check(tmp_path, table, base)
+    assert len(problems) == 1
+    assert problems[0].startswith("orchestra/seeded.py:2: signed:")
+
+
+def test_replaced_baselined_site_fails(tmp_path: Path) -> None:
+    source = "def f(run):\n    return run.signed_by != ''\n"
+    table, base = _setup(tmp_path, source, _signed_baseline(SIGNED_LINE))
+    problems = check(tmp_path, table, base)
+    assert problems[0].startswith("orchestra/seeded.py:2: signed:")
+    assert problems[1].startswith("baseline entry signed:")
+    assert len(problems) == 2
+
+
+def test_generic_layer_is_not_scanned_for_corrected_records(tmp_path: Path) -> None:
+    table, base = _setup(tmp_path, "x = 1\n")
+    path = tmp_path / "orchestra" / "canon" / "index.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(SEEDS["corrected-records"], encoding="utf-8")
+    assert check(tmp_path, table, base) == []
+
+
+def test_corrected_targets_call_outside_the_owner_fails(tmp_path: Path) -> None:
+    source = "def f(records):\n    return {t for r in records for t in corrected_targets(r)}\n"
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:2: corrected-records:")
 
 
 def test_missing_table_fails(tmp_path: Path) -> None:
@@ -385,7 +452,7 @@ def test_duplicate_table_rule_fails(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["[1]", "{", '{"signed": 1}', '{"signed": {"a.py": 0}}', '{"signed": {"a.py": "1"}}'],
+    ["[1]", "{", '{"signed": 1}', '{"signed": {"a.py": []}}', '{"signed": {"a.py": [1]}}'],
 )
 def test_malformed_baseline_fails(tmp_path: Path, text: str) -> None:
     table, base = _setup(tmp_path, "x = 1\n", text)

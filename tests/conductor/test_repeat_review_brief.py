@@ -384,14 +384,28 @@ def test_prior_failed_review_raises_on_a_malformed_review_check_run() -> None:
         repeat_review.prior_failed_review(project, PHASE)  # pyright: ignore[reportArgumentType]
 
 
-def test_prior_failed_review_raises_on_a_malformed_check_run_of_another_subject() -> None:
+def test_prior_failed_review_skips_a_malformed_check_run_of_another_subject() -> None:
     other = record("tuner:check-run", "other-task", {"phase": "p", "result": "fail"}, "broken")
     project = FakeProject({"tuner:check-run": [other]})
-    with pytest.raises(RuntimeError, match="malformed"):
+    assert (
         repeat_review.prior_failed_review(
             project,  # pyright: ignore[reportArgumentType]  # FakeProject implements the list method used here.
             PHASE,
         )
+        is None
+    )
+
+
+def test_prior_failed_review_raises_on_a_malformed_run_named_by_criterion_only() -> None:
+    bad = record(
+        "tuner:check-run",
+        "other-task",
+        {"phase": "p", "criterion_id": f"{PHASE}-review", "result": "fail"},
+        "broken",
+    )
+    project = FakeProject({"tuner:check-run": [bad]})
+    with pytest.raises(RuntimeError, match="malformed"):
+        repeat_review.prior_failed_review(project, PHASE)  # pyright: ignore[reportArgumentType]
 
 
 def test_unscanned_files_lists_python_files_that_cannot_be_parsed_or_read(repo: Path) -> None:

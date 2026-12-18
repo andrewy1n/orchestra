@@ -9,7 +9,8 @@ from threading import RLock
 from orchestra.canon import record_payload
 from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_run
 from orchestra.canon.errors import RecordShapeError
-from orchestra.canon.lifecycle import LIVE_STAGED_STATES
+from orchestra.canon.fields import corrected_targets
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES, is_superseded
 from orchestra.canon.payload_view import payload_field_equals, payload_items
 from orchestra.canon.typed_cache import TypedRecords, use_typed_records
 from orchestra.canon.types import Record
@@ -272,7 +273,7 @@ def current_version(record_type: str, subject: str, records: Sequence[Record]) -
     return latest_record(
         record
         for record in records_by_subject(records, record_type, subject)
-        if record["lifecycle_state"] != "superseded" and record["id"] not in corrected
+        if not is_superseded(record["lifecycle_state"]) and record["id"] not in corrected
     )
 
 
@@ -477,8 +478,9 @@ def acceptances_of(
 def _corrected_ids(records: Iterable[Record]) -> set[str]:
     corrected: set[str] = set()
     for record in records:
-        corrected.update((record.get("relationships") or {}).get("corrects") or [])
-        if record.get("derived", {}).get("corrected"):
+        corrected.update(corrected_targets(record))
+        derived = record.get("derived")
+        if isinstance(derived, dict) and derived.get("corrected"):
             corrected.add(record["id"])
     return corrected
 

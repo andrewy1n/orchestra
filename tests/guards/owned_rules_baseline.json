@@ -1,97 +1,291 @@
 {
-  "liveness": {
-    "dashboard/backend/progress.py": 1,
-    "evals/seeded_defects/scaffold_cmd.py": 1,
-    "orchestra/canon/project.py": 1,
-    "orchestra/composer/idea_rules.py": 4,
-    "orchestra/composer/records.py": 1,
-    "orchestra/conductor/landing/external_comments.py": 1,
-    "orchestra/conductor/tasks/resume/task_resume.py": 2,
-    "orchestra/conductor/verification/evidence_recovery.py": 4,
-    "orchestra/score/facts/work_item_facts.py": 1,
-    "orchestra/score/lookups.py": 3,
-    "orchestra/score/planning/effort.py": 1,
-    "orchestra/score/planning/work_item.py": 1,
-    "orchestra/score/workflow/workflow_reviews.py": 1,
-    "orchestra/stage/deliver/respond.py": 1,
-    "orchestra/tuner/evidence/binding.py": 1,
-    "orchestra/views/read/blueprint.py": 1,
-    "orchestra/views/read/deliver.py": 1
-  },
-  "staged-states": {
-    "dashboard/backend/artifact.py": 1,
-    "orchestra/conductor/landing/gate.py": 1,
-    "orchestra/conductor/phases/progress/attention.py": 3,
-    "orchestra/conductor/phases/progress/close.py": 3,
-    "orchestra/conductor/phases/progress/phase_progress.py": 5,
-    "orchestra/conductor/phases/workflow/signoff.py": 1,
-    "orchestra/conductor/tasks/land_task.py": 1,
-    "orchestra/conductor/tasks/resume/task_resume.py": 1,
-    "orchestra/conductor/tasks/wave.py": 5,
-    "orchestra/conductor/verification/evidence_recovery.py": 3,
-    "orchestra/metrics/phases.py": 1,
-    "orchestra/score/planning/analyze.py": 2,
-    "orchestra/score/planning/milestone.py": 2,
-    "orchestra/score/planning/plan_shape.py": 1,
-    "orchestra/stage/deliver/__init__.py": 2,
-    "orchestra/stage/deliver/build_loop.py": 4,
-    "orchestra/stage/deliver/finish.py": 1,
-    "orchestra/stage/deliver/preflight.py": 1,
-    "orchestra/stage/deliver/respond.py": 1,
-    "orchestra/views/read/blueprint.py": 1,
-    "orchestra/views/read/phase.py": 1,
-    "orchestra/views/read/pull_requests.py": 1,
-    "orchestra/views/read/snapshot.py": 2,
-    "orchestra/views/read/stages.py": 1,
-    "orchestra/views/read/task.py": 3,
-    "orchestra/views/render.py": 3,
-    "scripts/ops_per_task.py": 2
-  },
-  "signed": {
-    "dashboard/frontend/e2e/serve.py": 1,
-    "orchestra/canon/check_run.py": 1,
-    "orchestra/conductor/tasks/close/task_close.py": 4,
-    "orchestra/conductor/verification/check.py": 1,
-    "orchestra/conductor/verification/levels/quarantine.py": 1,
-    "orchestra/conductor/verification/review/reviewer.py": 1,
-    "orchestra/tuner/evidence/levels.py": 1,
-    "orchestra/tuner/evidence/quarantine.py": 2,
-    "orchestra/tuner/evidence/quarantine_signing.py": 1,
-    "orchestra/tuner/evidence/record_facts.py": 1,
-    "orchestra/views/read/task.py": 1,
-    "orchestra/views/render.py": 2,
-    "scripts/benchmark_cli.py": 3
-  },
-  "review-runs": {
-    "dashboard/frontend/e2e/serve.py": 1,
-    "orchestra/canon/check_run.py": 1,
-    "orchestra/conductor/landing/gate.py": 2,
-    "orchestra/conductor/landing/land_levels.py": 1,
-    "orchestra/conductor/landing/proof.py": 1,
-    "orchestra/conductor/landing/repair_round.py": 1,
-    "orchestra/conductor/landing/review_comments.py": 2,
-    "orchestra/conductor/verification/levels/records.py": 1,
-    "orchestra/conductor/verification/plan.py": 2,
-    "orchestra/conductor/verification/review/review_brief.py": 1,
-    "orchestra/metrics/phases.py": 1,
-    "orchestra/stage/deliver/respond.py": 2,
-    "orchestra/stage/deliver/verify_loop.py": 3
+  "corrected-records": {
+    "orchestra/conductor/verification/evidence_recovery.py": [
+      "r for r in read_check_runs(index.of_type(CHECK_RUN_TYPE)) if r.id not in index.corrected"
+    ],
+    "orchestra/views/read/status_scope.py": [
+      "corrected = set(checked.corrected)",
+      "corrected.update(extra_checked.corrected)",
+      "derived.setdefault(record_id, {})[\"corrected\"] = True"
+    ],
+    "orchestra/views/read/store.py": [
+      "for record_id in checked.corrected:",
+      "derived.setdefault(record_id, {})[\"corrected\"] = True"
+    ],
+    "orchestra/views/render.py": [
+      "if name == \"corrected\":"
+    ]
   },
   "landing-place": {
-    "orchestra/conductor/phases/progress/phase_progress.py": 1,
-    "orchestra/score/planning/phase.py": 3
+    "orchestra/conductor/phases/progress/phase_progress.py": [
+      "has_landing = parse_landing(phase.body).present"
+    ],
+    "orchestra/score/planning/phase.py": [
+      "DEFAULT_LANDING_BASE = \"main\"",
+      "return DEFAULT_LANDING_BASE",
+      "return parse_landing(phase.body).base or DEFAULT_LANDING_BASE"
+    ]
   },
-  "corrected-records": {
-    "orchestra/canon/check_run.py": 1,
-    "orchestra/canon/derive.py": 2,
-    "orchestra/canon/fields.py": 1,
-    "orchestra/canon/incremental.py": 4,
-    "orchestra/canon/index.py": 4,
-    "orchestra/canon/project.py": 2,
-    "orchestra/canon/validation.py": 3,
-    "orchestra/conductor/verification/evidence_recovery.py": 1,
-    "orchestra/views/read/status_scope.py": 3,
-    "orchestra/views/read/store.py": 2,
-    "orchestra/views/render.py": 1
+  "liveness": {
+    "dashboard/backend/progress.py": [
+      "members = [t for t in tasks if t.phase == phase.subject and t.status != \"withdrawn\"]"
+    ],
+    "evals/seeded_defects/scaffold_cmd.py": [
+      "DEAD_STATES = frozenset({\"superseded\", \"withdrawn\"})"
+    ],
+    "orchestra/canon/project.py": [
+      "if not (preserving_state and transition == \"withdrawn\"):"
+    ],
+    "orchestra/composer/idea_rules.py": [
+      "if status != \"retired\":",
+      "if record.get(\"lifecycle_state\") == \"superseded\":",
+      "if reason in (\"duplicate\", \"superseded\") and not _filled(replaced_by):",
+      "if _filled(replaced_by) and reason not in (\"duplicate\", \"superseded\"):"
+    ],
+    "orchestra/composer/records.py": [
+      "return field_value(record, \"status\") == \"retired\""
+    ],
+    "orchestra/conductor/landing/external_comments.py": [
+      "if finding.record[\"lifecycle_state\"] == \"retracted\":"
+    ],
+    "orchestra/conductor/tasks/resume/task_resume.py": [
+      "if record[\"subject\"] == task and record[\"lifecycle_state\"] != \"superseded\"",
+      "if record[\"record_type\"] == \"score:work-item\" and record[\"lifecycle_state\"] != \"superseded\""
+    ],
+    "orchestra/conductor/verification/evidence_recovery.py": [
+      "phase and phase[\"lifecycle_state\"] in (\"done\", \"withdrawn\", \"superseded\")",
+      "if t[\"lifecycle_state\"] != \"superseded\"",
+      "if owner is not None and owner[\"lifecycle_state\"] in (\"done\", \"withdrawn\"):",
+      "phase and phase[\"lifecycle_state\"] in (\"done\", \"withdrawn\", \"superseded\")"
+    ],
+    "orchestra/score/facts/work_item_facts.py": [
+      "if task[\"lifecycle_state\"] == \"superseded\":"
+    ],
+    "orchestra/score/lookups.py": [
+      "if record[\"lifecycle_state\"] == \"superseded\" or record[\"id\"] in corrected:",
+      "if record[\"lifecycle_state\"] != \"superseded\" and record[\"id\"] not in corrected:"
+    ],
+    "orchestra/score/planning/work_item.py": [
+      "if record[\"lifecycle_state\"] != \"superseded\":"
+    ],
+    "orchestra/score/workflow/workflow_reviews.py": [
+      "if record[\"lifecycle_state\"] == \"superseded\":"
+    ],
+    "orchestra/stage/deliver/respond.py": [
+      "if state in (\"refuted\", \"retracted\"):"
+    ],
+    "orchestra/tuner/evidence/binding.py": [
+      "_INACTIVE = frozenset({\"retired\", \"superseded\", \"inactive\", \"unbound\", \"withdrawn\"})"
+    ],
+    "orchestra/views/read/blueprint.py": [
+      "if task.status != \"withdrawn\":"
+    ],
+    "orchestra/views/read/deliver.py": [
+      "if record[\"record_type\"] != WORK_ITEM_TYPE or record[\"lifecycle_state\"] == \"superseded\":"
+    ]
+  },
+  "review-runs": {
+    "dashboard/frontend/e2e/serve.py": [
+      "review = check_name == \"review\""
+    ],
+    "orchestra/canon/check_run.py": [
+      "if value == \"tdd\" or value == \"check\" or value == \"manual\" or value == \"review\":"
+    ],
+    "orchestra/conductor/landing/gate.py": [
+      "if item.gate == \"block\" and item.check.kind != \"review\"",
+      "if not (ob.source == \"catalog\" and config.checks[ob.verifiers[0]].kind == \"review\")"
+    ],
+    "orchestra/conductor/landing/land_levels.py": [
+      "if kind == \"static\" or kind == \"dynamic\" or kind == \"review\" or kind == \"human\":"
+    ],
+    "orchestra/conductor/landing/proof.py": [
+      "check.id for check in config.checks.values() if check.kind == \"review\""
+    ],
+    "orchestra/conductor/landing/repair_round.py": [
+      "if run.method == \"review\":"
+    ],
+    "orchestra/conductor/landing/review_comments.py": [
+      "if kind == \"review\":",
+      "comment.kind == \"review\""
+    ],
+    "orchestra/conductor/verification/levels/records.py": [
+      "if check.kind in (\"static\", \"dynamic\", \"review\", \"human\"):"
+    ],
+    "orchestra/conductor/verification/plan.py": [
+      "if check.kind == \"review\" and scope == \"phase\":",
+      "if (scope == \"phase\" and spec.kind in (\"dynamic\", \"review\")) or ("
+    ],
+    "orchestra/conductor/verification/review/review_brief.py": [
+      "or (ob.source == \"catalog\" and config.checks[ob.verifiers[0]].kind != \"review\")"
+    ],
+    "orchestra/metrics/phases.py": [
+      "review_rounds = sum(1 for run in checks if run.method == \"review\")"
+    ],
+    "orchestra/stage/deliver/respond.py": [
+      "if kind in (\"conversation\", \"review\"):",
+      "elif kind in (\"conversation\", \"review\"):"
+    ],
+    "orchestra/stage/deliver/verify_loop.py": [
+      "item for item in _selected(run) if item.check.kind != \"review\" and item.gate == \"block\"",
+      "item for item in _selected(run) if item.check.kind != \"review\" and item.gate != \"block\"",
+      "reviews = [item.check.id for item in _selected(run) if item.check.kind == \"review\"]"
+    ]
+  },
+  "signed": {
+    "dashboard/frontend/e2e/serve.py": [
+      "\"signed_by\": \"\","
+    ],
+    "orchestra/canon/check_run.py": [
+      "signed_by=required_text(record, payload, \"signed_by\"),"
+    ],
+    "orchestra/conductor/tasks/close/task_close.py": [
+      "if entry_has(entry, \"signed_by\"):",
+      "\"signed_by\": \"\",",
+      "request[\"signed_by\"] = green.signed_by",
+      "provided += [\"revision\", \"signed_by\"]"
+    ],
+    "orchestra/conductor/verification/check.py": [
+      "\"signed_by\": \"\","
+    ],
+    "orchestra/conductor/verification/levels/quarantine.py": [
+      "\"signed_by\": approver,"
+    ],
+    "orchestra/conductor/verification/review/reviewer.py": [
+      "\"signed_by\": \"\","
+    ],
+    "orchestra/tuner/evidence/levels.py": [
+      "\"signed_by\": SIGNED_BY,"
+    ],
+    "orchestra/tuner/evidence/quarantine.py": [
+      "if facts.signed_by != facts.approver:",
+      "return \"signed_by\", \"differs from approver\""
+    ],
+    "orchestra/tuner/evidence/quarantine_signing.py": [
+      "\"signed_by\": facts.signed_by,"
+    ],
+    "orchestra/tuner/evidence/record_facts.py": [
+      "signed_by=_optional_text(payload, \"signed_by\"),"
+    ],
+    "orchestra/views/read/task.py": [
+      "facts.signed_by,"
+    ],
+    "orchestra/views/render.py": [
+      "(\"criterion_id\", \"result\", \"method\", \"signed_by\"),",
+      "(\"criterion_id\", \"revision\", \"result\", \"method\", \"signed_by\"),"
+    ],
+    "scripts/benchmark_cli.py": [
+      "\"signed_by\": \"\",",
+      "\"signed_by\": \"\",",
+      "\"signed_by\": \"\","
+    ]
+  },
+  "staged-states": {
+    "dashboard/backend/artifact.py": [
+      "if phase.record[\"lifecycle_state\"] == \"done\" or (merged and merged.state == \"merged\"):"
+    ],
+    "orchestra/conductor/landing/gate.py": [
+      "incomplete = sorted(item[\"subject\"] for item in items if item[\"lifecycle_state\"] != \"done\")"
+    ],
+    "orchestra/conductor/phases/progress/attention.py": [
+      "if phase.record[\"lifecycle_state\"] != \"planned\":",
+      "if blueprint is None or any(item[\"lifecycle_state\"] != \"planned\" for item in items):",
+      "if any(record[\"lifecycle_state\"] != \"done\" for record in members) or not any("
+    ],
+    "orchestra/conductor/phases/progress/close.py": [
+      "if current.record[\"lifecycle_state\"] != \"done\":",
+      "if current.record[\"lifecycle_state\"] == \"done\" or body_section(current.body, \"Outcome\"):",
+      "_TRANSITIONS = {\"planned\": (\"in_progress\", \"done\"), \"in_progress\": (\"done\",)}"
+    ],
+    "orchestra/conductor/phases/progress/phase_progress.py": [
+      "in_progress=tuple(i[\"subject\"] for i in items if i[\"lifecycle_state\"] == \"in_progress\"),",
+      "if task.lifecycle_state != \"done\":",
+      "item.subject for item in facts.prerequisites if item.lifecycle_state != \"done\"",
+      "if phase.record[\"lifecycle_state\"] == \"done\":",
+      "if record[\"lifecycle_state\"] != \"done\""
+    ],
+    "orchestra/conductor/phases/workflow/signoff.py": [
+      "open_tasks = [task for task in members if task[\"lifecycle_state\"] != \"done\"]"
+    ],
+    "orchestra/conductor/tasks/land_task.py": [
+      "if item is None or item.lifecycle_state != \"in_progress\":"
+    ],
+    "orchestra/conductor/tasks/resume/task_resume.py": [
+      "if item[\"lifecycle_state\"] != \"in_progress\":"
+    ],
+    "orchestra/conductor/tasks/wave.py": [
+      "incomplete = [other[\"subject\"] for other in others if other[\"lifecycle_state\"] != \"done\"]",
+      "if item[\"lifecycle_state\"] == \"planned\":",
+      "if item[\"lifecycle_state\"] == \"planned\"",
+      "and all(item[\"lifecycle_state\"] == \"done\" for item in items if item[\"id\"] != closer[\"id\"])",
+      "if item[\"lifecycle_state\"] != \"done\":"
+    ],
+    "orchestra/conductor/verification/evidence_recovery.py": [
+      "phase and phase[\"lifecycle_state\"] in (\"done\", \"withdrawn\", \"superseded\")",
+      "if owner is not None and owner[\"lifecycle_state\"] in (\"done\", \"withdrawn\"):",
+      "phase and phase[\"lifecycle_state\"] in (\"done\", \"withdrawn\", \"superseded\")"
+    ],
+    "orchestra/metrics/phases.py": [
+      "and p.record[\"lifecycle_state\"] == \"done\""
+    ],
+    "orchestra/score/planning/analyze.py": [
+      "if item.get(\"lifecycle_state\") != \"planned\":",
+      "item[\"lifecycle_state\"] == \"planned\""
+    ],
+    "orchestra/score/planning/milestone.py": [
+      "done = sum(record[\"lifecycle_state\"] == \"done\" for record in members)",
+      "if record[\"lifecycle_state\"] == \"done\" and record_effort(record) == effort"
+    ],
+    "orchestra/score/planning/plan_shape.py": [
+      "if item[\"lifecycle_state\"] != \"planned\":"
+    ],
+    "orchestra/stage/deliver/__init__.py": [
+      "if any(item.lifecycle_state != \"done\" for item in run.items()):",
+      "if phase_record[\"lifecycle_state\"] == \"planned\":"
+    ],
+    "orchestra/stage/deliver/build_loop.py": [
+      "done = {item.subject for item in run.items() if item.lifecycle_state == \"done\"}",
+      "open_tasks = {item.subject for item in items if item.lifecycle_state == \"in_progress\"}",
+      "if all(item.lifecycle_state == \"done\" for item in items):",
+      "active = [item for item in items if item.lifecycle_state == \"in_progress\"]"
+    ],
+    "orchestra/stage/deliver/finish.py": [
+      "transition=\"in_progress\" if phase.record[\"lifecycle_state\"] == \"in_progress\" else None,"
+    ],
+    "orchestra/stage/deliver/preflight.py": [
+      "open_items = [item for item in map(read_work_item, items) if item.lifecycle_state != \"done\"]"
+    ],
+    "orchestra/stage/deliver/respond.py": [
+      "if any(item.lifecycle_state != \"done\" for item in run.items()):"
+    ],
+    "orchestra/views/read/blueprint.py": [
+      "if phase.record[\"lifecycle_state\"] == \"done\":"
+    ],
+    "orchestra/views/read/phase.py": [
+      "tasks_done=sum(1 for task in traced if task.get(\"lifecycle_state\") == \"done\"),"
+    ],
+    "orchestra/views/read/pull_requests.py": [
+      "if record[\"lifecycle_state\"] == \"done\":"
+    ],
+    "orchestra/views/read/snapshot.py": [
+      "record[\"subject\"] for record in phases if record[\"lifecycle_state\"] == \"in_progress\"",
+      "if current.record[\"lifecycle_state\"] != \"in_progress\":"
+    ],
+    "orchestra/views/read/stages.py": [
+      "done = record[\"lifecycle_state\"] == \"done\""
+    ],
+    "orchestra/views/read/task.py": [
+      "running = any(record[\"lifecycle_state\"] == \"in_progress\" for record in records)",
+      "if item.get(\"lifecycle_state\") == \"planned\":",
+      "dep[\"subject\"] for dep in depends_on if dep[\"lifecycle_state\"] != \"done\""
+    ],
+    "orchestra/views/render.py": [
+      "if candidate.get(\"lifecycle_state\") == \"planned\"",
+      "record.get(\"lifecycle_state\") in (\"in_progress\", \"done\")",
+      "record.get(\"lifecycle_state\") == \"planned\""
+    ],
+    "scripts/ops_per_task.py": [
+      "if task[\"lifecycle_state\"] != \"done\":",
+      "elif closing[\"lifecycle_state\"] != \"done\":"
+    ]
   }
 }
