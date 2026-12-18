@@ -91,6 +91,10 @@ def _work_item_problems(
     return problems
 
 
+def _version_2_problems() -> tuple[str, ...]:
+    return ()
+
+
 def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tuple[str, ...]:
     """Missing sections and fields come back together; a malformed value raises."""
     record = current_blueprint_record(records, phase)
@@ -106,6 +110,8 @@ def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tup
         problems.append("blueprint: template_version is missing or unknown")
     else:
         problems.extend(_template_problems(body, version))
+        if version >= 2:
+            problems.extend(_version_2_problems())
     if listed and not requirements:
         problems.append("blueprint: ### Requirements defines no requirement")
     problems.extend(_work_item_problems(records, phase, requirements))

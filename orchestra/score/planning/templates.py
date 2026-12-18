@@ -95,7 +95,48 @@ BLUEPRINT = Template(
     )
 )
 
-_BLUEPRINT_TEMPLATES = {1: BLUEPRINT}
+BLUEPRINT_V2 = Template(
+    (
+        Heading(
+            "Contract",
+            schema_required=True,
+            children=(
+                Heading(
+                    "Requirements",
+                    placeholder=(
+                        "- **R1:** <requirement>\n"
+                        "  - Pre: <precondition, or none>\n"
+                        "  - Post: <postcondition>\n"
+                        "  - On-violation: <failure behavior, or none>"
+                    ),
+                ),
+                Heading(
+                    "Proof intent",
+                    placeholder=(
+                        "- R1: <proof summary>\n"
+                        "  - Post: <test or observation that proves the postcondition>\n"
+                        "  - On-violation: <test or observation that proves the failure behavior>"
+                    ),
+                ),
+                Heading("Non-goals", placeholder="- <what the phase does not do>"),
+            ),
+        ),
+        Heading(
+            "Implementation Plan",
+            schema_required=True,
+            children=(
+                Heading("Touchpoints", placeholder="- edit `<existing path>`\n- new `<new path>`"),
+                Heading("Dependents", placeholder="- <dependent path or guard, or none>"),
+                Heading("Local decisions", placeholder="- <decision and reason>"),
+                Heading("Risks", placeholder="- <risk, or none>"),
+                Heading("Open questions", placeholder="none"),
+            ),
+        ),
+        Heading(ARCHITECTURE_SECTION, placeholder="none"),
+    )
+)
+
+_BLUEPRINT_TEMPLATES = {1: BLUEPRINT, 2: BLUEPRINT_V2}
 
 
 WORK_ITEM = Template(
