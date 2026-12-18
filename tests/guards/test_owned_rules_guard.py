@@ -84,8 +84,10 @@ def _call_name(node: ast.Call) -> str:
 
 def _liveness(tree: ast.Module) -> Iterator[int]:
     for node in ast.walk(tree):
-        if (isinstance(node, ast.Compare) and _compared_words(node) & INACTIVE_STATES) or (
-            isinstance(node, COLLECTIONS) and len(_direct_texts(node) & INACTIVE_STATES) >= 2
+        if (
+            (isinstance(node, ast.Compare) and _compared_words(node) & INACTIVE_STATES)
+            or (isinstance(node, COLLECTIONS) and len(_direct_texts(node) & INACTIVE_STATES) >= 2)
+            or (isinstance(node, ast.MatchValue) and _direct_texts(node.value) & INACTIVE_STATES)
         ):
             yield node.lineno
 
@@ -396,6 +398,24 @@ def test_replaced_baselined_site_fails(tmp_path: Path) -> None:
     assert problems[0].startswith("orchestra/seeded.py:2: signed:")
     assert problems[1].startswith("baseline entry signed:")
     assert len(problems) == 2
+
+
+def test_match_case_on_an_inactive_state_fails(tmp_path: Path) -> None:
+    source = (
+        "def f(record):\n"
+        "    match record['lifecycle_state']:\n"
+        "        case 'withdrawn':\n"
+        "            return False\n"
+        "    return True\n"
+    )
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:3: liveness:")
+
+
+def test_raw_corrects_relationship_read_fails(tmp_path: Path) -> None:
+    source = "def f(record):\n    return record['relationships'].get('corrects', [])\n"
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:2: corrected-records:")
 
 
 def test_concatenated_review_subject_fails(tmp_path: Path) -> None:

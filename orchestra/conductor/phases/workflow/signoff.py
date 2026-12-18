@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from orchestra.canon.check_run import CheckRun, read_check_runs
-from orchestra.canon.lifecycle import is_inactive
+from orchestra.canon.lifecycle import OPEN_STAGED_STATES, is_inactive
 from orchestra.canon.types import Record
 from orchestra.score.lookups import (
     WorkItemOwners,
@@ -63,7 +63,7 @@ class SignoffIndex:
         self._latest: dict[str, CheckRun] = {}
 
     def awaiting(self, phase_state: str, members: Sequence[Record]) -> bool:
-        open_tasks = [task for task in members if task["lifecycle_state"] != "done"]
+        open_tasks = [task for task in members if task["lifecycle_state"] in OPEN_STAGED_STATES]
         if phase_state == "done" or not open_tasks:
             return False
         if self._owners is None:

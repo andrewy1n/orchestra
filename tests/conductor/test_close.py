@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from canon_support import make_project, seed_effort
+from canon_support import create, make_project
 from conductor_support import CLOSE_PHASE as PHASE
 from conductor_support import FakeStates, Landed, _commit, _git, fake_gh_on_path, make_landed
 
@@ -91,7 +91,14 @@ def test_close_refuses_task_branch_not_in_phase(landed: Landed) -> None:
 
 def test_close_needs_a_landing_record(tmp_path: Path) -> None:
     project = make_project(tmp_path / "store")
-    seed_effort(project, "alpha", PHASE)
+    create(project, "score:effort", "alpha", {"goal": "Goal of alpha", "kind": "deliver"})
+    create(
+        project,
+        "score:phase",
+        PHASE,
+        {"title": "Phase one", "ordinal": 1, "effort": "alpha"},
+        body="## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n\n## Landing\n",
+    )
 
     with pytest.raises(close.CloseError, match="landing"):
         close.close_phase(

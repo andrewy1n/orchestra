@@ -149,3 +149,10 @@ def test_signoff_uses_the_latest_active_run_per_acceptance() -> None:
     assert not awaiting_signoff(
         "in_progress", tasks, tasks, [acceptance], [passed, failed_later, retracted]
     )
+
+
+def test_withdrawn_task_does_not_make_the_phase_await_signoff() -> None:
+    tasks = [_task("a", state="withdrawn")]
+    acceptances = [_acceptance("a-acc")]
+    checks = [_run(acceptances[0])]
+    assert not awaiting_signoff("in_progress", tasks, tasks, acceptances, checks)

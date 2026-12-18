@@ -99,13 +99,13 @@ def close_phase(
     cwd: Path | None = None,
 ) -> CloseResult:
     records = project.records()
+    current = _current_phase(project, phase)
+    place = phase_place(current, repo)
     landing = latest_landing(records, phase)
     if landing is not None and not landing.number:
         landing = latest_pull_request(records, phase)
     if landing is None:
         raise CloseError(f"no landing record for phase {phase!r}; run orchestra land first")
-    current = _current_phase(project, phase)
-    place = phase_place(current, repo)
     number = landing.number
     url = landing.url
     state, head_sha = states.pull_request_state(number)

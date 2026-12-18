@@ -8,7 +8,7 @@ from orchestra.canon import record_payload
 from orchestra.canon.lifecycle import is_superseded
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
-from orchestra.conductor.landing.landing import LandingPlaceError, phase_place
+from orchestra.conductor.landing.landing import phase_place
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.score.lookups import active_acceptances, owning_work_item, record_order
 from orchestra.score.planning.phase import current_phase_model
@@ -95,6 +95,7 @@ def resume(project: Project, task: str, *, list_processes: ProcessLister = holde
     phase = current_phase_model(phase_slug, project.records()) if phase_slug else None
     if phase is None:
         raise ResumeError(f"task {task!r} has no known phase{_DO_NOT_RESUME}")
+    base = phase_place(phase, project.project_root).branch
     reports = [
         report
         for report in project.list("conductor:execution-report")
@@ -117,10 +118,7 @@ def resume(project: Project, task: str, *, list_processes: ProcessLister = holde
     try:
         dirty = bool(git.status_porcelain().strip())
         head = git.head()
-        base = phase_place(phase, git.primary_checkout()).branch
         ahead = int(git.text("rev-list", "--count", f"{base}..HEAD"))
-    except LandingPlaceError:
-        raise
     except (ToolError, ValueError) as error:
         raise ResumeError(f"cannot read the worktree {worktree}: {error}") from error
     pending = _pending(project, task, head)

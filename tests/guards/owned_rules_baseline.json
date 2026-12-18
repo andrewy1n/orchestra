@@ -173,9 +173,6 @@
       "if phase.record[\"lifecycle_state\"] == \"done\":",
       "if record[\"lifecycle_state\"] != \"done\""
     ],
-    "orchestra/conductor/phases/workflow/signoff.py": [
-      "open_tasks = [task for task in members if task[\"lifecycle_state\"] != \"done\"]"
-    ],
     "orchestra/conductor/tasks/land_task.py": [
       "if item is None or item.lifecycle_state != \"in_progress\":"
     ],
