@@ -53,6 +53,9 @@ merge = "human"
 [merge_evidence]
 adapter = "github-actions"
 
+[review]
+owned_rules = "tests/guards/owned_rules.toml"
+
 [review.external]
 reviewers = ["andrewy1n"]
 

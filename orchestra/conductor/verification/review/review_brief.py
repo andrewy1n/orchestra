@@ -5,11 +5,17 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TypeGuard
 
 from orchestra.canon.check_run import read_check_run
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config
+from orchestra.canon.project_config import (
+    ProjectConfig,
+    is_string_mapping,
+    load_project_config,
+    load_toml,
+)
 from orchestra.canon.types import JsonValue, Record
 from orchestra.conductor.verification.check_run_detail import (
     blocking_meta_gaps,
@@ -99,6 +105,10 @@ def build_review_brief(
     if trust_hits:
         section = trust_surface.trust_surface_section(trust_hits)
         brief = f"{brief.rstrip()}\n\n{section}"
+    config = load_project_config(work)
+    owned_rules = _owned_rules_section(work, config.review.owned_rules)
+    if owned_rules:
+        brief = f"{brief.rstrip()}\n\n{owned_rules}\n"
     if requested:
         brief = f"{brief.rstrip()}\n\n{_requested_section(requested)}"
     if phase is None:
@@ -154,7 +164,15 @@ def _blueprint_review_brief(
     trust_hits = trust_surface.changed_trust_surface_paths(work, base=base, phase_head=phase_head)
     if trust_hits:
         blocks.append(trust_surface.trust_surface_section(trust_hits))
-    blocks.append(_plan_summary(project, work, records, phase, base=base, phase_head=phase_head))
+    config = load_project_config(work)
+    owned_rules = _owned_rules_section(work, config.review.owned_rules)
+    if owned_rules:
+        blocks.append(owned_rules)
+    blocks.append(
+        _plan_summary(
+            project, work, records, phase, base=base, phase_head=phase_head, config=config
+        )
+    )
     diff_label = reviewer.phase_diff_range(diff_base, phase_head)
     prior = _prior_review(project, work, phase, since)
     if (
@@ -196,6 +214,42 @@ def _blueprint_review_brief(
     if prior is not None:
         blocks.append(_repeat_sections(work, prior, phase_head=phase_head).rstrip("\n"))
     return "\n\n".join(blocks) + "\n"
+
+
+def _owned_rules_section(work: Path, configured_path: str | None) -> str:
+    if configured_path is None:
+        return ""
+    path = (work / configured_path).resolve()
+    if not path.is_relative_to(work.resolve()):
+        raise RuntimeError(f"review.owned_rules must name a table in the phase worktree: {path}")
+    try:
+        data = load_toml(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"cannot load owned rules from {path}: {exc}") from exc
+    entries = data.get("rule") if is_string_mapping(data) else None
+    if not _is_rule_array(entries) or not entries:
+        raise RuntimeError(f"{path}: expected non-empty [[rule]] entries")
+    lines = ["## Owned rules", ""]
+    names: set[str] = set()
+    for index, row in enumerate(entries, start=1):
+        if not is_string_mapping(row):
+            raise RuntimeError(f"{path}: rule {index} must be a table")
+        fields: list[str] = []
+        for key in ("name", "owner", "description"):
+            value = row.get(key)
+            if not isinstance(value, str) or not value.strip() or "\n" in value.strip():
+                raise RuntimeError(f"{path}: rule {index} needs a one-line {key}")
+            fields.append(value.strip())
+        name, owner, description = fields
+        if name in names:
+            raise RuntimeError(f"{path}: duplicate rule {name!r}")
+        names.add(name)
+        lines.append(f"- `{name}` (`{owner}`) — {description}")
+    return "\n".join(lines)
+
+
+def _is_rule_array(value: object) -> TypeGuard[list[object]]:
+    return isinstance(value, list)
 
 
 def _requested_section(requested: Sequence[JsonValue]) -> str:
@@ -248,6 +302,7 @@ def _plan_summary(
     *,
     base: str,
     phase_head: str,
+    config: ProjectConfig,
 ) -> str:
     phase = current_phase_model(slug, records)
     if phase is None:
@@ -255,7 +310,6 @@ def _plan_summary(
     head = Git(work).resolve(phase_head)
     if head is None:
         raise RuntimeError(f"{phase_head} does not resolve in {work}")
-    config = load_project_config(work)
     plan = load_phase_plan(
         records,
         phase,

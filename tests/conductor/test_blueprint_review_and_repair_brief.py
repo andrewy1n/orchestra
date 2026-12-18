@@ -671,6 +671,54 @@ def test_blueprint_repeat_review_appends_prior_findings(
         assert sentinel not in brief
 
 
+@pytest.mark.parametrize(
+    ("table", "error"),
+    [
+        (
+            '[[rule]]\nname = "first"\nowner = "first.py"\ndescription = "Use the first owner."\n'
+            '[[rule]]\nname = "second"\nowner = "second.py"\ndescription = "Use the second owner."\n',
+            None,
+        ),
+        (None, "cannot load owned rules"),
+        ("[[rule]\n", "cannot load owned rules"),
+        ('[[rule]]\nname = "first"\nowner = "first.py"\n', "needs a one-line description"),
+    ],
+)
+def test_blueprint_review_reads_owned_rules_from_the_phase_worktree(
+    blueprint_phase: tuple[Path, str, str],
+    table: str | None,
+    error: str | None,
+) -> None:
+    root, base, head = blueprint_phase
+    config = root / "orchestra.toml"
+    config.write_text(
+        config.read_text(encoding="utf-8") + '\n[review]\nowned_rules = "rules/owners.toml"\n',
+        encoding="utf-8",
+    )
+    if table is not None:
+        _write(root, "rules/owners.toml", table)
+
+    def render() -> str:
+        return build_review_brief(
+            open_store(root),
+            root,
+            base=base,
+            phase_head=head,
+            phase=PHASE,
+            architecture_context=lambda _records, _paths: ("", frozenset[str]()),
+        )
+
+    if error is not None:
+        with pytest.raises(RuntimeError, match=error):
+            render()
+    else:
+        section = render().split("## Owned rules\n\n", 1)[1].split("\n\n## ", 1)[0]
+        assert section.splitlines() == [
+            "- `first` (`first.py`) — Use the first owner.",
+            "- `second` (`second.py`) — Use the second owner.",
+        ]
+
+
 def test_requested_comments_reach_a_blueprint_review(
     blueprint_phase: tuple[Path, str, str],
 ) -> None:
@@ -688,6 +736,7 @@ def test_requested_comments_reach_a_blueprint_review(
     )
 
     assert "## Requested changes" in brief
+    assert "## Owned rules" not in brief
     assert "REQUESTED-COMMENT-SENTINEL" in brief
     assert "blocking finding for each requested change" in brief
     assert brief.index("## Phase diff") < brief.index("## Requested changes")
