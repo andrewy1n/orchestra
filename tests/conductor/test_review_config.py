@@ -90,6 +90,13 @@ def test_this_repository_sets_the_external_reviewer() -> None:
     assert load_project_config(root).review.external.reviewers == ("andrewy1n",)
 
 
+def test_this_repository_sets_the_owned_rules_table() -> None:
+    root = Path(__file__).resolve().parents[2]
+    owned_rules = load_project_config(root).review.owned_rules
+    assert owned_rules == "tests/guards/owned_rules.toml"
+    assert (root / owned_rules).is_file()
+
+
 def _git(root: Path, *args: str) -> str:
     result = subprocess.run(
         ["git", "-C", str(root), *args],

@@ -672,29 +672,33 @@ def test_blueprint_repeat_review_appends_prior_findings(
 
 
 @pytest.mark.parametrize(
-    ("table", "error"),
+    ("configured", "table", "error"),
     [
         (
+            True,
             '[[rule]]\nname = "first"\nowner = "first.py"\ndescription = "Use the first owner."\n'
             '[[rule]]\nname = "second"\nowner = "second.py"\ndescription = "Use the second owner."\n',
             None,
         ),
-        (None, "cannot load owned rules"),
-        ("[[rule]\n", "cannot load owned rules"),
-        ('[[rule]]\nname = "first"\nowner = "first.py"\n', "needs a one-line description"),
+        (True, None, "cannot load owned rules"),
+        (True, "[[rule]\n", "cannot load owned rules"),
+        (True, '[[rule]]\nname = "first"\nowner = "first.py"\n', "needs a one-line description"),
+        (False, None, None),
     ],
 )
 def test_blueprint_review_reads_owned_rules_from_the_phase_worktree(
     blueprint_phase: tuple[Path, str, str],
+    configured: bool,
     table: str | None,
     error: str | None,
 ) -> None:
     root, base, head = blueprint_phase
-    config = root / "orchestra.toml"
-    config.write_text(
-        config.read_text(encoding="utf-8") + '\n[review]\nowned_rules = "rules/owners.toml"\n',
-        encoding="utf-8",
-    )
+    if configured:
+        config = root / "orchestra.toml"
+        config.write_text(
+            config.read_text(encoding="utf-8") + '\n[review]\nowned_rules = "rules/owners.toml"\n',
+            encoding="utf-8",
+        )
     if table is not None:
         _write(root, "rules/owners.toml", table)
 
@@ -711,12 +715,16 @@ def test_blueprint_review_reads_owned_rules_from_the_phase_worktree(
     if error is not None:
         with pytest.raises(RuntimeError, match=error):
             render()
-    else:
-        section = render().split("## Owned rules\n\n", 1)[1].split("\n\n## ", 1)[0]
-        assert section.splitlines() == [
-            "- `first` (`first.py`) — Use the first owner.",
-            "- `second` (`second.py`) — Use the second owner.",
-        ]
+        return
+    brief = render()
+    if not configured:
+        assert "## Owned rules" not in brief
+        return
+    section = brief.split("## Owned rules\n\n", 1)[1].split("\n\n## ", 1)[0]
+    assert section.splitlines() == [
+        "- `first` (`first.py`) — Use the first owner.",
+        "- `second` (`second.py`) — Use the second owner.",
+    ]
 
 
 def test_requested_comments_reach_a_blueprint_review(
