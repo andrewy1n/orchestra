@@ -15,10 +15,11 @@ from conductor_support import write_policy
 from conftest import REPO_ROOT, copy_store, git, make_git_repo, run_cli
 
 from orchestra.canon.workspace import StoreNotReady, Workspace
-from tests.score.test_analyze import SLUG, seed_phase
+from tests.score.test_analyze import SLUG, phase_body, seed_phase
 
 PHASE = "resolve-phase"
 DIFF_LINE = "code-repo-only-line"
+LANDABLE_PHASE_BODY = f"{phase_body(('R1', 'R2'))}\n\n## Landing\n\nBase: main"
 
 
 def _orchestra(
@@ -223,7 +224,7 @@ def _do_review_brief(via, store, third, cli, contract, repo, home) -> None:
 
 
 def _do_gate(via, store, third, cli, contract, repo, home) -> None:
-    seed_phase(cli, contract)
+    seed_phase(cli, contract, body=LANDABLE_PHASE_BODY)
     write_policy(store)
     result = _run_with_canon_store(
         ["gate", SLUG], via=via, store=store, third=third, repo=repo, home=home
@@ -233,7 +234,7 @@ def _do_gate(via, store, third, cli, contract, repo, home) -> None:
 
 
 def _do_land(via, store, third, cli, contract, repo, home) -> None:
-    seed_phase(cli, contract)
+    seed_phase(cli, contract, body=LANDABLE_PHASE_BODY)
     write_policy(repo)
     result = _run_with_canon_store(
         ["land", "--phase", SLUG, "--cwd", str(repo)],
