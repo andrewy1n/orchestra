@@ -84,13 +84,21 @@ def test_r14_read_work_item_reads_absent_write_root_and_requirements_as_empty() 
     assert item.requirements == ()
 
 
-@pytest.mark.parametrize(
-    ("executor", "expected"), [("", None), ("inline", "inline"), ("subagent", "subagent")]
-)
-def test_read_work_item_reads_legacy_executor(executor: str, expected: str | None) -> None:
-    item = read_work_item(_record("wi-1", payload=_valid(executor=executor)))
+@pytest.mark.parametrize("executor", ["inline", "subagent"])
+def test_read_work_item_reads_a_written_executor(executor: str) -> None:
+    assert read_work_item(_record("wi-1", payload=_valid(executor=executor))).executor == executor
 
-    assert item.executor == expected
+
+def test_read_work_item_reads_an_absent_executor_as_no_override() -> None:
+    assert read_work_item(_record("wi-1")).executor is None
+
+
+@pytest.mark.parametrize("executor", ["", "parallel"])
+def test_read_work_item_refuses_an_executor_that_is_not_one(executor: str) -> None:
+    with pytest.raises(RecordShapeError) as raised:
+        read_work_item(_record("wi-1", payload=_valid(executor=executor)))
+
+    assert (raised.value.record_id, raised.value.field) == ("wi-1", "executor")
 
 
 def test_read_work_item_reads_empty_requirements_and_present_size_and_estimate() -> None:

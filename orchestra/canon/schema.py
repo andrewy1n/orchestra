@@ -113,7 +113,7 @@ def check_form(form: JsonValue, where: str, *, top: bool, enums: Collection[str]
             raise SchemaError(f"{where}: allow_empty must be a boolean")
         if kind == "ref" and "optional" in form_object:
             raise SchemaError(f"{where}: allow_empty cannot be combined with optional")
-        if "optional_when_superseded" in form_object:
+        if kind == "ref" and "optional_when_superseded" in form_object:
             raise SchemaError(
                 f"{where}: allow_empty cannot be combined with optional_when_superseded"
             )

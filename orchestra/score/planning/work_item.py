@@ -31,7 +31,7 @@ _PLAN_FIELDS = (
 
 @dataclass(frozen=True)
 class WorkItem:
-    """An absent or blank executor leaves the choice to the wave policy.
+    """An absent executor leaves the choice to the wave policy; a blank one is refused.
 
     Absent requirements link no requirements. An absent size marks a legacy
     unsized item dispatched as LEGACY_DISPATCH_SIZE; a blank size is refused. An absent estimate is unknown.
@@ -152,7 +152,7 @@ def _read_size(record: Record, payload: JsonObject) -> TaskSize | None:
 
 def _read_executor(record: Record, payload: JsonObject) -> Executor | None:
     value = _optional_string(record, payload, "executor")
-    if value is None or value == "":
+    if value is None:
         return None
     if value == "inline" or value == "subagent":
         return value

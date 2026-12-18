@@ -83,8 +83,12 @@ def test_parser_accepts_a_required_allow_empty_ref() -> None:
     validate_module(_module({"ref": "test:plan", "allow_empty": True}))
 
 
-def test_parser_accepts_an_optional_allow_empty_enum() -> None:
-    validate_module(_module({"enum": ["a"], "optional": True, "allow_empty": True}))
+@pytest.mark.parametrize(
+    "extra",
+    [{"optional": True}, {"optional_when_superseded": True}, {"optional_when_superseded": False}],
+)
+def test_parser_accepts_allow_empty_on_an_enum_with_any_omission_rule(extra: dict) -> None:
+    validate_module(_module({"enum": ["a"], "allow_empty": True, **extra}))
 
 
 @pytest.fixture

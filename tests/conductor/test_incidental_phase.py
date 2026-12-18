@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -10,6 +9,7 @@ from record_readers.plant import plant
 
 from orchestra.canon.validation import ValidationError
 from orchestra.conductor.tasks.task_landing import land_and_close
+from orchestra.tools import Git
 
 
 def test_incidental_work_item_may_have_empty_phase(tmp_path: Path) -> None:
@@ -35,8 +35,8 @@ def test_incidental_land_refuses_the_matching_acceptance_without_running_it(tmp_
     project = make_project(tmp_path)
     seed_effort(project)
     (tmp_path / "base.txt").write_text("base\n")
-    subprocess.run(["git", "-C", str(tmp_path), "add", "base.txt"], check=True)
-    subprocess.run(["git", "-C", str(tmp_path), "commit", "-qm", "base"], check=True)
+    Git(tmp_path).text("add", "base.txt")
+    Git(tmp_path).text("commit", "-qm", "base")
     item = create(
         project,
         "score:work-item",
