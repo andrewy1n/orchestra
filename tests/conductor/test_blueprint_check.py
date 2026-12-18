@@ -10,6 +10,7 @@ from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
 from orchestra.score.planning.blueprint import compute_contract_sha256
+from orchestra.score.planning.templates import blueprint_scaffold
 from tests.interfaces.interfaces_support import Result, invoke
 
 EFFORT = "effort"
@@ -62,13 +63,14 @@ def _blueprint(
     body: str = BODY,
     digest: str | None = None,
     version: int | None = 1,
+    requirements: tuple[str, ...] = ("R1", "R2"),
 ) -> None:
     contract = body_sections(body)["Contract"]
     payload: JsonObject = {
         "phase": PHASE,
         "effort": EFFORT,
         "domain": "general",
-        "requirements": ["R1", "R2"],
+        "requirements": list(requirements),
         "protected_paths": [],
         "contract_sha256": digest or compute_contract_sha256(contract),
     }
@@ -111,6 +113,25 @@ def test_a_plan_that_follows_the_template_has_no_problem(project: Project) -> No
     _item(project)
 
     assert _problems(project) == ()
+
+
+def test_frozen_runner_pools_version_1_body_passes(project: Project) -> None:
+    fixture = Path(__file__).with_name("fixtures") / "runner-pools-v1.md"
+    requirements = tuple(f"R{number}" for number in range(1, 12))
+    _blueprint(project, fixture.read_text(encoding="utf-8"), version=1, requirements=requirements)
+    _item(project, requirements=requirements)
+
+    assert _problems(project) == ()
+
+
+def test_version_2_blueprint_without_dependents_names_the_heading(project: Project) -> None:
+    body = blueprint_scaffold(version=2).replace("### Dependents\n", "")
+    _blueprint(project, body, version=2, requirements=("R1",))
+    _item(project, requirements=("R1",))
+
+    assert _problems(project) == (
+        "blueprint: missing section ### Dependents under ## Implementation Plan",
+    )
 
 
 def test_a_phase_without_a_blueprint_is_named(project: Project) -> None:
