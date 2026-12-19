@@ -49,7 +49,11 @@ def build_repo_facts(records: Sequence[Record], phase: str, root: Path) -> RepoF
         git = Git(root)
         merge_base = git.merge_base("HEAD", base)
         files, directories = _tree_paths(git.ls_tree(merge_base))
-        batches = _batch_directories(root)
     except (ToolError, ValueError) as exc:
         return f"blueprint: cannot read repository facts at base {base!r}: {exc}"
+    try:
+        batches = _batch_directories(root)
+    except ValueError as exc:
+        problem = f"blueprint: cannot read repository facts at base {base!r}: {exc}"
+        return RepoFacts(base, merge_base, files, directories, None, problem)
     return RepoFacts(base, merge_base, files, directories, batches)

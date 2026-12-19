@@ -451,13 +451,23 @@ def _acceptances_by_phase(records: Sequence[Record]) -> dict[str | None, list[Ac
     return grouped
 
 
+def _acceptance_may_belong(record: Record, slug: str | None) -> bool:
+    payload = record["payload"]
+    if "phase" not in payload:
+        return True
+    value = payload["phase"]
+    if not isinstance(value, str):
+        return True
+    return (value or None) == slug
+
+
 def live_acceptances(slug: str | None, records: Sequence[Record]) -> list[Acceptance]:
-    prepared = _prepared_for(records)
-    if prepared is None:
-        return _acceptances_by_phase(records).get(slug, [])
-    if prepared.acceptances is None:
-        prepared.acceptances = _acceptances_by_phase(records)
-    return list(prepared.acceptances.get(slug, ()))
+    selected = [
+        record
+        for record in records_of_type(records, ACCEPTANCE_TYPE)
+        if _acceptance_may_belong(record, slug)
+    ]
+    return [acceptance for acceptance in active_acceptances(selected) if acceptance.phase == slug]
 
 
 def acceptances_of(

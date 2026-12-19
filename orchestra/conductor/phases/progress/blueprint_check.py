@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.payload_view import payload_field
 from orchestra.canon.project_config import ProjectConfigError
 from orchestra.canon.sections import body_sections, body_subsections
@@ -104,7 +105,10 @@ def _version_2_problems(records: Sequence[Record], phase: str, root: Path, body:
     items = live_work_items(phase, records)
     if isinstance(facts, str):
         return [facts, *contract_rule_problems(body, None, items)]
-    return contract_rule_problems(body, facts, items)
+    problems = contract_rule_problems(body, facts, items)
+    if facts.config_problem is not None:
+        return [facts.config_problem, *problems]
+    return problems
 
 
 def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tuple[str, ...]:
@@ -164,9 +168,12 @@ def blueprint_notices(records: Sequence[Record], phase: str, root: Path) -> tupl
                 path = quoted.strip() if closing else ""
             if path and is_protected(path, patterns):
                 notices.append(f"trust-surface touchpoint: {path}")
-    notices.extend(
-        f"{finding.code}: {finding.subject}: {finding.message}"
-        for finding in analyze_phase(records, phase).findings
-        if finding.severity == "warning"
-    )
+    try:
+        notices.extend(
+            f"{finding.code}: {finding.subject}: {finding.message}"
+            for finding in analyze_phase(records, phase).findings
+            if finding.severity == "warning"
+        )
+    except RecordShapeError:
+        return tuple(notices)
     return tuple(notices)

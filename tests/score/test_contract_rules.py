@@ -117,6 +117,20 @@ def test_an_absent_test_file_is_named_with_the_merge_base() -> None:
     ]
 
 
+def test_a_parent_segment_does_not_sit_under_a_new_directory() -> None:
+    proof = (
+        "- R1: tests.\n"
+        "  - Post: `tests/fresh/../missing.py` passes.\n"
+        "  - On-violation: `tests/score/test_old.py` fails."
+    )
+    touchpoints = "- edit `a.py`\n- new `tests/fresh/`"
+
+    assert contract_rule_problems(_body(proof=proof, touchpoints=touchpoints), FACTS) == [
+        "blueprint: R1 Proof intent Post: test file tests/fresh/../missing.py "
+        f"is not at merge base {'a' * 12} and is not a new touchpoint"
+    ]
+
+
 def test_a_new_test_touchpoint_and_a_file_under_a_new_directory_exist() -> None:
     proof = (
         "- R1: tests.\n"
@@ -164,6 +178,30 @@ def test_each_listed_word_gets_a_problem_with_its_bad_and_good_pair(word: str) -
     assert contract_rule_problems(_body(requirement, proof), FACTS) == [
         f'blueprint: ## Contract uses "{word}". Bad: "{bad}" Good: "{good}"'
     ]
+
+
+def test_lone_backticks_in_separate_paragraphs_do_not_hide_a_listed_word() -> None:
+    requirement = (
+        "- **R1:** First paragraph has a lone ` tick.\n\n"
+        "  The parser should reject bad input with another lone `.\n"
+        "  - Pre: none\n  - Post: Returns 1.\n  - On-violation: none"
+    )
+    proof = "- R1: tests.\n  - Post: `tests/score/test_old.py` passes."
+
+    assert contract_rule_problems(_body(requirement, proof), FACTS) == [
+        'blueprint: ## Contract uses "should". Bad: "The parser should reject bad input." '
+        'Good: "The parser rejects bad input."'
+    ]
+
+
+def test_a_code_span_can_cross_a_line_inside_one_paragraph() -> None:
+    requirement = (
+        "- **R1:** Returns `should\n  reject` as a name.\n"
+        "  - Pre: none\n  - Post: Returns 1.\n  - On-violation: none"
+    )
+    proof = "- R1: tests.\n  - Post: `tests/score/test_old.py` passes."
+
+    assert contract_rule_problems(_body(requirement, proof), FACTS) == []
 
 
 def test_listed_words_inside_code_spans_pass() -> None:
