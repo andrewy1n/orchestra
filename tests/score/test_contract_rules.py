@@ -1,0 +1,380 @@
+from __future__ import annotations
+
+import pytest
+
+from orchestra.score.planning.contract_rules import (
+    CONTROLLED_LANGUAGE,
+    RepoFacts,
+    contract_rule_problems,
+)
+
+FACTS = RepoFacts(
+    base="main",
+    merge_base="a" * 40,
+    files=frozenset({"tests/score/test_old.py", "a.py"}),
+    directories=frozenset({"tests/", "tests/score/"}),
+    batch_directories=("tests/score",),
+)
+
+
+def _body(
+    requirement: str = (
+        "- **R1:** The module returns one.\n"
+        "  - Pre: none\n"
+        "  - Post: It returns 1.\n"
+        "  - On-violation: It raises."
+    ),
+    proof: str = (
+        "- R1: tests.\n"
+        "  - Post: `tests/score/test_old.py` passes.\n"
+        "  - On-violation: `uv run pytest tests/score` fails."
+    ),
+    touchpoints: str = "- edit `a.py`",
+    questions: str = "none",
+) -> str:
+    return (
+        f"## Contract\n\n### Requirements\n\n{requirement}\n\n"
+        f"### Proof intent\n\n{proof}\n\n### Non-goals\n\n- none\n\n"
+        f"## Implementation Plan\n\n### Touchpoints\n\n{touchpoints}\n\n"
+        f"### Open questions\n\n{questions}\n"
+    )
+
+
+def test_a_complete_contract_has_no_problem() -> None:
+    assert contract_rule_problems(_body(), FACTS) == []
+
+
+def test_a_missing_on_violation_line_names_the_requirement_and_line() -> None:
+    requirement = "- **R1:** Returns one.\n  - Pre: none\n  - Post: It returns 1."
+
+    assert contract_rule_problems(_body(requirement), FACTS) == [
+        "blueprint: R1 is missing the On-violation: line"
+    ]
+
+
+def test_each_missing_line_gets_its_own_problem() -> None:
+    problems = contract_rule_problems(_body("- **R1:** Returns one."), FACTS)
+
+    assert problems == [
+        "blueprint: R1 is missing the Pre: line",
+        "blueprint: R1 is missing the Post: line",
+        "blueprint: R1 is missing the On-violation: line",
+    ]
+
+
+def test_post_none_is_refused() -> None:
+    requirement = "- **R1:** Returns one.\n  - Pre: none\n  - Post: none\n  - On-violation: none"
+
+    assert contract_rule_problems(_body(requirement), FACTS) == [
+        "blueprint: R1 has Post: none; state a postcondition"
+    ]
+
+
+def test_pre_and_on_violation_may_be_none_and_need_no_on_violation_proof() -> None:
+    requirement = (
+        "- **R1:** Returns one.\n  - Pre: none\n  - Post: Returns 1.\n  - On-violation: none"
+    )
+    proof = "- R1: tests.\n  - Post: `tests/score/test_old.py` passes."
+
+    assert contract_rule_problems(_body(requirement, proof), FACTS) == []
+
+
+def test_a_missing_on_violation_proof_is_named() -> None:
+    proof = "- R1: tests.\n  - Post: `tests/score/test_old.py` passes."
+
+    assert contract_rule_problems(_body(proof=proof), FACTS) == [
+        "blueprint: R1 Proof intent is missing the On-violation: proof"
+    ]
+
+
+def test_a_requirement_without_a_proof_entry_misses_both_proofs() -> None:
+    assert contract_rule_problems(_body(proof="- R9: other."), FACTS) == [
+        "blueprint: R1 Proof intent is missing the Post: proof",
+        "blueprint: R1 Proof intent is missing the On-violation: proof",
+    ]
+
+
+def test_a_proof_line_with_no_test_file_or_command_is_refused() -> None:
+    proof = (
+        "- R1: tests.\n  - Post: it works.\n  - On-violation: `tests/score/test_old.py::test_x`."
+    )
+
+    assert contract_rule_problems(_body(proof=proof), FACTS) == [
+        "blueprint: R1 Proof intent Post: names no test file under tests/ and no backticked command"
+    ]
+
+
+def test_an_absent_test_file_is_named_with_the_merge_base() -> None:
+    proof = (
+        "- R1: tests.\n"
+        "  - Post: `tests/score/test_gone.py::test_x` passes.\n"
+        "  - On-violation: `tests/score/test_old.py` fails."
+    )
+
+    assert contract_rule_problems(_body(proof=proof), FACTS) == [
+        "blueprint: R1 Proof intent Post: test file tests/score/test_gone.py::test_x "
+        f"is not at merge base {'a' * 12} and is not a new touchpoint"
+    ]
+
+
+def test_a_parent_segment_does_not_sit_under_a_new_directory() -> None:
+    proof = (
+        "- R1: tests.\n"
+        "  - Post: `tests/fresh/../missing.py` passes.\n"
+        "  - On-violation: `tests/score/test_old.py` fails."
+    )
+    touchpoints = "- edit `a.py`\n- new `tests/fresh/`"
+
+    assert contract_rule_problems(_body(proof=proof, touchpoints=touchpoints), FACTS) == [
+        "blueprint: R1 Proof intent Post: test file tests/fresh/../missing.py "
+        f"is not at merge base {'a' * 12} and is not a new touchpoint"
+    ]
+
+
+def test_a_new_test_touchpoint_and_a_file_under_a_new_directory_exist() -> None:
+    proof = (
+        "- R1: tests.\n"
+        "  - Post: `tests/score/test_new.py` passes.\n"
+        "  - On-violation: `tests/fresh/test_deep.py` fails."
+    )
+    touchpoints = "- new `tests/score/test_new.py`\n- new `tests/fresh/`"
+
+    assert contract_rule_problems(_body(proof=proof, touchpoints=touchpoints), FACTS) == []
+
+
+def test_a_test_file_inside_a_command_is_not_looked_up() -> None:
+    proof = (
+        "- R1: tests.\n"
+        "  - Post: `uv run pytest tests/score/test_gone.py` passes.\n"
+        "  - On-violation: `tests/score/test_old.py` fails."
+    )
+
+    assert contract_rule_problems(_body(proof=proof), FACTS) == []
+
+
+def test_without_repo_facts_test_files_are_not_looked_up() -> None:
+    proof = "- R1: tests.\n  - Post: `tests/x/test_gone.py`.\n  - On-violation: `tests/y.py`."
+
+    assert contract_rule_problems(_body(proof=proof), None) == []
+
+
+def test_a_requirement_that_fails_the_contract_rule_gets_no_proof_problem() -> None:
+    assert contract_rule_problems(_body("- **R1:** Returns one.", proof="- R9: x."), FACTS) == [
+        "blueprint: R1 is missing the Pre: line",
+        "blueprint: R1 is missing the Post: line",
+        "blueprint: R1 is missing the On-violation: line",
+    ]
+
+
+@pytest.mark.parametrize("word", sorted(CONTROLLED_LANGUAGE))
+def test_each_listed_word_gets_a_problem_with_its_bad_and_good_pair(word: str) -> None:
+    bad, good = CONTROLLED_LANGUAGE[word]
+    requirement = (
+        f"- **R1:** The module has {word} here.\n"
+        "  - Pre: none\n  - Post: Returns 1.\n  - On-violation: none"
+    )
+    proof = "- R1: tests.\n  - Post: `tests/score/test_old.py` passes."
+
+    assert contract_rule_problems(_body(requirement, proof), FACTS) == [
+        f'blueprint: ## Contract uses "{word}". Bad: "{bad}" Good: "{good}"'
+    ]
+
+
+def test_lone_backticks_in_separate_paragraphs_do_not_hide_a_listed_word() -> None:
+    requirement = (
+        "- **R1:** First paragraph has a lone ` tick.\n\n"
+        "  The parser should reject bad input with another lone `.\n"
+        "  - Pre: none\n  - Post: Returns 1.\n  - On-violation: none"
+    )
+    proof = "- R1: tests.\n  - Post: `tests/score/test_old.py` passes."
+
+    assert contract_rule_problems(_body(requirement, proof), FACTS) == [
+        'blueprint: ## Contract uses "should". Bad: "The parser should reject bad input." '
+        'Good: "The parser rejects bad input."'
+    ]
+
+
+def test_a_code_span_can_cross_a_line_inside_one_paragraph() -> None:
+    requirement = (
+        "- **R1:** Returns `should\n  reject` as a name.\n"
+        "  - Pre: none\n  - Post: Returns 1.\n  - On-violation: none"
+    )
+    proof = "- R1: tests.\n  - Post: `tests/score/test_old.py` passes."
+
+    assert contract_rule_problems(_body(requirement, proof), FACTS) == []
+
+
+def test_listed_words_inside_code_spans_pass() -> None:
+    requirement = (
+        "- **R1:** Returns `should` and ``literal ` as needed``.\n"
+        "  - Pre: none\n  - Post: Returns `etc`.\n  - On-violation: none"
+    )
+    proof = "- R1: tests.\n  - Post: `tests/score/test_old.py` passes."
+
+    assert contract_rule_problems(_body(requirement, proof), FACTS) == []
+
+
+def test_slashes_separate_controlled_words() -> None:
+    body = _body().replace("It returns 1.", "It returns should/appropriate.")
+
+    assert [problem.split('"')[1] for problem in contract_rule_problems(body, FACTS)] == [
+        "should",
+        "appropriate",
+    ]
+
+
+@pytest.mark.parametrize("reference", ["`README.md`", "`docs/Proof notes.md`"])
+def test_a_document_reference_is_not_a_command(reference: str) -> None:
+    body = _body().replace("`uv run pytest tests/score`", reference)
+
+    assert contract_rule_problems(body, FACTS) == [
+        "blueprint: R1 Proof intent On-violation: names no test file "
+        "under tests/ and no backticked command"
+    ]
+
+
+def test_a_supplied_optional_proof_checks_its_test_file_when_on_violation_is_none() -> None:
+    body = _body().replace("On-violation: It raises.", "On-violation: none")
+    body = body.replace("`uv run pytest tests/score`", "`tests/score/test_missing.py::test_case`")
+
+    assert contract_rule_problems(body, FACTS) == [
+        "blueprint: R1 Proof intent On-violation: test file tests/score/test_missing.py::test_case "
+        f"is not at merge base {'a' * 12} and is not a new touchpoint"
+    ]
+
+
+def test_a_test_path_with_whitespace_is_not_a_proof_reference() -> None:
+    body = _body().replace("`uv run pytest tests/score`", "`tests/score/test missing.py`")
+
+    assert contract_rule_problems(body, FACTS) == [
+        "blueprint: R1 Proof intent On-violation: names no test file "
+        "under tests/ and no backticked command"
+    ]
+
+
+def test_a_bare_test_path_outside_a_span_is_not_a_proof_reference() -> None:
+    body = _body().replace("`uv run pytest tests/score`", "tests/score/test_old.py")
+
+    assert contract_rule_problems(body, FACTS) == [
+        "blueprint: R1 Proof intent On-violation: names no test file "
+        "under tests/ and no backticked command"
+    ]
+
+
+@pytest.mark.parametrize("word", ["uv", "uvx", "pytest", "orchestra", "canon", "npm"])
+def test_each_listed_command_word_is_a_proof_reference(word: str) -> None:
+    body = _body().replace("`uv run pytest tests/score`", f"`{word} run x`")
+
+    assert contract_rule_problems(body, FACTS) == []
+
+
+@pytest.mark.parametrize("span", ["`uvicorn app`", "`make test`", "`./run.sh`"])
+def test_a_span_that_starts_with_an_unlisted_word_is_not_a_command(span: str) -> None:
+    body = _body().replace("`uv run pytest tests/score`", span)
+
+    assert contract_rule_problems(body, FACTS) == [
+        "blueprint: R1 Proof intent On-violation: names no test file "
+        "under tests/ and no backticked command"
+    ]
+
+
+def test_a_backslash_escaped_backtick_opens_no_code_span() -> None:
+    body = _body().replace("The module returns one.", "The module \\`should\\` return one.")
+
+    assert [p.split('"')[1] for p in contract_rule_problems(body, FACTS)] == ["should"]
+
+
+def test_a_double_backtick_span_holds_a_single_backtick() -> None:
+    body = _body().replace("The module returns one.", "The module ``a ` should`` returns one.")
+
+    assert contract_rule_problems(body, FACTS) == []
+
+
+def test_an_escaped_backslash_allows_a_code_span() -> None:
+    body = _body().replace("The module returns one.", r"The module \\`should` return one.")
+
+    assert contract_rule_problems(body, FACTS) == []
+
+
+def test_a_free_text_dependents_line_does_not_hide_a_later_absent_path() -> None:
+    body = _body().replace(
+        "### Open questions", "### Dependents\n\n- the docs\n- `gone.md`\n\n### Open questions"
+    )
+
+    problems = contract_rule_problems(body, FACTS)
+
+    assert len(problems) == 2
+    assert 'bad line: "- the docs"' in problems[0]
+    assert "path gone.md is not at merge base" in problems[1]
+
+
+def test_a_listed_word_inside_another_word_passes() -> None:
+    requirement = (
+        "- **R1:** Reads etcetera and shoulder.\n"
+        "  - Pre: none\n  - Post: Returns 1.\n  - On-violation: none"
+    )
+    proof = "- R1: tests.\n  - Post: `tests/score/test_old.py` passes."
+
+    assert contract_rule_problems(_body(requirement, proof), FACTS) == []
+
+
+def test_open_questions_quote_the_first_open_line() -> None:
+    questions = "- Which store?\n- Which base?"
+
+    assert contract_rule_problems(_body(questions=questions), FACTS) == [
+        'blueprint: ### Open questions must be none; first open line: "- Which store?"'
+    ]
+
+
+def test_a_longer_filename_does_not_match_a_test_file_prefix() -> None:
+    proof = (
+        "- R1: tests.\n"
+        "  - Post: `tests/score/test_old.py.bak` passes.\n"
+        "  - On-violation: `tests/score/test_old.py` fails."
+    )
+
+    assert contract_rule_problems(_body(proof=proof), FACTS) == [
+        "blueprint: R1 Proof intent Post: names no test file under tests/ and no backticked command"
+    ]
+
+
+def test_a_single_word_backticked_command_is_a_proof() -> None:
+    proof = "- R1: tests.\n  - Post: `pytest` passes.\n  - On-violation: `pytest` fails."
+
+    assert contract_rule_problems(_body(proof=proof), FACTS) == []
+
+
+def test_a_marker_in_the_entry_summary_is_not_a_nested_line() -> None:
+    requirement = "- **R1:** - Pre: none\n  - Post: It returns 1.\n  - On-violation: It raises."
+
+    assert contract_rule_problems(_body(requirement=requirement), FACTS) == [
+        "blueprint: R1 is missing the Pre: line"
+    ]
+
+
+def test_a_new_directory_needs_its_own_parent() -> None:
+    [problem] = contract_rule_problems(_body(touchpoints="- new `pkg/sub/`"), FACTS)
+
+    assert "parent pkg/ is not at merge base" in problem
+
+
+def test_a_new_file_needs_its_immediate_parent_declared() -> None:
+    touchpoints = "- new `tests/fresh/`\n- new `tests/fresh/deeper/mod.py`"
+
+    problems = contract_rule_problems(_body(touchpoints=touchpoints), FACTS)
+
+    assert any("parent tests/fresh/deeper/ is not at merge base" in p for p in problems)
+
+
+def test_a_new_directory_at_an_existing_file_is_refused() -> None:
+    [problem] = contract_rule_problems(_body(touchpoints="- new `tests/score/test_old.py/`"), FACTS)
+
+    assert "new path already exists" in problem
+
+
+def test_prose_around_a_backticked_path_is_not_a_dependents_list() -> None:
+    body = _body().replace(
+        "### Open questions", "### Dependents\n\nKeep `a.py` passing\n\n### Open questions"
+    )
+
+    assert any("### Dependents must be none" in p for p in contract_rule_problems(body, FACTS))

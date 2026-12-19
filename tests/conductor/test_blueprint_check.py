@@ -1,14 +1,20 @@
 from __future__ import annotations
 
+import json
+import subprocess
 from pathlib import Path
 
 import pytest
-from canon_support import create, make_project, seed_effort
+from canon_support import PROJECT_CONFIG, create, make_project
 
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject, JsonValue
-from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
+from orchestra.conductor.phases.progress.blueprint_check import (
+    blueprint_notices,
+    blueprint_problems,
+)
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from tests.interfaces.interfaces_support import Result, invoke
 
@@ -53,7 +59,16 @@ ITEM_BODY = "## Description\n\nBuild it.\n\n## Approach\n\nWrite it.\n"
 @pytest.fixture
 def project(tmp_path: Path) -> Project:
     built = make_project(tmp_path / "repo")
-    seed_effort(built, EFFORT, PHASE)
+    create(built, "score:effort", EFFORT, {"goal": "Build the module", "kind": "deliver"})
+    create(
+        built,
+        "score:phase",
+        PHASE,
+        {"title": "Phase one", "ordinal": 1, "effort": EFFORT, "weight": "light"},
+        "## Problem\n\nMissing module.\n\n## Approach\n\nAdd it.\n\n"
+        "## Exit criteria\n\nThe module passes its tests.\n\n"
+        "## Requirements\n\nR1: The module returns one.\n",
+    )
     return built
 
 
@@ -62,13 +77,14 @@ def _blueprint(
     body: str = BODY,
     digest: str | None = None,
     version: int | None = 1,
+    requirements: tuple[str, ...] = ("R1", "R2"),
 ) -> None:
     contract = body_sections(body)["Contract"]
     payload: JsonObject = {
         "phase": PHASE,
         "effort": EFFORT,
         "domain": "general",
-        "requirements": ["R1", "R2"],
+        "requirements": list(requirements),
         "protected_paths": [],
         "contract_sha256": digest or compute_contract_sha256(contract),
     }
@@ -83,6 +99,9 @@ def _item(
     body: str = ITEM_BODY,
     drop: str | None = None,
     requirements: tuple[str, ...] = ("R1", "R2"),
+    touches: tuple[str, ...] = ("module.py",),
+    depends_on: tuple[str, ...] = (),
+    size: str | None = None,
 ) -> None:
     payload: JsonObject = {
         "title": "Build",
@@ -90,8 +109,11 @@ def _item(
         "effort": EFFORT,
         "phase": PHASE,
         "requirements": list(requirements),
-        "depends_on": [],
+        "touches": list(touches),
+        "depends_on": list(depends_on),
     }
+    if size is not None:
+        payload["size"] = size
     if drop is not None:
         del payload[drop]
     create(project, "score:work-item", subject, payload, body)
@@ -101,9 +123,11 @@ def _problems(project: Project) -> tuple[str, ...]:
     return blueprint_problems(project.records(), PHASE, project.project_root)
 
 
-def _check(project: Project) -> Result:
+def _check(project: Project, *options: str) -> Result:
     root = project.project_root
-    return invoke("orchestra", ["blueprint", "check", "--phase", PHASE, "--store", str(root)], root)
+    return invoke(
+        "orchestra", ["blueprint", "check", "--phase", PHASE, "--store", str(root), *options], root
+    )
 
 
 def test_a_plan_that_follows_the_template_has_no_problem(project: Project) -> None:
@@ -111,6 +135,250 @@ def test_a_plan_that_follows_the_template_has_no_problem(project: Project) -> No
     _item(project)
 
     assert _problems(project) == ()
+
+
+def test_frozen_runner_pools_version_1_body_passes(project: Project) -> None:
+    fixture = Path(__file__).with_name("fixtures") / "runner-pools-v1.md"
+    requirements = tuple(f"R{number}" for number in range(1, 12))
+    _blueprint(project, fixture.read_text(encoding="utf-8"), version=1, requirements=requirements)
+    _item(project, requirements=requirements)
+
+    assert _problems(project) == ()
+
+
+V2_BODY = """## Contract
+
+### Requirements
+
+- **R1:** The module returns one.
+  - Pre: none
+  - Post: The module returns 1.
+  - On-violation: The module raises.
+
+### Proof intent
+
+- R1: tests.
+  - Post: `tests/old/test_module.py` passes.
+  - On-violation: `tests/old/test_new.py` checks the raise.
+
+### Non-goals
+
+- none
+
+## Implementation Plan
+
+### Touchpoints
+
+- edit `module.py`
+- new `tests/old/test_new.py`
+
+### Dependents
+
+- none
+
+### Local decisions
+
+- none
+
+### Risks
+
+- none
+
+### Open questions
+
+none
+
+## Architecture Updates
+
+none
+"""
+
+
+def _git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def repo(project: Project) -> Project:
+    root = project.project_root
+    (root / "orchestra.toml").write_text(
+        PROJECT_CONFIG + '[verify.test-impacted]\nbatches = [["tests/old"]]\n', encoding="utf-8"
+    )
+    (root / "tests" / "old").mkdir(parents=True)
+    (root / "tests" / "old" / "test_module.py").write_text("", encoding="utf-8")
+    (root / "module.py").write_text("", encoding="utf-8")
+    _git(root, "add", "orchestra.toml", "tests", "module.py")
+    _git(root, "commit", "-qm", "Add tests")
+    _git(root, "update-ref", "refs/heads/main", "HEAD")
+    return project
+
+
+def _v2(project: Project, body: str = V2_BODY) -> None:
+    _blueprint(project, body, version=2, requirements=("R1",))
+    _item(project, requirements=("R1",))
+
+
+def test_a_version_2_blueprint_with_all_lines_and_proofs_passes(repo: Project) -> None:
+    _v2(repo)
+
+    assert _problems(repo) == ()
+
+
+def test_version_2_blueprint_without_dependents_names_the_heading(repo: Project) -> None:
+    _v2(repo, V2_BODY.replace("### Dependents\n\n- none\n\n", ""))
+
+    assert _problems(repo) == (
+        "blueprint: missing section ### Dependents under ## Implementation Plan",
+    )
+
+
+def test_a_missing_on_violation_line_is_named(repo: Project) -> None:
+    _v2(repo, V2_BODY.replace("  - On-violation: The module raises.\n", ""))
+
+    assert _problems(repo) == ("blueprint: R1 is missing the On-violation: line",)
+
+
+def test_post_none_is_named(repo: Project) -> None:
+    _v2(repo, V2_BODY.replace("Post: The module returns 1.", "Post: none"))
+
+    assert _problems(repo) == ("blueprint: R1 has Post: none; state a postcondition",)
+
+
+def test_a_missing_on_violation_proof_is_named(repo: Project) -> None:
+    line = "  - On-violation: `tests/old/test_new.py` checks the raise.\n"
+    _v2(repo, V2_BODY.replace(line, ""))
+
+    assert _problems(repo) == ("blueprint: R1 Proof intent is missing the On-violation: proof",)
+
+
+def test_a_proof_that_names_an_absent_test_file_is_named(repo: Project) -> None:
+    _v2(repo, V2_BODY.replace("tests/old/test_module.py", "tests/old/test_gone.py"))
+
+    [problem] = _problems(repo)
+    assert problem.startswith("blueprint: R1 Proof intent Post: test file tests/old/test_gone.py ")
+
+
+@pytest.mark.parametrize("word", ["uv", "uvx", "pytest", "orchestra", "canon", "npm"])
+def test_a_proof_that_names_a_command_passes(repo: Project, word: str) -> None:
+    _v2(repo, V2_BODY.replace("`tests/old/test_module.py` passes", f"`{word} --help`"))
+
+    assert _problems(repo) == ()
+
+
+def test_a_proof_entry_with_no_summary_passes(repo: Project) -> None:
+    _v2(repo, V2_BODY.replace("- R1: tests.", "- R1:"))
+
+    assert _problems(repo) == ()
+
+
+@pytest.mark.parametrize("span", ["README.md", "pytest\t-q"])
+def test_a_proof_without_a_reference_is_refused(repo: Project, span: str) -> None:
+    _v2(repo, V2_BODY.replace("`tests/old/test_module.py` passes.", f"`{span}`"))
+
+    assert _problems(repo) == (
+        "blueprint: R1 Proof intent Post: names no test file under tests/ and no backticked command",
+    )
+
+
+def test_each_node_of_an_absent_test_file_is_named(repo: Project) -> None:
+    path = "tests/old/test_gone.py"
+    _v2(
+        repo,
+        V2_BODY.replace(
+            "`tests/old/test_module.py` passes.", f"`{path}::test_one` and `{path}::test_two`"
+        ),
+    )
+
+    first, second = _problems(repo)
+    assert first.startswith(f"blueprint: R1 Proof intent Post: test file {path}::test_one ")
+    assert second.startswith(f"blueprint: R1 Proof intent Post: test file {path}::test_two ")
+
+
+def test_an_optional_proof_that_names_an_absent_test_is_refused(repo: Project) -> None:
+    _v2(
+        repo,
+        V2_BODY.replace("On-violation: The module raises.", "On-violation: none").replace(
+            "On-violation: `tests/old/test_new.py`", "On-violation: `tests/old/test_gone.py`"
+        ),
+    )
+
+    [problem] = _problems(repo)
+    assert problem.startswith(
+        "blueprint: R1 Proof intent On-violation: test file tests/old/test_gone.py "
+    )
+
+
+def test_a_test_file_only_in_the_working_tree_is_absent_at_the_merge_base(repo: Project) -> None:
+    (repo.project_root / "tests" / "old" / "test_local.py").write_text("", encoding="utf-8")
+    _v2(repo, V2_BODY.replace("tests/old/test_module.py", "tests/old/test_local.py"))
+
+    [problem] = _problems(repo)
+    assert "tests/old/test_local.py" in problem
+
+
+def test_a_listed_word_in_the_contract_gets_its_bad_and_good_pair(repo: Project) -> None:
+    _v2(repo, V2_BODY.replace("The module raises.", "The module should raise."))
+
+    assert _problems(repo) == (
+        'blueprint: ## Contract uses "should". Bad: "The parser should reject bad input." '
+        'Good: "The parser rejects bad input."',
+    )
+
+
+def test_an_open_question_is_named_with_its_first_line(repo: Project) -> None:
+    _v2(repo, V2_BODY.replace("### Open questions\n\nnone", "### Open questions\n\n- Which base?"))
+
+    assert _problems(repo) == (
+        'blueprint: ### Open questions must be none; first open line: "- Which base?"',
+    )
+
+
+@pytest.mark.parametrize(
+    ("heading", "content", "problem"),
+    [
+        ("Open questions", "none", 'must be none; first open line: ""'),
+        ("Dependents", "- none", "must be none or a list of backticked paths"),
+    ],
+)
+def test_an_empty_v2_section_gets_its_content_problem(
+    repo: Project, heading: str, content: str, problem: str
+) -> None:
+    _v2(repo, V2_BODY.replace(f"### {heading}\n\n{content}", f"### {heading}"))
+
+    assert _problems(repo) == (f"blueprint: ### {heading} {problem}",)
+
+
+def test_a_git_read_failure_is_one_problem_that_names_the_base(repo: Project) -> None:
+    _git(repo.project_root, "update-ref", "-d", "refs/heads/main")
+    _v2(repo)
+
+    [problem] = _problems(repo)
+    assert problem.startswith("blueprint: cannot read repository facts at base 'main': ")
+
+
+def test_a_config_read_failure_is_one_problem_that_names_the_base(repo: Project) -> None:
+    (repo.project_root / "orchestra.toml").write_text(PROJECT_CONFIG, encoding="utf-8")
+    _v2(repo)
+
+    [problem] = _problems(repo)
+    assert problem.startswith("blueprint: cannot read repository facts at base 'main': ")
+    assert "batches" in problem
+
+
+def test_a_config_read_failure_still_reports_absent_paths(repo: Project) -> None:
+    (repo.project_root / "orchestra.toml").write_text(PROJECT_CONFIG, encoding="utf-8")
+    _v2(
+        repo,
+        _with("### Dependents\n\n- none", "### Dependents\n\n- `docs/gone.md`").replace(
+            "- edit `module.py`", "- edit `gone.py`"
+        ),
+    )
+
+    problems = _problems(repo)
+    assert problems[0].startswith("blueprint: cannot read repository facts at base 'main': ")
+    assert "batches" in problems[0]
+    assert any("edit path is not at merge" in problem for problem in problems)
+    assert any("path docs/gone.md is not at merge base" in problem for problem in problems)
 
 
 def test_a_phase_without_a_blueprint_is_named(project: Project) -> None:
@@ -185,16 +453,100 @@ def test_a_stale_contract_hash_is_named(project: Project) -> None:
     assert "contract_sha256 mismatch" in refused.err
 
 
-def test_the_command_passes_a_plan_and_writes_no_record(project: Project) -> None:
-    _blueprint(project)
-    _item(project)
-    before = [record["revision"] for record in project.records()]
+def test_the_command_passes_a_plan_and_writes_no_record(repo: Project) -> None:
+    _blueprint(repo)
+    _item(repo)
+    before = [record["revision"] for record in repo.records()]
 
-    passed = _check(project)
+    passed = _check(repo)
 
     assert passed.code == 0, passed.err
     assert passed.out == "phase: blueprint check passes\n"
-    assert [record["revision"] for record in project.records()] == before
+    assert [record["revision"] for record in repo.records()] == before
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_the_command_reports_non_blocking_notices(repo: Project, version: int) -> None:
+    root = repo.project_root
+    config_path = root / "orchestra.toml"
+    config = config_path.read_text(encoding="utf-8")
+    config_path.write_text(
+        config + '[verification.trust_surface]\npaths = ["mod*.py"]\n', encoding="utf-8"
+    )
+    _git(root, "add", "orchestra.toml")
+    _git(root, "commit", "-qm", "Configure trust surface")
+    _git(root, "update-ref", "refs/heads/main", "HEAD")
+    config_path.write_text(config, encoding="utf-8")
+    body = BODY.replace("- module.py", "- `module.py` (edit)") if version == 1 else V2_BODY
+    requirements = ("R1", "R2") if version == 1 else ("R1",)
+    _blueprint(repo, body, version=version, requirements=requirements)
+    _item(repo, requirements=requirements, size="XL")
+
+    notices = [
+        "trust-surface touchpoint: module.py",
+        "task-split-candidate: build: size XL; split the task",
+    ]
+    passed = _check(repo)
+    assert passed.code == 0, passed.err
+    assert passed.out.splitlines() == [
+        "phase: blueprint check passes",
+        *(f"phase: notice: {notice}" for notice in notices),
+    ]
+
+    passed_json = _check(repo, "--json")
+    assert passed_json.code == 0, passed_json.err
+    assert json.loads(passed_json.out) == {
+        "phase": PHASE,
+        "ok": True,
+        "problems": [],
+        "notices": notices,
+    }
+
+
+def test_an_unrelated_malformed_acceptance_does_not_refuse_the_check(
+    repo: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _blueprint(repo, V2_BODY, version=2, requirements=("R1",))
+    _item(repo, requirements=("R1",), size="XL")
+    records = list(repo.records())
+    records.append(
+        {
+            "id": "rec-other-acceptance",
+            "record_type": "score:acceptance",
+            "subject": "other-task",
+            "payload": {
+                "effort": EFFORT,
+                "phase": "other",
+                "method": "review",
+                "verify_command": "true",
+            },
+            "lifecycle_state": "active",
+            "relationships": {},
+            "revision": "sha256:bad",
+            "recorded_at": "2026-01-01T00:00:00Z",
+        }
+    )
+    notices = blueprint_notices(records, PHASE, repo.project_root)
+    assert "task-split-candidate: build: size XL; split the task" in notices
+
+    def boom(*_args: object, **_kwargs: object) -> None:
+        raise RecordShapeError("rec-other-acceptance", "method", "must be tdd, check or manual")
+
+    monkeypatch.setattr("orchestra.conductor.phases.progress.blueprint_check.analyze_phase", boom)
+    passed = _check(repo)
+    assert passed.code == 0, passed.err
+    assert passed.out.splitlines()[0] == "phase: blueprint check passes"
+
+
+def test_the_command_names_an_unreadable_trust_surface(repo: Project) -> None:
+    _blueprint(repo)
+    _item(repo)
+    _git(repo.project_root, "update-ref", "-d", "refs/heads/main")
+
+    refused = _check(repo)
+
+    assert refused.code == 1
+    assert "cannot read trust surface at base 'main': cannot resolve commit main" in refused.err
 
 
 def test_a_phase_without_work_items_is_named(project: Project) -> None:
@@ -264,3 +616,195 @@ def test_repair_and_verify_items_are_refused(project: Project, subject: str) -> 
     assert _problems(project) == (
         f"work item {subject}: fix-* and verify-* work items are not allowed",
     )
+
+
+def _with(old: str, new: str) -> str:
+    assert old in V2_BODY
+    return V2_BODY.replace(old, new)
+
+
+TOUCHPOINTS = "- edit `module.py`\n- new `tests/old/test_new.py`"
+
+
+def _touchpoints(*lines: str) -> str:
+    kept = [line for line in lines if "tests/old/test_new.py" not in line]
+    return _with(TOUCHPOINTS, "\n".join([*kept, "- new `tests/old/test_new.py`"]))
+
+
+def test_edit_file_edit_directory_and_new_file_under_existing_directory_pass(repo: Project) -> None:
+    _v2(
+        repo,
+        _touchpoints("- edit `module.py`", "- edit `tests/old/`", "- new `tests/old/test_new.py`"),
+    )
+
+    assert _problems(repo) == ()
+
+
+def test_a_new_directory_parents_a_new_file(repo: Project) -> None:
+    _v2(
+        repo,
+        _touchpoints(
+            "- new `tests/pkg/`", "- new `tests/pkg/sub/`", "- new `tests/pkg/sub/mod.py`"
+        ),
+    )
+
+    assert _problems(repo) == ()
+
+
+def test_an_edit_path_absent_at_the_merge_base_is_named(repo: Project) -> None:
+    _v2(repo, _touchpoints("- edit `gone.py`"))
+
+    [problem] = _problems(repo)
+    assert problem.startswith('blueprint: touchpoint "- edit `gone.py`": edit path is not at merge')
+
+
+def test_a_new_path_that_exists_at_the_merge_base_is_named(repo: Project) -> None:
+    _v2(repo, _touchpoints("- new `module.py`"))
+
+    [problem] = _problems(repo)
+    assert problem.startswith('blueprint: touchpoint "- new `module.py`": new path already exists')
+
+
+def test_a_new_path_without_a_parent_is_named(repo: Project) -> None:
+    _v2(repo, _touchpoints("- new `missing/dir/mod.py`"))
+
+    [problem] = _problems(repo)
+    assert "parent missing/dir/ is not at merge base" in problem
+
+
+def test_a_one_segment_directory_is_named(repo: Project) -> None:
+    _v2(repo, _touchpoints("- edit `tests/`"))
+
+    [problem] = _problems(repo)
+    assert "a directory path needs at least two segments" in problem
+
+
+def test_a_line_that_is_not_edit_or_new_with_a_path_is_named(repo: Project) -> None:
+    _v2(repo, _touchpoints("- module.py"))
+
+    assert _problems(repo) == (
+        'blueprint: touchpoint "- module.py" must be edit or new, then one backticked path',
+    )
+
+
+def test_a_new_test_file_outside_every_registered_batch_is_named(repo: Project) -> None:
+    (repo.project_root / "tests" / "other").mkdir()
+    (repo.project_root / "tests" / "other" / "keep.txt").write_text("", encoding="utf-8")
+    _git(repo.project_root, "add", "tests")
+    _git(repo.project_root, "commit", "-qm", "Add dir")
+    _git(repo.project_root, "update-ref", "refs/heads/main", "HEAD")
+    _v2(repo, V2_BODY.replace("tests/old/test_new.py", "tests/other/test_x.py"))
+
+    [problem] = _problems(repo)
+    assert (
+        "new test file is under no directory that [verify.test-impacted].batches names" in problem
+    )
+
+
+def test_an_ignored_directory_does_not_register_a_batch_target(repo: Project) -> None:
+    config = repo.project_root / "orchestra.toml"
+    batches = [["--ignore", "tests/old", "-q", "tests/old/test_module.py"]]
+    config.write_text(
+        PROJECT_CONFIG + f"[verify.test-impacted]\nbatches = {json.dumps(batches)}\n",
+        encoding="utf-8",
+    )
+    _v2(repo)
+
+    [problem] = _problems(repo)
+    assert (
+        "new test file is under no directory that [verify.test-impacted].batches names" in problem
+    )
+
+
+def test_a_batch_target_written_with_a_dot_slash_prefix_registers(repo: Project) -> None:
+    config = repo.project_root / "orchestra.toml"
+    config.write_text(
+        PROJECT_CONFIG + '[verify.test-impacted]\nbatches = [["./tests/old/"]]\n',
+        encoding="utf-8",
+    )
+    _v2(repo)
+
+    assert _problems(repo) == ()
+
+
+def test_a_missing_base_ref_does_not_skip_the_touchpoint_rules(repo: Project) -> None:
+    _git(repo.project_root, "update-ref", "-d", "refs/heads/main")
+    _v2(repo, _touchpoints("- module.py"))
+
+    problems = _problems(repo)
+    assert problems[0].startswith("blueprint: cannot read repository facts at base 'main': ")
+    assert 'blueprint: touchpoint "- module.py" must be edit or new, then one backticked path' in (
+        problems
+    )
+
+
+def test_dependents_none_and_existing_paths_pass(repo: Project) -> None:
+    _v2(repo, _with("### Dependents\n\n- none", "### Dependents\n\n- `module.py`\n- `tests/old/`"))
+
+    assert _problems(repo) == ()
+
+
+def test_a_dependent_absent_at_the_merge_base_is_named(repo: Project) -> None:
+    _v2(repo, _with("### Dependents\n\n- none", "### Dependents\n\n- `docs/gone.md`"))
+
+    [problem] = _problems(repo)
+    assert problem.startswith("blueprint: ### Dependents path docs/gone.md is not at merge base")
+
+
+def test_free_text_dependents_are_named(repo: Project) -> None:
+    _v2(repo, _with("### Dependents\n\n- none", "### Dependents\n\n- the docs"))
+
+    assert _problems(repo) == (
+        "blueprint: ### Dependents must be none or a list of backticked paths; "
+        'bad line: "- the docs"',
+    )
+
+
+def test_a_malformed_dependent_does_not_hide_a_later_absent_path(repo: Project) -> None:
+    _v2(repo, _with("### Dependents\n\n- none", "### Dependents\n\n- the docs\n- `docs/gone.md`"))
+
+    malformed, absent = _problems(repo)
+    assert 'bad line: "- the docs"' in malformed
+    assert absent.startswith("blueprint: ### Dependents path docs/gone.md is not at merge base")
+
+
+def _chain(repo: Project, *, linked: bool) -> None:
+    _blueprint(repo, V2_BODY, version=2, requirements=("R1",))
+    _item(repo, "a", requirements=("R1",), touches=("src/**",))
+    _item(repo, "c", requirements=("R1",), touches=("docs/c.md",), depends_on=("a",))
+    _item(
+        repo,
+        "b",
+        requirements=("R1",),
+        touches=("src/x.py",),
+        depends_on=("c",) if linked else (),
+    )
+
+
+def test_overlapping_items_joined_by_a_two_step_chain_pass(repo: Project) -> None:
+    _chain(repo, linked=True)
+
+    assert _problems(repo) == ()
+
+
+def test_overlapping_items_without_a_path_name_both_items_and_the_witness(repo: Project) -> None:
+    _chain(repo, linked=False)
+
+    [problem] = _problems(repo)
+    assert problem.startswith("work items a and b: touches overlap at 'src/")
+    assert problem.endswith("with no depends_on path between them")
+
+
+def test_an_item_without_touches_is_named(repo: Project) -> None:
+    _blueprint(repo, V2_BODY, version=2, requirements=("R1",))
+    _item(repo, requirements=("R1",), touches=())
+
+    assert _problems(repo) == ("work item build: touches is empty",)
+
+
+def test_an_invalid_touches_declaration_is_named(repo: Project) -> None:
+    _blueprint(repo, V2_BODY, version=2, requirements=("R1",))
+    _item(repo, requirements=("R1",), touches=("/abs.py",))
+
+    [problem] = _problems(repo)
+    assert problem.startswith("work item build: invalid touches '/abs.py': ")

@@ -95,7 +95,49 @@ BLUEPRINT = Template(
     )
 )
 
-_BLUEPRINT_TEMPLATES = {1: BLUEPRINT}
+BLUEPRINT_V2 = Template(
+    (
+        Heading(
+            "Contract",
+            schema_required=True,
+            children=(
+                Heading(
+                    "Requirements",
+                    placeholder=(
+                        "- **R1:** <requirement>\n"
+                        "  - Pre: <precondition, or none>\n"
+                        "  - Post: <postcondition>\n"
+                        "  - On-violation: <failure behavior, or none>"
+                    ),
+                ),
+                Heading(
+                    "Proof intent",
+                    placeholder=(
+                        "- R1: <proof summary>\n"
+                        "  - Post: <file under tests/ (optional ::node) or backticked command>\n"
+                        "  - On-violation: <file under tests/ (optional ::node) or backticked command"
+                        " if failure behavior applies>"
+                    ),
+                ),
+                Heading("Non-goals", placeholder="- <what the phase does not do>"),
+            ),
+        ),
+        Heading(
+            "Implementation Plan",
+            schema_required=True,
+            children=(
+                Heading("Touchpoints", placeholder="- edit `<existing path>`\n- new `<new path>`"),
+                Heading("Dependents", placeholder="- <dependent path or guard, or none>"),
+                Heading("Local decisions", placeholder="- <decision and reason>"),
+                Heading("Risks", placeholder="- <risk, or none>"),
+                Heading("Open questions", placeholder="none"),
+            ),
+        ),
+        Heading(ARCHITECTURE_SECTION, placeholder="none"),
+    )
+)
+
+_BLUEPRINT_TEMPLATES = {1: BLUEPRINT, 2: BLUEPRINT_V2}
 
 
 WORK_ITEM = Template(
@@ -208,7 +250,17 @@ def blueprint_brief() -> str:
         "`--full-replan` to scaffold the latest version when the user asks to move versions.\n\n"
         "Blueprint body:\n\n"
         f"```markdown\n{blueprint}\n```\n\n"
-        "Write `none` in a subsection that has nothing to say.\n\n"
+        "For version 2, nest `Pre`, `Post` and `On-violation` under each "
+        "requirement ID in `### Requirements`. Use `none` for a precondition or failure "
+        "behavior that does not apply. In `### Proof intent`, nest `Post` and "
+        "`On-violation` proof lines under the matching ID. Each proof names a test file "
+        "under `tests/` (optionally with `::node`) or a backticked command. The "
+        "`On-violation` proof is optional when the requirement says `On-violation: none`.\n\n"
+        "In `### Touchpoints`, use `edit` for an existing path and `new` for a new path. "
+        "Put each repo-relative path in backticks. In `### Dependents`, name the paths and "
+        "guards the phase must keep working, or write `none`. Resolve all open questions "
+        "before writing the blueprint and put `none` in `### Open questions`. "
+        "Write `none` in other subsections that have nothing to say.\n\n"
         "`## Architecture Updates` is a `##` section, because `close` reads it. "
         "Its content is `none` or a JSON list. Each object has `op` "
         "(`create` or `supersede`), `type`, `subject`, `payload` and `body`. "
@@ -221,6 +273,9 @@ def blueprint_brief() -> str:
         "Each work item carries `requirements` and `depends_on`. `depends_on` is "
         "`[]` when the item waits for nothing. Every requirement needs at least "
         "one work item.\n\n"
+        "For version 2, each work item lists the paths it will change in `touches`, "
+        "using paths from `### Touchpoints`. When two items have overlapping paths, "
+        "order them with `depends_on`.\n\n"
         "Set `size` on each work item: `XS`, `S`, `M`, `L` or `XL`. Set `profile` "
         "(a name from `[agents.profiles]`) and `needs` (a list of capability tags) "
         "only when they apply. Never name a runner or a model."

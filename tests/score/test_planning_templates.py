@@ -1,4 +1,4 @@
-"""The planning templates, briefs, version-1 checker, and Score schemas agree."""
+"""The planning templates, briefs, checker, and Score schemas agree."""
 
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ from orchestra.conductor.phases.progress.blueprint_check import (
     _template_problems,
     blueprint_problems,
 )
-from orchestra.score.planning import templates
 from orchestra.score.planning.blueprint import compute_contract_sha256, contract_requirements
 from orchestra.score.planning.templates import (
     ARCHITECTURE_SECTION,
@@ -33,6 +32,7 @@ from orchestra.score.planning.templates import (
     blueprint_brief,
     blueprint_scaffold,
     childless_sections,
+    latest_template_version,
     parent_sections,
     schema_section_names,
 )
@@ -74,10 +74,31 @@ def test_packaged_and_tracked_schemas_match_the_template() -> None:
         assert _sections(packaged, name) == list(schema_section_names(template))
 
 
-def test_version_1_checker_uses_the_blueprint_heading_tree() -> None:
+def test_blueprint_versions_have_distinct_heading_trees() -> None:
     assert blueprint_at(1) is BLUEPRINT
-    assert parent_sections(BLUEPRINT) == BLUEPRINT_SECTIONS
-    assert childless_sections(BLUEPRINT) == (ARCHITECTURE_SECTION,)
+    assert parent_sections(BLUEPRINT)["Implementation Plan"] == (
+        "Touchpoints",
+        "Local decisions",
+        "Risks and open questions",
+    )
+    assert latest_template_version() == 2
+    assert (
+        parent_sections(blueprint_at(2))
+        == BLUEPRINT_SECTIONS
+        == {
+            "Contract": ("Requirements", "Proof intent", "Non-goals"),
+            "Implementation Plan": (
+                "Touchpoints",
+                "Dependents",
+                "Local decisions",
+                "Risks",
+                "Open questions",
+            ),
+        }
+    )
+    for version in (1, 2):
+        assert childless_sections(blueprint_at(version)) == (ARCHITECTURE_SECTION,)
+        assert schema_section_names(blueprint_at(version)) == schema_section_names(BLUEPRINT)
 
 
 def test_blueprint_template_is_generated_without_a_packaged_duplicate() -> None:
@@ -124,22 +145,40 @@ def test_init_and_align_briefs_render_the_outline_and_artifact() -> None:
 
 def test_plan_brief_renders_the_blueprint_and_work_item_trees() -> None:
     brief = render_skill_brief("plan")
-    for template in (BLUEPRINT, WORK_ITEM):
+    for template in (blueprint_at(2), WORK_ITEM):
         for heading in template.headings:
             assert f"## {heading.name}" in brief
             for child in heading.children:
                 assert f"### {child.name}" in brief
-    assert "template_version" in brief
+    assert "`template_version` to the latest supported version (2)" in brief
+    assert f"```markdown\n{blueprint_scaffold()}```" in brief
     assert "orchestra plan scaffold" in brief
+    assert "under `tests/` (optionally with `::node`) or a backticked command" in brief
 
 
-def test_scaffold_is_a_version_1_body_whose_hash_ignores_template_version(tmp_path: Path) -> None:
+def test_version_2_scaffold_has_the_template_shape_and_only_content_problems(
+    tmp_path: Path,
+) -> None:
     requires = "The earlier phase shipped the store."
     body = blueprint_scaffold(requires=requires)
     assert "template_version" not in body
     sections = body_sections(body)
     listed = body_subsections(sections["Contract"])["Requirements"]
     assert contract_requirements(listed) == [("R1", "<requirement>")]
+    assert listed.splitlines()[1:] == [
+        "  - Pre: <precondition, or none>",
+        "  - Post: <postcondition>",
+        "  - On-violation: <failure behavior, or none>",
+    ]
+    proof = body_subsections(sections["Contract"])["Proof intent"]
+    assert [line.split(":")[0] for line in proof.splitlines()[1:]] == [
+        "  - Post",
+        "  - On-violation",
+    ]
+    assert proof.count("file under tests/ (optional ::node) or backticked command") == 2
+    plan = body_subsections(sections["Implementation Plan"])
+    assert plan["Touchpoints"].splitlines() == ["- edit `<existing path>`", "- new `<new path>`"]
+    assert plan["Open questions"] == "none"
     assert requires in sections["Implementation Plan"]
     assert "Local decisions" in body
 
@@ -161,7 +200,7 @@ def test_scaffold_is_a_version_1_body_whose_hash_ignores_template_version(tmp_pa
             "effort": "ef",
             "domain": "general",
             "requirements": ["R1"],
-            "template_version": 1,
+            "template_version": 2,
             "contract_sha256": compute_contract_sha256(sections["Contract"]),
         },
         body,
@@ -181,7 +220,12 @@ def test_scaffold_is_a_version_1_body_whose_hash_ignores_template_version(tmp_pa
         "## Description\n\nBuild it.\n\n## Approach\n\nWrite it.\n",
     )
 
-    assert blueprint_problems(project.records(), "ph", project.project_root) == ()
+    problems = blueprint_problems(project.records(), "ph", project.project_root)
+    assert _template_problems(body, 2) == []
+    content = ("Proof intent", "touchpoint", "### Dependents", "touches")
+    assert [problem for problem in problems if not any(word in problem for word in content)] == [
+        problem for problem in problems if problem.startswith("blueprint: cannot read repository")
+    ]
 
 
 def _run_scaffold(project: Project, phase: str) -> int:
@@ -216,9 +260,9 @@ def test_scaffold_command_copies_current_requires_and_passes_the_section_check(
     assert code == 0, captured.err
     assert captured.out == blueprint_scaffold(requires="Copied phase context.")
     assert "Superseded requirement." not in captured.out
-    assert _template_problems(captured.out, 1) == []
+    assert _template_problems(captured.out, 2) == []
     sections = body_sections(captured.out)
-    for heading in BLUEPRINT.headings:
+    for heading in blueprint_at(2).headings:
         assert heading.name in sections
         assert set(body_subsections(sections[heading.name])) == {
             child.name for child in heading.children
@@ -247,7 +291,7 @@ def test_scaffold_command_keeps_the_placeholder_without_requires(
 
     assert code == 0, captured.err
     assert captured.out == blueprint_scaffold()
-    assert _template_problems(captured.out, 1) == []
+    assert _template_problems(captured.out, 2) == []
 
 
 def test_scaffold_command_names_a_missing_phase(
@@ -297,10 +341,8 @@ def test_scaffold_rejects_unknown_template_version() -> None:
 
 
 def test_first_plan_and_requested_full_replan_use_latest_template(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    newer = templates.Template((*BLUEPRINT.headings, templates.Heading("New section")))
-    monkeypatch.setitem(templates._BLUEPRINT_TEMPLATES, 2, newer)
     project = make_project(tmp_path / "repo")
     create(project, "score:effort", "ef", {"goal": "Ship", "kind": "deliver"})
     create(
@@ -311,8 +353,7 @@ def test_first_plan_and_requested_full_replan_use_latest_template(
         _phase_body(None),
     )
     assert _run_scaffold(project, "ph") == 0
-    assert "## New section" in capsys.readouterr().out
-    assert "latest supported version (2)" in blueprint_brief()
+    assert capsys.readouterr().out == blueprint_scaffold(version=2)
 
     body = blueprint_scaffold(version=1)
     first = project.create(
@@ -337,4 +378,4 @@ def test_first_plan_and_requested_full_replan_use_latest_template(
 
     root = str(project.project_root)
     assert main(["plan", "scaffold", "ph", "--full-replan", "--cwd", root, "--store", root]) == 0
-    assert "## New section" in capsys.readouterr().out
+    assert capsys.readouterr().out == blueprint_scaffold(version=2)
