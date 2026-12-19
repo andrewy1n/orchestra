@@ -602,12 +602,9 @@ def test_a_new_test_file_outside_every_registered_batch_is_named(repo: Project) 
     )
 
 
-@pytest.mark.parametrize("option", ["--rootdir", "-qk"])
-def test_a_batch_option_value_does_not_register_a_collection_directory(
-    repo: Project, option: str
-) -> None:
+def test_an_ignored_directory_does_not_register_a_batch_target(repo: Project) -> None:
     config = repo.project_root / "orchestra.toml"
-    batches = [[option, "tests/old", "tests/old/test_module.py"]]
+    batches = [["--ignore", "tests/old", "-q", "tests/old/test_module.py"]]
     config.write_text(
         PROJECT_CONFIG + f"[verify.test-impacted]\nbatches = {json.dumps(batches)}\n",
         encoding="utf-8",
@@ -618,6 +615,17 @@ def test_a_batch_option_value_does_not_register_a_collection_directory(
     assert (
         "new test file is under no directory that [verify.test-impacted].batches names" in problem
     )
+
+
+def test_a_batch_target_written_with_a_dot_slash_prefix_registers(repo: Project) -> None:
+    config = repo.project_root / "orchestra.toml"
+    config.write_text(
+        PROJECT_CONFIG + '[verify.test-impacted]\nbatches = [["./tests/old/"]]\n',
+        encoding="utf-8",
+    )
+    _v2(repo)
+
+    assert _problems(repo) == ()
 
 
 def test_a_missing_base_ref_does_not_skip_the_touchpoint_rules(repo: Project) -> None:
@@ -649,7 +657,7 @@ def test_free_text_dependents_are_named(repo: Project) -> None:
 
     assert _problems(repo) == (
         "blueprint: ### Dependents must be none or a list of backticked paths; "
-        'first bad line: "- the docs"',
+        'bad line: "- the docs"',
     )
 
 
