@@ -52,7 +52,7 @@ _MARKER = re.compile(r"^[-*][ \t]+(Pre|Post|On-violation):[ \t]*(.*)$")
 _BACKTICKED = re.compile(r"`([^`\n]+)`")
 _TEST_REFERENCE = re.compile(r"(tests/\S+?\.py)(?:::\S+)?")
 _COMMAND_REFERENCE = re.compile(r"(?:uv|uvx|pytest|orchestra|canon|npm)(?: |\Z)")
-_NEW_TOUCHPOINT = re.compile(r"^[ \t]*[-*][ \t]+new[ \t]+`([^`\n]+)`", re.MULTILINE)
+_NEW_TOUCHPOINT = re.compile(r"^[ \t]*[-*][ \t]+new[ \t]+`([^`\n]+)`[ \t]*$", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -188,7 +188,7 @@ def _without_code_spans(text: str) -> str:
     parts: list[str] = []
     last = 0
     for start, end, _ in _code_spans(text):
-        parts.extend((text[last:start], " "))
+        parts.append(text[last:start])
         last = end
     parts.append(text[last:])
     return "".join(parts)

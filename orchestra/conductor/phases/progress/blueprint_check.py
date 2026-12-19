@@ -32,6 +32,7 @@ from orchestra.score.planning.templates import (
     supported_template_version,
 )
 from orchestra.score.planning.work_item import read_work_item
+from orchestra.tools.git import Git
 
 BLUEPRINT_SECTIONS: Mapping[str, tuple[str, ...]] = parent_sections(
     blueprint_at(latest_template_version())
@@ -132,7 +133,7 @@ def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tup
         return tuple(problems)
     parse_architecture_updates(sections[ARCHITECTURE_SECTION])
     blueprint = read_blueprint(record)
-    load_verified_blueprint_artifacts(root, blueprint)
+    load_verified_blueprint_artifacts(Git(root).find_root() or root, blueprint)
     return tuple(
         f"blueprint: {requirement} is not defined under ### Requirements"
         for requirement in blueprint.requirements

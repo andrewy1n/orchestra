@@ -265,6 +265,22 @@ def test_listed_words_inside_code_spans_pass() -> None:
     assert contract_rule_problems(_body(requirement, proof), FACTS) == []
 
 
+def test_a_code_span_between_words_does_not_join_them_into_a_listed_phrase() -> None:
+    body = _body().replace("It returns 1.", "It returns as`token`needed.")
+
+    assert contract_rule_problems(body, FACTS) == []
+
+
+def test_a_new_touchpoint_with_trailing_prose_does_not_qualify_a_proof() -> None:
+    proof = "- R1: tests.\n  - Post: `tests/score/test_new.py` passes.\n  - On-violation: `uv run pytest` fails."
+    problems = contract_rule_problems(
+        _body(proof=proof, touchpoints="- edit `a.py`\n- new `tests/score/test_new.py` soon"),
+        FACTS,
+    )
+
+    assert any("R1 Proof intent Post: test file tests/score/test_new.py" in p for p in problems)
+
+
 def test_slashes_separate_controlled_words() -> None:
     body = _body().replace("It returns 1.", "It returns should/appropriate.")
 
