@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import shlex
 from collections.abc import Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
@@ -50,11 +49,9 @@ CONTROLLED_LANGUAGE: dict[str, tuple[str, str]] = {
 
 _NONE = "none"
 _MARKER = re.compile(r"^[-*][ \t]+(Pre|Post|On-violation):[ \t]*(.*)$")
-_CODE_SPAN = re.compile(r"(?<!`)(?P<ticks>`+)(?!`)(?P<code>.*?)(?<!`)(?P=ticks)(?!`)", re.DOTALL)
 _BACKTICKED = re.compile(r"`([^`\n]+)`")
-_TEST_FILE = re.compile(r"(?<![\w/.-])(tests/[\w./-]+?\.py)(?:::[\w:\[\].-]+)?(?![\w/-]|\.\w)")
-_QUOTED_TEST_FILE = re.compile(r"(tests/[^:`\n]+\.py)(?:::.+)?")
-_COMMAND_NAME = re.compile(r"[a-zA-Z0-9_][\w+-]*")
+_TEST_REFERENCE = re.compile(r"(tests/\S+?\.py)(?:::\S+)?")
+_COMMAND_REFERENCE = re.compile(r"(?:uv|uvx|pytest|orchestra|canon|npm)(?:\s|$)")
 _NEW_TOUCHPOINT = re.compile(r"^[ \t]*[-*][ \t]+new[ \t]+`([^`\n]+)`", re.MULTILINE)
 
 
@@ -134,50 +131,68 @@ def _new_touchpoints(touchpoints: str) -> tuple[frozenset[str], tuple[str, ...]]
     return files, directories
 
 
+def _code_spans(text: str) -> list[tuple[int, int, str]]:
+    spans: list[tuple[int, int, str]] = []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and text[index + 1 : index + 2] == "`":
+            index += 2
+            continue
+        if char != "`":
+            index += 1
+            continue
+        end = _run_end(text, index)
+        close = _closing_run(text, end, end - index)
+        if close is None:
+            index = end
+            continue
+        spans.append((index, close + (end - index), text[end:close]))
+        index = close + (end - index)
+    return spans
+
+
+def _run_end(text: str, start: int) -> int:
+    end = start
+    while end < len(text) and text[end] == "`":
+        end += 1
+    return end
+
+
+def _closing_run(text: str, start: int, size: int) -> int | None:
+    index = start
+    while index < len(text):
+        if text[index] != "`":
+            index += 1
+            continue
+        end = _run_end(text, index)
+        if end - index == size:
+            return index
+        index = end
+    return None
+
+
+def _without_code_spans(text: str) -> str:
+    parts: list[str] = []
+    last = 0
+    for start, end, _ in _code_spans(text):
+        parts.extend((text[last:start], " "))
+        last = end
+    parts.append(text[last:])
+    return "".join(parts)
+
+
 def _test_files(text: str) -> list[str]:
-    files = _TEST_FILE.findall(_CODE_SPAN.sub(" ", text))
-    for span in _CODE_SPAN.finditer(text):
-        found = _QUOTED_TEST_FILE.fullmatch(span["code"].strip())
-        if found is not None and _shape_problem(found[1]) is None:
+    files: list[str] = []
+    for _, _, code in _code_spans(text):
+        found = _TEST_REFERENCE.fullmatch(code)
+        if found is not None:
             files.append(found[1])
     return list(dict.fromkeys(files))
 
 
-def _posix_split_ok(code: str) -> bool:
-    quote: str | None = None
-    escaped = False
-    for char in code:
-        if escaped:
-            escaped = False
-            continue
-        if quote == "'":
-            if char == "'":
-                quote = None
-            continue
-        if char == "\\":
-            escaped = True
-            continue
-        if quote == '"':
-            if char == '"':
-                quote = None
-            continue
-        if char in {"'", '"'}:
-            quote = char
-    return quote is None and not escaped
-
-
 def _has_command(text: str) -> bool:
-    for span in _CODE_SPAN.finditer(text):
-        code = span["code"]
-        if not _posix_split_ok(code):
-            continue
-        words = shlex.split(code)
-        if words and (
-            _COMMAND_NAME.fullmatch(words[0])
-            or (words[0].startswith(("./", "../", "/")) and not words[0].endswith("/"))
-        ):
-            return True
-    return False
+    return any(_COMMAND_REFERENCE.match(code) for _, _, code in _code_spans(text))
 
 
 def _proof_problems(
@@ -222,7 +237,7 @@ def _proof_problems(
 
 
 def _language_problems(contract: str) -> list[str]:
-    text = _CODE_SPAN.sub(" ", contract)
+    text = _without_code_spans(contract)
     problems: list[str] = []
     for word, (bad, good) in CONTROLLED_LANGUAGE.items():
         if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.IGNORECASE):
@@ -332,23 +347,25 @@ def _dependents_problems(text: str, facts: RepoFacts | None) -> list[str]:
         return []
     if not lines:
         return ["blueprint: ### Dependents must be none or a list of backticked paths"]
+    problems: list[str] = []
     paths: list[str] = []
     for line in lines:
         spans = [span.strip() for span in _BACKTICKED.findall(line)]
         prose = _BACKTICKED.sub("", _BULLET.sub("", line)).strip(" \t,;")
         if not spans or prose:
-            return [
+            problems.append(
                 "blueprint: ### Dependents must be none or a list of backticked paths; "
-                f'first bad line: "{line}"'
-            ]
+                f'bad line: "{line}"'
+            )
+            continue
         paths.extend(spans)
-    if facts is None:
-        return []
-    return [
-        f"blueprint: ### Dependents path {path} is not at merge base {facts.merge_base[:12]}"
-        for path in dict.fromkeys(paths)
-        if not _exists(path, facts)
-    ]
+    if facts is not None:
+        problems.extend(
+            f"blueprint: ### Dependents path {path} is not at merge base {facts.merge_base[:12]}"
+            for path in dict.fromkeys(paths)
+            if not _exists(path, facts)
+        )
+    return problems
 
 
 def _touches_problems(work_items: Sequence[Record]) -> list[str]:
