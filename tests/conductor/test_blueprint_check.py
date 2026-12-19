@@ -373,12 +373,12 @@ def test_a_git_read_failure_is_one_problem_that_names_the_base(repo: Project) ->
     assert problem.startswith("blueprint: cannot read repository facts at base 'main': ")
 
 
-def test_a_config_read_failure_is_one_problem_that_names_the_base(repo: Project) -> None:
+def test_a_config_read_failure_is_one_problem_that_names_the_config_file(repo: Project) -> None:
     (repo.project_root / "orchestra.toml").write_text(PROJECT_CONFIG, encoding="utf-8")
     _v2(repo)
 
     [problem] = _problems(repo)
-    assert problem.startswith("blueprint: cannot read repository facts at base 'main': ")
+    assert problem.startswith(f"blueprint: cannot read {repo.project_root / 'orchestra.toml'}: ")
     assert "batches" in problem
 
 
@@ -413,7 +413,9 @@ def test_a_config_read_failure_still_reports_absent_paths(repo: Project) -> None
     )
 
     problems = _problems(repo)
-    assert problems[0].startswith("blueprint: cannot read repository facts at base 'main': ")
+    assert problems[0].startswith(
+        f"blueprint: cannot read {repo.project_root / 'orchestra.toml'}: "
+    )
     assert "batches" in problems[0]
     assert any("edit path is not at merge" in problem for problem in problems)
     assert any("path docs/gone.md is not at merge base" in problem for problem in problems)
@@ -722,7 +724,19 @@ def test_a_one_segment_directory_is_named(repo: Project) -> None:
     _v2(repo, _touchpoints("- edit `tests/`"))
 
     [problem] = _problems(repo)
-    assert "a directory path needs at least two segments" in problem
+    assert "an edit directory path needs at least two segments" in problem
+
+
+def test_a_new_top_level_directory_parents_a_new_file(repo: Project) -> None:
+    _v2(repo, _touchpoints("- edit `module.py`", "- new `pkg/`", "- new `pkg/mod.py`"))
+
+    assert _problems(repo) == ()
+
+
+def test_an_existing_directory_without_a_trailing_slash_is_an_edit_path(repo: Project) -> None:
+    _v2(repo, _touchpoints("- edit `module.py`", "- edit `tests/old`"))
+
+    assert _problems(repo) == ()
 
 
 def test_a_line_that_is_not_edit_or_new_with_a_path_is_named(repo: Project) -> None:

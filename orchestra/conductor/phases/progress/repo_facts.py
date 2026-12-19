@@ -55,6 +55,6 @@ def build_repo_facts(records: Sequence[Record], phase: str, root: Path) -> RepoF
     try:
         batches = _batch_directories(top)
     except ValueError as exc:
-        problem = f"blueprint: cannot read repository facts at base {base!r}: {exc}"
+        problem = f"blueprint: cannot read {top / 'orchestra.toml'}: {exc}"
         return RepoFacts(base, merge_base, files, directories, None, problem)
     return RepoFacts(base, merge_base, files, directories, batches)

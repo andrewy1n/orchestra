@@ -335,7 +335,8 @@ def test_an_invalid_new_directory_does_not_qualify_a_proof() -> None:
     assert contract_rule_problems(body, FACTS) == [
         "blueprint: R1 Proof intent Post: test file tests/score/test_new.py "
         f"is not at merge base {'a' * 12} and is not a new touchpoint",
-        'blueprint: touchpoint "- new `tests/`": a directory path needs at least two segments',
+        'blueprint: touchpoint "- new `tests/`": new path already exists at merge base '
+        f"{'a' * 12}; use edit",
     ]
 
 

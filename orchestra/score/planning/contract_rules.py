@@ -269,15 +269,15 @@ _TOUCHPOINT_LINE = re.compile(r"^[-*][ \t]+(edit|new)[ \t]+`([^`\n]+)`[ \t]*$")
 _BULLET = re.compile(r"^[-*][ \t]+")
 
 
-def _shape_problem(path: str) -> str | None:
+def _shape_problem(path: str, kind: str = "new") -> str | None:
     if "\x00" in path:
         return "NUL is not supported"
     directory = path.endswith("/")
     segments = path[:-1].split("/") if directory else path.split("/")
     if path.startswith("/") or any(segment in {"", ".", ".."} for segment in segments):
         return "path must be repository-relative with no empty, '.' or '..' segment"
-    if directory and len(segments) < 2:
-        return "a directory path needs at least two segments"
+    if kind == "edit" and directory and len(segments) < 2:
+        return "an edit directory path needs at least two segments"
     return None
 
 
@@ -340,7 +340,7 @@ def _parse_touchpoints(touchpoints: str) -> tuple[list[tuple[str, str, str]], li
             )
             continue
         kind, path = found.group(1), found.group(2)
-        shape = _shape_problem(path)
+        shape = _shape_problem(path, kind)
         if shape is not None:
             problems.append(f'blueprint: touchpoint "{line}": {shape}')
             continue
@@ -356,7 +356,7 @@ def _check_touchpoint_paths(
     )
     for line, kind, path in parsed:
         if kind == "edit":
-            if not _exists(path, facts):
+            if not _exists(path, facts) and f"{path}/" not in facts.directories:
                 problems.append(
                     f'blueprint: touchpoint "{line}": edit path is not at merge base '
                     f"{facts.merge_base[:12]}; use new"
