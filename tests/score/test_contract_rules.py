@@ -131,6 +131,55 @@ def test_a_parent_segment_does_not_sit_under_a_new_directory() -> None:
     ]
 
 
+def test_an_existing_directory_declared_new_does_not_qualify_a_proof() -> None:
+    proof = (
+        "- R1: tests.\n"
+        "  - Post: `tests/score/test_new.py` passes.\n"
+        "  - On-violation: `uv run pytest tests/score` fails."
+    )
+
+    assert contract_rule_problems(
+        _body(proof=proof, touchpoints="- edit `a.py`\n- new `tests/score/`"), FACTS
+    ) == [
+        "blueprint: R1 Proof intent Post: test file tests/score/test_new.py "
+        f"is not at merge base {'a' * 12} and is not a new touchpoint",
+        'blueprint: touchpoint "- new `tests/score/`": new path already exists at merge base '
+        f"{'a' * 12}; use edit",
+    ]
+
+
+def test_a_command_span_split_across_proof_lines_is_not_a_proof() -> None:
+    proof = (
+        "- R1: tests.\n"
+        "  - Post: `pytest\n"
+        "    tests/score`\n"
+        "  - On-violation: `uv run pytest tests/score` fails."
+    )
+
+    assert contract_rule_problems(_body(proof=proof), FACTS) == [
+        "blueprint: R1 Proof intent Post: names no test file under tests/ and no backticked command"
+    ]
+
+
+def test_a_command_span_on_an_indented_proof_continuation_passes() -> None:
+    proof = (
+        "- R1: tests.\n"
+        "  - Post:\n"
+        "    `pytest tests/score`\n"
+        "  - On-violation: `uv run pytest tests/score` fails."
+    )
+
+    assert contract_rule_problems(_body(proof=proof), FACTS) == []
+
+
+def test_a_touchpoint_with_an_embedded_nul_is_refused() -> None:
+    path = "tests/score/test_new\x00.py"
+
+    [problem] = contract_rule_problems(_body(touchpoints=f"- new `{path}`"), FACTS)
+
+    assert problem == f'blueprint: touchpoint "- new `{path}`": NUL is not supported'
+
+
 def test_a_new_test_touchpoint_and_a_file_under_a_new_directory_exist() -> None:
     proof = (
         "- R1: tests.\n"

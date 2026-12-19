@@ -105,7 +105,9 @@ def _lines(entry: str) -> dict[str, str]:
             found.setdefault(name, marker.group(2).strip())
             continue
         elif current is not None and line.startswith((" ", "\t")) and line.strip():
-            found[current] = f"{found[current]} {line.strip()}".strip()
+            previous = found[current]
+            continuation = line.strip()
+            found[current] = f"{previous}\n{continuation}" if previous else continuation
         else:
             current = None
     return found
@@ -195,6 +197,8 @@ def _proof_problems(
 ) -> list[str]:
     proofs = requirement_entries(proof_intent, nested_only=True)
     new_paths = {path for _, kind, path in touchpoints if kind == "new"}
+    if facts is not None:
+        new_paths = {path for path in new_paths if not _present(path, facts)}
     new_directories = tuple(path for path in new_paths if path.endswith("/"))
     problems: list[str] = []
     for requirement, entry in requirement_entries(requirements, nested_only=True).items():
@@ -260,6 +264,8 @@ _BULLET = re.compile(r"^[-*][ \t]+")
 
 
 def _shape_problem(path: str) -> str | None:
+    if "\x00" in path:
+        return "NUL is not supported"
     directory = path.endswith("/")
     segments = path[:-1].split("/") if directory else path.split("/")
     if path.startswith("/") or any(segment in {"", ".", ".."} for segment in segments):
@@ -276,6 +282,14 @@ def _parent(path: str) -> str:
 
 def _exists(path: str, facts: RepoFacts) -> bool:
     return path in facts.files or path in facts.directories
+
+
+def _present(path: str, facts: RepoFacts) -> bool:
+    return (
+        _exists(path, facts)
+        or (not path.endswith("/") and f"{path}/" in facts.directories)
+        or (path.endswith("/") and path.rstrip("/") in facts.files)
+    )
 
 
 def _under_new_directory(path: str, directories: tuple[str, ...]) -> bool:
@@ -328,11 +342,7 @@ def _check_touchpoint_paths(
                     f"{facts.merge_base[:12]}; use new"
                 )
             continue
-        if (
-            _exists(path, facts)
-            or (not path.endswith("/") and f"{path}/" in facts.directories)
-            or (path.endswith("/") and path.rstrip("/") in facts.files)
-        ):
+        if _present(path, facts):
             problems.append(
                 f'blueprint: touchpoint "{line}": new path already exists at merge base '
                 f"{facts.merge_base[:12]}; use edit"
