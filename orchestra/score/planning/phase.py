@@ -8,6 +8,7 @@ from typing import Literal
 from orchestra.canon import record_payload
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.fields import optional_text, required_int, required_text
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.types import JsonObject, Record
 from orchestra.score.lookups import current_phase, current_phases
 
@@ -76,7 +77,7 @@ def current_phase_model(slug: str, records: Sequence[Record]) -> Phase | None:
 def structured_phases(specs: Sequence[Record], phases: Sequence[Record]) -> set[tuple[str, str]]:
     found: set[tuple[str, str]] = set()
     for record in specs:
-        if record["lifecycle_state"] in ("superseded", "retracted"):
+        if is_inactive(record["lifecycle_state"]):
             continue
         payload = record_payload(record)
         effort, phase = payload.get("effort"), payload.get("phase")

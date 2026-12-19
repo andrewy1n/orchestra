@@ -7,11 +7,13 @@ from pathlib import Path
 from typing import Literal
 
 from orchestra.canon.errors import RecordShapeError
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.gate import format_missing, gate_terms_for, missing_terms
 from orchestra.conductor.landing.landing import (
+    LandingPlaceError,
     LandingProofError,
     LandingProofState,
     has_published_landing,
@@ -34,7 +36,6 @@ from orchestra.conductor.verification.requirements import (
     requirement_status,
 )
 from orchestra.score.lookups import (
-    LIVE_WORK_ITEM_STATES,
     closing_work_item,
     current_phase,
     current_phases,
@@ -189,7 +190,7 @@ def phase_counts(records: Sequence[Record], phase: str) -> PhaseCounts:
 
 
 def count_phase_items(items: Sequence[Record]) -> PhaseCounts:
-    counts = {state: 0 for state in LIVE_WORK_ITEM_STATES}
+    counts = {state: 0 for state in LIVE_STAGED_STATES}
     for item in items:
         counts[item["lifecycle_state"]] += 1
     return PhaseCounts(
@@ -486,7 +487,10 @@ def blueprint_phase_requirements(
     def proof_holds() -> bool:
         if phase.record["lifecycle_state"] == "done":
             return has_published_landing(records, phase.subject)
-        return not _gate_missing(project, records, phase, git)
+        try:
+            return not _gate_missing(project, records, phase, git)
+        except LandingPlaceError:
+            return False
 
     return blueprint_requirement_status(records, phase.subject, proof_holds=proof_holds)
 
@@ -642,6 +646,8 @@ def _progress_of(
         if facts.branch is not None:
             check_branch(facts.branch)
         return with_gate_missing(project, records, facts, assess(facts), git=git)
+    except LandingPlaceError as exc:
+        return unavailable_progress(str(exc))
     except _UNAVAILABLE as exc:
         return unavailable_progress(f"unavailable: {exc}")
 

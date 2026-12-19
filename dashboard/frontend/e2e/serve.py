@@ -477,7 +477,10 @@ def seed_blueprints(
             },
         )
 
-    sections = "\n\n".join(f"## {name}\n\nE2E {name}." for name in PHASE_SECTIONS)
+    sections = (
+        "\n\n".join(f"## {name}\n\nE2E {name}." for name in PHASE_SECTIONS)
+        + "\n\n## Landing\n\nBase: main"
+    )
     phase(
         BP_OLD, "Phase before Outcomes", 1, sections, "in_progress", "done", milestone=BP_MILESTONE
     )

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.canon import record_payload
+from orchestra.canon.lifecycle import is_superseded
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import phase_place
@@ -42,7 +43,7 @@ def _work_item(project: Project, task: str) -> Record:
     items = [
         record
         for record in project.list("score:work-item")
-        if record["subject"] == task and record["lifecycle_state"] != "superseded"
+        if record["subject"] == task and not is_superseded(record["lifecycle_state"])
     ]
     if not items:
         raise ResumeError(f"work-item {task!r} not found")
@@ -63,7 +64,8 @@ def _pending(project: Project, task: str, head: str) -> tuple[str, ...]:
     items = [
         record
         for record in records
-        if record["record_type"] == "score:work-item" and record["lifecycle_state"] != "superseded"
+        if record["record_type"] == "score:work-item"
+        and not is_superseded(record["lifecycle_state"])
     ]
     return tuple(
         acceptance.id
@@ -93,6 +95,7 @@ def resume(project: Project, task: str, *, list_processes: ProcessLister = holde
     phase = current_phase_model(phase_slug, project.records()) if phase_slug else None
     if phase is None:
         raise ResumeError(f"task {task!r} has no known phase{_DO_NOT_RESUME}")
+    base = phase_place(phase, project.project_root).branch
     reports = [
         report
         for report in project.list("conductor:execution-report")
@@ -115,7 +118,6 @@ def resume(project: Project, task: str, *, list_processes: ProcessLister = holde
     try:
         dirty = bool(git.status_porcelain().strip())
         head = git.head()
-        base = phase_place(phase, git.primary_checkout()).branch
         ahead = int(git.text("rev-list", "--count", f"{base}..HEAD"))
     except (ToolError, ValueError) as error:
         raise ResumeError(f"cannot read the worktree {worktree}: {error}") from error

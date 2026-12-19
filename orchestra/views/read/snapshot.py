@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import orchestra.views.read.store as store
 from orchestra.canon.check_run import read_check_run
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.composer.records import (
@@ -59,7 +60,6 @@ from orchestra.score.facts.workspace_facts import (
     effort_summary,
     work_item_efforts,
 )
-from orchestra.score.lookups import LIVE_WORK_ITEM_STATES
 from orchestra.score.planning.effort import EFFORT, current_efforts
 from orchestra.score.planning.phase import structured_phases
 from orchestra.score.planning.requirements import SPECIFICATION
@@ -69,7 +69,6 @@ from orchestra.views.read.journal import JournalItem, load_journal
 from orchestra.views.read.journal import ordered as journal_ordered
 from orchestra.views.read.landing import RefReader
 from orchestra.views.read.phase import (
-    LIVE_PHASE_STATES,
     MilestoneRow,
     PhaseEvidence,
     PhaseRow,
@@ -297,7 +296,7 @@ def _check_stamps(
     live: list[tuple[int, Record]] = []
     other: list[tuple[int, Record]] = []
     for index, task in enumerate(tasks):
-        if task["lifecycle_state"] in LIVE_WORK_ITEM_STATES and read_work_item(task).phase == phase:
+        if task["lifecycle_state"] in LIVE_STAGED_STATES and read_work_item(task).phase == phase:
             live.append((index, task))
         elif task["id"] in member_ids:
             other.append((index, task))
@@ -323,7 +322,7 @@ def _max_check_stamp_by_phase(tasks: list[Record], checks: list[Record]) -> dict
         phase_name = read_work_item(task).phase
         if phase_name is None:
             continue
-        if task["lifecycle_state"] in LIVE_WORK_ITEM_STATES:
+        if task["lifecycle_state"] in LIVE_STAGED_STATES:
             live_by_phase.setdefault(phase_name, []).append((index, task))
         else:
             other_by_subject.setdefault(task["subject"], []).append((phase_name, index, task))
@@ -760,7 +759,7 @@ def _load_work_snapshot(
         phase_models = [
             phase
             for phase in current_phase_models(grouped[PHASE_TYPE].get(effort, []))
-            if phase.record["lifecycle_state"] in LIVE_PHASE_STATES
+            if phase.record["lifecycle_state"] in LIVE_STAGED_STATES
         ]
         phases = [phase.record for phase in phase_models]
         tasks = grouped[WORK_ITEM_TYPE].get(effort, [])

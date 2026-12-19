@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.workflow.signoff import awaiting_signoff
 
@@ -74,6 +76,13 @@ def test_phase_awaits_signoff_when_every_open_task_has_an_unsigned_manual_pass()
     assert awaiting_signoff("in_progress", tasks, tasks, acceptances, checks)
 
 
+def test_whitespace_signed_by_counts_as_unsigned_for_signoff() -> None:
+    tasks = [_task("a")]
+    acceptances = [_acceptance("a-acc")]
+    checks = [_run(acceptances[0], signed_by="  ")]
+    assert awaiting_signoff("in_progress", tasks, tasks, acceptances, checks)
+
+
 def test_phase_does_not_await_signoff_when_one_open_task_lacks_a_passing_run() -> None:
     tasks = [_task("a"), _task("b")]
     acceptances = [_acceptance("a-acc"), _acceptance("b-acc")]
@@ -118,14 +127,15 @@ def test_phase_does_not_await_signoff_without_open_tasks() -> None:
     assert not awaiting_signoff("in_progress", tasks, tasks, acceptances, [_run(acceptances[0])])
 
 
-def test_signoff_ignores_done_tasks_and_inactive_acceptances() -> None:
+@pytest.mark.parametrize("state", ["superseded", "retired"])
+def test_signoff_ignores_done_tasks_and_inactive_acceptances(state: str) -> None:
     open_task = _task("a")
     done_task = _task("b", state="done")
     tasks = [open_task, done_task]
     live = _acceptance("a-acc")
-    retired = _acceptance("a-old", state="superseded")
+    inactive = _acceptance("a-old", state=state)
     checks = [_run(live)]
-    assert awaiting_signoff("in_progress", tasks, tasks, [live, retired], checks)
+    assert awaiting_signoff("in_progress", tasks, tasks, [live, inactive], checks)
 
 
 def test_signoff_uses_the_latest_active_run_per_acceptance() -> None:
@@ -139,3 +149,10 @@ def test_signoff_uses_the_latest_active_run_per_acceptance() -> None:
     assert not awaiting_signoff(
         "in_progress", tasks, tasks, [acceptance], [passed, failed_later, retracted]
     )
+
+
+def test_withdrawn_task_does_not_make_the_phase_await_signoff() -> None:
+    tasks = [_task("a", state="withdrawn")]
+    acceptances = [_acceptance("a-acc")]
+    checks = [_run(acceptances[0])]
+    assert not awaiting_signoff("in_progress", tasks, tasks, acceptances, checks)

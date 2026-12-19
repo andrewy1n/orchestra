@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from conductor_support import phase_model
 from conftest import REPO_ROOT, git, make_git_repo
 
 sys.path.insert(0, str(REPO_ROOT))
@@ -46,7 +47,7 @@ def test_r7_head_is_the_phase_branch_tip():
     root = _scratch_main()
     _phase_branch(root, 2)
 
-    result = phase_landing(root, BODY, "cards")
+    result = phase_landing(root, phase_model("cards", BODY))
 
     assert result is not None
     assert result.head == _tip(root, "phase/cards")
@@ -56,12 +57,12 @@ def test_r7_head_is_the_phase_branch_tip():
 def test_r7_head_follows_the_branch_when_it_advances():
     root = _scratch_main()
     _phase_branch(root, 1)
-    first = phase_landing(root, BODY, "cards")
+    first = phase_landing(root, phase_model("cards", BODY))
     git(root, "checkout", "-q", "phase/cards")
     _commit(root, "later.txt")
     git(root, "checkout", "-q", "main")
 
-    second = phase_landing(root, BODY, "cards")
+    second = phase_landing(root, phase_model("cards", BODY))
 
     assert first is not None and second is not None
     assert second.head != first.head
@@ -71,7 +72,7 @@ def test_r7_head_follows_the_branch_when_it_advances():
 def test_r7_head_is_empty_when_the_branch_does_not_exist():
     root = _scratch_main()
 
-    result = phase_landing(root, BODY, "cards")
+    result = phase_landing(root, phase_model("cards", BODY))
 
     assert result is not None
     assert result.exists is False
@@ -88,7 +89,7 @@ def test_r7_existing_fields_keep_their_values_for_an_unmerged_branch():
     root = _scratch_main()
     _phase_branch(root, 2)
 
-    result = phase_landing(root, BODY, "cards")
+    result = phase_landing(root, phase_model("cards", BODY))
 
     assert result is not None
     assert (result.branch, result.exists, result.ahead, result.merged) == (
@@ -104,7 +105,7 @@ def test_r7_existing_fields_keep_their_values_for_a_merged_branch():
     _phase_branch(root, 1)
     git(root, "merge", "-q", "--no-ff", "phase/cards", "-m", "merge landing")
 
-    result = phase_landing(root, BODY, "cards")
+    result = phase_landing(root, phase_model("cards", BODY))
 
     assert result is not None
     assert (result.branch, result.exists, result.ahead, result.merged) == (
@@ -119,7 +120,7 @@ def test_r7_existing_fields_keep_their_values_for_a_merged_branch():
 def test_r7_existing_fields_keep_their_values_for_a_missing_branch():
     root = _scratch_main()
 
-    result = phase_landing(root, BODY, "cards")
+    result = phase_landing(root, phase_model("cards", BODY))
 
     assert result is not None
     assert (result.branch, result.exists, result.ahead, result.merged) == (

@@ -145,7 +145,12 @@ def store(tmp_path: Path) -> Store:
     effort = project.resolve("score:effort", EFFORT)
     project.update(effort["id"], record_type="score:effort", payload={"autonomy": "auto-phases"})
     phase = project.list("score:phase")[0]
-    project.update(phase["id"], record_type="score:phase", transition="in_progress")
+    project.update(
+        phase["id"],
+        record_type="score:phase",
+        transition="in_progress",
+        body=f"{phase.get('body') or ''}\n\n## Landing\n",
+    )
     done = create(project, "score:phase", "p0", {"title": "Done", "ordinal": 0, "effort": EFFORT})
     project.update(done["id"], record_type="score:phase", transition="in_progress")
     project.update(done["id"], record_type="score:phase", transition="done")

@@ -931,13 +931,19 @@ def _finding(task: str, requirement: str, observed: str, blocking: str = "true")
     )
 
 
-def _record_review(project: Project, head: str, body: str) -> None:
+def _record_review(
+    project: Project,
+    head: str,
+    body: str,
+    subject: str = PHASE,
+    criterion: str = f"{PHASE}-review",
+) -> None:
     create(
         project,
         "tuner:check-run",
-        PHASE,
+        subject,
         {
-            "criterion_id": f"{PHASE}-review",
+            "criterion_id": criterion,
             "check": "review",
             "revision": head,
             "result": "fail",
@@ -976,6 +982,29 @@ def test_each_blocking_review_finding_is_its_own_failure(tmp_path: Path) -> None
     assert sorted(item.summary for item in failures) == ["a: a is silent", "b: b is silent"]
     assert len({item.fingerprint for item in failures}) == 2
     assert all(item.fingerprint.startswith("check:review:") for item in failures)
+
+
+def test_a_review_named_only_by_its_criterion_enters_repair(tmp_path: Path) -> None:
+    project, root, _tree, head = _seed_phase_repo(tmp_path)
+    _record_review(project, head, _review(_finding("a", "R1", "a is silent")), "other-review")
+
+    failures = collect_store_failures(
+        project.records(), PHASE, head=head, config=load_project_config(root)
+    )
+
+    assert [item.summary for item in failures] == ["a: a is silent"]
+
+
+def test_a_review_not_named_for_the_phase_does_not_enter_repair(tmp_path: Path) -> None:
+    project, root, _tree, head = _seed_phase_repo(tmp_path)
+    finding = _review(_finding("a", "R1", "a is silent"))
+    _record_review(project, head, finding, f"{PHASE}:ad-hoc", "other-review")
+
+    failures = collect_store_failures(
+        project.records(), PHASE, head=head, config=load_project_config(root)
+    )
+
+    assert failures == ()
 
 
 def test_a_review_finding_keeps_its_fingerprint_when_its_wording_changes(tmp_path: Path) -> None:

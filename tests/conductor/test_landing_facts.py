@@ -3,11 +3,14 @@ from __future__ import annotations
 import itertools
 from pathlib import Path
 
+import pytest
+
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.landing.landing import (
     LandingPlace,
+    LandingPlaceError,
     belongs_to_phase,
-    landing_place,
+    phase_place,
     proof_packet,
     task_branch,
     task_worktree,
@@ -53,14 +56,12 @@ def _packet(
 
 
 def _place(tmp_path: Path, section: str) -> LandingPlace:
-    place = landing_place(_phase(f"## Landing\n\n{section}\n"), tmp_path)
-    assert place is not None
-    return place
+    return phase_place(_phase(f"## Landing\n\n{section}\n"), tmp_path)
 
 
 def test_r01_place_names_repo_worktree_branch_and_base(tmp_path: Path) -> None:
     body = "## Landing\n- Repo: /srv/r\n- Worktree: /srv/w\n- Branch: b\n- Base: dev\n"
-    place = landing_place(_phase(body), tmp_path)
+    place = phase_place(_phase(body), tmp_path)
     assert place == LandingPlace(Path("/srv/r"), Path("/srv/w"), "b", "dev")
 
 
@@ -86,8 +87,7 @@ def test_r02_relative_paths_resolve_against_store_and_home_expands(tmp_path: Pat
 
 def test_r02_other_sections_are_ignored(tmp_path: Path) -> None:
     body = "## Landing\nBase: dev\n## Notes\nBranch: other\n"
-    place = landing_place(_phase(body), tmp_path)
-    assert place is not None
+    place = phase_place(_phase(body), tmp_path)
     assert (place.base, place.branch) == ("dev", "phase/p")
 
 
@@ -108,13 +108,15 @@ def test_r06_absent_base_is_main(tmp_path: Path) -> None:
     assert _place(tmp_path, "Branch: b").base == "main"
 
 
-def test_r07_no_landing_section_has_no_place(tmp_path: Path) -> None:
-    assert landing_place(_phase("## Problem\nRepo: /x\n"), tmp_path) is None
-    assert landing_place(_phase(""), tmp_path) is None
+def test_phase_place_raises_when_the_body_has_no_landing_section(tmp_path: Path) -> None:
+    for body in ("## Problem\nRepo: /x\n", ""):
+        with pytest.raises(LandingPlaceError, match="has no ## Landing section") as raised:
+            phase_place(_phase(body), tmp_path)
+        assert raised.value.phase == "p"
 
 
 def test_r07_heading_alone_gives_default_place(tmp_path: Path) -> None:
-    place = landing_place(_phase("## Landing\n"), tmp_path)
+    place = phase_place(_phase("## Landing\n"), tmp_path)
     assert place == LandingPlace(tmp_path, tmp_path / ".worktrees/p", "phase/p", "main")
 
 

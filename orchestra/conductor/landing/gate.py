@@ -23,7 +23,7 @@ from orchestra.conductor.verification.evidence.head_evidence import EvidenceInde
 from orchestra.conductor.verification.phase_diff import Unavailable
 from orchestra.conductor.verification.phase_plan import load_phase_plan, phase_quarantines
 from orchestra.conductor.verification.plan import Obligation
-from orchestra.score.lookups import direct_corrected_ids, live_work_items
+from orchestra.score.lookups import corrected_ids, live_work_items
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.workflow.workflow_blockers import is_open_finding
 from orchestra.tools import Git
@@ -159,7 +159,7 @@ def _plan_terms(
 
 
 def _open_human_findings(records: Sequence[Record], phase_slug: str, effort: str) -> list[str]:
-    corrected = direct_corrected_ids(records)
+    corrected = corrected_ids(records, snapshot=False)
     names: list[str] = []
     for record in records:
         if record["id"] in corrected or not is_open_finding(record):

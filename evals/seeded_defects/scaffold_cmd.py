@@ -15,6 +15,7 @@ from typing import TypeAlias
 
 from evals.seeded_defects.cases import DEFECT_KINDS, DEFECT_TYPES, KINDS
 from evals.seeded_defects.trees import build_case_tree
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.project import open_store
 from orchestra.canon.types import JsonValue, Record
 from orchestra.tools import Git, RunFn, ToolError
@@ -22,7 +23,6 @@ from orchestra.tools import Git, RunFn, ToolError
 SubParsers: TypeAlias = "argparse._SubParsersAction[argparse.ArgumentParser]"
 COMMAND_TIMEOUT_SECONDS = 600
 RECORD_TYPES = ("work-item", "acceptance", "specification")
-DEAD_STATES = frozenset({"superseded", "withdrawn"})
 HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")
 
 
@@ -67,7 +67,7 @@ def _frozen_records(store_root: Path, phase: str) -> list[dict[str, JsonValue]]:
     frozen: list[dict[str, JsonValue]] = []
     for short in RECORD_TYPES:
         for record in project.list(f"score:{short}"):
-            if not _in_phase(record, phase) or record.get("lifecycle_state") in DEAD_STATES:
+            if not _in_phase(record, phase) or is_inactive(record.get("lifecycle_state")):
                 continue
             frozen.append(_frozen(short, record))
     if not frozen:

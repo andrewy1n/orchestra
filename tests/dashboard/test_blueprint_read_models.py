@@ -64,7 +64,8 @@ CONTRACT = """\
 BARE_CONTRACT = (
     "## Contract\n\n- **R1:** One.\n- **R2:** Two.\n\n## Implementation Plan\n\nBuild.\n"
 )
-PHASE_BODY = "## Problem\n\nP\n\n## Approach\n\nA\n\n## Exit criteria\n\nE\n"
+PHASE_BODY = "## Problem\n\nP\n\n## Approach\n\nA\n\n## Exit criteria\n\nE\n\n## Landing\n"
+BARE_BODY = "## Problem\n\nP\n\n## Approach\n\nA\n\n## Exit criteria\n\nE\n"
 OUTCOME = """
 ## Outcome
 
@@ -428,6 +429,20 @@ def test_a_code_commit_after_review_leaves_no_checks_at_the_head(project: Projec
     blueprint = _blueprint_of(project)
 
     assert blueprint.checks_revision == head
+    assert blueprint.checks == []
+
+
+def test_a_phase_without_a_landing_section_renders_without_a_checks_head(
+    project: Project,
+) -> None:
+    _phase(project, body=BARE_BODY)
+    _blueprint(project)
+    head = _head(project)
+    _check(project, "review", head)
+
+    blueprint = _blueprint_of(project)
+
+    assert blueprint.checks_revision is None
     assert blueprint.checks == []
 
 

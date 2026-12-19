@@ -7,10 +7,12 @@ from typing import TypedDict
 
 from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_runs
 from orchestra.canon.index import RecordIndex
+from orchestra.canon.lifecycle import is_inactive, is_superseded
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.verification.check import RUNNER
 from orchestra.score.lookups import (
+    corrected_ids,
     current_phase,
     owning_work_item,
     readable_acceptances,
@@ -27,6 +29,10 @@ class RecoveryReport(TypedDict):
     recoverable: list[str]
     fresh_proof_required: list[str]
     historical: list[str]
+
+
+def _finished(state: str) -> bool:
+    return state == "done" or is_inactive(state)
 
 
 def _valid_freeze(payload: JsonObject) -> bool:
@@ -53,9 +59,8 @@ def recover_evidence(project: Project, *, apply: bool = False) -> RecoveryReport
     }
     ops: list[JsonObject] = []
     tasks = index.of_type("score:work-item")
-    runs = [
-        r for r in read_check_runs(index.of_type(CHECK_RUN_TYPE)) if r.id not in index.corrected
-    ]
+    corrected = corrected_ids(records, snapshot=False)
+    runs = [r for r in read_check_runs(index.of_type(CHECK_RUN_TYPE)) if r.id not in corrected]
     for acc in readable_acceptances(index.of_type("score:acceptance")):
         acceptance = read_acceptance(acc)
         if (
@@ -65,9 +70,7 @@ def recover_evidence(project: Project, *, apply: bool = False) -> RecoveryReport
         ):
             continue
         phase = _phase_of(records, acceptance.phase)
-        if acc["lifecycle_state"] != "active" or (
-            phase and phase["lifecycle_state"] in ("done", "withdrawn", "superseded")
-        ):
+        if acc["lifecycle_state"] != "active" or (phase and _finished(phase["lifecycle_state"])):
             report["historical"].append(acc["id"])
             continue
         owner = owning_work_item(
@@ -75,12 +78,12 @@ def recover_evidence(project: Project, *, apply: bool = False) -> RecoveryReport
             [
                 t
                 for t in tasks
-                if t["lifecycle_state"] != "superseded"
+                if not is_superseded(t["lifecycle_state"])
                 and (read_work_item(t).effort, read_work_item(t).phase)
                 == (acceptance.effort, acceptance.phase)
             ],
         )
-        if owner is not None and owner["lifecycle_state"] in ("done", "withdrawn"):
+        if owner is not None and _finished(owner["lifecycle_state"]):
             report["historical"].append(acc["id"])
             continue
         report["fresh_proof_required"].append(acc["id"])
@@ -89,9 +92,7 @@ def recover_evidence(project: Project, *, apply: bool = False) -> RecoveryReport
         if not subject.endswith("-tier2"):
             continue
         phase = current_phase(subject.removesuffix("-tier2"), records)
-        if run.evidence_kind != "integration" or (
-            phase and phase["lifecycle_state"] in ("done", "withdrawn", "superseded")
-        ):
+        if run.evidence_kind != "integration" or (phase and _finished(phase["lifecycle_state"])):
             report["historical"].append(run.id)
             continue
         revision = run.revision

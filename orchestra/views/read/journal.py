@@ -7,6 +7,7 @@ from datetime import datetime
 
 import orchestra.views.read.records as records
 import orchestra.views.read.store as store
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES, is_inactive
 from orchestra.canon.payload_view import payload_items
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_section_ci
@@ -24,7 +25,7 @@ from orchestra.conductor.tasks.task_detail import (
 )
 from orchestra.score.facts.detail_facts import PHASE_TYPE, WORK_ITEM_TYPE
 from orchestra.score.facts.work_item_facts import record_scope
-from orchestra.score.lookups import LIVE_WORK_ITEM_STATES, owning_work_item
+from orchestra.score.lookups import owning_work_item
 from orchestra.score.planning.effort import EFFORT, current_efforts, record_effort
 from orchestra.score.planning.phase import phase_title
 from orchestra.score.workflow.continuity import question_scope
@@ -72,7 +73,7 @@ class JournalItem:
 
 
 def _phase_for_task(subject: str, tasks: list[Record]) -> tuple[str | None, str]:
-    live = [task for task in tasks if task["lifecycle_state"] in LIVE_WORK_ITEM_STATES]
+    live = [task for task in tasks if task["lifecycle_state"] in LIVE_STAGED_STATES]
     task = owning_work_item(subject, live)
     if task is None:
         return None, ""
@@ -197,7 +198,7 @@ def load_journal(target: Project, effort: str) -> list[JournalItem]:
         listed[record_type] = [
             record
             for record in raw
-            if record.get("lifecycle_state") not in records.INACTIVE_STATES
+            if not is_inactive(record.get("lifecycle_state"))
             and _belongs_to_effort(record, effort, sole_goal=sole_goal, by_subject=by_subject)
         ]
 

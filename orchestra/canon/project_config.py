@@ -131,6 +131,7 @@ class ReviewExternalSettings:
 @dataclass(frozen=True)
 class ReviewSettings:
     external: ReviewExternalSettings = field(default_factory=ReviewExternalSettings)
+    owned_rules: str | None = None
 
 
 @dataclass(frozen=True)
@@ -363,9 +364,17 @@ def _parse_review(value: object) -> ReviewSettings:
         return ReviewSettings()
     raw = toml_table(value, "review")
     for key in raw:
-        if key != "external":
-            raise ProjectConfigError(f"review has an unknown key: {key}; use external")
-    return ReviewSettings(external=_parse_review_external(raw.get("external")))
+        if key not in {"external", "owned_rules"}:
+            raise ProjectConfigError(
+                f"review has an unknown key: {key}; use external or owned_rules"
+            )
+    owned_rules = raw.get("owned_rules")
+    if owned_rules is not None and (not isinstance(owned_rules, str) or not owned_rules.strip()):
+        raise ProjectConfigError("review.owned_rules must be a non-empty path")
+    return ReviewSettings(
+        external=_parse_review_external(raw.get("external")),
+        owned_rules=owned_rules,
+    )
 
 
 def _parse_review_external(value: object) -> ReviewExternalSettings:

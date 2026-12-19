@@ -9,13 +9,13 @@ from threading import RLock
 from orchestra.canon import record_payload
 from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_run
 from orchestra.canon.errors import RecordShapeError
+from orchestra.canon.fields import corrected_targets
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES, is_superseded
 from orchestra.canon.payload_view import payload_field_equals, payload_items
 from orchestra.canon.typed_cache import TypedRecords, use_typed_records
 from orchestra.canon.types import Record
 from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, Acceptance, read_acceptance
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE, WorkItem, read_work_item
-
-LIVE_WORK_ITEM_STATES = ("planned", "in_progress", "done")
 
 
 def record_order(record: Record) -> tuple[str, int, str]:
@@ -273,7 +273,7 @@ def current_version(record_type: str, subject: str, records: Sequence[Record]) -
     return latest_record(
         record
         for record in records_by_subject(records, record_type, subject)
-        if record["lifecycle_state"] != "superseded" and record["id"] not in corrected
+        if not is_superseded(record["lifecycle_state"]) and record["id"] not in corrected
     )
 
 
@@ -297,7 +297,7 @@ def _phases_from(records: Sequence[Record], corrected: set[str]) -> dict[str, Re
             continue
         subject = record["subject"]
         order.setdefault(subject, None)
-        if record["lifecycle_state"] == "superseded" or record["id"] in corrected:
+        if is_superseded(record["lifecycle_state"]) or record["id"] in corrected:
             continue
         current = best.get(subject)
         if current is None or (record.get("recorded_at") or "", record["id"]) > (
@@ -318,7 +318,7 @@ def current_phases(records: Sequence[Record]) -> dict[str, Record]:
 def _work_items_by_phase(records: Sequence[Record]) -> dict[str | None, list[Record]]:
     grouped: dict[str | None, list[Record]] = {}
     for record in records_of_type(records, WORK_ITEM_TYPE):
-        if record["lifecycle_state"] in LIVE_WORK_ITEM_STATES:
+        if record["lifecycle_state"] in LIVE_STAGED_STATES:
             grouped.setdefault(read_work_item(record).phase, []).append(record)
     return grouped
 
@@ -390,7 +390,7 @@ class WorkItemOwners:
         self.positions: dict[str, int] = {}
         for position, item in enumerate(items):
             self.positions.setdefault(item["id"], position)
-            if item["lifecycle_state"] in LIVE_WORK_ITEM_STATES:
+            if item["lifecycle_state"] in LIVE_STAGED_STATES:
                 key = (read_work_item(item).phase, item["subject"])
                 self.live.setdefault(key, (position, item))
 
@@ -425,7 +425,7 @@ def _readable_acceptances(records: Iterable[Record]) -> Iterator[tuple[Record, A
         try:
             acceptance = read_acceptance(record)
         except RecordShapeError:
-            if record["lifecycle_state"] != "superseded" and record["id"] not in corrected:
+            if not is_superseded(record["lifecycle_state"]) and record["id"] not in corrected:
                 raise
             continue
         yield record, acceptance
@@ -475,21 +475,25 @@ def acceptances_of(
     return owned
 
 
-def direct_corrected_ids(records: Iterable[Record]) -> set[str]:
-    """Corrected ids named or marked by ``records``, ignoring a prepared cache."""
-    return _corrected_ids(records)
-
-
 def _corrected_ids(records: Iterable[Record]) -> set[str]:
     corrected: set[str] = set()
     for record in records:
-        corrected.update((record.get("relationships") or {}).get("corrects") or [])
-        if record.get("derived", {}).get("corrected"):
+        corrected.update(corrected_targets(record))
+        derived = record.get("derived")
+        if isinstance(derived, dict) and derived.get("corrected"):
             corrected.add(record["id"])
     return corrected
 
 
-def corrected_ids(records: Iterable[Record]) -> set[str]:
+def corrected_ids(records: Iterable[Record], *, snapshot: bool = True) -> set[str]:
+    """Return the ids that a correction names or that carry ``derived.corrected``.
+
+    Pass ``snapshot=True`` only when ``records`` is the exact sequence that the active prepared
+    snapshot was built from. The read then reuses the snapshot. Pass ``snapshot=False`` for any
+    other records, such as a fresh read or a subset. The read then scans ``records`` only.
+    """
+    if not snapshot:
+        return _corrected_ids(records)
     if _active() is None and _catalog.get() is None:
         return _corrected_ids(records)
     if not isinstance(records, Sequence):

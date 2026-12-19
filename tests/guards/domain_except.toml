@@ -279,6 +279,20 @@ index = 0
 reason = "returns unavailable progress carrying the error text"
 
 [[handler]]
+path = "orchestra/conductor/phases/progress/phase_progress.py"
+function = "_progress_of"
+catches = ["LandingPlaceError"]
+index = 0
+reason = "returns unavailable progress when the phase body has no Landing section"
+
+[[handler]]
+path = "orchestra/conductor/phases/progress/phase_progress.py"
+function = "blueprint_phase_requirements.proof_holds"
+catches = ["LandingPlaceError"]
+index = 0
+reason = "returns False because a phase with no Landing section has no gate proof"
+
+[[handler]]
 path = "orchestra/conductor/tasks/close/task_close.py"
 function = "_decide_landed"
 catches = ["CloseRefused"]
@@ -687,11 +701,25 @@ index = 0
 reason = "returns None when the revision cannot be resolved"
 
 [[handler]]
+path = "orchestra/views/read/landing.py"
+function = "_place"
+catches = ["LandingPlaceError"]
+index = 0
+reason = "returns no landing place when the phase body has no Landing section"
+
+[[handler]]
 path = "orchestra/views/read/stages.py"
 function = "assess_phases"
 catches = ["_READ_ERRORS"]
 index = 0
 reason = "records unavailable progress carrying the error text"
+
+[[handler]]
+path = "orchestra/views/read/stages.py"
+function = "_assessed"
+catches = ["LandingPlaceError"]
+index = 0
+reason = "records unavailable progress when the phase body has no Landing section"
 
 [[handler]]
 path = "orchestra/views/read/landing.py"
@@ -706,6 +734,34 @@ function = "refs_fingerprint"
 catches = ["_READ_ERRORS"]
 index = 0
 reason = "skips the phase when its refs cannot be read"
+
+[[handler]]
+path = "orchestra/views/read/stages.py"
+function = "refs_fingerprint"
+catches = ["LandingPlaceError"]
+index = 0
+reason = "skips the phase when its body has no Landing section"
+
+[[handler]]
+path = "orchestra/views/read/blueprint.py"
+function = "_checks_revision"
+catches = ["LandingPlaceError"]
+index = 0
+reason = "returns no checks revision when the phase body has no Landing section"
+
+[[handler]]
+path = "orchestra/views/read/pull_requests.py"
+function = "phase_pull_request"
+catches = ["LandingPlaceError"]
+index = 0
+reason = "returns the recorded pull request as unknown, or none, when the phase has no Landing section"
+
+[[handler]]
+path = "orchestra/views/render.py"
+function = "phase_head_of.head_of"
+catches = ["LandingPlaceError"]
+index = 0
+reason = "returns no head when the phase body has no Landing section"
 
 [[handler]]
 path = "orchestra/views/read/store.py"

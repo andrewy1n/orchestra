@@ -4,6 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from orchestra.canon.errors import RecordShapeError
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import (
     LANDING,
@@ -26,8 +27,6 @@ ACCEPTANCE = "score:acceptance"
 CHECK_RUN = "tuner:check-run"
 FINDING = "tuner:finding"
 EVIDENCE_BINDING = "tuner:evidence-binding"
-
-_DEAD_STATES = ("superseded", "retracted")
 
 
 @dataclass(frozen=True)
@@ -83,7 +82,7 @@ def scan_phase_records(records: Sequence[Record]) -> list[ScanFinding]:
         (_LIVE_READERS[record["record_type"]], record)
         for record in records
         if record["record_type"] in _LIVE_READERS
-        and record["lifecycle_state"] not in _DEAD_STATES
+        and not is_inactive(record["lifecycle_state"])
         and record["id"] not in corrected
     ]
     found = (_rejection(reader, record) for reader, record in candidates)

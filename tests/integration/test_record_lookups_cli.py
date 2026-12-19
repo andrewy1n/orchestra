@@ -47,7 +47,12 @@ def _seed(tmp_path: Path, *, state: str) -> Project:
     )
     for transition in ("in_progress", "done"):
         project.update(item["id"], record_type="score:work-item", transition=transition)
-    project.update(phase["id"], record_type="score:phase", transition="in_progress")
+    project.update(
+        phase["id"],
+        record_type="score:phase",
+        transition="in_progress",
+        body=f"{phase.get('body') or ''}\n\n## Landing\n",
+    )
     if state == "done":
         project.update(phase["id"], record_type="score:phase", transition="done")
     return project

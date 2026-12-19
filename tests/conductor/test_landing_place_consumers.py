@@ -181,7 +181,9 @@ def test_r13_gate_fails_when_the_named_worktree_changed_code_after_review(tmp_pa
     assert "late.py" in term.detail
 
 
-def test_r13_gate_without_a_landing_section_looks_in_the_default_worktree(tmp_path: Path) -> None:
+def test_r13_gate_with_an_empty_landing_section_looks_in_the_default_worktree(
+    tmp_path: Path,
+) -> None:
     repo = tmp_path / "repo"
     project = make_project(repo)
     _git(repo, "config", "user.email", "t@example.com")
@@ -193,7 +195,7 @@ def test_r13_gate_without_a_landing_section_looks_in_the_default_worktree(tmp_pa
         "score:phase",
         PHASE,
         {"title": "Ph", "ordinal": 1, "effort": EFFORT},
-        PHASE_BODY,
+        PHASE_BODY + "\n## Landing\n",
     )
     worktree = repo / ".worktrees" / PHASE
     _git(repo, "worktree", "add", "-q", "-b", f"phase/{PHASE}", str(worktree))

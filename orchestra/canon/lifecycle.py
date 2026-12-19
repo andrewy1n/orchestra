@@ -4,6 +4,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+_INACTIVE_STATES = ("superseded", "withdrawn", "retired", "retracted")
+OPEN_STAGED_STATES = ("planned", "in_progress")
+LIVE_STAGED_STATES = (*OPEN_STAGED_STATES, "done")
+
+
+def is_inactive(state: object) -> bool:
+    return state in _INACTIVE_STATES
+
+
+def is_superseded(state: object) -> bool:
+    return state == "superseded"
+
 
 @dataclass(frozen=True)
 class Lifecycle:

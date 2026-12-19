@@ -3,17 +3,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from orchestra.canon import record_payload
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.types import Record
 from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, read_acceptance
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE, read_work_item
-
-_INACTIVE = ("superseded", "retracted")
 
 
 def records_for_phase(records: Sequence[Record], phase: str, effort: str) -> list[Record]:
     matched: list[Record] = []
     for record in records:
-        if record["lifecycle_state"] in _INACTIVE:
+        if is_inactive(record["lifecycle_state"]):
             continue
         if record["record_type"] == WORK_ITEM_TYPE:
             item = read_work_item(record)

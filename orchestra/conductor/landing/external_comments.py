@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from orchestra.canon.sections import body_section
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
-from orchestra.score.lookups import direct_corrected_ids
+from orchestra.score.lookups import corrected_ids
 from orchestra.tuner.evidence.evidence_facts import FINDING_TYPE
 from orchestra.tuner.evidence.records import Finding, read_finding
 
@@ -68,7 +68,7 @@ def _class_name(finding: Finding) -> str:
 
 
 def _comments(records: Sequence[Record], phase: str) -> list[Finding]:
-    corrected = direct_corrected_ids(records)
+    corrected = corrected_ids(records, snapshot=False)
     found: list[Finding] = []
     for record in records:
         if record["id"] in corrected or record["record_type"] != FINDING_TYPE:

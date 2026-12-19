@@ -536,7 +536,13 @@ def _r10_project(root: Path) -> Project:
     write_policy(root)
     for effort in (R10_EFFORT, R10_OTHER_EFFORT):
         create(project, "score:effort", effort, {"goal": "g", "kind": "deliver"})
-    create(project, "score:phase", R10_PHASE, {"title": "p", "ordinal": 1, "effort": R10_EFFORT})
+    create(
+        project,
+        "score:phase",
+        R10_PHASE,
+        {"title": "p", "ordinal": 1, "effort": R10_EFFORT},
+        "## Problem\n\nText.\n\n## Approach\n\nText.\n\n## Exit criteria\n\nText.\n\n## Landing\n",
+    )
     return project
 
 

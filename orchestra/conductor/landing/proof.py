@@ -143,9 +143,9 @@ def render_proof_body(
     draft: bool = False,
 ) -> str:
     """Judge evidence against the Landing base like the gate; `base` is the pull request base."""
+    place = phase_place(phase, store)
     config = load_project_config(work)
     index = EvidenceIndex(records)
-    place = phase_place(phase, store)
     evidence, _ = evidence_head(index, phase, work, place.base)
     plan = load_phase_plan(
         records,

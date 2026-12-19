@@ -12,7 +12,7 @@ from orchestra.canon.project_config import (
     load_project_config_at_revision,
 )
 from orchestra.canon.types import JsonObject, JsonValue, Record
-from orchestra.conductor.landing.landing import phase_place
+from orchestra.conductor.landing.landing import LandingPlaceError, phase_place
 from orchestra.conductor.verification.phase_diff import Unavailable
 from orchestra.conductor.verification.phase_plan import load_phase_plan, phase_quarantines
 from orchestra.conductor.verification.plan import Obligation, VerificationPlan
@@ -38,7 +38,10 @@ def phase_verification_plan(
     phase = current_phase_model(phase_slug, records)
     if phase is None:
         raise ViewError(f"phase not found: {phase_slug}")
-    place = phase_place(phase, root)
+    try:
+        place = phase_place(phase, root)
+    except LandingPlaceError as error:
+        raise ViewError(str(error)) from error
     head = Git(place.repo).resolve(place.branch)
     if head is None:
         raise ViewError(f"phase branch {place.branch!r} does not resolve in {place.repo}")

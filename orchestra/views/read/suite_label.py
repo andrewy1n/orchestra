@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from orchestra.canon.check_run import read_check_run
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence.head_evidence import (
     SUITE_EVIDENCE_KIND,
@@ -14,7 +15,6 @@ from orchestra.score.lookups import latest_record
 LEGACY_TIER2_SUBJECT_SUFFIX = "-tier2"
 SUITE_RUNNING_MARKER = "suite-running"
 LEGACY_TIER2_RUNNING_MARKER = "tier2-running"
-_INACTIVE = ("superseded", "retracted")
 
 
 def _short_revision(revision: str) -> str:
@@ -40,12 +40,12 @@ def _label(record: Record) -> str:
 class SuiteLabels:
     def __init__(self, checks: Sequence[Record]) -> None:
         self._primary = {
-            name: [run for run in runs if run.get("lifecycle_state") not in _INACTIVE]
+            name: [run for run in runs if not is_inactive(run.get("lifecycle_state"))]
             for name, runs in EvidenceIndex(checks).suite_runs_by_name().items()
         }
         self._legacy: dict[str, list[Record]] = {}
         for run in checks:
-            if run.get("lifecycle_state") in _INACTIVE:
+            if is_inactive(run.get("lifecycle_state")):
                 continue
             subject = run.get("subject") or ""
             if not subject.endswith(LEGACY_TIER2_SUBJECT_SUFFIX):

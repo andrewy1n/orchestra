@@ -1,0 +1,34 @@
+[[rule]]
+name = "liveness"
+owner = "orchestra/canon/lifecycle.py"
+description = "Test inactive lifecycle states through is_inactive."
+
+[[rule]]
+name = "staged-states"
+owner = "orchestra/canon/lifecycle.py"
+description = "Read staged states through OPEN_STAGED_STATES and LIVE_STAGED_STATES."
+
+[[rule]]
+name = "signed"
+owner = "orchestra/score/workflow/workflow_blockers.py"
+description = "Test a signed check-run through is_signed."
+
+[[rule]]
+name = "review-runs"
+owner = "orchestra/conductor/verification/evidence/head_evidence.py"
+description = "Select review check-runs through phase_review_runs."
+
+[[rule]]
+name = "landing-place"
+owner = "orchestra/conductor/landing/landing.py"
+description = "Resolve where a phase lands through phase_place."
+
+[[rule]]
+name = "autonomy-default"
+owner = "orchestra/score/planning/autonomy.py"
+description = "Resolve unset autonomy through effective_autonomy."
+
+[[rule]]
+name = "corrected-records"
+owner = "orchestra/score/lookups.py"
+description = "Find corrected records through corrected_ids."

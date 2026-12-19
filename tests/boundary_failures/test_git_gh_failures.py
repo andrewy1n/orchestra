@@ -132,6 +132,8 @@ def test_land_reports_a_gh_failure_and_records_no_observation(
 def landed(tmp_path: Path) -> Project:
     project = make_project(tmp_path / "repo")
     seed_effort(project)
+    phase = project.resolve("score:phase", "p1")
+    project.update(phase["id"], body=f"{phase.get('body') or ''}\n\n## Landing\n")
     root = project.project_root
     with (root / "orchestra.toml").open("a", encoding="utf-8") as config:
         config.write('\n[merge_evidence]\nadapter = "github-actions"\n')

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 from orchestra.canon.agent_config import AgentSettings, Policy, load_agent_settings
+from orchestra.canon.lifecycle import is_superseded
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.agents.ledger import (
     JobEnd,
@@ -366,7 +367,7 @@ def _phase_items(tasks: Sequence[Record], phase: str) -> list[WorkItem]:
     items: list[WorkItem] = []
     seen: set[str] = set()
     for record in tasks:
-        if record["record_type"] != WORK_ITEM_TYPE or record["lifecycle_state"] == "superseded":
+        if record["record_type"] != WORK_ITEM_TYPE or is_superseded(record["lifecycle_state"]):
             continue
         item = read_work_item(record)
         if item.phase != phase or item.id in seen:

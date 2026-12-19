@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 
 from orchestra.canon.field_values import field_value
+from orchestra.canon.lifecycle import is_superseded
 from orchestra.canon.types import JsonObject, Record
 from orchestra.composer.records import AREA, IDEA, PLACEMENT, PRODUCT_ITEM, is_retired_area
 
@@ -66,7 +67,7 @@ def composer_rules(
     resolve_subject: Callable[[str, str], Record | None],
     referrers: Callable[[str, str, str], list[Record]],
 ) -> Sequence[str]:
-    if record.get("lifecycle_state") == "superseded":
+    if is_superseded(record.get("lifecycle_state")):
         return []
     record_type = record.get("record_type")
     if record_type == AREA:

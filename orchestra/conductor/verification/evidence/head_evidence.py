@@ -12,14 +12,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from heapq import merge
 
-from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, read_check_run
+from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, check_run_names, read_check_run
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence.acceptance_amendment import COMMAND_AMENDMENT_KEY
 from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.score.lookups import (
     cached_object,
     check_run_criteria,
-    direct_corrected_ids,
+    corrected_ids,
     record_order,
     same_prepared_source,
 )
@@ -47,8 +47,37 @@ class _EvidenceParts:
     reviews: dict[tuple[str, str], list[Record]]
 
 
+def _run_names(record: Record, criterion_id: str) -> set[str]:
+    return {record["subject"], criterion_id}
+
+
+def _review_names(run: CheckRun) -> set[str]:
+    return _run_names(run.record, run.criterion_id) if run.method == REVIEW_METHOD else set()
+
+
+def is_review_run(run: CheckRun) -> bool:
+    return run.method == REVIEW_METHOD
+
+
+def phase_review_runs(records: Sequence[Record], phase_slug: str) -> list[CheckRun]:
+    """Read a phase's review runs across all efforts.
+
+    Raise RecordShapeError for a malformed check-run that names the review.
+    """
+    subject = phase_slug + REVIEW_SUBJECT_SUFFIX
+    corrected = corrected_ids(records, snapshot=False)
+    named = (
+        read_check_run(record)
+        for record in records
+        if record["record_type"] == CHECK_RUN_TYPE
+        and record["id"] not in corrected
+        and subject in check_run_names(record)
+    )
+    return [run for run in named if run.method == REVIEW_METHOD]
+
+
 def _evidence_parts(records: Sequence[Record]) -> _EvidenceParts:
-    corrected = direct_corrected_ids(records)
+    corrected = corrected_ids(records, snapshot=False)
     check_runs: list[Record] = []
     typed: dict[str, CheckRun] = {}
     by_criterion: dict[str, list[tuple[int, Record]]] = {}
@@ -62,9 +91,8 @@ def _evidence_parts(records: Sequence[Record]) -> _EvidenceParts:
             position = len(check_runs)
             check_runs.append(record)
             by_criterion.setdefault(run.criterion_id, []).append((position, record))
-            if run.method == REVIEW_METHOD:
-                for name in {run.criterion_id, record["subject"]}:
-                    reviews.setdefault((run.effort, name), []).append(record)
+            for name in _review_names(run):
+                reviews.setdefault((run.effort, name), []).append(record)
             continue
         if record["record_type"] != "conductor:assignment-amendment":
             continue
@@ -147,7 +175,7 @@ def suite_subject(phase_slug: str) -> str:
 
 
 def _names(run: CheckRun, subject: str) -> bool:
-    return subject in {run.criterion_id, run.record["subject"]}
+    return subject in _run_names(run.record, run.criterion_id)
 
 
 def latest(runs: Sequence[Record]) -> Record | None:

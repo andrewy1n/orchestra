@@ -4,7 +4,8 @@ import itertools
 from datetime import datetime, timedelta, timezone
 
 from orchestra.canon.types import JsonObject, Record
-from orchestra.score.planning.autonomy import effort_autonomy
+from orchestra.score.planning.autonomy import effective_autonomy
+from orchestra.score.planning.effort import read_effort
 
 NOW = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
 _IDS = itertools.count()
@@ -36,6 +37,6 @@ def _goal(age_days: float, **extra: str) -> Record:
 
 
 def test_autonomy_level_defaults_to_gated() -> None:
-    assert effort_autonomy([_goal(1)], "e") == "gated"
-    assert effort_autonomy([_goal(1, autonomy="auto-plan")], "e") == "auto-plan"
-    assert effort_autonomy([_goal(1, autonomy="auto-phases")], "e") == "auto-phases"
+    assert effective_autonomy(read_effort(_goal(1))) == "gated"
+    assert effective_autonomy(read_effort(_goal(1, autonomy="auto-plan"))) == "auto-plan"
+    assert effective_autonomy(read_effort(_goal(1, autonomy="auto-phases"))) == "auto-phases"

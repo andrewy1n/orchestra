@@ -18,6 +18,7 @@ from orchestra.composer.records import (
     read_idea,
 )
 from orchestra.score.facts.detail_facts import PHASE_TYPE
+from orchestra.score.lookups import current_phases
 from orchestra.views.read.records import list_records, live_records, recorded_at
 
 SHOWN_STATUSES = ("open", "promoted", "dismissed")
@@ -76,8 +77,8 @@ def load_areas(target: Project) -> list[AreaView]:
         ),
     )
     phases = {
-        record["subject"]: record["lifecycle_state"]
-        for record in live_records(list_records(target, PHASE_TYPE))
+        subject: record["lifecycle_state"]
+        for subject, record in current_phases(list_records(target, PHASE_TYPE)).items()
     }
     placed = current_placements(live_records(list_records(target, PLACEMENT)))
     views: list[AreaView] = []

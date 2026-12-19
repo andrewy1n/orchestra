@@ -17,7 +17,8 @@ from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.landing import gate
 from orchestra.conductor.phases.progress import close, phase_progress
 from orchestra.conductor.verification.check import run_check
-from orchestra.score.planning.phase import current_phase_model
+from orchestra.score.planning.phase import Phase as PhaseModel
+from orchestra.score.planning.phase import current_phase_model, read_phase
 from orchestra.score.workflow.workflow_reviews import Authority, WorkflowReviewError
 from orchestra.tools import Git
 
@@ -25,6 +26,22 @@ CLOSE_PHASE = "p1"
 
 
 URL = "https://github.com/o/r/pull/7"
+
+
+def phase_model(subject: str, body: str) -> PhaseModel:
+    return read_phase(
+        {
+            "id": f"<score:phase:{subject}>",
+            "record_type": "score:phase",
+            "subject": subject,
+            "payload": {"title": subject, "ordinal": 1, "effort": "test-effort"},
+            "lifecycle_state": "planned",
+            "relationships": {},
+            "revision": "r0",
+            "recorded_at": "2026-01-01T00:00:00Z",
+            "body": body,
+        }
+    )
 
 
 @dataclass
@@ -130,10 +147,11 @@ def make_landed(tmp_path: Path, *, shared_repo: bool = False, outcome: bool = Tr
     )
     project = make_project(repo if shared_repo else tmp_path / "store")
     seed_effort(project, "alpha", CLOSE_PHASE)
+    phase = project.resolve("score:phase", CLOSE_PHASE)
+    body = f"{phase.get('body') or ''}\n\n## Landing\n"
     if outcome:
-        phase = project.resolve("score:phase", CLOSE_PHASE)
-        body = f"{phase.get('body') or ''}\n\n## Outcome\n\n### Landed\n\n- work\n"
-        project.update(phase["id"], body=body)
+        body += "\n## Outcome\n\n### Landed\n\n- work\n"
+    project.update(phase["id"], body=body)
     create(
         project,
         "conductor:landing",

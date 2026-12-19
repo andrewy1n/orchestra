@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from orchestra.canon.check_run import CheckRun, read_check_runs
+from orchestra.canon.lifecycle import OPEN_STAGED_STATES, is_inactive
 from orchestra.canon.types import Record
 from orchestra.score.lookups import (
     WorkItemOwners,
@@ -11,8 +12,7 @@ from orchestra.score.lookups import (
     work_item_owners,
 )
 from orchestra.score.planning.effort import record_effort
-
-_INACTIVE = ("superseded", "retracted")
+from orchestra.score.workflow.workflow_blockers import is_signed
 
 
 def _belongs(record: Record, task: Record, owners: WorkItemOwners) -> bool:
@@ -25,7 +25,7 @@ def _belongs(record: Record, task: Record, owners: WorkItemOwners) -> bool:
 def _latest_runs(checks: Sequence[Record]) -> dict[str, CheckRun]:
     latest: dict[str, CheckRun] = {}
     for run in sorted(read_check_runs(checks), key=lambda run: record_order(run.record)):
-        if run.record["lifecycle_state"] in _INACTIVE:
+        if is_inactive(run.record["lifecycle_state"]):
             continue
         latest[run.criterion_id] = run
     return latest
@@ -40,12 +40,12 @@ def _task_awaits(
     mine = [
         record
         for record in acceptances
-        if record["lifecycle_state"] not in _INACTIVE and _belongs(record, task, owners)
+        if not is_inactive(record["lifecycle_state"]) and _belongs(record, task, owners)
     ]
     runs = [latest.get(record["id"]) for record in mine]
     if not mine or any(run is None or run.result != "pass" for run in runs):
         return False
-    return any(run is not None and run.method == "manual" and not run.signed_by for run in runs)
+    return any(run is not None and run.method == "manual" and not is_signed(run) for run in runs)
 
 
 class SignoffIndex:
@@ -63,7 +63,7 @@ class SignoffIndex:
         self._latest: dict[str, CheckRun] = {}
 
     def awaiting(self, phase_state: str, members: Sequence[Record]) -> bool:
-        open_tasks = [task for task in members if task["lifecycle_state"] != "done"]
+        open_tasks = [task for task in members if task["lifecycle_state"] in OPEN_STAGED_STATES]
         if phase_state == "done" or not open_tasks:
             return False
         if self._owners is None:

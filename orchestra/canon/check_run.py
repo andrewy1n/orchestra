@@ -196,6 +196,12 @@ def unrecorded_outcome(
     return str(fields.get("result") or ""), fields.get("failing_node_ids"), str(body or "")
 
 
+def check_run_names(record: Record) -> set[str]:
+    """Return the subject and, when it is text, the `criterion_id` of a stored check-run."""
+    criterion = record_payload(record).get("criterion_id")
+    return {record["subject"], criterion} if isinstance(criterion, str) else {record["subject"]}
+
+
 def read_check_runs(records: Iterable[Record], *, subject: str | None = None) -> list[CheckRun]:
     """Read the check-runs in `records`, leaving out a bad one only when a successor corrects it.
 

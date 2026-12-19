@@ -11,6 +11,7 @@ from orchestra.canon.fields import (
     record_optional_text_list,
     record_required_text,
 )
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
@@ -33,7 +34,6 @@ from orchestra.tools import Git
 VIOLATED = "violated"
 INCONCLUSIVE = "inconclusive"
 Outcome = RequirementState | Literal["violated", "inconclusive"]
-_DEAD_STATES = ("superseded", "retracted")
 _COMPONENT_TYPE = "composer:component"
 _INTERFACE_TYPE = "composer:interface"
 
@@ -94,7 +94,7 @@ def phase_changed_paths(work: Path, phase: Phase | None) -> tuple[str, ...]:
 def _current_by_subject(records: Sequence[Record], record_type: str) -> list[Record]:
     grouped: dict[str, list[Record]] = {}
     for record in records:
-        if record["record_type"] == record_type and record["lifecycle_state"] not in _DEAD_STATES:
+        if record["record_type"] == record_type and not is_inactive(record["lifecycle_state"]):
             grouped.setdefault(record["subject"], []).append(record)
     return [
         latest

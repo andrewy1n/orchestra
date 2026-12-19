@@ -7,11 +7,12 @@ from dataclasses import dataclass
 
 from orchestra.canon.derive import stored_id
 from orchestra.canon.errors import RecordShapeError
-from orchestra.canon.fields import corrected_targets, envelope_fault, text_fault
-from orchestra.canon.index import SUPERSEDED
+from orchestra.canon.fields import envelope_fault, text_fault
+from orchestra.canon.lifecycle import is_superseded
 from orchestra.canon.types import Record
 from orchestra.conductor.workspace_types import ASSESSMENT_TYPE, INTEGRATION_REPORT_TYPE
 from orchestra.score.facts.workspace_facts import CONTINUITY_QUESTION_TYPE
+from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.requirements import SPECIFICATION
 from orchestra.tuner.evidence.evidence_facts import FINDING_TYPE
 
@@ -42,7 +43,7 @@ def check_record_shapes(records: Sequence[Record]) -> CheckedRecords:
 
     Raise RecordShapeError for any other such record.
     """
-    corrected = {target for record in records for target in corrected_targets(record)}
+    corrected = corrected_ids(records, snapshot=False)
     usable: list[Record] = []
     skipped: set[str] = set()
     for record in records:
@@ -50,7 +51,7 @@ def check_record_shapes(records: Sequence[Record]) -> CheckedRecords:
         fault = _fault(record_id, record)
         if fault is None:
             usable.append(record)
-        elif record.get("lifecycle_state") != SUPERSEDED and record_id not in corrected:
+        elif not is_superseded(record.get("lifecycle_state")) and record_id not in corrected:
             raise fault
         else:
             skipped.add(record_id)

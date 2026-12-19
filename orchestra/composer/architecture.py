@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from orchestra.canon import record_payload
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.fields import optional_text_list
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.types import Record
 from orchestra.composer.records import (
     ARCHITECTURE_DECISION,
@@ -22,7 +23,6 @@ from orchestra.score.lookups import latest_record
 from orchestra.score.planning.standing_constraint import RECORD_TYPE as STANDING_CONSTRAINT
 from orchestra.score.planning.standing_constraint import is_current_constraint
 
-_DEAD_STATES = ("superseded", "retracted")
 SCOPE_KINDS = ("area", "component", "interface")
 
 
@@ -81,7 +81,7 @@ class ArchitectureMatch:
 def _current(records: Sequence[Record], record_type: str) -> list[Record]:
     by_subject: dict[str, list[Record]] = {}
     for record in records:
-        if record["record_type"] == record_type and record["lifecycle_state"] not in _DEAD_STATES:
+        if record["record_type"] == record_type and not is_inactive(record["lifecycle_state"]):
             by_subject.setdefault(record["subject"], []).append(record)
     latest = (latest_record(group) for group in by_subject.values())
     return sorted((r for r in latest if r is not None), key=lambda r: r["subject"])

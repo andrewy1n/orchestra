@@ -105,3 +105,38 @@ def test_refs_fingerprint_batches_per_repository_and_matches_per_ref_reader(
     assert counting.subcommands == ["for-each-ref", "for-each-ref"]
     assert batched == stages.refs_fingerprint(target, records, _per_ref)
     assert "missing" in batched
+
+
+def test_refs_fingerprint_omits_a_phase_with_no_landing_section(tmp_path: Path) -> None:
+    repo = _repo(tmp_path / "repo")
+    target = make_project(tmp_path / "project")
+    bare: Record = {
+        "id": "phase-bare",
+        "record_type": "score:phase",
+        "subject": "bare",
+        "lifecycle_state": "in_progress",
+        "payload": {"title": "bare", "effort": "effort", "ordinal": 1},
+        "revision": "",
+        "recorded_at": "2026-01-01T00:00:00Z",
+        "relationships": {},
+        "body": "## Problem\n\nNo landing.\n",
+    }
+    done: Record = {
+        **bare,
+        "id": "phase-done",
+        "subject": "done",
+        "lifecycle_state": "done",
+        "body": "## Problem\n\nDone.\n",
+    }
+    placed: Record = {
+        **bare,
+        "id": "phase-placed",
+        "subject": "placed",
+        "body": f"## Landing\n\nRepo: {repo}\nBranch: work\nBase: main\n",
+    }
+
+    found = stages.refs_fingerprint(target, [bare, done, placed])
+
+    assert "refs/heads/phase/bare" not in found
+    assert "refs/heads/phase/done" not in found
+    assert "refs/heads/work" in found

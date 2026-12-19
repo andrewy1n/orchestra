@@ -12,6 +12,7 @@ from pathlib import Path
 
 from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.errors import StoreError
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.validation import ValidationError
@@ -25,6 +26,7 @@ from orchestra.conductor.verification.standing_constraints import (
     pinned_constraints,
     resolve_phase_changed_paths,
 )
+from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.acceptance import Acceptance, read_acceptance
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.standing_constraint import read_standing_constraint
@@ -158,15 +160,11 @@ def _find_identical_check_run(
     result: str,
 ) -> Record | None:
     records = project.records()
-    corrected = {
-        record_id
-        for record_id, values in project.derived(records).items()
-        if values.get("corrected")
-    }
+    corrected = corrected_ids(records, snapshot=False)
     matches = [
         run
         for run in read_check_runs(records)
-        if run.record["lifecycle_state"] not in ("superseded", "retracted")
+        if not is_inactive(run.record["lifecycle_state"])
         and run.id not in corrected
         and run.criterion_id == acceptance["id"]
         and run.revision == revision

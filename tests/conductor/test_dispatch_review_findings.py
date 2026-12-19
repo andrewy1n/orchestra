@@ -9,6 +9,7 @@ from test_task_land import EVIDENCE, PHASE, _evidence_file, _git, _land_cli, _wo
 from test_wave_end import _world as _end_world
 
 from orchestra.canon.project import open_store
+from orchestra.conductor.landing.landing import LandingPlaceError
 from orchestra.conductor.tasks import land_task, wave
 from orchestra.conductor.verification.check import run_check
 from orchestra.tools.git import Git
@@ -127,7 +128,7 @@ def test_evidence_for_the_current_head_lands(tmp_path: Path) -> None:
     assert landed.task == EVIDENCE["subject"]
 
 
-def test_non_landing_phase_works_in_the_caller_worktree(tmp_path: Path) -> None:
+def test_wave_requires_landing_even_from_a_linked_worktree(tmp_path: Path) -> None:
     project = make_project(tmp_path)
     _git(tmp_path, "config", "user.email", "t@example.com")
     _git(tmp_path, "config", "user.name", "t")
@@ -161,8 +162,8 @@ def test_non_landing_phase_works_in_the_caller_worktree(tmp_path: Path) -> None:
     _git(tmp_path, "worktree", "add", "-q", "-b", "feature", str(linked))
     assert Git(linked).root() == linked
     assert Git(linked).primary_checkout() == tmp_path
-    started = wave.start(project, Git(linked).primary_checkout(), "ph", Git(linked).root())
-    assert started.tasks[0].write_root == str(linked)
+    with pytest.raises(LandingPlaceError, match="phase 'ph' has no ## Landing section"):
+        wave.start(project, Git(linked).primary_checkout(), "ph")
 
 
 def test_wave_end_skips_a_task_that_is_not_closed(tmp_path: Path) -> None:

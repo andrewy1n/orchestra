@@ -77,13 +77,17 @@ def _plan(
     states: tuple[str, ...] = ("in_progress",),
     base: str | None = None,
     extra_artifacts: tuple[str, ...] = (),
+    landing: bool = True,
 ) -> None:
+    body = PHASE_BODY
+    if landing:
+        body += "\n## Landing\n" + (f"\n- Base: `{base}`\n" if base else "")
     record = create(
         project,
         "score:phase",
         PHASE,
         {"title": "P1", "ordinal": 1, "effort": EFFORT},
-        PHASE_BODY + (f"\n## Landing\n\n- Base: `{base}`\n" if base else ""),
+        body,
     )
     for state in states:
         record = project.update(record["id"], transition=state)
@@ -416,6 +420,16 @@ def test_a_merged_phase_with_the_file_on_neither_base_returns_a_not_on_base_mess
     assert response.json()["error"] == (
         "artifact is not on develop yet; fetch or pull develop in the landing repository"
     )
+
+
+def test_a_phase_without_a_landing_section_is_not_served(project: Project) -> None:
+    _plan(project, landing=False)
+    _write(_worktree(project), PAGE, "<h1>hi</h1>")
+
+    response = _get(project, PAGE)
+
+    assert response.status_code == 404
+    assert response.json()["error"] == "artifact not found"
 
 
 def test_the_htm_suffix_is_served_as_html(project: Project) -> None:

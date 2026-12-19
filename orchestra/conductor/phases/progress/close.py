@@ -99,6 +99,8 @@ def close_phase(
     cwd: Path | None = None,
 ) -> CloseResult:
     records = project.records()
+    current = _current_phase(project, phase)
+    place = phase_place(current, repo)
     landing = latest_landing(records, phase)
     if landing is not None and not landing.number:
         landing = latest_pull_request(records, phase)
@@ -110,8 +112,6 @@ def close_phase(
     if state != "MERGED":
         message = f"pull request {number} is {state}; close waits for the merge"
         return CloseResult(phase, number, url, state, head_sha, False, (), message)
-    current = _current_phase(project, phase)
-    place = phase_place(current, repo)
     refusals = (*_outcome_refusals(current), *_refusals(place, phase, head_sha, cwd))
     if refusals:
         message = f"pull request {number} is MERGED; close refused"

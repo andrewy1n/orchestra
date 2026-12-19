@@ -84,7 +84,12 @@ def store(tmp_path: Path) -> Store:
     project = make_project(tmp_path / "repo")
     seed_effort(project, EFFORT, PHASE)
     phase = project.list("score:phase")[0]
-    project.update(phase["id"], record_type="score:phase", transition="in_progress")
+    project.update(
+        phase["id"],
+        record_type="score:phase",
+        transition="in_progress",
+        body=f"{phase.get('body') or ''}\n\n## Landing\n",
+    )
     done = create(project, "score:phase", "p0", {"title": "Done", "ordinal": 0, "effort": EFFORT})
     project.update(done["id"], record_type="score:phase", transition="in_progress")
     project.update(done["id"], record_type="score:phase", transition="done")

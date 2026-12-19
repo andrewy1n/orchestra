@@ -8,6 +8,7 @@ from datetime import datetime
 
 import orchestra.views.read.store as store
 from orchestra.canon.check_run import read_check_run, read_check_runs
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
     DEFAULT_EXECUTOR_SETTINGS,
@@ -53,7 +54,6 @@ from orchestra.score.planning.executor import task_executor
 from orchestra.score.planning.work_item import read_work_item
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
 from orchestra.views.read.records import (
-    INACTIVE_STATES,
     derived_values,
     list_records,
     recorded_at,
@@ -481,7 +481,7 @@ def latest_checks(checks: list[Record]) -> dict[str, CheckRun]:
     latest: dict[str, CheckRun] = {}
     runs = read_check_runs(checks)
     for run in sorted(runs, key=lambda run: record_order(run.record)):
-        if run.record["lifecycle_state"] in INACTIVE_STATES:
+        if is_inactive(run.record["lifecycle_state"]):
             continue
         latest[run.criterion_id] = check_from(run.record)
     return latest

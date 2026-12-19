@@ -57,6 +57,8 @@ checks = ["ruff-check", "unit", "meta-churn"]
 def _seed_phase_repo(tmp_path: Path) -> tuple[Path, str]:
     project = make_project(tmp_path)
     seed_effort(project, "core", "payments-api")
+    phase = project.resolve("score:phase", "payments-api")
+    project.update(phase["id"], body=f"{phase.get('body') or ''}\n\n## Landing\n")
     (tmp_path / ".git" / "info" / "exclude").write_text(".canon/\n")
     (tmp_path / "orchestra.toml").write_text(POLICY, encoding="utf-8")
     git = Git(tmp_path)
@@ -284,14 +286,14 @@ def test_view_verification_verifies_quarantine_under_external_store_and_drops_fo
     foreign_git.text("commit", "-qm", "Foreign phase commit")
     phases = [r for r in project.records() if r["record_type"] == "score:phase"]
     latest_phase = phases[-1]
-    base_body = str(latest_phase.get("body", "")).rstrip()
     project.supersede(
         latest_phase["id"],
         record_type="score:phase",
         expected_revision=latest_phase["revision"],
         payload=latest_phase["payload"],
         body=(
-            f"{base_body}\n\n## Landing\n\n- Repo: `{foreign_repo}`\n"
+            "## Problem\n\nText.\n\n## Approach\n\nText.\n\n## Exit criteria\n\nText.\n\n"
+            f"## Landing\n\n- Repo: `{foreign_repo}`\n"
             "- Branch: phase/payments-api\n- Base: main\n"
         ),
     )
@@ -311,6 +313,14 @@ def test_view_verification_fails_without_effort(tmp_path: Path) -> None:
 
     with pytest.raises(ViewError, match="not found for phase"):
         phase_verification_plan(records, root, "payments-api")
+
+
+def test_view_verification_reports_a_missing_landing_section(tmp_path: Path) -> None:
+    project = make_project(tmp_path)
+    seed_effort(project, "core", "payments-api")
+
+    with pytest.raises(ViewError, match="phase 'payments-api' has no ## Landing section"):
+        phase_verification_plan(project.records(), tmp_path, "payments-api")
 
 
 def test_view_verification_fails_when_phase_branch_missing(tmp_path: Path) -> None:

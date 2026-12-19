@@ -13,14 +13,16 @@ from orchestra.metrics.ops import count_operations
 from orchestra.metrics.phases import build_phase_rows
 
 
-def _run(project: Project, subject: str, result: str, method: str = "check") -> None:
+def _run(
+    project: Project, subject: str, result: str, method: str = "check", criterion: str = ""
+) -> None:
     create(
         project,
         "tuner:check-run",
         subject,
         {
             "phase": "p",
-            "criterion_id": subject,
+            "criterion_id": criterion or subject,
             "revision": "abc",
             "result": result,
             "effort": "ef",
@@ -35,10 +37,11 @@ def test_review_rounds_count_review_check_runs_of_the_phase(tmp_path: Path) -> N
     project = _world(tmp_path)
     _phase(project, "ph-a", "ef")
     _phase(project, "ph-b", "ef")
-    _run(project, "ph-a-r1", "fail", "review")
-    _run(project, "ph-a-r2", "pass", "review")
+    _run(project, "ph-a-review", "fail", "review")
+    _run(project, "other-review", "pass", "review", criterion="ph-a-review")
     _run(project, "ph-a-c1", "pass", "check")
-    _run(project, "ph-b-r1", "pass", "review")
+    _run(project, "ph-a-ad-hoc", "pass", "review", criterion="other-review")
+    _run(project, "ph-b-review", "pass", "review")
     rows = build_phase_rows(tmp_path)
     assert _row(rows, "ph-a").review_rounds == 2
     assert _row(rows, "ph-b").review_rounds == 1

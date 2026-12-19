@@ -107,7 +107,10 @@ def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Project, dic
     Stamps(monkeypatch)
     project = make_project(tmp_path)
     _create(project, "score:effort", EFFORT, {"goal": "ship alpha", "kind": "deliver"})
-    _create(project, "score:phase", PHASE, {"title": "Phase one", "ordinal": 1, "effort": EFFORT})
+    phase = _create(
+        project, "score:phase", PHASE, {"title": "Phase one", "ordinal": 1, "effort": EFFORT}
+    )
+    project.update(phase["id"], body=f"{phase.get('body') or ''}\n\n## Landing\n")
     _create(
         project,
         "tuner:check-run",
