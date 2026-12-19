@@ -61,7 +61,8 @@ class RepoFacts:
     merge_base: str
     files: frozenset[str]
     directories: frozenset[str]
-    batch_directories: tuple[str, ...]
+    batch_directories: tuple[str, ...] | None
+    config_problem: str | None = None
 
 
 def contract_rule_problems(
@@ -131,7 +132,35 @@ def _new_touchpoints(touchpoints: str) -> tuple[frozenset[str], tuple[str, ...]]
     return files, directories
 
 
-def _code_spans(text: str) -> list[tuple[int, int, str]]:
+_ATX_HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
+_LIST_ITEM = re.compile(r"^ {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]")
+
+
+def _inline_blocks(text: str) -> list[str]:
+    blocks: list[str] = []
+    current: list[str] = []
+
+    def flush() -> None:
+        if current:
+            blocks.append("".join(current))
+            current.clear()
+
+    for line in text.splitlines(keepends=True):
+        if not line.strip():
+            flush()
+            blocks.append(line)
+            continue
+        heading = line.rstrip("\r\n")
+        if _ATX_HEADING.match(heading) or _LIST_ITEM.match(heading):
+            flush()
+        current.append(line)
+        if _ATX_HEADING.match(heading):
+            flush()
+    flush()
+    return blocks
+
+
+def _code_spans_in(text: str) -> list[tuple[int, int, str]]:
     spans: list[tuple[int, int, str]] = []
     index = 0
     while index < len(text):
@@ -149,6 +178,17 @@ def _code_spans(text: str) -> list[tuple[int, int, str]]:
             continue
         spans.append((index, close + (end - index), text[end:close]))
         index = close + (end - index)
+    return spans
+
+
+def _code_spans(text: str) -> list[tuple[int, int, str]]:
+    spans: list[tuple[int, int, str]] = []
+    offset = 0
+    for block in _inline_blocks(text):
+        spans.extend(
+            (start + offset, end + offset, code) for start, end, code in _code_spans_in(block)
+        )
+        offset += len(block)
     return spans
 
 
@@ -220,7 +260,7 @@ def _proof_problems(
                 if (
                     path not in facts.files
                     and path not in new_files
-                    and not path.startswith(new_directories)
+                    and not _under_new_directory(path, new_directories)
                 ):
                     problems.append(
                         f"blueprint: {requirement} Proof intent {name}: test file {test[0]} "
@@ -267,8 +307,14 @@ def _exists(path: str, facts: RepoFacts) -> bool:
     return path in facts.files or path in facts.directories
 
 
-def _in_batch(path: str, facts: RepoFacts) -> bool:
-    return any(path.startswith(f"{batch.rstrip('/')}/") for batch in facts.batch_directories)
+def _under_new_directory(path: str, directories: tuple[str, ...]) -> bool:
+    if _shape_problem(path) is not None:
+        return False
+    return any(path.startswith(directory) for directory in directories)
+
+
+def _in_batch(path: str, batches: tuple[str, ...]) -> bool:
+    return any(path.startswith(f"{batch.rstrip('/')}/") for batch in batches)
 
 
 def _touchpoint_problems(touchpoints: str, facts: RepoFacts | None) -> list[str]:
@@ -325,7 +371,8 @@ def _touchpoint_problems(touchpoints: str, facts: RepoFacts | None) -> list[str]
             not path.endswith("/")
             and path.startswith("tests/")
             and fnmatchcase(name, "test_*.py")
-            and not _in_batch(path, facts)
+            and facts.batch_directories is not None
+            and not _in_batch(path, facts.batch_directories)
         ):
             problems.append(
                 f'blueprint: touchpoint "{line}": new test file is under no directory that '

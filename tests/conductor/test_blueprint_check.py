@@ -7,10 +7,14 @@ from pathlib import Path
 import pytest
 from canon_support import PROJECT_CONFIG, create, make_project
 
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject, JsonValue
-from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
+from orchestra.conductor.phases.progress.blueprint_check import (
+    blueprint_notices,
+    blueprint_problems,
+)
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from tests.interfaces.interfaces_support import Result, invoke
 
@@ -361,6 +365,22 @@ def test_a_config_read_failure_is_one_problem_that_names_the_base(repo: Project)
     assert "batches" in problem
 
 
+def test_a_config_read_failure_still_reports_absent_paths(repo: Project) -> None:
+    (repo.project_root / "orchestra.toml").write_text(PROJECT_CONFIG, encoding="utf-8")
+    _v2(
+        repo,
+        _with("### Dependents\n\n- none", "### Dependents\n\n- `docs/gone.md`").replace(
+            "- edit `module.py`", "- edit `gone.py`"
+        ),
+    )
+
+    problems = _problems(repo)
+    assert problems[0].startswith("blueprint: cannot read repository facts at base 'main': ")
+    assert "batches" in problems[0]
+    assert any("edit path is not at merge" in problem for problem in problems)
+    assert any("path docs/gone.md is not at merge base" in problem for problem in problems)
+
+
 def test_a_phase_without_a_blueprint_is_named(project: Project) -> None:
     assert _problems(project) == ("blueprint: no active score:blueprint for phase 'phase'",)
 
@@ -481,6 +501,41 @@ def test_the_command_reports_non_blocking_notices(repo: Project, version: int) -
         "problems": [],
         "notices": notices,
     }
+
+
+def test_an_unrelated_malformed_acceptance_does_not_refuse_the_check(
+    repo: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _blueprint(repo, V2_BODY, version=2, requirements=("R1",))
+    _item(repo, requirements=("R1",), size="XL")
+    records = list(repo.records())
+    records.append(
+        {
+            "id": "rec-other-acceptance",
+            "record_type": "score:acceptance",
+            "subject": "other-task",
+            "payload": {
+                "effort": EFFORT,
+                "phase": "other",
+                "method": "review",
+                "verify_command": "true",
+            },
+            "lifecycle_state": "active",
+            "relationships": {},
+            "revision": "sha256:bad",
+            "recorded_at": "2026-01-01T00:00:00Z",
+        }
+    )
+    notices = blueprint_notices(records, PHASE, repo.project_root)
+    assert "task-split-candidate: build: size XL; split the task" in notices
+
+    def boom(*_args: object, **_kwargs: object) -> None:
+        raise RecordShapeError("rec-other-acceptance", "method", "must be tdd, check or manual")
+
+    monkeypatch.setattr("orchestra.conductor.phases.progress.blueprint_check.analyze_phase", boom)
+    passed = _check(repo)
+    assert passed.code == 0, passed.err
+    assert passed.out.splitlines()[0] == "phase: blueprint check passes"
 
 
 def test_the_command_names_an_unreadable_trust_surface(repo: Project) -> None:
