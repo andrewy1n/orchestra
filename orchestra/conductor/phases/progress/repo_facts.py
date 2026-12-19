@@ -20,7 +20,7 @@ def _batch_directories(root: Path) -> tuple[str, ...]:
         previous = ""
         for arg in batch:
             if not arg.startswith("-") and previous != "--ignore":
-                target = arg.removeprefix("./").rstrip("/")
+                target = arg.rstrip("/").removeprefix("./")
                 if target:
                     targets.append(target)
             previous = arg
@@ -46,13 +46,14 @@ def build_repo_facts(records: Sequence[Record], phase: str, root: Path) -> RepoF
     model = current_phase_model(phase, records)
     base = landing_base_ref(model)
     try:
-        git = Git(root)
+        top = Git(root).root()
+        git = Git(top)
         merge_base = git.merge_base("HEAD", base)
         files, directories = _tree_paths(git.ls_tree(merge_base))
     except (ToolError, ValueError) as exc:
         return f"blueprint: cannot read repository facts at base {base!r}: {exc}"
     try:
-        batches = _batch_directories(root)
+        batches = _batch_directories(top)
     except ValueError as exc:
         problem = f"blueprint: cannot read repository facts at base {base!r}: {exc}"
         return RepoFacts(base, merge_base, files, directories, None, problem)

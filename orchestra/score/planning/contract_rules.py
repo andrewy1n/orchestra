@@ -132,51 +132,6 @@ def _new_touchpoints(touchpoints: str) -> tuple[frozenset[str], tuple[str, ...]]
     return files, directories
 
 
-_ATX_HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
-_LIST_ITEM = re.compile(r"^ {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]")
-_QUOTE_PREFIX = re.compile(r"^(?: {0,3}>[ \t]?)+")
-_THEMATIC_BREAK = re.compile(r"^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
-
-
-def _inline_blocks(text: str) -> list[str]:
-    blocks: list[str] = []
-    current: list[str] = []
-    quote_depth = 0
-
-    def flush() -> None:
-        if current:
-            blocks.append("".join(current))
-            current.clear()
-
-    for line in text.splitlines(keepends=True):
-        content = line.rstrip("\r\n")
-        quote = _QUOTE_PREFIX.match(content)
-        if quote is not None:
-            depth = quote[0].count(">")
-            if depth != quote_depth:
-                flush()
-            quote_depth = depth
-            content = content[quote.end() :]
-        elif not current:
-            quote_depth = 0
-        if not content.strip():
-            flush()
-            blocks.append(line)
-            quote_depth = 0
-            continue
-        heading = _ATX_HEADING.match(content)
-        thematic = _THEMATIC_BREAK.match(content)
-        if heading or thematic or _LIST_ITEM.match(content):
-            flush()
-            if quote is None:
-                quote_depth = 0
-        current.append(line)
-        if heading or thematic:
-            flush()
-    flush()
-    return blocks
-
-
 def _code_spans_in(text: str) -> list[tuple[int, int, str]]:
     spans: list[tuple[int, int, str]] = []
     index = 0
@@ -201,11 +156,11 @@ def _code_spans_in(text: str) -> list[tuple[int, int, str]]:
 def _code_spans(text: str) -> list[tuple[int, int, str]]:
     spans: list[tuple[int, int, str]] = []
     offset = 0
-    for block in _inline_blocks(text):
+    for line in text.splitlines(keepends=True):
         spans.extend(
-            (start + offset, end + offset, code) for start, end, code in _code_spans_in(block)
+            (start + offset, end + offset, code) for start, end, code in _code_spans_in(line)
         )
-        offset += len(block)
+        offset += len(line)
     return spans
 
 
@@ -390,12 +345,16 @@ def _touchpoint_problems(touchpoints: str, facts: RepoFacts | None) -> list[str]
             continue
         name = path.rsplit("/", 1)[-1]
         if (
-            not path.endswith("/")
-            and path.startswith("tests/")
-            and fnmatchcase(name, "test_*.py")
-            and facts.batch_directories is not None
-            and not _in_batch(path, facts.batch_directories)
+            path.endswith("/")
+            or not path.startswith("tests/")
+            or not fnmatchcase(name, "test_*.py")
         ):
+            continue
+        if facts.batch_directories is None:
+            if facts.config_problem is not None and facts.config_problem not in problems:
+                problems.insert(0, facts.config_problem)
+            continue
+        if not _in_batch(path, facts.batch_directories):
             problems.append(
                 f'blueprint: touchpoint "{line}": new test file is under no directory that '
                 "[verify.test-impacted].batches names"

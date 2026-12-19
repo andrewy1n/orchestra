@@ -105,10 +105,7 @@ def _version_2_problems(records: Sequence[Record], phase: str, root: Path, body:
     items = live_work_items(phase, records)
     if isinstance(facts, str):
         return [facts, *contract_rule_problems(body, None, items)]
-    problems = contract_rule_problems(body, facts, items)
-    if facts.config_problem is not None:
-        return [facts.config_problem, *problems]
-    return problems
+    return contract_rule_problems(body, facts, items)
 
 
 def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tuple[str, ...]:

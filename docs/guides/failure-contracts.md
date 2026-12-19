@@ -123,7 +123,7 @@ A detached deliver worker that raises an error writes the error to `worker.log` 
 
 For a blueprint at `template_version` 2 or later, a failed git read makes `blueprint_problems` return one problem.
 The problem names the base ref and the error. The other rules still run, and the check does not look up test files.
-A bad `[verify.test-impacted]` config also names the base ref and the error. Path checks still use the merge-base tree.
+When a `new` test file touchpoint needs batch membership, a bad `[verify.test-impacted]` config also names the base ref and the error. Path checks still use the merge-base tree.
 `deliver` preflight catches only artifact, close and record-shape errors, so a returned problem refuses the phase with the cause.
 
 ## Hook server returns a failed stop as a reply

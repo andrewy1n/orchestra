@@ -74,7 +74,8 @@ canon supersede --type score:blueprint --id <blueprint-id> \
 ```
 
 4. Create the initial `score:work-item` records only. For version 2, list each
-   item's paths from `### Touchpoints` in `touches` and order items with
+   item's paths from `### Touchpoints` in `touches`, writing a directory
+   touchpoint such as `src/pkg/` as `src/pkg/**`. Order items with
    overlapping paths using `depends_on`. `<work-item-body.md>` uses the work-item
    headings in `orchestra workflow brief --skill plan`.
 

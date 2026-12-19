@@ -365,6 +365,27 @@ def test_a_config_read_failure_is_one_problem_that_names_the_base(repo: Project)
     assert "batches" in problem
 
 
+def test_a_blueprint_with_no_new_test_file_needs_no_batches(repo: Project) -> None:
+    (repo.project_root / "orchestra.toml").write_text(PROJECT_CONFIG, encoding="utf-8")
+    _v2(
+        repo,
+        _with(TOUCHPOINTS, "- edit `module.py`").replace(
+            "tests/old/test_new.py", "tests/old/test_module.py"
+        ),
+    )
+
+    assert _problems(repo) == ()
+
+
+def test_the_command_reads_the_whole_tree_from_a_subdirectory(repo: Project) -> None:
+    _v2(repo)
+
+    passed = _check(repo, "--cwd", str(repo.project_root / "tests" / "old"))
+
+    assert passed.code == 0, passed.out + passed.err
+    assert passed.out.splitlines()[0] == f"{PHASE}: blueprint check passes"
+
+
 def test_a_config_read_failure_still_reports_absent_paths(repo: Project) -> None:
     (repo.project_root / "orchestra.toml").write_text(PROJECT_CONFIG, encoding="utf-8")
     _v2(
@@ -702,10 +723,11 @@ def test_an_ignored_directory_does_not_register_a_batch_target(repo: Project) ->
     )
 
 
-def test_a_dot_batch_target_covers_a_new_test_file(repo: Project) -> None:
+@pytest.mark.parametrize("target", [".", "./"])
+def test_a_root_batch_target_covers_a_new_test_file(repo: Project, target: str) -> None:
     config = repo.project_root / "orchestra.toml"
     config.write_text(
-        PROJECT_CONFIG + '[verify.test-impacted]\nbatches = [["."]]\n',
+        PROJECT_CONFIG + f'[verify.test-impacted]\nbatches = [["{target}"]]\n',
         encoding="utf-8",
     )
     _v2(repo)
