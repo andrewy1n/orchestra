@@ -174,6 +174,6 @@ def blueprint_notices(records: Sequence[Record], phase: str, root: Path) -> tupl
             for finding in analyze_phase(records, phase).findings
             if finding.severity == "warning"
         )
-    except RecordShapeError:
-        return tuple(notices)
+    except RecordShapeError as exc:
+        notices.append(f"analysis unavailable: {exc}")
     return tuple(notices)

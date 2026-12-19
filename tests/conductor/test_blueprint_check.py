@@ -503,39 +503,25 @@ def test_the_command_reports_non_blocking_notices(repo: Project, version: int) -
     }
 
 
-def test_an_unrelated_malformed_acceptance_does_not_refuse_the_check(
+def test_a_malformed_record_is_named_in_the_notices_without_refusing_the_check(
     repo: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _blueprint(repo, V2_BODY, version=2, requirements=("R1",))
     _item(repo, requirements=("R1",), size="XL")
-    records = list(repo.records())
-    records.append(
-        {
-            "id": "rec-other-acceptance",
-            "record_type": "score:acceptance",
-            "subject": "other-task",
-            "payload": {
-                "effort": EFFORT,
-                "phase": "other",
-                "method": "review",
-                "verify_command": "true",
-            },
-            "lifecycle_state": "active",
-            "relationships": {},
-            "revision": "sha256:bad",
-            "recorded_at": "2026-01-01T00:00:00Z",
-        }
-    )
-    notices = blueprint_notices(records, PHASE, repo.project_root)
-    assert "task-split-candidate: build: size XL; split the task" in notices
 
     def boom(*_args: object, **_kwargs: object) -> None:
         raise RecordShapeError("rec-other-acceptance", "method", "must be tdd, check or manual")
 
     monkeypatch.setattr("orchestra.conductor.phases.progress.blueprint_check.analyze_phase", boom)
+    notices = blueprint_notices(list(repo.records()), PHASE, repo.project_root)
+    assert notices[-1] == (
+        "analysis unavailable: record rec-other-acceptance: field method: "
+        "must be tdd, check or manual"
+    )
     passed = _check(repo)
     assert passed.code == 0, passed.err
     assert passed.out.splitlines()[0] == "phase: blueprint check passes"
+    assert "analysis unavailable: record rec-other-acceptance" in passed.out
 
 
 def test_the_command_names_an_unreadable_trust_surface(repo: Project) -> None:

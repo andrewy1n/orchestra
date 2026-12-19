@@ -933,7 +933,7 @@ path = "orchestra/conductor/phases/progress/blueprint_check.py"
 function = "blueprint_notices"
 catches = ["RecordShapeError"]
 index = 0
-reason = "keeps analysis notices from changing the blueprint check result when a record cannot be read"
+reason = "names the unreadable record as a notice; notices never change the blueprint check result"
 contract = "docs/guides/failure-contracts.md#Blueprint check reports a failed repository read as a problem"
 
 [[handler]]
