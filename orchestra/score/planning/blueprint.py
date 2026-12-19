@@ -252,8 +252,8 @@ def _entry(line: str) -> tuple[tuple[str, ...], str] | None:
     return tuple(_REQUIREMENT_ID.findall(ids)), text.strip()
 
 
-def requirement_entries(body: str) -> dict[str, str]:
-    """Full text of each id, with nested lines; a `R1, R2:` line gives both the same text."""
+def requirement_entries(body: str, *, nested_only: bool = False) -> dict[str, str]:
+    """Text for each id, optionally omitting its summary. Shared ids get the same text."""
     lines = body.splitlines()
     found: dict[str, str] = {}
     index = 0
@@ -265,7 +265,8 @@ def requirement_entries(body: str) -> dict[str, str]:
         block = _block(lines, index)
         index += len(block)
         ids, first = entry
-        text = f"{first}\n{textwrap.dedent(chr(10).join(block[1:]))}".strip()
+        nested = textwrap.dedent("\n".join(block[1:]))
+        text = (nested if nested_only else f"{first}\n{nested}").strip()
         for requirement_id in ids:
             found.setdefault(requirement_id, text)
     return found

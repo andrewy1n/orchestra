@@ -254,10 +254,54 @@ def test_a_proof_that_names_an_absent_test_file_is_named(repo: Project) -> None:
     assert problem.startswith("blueprint: R1 Proof intent Post: test file tests/old/test_gone.py ")
 
 
-def test_a_proof_that_names_a_command_passes(repo: Project) -> None:
-    _v2(repo, V2_BODY.replace("`tests/old/test_module.py` passes", "`uv run pytest tests/old`"))
+@pytest.mark.parametrize("word", ["uv", "uvx", "pytest", "orchestra", "canon", "npm"])
+def test_a_proof_that_names_a_command_passes(repo: Project, word: str) -> None:
+    _v2(repo, V2_BODY.replace("`tests/old/test_module.py` passes", f"`{word} --help`"))
 
     assert _problems(repo) == ()
+
+
+def test_a_proof_entry_with_no_summary_passes(repo: Project) -> None:
+    _v2(repo, V2_BODY.replace("- R1: tests.", "- R1:"))
+
+    assert _problems(repo) == ()
+
+
+@pytest.mark.parametrize("span", ["README.md", "pytest\t-q"])
+def test_a_proof_without_a_reference_is_refused(repo: Project, span: str) -> None:
+    _v2(repo, V2_BODY.replace("`tests/old/test_module.py` passes.", f"`{span}`"))
+
+    assert _problems(repo) == (
+        "blueprint: R1 Proof intent Post: names no test file under tests/ and no backticked command",
+    )
+
+
+def test_each_node_of_an_absent_test_file_is_named(repo: Project) -> None:
+    path = "tests/old/test_gone.py"
+    _v2(
+        repo,
+        V2_BODY.replace(
+            "`tests/old/test_module.py` passes.", f"`{path}::test_one` and `{path}::test_two`"
+        ),
+    )
+
+    first, second = _problems(repo)
+    assert first.startswith(f"blueprint: R1 Proof intent Post: test file {path}::test_one ")
+    assert second.startswith(f"blueprint: R1 Proof intent Post: test file {path}::test_two ")
+
+
+def test_an_optional_proof_that_names_an_absent_test_is_refused(repo: Project) -> None:
+    _v2(
+        repo,
+        V2_BODY.replace("On-violation: The module raises.", "On-violation: none").replace(
+            "On-violation: `tests/old/test_new.py`", "On-violation: `tests/old/test_gone.py`"
+        ),
+    )
+
+    [problem] = _problems(repo)
+    assert problem.startswith(
+        "blueprint: R1 Proof intent On-violation: test file tests/old/test_gone.py "
+    )
 
 
 def test_a_test_file_only_in_the_working_tree_is_absent_at_the_merge_base(repo: Project) -> None:
@@ -659,6 +703,14 @@ def test_free_text_dependents_are_named(repo: Project) -> None:
         "blueprint: ### Dependents must be none or a list of backticked paths; "
         'bad line: "- the docs"',
     )
+
+
+def test_a_malformed_dependent_does_not_hide_a_later_absent_path(repo: Project) -> None:
+    _v2(repo, _with("### Dependents\n\n- none", "### Dependents\n\n- the docs\n- `docs/gone.md`"))
+
+    malformed, absent = _problems(repo)
+    assert 'bad line: "- the docs"' in malformed
+    assert absent.startswith("blueprint: ### Dependents path docs/gone.md is not at merge base")
 
 
 def _chain(repo: Project, *, linked: bool) -> None:
