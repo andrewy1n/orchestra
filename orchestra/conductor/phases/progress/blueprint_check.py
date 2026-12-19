@@ -133,7 +133,8 @@ def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tup
         return tuple(problems)
     parse_architecture_updates(sections[ARCHITECTURE_SECTION])
     blueprint = read_blueprint(record)
-    load_verified_blueprint_artifacts(Git(root).find_root() or root, blueprint)
+    artifact_root = (Git(root).find_root() or root) if version >= 2 else root
+    load_verified_blueprint_artifacts(artifact_root, blueprint)
     return tuple(
         f"blueprint: {requirement} is not defined under ### Requirements"
         for requirement in blueprint.requirements

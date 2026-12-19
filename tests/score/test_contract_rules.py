@@ -265,10 +265,29 @@ def test_listed_words_inside_code_spans_pass() -> None:
     assert contract_rule_problems(_body(requirement, proof), FACTS) == []
 
 
-def test_a_code_span_between_words_does_not_join_them_into_a_listed_phrase() -> None:
-    body = _body().replace("It returns 1.", "It returns as`token`needed.")
+@pytest.mark.parametrize("text", ["as`token`needed", "as `token`needed", "sh`token`ould"])
+def test_a_code_span_does_not_join_text_on_either_side(text: str) -> None:
+    body = _body().replace("It returns 1.", f"It returns {text}.")
 
     assert contract_rule_problems(body, FACTS) == []
+
+
+def test_a_whole_listed_word_can_border_a_code_span() -> None:
+    body = _body().replace("It returns 1.", "It should`token`work.")
+
+    assert [p.split('"')[1] for p in contract_rule_problems(body, FACTS)] == ["should"]
+
+
+def test_an_invalid_new_directory_does_not_qualify_a_proof() -> None:
+    body = _body(touchpoints="- new `tests/`").replace(
+        "`tests/score/test_old.py`", "`tests/score/test_new.py`"
+    )
+
+    assert contract_rule_problems(body, FACTS) == [
+        "blueprint: R1 Proof intent Post: test file tests/score/test_new.py "
+        f"is not at merge base {'a' * 12} and is not a new touchpoint",
+        'blueprint: touchpoint "- new `tests/`": a directory path needs at least two segments',
+    ]
 
 
 def test_a_new_touchpoint_with_trailing_prose_does_not_qualify_a_proof() -> None:

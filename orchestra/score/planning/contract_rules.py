@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from itertools import combinations
@@ -52,7 +52,6 @@ _MARKER = re.compile(r"^[-*][ \t]+(Pre|Post|On-violation):[ \t]*(.*)$")
 _BACKTICKED = re.compile(r"`([^`\n]+)`")
 _TEST_REFERENCE = re.compile(r"(tests/\S+?\.py)(?:::\S+)?")
 _COMMAND_REFERENCE = re.compile(r"(?:uv|uvx|pytest|orchestra|canon|npm)(?: |\Z)")
-_NEW_TOUCHPOINT = re.compile(r"^[ \t]*[-*][ \t]+new[ \t]+`([^`\n]+)`[ \t]*$", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -73,16 +72,19 @@ def contract_rule_problems(
     contract = sections.get("Contract", "")
     parts = body_subsections(contract)
     plan = body_subsections(sections.get("Implementation Plan", ""))
+    touchpoints, touchpoint_problems = _parse_touchpoints(plan.get("Touchpoints", ""))
     problems = _contract_line_problems(parts.get("Requirements", ""))
     problems.extend(
         _proof_problems(
             parts.get("Requirements", ""),
             parts.get("Proof intent", ""),
-            plan.get("Touchpoints", ""),
+            touchpoints,
             facts,
         )
     )
-    problems.extend(_touchpoint_problems(plan.get("Touchpoints", ""), facts))
+    if facts is not None:
+        _check_touchpoint_paths(touchpoints, facts, touchpoint_problems)
+    problems.extend(touchpoint_problems)
     if "Dependents" in plan:
         problems.extend(_dependents_problems(plan["Dependents"], facts))
     problems.extend(_touches_problems(work_items))
@@ -123,13 +125,6 @@ def _contract_line_problems(requirements: str) -> list[str]:
         if _is_none(lines.get("Post", "")):
             problems.append(f"blueprint: {requirement} has Post: none; state a postcondition")
     return problems
-
-
-def _new_touchpoints(touchpoints: str) -> tuple[frozenset[str], tuple[str, ...]]:
-    paths = _NEW_TOUCHPOINT.findall(touchpoints)
-    files = frozenset(path for path in paths if not path.endswith("/"))
-    directories = tuple(path for path in paths if path.endswith("/"))
-    return files, directories
 
 
 def _code_spans_in(text: str) -> list[tuple[int, int, str]]:
@@ -184,21 +179,23 @@ def _closing_run(text: str, start: int, size: int) -> int | None:
     return None
 
 
-def _without_code_spans(text: str) -> str:
-    parts: list[str] = []
+def _outside_code_spans(text: str) -> Iterator[str]:
     last = 0
     for start, end, _ in _code_spans(text):
-        parts.append(text[last:start])
+        yield text[last:start]
         last = end
-    parts.append(text[last:])
-    return "".join(parts)
+    yield text[last:]
 
 
 def _proof_problems(
-    requirements: str, proof_intent: str, touchpoints: str, facts: RepoFacts | None
+    requirements: str,
+    proof_intent: str,
+    touchpoints: Sequence[tuple[str, str, str]],
+    facts: RepoFacts | None,
 ) -> list[str]:
     proofs = requirement_entries(proof_intent, nested_only=True)
-    new_files, new_directories = _new_touchpoints(touchpoints)
+    new_paths = {path for _, kind, path in touchpoints if kind == "new"}
+    new_directories = tuple(path for path in new_paths if path.endswith("/"))
     problems: list[str] = []
     for requirement, entry in requirement_entries(requirements, nested_only=True).items():
         stated = _lines(entry)
@@ -231,7 +228,7 @@ def _proof_problems(
                 path = test[1]
                 if (
                     path not in facts.files
-                    and path not in new_files
+                    and path not in new_paths
                     and not _under_new_directory(path, new_directories)
                 ):
                     problems.append(
@@ -242,10 +239,11 @@ def _proof_problems(
 
 
 def _language_problems(contract: str) -> list[str]:
-    text = _without_code_spans(contract)
+    parts = tuple(_outside_code_spans(contract))
     problems: list[str] = []
     for word, (bad, good) in CONTROLLED_LANGUAGE.items():
-        if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.IGNORECASE):
+        pattern = re.compile(rf"(?<!\w){re.escape(word)}(?!\w)", re.IGNORECASE)
+        if any(pattern.search(part) for part in parts):
             problems.append(f'blueprint: ## Contract uses "{word}". Bad: "{bad}" Good: "{good}"')
     return problems
 
@@ -294,7 +292,7 @@ def _in_batch(path: str, batches: tuple[str, ...]) -> bool:
     return False
 
 
-def _touchpoint_problems(touchpoints: str, facts: RepoFacts | None) -> list[str]:
+def _parse_touchpoints(touchpoints: str) -> tuple[list[tuple[str, str, str]], list[str]]:
     parsed: list[tuple[str, str, str]] = []
     problems: list[str] = []
     for raw in touchpoints.splitlines():
@@ -313,8 +311,12 @@ def _touchpoint_problems(touchpoints: str, facts: RepoFacts | None) -> list[str]
             problems.append(f'blueprint: touchpoint "{line}": {shape}')
             continue
         parsed.append((line, kind, path))
-    if facts is None:
-        return problems
+    return parsed, problems
+
+
+def _check_touchpoint_paths(
+    parsed: Sequence[tuple[str, str, str]], facts: RepoFacts, problems: list[str]
+) -> None:
     new_directories = tuple(
         path for _, kind, path in parsed if kind == "new" and path.endswith("/")
     )
@@ -359,7 +361,6 @@ def _touchpoint_problems(touchpoints: str, facts: RepoFacts | None) -> list[str]
                 f'blueprint: touchpoint "{line}": new test file is under no directory that '
                 "[verify.test-impacted].batches names"
             )
-    return problems
 
 
 def _dependents_problems(text: str, facts: RepoFacts | None) -> list[str]:

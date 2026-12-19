@@ -16,6 +16,7 @@ from orchestra.conductor.phases.progress.blueprint_check import (
     blueprint_problems,
 )
 from orchestra.score.planning.blueprint import compute_contract_sha256
+from orchestra.tools.git import Git
 from tests.interfaces.interfaces_support import Result, invoke
 
 EFFORT = "effort"
@@ -78,6 +79,7 @@ def _blueprint(
     digest: str | None = None,
     version: int | None = 1,
     requirements: tuple[str, ...] = ("R1", "R2"),
+    artifacts: tuple[str, ...] = (),
 ) -> None:
     contract = body_sections(body)["Contract"]
     payload: JsonObject = {
@@ -90,6 +92,8 @@ def _blueprint(
     }
     if version is not None:
         payload["template_version"] = version
+    if artifacts:
+        payload["artifacts"] = list(artifacts)
     create(project, "score:blueprint", PHASE, payload, body)
 
 
@@ -144,6 +148,19 @@ def test_frozen_runner_pools_version_1_body_passes(project: Project) -> None:
     _item(project, requirements=requirements)
 
     assert _problems(project) == ()
+
+
+def test_version_1_artifacts_are_relative_to_the_supplied_directory(project: Project) -> None:
+    root = project.project_root / "subdir"
+    root.mkdir()
+    artifact = "plan.md"
+    content = b"Decision record\n"
+    (root / artifact).write_bytes(content)
+    digest = compute_contract_sha256(body_sections(BODY)["Contract"], {artifact: content})
+    _blueprint(project, digest=digest, artifacts=(artifact,))
+    _item(project)
+
+    assert blueprint_problems(project.records(), PHASE, root) == ()
 
 
 V2_BODY = """## Contract
@@ -670,6 +687,28 @@ def test_a_new_path_that_exists_at_the_merge_base_is_named(repo: Project) -> Non
 
     [problem] = _problems(repo)
     assert problem.startswith('blueprint: touchpoint "- new `module.py`": new path already exists')
+
+
+@pytest.mark.parametrize("kind", ["edit", "new"])
+def test_an_explicit_empty_subtree_exists_at_the_merge_base(repo: Project, kind: str) -> None:
+    git = Git(repo.project_root)
+    empty = git.text("mktree", input="")
+    parent = git.text("mktree", input=f"040000 tree {empty}\tempty\n")
+    listing = git.text("ls-tree", "HEAD")
+    tree = git.text("mktree", input=f"{listing}\n040000 tree {parent}\tpackage\n")
+    commit = git.text("commit-tree", tree, "-p", "HEAD", "-m", "Include an empty subtree")
+    git.text("update-ref", "HEAD", commit)
+    git.text("update-ref", "refs/heads/main", commit)
+    _v2(repo, _touchpoints(f"- {kind} `package/empty/`"))
+
+    problems = _problems(repo)
+    if kind == "edit":
+        assert problems == ()
+    else:
+        assert len(problems) == 1
+        assert problems[0].startswith(
+            'blueprint: touchpoint "- new `package/empty/`": new path already exists'
+        )
 
 
 def test_a_new_path_without_a_parent_is_named(repo: Project) -> None:

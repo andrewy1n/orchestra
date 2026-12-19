@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
@@ -31,13 +31,13 @@ def _tree_paths(listing: str) -> tuple[frozenset[str], frozenset[str]]:
     files: set[str] = set()
     directories: set[str] = set()
     for entry in listing.split("\0"):
-        _, tab, path = entry.partition("\t")
+        metadata, tab, path = entry.partition("\t")
         if not tab:
             continue
-        files.add(path)
-        directories.update(
-            f"{parent}/" for parent in map(str, PurePosixPath(path).parents) if parent != "."
-        )
+        if metadata.split()[1] == "tree":
+            directories.add(f"{path}/")
+        else:
+            files.add(path)
     return frozenset(files), frozenset(directories)
 
 
@@ -49,7 +49,7 @@ def build_repo_facts(records: Sequence[Record], phase: str, root: Path) -> RepoF
         top = Git(root).root()
         git = Git(top)
         merge_base = git.merge_base("HEAD", base)
-        files, directories = _tree_paths(git.ls_tree(merge_base))
+        files, directories = _tree_paths(git.ls_tree(merge_base, include_trees=True))
     except (ToolError, ValueError) as exc:
         return f"blueprint: cannot read repository facts at base {base!r}: {exc}"
     try:
