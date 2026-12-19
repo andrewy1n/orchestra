@@ -204,6 +204,18 @@ def test_a_code_span_can_cross_a_line_inside_one_paragraph() -> None:
     assert contract_rule_problems(_body(requirement, proof), FACTS) == []
 
 
+def test_lone_backticks_across_a_thematic_break_do_not_pair() -> None:
+    body = _body().replace(
+        "- none\n\n## Implementation Plan",
+        "A lone `.\n***\nThe parser should reject `.\n\n## Implementation Plan",
+    )
+
+    assert contract_rule_problems(body, FACTS) == [
+        'blueprint: ## Contract uses "should". Bad: "The parser should reject bad input." '
+        'Good: "The parser rejects bad input."'
+    ]
+
+
 def test_lone_backticks_in_a_paragraph_and_following_quote_do_not_pair() -> None:
     body = _body().replace(
         "- none\n\n## Implementation Plan",
@@ -391,6 +403,24 @@ def test_a_new_directory_at_an_existing_file_is_refused() -> None:
     [problem] = contract_rule_problems(_body(touchpoints="- new `tests/score/test_old.py/`"), FACTS)
 
     assert "new path already exists" in problem
+
+
+def test_a_directory_path_with_extra_trailing_slashes_is_refused() -> None:
+    [problem] = contract_rule_problems(_body(touchpoints="- new `tests/score//`"), FACTS)
+
+    assert "no empty, '.' or '..' segment" in problem
+
+
+def test_a_dot_batch_target_covers_a_new_test_file() -> None:
+    facts = RepoFacts(
+        base=FACTS.base,
+        merge_base=FACTS.merge_base,
+        files=FACTS.files,
+        directories=FACTS.directories,
+        batch_directories=(".",),
+    )
+
+    assert contract_rule_problems(_body(touchpoints="- new `tests/score/test_new.py`"), facts) == []
 
 
 def test_prose_around_a_backticked_path_is_not_a_dependents_list() -> None:

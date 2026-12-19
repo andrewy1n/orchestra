@@ -135,6 +135,7 @@ def _new_touchpoints(touchpoints: str) -> tuple[frozenset[str], tuple[str, ...]]
 _ATX_HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
 _LIST_ITEM = re.compile(r"^ {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]")
 _QUOTE_PREFIX = re.compile(r"^(?: {0,3}>[ \t]?)+")
+_THEMATIC_BREAK = re.compile(r"^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
 
 
 def _inline_blocks(text: str) -> list[str]:
@@ -164,12 +165,13 @@ def _inline_blocks(text: str) -> list[str]:
             quote_depth = 0
             continue
         heading = _ATX_HEADING.match(content)
-        if heading or _LIST_ITEM.match(content):
+        thematic = _THEMATIC_BREAK.match(content)
+        if heading or thematic or _LIST_ITEM.match(content):
             flush()
             if quote is None:
                 quote_depth = 0
         current.append(line)
-        if heading:
+        if heading or thematic:
             flush()
     flush()
     return blocks
@@ -305,10 +307,11 @@ _BULLET = re.compile(r"^[-*][ \t]+")
 
 
 def _shape_problem(path: str) -> str | None:
-    segments = path.rstrip("/").split("/")
+    directory = path.endswith("/")
+    segments = path[:-1].split("/") if directory else path.split("/")
     if path.startswith("/") or any(segment in {"", ".", ".."} for segment in segments):
         return "path must be repository-relative with no empty, '.' or '..' segment"
-    if path.endswith("/") and len(segments) < 2:
+    if directory and len(segments) < 2:
         return "a directory path needs at least two segments"
     return None
 
@@ -329,7 +332,11 @@ def _under_new_directory(path: str, directories: tuple[str, ...]) -> bool:
 
 
 def _in_batch(path: str, batches: tuple[str, ...]) -> bool:
-    return any(path.startswith(f"{batch.rstrip('/')}/") for batch in batches)
+    for batch in batches:
+        directory = batch.rstrip("/")
+        if directory in {".", ""} or path.startswith(f"{directory}/"):
+            return True
+    return False
 
 
 def _touchpoint_problems(touchpoints: str, facts: RepoFacts | None) -> list[str]:

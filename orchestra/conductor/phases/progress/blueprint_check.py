@@ -165,7 +165,7 @@ def blueprint_notices(records: Sequence[Record], phase: str, root: Path) -> tupl
                 path = declaration[1]
             if path.startswith("`"):
                 quoted, closing, _ = path[1:].partition("`")
-                path = quoted.strip() if closing else ""
+                path = quoted if closing else ""
             if path and is_protected(path, patterns):
                 notices.append(f"trust-surface touchpoint: {path}")
     try:

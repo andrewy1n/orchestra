@@ -702,6 +702,24 @@ def test_an_ignored_directory_does_not_register_a_batch_target(repo: Project) ->
     )
 
 
+def test_a_dot_batch_target_covers_a_new_test_file(repo: Project) -> None:
+    config = repo.project_root / "orchestra.toml"
+    config.write_text(
+        PROJECT_CONFIG + '[verify.test-impacted]\nbatches = [["."]]\n',
+        encoding="utf-8",
+    )
+    _v2(repo)
+
+    assert _problems(repo) == ()
+
+
+def test_a_new_directory_with_extra_trailing_slashes_is_named(repo: Project) -> None:
+    _v2(repo, _touchpoints("- new `tests/old//`"))
+
+    [problem] = _problems(repo)
+    assert "no empty, '.' or '..' segment" in problem
+
+
 def test_a_batch_target_written_with_a_dot_slash_prefix_registers(repo: Project) -> None:
     config = repo.project_root / "orchestra.toml"
     config.write_text(
@@ -735,6 +753,25 @@ def test_a_dependent_absent_at_the_merge_base_is_named(repo: Project) -> None:
 
     [problem] = _problems(repo)
     assert problem.startswith("blueprint: ### Dependents path docs/gone.md is not at merge base")
+
+
+def test_trust_surface_notices_keep_trailing_spaces_in_the_path(repo: Project) -> None:
+    root = repo.project_root
+    path = "notes.md "
+    (root / path).write_text("", encoding="utf-8")
+    config_path = root / "orchestra.toml"
+    config = config_path.read_text(encoding="utf-8")
+    config_path.write_text(
+        config + f'[verification.trust_surface]\npaths = ["{path}"]\n', encoding="utf-8"
+    )
+    _git(root, "add", "--", path, "orchestra.toml")
+    _git(root, "commit", "-qm", "Add a trust-surface path ending in a space")
+    _git(root, "update-ref", "refs/heads/main", "HEAD")
+    _v2(repo, _touchpoints(f"- edit `{path}`"))
+
+    notices = blueprint_notices(list(repo.records()), PHASE, repo.project_root)
+
+    assert f"trust-surface touchpoint: {path}" in notices
 
 
 def test_touchpoint_and_dependent_paths_keep_trailing_spaces(repo: Project) -> None:
