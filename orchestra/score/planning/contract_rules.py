@@ -94,23 +94,26 @@ def contract_rule_problems(
     return problems
 
 
-def _lines(entry: str) -> dict[str, str]:
-    found: dict[str, str] = {}
-    current: str | None = None
+def _marker_lines(entry: str) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+    current: list[str] | None = None
     for line in entry.splitlines():
         marker = _MARKER.match(line)
         if marker is not None:
-            name: str = marker.group(1)
-            current = name
-            found.setdefault(name, marker.group(2).strip())
+            current = found.setdefault(marker.group(1), [])
+            current.append(marker.group(2).strip())
             continue
         elif current is not None and line.startswith((" ", "\t")) and line.strip():
-            previous = found[current]
+            previous = current[-1]
             continuation = line.strip()
-            found[current] = f"{previous}\n{continuation}" if previous else continuation
+            current[-1] = f"{previous}\n{continuation}" if previous else continuation
         else:
             current = None
     return found
+
+
+def _lines(entry: str) -> dict[str, str]:
+    return {name: values[0] for name, values in _marker_lines(entry).items()}
 
 
 def _is_none(value: str) -> bool:
@@ -198,18 +201,21 @@ def _proof_problems(
     proofs = requirement_entries(proof_intent, nested_only=True)
     new_paths = {path for _, kind, path in touchpoints if kind == "new"}
     if facts is not None:
-        new_paths = {path for path in new_paths if not _present(path, facts)}
+        new_paths = set(_valid_new_paths(touchpoints, facts))
     new_directories = tuple(path for path in new_paths if path.endswith("/"))
     problems: list[str] = []
     for requirement, entry in requirement_entries(requirements, nested_only=True).items():
         stated = _lines(entry)
         if not all(stated.get(name) for name in CONTRACT_LINES) or _is_none(stated["Post"]):
             continue
-        proof = _lines(proofs.get(requirement, ""))
-        for name in ("Post", "On-violation"):
-            if name == "On-violation" and name not in proof and _is_none(stated[name]):
-                continue
-            text = proof.get(name, "")
+        proof = _marker_lines(proofs.get(requirement, ""))
+        checked = [
+            (marker, text)
+            for marker in ("Post", "On-violation")
+            if not (marker == "On-violation" and marker not in proof and _is_none(stated[marker]))
+            for text in proof.get(marker, [""])
+        ]
+        for name, text in checked:
             if not text:
                 problems.append(
                     f"blueprint: {requirement} Proof intent is missing the {name}: proof"
@@ -290,6 +296,20 @@ def _present(path: str, facts: RepoFacts) -> bool:
         or (not path.endswith("/") and f"{path}/" in facts.directories)
         or (path.endswith("/") and path.rstrip("/") in facts.files)
     )
+
+
+def _valid_new_paths(parsed: Sequence[tuple[str, str, str]], facts: RepoFacts) -> frozenset[str]:
+    valid: set[str] = set()
+    for path in sorted(
+        (path for _, kind, path in parsed if kind == "new"),
+        key=lambda path: path.rstrip("/").count("/"),
+    ):
+        parent = _parent(path)
+        if _present(path, facts):
+            continue
+        if not parent or parent in facts.directories or parent in valid:
+            valid.add(path)
+    return frozenset(valid)
 
 
 def _under_new_directory(path: str, directories: tuple[str, ...]) -> bool:
@@ -395,7 +415,7 @@ def _dependents_problems(text: str, facts: RepoFacts | None) -> list[str]:
         problems.extend(
             f"blueprint: ### Dependents path {path} is not at merge base {facts.merge_base[:12]}"
             for path in dict.fromkeys(paths)
-            if not _exists(path, facts)
+            if not _exists(path, facts) and f"{path.rstrip('/')}/" not in facts.directories
         )
     return problems
 

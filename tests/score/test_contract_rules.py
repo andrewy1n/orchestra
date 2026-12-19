@@ -531,3 +531,40 @@ def test_prose_around_a_backticked_path_is_not_a_dependents_list() -> None:
     )
 
     assert any("### Dependents must be none" in p for p in contract_rule_problems(body, FACTS))
+
+
+def test_every_repeated_on_violation_proof_line_is_checked() -> None:
+    requirement = (
+        "- **R1:** Returns one.\n  - Pre: none\n  - Post: Returns 1.\n  - On-violation: none"
+    )
+    proof = (
+        "- R1: tests.\n"
+        "  - Post: `tests/score/test_old.py` passes.\n"
+        "  - On-violation: `uv run pytest tests/score` fails.\n"
+        "  - On-violation: `tests/score/test_gone.py` fails."
+    )
+
+    assert contract_rule_problems(_body(requirement, proof), FACTS) == [
+        "blueprint: R1 Proof intent On-violation: test file tests/score/test_gone.py "
+        "is not at merge base aaaaaaaaaaaa and is not a new touchpoint"
+    ]
+
+
+def test_a_new_directory_with_an_absent_parent_does_not_credit_a_proof() -> None:
+    proof = "- R1: tests.\n  - Post: `tests/missing/sub/test_x.py` passes."
+    problems = contract_rule_problems(
+        _body(proof=proof, touchpoints="- new `tests/missing/sub/`"), FACTS
+    )
+
+    assert (
+        "blueprint: R1 Proof intent Post: test file tests/missing/sub/test_x.py "
+        "is not at merge base aaaaaaaaaaaa and is not a new touchpoint"
+    ) in problems
+
+
+def test_a_dependent_directory_without_a_trailing_slash_exists() -> None:
+    body = _body().replace(
+        "### Open questions", "### Dependents\n\n- `tests/score`\n\n### Open questions"
+    )
+
+    assert contract_rule_problems(body, FACTS) == []
