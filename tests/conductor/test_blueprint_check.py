@@ -737,6 +737,24 @@ def test_a_dependent_absent_at_the_merge_base_is_named(repo: Project) -> None:
     assert problem.startswith("blueprint: ### Dependents path docs/gone.md is not at merge base")
 
 
+def test_touchpoint_and_dependent_paths_keep_trailing_spaces(repo: Project) -> None:
+    root = repo.project_root
+    path = "notes.md "
+    (root / path).write_text("", encoding="utf-8")
+    _git(root, "add", "--", path)
+    _git(root, "commit", "-qm", "Add a path ending in a space")
+    _git(root, "update-ref", "refs/heads/main", "HEAD")
+    body = _touchpoints(f"- edit `{path}`", "- edit `module.py `")
+    _v2(
+        repo,
+        body.replace("### Dependents\n\n- none", f"### Dependents\n\n- `{path}`\n- `module.py `"),
+    )
+
+    touchpoint, dependent = _problems(repo)
+    assert touchpoint.startswith('blueprint: touchpoint "- edit `module.py `": edit path is not')
+    assert dependent.startswith("blueprint: ### Dependents path module.py  is not at merge base")
+
+
 def test_free_text_dependents_are_named(repo: Project) -> None:
     _v2(repo, _with("### Dependents\n\n- none", "### Dependents\n\n- the docs"))
 

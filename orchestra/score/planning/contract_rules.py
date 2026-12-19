@@ -126,7 +126,7 @@ def _contract_line_problems(requirements: str) -> list[str]:
 
 
 def _new_touchpoints(touchpoints: str) -> tuple[frozenset[str], tuple[str, ...]]:
-    paths = [path.strip() for path in _NEW_TOUCHPOINT.findall(touchpoints)]
+    paths = _NEW_TOUCHPOINT.findall(touchpoints)
     files = frozenset(path for path in paths if not path.endswith("/"))
     directories = tuple(path for path in paths if path.endswith("/"))
     return files, directories
@@ -134,11 +134,13 @@ def _new_touchpoints(touchpoints: str) -> tuple[frozenset[str], tuple[str, ...]]
 
 _ATX_HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
 _LIST_ITEM = re.compile(r"^ {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]")
+_QUOTE_PREFIX = re.compile(r"^(?: {0,3}>[ \t]?)+")
 
 
 def _inline_blocks(text: str) -> list[str]:
     blocks: list[str] = []
     current: list[str] = []
+    quote_depth = 0
 
     def flush() -> None:
         if current:
@@ -146,15 +148,28 @@ def _inline_blocks(text: str) -> list[str]:
             current.clear()
 
     for line in text.splitlines(keepends=True):
-        if not line.strip():
+        content = line.rstrip("\r\n")
+        quote = _QUOTE_PREFIX.match(content)
+        if quote is not None:
+            depth = quote[0].count(">")
+            if depth != quote_depth:
+                flush()
+            quote_depth = depth
+            content = content[quote.end() :]
+        elif not current:
+            quote_depth = 0
+        if not content.strip():
             flush()
             blocks.append(line)
+            quote_depth = 0
             continue
-        heading = line.rstrip("\r\n")
-        if _ATX_HEADING.match(heading) or _LIST_ITEM.match(heading):
+        heading = _ATX_HEADING.match(content)
+        if heading or _LIST_ITEM.match(content):
             flush()
+            if quote is None:
+                quote_depth = 0
         current.append(line)
-        if _ATX_HEADING.match(heading):
+        if heading:
             flush()
     flush()
     return blocks
@@ -330,7 +345,7 @@ def _touchpoint_problems(touchpoints: str, facts: RepoFacts | None) -> list[str]
                 f'blueprint: touchpoint "{line}" must be edit or new, then one backticked path'
             )
             continue
-        kind, path = found.group(1), found.group(2).strip()
+        kind, path = found.group(1), found.group(2)
         shape = _shape_problem(path)
         if shape is not None:
             problems.append(f'blueprint: touchpoint "{line}": {shape}')
@@ -390,7 +405,7 @@ def _dependents_problems(text: str, facts: RepoFacts | None) -> list[str]:
     problems: list[str] = []
     paths: list[str] = []
     for line in lines:
-        spans = [span.strip() for span in _BACKTICKED.findall(line)]
+        spans = _BACKTICKED.findall(line)
         prose = _BACKTICKED.sub("", _BULLET.sub("", line)).strip(" \t,;")
         if not spans or prose:
             problems.append(

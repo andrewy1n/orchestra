@@ -204,6 +204,27 @@ def test_a_code_span_can_cross_a_line_inside_one_paragraph() -> None:
     assert contract_rule_problems(_body(requirement, proof), FACTS) == []
 
 
+def test_lone_backticks_in_a_paragraph_and_following_quote_do_not_pair() -> None:
+    body = _body().replace(
+        "- none\n\n## Implementation Plan",
+        "A lone `.\n> The parser should reject `.\n\n## Implementation Plan",
+    )
+
+    assert contract_rule_problems(body, FACTS) == [
+        'blueprint: ## Contract uses "should". Bad: "The parser should reject bad input." '
+        'Good: "The parser rejects bad input."'
+    ]
+
+
+def test_a_code_span_can_cross_marked_lines_in_the_same_block_quote() -> None:
+    body = _body().replace(
+        "- none\n\n## Implementation Plan",
+        "> Returns `should\n> reject`.\n\n## Implementation Plan",
+    )
+
+    assert contract_rule_problems(body, FACTS) == []
+
+
 def test_listed_words_inside_code_spans_pass() -> None:
     requirement = (
         "- **R1:** Returns `should` and ``literal ` as needed``.\n"
