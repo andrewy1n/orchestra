@@ -51,7 +51,7 @@ _NONE = "none"
 _MARKER = re.compile(r"^[-*][ \t]+(Pre|Post|On-violation):[ \t]*(.*)$")
 _BACKTICKED = re.compile(r"`([^`\n]+)`")
 _TEST_REFERENCE = re.compile(r"(tests/\S+?\.py)(?:::\S+)?")
-_COMMAND_REFERENCE = re.compile(r"(?:uv|uvx|pytest|orchestra|canon|npm)(?:\s|$)")
+_COMMAND_REFERENCE = re.compile(r"(?:uv|uvx|pytest|orchestra|canon|npm)(?: |\Z)")
 _NEW_TOUCHPOINT = re.compile(r"^[ \t]*[-*][ \t]+new[ \t]+`([^`\n]+)`", re.MULTILINE)
 
 
@@ -94,7 +94,7 @@ def contract_rule_problems(
 def _lines(entry: str) -> dict[str, str]:
     found: dict[str, str] = {}
     current: str | None = None
-    for line in entry.splitlines()[1:]:
+    for line in entry.splitlines():
         marker = _MARKER.match(line)
         if marker is not None:
             name: str = marker.group(1)
@@ -114,7 +114,7 @@ def _is_none(value: str) -> bool:
 
 def _contract_line_problems(requirements: str) -> list[str]:
     problems: list[str] = []
-    for requirement, entry in requirement_entries(requirements).items():
+    for requirement, entry in requirement_entries(requirements, nested_only=True).items():
         lines = _lines(entry)
         for name in CONTRACT_LINES:
             if not lines.get(name):
@@ -136,7 +136,7 @@ def _code_spans(text: str) -> list[tuple[int, int, str]]:
     index = 0
     while index < len(text):
         char = text[index]
-        if char == "\\" and text[index + 1 : index + 2] == "`":
+        if char == "\\" and text[index + 1 : index + 2] in {"\\", "`"}:
             index += 2
             continue
         if char != "`":
@@ -182,26 +182,13 @@ def _without_code_spans(text: str) -> str:
     return "".join(parts)
 
 
-def _test_files(text: str) -> list[str]:
-    files: list[str] = []
-    for _, _, code in _code_spans(text):
-        found = _TEST_REFERENCE.fullmatch(code)
-        if found is not None:
-            files.append(found[1])
-    return list(dict.fromkeys(files))
-
-
-def _has_command(text: str) -> bool:
-    return any(_COMMAND_REFERENCE.match(code) for _, _, code in _code_spans(text))
-
-
 def _proof_problems(
     requirements: str, proof_intent: str, touchpoints: str, facts: RepoFacts | None
 ) -> list[str]:
-    proofs = requirement_entries(proof_intent)
+    proofs = requirement_entries(proof_intent, nested_only=True)
     new_files, new_directories = _new_touchpoints(touchpoints)
     problems: list[str] = []
-    for requirement, entry in requirement_entries(requirements).items():
+    for requirement, entry in requirement_entries(requirements, nested_only=True).items():
         stated = _lines(entry)
         if not all(stated.get(name) for name in CONTRACT_LINES) or _is_none(stated["Post"]):
             continue
@@ -215,22 +202,28 @@ def _proof_problems(
                     f"blueprint: {requirement} Proof intent is missing the {name}: proof"
                 )
                 continue
-            files = _test_files(text)
-            if not files and not _has_command(text):
+            spans = _code_spans(text)
+            tests = [
+                match
+                for _, _, code in spans
+                if (match := _TEST_REFERENCE.fullmatch(code)) is not None
+            ]
+            if not tests and not any(_COMMAND_REFERENCE.match(code) for _, _, code in spans):
                 problems.append(
                     f"blueprint: {requirement} Proof intent {name}: names no test file "
                     "under tests/ and no backticked command"
                 )
             if facts is None:
                 continue
-            for path in files:
+            for test in tests:
+                path = test[1]
                 if (
                     path not in facts.files
                     and path not in new_files
                     and not path.startswith(new_directories)
                 ):
                     problems.append(
-                        f"blueprint: {requirement} Proof intent {name}: test file {path} "
+                        f"blueprint: {requirement} Proof intent {name}: test file {test[0]} "
                         f"is not at merge base {facts.merge_base[:12]} and is not a new touchpoint"
                     )
     return problems

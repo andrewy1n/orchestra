@@ -7,14 +7,11 @@ from pathlib import Path, PurePosixPath
 
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
-from orchestra.conductor.landing.landing import phase_place
 from orchestra.score.planning.contract_rules import RepoFacts
-from orchestra.score.planning.phase import current_phase_model
+from orchestra.score.planning.phase import current_phase_model, landing_base_ref
 from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
 from orchestra.tuner.selection.settings import pytest_batches
-
-DEFAULT_BASE = "main"
 
 
 def _batch_directories(root: Path) -> tuple[str, ...]:
@@ -47,7 +44,7 @@ def _tree_paths(listing: str) -> tuple[frozenset[str], frozenset[str]]:
 def build_repo_facts(records: Sequence[Record], phase: str, root: Path) -> RepoFacts | str:
     """The facts at the merge base of HEAD and the Landing base, or one problem that names the cause."""
     model = current_phase_model(phase, records)
-    base = DEFAULT_BASE if model is None else phase_place(model, root).base
+    base = landing_base_ref(model)
     try:
         git = Git(root)
         merge_base = git.merge_base("HEAD", base)

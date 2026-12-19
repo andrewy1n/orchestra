@@ -112,7 +112,7 @@ def test_an_absent_test_file_is_named_with_the_merge_base() -> None:
     )
 
     assert contract_rule_problems(_body(proof=proof), FACTS) == [
-        "blueprint: R1 Proof intent Post: test file tests/score/test_gone.py "
+        "blueprint: R1 Proof intent Post: test file tests/score/test_gone.py::test_x "
         f"is not at merge base {'a' * 12} and is not a new touchpoint"
     ]
 
@@ -200,7 +200,7 @@ def test_a_supplied_optional_proof_checks_its_test_file_when_on_violation_is_non
     body = body.replace("`uv run pytest tests/score`", "`tests/score/test_missing.py::test_case`")
 
     assert contract_rule_problems(body, FACTS) == [
-        "blueprint: R1 Proof intent On-violation: test file tests/score/test_missing.py "
+        "blueprint: R1 Proof intent On-violation: test file tests/score/test_missing.py::test_case "
         f"is not at merge base {'a' * 12} and is not a new touchpoint"
     ]
 
@@ -248,6 +248,12 @@ def test_a_backslash_escaped_backtick_opens_no_code_span() -> None:
 
 def test_a_double_backtick_span_holds_a_single_backtick() -> None:
     body = _body().replace("The module returns one.", "The module ``a ` should`` returns one.")
+
+    assert contract_rule_problems(body, FACTS) == []
+
+
+def test_an_escaped_backslash_allows_a_code_span() -> None:
+    body = _body().replace("The module returns one.", r"The module \\`should` return one.")
 
     assert contract_rule_problems(body, FACTS) == []
 
