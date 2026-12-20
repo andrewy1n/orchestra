@@ -364,7 +364,7 @@ class SqliteBackend:
         )
         if self._metadata.has_config() and not self._reads_only():
             self._initialize_database()
-        elif self._reads_only() and self.db_path.is_file():
+        elif self._reads_only() and self.has_record_collection():
             connection = self._connect_read_only()
             connection.close()
 

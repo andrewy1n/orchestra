@@ -196,3 +196,44 @@ def test_canon_sync_discovers_store_without_replica(
     }
     assert world.syncs >= 1
     assert replica.is_file()
+
+
+def test_canon_sync_recovers_interrupted_first_sync_via_discovery(
+    project: Project,
+    world: FakeWorld,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    data_root = _enable_turso(project)
+    replica = data_root / "canon.db"
+    replica.unlink()
+    replica.write_bytes(b"")
+    pending = data_root / ".turso-sync-pending"
+    pending.touch()
+    monkeypatch.chdir(project.project_root)
+
+    assert canon_cli.main(["sync"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "ok": True,
+        "synced": True,
+        "store": str(project.store_path),
+    }
+    assert world.syncs >= 1
+    assert not pending.exists()
+
+
+def test_hook_start_discovers_and_syncs_missing_replica(
+    project: Project,
+    world: FakeWorld,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data_root = _enable_turso(project)
+    replica = data_root / "canon.db"
+    replica.unlink()
+    monkeypatch.setattr(hooks, "_close_sweep", lambda _project, _root: [])
+
+    result = hooks.cmd_start(hooks.CLAUDE, {"cwd": str(project.project_root)})
+    assert result is not None
+    assert world.syncs >= 1
+    assert replica.is_file()
+    assert "session-start failed" not in json.dumps(result)

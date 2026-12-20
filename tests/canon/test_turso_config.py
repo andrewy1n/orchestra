@@ -148,6 +148,7 @@ def test_load_remote_config_rejects_invalid_and_missing_token(
         ({"backend": "turso", "sync_url": "libsql://"}, "sync_url"),
         ({"backend": "turso", "sync_url": "https://"}, "sync_url"),
         ({"backend": "turso", "sync_url": "https://["}, "sync_url"),
+        ({"backend": "turso", "sync_url": "https://not a host"}, "whitespace"),
     ]
     path = tmp_path / "remote.json"
     for payload, match in invalid_payloads:
@@ -208,5 +209,12 @@ def test_load_remote_config_rejects_invalid_and_missing_token(
 def test_load_remote_config_reports_symlink_loop(tmp_path: Path) -> None:
     path = tmp_path / "remote.json"
     path.symlink_to(path.name)
+    with pytest.raises(StoreError, match="cannot read remote config"):
+        load_remote_config(tmp_path)
+
+
+def test_load_remote_config_reports_dangling_symlink(tmp_path: Path) -> None:
+    path = tmp_path / "remote.json"
+    path.symlink_to(tmp_path / "missing-target.json")
     with pytest.raises(StoreError, match="cannot read remote config"):
         load_remote_config(tmp_path)

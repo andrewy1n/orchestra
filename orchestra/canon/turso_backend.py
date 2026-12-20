@@ -77,6 +77,9 @@ class TursoBackend(SqliteBackend):
     def _needs_initialization(self) -> bool:
         return self._pending_sync.is_file() or super()._needs_initialization()
 
+    def has_record_collection(self) -> bool:
+        return not self._pending_sync.is_file() and super().has_record_collection()
+
     def _initialize_database(self) -> None:
         with self._opening():
             if self._needs_initialization():

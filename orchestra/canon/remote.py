@@ -46,7 +46,9 @@ def load_remote_config(data_root: Path, *, require_token: bool = True) -> TursoR
 def _read_json_object(config_path: Path) -> JsonObject | None:
     try:
         text = config_path.read_text(encoding="utf-8")
-    except FileNotFoundError:
+    except FileNotFoundError as exc:
+        if config_path.is_symlink():
+            raise StoreError(f"cannot read remote config at {config_path}: {exc}") from exc
         return None
     except OSError as exc:
         raise StoreError(f"cannot read remote config at {config_path}: {exc}") from exc
@@ -70,6 +72,8 @@ def _reject_unknown_keys(data: JsonObject, config_path: Path) -> None:
 def _require_sync_url(value: JsonValue | None, config_path: Path) -> str:
     if not isinstance(value, str) or not value:
         raise StoreError(f"{config_path} sync_url must be a non-empty string")
+    if any(ch.isspace() for ch in value):
+        raise StoreError(f"{config_path} sync_url must not contain whitespace")
     try:
         parsed = urlparse(value)
         _ = parsed.port
