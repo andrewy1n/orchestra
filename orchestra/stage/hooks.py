@@ -321,6 +321,7 @@ def _close_sweep(project: Project, root: Path) -> list[str]:
 
 def _upkeep(project: Project, root: Path) -> list[str]:
     backend = open_backend(project.store_path)
+    backend.sync()
     if backend.backup_due(timedelta(hours=24)):
         backend.backup()
     return _close_sweep(project, root)
