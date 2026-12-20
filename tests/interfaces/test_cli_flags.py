@@ -166,7 +166,7 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "artifact export": ("--cwd", "--id", "--output", "--store", "-o"),
     "blueprint": (),
     "blueprint check": ("--cwd", "--json", "--phase", "--store"),
-    "blueprint-hash": ("--artifact", "--cwd"),
+    "blueprint-hash": ("--artifact", "--artifact-id", "--cwd", "--store"),
     "plan": (),
     "plan migrate-template-v1": ("--cwd", "--store"),
     "plan scaffold": ("--cwd", "--full-replan", "--store"),

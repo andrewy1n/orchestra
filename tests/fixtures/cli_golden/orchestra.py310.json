@@ -74,7 +74,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: orchestra blueprint-hash [-h] [--artifact ARTIFACT] [--cwd CWD]\n                                body_file\n\npositional arguments:\n  body_file            Blueprint body with a ## Contract section\n\noptions:\n  -h, --help           show this help message and exit\n  --artifact ARTIFACT  Pinned artifact path (repeatable)\n  --cwd CWD            Directory the artifact paths start from (default: cwd)\n"
+  "stdout": "usage: orchestra blueprint-hash [-h]\n                                [--artifact ARTIFACT | --artifact-id ARTIFACT_ID]\n                                [--store DIR] [--cwd CWD]\n                                body_file\n\npositional arguments:\n  body_file             Blueprint body with a ## Contract section\n\noptions:\n  -h, --help            show this help message and exit\n  --artifact ARTIFACT   Pinned artifact path (repeatable)\n  --artifact-id ARTIFACT_ID\n                        Exact artifact revision ID (repeatable)\n  --store DIR           Store repo root for artifact revisions\n  --cwd CWD             Directory the artifact paths start from (default: cwd)\n"
  },
  "help brief": {
   "argv": [
