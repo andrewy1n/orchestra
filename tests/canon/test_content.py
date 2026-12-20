@@ -169,6 +169,41 @@ def test_supersede_stale_rolls_back_then_preserves_both_revisions(store: Project
     assert store.read_content(digest) == OTHER
 
 
+def test_apply_supersede_rolls_back_blob_and_predecessor_on_failed_insert(store: Project) -> None:
+    original = _publish(store, "from-apply")
+    token = store.change_token()
+    history = store.history(original["id"])
+    digest = content_digest(OTHER)
+    with closing(_connection(store)) as db:
+        db.execute("""
+            CREATE TRIGGER reject_successor BEFORE INSERT ON records
+            WHEN EXISTS (SELECT 1 FROM records WHERE lifecycle_state = 'superseded')
+            BEGIN SELECT RAISE(ABORT, 'reject successor'); END
+        """)
+
+    (result,) = store.apply(
+        [
+            {
+                "op": "supersede",
+                "id": original["id"],
+                "expected_revision": original["revision"],
+                "payload": {"digest": digest},
+                "content_base64": base64.b64encode(OTHER).decode(),
+            }
+        ]
+    )
+
+    assert result["ok"] is False
+    assert "reject successor" in result.get("message", "")
+    assert store.change_token() == token
+    assert store.list("file") == [original]
+    assert store.history(original["id"]) == history
+    assert store.read_content(content_digest(DATA)) == DATA
+    with pytest.raises(StoreError, match="missing content"):
+        store.read_content(digest)
+    assert store.validate() == []
+
+
 def _create_operation(data: bytes, digest: str) -> JsonObject:
     return {
         "op": "create",
