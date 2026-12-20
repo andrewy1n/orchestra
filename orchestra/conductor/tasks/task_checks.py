@@ -27,7 +27,6 @@ from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.work_item import WorkItem
 from orchestra.tools import Git
-from orchestra.tools.errors import ToolError
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
 
 TASK_TRIGGER = "task-close"
@@ -129,10 +128,7 @@ def run_task_checks(
 
 
 def _merge_base(tree: Path, base: str, revision: str) -> str:
-    try:
-        return Git(tree).merge_base(base, revision)
-    except ToolError as error:
-        return f"unavailable ({error})"
+    return Git(tree).try_merge_base(base, revision) or "unavailable"
 
 
 def _check_refusal(outcome: CheckOutcome, merge_base: str) -> str:

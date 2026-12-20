@@ -35,7 +35,6 @@ from orchestra.stage.deliver.context import JobFailed, Run, commit_tree, require
 from orchestra.stage.deliver.evidence import blocker_in
 from orchestra.stage.deliver.guard import raise_unsafe
 from orchestra.stage.deliver.progress import excerpt_text, json_object, json_strings
-from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
 from orchestra.tuner.catalog.select import SelectedCheck, select_checks
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
@@ -200,11 +199,9 @@ def _outside_diff_blocker(run: Run, head: str) -> str | None:
     ]
     if not found:
         return None
-    git = Git(run.ready.place.worktree)
-    try:
-        merge_base = git.merge_base(run.ready.place.base, head)
-    except ToolError as error:
-        merge_base = f"unavailable ({error})"
+    merge_base = (
+        Git(run.ready.place.worktree).try_merge_base(run.ready.place.base, head) or "unavailable"
+    )
     parts: list[str] = []
     for check_run in found:
         nodes = check_run.failing_node_ids or tuple(
