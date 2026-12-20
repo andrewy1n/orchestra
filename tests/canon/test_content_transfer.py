@@ -113,8 +113,7 @@ def _export(store: Project) -> str:
     return stream.getvalue()
 
 
-def _restore_backup(store: Project, destination: Path) -> Project:
-    backup = open_backend(store.store_path).backup()
+def _restore_backup(store: Project, backup: str, destination: Path) -> Project:
     destination.mkdir()
     restored_path = destination / ".canon"
     shutil.copytree(
@@ -171,7 +170,10 @@ def test_shared_digest_is_exported_once(store: Project) -> None:
 
 def test_record_only_export_stays_compatible(tmp_path: Path) -> None:
     source = _open_notes(tmp_path / "notes")
-    created = source.create(record_type="note", subject="plain", payload={"title": "plain"})
+    with closing(sqlite3.connect(source.store_path / "canon.db", isolation_level=None)) as db:
+        db.execute("DROP TABLE IF EXISTS content")
+    text_digest = content_digest(DATA)
+    created = source.create(record_type="note", subject="plain", payload={"title": text_digest})
     dumped = _export(source)
     lines = [json.loads(line) for line in dumped.splitlines()]
     assert lines
@@ -180,14 +182,15 @@ def test_record_only_export_stays_compatible(tmp_path: Path) -> None:
     target = _open_notes(tmp_path / "imported-notes")
     assert import_ops(open_backend(target.store_path), io.StringIO(dumped)) == 1
     imported = open_store(target.project_root, store=target.store_path)
-    assert imported.get(created["id"])["payload"] == {"title": "plain"}
+    assert imported.get(created["id"])["payload"] == {"title": text_digest}
     assert imported.validate() == []
     assert _content_count(imported) == 0
 
 
 def test_backup_restore_keeps_historical_content(store: Project, tmp_path: Path) -> None:
     original, successor = _history(store)
-    restored = _restore_backup(store, tmp_path / "restored")
+    backup = open_backend(store.store_path).backup()
+    restored = _restore_backup(store, backup, tmp_path / "restored")
     _assert_history(restored, original, successor)
 
 
@@ -231,6 +234,24 @@ def test_merge_copies_historical_and_shared_content(store: Project, tmp_path: Pa
     assert _content_count(merged) == 3
 
 
+def test_merge_keeps_content_referenced_only_by_an_operation(
+    store: Project, tmp_path: Path
+) -> None:
+    original = _publish(store, "deleted")
+    source = open_backend(store.store_path)
+    source.delete_record(original["record_type"], original["id"])
+    target = _open_files(tmp_path / "deleted-chain")
+    backend = open_backend(target.store_path)
+    merge_store(backend, _schemas(target), store.store_path)
+    assert target.records() == []
+    assert backend.read_chain(original["id"]) == source.read_chain(original["id"])
+    assert target.read_content(content_digest(DATA)) == DATA
+    token = target.change_token()
+    with pytest.raises(MergeError, match="record ids already exist"):
+        merge_store(backend, _schemas(target), store.store_path)
+    assert target.change_token() == token
+
+
 def test_cli_export_import_and_backup_roundtrip(
     store: Project, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -246,8 +267,9 @@ def test_cli_export_import_and_backup_roundtrip(
     imported = open_store(target.project_root, store=target.store_path)
     _assert_history(imported, original, successor)
     assert main([*source_args, "backup"]) == 0
-    capsys.readouterr()
-    restored = _restore_backup(store, tmp_path / "cli-backup")
+    backup = json.loads(capsys.readouterr().out)["backup"]
+    assert isinstance(backup, str)
+    restored = _restore_backup(store, backup, tmp_path / "cli-backup")
     _assert_history(restored, original, successor)
 
 
@@ -333,7 +355,7 @@ def test_corrupt_merge_leaves_target_unchanged(store: Project, tmp_path: Path) -
 def test_incomplete_merge_leaves_target_unchanged(store: Project, tmp_path: Path) -> None:
     original, _successor = _history(store)
     target = _open_files(tmp_path / "merge-missing")
-    kept = _publish(target, "kept")
+    kept = _publish(target, "kept", OTHER)
     token = target.change_token()
     with closing(sqlite3.connect(store.store_path / "canon.db", isolation_level=None)) as db:
         db.execute("DELETE FROM content WHERE digest=?", (content_digest(OTHER),))
@@ -343,4 +365,42 @@ def test_incomplete_merge_leaves_target_unchanged(store: Project, tmp_path: Path
     assert remaining.get(kept["id"]) == kept
     assert remaining.find("file", original["subject"]) is None
     assert remaining.change_token() == token
-    assert remaining.read_content(content_digest(DATA)) == DATA
+    assert remaining.read_content(content_digest(OTHER)) == OTHER
+
+
+def test_incomplete_export_fails_before_writing_envelopes(store: Project) -> None:
+    _history(store)
+    with closing(sqlite3.connect(store.store_path / "canon.db", isolation_level=None)) as db:
+        db.execute("DELETE FROM content WHERE digest=?", (content_digest(DATA),))
+    output = io.StringIO()
+    with pytest.raises(StoreError, match="missing content"):
+        export_ops(open_backend(store.store_path), output)
+    assert output.getvalue() == ""
+
+
+def test_merge_validation_failure_rolls_back(store: Project, tmp_path: Path) -> None:
+    _history(store)
+    target_path = tmp_path / "stricter" / ".canon"
+    target = open_backend(target_path)
+    stricter: JsonObject = {
+        **SCHEMA,
+        "types": {
+            "file": {
+                "purpose": "A labelled file",
+                "lifecycle": "current",
+                "supersede_only": True,
+                "fields": {"digest": {"type": "content"}, "label": {"type": "string"}},
+            }
+        },
+    }
+    target.init(new_config({"files": "1.0.0"}), {"files": json.dumps(stricter)})
+    schemas = SchemaSet.load(target, target.load_config())
+    token = target.change_token()
+    with pytest.raises(MergeError, match="failed validation") as rejected:
+        merge_store(target, schemas, store.store_path)
+    assert "label" in str(rejected.value.details["errors"])
+    assert list(target.iter_records()) == []
+    assert list(target.iter_chains()) == []
+    assert list(target.read_history()) == []
+    assert list(target.iter_content()) == []
+    assert target.change_token() == token

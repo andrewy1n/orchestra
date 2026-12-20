@@ -54,6 +54,8 @@ def export_ops(backend: Backend, out: TextIO) -> int:
             if record_type is None:
                 raise StoreError(f"{record_id}: cannot determine chain record type")
             chains.append((record_type, record_id, ops))
+        require_referenced_content(backend)
+        blobs = list(backend.iter_content())
         count = 0
         for record_type, record_id, ops in sorted(chains):
             snapshots = history.pop((record_type, record_id), [])
@@ -71,15 +73,12 @@ def export_ops(backend: Backend, out: TextIO) -> int:
         if history:
             record_type, record_id = sorted(history)[0]
             raise StoreError(f"{record_type}/{record_id}: retained history has no op chain")
-        for digest, data in backend.iter_content():
-            verified = checked_content(digest, data)
-            if isinstance(verified, str):
-                raise StoreError(verified)
+        for digest, data in blobs:
             out.write(
                 _dump(
                     {
                         "content": digest,
-                        "data": base64.b64encode(verified).decode("ascii"),
+                        "data": base64.b64encode(data).decode("ascii"),
                     }
                 )
             )
@@ -298,5 +297,9 @@ def import_ops(backend: Backend, src: TextIO) -> int:
             _restore(backend, *key, ops, history)
         import_content(backend, blobs)
         require_referenced_content(backend)
+        errors: list[str] = []
+        backend.check_integrity(errors)
+        if errors:
+            raise StoreError("\n".join(errors))
         rotate_store_epoch(backend)
     return count
