@@ -15,6 +15,7 @@ from orchestra.canon.content import content_digest
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import get_object
 from orchestra.cli import main
+from orchestra.conductor.landing.land import detect_contract_deviations
 from orchestra.score.planning.artifact_migration import (
     DECISIONS_SUBJECT,
     MigrationError,
@@ -363,10 +364,50 @@ def test_damaged_mapped_pin_fails_even_with_a_local_copy(project: Project) -> No
         db.execute("DELETE FROM content WHERE digest=?", (content_digest(V1),))
     with pytest.raises(ArtifactError, match="mapped artifact"):
         load_verified_blueprint_artifacts(root, blueprint)
+    with pytest.raises(ValueError, match="mapped artifact"):
+        detect_contract_deviations(root, project.records(), "p1", (), project=project)
     report = migrate_artifacts(project, apply=True)
     assert report.conflicts
     assert not report.applied
     assert report.retirement_candidates == []
+
+
+def test_inventory_reports_unsupported_verified_pin_before_apply(project: Project) -> None:
+    root = project.project_root
+    unsupported = ".orchestra/artifacts/p1/notes.xyz"
+    _commit(root, unsupported, V1, "approve unsupported path")
+    _seed_history(project, path=unsupported)
+    open_backend(project.store_path).backup()
+    before = project.change_token()
+
+    dry_run = migrate_artifacts(project, apply=False)
+    assert not dry_run.ok
+    assert any(
+        unsupported in error and "unsupported artifact format" in error
+        for error in dry_run.unresolved
+    )
+    applied = migrate_artifacts(project, apply=True)
+    assert not applied.applied
+    assert applied.unresolved == dry_run.unresolved
+    assert project.list("score:artifact") == []
+    assert project.change_token() == before
+
+
+def test_dry_run_reads_version_four_store_without_upgrading(project: Project) -> None:
+    root = project.project_root
+    _commit(root, PATH, V1, "approve legacy path")
+    _seed_history(project)
+    open_backend(project.store_path).backup()
+    with closing(sqlite3.connect(project.store_path / "canon.db", isolation_level=None)) as db:
+        db.execute("UPDATE meta SET value='4' WHERE key='record_refs_schema'")
+        report = migrate_artifacts(project, apply=False)
+        assert report.ok
+        assert [item.path for item in report.mappings] == [PATH]
+        assert db.execute("SELECT value FROM meta WHERE key='record_refs_schema'").fetchone() == (
+            "4",
+        )
+    applied = migrate_artifacts(project, apply=True)
+    assert applied.applied and applied.ok
 
 
 def test_invalid_store_binding_fails_even_with_a_local_copy(project: Project) -> None:

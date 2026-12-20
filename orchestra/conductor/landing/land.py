@@ -307,7 +307,7 @@ def detect_contract_deviations(
         try:
             load_verified_blueprint_artifacts(work, blueprint, project=project)
         except ArtifactError as exc:
-            if blueprint.artifact_pins:
+            if blueprint.artifact_pins or blueprint.artifacts:
                 raise ValueError(str(exc)) from exc
             deviations.append(f"Blueprint contract/artifact drift detected: {exc}")
     for repair in passes:

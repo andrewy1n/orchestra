@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import zlib
+from collections.abc import Iterator
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -17,13 +18,72 @@ from orchestra.canon.validation import TransitionError
 ARTIFACT_TYPE = "score:artifact"
 FORMATS = ("markdown", "html", "mermaid", "json", "text", "svg", "png", "jpeg", "webp")
 _ALIASES = {"md": "markdown", "htm": "html", "mmd": "mermaid", "txt": "text", "jpg": "jpeg"}
+_PNG_DEPTHS = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}
+_PNG_CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+_ADAM7 = (
+    (0, 0, 8, 8),
+    (4, 0, 8, 8),
+    (0, 4, 4, 8),
+    (2, 0, 4, 4),
+    (0, 2, 2, 4),
+    (1, 0, 2, 2),
+    (0, 1, 1, 2),
+)
+
+
+def _png_row_sizes(width: int, height: int, bits: int, interlaced: int) -> Iterator[int]:
+    for x, y, dx, dy in _ADAM7 if interlaced else ((0, 0, 1, 1),):
+        if width > x:
+            columns = (width - x + dx - 1) // dx
+            for _ in range(y, height, dy):
+                yield 1 + (columns * bits + 7) // 8
+
+
+def _valid_png_stream(chunks: list[bytes], rows: Iterator[int]) -> bool:
+    decoder = zlib.decompressobj()
+    remaining = 0
+    try:
+        for chunk in chunks:
+            pending = chunk
+            while pending:
+                decoded = decoder.decompress(pending, 65536)
+                pending = decoder.unconsumed_tail
+                if decoder.unused_data:
+                    return False
+                offset = 0
+                while offset < len(decoded):
+                    if remaining == 0:
+                        remaining = next(rows, 0)
+                        if not remaining or decoded[offset] > 4:
+                            return False
+                    consumed = min(remaining, len(decoded) - offset)
+                    offset += consumed
+                    remaining -= consumed
+    except zlib.error as exc:
+        raise StoreError(f"malformed png artifact: {exc}") from exc
+    return decoder.eof and remaining == 0 and next(rows, None) is None
 
 
 def _valid_png(data: bytes) -> bool:
     if not data.startswith(b"\x89PNG\r\n\x1a\n"):
         return False
+    if len(data) < 33 or data[8:16] != b"\x00\x00\x00\x0dIHDR":
+        return False
+    width = int.from_bytes(data[16:20], "big")
+    height = int.from_bytes(data[20:24], "big")
+    depth, color, compression, filtering, interlaced = data[24:29]
+    if (
+        not (0 < width < 2**31 and 0 < height < 2**31)
+        or depth not in _PNG_DEPTHS.get(color, ())
+        or compression
+        or filtering
+        or interlaced not in (0, 1)
+    ):
+        return False
     offset = 8
-    has_image = False
+    chunks: list[bytes] = []
+    palette = False
+    image_ended = False
     while offset + 12 <= len(data):
         size = int.from_bytes(data[offset : offset + 4], "big")
         end = offset + 12 + size
@@ -33,12 +93,22 @@ def _valid_png(data: bytes) -> bool:
         if zlib.crc32(chunk) != int.from_bytes(data[end - 4 : end], "big"):
             return False
         kind = chunk[:4]
-        if offset == 8 and (kind != b"IHDR" or size != 13):
-            return False
-        if kind == b"IDAT" and size:
-            has_image = True
         if kind == b"IEND":
-            return size == 0 and has_image and end == len(data)
+            rows = _png_row_sizes(width, height, depth * _PNG_CHANNELS[color], interlaced)
+            return size == 0 and end == len(data) and _valid_png_stream(chunks, rows)
+        if kind == b"IDAT":
+            if image_ended or (color == 3 and not palette):
+                return False
+            chunks.append(chunk[4:])
+        else:
+            image_ended = bool(chunks)
+            if kind == b"PLTE":
+                limit = 2**depth if color == 3 else 256
+                if palette or chunks or color in (0, 4) or size % 3 or not 0 < size <= 3 * limit:
+                    return False
+                palette = True
+            elif offset != 8 and not kind[0] & 32:
+                return False
         offset = end
     return False
 
@@ -92,6 +162,15 @@ def _valid_webp(data: bytes) -> bool:
 
 def _invalid_json_constant(value: str) -> None:
     raise ValueError(f"invalid JSON constant {value}")
+
+
+def publication_format(path: Path, data: bytes, format_name: str | None = None) -> str:
+    candidate = (format_name if format_name is not None else path.suffix[1:]).lower()
+    selected = _ALIASES.get(candidate, candidate)
+    if selected not in FORMATS:
+        raise StoreError(f"unsupported artifact format {candidate!r}")
+    _validate(data, selected)
+    return selected
 
 
 def _validate(data: bytes, format_name: str) -> None:
@@ -171,15 +250,10 @@ def publish(
         title = stored_title if isinstance(stored_title, str) else None
     if title is None or not title.strip():
         raise StoreError("artifact title must not be empty")
-    candidate = (format_name if format_name is not None else path.suffix[1:]).lower()
-    selected_format = _ALIASES.get(candidate, candidate)
-    if selected_format not in FORMATS:
-        raise StoreError(f"unsupported artifact format {candidate!r}")
-    _validate(data, selected_format)
     payload: JsonObject = {
         **_links(idea, effort, phase),
         "title": title,
-        "format": selected_format,
+        "format": publication_format(path, data, format_name),
         "digest": content_digest(data),
         "byte_count": len(data),
     }

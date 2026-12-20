@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
@@ -29,6 +30,17 @@ _JPEG = base64.b64decode(
     "AAD/2gAMAwEAAhEDEQA/AJ/AB//Z"
 )
 _WEBP = base64.b64decode("UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v02aAA=")
+
+
+def _replace_idat(data: bytes) -> bytes:
+    chunk = b"IDAT" + data
+    return (
+        _PNG[:33]
+        + len(data).to_bytes(4, "big")
+        + chunk
+        + zlib.crc32(chunk).to_bytes(4, "big")
+        + _PNG[-12:]
+    )
 
 
 @pytest.fixture
@@ -190,6 +202,9 @@ def test_supported_formats_round_trip_exactly(
         ("json", b"{", "malformed json"),
         ("svg", b"<html/>", "malformed svg"),
         ("png", _PNG[:-1], "malformed png"),
+        ("png", _replace_idat(b"invalid zlib stream"), "malformed png"),
+        ("png", _replace_idat(zlib.compress(b"\x05\x00\x00\x00")), "malformed png"),
+        ("png", _replace_idat(zlib.compress(b"\x00\x00")), "malformed png"),
         ("jpg", b"\xff\xd8\xff\xd9", "malformed jpeg"),
         ("webp", b"RIFF\0\0\0\0WEBP", "malformed webp"),
     ],

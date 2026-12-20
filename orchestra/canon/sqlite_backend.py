@@ -106,6 +106,8 @@ def _lookup_content(connection: sqlite3.Connection, digest: str) -> bytes | str:
 
 _REFS_GATE = "record_refs_schema"
 _REFS_VERSION = "6"
+_PRE_CONTENT_REFS_VERSION = "4"
+_CONTENT_REFERENCE_FIELDS = frozenset({"artifact_pins", "artifact", "idea"})
 _TREE_REFERENCE_FIELDS = (
     "informed_by",
     "contradicted_by",
@@ -361,7 +363,7 @@ class SqliteBackend:
         self.db_path = data_root / "canon.db"
         self._metadata = MetadataFiles(config_root)
         self._active: sqlite3.Connection | None = None
-        self._refs_ready = False
+        self._refs_version: str | None = None
         self._read_connection = ContextVar[sqlite3.Connection | None](
             "canon_sqlite_read_connection", default=None
         )
@@ -515,13 +517,13 @@ class SqliteBackend:
                 connection.execute("PRAGMA busy_timeout=10000")
                 connection.execute("PRAGMA query_only=ON")
                 connection.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()
-                if not self._refs_ready:
+                if self._refs_version is None:
                     row = connection.execute(
-                        "SELECT 1 FROM meta WHERE key=? AND value=?", (_REFS_GATE, _REFS_VERSION)
+                        "SELECT value FROM meta WHERE key=?", (_REFS_GATE,)
                     ).fetchone()
-                    if row is None:
+                    if row is None or row[0] not in (_REFS_VERSION, _PRE_CONTENT_REFS_VERSION):
                         raise UnmigratedStoreError(_UNMIGRATED_MESSAGE)
-                    self._refs_ready = True
+                    self._refs_version = str(row[0])
             except BaseException:
                 connection.close()
                 raise
@@ -911,7 +913,7 @@ class SqliteBackend:
                 or (field == "depends_on" and depth == 1)
                 or (field in _TREE_REFERENCE_FIELDS and depth == 1)
                 or (field in _TEXT_REFERENCE_FIELDS and depth == 0 and all(values))
-            ):
+            ) and self._reference_is_indexed(field):
                 predicates.append(
                     "record_id IN (SELECT record_id FROM record_refs WHERE field = ? "
                     "AND subject IN (SELECT value FROM json_each(?)))"
@@ -947,6 +949,22 @@ class SqliteBackend:
             else:
                 payload_equalities.append((field, value))
         for field, subject in references:
+            if not self._reference_is_indexed(field):
+                path = f"$.{field}"
+                function = "json_tree" if field in _TREE_REFERENCE_FIELDS else "json_each"
+                source = (
+                    f"{function}(CASE WHEN json_type(records.payload_json, ?) = 'array' "
+                    "THEN json_extract(records.payload_json, ?) END)"
+                    if field in _TREE_REFERENCE_FIELDS
+                    else f"{function}(records.payload_json, ?)"
+                )
+                predicates.append(
+                    f"EXISTS (SELECT 1 FROM {source} WHERE type = 'text' AND value = ?)"
+                )
+                params.extend(
+                    (path, path, subject) if field in _TREE_REFERENCE_FIELDS else (path, subject)
+                )
+                continue
             predicates.append(
                 "record_id IN (SELECT record_id FROM record_refs WHERE field = ? AND subject = ?)"
             )
@@ -1125,6 +1143,7 @@ class SqliteBackend:
         *,
         immutability: bool = True,
         record_bucket: Callable[[str], list[str]] | None = None,
+        check_content: Callable[[Record], None] | None = None,
     ) -> None:
         def bucket(record_id: str) -> list[str]:
             return errors if record_bucket is None else record_bucket(record_id)
@@ -1151,6 +1170,10 @@ class SqliteBackend:
                     records[row[0]] = record
             self._append_record_ref_errors(connection, records, bucket)
             for record_id, ops in self.iter_chains():
+                if check_content is not None:
+                    for op in ops:
+                        if (snapshot := op.get("record")) is not None:
+                            check_content(snapshot)
                 if fold(ops) != records.pop(record_id, None):
                     bucket(record_id).append(
                         f"{record_id}: materialized record differs from op fold"
@@ -1167,6 +1190,7 @@ class SqliteBackend:
                     archived,
                     lambda key, kind: self._has_live_record(live_keys, key, kind),
                     errors,
+                    check_content,
                 )
 
     @staticmethod
@@ -1177,9 +1201,10 @@ class SqliteBackend:
         archived: int,
         has_live: Callable[[str, str], bool],
         errors: list[str],
+        check_content: Callable[[Record], None] | None = None,
     ) -> None:
         try:
-            snapshot = json.loads(text)
+            snapshot: Record = json.loads(text)
             if (
                 snapshot.get("id") != record_id
                 or snapshot.get("revision") != revision
@@ -1188,6 +1213,8 @@ class SqliteBackend:
                 errors.append(f"{record_id}: history tamper detected")
             if archived and not has_live(record_id, snapshot["record_type"]):
                 errors.append(f"{record_id}: history snapshot has no live record")
+            if archived and check_content is not None:
+                check_content(snapshot)
         except (ValueError, KeyError, TypeError) as exc:
             errors.append(f"{record_id}: malformed history snapshot: {exc}")
 
@@ -1290,13 +1317,22 @@ class SqliteBackend:
         for record_id, actual in sorted(stored.items()):
             self._append_ref_error(record_id, set(), actual, bucket(record_id))
 
-    @staticmethod
+    def _reference_is_indexed(self, field: str) -> bool:
+        return (
+            self._refs_version != _PRE_CONTENT_REFS_VERSION
+            or field not in _CONTENT_REFERENCE_FIELDS
+        )
+
     def _append_ref_error(
+        self,
         record_id: str,
         expected: set[tuple[str, str]],
         actual: set[tuple[str, str]],
         errors: list[str],
     ) -> None:
+        if self._refs_version == _PRE_CONTENT_REFS_VERSION:
+            expected = {row for row in expected if self._reference_is_indexed(row[0])}
+            actual = {row for row in actual if self._reference_is_indexed(row[0])}
         if actual != expected:
             errors.append(
                 f"{record_id}: record_refs differ from payload "

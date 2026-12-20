@@ -20,7 +20,7 @@ from orchestra.canon.revision import compute_revision
 from orchestra.canon.schema import SchemaSet
 from orchestra.canon.sqlite_backend import SqliteBackend, rotate_store_epoch
 from orchestra.canon.types import JsonValue, Record, StoredOp
-from orchestra.canon.validation import content_references
+from orchestra.canon.validation import content_field_errors, content_references
 
 _ENVELOPE_KEYS = {"record_type", "record_id", "seq", "op", "history"}
 _CONTENT_KEYS = {"content", "data"}
@@ -158,6 +158,9 @@ def _record_digests(record: Record, schemas: SchemaSet | None) -> Iterator[str]:
     if schemas is not None:
         type_def = schemas.types.get(record.get("record_type", ""))
         if type_def is not None:
+            errors = content_field_errors(type_def, record)
+            if errors:
+                raise StoreError("\n".join(errors))
             yield from content_references(type_def, record).values()
             return
     yield from _payload_digests(record)

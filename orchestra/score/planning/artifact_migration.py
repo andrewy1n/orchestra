@@ -20,7 +20,12 @@ from orchestra.canon.project import Project
 from orchestra.canon.sync import sync_store
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.workspace import data_dir
-from orchestra.score.planning.artifact_records import ARTIFACT_TYPE, export, publish
+from orchestra.score.planning.artifact_records import (
+    ARTIFACT_TYPE,
+    export,
+    publication_format,
+    publish,
+)
 from orchestra.score.planning.artifacts import MAPPING_TYPE, mapping_records
 from orchestra.score.planning.blueprint import (
     BLUEPRINT_TYPE,
@@ -403,6 +408,12 @@ def inventory(project: Project, root: Path | None = None) -> MigrationReport:
                 report.conflicts.append(f"{label} {path}: conflicting recovered bytes")
                 continue
             mapping = by_path.get(path)
+            if mapping is None:
+                try:
+                    publication_format(Path(path), data)
+                except StoreError as exc:
+                    report.unresolved.append(f"{label} {path}: {exc}")
+                    continue
             planned[key] = MappingPlan(
                 contract_sha256=blueprint.contract_sha256,
                 path=path,

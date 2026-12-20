@@ -552,6 +552,16 @@ def test_artifact_references_are_backfilled_and_indexed_on_write(refs_project: P
         connection.execute("DELETE FROM record_refs WHERE record_id=?", (existing["id"],))
         connection.execute("UPDATE meta SET value='4' WHERE key=?", (_GATE,))
 
+    reader = open_store(refs_project.project_root, read_only=True)
+    assert reader.validate() == []
+    by_idea = reader.select_records(RecordQuery(references=(("idea", "proposal"),)))
+    by_pin = reader.select_records(
+        RecordQuery(payload_reference=("artifact_pins", ("revision",), 1))
+    )
+    assert [record["id"] for record in by_idea] == [existing["id"]]
+    assert [record["id"] for record in by_pin] == [existing["id"]]
+    assert meta_value(refs_project, _GATE) == "4"
+
     upgraded = open_store(refs_project.project_root)
     expected = {("idea", "proposal"), ("artifact_pins", "revision")}
     assert stored_refs(upgraded, existing["id"]) == expected

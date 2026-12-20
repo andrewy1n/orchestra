@@ -225,6 +225,21 @@ def content_references(type_def: TypeDef, record: Record) -> dict[str, str]:
     }
 
 
+def content_field_errors(type_def: TypeDef, record: Record) -> list[str]:
+    errors: list[str] = []
+    for field in type_def.content_fields:
+        form = type_def.fields[field]
+        if field not in record["payload"]:
+            optional = form.get("optional") or (
+                record["lifecycle_state"] == SUPERSEDED and form.get("optional_when_superseded")
+            )
+            if not optional:
+                errors.append(f"{record['id']}: missing payload field {field!r}")
+        elif not is_content_digest(payload_field(record, field)):
+            errors.append(f"{record['id']}: invalid content digest in payload field {field!r}")
+    return errors
+
+
 def section_errors(type_def: TypeDef, record: Record | JsonObject) -> list[str]:
     if not type_def.sections:
         return []
@@ -637,16 +652,28 @@ def _validate_store(
         records = records or []
         index = RecordIndex(records)
         content_checks: dict[str, str | None] = {}
+        checked_refs: set[tuple[str, str, str]] = set()
+
+        def check_content(record: Record) -> None:
+            if backend is None:
+                return
+            type_def = schemas.types.get(record.get("record_type", ""))
+            if type_def is None:
+                return
+            label = record.get("id", "<record>")
+            for field, digest in content_references(type_def, record).items():
+                key = (label, field, digest)
+                if key in checked_refs:
+                    continue
+                checked_refs.add(key)
+                if digest not in content_checks:
+                    content_checks[digest] = backend.content_issue(digest)
+                if (problem := content_checks[digest]) is not None:
+                    record_bucket(label).append(f"{label}: payload field {field!r}: {problem}")
+
         for record in records:
             messages = record_errors(schemas, record, index, allow_retired=True)
-            type_def = schemas.types.get(record.get("record_type", ""))
-            if backend is not None and type_def is not None:
-                for field, digest in content_references(type_def, record).items():
-                    if digest not in content_checks:
-                        content_checks[digest] = backend.content_issue(digest)
-                    if (problem := content_checks[digest]) is not None:
-                        label = record.get("id", "<record>")
-                        messages.append(f"{label}: payload field {field!r}: {problem}")
+            check_content(record)
             if messages:
                 record_bucket(record.get("id", "<record>")).extend(messages)
         current_errors(records, schemas, bucket)
@@ -654,11 +681,16 @@ def _validate_store(
         _correct_errors(records, index, record_bucket)
         if backend is not None:
             if by_owner is None:
-                backend.check_integrity(errors, immutability=immutability)
+                backend.check_integrity(
+                    errors, immutability=immutability, check_content=check_content
+                )
                 validate_append_only_history(backend, records, schemas, errors)
             else:
                 backend.check_integrity(
-                    bucket(None), immutability=immutability, record_bucket=bucket
+                    bucket(None),
+                    immutability=immutability,
+                    record_bucket=bucket,
+                    check_content=check_content,
                 )
                 for record in records:
                     messages: list[str] = []

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial
 from pathlib import Path
 
@@ -79,10 +79,7 @@ def _native_artifacts(
     return resolve_artifact_pins(project, artifact_pins)
 
 
-def mapping_records(project: Project) -> list[dict[str, str]]:
-    if MAPPING_TYPE not in project.schemas().types:
-        return []
-    records = project.list(MAPPING_TYPE)
+def parse_artifact_mappings(records: Iterable[Record]) -> list[dict[str, str]]:
     found: list[dict[str, str]] = []
     for record in records:
         if record["lifecycle_state"] != "active":
@@ -107,31 +104,43 @@ def mapping_records(project: Project) -> list[dict[str, str]]:
     return found
 
 
-def mapped_artifact_bytes(
-    project: Project, contract_sha256: str, artifact_paths: Sequence[str]
-) -> dict[str, bytes] | None:
-    mappings = [
-        item for item in mapping_records(project) if item["contract_sha256"] == contract_sha256
-    ]
+def mapping_records(project: Project) -> list[dict[str, str]]:
+    if MAPPING_TYPE not in project.schemas().types:
+        return []
+    return parse_artifact_mappings(project.list(MAPPING_TYPE))
+
+
+def select_artifact_mappings(
+    mappings: Iterable[dict[str, str]], contract_sha256: str, artifact_paths: Sequence[str]
+) -> dict[str, dict[str, str]]:
+    mappings = [item for item in mappings if item["contract_sha256"] == contract_sha256]
     if not mappings:
-        return None
+        return {}
     wanted = tuple(relative_path(path) for path in artifact_paths)
-    by_path = {item["path"]: item["artifact"] for item in mappings}
+    by_path = {item["path"]: item for item in mappings}
     missing = [path for path in wanted if path not in by_path]
     extra = [path for path in by_path if path not in wanted]
-    if missing or extra or len(by_path) != len(mappings):
+    if missing or extra or len(by_path) != len(mappings) or len(set(wanted)) != len(wanted):
         raise ArtifactError(
             "incomplete or conflicting artifact mappings for contract " + contract_sha256
         )
+    return {path: by_path[path] for path in wanted}
+
+
+def resolve_mapped_artifact_bytes(
+    mappings: dict[str, dict[str, str]],
+    read_record: Callable[[str], Record],
+    read_content: Callable[[str], bytes],
+) -> dict[str, bytes]:
     contents: dict[str, bytes] = {}
-    for path in wanted:
-        record_id = by_path[path]
+    for path, mapping in mappings.items():
+        record_id = mapping["artifact"]
         try:
-            record = project.get(record_id, ARTIFACT_TYPE)
+            record = read_record(record_id)
             digest = payload_field(record, "digest")
             if not isinstance(digest, str):
                 raise StoreError("missing content digest")
-            data = project.read_content(digest)
+            data = read_content(digest)
             byte_count = payload_field(record, "byte_count")
             if type(byte_count) is not int or len(data) != byte_count:
                 raise StoreError("incorrect byte count")
@@ -139,6 +148,17 @@ def mapped_artifact_bytes(
             raise ArtifactError(f"mapped artifact {path} ({record_id}): {exc}") from exc
         contents[path] = data
     return contents
+
+
+def mapped_artifact_bytes(
+    project: Project, contract_sha256: str, artifact_paths: Sequence[str]
+) -> dict[str, bytes] | None:
+    mappings = select_artifact_mappings(mapping_records(project), contract_sha256, artifact_paths)
+    if not mappings:
+        return None
+    return resolve_mapped_artifact_bytes(
+        mappings, partial(project.get, record_type=ARTIFACT_TYPE), project.read_content
+    )
 
 
 def _mapped_artifacts(

@@ -18,9 +18,14 @@ from orchestra.canon.index import RecordIndex
 from orchestra.canon.lifecycle import is_superseded
 from orchestra.canon.project import StoreBindingError, open_store
 from orchestra.canon.types import JsonObject, Record, StoredOp
+from orchestra.score.planning.artifact_records import ARTIFACT_TYPE
 from orchestra.score.planning.artifacts import (
+    MAPPING_TYPE,
     ArtifactError,
+    parse_artifact_mappings,
     resolve_artifact_revisions,
+    resolve_mapped_artifact_bytes,
+    select_artifact_mappings,
     verify_blueprint_contract,
 )
 from orchestra.score.planning.blueprint import read_blueprint
@@ -222,6 +227,8 @@ def _pinned_artifacts(
     backend: Backend, blueprint: Record, plan_time: str, cutoff: str
 ) -> tuple[list[Record], dict[str, bytes]]:
     if not record_optional_text_list(blueprint, "artifact_pins"):
+        if record_optional_text_list(blueprint, "artifacts"):
+            return _migrated_artifacts(backend, blueprint, plan_time)
         return [], {}
     locked = read_blueprint(blueprint)
     plan_instant = _instant(plan_time)
@@ -232,10 +239,7 @@ def _pinned_artifacts(
         record = _revision_at(backend.read_chain(record_id), plan_instant, cutoff_instant)
         if record is None:
             raise StoreError("revision was unavailable at blueprint approval")
-        payload = dict(record["payload"])
-        for key in ("idea", "effort", "phase"):
-            payload.pop(key, None)
-        records.append({**record, "payload": payload})
+        records.append(_replay_artifact(record))
         return record
 
     _, contents = resolve_artifact_revisions(
@@ -243,6 +247,41 @@ def _pinned_artifacts(
     )
     verify_blueprint_contract(locked, pinned_contents=contents)
     return records, contents
+
+
+def _replay_artifact(record: Record) -> Record:
+    payload = dict(record["payload"])
+    for key in ("idea", "effort", "phase"):
+        payload.pop(key, None)
+    return {**record, "payload": payload}
+
+
+def _migrated_artifacts(
+    backend: Backend, blueprint: Record, plan_time: str
+) -> tuple[list[Record], dict[str, bytes]]:
+    locked = read_blueprint(blueprint)
+    candidates = {record["id"]: record for record in backend.iter_records(MAPPING_TYPE)}
+    mappings = select_artifact_mappings(
+        parse_artifact_mappings(candidates.values()), locked.contract_sha256, locked.artifacts
+    )
+    if not mappings:
+        return [], {}
+    records: dict[str, Record] = {}
+
+    def read_record(record_id: str) -> Record:
+        record = backend.read_record(ARTIFACT_TYPE, record_id)
+        records[record_id] = _replay_artifact(record)
+        return record
+
+    paths = resolve_mapped_artifact_bytes(mappings, read_record, backend.read_content)
+    verify_blueprint_contract(locked, artifact_contents=paths)
+    for mapping in mappings.values():
+        records[mapping["id"]] = candidates[mapping["id"]]
+    # Replay the retrospective mappings alongside the approval they preserve.
+    return (
+        [{**record, "recorded_at": plan_time} for record in records.values()],
+        {mappings[path]["artifact"]: data for path, data in paths.items()},
+    )
 
 
 def _entry(record: Record, contents: dict[str, bytes]) -> JsonObject:

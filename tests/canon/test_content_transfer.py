@@ -21,6 +21,7 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.merge import MergeError, merge_store
 from orchestra.canon.modules import InstalledModule
 from orchestra.canon.project import Project, open_store
+from orchestra.canon.revision import with_revision
 from orchestra.canon.schema import SchemaSet
 from orchestra.canon.sync import sync_store
 from orchestra.canon.transfer import export_ops, import_ops
@@ -152,6 +153,60 @@ def test_export_import_keeps_current_and_historical_bytes(store: Project, tmp_pa
     imported = open_store(target.project_root, store=target.store_path)
     _assert_history(imported, original, successor)
     assert _export(imported) == dumped
+
+
+def test_validation_reports_missing_content_referenced_only_by_an_operation(
+    store: Project,
+) -> None:
+    original = _publish(store, "deleted")
+    backend = open_backend(store.store_path)
+    backend.delete_record(original["record_type"], original["id"])
+    assert store.validate() == []
+    with closing(sqlite3.connect(store.store_path / "canon.db", isolation_level=None)) as db:
+        db.execute("DELETE FROM content WHERE digest=?", (content_digest(DATA),))
+    assert any(
+        original["id"] in error and f"missing content {content_digest(DATA)}" in error
+        for error in store.validate()
+    )
+
+
+def test_validation_reports_missing_content_referenced_only_by_an_archive(store: Project) -> None:
+    current = _publish(store, "archived", OTHER)
+    digest = content_digest(DATA)
+    backend = open_backend(store.store_path)
+    with backend.transaction():
+        backend.write_content(digest, DATA)
+        backend.archive_history(with_revision({**current, "payload": {"digest": digest}}))
+    assert store.validate() == []
+    with closing(sqlite3.connect(store.store_path / "canon.db", isolation_level=None)) as db:
+        db.execute("DELETE FROM content WHERE digest=?", (digest,))
+    assert any(
+        current["id"] in error and f"missing content {digest}" in error
+        for error in store.validate()
+    )
+
+
+def test_import_rejects_legacy_owner_missing_a_required_content_field(
+    store: Project, tmp_path: Path
+) -> None:
+    source = tmp_path / "legacy"
+    backend = open_backend(source)
+    legacy_schema: JsonObject = {
+        "namespace": "files",
+        "version": "1.0.0",
+        "types": {
+            "file": {"purpose": "File metadata", "lifecycle": "current", "fields": {}},
+        },
+    }
+    backend.init(new_config({"files": "1.0.0"}), {"files": json.dumps(legacy_schema)})
+    legacy = open_store(tmp_path, store=source)
+    legacy.create(record_type="files:file", subject="incomplete", payload={})
+    target = open_backend(store.store_path)
+    before = store.change_token()
+    with pytest.raises(StoreError, match="missing payload field 'digest'"):
+        import_ops(target, io.StringIO(_export(legacy)))
+    assert target.is_empty()
+    assert store.change_token() == before
 
 
 def test_shared_digest_is_exported_once(store: Project) -> None:

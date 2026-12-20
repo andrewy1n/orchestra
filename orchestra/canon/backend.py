@@ -77,6 +77,7 @@ class Backend(Protocol):
         *,
         immutability: bool = True,
         record_bucket: Callable[[str], list[str]] | None = None,
+        check_content: Callable[[Record], None] | None = None,
     ) -> None: ...
     def check_record_integrity(
         self, record_id: str, ops: list[StoredOp], errors: list[str]
