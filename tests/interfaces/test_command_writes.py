@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 from canon_support import make_project, seed_effort, use_legacy_planning_schema
-from deliver_run_support import FakeRunner
+from deliver_run_support import PHASE_CHECKS, FakeRunner, start_run
+from deliver_support import PHASE, git, make_world
 
 from orchestra.canon.backend import open_backend
 from orchestra.canon.project import open_store
@@ -20,6 +21,7 @@ from orchestra.conductor.briefs.command_writes import (
     WRITES_ANY_RECORD_TYPE,
     WRITES_ONLY_ON_APPLY_AGAINST_LEGACY_EVIDENCE,
 )
+from orchestra.conductor.landing.repair_round import end_repair_round
 from orchestra.score.planning.artifacts import compute_blueprint_contract_sha256
 from orchestra.score.planning.templates import blueprint_scaffold
 from orchestra.stage import deliver
@@ -163,6 +165,26 @@ def test_every_declared_command_matches_its_writes(
         result = invoke("orchestra", list(argv), root)
     assert result.code == 0, result.err
     observed[_command_path(argv)] = _written_types(before, _snapshot(root))
+
+    project, repo = make_world(tmp_path_factory.mktemp("resolve"), config=PHASE_CHECKS)
+    run = start_run(project, repo, FakeRunner())
+    tree = run.ready.place.worktree
+    end_repair_round(
+        project,
+        repo,
+        PHASE,
+        round_number=1,
+        base_revision=git(tree, "rev-parse", "HEAD"),
+        lanes=["lane-1"],
+        failure_fingerprints=["check:clean"],
+        outcome="contract-contradiction",
+        summary="The change would violate the contract.",
+    )
+    before = _snapshot(repo)
+    argv = ("deliver", "resolve", PHASE)
+    result = invoke("orchestra", list(argv), repo)
+    assert result.code == 0, result.err
+    observed[_command_path(argv)] = _written_types(before, _snapshot(repo))
 
     root = tmp_path_factory.mktemp("legacy-plans")
     project = make_project(root)

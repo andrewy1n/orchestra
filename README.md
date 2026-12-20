@@ -425,7 +425,13 @@ For runs that outlive a shell or tool timeout, run the driver detached instead:
 - `orchestra deliver cancel <phase>` stops an active detached worker.
 
 A second run reads the store and git and continues from the first unfinished
-step. Progress goes to stderr and `run.log`. The same directory,
+step. A repair round that ends with `contract-contradiction` keeps blocking
+later runs. After a human fixes the cause, run
+`orchestra deliver resolve <phase>` to record a correction of that repair
+pass. The command fails when the phase has no active contradiction. Then run
+`deliver run` again so verification starts at the current HEAD.
+
+Progress goes to stderr and `run.log`. The same directory,
 `<git-common-dir>/orchestra/deliver/<phase>/`, also holds `run.json` (pid, stage,
 status, CLI flags, and any quota wait), `events.jsonl` (structured events), and
 `jobs.jsonl`. Each attempt appends a start line before the runner and an end
@@ -694,8 +700,10 @@ later `deliver run` of the phase.
      comment is a different thread and does not clear the escalation.
 2. Run `orchestra deliver respond <phase>` again.
 
-After a contract contradiction, `/fix` escalates again. `/decline` retracts the
-escalation, and the pull request stays a Draft until the blueprint changes.
+After a contract contradiction, `/fix` escalates again until
+`orchestra deliver resolve <phase>` records that a human resolved it.
+`/decline` retracts the escalation, and the pull request stays a Draft until
+the blueprint changes or the contradiction is resolved.
 
 ## Parked ideas
 
@@ -1398,11 +1406,16 @@ binds all five to `phase-verify`. `meta-trust-surface`, `meta-test-churn`, and
 `levels start --phase` reads the effort `kind` and the blueprint `domain` once and
 passes them to the plugins. A plugin check run without `--phase`, or for a phase
 with no effort or blueprint, fails with a reason. No default kind or domain exists.
-A file counts as a test only when it sits under the pytest `testpaths` (`tests` when
-unset). `meta-base-replay` judges only tests whose lines the diff changed. A change
-outside every test function, such as parametrize data, a fixture or a helper, widens
-the replay to the whole file, and so does a deletion outside a test function. A
-`repair` whose changed test files judge no test fails. The disposition follows this calibration:
+A Python file counts as a test only when it sits under the pytest `testpaths` (`tests` when
+unset). Vitest `*.test.ts` / `*.test.tsx` and Playwright `e2e/**/*.spec.ts` under
+`dashboard/frontend` are recognized as tests, but `meta-test-churn`, `meta-base-replay`,
+and `meta-diff-coverage` cannot audit that surface yet: a diff with no Python tests or
+Python source to judge skips with `not supported for this surface` instead of
+`no test diff` or `no tests found for the changed surface`. `meta-base-replay` judges
+only tests whose lines the diff changed. A change outside every test function, such as
+parametrize data, a fixture or a helper, widens the replay to the whole file, and so
+does a deletion outside a test function. A `repair` whose changed test files judge no
+test fails. The disposition follows this calibration:
 
 | Meta-verifier | `deliver` (`general`) | `deliver` (`api-data`) | `deliver` (`guard-security`) | `repair` | `refactor` |
 |---|---|---|---|---|---|

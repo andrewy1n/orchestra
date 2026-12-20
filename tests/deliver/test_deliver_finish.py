@@ -139,7 +139,7 @@ def test_a_blocked_task_lands_a_draft_that_names_it(tmp_path: Path) -> None:
 
     delivered = _deliver(repo, runner)
 
-    assert (delivered.draft, delivered.blocker) == (True, "task a: R1 is impossible")
+    assert (delivered.draft, delivered.blocker) == (True, "task a: unspecified: R1 is impossible")
     assert "R1 is impossible" in runner.calls[-1].prompt
     assert "## Outcome" in _phase_body(project)
     assert git(repo, "rev-list", "--count", f"main..phase/{PHASE}") == "1"

@@ -139,7 +139,7 @@ def test_a_blocked_job_stops_without_a_fix_job_and_keeps_the_other_tasks(tmp_pat
     runner = FakeRunner(behave)
     run = start_run(project, repo, runner)
 
-    assert build(run) == "task a: the contract contradicts itself"
+    assert build(run) == "task a: unspecified: the contract contradicts itself"
 
     assert runner.roles() == ["build", "build"]
     assert _states(project) == {"a": "in_progress", "b": "done"}
@@ -204,13 +204,13 @@ def test_a_commit_that_a_hook_refuses_goes_to_a_fix_job(tmp_path: Path) -> None:
 def test_a_blocked_task_stays_blocked_until_a_newer_blueprint(tmp_path: Path) -> None:
     project, repo = _world(tmp_path, {"a": "inline"})
     first = FakeRunner(lambda call: "BLOCKED a: R1 cannot hold")
-    assert build(start_run(project, repo, first)) == "task a: R1 cannot hold"
+    assert build(start_run(project, repo, first)) == "task a: unspecified: R1 cannot hold"
     second = FakeRunner()
 
-    assert build(start_run(project, repo, second)) == "task a: R1 cannot hold"
+    assert build(start_run(project, repo, second)) == "task a: unspecified: R1 cannot hold"
     assert second.calls == []
     blocked = [event for event in read_events(repo, "ph") if event.kind == "BLOCKED"]
-    assert [event.excerpt for event in blocked] == ["task a: R1 cannot hold"] * 2
+    assert [event.excerpt for event in blocked] == ["task a: unspecified: R1 cannot hold"] * 2
 
     planned = project.resolve("score:blueprint", "ph")
     project.supersede(
@@ -282,7 +282,7 @@ def test_a_batch_blocker_holds_only_the_task_it_names(tmp_path: Path) -> None:
         write_tasks(call)
         return "BLOCKED a: cannot"
 
-    assert build(start_run(project, repo, FakeRunner(behave))) == "task a: cannot"
+    assert build(start_run(project, repo, FakeRunner(behave))) == "task a: unspecified: cannot"
 
     assert _states(project) == {"a": "in_progress", "b": "done"}
 

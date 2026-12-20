@@ -411,6 +411,7 @@ class Run:
                 group=job.role,
                 scope=name,
                 issue=result.error_kind,
+                owner="runner",
                 excerpt=excerpt_text(result.final_text),
                 fields=fault_fields,
             )

@@ -130,3 +130,9 @@ When a `new` test file touchpoint needs batch membership, a bad `[verify.test-im
 
 An error that `hook-stop` raises inside the resident hook server goes into the reply: the server prints the traceback to the reply's `stderr` and sets `exit` to 1.
 The client prints that `stderr` and exits with that code. A client that cannot reach or start the server blocks the stop and names the cause. It never runs the hook in process.
+
+## Missing delivery telemetry is empty
+
+A missing delivery telemetry file has zero rows. A missing delivery runs directory
+has zero phases. Other read errors surface to the caller. The stops view names
+the unreadable path and exits 1.

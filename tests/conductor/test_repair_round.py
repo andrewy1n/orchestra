@@ -13,6 +13,7 @@ from canon_support import create, make_project, seed_effort
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject
+from orchestra.conductor.landing import repair_round
 from orchestra.conductor.landing.repair_round import (
     PreservedLane,
     RepairFailure,
@@ -26,9 +27,11 @@ from orchestra.conductor.landing.repair_round import (
     repair_worktree,
     start_repair_round,
 )
+from orchestra.conductor.landing.worktree_setup import WorktreeSetupError
 from orchestra.conductor.phases.progress import close
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
 from orchestra.score.planning.blueprint import compute_contract_sha256
+from orchestra.tools.errors import ToolError
 from tests.interfaces.interfaces_support import invoke
 
 EFFORT = "alpha"
@@ -203,6 +206,52 @@ def test_circuit_breaker_trips_on_max_rounds_no_progress_and_contract_contradict
     assert maxed.tripped
     assert maxed.outcome == "stalled"
     assert "max repair rounds" in maxed.reason
+
+
+def test_circuit_breaker_allows_repair_after_a_resolved_contradiction(tmp_path: Path) -> None:
+    project, _root, _tree, _head = _seed_phase_repo(tmp_path)
+    _record_repair_pass(project, 1, fingerprints=["f1"], outcome="resolved")
+    passes = phase_repair_passes(project.records(), PHASE)
+
+    decision = evaluate_circuit_breaker(passes, ("f1",), max_rounds=3)
+
+    assert not decision.tripped
+    assert decision.round_number == 2
+
+    _record_repair_pass(project, 2, fingerprints=["f1"], outcome="partial")
+    passes = phase_repair_passes(project.records(), PHASE)
+    stuck = evaluate_circuit_breaker(passes, ("f1",), max_rounds=3)
+
+    assert stuck.tripped
+    assert stuck.outcome == "stalled"
+    assert stuck.reason == "the last repair round fixed none of its 1 failures"
+
+
+@pytest.mark.parametrize(
+    "error", [WorktreeSetupError("setup broke"), ToolError("git broke", ["git"], 1, "")]
+)
+def test_a_lane_worktree_error_stops_the_round(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    project, root, _worktree, _head = _seed_phase_repo(tmp_path)
+
+    def fail(repo: Path, tree: Path, branch: str) -> None:
+        raise error
+
+    monkeypatch.setattr(repair_round, "add_worktree", fail)
+    failures = (
+        RepairFailure("test_a", "check", "a broken", files=("src/a.py",)),
+        RepairFailure("test_b", "check", "b broken", files=("src/b.py",)),
+    )
+
+    with pytest.raises(RepairRoundError, match="broke"):
+        start_repair_round(
+            project,
+            root,
+            PHASE,
+            architecture_context=lambda _r, _p: ("", frozenset()),
+            failures=failures,
+        )
 
 
 def test_parallel_multi_lane_round_merges_disjoint_commits_and_records_one_pass(
@@ -862,7 +911,7 @@ def test_missing_phase_worktree_is_not_the_primary_checkout(tmp_path: Path) -> N
     assert json.loads(supplied.out)["failure_fingerprints"] == ["f1"]
 
 
-def test_collect_store_failures_ignores_phase_prefix_and_includes_effort_findings(
+def test_collect_store_failures_ignores_phase_prefix_and_unphased_effort_findings(
     tmp_path: Path,
 ) -> None:
     project, root, _tree, head = _seed_phase_repo(tmp_path)
@@ -916,11 +965,12 @@ def test_collect_store_failures_ignores_phase_prefix_and_includes_effort_finding
     check_run("stabilize-tests", "tests")
     finding("effort-scoped", None)
     finding("other-phase", "stabilize-loop-and-gate")
+    finding("phase-scoped", "stabilize")
     collected = collect_store_failures(project.records(), "stabilize", head=head, config=config)
     checks = [item.fingerprint for item in collected if item.source == "check"]
     findings = [item.fingerprint for item in collected if item.source == "finding"]
     assert checks == ["check:tests"]
-    assert findings == ["finding:effort-scoped"]
+    assert findings == ["finding:phase-scoped"]
 
 
 def _finding(task: str, requirement: str, observed: str, blocking: str = "true") -> str:
@@ -1017,6 +1067,33 @@ def test_a_review_finding_keeps_its_fingerprint_when_its_wording_changes(tmp_pat
     (again,) = collect_store_failures(project.records(), PHASE, head="c" * 40, config=config)
 
     assert again.fingerprint == first.fingerprint
+
+
+def test_an_outside_the_diff_check_failure_does_not_enter_repair(tmp_path: Path) -> None:
+    project, root, _tree, head = _seed_phase_repo(tmp_path)
+    create(
+        project,
+        "tuner:check-run",
+        f"{PHASE}-tests",
+        {
+            "phase": PHASE,
+            "criterion_id": f"{PHASE}-tests",
+            "check": "tests",
+            "revision": head,
+            "result": "fail",
+            "effort": EFFORT,
+            "method": "check",
+            "signed_by": "",
+            "owner": "outside-the-diff",
+        },
+        "FAILED tests/test_app.py::test_app\n",
+    )
+
+    failures = collect_store_failures(
+        project.records(), PHASE, head=head, config=load_project_config(root)
+    )
+
+    assert failures == ()
 
 
 def test_an_advisory_check_failure_does_not_enter_repair(tmp_path: Path) -> None:

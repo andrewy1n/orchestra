@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from pathlib import Path
 
 import pytest
 
+from orchestra import cli
 from tests.integration.walk_support import World, build_world
 
 EFFORT = "walk-effort"
@@ -224,6 +226,14 @@ def test_a_planned_phase_delivers_and_closes_with_skill_commands(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     walk = Walk(build_world(tmp_path))
+    shutil.copytree(
+        Path(cli.__file__).parent,
+        walk.world.repo / "orchestra",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    with (walk.world.repo / ".gitignore").open("a", encoding="utf-8") as handle:
+        handle.write("__pycache__/\n")
+    walk.world.commit_in(walk.world.repo, "test: include Orchestra package")
     monkeypatch.setenv("ORCHESTRA_STORE", str(walk.world.repo))
     monkeypatch.setenv("CANON_STORE", str(walk.world.repo))
     _seed_as_align_would(walk)

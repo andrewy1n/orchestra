@@ -67,6 +67,7 @@ COMMAND_WRITES: dict[str, tuple[str, ...]] = {
     "artifact associate": ("score:artifact",),
     "artifact publish": ("score:artifact",),
     "close": ("score:phase",),
+    "deliver resolve": ("conductor:repair-pass",),
     "deliver respond": (
         "conductor:landing",
         "conductor:proof-packet",

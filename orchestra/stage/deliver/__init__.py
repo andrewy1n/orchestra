@@ -24,6 +24,7 @@ from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import Run
 from orchestra.stage.deliver.finish import ClientFor, Delivered, finish
 from orchestra.stage.deliver.progress import Progress, log_directory
+from orchestra.stage.deliver.resolve import ResolvedContradiction, resolve_contradiction
 from orchestra.stage.deliver.respond import prepare_response, publish_response
 from orchestra.stage.deliver.routing import (
     NO_FLAGS,
@@ -38,10 +39,12 @@ from orchestra.tools.git import Git
 
 __all__ = [
     "Delivered",
+    "ResolvedContradiction",
     "deliver",
     "job",
     "log_directory",
     "prepare_run",
+    "resolve_contradiction",
     "respond_to_reviews",
 ]
 

@@ -17,6 +17,7 @@ from orchestra.tuner.meta.changed_tests import (
     touched_tests,
 )
 from orchestra.tuner.meta.diff import changed_files, hunks
+from orchestra.tuner.meta.frontend import UNSUPPORTED_SURFACE, has_frontend_change
 from orchestra.tuner.meta.output import outcome, require_calibration
 from orchestra.tuner.meta.runner import meta_runner
 from orchestra.tuner.meta.testroots import is_test_module, test_roots
@@ -57,13 +58,16 @@ class BaseReplayPlugin:
         require_calibration(context)
         runner = meta_runner(config)
         roots = test_roots(context.root, context.phase_head)
+        all_files = changed_files(context.root, context.base_revision, context.phase_head)
         changes = [
             item
-            for item in changed_files(context.root, context.base_revision, context.phase_head)
+            for item in all_files
             if item.status in ("A", "M") and is_test_module(item.path, roots)
         ]
         files = tuple(item.path for item in changes)
         if not files:
+            if has_frontend_change(all_files):
+                return self._outcome("skip", context, UNSUPPORTED_SURFACE, [], {}, [], False)
             return self._outcome("pass", context, "no test diff", [], {}, [], False)
         classes: dict[str, str] = {}
         unrun: list[str] = []

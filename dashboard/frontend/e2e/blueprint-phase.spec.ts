@@ -25,7 +25,11 @@ async function expectHeaderPinned(
 	drawer: import("@playwright/test").Locator,
 ) {
 	const size = page.viewportSize();
-	if (size) await page.setViewportSize({ width: size.width, height: 560 });
+	if (size) await page.setViewportSize({ width: size.width, height: 460 });
+	const unrecorded = drawer.locator(
+		"[data-inspector-unrecorded]:not([open]) summary",
+	);
+	if (await unrecorded.count()) await unrecorded.click();
 	const fill = await drawer.evaluate((node) => ({
 		content: (node.querySelector(".node-inspector") as HTMLElement)
 			.scrollHeight,
@@ -124,7 +128,7 @@ test("@r1 a draft phase marks the blocked stage and lists the blockers", async (
 	await expect(blockers).toContainText(
 		"prerequisite phase not done: bp-planned",
 	);
-	await expect(blockers).toContainText("work-items-done");
+	await expect(blockers).toContainText("Unfinished work items");
 	const border = await page
 		.locator('[data-stage="build"]')
 		.evaluate((node) => getComputedStyle(node).borderTopColor);

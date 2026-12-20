@@ -25,6 +25,7 @@ from orchestra.conductor.landing.landing import (
     repair_worktree,
 )
 from orchestra.conductor.landing.repair_limits import DEFAULT_MAX_REPAIR_ROUNDS
+from orchestra.conductor.landing.worktree_setup import WorktreeSetupError, add_worktree
 from orchestra.conductor.verification.evidence.head_evidence import (
     is_review_run,
     phase_review_runs,
@@ -44,6 +45,7 @@ from orchestra.conductor.verification.review.reviewer import parse_reviewer_outp
 from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
+from orchestra.tools.errors import ToolError
 from orchestra.tuner.evidence.record_facts import finding_facts
 
 FailureSource = Literal["check", "finding"]
@@ -202,19 +204,11 @@ def parse_failures_json(raw: JsonValue) -> tuple[RepairFailure, ...]:
     return tuple(parsed)
 
 
-def _text_field(record: Record, name: str) -> str:
-    value = field_value(record, name)
-    return value if isinstance(value, str) else ""
-
-
-def _open_phase_finding(record: Record, phase: str, effort: str) -> bool:
+def _open_phase_finding(record: Record, phase: str) -> bool:
     if record["record_type"] != "tuner:finding" or record["lifecycle_state"] != "asserted":
         return False
-    finding_phase = _text_field(record, "phase")
-    finding_effort = _text_field(record, "effort")
-    return finding_phase == phase or (
-        not finding_phase and bool(effort) and finding_effort == effort
-    )
+    finding_phase = field_value(record, "phase")
+    return finding_phase == phase
 
 
 def _failing_phase_check_run(
@@ -251,15 +245,13 @@ def collect_store_failures(
     config: ProjectConfig,
 ) -> tuple[RepairFailure, ...]:
     """Collect open findings and failing check-runs for a phase (optionally scoped to HEAD)."""
-    phase_model = current_phase_model(phase, records)
-    effort = phase_model.effort if phase_model is not None else ""
     corrected = corrected_ids(records, snapshot=False)
     reviews = {run.id: run for run in phase_review_runs(records, phase)}
     collected: list[RepairFailure] = []
     for record in records:
         if record["id"] in corrected:
             continue
-        if _open_phase_finding(record, phase, effort):
+        if _open_phase_finding(record, phase):
             facts = finding_facts(record)
             collected.append(
                 RepairFailure(
@@ -276,7 +268,9 @@ def collect_store_failures(
 
 
 def _repairable_check(run: CheckRun, config: ProjectConfig) -> bool:
-    """Advisory checks report their failure and do not enter a repair round."""
+    """Advisory and outside-the-diff failures report and do not enter a repair round."""
+    if run.owner == "outside-the-diff":
+        return False
     if not run.check:
         return True
     check = config.checks.get(run.check)
@@ -389,7 +383,8 @@ def evaluate_circuit_breaker(
             prior_fingerprints=prior,
             current_fingerprints=current,
         )
-    if prior and set(prior) <= set(current):
+    last_resolved = bool(prior_passes) and prior_passes[-1].outcome == "resolved"
+    if prior and set(prior) <= set(current) and not last_resolved:
         return CircuitBreakerDecision(
             tripped=True,
             reason=f"the last repair round fixed none of its {len(prior)} failures",
@@ -594,7 +589,10 @@ def start_repair_round(
             if repo_git.resolve(f"refs/heads/{branch}") is None:
                 repo_git.create_branch(branch, base_revision)
             if not lane_tree.exists():
-                repo_git.add_worktree(lane_tree, branch)
+                try:
+                    add_worktree(place.repo, lane_tree, branch)
+                except (WorktreeSetupError, ToolError) as error:
+                    raise RepairRoundError(str(error)) from error
             write_root = lane_tree
         else:
             branch = place.branch
@@ -662,8 +660,9 @@ def end_repair_round(
     outcome: str = "repaired",
     summary: str = "",
     duration_s: float | None = None,
+    integrate: bool = True,
 ) -> RepairRoundEnd:
-    """Merge parallel repair lanes back into phase HEAD and log one `conductor:repair-pass`."""
+    """Optionally integrate repair lanes and log one `conductor:repair-pass`."""
     refuse_job_write(project.store_path)
     if outcome not in REPAIR_OUTCOMES:
         raise ValueError(f"outcome must be one of {', '.join(REPAIR_OUTCOMES)}, got {outcome!r}")
@@ -698,7 +697,7 @@ def end_repair_round(
     recorded_outcome = outcome
     preserved_lanes: tuple[PreservedLane, ...] = ()
 
-    if len(lane_names) > 1:
+    if integrate and len(lane_names) > 1:
         if phase_git.status_porcelain():
             raise RepairRoundError(
                 f"phase worktree {worktree} has uncommitted changes before merge"
@@ -751,7 +750,7 @@ def end_repair_round(
                 )
             )
         preserved_lanes = tuple(preserved)
-    else:
+    elif integrate:
         if phase_git.status_porcelain():
             raise RepairRoundError(f"phase worktree {worktree} has uncommitted changes")
         commits.extend(_commits_between(phase_git, base_revision, "HEAD"))

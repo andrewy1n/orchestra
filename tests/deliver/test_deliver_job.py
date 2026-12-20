@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
-from collections.abc import Sequence
+import time
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import IO
 
@@ -19,6 +21,7 @@ from orchestra.stage.deliver import job
 from orchestra.stage.deliver.job import StartedDeliver
 from orchestra.stage.deliver.routing import RunnerFlags
 from orchestra.tools import ProcessHandle
+from orchestra.tools.pinned_code import PIN_ENV
 
 _LAND_NONE = '\n[land]\nadapter = "none"\n'
 _HEADINGS = ("Landed", "Deviations", "Deferred", "Met exit criteria")
@@ -34,9 +37,36 @@ def _install_fake_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: 
     monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ.get('PATH', '')}")
 
 
-def _world(tmp_path: Path) -> Path:
-    _, repo = make_world(tmp_path, config=PHASE_CHECKS + _LAND_NONE)
+def _world(tmp_path: Path, *, package: bool = True, checks: str = PHASE_CHECKS) -> Path:
+    _, repo = make_world(tmp_path, config=checks + _LAND_NONE)
+    if package:
+        shutil.copytree(
+            Path(cli.__file__).parent,
+            repo / "orchestra",
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "package")
     return repo
+
+
+def test_start_names_git_error_and_starts_no_worker_when_export_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _world(tmp_path, package=False)
+    monkeypatch.chdir(repo)
+    monkeypatch.delenv("ORCHESTRA_JOB", raising=False)
+
+    def unexpected_launch(*_args: object, **_kwargs: object) -> ProcessHandle:
+        pytest.fail("delivery tried to launch a worker after the archive failed")
+
+    monkeypatch.setattr(job.CliTool, "start_process", unexpected_launch)
+
+    assert cli.main(["deliver", "start", PHASE]) == 2
+
+    error = capsys.readouterr().err
+    assert "git archive" in error
+    assert "pathspec 'orchestra' did not match any files" in error
 
 
 def _claude_script(*, build_body: str = "(tree / 'a.txt').write_text('a')\n") -> str:
@@ -58,8 +88,18 @@ def _claude_script(*, build_body: str = "(tree / 'a.txt').write_text('a')\n") ->
 def test_detached_deliver_completes_ready_and_reports_events(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo = _world(tmp_path)
-    _install_fake_claude(tmp_path, monkeypatch, _claude_script())
+    worker = "orchestra/conductor/verification/levels/worker.py"
+    changed_worker = "raise RuntimeError('worker from the phase checkout')"
+    checks = PHASE_CHECKS.replace(
+        "test ! -e BROKEN",
+        f"test -z \\\"${{{PIN_ENV}+set}}\\\" && grep -q 'worker from the phase checkout' {worker}",
+    )
+    repo = _world(tmp_path, checks=checks)
+    _install_fake_claude(
+        tmp_path,
+        monkeypatch,
+        _claude_script(build_body=f"(tree / {worker!r}).write_text({changed_worker!r})\n"),
+    )
     monkeypatch.chdir(repo)
     monkeypatch.delenv("ORCHESTRA_JOB", raising=False)
 
@@ -109,6 +149,7 @@ def test_active_worker_locks_phase_and_can_be_polled_cancelled_and_resumed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo = _world(tmp_path)
+    checked_out = repo / ".worktrees" / f"{PHASE}--a" / "base.txt"
     _install_fake_claude(
         tmp_path,
         monkeypatch,
@@ -119,6 +160,9 @@ def test_active_worker_locks_phase_and_can_be_polled_cancelled_and_resumed(
 
     assert cli.main(["deliver", "start", PHASE]) == 0
     started = json.loads(capsys.readouterr().out)
+    deadline = time.monotonic() + 20
+    while not checked_out.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
 
     assert cli.main(["deliver", "poll", PHASE]) == 3
     running = json.loads(capsys.readouterr().out)
@@ -166,6 +210,7 @@ class _SilentWorker:
         argv: Sequence[str],
         *,
         cwd: Path | None = None,
+        env: Mapping[str, str] | None = None,
         stdout: int | IO[bytes] | None = None,
         pass_fds: Sequence[int] = (),
     ) -> ProcessHandle:

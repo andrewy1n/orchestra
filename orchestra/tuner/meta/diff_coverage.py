@@ -14,9 +14,10 @@ from typing import ClassVar
 
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, JsonValue
-from orchestra.tools import CliTool, Git, RunFn, RunTimeout, run_subprocess
+from orchestra.tools import CliTool, Git, RunFn, RunTimeout, pinned_code, run_subprocess
 from orchestra.tuner.meta.advisory import require_advisory
 from orchestra.tuner.meta.diff import ChangedFile, added_lines, changed_files
+from orchestra.tuner.meta.frontend import UNSUPPORTED_SURFACE, has_frontend_change
 from orchestra.tuner.meta.output import outcome, require_calibration
 from orchestra.tuner.meta.runner import conftest_groups, meta_runner, parse_source
 from orchestra.tuner.meta.targets import TargetSelection, select_test_targets
@@ -170,6 +171,8 @@ class DiffCoveragePlugin:
         changes = changed_files(context.root, context.base_revision, context.phase_head)
         sources = changed_sources(context, changes)
         if not sources:
+            if has_frontend_change(changes):
+                return _result("skip", context, UNSUPPORTED_SURFACE)
             return _result("pass", context, "no changed executable source lines")
         files = _supplied_coverage(config, context)
         selection: TargetSelection | None = None
@@ -388,7 +391,7 @@ def _expand(runner_tail: Sequence[str], targets: Sequence[str], report: Path) ->
 def _child_env() -> Mapping[str, str]:
     return {
         key: value
-        for key, value in os.environ.items()
+        for key, value in pinned_code.without_pin(os.environ).items()
         if key not in _STRIPPED_ENV and not key.startswith(_STRIPPED_ENV_PREFIX)
     }
 

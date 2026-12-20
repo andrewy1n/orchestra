@@ -30,11 +30,20 @@ def _configure_handoff(handoff: argparse.ArgumentParser) -> None:
 
 
 def _configure_view(view: argparse.ArgumentParser) -> None:
-    view.add_argument("name", choices=("plan", "status", "verification", "roadmap", "architecture"))
-    view.add_argument("--effort", default=None, help="Limit to one effort slug")
-    view.add_argument("--phase", default=None, help="Verification: derive plan for one phase slug")
     view.add_argument(
-        "--json", action="store_true", help="Verification: emit machine-readable JSON"
+        "name",
+        choices=("plan", "status", "verification", "roadmap", "architecture", "stops"),
+    )
+    view.add_argument("--effort", default=None, help="Limit to one effort slug")
+    view.add_argument(
+        "--phase",
+        default=None,
+        help="Verification or stops: limit to one phase slug",
+    )
+    view.add_argument(
+        "--json",
+        action="store_true",
+        help="Verification or stops: emit machine-readable JSON",
     )
     view.add_argument("--kind", default=None, help="Roadmap: limit ideas to one kind")
     view.add_argument("--label", default=None, help="Roadmap: limit ideas to one label")
@@ -126,10 +135,15 @@ def _view(args: argparse.Namespace) -> int:
         verification_plan_payload,
     )
 
-    if args.name != "verification" and (args.phase is not None or args.json):
-        raise CommandError("--phase and --json are only supported with `view verification`", 2)
+    if args.name not in {"verification", "stops"} and (args.phase is not None or args.json):
+        raise CommandError(
+            "--phase and --json are only supported with `view verification` or `view stops`",
+            2,
+        )
     if args.name == "verification" and args.json and args.phase is None:
         raise CommandError("--json requires --phase with `view verification`", 2)
+    if args.name == "stops":
+        return _stops(args, Path.cwd())
     project = open_for_command(Path.cwd(), Access.READ)
     try:
         catalog = load_catalog(project, change_token(project))
@@ -171,6 +185,22 @@ def _view(args: argparse.Namespace) -> int:
     ) as exc:
         raise CommandError(str(exc), 1) from exc
     print(text)
+    return 0
+
+
+def _stops(args: argparse.Namespace, root: Path) -> int:
+    from orchestra.conductor.agents.telemetry import TelemetryError
+    from orchestra.tools.errors import ToolError
+    from orchestra.views.read.stops import StopsViewError, owner_stops, render_stops, stops_payload
+
+    try:
+        rows = owner_stops(root, phase=args.phase)
+    except (StopsViewError, TelemetryError, ToolError) as exc:
+        raise CommandError(str(exc), 1) from exc
+    if args.json:
+        print(json.dumps(stops_payload(rows), indent=2))
+    else:
+        print(render_stops(rows))
     return 0
 
 

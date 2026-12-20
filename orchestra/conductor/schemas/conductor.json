@@ -448,7 +448,8 @@
             "repaired",
             "partial",
             "stalled",
-            "contract-contradiction"
+            "contract-contradiction",
+            "resolved"
           ]
         },
         "duration_s": {

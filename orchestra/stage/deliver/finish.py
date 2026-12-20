@@ -10,6 +10,7 @@ from pathlib import Path
 
 from orchestra.canon.sections import body_section, body_subsections
 from orchestra.canon.workspace import Workspace
+from orchestra.conductor.agents.telemetry import EventOwner
 from orchestra.conductor.landing import gate, land
 from orchestra.conductor.landing.github_pr import GitHubClient
 from orchestra.score.lookups import current_version
@@ -138,6 +139,7 @@ def _commit_for_a_pull_request(run: Run) -> None:
 def finish(run: Run, workspace: Workspace, client_for: ClientFor, blocker: str | None) -> Delivered:
     run.progress.update_run(stage="finish")
     incoming = blocker
+    owner: EventOwner = "contract"
     if blocker:
         _commit_for_a_pull_request(run)
     _write_outcome(run, blocker or "")
@@ -152,9 +154,10 @@ def finish(run: Run, workspace: Workspace, client_for: ClientFor, blocker: str |
             run.progress.event(f"{result.url}: pull request checks were not awaited")
         if result.result in ("success", "pending", "skipped"):
             return Delivered(result.url, False)
+        owner = "code"
         blocker = f"land checks failed: {_failed_checks(result)}"
     if blocker and blocker != incoming:
-        run.progress.record_blocked("finish", run.phase, blocker)
+        run.progress.record_blocked("finish", run.phase, blocker, owner=owner)
     _commit_for_a_pull_request(run)
     result = _land(run, workspace, client_for, blocker)
     if result.result == "fail":

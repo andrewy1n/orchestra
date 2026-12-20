@@ -251,6 +251,7 @@ def test_events_round_trip(tmp_path: Path) -> None:
         summary="quota",
         issue="quota",
         excerpt="waiting for a runner",
+        owner="runner",
     )
 
     assert read_events(repo, PHASE) == []
@@ -258,6 +259,26 @@ def test_events_round_trip(tmp_path: Path) -> None:
     append_event(repo, PHASE, second)
 
     assert read_events(repo, PHASE) == [first, second]
+    assert read_events(repo, PHASE)[0].owner is None
+
+
+@pytest.mark.parametrize("owner", ["unknown", 1, None])
+def test_an_invalid_event_owner_is_rejected(tmp_path: Path, owner: str | int | None) -> None:
+    repo = _repo(tmp_path)
+    path = events_path(repo, PHASE)
+    path.parent.mkdir(parents=True)
+    entry = {
+        "at": STARTED,
+        "group": "build",
+        "scope": PHASE,
+        "kind": "BLOCKED",
+        "summary": "build stopped",
+        "owner": owner,
+    }
+    path.write_text(json.dumps(entry) + "\n", encoding="utf-8")
+
+    with pytest.raises(TelemetryError, match=r"events\.jsonl:1.*owner"):
+        read_events(repo, PHASE)
 
 
 def test_a_malformed_event_line_names_the_file(tmp_path: Path) -> None:
