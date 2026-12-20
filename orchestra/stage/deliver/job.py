@@ -7,7 +7,6 @@ import json
 import math
 import os
 import signal
-import sys
 import time
 import uuid
 from collections.abc import Callable, Generator
@@ -22,7 +21,7 @@ from orchestra.canon.workspace import Workspace
 from orchestra.stage.deliver import preflight
 from orchestra.stage.deliver.progress import LOG_NAME, log_directory, recent_events
 from orchestra.stage.deliver.routing import NO_FLAGS, RunnerFlags
-from orchestra.tools import CliTool, ProcessHandle
+from orchestra.tools import CliTool, ProcessHandle, pinned_code
 
 READY_TIMEOUT_SECONDS = 10.0
 RUNNING = "running"
@@ -157,6 +156,7 @@ def start(
         run_id = uuid.uuid4().hex
         run_dir = _runs_dir(log_dir) / run_id
         run_dir.mkdir(parents=True)
+        code = pinned_code.export(repo, run_dir / "code")
         write_json(
             run_dir / "request.json",
             {
@@ -176,15 +176,13 @@ def start(
         worker_log = run_dir / "worker.log"
         with worker_log.open("wb") as log:
             process = CliTool(repo).start_process(
-                [
-                    sys.executable,
-                    "-m",
+                pinned_code.module_argv(
+                    code,
                     "orchestra.stage.deliver.worker",
-                    str(run_dir),
-                    str(driver_fd),
-                    str(worker_fd),
-                ],
+                    [str(run_dir), str(driver_fd), str(worker_fd)],
+                ),
                 cwd=ready.place.repo,
+                env=pinned_code.with_pin(code),
                 stdout=log,
                 pass_fds=(driver_fd, worker_fd),
             )

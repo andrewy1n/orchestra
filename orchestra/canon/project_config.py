@@ -156,6 +156,7 @@ class CheckSpec:
     cache: bool = False
     inputs: tuple[str, ...] = ()
     tools: tuple[str, ...] = ()
+    refresh: str | None = None
 
 
 @dataclass(frozen=True)
@@ -533,6 +534,7 @@ def _parse_check(check_id: str, value: object) -> CheckSpec:
         cache=cache,
         inputs=inputs,
         tools=tools,
+        refresh=optional_string(raw, "refresh", label),
     )
 
 

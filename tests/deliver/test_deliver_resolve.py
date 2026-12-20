@@ -24,7 +24,7 @@ def _contradicted(tmp_path: Path) -> tuple[Project, Path]:
         _behaviour(broken=True, repair=lambda call: "BLOCKED lane-1: R1 forbids the fix")
     )
     project, repo, run = _built(tmp_path, runner)
-    assert verify(run) == "repair lane-1: R1 forbids the fix"
+    assert verify(run) == "repair lane-1: unspecified: R1 forbids the fix"
     return project, repo
 
 
@@ -92,7 +92,7 @@ def test_verify_runs_again_at_head_after_resolve(tmp_path: Path) -> None:
     git(tree, "commit", "-qm", "clear the blocker")
 
     assert verify(start_run(project, repo, FakeRunner(_behaviour()))) == (
-        "repair lane-1: R1 forbids the fix"
+        "repair lane-1: unspecified: R1 forbids the fix"
     )
 
     resolve_contradiction(project, repo, PHASE)

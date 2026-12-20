@@ -5,7 +5,12 @@ from collections.abc import Mapping, Sequence
 from orchestra.canon.project import Project, Record
 from orchestra.canon.project_config import CheckSpec
 from orchestra.conductor.verification.levels.runner import FAIL, PASS, SKIP, TIMEOUT
-from orchestra.tuner.evidence.levels import CheckKind, CheckResult, build_check_run_payload
+from orchestra.tuner.evidence.levels import (
+    CheckKind,
+    CheckResult,
+    FailureOwner,
+    build_check_run_payload,
+)
 
 RESULT_BY_STATUS: Mapping[str, CheckResult] = {
     PASS: "pass",
@@ -44,6 +49,10 @@ def write_check_run(
     stale_baseline: Sequence[str] = (),
     attempts: int | None = None,
     flaky: bool = False,
+    owner: FailureOwner | None = None,
+    refreshed: bool = False,
+    failing_node_ids: Sequence[str] = (),
+    replay_revision: str | None = None,
 ) -> Record:
     payload = build_check_run_payload(
         subject=phase,
@@ -67,5 +76,9 @@ def write_check_run(
         stale_baseline=stale_baseline,
         attempts=attempts,
         flaky=flaky,
+        owner=owner,
+        refreshed=refreshed,
+        failing_node_ids=failing_node_ids,
+        replay_revision=replay_revision,
     )
     return project.create(record_type="tuner:check-run", subject=phase, payload=payload, body=body)

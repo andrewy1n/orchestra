@@ -155,7 +155,11 @@ def test_command_failure_preserves_exit_code_and_stderr(tmp_path: Path) -> None:
 
 def _running(pid: int) -> bool:
     path = Path(f"/proc/{pid}/stat")
-    return path.exists() and path.read_text().split()[2] not in ("Z", "X")
+    try:
+        stat = path.read_text()
+    except FileNotFoundError:
+        return False
+    return stat.split()[2] not in ("Z", "X")
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="process state check uses procfs")

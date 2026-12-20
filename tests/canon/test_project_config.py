@@ -387,6 +387,20 @@ def test_root_repo_orchestra_toml_loads_with_annotated_checks() -> None:
     assert config.checks["review"].disposition == "block"
 
 
+@pytest.mark.parametrize("value", ['""', '"  "', "true", "3", '["fetch"]'])
+def test_invalid_check_refresh_is_rejected(tmp_path: Path, value: str) -> None:
+    (tmp_path / "orchestra.toml").write_text(
+        _config_text()
+        + f'\n[checks.tests]\nkind = "static"\ncommand = "true"\nrefresh = {value}\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        ProjectConfigError, match=r"checks\.tests\.refresh must be a non-empty string"
+    ):
+        load_project_config(tmp_path)
+
+
 def test_worktree_setup_defaults_to_none(tmp_path: Path) -> None:
     (tmp_path / "orchestra.toml").write_text(_config_text(), encoding="utf-8")
 

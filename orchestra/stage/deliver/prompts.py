@@ -8,11 +8,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.conductor.briefs.render import read_section
+from orchestra.stage.deliver.evidence import BLOCKER_KINDS
 
 _STORE_RULE = "Never run `canon` or `orchestra`. The driver is the only store writer."
 _BLOCKED_RULE = (
-    "If the work cannot be done without changing the Locked Contract, do not guess. "
-    "Stop and reply with the line `BLOCKED {name}: <reason>`."
+    "If the work cannot be done within the Locked Contract or the environment prevents it, "
+    "do not guess. Stop and reply with the line `BLOCKED {name}: <kind>: <reason>`. "
+    "Use one of these kinds: " + ", ".join(f"`{kind}`" for kind in BLOCKER_KINDS) + "."
 )
 _OUTCOME_SHAPE = re.compile(r"^```markdown\n(## Outcome\n.*?)^```$", re.MULTILINE | re.DOTALL)
 

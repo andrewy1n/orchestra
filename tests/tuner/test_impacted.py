@@ -13,11 +13,11 @@ import pytest
 
 from orchestra.canon.extensions import resolve_plugin
 from orchestra.canon.project_config import ProjectConfig, load_project_config
-from orchestra.tools import Git
+from orchestra.tools import Git, pinned_code
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
 from orchestra.tuner.selection.coverage_map import CoverageMapError, unmapped_needs_full_suite
-from orchestra.tuner.selection.impacted import PLUGIN_ID, ImpactedPlugin, RunResult
+from orchestra.tuner.selection.impacted import PLUGIN_ID, ImpactedPlugin, RunResult, run_argv
 from orchestra.tuner.selection.settings import source_roots
 
 _CONFIG = """\
@@ -537,6 +537,18 @@ def test_the_repository_config_does_not_treat_test_fixtures_as_source() -> None:
     assert config.checks["test-impacted"].timeout >= 3600
 
 
+def test_impacted_command_does_not_inherit_the_worker_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(pinned_code.PIN_ENV, str(tmp_path / "pinned"))
+    command = f'test -z "${{{pinned_code.PIN_ENV}+set}}"'
+
+    result = run_argv(tmp_path, ["sh", "-c", command])
+
+    assert result.code == 0, result.stderr
+    assert os.environ[pinned_code.PIN_ENV] == str(tmp_path / "pinned")
+
+
 def test_a_failing_selected_run_keeps_ids_and_output(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
@@ -741,7 +753,7 @@ def test_a_malformed_junit_report_fails_loudly(tmp_path: Path) -> None:
 def test_the_failure_summary_caps_the_failed_id_list(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
-    failed = [f"tests/test_app.py::test_{index}" for index in range(12)]
+    failed = [f"tests/test_app.py::test_app[case {index}]" for index in range(12)]
 
     def fake(_root: Path, argv: Sequence[str]) -> RunResult:
         del argv

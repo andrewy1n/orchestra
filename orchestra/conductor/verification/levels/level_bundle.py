@@ -57,6 +57,10 @@ def _payload(
         stale_baseline=outcome.stale_baseline,
         attempts=outcome.attempts,
         flaky=outcome.flaky,
+        owner=outcome.owner,
+        refreshed=outcome.refreshed,
+        failing_node_ids=outcome.failing_node_ids,
+        replay_revision=outcome.replay_revision,
     )
 
 

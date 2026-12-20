@@ -138,6 +138,21 @@
           "type": "integer",
           "optional": true
         },
+        "owner": {
+          "enum": [
+            "code",
+            "outside-the-diff"
+          ],
+          "optional": true
+        },
+        "replay_revision": {
+          "type": "string",
+          "optional": true
+        },
+        "refreshed": {
+          "type": "boolean",
+          "optional": true
+        },
         "flaky": {
           "type": "boolean",
           "optional": true
