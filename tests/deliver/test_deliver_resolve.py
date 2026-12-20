@@ -8,7 +8,10 @@ from deliver_run_support import PHASE_CHECKS, FakeRunner, start_run
 from deliver_support import PHASE, git, make_world
 
 from orchestra import cli
+from orchestra.canon.errors import StaleWriteError
 from orchestra.canon.project import Project
+from orchestra.canon.types import JsonObject, MutationResult
+from orchestra.conductor.landing.repair_round import end_repair_round
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
 from orchestra.stage.deliver.preflight import Refused
 from orchestra.stage.deliver.resolve import resolve_contradiction
@@ -119,6 +122,57 @@ def test_resolve_cli_clears_the_contradiction_and_refuses_when_none(
 
     assert cli.main(["deliver", "resolve", PHASE]) == 2
     assert "no active contract contradiction" in capsys.readouterr().err
+
+
+def test_resolve_reports_partial_progress_when_a_later_correction_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, repo = _contradicted(tmp_path)
+    run = start_run(project, repo, FakeRunner(_behaviour()))
+    end_repair_round(
+        project,
+        repo,
+        PHASE,
+        round_number=2,
+        base_revision=git(run.ready.place.worktree, "rev-parse", "HEAD"),
+        lanes=["lane-1"],
+        failure_fingerprints=["check:clean"],
+        outcome="contract-contradiction",
+        summary="The second round still contradicts the contract.",
+    )
+    original = Project.correct
+    calls = {"count": 0}
+
+    def flaky(
+        self: Project,
+        record_id: str,
+        *,
+        record_type: str | None = None,
+        payload: JsonObject | None = None,
+        body: str | None = None,
+        subject: str | None = None,
+        expected_revision: str | None = None,
+    ) -> MutationResult:
+        calls["count"] += 1
+        if calls["count"] == 2:
+            raise StaleWriteError("expected revision mismatch")
+        return original(
+            self,
+            record_id,
+            record_type=record_type,
+            payload=payload,
+            body=body,
+            subject=subject,
+            expected_revision=expected_revision,
+        )
+
+    monkeypatch.setattr(Project, "correct", flaky)
+
+    with pytest.raises(RuntimeError, match="resolved 1 of 2 contract contradictions"):
+        resolve_contradiction(project, repo, PHASE)
+
+    outcomes = [done.outcome for done in phase_repair_passes(project.records(), PHASE)]
+    assert outcomes == ["resolved", "contract-contradiction"]
 
 
 def test_a_repair_round_can_start_after_resolve(tmp_path: Path) -> None:

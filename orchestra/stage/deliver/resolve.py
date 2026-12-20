@@ -6,9 +6,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.canon.derive import attach_derived_all
+from orchestra.canon.errors import StoreError
 from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
+from orchestra.canon.validation import ValidationError
 from orchestra.conductor.verification.repair_outcomes import RESOLVED_OUTCOME
 from orchestra.conductor.verification.repair_pass import REPAIR_PASS_TYPE, RepairPass
 from orchestra.score.lookups import record_order
@@ -62,14 +64,22 @@ def resolve_contradiction(project: Project, repo: Path, phase: str) -> ResolvedC
             raise Refused(f"phase {phase!r} has no active contract contradiction")
         record_ids: list[str] = []
         rounds: list[int] = []
-        for done in found:
-            corrected = project.correct(
-                done.record["id"],
-                record_type=REPAIR_PASS_TYPE,
-                payload={"outcome": RESOLVED_OUTCOME},
-                body=_resolution_body(done),
-                expected_revision=done.record["revision"],
-            )
-            record_ids.append(corrected["record"]["id"])
-            rounds.append(done.round)
+        try:
+            for done in found:
+                corrected = project.correct(
+                    done.record["id"],
+                    record_type=REPAIR_PASS_TYPE,
+                    payload={"outcome": RESOLVED_OUTCOME},
+                    body=_resolution_body(done),
+                    expected_revision=done.record["revision"],
+                )
+                record_ids.append(corrected["record"]["id"])
+                rounds.append(done.round)
+        except (StoreError, ValidationError) as error:
+            if record_ids:
+                raise RuntimeError(
+                    f"resolved {len(record_ids)} of {len(found)} contract contradictions, "
+                    f"then failed: {error}"
+                ) from error
+            raise
         return ResolvedContradiction(tuple(record_ids), tuple(rounds))
