@@ -45,6 +45,7 @@ from orchestra.conductor.verification.review.reviewer import parse_reviewer_outp
 from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
+from orchestra.tools.errors import ToolError
 from orchestra.tuner.evidence.record_facts import finding_facts
 
 FailureSource = Literal["check", "finding"]
@@ -598,7 +599,7 @@ def start_repair_round(
             if not lane_tree.exists():
                 try:
                     add_worktree(place.repo, lane_tree, branch)
-                except WorktreeSetupError as error:
+                except (WorktreeSetupError, ToolError) as error:
                     raise RepairRoundError(str(error)) from error
             write_root = lane_tree
         else:

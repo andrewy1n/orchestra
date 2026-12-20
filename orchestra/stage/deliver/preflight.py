@@ -63,7 +63,7 @@ def _prepare_worktree(place: LandingPlace) -> None:
         git.create_branch(place.branch, place.base)
     try:
         add_worktree(place.repo, place.worktree, place.branch)
-    except WorktreeSetupError as error:
+    except (WorktreeSetupError, ToolError) as error:
         raise Refused(str(error)) from error
 
 
