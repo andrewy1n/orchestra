@@ -58,7 +58,13 @@ def _fail_review(project: Project, revision: str) -> None:
             "signed_by": "",
             "evidence_kind": "review",
         },
-        f"verdict: NEEDS_WORK\n\n{PRIOR_FINDING}\n",
+        (
+            "verdict: NEEDS_WORK\nfindings:\n  - task: t\n    kind: wrong-behavior\n"
+            f"    expected: e\n    observed: {PRIOR_FINDING}\n    severity: major\n"
+            "    blocking: true\n    requirement: R1\n    trigger: t\n    consequence: c\n"
+            "    locations: payments/gateway.py:1\n"
+            "integration:\n  interfaces: i\n  assumptions: a\n  invariants: v\n  conflicts: c\n"
+        ),
     )
 
 
@@ -115,17 +121,29 @@ def test_repeat_review_brief_keeps_phase_diff_for_a_non_ancestor_revision(
     assert "## Repair diff" in text
 
 
-def test_repeat_review_brief_keeps_phase_diff_for_an_expanded_review(
-    blueprint_phase: tuple[Path, str, str],
+@pytest.mark.parametrize(
+    "path",
+    [
+        "pkg/schemas/thing.json",
+        "orchestra/conductor/landing/gate.py",
+        "shared/lib.py",
+    ],
+)
+def test_repeat_review_brief_stays_a_delta_for_a_repair_touching(
+    blueprint_phase: tuple[Path, str, str], path: str
 ) -> None:
     root, base, head = blueprint_phase
     project = open_store(root)
     _fail_review(project, head)
-    _write(root, "pkg/schemas/thing.json", "{}\n")
-    repaired = _commit(root, "pkg/schemas/thing.json", message="Change a schema")
+    _write(root, "pkg_a/one.py", "from shared import lib\n")
+    _write(root, "pkg_b/two.py", "from shared import lib\n")
+    _write(root, path, "{}\n" if path.endswith(".json") else "X = 1\n")
+    repaired = _commit(root, path, "pkg_a/one.py", "pkg_b/two.py", message="Repair")
     text = _brief(project, root, base, repaired)
-    assert DIFF_LINE in text.split("## Phase diff", 1)[1]
-    assert "## Expanded review" in text
+    assert "## Phase diff" not in text
+    assert DIFF_LINE not in text
+    assert "## Repair diff" in text
+    assert "## Expanded review" not in text
 
 
 def test_delta_review_fails_when_git_diff_fails(

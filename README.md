@@ -1403,8 +1403,10 @@ After a failed review, the next brief keeps Locked Contract, Pinned Artifacts,
 Standing Constraints, Architecture Context, and the trust-surface section. It
 replaces `## Phase diff` with the repair diff (`## Repair diff`) and the earlier
 findings (`## Prior review`), and names `git diff <base>..<phase-head>` for the
-full phase range. A repair that touches a shared contract, a permission
-boundary, or integration behavior keeps the full phase diff in the brief as well.
+full phase range. The brief lists each earlier blocking finding with its task, kind,
+requirement, observed text and locations, and the callers of the Python modules the
+repair changed (`## Affected callers`). No repair widens the brief back to the full
+phase diff.
 
 ### Regression tests
 

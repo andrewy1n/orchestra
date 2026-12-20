@@ -64,6 +64,13 @@ TRUST_SURFACE_POLICY = (
     '[verification.trust_surface]\npaths = ["orchestra.toml", "config/*.toml"]\n'
 )
 PRIOR_FINDING = "PRIOR-REVIEW-NEEDS-WORK-SENTINEL"
+PRIOR_REVIEW_BODY = (
+    "verdict: NEEDS_WORK\nfindings:\n  - task: t\n    kind: wrong-behavior\n"
+    f"    expected: e\n    observed: {PRIOR_FINDING}\n    severity: major\n"
+    "    blocking: true\n    requirement: R1\n    trigger: t\n    consequence: c\n"
+    "    locations: payments/gateway.py:1\n"
+    "integration:\n  interfaces: i\n  assumptions: a\n  invariants: v\n  conflicts: c\n"
+)
 ARCH_REVIEW = "ARCH-REVIEW-SENTINEL"
 DIFFERENT_FORMAT = "DIFFERENT-FORMAT-SENTINEL"
 
@@ -641,7 +648,7 @@ def test_blueprint_repeat_review_appends_prior_findings(
             "signed_by": "",
             "evidence_kind": "review",
         },
-        f"verdict: NEEDS_WORK\n\n{PRIOR_FINDING}\n",
+        PRIOR_REVIEW_BODY,
     )
     brief = build_review_brief(
         project,
@@ -651,7 +658,6 @@ def test_blueprint_repeat_review_appends_prior_findings(
         phase=PHASE,
         architecture_context=lambda _records, _paths: ("ARCH-CONTEXT-SENTINEL", frozenset[str]()),
     )
-    assert "verdict: NEEDS_WORK" in brief
     assert PRIOR_FINDING in brief
     assert f"Reviewed revision: `{base}`" in brief
     assert "## Prior review" in brief
@@ -801,7 +807,7 @@ def test_a_prior_review_is_repeated_only_when_it_follows_the_diff_start(
             "signed_by": "",
             "evidence_kind": "review",
         },
-        f"verdict: NEEDS_WORK\n\n{PRIOR_FINDING}\n",
+        PRIOR_REVIEW_BODY,
     )
 
     def context(_records: object, _paths: object) -> tuple[str, frozenset[str]]:

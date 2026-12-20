@@ -291,8 +291,7 @@ def _is_delta_review(work: Path, prior: Record, *, phase_head: str) -> bool:
         raise RuntimeError(
             f"cannot read the repair diff {reviewed}..{phase_head}: {names.stderr.strip()}"
         )
-    changed = [line for line in names.stdout.splitlines() if line]
-    return not repeat_review.needs_expansion(work, changed)
+    return any(line for line in names.stdout.splitlines())
 
 
 def _plan_summary(
@@ -378,10 +377,14 @@ def _repeat_sections(work: Path, prior: Record, *, phase_head: str) -> str:
             )
     repair_diff = repair.stdout
     changed = [line for line in names.stdout.splitlines() if line]
-    findings = str(prior.get("body") or "").strip()
     callers = repeat_review.affected_callers(work, changed)
     lines = ["## Prior review", "", f"Reviewed revision: `{reviewed}`", ""]
-    lines += [findings, ""] if findings else []
+    lines += _prior_findings_lines(prior)
+    lines += [
+        "Check that each prior finding is fixed. Look for defects in the repair diff. "
+        "Restate an unfixed prior finding with the same task, kind and requirement.",
+        "",
+    ]
     lines += ["## Repair diff", "", f"`git diff {reviewed}..{phase_head}`", ""]
     lines += ["```diff", repair_diff.rstrip() or "(empty)", "```", ""]
     lines += ["## Affected callers", ""]
@@ -392,13 +395,20 @@ def _repeat_sections(work: Path, prior: Record, *, phase_head: str) -> str:
         lines += ["## Unscanned files", "", "These Python files could not be read or parsed:", ""]
         lines += [f"- {path}" for path in unscanned]
         lines.append("")
-    if repeat_review.needs_expansion(work, changed):
-        lines += [
-            "## Expanded review",
-            "",
-            "The repair touches a shared contract, a permission boundary, or integration "
-            "behavior. Review the affected callers and the changed contract beyond the "
-            "prior findings.",
-            "",
-        ]
     return "\n".join(lines)
+
+
+def _prior_findings_lines(prior: Record) -> list[str]:
+    parsed = reviewer.parse_reviewer_output(str(prior.get("body") or ""))
+    lines: list[str] = []
+    for finding in parsed["findings"]:
+        if not finding.get("blocking"):
+            continue
+        lines += [
+            f"- task: {finding['task']}",
+            f"  kind: {finding['kind']}",
+            f"  requirement: {finding.get('requirement', '')}",
+            f"  observed: {finding['observed']}",
+            f"  locations: {', '.join(finding.get('locations') or [])}",
+        ]
+    return [*lines, ""] if lines else ["(no blocking findings recorded)", ""]
