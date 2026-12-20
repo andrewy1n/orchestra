@@ -414,6 +414,16 @@
   "stderr": "",
   "stdout": "usage: orchestra place [-h] effort area\n\npositional arguments:\n  effort      score:effort subject slug\n  area        composer:area subject slug\n\noptions:\n  -h, --help  show this help message and exit\n"
  },
+ "help plan migrate-artifacts": {
+  "argv": [
+   "plan",
+   "migrate-artifacts",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra plan migrate-artifacts [-h] [--apply] [--json] [--cwd CWD]\n                                        [--store DIR]\n\noptions:\n  -h, --help   show this help message and exit\n  --apply      Write verified mappings after a backup\n  --json       Print one JSON object\n  --cwd CWD    Directory inside the repo (default: cwd)\n  --store DIR  Store repo root\n"
+ },
  "help plan migrate-template-v1": {
   "argv": [
    "plan",

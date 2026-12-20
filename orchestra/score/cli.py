@@ -163,6 +163,69 @@ def _configure_cutover(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
 
 
+def _configure_artifact_migration(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--apply", action="store_true", help="Write verified mappings after a backup"
+    )
+    parser.add_argument("--json", action="store_true", help="Print one JSON object")
+    parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
+    parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
+
+
+def _print_artifact_migration(report: object, *, as_json: bool) -> None:
+    from orchestra.score.planning.artifact_migration import MigrationReport
+
+    if not isinstance(report, MigrationReport):
+        raise CommandError("invalid artifact migration report")
+    payload = report.as_json()
+    if as_json:
+        emit_json(payload)
+        return
+    print("applied" if report.applied else "dry run; pass --apply to write")
+    for path in report.tracked_paths:
+        print(f"tracked planning file: {path}")
+    for item in report.mappings:
+        print(f"{item.contract_sha256} {item.path} {item.digest}")
+    for path in report.retirement_candidates:
+        print(f"retirement candidate: {path}")
+    if report.planning_system_decisions:
+        print(f"planning-system-decisions: {report.planning_system_decisions}")
+    if report.backup:
+        print(f"backup: {report.backup}")
+    for label, rows in (
+        ("unresolved", report.unresolved),
+        ("conflict", report.conflicts),
+        ("mismatch", report.mismatches),
+        ("missing bytes", report.missing_bytes),
+    ):
+        for row in rows:
+            print(f"{label}: {row}")
+
+
+def _migrate_artifacts(args: argparse.Namespace) -> int:
+    from dataclasses import replace
+
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.validation import ValidationError
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.score.planning.artifact_migration import MigrationError, migrate_artifacts
+    from orchestra.tools.artifacts import ArtifactError
+    from orchestra.tools.errors import ToolError
+
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    pinned = Path(args.store).expanduser() if args.store else None
+    writes = bool(args.apply)
+    project = open_for_command(start, Access.READ, store=pinned)
+    try:
+        report = migrate_artifacts(replace(project, read_only=not writes), apply=writes)
+    except (ArtifactError, MigrationError, OSError, StoreError, ToolError, ValidationError) as exc:
+        raise CommandError(str(exc)) from exc
+    _print_artifact_migration(report, as_json=bool(args.json))
+    if not report.ok:
+        raise CommandError("artifact migration is unresolved", 1)
+    return 0
+
+
 def _cutover(args: argparse.Namespace) -> int:
     from orchestra.canon.errors import StoreError
     from orchestra.canon.validation import ValidationError
@@ -325,6 +388,12 @@ def commands() -> list[Command]:
                     "Install the current Score schema and supersede legacy plans",
                     configure=_configure_cutover,
                     handle=_cutover,
+                ),
+                Command(
+                    "migrate-artifacts",
+                    "Inventory or import historical artifact pins",
+                    configure=_configure_artifact_migration,
+                    handle=_migrate_artifacts,
                 ),
             ),
         ),

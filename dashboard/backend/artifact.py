@@ -12,8 +12,12 @@ from orchestra.canon.project import Project
 from orchestra.conductor.landing.landing import LandingPlaceError, phase_place
 from orchestra.score.facts.detail_facts import PHASE_TYPE
 from orchestra.score.planning.artifact_records import ARTIFACT_TYPE
-from orchestra.score.planning.artifacts import resolve_artifact_pins
-from orchestra.score.planning.blueprint import Blueprint, compute_contract_sha256, current_blueprint
+from orchestra.score.planning.artifacts import (
+    mapped_artifact_bytes,
+    resolve_artifact_pins,
+    verify_blueprint_contract,
+)
+from orchestra.score.planning.blueprint import Blueprint, current_blueprint
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
 from orchestra.tools.artifacts import ArtifactError, relative_path, resolve_pinned
@@ -114,11 +118,9 @@ def _load_pinned(target: Project, blueprint: Blueprint, locator: str) -> ServedA
         ):
             raise ArtifactNotFound()
         _, contents = resolve_artifact_pins(target, blueprint.artifact_pins)
+        verify_blueprint_contract(blueprint, pinned_contents=contents)
     except (StoreError, ArtifactError) as error:
         raise ArtifactNotFound() from error
-    computed = compute_contract_sha256(blueprint.contract, pinned_contents=contents)
-    if computed != blueprint.contract_sha256:
-        raise ArtifactNotFound()
     return ServedArtifact(contents[record_id], FORMAT_MEDIA_TYPES[format_name])
 
 
@@ -144,11 +146,16 @@ def load_artifact(
     if phase is None:
         raise ArtifactNotFound()
     try:
+        relative = relative_path(raw_path)
+        mapped = mapped_artifact_bytes(target, blueprint.contract_sha256, blueprint.artifacts)
+        if mapped is not None:
+            verify_blueprint_contract(blueprint, artifact_contents=mapped)
+            content = mapped[relative]
+            return ServedArtifact(content, media_type(relative))
         place = phase_place(phase, target.project_root)
-    except LandingPlaceError as error:
+    except (LandingPlaceError, ArtifactError, StoreError) as error:
         raise ArtifactNotFound() from error
     try:
-        relative = relative_path(raw_path)
         merged = phase_pull_request(
             records, phase.record, target.project_root, read_pull_requests()
         )

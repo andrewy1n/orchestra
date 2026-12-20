@@ -550,6 +550,18 @@ def open_store(
     instead of being created.
     """
     root = _project_root(directory)
+    project = _find_store(root, store, read_only)
+    if project is None:
+        raise _no_artifact_store(root)
+    return project
+
+
+def find_read_only_store(directory: str | Path) -> Project | None:
+    """Return None when the project has no store. A selected store must open successfully."""
+    return _find_store(_project_root(directory), None, True)
+
+
+def _find_store(root: Path, store: str | Path | None, read_only: bool) -> Project | None:
     if store is not None:
         chosen = Path(store)
         return _open(root, chosen, Binding(_location(root, chosen), "argument"), read_only)
@@ -567,10 +579,14 @@ def bound_store_path(directory: str | Path, *, read_only: bool = False) -> Path:
     A read-only resolution raises `StoreError` when the store has no ``record_refs``
     schema, instead of installing that schema.
     """
-    return _open_bound(_project_root(directory), read_only).store_path
+    root = _project_root(directory)
+    project = _open_bound(root, read_only)
+    if project is None:
+        raise _no_artifact_store(root)
+    return project.store_path
 
 
-def _open_bound(root: Path, read_only: bool) -> Project:
+def _open_bound(root: Path, read_only: bool) -> Project | None:
     bound = _binding_file(root)
     if bound is not None:
         path, kind = bound
@@ -588,9 +604,13 @@ def _open_bound(root: Path, read_only: bool) -> Project:
     home = _global_store(root)
     if _has_config(home, read_only):
         return _open(root, home, Binding("global", "default"), read_only)
+    return None
 
-    raise NoArtifactStoreError(
-        f"No artifact store for {root}: neither {local} nor {home} has config.json"
+
+def _no_artifact_store(root: Path) -> NoArtifactStoreError:
+    return NoArtifactStoreError(
+        f"No artifact store for {root}: neither {root / '.canon'} nor "
+        f"{_global_store(root)} has config.json"
     )
 
 

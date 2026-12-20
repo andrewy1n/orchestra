@@ -1,6 +1,6 @@
 {
   "namespace": "score",
-  "version": "2.13.0",
+  "version": "2.14.0",
   "retired_types": [
     "acceptance",
     "constraint",
@@ -595,6 +595,23 @@
         "phase": {
           "ref": "score:phase",
           "optional": true
+        }
+      }
+    },
+    "artifact-mapping": {
+      "purpose": "Verified mapping from a historical blueprint contract and original path to an artifact revision",
+      "lifecycle": "current",
+      "supersede_only": true,
+      "fields": {
+        "contract_sha256": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "artifact": {
+          "ref": "score:artifact",
+          "pin": true
         }
       }
     },
