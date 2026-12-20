@@ -432,7 +432,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: orchestra plan migrate-artifacts [-h] [--apply] [--json] [--cwd CWD]\n                                        [--store DIR]\n\noptions:\n  -h, --help   show this help message and exit\n  --apply      Write verified mappings after a backup\n  --json       Print one JSON object\n  --cwd CWD    Directory inside the repo (default: cwd)\n  --store DIR  Store repo root\n"
+  "stdout": "usage: orchestra plan migrate-artifacts [-h] [--apply]\n                                        [--accept-unrecoverable BLUEPRINT-ID]\n                                        [--json] [--cwd CWD] [--store DIR]\n\noptions:\n  -h, --help            show this help message and exit\n  --apply               Write verified mappings after a backup\n  --accept-unrecoverable BLUEPRINT-ID\n                        Leave this superseded, unreferenced blueprint unpinned\n                        when its original artifact bytes cannot be recovered;\n                        repeat for more\n  --json                Print one JSON object\n  --cwd CWD             Directory inside the repo (default: cwd)\n  --store DIR           Store repo root\n"
  },
  "help plan migrate-template-v1": {
   "argv": [
