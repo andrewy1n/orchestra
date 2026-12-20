@@ -80,9 +80,14 @@ def _autonomy(args: argparse.Namespace) -> int:
 
 def _configure_blueprint_hash(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("body_file", help="Blueprint body with a ## Contract section")
-    parser.add_argument(
+    artifacts = parser.add_mutually_exclusive_group()
+    artifacts.add_argument(
         "--artifact", action="append", default=[], help="Pinned artifact path (repeatable)"
     )
+    artifacts.add_argument(
+        "--artifact-id", action="append", default=[], help="Exact artifact revision ID (repeatable)"
+    )
+    parser.add_argument("--store", metavar="DIR", help="Store repo root for artifact revisions")
     parser.add_argument(
         "--cwd", default=None, help="Directory the artifact paths start from (default: cwd)"
     )
@@ -90,6 +95,7 @@ def _configure_blueprint_hash(parser: argparse.ArgumentParser) -> None:
 
 def _blueprint_hash(args: argparse.Namespace) -> int:
     from orchestra.canon.sections import body_sections
+    from orchestra.canon.workspace import Access, open_for_command
     from orchestra.score.planning.artifacts import ArtifactError, compute_blueprint_contract_sha256
 
     root = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
@@ -98,7 +104,15 @@ def _blueprint_hash(args: argparse.Namespace) -> int:
         contract = body_sections(body).get("Contract")
         if not contract:
             raise CommandError(f"{args.body_file} has no ## Contract section")
-        print(compute_blueprint_contract_sha256(root, contract, args.artifact))
+        project = None
+        if args.artifact_id:
+            store = Path(args.store).expanduser() if args.store else None
+            project = open_for_command(root, Access.READ, store=store)
+        print(
+            compute_blueprint_contract_sha256(
+                root, contract, args.artifact, artifact_pins=args.artifact_id, project=project
+            )
+        )
     except (OSError, ArtifactError) as exc:
         raise CommandError(str(exc)) from exc
     return 0
