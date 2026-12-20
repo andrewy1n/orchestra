@@ -491,16 +491,18 @@ def apply_migration(project: Project, root: Path | None = None) -> MigrationRepo
         )
     if report.decisions_bytes is None:
         raise MigrationError("planning-system locked input was not extracted")
-    decisions = _publish_bytes(
-        project,
-        DECISIONS_SUBJECT,
-        Path("planning-system-decisions.md"),
-        report.decisions_bytes,
-    )
+    decisions_id = report.planning_system_decisions
+    if decisions_id is None:
+        decisions_id = _publish_bytes(
+            project,
+            DECISIONS_SUBJECT,
+            Path("planning-system-decisions.md"),
+            report.decisions_bytes,
+        )["id"]
     verified = inventory(project, root)
     verified.applied = True
     verified.backup = backup
-    if verified.planning_system_decisions != decisions["id"]:
+    if verified.planning_system_decisions != decisions_id:
         raise MigrationError("published planning-system-decisions could not be verified")
     return verified
 

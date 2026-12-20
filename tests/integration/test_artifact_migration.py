@@ -245,6 +245,24 @@ def test_history_selects_bytes_that_match_the_original_contract(project: Project
     assert loaded[0].text == V1.decode()
 
 
+def test_retry_reports_current_decisions_id_when_an_older_revision_has_the_same_bytes(
+    project: Project,
+) -> None:
+    path = Path("planning-system-decisions.md")
+    open_backend(project.store_path).backup()
+    original = migrate_artifacts(project, apply=True).planning_system_decisions
+    assert original is not None
+    changed = publish(project, DECISIONS_SUBJECT, path, V2, supersedes=original)
+    current = publish(project, DECISIONS_SUBJECT, path, RESTORED.encode(), supersedes=changed["id"])
+    before = project.change_token()
+
+    report = migrate_artifacts(project, apply=True)
+
+    assert report.ok and report.applied
+    assert report.planning_system_decisions == current["id"]
+    assert project.change_token() == before
+
+
 def test_missing_bytes_and_mismatch_write_nothing(project: Project) -> None:
     root = project.project_root
     create(
