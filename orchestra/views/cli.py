@@ -9,24 +9,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from orchestra.tools.command_kit import Command, CommandError
+from orchestra.views import render_brief
 
 if TYPE_CHECKING:
-    from orchestra.canon.project import Project
     from orchestra.canon.types import Record
 
 __all__ = ["architecture_context", "commands", "render_brief"]
-
-
-def render_brief(
-    subject: str,
-    records: list[Record],
-    *,
-    root: Path | None = None,
-    project: Project | None = None,
-) -> str:
-    from orchestra.views.render import render_brief as render
-
-    return render(subject, records, root=root, project=project)
 
 
 def architecture_context(
