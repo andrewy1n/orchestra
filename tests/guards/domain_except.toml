@@ -780,18 +780,46 @@ reason = "returns no detail lines when a check-run body is not JSON"
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "run_check"
+function = "run_check.plugin_attempt"
 catches = ["_PluginTimeout"]
 index = 0
 reason = "records a timed-out plugin check as a timeout outcome"
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "run_check"
+function = "run_check.plugin_attempt"
 catches = ["Exception"]
 index = 0
 reason = "records a plugin that raises as a failed check with the exception in the reason"
 contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/runner.py"
+function = "run_check.refresh"
+catches = ["RunTimeout"]
+index = 0
+reason = "reports the refresh command timeout and preserves the first check failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/runner.py"
+function = "run_check.refresh"
+catches = ["OSError", "ToolError"]
+index = 0
+reason = "reports why the refresh command could not start and preserves the first check failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/base_run.py"
+function = "classify"
+catches = ["RunTimeout"]
+index = 0
+reason = "attributes the failed check to code and reports the base-run timeout"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/base_run.py"
+function = "classify"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "attributes the failed check to code and reports why the base run could not complete"
 
 [[handler]]
 path = "orchestra/tuner/meta/diff_coverage.py"
