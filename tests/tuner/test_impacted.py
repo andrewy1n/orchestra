@@ -638,6 +638,25 @@ def test_unmapped_fixture_runs_the_test_files_in_its_own_directory(tmp_path: Pat
     assert _pytest_files(calls) == selected
 
 
+def test_fixture_selection_skips_pytest_excluded_directories(tmp_path: Path) -> None:
+    repo = _without_tests_as_source(_repo(tmp_path))
+    _write(repo.root / "pytest.ini", "[pytest]\nnorecursedirs = .* fixtures\n")
+    _write(repo.root / "tests/fixtures/subject/tests/test_widget.py", "raise RuntimeError\n")
+    _git(repo.root, "add", "-A")
+    _git(repo.root, "commit", "-qm", "add nested fixture project")
+    head = _commit(
+        repo.root,
+        "change-golden",
+        lambda root: _touch(root, "tests/fixtures/cli_golden/canon.json"),
+    )
+    result, calls = _run(repo, "phase/ph", head)
+
+    selected = tuple(sorted((*_MAPPED, "tests/test_notes.py")))
+    assert result.output["mode"] == "selected", result.output.get("summary")
+    assert result.output["files"] == list(selected)
+    assert _pytest_files(calls) == selected
+
+
 def _report_path(argv: Sequence[str]) -> Path:
     for arg in argv:
         if arg.startswith("--junitxml="):
