@@ -13,13 +13,17 @@ from canon_support import create, make_project, seed_effort
 from orchestra.canon.backend import open_backend
 from orchestra.canon.content import content_digest
 from orchestra.canon.project import Project, open_store
+from orchestra.canon.types import get_object
 from orchestra.cli import main
 from orchestra.score.planning.artifact_migration import (
     DECISIONS_SUBJECT,
+    MigrationError,
     extract_locked_input,
+    mapping_subject,
     migrate_artifacts,
     restore_heading_levels,
 )
+from orchestra.score.planning.artifact_records import publish
 from orchestra.score.planning.artifacts import (
     ArtifactError,
     compute_blueprint_contract_sha256,
@@ -116,6 +120,17 @@ def test_restore_heading_levels_promotes_nested_markdown() -> None:
     assert extracted == RESTORED
 
 
+def test_extract_only_the_revised_design_and_preserve_fenced_examples() -> None:
+    fenced = "```markdown\n## Goal\n# Heading inside example\n```\n"
+    excerpt = extract_locked_input(
+        f"## Goal\n\nMilestone summary.\n\n{DEMOTED}{fenced}\n"
+        "### Implementation notes\n\nExclude this section.\n\n## Exit criteria\n\nDone."
+    )
+    assert excerpt == RESTORED + fenced
+    with pytest.raises(MigrationError, match="Decisions title"):
+        extract_locked_input("## Goal\n\nLegacy summary without locked input.")
+
+
 def test_dry_run_and_backed_up_import_preserve_versions(
     project: Project, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -143,11 +158,16 @@ def test_dry_run_and_backed_up_import_preserve_versions(
     assert dry.ok
     assert not dry.applied
     assert project.change_token() == before
+    assert PATH in dry.tracked_paths
+    assert dry.retirement_candidates == []
     assert {(item.contract_sha256, item.path, item.data) for item in dry.mappings} == {
         (first, PATH, V1),
         (second, PATH, V3),
     }
 
+    backups = project.store_path / "backups"
+    backups.mkdir()
+    (backups / "not-a-backup.db").write_bytes(b"unrelated file")
     refused = migrate_artifacts(project, apply=True)
     assert not refused.ok
     assert "missing backup" in refused.unresolved
@@ -183,7 +203,7 @@ def test_dry_run_and_backed_up_import_preserve_versions(
         )
     )
     (root / PATH).unlink()
-    loaded = load_verified_blueprint_artifacts(root, historical, project=project)
+    loaded = load_verified_blueprint_artifacts(root, historical)
     assert loaded[0].text == V1.decode()
 
     token = project.change_token()
@@ -208,6 +228,7 @@ def test_history_selects_bytes_that_match_the_original_contract(project: Project
     open_backend(project.store_path).backup()
     report = migrate_artifacts(project, apply=True)
     assert report.ok
+    assert report.retirement_candidates == []
     mapping = project.list("score:artifact-mapping")[0]
     assert mapping["payload"]["contract_sha256"] == digest
     artifact = project.get(str(mapping["payload"]["artifact"]), "score:artifact")
@@ -252,6 +273,42 @@ def test_missing_bytes_and_mismatch_write_nothing(project: Project) -> None:
     assert project.list("score:artifact-mapping") == []
 
 
+def test_ambiguous_history_stops_before_publication(project: Project) -> None:
+    root = project.project_root
+    paths = [f"docs/plans/input-{index}.md" for index in range(13)]
+    for path in paths:
+        candidate = root / path
+        candidate.parent.mkdir(parents=True, exist_ok=True)
+        candidate.write_bytes(V1)
+    _git(root, "add", *paths)
+    _git(root, "commit", "-qm", "first versions")
+    digest = compute_blueprint_contract_sha256(root, CONTRACT, paths)
+    create(
+        project,
+        "score:blueprint",
+        "p1",
+        {
+            "phase": "p1",
+            "effort": "alpha",
+            "domain": "general",
+            "requirements": ["R1"],
+            "artifacts": paths,
+            "contract_sha256": digest,
+            "template_version": 1,
+        },
+        body=_blueprint_body(),
+    )
+    for path in paths:
+        (root / path).write_bytes(V2)
+    _git(root, "add", *paths)
+    _git(root, "commit", "-qm", "second versions")
+    open_backend(project.store_path).backup()
+    before = project.change_token()
+    report = migrate_artifacts(project, apply=True)
+    assert any("ambiguous history" in entry for entry in report.unresolved)
+    assert project.change_token() == before
+
+
 def test_damaged_mapped_pin_fails_even_with_a_local_copy(project: Project) -> None:
     root = project.project_root
     _commit(root, PATH, V1, "approve v1")
@@ -264,22 +321,105 @@ def test_damaged_mapped_pin_fails_even_with_a_local_copy(project: Project) -> No
     with closing(sqlite3.connect(project.store_path / "canon.db", isolation_level=None)) as db:
         db.execute("DELETE FROM content WHERE digest=?", (content_digest(V1),))
     with pytest.raises(ArtifactError, match="mapped artifact"):
-        load_verified_blueprint_artifacts(root, blueprint, project=project)
+        load_verified_blueprint_artifacts(root, blueprint)
+    report = migrate_artifacts(project, apply=True)
+    assert report.conflicts
+    assert not report.applied
+    assert report.retirement_candidates == []
+
+
+def test_duplicate_mapping_is_reported_before_writing(project: Project) -> None:
+    root = project.project_root
+    _commit(root, PATH, V1, "approve v1")
+    contract = _seed_history(project)
+    open_backend(project.store_path).backup()
+    assert migrate_artifacts(project, apply=True).ok
+    mapping = project.resolve("score:artifact-mapping", mapping_subject(contract, PATH))
+    create(project, "score:artifact-mapping", "duplicate", mapping["payload"])
+    before = project.change_token()
+    report = migrate_artifacts(project, apply=True)
+    assert report.conflicts
+    assert report.retirement_candidates == []
+    assert project.change_token() == before
+
+
+def test_retry_uses_verified_partial_mapping_without_its_checkout_bytes(project: Project) -> None:
+    root = project.project_root
+    other = "docs/plans/other.md"
+    for name, data in [(PATH, V1), (other, V2)]:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    contract = compute_blueprint_contract_sha256(root, CONTRACT, [PATH, other])
+    create(
+        project,
+        "score:blueprint",
+        "p1",
+        {
+            "phase": "p1",
+            "effort": "alpha",
+            "domain": "general",
+            "requirements": ["R1"],
+            "artifacts": [PATH, other],
+            "contract_sha256": contract,
+            "template_version": 1,
+        },
+        body=_blueprint_body(),
+    )
+    open_backend(project.store_path).backup()
+    revision = publish(project, "legacy-test", Path(PATH), V1)
+    create(
+        project,
+        "score:artifact-mapping",
+        mapping_subject(contract, PATH),
+        {"contract_sha256": contract, "path": PATH, "artifact": revision["id"]},
+    )
+    (root / PATH).unlink()
+    report = migrate_artifacts(project, apply=True)
+    assert report.ok and report.applied
+    (root / other).unlink()
+    blueprint = read_blueprint(project.resolve("score:blueprint", "p1"))
+    assert [item.text for item in load_verified_blueprint_artifacts(root, blueprint)] == [
+        V1.decode(),
+        V2.decode(),
+    ]
 
 
 def test_backup_restore_recovers_imported_pins(project: Project, tmp_path: Path) -> None:
     root = project.project_root
     _commit(root, PATH, V1, "approve v1")
     _seed_history(project, V1)
-    backup = open_backend(project.store_path).backup()
-    report = migrate_artifacts(project, apply=True)
-    assert report.ok
+    backend = open_backend(project.store_path)
+    schema = project.schemas().modules["score"]
+    config = backend.load_config()
+    types = get_object(schema, "types")
+    versions = get_object(config, "schemas")
+    assert types is not None and versions is not None
+    del types["artifact"]
+    del types["artifact-mapping"]
+    schema["version"] = versions["score"] = "2.13.0"
+    backend.write_snapshot("score", json.dumps(schema))
+    backend.write_config(config)
+    backup = backend.backup()
     restored_root = tmp_path / "restored"
     shutil.copytree(root, restored_root, ignore=shutil.ignore_patterns("canon.db*", "backups"))
     shutil.copyfile(backup, restored_root / ".canon" / "canon.db")
     restored = open_store(restored_root, store=restored_root / ".canon")
-    assert restored.list("score:artifact-mapping") == []
-    open_backend(project.store_path).backup()
+    assert "score:artifact-mapping" not in restored.schemas().types
+    report = migrate_artifacts(project, apply=True)
+    assert report.ok
+    assert "score:artifact-mapping" in project.schemas().types
+    imported_backup = open_backend(project.store_path).backup()
+    imported_root = tmp_path / "restored-import"
+    shutil.copytree(root, imported_root, ignore=shutil.ignore_patterns("canon.db*", "backups"))
+    shutil.copyfile(imported_backup, imported_root / ".canon" / "canon.db")
+    restored = open_store(imported_root, store=imported_root / ".canon")
+    (imported_root / PATH).unlink()
+    blueprint = read_blueprint(restored.resolve("score:blueprint", "p1"))
+    assert (
+        load_verified_blueprint_artifacts(imported_root, blueprint, project=restored)[0].text
+        == V1.decode()
+    )
     again = migrate_artifacts(project, apply=True)
     assert again.planning_system_decisions == report.planning_system_decisions
 

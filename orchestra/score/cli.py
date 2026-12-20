@@ -182,6 +182,8 @@ def _print_artifact_migration(report: object, *, as_json: bool) -> None:
         emit_json(payload)
         return
     print("applied" if report.applied else "dry run; pass --apply to write")
+    for path in report.tracked_paths:
+        print(f"tracked planning file: {path}")
     for item in report.mappings:
         print(f"{item.contract_sha256} {item.path} {item.digest}")
     for path in report.retirement_candidates:
@@ -201,19 +203,22 @@ def _print_artifact_migration(report: object, *, as_json: bool) -> None:
 
 
 def _migrate_artifacts(args: argparse.Namespace) -> int:
+    from dataclasses import replace
+
     from orchestra.canon.errors import StoreError
     from orchestra.canon.validation import ValidationError
     from orchestra.canon.workspace import Access, open_for_command
     from orchestra.score.planning.artifact_migration import MigrationError, migrate_artifacts
     from orchestra.tools.artifacts import ArtifactError
+    from orchestra.tools.errors import ToolError
 
     start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
     pinned = Path(args.store).expanduser() if args.store else None
     writes = bool(args.apply)
-    project = open_for_command(start, Access.WRITE if writes else Access.READ, store=pinned)
+    project = open_for_command(start, Access.READ, store=pinned)
     try:
-        report = migrate_artifacts(project, apply=writes, root=project.project_root)
-    except (ArtifactError, MigrationError, OSError, StoreError, ValidationError) as exc:
+        report = migrate_artifacts(replace(project, read_only=not writes), apply=writes)
+    except (ArtifactError, MigrationError, OSError, StoreError, ToolError, ValidationError) as exc:
         raise CommandError(str(exc)) from exc
     _print_artifact_migration(report, as_json=bool(args.json))
     if not report.ok:

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextlib import suppress
 from pathlib import Path
 
-from orchestra.canon.errors import StoreError, StoreNotInitializedError
+from orchestra.canon.errors import StoreError
 from orchestra.canon.payload_view import payload_field
-from orchestra.canon.project import Project, StoreBindingError, open_store
+from orchestra.canon.project import NoArtifactStoreError, Project, open_store
 from orchestra.score.planning.artifact_records import ARTIFACT_TYPE, FORMATS
 from orchestra.score.planning.blueprint import Blueprint, compute_contract_sha256
 from orchestra.tools.artifacts import ArtifactError as ArtifactError
@@ -62,20 +63,10 @@ def _native_artifacts(
     return resolve_artifact_pins(project, artifact_pins)
 
 
-def _store_for(root: Path, project: Project | None) -> Project | None:
-    if project is not None:
-        return project
-    try:
-        return open_store(root, read_only=True)
-    except (OSError, StoreBindingError, StoreError, StoreNotInitializedError):
-        return None
-
-
 def mapping_records(project: Project) -> list[dict[str, str]]:
-    try:
-        records = project.list(MAPPING_TYPE)
-    except StoreError:
+    if MAPPING_TYPE not in project.schemas().types:
         return []
+    records = project.list(MAPPING_TYPE)
     found: list[dict[str, str]] = []
     for record in records:
         if record["lifecycle_state"] != "active":
@@ -83,15 +74,20 @@ def mapping_records(project: Project) -> list[dict[str, str]]:
         contract = payload_field(record, "contract_sha256")
         path = payload_field(record, "path")
         artifact = payload_field(record, "artifact")
-        if isinstance(contract, str) and isinstance(path, str) and isinstance(artifact, str):
-            found.append(
-                {
-                    "id": record["id"],
-                    "contract_sha256": contract,
-                    "path": path,
-                    "artifact": artifact,
-                }
-            )
+        if (
+            not isinstance(contract, str)
+            or not isinstance(path, str)
+            or not isinstance(artifact, str)
+        ):
+            raise ArtifactError(f"damaged artifact mapping {record['id']}")
+        found.append(
+            {
+                "id": record["id"],
+                "contract_sha256": contract,
+                "path": path,
+                "artifact": artifact,
+            }
+        )
     return found
 
 
@@ -130,14 +126,12 @@ def mapped_artifact_bytes(
 
 
 def _mapped_artifacts(
-    root: Path,
     blueprint: Blueprint,
     project: Project | None,
 ) -> tuple[tuple[PinnedArtifact, ...], dict[str, bytes]] | None:
-    store = _store_for(root, project)
-    if store is None:
+    if project is None:
         return None
-    contents = mapped_artifact_bytes(store, blueprint.contract_sha256, blueprint.artifacts)
+    contents = mapped_artifact_bytes(project, blueprint.contract_sha256, blueprint.artifacts)
     if contents is None:
         return None
     loaded = tuple(PinnedArtifact.from_bytes(path, data) for path, data in contents.items())
@@ -161,11 +155,14 @@ def compute_blueprint_contract_sha256(
 def load_verified_blueprint_artifacts(
     root: Path, blueprint: Blueprint, *, project: Project | None = None
 ) -> tuple[PinnedArtifact, ...]:
+    if project is None and (blueprint.artifacts or blueprint.artifact_pins):
+        with suppress(NoArtifactStoreError):
+            project = open_store(root, read_only=True)
     if blueprint.artifact_pins:
         loaded, contents = _native_artifacts(project, blueprint.artifacts, blueprint.artifact_pins)
         computed = compute_contract_sha256(blueprint.contract, pinned_contents=contents)
     else:
-        mapped = _mapped_artifacts(root, blueprint, project) if blueprint.artifacts else None
+        mapped = _mapped_artifacts(blueprint, project) if blueprint.artifacts else None
         if mapped is not None:
             loaded, contents = mapped
             computed = compute_contract_sha256(blueprint.contract, contents)

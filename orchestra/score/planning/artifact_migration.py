@@ -5,33 +5,35 @@ from __future__ import annotations
 import hashlib
 import itertools
 import re
+import sqlite3
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from contextlib import closing
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from orchestra.canon.backend import open_backend
 from orchestra.canon.content import content_digest
-from orchestra.canon.errors import StoreError
+from orchestra.canon.errors import ReadOnlyStoreError, StoreError
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.payload_view import payload_field
 from orchestra.canon.project import Project
-from orchestra.canon.sections import body_section
 from orchestra.canon.sync import sync_store
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.workspace import data_dir
-from orchestra.score.planning.artifact_records import ARTIFACT_TYPE, publish
-from orchestra.score.planning.artifacts import MAPPING_TYPE
+from orchestra.score.planning.artifact_records import ARTIFACT_TYPE, export, publish
+from orchestra.score.planning.artifacts import MAPPING_TYPE, mapping_records
 from orchestra.score.planning.blueprint import (
     BLUEPRINT_TYPE,
     compute_contract_sha256,
     read_blueprint,
 )
-from orchestra.tools.artifacts import ArtifactError, relative_path
-from orchestra.tools.errors import ToolError
+from orchestra.tools.artifacts import ArtifactError, relative_path, resolve_pinned
 from orchestra.tools.git import Git
 
 PLANNING_SYSTEM = "planning-system"
 DECISIONS_SUBJECT = "planning-system-decisions"
 _HEADING = re.compile(r"^(#{1,6})([ \t]+.*)$")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _TRACKED_PREFIXES = (".orchestra/artifacts/", "docs/plans/")
 _MAX_COMBINATIONS = 4096
 
@@ -58,6 +60,7 @@ class MigrationReport:
     conflicts: list[str] = field(default_factory=list)
     mismatches: list[str] = field(default_factory=list)
     missing_bytes: list[str] = field(default_factory=list)
+    tracked_paths: list[str] = field(default_factory=list)
     retirement_candidates: list[str] = field(default_factory=list)
     planning_system_decisions: str | None = None
     backup: str | None = None
@@ -85,6 +88,7 @@ class MigrationReport:
             "conflicts": list(self.conflicts),
             "mismatches": list(self.mismatches),
             "missing_bytes": list(self.missing_bytes),
+            "tracked_paths": list(self.tracked_paths),
             "retirement_candidates": list(self.retirement_candidates),
             "planning_system_decisions": self.planning_system_decisions,
             "backup": self.backup,
@@ -101,67 +105,123 @@ def artifact_subject(path: str) -> str:
     return f"legacy-{slug or 'artifact'}"
 
 
+def _headings(lines: Sequence[str]) -> dict[int, re.Match[str]]:
+    headings: dict[int, re.Match[str]] = {}
+    fence = ""
+    for index, line in enumerate(lines):
+        marker = _FENCE.match(line)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+        elif marker:
+            fence = marker[1]
+        elif match := _HEADING.match(line):
+            headings[index] = match
+    return headings
+
+
 def restore_heading_levels(text: str) -> str:
-    levels = [len(match.group(1)) for line in text.splitlines() if (match := _HEADING.match(line))]
-    if not levels:
+    headings = _headings(text.splitlines())
+    if not headings:
         return text
-    shift = min(levels) - 1
-    if shift <= 0:
-        return text
-    restored: list[str] = []
-    for line in text.splitlines():
-        match = _HEADING.match(line)
-        if match is None:
-            restored.append(line)
-            continue
-        restored.append("#" * (len(match.group(1)) - shift) + match.group(2))
-    ending = "\n" if text.endswith("\n") else ""
-    return "\n".join(restored) + ending
+    shift = min(len(heading[1]) for heading in headings.values()) - 1
+    lines = text.splitlines(keepends=True)
+    for index in headings:
+        lines[index] = lines[index][shift:]
+    return "".join(lines)
 
 
 def extract_locked_input(body: str) -> str:
-    goal = body_section(body, "Goal")
-    source = goal if goal.strip() else body
-    lines = source.splitlines()
-    start = 0
-    for index, line in enumerate(lines):
-        if _HEADING.match(line) or "Planning System" in line:
-            start = index
-            break
-    extracted = "\n".join(lines[start:]).strip()
-    if not extracted:
-        raise MigrationError("planning-system milestone has no revised locked input")
-    restored = restore_heading_levels(extracted + ("\n" if source.endswith("\n") else ""))
-    if not restored.endswith("\n"):
-        restored += "\n"
-    return restored
+    lines = body.splitlines()
+    headings = _headings(lines)
+    top_sections = [index for index, heading in headings.items() if len(heading[1]) <= 2]
+    goal = next((index for index in top_sections if lines[index].strip() == "## Goal"), None)
+    if goal is None:
+        raise MigrationError("planning-system milestone has no Goal section")
+    end = next((index for index in top_sections if index > goal), len(lines))
+    title = re.compile(r"^#{1,6}[ \t]+Planning System [—–-] Decisions(?:[ \t]|$)")
+    starts = [index for index in headings if goal < index < end and title.match(lines[index])]
+    if len(starts) != 1:
+        raise MigrationError("planning-system Goal must contain one Decisions title")
+    start = starts[0]
+    level = len(headings[start][1])
+    end = next(
+        (
+            index
+            for index, heading in headings.items()
+            if start < index < end and len(heading[1]) <= level
+        ),
+        end,
+    )
+    return restore_heading_levels("\n".join(lines[start:end]).rstrip() + "\n")
 
 
 def _retained_backup(project: Project) -> str | None:
     directory = data_dir(project) / "backups"
-    if not directory.is_dir():
-        return None
-    backups = sorted(path for path in directory.iterdir() if path.is_file())
-    return str(backups[-1]) if backups else None
+    for path in sorted(directory.glob("*.db"), reverse=True):
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            with closing(
+                sqlite3.connect(f"{path.as_uri()}?mode=ro&immutable=1", uri=True)
+            ) as backup:
+                records = backup.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='records'"
+                ).fetchone()
+                if records and backup.execute("PRAGMA quick_check").fetchall() == [("ok",)]:
+                    return str(path)
+        except sqlite3.DatabaseError:
+            continue
+    return None
 
 
 def _git(root: Path) -> Git:
     return Git(root)
 
 
-def _tracked_planning_files(root: Path) -> tuple[str, ...]:
+def _tracked_planning_files(root: Path) -> dict[str, str | None]:
     git = _git(root)
     if not git.is_repository():
-        return ()
-    result = git.run("ls-files", "-z")
-    if result.returncode != 0:
-        raise MigrationError(f"cannot list tracked files: {result.stderr.strip()}")
-    paths = [path for path in result.stdout.split("\0") if path]
-    return tuple(
-        path
-        for path in paths
-        if path.startswith(_TRACKED_PREFIXES) or path in {".orchestra/artifacts", "docs/plans"}
-    )
+        return {}
+    entries = git.text("ls-files", "--stage", "-z").split("\0")
+    tracked: dict[str, str | None] = {}
+    for entry in filter(None, entries):
+        metadata, path = entry.split("\t", 1)
+        if path.startswith(_TRACKED_PREFIXES):
+            mode, oid, stage = metadata.split()
+            tracked[path] = oid if mode in {"100644", "100755"} and stage == "0" else None
+    return tracked
+
+
+def _retirement_candidates(
+    root: Path, tracked: dict[str, str | None], mappings: Sequence[MappingPlan]
+) -> list[str]:
+    verified: dict[str, set[bytes]] = {}
+    pending: set[str] = set()
+    for item in mappings:
+        if item.existing_mapping:
+            verified.setdefault(item.path, set()).add(item.data)
+        else:
+            pending.add(item.path)
+    indexed = {
+        path: oid
+        for path, oid in tracked.items()
+        if oid and path in verified and path not in pending
+    }
+    if not indexed:
+        return []
+    contents = _git(root).read_blobs(tuple(dict.fromkeys(indexed.values())))
+    candidates: list[str] = []
+    for path, oid in sorted(indexed.items()):
+        if contents[oid] not in verified[path]:
+            continue
+        file = root / path
+        if file.is_symlink() or (file.exists() and not file.is_file()):
+            continue
+        if file.is_file() and resolve_pinned(root, path)[1].read_bytes() not in verified[path]:
+            continue
+        candidates.append(path)
+    return candidates
 
 
 def _unique_blobs(blobs: Iterable[bytes]) -> list[bytes]:
@@ -174,26 +234,25 @@ def _unique_blobs(blobs: Iterable[bytes]) -> list[bytes]:
 def recover_path_bytes(root: Path, path: str) -> list[bytes]:
     relative = relative_path(path)
     blobs: list[bytes] = []
-    candidate = root / relative
-    if candidate.is_file():
-        blobs.append(candidate.read_bytes())
+    if (root / relative).is_file():
+        _, file = resolve_pinned(root, relative)
+        blobs.append(file.read_bytes())
     git = _git(root)
     if git.is_repository():
-        try:
-            head = git.show_bytes("HEAD", relative)
-        except ToolError:
-            head = None
-        if head is not None:
-            blobs.append(head)
-        log = git.run("log", "--all", "--pretty=format:%H", "--", relative)
-        if log.returncode == 0:
-            for revision in (line.strip() for line in log.stdout.splitlines() if line.strip()):
-                try:
-                    data = git.show_bytes(revision, relative)
-                except ToolError:
-                    data = None
-                if data is not None:
-                    blobs.append(data)
+        history = git.text(
+            "--literal-pathspecs",
+            "log",
+            "--all",
+            "--reflog",
+            "--full-history",
+            "--format=%H",
+            "--",
+            relative,
+        )
+        for revision in dict.fromkeys(history.splitlines()):
+            data = git.show_bytes(revision, relative)
+            if data is not None:
+                blobs.append(data)
     return _unique_blobs(blobs)
 
 
@@ -201,58 +260,29 @@ def _historical_blueprints(project: Project) -> list[Record]:
     return [record for record in project.list(BLUEPRINT_TYPE) if payload_field(record, "artifacts")]
 
 
-def _existing_mapping(project: Project, contract_sha256: str, path: str) -> Record | None:
-    subject = mapping_subject(contract_sha256, path)
-    found = project.find(MAPPING_TYPE, subject) if _has_mapping_type(project) else None
-    if found is not None:
-        return found
-    for record in project.list(MAPPING_TYPE) if _has_mapping_type(project) else []:
-        if (
-            record["lifecycle_state"] == "active"
-            and payload_field(record, "contract_sha256") == contract_sha256
-            and payload_field(record, "path") == path
-        ):
-            return record
-    return None
-
-
-def _has_mapping_type(project: Project) -> bool:
-    try:
-        project.schemas().get(MAPPING_TYPE)
-    except StoreError:
-        return False
-    return True
-
-
-def _mapped_bytes(project: Project, record: Record) -> bytes:
-    artifact_id = payload_field(record, "artifact")
-    if not isinstance(artifact_id, str):
-        raise StoreError("mapping is missing an artifact pin")
-    artifact = project.get(artifact_id, ARTIFACT_TYPE)
-    digest = payload_field(artifact, "digest")
-    if not isinstance(digest, str):
-        raise StoreError("mapped artifact has no content digest")
-    data = project.read_content(digest)
-    byte_count = payload_field(artifact, "byte_count")
-    if type(byte_count) is not int or len(data) != byte_count:
-        raise StoreError("mapped artifact has an incorrect byte count")
-    return data
-
-
 def _resolve_blueprint_bytes(
-    root: Path, contract: str, artifacts: Sequence[str], expected: str
+    root: Path,
+    contract: str,
+    artifacts: Sequence[str],
+    expected: str,
+    mapped: dict[str, bytes],
+    history: dict[str, list[bytes]],
 ) -> dict[str, bytes] | str:
     recovered: dict[str, list[bytes]] = {}
     missing: list[str] = []
-    for raw in artifacts:
-        path = relative_path(raw)
-        blobs = recover_path_bytes(root, path)
+    for path in artifacts:
+        if path in mapped:
+            recovered[path] = [mapped[path]]
+            continue
+        if path not in history:
+            history[path] = recover_path_bytes(root, path)
+        blobs = history[path]
         if not blobs:
             missing.append(path)
         recovered[path] = blobs
     if missing:
         return "missing:" + ",".join(missing)
-    paths = [relative_path(path) for path in artifacts]
+    paths = artifacts
     combinations = 1
     for path in paths:
         combinations *= max(len(recovered[path]), 1)
@@ -275,163 +305,121 @@ def _resolve_blueprint_bytes(
 
 
 def _planning_system_milestone(project: Project) -> Record | None:
-    found = project.find("score:milestone", PLANNING_SYSTEM)
-    if found is not None and found["lifecycle_state"] != "superseded":
-        return found
     live = [
         record
         for record in project.list("score:milestone")
-        if record["subject"] == PLANNING_SYSTEM and record["lifecycle_state"] != "superseded"
+        if record["subject"] == PLANNING_SYSTEM and not is_inactive(record["lifecycle_state"])
     ]
-    return live[-1] if live else None
+    if len(live) > 1:
+        raise MigrationError("multiple current planning-system milestones")
+    return live[0] if live else None
 
 
 def _current_decisions(project: Project) -> Record | None:
-    try:
-        record = project.resolve(ARTIFACT_TYPE, DECISIONS_SUBJECT)
-    except StoreError:
+    if ARTIFACT_TYPE not in project.schemas().types:
         return None
-    return record if record["lifecycle_state"] == "active" else None
+    record = project.find(ARTIFACT_TYPE, DECISIONS_SUBJECT)
+    return record if record is not None and record["lifecycle_state"] == "active" else None
 
 
 def inventory(project: Project, root: Path | None = None) -> MigrationReport:
+    project = replace(project, read_only=True)
     root = project.project_root if root is None else root
     report = MigrationReport(applied=False, backup=_retained_backup(project))
-    tracked = set(_tracked_planning_files(root))
+    tracked = _tracked_planning_files(root)
+    report.tracked_paths = sorted(tracked)
     planned: dict[tuple[str, str], MappingPlan] = {}
-    verified_paths: set[str] = set()
-    unverified_paths: set[str] = set()
+
+    by_contract: dict[str, list[dict[str, str]]] = {}
+    try:
+        records = mapping_records(project)
+    except ArtifactError as exc:
+        report.conflicts.append(str(exc))
+        return report
+    for mapping in records:
+        by_contract.setdefault(mapping["contract_sha256"], []).append(mapping)
+    history: dict[str, list[bytes]] = {}
 
     for record in _historical_blueprints(project):
         try:
             blueprint = read_blueprint(record)
-        except StoreError as exc:
+            paths = tuple(relative_path(path) for path in blueprint.artifacts)
+            if len(set(paths)) != len(paths):
+                raise ArtifactError("duplicate pinned artifact path")
+        except (ArtifactError, StoreError) as exc:
             report.unresolved.append(f"{record['id']}: {exc}")
             continue
-        if not blueprint.artifacts:
+        label = f"{record['id']} {blueprint.contract_sha256}"
+        mappings = by_contract.get(blueprint.contract_sha256, [])
+        by_path = {mapping["path"]: mapping for mapping in mappings}
+        if len(by_path) != len(mappings) or by_path.keys() - set(paths):
+            report.conflicts.append(f"{label}: duplicate or unexpected mapping paths")
             continue
         try:
-            for raw in blueprint.artifacts:
-                relative_path(raw)
-        except ArtifactError as exc:
-            report.unresolved.append(f"{record['id']}: {exc}")
+            existing = {
+                path: export(project, mapping["artifact"], by_id=True)
+                for path, mapping in by_path.items()
+            }
+            resolved = _resolve_blueprint_bytes(
+                root, blueprint.contract, paths, blueprint.contract_sha256, existing, history
+            )
+        except (ArtifactError, StoreError) as exc:
+            report.conflicts.append(f"{label}: {exc}")
             continue
-        existing_ok = True
-        existing_contents: dict[str, bytes] = {}
-        for raw in blueprint.artifacts:
-            path = relative_path(raw)
-            mapping = _existing_mapping(project, blueprint.contract_sha256, path)
-            if mapping is None:
-                existing_ok = False
-                break
-            try:
-                existing_contents[path] = _mapped_bytes(project, mapping)
-            except StoreError as exc:
-                report.conflicts.append(f"{blueprint.contract_sha256} {path}: {exc}")
-                existing_ok = False
-                unverified_paths.add(path)
-                break
-        if existing_ok and existing_contents:
-            computed = compute_contract_sha256(blueprint.contract, existing_contents)
-            if computed != blueprint.contract_sha256:
-                report.mismatches.append(
-                    f"{record['id']}: mapped bytes do not match {blueprint.contract_sha256}"
-                )
-                unverified_paths.update(existing_contents)
-                continue
-            for path, data in existing_contents.items():
-                mapping = _existing_mapping(project, blueprint.contract_sha256, path)
-                planned[(blueprint.contract_sha256, path)] = MappingPlan(
-                    contract_sha256=blueprint.contract_sha256,
-                    path=path,
-                    digest=content_digest(data),
-                    data=data,
-                    existing_artifact=None
-                    if mapping is None
-                    else str(payload_field(mapping, "artifact")),
-                    existing_mapping=None if mapping is None else mapping["id"],
-                )
-                verified_paths.add(path)
-            continue
-
-        resolved = _resolve_blueprint_bytes(
-            root, blueprint.contract, blueprint.artifacts, blueprint.contract_sha256
-        )
         if isinstance(resolved, str):
             kind, _, detail = resolved.partition(":")
-            label = f"{record['id']} {blueprint.contract_sha256}"
             if kind == "missing":
                 report.missing_bytes.append(f"{label}: {detail}")
             elif kind == "ambiguous":
                 report.unresolved.append(f"{label}: ambiguous history {detail}".rstrip())
             else:
-                report.mismatches.append(
-                    f"{label}: recovered bytes do not match the original contract"
-                )
-            unverified_paths.update(relative_path(path) for path in blueprint.artifacts)
+                report.mismatches.append(f"{label}: bytes do not match the original contract")
             continue
         for path, data in resolved.items():
             key = (blueprint.contract_sha256, path)
             digest = content_digest(data)
             prior = planned.get(key)
             if prior is not None and prior.digest != digest:
-                report.conflicts.append(
-                    f"{blueprint.contract_sha256} {path}: conflicting recovered bytes"
-                )
+                report.conflicts.append(f"{label} {path}: conflicting recovered bytes")
                 continue
-            mapping = _existing_mapping(project, blueprint.contract_sha256, path)
-            if mapping is not None:
-                try:
-                    stored = _mapped_bytes(project, mapping)
-                except StoreError as exc:
-                    report.conflicts.append(f"{blueprint.contract_sha256} {path}: {exc}")
-                    continue
-                if stored != data:
-                    report.conflicts.append(
-                        f"{blueprint.contract_sha256} {path}: stored mapping disagrees with recovered bytes"
-                    )
-                    continue
+            mapping = by_path.get(path)
             planned[key] = MappingPlan(
                 contract_sha256=blueprint.contract_sha256,
                 path=path,
                 digest=digest,
                 data=data,
-                existing_artifact=None
-                if mapping is None
-                else str(payload_field(mapping, "artifact")),
-                existing_mapping=None if mapping is None else mapping["id"],
+                existing_artifact=mapping["artifact"] if mapping else None,
+                existing_mapping=mapping["id"] if mapping else None,
             )
-            verified_paths.add(path)
 
-    milestone = _planning_system_milestone(project)
-    if milestone is None:
-        report.unresolved.append("missing planning-system milestone")
-    else:
-        try:
-            report.decisions_bytes = extract_locked_input(str(milestone.get("body") or "")).encode()
-        except MigrationError as exc:
-            report.unresolved.append(str(exc))
+    try:
+        milestone = _planning_system_milestone(project)
+        if milestone is None:
+            raise MigrationError("missing planning-system milestone")
+        report.decisions_bytes = extract_locked_input(milestone.get("body") or "").encode()
+    except MigrationError as exc:
+        report.unresolved.append(str(exc))
+    if report.decisions_bytes is not None:
         current = _current_decisions(project)
         if current is not None:
-            report.planning_system_decisions = current["id"]
-            if report.decisions_bytes is not None:
-                digest = payload_field(current, "digest")
-                stored = project.read_content(digest) if isinstance(digest, str) else b""
-                if stored != report.decisions_bytes:
+            try:
+                if export(project, current["id"], by_id=True) != report.decisions_bytes:
                     report.conflicts.append(
                         "planning-system-decisions already exists with different bytes"
                     )
+                else:
+                    report.planning_system_decisions = current["id"]
+            except StoreError as exc:
+                report.conflicts.append(f"planning-system-decisions: {exc}")
 
     report.mappings = [planned[key] for key in sorted(planned)]
-    report.retirement_candidates = sorted(
-        path for path in tracked if path in verified_paths and path not in unverified_paths
-    )
+    if report.ok:
+        report.retirement_candidates = _retirement_candidates(root, tracked, report.mappings)
     return report
 
 
 def _ensure_schema(project: Project) -> None:
-    current = project.schemas().versions.get("score")
-    if current == "2.14.0" and _has_mapping_type(project):
+    if {ARTIFACT_TYPE, MAPPING_TYPE} <= project.schemas().types.keys():
         return
     result = sync_store(open_backend(project.store_path))
     if result.get("status") != "synced":
@@ -441,23 +429,25 @@ def _ensure_schema(project: Project) -> None:
 def _publish_bytes(
     project: Project, subject: str, path: Path, data: bytes, *, phase: str | None = None
 ) -> Record:
-    current = None
-    try:
-        current = project.resolve(ARTIFACT_TYPE, subject)
-    except StoreError:
-        current = None
+    for record in project.list(ARTIFACT_TYPE):
+        if (
+            record["subject"] == subject
+            and payload_field(record, "digest") == content_digest(data)
+            and export(project, record["id"], by_id=True) == data
+        ):
+            return record
+    current = project.find(ARTIFACT_TYPE, subject)
     if current is not None and current["lifecycle_state"] == "active":
-        digest = payload_field(current, "digest")
-        if digest == content_digest(data):
-            return current
         return publish(project, subject, path, data, supersedes=current["id"], phase=phase)
     return publish(project, subject, path, data, phase=phase)
 
 
 def apply_migration(project: Project, root: Path | None = None) -> MigrationReport:
+    if project.read_only:
+        raise ReadOnlyStoreError(f"store opened read-only: {project.store_path}")
     root = project.project_root if root is None else root
     report = inventory(project, root)
-    backup = _retained_backup(project)
+    backup = report.backup
     if backup is None:
         report.unresolved.append("missing backup")
         report.backup = None
@@ -466,29 +456,17 @@ def apply_migration(project: Project, root: Path | None = None) -> MigrationRepo
     if not report.ok:
         return report
     _ensure_schema(project)
-    published: dict[tuple[str, str], str] = {}
-    by_path: dict[str, list[MappingPlan]] = {}
-    for item in report.mappings:
-        by_path.setdefault(item.path, []).append(item)
-    for path, items in by_path.items():
-        subject = artifact_subject(path)
-        for item in items:
-            if item.existing_artifact:
-                published[(item.contract_sha256, item.path)] = item.existing_artifact
-                continue
-            record = _publish_bytes(project, subject, Path(path), item.data)
-            published[(item.contract_sha256, item.path)] = record["id"]
     for item in report.mappings:
         if item.existing_mapping:
             continue
-        artifact_id = published[(item.contract_sha256, item.path)]
+        record = _publish_bytes(project, artifact_subject(item.path), Path(item.path), item.data)
         project.create(
             record_type=MAPPING_TYPE,
             subject=mapping_subject(item.contract_sha256, item.path),
             payload={
                 "contract_sha256": item.contract_sha256,
                 "path": item.path,
-                "artifact": artifact_id,
+                "artifact": record["id"],
             },
         )
     if report.decisions_bytes is None:
@@ -502,8 +480,8 @@ def apply_migration(project: Project, root: Path | None = None) -> MigrationRepo
     verified = inventory(project, root)
     verified.applied = True
     verified.backup = backup
-    verified.planning_system_decisions = decisions["id"]
-    verified.decisions_bytes = report.decisions_bytes
+    if verified.planning_system_decisions != decisions["id"]:
+        raise MigrationError("published planning-system-decisions could not be verified")
     return verified
 
 
