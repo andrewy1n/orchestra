@@ -791,6 +791,22 @@ class SqliteBackend:
         if cursor.rowcount == 0:
             self.read_content(digest)
 
+    def iter_content(self) -> Iterator[tuple[str, bytes]]:
+        with self.read_transaction(), self._reader() as connection:
+            if not _has_content(connection):
+                rows: list[tuple[object, object]] = []
+            else:
+                rows = connection.execute(
+                    "SELECT digest, data FROM content ORDER BY digest"
+                ).fetchall()
+        for digest, data in rows:
+            if not isinstance(digest, str):
+                raise StoreError(f"invalid content digest {digest!r}")
+            result = checked_content(digest, data)
+            if isinstance(result, str):
+                raise StoreError(result)
+            yield digest, result
+
     def read_record(self, record_type: str, record_id: str) -> Record:
         self._validate_key(record_type, record_id)
         with self._reader() as connection:
@@ -1095,9 +1111,11 @@ class SqliteBackend:
 
     def is_empty(self) -> bool:
         with self._reader() as connection:
+            tables = ["ops", "records", "revisions"]
+            if _has_content(connection):
+                tables.append("content")
             return not any(
-                connection.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()
-                for table in ("ops", "records", "revisions")
+                connection.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() for table in tables
             )
 
     def check_integrity(

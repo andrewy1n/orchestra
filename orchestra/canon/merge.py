@@ -11,6 +11,7 @@ from orchestra.canon.record import prepare_record
 from orchestra.canon.revision import with_revision
 from orchestra.canon.schema import SchemaSet, ref_targets
 from orchestra.canon.sqlite_backend import rotate_store_epoch
+from orchestra.canon.transfer import import_content, require_referenced_content
 from orchestra.canon.types import JsonObject, JsonValue, Record, StoredOp
 from orchestra.canon.validation import validate_store
 
@@ -117,9 +118,9 @@ def merge_store(
     Aborts before writing when an id exists in the target, when a non-event
     type and subject exists in the target, or when a mapped type is not
     declared by the target schemas. Returns a summary that includes the
-    result of validating the target afterwards.
+    result of validating the target before committing.
     """
-    source = open_backend(Path(source_dir))
+    source = open_backend(Path(source_dir), read_only=True)
     if not source.has_record_collection():
         raise MergeError(f"{source_dir} is not a store: records/ is missing")
     if source.same_store(target):
@@ -131,9 +132,15 @@ def merge_store(
         renames[(f"{namespaces.get(namespace, namespace)}:{local}", old)] = new
     rewriter = _Rewriter(schemas, namespaces, renames)
 
-    records = list(source.iter_records())
-    history = list(source.read_history())
-    chains = list(source.iter_chains())
+    try:
+        with source.read_transaction():
+            require_referenced_content(source)
+            records = list(source.iter_records())
+            history = list(source.read_history())
+            chains = list(source.iter_chains())
+            blobs = list(source.iter_content())
+    except StoreError as exc:
+        raise MergeError(str(exc)) from exc
 
     unknown = sorted(
         {
@@ -148,49 +155,58 @@ def merge_store(
             {"unknown_types": [*unknown]},
         )
 
-    existing = list(target.iter_records())
-    taken = {record["id"] for record in existing}
-    clashes = sorted(record["id"] for record in records if record["id"] in taken)
-    if clashes:
-        raise MergeError(
-            f"record ids already exist in the target: {clashes}", {"id_conflicts": [*clashes]}
-        )
-    occupied = {(record["record_type"], record["subject"]) for record in existing}
-    subjects = sorted(
-        {
-            (moved["record_type"], moved["subject"])
-            for moved in map(rewriter.record, records)
-            if (moved["record_type"], moved["subject"]) in occupied
-            and schemas.types[moved["record_type"]].lifecycle.name != "event"
-        }
-    )
-    if subjects:
-        conflicts: list[JsonValue] = []
-        for record_type, subject in subjects:
-            conflict: JsonObject = {"record_type": record_type, "subject": subject}
-            conflicts.append(conflict)
-        raise MergeError(
-            "subjects already exist in the target (use --rename-subject): "
-            + ", ".join(f"{t} {s!r}" for t, s in subjects),
-            {"subject_conflicts": conflicts},
-        )
-
+    source_ids = {record_id for record_id, _ in chains} | {
+        record["id"] for record in (*records, *history)
+    }
     counts: dict[str, dict[str, int]] = {}
     renamed: dict[tuple[str, str, str], int] = {}
     with target.transaction():
+        existing = list(target.iter_records())
+        taken = {record_id for record_id, _ in target.iter_chains()} | {
+            record["id"] for record in existing
+        }
+        clashes = sorted(source_ids & taken)
+        if clashes:
+            raise MergeError(
+                f"record ids already exist in the target: {clashes}", {"id_conflicts": [*clashes]}
+            )
+        occupied = {(record["record_type"], record["subject"]) for record in existing}
+        subjects = sorted(
+            {
+                (moved["record_type"], moved["subject"])
+                for moved in map(rewriter.record, records)
+                if (moved["record_type"], moved["subject"]) in occupied
+                and schemas.types[moved["record_type"]].lifecycle.name != "event"
+            }
+        )
+        if subjects:
+            conflicts: list[JsonValue] = []
+            for record_type, subject in subjects:
+                conflict: JsonObject = {"record_type": record_type, "subject": subject}
+                conflicts.append(conflict)
+            raise MergeError(
+                "subjects already exist in the target (use --rename-subject): "
+                + ", ".join(f"{t} {s!r}" for t, s in subjects),
+                {"subject_conflicts": conflicts},
+            )
+
         for snapshot in history:
             moved = rewriter.record(snapshot)
             target.archive_history(moved)
             _count(counts, moved["record_type"], "history")
         for record_id, ops in chains:
+            record = next((op["record"] for op in ops if op["record"] is not None), None)
+            if record is None:
+                raise MergeError(f"{record_id}: cannot determine chain record type")
+            record_type = rewriter.map_type(record["record_type"])
             for op in ops:
-                moved = rewriter.record(op["record"])  # pyright: ignore[reportArgumentType] # Preserve the runtime failure for malformed null operation records.
+                moved = rewriter.record(op["record"]) if op["record"] is not None else None
                 moved_op: StoredOp = {**op, "record": moved}
                 if "conflict_revision" in moved_op:
                     revision = moved_op["conflict_revision"]
                     moved_op["conflict_revision"] = rewriter.revisions.get(revision, revision)
-                target.import_op(moved["record_type"], record_id, moved_op)
-                _count(counts, moved["record_type"], "log")
+                target.import_op(record_type, record_id, moved_op)
+                _count(counts, record_type, "log")
         for record in records:
             moved = rewriter.record(record)
             target.import_record(moved)
@@ -198,9 +214,16 @@ def merge_store(
             if moved["subject"] != record["subject"]:
                 key = (moved["record_type"], record["subject"], moved["subject"])
                 renamed[key] = renamed.get(key, 0) + 1
+        try:
+            import_content(target, blobs)
+            require_referenced_content(target, schemas)
+        except StoreError as exc:
+            raise MergeError(str(exc)) from exc
+        errors = validate_store(schemas, backend=target)
+        if errors:
+            raise MergeError("merged store failed validation", {"errors": [*errors]})
         rotate_store_epoch(target)
 
-    errors = validate_store(schemas, backend=target)
     type_counts: JsonObject = {}
     for record_type, row in sorted(counts.items()):
         type_counts[record_type] = {field: count for field, count in row.items()}
@@ -216,11 +239,10 @@ def merge_store(
             "records": count,
         }
         renamed_subjects.append(renamed_subject)
-    error_values: list[JsonValue] = [*errors]
     return {
         "types": type_counts,
         "totals": totals,
         "renamed_subjects": renamed_subjects,
-        "status": "invalid" if errors else "valid",
-        "errors": error_values,
+        "status": "valid",
+        "errors": [],
     }
