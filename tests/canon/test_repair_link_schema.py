@@ -17,7 +17,7 @@ SCHEMA = (
     Path(__file__).resolve().parent.parent.parent / "orchestra/conductor/schemas/conductor.json"
 )
 CAUSES = ["spec-gap", "verification-miss", "requirement-change"]
-OUTCOMES = ["repaired", "partial", "stalled", "contract-contradiction"]
+OUTCOMES = ["repaired", "partial", "stalled", "contract-contradiction", "resolved"]
 
 
 @pytest.fixture

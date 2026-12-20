@@ -380,7 +380,13 @@ For runs that outlive a shell or tool timeout, run the driver detached instead:
 - `orchestra deliver cancel <phase>` stops an active detached worker.
 
 A second run reads the store and git and continues from the first unfinished
-step. Progress goes to stderr and `run.log`. The same directory,
+step. A repair round that ends with `contract-contradiction` keeps blocking
+later runs. After a human fixes the cause, run
+`orchestra deliver resolve <phase>` to record a correction of that repair
+pass. The command fails when the phase has no active contradiction. Then run
+`deliver run` again so verification starts at the current HEAD.
+
+Progress goes to stderr and `run.log`. The same directory,
 `<git-common-dir>/orchestra/deliver/<phase>/`, also holds `run.json` (pid, stage,
 status, CLI flags, and any quota wait), `events.jsonl` (structured events), and
 `jobs.jsonl`. Each attempt appends a start line before the runner and an end
@@ -649,8 +655,10 @@ later `deliver run` of the phase.
      comment is a different thread and does not clear the escalation.
 2. Run `orchestra deliver respond <phase>` again.
 
-After a contract contradiction, `/fix` escalates again. `/decline` retracts the
-escalation, and the pull request stays a Draft until the blueprint changes.
+After a contract contradiction, `/fix` escalates again until
+`orchestra deliver resolve <phase>` records that a human resolved it.
+`/decline` retracts the escalation, and the pull request stays a Draft until
+the blueprint changes or the contradiction is resolved.
 
 ## Parked ideas
 

@@ -8,6 +8,8 @@ Zero mid-execution human approvals. It lands a Ready pull request when the gate 
 
 A second run reads the store and git and continues from the first unfinished step.
 
+A repair round that ends with `contract-contradiction` keeps blocking later runs. After a human fixes the cause, run `orchestra deliver resolve {phase}` to record a correction of that repair pass. The command fails when the phase has no active contradiction. Then run `deliver run` again so verification starts at the current HEAD.
+
 The command adds this `## Outcome` to the phase record before it lands:
 
 ```markdown

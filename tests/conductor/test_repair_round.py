@@ -205,6 +205,25 @@ def test_circuit_breaker_trips_on_max_rounds_no_progress_and_contract_contradict
     assert "max repair rounds" in maxed.reason
 
 
+def test_circuit_breaker_allows_repair_after_a_resolved_contradiction(tmp_path: Path) -> None:
+    project, _root, _tree, _head = _seed_phase_repo(tmp_path)
+    _record_repair_pass(project, 1, fingerprints=["f1"], outcome="resolved")
+    passes = phase_repair_passes(project.records(), PHASE)
+
+    decision = evaluate_circuit_breaker(passes, ("f1",), max_rounds=3)
+
+    assert not decision.tripped
+    assert decision.round_number == 2
+
+    _record_repair_pass(project, 2, fingerprints=["f1"], outcome="partial")
+    passes = phase_repair_passes(project.records(), PHASE)
+    stuck = evaluate_circuit_breaker(passes, ("f1",), max_rounds=3)
+
+    assert stuck.tripped
+    assert stuck.outcome == "stalled"
+    assert stuck.reason == "the last repair round fixed none of its 1 failures"
+
+
 def test_parallel_multi_lane_round_merges_disjoint_commits_and_records_one_pass(
     tmp_path: Path,
 ) -> None:
