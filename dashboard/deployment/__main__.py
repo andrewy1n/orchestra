@@ -27,6 +27,16 @@ class DeployError(Exception):
     pass
 
 
+_FETCH_HEAD_FIX = "Run git switch --detach in the primary checkout before installing --git-fetch."
+
+
+def _fetch_git_path() -> Path:
+    git = shutil.which("git")
+    if git is None:
+        raise DeployError(f"Put git on PATH. {_FETCH_HEAD_FIX}")
+    return Path(git).absolute()
+
+
 class Command(CliTool):
     def run(self, *args: str) -> str:
         result = self.attempt(args, None)
@@ -96,6 +106,10 @@ class Deployment:
         return f"orchestra-dashboard-update-{self.port}.timer"
 
     @property
+    def fetch_timer(self) -> str:
+        return f"orchestra-dashboard-fetch-{self.port}.timer"
+
+    @property
     def url(self) -> str:
         return f"http://127.0.0.1:{self.port}"
 
@@ -110,9 +124,12 @@ class Deployment:
     def updater_unit(self) -> Path:
         return self.units / self.timer.replace(".timer", ".service")
 
-    def install(self, auto_update: bool) -> None:
+    def install(self, auto_update: bool, *, git_fetch: bool = False) -> None:
         if self.source != self.project:
             raise DeployError(f"Run deploy install from the primary checkout at {self.project}.")
+        git_path = _fetch_git_path() if git_fetch else None
+        if git_path is not None and Git(self.project).branch_or_none() is not None:
+            raise DeployError(_FETCH_HEAD_FIX)
         launcher = self.source / "dashboard" / "bin" / "deploy"
         if not launcher.is_file():
             raise DeployError(f"Dashboard deploy launcher is missing: {launcher}")
@@ -174,12 +191,48 @@ OnUnitInactiveSec=5min
 WantedBy=timers.target
 """,
             )
+        if git_path is not None:
+            self._write_fetch_units(git_path, working_directory, path)
         self.control("daemon-reload")
         self.update()
         self.control("enable", self.service)
         if auto_update:
             (self.state / "paused").unlink(missing_ok=True)
             self.control("enable", "--now", self.timer)
+        if git_path is not None:
+            self.control("enable", "--now", self.fetch_timer)
+
+    def _write_fetch_units(self, git_path: Path, working_directory: str, path: str) -> None:
+        fetch_command = (
+            f"{_unit_quote(str(git_path), command=True)} fetch --no-tags --prune origin "
+            "+refs/heads/main:refs/heads/main +refs/heads/phase/*:refs/heads/phase/*"
+        )
+        _write(
+            self.units / self.fetch_timer.replace(".timer", ".service"),
+            f"""[Unit]
+Description=Fetch Orchestra dashboard refs on port {self.port}
+
+[Service]
+Type=oneshot
+WorkingDirectory={working_directory}
+Environment={path}
+Environment=GIT_TERMINAL_PROMPT=0
+ExecStart={fetch_command}
+""",
+        )
+        _write(
+            self.units / self.fetch_timer,
+            f"""[Unit]
+Description=Schedule Orchestra dashboard ref fetches on port {self.port}
+
+[Timer]
+OnStartupSec=1min
+OnUnitInactiveSec=1min
+
+[Install]
+WantedBy=timers.target
+""",
+        )
 
     def releases(self) -> Releases:
         manifest = self.state / "releases"
@@ -426,6 +479,8 @@ WantedBy=timers.target
         print(f"URL: {self.url}\nProject: {self.project}")
         print(f"Serving: {commit if online else 'unavailable'}")
         print(f"Last verified: {commit or 'no deployment'}")
+        if (self.units / self.fetch_timer).is_file():
+            print(f"Git fetch: {self.fetch_timer} installed")
         if (self.state / "paused").exists():
             print("Automatic updates paused. Run install --auto-update to resume.")
         problem = self.updater_problem()
@@ -443,7 +498,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("install").add_argument("--auto-update", action="store_true")
+    install = commands.add_parser("install")
+    install.add_argument("--auto-update", action="store_true")
+    install.add_argument("--git-fetch", action="store_true")
     commands.add_parser("update").add_argument(
         "--automatic", action="store_true", help=argparse.SUPPRESS
     )
@@ -455,6 +512,8 @@ def main() -> int:
         parser.error("--port must be between 1 and 65535")
     source = Path(__file__).resolve().parents[2]
     try:
+        if args.command == "install" and args.git_fetch:
+            _fetch_git_path()
         project = Git(source).primary_checkout()
         state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state").resolve()
         config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config").resolve()
@@ -483,7 +542,7 @@ def main() -> int:
             last = deployment.state / "last-update"
             try:
                 if args.command == "install":
-                    deployment.install(args.auto_update)
+                    deployment.install(args.auto_update, git_fetch=args.git_fetch)
                 elif args.command == "update":
                     deployment.update(automatic=args.automatic)
                 else:

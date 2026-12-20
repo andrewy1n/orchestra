@@ -1,3 +1,4 @@
+import shutil
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -171,6 +172,79 @@ def test_install_rejects_a_worktree_or_a_missing_launcher(tmp_path: Path) -> Non
         deployment.install(auto_update=True)
     with pytest.raises(DeployError, match="deploy launcher is missing"):
         replace(deployment, source=tmp_path).install(auto_update=True)
+
+
+def test_git_fetch_install_preserves_default_service(
+    tmp_path: Path, store: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    launcher = store / "dashboard" / "bin" / "deploy"
+    launcher.parent.mkdir(parents=True)
+    launcher.touch()
+    state = tmp_path / "state/orchestra/dashboard/8765"
+    state.mkdir(parents=True)
+    units = tmp_path / "config/systemd/user"
+    deployment = Deployment(store, store, state, units, 8765)
+    calls: list[tuple[str, ...]] = []
+
+    def control(_target: Deployment, *args: str) -> str:
+        calls.append(args)
+        return ""
+
+    def update(_target: Deployment) -> None:
+        pass
+
+    monkeypatch.delenv("CANON_STORE", raising=False)
+    monkeypatch.delenv("ORCHESTRA_STORE", raising=False)
+    monkeypatch.setattr(Deployment, "control", control)
+    monkeypatch.setattr(Deployment, "update", update)
+    deployment.install(auto_update=False)
+    service = deployment.units / deployment.service
+    default_service = service.read_bytes()
+    assert list(deployment.units.iterdir()) == [service]
+    assert calls == [("daemon-reload",), ("enable", deployment.service)]
+    deployment.status()
+    assert "Git fetch:" not in capsys.readouterr().out
+
+    with pytest.raises(DeployError, match="git switch --detach"):
+        deployment.install(auto_update=False, git_fetch=True)
+    assert list(deployment.units.iterdir()) == [service]
+
+    git = Git(store)
+    git.text("remote", "add", "origin", str(store))
+    git.text("switch", "--detach")
+    git_path = shutil.which("git")
+    assert git_path is not None
+    with monkeypatch.context() as missing_git:
+        missing_git.setenv("PATH", str(tmp_path / "no-executables"))
+        with pytest.raises(DeployError, match="git switch --detach"):
+            deployment.install(auto_update=False, git_fetch=True)
+    assert list(deployment.units.iterdir()) == [service]
+
+    calls.clear()
+    monkeypatch.setattr(deploy, "__file__", str(store / "dashboard/deployment/__main__.py"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(sys, "argv", ["deploy", "install", "--git-fetch"])
+    assert deploy.main() == 0
+    assert service.read_bytes() == default_service
+    fetch_service = (units / "orchestra-dashboard-fetch-8765.service").read_text()
+    assert f"WorkingDirectory={store}\n" in fetch_service
+    assert "Type=oneshot\n" in fetch_service
+    assert "Environment=GIT_TERMINAL_PROMPT=0\n" in fetch_service
+    assert (
+        f'ExecStart="{Path(git_path).absolute()}" fetch --no-tags --prune origin '
+        "+refs/heads/main:refs/heads/main +refs/heads/phase/*:refs/heads/phase/*\n"
+    ) in fetch_service
+    timer = (units / "orchestra-dashboard-fetch-8765.timer").read_text()
+    assert "OnStartupSec=1min\nOnUnitInactiveSec=1min\n" in timer
+    assert calls == [
+        ("daemon-reload",),
+        ("enable", deployment.service),
+        ("enable", "--now", "orchestra-dashboard-fetch-8765.timer"),
+    ]
+    monkeypatch.setattr(sys, "argv", ["deploy", "status"])
+    assert deploy.main() == 0
+    assert "Git fetch: orchestra-dashboard-fetch-8765.timer installed" in capsys.readouterr().out
 
 
 def test_rollback_requires_a_previous_release(local_deployment: tuple[Deployment, Git]) -> None:
