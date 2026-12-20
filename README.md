@@ -762,7 +762,7 @@ subcommands and shells to `canon` for store reads/writes:
 |---|---|
 | `install` | Install the payload for one or more agent hosts. |
 | `handoff` | Print the handoff markdown. Writes no file. |
-| `view` | Print the `plan`, `status`, or `verification` view. Writes no file. |
+| `view` | Print the `plan`, `status`, `verification`, or `stops` view. Writes no file. `view stops` counts only the stops that reach you (`BLOCKED` events). It prints `owner reason count hours` rows. A `BLOCKED` event with no reason has reason `untyped`. One with no owner has owner `unknown`. `FAULT` and `REFUSED` events are not counted. `--json` adds `reason` to each row. |
 | `brief` | Print one work-item's brief. Writes no file. |
 | `status` | Print one line per effort with running, ready, and needs-you counts; `--count` prints the total needs-you count, including the project item for ideas to triage. Writes no file. |
 | `hook-start` | SessionStart hook: inject the handoff. |
