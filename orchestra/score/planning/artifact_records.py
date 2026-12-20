@@ -14,6 +14,7 @@ from orchestra.canon.payload_view import payload_field, payload_items
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.validation import TransitionError
+from orchestra.tools.image_validation import validate_image
 
 ARTIFACT_TYPE = "score:artifact"
 FORMATS = ("markdown", "html", "mermaid", "json", "text", "svg", "png", "jpeg", "webp")
@@ -113,53 +114,6 @@ def _valid_png(data: bytes) -> bool:
     return False
 
 
-def _valid_jpeg(data: bytes) -> bool:
-    if not data.startswith(b"\xff\xd8") or not data.endswith(b"\xff\xd9"):
-        return False
-    offset = 2
-    has_frame = False
-    while offset < len(data) - 4 and data[offset] == 0xFF:
-        offset += 1
-        if data[offset] == 0xFF:
-            continue
-        marker = data[offset]
-        offset += 1
-        size = int.from_bytes(data[offset : offset + 2], "big")
-        if size < 2 or offset + size >= len(data) - 2:
-            return False
-        if marker in {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}:
-            has_frame = size >= 11
-        if marker == 0xDA:
-            return has_frame and size >= 8
-        offset += size
-    return False
-
-
-def _valid_webp(data: bytes) -> bool:
-    if data[:4] != b"RIFF" or data[8:12] != b"WEBP":
-        return False
-    if int.from_bytes(data[4:8], "little") + 8 != len(data):
-        return False
-    offset = 12
-    has_image = False
-    while offset + 8 <= len(data):
-        kind = data[offset : offset + 4]
-        size = int.from_bytes(data[offset + 4 : offset + 8], "little")
-        start = offset + 8
-        offset = start + size + size % 2
-        if kind == b"VP8 " and size >= 10 and data[start + 3 : start + 6] == b"\x9d\x01\x2a":
-            has_image = True
-        if kind == b"VP8L" and size >= 5 and data[start : start + 1] == b"\x2f":
-            has_image = True
-        if (
-            kind == b"ANMF"
-            and size > 24
-            and data[start + 16 : start + 20] in {b"ALPH", b"VP8 ", b"VP8L"}
-        ):
-            has_image = True
-    return has_image and offset == len(data)
-
-
 def _invalid_json_constant(value: str) -> None:
     raise ValueError(f"invalid JSON constant {value}")
 
@@ -174,12 +128,15 @@ def publication_format(path: Path, data: bytes, format_name: str | None = None) 
 
 
 def _validate(data: bytes, format_name: str) -> None:
-    binary_validator = {"png": _valid_png, "jpeg": _valid_jpeg, "webp": _valid_webp}.get(
-        format_name
-    )
-    if binary_validator is not None:
-        if not binary_validator(data):
-            raise StoreError(f"malformed {format_name} artifact")
+    if format_name == "png":
+        if not _valid_png(data):
+            raise StoreError("malformed png artifact")
+        return
+    if format_name in {"jpeg", "webp"}:
+        try:
+            validate_image(data, format_name.upper())
+        except ValueError as exc:
+            raise StoreError(f"malformed {format_name} artifact: {exc}") from exc
         return
     try:
         text = data.decode("utf-8-sig")

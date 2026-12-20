@@ -9,7 +9,10 @@ from pathlib import Path
 
 from orchestra.conductor.briefs.render import read_section
 
-_STORE_RULE = "Never run `canon` or `orchestra`. The driver is the only store writer."
+_STORE_RULE = (
+    "Never run `canon` or `orchestra`, except `orchestra artifact export` to retrieve "
+    "pinned artifact bytes. The driver is the only store writer."
+)
 _BLOCKED_RULE = (
     "If the work cannot be done without changing the Locked Contract, do not guess. "
     "Stop and reply with the line `BLOCKED {name}: <reason>`."

@@ -1,0 +1,1 @@
+{"namespace": "notes", "version": "1.0.0", "types": {"note": {"purpose": "A record-only note", "lifecycle": "current", "fields": {"title": {"type": "string"}}}}}

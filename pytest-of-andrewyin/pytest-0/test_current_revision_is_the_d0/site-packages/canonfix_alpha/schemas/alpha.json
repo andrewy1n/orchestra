@@ -1,0 +1,104 @@
+{
+  "namespace": "alpha",
+  "version": "0.1.0",
+  "types": {
+    "config": {
+      "purpose": "Settings for one component",
+      "lifecycle": "current",
+      "fields": {
+        "title": {
+          "type": "string"
+        },
+        "level": {
+          "type": "integer"
+        },
+        "ratio": {
+          "type": "number",
+          "optional": true
+        },
+        "enabled": {
+          "type": "boolean",
+          "optional": true
+        },
+        "mode": {
+          "enum": [
+            "fast",
+            "slow"
+          ],
+          "optional": true
+        },
+        "tags": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        }
+      }
+    },
+    "task": {
+      "purpose": "A unit of work",
+      "lifecycle": "staged",
+      "fields": {
+        "title": {
+          "type": "string"
+        },
+        "owner": {
+          "enum": [
+            "ann",
+            "bob"
+          ],
+          "optional": true
+        }
+      }
+    },
+    "log": {
+      "purpose": "What happened while working on a task",
+      "lifecycle": "event",
+      "fields": {
+        "task": {
+          "ref": "alpha:task"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "issue": {
+      "purpose": "An open question",
+      "lifecycle": "question",
+      "fields": {
+        "summary": {
+          "type": "string"
+        },
+        "task": {
+          "ref": "alpha:task",
+          "optional": true
+        }
+      }
+    },
+    "finding": {
+      "purpose": "A claim with supporting records",
+      "lifecycle": "claim",
+      "fields": {
+        "statement": {
+          "type": "string"
+        },
+        "about": {
+          "ref": [
+            "alpha:task",
+            "alpha:config"
+          ],
+          "optional": true
+        },
+        "evidence": {
+          "list": {
+            "ref": "alpha:log",
+            "pin": true
+          },
+          "optional": true
+        }
+      }
+    }
+  },
+  "migrations": []
+}

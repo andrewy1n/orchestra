@@ -1,0 +1,334 @@
+{
+  "namespace": "composer",
+  "version": "1.9.0",
+  "retired_types": [
+    "architecture-approval",
+    "architecture-proposal",
+    "architecture-reconciliation",
+    "constraint-change"
+  ],
+  "types": {
+    "area": {
+      "purpose": "A part of the product that a user works with. The one exception is engineering: work on the repo that users do not see.",
+      "lifecycle": "current",
+      "fields": {
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "retired"
+          ],
+          "optional": true
+        },
+        "replaced_by": {
+          "ref": "composer:area",
+          "optional": true
+        }
+      },
+      "sections": [
+        "Scope"
+      ]
+    },
+    "placement": {
+      "purpose": "Places one effort in one product area",
+      "lifecycle": "current",
+      "fields": {
+        "area": {
+          "ref": "composer:area"
+        }
+      }
+    },
+    "idea": {
+      "purpose": "A product idea waiting to be triaged or promoted into an effort. Labels: `performance` is speed, size, or resource use. `flake` is a nondeterministic failure. `refactor` changes structure, not behavior. `tooling` is CI, lint, build, or dev scripts. `security` is a vulnerability, hardening, or an audit. `docs` is written documentation only. Dismissal reasons: `duplicate` repeats another idea. `done-elsewhere` was delivered by other work. `obsolete` no longer applies. `wont-do` is declined. `superseded` is replaced by a newer idea. `unrecorded` marks a legacy dismissal with no recorded reason.",
+      "lifecycle": "current",
+      "fields": {
+        "status": {
+          "enum": [
+            "open",
+            "promoted",
+            "dismissed"
+          ]
+        },
+        "area": {
+          "ref": "composer:area",
+          "optional": true
+        },
+        "effort": {
+          "ref": "score:effort",
+          "optional": true
+        },
+        "phase": {
+          "ref": "score:phase",
+          "optional": true
+        },
+        "source": {
+          "type": "string",
+          "optional": true
+        },
+        "kind": {
+          "enum": [
+            "deliver",
+            "repair",
+            "evaluate"
+          ],
+          "optional": true
+        },
+        "labels": {
+          "list": {
+            "enum_ref": "label"
+          },
+          "optional": true
+        },
+        "dismissed_reason": {
+          "enum": [
+            "duplicate",
+            "done-elsewhere",
+            "obsolete",
+            "wont-do",
+            "superseded",
+            "unrecorded"
+          ],
+          "optional": true
+        },
+        "replaced_by": {
+          "ref": "composer:idea",
+          "optional": true
+        }
+      }
+    },
+    "product": {
+      "purpose": "The one statement of what the product is for and who it serves",
+      "lifecycle": "current",
+      "fields": {
+        "purpose": {
+          "type": "string"
+        },
+        "audience": {
+          "type": "string"
+        }
+      }
+    },
+    "product-item": {
+      "purpose": "One capability that exists now or one goal planned for the product",
+      "lifecycle": "current",
+      "fields": {
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "area": {
+          "ref": "composer:area",
+          "optional": true
+        },
+        "status": {
+          "enum": [
+            "current",
+            "planned"
+          ]
+        }
+      }
+    },
+    "component": {
+      "purpose": "A named part of the system with one responsibility, placed in a product area",
+      "lifecycle": "current",
+      "fields": {
+        "area": {
+          "type": "string"
+        },
+        "module_prefixes": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        }
+      },
+      "sections": [
+        "Responsibility"
+      ]
+    },
+    "interface": {
+      "purpose": "A named boundary that provides something and connects components",
+      "lifecycle": "current",
+      "fields": {
+        "connects": {
+          "list": {
+            "type": "string"
+          }
+        }
+      },
+      "sections": [
+        "Provides"
+      ]
+    },
+    "architecture-decision": {
+      "purpose": "An architectural decision with its rationale and status, naming the components or interfaces it affects",
+      "lifecycle": "current",
+      "fields": {
+        "status": {
+          "enum": [
+            "accepted",
+            "proposed"
+          ]
+        },
+        "affects": {
+          "list": {
+            "type": "string"
+          }
+        },
+        "enforced_by": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        }
+      },
+      "sections": [
+        "Rationale"
+      ]
+    },
+    "architecture-proposal": {
+      "purpose": "A versioned ADR and constraint proposal for one phase",
+      "lifecycle": "current",
+      "fields": {
+        "phase": {
+          "ref": "score:phase"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "withdrawn"
+          ]
+        },
+        "adr": {
+          "type": "string"
+        },
+        "affects": {
+          "list": {
+            "ref": [
+              "composer:component",
+              "composer:interface"
+            ]
+          }
+        },
+        "enforced_by": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
+        "base_adr": {
+          "ref": "composer:architecture-decision",
+          "pin": true,
+          "optional": true
+        },
+        "base_adr_revision": {
+          "type": "string",
+          "optional": true
+        },
+        "constraints": {
+          "list": {
+            "ref": "composer:constraint-change",
+            "pin": true
+          },
+          "optional": true
+        }
+      },
+      "sections": [
+        "Rationale"
+      ]
+    },
+    "constraint-change": {
+      "purpose": "An immutable candidate addition, revision, or retirement of a standing constraint",
+      "lifecycle": "event",
+      "fields": {
+        "operation": {
+          "enum": [
+            "add",
+            "revise",
+            "retire"
+          ]
+        },
+        "constraint": {
+          "type": "string"
+        },
+        "base_constraint": {
+          "ref": "score:standing-constraint",
+          "pin": true,
+          "optional": true
+        },
+        "base_constraint_revision": {
+          "type": "string",
+          "optional": true
+        },
+        "area": {
+          "type": "string",
+          "optional": true
+        },
+        "rule": {
+          "type": "string",
+          "optional": true
+        },
+        "check": {
+          "type": "string",
+          "optional": true
+        },
+        "targets": {
+          "list": {
+            "ref": [
+              "composer:component",
+              "composer:interface"
+            ]
+          },
+          "optional": true
+        }
+      },
+      "sections": [
+        "Basis"
+      ]
+    },
+    "architecture-approval": {
+      "purpose": "Human approval of one architecture proposal version and candidate commit",
+      "lifecycle": "event",
+      "fields": {
+        "proposal": {
+          "ref": "composer:architecture-proposal",
+          "pin": true
+        },
+        "proposal_revision": {
+          "type": "string"
+        },
+        "candidate": {
+          "type": "string"
+        },
+        "approved_by": {
+          "type": "string"
+        }
+      }
+    },
+    "architecture-reconciliation": {
+      "purpose": "The approval applied to the merged architecture for a phase",
+      "lifecycle": "event",
+      "fields": {
+        "approval": {
+          "ref": "composer:architecture-approval",
+          "pin": true
+        }
+      }
+    }
+  },
+  "migrations": [],
+  "enums": {
+    "label": [
+      "performance",
+      "flake",
+      "refactor",
+      "tooling",
+      "security",
+      "docs"
+    ]
+  }
+}

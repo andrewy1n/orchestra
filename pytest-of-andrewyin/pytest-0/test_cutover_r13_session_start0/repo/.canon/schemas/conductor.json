@@ -1,0 +1,465 @@
+{
+  "namespace": "conductor",
+  "version": "1.10.0",
+  "retired_types": [
+    "assessment",
+    "assignment",
+    "assignment-amendment",
+    "failed-attempt",
+    "integration-report",
+    "redispatch-attempt",
+    "release",
+    "repair-link"
+  ],
+  "types": {
+    "failed-attempt": {
+      "purpose": "An approach that should not be retried as-is",
+      "lifecycle": "event",
+      "fields": {
+        "attempted_action": {
+          "type": "string"
+        },
+        "retry_when": {
+          "type": "string"
+        },
+        "effort": {
+          "ref": "score:effort"
+        },
+        "informed_by": {
+          "list": {
+            "ref": [
+              "score:acceptance",
+              "conductor:execution-report"
+            ],
+            "pin": true
+          },
+          "optional": true
+        }
+      }
+    },
+    "assignment": {
+      "purpose": "What the orchestrator handed an executor for a work-item",
+      "lifecycle": "event",
+      "fields": {
+        "work_item": {
+          "ref": "score:work-item"
+        },
+        "executor": {
+          "type": "string"
+        },
+        "effort": {
+          "ref": "score:effort"
+        }
+      },
+      "sections": [
+        "Orientation"
+      ]
+    },
+    "assignment-amendment": {
+      "purpose": "A mid-flight correction to an assignment already in progress",
+      "lifecycle": "event",
+      "fields": {
+        "work_item": {
+          "ref": "score:work-item",
+          "optional": true
+        },
+        "assignment": {
+          "ref": "conductor:assignment",
+          "optional": true
+        },
+        "effort": {
+          "ref": "score:effort"
+        }
+      },
+      "sections": [
+        "Correction"
+      ]
+    },
+    "execution-report": {
+      "purpose": "What an executor returned for its assignment, body verbatim",
+      "lifecycle": "event",
+      "fields": {
+        "work_item": {
+          "ref": "score:work-item"
+        },
+        "assignment": {
+          "ref": "conductor:assignment",
+          "optional": true
+        },
+        "result": {
+          "type": "string"
+        },
+        "verdict": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "effort": {
+          "ref": "score:effort",
+          "optional": true
+        },
+        "dispatch_id": {
+          "type": "string",
+          "optional": true
+        },
+        "duration_s": {
+          "type": "number",
+          "optional": true
+        },
+        "tokens_total": {
+          "type": "integer",
+          "optional": true
+        },
+        "runner": {
+          "type": "string",
+          "optional": true
+        },
+        "model": {
+          "type": "string",
+          "optional": true
+        },
+        "cost_usd": {
+          "type": "number",
+          "optional": true
+        },
+        "job_duration_s": {
+          "type": "number",
+          "optional": true
+        },
+        "attempt": {
+          "type": "integer",
+          "optional": true
+        },
+        "pool": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
+        "policy": {
+          "type": "string",
+          "optional": true
+        },
+        "dropped": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
+        "tier_moves": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        }
+      }
+    },
+    "redispatch-attempt": {
+      "purpose": "One re-dispatch of a task, counted against the failure it repairs",
+      "lifecycle": "event",
+      "fields": {
+        "work_item": {
+          "ref": "score:work-item"
+        },
+        "effort": {
+          "ref": "score:effort",
+          "optional": true
+        },
+        "failure_key": {
+          "type": "string"
+        },
+        "dispatch_id": {
+          "type": "string"
+        }
+      }
+    },
+    "integration-report": {
+      "purpose": "Semantic integration of parallel work, distinct from a git merge",
+      "lifecycle": "event",
+      "fields": {
+        "phase": {
+          "type": "string"
+        },
+        "effort": {
+          "ref": "score:effort"
+        },
+        "result": {
+          "enum": [
+            "pass",
+            "fail",
+            "blocked"
+          ]
+        },
+        "revision": {
+          "type": "string"
+        }
+      },
+      "sections": [
+        "Interfaces",
+        "Assumptions",
+        "Invariants",
+        "Conflicts"
+      ]
+    },
+    "proof-packet": {
+      "purpose": "Human-facing phase-end proof: summary, verified blocks, surfaced signals, advisories, and diff summary",
+      "lifecycle": "event",
+      "fields": {
+        "phase": {
+          "ref": "score:phase"
+        },
+        "effort": {
+          "ref": "score:effort"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "demo",
+            "commands",
+            "claims",
+            "audit-triage",
+            "mixed"
+          ]
+        }
+      }
+    },
+    "assessment": {
+      "purpose": "Given the check-runs, what the requirement's evidence means and which stage is next. A check-run does not carry this.",
+      "lifecycle": "current",
+      "fields": {
+        "requirement": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "verified",
+            "failed",
+            "insufficient",
+            "blocked"
+          ]
+        },
+        "level": {
+          "enum": [
+            "implementation",
+            "design",
+            "plan",
+            "specification",
+            "integration",
+            "verification",
+            "environment",
+            "unknown"
+          ],
+          "optional": true,
+          "allow_empty": true
+        },
+        "next": {
+          "enum": [
+            "specify",
+            "design",
+            "plan",
+            "execute",
+            "integrate",
+            "verify",
+            "release"
+          ]
+        },
+        "confidence": {
+          "enum": [
+            "high",
+            "low"
+          ]
+        },
+        "phase": {
+          "type": "string"
+        },
+        "effort": {
+          "ref": "score:effort"
+        },
+        "missing": {
+          "type": "string",
+          "optional": true
+        }
+      },
+      "sections": [
+        "Evidence",
+        "Missing",
+        "Reason"
+      ]
+    },
+    "release": {
+      "purpose": "Ready means every requirement is verified. It is not deployment. The other states exist for a later phase.",
+      "lifecycle": "current",
+      "fields": {
+        "state": {
+          "enum": [
+            "ready",
+            "merged",
+            "artifact",
+            "deploying",
+            "deployed",
+            "failed"
+          ]
+        },
+        "phase": {
+          "type": "string"
+        },
+        "effort": {
+          "ref": "score:effort"
+        },
+        "revision": {
+          "type": "string",
+          "optional": true
+        }
+      }
+    },
+    "landing": {
+      "purpose": "One pull-request landing run for a phase: the pull request, its head SHA and the CI result",
+      "lifecycle": "event",
+      "fields": {
+        "phase": {
+          "ref": "score:phase"
+        },
+        "effort": {
+          "ref": "score:effort",
+          "optional": true
+        },
+        "number": {
+          "type": "integer"
+        },
+        "url": {
+          "type": "string"
+        },
+        "head_sha": {
+          "type": "string"
+        },
+        "result": {
+          "enum": [
+            "success",
+            "fail",
+            "blocked",
+            "skipped",
+            "pending"
+          ]
+        }
+      }
+    },
+    "ci-observation": {
+      "purpose": "CI results and the merge recommendation for one observed pull request head",
+      "lifecycle": "event",
+      "fields": {
+        "phase": {
+          "ref": "score:phase"
+        },
+        "effort": {
+          "ref": "score:effort"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "recommendation": {
+          "enum": ["ready", "blocked", "unresolved"]
+        }
+      }
+    },
+    "repair-link": {
+      "purpose": "Links a fix to the phase it repairs and the cause",
+      "lifecycle": "event",
+      "fields": {
+        "fix": {
+          "type": "string"
+        },
+        "cause": {
+          "enum": [
+            "spec-gap",
+            "verification-miss",
+            "requirement-change",
+            "no-phase"
+          ]
+        },
+        "phase": {
+          "ref": "score:phase",
+          "optional": true
+        },
+        "work_item": {
+          "ref": "score:work-item",
+          "optional": true
+        },
+        "effort": {
+          "ref": "score:effort",
+          "optional": true
+        }
+      }
+    },
+    "repair-pass": {
+      "purpose": "One batched parallel repair round at phase HEAD: clustered failures, lanes, commits, and outcome",
+      "lifecycle": "event",
+      "fields": {
+        "phase": {
+          "ref": "score:phase"
+        },
+        "effort": {
+          "ref": "score:effort"
+        },
+        "round": {
+          "type": "integer"
+        },
+        "base_revision": {
+          "type": "string"
+        },
+        "result_revision": {
+          "type": "string"
+        },
+        "lanes": {
+          "list": {
+            "type": "string"
+          }
+        },
+        "commits": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
+        "failure_fingerprints": {
+          "list": {
+            "type": "string"
+          }
+        },
+        "addressed": {
+          "list": {
+            "type": "string"
+          },
+          "optional": true
+        },
+        "outcome": {
+          "enum": [
+            "repaired",
+            "partial",
+            "stalled",
+            "contract-contradiction"
+          ]
+        },
+        "duration_s": {
+          "type": "number",
+          "optional": true
+        }
+      },
+      "sections": [
+        "Summary"
+      ]
+    }
+  },
+  "migrations": []
+}

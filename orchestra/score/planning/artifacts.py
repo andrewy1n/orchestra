@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from functools import partial
 from pathlib import Path
 
@@ -132,7 +132,16 @@ def resolve_mapped_artifact_bytes(
     read_record: Callable[[str], Record],
     read_content: Callable[[str], bytes],
 ) -> dict[str, bytes]:
-    contents: dict[str, bytes] = {}
+    return {
+        path: data for path, _, data in _read_mapped_artifacts(mappings, read_record, read_content)
+    }
+
+
+def _read_mapped_artifacts(
+    mappings: dict[str, dict[str, str]],
+    read_record: Callable[[str], Record],
+    read_content: Callable[[str], bytes],
+) -> Iterator[tuple[str, Record, bytes]]:
     for path, mapping in mappings.items():
         record_id = mapping["artifact"]
         try:
@@ -146,8 +155,7 @@ def resolve_mapped_artifact_bytes(
                 raise StoreError("incorrect byte count")
         except StoreError as exc:
             raise ArtifactError(f"mapped artifact {path} ({record_id}): {exc}") from exc
-        contents[path] = data
-    return contents
+        yield path, record, data
 
 
 def mapped_artifact_bytes(
@@ -167,11 +175,27 @@ def _mapped_artifacts(
 ) -> tuple[tuple[PinnedArtifact, ...], dict[str, bytes]] | None:
     if project is None:
         return None
-    contents = mapped_artifact_bytes(project, blueprint.contract_sha256, blueprint.artifacts)
-    if contents is None:
+    mappings = select_artifact_mappings(
+        mapping_records(project), blueprint.contract_sha256, blueprint.artifacts
+    )
+    if not mappings:
         return None
-    loaded = tuple(PinnedArtifact.from_bytes(path, data) for path, data in contents.items())
-    return loaded, contents
+    loaded: list[PinnedArtifact] = []
+    contents: dict[str, bytes] = {}
+    for path, record, data in _read_mapped_artifacts(
+        mappings, partial(project.get, record_type=ARTIFACT_TYPE), project.read_content
+    ):
+        contents[path] = data
+        format_name = payload_field(record, "format")
+        loaded.append(
+            PinnedArtifact.from_bytes(
+                path,
+                data,
+                binary=format_name in {"png", "jpeg", "webp"},
+                revision_id=record["id"],
+            )
+        )
+    return tuple(loaded), contents
 
 
 def compute_blueprint_contract_sha256(

@@ -433,6 +433,57 @@ def test_incomplete_export_fails_before_writing_envelopes(store: Project) -> Non
     assert output.getvalue() == ""
 
 
+def test_cli_export_preserves_an_existing_transfer_when_content_is_missing(
+    store: Project, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _history(store)
+    exported = tmp_path / "ops.jsonl"
+    source_args = ["--root", str(store.project_root), "--store", str(store.store_path)]
+    assert main([*source_args, "export", "--out", str(exported)]) == 0
+    original = exported.read_bytes()
+    assert original
+    capsys.readouterr()
+    with closing(sqlite3.connect(store.store_path / "canon.db", isolation_level=None)) as db:
+        db.execute("DELETE FROM content WHERE digest=?", (content_digest(DATA),))
+    assert main([*source_args, "export", "--out", str(exported)]) != 0
+    assert "missing content" in capsys.readouterr().out
+    assert exported.read_bytes() == original
+
+
+def test_schema_sync_refuses_missing_content_without_changing_schema(
+    store: Project,
+) -> None:
+    _history(store)
+    backend = open_backend(store.store_path)
+    snapshot = backend.read_snapshot("files")
+    config = backend.load_config()
+    with closing(sqlite3.connect(store.store_path / "canon.db", isolation_level=None)) as db:
+        db.execute("DELETE FROM content WHERE digest=?", (content_digest(DATA),))
+    bumped: JsonObject = {
+        **SCHEMA,
+        "version": "1.0.1",
+        "types": {
+            "file": {
+                "purpose": "One file and its metadata",
+                "lifecycle": "current",
+                "supersede_only": True,
+                "fields": {
+                    "digest": {"type": "content"},
+                    "label": {"type": "string", "optional": True},
+                },
+            }
+        },
+    }
+    result = sync_store(backend, _installed(bumped))
+    errors = result["errors"]
+    assert result["status"] == "invalid"
+    assert isinstance(errors, list)
+    assert any("missing content" in str(error) for error in errors)
+    remaining = open_backend(store.store_path)
+    assert remaining.read_snapshot("files") == snapshot
+    assert remaining.load_config() == config
+
+
 def test_merge_validation_failure_rolls_back(store: Project, tmp_path: Path) -> None:
     _history(store)
     target_path = tmp_path / "stricter" / ".canon"

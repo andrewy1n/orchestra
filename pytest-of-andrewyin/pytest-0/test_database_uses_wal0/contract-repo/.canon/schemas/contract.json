@@ -1,0 +1,1 @@
+{"namespace": "contract", "version": "0.1.0", "types": {"setting": {"purpose": "An editable current setting", "lifecycle": "current", "fields": {"title": {"type": "string"}}}}}

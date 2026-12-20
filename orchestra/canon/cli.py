@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -617,12 +618,22 @@ def cmd_backup(args: CanonArgs) -> int:
 
 
 def cmd_export(args: CanonArgs) -> int:
+    import tempfile
+
     from orchestra.canon.backend import open_backend
     from orchestra.canon.transfer import export_ops
 
     backend = open_backend(_command_project(args).store_path)
-    with Path(_required(args.out)).open("w", encoding="utf-8", newline="\n") as out:
-        count = export_ops(backend, out)
+    destination = Path(_required(args.out))
+    fd, tmp_name = tempfile.mkstemp(prefix=".canon-export-", dir=destination.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as out:
+            count = export_ops(backend, out)
+        os.replace(tmp_name, destination)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
     _emit_json({"ops": count})
     return EXIT_OK
 

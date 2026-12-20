@@ -186,14 +186,17 @@ def _retained_backup(project: Project) -> str | None:
                 epoch = backup.execute(
                     "SELECT value FROM meta WHERE key = 'change_epoch'"
                 ).fetchone()
+                counter = backup.execute(
+                    "SELECT value FROM meta WHERE key = 'change_counter'"
+                ).fetchone()
+                backup_token = f"{epoch[0]}{int(counter[0]):032x}" if epoch and counter else None
                 if (
                     records
-                    and epoch
-                    and epoch[0] == token[:32]
+                    and backup_token == token
                     and backup.execute("PRAGMA quick_check").fetchall() == [("ok",)]
                 ):
                     return str(path)
-        except sqlite3.DatabaseError:
+        except (sqlite3.DatabaseError, ValueError):
             continue
     return None
 
@@ -477,14 +480,26 @@ def apply_migration(project: Project, root: Path | None = None) -> MigrationRepo
     if project.read_only:
         raise ReadOnlyStoreError(f"store opened read-only: {project.store_path}")
     root = project.project_root if root is None else root
-    report = inventory(project, root)
+    reader = replace(project, read_only=True)
+    token = reader.change_token()
+    report = inventory(reader, root)
+    if not report.ok:
+        return report
+    if token != reader.change_token():
+        report.unresolved.append("store changed during migration inventory; back up and retry")
+        return report
     backup = report.backup
-    if backup is None:
+    needs_write = (
+        any(item.existing_mapping is None for item in report.mappings)
+        or report.planning_system_decisions is None
+        or not {ARTIFACT_TYPE, MAPPING_TYPE} <= project.schemas().types.keys()
+    )
+    if needs_write and backup is None:
         report.unresolved.append("missing backup")
         report.backup = None
         return report
-    report.backup = backup
-    if not report.ok:
+    if not needs_write:
+        report.applied = True
         return report
     _ensure_schema(project)
     for item in report.mappings:

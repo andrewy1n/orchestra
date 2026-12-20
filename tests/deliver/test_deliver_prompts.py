@@ -20,7 +20,10 @@ B = prompts.TaskPrompt("b", "# Brief: b\n\nBuild b.", Path("/w/b"))
 @pytest.mark.parametrize(
     ("prompt", "required"),
     [
-        (prompts.build_prompt(A), ("/w/a", "Build a.", "BLOCKED a:", "Never run `canon`")),
+        (
+            prompts.build_prompt(A),
+            ("/w/a", "Build a.", "BLOCKED a:", "Never run `canon`", "orchestra artifact export"),
+        ),
         (prompts.batch_prompt((A, B)), ("/w/a", "/w/b", "Build a.", "Build b.")),
         (
             prompts.fix_prompt(A, ("types failed", "ruff failed")),
@@ -40,7 +43,10 @@ B = prompts.TaskPrompt("b", "# Brief: b\n\nBuild b.", Path("/w/b"))
             prompts.resolve_prompt(Path("/w/ph"), "b", ("x.py",), (A, B)),
             ("/w/ph", "`x.py`", "Build a.", "Build b.", "Do not run `git add`"),
         ),
-        (prompts.repair_prompt("lane-1", "Fix it.", Path("/w/l")), ("/w/l", "Fix it.")),
+        (
+            prompts.repair_prompt("lane-1", "Fix it.", Path("/w/l")),
+            ("/w/l", "Fix it.", "orchestra artifact export"),
+        ),
         (
             prompts.review_prompt("## The diff"),
             ("phase-end reviewer", "verdict: PASS | NEEDS_WORK", "## The diff"),

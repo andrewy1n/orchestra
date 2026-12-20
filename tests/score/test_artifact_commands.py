@@ -177,6 +177,7 @@ def test_alternatives_association_and_revision_export(
 def test_supported_formats_round_trip_exactly(
     project: Project,
     capsysbinary: pytest.CaptureFixture[bytes],
+    monkeypatch: pytest.MonkeyPatch,
     suffix: str,
     data: bytes,
     format_name: str,
@@ -188,7 +189,8 @@ def test_supported_formats_round_trip_exactly(
     assert record["format"] == format_name
     assert record["byte_count"] == len(data)
     target = project.project_root / "exported"
-    assert _run(project, "export", "sample", "--output", str(target)) == 0
+    monkeypatch.setenv("ORCHESTRA_JOB", "1")
+    assert _run(project, "export", "--id", record["id"], "--output", str(target)) == 0
     assert target.read_bytes() == data
     assert capsysbinary.readouterr().out == b""
 
@@ -206,7 +208,9 @@ def test_supported_formats_round_trip_exactly(
         ("png", _replace_idat(zlib.compress(b"\x05\x00\x00\x00")), "malformed png"),
         ("png", _replace_idat(zlib.compress(b"\x00\x00")), "malformed png"),
         ("jpg", b"\xff\xd8\xff\xd9", "malformed jpeg"),
+        ("jpg", _JPEG[:-4] + _JPEG[-2:], "malformed jpeg"),
         ("webp", b"RIFF\0\0\0\0WEBP", "malformed webp"),
+        ("webp", _WEBP[:30] + bytes([_WEBP[30] ^ 0xFF]) + _WEBP[31:], "malformed webp"),
     ],
 )
 def test_invalid_input_does_not_publish(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import shutil
 import sqlite3
@@ -29,6 +30,7 @@ from orchestra.score.planning.artifacts import (
     ArtifactError,
     compute_blueprint_contract_sha256,
     load_verified_blueprint_artifacts,
+    render_pinned_artifacts,
 )
 from orchestra.score.planning.blueprint import read_blueprint
 
@@ -459,7 +461,6 @@ def test_retry_uses_verified_partial_mapping_without_its_checkout_bytes(project:
         },
         body=_blueprint_body(),
     )
-    open_backend(project.store_path).backup()
     revision = publish(project, "legacy-test", Path(PATH), V1)
     create(
         project,
@@ -467,6 +468,7 @@ def test_retry_uses_verified_partial_mapping_without_its_checkout_bytes(project:
         mapping_subject(contract, PATH),
         {"contract_sha256": contract, "path": PATH, "artifact": revision["id"]},
     )
+    open_backend(project.store_path).backup()
     (root / PATH).unlink()
     report = migrate_artifacts(project, apply=True)
     assert report.ok and report.applied
@@ -515,6 +517,64 @@ def test_backup_restore_recovers_imported_pins(project: Project, tmp_path: Path)
     )
     again = migrate_artifacts(project, apply=True)
     assert again.planning_system_decisions == report.planning_system_decisions
+
+
+def test_stale_same_store_backup_does_not_authorize_migration(project: Project) -> None:
+    root = project.project_root
+    _commit(root, PATH, V1, "approve v1")
+    _seed_history(project, V1)
+    open_backend(project.store_path).backup()
+    project.create(
+        record_type="score:effort",
+        subject="beta",
+        payload={"goal": "Later approval window", "kind": "deliver"},
+    )
+    before = project.change_token()
+    report = migrate_artifacts(project, apply=True)
+    assert not report.ok
+    assert "missing backup" in report.unresolved
+    assert project.change_token() == before
+    assert project.list("score:artifact") == []
+
+
+def test_mapped_binary_pin_keeps_its_revision_selector(project: Project) -> None:
+    root = project.project_root
+    path = ".orchestra/artifacts/p1/preview.png"
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mNgYGAAAAAEAAHI6uv5AAAAAElFTkSuQmCC"
+    )
+    _commit(root, path, png, "approve preview")
+    digest = compute_blueprint_contract_sha256(root, CONTRACT, [path])
+    create(
+        project,
+        "score:blueprint",
+        "p1",
+        {
+            "phase": "p1",
+            "effort": "alpha",
+            "domain": "general",
+            "requirements": ["R1"],
+            "artifacts": [path],
+            "contract_sha256": digest,
+            "template_version": 1,
+        },
+        body=_blueprint_body(),
+    )
+    open_backend(project.store_path).backup()
+    report = migrate_artifacts(project, apply=True)
+    assert report.ok and report.applied
+    mapping = next(
+        item for item in project.list("score:artifact-mapping") if item["payload"]["path"] == path
+    )
+    revision_id = mapping["payload"]["artifact"]
+    assert isinstance(revision_id, str)
+    (root / path).unlink()
+    blueprint = read_blueprint(project.resolve("score:blueprint", "p1"))
+    loaded = load_verified_blueprint_artifacts(root, blueprint)
+    assert loaded[0].revision_id == revision_id
+    assert loaded[0].text is None
+    rendered = render_pinned_artifacts(loaded)
+    assert f"orchestra artifact export --id {revision_id}" in rendered
 
 
 def test_apply_without_planning_system_is_unresolved(tmp_path: Path) -> None:
