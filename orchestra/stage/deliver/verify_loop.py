@@ -20,6 +20,7 @@ from orchestra.conductor.landing.repair_round import (
     end_repair_round,
     start_repair_round,
 )
+from orchestra.conductor.verification.check import parse_failing_node_ids
 from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.conductor.verification.levels import job, quarantine
 from orchestra.conductor.verification.levels.calibration import phase_calibration
@@ -34,6 +35,7 @@ from orchestra.stage.deliver.context import JobFailed, Run, commit_tree, require
 from orchestra.stage.deliver.evidence import blocker_in
 from orchestra.stage.deliver.guard import raise_unsafe
 from orchestra.stage.deliver.progress import excerpt_text, json_object, json_strings
+from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
 from orchestra.tuner.catalog.select import SelectedCheck, select_checks
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
@@ -184,6 +186,33 @@ def _run_levels(run: Run, head: str, only_checks: Sequence[str] | None = None) -
         run.project, tree, run_id, state, phase=run.phase, effort=run.ready.phase.effort
     )
     return collected.blocked
+
+
+def _outside_diff_blocker(run: Run, head: str) -> str | None:
+    """Stop before repair when a blocking check at head also fails at the merge base."""
+    recorded = _runs_at(run, head)
+    found = [
+        recorded[item.check.id]
+        for item in _blocking_checks(run)
+        if item.check.id in recorded
+        and recorded[item.check.id].result not in ("pass", "skip")
+        and recorded[item.check.id].owner == "outside-the-diff"
+    ]
+    if not found:
+        return None
+    git = Git(run.ready.place.worktree)
+    try:
+        merge_base = git.merge_base(run.ready.place.base, head)
+    except ToolError as error:
+        merge_base = f"unavailable ({error})"
+    parts: list[str] = []
+    for check_run in found:
+        nodes = check_run.failing_node_ids or tuple(
+            parse_failing_node_ids(check_run.record.get("body") or "")
+        )
+        named = ", ".join(nodes) if nodes else "unnamed nodes"
+        parts.append(f"{check_run.check_name} {named} at merge-base {merge_base}")
+    return "outside-the-diff: " + "; ".join(parts)
 
 
 def _blocked(run: Run, head: str) -> bool:
@@ -549,5 +578,7 @@ def verify(run: Run, response: ResponseScope | None = None) -> str | None:
                 return None
             if judged := "; ".join(blocker for _, blocker in outcomes if blocker):
                 return _stop(run, judged)
+        if blocker := _outside_diff_blocker(run, head):
+            return _stop(run, blocker)
         if blocker := repair(run, response):
             return _stop(run, blocker)

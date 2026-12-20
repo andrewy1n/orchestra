@@ -9,6 +9,7 @@ from orchestra.canon.check_run import CHECK_RUN_TYPE
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
+from orchestra.conductor.verification.check import parse_failing_node_ids
 from orchestra.conductor.verification.levels import run_trigger
 from orchestra.conductor.verification.levels.cache_lookup import phase_cache_lookup
 from orchestra.conductor.verification.levels.calibration import known_calibration
@@ -25,9 +26,12 @@ from orchestra.conductor.verification.plan import VerificationPlan, resolve_veri
 from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.work_item import WorkItem
+from orchestra.tools import Git
+from orchestra.tools.errors import ToolError
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
 
 TASK_TRIGGER = "task-close"
+OUTSIDE_THE_DIFF = "outside-the-diff"
 
 
 def run_task_checks(
@@ -113,7 +117,8 @@ def run_task_checks(
         for outcome in run.outcomes
         if outcome.gate == "block" and outcome.status not in (PASS, SKIP)
     }
-    reasons = [_check_refusal(outcome) for outcome in failed_checks.values()]
+    merge_base = _merge_base(tree, base, revision)
+    reasons = [_check_refusal(outcome, merge_base) for outcome in failed_checks.values()]
     reported = failed_checks.keys() | {o.check_id for o in run.outcomes if o.status == SKIP}
     for ob in plan(project.records()).blocking:
         if (
@@ -123,8 +128,21 @@ def run_task_checks(
     return tuple(reasons)
 
 
-def _check_refusal(outcome: CheckOutcome) -> str:
+def _merge_base(tree: Path, base: str, revision: str) -> str:
+    try:
+        return Git(tree).merge_base(base, revision)
+    except ToolError as error:
+        return f"unavailable ({error})"
+
+
+def _check_refusal(outcome: CheckOutcome, merge_base: str) -> str:
     reason = f"task check {outcome.check_id}: {outcome.status}"
+    if outcome.owner == OUTSIDE_THE_DIFF:
+        nodes = parse_failing_node_ids(outcome.output_tail) or parse_failing_node_ids(
+            outcome.reason
+        )
+        named = ", ".join(nodes) if nodes else "unnamed nodes"
+        reason = f"{reason}: {OUTSIDE_THE_DIFF} {named} at merge-base {merge_base}"
     if outcome.reason:
         return f"{reason}: {outcome.reason}"
     return reason

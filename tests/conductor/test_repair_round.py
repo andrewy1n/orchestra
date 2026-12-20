@@ -862,7 +862,7 @@ def test_missing_phase_worktree_is_not_the_primary_checkout(tmp_path: Path) -> N
     assert json.loads(supplied.out)["failure_fingerprints"] == ["f1"]
 
 
-def test_collect_store_failures_ignores_phase_prefix_and_includes_effort_findings(
+def test_collect_store_failures_ignores_phase_prefix_and_unphased_effort_findings(
     tmp_path: Path,
 ) -> None:
     project, root, _tree, head = _seed_phase_repo(tmp_path)
@@ -916,11 +916,12 @@ def test_collect_store_failures_ignores_phase_prefix_and_includes_effort_finding
     check_run("stabilize-tests", "tests")
     finding("effort-scoped", None)
     finding("other-phase", "stabilize-loop-and-gate")
+    finding("phase-scoped", "stabilize")
     collected = collect_store_failures(project.records(), "stabilize", head=head, config=config)
     checks = [item.fingerprint for item in collected if item.source == "check"]
     findings = [item.fingerprint for item in collected if item.source == "finding"]
     assert checks == ["check:tests"]
-    assert findings == ["finding:effort-scoped"]
+    assert findings == ["finding:phase-scoped"]
 
 
 def _finding(task: str, requirement: str, observed: str, blocking: str = "true") -> str:
@@ -1017,6 +1018,33 @@ def test_a_review_finding_keeps_its_fingerprint_when_its_wording_changes(tmp_pat
     (again,) = collect_store_failures(project.records(), PHASE, head="c" * 40, config=config)
 
     assert again.fingerprint == first.fingerprint
+
+
+def test_an_outside_the_diff_check_failure_does_not_enter_repair(tmp_path: Path) -> None:
+    project, root, _tree, head = _seed_phase_repo(tmp_path)
+    create(
+        project,
+        "tuner:check-run",
+        f"{PHASE}-tests",
+        {
+            "phase": PHASE,
+            "criterion_id": f"{PHASE}-tests",
+            "check": "tests",
+            "revision": head,
+            "result": "fail",
+            "effort": EFFORT,
+            "method": "check",
+            "signed_by": "",
+            "owner": "outside-the-diff",
+        },
+        "FAILED tests/test_app.py::test_app\n",
+    )
+
+    failures = collect_store_failures(
+        project.records(), PHASE, head=head, config=load_project_config(root)
+    )
+
+    assert failures == ()
 
 
 def test_an_advisory_check_failure_does_not_enter_repair(tmp_path: Path) -> None:

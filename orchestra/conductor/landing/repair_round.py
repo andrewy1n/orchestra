@@ -202,19 +202,11 @@ def parse_failures_json(raw: JsonValue) -> tuple[RepairFailure, ...]:
     return tuple(parsed)
 
 
-def _text_field(record: Record, name: str) -> str:
-    value = field_value(record, name)
-    return value if isinstance(value, str) else ""
-
-
-def _open_phase_finding(record: Record, phase: str, effort: str) -> bool:
+def _open_phase_finding(record: Record, phase: str) -> bool:
     if record["record_type"] != "tuner:finding" or record["lifecycle_state"] != "asserted":
         return False
-    finding_phase = _text_field(record, "phase")
-    finding_effort = _text_field(record, "effort")
-    return finding_phase == phase or (
-        not finding_phase and bool(effort) and finding_effort == effort
-    )
+    finding_phase = field_value(record, "phase")
+    return finding_phase == phase
 
 
 def _failing_phase_check_run(
@@ -251,15 +243,13 @@ def collect_store_failures(
     config: ProjectConfig,
 ) -> tuple[RepairFailure, ...]:
     """Collect open findings and failing check-runs for a phase (optionally scoped to HEAD)."""
-    phase_model = current_phase_model(phase, records)
-    effort = phase_model.effort if phase_model is not None else ""
     corrected = corrected_ids(records, snapshot=False)
     reviews = {run.id: run for run in phase_review_runs(records, phase)}
     collected: list[RepairFailure] = []
     for record in records:
         if record["id"] in corrected:
             continue
-        if _open_phase_finding(record, phase, effort):
+        if _open_phase_finding(record, phase):
             facts = finding_facts(record)
             collected.append(
                 RepairFailure(
@@ -276,7 +266,9 @@ def collect_store_failures(
 
 
 def _repairable_check(run: CheckRun, config: ProjectConfig) -> bool:
-    """Advisory checks report their failure and do not enter a repair round."""
+    """Advisory and outside-the-diff failures report and do not enter a repair round."""
+    if run.owner == "outside-the-diff":
+        return False
     if not run.check:
         return True
     check = config.checks.get(run.check)

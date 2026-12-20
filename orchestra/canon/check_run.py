@@ -21,6 +21,7 @@ CHECK_RUN_TYPE = "tuner:check-run"
 
 CheckResult = Literal["pass", "fail", "blocked", "insufficient", "skip"]
 CheckMethod = Literal["tdd", "check", "manual", "review"]
+CheckOwner = Literal["code", "outside-the-diff"]
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,7 @@ class CheckRun:
     reused_from: str | None
     skip_reason: str | None
     flaky: bool | None
+    owner: CheckOwner | None
     recorded_at: str
     write_order: int
     record: Record
@@ -85,6 +87,17 @@ def _method(record: Record, payload: JsonObject) -> CheckMethod:
     if value == "tdd" or value == "check" or value == "manual" or value == "review":
         return value
     raise RecordShapeError(record["id"], "method", "must be tdd, check, manual or review")
+
+
+def _optional_owner(record: Record, payload: JsonObject) -> CheckOwner | None:
+    if "owner" not in payload:
+        return None
+    value = payload["owner"]
+    if value == "code":
+        return "code"
+    if value == "outside-the-diff":
+        return "outside-the-diff"
+    raise RecordShapeError(record["id"], "owner", "must be code or outside-the-diff")
 
 
 def _optional_integer(record: Record, payload: JsonObject, field: str) -> int | None:
@@ -143,6 +156,7 @@ def _read_check_run(record: Record) -> CheckRun:
         reused_from=optional_blank_text(record, payload, "reused_from"),
         skip_reason=optional_blank_text(record, payload, "skip_reason"),
         flaky=optional_bool(record, payload, "flaky"),
+        owner=_optional_owner(record, payload),
         recorded_at=record["recorded_at"],
         write_order=record.get("derived", {}).get("write_order", 0),
         record=record,

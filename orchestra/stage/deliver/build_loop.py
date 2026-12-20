@@ -15,6 +15,7 @@ from orchestra.conductor.agents.base import is_array, is_object
 from orchestra.conductor.landing.landing import task_branch
 from orchestra.conductor.tasks import wave
 from orchestra.conductor.tasks.close import task_close
+from orchestra.conductor.tasks.task_checks import OUTSIDE_THE_DIFF
 from orchestra.conductor.tasks.task_landing import land_and_close
 from orchestra.score.planning.work_item import WorkItem
 from orchestra.stage.deliver import prompts
@@ -185,9 +186,10 @@ def _land(run: Run, item: WorkItem, task: prompts.TaskPrompt, result: RoutedResu
             run.progress.event(f"{item.subject}: landed")
             return None
         stopped = blocker_in(result.final_text, item.subject)
-        if code == task_close.CODE_FAILED and not stopped:
+        outside = OUTSIDE_THE_DIFF in reasons
+        if code == task_close.CODE_FAILED and not stopped and not outside:
             _record_refusal(run, item, result)
-        if stopped or code == task_close.CODE_PENDING_HUMAN or attempt == retries:
+        if stopped or outside or code == task_close.CODE_PENDING_HUMAN or attempt == retries:
             return f"task {item.subject}: {stopped or reasons}"
         run.progress.event(f"{item.subject}: refused, fix {attempt + 1} of {retries}: {reasons}")
         run.progress.structured_event(
