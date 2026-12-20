@@ -105,7 +105,7 @@ def _lookup_content(connection: sqlite3.Connection, digest: str) -> bytes | str:
 
 
 _REFS_GATE = "record_refs_schema"
-_REFS_VERSION = "4"
+_REFS_VERSION = "5"
 _TREE_REFERENCE_FIELDS = (
     "informed_by",
     "contradicted_by",
@@ -116,6 +116,7 @@ _TREE_REFERENCE_FIELDS = (
     "affects",
     "targets",
     "phases",
+    "artifact_pins",
 )
 _TEXT_REFERENCE_FIELDS = (
     "area",
@@ -125,6 +126,7 @@ _TEXT_REFERENCE_FIELDS = (
     "approval",
     "proposal",
     "reviewed_artifact",
+    "idea",
 )
 INDEXED_REFERENCE_FIELDS = frozenset(
     (*SCALAR_REFERENCE_FIELDS, "depends_on", *_TREE_REFERENCE_FIELDS, *_TEXT_REFERENCE_FIELDS)

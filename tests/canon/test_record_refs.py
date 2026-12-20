@@ -32,6 +32,8 @@ REFS_MODULE: dict[str, object] = {
                 "work_item": {"type": "string", "optional": True},
                 "assignment": {"type": "string", "optional": True},
                 "acceptance": {"type": "string", "optional": True},
+                "idea": {"type": "string", "optional": True},
+                "artifact_pins": {"list": {"type": "string"}, "optional": True},
             },
         },
         "note": {
@@ -537,6 +539,25 @@ def test_query_upgrade_starts_new_counter_epoch(refs_project: Project) -> None:
     assert upgraded.select_records(RecordQuery(changed_after=counter)) == []
     upgraded.update(original["id"], payload={"title": "Updated"})
     assert upgraded.select_records(RecordQuery(changed_after=counter)) == upgraded.records()
+
+
+def test_artifact_references_are_backfilled_and_indexed_on_write(refs_project: Project) -> None:
+    payload: JsonObject = {
+        "title": "Artifact references",
+        "idea": "proposal",
+        "artifact_pins": ["revision"],
+    }
+    existing = refs_project.create(record_type="refs:item", subject="existing", payload=payload)
+    with _connect(refs_project) as connection:
+        connection.execute("DELETE FROM record_refs WHERE record_id=?", (existing["id"],))
+        connection.execute("UPDATE meta SET value='4' WHERE key=?", (_GATE,))
+
+    upgraded = open_store(refs_project.project_root)
+    expected = {("idea", "proposal"), ("artifact_pins", "revision")}
+    assert stored_refs(upgraded, existing["id"]) == expected
+    created = upgraded.create(record_type="refs:item", subject="new", payload=payload)
+    assert stored_refs(upgraded, created["id"]) == expected
+    assert upgraded.validate() == []
 
 
 def test_changes_report_deleted_records_alongside_insertions(refs_project: Project) -> None:
