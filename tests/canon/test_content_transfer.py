@@ -397,7 +397,7 @@ def test_corrupt_merge_leaves_target_unchanged(store: Project, tmp_path: Path) -
     token = target.change_token()
     with closing(sqlite3.connect(store.store_path / "canon.db", isolation_level=None)) as db:
         db.execute("UPDATE content SET data=? WHERE digest=?", (b"corrupt", content_digest(DATA)))
-    with pytest.raises((MergeError, StoreError), match="content digest mismatch"):
+    with pytest.raises(MergeError, match="content digest mismatch"):
         merge_store(open_backend(target.store_path), _schemas(target), store.store_path)
     remaining = open_store(target.project_root, store=target.store_path)
     assert remaining.get(kept["id"]) == kept
@@ -414,7 +414,7 @@ def test_incomplete_merge_leaves_target_unchanged(store: Project, tmp_path: Path
     token = target.change_token()
     with closing(sqlite3.connect(store.store_path / "canon.db", isolation_level=None)) as db:
         db.execute("DELETE FROM content WHERE digest=?", (content_digest(OTHER),))
-    with pytest.raises((MergeError, StoreError), match="missing content"):
+    with pytest.raises(MergeError, match="missing content"):
         merge_store(open_backend(target.store_path), _schemas(target), store.store_path)
     remaining = open_store(target.project_root, store=target.store_path)
     assert remaining.get(kept["id"]) == kept

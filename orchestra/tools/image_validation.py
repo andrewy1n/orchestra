@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import closing
 from io import BytesIO
 
@@ -19,7 +20,8 @@ def validate_image(data: bytes, format_name: str) -> None:
         if limit is not None and height * width > 2 * limit:
             raise ValueError("JPEG dimensions exceed the decoder limit")
         output = "CMYK" if colorspace.upper() in {"CMYK", "YCCK"} else "RGB"
-        simplejpeg.decode_jpeg(data, colorspace=output, strict=True)
+        decode: Callable[..., object] = vars(simplejpeg)["decode_jpeg"]
+        decode(data, colorspace=output, strict=True)
         return
     if int.from_bytes(data[4:8], "little") + 8 != len(data):
         raise ValueError("incomplete WebP container")
