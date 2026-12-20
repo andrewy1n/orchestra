@@ -30,7 +30,7 @@ from orchestra.conductor.verification.levels.sarif_check import (
     judge_sarif,
 )
 from orchestra.conductor.verification.phase_diff import Unavailable
-from orchestra.tools import CliTool, Git, RunTimeout
+from orchestra.tools import CliTool, Git, RunTimeout, pinned_code
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks
 from orchestra.tuner.catalog.scope import FILES_PLACEHOLDER
@@ -474,7 +474,7 @@ def run_trigger(
     config = load_project_config(root)
     if level is not None:
         config = replace(config, levels={level: config.levels[level]})
-    env = dict(os.environ)
+    env = pinned_code.without_pin(os.environ)
     if trigger == LAND_TRIGGER and config.ci.python:
         env["UV_PYTHON"] = config.ci.python
     run = runner if runner is not None else _shell
@@ -557,7 +557,7 @@ def run_single(root: Path, check_id: str, *, runner: Runner | None = None) -> Ch
     check = config.checks.get(check_id)
     if check is None:
         raise ValueError(f"unknown check: {check_id}")
-    env = dict(os.environ)
+    env = pinned_code.without_pin(os.environ)
     if config.ci.python:
         env["UV_PYTHON"] = config.ci.python
     selected = SelectedCheck(check, DEFAULT_GATE, ())
