@@ -230,7 +230,6 @@ def choose_tests(
     if forced is not None:
         return forced
     present = set(tracked)
-    eligible = tuple(path for path in tracked if not _excluded_test_dir(path, excluded_dirs))
     selected: set[str] = set()
     for change in task_changes:
         if change.path.endswith(".py") and (change.status == "D" or change.path not in present):
@@ -248,7 +247,7 @@ def choose_tests(
                     return FullSuite("unmapped-path", change.path)
                 selected.update(covering)
                 continue
-            nearby = _fixture_tests(change.path, roots, eligible, batches)
+            nearby = _fixture_tests(change.path, roots, tracked, batches, excluded_dirs)
             if nearby:
                 selected.update(nearby)
             elif _under_test_root(change.path, roots) and not change.path.endswith(".py"):
@@ -263,7 +262,7 @@ def choose_tests(
     for path in tracked:
         if matches_any(path, patterns) and is_test_module(path, roots):
             selected.add(path)
-    return tuple(sorted(selected.intersection(eligible)))
+    return tuple(sorted(selected))
 
 
 def _excluded_test_dir(path: str, patterns: Sequence[str]) -> bool:
@@ -569,31 +568,28 @@ def _fixture_tests(
     roots: Sequence[str],
     tracked: Sequence[str],
     batches: Sequence[Sequence[str]],
+    excluded_dirs: Sequence[str],
 ) -> tuple[str, ...]:
     """Return tests that should run when an unmapped non-Python file under a test root changes."""
     if path.endswith(".py") or not _under_test_root(path, roots):
         return ()
-    directory = PurePosixPath(path).parent.as_posix()
-    local = tuple(
+    candidates = tuple(
         item
         for item in tracked
-        if is_test_module(item, roots) and PurePosixPath(item).parent.as_posix() == directory
+        if is_test_module(item, roots) and not _excluded_test_dir(item, excluded_dirs)
     )
+    directory = PurePosixPath(path).parent
+    local = tuple(item for item in candidates if PurePosixPath(item).parent == directory)
     if local:
         return local
     scope = _batch_scope(path, batches)
     if scope is None:
-        return tuple(
-            item
-            for item in tracked
-            if is_test_module(item, roots) and _under_test_root(item, roots)
-        )
+        return candidates
     target, ignores = scope
     return tuple(
         item
-        for item in tracked
-        if is_test_module(item, roots)
-        and (item == target or item.startswith(f"{target}/"))
+        for item in candidates
+        if (item == target or item.startswith(f"{target}/"))
         and not any(item == ignore or item.startswith(f"{ignore}/") for ignore in ignores)
     )
 

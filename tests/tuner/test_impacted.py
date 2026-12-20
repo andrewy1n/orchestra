@@ -84,12 +84,15 @@ def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def _repo(tmp_path: Path) -> Repo:
+def _repo(tmp_path: Path, *, nested_fixture: bool = False) -> Repo:
     root = tmp_path / "project"
     root.mkdir()
     _git(root, "init", "-q", "-b", "main")
     _git(root, "config", "user.email", "test@example.com")
     _git(root, "config", "user.name", "test")
+    if nested_fixture:
+        _write(root / "pytest.ini", "[pytest]\nnorecursedirs = .* fixtures\n")
+        _write(root / "tests/fixtures/subject/tests/test_widget.py", "raise RuntimeError\n")
     _write(root / "orchestra.toml", _CONFIG)
     _write(root / "app.py", "x = 1\n")
     _write(root / "notes.md", "notes\n")
@@ -639,11 +642,7 @@ def test_unmapped_fixture_runs_the_test_files_in_its_own_directory(tmp_path: Pat
 
 
 def test_fixture_selection_skips_pytest_excluded_directories(tmp_path: Path) -> None:
-    repo = _without_tests_as_source(_repo(tmp_path))
-    _write(repo.root / "pytest.ini", "[pytest]\nnorecursedirs = .* fixtures\n")
-    _write(repo.root / "tests/fixtures/subject/tests/test_widget.py", "raise RuntimeError\n")
-    _git(repo.root, "add", "-A")
-    _git(repo.root, "commit", "-qm", "add nested fixture project")
+    repo = _without_tests_as_source(_repo(tmp_path, nested_fixture=True))
     head = _commit(
         repo.root,
         "change-golden",
@@ -655,6 +654,18 @@ def test_fixture_selection_skips_pytest_excluded_directories(tmp_path: Path) -> 
     assert result.output["mode"] == "selected", result.output.get("summary")
     assert result.output["files"] == list(selected)
     assert _pytest_files(calls) == selected
+
+
+def test_explicit_coverage_survives_pytest_directory_exclusions(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _write(repo.root / "pytest.ini", "[pytest]\nnorecursedirs = tests\n")
+    _git(repo.root, "add", "pytest.ini")
+    _git(repo.root, "commit", "-qm", "exclude implicit test discovery")
+    head = _commit(repo.root, "source", lambda root: _touch(root, "app.py"))
+    result, calls = _run(repo, "phase/ph", head)
+
+    assert result.output["mode"] == "selected"
+    assert _pytest_files(calls) == _MAPPED
 
 
 def _report_path(argv: Sequence[str]) -> Path:
