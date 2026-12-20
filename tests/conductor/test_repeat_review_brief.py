@@ -312,37 +312,12 @@ def test_repeat_brief_states_the_review_instruction(repo: Path) -> None:
     assert "locations: app/main.py:1" in section
 
 
-def test_repeat_brief_lists_a_prior_blocker_recorded_without_locations(repo: Path) -> None:
+def test_repeat_brief_rejects_a_prior_blocker_recorded_without_locations(repo: Path) -> None:
     base, reviewed, head = repaired(repo, "tools/unrelated.py", "import sys\n")
     prior = review_run(reviewed)
     prior["body"] = failed_body(FINDING_TEXT, locations=None)
-    text = brief(repo, project_with(prior), base=base, head=head)
-    section = section_of(text, "## Prior review")
-    assert FINDING_TEXT in section
-    assert "- task: task-a" in section
-    assert "(no blocking findings recorded)" not in section
-
-
-def test_repeat_brief_omits_a_prior_finding_that_named_no_locations_beside_one_that_did(
-    repo: Path,
-) -> None:
-    base, reviewed, head = repaired(repo, "tools/unrelated.py", "import sys\n")
-    prior = review_run(reviewed)
-    prior["body"] = (
-        "verdict: NEEDS_WORK\nfindings:\n"
-        "  - task: task-a\n    kind: wrong-behavior\n"
-        f"    expected: e\n    observed: {FINDING_TEXT}\n    severity: major\n"
-        "    blocking: true\n    requirement: R1\n    trigger: t\n    consequence: c\n"
-        "    locations: app/main.py:1\n"
-        "  - task: task-b\n    kind: wrong-behavior\n"
-        "    expected: e\n    observed: UNLOCATED-ADVISORY\n    severity: major\n"
-        "    blocking: true\n    requirement: R2\n    trigger: t\n    consequence: c\n"
-        "integration:\n  interfaces: i\n  assumptions: a\n  invariants: v\n  conflicts: c\n"
-    )
-    text = brief(repo, project_with(prior), base=base, head=head)
-    section = section_of(text, "## Prior review")
-    assert FINDING_TEXT in section
-    assert "UNLOCATED-ADVISORY" not in section
+    with pytest.raises(ValueError, match="not canonical"):
+        brief(repo, project_with(prior), base=base, head=head)
 
 
 def test_repeat_brief_leaves_out_findings_that_are_not_from_the_failed_review(

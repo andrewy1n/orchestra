@@ -332,19 +332,17 @@ def _repeat_sections(work: Path, prior: Record, *, phase_head: str) -> str:
     reviewed = read_check_run(prior).revision
     git = Git(work)
     repair = git.run("diff", f"{reviewed}..{phase_head}")
-    names = git.run("diff", "--name-only", "--no-renames", "-z", f"{reviewed}..{phase_head}")
-    for result in (repair, names):
-        if result.returncode != 0:
-            raise RuntimeError(
-                f"cannot read the repair diff {reviewed}..{phase_head}: {result.stderr.strip()}"
-            )
+    if repair.returncode != 0:
+        raise RuntimeError(
+            f"cannot read the repair diff {reviewed}..{phase_head}: {repair.stderr.strip()}"
+        )
     repair_diff = repair.stdout
-    changed = [path for path in names.stdout.split("\0") if path]
-    callers = repeat_review.affected_callers(work, changed)
+    callers = repeat_review.repair_callers(work, reviewed, phase_head)
     lines = ["## Prior review", "", f"Reviewed revision: `{reviewed}`", ""]
     lines += _prior_findings_lines(prior)
     lines += [
-        "Check that each prior finding is fixed. Look for defects in the repair diff. "
+        "Check that each prior finding is fixed. Look for defects in the repair diff and in "
+        "the affected callers. "
         "Restate an unfixed prior finding with the same task, kind and requirement.",
         "",
     ]

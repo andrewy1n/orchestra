@@ -1406,7 +1406,12 @@ findings (`## Prior review`), and names `git diff <base>..<phase-head>` for the
 full phase range. The brief lists each earlier blocking finding with its task, kind,
 requirement, observed text and locations, and the callers of the Python modules the
 repair changed (`## Affected callers`). No repair widens the brief back to the full
-phase diff.
+phase diff. On that review, a new blocking finding blocks only when it restates an
+earlier finding (same task, kind and requirement), or names a location on a line the
+repair diff added or changed, or in an affected caller. Any other new finding is
+recorded non-blocking with a `follow_up:` subject and an open `composer:idea`.
+Recorded review bodies are canonical; a body with a blocking finding that lacks its
+basis or locations is rejected.
 
 ### Regression tests
 

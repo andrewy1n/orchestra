@@ -3,6 +3,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
 from canon_support import create, make_project, seed_effort
 
 from orchestra.canon.project import Project
@@ -78,42 +79,76 @@ def _repo(tmp_path: Path) -> tuple[Project, Path, str, str]:
     return project, root, reviewed, head
 
 
-def test_a_restated_historical_blocker_stays_blocking(tmp_path: Path) -> None:
+def test_a_prior_review_with_an_unlocated_blocker_is_rejected(tmp_path: Path) -> None:
     project, root, reviewed, head = _repo(tmp_path)
     _record_fail(project, reviewed, _review(_finding(locations=None, observed="was broken")))
 
-    text, follow_ups = judge_review(
-        project, root, PHASE, head, _review(_finding(locations="other.py:1"))
-    )
-
-    parsed = parse_reviewer_output(text)
-    (finding,) = parsed["findings"]
-    assert finding.get("blocking") is True
-    assert parsed["verdict"] == "NEEDS_WORK"
-    assert follow_ups == {}
+    with pytest.raises(ValueError, match="not canonical"):
+        judge_review(project, root, PHASE, head, _review(_finding(locations="other.py:1")))
 
 
-def test_a_restated_unlocated_current_finding_becomes_a_follow_up(tmp_path: Path) -> None:
-    project, root, reviewed, head = _repo(tmp_path)
-    _record_fail(
-        project,
-        reviewed,
-        _review(
-            _finding(task="task-a", requirement="R1", locations="a.py:1"),
-            _finding(task="task-b", requirement="R2", locations=None, observed="also broken"),
-        ),
-    )
+def test_a_late_finding_in_a_caller_of_repaired_code_blocks(tmp_path: Path) -> None:
+    project, root, _, _ = _repo(tmp_path)
+    _commit(root, "lib/shared.py", "def f():\n    return 1\n", "shared")
+    _commit(root, "app/use.py", "from lib.shared import f\n\nVALUE = f()\n", "caller")
+    reviewed = _git(root, "rev-parse", "HEAD")
+    _record_fail(project, reviewed, _review(_finding(locations="lib/shared.py:2")))
+    head = _commit(root, "lib/shared.py", "def f():\n    return None\n", "repair")
 
     text, follow_ups = judge_review(
         project,
         root,
         PHASE,
         head,
-        _review(_finding(task="task-b", requirement="R2", locations="other.py:1")),
+        _review(_finding(task="task-b", requirement="R2", locations="app/use.py:3")),
     )
 
-    parsed = parse_reviewer_output(text)
-    (finding,) = parsed["findings"]
+    (finding,) = parse_reviewer_output(text)["findings"]
+    assert finding.get("blocking") is True
+    assert follow_ups == {}
+
+
+def test_a_late_finding_outside_the_repair_and_its_callers_is_a_follow_up(tmp_path: Path) -> None:
+    project, root, reviewed, head = _repo(tmp_path)
+    _record_fail(project, reviewed, _review(_finding(locations="a.py:1")))
+
+    text, follow_ups = judge_review(
+        project,
+        root,
+        PHASE,
+        head,
+        _review(_finding(task="task-b", requirement="R2", locations="a.py:1")),
+    )
+
+    (finding,) = parse_reviewer_output(text)["findings"]
     assert finding.get("blocking") is False
-    assert parsed["verdict"] == "PASS"
     assert finding.get("follow_up") in follow_ups
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "location"),
+    [
+        ("one\ntwo\nthree\n", "two\nthree\n", "f.py:1"),
+        ("one\ntwo\nthree\n", "one\nthree\n", "f.py:1"),
+        ("one\ntwo\nthree\n", "one\nthree\n", "f.py:2"),
+    ],
+    ids=["deleted-first-line", "line-before-deletion", "line-after-deletion"],
+)
+def test_a_finding_beside_a_deleted_line_blocks(
+    tmp_path: Path, before: str, after: str, location: str
+) -> None:
+    project, root, _, _ = _repo(tmp_path)
+    reviewed = _commit(root, "f.py", before, "reviewed")
+    _record_fail(project, reviewed, _review(_finding(locations="a.py:1")))
+    head = _commit(root, "f.py", after, "repair")
+
+    text, _ = judge_review(
+        project,
+        root,
+        PHASE,
+        head,
+        _review(_finding(task="task-b", requirement="R2", locations=location)),
+    )
+
+    (finding,) = parse_reviewer_output(text)["findings"]
+    assert finding.get("blocking") is True

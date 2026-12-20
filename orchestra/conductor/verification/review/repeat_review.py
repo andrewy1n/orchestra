@@ -128,3 +128,12 @@ def _callers_by_module(repo: Path, modules: set[str]) -> dict[str, list[str]]:
 def affected_callers(repo: Path, changed: Sequence[str]) -> list[str]:
     callers = _callers_by_module(repo, _changed_modules(changed))
     return sorted({path for paths in callers.values() for path in paths})
+
+
+def repair_callers(repo: Path, reviewed: str, head: str) -> list[str]:
+    """Importers of the Python modules that `reviewed..head` changed."""
+    revisions = f"{reviewed}..{head}"
+    names = Git(repo).run("diff", "--name-only", "--no-renames", "-z", revisions)
+    if names.returncode != 0:
+        raise RuntimeError(f"cannot read the repair diff {revisions}: {names.stderr.strip()}")
+    return affected_callers(repo, [path for path in names.stdout.split("\0") if path])

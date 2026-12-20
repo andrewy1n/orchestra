@@ -119,7 +119,6 @@ FIXABLE_FINDING_KINDS = frozenset(
 )
 REVIEWER_SEVERITIES = frozenset({"blocker", "major", "minor", "judgment"})
 BASIS_FIELDS = ("requirement", "trigger", "consequence")
-_LOCATIONS_LINE = re.compile(r"(?im)^[ \t]*locations:")
 _FINDINGS_BLOCK = re.compile(
     r"(?is)^\s*findings:\s*(.*?)^\s*integration:\s*",
     re.MULTILINE,
@@ -274,8 +273,6 @@ def _is_blocking(finding: ReviewerFinding) -> bool:
 
 def classify_findings(
     findings: Sequence[ReviewerFinding],
-    *,
-    require_locations: bool = True,
 ) -> tuple[list[ReviewerFinding], list[str]]:
     """Demote each blocking finding that lacks its basis; return the findings and the demotions.
 
@@ -294,7 +291,7 @@ def classify_findings(
                 escape = ("escape",) if finding["kind"] == "missing-test" else ()
                 needed = [*BASIS_FIELDS, *escape]
             missing_basis = any(not str(finding.get(name) or "").strip() for name in needed)
-            missing_locations = require_locations and not finding.get("locations")
+            missing_locations = not finding.get("locations")
             if missing_basis or missing_locations:
                 updated["blocking"] = False
                 demoted.append(f"{finding['task']}:{finding['kind']}")
@@ -333,11 +330,6 @@ def _findings_block(text: str) -> str:
     return findings_m.group(1) if findings_m else ""
 
 
-def _recorded_review_requires_locations(text: str) -> bool:
-    """A failed review recorded after locations were required names them on each remaining blocker."""
-    return _LOCATIONS_LINE.search(_findings_block(text)) is not None
-
-
 def _is_repo_relative_path(path: str) -> bool:
     if not path or path.startswith(("/", "\\")):
         return False
@@ -357,7 +349,7 @@ def _validate_location(entry: str) -> None:
         raise ValueError(f"reviewer finding location is malformed: {entry}")
 
 
-def parse_reviewer_output(text: str, *, require_locations: bool = True) -> ParsedReviewerOutput:
+def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
     """Parse the structured PASS/NEEDS_WORK block from the reviewer.
 
     The returned verdict follows the findings, not the verdict line.
@@ -416,7 +408,7 @@ def parse_reviewer_output(text: str, *, require_locations: bool = True) -> Parse
             if km:
                 integration[key] = km.group(1).strip()
 
-    classified, demoted = classify_findings(findings, require_locations=require_locations)
+    classified, demoted = classify_findings(findings)
     if verdict in {"PASS", "NEEDS_WORK"}:
         verdict = derive_verdict(classified)
     return {
@@ -428,13 +420,20 @@ def parse_reviewer_output(text: str, *, require_locations: bool = True) -> Parse
 
 
 def parse_recorded_review(text: str) -> ParsedReviewerOutput:
-    """Parse a stored review body without rewriting blockers recorded before locations.
+    """Parse a stored review body, which the review technique recorded in canonical form."""
+    parsed = parse_reviewer_output(text)
+    if parsed["demoted"]:
+        raise ValueError(
+            "recorded review is not canonical: blocking findings "
+            f"{', '.join(parsed['demoted'])} lack a basis or locations; review the phase again"
+        )
+    return parsed
 
-    Round-1 reviews store the raw response. A current failed review still names
-    locations on each remaining blocker, so a missing locations field stays
-    advisory. A body with no locations line was recorded before that requirement.
-    """
-    return parse_reviewer_output(text, require_locations=_recorded_review_requires_locations(text))
+
+def canonical_review(text: str) -> tuple[ParsedReviewerOutput, str]:
+    """Validate a reviewer response and return it with the canonical text to record."""
+    parsed = validate_reviewer_output(text)
+    return parsed, render_reviewer_output(parsed)
 
 
 def validate_reviewer_output(text: str) -> ParsedReviewerOutput:

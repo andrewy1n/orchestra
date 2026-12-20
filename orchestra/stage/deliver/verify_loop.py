@@ -305,6 +305,9 @@ def _review(run: Run, head: str, check_id: str, response: ResponseScope | None) 
                         f"Locations: {', '.join(finding.get('locations', []))}"
                     ),
                 )
+            run.progress.event(
+                f"review: late finding {finding['task']} ({finding['kind']}) is follow-up {subject}"
+            )
         outcome = record_input_check(
             place.worktree,
             check_id=check_id,

@@ -40,14 +40,24 @@ def _repair_lines(work: Path, reviewed: str, head: str) -> dict[str, list[range]
         raise RuntimeError(f"cannot read the repair diff {revisions}: {result.stderr.strip()}")
     lines: dict[str, list[range]] = {}
     for hunk in parse_hunks(result.stdout):
-        end = hunk.new_start + max(hunk.new_count, 1)
-        lines.setdefault(hunk.path, []).append(range(hunk.new_start, end))
+        lines.setdefault(hunk.path, []).append(_head_lines(hunk.new_start, hunk.new_count))
     return lines
 
 
+def _head_lines(start: int, count: int) -> range:
+    """Head-side lines of a -U0 hunk; a pure deletion after line `start` covers both neighbours."""
+    if count:
+        return range(start, start + count)
+    return range(max(start, 1), start + 2)
+
+
+def _path_of(location: str) -> str:
+    return PurePosixPath(location.rpartition(":")[0]).as_posix()
+
+
 def _on_repair_line(location: str, lines: dict[str, list[range]]) -> bool:
-    path, _, line = location.rpartition(":")
-    return any(int(line) in span for span in lines.get(PurePosixPath(path).as_posix(), ()))
+    line = int(location.rpartition(":")[2])
+    return any(line in span for span in lines.get(_path_of(location), ()))
 
 
 def judge_review(
@@ -64,7 +74,9 @@ def judge_review(
         return text, {}
 
     parsed = validate_reviewer_output(text)
-    lines = _repair_lines(work, read_check_run(prior).revision, head)
+    reviewed = read_check_run(prior).revision
+    lines = _repair_lines(work, reviewed, head)
+    callers = set(repeat_review.repair_callers(work, reviewed, head))
     prior_fingerprints = {
         finding_fingerprint(finding)
         for finding in parse_recorded_review(prior.get("body") or "")["findings"]
@@ -75,8 +87,11 @@ def judge_review(
         if not finding.get("blocking"):
             continue
         fingerprint = finding_fingerprint(finding)
-        if fingerprint in prior_fingerprints or any(
-            _on_repair_line(location, lines) for location in finding.get("locations", [])
+        locations = finding.get("locations", [])
+        if (
+            fingerprint in prior_fingerprints
+            or any(_on_repair_line(location, lines) for location in locations)
+            or any(_path_of(location) in callers for location in locations)
         ):
             continue
         digest = hashlib.sha256(f"{phase}\0{fingerprint}".encode()).hexdigest()[:32]
