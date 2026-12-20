@@ -1,4 +1,20 @@
 [[handler]]
+path = "orchestra/conductor/agents/telemetry.py"
+function = "_read_jsonl"
+catches = ["FileNotFoundError"]
+index = 0
+reason = "returns zero rows when the telemetry file is absent"
+contract = "docs/guides/failure-contracts.md#Missing delivery telemetry is empty"
+
+[[handler]]
+path = "orchestra/views/read/stops.py"
+function = "_event_files"
+catches = ["FileNotFoundError"]
+index = 0
+reason = "returns zero phases when the delivery runs directory is absent"
+contract = "docs/guides/failure-contracts.md#Missing delivery telemetry is empty"
+
+[[handler]]
 path = "dashboard/frontend/e2e/serve.py"
 function = "main"
 catches = ["TimeoutExpired"]

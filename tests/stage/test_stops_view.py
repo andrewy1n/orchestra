@@ -142,3 +142,14 @@ def test_stops_view_unreadable_event_file_names_the_file(tmp_path: Path) -> None
 
     assert result.code == 1
     assert str(path) in result.err
+
+
+def test_stops_view_reports_directory_at_event_file_path(tmp_path: Path) -> None:
+    Git(tmp_path).text("init")
+    path = events_path(tmp_path, "alpha")
+    path.mkdir(parents=True)
+
+    result = invoke("orchestra", ["view", "stops"], tmp_path)
+
+    assert result.code == 1
+    assert str(path) in result.err

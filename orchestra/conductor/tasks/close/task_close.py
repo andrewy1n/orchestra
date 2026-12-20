@@ -26,10 +26,10 @@ from orchestra.score.planning.oracle_policy import (
     resolve_oracle_policy,
 )
 from orchestra.tools import Git, ToolError
-from orchestra.tuner.evidence.levels import FailureOwner
 
 if TYPE_CHECKING:
     from orchestra.conductor.tasks.verification_run import VerificationRun
+    from orchestra.conductor.verification.levels.records import FailureOwner
 
 CODE_DONE = 0
 CODE_FAILED = 1
