@@ -150,7 +150,7 @@ def _blueprint_review_brief(
             ]
         ),
     ]
-    verified_artifacts = load_verified_blueprint_artifacts(work, blueprint)
+    verified_artifacts = load_verified_blueprint_artifacts(work, blueprint, project=project)
     rendered_artifacts = render_pinned_artifacts(verified_artifacts)
     if rendered_artifacts:
         blocks.append(f"## Pinned Artifacts\n\n{rendered_artifacts}")

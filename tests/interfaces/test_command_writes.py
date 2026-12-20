@@ -11,6 +11,7 @@ import pytest
 from canon_support import make_project, seed_effort, use_legacy_planning_schema
 from deliver_run_support import FakeRunner
 
+from orchestra.canon.backend import open_backend
 from orchestra.canon.project import open_store
 from orchestra.cli import build_parser
 from orchestra.conductor.briefs.command_writes import (
@@ -19,6 +20,7 @@ from orchestra.conductor.briefs.command_writes import (
     WRITES_ANY_RECORD_TYPE,
     WRITES_ONLY_ON_APPLY_AGAINST_LEGACY_EVIDENCE,
 )
+from orchestra.score.planning.artifacts import compute_blueprint_contract_sha256
 from orchestra.score.planning.templates import blueprint_scaffold
 from orchestra.stage import deliver
 from tests.deliver.test_deliver_respond import _PUBLISH_CONFIG, _publish_jobs, _row, _world
@@ -186,6 +188,48 @@ def test_every_declared_command_matches_its_writes(
     )
     before = _snapshot(root)
     argv = ("plan", "migrate-template-v1")
+    result = invoke("orchestra", list(argv), root)
+    assert result.code == 0, result.err
+    observed[_command_path(argv)] = _written_types(before, _snapshot(root))
+
+    root = tmp_path_factory.mktemp("artifact-migration")
+    project = make_project(root)
+    seed_effort(project)
+    artifact = root / ".orchestra" / "artifacts" / "p1" / "note.md"
+    artifact.parent.mkdir(parents=True)
+    artifact.write_text("# Note\n", encoding="utf-8")
+    digest = compute_blueprint_contract_sha256(
+        root, "R1: Keep historical pins.", [".orchestra/artifacts/p1/note.md"]
+    )
+    project.create(
+        record_type="score:milestone",
+        subject="planning-system",
+        payload={"effort": "alpha", "ordinal": 1, "title": "Planning system"},
+        body=(
+            "## Goal\n\n# Planning System — Decisions\n\nKeep the design.\n\n"
+            "## Exit criteria\n\nPinned.\n"
+        ),
+    )
+    project.create(
+        record_type="score:blueprint",
+        subject="p1",
+        payload={
+            "phase": "p1",
+            "effort": "alpha",
+            "domain": "general",
+            "requirements": ["R1"],
+            "artifacts": [".orchestra/artifacts/p1/note.md"],
+            "contract_sha256": digest,
+            "template_version": 1,
+        },
+        body=(
+            "## Contract\n\nR1: Keep historical pins.\n\n"
+            "## Implementation Plan\n\nImport the pin.\n"
+        ),
+    )
+    open_backend(project.store_path).backup()
+    before = _snapshot(root)
+    argv = ("plan", "migrate-artifacts", "--apply")
     result = invoke("orchestra", list(argv), root)
     assert result.code == 0, result.err
     observed[_command_path(argv)] = _written_types(before, _snapshot(root))

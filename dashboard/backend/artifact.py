@@ -8,6 +8,7 @@ from pathlib import PurePosixPath
 from orchestra.canon.project import Project
 from orchestra.conductor.landing.landing import LandingPlaceError, phase_place
 from orchestra.score.facts.detail_facts import PHASE_TYPE
+from orchestra.score.planning.artifacts import mapped_artifact_bytes
 from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
@@ -101,11 +102,17 @@ def load_artifact(
     if phase is None:
         raise ArtifactNotFound()
     try:
+        relative = relative_path(raw_path)
+        mapped = mapped_artifact_bytes(target, blueprint.contract_sha256, blueprint.artifacts)
+        if mapped is not None:
+            content = mapped[relative]
+            return ServedArtifact(content, media_type(relative))
         place = phase_place(phase, target.project_root)
     except LandingPlaceError as error:
         raise ArtifactNotFound() from error
+    except ArtifactError as error:
+        raise ArtifactNotFound() from error
     try:
-        relative = relative_path(raw_path)
         merged = phase_pull_request(records, phase.record, target.project_root, pull_requests)
         if phase.record["lifecycle_state"] == "done" or (merged and merged.state == "merged"):
             content = _read_from_base(Git(place.repo), place.base, relative)

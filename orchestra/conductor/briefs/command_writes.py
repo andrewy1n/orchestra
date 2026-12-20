@@ -93,6 +93,7 @@ COMMAND_WRITES: dict[str, tuple[str, ...]] = {
     "levels record": ("tuner:check-run",),
     "levels tune": ("composer:idea",),
     "merge-evidence": ("conductor:ci-observation",),
+    "plan migrate-artifacts": ("score:artifact", "score:artifact-mapping"),
     "plan migrate-template-v1": ("score:blueprint", "score:milestone"),
     "place": ("composer:placement",),
     "repair end": ("conductor:repair-pass",),

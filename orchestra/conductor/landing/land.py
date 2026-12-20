@@ -297,13 +297,15 @@ def detect_contract_deviations(
     phase: str,
     passes: Sequence[RepairPass],
     explicit: Sequence[str] = (),
+    *,
+    project: Project | None = None,
 ) -> tuple[str, ...]:
     """Collect explicit Contract Deviations plus blueprint hash drift or contradiction passes."""
     deviations: list[str] = [item.strip() for item in explicit if item.strip()]
     blueprint = current_blueprint(records, phase)
     if blueprint is not None:
         try:
-            load_verified_blueprint_artifacts(work, blueprint)
+            load_verified_blueprint_artifacts(work, blueprint, project=project)
         except ArtifactError as exc:
             deviations.append(f"Blueprint contract/artifact drift detected: {exc}")
     for repair in passes:
@@ -342,7 +344,9 @@ def land_phase(
     head = Git(work).head()
     passes = phase_repair_passes(records, phase)
     stabilize_log = render_stabilize_log(passes)
-    deviations = detect_contract_deviations(work, records, phase, passes, contract_deviations)
+    deviations = detect_contract_deviations(
+        work, records, phase, passes, contract_deviations, project=project
+    )
 
     packet = proof_packet(records, current, head)
     blueprint = current_blueprint(records, phase)
