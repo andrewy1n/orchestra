@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import tempfile
@@ -18,7 +19,7 @@ from orchestra.tuner.meta.diff import ChangedFile, changed_files
 from orchestra.tuner.meta.output import outcome
 from orchestra.tuner.meta.paths import matches_any
 from orchestra.tuner.meta.runner import conftest_groups, meta_runner
-from orchestra.tuner.meta.testroots import is_test_module, test_roots
+from orchestra.tuner.meta.testroots import is_test_module, no_recurse_dirs, test_roots
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
 from orchestra.tuner.selection.coverage_map import (
@@ -165,6 +166,7 @@ def _choose(
         batches=pytest_batches(config),
         root=root,
         head=head,
+        excluded_dirs=no_recurse_dirs(root, head),
     )
 
 
@@ -221,6 +223,7 @@ def choose_tests(
     batches: Sequence[Sequence[str]] = (),
     root: Path | None = None,
     head: str = "",
+    excluded_dirs: Sequence[str] = (),
 ) -> tuple[str, ...] | FullSuite:
     """Return the sorted test files to run, or why the full suite must run."""
     forced = _suite_wide(task_changes, tracked)
@@ -244,7 +247,7 @@ def choose_tests(
                     return FullSuite("unmapped-path", change.path)
                 selected.update(covering)
                 continue
-            nearby = _fixture_tests(change.path, roots, tracked, batches)
+            nearby = _fixture_tests(change.path, roots, tracked, batches, excluded_dirs)
             if nearby:
                 selected.update(nearby)
             elif _under_test_root(change.path, roots) and not change.path.endswith(".py"):
@@ -260,6 +263,14 @@ def choose_tests(
         if matches_any(path, patterns) and is_test_module(path, roots):
             selected.add(path)
     return tuple(sorted(selected))
+
+
+def _excluded_test_dir(path: str, patterns: Sequence[str]) -> bool:
+    return any(
+        fnmatch.fnmatch(parent.name, pattern) or fnmatch.fnmatch(parent.as_posix(), pattern)
+        for parent in PurePosixPath(path).parents[:-1]
+        for pattern in patterns
+    )
 
 
 def _covering_tests(
@@ -557,31 +568,28 @@ def _fixture_tests(
     roots: Sequence[str],
     tracked: Sequence[str],
     batches: Sequence[Sequence[str]],
+    excluded_dirs: Sequence[str],
 ) -> tuple[str, ...]:
     """Return tests that should run when an unmapped non-Python file under a test root changes."""
     if path.endswith(".py") or not _under_test_root(path, roots):
         return ()
-    directory = PurePosixPath(path).parent.as_posix()
-    local = tuple(
+    candidates = tuple(
         item
         for item in tracked
-        if is_test_module(item, roots) and PurePosixPath(item).parent.as_posix() == directory
+        if is_test_module(item, roots) and not _excluded_test_dir(item, excluded_dirs)
     )
+    directory = PurePosixPath(path).parent
+    local = tuple(item for item in candidates if PurePosixPath(item).parent == directory)
     if local:
         return local
     scope = _batch_scope(path, batches)
     if scope is None:
-        return tuple(
-            item
-            for item in tracked
-            if is_test_module(item, roots) and _under_test_root(item, roots)
-        )
+        return candidates
     target, ignores = scope
     return tuple(
         item
-        for item in tracked
-        if is_test_module(item, roots)
-        and (item == target or item.startswith(f"{target}/"))
+        for item in candidates
+        if (item == target or item.startswith(f"{target}/"))
         and not any(item == ignore or item.startswith(f"{ignore}/") for ignore in ignores)
     )
 
