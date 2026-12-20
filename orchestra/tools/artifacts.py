@@ -64,18 +64,6 @@ def resolve_pinned(root: Path, raw_path: str) -> tuple[str, Path]:
     return relative, resolved
 
 
-def local_bytes(root: Path, relative: str) -> bytes | None:
-    candidate = root / relative
-    return candidate.read_bytes() if candidate.is_file() else None
-
-
-def latest_file(directory: Path) -> str | None:
-    if not directory.is_dir():
-        return None
-    files = sorted(path for path in directory.iterdir() if path.is_file())
-    return str(files[-1]) if files else None
-
-
 # U+FFFD from errors="replace" re-encodes to valid UTF-8, so only real UTF-8 round-trips.
 def _decode_strict_utf8(data: bytes) -> str | None:
     decoded = data.decode("utf-8", errors="replace")

@@ -1,7 +1,5 @@
 # Boundary modules: except handlers here are not checked.
 orchestra/**/cli.py
-# Migration reports failures from historical Git, backup, and store reads to the operator.
-orchestra/score/planning/artifact_migration.py
 orchestra/tools/cli_tool.py
 dashboard/backend/server/**
 orchestra/stage/hooks.py

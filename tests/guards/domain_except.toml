@@ -995,3 +995,11 @@ catches = ["ValueError"]
 index = 0
 reason = "keeps the merge-base tree and names the batch-configuration error, so path checks still run"
 contract = "docs/guides/failure-contracts.md#Blueprint check reports a failed repository read as a problem"
+
+[[handler]]
+path = "orchestra/score/planning/artifact_migration.py"
+function = "_attempt"
+catches = ["ArtifactError", "MigrationError", "StoreError"]
+index = 0
+reason = "returns the failure as a value so the migration inventory lists every unresolved, conflicting or unreadable item instead of stopping at the first"
+contract = "docs/guides/failure-contracts.md#Migration inventory lists each failed item"

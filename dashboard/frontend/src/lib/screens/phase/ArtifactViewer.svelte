@@ -12,7 +12,7 @@
     const { url, kind } = artifact;
     text = "";
     error = "";
-    if (kind === "html") return;
+    if (kind === "html" || kind === "image") return;
     let cancelled = false;
     fetch(url)
       .then((response) => {
@@ -39,6 +39,12 @@
       sandbox="allow-scripts"
       src={artifact.url}
     ></iframe>
+  {:else if artifact.kind === "image"}
+    <img
+      class="max-h-96 max-w-full rounded-md border bg-white object-contain"
+      alt={artifact.name}
+      src={artifact.url}
+    />
   {:else if error}
     <p class="error-note m-0 text-sm">{error}</p>
   {:else if artifact.kind === "markdown"}

@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from textwrap import dedent
 
+from orchestra.canon.errors import StoreError
 from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.payload_view import payload_field
 from orchestra.canon.project import Project
@@ -96,15 +97,21 @@ def artifact_locator(record: Record) -> str | None:
 def _artifact_locators(blueprint: Blueprint, records: Sequence[Record]) -> tuple[str, ...]:
     if not blueprint.artifact_pins:
         return blueprint.artifacts
-    pins = set(blueprint.artifact_pins)
-    locators = {
-        record["id"]: locator
+    revisions = {
+        record["id"]: record
         for record in records
-        if record["record_type"] == ARTIFACT_TYPE
-        and record["id"] in pins
-        and (locator := artifact_locator(record)) is not None
+        if record["record_type"] == ARTIFACT_TYPE and record["id"] in blueprint.artifact_pins
     }
-    return tuple(locators[pin] for pin in blueprint.artifact_pins if pin in locators)
+    locators: list[str] = []
+    for pin in blueprint.artifact_pins:
+        record = revisions.get(pin)
+        if record is None:
+            raise StoreError(f"{blueprint.phase} pins {pin}, which is not an artifact revision")
+        locator = artifact_locator(record)
+        if locator is None:
+            raise StoreError(f"{blueprint.phase} pins {pin}, which has an unsupported format")
+        locators.append(locator)
+    return tuple(locators)
 
 
 def _diagrams(contract: str) -> tuple[str, ...]:

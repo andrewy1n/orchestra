@@ -171,7 +171,11 @@ def test_dry_run_and_backed_up_import_preserve_versions(
 
     backups = project.store_path / "backups"
     backups.mkdir()
-    (backups / "not-a-backup.db").write_bytes(b"unrelated file")
+    unreadable = backups / "not-a-backup.db"
+    unreadable.write_bytes(b"unrelated file")
+    with pytest.raises(MigrationError, match="cannot read backup"):
+        migrate_artifacts(project, apply=True)
+    unreadable.unlink()
     unrelated = make_project(root.parent / "unrelated")
     unrelated_backup = open_backend(unrelated.store_path).backup()
     shutil.copyfile(unrelated_backup, backups / "unrelated-store.db")

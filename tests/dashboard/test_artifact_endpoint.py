@@ -3,6 +3,7 @@ from __future__ import annotations
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 
 import httpx
@@ -10,9 +11,11 @@ import pytest
 from canon_support import create, make_project
 from conftest import git
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from dashboard.backend.server.app import create_app
 from orchestra.canon.content import content_digest
+from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
 from orchestra.score.planning.artifact_records import publish
@@ -533,6 +536,48 @@ def test_a_pinned_svg_keeps_the_sandbox_and_nosniff(project: Project) -> None:
     assert response.headers["content-type"] == "image/svg+xml"
     assert response.headers["content-security-policy"] == CSP
     assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def _image(format_name: str) -> bytes:
+    buffer = BytesIO()
+    Image.new("RGB", (2, 2), "red").save(buffer, format=format_name)
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("format_name", "suffix", "media_type"),
+    [
+        ("PNG", "png", "image/png"),
+        ("JPEG", "jpeg", "image/jpeg"),
+        ("WEBP", "webp", "image/webp"),
+    ],
+)
+def test_a_pinned_image_is_listed_and_served_with_its_image_type(
+    project: Project, format_name: str, suffix: str, media_type: str
+) -> None:
+    data = _image(format_name)
+    pin = _publish(project, "shot", f"shot.{suffix}", data)
+    _plan_pinned(project, [pin], {pin: data})
+    client = TestClient(create_app(project))
+
+    listed = client.get("/api/phase", params={"effort": EFFORT, "phase": PHASE})
+    response = _get(project, f"{pin}.{suffix}")
+
+    assert listed.json()["detail"]["blueprint"]["artifacts"] == [f"{pin}.{suffix}"]
+    assert response.content == data
+    assert response.headers["content-type"] == media_type
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_a_pin_that_is_not_an_artifact_revision_fails_the_phase_read(project: Project) -> None:
+    pin = _publish(project, "page", "page.md", b"a")
+    _plan_pinned(project, [pin], {pin: b"a"})
+    with closing(sqlite3.connect(project.store_path / "canon.db")) as db, db:
+        db.execute("DELETE FROM records WHERE record_id = ?", (pin,))
+    client = TestClient(create_app(project))
+
+    with pytest.raises(StoreError, match="not an artifact revision"):
+        client.get("/api/phase", params={"effort": EFFORT, "phase": PHASE})
 
 
 def test_an_unlisted_revision_returns_404(project: Project) -> None:

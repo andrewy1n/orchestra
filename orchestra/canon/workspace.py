@@ -4,7 +4,6 @@ import os
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import TypeAlias
 
 from orchestra.canon.backend import open_backend
 from orchestra.canon.errors import StoreError, StoreNotInitializedError, UnmigratedStoreError
@@ -19,8 +18,6 @@ from orchestra.canon.sqlite_backend import SqliteBackend
 from orchestra.tools.command_kit import CommandError
 
 ORCHESTRA_STORE_ENV = "ORCHESTRA_STORE"
-
-BoundProject: TypeAlias = Project
 
 
 class Access(Enum):
@@ -131,7 +128,7 @@ def open_for_command(
     store: Path | None = None,
     refused_exit: int = 2,
     probe: bool = True,
-) -> BoundProject:
+) -> Project:
     try:
         project = Workspace.resolve(start, store, access).open()
         if probe:

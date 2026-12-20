@@ -6,10 +6,12 @@ import hashlib
 import itertools
 import re
 import sqlite3
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
+from typing import TypeVar
 
 from orchestra.canon.backend import open_backend
 from orchestra.canon.content import content_digest
@@ -29,6 +31,7 @@ from orchestra.score.planning.artifact_records import (
 from orchestra.score.planning.artifacts import MAPPING_TYPE, mapping_records
 from orchestra.score.planning.blueprint import (
     BLUEPRINT_TYPE,
+    Blueprint,
     compute_contract_sha256,
     read_blueprint,
 )
@@ -45,6 +48,22 @@ _MAX_COMBINATIONS = 4096
 
 class MigrationError(Exception):
     pass
+
+
+_T = TypeVar("_T")
+
+
+@dataclass(frozen=True)
+class _Failure:
+    message: str
+
+
+def _attempt(action: Callable[[], _T]) -> _T | _Failure:
+    """Return the migration failure as a value so the inventory lists every problem."""
+    try:
+        return action()
+    except (ArtifactError, MigrationError, StoreError) as exc:
+        return _Failure(str(exc))
 
 
 @dataclass(frozen=True)
@@ -170,34 +189,37 @@ def extract_locked_input(body: str) -> str:
     return restore_heading_levels("\n".join(lines[start:end]).rstrip() + "\n")
 
 
+def _is_retained_backup(path: Path, token: str) -> bool:
+    try:
+        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro&immutable=1", uri=True)) as backup:
+            records = backup.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='records'"
+            ).fetchone()
+            epoch = backup.execute("SELECT value FROM meta WHERE key = 'change_epoch'").fetchone()
+            counter = backup.execute(
+                "SELECT value FROM meta WHERE key = 'change_counter'"
+            ).fetchone()
+            if not (records and epoch and counter):
+                return False
+            if f"{epoch[0]}{int(counter[0]):032x}" != token:
+                return False
+            if backup.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                raise MigrationError(
+                    f"backup {path} matches the store but fails its integrity check"
+                )
+            return True
+    except (sqlite3.DatabaseError, ValueError) as exc:
+        raise MigrationError(f"cannot read backup {path}: {exc}") from exc
+
+
 def _retained_backup(project: Project) -> str | None:
     directory = data_dir(project) / "backups"
     token = project.change_token()
     for path in sorted(directory.glob("*.db"), reverse=True):
         if path.is_symlink() or not path.is_file():
             continue
-        try:
-            with closing(
-                sqlite3.connect(f"{path.as_uri()}?mode=ro&immutable=1", uri=True)
-            ) as backup:
-                records = backup.execute(
-                    "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='records'"
-                ).fetchone()
-                epoch = backup.execute(
-                    "SELECT value FROM meta WHERE key = 'change_epoch'"
-                ).fetchone()
-                counter = backup.execute(
-                    "SELECT value FROM meta WHERE key = 'change_counter'"
-                ).fetchone()
-                backup_token = f"{epoch[0]}{int(counter[0]):032x}" if epoch and counter else None
-                if (
-                    records
-                    and backup_token == token
-                    and backup.execute("PRAGMA quick_check").fetchall() == [("ok",)]
-                ):
-                    return str(path)
-        except (sqlite3.DatabaseError, ValueError):
-            continue
+        if _is_retained_backup(path, token):
+            return str(path)
     return None
 
 
@@ -350,6 +372,37 @@ def _current_decisions(project: Project) -> Record | None:
     return record if record is not None and record["lifecycle_state"] == "active" else None
 
 
+def _read_historical_blueprint(record: Record) -> tuple[Blueprint, tuple[str, ...]]:
+    blueprint = read_blueprint(record)
+    paths = tuple(relative_path(path) for path in blueprint.artifacts)
+    if len(set(paths)) != len(paths):
+        raise ArtifactError("duplicate pinned artifact path")
+    return blueprint, paths
+
+
+def _recover_blueprint_bytes(
+    project: Project,
+    root: Path,
+    blueprint: Blueprint,
+    paths: tuple[str, ...],
+    by_path: dict[str, dict[str, str]],
+    history: dict[str, list[bytes]],
+) -> dict[str, bytes] | str:
+    existing = {
+        path: export(project, mapping["artifact"], by_id=True) for path, mapping in by_path.items()
+    }
+    return _resolve_blueprint_bytes(
+        root, blueprint.contract, paths, blueprint.contract_sha256, existing, history
+    )
+
+
+def _locked_decisions(project: Project) -> bytes:
+    milestone = _planning_system_milestone(project)
+    if milestone is None:
+        raise MigrationError("missing planning-system milestone")
+    return extract_locked_input(milestone.get("body") or "").encode()
+
+
 def inventory(project: Project, root: Path | None = None) -> MigrationReport:
     project = replace(project, read_only=True)
     root = project.project_root if root is None else root
@@ -359,40 +412,31 @@ def inventory(project: Project, root: Path | None = None) -> MigrationReport:
     planned: dict[tuple[str, str], MappingPlan] = {}
 
     by_contract: dict[str, list[dict[str, str]]] = {}
-    try:
-        records = mapping_records(project)
-    except ArtifactError as exc:
-        report.conflicts.append(str(exc))
+    records = _attempt(partial(mapping_records, project))
+    if isinstance(records, _Failure):
+        report.conflicts.append(records.message)
         return report
     for mapping in records:
         by_contract.setdefault(mapping["contract_sha256"], []).append(mapping)
     history: dict[str, list[bytes]] = {}
 
     for record in _historical_blueprints(project):
-        try:
-            blueprint = read_blueprint(record)
-            paths = tuple(relative_path(path) for path in blueprint.artifacts)
-            if len(set(paths)) != len(paths):
-                raise ArtifactError("duplicate pinned artifact path")
-        except (ArtifactError, StoreError) as exc:
-            report.unresolved.append(f"{record['id']}: {exc}")
+        read = _attempt(partial(_read_historical_blueprint, record))
+        if isinstance(read, _Failure):
+            report.unresolved.append(f"{record['id']}: {read.message}")
             continue
+        blueprint, paths = read
         label = f"{record['id']} {blueprint.contract_sha256}"
         mappings = by_contract.get(blueprint.contract_sha256, [])
         by_path = {mapping["path"]: mapping for mapping in mappings}
         if len(by_path) != len(mappings) or by_path.keys() - set(paths):
             report.conflicts.append(f"{label}: duplicate or unexpected mapping paths")
             continue
-        try:
-            existing = {
-                path: export(project, mapping["artifact"], by_id=True)
-                for path, mapping in by_path.items()
-            }
-            resolved = _resolve_blueprint_bytes(
-                root, blueprint.contract, paths, blueprint.contract_sha256, existing, history
-            )
-        except (ArtifactError, StoreError) as exc:
-            report.conflicts.append(f"{label}: {exc}")
+        resolved = _attempt(
+            partial(_recover_blueprint_bytes, project, root, blueprint, paths, by_path, history)
+        )
+        if isinstance(resolved, _Failure):
+            report.conflicts.append(f"{label}: {resolved.message}")
             continue
         if isinstance(resolved, str):
             kind, _, detail = resolved.partition(":")
@@ -412,10 +456,9 @@ def inventory(project: Project, root: Path | None = None) -> MigrationReport:
                 continue
             mapping = by_path.get(path)
             if mapping is None:
-                try:
-                    publication_format(Path(path), data)
-                except StoreError as exc:
-                    report.unresolved.append(f"{label} {path}: {exc}")
+                unsupported = _attempt(partial(publication_format, Path(path), data))
+                if isinstance(unsupported, _Failure):
+                    report.unresolved.append(f"{label} {path}: {unsupported.message}")
                     continue
             planned[key] = MappingPlan(
                 contract_sha256=blueprint.contract_sha256,
@@ -426,25 +469,23 @@ def inventory(project: Project, root: Path | None = None) -> MigrationReport:
                 existing_mapping=mapping["id"] if mapping else None,
             )
 
-    try:
-        milestone = _planning_system_milestone(project)
-        if milestone is None:
-            raise MigrationError("missing planning-system milestone")
-        report.decisions_bytes = extract_locked_input(milestone.get("body") or "").encode()
-    except MigrationError as exc:
-        report.unresolved.append(str(exc))
+    decisions = _attempt(partial(_locked_decisions, project))
+    if isinstance(decisions, _Failure):
+        report.unresolved.append(decisions.message)
+    else:
+        report.decisions_bytes = decisions
     if report.decisions_bytes is not None:
         current = _current_decisions(project)
         if current is not None:
-            try:
-                if export(project, current["id"], by_id=True) != report.decisions_bytes:
-                    report.conflicts.append(
-                        "planning-system-decisions already exists with different bytes"
-                    )
-                else:
-                    report.planning_system_decisions = current["id"]
-            except StoreError as exc:
-                report.conflicts.append(f"planning-system-decisions: {exc}")
+            published = _attempt(partial(export, project, current["id"], by_id=True))
+            if isinstance(published, _Failure):
+                report.conflicts.append(f"planning-system-decisions: {published.message}")
+            elif published != report.decisions_bytes:
+                report.conflicts.append(
+                    "planning-system-decisions already exists with different bytes"
+                )
+            else:
+                report.planning_system_decisions = current["id"]
 
     report.mappings = [planned[key] for key in sorted(planned)]
     if report.ok:

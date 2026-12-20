@@ -11,6 +11,10 @@ describe("artifact model", () => {
 		["data.json", "text"],
 		["style.css", "text"],
 		["a.txt", "text"],
+		["rec-1.png", "image"],
+		["rec-1.jpeg", "image"],
+		["a/photo.JPG", "image"],
+		["rec-1.webp", "image"],
 	])("classifies %s as %s", (path, kind) => {
 		expect(artifactKind(path)).toBe(kind);
 	});
