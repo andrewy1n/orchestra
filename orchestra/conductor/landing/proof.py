@@ -20,7 +20,7 @@ from orchestra.conductor.verification.evidence.head_evidence import EvidenceInde
 from orchestra.conductor.verification.phase_diff import Unavailable
 from orchestra.conductor.verification.phase_plan import load_phase_plan, phase_quarantines
 from orchestra.conductor.verification.plan import Obligation, VerificationPlan
-from orchestra.conductor.verification.review.reviewer import ReviewerFinding, parse_reviewer_output
+from orchestra.conductor.verification.review.reviewer import ReviewerFinding, parse_recorded_review
 from orchestra.score.planning.phase import Phase
 from orchestra.tools import Git
 
@@ -62,7 +62,7 @@ def _reviewer_findings(index: EvidenceIndex, phase: Phase) -> tuple[list[Reviewe
     review = latest_review(index, phase.subject, phase.effort)
     if review is None:
         return [], ""
-    parsed = parse_reviewer_output(review.get("body") or "")
+    parsed = parse_recorded_review(review.get("body") or "")
     if parsed["verdict"] not in ("PASS", "NEEDS_WORK"):
         return [], f"- **Reviewer notes unavailable:** {review['id']} holds no reviewer output"
     return parsed["findings"], ""

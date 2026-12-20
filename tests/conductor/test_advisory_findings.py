@@ -31,6 +31,7 @@ def finding_block(
     trigger: str | None = "a blocking finding omits its trigger",
     consequence: str | None = "the phase blocks without a stated cause",
     escape: str | None = None,
+    locations: str | None = "task_a.py:1",
 ) -> str:
     lines = [
         f"  - task: {task}",
@@ -45,6 +46,7 @@ def finding_block(
         ("trigger", trigger),
         ("consequence", consequence),
         ("escape", escape),
+        ("locations", locations),
     ):
         if value is not None:
             lines.append(f"    {key}: {value}")

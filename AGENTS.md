@@ -76,6 +76,9 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
   `orchestra levels cancel --run-id <run-id> --cwd <phase-worktree>`.
   See [Testing](README.md#testing).
 - After a repair, the reviewer brief keeps the locked contract and replaces `## Phase diff`
-  with the repair diff and the earlier findings. Shared contract, permission boundary,
-  or integration changes also include the full phase diff.
+  with the earlier blocking findings, the repair diff and the callers of changed modules.
+  No repair widens the brief back to the full phase diff.
+  On that review, a new blocking finding blocks only when it restates an earlier finding or
+  cites a repair-diff line or an affected caller. Any other new finding becomes a
+  `composer:idea` follow-up.
   See [Meta-verifiers](README.md#meta-verifiers).

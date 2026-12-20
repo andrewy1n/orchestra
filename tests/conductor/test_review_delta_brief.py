@@ -13,7 +13,7 @@ from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.review import review_brief as review_brief_module
 from orchestra.conductor.verification.review.review_brief import (
-    _is_delta_review,
+    _repeat_sections,
     build_review_brief,
 )
 from orchestra.tools import Git
@@ -30,7 +30,7 @@ from tests.conductor.test_blueprint_review_and_repair_brief import (
     blueprint_phase as _fixture,
 )
 
-assert callable(_is_delta_review)
+assert callable(_repeat_sections)
 
 
 def _build_phase(tmp_path: Path) -> tuple[Path, str, str]:
@@ -58,7 +58,13 @@ def _fail_review(project: Project, revision: str) -> None:
             "signed_by": "",
             "evidence_kind": "review",
         },
-        f"verdict: NEEDS_WORK\n\n{PRIOR_FINDING}\n",
+        (
+            "verdict: NEEDS_WORK\nfindings:\n  - task: t\n    kind: wrong-behavior\n"
+            f"    expected: e\n    observed: {PRIOR_FINDING}\n    severity: major\n"
+            "    blocking: true\n    requirement: R1\n    trigger: t\n    consequence: c\n"
+            "    locations: payments/gateway.py:1\n"
+            "integration:\n  interfaces: i\n  assumptions: a\n  invariants: v\n  conflicts: c\n"
+        ),
     )
 
 
@@ -95,11 +101,11 @@ def test_repeat_review_brief_omits_phase_diff_and_holds_repair_and_prior_review(
     assert DIFF_LINE not in text
     assert "REPAIR-DIFF-SENTINEL" in text.split("## Repair diff", 1)[1]
     assert PRIOR_FINDING in text.split("## Prior review", 1)[1]
-    assert f"git diff {base}..{repaired}" in text
+    assert f"git diff {head}..{repaired}" in text
     assert "## Locked Contract" in text
 
 
-def test_repeat_review_brief_keeps_phase_diff_for_a_non_ancestor_revision(
+def test_a_failed_review_on_divergent_history_is_a_first_review(
     blueprint_phase: tuple[Path, str, str],
 ) -> None:
     root, base, head = blueprint_phase
@@ -112,20 +118,44 @@ def test_repeat_review_brief_keeps_phase_diff_for_a_non_ancestor_revision(
     _fail_review(project, side)
     text = _brief(project, root, base, head)
     assert DIFF_LINE in text.split("## Phase diff", 1)[1]
-    assert "## Repair diff" in text
+    assert "## Repair diff" not in text
+    assert "## Prior review" not in text
 
 
-def test_repeat_review_brief_keeps_phase_diff_for_an_expanded_review(
+def test_a_failed_review_at_the_same_revision_is_a_first_review(
     blueprint_phase: tuple[Path, str, str],
 ) -> None:
     root, base, head = blueprint_phase
     project = open_store(root)
     _fail_review(project, head)
-    _write(root, "pkg/schemas/thing.json", "{}\n")
-    repaired = _commit(root, "pkg/schemas/thing.json", message="Change a schema")
-    text = _brief(project, root, base, repaired)
+    text = _brief(project, root, base, head)
     assert DIFF_LINE in text.split("## Phase diff", 1)[1]
-    assert "## Expanded review" in text
+    assert "## Repair diff" not in text
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "pkg/schemas/thing.json",
+        "orchestra/conductor/landing/gate.py",
+        "shared/lib.py",
+    ],
+)
+def test_repeat_review_brief_stays_a_delta_for_a_repair_touching(
+    blueprint_phase: tuple[Path, str, str], path: str
+) -> None:
+    root, base, head = blueprint_phase
+    project = open_store(root)
+    _fail_review(project, head)
+    _write(root, "pkg_a/one.py", "from shared import lib\n")
+    _write(root, "pkg_b/two.py", "from shared import lib\n")
+    _write(root, path, "{}\n" if path.endswith(".json") else "X = 1\n")
+    repaired = _commit(root, path, "pkg_a/one.py", "pkg_b/two.py", message="Repair")
+    text = _brief(project, root, base, repaired)
+    assert "## Phase diff" not in text
+    assert DIFF_LINE not in text
+    assert "## Repair diff" in text
+    assert "## Expanded review" not in text
 
 
 def test_delta_review_fails_when_git_diff_fails(
@@ -153,4 +183,4 @@ def test_delta_review_fails_when_git_diff_fails(
         "recorded_at": "t",
     }
     with pytest.raises(RuntimeError, match="diff failed"):
-        _is_delta_review(root, prior, phase_head="HEAD")
+        _repeat_sections(root, prior, phase_head="HEAD")

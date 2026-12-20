@@ -57,7 +57,18 @@ def review_run(revision: str, result: str = "fail", criterion: str = f"{PHASE}-r
             "signed_by": "",
             "evidence_kind": "review",
         },
-        body=FINDING_TEXT,
+        body=failed_body(FINDING_TEXT),
+    )
+
+
+def failed_body(observed: str, *, locations: str | None = "app/main.py:1") -> str:
+    location_line = f"    locations: {locations}\n" if locations is not None else ""
+    return (
+        "verdict: NEEDS_WORK\nfindings:\n  - task: task-a\n    kind: wrong-behavior\n"
+        f"    expected: e\n    observed: {observed}\n    severity: major\n"
+        "    blocking: true\n    requirement: R1\n    trigger: t\n    consequence: c\n"
+        f"{location_line}"
+        "integration:\n  interfaces: i\n  assumptions: a\n  invariants: v\n  conflicts: c\n"
     )
 
 
@@ -218,36 +229,6 @@ def test_affected_callers_ignores_non_python_changes(repo: Path) -> None:
     assert repeat_review.affected_callers(repo, ["README.md"]) == []
 
 
-def test_needs_expansion_for_module_imported_from_two_packages(repo: Path) -> None:
-    assert repeat_review.needs_expansion(repo, ["lib/shared.py"]) is True
-
-
-def test_needs_expansion_false_for_module_with_callers_in_one_package(repo: Path) -> None:
-    write(repo, "lib/local.py", "X = 1\n")
-    write(repo, "app/uses_local.py", "from lib import local\n")
-    write(repo, "app/also_local.py", "import lib.local\n")
-    assert repeat_review.needs_expansion(repo, ["lib/local.py"]) is False
-
-
-def test_needs_expansion_ignores_test_importers(repo: Path) -> None:
-    write(repo, "lib/local.py", "X = 1\n")
-    write(repo, "app/uses_local.py", "from lib import local\n")
-    write(repo, "tests/test_local.py", "from lib import local\n")
-    assert repeat_review.needs_expansion(repo, ["lib/local.py"]) is False
-
-
-def test_needs_expansion_for_schema_snapshot(repo: Path) -> None:
-    assert repeat_review.needs_expansion(repo, ["orchestra/schemas/score.json"]) is True
-
-
-def test_needs_expansion_for_landing_module(repo: Path) -> None:
-    assert repeat_review.needs_expansion(repo, ["orchestra/conductor/landing/gate.py"]) is True
-
-
-def test_needs_expansion_false_for_unrelated_file(repo: Path) -> None:
-    assert repeat_review.needs_expansion(repo, ["tools/unrelated.py"]) is False
-
-
 def test_repeat_brief_includes_prior_review_with_findings_and_revision(repo: Path) -> None:
     base = commit(repo, "base")
     reviewed = commit_change(repo, "reviewed.txt", "r\n", "reviewed")
@@ -266,11 +247,11 @@ def test_repeat_brief_repair_diff_spans_reviewed_revision_to_head(repo: Path) ->
     assert "reviewed.txt" not in section
 
 
-def test_repeat_brief_fails_when_the_reviewed_revision_is_unknown(repo: Path) -> None:
+def test_a_failed_review_at_an_unknown_revision_is_a_first_review(repo: Path) -> None:
     base, _, head = repaired(repo, "lib/shared.py", "VALUE = 2\n")
-    unknown = "0" * 40
-    with pytest.raises(RuntimeError, match="repair diff"):
-        brief(repo, project_with(review_run(unknown)), base=base, head=head)
+    text = brief(repo, project_with(review_run("0" * 40)), base=base, head=head)
+    assert "## Phase diff" in text
+    assert "## Repair diff" not in text
 
 
 def test_repeat_brief_lists_affected_callers(repo: Path) -> None:
@@ -308,37 +289,35 @@ def test_brief_without_failed_review_equals_brief_with_only_passed_review(repo: 
     assert passed == plain
 
 
-def test_repeat_brief_keeps_phase_diff_section(repo: Path) -> None:
+def test_repeat_brief_omits_the_phase_diff_section(repo: Path) -> None:
     base, reviewed, head = repaired(repo, "lib/shared.py", "VALUE = 2\n")
     text = brief(repo, project_with(review_run(reviewed)), base=base, head=head)
-    assert "## Phase diff" in text
+    assert "## Phase diff" not in text
 
 
-def test_repeat_brief_expands_for_shared_module_change(repo: Path) -> None:
+def test_repeat_brief_never_adds_an_expanded_review_section(repo: Path) -> None:
     base, reviewed, head = repaired(repo, "lib/shared.py", "VALUE = 2\n")
     text = brief(repo, project_with(review_run(reviewed)), base=base, head=head)
-    assert "## Expanded review" in text
-
-
-def test_repeat_brief_expands_for_schema_snapshot_change(repo: Path) -> None:
-    base, reviewed, head = repaired(repo, "pkg/schemas/thing.json", "{}\n")
-    text = brief(repo, project_with(review_run(reviewed)), base=base, head=head)
-    assert "## Expanded review" in text
-
-
-def test_repeat_brief_expands_for_landing_change(repo: Path) -> None:
-    base, reviewed, head = repaired(repo, "orchestra/conductor/landing/gate.py", "X = 1\n")
-    text = brief(repo, project_with(review_run(reviewed)), base=base, head=head)
-    assert "## Expanded review" in text
-
-
-def test_repeat_brief_does_not_expand_for_single_package_module(repo: Path) -> None:
-    write(repo, "lib/local.py", "X = 1\n")
-    write(repo, "app/uses_local.py", "from lib import local\n")
-    base, reviewed, head = repaired(repo, "lib/local.py", "X = 2\n")
-    text = brief(repo, project_with(review_run(reviewed)), base=base, head=head)
-    assert "## Prior review" in text
     assert "## Expanded review" not in text
+    assert "## Prior review" in text
+
+
+def test_repeat_brief_states_the_review_instruction(repo: Path) -> None:
+    base, reviewed, head = repaired(repo, "tools/unrelated.py", "import sys\n")
+    text = brief(repo, project_with(review_run(reviewed)), base=base, head=head)
+    section = section_of(text, "## Prior review")
+    assert "same task, kind and requirement" in section
+    assert "- task: task-a" in section
+    assert "requirement: R1" in section
+    assert "locations: app/main.py:1" in section
+
+
+def test_repeat_brief_rejects_a_prior_blocker_recorded_without_locations(repo: Path) -> None:
+    base, reviewed, head = repaired(repo, "tools/unrelated.py", "import sys\n")
+    prior = review_run(reviewed)
+    prior["body"] = failed_body(FINDING_TEXT, locations=None)
+    with pytest.raises(ValueError, match="not canonical"):
+        brief(repo, project_with(prior), base=base, head=head)
 
 
 def test_repeat_brief_leaves_out_findings_that_are_not_from_the_failed_review(
@@ -366,26 +345,6 @@ def test_repeat_brief_counts_a_deleted_module_in_affected_callers(repo: Path) ->
     head = commit(repo, "delete the shared module")
     text = brief(repo, project_with(review_run(reviewed)), base=base, head=head)
     assert "app/main.py" in section_of(text, "## Affected callers")
-    assert "## Expanded review" in text
-
-
-def orchestra_shaped(root: Path, importers: list[str]) -> None:
-    write(root, "orchestra/__init__.py", "")
-    write(root, "orchestra/conductor/__init__.py", "")
-    write(root, "orchestra/tuner/__init__.py", "")
-    write(root, "orchestra/conductor/shared.py", "X = 1\n")
-    for path in importers:
-        write(root, path, "from orchestra.conductor import shared\n")
-
-
-def test_needs_expansion_for_a_module_imported_from_two_orchestra_packages(repo: Path) -> None:
-    orchestra_shaped(repo, ["orchestra/conductor/a.py", "orchestra/tuner/b.py"])
-    assert repeat_review.needs_expansion(repo, ["orchestra/conductor/shared.py"]) is True
-
-
-def test_needs_expansion_false_when_importers_share_one_orchestra_package(repo: Path) -> None:
-    orchestra_shaped(repo, ["orchestra/conductor/a.py", "orchestra/conductor/c.py"])
-    assert repeat_review.needs_expansion(repo, ["orchestra/conductor/shared.py"]) is False
 
 
 def test_prior_failed_review_raises_on_a_malformed_review_check_run() -> None:
@@ -442,3 +401,18 @@ def test_first_review_brief_has_no_unscanned_files_section(repo: Path) -> None:
     base, reviewed, head = repaired(repo, "lib/shared.py", "VALUE = 2\n")
     text = brief(repo, project_with(review_run(reviewed, result="pass")), base=base, head=head)
     assert "## Unscanned files" not in text
+
+
+def test_repeat_brief_lists_a_caller_that_imports_through_a_relative_import(repo: Path) -> None:
+    write(repo, "lib/user.py", "from . import shared\n")
+    base, reviewed, head = repaired(repo, "lib/shared.py", "VALUE = 2\n")
+    text = brief(repo, project_with(review_run(reviewed)), base=base, head=head)
+    assert "lib/user.py" in section_of(text, "## Affected callers")
+
+
+def test_repeat_brief_lists_callers_of_a_module_with_a_quoted_path(repo: Path) -> None:
+    write(repo, "lib/café.py", "VALUE = 1\n")
+    write(repo, "app/uses.py", "from lib import café\n")
+    base, reviewed, head = repaired(repo, "lib/café.py", "VALUE = 2\n")
+    text = brief(repo, project_with(review_run(reviewed)), base=base, head=head)
+    assert "app/uses.py" in section_of(text, "## Affected callers")

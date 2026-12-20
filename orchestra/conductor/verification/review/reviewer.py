@@ -7,6 +7,7 @@ these helpers are for the parent session only.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -28,6 +29,8 @@ class _FindingBasis(TypedDict, total=False):
     trigger: str
     consequence: str
     escape: str
+    locations: list[str]
+    follow_up: str
 
 
 class ReviewerFinding(_FindingBasis):
@@ -36,6 +39,11 @@ class ReviewerFinding(_FindingBasis):
     expected: str
     observed: str
     severity: str
+
+
+def finding_fingerprint(finding: ReviewerFinding) -> str:
+    identity = "\0".join((finding["task"], finding["kind"], finding.get("requirement", "")))
+    return hashlib.sha256(identity.encode()).hexdigest()[:12]
 
 
 class IntegrationFields(TypedDict):
@@ -111,6 +119,10 @@ FIXABLE_FINDING_KINDS = frozenset(
 )
 REVIEWER_SEVERITIES = frozenset({"blocker", "major", "minor", "judgment"})
 BASIS_FIELDS = ("requirement", "trigger", "consequence")
+_FINDINGS_BLOCK = re.compile(
+    r"(?is)^\s*findings:\s*(.*?)^\s*integration:\s*",
+    re.MULTILINE,
+)
 
 
 def _short_kind(record_type: str) -> str:
@@ -183,7 +195,7 @@ def _record_matches_phase(record: ReviewerRecord, phase: str) -> bool:
 def build_reviewer_brief(
     *,
     records: Sequence[ReviewerRecord],
-    phase_diff: str,
+    phase_diff: str | None,
     base: str = "main",
     phase_head: str = "HEAD",
     phase: str | None = None,
@@ -229,15 +241,16 @@ def build_reviewer_brief(
                 sections.append(text)
                 sections.append("")
 
-    diff_label = phase_diff_range(base, phase_head)
-    sections.append("## Phase diff")
-    sections.append("")
-    sections.append(f"`git diff {diff_label}`")
-    sections.append("")
-    sections.append("```diff")
-    sections.append(phase_diff.rstrip() if phase_diff else "(empty)")
-    sections.append("```")
-    sections.append("")
+    if phase_diff is not None:
+        diff_label = phase_diff_range(base, phase_head)
+        sections.append("## Phase diff")
+        sections.append("")
+        sections.append(f"`git diff {diff_label}`")
+        sections.append("")
+        sections.append("```diff")
+        sections.append(phase_diff.rstrip() if phase_diff else "(empty)")
+        sections.append("```")
+        sections.append("")
 
     return "\n".join(sections)
 
@@ -265,7 +278,7 @@ def classify_findings(
 
     A blocking `judgment` finding needs the requirement it contradicts. Any other blocking
     finding needs a requirement, a trigger and a consequence, and a `missing-test` finding
-    also needs an escaping regression.
+    also needs an escaping regression. Every blocking finding also needs `locations`.
     """
     classified: list[ReviewerFinding] = []
     demoted: list[str] = []
@@ -277,7 +290,9 @@ def classify_findings(
             else:
                 escape = ("escape",) if finding["kind"] == "missing-test" else ()
                 needed = [*BASIS_FIELDS, *escape]
-            if any(not str(finding.get(name) or "").strip() for name in needed):
+            missing_basis = any(not str(finding.get(name) or "").strip() for name in needed)
+            missing_locations = not finding.get("locations")
+            if missing_basis or missing_locations:
                 updated["blocking"] = False
                 demoted.append(f"{finding['task']}:{finding['kind']}")
         classified.append(updated)
@@ -299,6 +314,41 @@ def _parse_blocking(rest: str) -> bool | None:
     raise ValueError(f"reviewer finding blocking must be true or false, not {value!r}")
 
 
+def _parse_locations(rest: str) -> list[str]:
+    match = re.search(r"(?im)^[ \t]*locations:[ \t]*(.*)$", rest)
+    if match is None:
+        return []
+    raw = match.group(1).strip()
+    if not raw:
+        return []
+    return [part.strip() for part in raw.split(",")]
+
+
+def _findings_block(text: str) -> str:
+    raw = _strip_fence(text)
+    findings_m = _FINDINGS_BLOCK.search(raw)
+    return findings_m.group(1) if findings_m else ""
+
+
+def _is_repo_relative_path(path: str) -> bool:
+    if not path or path.startswith(("/", "\\")):
+        return False
+    candidate = Path(path)
+    if candidate.is_absolute():
+        return False
+    return ".." not in candidate.parts
+
+
+def _validate_location(entry: str) -> None:
+    path, separator, line = entry.rpartition(":")
+    if (
+        not separator
+        or not _is_repo_relative_path(path)
+        or re.fullmatch(r"[1-9][0-9]*", line) is None
+    ):
+        raise ValueError(f"reviewer finding location is malformed: {entry}")
+
+
 def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
     """Parse the structured PASS/NEEDS_WORK block from the reviewer.
 
@@ -311,12 +361,7 @@ def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
         verdict = "NEEDS_WORK"
 
     findings: list[ReviewerFinding] = []
-    findings_m = re.search(
-        r"(?is)^\s*findings:\s*(.*?)^\s*integration:\s*",
-        raw,
-        re.MULTILINE,
-    )
-    findings_block = findings_m.group(1) if findings_m else ""
+    findings_block = _findings_block(raw)
     if findings_block.strip() and findings_block.strip() not in {"[]", "-", "[]\n"}:
         chunks = re.split(r"(?m)^\s*-\s+task:\s*", findings_block)
         for chunk in chunks:
@@ -343,6 +388,10 @@ def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
                 match = re.search(rf"(?im)^\s*{name}:\s*(.+)$", rest)
                 if match:
                     finding[name] = match.group(1).strip()
+            follow_up = re.search(r"(?im)^\s*follow_up:[ \t]*(\S+)", rest)
+            if follow_up:
+                finding["follow_up"] = follow_up.group(1)
+            finding["locations"] = _parse_locations(rest)
             findings.append(finding)
 
     integration: IntegrationFields = {
@@ -370,13 +419,30 @@ def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
     }
 
 
+def parse_recorded_review(text: str) -> ParsedReviewerOutput:
+    """Parse a stored review body, which the review technique recorded in canonical form."""
+    parsed = parse_reviewer_output(text)
+    if parsed["demoted"]:
+        raise ValueError(
+            "recorded review is not canonical: blocking findings "
+            f"{', '.join(parsed['demoted'])} lack a basis or locations; review the phase again"
+        )
+    return parsed
+
+
+def canonical_review(text: str) -> tuple[ParsedReviewerOutput, str]:
+    """Validate a reviewer response and return it with the canonical text to record."""
+    parsed = validate_reviewer_output(text)
+    return parsed, render_reviewer_output(parsed)
+
+
 def validate_reviewer_output(text: str) -> ParsedReviewerOutput:
     """Require a complete, internally consistent host reviewer response."""
     raw = _strip_fence(text)
     for section in ("verdict", "findings", "integration"):
         if len(re.findall(rf"(?im)^\s*{section}:\s*", raw)) != 1:
             raise ValueError(f"reviewer output must contain exactly one {section}: section")
-    findings_match = re.search(r"(?is)^\s*findings:\s*(.*?)^\s*integration:\s*", raw, re.MULTILINE)
+    findings_match = _FINDINGS_BLOCK.search(raw)
     if findings_match is None:
         raise ValueError("reviewer output has a malformed findings section")
     findings_block = findings_match.group(1).strip()
@@ -412,7 +478,39 @@ def validate_reviewer_output(text: str) -> ParsedReviewerOutput:
             raise ValueError(f"reviewer finding has unsupported kind: {finding['kind']}")
         if finding["severity"] not in REVIEWER_SEVERITIES:
             raise ValueError(f"reviewer finding has unsupported severity: {finding['severity']}")
+        for entry in finding.get("locations") or []:
+            _validate_location(entry)
     return parsed
+
+
+def render_reviewer_output(parsed: ParsedReviewerOutput) -> str:
+    """Write a parsed reviewer result back to the canonical reviewer text."""
+    lines = [f"verdict: {parsed['verdict']}"]
+    findings = parsed["findings"]
+    if not findings:
+        lines.append("findings: []")
+    else:
+        lines.append("findings:")
+        for finding in findings:
+            lines.append(f"  - task: {finding['task']}")
+            for key in ("kind", "expected", "observed", "severity"):
+                lines.append(f"    {key}: {finding[key]}")
+            if "blocking" in finding:
+                lines.append(f"    blocking: {'true' if finding['blocking'] else 'false'}")
+            for key in (*BASIS_FIELDS, "escape"):
+                value = finding.get(key)
+                if value:
+                    lines.append(f"    {key}: {value}")
+            if follow_up := finding.get("follow_up"):
+                lines.append(f"    follow_up: {follow_up}")
+            locations = finding.get("locations") or []
+            if locations:
+                lines.append(f"    locations: {', '.join(locations)}")
+    integration = parsed["integration"]
+    lines.append("integration:")
+    for key in ("interfaces", "assumptions", "invariants", "conflicts"):
+        lines.append(f"  {key}: {integration[key]}")
+    return "\n".join(lines) + "\n"
 
 
 def verdict_to_result(verdict: str) -> str:

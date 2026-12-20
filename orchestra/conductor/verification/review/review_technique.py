@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject
-from orchestra.conductor.verification.review.reviewer import validate_reviewer_output
+from orchestra.conductor.verification.review.reviewer import (
+    canonical_review,
+    validate_reviewer_output,
+)
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
 
@@ -19,11 +22,11 @@ class ReviewTechnique:
         del config
         if context.reviewer_output is None or not context.reviewer_output.strip():
             raise ValueError("review plugin requires structured output from the host reviewer")
-        parsed = validate_reviewer_output(context.reviewer_output)
+        parsed, canonical = canonical_review(context.reviewer_output)
         verdict = parsed["verdict"]
         return TechniqueResult(
             verdict="pass" if verdict == "PASS" else "fail",
-            output={"verdict": verdict, "reviewer_output": context.reviewer_output},
+            output={"verdict": verdict, "reviewer_output": canonical},
         )
 
     def validate_result(self, result: TechniqueResult) -> None:

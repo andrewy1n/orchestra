@@ -14,6 +14,8 @@ from orchestra.canon.check_run import CheckRun, read_check_runs
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonValue, Record
+from orchestra.composer import idea
+from orchestra.composer.records import IDEA
 from orchestra.conductor.agents.telemetry import EventOwner
 from orchestra.conductor.landing.repair_round import (
     RepairFailure,
@@ -28,7 +30,8 @@ from orchestra.conductor.verification.levels.collect import collect_run
 from orchestra.conductor.verification.levels.record_input import record_input_check
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
 from orchestra.conductor.verification.review.review_brief import build_review_brief
-from orchestra.conductor.verification.review.reviewer import parse_reviewer_output
+from orchestra.conductor.verification.review.review_round import judge_review
+from orchestra.conductor.verification.review.reviewer import parse_recorded_review
 from orchestra.score.lookups import corrected_ids
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.context import JobFailed, Run, commit_tree, require
@@ -237,7 +240,7 @@ def _blocked(run: Run, head: str) -> bool:
 def _judgments(text: str) -> str:
     return "; ".join(
         f"{finding.get('requirement') or finding['task']}: {finding['observed']}"
-        for finding in parse_reviewer_output(text)["findings"]
+        for finding in parse_recorded_review(text)["findings"]
         if finding["severity"] == "judgment" and finding.get("blocking")
     )
 
@@ -265,6 +268,7 @@ def _review(run: Run, head: str, check_id: str, response: ResponseScope | None) 
     recorded = _runs_at(run, head).get(check_id)
     if recorded is None:
         place = run.ready.place
+        since = _passed_revision(run, head, check_id) if response else None
         brief = build_review_brief(
             run.project,
             place.worktree,
@@ -272,7 +276,7 @@ def _review(run: Run, head: str, check_id: str, response: ResponseScope | None) 
             phase_head=head,
             phase=run.phase,
             architecture_context=run.architecture_context,
-            since=_passed_revision(run, head, check_id) if response else None,
+            since=since,
             requested=response.requested if response else (),
         )
         prompt = prompts.review_prompt(brief)
@@ -280,17 +284,41 @@ def _review(run: Run, head: str, check_id: str, response: ResponseScope | None) 
             route = run.role_route("review")
             result = run.job("review", run.phase, prompt, place.worktree, route=route)
         require("review", run.phase, result)
+        text, follow_ups = judge_review(
+            run.project, place.worktree, run.phase, head, result.final_text, since=since
+        )
+        for subject, finding in follow_ups.items():
+            if run.project.find(IDEA, subject) is None:
+                idea.capture(
+                    run.project,
+                    subject,
+                    kind="repair",
+                    effort=run.ready.phase.effort,
+                    phase=run.phase,
+                    source=f"review:{run.phase}",
+                    body=(
+                        f"Task: {finding['task']}\n\n"
+                        f"Kind: {finding['kind']}\n\n"
+                        f"Requirement: {finding.get('requirement', '')}\n\n"
+                        f"Expected: {finding['expected']}\n\n"
+                        f"Observed: {finding['observed']}\n\n"
+                        f"Locations: {', '.join(finding.get('locations', []))}"
+                    ),
+                )
+            run.progress.event(
+                f"review: late finding {finding['task']} ({finding['kind']}) is follow-up {subject}"
+            )
         outcome = record_input_check(
             place.worktree,
             check_id=check_id,
             trigger=TRIGGER,
             revision=head,
-            text=result.final_text,
+            text=text,
             phase=run.phase,
             effort=run.ready.phase.effort,
             open_project=lambda: run.project,
         )
-        passed, text = outcome.passed, result.final_text
+        passed = outcome.passed
     else:
         passed, text = recorded.result == "pass", recorded.record.get("body") or ""
     judged = "" if passed else _judgments(text)
