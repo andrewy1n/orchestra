@@ -13,6 +13,7 @@ from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools import Git
 from orchestra.tuner.authoring.lint import has_outcome_signal
 from orchestra.tuner.meta.diff import ChangedFile, changed_files, hunks
+from orchestra.tuner.meta.frontend import UNSUPPORTED_SURFACE, has_frontend_change
 from orchestra.tuner.meta.output import outcome, require_calibration
 from orchestra.tuner.meta.planned import (
     head_test_names,
@@ -99,7 +100,7 @@ def _audit(context: PluginContext) -> TechniqueResult:
     roots = test_roots(root, head)
     test_files = tuple(item for item in all_files if is_test_path(item.path, roots))
     if not test_files:
-        return _skipped(context)
+        return _skipped(context, all_files)
     git = Git(root)
     fork = git.merge_base(base, head)
     views = [_view(git, fork, head, item) for item in test_files]
@@ -159,11 +160,12 @@ def _audit(context: PluginContext) -> TechniqueResult:
     return outcome("fail", PLUGIN_ID, context, summary, payload)
 
 
-def _skipped(context: PluginContext) -> TechniqueResult:
+def _skipped(context: PluginContext, files: tuple[ChangedFile, ...]) -> TechniqueResult:
+    reason = UNSUPPORTED_SURFACE if has_frontend_change(files) else "no test diff"
     payload = _payload([], [], [], [])
     payload[_REQUIRED_KEY] = []
-    payload["reason"] = "no test diff"
-    return outcome("skip", PLUGIN_ID, context, "no test diff", payload)
+    payload["reason"] = reason
+    return outcome("skip", PLUGIN_ID, context, reason, payload)
 
 
 def _payload(

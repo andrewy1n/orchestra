@@ -150,6 +150,76 @@ def test_no_test_diff_passes_with_note(tmp_path: Path) -> None:
     assert result.output["tests"] == {}
 
 
+_FRONTEND_VITEST = "dashboard/frontend/src/theme.test.ts"
+_FRONTEND_VITEST_TSX = "dashboard/frontend/src/Widget.test.tsx"
+_FRONTEND_PLAYWRIGHT = "dashboard/frontend/e2e/app.spec.ts"
+_FRONTEND_SOURCE = "dashboard/frontend/src/theme.ts"
+_VITEST_BODY = (
+    'import { expect, it } from "vitest";\n\nit("loads", () => {\n  expect(1).toBe(1);\n});\n'
+)
+_PLAYWRIGHT_BODY = (
+    'import { expect, test } from "@playwright/test";\n\n'
+    'test("opens", async ({ page }) => {\n  await expect(page).toHaveURL("/");\n});\n'
+)
+
+
+def _frontend_repo(tmp_path: Path, files: dict[str, str], *, keep_app: bool = False) -> Path:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _git(root, "init", "-q", "-b", "main")
+    (root / "README.md").write_text("x\n", encoding="utf-8")
+    if keep_app:
+        (root / "app.py").write_text(BASE_APP, encoding="utf-8")
+        tests = root / "tests"
+        tests.mkdir()
+        (tests / "test_existing.py").write_text(
+            "def test_existing():\n    assert True\n", encoding="utf-8"
+        )
+    _commit(root, "base")
+    _git(root, "checkout", "-q", "-b", "feature")
+    if keep_app:
+        (root / "app.py").write_text(HEAD_APP, encoding="utf-8")
+    for name, body in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+    _commit(root, "feature")
+    return root
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        (_FRONTEND_VITEST, _VITEST_BODY),
+        (_FRONTEND_VITEST_TSX, _VITEST_BODY),
+        (_FRONTEND_PLAYWRIGHT, _PLAYWRIGHT_BODY),
+    ],
+)
+def test_frontend_only_test_diff_skips_as_unsupported(tmp_path: Path, path: str, body: str) -> None:
+    result = _run(_frontend_repo(tmp_path, {path: body}), kind="repair")
+    assert result.verdict == "skip"
+    assert result.output["summary"] == "not supported for this surface"
+    assert result.output["tests"] == {}
+    assert result.output["files"] == []
+
+
+def test_frontend_only_source_diff_skips_as_unsupported(tmp_path: Path) -> None:
+    result = _run(_frontend_repo(tmp_path, {_FRONTEND_SOURCE: "export const theme = 'dark';\n"}))
+    assert result.verdict == "skip"
+    assert result.output["summary"] == "not supported for this surface"
+
+
+def test_mixed_python_and_frontend_tests_still_replays_python(tmp_path: Path) -> None:
+    root = _frontend_repo(
+        tmp_path,
+        {"tests/test_fails.py": FAILS_ON_BASE, _FRONTEND_VITEST: _VITEST_BODY},
+        keep_app=True,
+    )
+    result = _run(root)
+    assert result.output["files"] == ["tests/test_fails.py"]
+    assert _tests(result) == {"tests/test_fails.py::test_add": "assertion_failed_on_base"}
+
+
 def test_deleted_test_file_is_not_a_test_diff(tmp_path: Path) -> None:
     root = _make_repo(tmp_path, {})
     (root / "tests" / "test_existing.py").unlink()

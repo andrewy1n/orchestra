@@ -283,6 +283,77 @@ def test_diff_without_test_files_skips_with_reason(tmp_path: Path) -> None:
     assert result.output["reason"] == "no test diff"
 
 
+_FRONTEND_VITEST = "dashboard/frontend/src/theme.test.ts"
+_FRONTEND_VITEST_TSX = "dashboard/frontend/src/Widget.test.tsx"
+_FRONTEND_PLAYWRIGHT = "dashboard/frontend/e2e/app.spec.ts"
+_FRONTEND_SOURCE = "dashboard/frontend/src/theme.ts"
+_VITEST_BODY = (
+    'import { expect, it } from "vitest";\n\nit("loads", () => {\n  expect(1).toBe(1);\n});\n'
+)
+_PLAYWRIGHT_BODY = (
+    'import { expect, test } from "@playwright/test";\n\n'
+    'test("opens", async ({ page }) => {\n  await expect(page).toHaveURL("/");\n});\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        (_FRONTEND_VITEST, _VITEST_BODY),
+        (_FRONTEND_VITEST_TSX, _VITEST_BODY),
+        (_FRONTEND_PLAYWRIGHT, _PLAYWRIGHT_BODY),
+    ],
+)
+def test_frontend_only_test_diff_skips_as_unsupported(tmp_path: Path, path: str, body: str) -> None:
+    result = _audit(tmp_path, {}, {path: body})
+    assert result.verdict == "skip"
+    assert result.output["reason"] == "not supported for this surface"
+    assert result.output["summary"] == "not supported for this surface"
+
+
+def test_frontend_only_source_diff_skips_as_unsupported(tmp_path: Path) -> None:
+    result = _audit(
+        tmp_path,
+        {_FRONTEND_SOURCE: "export const theme = 'light';\n"},
+        {_FRONTEND_SOURCE: "export const theme = 'dark';\n"},
+    )
+    assert result.verdict == "skip"
+    assert result.output["reason"] == "not supported for this surface"
+
+
+def test_deleted_frontend_test_skips_as_unsupported(tmp_path: Path) -> None:
+    result = _audit(tmp_path, {_FRONTEND_VITEST: _VITEST_BODY}, {_FRONTEND_VITEST: None})
+    assert result.verdict == "skip"
+    assert result.output["reason"] == "not supported for this surface"
+
+
+def test_mixed_python_and_frontend_tests_still_audits_python(tmp_path: Path) -> None:
+    result = _audit(
+        tmp_path,
+        {
+            "tests/test_box.py": "def test_keep():\n    assert 1\n\n\ndef test_drop():\n    assert 1\n"
+        },
+        {
+            "tests/test_box.py": "def test_keep():\n    assert 1\n",
+            _FRONTEND_VITEST: _VITEST_BODY,
+        },
+    )
+    assert result.verdict == "fail"
+    assert result.output["deleted_tests"] == ["tests/test_box.py::test_drop"]
+
+
+def test_mixed_python_source_and_frontend_without_python_tests_skips_as_unsupported(
+    tmp_path: Path,
+) -> None:
+    result = _audit(
+        tmp_path,
+        {MODULE: SERVICE, _FRONTEND_SOURCE: "export const theme = 'light';\n"},
+        {MODULE: SERVICE + "\nX = 1\n", _FRONTEND_SOURCE: "export const theme = 'dark';\n"},
+    )
+    assert result.verdict == "skip"
+    assert result.output["reason"] == "not supported for this surface"
+
+
 def test_unreadable_base_raises_instead_of_passing(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()
