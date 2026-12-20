@@ -3,10 +3,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from orchestra.canon.errors import StoreError
+from orchestra.canon.errors import StoreError, StoreNotInitializedError
 from orchestra.canon.payload_view import payload_field
-from orchestra.canon.project import NoArtifactStoreError, Project
-from orchestra.canon.workspace import Access, StoreNotReady, Workspace
+from orchestra.canon.project import Project, StoreBindingError, find_read_only_store
 from orchestra.score.planning.artifact_records import ARTIFACT_TYPE, FORMATS
 from orchestra.score.planning.blueprint import Blueprint, compute_contract_sha256
 from orchestra.tools.artifacts import ArtifactError as ArtifactError
@@ -157,10 +156,9 @@ def load_verified_blueprint_artifacts(
 ) -> tuple[PinnedArtifact, ...]:
     if project is None and (blueprint.artifacts or blueprint.artifact_pins):
         try:
-            project = Workspace(root=root, access=Access.READ).open()
-        except StoreNotReady as exc:
-            if not isinstance(exc.cause, NoArtifactStoreError):
-                raise ArtifactError(str(exc)) from exc
+            project = find_read_only_store(root)
+        except (StoreBindingError, StoreNotInitializedError) as exc:
+            raise ArtifactError(str(exc)) from exc
     if blueprint.artifact_pins:
         loaded, contents = _native_artifacts(project, blueprint.artifacts, blueprint.artifact_pins)
         computed = compute_contract_sha256(blueprint.contract, pinned_contents=contents)

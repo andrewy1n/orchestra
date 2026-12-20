@@ -351,6 +351,17 @@ def test_damaged_mapped_pin_fails_even_with_a_local_copy(project: Project) -> No
     assert report.retirement_candidates == []
 
 
+def test_invalid_store_binding_fails_even_with_a_local_copy(project: Project) -> None:
+    root = project.project_root
+    _commit(root, PATH, V1, "approve v1")
+    _seed_history(project)
+    blueprint = read_blueprint(project.resolve("score:blueprint", "p1"))
+    (root / ".canon" / "store-binding.local.json").write_text("{}", encoding="utf-8")
+
+    with pytest.raises(ArtifactError, match="Invalid store binding"):
+        load_verified_blueprint_artifacts(root, blueprint)
+
+
 def test_duplicate_mapping_is_reported_before_writing(project: Project) -> None:
     root = project.project_root
     _commit(root, PATH, V1, "approve v1")
