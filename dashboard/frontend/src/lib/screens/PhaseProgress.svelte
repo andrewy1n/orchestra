@@ -1,6 +1,7 @@
 <script lang="ts">
   import Check from "@lucide/svelte/icons/check";
   import type { Progress } from "../../api-types";
+  import { summarizeBlockers } from "./phase/blockerSummary";
 
   let {
     progress,
@@ -8,9 +9,11 @@
   }: { progress: Progress | null | undefined; draftChecksInAttention: string[] } = $props();
 
   const blockedStage = $derived(progress?.stages.some((stage) => stage.state === "blocked"));
-  const blockers = $derived(progress?.blockers.items.filter((detail) =>
+  const rawBlockers = $derived(progress?.blockers.items.filter((detail) =>
     !draftChecksInAttention.includes(detail) || (blockedStage && detail === progress?.reason),
   ) ?? []);
+  const blockerSummary = $derived(summarizeBlockers(rawBlockers));
+  const blockers = $derived([...blockerSummary.headline, ...blockerSummary.overflow]);
 
   const taskSegments = $derived(progress ? [
     { state: "done", count: progress.tasks.done },

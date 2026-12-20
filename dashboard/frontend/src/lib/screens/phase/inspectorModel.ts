@@ -11,6 +11,18 @@ export interface Fact {
 	value: string;
 }
 
+export interface TouchedFile {
+	name: string;
+	dir: string;
+	path: string;
+}
+
+export interface TouchesSummary {
+	count: number;
+	summary: string;
+	files: TouchedFile[];
+}
+
 export interface AttemptRow {
 	key: string;
 	role: string;
@@ -51,6 +63,8 @@ export interface TaskInspector extends InspectorBase {
 	routing: RoutingEvent[];
 	attempts: AttemptRow[];
 	attributes: Fact[];
+	unrecordedAttributes: string[];
+	touches: TouchesSummary | null;
 	unavailable: string[];
 	transcript: TranscriptSource;
 }
@@ -77,6 +91,43 @@ function text(value: unknown): string {
 	if (Array.isArray(value)) return value.map(text).filter(Boolean).join(", ");
 	if (typeof value === "object") return JSON.stringify(value);
 	return String(value);
+}
+
+function summarizeTouches(paths: readonly string[]): TouchesSummary | null {
+	const cleaned = paths.map((item) => item.trim()).filter(Boolean);
+	if (!cleaned.length) return null;
+
+	const files: TouchedFile[] = [...new Set(cleaned)]
+		.sort((a, b) => a.localeCompare(b))
+		.map((path) => {
+			const slash = path.lastIndexOf("/");
+			if (slash === -1) return { name: path, dir: "", path };
+			return {
+				name: path.slice(slash + 1) || path,
+				dir: path.slice(0, slash),
+				path,
+			};
+		});
+
+	const dirBuckets = new Set<string>();
+	for (const file of files) {
+		if (!file.dir) continue;
+		const parts = file.dir.split("/").filter(Boolean);
+		dirBuckets.add(parts.slice(0, 2).join("/"));
+	}
+
+	const dirs = [...dirBuckets];
+	const noun = files.length === 1 ? "file" : "files";
+	let summary = `${files.length} ${noun}`;
+	if (dirs.length === 1) {
+		summary += ` in ${dirs[0]}`;
+	} else if (dirs.length === 2) {
+		summary += ` in ${dirs[0]}, ${dirs[1]}`;
+	} else if (dirs.length > 2) {
+		summary += ` in ${dirs[0]}, ${dirs[1]} +${dirs.length - 2} more`;
+	}
+
+	return { count: files.length, summary, files };
 }
 
 function attemptRow(attempt: TaskAttempt, index: number): AttemptRow {
@@ -234,6 +285,8 @@ function inspectTask(node: GraphNode): TaskInspector {
 	if (!ordered.length) unavailable.push("No attempts recorded for this node.");
 
 	const attributes: Fact[] = [];
+	const unrecordedAttributes: string[] = [];
+	const touches = task ? summarizeTouches(task.touches) : null;
 	if (task) {
 		const rows: [string, unknown][] = [
 			["Task", task.id],
@@ -246,7 +299,6 @@ function inspectTask(node: GraphNode): TaskInspector {
 			["Requirements", task.requirements],
 			["Depends on", task.depends_on],
 			["Waits on", task.waits_on],
-			["Touches", task.touches],
 			["Write root", task.write_root],
 			[
 				"Estimate",
@@ -260,8 +312,12 @@ function inspectTask(node: GraphNode): TaskInspector {
 			],
 			["Cost", task.cost_usd != null ? `$${task.cost_usd.toFixed(2)}` : ""],
 		];
-		for (const [label, value] of rows)
-			attributes.push({ label, value: text(value) || NOT_RECORDED });
+		for (const [label, value] of rows) {
+			const formatted = text(value);
+			if (formatted) attributes.push({ label, value: formatted });
+			else unrecordedAttributes.push(label);
+		}
+		if (!touches) unrecordedAttributes.push("Touches");
 	} else {
 		for (const fact of details?.facts ?? [])
 			attributes.push({ label: fact.label, value: fact.value });
@@ -290,6 +346,8 @@ function inspectTask(node: GraphNode): TaskInspector {
 		routing: routeEvents.map(routingEvent),
 		attempts: ordered.map(attemptRow),
 		attributes,
+		unrecordedAttributes,
+		touches,
 		unavailable,
 		transcript: transcriptSource(ordered, (evidence?.checks.length ?? 0) > 0),
 	};

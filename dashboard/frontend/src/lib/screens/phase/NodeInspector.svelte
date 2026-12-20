@@ -1,8 +1,10 @@
 <script lang="ts">
   import { INSPECTOR_TABS, type InspectorTab, inspector } from "$lib/state/inspector.svelte";
   import { nodeTone } from "./buildStatus";
-  import type { AttemptRow, Fact, TranscriptSource } from "./inspectorModel";
+  import type { AttemptRow, Fact, TouchesSummary, TranscriptSource } from "./inspectorModel";
+  import MarkdownBlock from "./MarkdownBlock.svelte";
   import { sentenceCase } from "./nodeLabels";
+  import { parseTranscript } from "./transcriptModel";
 
   let {
     placement,
@@ -11,6 +13,14 @@
   }: { placement: "drawer" | "dialog"; wide?: boolean; onclose: () => void } = $props();
 
   const view = $derived(inspector.view);
+  let showRawTranscript = $state(false);
+  const parsedTranscript = $derived(parseTranscript(inspector.transcriptText));
+
+  $effect(() => {
+    inspector.selectedId;
+    inspector.transcriptFile;
+    showRawTranscript = false;
+  });
 
   function focusTab(id: InspectorTab) {
     inspector.tab = id;
@@ -38,6 +48,22 @@
       <div data-inspector-field={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>
     {/each}
   </dl>
+{/snippet}
+
+{#snippet touchesSection(touches: TouchesSummary)}
+  <details class="node-inspector-disclosure" data-inspector-touches open={touches.count <= 3}>
+    <summary>Touches · {touches.summary}</summary>
+    <ul class="node-inspector-files">
+      {#each touches.files as file (file.path)}
+        <li title={file.path}>
+          <span class="node-inspector-file-name">{file.name}</span>
+          {#if file.dir}
+            <span class="node-inspector-file-dir">{file.dir}</span>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  </details>
 {/snippet}
 
 {#snippet attempts(rows: AttemptRow[])}
@@ -74,10 +100,116 @@
       {#if inspector.transcriptTruncated}
         <p class="build-node-meta" data-transcript-truncated>Showing the end of a longer transcript.</p>
       {/if}
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable transcript must be keyboard reachable -->
-      <!-- biome-ignore lint/a11y/useSemanticElements: pre keeps transcript whitespace -->
-      <pre class="node-inspector-transcript" role="region" tabindex="0" aria-label="Transcript">{inspector.transcriptText || "The transcript is empty."}</pre>
+      {#if parsedTranscript.structured}
+        <div class="tx-toolbar">
+          <span class="build-node-meta">
+            {#if parsedTranscript.blocks.length === 1 && parsedTranscript.blocks[0].kind === "result"}
+              {@const res = parsedTranscript.blocks[0]}
+              <span class="tx-pill" data-tone={res.isError ? "bad" : "ok"}>{res.isError ? "Error" : "Success"}</span>
+              {#if res.durationLabel}<span>{res.durationLabel}</span>{/if}
+            {:else}
+              {[
+                parsedTranscript.messageCount ? `${parsedTranscript.messageCount} ${parsedTranscript.messageCount === 1 ? "message" : "messages"}` : "",
+                parsedTranscript.stepCount ? `${parsedTranscript.stepCount} ${parsedTranscript.stepCount === 1 ? "step" : "steps"}` : "",
+                parsedTranscript.failureCount ? `${parsedTranscript.failureCount} ${parsedTranscript.failureCount === 1 ? "failure" : "failures"}` : "",
+              ].filter(Boolean).join(" · ") || "Structured transcript"}
+            {/if}
+          </span>
+          <button
+            type="button"
+            data-transcript-raw-toggle
+            onclick={() => (showRawTranscript = !showRawTranscript)}
+          >
+            {showRawTranscript ? "Show formatted" : "Show raw"}
+          </button>
+        </div>
+      {/if}
+      {#if parsedTranscript.structured && !showRawTranscript}
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+        <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable transcript must be keyboard reachable -->
+        <section class="node-inspector-transcript tx-timeline" tabindex="0" aria-label="Transcript" data-transcript-timeline>
+          {#if !parsedTranscript.blocks.length}
+            <p class="build-node-meta m-0">No readable entries yet.</p>
+          {:else}
+            {#each parsedTranscript.blocks as block (block.key)}
+              {#if block.kind === "message"}
+                <div class="tx-prose" data-tx-entry="message">
+                  <MarkdownBlock body={block.text} linkCtx={null} />
+                </div>
+              {:else if block.kind === "result"}
+                <div class="tx-prose" data-tx-entry="result">
+                  <MarkdownBlock body={block.text} linkCtx={null} />
+                </div>
+              {:else if block.kind === "error"}
+                <div class="tx-error" data-tx-entry="error">{block.text}</div>
+              {:else}
+                <div class="tx-step-group" data-tx-entry="steps">
+                  {#each block.items as step (step.key)}
+                    {#if step.kind === "command"}
+                      {@const failed = step.exitCode !== null && step.exitCode !== 0}
+                      <details class="tx-step" open={failed} data-tx-step="command">
+                        <summary>
+                          <span class="tx-step-kind">Run</span>
+                          <span class="tx-step-label" title={step.command}>{step.command || "(command)"}</span>
+                          {#if step.running}
+                            <span class="tx-pill" data-tone="run">running</span>
+                          {:else if step.exitCode !== null}
+                            <span class="tx-pill" data-tone={failed ? "bad" : "ok"}>exit {step.exitCode}</span>
+                          {/if}
+                        </summary>
+                        {#if step.output}
+                          <pre class="tx-step-output">{step.output}</pre>
+                        {/if}
+                      </details>
+                    {:else if step.kind === "files"}
+                      <details class="tx-step" data-tx-step="files">
+                        <summary>
+                          <span class="tx-step-kind">Edit</span>
+                          <span class="tx-step-label">
+                            {step.files.length === 1 ? step.files[0] : `${step.files.length} files modified`}
+                          </span>
+                          <span class="tx-pill" data-tone="dim">files</span>
+                        </summary>
+                        <ul class="tx-file-list">
+                          {#each step.files as path (path)}
+                            <li>{path}</li>
+                          {/each}
+                        </ul>
+                      </details>
+                    {:else if step.kind === "tool"}
+                      <details class="tx-step" open={step.isError} data-tx-step="tool">
+                        <summary>
+                          <span class="tx-step-kind">Tool</span>
+                          <span class="tx-step-label">{step.title}</span>
+                          {#if step.isError}
+                            <span class="tx-pill" data-tone="bad">error</span>
+                          {/if}
+                        </summary>
+                        {#if step.detail}
+                          <pre class="tx-step-output">{step.detail}</pre>
+                        {/if}
+                      </details>
+                    {:else}
+                      <details class="tx-step" data-tx-step="reasoning">
+                        <summary>
+                          <span class="tx-step-kind">Note</span>
+                          <span class="tx-step-label">Reasoning</span>
+                        </summary>
+                        <p class="tx-reasoning">{step.text}</p>
+                      </details>
+                    {/if}
+                  {/each}
+                </div>
+              {/if}
+            {/each}
+          {/if}
+        </section>
+      {:else}
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+        <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable transcript must be keyboard reachable -->
+        <!-- biome-ignore lint/a11y/useSemanticElements: pre keeps transcript whitespace -->
+        <pre class="node-inspector-transcript" role="region" tabindex="0" aria-label="Transcript">{inspector.transcriptText || "The transcript is empty."}</pre>
+      {/if}
     {/if}
   </div>
 {/snippet}
@@ -154,12 +286,29 @@
             <p class="build-node-meta" data-inspector-unavailable>{note}</p>
           {/each}
         {:else if inspector.tab === "attributes"}
-          {#if view.attributes.length}
-            <dl data-inspector-attributes>
-              {#each view.attributes as fact (fact.label)}
-                <div><dt>{fact.label}</dt><dd>{fact.value}</dd></div>
-              {/each}
-            </dl>
+          {#if view.attributes.length || view.touches || view.unrecordedAttributes.length}
+            <div data-inspector-attributes>
+              {#if view.attributes.length}
+                <dl>
+                  {#each view.attributes as fact (fact.label)}
+                    <div><dt>{fact.label}</dt><dd>{fact.value}</dd></div>
+                  {/each}
+                </dl>
+              {/if}
+              {#if view.touches}
+                {@render touchesSection(view.touches)}
+              {/if}
+              {#if view.unrecordedAttributes.length}
+                <details class="node-inspector-disclosure" data-inspector-unrecorded>
+                  <summary>
+                    {view.unrecordedAttributes.length} unrecorded {view.unrecordedAttributes.length === 1 ? "field" : "fields"}
+                  </summary>
+                  <p class="build-node-meta m-0 mt-1.5">
+                    {view.unrecordedAttributes.join(", ")} — Not recorded
+                  </p>
+                </details>
+              {/if}
+            </div>
           {:else}
             <p class="build-node-meta" data-inspector-unavailable>No planned attributes for this node.</p>
           {/if}

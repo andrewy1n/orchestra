@@ -431,4 +431,36 @@ describe("Build observability dock", () => {
 			"—",
 		]);
 	});
+
+	it("caps long groups to 10 rows by default and formats expanded details cleanly", () => {
+		const data = deliver({ stage: "build" });
+		addEvents(
+			data,
+			Array.from({ length: 12 }, (_, idx) => ({
+				group: "wave-1",
+				kind: "ROUTING",
+				summary: `Event number ${idx + 1}`,
+				scope: "alpha",
+				issue: idx === 11 ? "retry" : null,
+				fields: {
+					job_id: `job-${idx + 1}`,
+					pool: ["sol", "sonnet"],
+					dropped: [],
+				},
+			})),
+		);
+		mounted = setup(data, alpha);
+		const more = document.querySelector<HTMLButtonElement>(
+			'[data-activity-more="wave-2"]',
+		);
+		expect(more?.textContent?.trim()).toBe("Show 2 earlier events");
+		expect(document.body.textContent).not.toContain("Event number 1\n");
+		more?.click();
+		flushSync();
+		expect(document.body.textContent).toContain("Event number 1");
+		click("Event number 12");
+		expect(document.body.textContent).toContain("sol, sonnet");
+		expect(document.body.textContent).not.toContain('["sol","sonnet"]');
+		expect(document.body.textContent).toContain("job id: job-12");
+	});
 });

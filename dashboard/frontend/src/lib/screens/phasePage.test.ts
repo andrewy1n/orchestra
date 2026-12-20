@@ -360,6 +360,42 @@ describe("phase page", () => {
 		);
 	});
 
+	it("groups multiple check blockers into a summary with a collapsed disclosure", async () => {
+		await mountApp(
+			PAGE,
+			phaseResponse(
+				{ blueprint: blueprint() },
+				{
+					current: "land",
+					stages: stagesAt("land", true),
+					pull_request: pullRequest("draft"),
+					blockers: {
+						items: [
+							"missing check-at-head:test-canon: exited 1",
+							"missing check-at-head:test-dashboard: no check-run at head",
+							"missing reviewer-pass-at-head: no review check-run",
+						],
+						more: 0,
+						shown: [],
+						text: "",
+					},
+				},
+			),
+		);
+		expect(text("[data-phase-blockers]")).toContain(
+			"2 checks failing or not yet run at HEAD",
+		);
+		expect(text("[data-phase-blockers]")).toContain(
+			"Review not passing — no review check-run",
+		);
+		const checks = document.querySelector("main [data-blocker-checks]");
+		expect(checks).not.toBeNull();
+		expect(checks?.hasAttribute("open")).toBe(false);
+		expect(checks?.textContent).toContain("Show 2 checks");
+		expect(checks?.textContent).toContain("test-canon");
+		expect(checks?.textContent).toContain("not run at HEAD");
+	});
+
 	it("R29 the page writes nothing to the store", async () => {
 		const fetchMock = await mountApp(PAGE);
 		for (const tab of ["contract", "plan", "build", "proof"]) {

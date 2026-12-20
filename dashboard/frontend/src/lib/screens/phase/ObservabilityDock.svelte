@@ -5,6 +5,8 @@
   import type { GraphNode } from "../../../taskGraph";
   import { activityGroups } from "./activityModel";
 
+  const DEFAULT_GROUP_ROWS = 10;
+
   let { data, nodes, selected }: {
     data: DeliverResponse | null;
     nodes: GraphNode[];
@@ -17,6 +19,7 @@
   let issuesOnly = $state(false);
   let selectedOnly = $state(false);
   const openGroups = new SvelteMap<string, boolean>();
+  const expandedGroups = new SvelteSet<string>();
   const openEvents = new SvelteSet<string>();
   const groups = $derived(data ? activityGroups(data, nodes) : []);
   const kinds = $derived([...new Set(groups.flatMap((group) => group.rows.map(({ event }) => event.kind)))].sort());
@@ -39,11 +42,7 @@
   }
 
   function eventTime(at: string): string {
-    return new Date(at).toLocaleTimeString();
-  }
-
-  function field(value: unknown): string {
-    return typeof value === "string" ? value : JSON.stringify(value) ?? "—";
+    return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   }
 </script>
 
@@ -76,6 +75,9 @@
 
       {#each filtered as group (group.key)}
         {@const open = openGroups.get(group.key) ?? (group.active || group.issues > 0 || filtering)}
+        {@const showAll = filtering || expandedGroups.has(group.key) || group.rows.length <= DEFAULT_GROUP_ROWS}
+        {@const visibleRows = showAll ? group.rows : group.rows.slice(0, DEFAULT_GROUP_ROWS)}
+        {@const hiddenCount = group.rows.length - visibleRows.length}
         <div class="mb-2 overflow-hidden rounded border last:mb-0">
           <button type="button" class="flex w-full flex-wrap items-baseline justify-between gap-x-3 bg-secondary/60 px-2.5 py-1.5 text-left text-xs hover:bg-secondary" aria-expanded={open} onclick={() => openGroups.set(group.key, !open)}>
             <span class="font-semibold capitalize"><span aria-hidden="true">{open ? "▾" : "▸"}</span> {group.label}</span>
@@ -86,33 +88,62 @@
             </span>
           </button>
           {#if open}
-            {#each group.rows as row (row.key)}
+            {#each visibleRows as row (row.key)}
               {@const event = row.event}
               {@const expanded = openEvents.has(row.key)}
               <div class="border-t">
-                <button type="button" class="event-row w-full px-2.5 py-1.5 text-left text-xs hover:bg-secondary/60" aria-expanded={expanded} onclick={() => expanded ? openEvents.delete(row.key) : openEvents.add(row.key)}>
-                  <span class="text-muted-foreground" aria-hidden="true">{expanded ? "▾" : "▸"}</span>
-                  <time class="whitespace-nowrap font-mono text-muted-foreground" datetime={event.at} title={event.at}>{eventTime(event.at)}</time>
-                  <span class="event-scope truncate font-mono text-muted-foreground" title={event.scope}>{event.scope}</span>
-                  <span class="w-fit rounded border px-1 font-mono text-xs" data-build-tone={row.issue ? event.kind === "FAULT" ? "bad" : "warn" : "dim"}>{event.kind}</span>
-                  <span class="wrap-anywhere">{event.summary}</span>
+                <button type="button" class="event-row w-full px-2.5 py-2 text-left text-xs hover:bg-secondary/50" aria-expanded={expanded} onclick={() => expanded ? openEvents.delete(row.key) : openEvents.add(row.key)}>
+                  <div class="event-row-top">
+                    <span class="text-muted-foreground" aria-hidden="true">{expanded ? "▾" : "▸"}</span>
+                    <span class="event-kind-pill" data-build-tone={row.issue ? event.kind === "FAULT" ? "bad" : "warn" : "dim"}>{row.kindLabel}</span>
+                    <span class="event-summary">{row.displaySummary}</span>
+                    <time class="whitespace-nowrap font-mono text-xs text-muted-foreground" datetime={event.at} title={event.at}>{eventTime(event.at)}</time>
+                  </div>
+                  {#if row.scopeLabel || event.issue}
+                    <div class="event-row-meta">
+                      {#if row.scopeLabel}<span title={event.scope}>{row.scopeLabel}</span>{/if}
+                      {#if event.issue}<span data-build-tone={event.kind === "FAULT" ? "bad" : "warn"}>{event.issue}</span>{/if}
+                    </div>
+                  {/if}
                 </button>
                 {#if expanded}
                   <div class="border-t border-dashed bg-secondary/30 py-2 pr-3 pl-7 text-xs">
-                    <dl class="event-details">
-                      <dt>Scope</dt><dd>{event.scope}</dd>
-                      {#if event.issue}<dt>Issue</dt><dd>{event.issue}</dd>{/if}
-                      {#each Object.entries({ ...event.fields, ...event.stats }) as [name, value] (name)}
-                        <dt>{name.replaceAll("_", " ")}</dt><dd>{field(value)}</dd>
-                      {/each}
-                    </dl>
+                    {#if row.summaryClipped}
+                      <p class="m-0 mb-2 text-foreground [overflow-wrap:anywhere]">{event.summary}</p>
+                    {/if}
+                    {#if row.details.length || event.scope || event.issue}
+                      <dl class="event-details">
+                        <dt>Scope</dt><dd>{event.scope}</dd>
+                        {#if event.issue}<dt>Issue</dt><dd>{event.issue}</dd>{/if}
+                        {#each row.details as item (item.label)}
+                          <dt>{item.label}</dt><dd>{item.value}</dd>
+                        {/each}
+                      </dl>
+                    {/if}
                     {#if event.excerpt}
                       <pre class="mt-2 max-h-36 overflow-auto rounded border bg-background p-2 font-mono text-xs whitespace-pre-wrap">{event.excerpt}</pre>
+                    {/if}
+                    {#if row.meta.length}
+                      <p class="m-0 mt-2 text-xs text-muted-foreground">
+                        {row.meta.map((item) => `${item.label}: ${item.value}`).join(" · ")}
+                      </p>
                     {/if}
                   </div>
                 {/if}
               </div>
             {/each}
+            {#if hiddenCount > 0}
+              <div class="border-t bg-secondary/20 px-2.5 py-1.5">
+                <button
+                  type="button"
+                  class="text-xs font-medium text-muted-foreground hover:text-foreground"
+                  data-activity-more={group.key}
+                  onclick={() => expandedGroups.add(group.key)}
+                >
+                  Show {hiddenCount} earlier {hiddenCount === 1 ? "event" : "events"}
+                </button>
+              </div>
+            {/if}
           {/if}
         </div>
       {:else}
@@ -192,10 +223,37 @@
     font-size: var(--text-xs);
   }
   .event-row {
+    display: flex;
+    flex-direction: column;
+    gap: .2rem;
+  }
+  .event-row-top {
     display: grid;
-    grid-template-columns: .75rem max-content minmax(0, 8rem) minmax(4rem, auto) minmax(0, 1fr);
+    grid-template-columns: .75rem max-content minmax(0, 1fr) max-content;
     align-items: baseline;
     gap: .5rem;
+  }
+  .event-kind-pill {
+    display: inline-block;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--secondary);
+    padding: 0 .45rem;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .event-summary {
+    color: var(--foreground);
+    overflow-wrap: anywhere;
+  }
+  .event-row-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .6rem;
+    padding-left: 1.25rem;
+    font-size: var(--text-xs);
+    color: var(--muted-foreground);
   }
   .event-details {
     display: grid;
@@ -210,8 +268,4 @@
   thead th { font-size: var(--text-xs); letter-spacing: .04em; text-transform: uppercase; color: var(--muted-foreground); }
   tbody tr:last-child > * { border-bottom: 0; }
   .empty { margin: 0; color: var(--muted-foreground); font-size: var(--text-xs); }
-  @media (max-width: 640px) {
-    .event-row { grid-template-columns: .75rem max-content minmax(3.5rem, auto) minmax(0, 1fr); }
-    .event-scope { display: none; }
-  }
 </style>
