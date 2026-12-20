@@ -12,14 +12,21 @@ from orchestra.tools.command_kit import Command, CommandError
 
 if TYPE_CHECKING:
     from orchestra.canon.types import Record
+    from orchestra.canon.workspace import BoundProject
 
 __all__ = ["architecture_context", "commands", "render_brief"]
 
 
-def render_brief(subject: str, records: list[Record], *, root: Path | None = None) -> str:
+def render_brief(
+    subject: str,
+    records: list[Record],
+    *,
+    root: Path | None = None,
+    project: BoundProject | None = None,
+) -> str:
     from orchestra.views.render import render_brief as render
 
-    return render(subject, records, root=root)
+    return render(subject, records, root=root, project=project)
 
 
 def architecture_context(
@@ -189,7 +196,12 @@ def _brief(args: argparse.Namespace) -> int:
 
     project = open_for_command(Path.cwd(), Access.READ)
     try:
-        text = render_brief(args.subject, views.load_records(project), root=project.project_root)
+        text = render_brief(
+            args.subject,
+            views.load_records(project),
+            root=project.project_root,
+            project=project,
+        )
     except (
         StoreError,
         views.ViewError,

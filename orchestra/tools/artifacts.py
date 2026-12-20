@@ -16,14 +16,18 @@ class PinnedArtifact:
     sha256: str
     size: int
     text: str | None
+    revision_id: str | None = None
 
     @classmethod
-    def from_bytes(cls, path: str, data: bytes, *, binary: bool = False) -> PinnedArtifact:
+    def from_bytes(
+        cls, path: str, data: bytes, *, binary: bool = False, revision_id: str | None = None
+    ) -> PinnedArtifact:
         return cls(
             path=path,
             sha256=hashlib.sha256(data).hexdigest(),
             size=len(data),
             text=None if binary else _decode_strict_utf8(data),
+            revision_id=revision_id,
         )
 
 
@@ -111,9 +115,10 @@ def render_pinned_artifacts(artifacts: Sequence[PinnedArtifact]) -> str:
     for artifact in artifacts:
         heading = f"### `{artifact.path}`"
         if artifact.text is None:
-            blocks.append(
-                f"{heading}\n\n_Binary artifact ({artifact.size} bytes, sha256:{artifact.sha256})_"
-            )
+            detail = f"_Binary artifact ({artifact.size} bytes, sha256:{artifact.sha256})"
+            if artifact.revision_id is not None:
+                detail += f". Retrieve exact bytes with `orchestra artifact export --id {artifact.revision_id}`"
+            blocks.append(f"{heading}\n\n{detail}_")
             continue
         fence = _opening_fence(artifact.text)
         code = artifact.text if artifact.text.endswith("\n") else f"{artifact.text}\n"

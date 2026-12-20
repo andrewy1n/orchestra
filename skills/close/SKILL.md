@@ -16,7 +16,7 @@ If `orchestra` is not on PATH, stop and tell the user to install orchestra.
 1. Confirm the pull request for the phase has merged. Stay on the
    primary checkout.
 2. Run the close command. It updates architecture and removes the phase
-   worktrees and branches. Phase artifacts stay in the repository.
+   worktrees and branches. Phase artifacts stay in the store.
    Do not write `score:position` yourself.
 
 ```bash
@@ -42,4 +42,4 @@ canon supersede --type score:phase --id <phase-id> \
 - Write `score:position`
 - Run close before the pull request merges
 - Run close from the phase worktree
-- Delete phase artifacts or edit architecture records by hand
+- Delete phase artifacts from the store or edit architecture records by hand

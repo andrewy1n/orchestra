@@ -5,6 +5,7 @@ from pathlib import Path
 
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.payload_view import payload_field
+from orchestra.canon.project import Project
 from orchestra.canon.project_config import ProjectConfigError
 from orchestra.canon.sections import body_sections, body_subsections
 from orchestra.canon.types import Record
@@ -109,7 +110,9 @@ def _version_2_problems(records: Sequence[Record], phase: str, root: Path, body:
     return contract_rule_problems(body, facts, items)
 
 
-def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tuple[str, ...]:
+def blueprint_problems(
+    records: Sequence[Record], phase: str, root: Path, *, project: Project | None = None
+) -> tuple[str, ...]:
     """Missing sections and fields come back together; a malformed value raises."""
     record = current_blueprint_record(records, phase)
     if record is None:
@@ -133,8 +136,10 @@ def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tup
         return tuple(problems)
     parse_architecture_updates(sections[ARCHITECTURE_SECTION])
     blueprint = read_blueprint(record)
-    artifact_root = (Git(root).find_root() or root) if version >= 2 else root
-    load_verified_blueprint_artifacts(artifact_root, blueprint)
+    artifact_root = root
+    if version >= 2 and not blueprint.artifact_pins:
+        artifact_root = Git(root).find_root() or root
+    load_verified_blueprint_artifacts(artifact_root, blueprint, project=project)
     return tuple(
         f"blueprint: {requirement} is not defined under ### Requirements"
         for requirement in blueprint.requirements

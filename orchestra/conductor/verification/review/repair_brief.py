@@ -65,7 +65,7 @@ def build_repair_brief(
         _failures_section(records, phase, failures_text, failures_data),
         _contract_section(records, phase, blueprint, requirements),
     ]
-    pinned = _pinned_section(work, blueprint)
+    pinned = _pinned_section(work, blueprint, project)
     if pinned:
         sections.append(pinned)
     architecture = _architecture_section(records, blueprint, touches, architecture_context)
@@ -282,10 +282,12 @@ def _requirements_section(record: Record) -> str:
     return body_section(body, "Requirements")
 
 
-def _pinned_section(work: Path, blueprint: Blueprint | None) -> str:
+def _pinned_section(work: Path, blueprint: Blueprint | None, project: Project) -> str:
     if blueprint is None:
         return ""
-    rendered = render_pinned_artifacts(load_verified_blueprint_artifacts(work, blueprint))
+    rendered = render_pinned_artifacts(
+        load_verified_blueprint_artifacts(work, blueprint, project=project)
+    )
     if not rendered:
         return ""
     return f"## Pinned Artifacts\n\n{rendered}"

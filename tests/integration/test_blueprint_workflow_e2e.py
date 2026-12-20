@@ -2,25 +2,33 @@
 
 from __future__ import annotations
 
+import base64
 import json
+import sqlite3
 import subprocess
 import time
 from collections.abc import Mapping
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 from canon_support import create, make_project, seed_effort
 
+from orchestra.canon.content import content_digest
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.validation import ValidationError
+from orchestra.conductor.landing.land import detect_contract_deviations
+from orchestra.score.planning.artifact_records import export, publish
+from orchestra.score.planning.artifacts import compute_blueprint_contract_sha256
 from orchestra.score.planning.blueprint import (
     BLUEPRINT_DOMAINS,
     compute_contract_sha256,
     contract_requirements,
     read_blueprint,
 )
+from orchestra.stage.deliver import preflight
 from orchestra.tools.github import GitHubGh
 from orchestra.tools.testing import ScriptedRun, scripted
 from tests.interfaces.interfaces_support import Result, invoke
@@ -681,3 +689,158 @@ def test_blueprint_compiles_repairs_lands_and_closes(
         )
     assert refused.value.code == "retired_type"
     assert project.list("score:acceptance") == []
+
+
+PIN_PHASE = "p53-pins"
+PIN_ITEM = "read-pins"
+PIN_TEXT = "LOCKED-PIN-SENTINEL\n"
+PIN_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mNgYGAAAAAEAAHI6uv5AAAAAElFTkSuQmCC"
+)
+PIN_CONTRACT = "R1: Resolve the approved artifact pins."
+
+
+def test_workflow_consumers_resolve_exact_pins_on_both_sides_of_a_newer_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CANON_STORE", raising=False)
+    monkeypatch.delenv("ORCHESTRA_STORE", raising=False)
+    root = tmp_path / "repo"
+    project = make_project(root)
+    (root / "orchestra.toml").write_text(
+        POLICY.replace("@BLOCK@", str(tmp_path / "block")), encoding="utf-8"
+    )
+    (root / ".gitignore").write_text(".worktrees/\n", encoding="utf-8")
+    _git(root, "add", "orchestra.toml", ".gitignore")
+    _git(root, "commit", "-qm", "policy")
+    _git(root, "branch", "-M", "main")
+    seed_effort(project, EFFORT, PIN_PHASE)
+    phase = project.resolve("score:phase", PIN_PHASE)
+    project.update(phase["id"], body=_phase_body(root, PIN_PHASE))
+    text_pin = publish(project, "note", root / "note.md", PIN_TEXT.encode())["id"]
+    image_pin = publish(project, "preview", root / "preview.png", PIN_PNG)["id"]
+    body = (
+        "## Contract\n\n"
+        "### Requirements\n\n"
+        f"- **R1:** {PIN_CONTRACT.removeprefix('R1: ')}\n\n"
+        "### Proof intent\n\n"
+        "- R1: tests/integration/test_blueprint_workflow_e2e.py\n\n"
+        "### Non-goals\n\n"
+        "- none\n\n"
+        "## Implementation Plan\n\n"
+        "### Touchpoints\n\n"
+        "- orchestra/views/render.py\n\n"
+        "### Local decisions\n\n"
+        "- none\n\n"
+        "### Risks and open questions\n\n"
+        "- none\n\n"
+        "## Architecture Updates\n\n"
+        "none\n"
+    )
+    contract = body_sections(body)["Contract"]
+    digest = compute_blueprint_contract_sha256(
+        root, contract, artifact_pins=[text_pin, image_pin], project=project
+    )
+    create(
+        project,
+        "score:blueprint",
+        f"{PIN_PHASE}-blueprint",
+        {
+            "phase": PIN_PHASE,
+            "effort": EFFORT,
+            "domain": "general",
+            "requirements": ["R1"],
+            "protected_paths": [],
+            "template_version": 1,
+            "contract_sha256": digest,
+            "artifact_pins": [text_pin, image_pin],
+        },
+        body,
+    )
+    create(
+        project,
+        "score:work-item",
+        PIN_ITEM,
+        {
+            "title": "Read the pins",
+            "assignee": "agent",
+            "effort": EFFORT,
+            "phase": PIN_PHASE,
+            "requirements": ["R1"],
+            "depends_on": [],
+        },
+        "## Description\n\nRead the pins.\n\n## Approach\n\nExport the pinned revisions.\n",
+    )
+    tree = _add_worktree(root, PIN_PHASE)
+    (tree / "decoy.md").write_text("CHECKOUT-DECOY\n", encoding="utf-8")
+
+    def _assert_locked(when: str) -> None:
+        checked = _orchestra(tree, root, "blueprint", "check", "--phase", PIN_PHASE)
+        brief = invoke("orchestra", ["brief", PIN_ITEM], tree)
+        review = _orchestra(
+            tree,
+            root,
+            "review-brief",
+            "--phase",
+            PIN_PHASE,
+            "--base",
+            "main",
+            "--phase-head",
+            "HEAD",
+        )
+        repair = _orchestra(tree, root, "repair-brief", "--phase", PIN_PHASE)
+        ready = preflight.prepare(project, root, PIN_PHASE)
+        deviations = detect_contract_deviations(
+            tree, project.records(), PIN_PHASE, (), project=project
+        )
+        assert checked.code == 0, f"{when}: {checked.err}"
+        assert brief.code == 0, f"{when}: {brief.err}"
+        assert review.code == 0, f"{when}: {review.err}"
+        assert repair.code == 0, f"{when}: {repair.err}"
+        assert ready.blueprint.artifact_pins == (text_pin, image_pin)
+        assert deviations == ()
+        for text in (brief.out, review.out, repair.out):
+            assert PIN_TEXT.strip() in text
+            assert "CHECKOUT-DECOY" not in text
+            assert "NEWER-PIN-SENTINEL" not in text
+            assert f"orchestra artifact export --id {image_pin}" in text
+        assert export(project, text_pin, by_id=True) == PIN_TEXT.encode()
+        destination = tmp_path / "pinned-preview.png"
+        exported = invoke(
+            "orchestra",
+            ["artifact", "export", "--id", image_pin, "--output", str(destination)],
+            tree,
+        )
+        assert exported.code == 0, f"{when}: {exported.err}"
+        assert destination.read_bytes() == PIN_PNG
+
+    _assert_locked("before publication")
+    publish(project, "note", root / "note.md", b"NEWER-PIN-SENTINEL\n", supersedes=text_pin)
+    _assert_locked("after publication")
+
+    with closing(sqlite3.connect(project.store_path / "canon.db", isolation_level=None)) as db:
+        db.execute("DELETE FROM content WHERE digest=?", (content_digest(PIN_TEXT.encode()),))
+    failed_check = _orchestra(tree, root, "blueprint", "check", "--phase", PIN_PHASE)
+    failed_brief = invoke("orchestra", ["brief", PIN_ITEM], tree)
+    failed_review = _orchestra(
+        tree,
+        root,
+        "review-brief",
+        "--phase",
+        PIN_PHASE,
+        "--base",
+        "main",
+        "--phase-head",
+        "HEAD",
+    )
+    failed_repair = _orchestra(tree, root, "repair-brief", "--phase", PIN_PHASE)
+    assert failed_check.code != 0
+    assert failed_brief.code != 0
+    assert failed_review.code != 0
+    assert failed_repair.code != 0
+    for result in (failed_check, failed_brief, failed_review, failed_repair):
+        assert text_pin in result.err
+    with pytest.raises(preflight.Refused, match=text_pin):
+        preflight.prepare(project, root, PIN_PHASE)
+    with pytest.raises(ValueError, match=text_pin):
+        detect_contract_deviations(tree, project.records(), PIN_PHASE, (), project=project)

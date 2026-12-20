@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import base64
 import json
+import sqlite3
 from collections.abc import Sequence
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 from canon_support import create, make_project, seed_effort
 
+from orchestra.canon.content import content_digest
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.project_config import is_string_mapping, load_toml
 from orchestra.canon.types import JsonObject, Record
@@ -21,6 +25,8 @@ from orchestra.conductor.verification.review.review_brief import (
     _prior_review,
     build_review_brief,
 )
+from orchestra.score.planning.artifact_records import publish
+from orchestra.score.planning.artifacts import compute_blueprint_contract_sha256
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.tools import Git
 from tests.interfaces.interfaces_support import Result, invoke
@@ -917,3 +923,82 @@ def test_store_failures_list_each_failed_review_the_owner_selects() -> None:
     assert "rev-subject" in section
     assert "rev-criterion" in section
     assert "rev-unnamed" not in section
+
+
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mNgYGAAAAAEAAHI6uv5AAAAAElFTkSuQmCC"
+)
+PINNED_TEXT = "PINNED-NATIVE-SENTINEL\n"
+
+
+def _native_phase(tmp_path: Path) -> tuple[Path, str, str, str, str]:
+    project = _project(tmp_path)
+    _approve(project)
+    text_pin = publish(project, "note", tmp_path / "note.md", PINNED_TEXT.encode())["id"]
+    image_pin = publish(project, "preview", tmp_path / "preview.png", PNG)["id"]
+    digest = compute_blueprint_contract_sha256(
+        tmp_path,
+        CONTRACT.strip(),
+        artifact_pins=[text_pin, image_pin],
+        project=project,
+    )
+    create(
+        project,
+        "score:blueprint",
+        PHASE,
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "domain": "api-data",
+            "requirements": ["R1", "R2"],
+            "artifact_pins": [text_pin, image_pin],
+            "template_version": 1,
+            "contract_sha256": digest,
+        },
+        f"## Contract\n\n{CONTRACT.strip()}\n\n## Implementation Plan\n\n{IMPL_PLAN}\n",
+    )
+    (tmp_path / ".git" / "info" / "exclude").write_text(".canon/\n")
+    git = Git(tmp_path)
+    git.text("branch", "-M", "main")
+    _write(tmp_path, "orchestra.toml", TRUST_SURFACE_POLICY)
+    base = _commit(tmp_path, "orchestra.toml", message="Pin the trust surface policy")
+    git.text("switch", "-c", "phase")
+    _write(tmp_path, "payments/gateway.py", f"{DIFF_LINE}\n")
+    head = _commit(tmp_path, "payments/gateway.py", message="Change the gateway")
+    return tmp_path, base, head, text_pin, image_pin
+
+
+def test_review_and_repair_briefs_keep_native_pins_after_a_newer_publication(
+    tmp_path: Path,
+) -> None:
+    root, base, head, text_pin, image_pin = _native_phase(tmp_path)
+    project = open_store(root)
+    (root / "note.md").write_text("CHECKOUT-DECOY\n", encoding="utf-8")
+    publish(project, "note", root / "note.md", b"NEWER-NATIVE-SENTINEL\n", supersedes=text_pin)
+
+    review = _review(root, base, head)
+    repair = _repair(root)
+    assert review.code == 0, review.err
+    assert repair.code == 0, repair.err
+    for brief in (review.out, repair.out):
+        assert PINNED_TEXT.strip() in brief
+        assert "NEWER-NATIVE-SENTINEL" not in brief
+        assert "CHECKOUT-DECOY" not in brief
+        assert f"### `{text_pin}`" in brief
+        assert f"### `{image_pin}`" in brief
+        assert f"orchestra artifact export --id {image_pin}" in brief
+        assert "Binary artifact" in brief
+
+
+def test_review_and_repair_briefs_stop_when_a_native_pin_is_unreadable(tmp_path: Path) -> None:
+    root, base, head, text_pin, _image_pin = _native_phase(tmp_path)
+    project = open_store(root)
+    with closing(sqlite3.connect(project.store_path / "canon.db", isolation_level=None)) as db:
+        db.execute("DELETE FROM content WHERE digest=?", (content_digest(PINNED_TEXT.encode()),))
+
+    review = _review(root, base, head)
+    repair = _repair(root)
+    assert review.code != 0
+    assert repair.code != 0
+    assert text_pin in review.err
+    assert text_pin in repair.err

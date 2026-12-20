@@ -50,16 +50,17 @@ canon supersede --type score:phase --id <phase-id> \
    Each proof names a test file under `tests/` (optionally with `::node`) or a
    backticked command. The `On-violation` proof is optional when the requirement
    says `On-violation: none`.
-   Pinned files go under `.orchestra/artifacts/<phase-slug>/` in the phase worktree.
-   Create the worktree only for pinned files, and commit them there. Name
-   each one in the `artifacts` payload field and pass it with `--artifact`.
+   Publish each planning artifact with `orchestra artifact publish`. Pin the
+   returned revision IDs in the `artifact_pins` payload field and pass each
+   one with `--artifact-id`. Read-only agents retrieve exact bytes with
+   `orchestra artifact export --id <revision-id>`.
 
 ```bash
-git worktree add -b phase/<phase-slug> .worktrees/<phase-slug> main
-orchestra blueprint-hash <blueprint-body.md> --cwd <phase-worktree>
+orchestra artifact publish <subject> <file>
+orchestra blueprint-hash <blueprint-body.md> --artifact-id <revision-id>
 canon create --type score:blueprint \
   --subject "<phase-slug>" \
-  --payload '{"phase":"<phase-slug>","effort":"<effort-slug>","domain":"general","requirements":["R1"],"template_version":2,"contract_sha256":"sha256:<hex>"}' \
+  --payload '{"phase":"<phase-slug>","effort":"<effort-slug>","domain":"general","requirements":["R1"],"artifact_pins":["<revision-id>"],"template_version":2,"contract_sha256":"sha256:<hex>"}' \
   --body-file "<blueprint-body.md>"
 ```
 
@@ -94,7 +95,6 @@ canon update --type score:work-item --id <work-item-id> \
 ```
 
 5. Check the plan. Fix each problem that the check names and run it again.
-   Pass `--cwd <phase-worktree>` when the blueprint pins files.
 
 ```bash
 orchestra blueprint check --phase <phase-slug>
