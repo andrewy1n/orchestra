@@ -95,7 +95,7 @@
       {/if}
     </div>
 
-    {#if progress.reason && !blockers.includes(progress.reason) && !draftChecksInAttention.includes(progress.reason)}
+    {#if progress.reason && !rawBlockers.includes(progress.reason) && !blockers.includes(progress.reason) && !draftChecksInAttention.includes(progress.reason)}
       <p class="pc-progress-reason" data-progress-reason>
         {progress.reason === "ready-to-close" ? "Ready to close." : progress.reason}
       </p>

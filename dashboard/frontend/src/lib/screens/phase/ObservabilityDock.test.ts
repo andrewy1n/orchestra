@@ -148,11 +148,15 @@ function liveData(): DeliverResponse {
 }
 
 let mounted: ReturnType<typeof setup> | undefined;
-function setup(data: DeliverResponse, selected?: GraphNode) {
+function setup(
+	data: DeliverResponse | null,
+	selected?: GraphNode,
+	extra: { loading?: boolean; error?: string } = {},
+) {
 	return createClassComponent({
 		component: ObservabilityDock,
 		target: document.body,
-		props: { data, nodes, selected },
+		props: { data, nodes, selected, ...extra },
 	});
 }
 
@@ -462,5 +466,22 @@ describe("Build observability dock", () => {
 		expect(document.body.textContent).toContain("sol, sonnet");
 		expect(document.body.textContent).not.toContain('["sol","sonnet"]');
 		expect(document.body.textContent).toContain("job id: job-12");
+	});
+
+	it("shows loading and error copy instead of empty telemetry while deliver is loading or failed", () => {
+		mounted = setup(null, undefined, { loading: true });
+		expect(document.body.textContent).toContain("Loading activity telemetry…");
+		expect(document.body.textContent).not.toContain(
+			"No activity telemetry recorded.",
+		);
+
+		mounted.$set({ loading: false, error: "500 Internal Server Error" });
+		flushSync();
+		expect(document.body.textContent).toContain(
+			"Activity telemetry unavailable.",
+		);
+		expect(document.body.textContent).not.toContain(
+			"No activity telemetry recorded.",
+		);
 	});
 });

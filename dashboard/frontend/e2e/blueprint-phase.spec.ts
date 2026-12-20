@@ -26,6 +26,10 @@ async function expectHeaderPinned(
 ) {
 	const size = page.viewportSize();
 	if (size) await page.setViewportSize({ width: size.width, height: 460 });
+	const unrecorded = drawer.locator(
+		"[data-inspector-unrecorded]:not([open]) summary",
+	);
+	if (await unrecorded.count()) await unrecorded.click();
 	const fill = await drawer.evaluate((node) => ({
 		content: (node.querySelector(".node-inspector") as HTMLElement)
 			.scrollHeight,

@@ -317,6 +317,30 @@ describe("phase card blocker context", () => {
 		]);
 	});
 
+	it("suppresses raw progress.reason when it matches a grouped check blocker", async () => {
+		const card = await render(
+			item(
+				{},
+				{
+					reason: "missing check-at-head:test-canon: exited 1",
+					blockers: {
+						shown: [],
+						more: 0,
+						text: "",
+						items: [
+							"missing check-at-head:test-canon: exited 1",
+							"missing check-at-head:test-dashboard: no check-run at head",
+						],
+					},
+				},
+			),
+		);
+		expect(card.querySelector("[data-progress-reason]")).toBeNull();
+		expect(text(card.querySelector("[data-blocker]"))).toBe(
+			"2 checks failing or not yet run at HEAD",
+		);
+	});
+
 	it("shows phase context when there are no blockers", async () => {
 		const card = await render(item());
 		expect(card.querySelector("[data-gate]")).toBeNull();

@@ -7,10 +7,18 @@
 
   const DEFAULT_GROUP_ROWS = 10;
 
-  let { data, nodes, selected }: {
+  let {
+    data,
+    nodes,
+    selected,
+    loading = false,
+    error = "",
+  }: {
     data: DeliverResponse | null;
     nodes: GraphNode[];
     selected: GraphNode | undefined;
+    loading?: boolean;
+    error?: string;
   } = $props();
 
   let tab = $state("activity");
@@ -147,7 +155,17 @@
           {/if}
         </div>
       {:else}
-        <p class="empty">{groups.length ? "No events match the current filters." : "No activity telemetry recorded."}</p>
+        <p class="empty">
+          {#if !data && loading}
+            Loading activity telemetry…
+          {:else if !data && error}
+            Activity telemetry unavailable.
+          {:else if groups.length}
+            No events match the current filters.
+          {:else}
+            No activity telemetry recorded.
+          {/if}
+        </p>
       {/each}
     </Tabs.Content>
 
@@ -173,7 +191,15 @@
           </tbody>
         </table>
       {:else}
-        <p class="empty">No runner pools recorded.</p>
+        <p class="empty">
+          {#if !data && loading}
+            Loading runner pools…
+          {:else if !data && error}
+            Runner pools unavailable.
+          {:else}
+            No runner pools recorded.
+          {/if}
+        </p>
       {/if}
     </Tabs.Content>
 
@@ -197,7 +223,15 @@
           </tbody>
         </table>
       {:else}
-        <p class="empty">No job costs recorded.</p>
+        <p class="empty">
+          {#if !data && loading}
+            Loading job costs…
+          {:else if !data && error}
+            Job costs unavailable.
+          {:else}
+            No job costs recorded.
+          {/if}
+        </p>
       {/if}
     </Tabs.Content>
   </Tabs.Root>
