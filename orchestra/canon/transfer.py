@@ -14,8 +14,9 @@ from orchestra.canon.content import checked_content, is_content_digest
 from orchestra.canon.errors import StoreError
 from orchestra.canon.oplog import fold
 from orchestra.canon.paths import validate_record_id, validate_record_type
+from orchestra.canon.payload_view import payload_items
 from orchestra.canon.revision import compute_revision
-from orchestra.canon.schema import SchemaError, SchemaSet
+from orchestra.canon.schema import SchemaSet
 from orchestra.canon.sqlite_backend import SqliteBackend, rotate_store_epoch
 from orchestra.canon.types import JsonValue, Record, StoredOp
 from orchestra.canon.validation import content_references
@@ -136,17 +137,11 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
 def store_schemas(backend: Backend) -> SchemaSet | None:
     if not backend.has_config():
         return None
-    try:
-        return SchemaSet.load(backend, backend.load_config())
-    except SchemaError:
-        return None
+    return SchemaSet.load(backend, backend.load_config())
 
 
 def _payload_digests(record: Record) -> Iterator[str]:
-    payload = record.get("payload")
-    if not isinstance(payload, dict):  # pyright: ignore[reportUnnecessaryIsInstance]  # Imported op records may carry a malformed payload.
-        return
-    for value in payload.values():
+    for _field, value in payload_items(record):
         if isinstance(value, str) and is_content_digest(value):
             yield value
 
