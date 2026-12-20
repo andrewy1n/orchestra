@@ -60,8 +60,12 @@ canon create --type score:phase \
    Omit `milestone` when the phase is ungrouped. `<phase-body.md>` uses
    the phase outline in `orchestra workflow brief --skill align`. Keep
    each section short. A later `plan` or `deliver` run fills the blueprint.
-   The same brief shows the phase artifact headings for
-   `docs/plans/<milestone>/<phase-slug>.md` when the discussion is long.
+   The same brief shows the phase artifact headings. When the discussion
+   is long, the parent session publishes that body:
+
+```bash
+orchestra artifact publish <phase-slug>-design <phase-artifact.md>
+```
 
 6. Hand the settled phase to `deliver`, or to `plan` when the user wants to
    read the plan first.

@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import base64
+import json
 import os
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 from canon_support import REPO, create, make_project
 
+from orchestra.canon.content import content_digest
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.briefs.render import render_skill_brief
@@ -299,6 +304,10 @@ def test_plan_brief_explains_version_2_rules_and_skill_uses_version_2() -> None:
     skill = (REPO / "skills/plan/SKILL.md").read_text(encoding="utf-8")
     assert '"template_version":2,' in skill
     assert '"touches":["<repo-relative-path>"]' in skill
+    assert "orchestra artifact publish" in skill
+    assert "orchestra artifact associate" in skill
+    assert "orchestra artifact export --id <revision-id>" in skill
+    assert '"artifact_pins":["<revision-id>"]' in skill
 
 
 def test_blueprint_brief_grounds_scope_contract_plan_architecture_and_checklist(
@@ -761,3 +770,115 @@ def test_cli_brief_rejects_contract_edits_without_pinned_artifacts(tmp_path: Pat
     assert duplicate.returncode == 1
     assert "duplicate requirement ids" in duplicate.stderr
     assert duplicate.stdout == ""
+
+
+_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mNgYGAAAAAEAAHI6uv5AAAAAElFTkSuQmCC"
+)
+_NOTE = "Approved stylesheet notes.\n"
+_REVISED = "NEWER-PIN-SENTINEL\n"
+
+
+def _run_cli(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(REPO)
+    env.pop("ORCHESTRA_STORE", None)
+    env.pop("CANON_STORE", None)
+    return subprocess.run(
+        [sys.executable, "-m", "orchestra.cli", *args],
+        capture_output=True,
+        text=True,
+        cwd=root,
+        env=env,
+        check=False,
+    )
+
+
+def test_cli_brief_resolves_native_pins_and_names_binary_export(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    project = make_project(root)
+    create(project, "score:effort", "alpha", {"goal": "Style the brief", "kind": "deliver"})
+    create(
+        project,
+        "score:phase",
+        PHASE,
+        {"title": "Tokens", "ordinal": 1, "effort": "alpha"},
+        "## Problem\n\nNeed tokens.\n\n## Approach\n\nPin them.\n\n## Exit criteria\n\nThe brief quotes them.\n",
+    )
+    create(
+        project,
+        "score:work-item",
+        SUBJECT,
+        {
+            "title": "Style tokens",
+            "phase": PHASE,
+            "kind": "deliver",
+            "assignee": "agent-1",
+            "effort": "alpha",
+            "requirements": ["R1"],
+            "touches": [],
+            "write_root": str(root),
+        },
+        f"## Description\n\n{DESCRIPTION}\n\n## Approach\n\nExport the pinned revisions.\n",
+    )
+    note = tmp_path / "note.md"
+    image = tmp_path / "preview.png"
+    note.write_text(_NOTE, encoding="utf-8")
+    image.write_bytes(_PNG)
+    published_note = _run_cli(root, "artifact", "publish", "note", str(note))
+    published_image = _run_cli(root, "artifact", "publish", "preview", str(image))
+    assert published_note.returncode == 0, published_note.stderr
+    assert published_image.returncode == 0, published_image.stderr
+    text_pin = json.loads(published_note.stdout)["id"]
+    image_pin = json.loads(published_image.stdout)["id"]
+    contract = "- **R1:** quote the pinned notes"
+    plan = "Read the pinned revisions."
+    body = tmp_path / "blueprint.md"
+    body.write_text(
+        f"## Contract\n\n{contract}\n\n## Implementation Plan\n\n{plan}\n",
+        encoding="utf-8",
+    )
+    hashed = _run_cli(
+        root, "blueprint-hash", str(body), "--artifact-id", text_pin, "--artifact-id", image_pin
+    )
+    assert hashed.returncode == 0, hashed.stderr
+    digest = hashed.stdout.strip()
+    create(
+        project,
+        BLUEPRINT_TYPE,
+        "p1-blueprint",
+        {
+            "phase": PHASE,
+            "effort": "alpha",
+            "domain": "ui",
+            "requirements": ["R1"],
+            "artifact_pins": [text_pin, image_pin],
+            "standing_constraints": [],
+            "template_version": 1,
+            "contract_sha256": digest,
+        },
+        body.read_text(encoding="utf-8"),
+    )
+    (root / "decoy.md").write_text("CHECKOUT-DECOY\n", encoding="utf-8")
+    note.write_text(_REVISED, encoding="utf-8")
+    revised = _run_cli(root, "artifact", "publish", "note", str(note), "--supersede", text_pin)
+    assert revised.returncode == 0, revised.stderr
+
+    rendered = _run_brief(root, SUBJECT)
+    assert rendered.returncode == 0, rendered.stderr
+    assert _NOTE.strip() in rendered.stdout
+    assert "CHECKOUT-DECOY" not in rendered.stdout
+    assert "NEWER-PIN-SENTINEL" not in rendered.stdout
+    assert f"### `{text_pin}`" in rendered.stdout
+    assert f"orchestra artifact export --id {image_pin}" in rendered.stdout
+    exported = tmp_path / "exported.png"
+    retrieved = _run_cli(root, "artifact", "export", "--id", image_pin, "--output", str(exported))
+    assert retrieved.returncode == 0, retrieved.stderr
+    assert exported.read_bytes() == _PNG
+
+    with closing(sqlite3.connect(project.store_path / "canon.db", isolation_level=None)) as db:
+        db.execute("DELETE FROM content WHERE digest=?", (content_digest(_NOTE.encode()),))
+    missing = _run_brief(root, SUBJECT)
+    assert missing.returncode == 1
+    assert text_pin in missing.stderr
+    assert missing.stdout == ""

@@ -354,6 +354,51 @@ records. An interrupt or a chore that may span chats gets
 `kind=incidental` on its **own** subject. Subagents must not call
 `canon` (single-writer store).
 
+## Planning artifacts
+
+The authorized parent publishes planning artifacts into the bound
+store. Markdown, HTML, Mermaid, JSON, text, SVG, PNG, JPEG and WebP
+are accepted. Publication works before an effort exists. Lists and
+history return metadata only. Exact bytes come back from export.
+
+```bash
+orchestra artifact publish layout-a proposal.md
+orchestra artifact associate <revision-id> --effort <effort-slug> --phase <phase-slug>
+orchestra artifact publish layout-a proposal.md --supersede <revision-id>
+orchestra artifact list
+orchestra artifact history layout-a
+orchestra artifact export --id <revision-id> --output preview.png
+```
+
+A blueprint pins immutable revision IDs in `artifact_pins`. Hash with
+`orchestra blueprint-hash <blueprint-body.md> --artifact-id <revision-id>`.
+Publishing a successor leaves the pin valid. Briefs render text and
+name `orchestra artifact export --id <revision-id>` for binary pins.
+Consumers resolve those pins from the store. Planning writes no
+worktree, artifact commit, or cleanup.
+
+Historical path pins stay readable until an operator migrates them.
+Dry-run first, then apply after a backup:
+
+```bash
+canon backup
+orchestra plan migrate-artifacts
+orchestra plan migrate-artifacts --apply --json
+```
+
+The dry run inventories tracked files under `.orchestra/artifacts/`
+and `docs/plans/`, historical blueprint paths, and the revised
+planning-system design. `--apply` writes verified mappings, publishes
+`planning-system-decisions`, and reports that exact ID. Repeating the
+run creates no duplicate revisions. Restore a backup by copying the
+backup file over `.canon/canon.db`. Keep the historical files until
+every consumer verifies the mappings. A damaged migrated pin fails
+even when a local copy remains.
+
+After this repository's artifact-pinning phase merges, the authorized
+parent runs that backup and migration on the bound project store and
+confirms the reported `planning-system-decisions` ID before phase 69.
+
 ## Deliver run
 
 `orchestra deliver run <phase>` builds a planned phase from one command. A
@@ -713,7 +758,11 @@ subcommands and shells to `canon` for store reads/writes:
 | `task` | Land one task, or name the step where an interrupted task resumes. |
 | `review-brief` | Build the phase-end reviewer brief from records and a diff. |
 | `deliver` | `run` builds, verifies and lands a planned phase. `respond` handles external review comments on its pull request. |
+| `artifact` | `publish`, `associate`, `list`, `history` and `export` planning artifacts in the bound store. |
 | `blueprint check` | Check a phase blueprint and its work items against the rules for its `template_version`. Version 2 adds nested contract and proof lines, `edit` and `new` touchpoints, `### Dependents`, `none` under `### Open questions`, and work-item `touches` with `depends_on` for overlaps. Writes no records. |
+| `blueprint-hash` | Print `contract_sha256` for a blueprint body. Pass `--artifact-id` for revision pins. |
+| `plan scaffold` | Print the blueprint skeleton for a phase. |
+| `plan migrate-artifacts` | Inventory historical artifact pins, or import them after a backup with `--apply`. |
 | `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, run one level by name, check CI parity, and propose a starting catalog. |
 | `gate` | Check that work-items are done and each blocking verification-plan obligation holds at `--cwd`'s HEAD when given; exit 1 and name each missing term. |
 | `repair` | Plan, start, and conclude parallel repair rounds with convergence circuit-breaking. |

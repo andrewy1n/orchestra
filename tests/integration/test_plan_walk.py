@@ -32,7 +32,6 @@ Add them in order.
 - Worktree: `.worktrees/walk-phase`
 - Base: `main`
 """
-ARTIFACT = f".orchestra/artifacts/{PHASE}/shape.md"
 BLUEPRINT_BODY = """## Contract
 
 ### Requirements
@@ -143,20 +142,28 @@ def _plan(walk: Walk) -> None:
         "--expected-revision", phase["revision"],
         "--body-file", walk.write("phase.md", PHASE_BODY.replace("in order", "one by one")),
     )  # fmt: skip
-    walk.command("git", "worktree", "add", "-b", f"phase/{PHASE}", str(walk.tree), "main")
-    artifact = walk.tree / ARTIFACT
-    artifact.parent.mkdir(parents=True)
-    artifact.write_text("two constants\n", encoding="utf-8")
-    walk.world.commit_in(walk.tree, "docs: pin the shape")
+    artifact = walk.write("shape.md", "two constants\n")
+    published = json.loads(
+        walk.command(
+            "orchestra",
+            "artifact",
+            "publish",
+            "shape",
+            artifact,
+            "--effort",
+            EFFORT,
+            "--phase",
+            PHASE,
+        )
+    )
+    pin = published["id"]
     body = walk.write("blueprint.md", BLUEPRINT_BODY)
-    digest = walk.command(
-        "orchestra", "blueprint-hash", body, "--cwd", str(walk.tree), "--artifact", ARTIFACT
-    ).strip()
+    digest = walk.command("orchestra", "blueprint-hash", body, "--artifact-id", pin).strip()
     walk.command(
         "canon", "create", "--type", "score:blueprint", "--subject", PHASE,
         "--payload", json.dumps(
             {"phase": PHASE, "effort": EFFORT, "domain": "general", "requirements": ["R1", "R2"],
-             "protected_paths": [], "artifacts": [ARTIFACT], "template_version": 1,
+             "protected_paths": [], "artifact_pins": [pin], "template_version": 1,
              "contract_sha256": digest}
         ),
         "--body-file", body,
@@ -170,7 +177,8 @@ def _plan(walk: Walk) -> None:
             ),
             "--body", ITEM_BODY.format(name=name),
         )  # fmt: skip
-    walk.command("orchestra", "blueprint", "check", "--phase", PHASE, "--cwd", str(walk.tree))
+    walk.command("orchestra", "blueprint", "check", "--phase", PHASE)
+    assert not walk.tree.exists()
 
 
 FAKE_CLAUDE = """#!{python}
@@ -223,6 +231,9 @@ def test_a_planned_phase_delivers_and_closes_with_skill_commands(
     _plan(walk)
 
     assert walk.record("score:phase", PHASE)["lifecycle_state"] == "planned"
+    branches = walk.world.run("git", "branch", "--list", f"phase/{PHASE}")
+    assert branches.stdout.strip() == ""
+    assert not walk.tree.exists()
 
     _deliver(walk)
     walk.world.step = "close"

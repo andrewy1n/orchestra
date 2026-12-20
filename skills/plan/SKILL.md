@@ -50,13 +50,21 @@ canon supersede --type score:phase --id <phase-id> \
    Each proof names a test file under `tests/` (optionally with `::node`) or a
    backticked command. The `On-violation` proof is optional when the requirement
    says `On-violation: none`.
-   Publish each planning artifact with `orchestra artifact publish`. Pin the
-   returned revision IDs in the `artifact_pins` payload field and pass each
-   one with `--artifact-id`. Read-only agents retrieve exact bytes with
-   `orchestra artifact export --id <revision-id>`.
+   The parent session publishes each planning artifact, including images.
+   Link a revision after the effort or phase exists. Revise with
+   `--supersede`. Pin the approved revision IDs in `artifact_pins` and pass
+   each one with `--artifact-id`. A later publication leaves those pins
+   valid. Read-only agents retrieve exact bytes with
+   `orchestra artifact export --id <revision-id>`. Planning writes the
+   store only.
 
 ```bash
 orchestra artifact publish <subject> <file>
+orchestra artifact associate <revision-id> --effort <effort-slug> --phase <phase-slug>
+orchestra artifact publish <subject> <file> --supersede <revision-id>
+orchestra artifact list
+orchestra artifact history <subject>
+orchestra artifact export --id <revision-id> --output <file>
 orchestra blueprint-hash <blueprint-body.md> --artifact-id <revision-id>
 canon create --type score:blueprint \
   --subject "<phase-slug>" \
