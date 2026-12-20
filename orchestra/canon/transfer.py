@@ -7,6 +7,7 @@ import binascii
 import json
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
+from itertools import chain
 from typing import TextIO
 
 from orchestra.canon.backend import Backend
@@ -54,7 +55,15 @@ def export_ops(backend: Backend, out: TextIO) -> int:
             if record_type is None:
                 raise StoreError(f"{record_id}: cannot determine chain record type")
             chains.append((record_type, record_id, ops))
-        require_referenced_content(backend)
+        # Recovery exports replay the operation log and archived snapshots.
+        _require_record_content(
+            backend,
+            chain(
+                chain.from_iterable(history.values()),
+                _op_records(ops for _, _, ops in chains),
+            ),
+            store_schemas(backend),
+        )
         blobs = list(backend.iter_content())
         count = 0
         for record_type, record_id, ops in sorted(chains):
@@ -154,25 +163,34 @@ def _record_digests(record: Record, schemas: SchemaSet | None) -> Iterator[str]:
     yield from _payload_digests(record)
 
 
-def referenced_content(backend: Backend, schemas: SchemaSet | None = None) -> set[str]:
-    resolved = store_schemas(backend) if schemas is None else schemas
-    records: list[Record] = [*backend.iter_records(), *backend.read_history()]
-    for _record_id, ops in backend.iter_chains():
+def _op_records(chains: Iterable[list[StoredOp]]) -> Iterator[Record]:
+    for ops in chains:
         for op in ops:
             record = op.get("record")
             if isinstance(record, dict):
-                records.append(record)
-    digests: set[str] = set()
-    for record in records:
-        digests.update(_record_digests(record, resolved))
-    return digests
+                yield record
 
 
-def require_referenced_content(backend: Backend, schemas: SchemaSet | None = None) -> None:
-    for digest in sorted(referenced_content(backend, schemas)):
+def _require_record_content(
+    backend: Backend, records: Iterable[Record], schemas: SchemaSet | None
+) -> None:
+    digests = {digest for record in records for digest in _record_digests(record, schemas)}
+    for digest in sorted(digests):
         issue = backend.content_issue(digest)
         if issue is not None:
             raise StoreError(issue)
+
+
+def require_referenced_content(backend: Backend, schemas: SchemaSet | None = None) -> None:
+    _require_record_content(
+        backend,
+        chain(
+            backend.iter_records(),
+            backend.read_history(),
+            _op_records(ops for _, ops in backend.iter_chains()),
+        ),
+        store_schemas(backend) if schemas is None else schemas,
+    )
 
 
 def _decode_content(digest: object, encoded: object) -> tuple[str, bytes]:
