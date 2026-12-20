@@ -46,6 +46,8 @@ def build_check_run_payload(
     flaky: bool = False,
     owner: FailureOwner | None = None,
     refreshed: bool = False,
+    failing_node_ids: Sequence[str] = (),
+    replay_revision: str | None = None,
 ) -> JsonObject:
     if result == "skip" and not (skip_reason and skip_reason.strip()):
         raise ValueError("a skip result requires a non-empty skip_reason")
@@ -80,7 +82,10 @@ def build_check_run_payload(
         payload["flaky"] = flaky
     if refreshed:
         payload["refreshed"] = True
+    if failing_node_ids:
+        payload["failing_node_ids"] = list(failing_node_ids)
     optional = {
+        "replay_revision": replay_revision,
         "owner": owner,
         "execution_digest": execution_digest,
         "scope_digest": scope_digest,

@@ -12,6 +12,7 @@ from orchestra.conductor.agents.telemetry import (
     append_event,
     events_path,
 )
+from orchestra.tools import Git
 from tests.interfaces.interfaces_support import invoke
 
 
@@ -119,10 +120,10 @@ def test_stops_view_json_prints_the_same_rows(tmp_path: Path) -> None:
 
 
 def test_stops_view_empty_repository_prints_no_owner_rows(tmp_path: Path) -> None:
-    project = make_project(tmp_path / "repo")
+    Git(tmp_path).text("init")
 
-    result = invoke("orchestra", ["view", "stops"], project.project_root)
-    payload = invoke("orchestra", ["view", "stops", "--json"], project.project_root)
+    result = invoke("orchestra", ["view", "stops"], tmp_path)
+    payload = invoke("orchestra", ["view", "stops", "--json"], tmp_path)
 
     assert result.code == 0, result.err
     assert result.out.strip() == "owner count hours"
@@ -131,8 +132,8 @@ def test_stops_view_empty_repository_prints_no_owner_rows(tmp_path: Path) -> Non
 
 
 def test_stops_view_unreadable_event_file_names_the_file(tmp_path: Path) -> None:
-    project = make_project(tmp_path / "repo")
-    root = project.project_root
+    root = tmp_path
+    Git(root).text("init")
     path = events_path(root, "alpha")
     path.parent.mkdir(parents=True)
     path.write_text("not json\n", encoding="utf-8")

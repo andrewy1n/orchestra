@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shlex
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -53,7 +54,7 @@ command = "true"
 
 [checks.preexisting]
 kind = "static"
-command = '''printf 'FAILED {NODE} - already failed\\n'; exit 1'''
+command = '''printf 'FAILED {NODE} - already failed\\n'; head -c 5000 /dev/zero | tr "\\000" x; exit 1'''
 
 [checks.review]
 kind = "review"
@@ -167,8 +168,10 @@ exec {shlex.quote(sys.executable)} -m pytest "$@"
     monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
 
 
-def _world(tmp_path: Path, config: str) -> tuple[Project, Path, str]:
-    project, repo = make_world(tmp_path, items={"a": ()}, config=config)
+def _world(
+    tmp_path: Path, config: str, *, items: Mapping[str, Sequence[str]] | None = None
+) -> tuple[Project, Path, str]:
+    project, repo = make_world(tmp_path, items=items, config=config)
     (repo / "test_preexisting.py").write_text(
         "def test_broken():\n    assert False\n", encoding="utf-8"
     )
@@ -243,6 +246,9 @@ def test_an_outside_the_diff_phase_verify_stops_without_a_repair_job(
     assert "repair" not in runner.roles()
     assert phase_repair_passes(project.records(), "ph") == []
 
+    git(repo, "update-ref", "refs/heads/main", head)
+    assert verify(run) == blocker
+
 
 def test_an_outside_the_diff_phase_verify_stops_even_with_a_code_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -269,3 +275,58 @@ def test_an_outside_the_diff_phase_verify_stops_even_with_a_code_failure(
     ]
     assert "repair" not in runner.roles()
     assert phase_repair_passes(project.records(), "ph") == []
+
+
+def test_an_outside_the_diff_trial_merge_reports_the_attributed_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_uv(tmp_path, monkeypatch)
+    config = TASK_CHECKS.replace("printf", "grep -qx merged base.txt || exit 0; printf", 1)
+    project, repo, _ = _world(tmp_path, config, items={"a": (), "b": ()})
+
+    def behave(call: Call) -> None:
+        if call.role == "resolve":
+            (call.cwd / "base.txt").write_text("merged\n", encoding="utf-8")
+        else:
+            for task, root in call.tasks.items():
+                (root / "base.txt").write_text(f"{task}\n", encoding="utf-8")
+
+    runner = FakeRunner(behave)
+    run = start_run(project, repo, runner)
+
+    blocker = build(run)
+
+    tree = run.ready.place.worktree
+    _assert_stopped(blocker, Git(tree).head())
+    assert [event.owner for event in read_events(repo, "ph") if event.kind == "BLOCKED"] == [
+        "outside-the-diff"
+    ]
+    assert runner.roles() == ["batch", "resolve"]
+    assert Git(tree).resolve("MERGE_HEAD") is None
+
+
+def test_code_refusal_containing_the_owner_label_still_gets_a_fix(tmp_path: Path) -> None:
+    config = """
+[checks.outside-the-diff]
+kind = "static"
+command = "test ! -f BROKEN"
+
+[levels.task]
+trigger = "task-close"
+budget = 60
+checks = ["outside-the-diff"]
+"""
+    project, repo, _ = _world(tmp_path, config)
+
+    def behave(call: Call) -> None:
+        if call.role == "fix":
+            (call.cwd / "BROKEN").unlink()
+        else:
+            write_tasks(call)
+            (call.cwd / "BROKEN").touch()
+
+    runner = FakeRunner(behave)
+
+    assert build(start_run(project, repo, runner)) is None
+    assert runner.roles() == ["build", "fix"]
+    assert [event.owner for event in read_events(repo, "ph") if event.kind == "REFUSED"] == ["code"]

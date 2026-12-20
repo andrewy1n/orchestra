@@ -21,7 +21,6 @@ from orchestra.conductor.landing.repair_round import (
     end_repair_round,
     start_repair_round,
 )
-from orchestra.conductor.verification.check import parse_failing_node_ids
 from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.conductor.verification.levels import job, quarantine
 from orchestra.conductor.verification.levels.calibration import phase_calibration
@@ -200,16 +199,11 @@ def _outside_diff_blocker(run: Run, head: str) -> str | None:
     ]
     if not found:
         return None
-    merge_base = (
-        Git(run.ready.place.worktree).try_merge_base(run.ready.place.base, head) or "unavailable"
-    )
     parts: list[str] = []
     for check_run in found:
-        nodes = check_run.failing_node_ids or tuple(
-            parse_failing_node_ids(check_run.record.get("body") or "")
-        )
-        named = ", ".join(nodes) if nodes else "unnamed nodes"
-        parts.append(f"{check_run.check_name} {named} at merge-base {merge_base}")
+        named = ", ".join(check_run.failing_node_ids) or "unrecorded nodes"
+        revision = check_run.replay_revision or "unrecorded"
+        parts.append(f"{check_run.check_name} {named} at merge-base {revision}")
     return "outside-the-diff: " + "; ".join(parts)
 
 
@@ -411,8 +405,14 @@ def _repair_lanes(run: Run, current: _Round) -> str | None:
             ]
         raise_unsafe(futures)
         stopped = [future.result() for future in futures]
-    blockers: list[str] = []
-    for lane, blocker in zip(current.lanes, stopped, strict=True):
+    blockers = [
+        f"repair {lane.name}: {blocker}"
+        for lane, blocker in zip(current.lanes, stopped, strict=True)
+        if blocker
+    ]
+    if blockers:
+        return "; ".join(blockers)
+    for lane in current.lanes:
         message = f"fix({run.phase}): repair round {current.number} {lane.name}"
         refusal = commit_tree(Path(lane.write_root), message)
         for _ in range(run.settings.fix_retries):
@@ -420,25 +420,28 @@ def _repair_lanes(run: Run, current: _Round) -> str | None:
                 break
             note = f"## The commit was refused\n\n{refusal}"
             with run.job_group(f"{group} {lane.name}", [Path(lane.write_root)]):
-                blocker = work(lane, prompt_of(lane, note), Path(lane.write_root)) or blocker
+                blocker = work(lane, prompt_of(lane, note), Path(lane.write_root))
+            if blocker:
+                return f"repair {lane.name}: {blocker}"
             refusal = commit_tree(Path(lane.write_root), message)
         if refusal:
             raise JobFailed(f"repair {lane.name}: commit refused: {refusal}")
-        if blocker:
-            blockers.append(f"repair {lane.name}: {blocker}")
-    return "; ".join(blockers) or None
+    return None
 
 
 def _finish_round(run: Run, current: _Round) -> str | None:
     run.progress.update_run(stage="repair")
     blocker = _repair_lanes(run, current)
+    job_blocked = blocker is not None
     comment_round = all(
         name.startswith("finding:comment:")
         for lane in current.lanes
         for name in lane.failure_fingerprints
     )
     changed = [
-        lane for lane in current.lanes if Git(Path(lane.write_root)).head() != current.base_revision
+        lane
+        for lane in current.lanes
+        if not job_blocked and Git(Path(lane.write_root)).head() != current.base_revision
     ]
     owner: EventOwner = "contract" if blocker else "code"
     outcome = "contract-contradiction" if blocker else "repaired"
@@ -465,6 +468,7 @@ def _finish_round(run: Run, current: _Round) -> str | None:
         ],
         outcome=outcome,
         summary=blocker or "",
+        integrate=not job_blocked,
     )
     (run.progress.directory / _REPAIR_STATE).unlink(missing_ok=True)
     summary = f"repair round {current.number}: {ended.outcome}"

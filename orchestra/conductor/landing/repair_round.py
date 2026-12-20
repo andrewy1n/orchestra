@@ -654,8 +654,9 @@ def end_repair_round(
     outcome: str = "repaired",
     summary: str = "",
     duration_s: float | None = None,
+    integrate: bool = True,
 ) -> RepairRoundEnd:
-    """Merge parallel repair lanes back into phase HEAD and log one `conductor:repair-pass`."""
+    """Optionally integrate repair lanes and log one `conductor:repair-pass`."""
     refuse_job_write(project.store_path)
     if outcome not in REPAIR_OUTCOMES:
         raise ValueError(f"outcome must be one of {', '.join(REPAIR_OUTCOMES)}, got {outcome!r}")
@@ -690,7 +691,7 @@ def end_repair_round(
     recorded_outcome = outcome
     preserved_lanes: tuple[PreservedLane, ...] = ()
 
-    if len(lane_names) > 1:
+    if integrate and len(lane_names) > 1:
         if phase_git.status_porcelain():
             raise RepairRoundError(
                 f"phase worktree {worktree} has uncommitted changes before merge"
@@ -743,7 +744,7 @@ def end_repair_round(
                 )
             )
         preserved_lanes = tuple(preserved)
-    else:
+    elif integrate:
         if phase_git.status_porcelain():
             raise RepairRoundError(f"phase worktree {worktree} has uncommitted changes")
         commits.extend(_commits_between(phase_git, base_revision, "HEAD"))

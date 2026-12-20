@@ -139,14 +139,14 @@ def _build(
     return results, raised
 
 
-def _land_once(run: Run, item: WorkItem, result: RoutedResult) -> tuple[int, str]:
+def _land_once(run: Run, item: WorkItem, result: RoutedResult) -> task_close.Closure:
     root = Path(item.write_root) if item.write_root else run.ready.place.worktree
     if refusal := commit_tree(root, f"feat({run.phase}): {item.subject}"):
-        return task_close.CODE_FAILED, refusal
+        return task_close.Closure("in_progress", task_close.CODE_FAILED, (refusal,))
     evidence = task_evidence(item.subject, item.kind or "deliver", result)
     path = run.progress.file(f"evidence-{item.subject}.json", json.dumps(evidence))
     landing = land_and_close(run.project, run.ready.place.repo, item.subject, path)
-    return landing.closure.code, "; ".join(landing.closure.reasons)
+    return landing.closure
 
 
 def _refusals(run: Run, item: WorkItem) -> list[tuple[str, tuple[str, ...]]]:
@@ -193,12 +193,13 @@ def _land(run: Run, item: WorkItem, task: prompts.TaskPrompt, result: RoutedResu
     """Land one task, with fix jobs for refusals; return the blocker when it stays open."""
     retries = run.settings.fix_retries
     for attempt in range(retries + 1):
-        code, reasons = _land_once(run, item, result)
+        closure = _land_once(run, item, result)
+        code, reasons = closure.code, "; ".join(closure.reasons)
         if code == task_close.CODE_DONE:
             run.progress.event(f"{item.subject}: landed")
             return None
         stopped = blocker_in(result.final_text, item.subject)
-        outside = OUTSIDE_THE_DIFF in reasons
+        outside = closure.owner == OUTSIDE_THE_DIFF
         if code == task_close.CODE_FAILED and not stopped and not outside:
             _record_refusal(run, item, result)
         if outside:
@@ -242,6 +243,8 @@ def _run_wave(run: Run, items: Sequence[WorkItem]) -> _Stop | None:
         blocker = _land(run, item, tasks[item.subject], result)
         if blocker is None:
             landed += 1
+        elif blocker.owner == OUTSIDE_THE_DIFF:
+            return blocker
         else:
             blockers.append(blocker)
     run.progress.event(f"wave: {landed}/{len(items)} tasks landed")
@@ -326,7 +329,7 @@ def _resolve(run: Run, task: str) -> _Stop | None:
         )
         return None
     git.text("merge", "--abort")
-    return _Stop(f"merge of {task}: {'; '.join(outcome.refusals)}", "code")
+    return _Stop(f"merge of {task}: {'; '.join(outcome.refusals)}", outcome.owner)
 
 
 def _merge(run: Run) -> _Stop | None:
@@ -404,7 +407,11 @@ def build(run: Run) -> str | None:
             )
             active = [item for item in run.items() if item.subject in names]
         blocker = _run_wave(run, active)
+        if blocker and blocker.owner == OUTSIDE_THE_DIFF:
+            return _stop(run, blocker)
         merge_blocker = _merge(run)
+        if merge_blocker and merge_blocker.owner == OUTSIDE_THE_DIFF:
+            return _stop(run, merge_blocker)
         found = blocker or merge_blocker
         if found:
             return _stop(run, found)

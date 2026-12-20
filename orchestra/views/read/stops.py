@@ -56,10 +56,10 @@ def _event_files(repo: Path, phase: str | None) -> tuple[Path, ...]:
     if phase is not None:
         return (events_path(repo, phase),)
     root = deliver_root(repo)
-    if not root.is_dir():
-        return ()
     try:
         phases = sorted(path.name for path in root.iterdir() if path.is_dir())
+    except FileNotFoundError:
+        return ()
     except OSError as exc:
         raise StopsViewError(f"unreadable event file {root}: {exc}") from exc
     return tuple(events_path(repo, name) for name in phases)

@@ -25,7 +25,7 @@ from orchestra.conductor.landing.landing import (
 )
 from orchestra.conductor.landing.work_commit import stage_work
 from orchestra.conductor.tasks.execution_cost import new_dispatch_markers
-from orchestra.conductor.tasks.task_checks import run_task_checks
+from orchestra.conductor.tasks.task_checks import OUTSIDE_THE_DIFF, task_check_refusals
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, acceptance_latest
 from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
@@ -48,6 +48,7 @@ from orchestra.score.workflow.workflow_blockers import (
     phase_blockers,
 )
 from orchestra.tools import Git, ToolError
+from orchestra.tuner.evidence.levels import FailureOwner
 
 
 class WaveError(RuntimeError):
@@ -485,6 +486,7 @@ class WaveResolve:
     refusals: tuple[str, ...]
     commit: str = ""
     checks: tuple[tuple[str, int], ...] = ()
+    owner: FailureOwner = "code"
 
     @property
     def ready(self) -> bool:
@@ -573,6 +575,7 @@ def resolve(project: Project, repo: Path, phase: str, task: str) -> WaveResolve:
     _git_text(place.repo, "worktree", "add", "--detach", "--force", str(trial), commit)
     failures: list[str] = []
     outcomes: list[tuple[str, int]] = []
+    owner: FailureOwner = "code"
     try:
         tasks = [task, *_merged_tasks(place, project.records(), phase, task)]
         for slug in tasks:
@@ -589,22 +592,23 @@ def resolve(project: Project, repo: Path, phase: str, task: str) -> WaveResolve:
                     failures.append(acceptance["subject"])
         blueprint = current_blueprint(project.records(), phase)
         if blueprint is not None:
-            failures.extend(
-                run_task_checks(
-                    project,
-                    trial,
-                    phase=phase,
-                    effort=blueprint.effort,
-                    base=place.branch,
-                    revision=commit,
-                    work_item=_work_item(project.records(), phase, task),
-                )
+            refusals = task_check_refusals(
+                project,
+                trial,
+                phase=phase,
+                effort=blueprint.effort,
+                base=place.branch,
+                revision=commit,
+                work_item=_work_item(project.records(), phase, task),
             )
+            failures.extend(refusal.reason for refusal in refusals)
+            if any(refusal.owner == OUTSIDE_THE_DIFF for refusal in refusals):
+                owner = OUTSIDE_THE_DIFF
     finally:
         _git_text(place.repo, "worktree", "remove", "--force", str(trial))
     if failures:
         reason = "checks failed on the merge: " + ", ".join(failures)
-        return WaveResolve(phase, task, (reason,), commit, tuple(outcomes))
+        return WaveResolve(phase, task, (reason,), commit, tuple(outcomes), owner)
     _git_text(tree, "merge", "--quit")
     _git_text(tree, "reset", "--soft", commit)
     return WaveResolve(phase, task, (), commit, tuple(outcomes))

@@ -9,10 +9,11 @@ import pytest
 from canon_support import make_project, seed_effort
 
 from orchestra.canon.project_config import ProjectConfig, load_project_config
+from orchestra.conductor.verification.check import run_verify_command
 from orchestra.conductor.verification.levels import run_trigger
 from orchestra.conductor.verification.levels.records import write_check_run
 from orchestra.conductor.verification.levels.worker import outcome_to_json
-from orchestra.tools import Git
+from orchestra.tools import Git, pinned_code
 from orchestra.tuner.evidence.levels import FailureOwner
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
@@ -37,6 +38,18 @@ checks = ["tests"]
 """,
         encoding="utf-8",
     )
+
+
+def test_blueprint_verify_command_does_not_inherit_the_worker_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(pinned_code.PIN_ENV, str(tmp_path / "pinned"))
+    command = f'test -z "${{{pinned_code.PIN_ENV}+set}}"'
+
+    code, _, output, _, _ = run_verify_command(command, cwd=tmp_path, timeout=5)
+
+    assert code == 0, output
+    assert os.environ[pinned_code.PIN_ENV] == str(tmp_path / "pinned")
 
 
 def test_refresh_runs_once_in_check_cwd_after_retries(tmp_path: Path) -> None:
@@ -80,12 +93,13 @@ def test_failed_refresh_keeps_the_first_failure(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("base_tests", "expected", "trigger"),
+    ("base_tests", "expected", "trigger", "root_relative"),
     [
-        ("assert False", "outside-the-diff", "task-close"),
-        ("assert True", "code", "phase-verify"),
-        (None, "code", "task-close"),
-        ("assert True; __import__('time').sleep(10)", "code", "phase-verify"),
+        ("assert False", "outside-the-diff", "task-close", False),
+        ("assert False", "outside-the-diff", "phase-verify", True),
+        ("assert True", "code", "phase-verify", False),
+        (None, "code", "task-close", False),
+        ("assert True; __import__('time').sleep(10)", "code", "phase-verify", False),
     ],
 )
 def test_failed_checks_replay_only_named_nodes_at_merge_base(
@@ -94,6 +108,7 @@ def test_failed_checks_replay_only_named_nodes_at_merge_base(
     base_tests: str | None,
     expected: str,
     trigger: str,
+    root_relative: bool,
 ) -> None:
     root = tmp_path / "repo"
     root.mkdir()
@@ -101,10 +116,14 @@ def test_failed_checks_replay_only_named_nodes_at_merge_base(
     git.text("init", "-b", "main")
     git.text("config", "user.email", "test@example.com")
     git.text("config", "user.name", "Test")
+    prefix = "suite/" if root_relative else ""
+    if root_relative:
+        (root / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
     _configure(
         root,
-        "printf 'FAILED test_sample.py::test_replay - head failure\\n"
-        "FAILED test_sample.py::test_also_fails - head failure\\n'; exit 1",
+        "printf 'rootdir: %s\\n' \"$(cd .. && pwd)\"; "
+        f"printf 'FAILED {prefix}test_sample.py::test_replay - head failure\\n"
+        f"FAILED {prefix}test_sample.py::test_also_fails - head failure\\n'; exit 1",
         trigger=trigger,
         options="timeout = 2",
     )
@@ -156,6 +175,12 @@ exec {shlex.quote(sys.executable)} -m pytest "$@"
     assert outcome.status == "fail"
     assert outcome.owner == expected
     assert outcome_to_json(outcome)["owner"] == expected
+    if expected == "outside-the-diff":
+        assert outcome.replay_revision == merge_base
+        assert outcome.failing_node_ids == (
+            f"{prefix}test_sample.py::test_replay",
+            f"{prefix}test_sample.py::test_also_fails",
+        )
     assert git.text("worktree", "list", "--porcelain") == before
     if base_tests is None:
         assert not argv_log.exists()

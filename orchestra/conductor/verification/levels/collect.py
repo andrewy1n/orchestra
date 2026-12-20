@@ -78,6 +78,7 @@ def collect_run(
         scope = item.get("scope_digest")
         original = item.get("reused_from")
         owner = item.get("owner")
+        replay = item.get("replay_revision")
         records.append(
             write_check_run(
                 project,
@@ -100,6 +101,8 @@ def collect_run(
                 flaky=item.get("flaky") is True,
                 owner=owner if owner in ("code", "outside-the-diff") else None,
                 refreshed=item.get("refreshed") is True,
+                failing_node_ids=_texts(item, "failing_node_ids"),
+                replay_revision=replay if isinstance(replay, str) else None,
                 execution_digest=digest if isinstance(digest, str) else None,
                 scope_digest=scope if isinstance(scope, str) else None,
                 reused_from=original if isinstance(original, str) else None,

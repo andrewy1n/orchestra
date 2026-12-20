@@ -147,9 +147,9 @@ def _view(args: argparse.Namespace) -> int:
         )
     if args.name == "verification" and args.json and args.phase is None:
         raise CommandError("--json requires --phase with `view verification`", 2)
-    project = open_for_command(Path.cwd(), Access.READ)
     if args.name == "stops":
-        return _stops(args, project.project_root)
+        return _stops(args, Path.cwd())
+    project = open_for_command(Path.cwd(), Access.READ)
     try:
         catalog = load_catalog(project, change_token(project))
         with pinned(catalog):
@@ -195,11 +195,12 @@ def _view(args: argparse.Namespace) -> int:
 
 def _stops(args: argparse.Namespace, root: Path) -> int:
     from orchestra.conductor.agents.telemetry import TelemetryError
+    from orchestra.tools.errors import ToolError
     from orchestra.views.read.stops import StopsViewError, owner_stops, render_stops, stops_payload
 
     try:
         rows = owner_stops(root, phase=args.phase)
-    except (StopsViewError, TelemetryError) as exc:
+    except (StopsViewError, TelemetryError, ToolError) as exc:
         raise CommandError(str(exc), 1) from exc
     if args.json:
         print(json.dumps(stops_payload(rows), indent=2))

@@ -259,17 +259,26 @@ def test_parallel_repair_lanes_run_directly_in_real_worktrees_when_sandboxed(
 
 
 def test_a_repair_job_that_hits_the_contract_records_a_contradiction(tmp_path: Path) -> None:
-    runner = FakeRunner(
-        _behaviour(broken=True, repair=lambda call: "BLOCKED lane-1: R1 forbids the fix")
-    )
-    project, repo, run = _built(tmp_path, runner)
+    def repair(call: Call) -> str:
+        (call.cwd / "BROKEN").unlink()
+        return "BLOCKED lane-1: contract-repo: R1 forbids the fix"
 
-    assert verify(run) == "repair lane-1: unspecified: R1 forbids the fix"
+    runner = FakeRunner(_behaviour(broken=True, repair=repair))
+    project, repo, run = _built(tmp_path, runner)
+    tree = run.ready.place.worktree
+    before = Git(tree).head()
+    hook = Git(tree).common_dir() / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+
+    expected = "repair lane-1: contract-repo: R1 forbids the fix"
+    assert verify(run) == expected
+    assert runner.roles().count("repair") == 1
+    assert Git(tree).head() == before
+    assert not (tree / "BROKEN").exists()
 
     blocked = [event for event in read_events(repo, PHASE) if event.kind == "BLOCKED"]
-    assert [event.excerpt for event in blocked] == [
-        "repair lane-1: unspecified: R1 forbids the fix"
-    ]
+    assert [event.excerpt for event in blocked] == [expected]
     assert [event.owner for event in blocked] == ["contract"]
     (done,) = phase_repair_passes(project.records(), PHASE)
     assert done.outcome == "contract-contradiction"
@@ -295,6 +304,7 @@ def test_a_recorded_contradiction_blocks_until_a_newer_blueprint(tmp_path: Path)
         record_type="score:blueprint",
         body=(planned.get("body") or "").replace("- base.txt", "- a.txt"),
     )
+    git(run.ready.place.worktree, "commit", "-am", "resolve the blocked repair")
 
     assert verify(start_run(project, repo, runner)) is None
 

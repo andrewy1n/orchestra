@@ -51,6 +51,8 @@ def write_check_run(
     flaky: bool = False,
     owner: FailureOwner | None = None,
     refreshed: bool = False,
+    failing_node_ids: Sequence[str] = (),
+    replay_revision: str | None = None,
 ) -> Record:
     payload = build_check_run_payload(
         subject=phase,
@@ -76,5 +78,7 @@ def write_check_run(
         flaky=flaky,
         owner=owner,
         refreshed=refreshed,
+        failing_node_ids=failing_node_ids,
+        replay_revision=replay_revision,
     )
     return project.create(record_type="tuner:check-run", subject=phase, payload=payload, body=body)

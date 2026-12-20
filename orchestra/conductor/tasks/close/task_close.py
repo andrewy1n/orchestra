@@ -15,7 +15,7 @@ from orchestra.canon.project import Project, StoreBindingError
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.model_types import planning_payload
 from orchestra.conductor.tasks import land_task, wave
-from orchestra.conductor.tasks.task_checks import run_task_checks
+from orchestra.conductor.tasks.task_checks import OUTSIDE_THE_DIFF, task_check_refusals
 from orchestra.score.lookups import current_phase, latest_record, record_order
 from orchestra.score.planning.acceptance import Acceptance, read_acceptance
 from orchestra.score.planning.blueprint import current_blueprint
@@ -26,6 +26,7 @@ from orchestra.score.planning.oracle_policy import (
     resolve_oracle_policy,
 )
 from orchestra.tools import Git, ToolError
+from orchestra.tuner.evidence.levels import FailureOwner
 
 if TYPE_CHECKING:
     from orchestra.conductor.tasks.verification_run import VerificationRun
@@ -648,6 +649,7 @@ class Closure:
     code: int
     reasons: tuple[str, ...]
     question_id: str = ""
+    owner: FailureOwner = "code"
 
 
 def _earlier_red_id(project: Project, criterion: str, green_id: str) -> str:
@@ -737,6 +739,7 @@ def close(
     failed = False
     pending = False
     question_id = ""
+    owner: FailureOwner = "code"
 
     if landed.evidence_result != "pass":
         reasons.append(f"evidence result is {landed.evidence_result}")
@@ -768,7 +771,7 @@ def close(
                 reasons.append(f"requirements not verified: {', '.join(unverified)}")
                 failed = True
     elif phase is not None and not failed and not pending:
-        broken = run_task_checks(
+        broken = task_check_refusals(
             project,
             tree,
             phase=phase,
@@ -777,7 +780,9 @@ def close(
             revision=landed.revision,
             work_item=item,
         )
-        reasons.extend(broken)
+        reasons.extend(refusal.reason for refusal in broken)
+        if any(refusal.owner == OUTSIDE_THE_DIFF for refusal in broken):
+            owner = OUTSIDE_THE_DIFF
         failed = bool(broken)
     if not failed and not pending and landed.checks:
         decision = _decide_landed(project, landed.checks, tree)
@@ -791,6 +796,7 @@ def close(
             CODE_FAILED if failed else CODE_PENDING_HUMAN,
             tuple(reasons),
             question_id,
+            owner,
         )
     project.update(item.id, record_type="score:work-item", transition="done")
     return Closure("done", CODE_DONE, (), question_id)

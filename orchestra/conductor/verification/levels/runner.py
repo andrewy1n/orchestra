@@ -31,7 +31,7 @@ from orchestra.conductor.verification.levels.sarif_check import (
     judge_sarif,
 )
 from orchestra.conductor.verification.phase_diff import Unavailable
-from orchestra.tools import CliTool, Git, RunTimeout, pinned_code
+from orchestra.tools import CliTool, Git, RunTimeout, pinned_code, pytest_output
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks
 from orchestra.tuner.catalog.scope import FILES_PLACEHOLDER
@@ -106,6 +106,8 @@ class CheckOutcome:
     queue_s: float = 0.0
     refreshed: bool = False
     owner: FailureOwner | None = None
+    failing_node_ids: tuple[str, ...] = ()
+    replay_revision: str | None = None
 
 
 class ReuseLookupError(RuntimeError):
@@ -226,6 +228,7 @@ def run_check(
     tried: list[int] = []
     queue_s = 0.0
     node_ids: list[str] = []
+    pytest_root = root
     attribute = trigger in BASE_DIFF_TRIGGERS
 
     @contextmanager
@@ -285,6 +288,7 @@ def run_check(
         return outcome(AWAITING_INPUT, None, started)
 
     def plugin_attempt() -> CheckOutcome:
+        nonlocal pytest_root
         if check.plugin is None or plugins is None:
             return outcome(FAIL, None, started)
         try:
@@ -304,6 +308,9 @@ def run_check(
         detail = summary if isinstance(summary, str) and summary else f"plugin {check.plugin}"
         reason = f"error: {detail}" if technique.verdict == "error" else detail
         if attribute and check.plugin == "test-impacted":
+            reported_root = technique.output.get("pytest_rootdir")
+            if isinstance(reported_root, str):
+                pytest_root = Path(reported_root)
             reported = technique.output.get("failed_tests")
             if isinstance(reported, list):
                 node_ids.extend(node for node in reported if isinstance(node, str) and "::" in node)
@@ -345,11 +352,14 @@ def run_check(
         return expand_files(text, files) if files else text
 
     def execute(text: str) -> int:
+        nonlocal pytest_root
         result = runner(text, cwd=cwd, env=env, timeout=check.timeout)
         exits.append(result.returncode)
         tails.append(_captured_tail(result))
         if attribute and result.returncode != 0 and isinstance(result, _Captured):
-            node_ids.extend(parse_failing_node_ids(f"{result.stdout}\n{result.stderr}"))
+            output = f"{result.stdout}\n{result.stderr}"
+            node_ids.extend(parse_failing_node_ids(output))
+            pytest_root = pytest_output.pytest_rootdir(output, root)
         return exits[-1]
 
     def attempt(command: str) -> tuple[str, int | None, str]:
@@ -383,6 +393,8 @@ def run_check(
         return outcome(status, exit_code, started, digests=digests, output=output)
 
     def next_attempt(lease: ExitStack) -> CheckOutcome:
+        nonlocal pytest_root
+        pytest_root = root
         exits.clear()
         verdicts.clear()
         node_ids.clear()
@@ -402,6 +414,7 @@ def run_check(
     with ExitStack() as lease:
         first = result = next_attempt(lease)
         first_nodes = tuple(node_ids)
+        first_pytest_root = pytest_root
         while tried and result.status in (FAIL, TIMEOUT) and len(tried) <= check.retries:
             result = next_attempt(lease)
         if tried and result.status in (FAIL, TIMEOUT) and check.refresh is not None:
@@ -412,14 +425,27 @@ def run_check(
                     first, output_tail=output[-OUTPUT_TAIL_LIMIT:], attempts=result.attempts
                 )
                 node_ids[:] = first_nodes
+                pytest_root = first_pytest_root
             else:
                 result = replace(next_attempt(lease), refreshed=True, flaky=False)
         if attribute and result.status in (FAIL, TIMEOUT):
-            owner, reason = base_run.classify(
-                root, cwd, plugins.base if plugins else None, revision, node_ids, env, check.timeout
+            attribution = base_run.classify(
+                root,
+                cwd,
+                pytest_root,
+                plugins.base if plugins else None,
+                revision,
+                node_ids,
+                env,
+                check.timeout,
+                node_cwd=root if check.plugin == "test-impacted" else cwd,
             )
             result = replace(
-                result, owner=owner, reason="; ".join(filter(None, (result.reason, reason)))
+                result,
+                owner=attribution.owner,
+                reason="; ".join(filter(None, (result.reason, attribution.reason))),
+                failing_node_ids=tuple(dict.fromkeys(node_ids)),
+                replay_revision=attribution.replay_revision,
             )
         return replace(result, duration_s=time.monotonic() - started)
 

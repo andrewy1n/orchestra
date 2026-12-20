@@ -675,9 +675,11 @@ def _append_jsonl(path: Path, entry: JsonObject) -> None:
 
 
 def _read_jsonl(path: Path, parse: Callable[[JsonObject], _Row]) -> list[_Row]:
-    if not path.exists():
+    try:
+        stream = path.open(encoding="utf-8")
+    except FileNotFoundError:
         return []
-    with path.open(encoding="utf-8") as handle:
+    with stream as handle:
         fcntl.flock(handle, fcntl.LOCK_SH)
         text = handle.read()
     rows: list[_Row] = []

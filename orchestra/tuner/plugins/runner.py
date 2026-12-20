@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from xml.etree.ElementTree import Element
 
-from orchestra.tools import CliTool, ToolTimeoutError
+from orchestra.tools import CliTool, ToolTimeoutError, pinned_code
 
 
 @dataclass(frozen=True)
@@ -85,7 +85,7 @@ def _execute(
     env.pop("PYTEST_ADDOPTS", None)
     if env_overlay is not None:
         env.update(env_overlay)
-    handle = CliTool(Path(worktree)).start_process(argv, env=env)
+    handle = CliTool(Path(worktree)).start_process(argv, env=pinned_code.without_pin(env))
     try:
         handle.wait(timeout)
         return False

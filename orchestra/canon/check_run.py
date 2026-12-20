@@ -57,6 +57,7 @@ class CheckRun:
     recorded_at: str
     write_order: int
     record: Record
+    replay_revision: str | None = None
 
     @property
     def check_name(self) -> str:
@@ -157,6 +158,7 @@ def _read_check_run(record: Record) -> CheckRun:
         skip_reason=optional_blank_text(record, payload, "skip_reason"),
         flaky=optional_bool(record, payload, "flaky"),
         owner=_optional_owner(record, payload),
+        replay_revision=optional_blank_text(record, payload, "replay_revision"),
         recorded_at=record["recorded_at"],
         write_order=record.get("derived", {}).get("write_order", 0),
         record=record,
