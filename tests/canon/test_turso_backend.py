@@ -1,0 +1,304 @@
+"""TursoBackend embedded-replica contract, driven through a local fake ``libsql`` module."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import sys
+import types
+import uuid
+from pathlib import Path
+
+import pytest
+
+from orchestra.canon.backend import open_backend
+from orchestra.canon.config import new_config
+from orchestra.canon.errors import JobWriteError, ReadOnlyStoreError, StoreError
+from orchestra.canon.query import RecordQuery
+from orchestra.canon.sqlite_backend import SqliteBackend
+from orchestra.canon.turso_backend import TursoBackend
+from orchestra.canon.types import JsonValue, Record
+
+TOKEN_ENV = "CANON_TURSO_AUTH_TOKEN"
+
+
+class FakeLibsqlError(Exception):
+    pass
+
+
+class FakeReplica:
+    """A libsql-like connection over SQLite that has no ``create_function``."""
+
+    def __init__(self, path: str, world: FakeWorld) -> None:
+        self._inner = sqlite3.connect(path, timeout=10, isolation_level=None)
+        self._world = world
+
+    def execute(self, sql: str, parameters: tuple[object, ...] = (), /) -> sqlite3.Cursor:
+        self._world.statements.append(sql.strip().split("\n", 1)[0][:40])
+        return self._inner.execute(sql, parameters)
+
+    def executescript(self, sql: str, /) -> object:
+        self._world.statements.append("SCRIPT")
+        return self._inner.executescript(sql)
+
+    def commit(self) -> None:
+        if self._world.fail_commit:
+            raise FakeLibsqlError("remote write rejected")
+        self._inner.commit()
+
+    def rollback(self) -> None:
+        self._world.rollbacks += 1
+        self._inner.rollback()
+
+    def close(self) -> None:
+        self._inner.close()
+
+    def backup(self, target: sqlite3.Connection, /) -> None:
+        self._inner.backup(target)
+
+    def sync(self) -> None:
+        self._world.statements.append("sync")
+        self._world.syncs += 1
+        if self._world.sync_error is not None:
+            raise self._world.sync_error
+
+
+class FakeWorld:
+    def __init__(self) -> None:
+        self.statements: list[str] = []
+        self.syncs = 0
+        self.rollbacks = 0
+        self.connects: list[dict[str, object]] = []
+        self.sync_error: Exception | None = None
+        self.fail_commit = False
+        self.connect_error: Exception | None = None
+
+    def module(self) -> types.ModuleType:
+        module = types.ModuleType("libsql")
+
+        def connect(path: str, **kwargs: object) -> FakeReplica:
+            self.connects.append({"path": path, **kwargs})
+            if self.connect_error is not None:
+                raise self.connect_error
+            return FakeReplica(path, self)
+
+        module.connect = connect  # pyright: ignore[reportAttributeAccessIssue] -- stand-in module
+        module.Error = FakeLibsqlError  # pyright: ignore[reportAttributeAccessIssue] -- stand-in module
+        return module
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch) -> FakeWorld:
+    fake = FakeWorld()
+    monkeypatch.setitem(sys.modules, "libsql", fake.module())
+    monkeypatch.setenv(TOKEN_ENV, "secret-token")
+    monkeypatch.delenv("ORCHESTRA_JOB", raising=False)
+    return fake
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Path:
+    root = tmp_path / "store"
+    root.mkdir()
+    (root / "remote.json").write_text(
+        json.dumps({"backend": "turso", "sync_url": "libsql://example.turso.io"}),
+        encoding="utf-8",
+    )
+    return root
+
+
+def _record(label: str, **payload: JsonValue) -> Record:
+    return {
+        "id": f"rec-{uuid.uuid5(uuid.NAMESPACE_URL, label)}",
+        "record_type": "contract:setting",
+        "subject": label,
+        "payload": {"title": label, **payload},
+        "lifecycle_state": "active",
+        "relationships": {},
+        "recorded_at": "2026-01-01T00:00:00+00:00",
+        "body": "",
+        "revision": "sha256:pending",
+    }
+
+
+def _opened(store: Path, *, read_only: bool = False) -> TursoBackend:
+    backend = open_backend(store, read_only=read_only)
+    assert isinstance(backend, TursoBackend)
+    return backend
+
+
+def _initialized(store: Path) -> TursoBackend:
+    backend = _opened(store)
+    backend.init(new_config({"contract": "0.1.0"}), {})
+    return _opened(store)
+
+
+def _matching(backend: TursoBackend, title: str) -> list[str]:
+    query = RecordQuery(payload_equalities=(("title", title),))
+    return [record_id for record_id, _, _ in backend.select_records(query)]
+
+
+def test_turso_configured_without_libsql_raises_store_error(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(sys.modules, "libsql", None)
+    monkeypatch.setenv(TOKEN_ENV, "secret-token")
+    backend = open_backend(store)
+    with pytest.raises(StoreError, match=r"orchestra\[turso\]"):
+        backend.init(new_config({"contract": "0.1.0"}), {})
+
+
+def test_turso_backend_embedded_replica_contract(
+    store: Path, world: FakeWorld, tmp_path: Path
+) -> None:
+    backend = _opened(store)
+    assert world.connects == []
+
+    backend.init(new_config({"contract": "0.1.0"}), {})
+    first_sql = world.statements.index("SCRIPT")
+    assert world.statements[0] == "sync"
+    assert first_sql > 0
+    assert world.connects[0]["sync_url"] == "libsql://example.turso.io"
+    assert world.connects[0]["auth_token"] == "secret-token"
+    assert world.connects[0]["isolation_level"] is None
+    assert world.connects[0]["path"] == str(store / "canon.db")
+
+    backend = _opened(store)
+    syncs_before = world.syncs
+    created = backend.create_record(_record("alpha", depends_on=["beta"], note="x"))
+    assert world.syncs == syncs_before + 1
+    begin = len(world.statements) - 1 - world.statements[::-1].index("sync")
+    assert world.statements[begin + 1] == "BEGIN IMMEDIATE"
+
+    with sqlite3.connect(store / "canon.db") as raw:
+        refs = raw.execute("SELECT field, subject FROM record_refs").fetchall()
+        assert ("depends_on", "beta") in refs
+        with pytest.raises(sqlite3.DatabaseError, match="immutable"):
+            raw.execute("UPDATE ops SET seq = seq")
+        with pytest.raises(sqlite3.DatabaseError, match="immutable"):
+            raw.execute("DELETE FROM ops")
+
+    assert _matching(backend, "alpha") == [created["id"]]
+    assert _matching(backend, "other") == []
+
+    token = backend.change_token()
+    backend.create_record(_record("gamma"))
+    assert backend.change_token() != token
+
+    syncs_before = world.syncs
+    with backend.transaction():
+        assert world.syncs == syncs_before + 1
+        with backend.transaction():
+            backend.create_record(_record("delta"))
+        assert world.syncs == syncs_before + 1
+        assert _matching(backend, "delta") != []
+        assert _matching(backend, "alpha") == [created["id"]]
+        assert _matching(backend, "missing") == []
+        with pytest.raises(StoreError, match="transaction or read snapshot"):
+            backend.sync()
+    with backend.read_transaction(), pytest.raises(StoreError, match="read snapshot"):
+        backend.sync()
+
+    errors: list[str] = []
+    backend.check_integrity(errors)
+    assert errors == []
+
+    syncs_before = world.syncs
+    assert backend.sync() is True
+    assert world.syncs == syncs_before + 1
+
+    backup = Path(backend.backup())
+    assert world.syncs == syncs_before + 2
+    with sqlite3.connect(backup) as copy:
+        assert copy.execute("SELECT COUNT(*) FROM records").fetchone() == (3,)
+
+
+def test_project_sync_delegates_to_backend(project, world: FakeWorld) -> None:
+    assert project.sync() is False
+    backend = open_backend(project.store_path)
+    assert isinstance(backend, SqliteBackend)
+    assert backend.sync() is False
+    data_root = backend.data_root
+    (data_root / "remote.json").write_text(
+        json.dumps({"backend": "turso", "sync_url": "libsql://example.turso.io"}),
+        encoding="utf-8",
+    )
+    try:
+        assert project.sync() is True
+    finally:
+        (data_root / "remote.json").unlink()
+    assert world.syncs >= 1
+
+
+def test_turso_backend_wraps_remote_sync_and_write_errors(store: Path, world: FakeWorld) -> None:
+    backend = _initialized(store)
+
+    for error in (OSError("net down"), ValueError("bad url"), FakeLibsqlError("remote")):
+        world.sync_error = error
+        with pytest.raises(StoreError, match="sync failed"):
+            backend.sync()
+        with pytest.raises(StoreError, match="sync failed"):
+            backend.create_record(_record("never"))
+    world.sync_error = None
+    assert backend.list_records() == []
+
+    world.fail_commit = True
+    rollbacks = world.rollbacks
+    with pytest.raises(StoreError, match="remote write rejected"):
+        backend.create_record(_record("rejected"))
+    assert world.rollbacks == rollbacks + 1
+    world.fail_commit = False
+    assert backend.list_records() == []
+
+    world.connect_error = ValueError("invalid sync url")
+    with pytest.raises(StoreError, match="cannot open Turso replica"):
+        backend.sync()
+
+
+def test_turso_backend_read_only_and_job_read_offline_without_token(
+    store: Path, world: FakeWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = _initialized(store)
+    created = backend.create_record(_record("alpha"))
+    connects = len(world.connects)
+
+    monkeypatch.setitem(sys.modules, "libsql", None)
+    monkeypatch.delenv(TOKEN_ENV, raising=False)
+
+    reader = _opened(store, read_only=True)
+    assert reader.read_record("contract:setting", created["id"]) == created
+    assert _matching(reader, "alpha") == [created["id"]]
+    assert reader.change_token() == backend.change_token()
+
+    monkeypatch.setenv("ORCHESTRA_JOB", "1")
+    job_reader = _opened(store)
+    assert job_reader.read_record("contract:setting", created["id"]) == created
+    assert _matching(job_reader, "alpha") == [created["id"]]
+    assert len(world.connects) == connects
+
+
+def test_turso_backend_refuses_sync_and_write_when_read_only_or_job(
+    store: Path, world: FakeWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _initialized(store).create_record(_record("alpha"))
+    syncs = world.syncs
+
+    reader = _opened(store, read_only=True)
+    with pytest.raises(ReadOnlyStoreError):
+        reader.sync()
+    with pytest.raises(ReadOnlyStoreError):
+        reader.create_record(_record("beta"))
+    with pytest.raises(ReadOnlyStoreError):
+        reader.backup()
+
+    monkeypatch.setenv("ORCHESTRA_JOB", "1")
+    job = _opened(store)
+    with pytest.raises(JobWriteError):
+        job.sync()
+    with pytest.raises(JobWriteError):
+        job.create_record(_record("beta"))
+    assert world.syncs == syncs
+
+
+def test_local_store_without_remote_json_keeps_sqlite_backend(tmp_path: Path) -> None:
+    assert type(open_backend(tmp_path)) is SqliteBackend

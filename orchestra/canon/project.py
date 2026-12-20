@@ -112,6 +112,10 @@ class Project:
         """Return an opaque token that changes on every accepted write, import, and merge."""
         return self._backend().change_token()
 
+    def sync(self) -> bool:
+        """Sync a remote-backed store. Return `False` for a local store."""
+        return self._backend().sync()
+
     def probe_records(self) -> None:
         """Raise `StoreError` when the first record cannot be read."""
         self._backend().probe_records()
