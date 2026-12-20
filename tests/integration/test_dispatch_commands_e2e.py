@@ -19,6 +19,10 @@ PHASE_BODY = (
     f"## Landing\n\nbranch: phase/{PHASE}\nbase: main\n"
 )
 
+PROJECT_CONFIG = (
+    '[verify.unit]\nrunner = ["python3", "-m", "pytest", "{tests}", "--junitxml={report}"]\n'
+)
+
 
 class World:
     def __init__(self, root: Path) -> None:
@@ -107,6 +111,9 @@ def world(tmp_path: Path) -> World:
     world.create("score:effort", EFFORT, {"goal": "g", "kind": "deliver"}, "")
     phase = {"title": PHASE, "ordinal": 1, "effort": EFFORT, "weight": "light"}
     world.create("score:phase", PHASE, phase, PHASE_BODY)
+    (world.repo / "orchestra.toml").write_text(PROJECT_CONFIG, encoding="utf-8")
+    git(world.repo, "add", "orchestra.toml")
+    git(world.repo, "commit", "-q", "-m", "add project config")
     git(world.repo, "branch", f"phase/{PHASE}", "main")
     git(
         world.repo,

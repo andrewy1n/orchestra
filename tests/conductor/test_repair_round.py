@@ -13,6 +13,7 @@ from canon_support import create, make_project, seed_effort
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject
+from orchestra.conductor.landing import repair_round
 from orchestra.conductor.landing.repair_round import (
     PreservedLane,
     RepairFailure,
@@ -26,9 +27,11 @@ from orchestra.conductor.landing.repair_round import (
     repair_worktree,
     start_repair_round,
 )
+from orchestra.conductor.landing.worktree_setup import WorktreeSetupError
 from orchestra.conductor.phases.progress import close
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
 from orchestra.score.planning.blueprint import compute_contract_sha256
+from orchestra.tools.errors import ToolError
 from tests.interfaces.interfaces_support import invoke
 
 EFFORT = "alpha"
@@ -222,6 +225,33 @@ def test_circuit_breaker_allows_repair_after_a_resolved_contradiction(tmp_path: 
     assert stuck.tripped
     assert stuck.outcome == "stalled"
     assert stuck.reason == "the last repair round fixed none of its 1 failures"
+
+
+@pytest.mark.parametrize(
+    "error", [WorktreeSetupError("setup broke"), ToolError("git broke", ["git"], 1, "")]
+)
+def test_a_lane_worktree_error_stops_the_round(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    project, root, _worktree, _head = _seed_phase_repo(tmp_path)
+
+    def fail(repo: Path, tree: Path, branch: str) -> None:
+        raise error
+
+    monkeypatch.setattr(repair_round, "add_worktree", fail)
+    failures = (
+        RepairFailure("test_a", "check", "a broken", files=("src/a.py",)),
+        RepairFailure("test_b", "check", "b broken", files=("src/b.py",)),
+    )
+
+    with pytest.raises(RepairRoundError, match="broke"):
+        start_repair_round(
+            project,
+            root,
+            PHASE,
+            architecture_context=lambda _r, _p: ("", frozenset()),
+            failures=failures,
+        )
 
 
 def test_parallel_multi_lane_round_merges_disjoint_commits_and_records_one_pass(
