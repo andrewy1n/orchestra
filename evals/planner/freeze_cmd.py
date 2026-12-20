@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import re
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,10 +13,17 @@ from typing import TypeAlias
 
 from orchestra.canon.backend import Backend, open_backend
 from orchestra.canon.errors import StoreError
+from orchestra.canon.fields import record_optional_text_list
 from orchestra.canon.index import RecordIndex
 from orchestra.canon.lifecycle import is_superseded
 from orchestra.canon.project import StoreBindingError, open_store
-from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.types import JsonObject, Record, StoredOp
+from orchestra.score.planning.artifacts import (
+    ArtifactError,
+    resolve_artifact_revisions,
+    verify_blueprint_contract,
+)
+from orchestra.score.planning.blueprint import read_blueprint
 from orchestra.score.planning.standing_constraint import is_current_constraint
 from orchestra.tools import RunFn
 from orchestra.tools.errors import ToolError
@@ -43,6 +51,7 @@ class _Frozen:
     blueprint: str
     outline: str
     records: list[Record]
+    contents: dict[str, bytes]
 
 
 def register(subparsers: SubParsers) -> None:
@@ -57,7 +66,7 @@ def register(subparsers: SubParsers) -> None:
 def run(args: argparse.Namespace, run: RunFn, confirm: Callable[[str], bool]) -> int:
     try:
         _freeze_case(args.repo, args.phase, args.cases, args.case_id, args.force, run)
-    except (FreezeError, StoreError, StoreBindingError, ToolError, OSError) as exc:
+    except (ArtifactError, FreezeError, StoreError, StoreBindingError, ToolError, OSError) as exc:
         print(exc, file=sys.stderr)
         return 1
     return 0
@@ -88,7 +97,10 @@ def _freeze_case(
     ]
 
     folder.mkdir(parents=True, exist_ok=True)
-    _write_json(folder / "records.json", [_entry(record) for record in frozen.records])
+    _write_json(
+        folder / "records.json",
+        [_entry(record, frozen.contents) for record in frozen.records],
+    )
     (folder / "blueprint.md").write_text(frozen.blueprint, encoding="utf-8")
     _write_json(
         folder / "case.json",
@@ -142,7 +154,9 @@ def _read_phase(backend: Backend, slug: str) -> _Frozen:
         if record_type == "score:standing-constraint":
             records = [record for record in records if is_current_constraint(record)]
         selected.extend(records)
-    return _Frozen(plan_time, blueprint.get("body", ""), phase.get("body", ""), selected)
+    pins, contents = _pinned_artifacts(backend, blueprint, plan_time, cutoff)
+    selected.extend(pins)
+    return _Frozen(plan_time, blueprint.get("body", ""), phase.get("body", ""), selected, contents)
 
 
 def _active_at(
@@ -152,29 +166,12 @@ def _active_at(
     plan_instant = _instant(plan_time)
     cutoff_instant = _instant(applied_cutoff)
     for _, chain in backend.iter_chains():
-        revision: Record | None = None
-        for op in chain:
-            if op.get("outcome") != "accepted":
-                continue
-            record = op["record"]
-            applied_at = op.get("applied_at")
-            if isinstance(applied_at, str):
-                operation_time = _instant(applied_at)
-            elif record is not None:
-                operation_time = _instant(record["recorded_at"])
-            else:
-                raise FreezeError("delete operation has no applied_at timestamp")
-            if operation_time > cutoff_instant:
-                continue
-            if op["kind"] == "delete" or record is None:
-                revision = None
-                continue
-            if (
-                record["record_type"] == record_type
-                and _instant(record["recorded_at"]) <= plan_instant
-            ):
-                revision = record
-        if revision is not None and not is_superseded(revision["lifecycle_state"]):
+        revision = _revision_at(chain, plan_instant, cutoff_instant)
+        if (
+            revision is not None
+            and revision["record_type"] == record_type
+            and not is_superseded(revision["lifecycle_state"])
+        ):
             active.append(revision)
     return active
 
@@ -196,9 +193,61 @@ def _require(index: RecordIndex, record_type: str, subject: str, plan_time: str)
     return found
 
 
-def _entry(record: Record) -> JsonObject:
+def _revision_at(
+    chain: Sequence[StoredOp], plan_instant: datetime, cutoff_instant: datetime
+) -> Record | None:
+    revision: Record | None = None
+    for op in chain:
+        if op.get("outcome") != "accepted":
+            continue
+        record = op["record"]
+        applied_at = op.get("applied_at")
+        if isinstance(applied_at, str):
+            operation_time = _instant(applied_at)
+        elif record is not None:
+            operation_time = _instant(record["recorded_at"])
+        else:
+            raise FreezeError("delete operation has no applied_at timestamp")
+        if operation_time > cutoff_instant:
+            continue
+        if op["kind"] == "delete" or record is None:
+            revision = None
+            continue
+        if _instant(record["recorded_at"]) <= plan_instant:
+            revision = record
+    return revision
+
+
+def _pinned_artifacts(
+    backend: Backend, blueprint: Record, plan_time: str, cutoff: str
+) -> tuple[list[Record], dict[str, bytes]]:
+    if not record_optional_text_list(blueprint, "artifact_pins"):
+        return [], {}
+    locked = read_blueprint(blueprint)
+    plan_instant = _instant(plan_time)
+    cutoff_instant = _instant(cutoff)
+    records: list[Record] = []
+
+    def read_record(record_id: str) -> Record:
+        record = _revision_at(backend.read_chain(record_id), plan_instant, cutoff_instant)
+        if record is None:
+            raise StoreError("revision was unavailable at blueprint approval")
+        payload = dict(record["payload"])
+        for key in ("idea", "effort", "phase"):
+            payload.pop(key, None)
+        records.append({**record, "payload": payload})
+        return record
+
+    _, contents = resolve_artifact_revisions(
+        locked.artifact_pins, read_record, backend.read_content
+    )
+    verify_blueprint_contract(locked, pinned_contents=contents)
+    return records, contents
+
+
+def _entry(record: Record, contents: dict[str, bytes]) -> JsonObject:
     # Relationships point at superseded records, which the case does not hold.
-    return {
+    entry: JsonObject = {
         "id": record["id"],
         "record_type": record["record_type"],
         "subject": record["subject"],
@@ -207,6 +256,9 @@ def _entry(record: Record) -> JsonObject:
         "lifecycle_state": record["lifecycle_state"],
         "recorded_at": record["recorded_at"],
     }
+    if record["id"] in contents:
+        entry["content"] = base64.b64encode(contents[record["id"]]).decode("ascii")
+    return entry
 
 
 def _write_json(path: Path, value: JsonObject | list[JsonObject]) -> None:
